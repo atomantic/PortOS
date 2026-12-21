@@ -1,7 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 const readDraftFile = vi.hoisted(() => vi.fn());
-vi.mock('./workManifest.js', () => ({ readDraftFile }));
+vi.mock('../workManifest.js', () => ({ readDraftFile }));
 
 const { readScriptText, matchingScriptLine, _resetScriptTextCache, SCRIPT_TEXT_MAX_CHARS, SCRIPT_CACHE_MAX_WORKS } = await import('./scriptText.js');
 

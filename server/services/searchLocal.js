@@ -1,6 +1,6 @@
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { threadRefUrl } from '../lib/threadRefKinds.js';
-import { readScriptText } from './writersRoom/scriptText.js';
+import { readScriptText } from './writersRoom/search/scriptText.js';
 
 const RESULT_LIMIT = 5;
 // The workbench keeps a version chain per idea; bound the scan to the newest drafts.

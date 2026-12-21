@@ -32,7 +32,7 @@ import { publishFilmWorkFiles } from './filmBundleWorkFiles.js';
 import { contentHash } from './textIndex.js';
 import { buildDraftMeta } from './drafts.js';
 import { getWork, saveManifest, announceWorkChanged } from './workManifest.js';
-import { readScriptText, matchingScriptLine } from './scriptText.js';
+import { readScriptText, matchingScriptLine } from './search/scriptText.js';
 
 // Extracted concerns are re-exported so existing importers keep working.
 export { countWords, contentHash, buildSegmentIndex, segmentEvidenceRefs, renderWorkCharacterEvolutions, renderWorkVoiceGuide } from './textIndex.js';

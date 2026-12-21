@@ -1,7 +1,7 @@
 // Searchable script text of a work's active draft, for ⌘K and the Film library.
 // A draft body is a file; an unchanged work is read once, then served from this bounded cache.
 
-import { readDraftFile } from './workManifest.js';
+import { readDraftFile } from '../workManifest.js';
 
 // Per-work text cap and cache size (LRU). A longer script is searchable up to its first 200 KB.
 export const SCRIPT_TEXT_MAX_CHARS = 200 * 1024;
