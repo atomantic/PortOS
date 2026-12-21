@@ -104,8 +104,18 @@ describe('execution options at dispatch', () => {
     { ...provider, type: 'api' },
     { ...provider, command: 'claude' },
     { ...provider, codexAuthMode: 'api' },
-  ])('refuses unsupported/fallback routes without sending a model turn', async (route) => {
-    await expect(prepareExecutionOptions(route, model, { serviceTier: 'fast' })).rejects.toThrow('ChatGPT');
+  ])('drops saved speed on unsupported routes at dispatch but refuses new selections', async (route) => {
+    const options = { serviceTier: 'fast' };
+    const saved = { ...route, executionSelectionDefaults: options, executionOptions: options };
+    Object.defineProperty(saved, 'apiKey', { value: 'fixture-key' });
+    const prepared = await prepareExecutionOptions(saved, 'explicit-model', undefined, 'task');
+    expect(prepared.provider).toMatchObject({ executionOptions: {}, defaultModel: model });
+    expect(prepared.attribution).toMatchObject({ requested: {}, effective: {}, confirmation: 'default/unconfirmed' });
+    expect(prepared.attribution).not.toHaveProperty('model');
+    expect(prepared.provider.apiKey).toBe('fixture-key');
+    expect(Object.keys(prepared.provider)).not.toContain('apiKey');
+    expect(saved.executionOptions).toEqual(options);
+    await expect(prepareExecutionOptions(route, model, options, 'selection')).rejects.toThrow('ChatGPT');
     expect(probeCodexModelsViaAppServer).not.toHaveBeenCalled();
   });
 
@@ -168,14 +178,16 @@ describe('execution options at dispatch', () => {
       ...details, requirements: { featureRequirements: { ultrafast_mode: false } },
     });
     expect((await options()).options[0].values).toEqual(['standard', 'fast']);
-    await expect(prepareExecutionOptions(provider, model, { serviceTier: 'ultrafast' })).rejects.toThrow('unsupported');
+    await expect(prepareExecutionOptions(provider, model, { serviceTier: 'ultrafast' }, 'selection')).rejects.toThrow('unsupported');
   });
 
   it('does not treat an old runtime or unadvertised model as Fast capable', async () => {
     probeCodexModelsViaAppServer.mockResolvedValue({ accountType: 'chatgpt', config: {}, models: [{ id: model }] });
-    await expect(prepareExecutionOptions(provider, model, { serviceTier: 'fast' })).rejects.toThrow('did not advertise');
+    await expect(prepareExecutionOptions(provider, model, { serviceTier: 'fast' }, 'selection')).rejects.toThrow('did not advertise');
     probeCodexModelsViaAppServer.mockResolvedValue({ accountType: 'chatgpt', config: {}, models: [{ id: model, serviceTiers: [] }] });
-    await expect(prepareExecutionOptions(provider, model, { serviceTier: 'fast' })).rejects.toThrow('unsupported');
+    const prepared = await prepareExecutionOptions(provider, model, { serviceTier: 'fast' });
+    expect(prepared.provider.executionOptions).toEqual({});
+    expect(buildCliArgs(prepared.provider)).not.toContain('service_tier="fast"');
     const capabilities = await getExecutionOptionCapabilities(provider, model);
     expect(capabilities.options[0].values).toEqual(['standard']);
     expect(capabilities).not.toHaveProperty('probeFailure');
@@ -194,11 +206,14 @@ describe('grok execution speed', () => {
     probeGrokModelCatalog.mockResolvedValue(catalog);
   });
 
-  it('keeps Ultrafast unavailable on Grok at selection and launch', async () => {
+  it('refuses Grok Ultrafast at selection and omits it from dispatch', async () => {
     const executionOptions = { serviceTier: 'ultrafast' };
     const capabilities = await getExecutionOptionCapabilities(grokProvider, grokModel, { fresh: true });
     expect(capabilities.options[0].values).toEqual(['standard', 'fast']);
-    await expect(prepareExecutionOptions(grokProvider, grokModel, executionOptions)).rejects.toThrow('unsupported');
+    await expect(prepareExecutionOptions(grokProvider, grokModel, executionOptions, 'selection')).rejects.toThrow('unsupported');
+    const { provider: prepared } = await prepareExecutionOptions(grokProvider, grokModel, executionOptions);
+    expect(prepared.executionOptions).toEqual({});
+    expect(buildCliArgs(prepared)).not.toContain('grok-4.7-build-fast');
     expect(() => buildCliArgs({ ...grokProvider, executionOptions })).toThrow('Unsupported Grok execution speed');
   });
 
@@ -277,8 +292,8 @@ describe('grok execution speed', () => {
   });
 
   it('refuses a model that did not advertise a fast sibling', async () => {
-    await expect(prepareExecutionOptions(grokProvider, 'grok-4.6', { serviceTier: 'fast' })).rejects.toThrow('did not advertise');
-    await expect(prepareExecutionOptions(grokProvider, 'grok-code-fast-1', { serviceTier: 'fast' })).rejects.toThrow('did not advertise');
+    await expect(prepareExecutionOptions(grokProvider, 'grok-4.6', { serviceTier: 'fast' }, 'selection')).rejects.toThrow('did not advertise');
+    await expect(prepareExecutionOptions(grokProvider, 'grok-code-fast-1', { serviceTier: 'fast' }, 'selection')).rejects.toThrow('did not advertise');
     expect(buildCliArgs({ ...grokProvider, defaultModel: 'grok-code-fast-1' })).toContain('grok-code-fast-1');
   });
 
@@ -292,7 +307,7 @@ describe('grok execution speed', () => {
     ];
     for (const route of cases) {
       probeGrokModelCatalog.mockClear();
-      await expect(prepareExecutionOptions(route, grokModel, { serviceTier: 'fast' })).rejects.toThrow(/Grok Build CLI or TUI|baked model pin/);
+      await expect(prepareExecutionOptions(route, grokModel, { serviceTier: 'fast' }, 'selection')).rejects.toThrow(/Grok Build CLI or TUI|baked model pin/);
       expect(probeGrokModelCatalog).not.toHaveBeenCalled();
       expect(probeCodexModelsViaAppServer).not.toHaveBeenCalled();
     }

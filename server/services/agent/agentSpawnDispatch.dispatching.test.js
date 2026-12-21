@@ -204,6 +204,23 @@ it('registers the instance identity and headless public review posture for a TUI
   expect(clearIncidents).toHaveBeenCalledExactlyOnceWith('public-review', 'example-app');
 });
 
+it('launches a scheduled Antigravity task with its chosen model despite a stale Codex speed', async () => {
+  f.tui = true;
+  f.provider = { id: 'example-antigravity', type: 'tui', command: 'agy', defaultModel: 'default-model' };
+  f.resolution = { selectedModel: 'configured-model' };
+  const context = newContext();
+  context.task = { ...task, metadata: { executionOptions: { serviceTier: 'standard' } } };
+
+  expect(await dispatchAgentRun(context)).toBe(context.agentId);
+
+  expect(spawnTuiAgent).toHaveBeenCalledWith(expect.objectContaining({ model: 'configured-model' }));
+  expect(createAgentRun).toHaveBeenCalledWith(expect.objectContaining({
+    model: 'configured-model',
+    executionOptions: expect.objectContaining({ requested: {}, effective: {} }),
+  }));
+  expect(context.blockAndBail).not.toHaveBeenCalled();
+});
+
 it('passes TUI prompt memory lineage to the run and agent records', async () => {
   f.tui = true;
   f.provider = { id: 'example-tui', type: 'tui', command: 'codex' };
