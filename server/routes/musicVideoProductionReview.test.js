@@ -157,6 +157,23 @@ describe('human-reviewed Music Video workflow', () => {
     expect((await request(app).get(`${base}/review-history`.replace(project.id, 'missing'))).status).toBe(404);
   });
 
+  it('leaves the archived review history out of the replies that answer with the presented record', async () => {
+    expect((await approve('art')).status).toBe(200);
+    expect((await store.getProject(project.id)).productionReview.reviewedRevisions).toBeTruthy();
+    const archived = ['reviewedRevisions', 'approvalHistory'];
+    const replies = [
+      await request(app).put(`${base}/completion`).send({ state: 'in-progress' }),
+      await request(app).put(`${base}/library-archive`).send({ archived: true }),
+      await request(app).put(`${base}/finished-outside`).send({ finished: false }),
+    ];
+    for (const reply of replies) {
+      expect(reply.status).toBe(200);
+      for (const key of archived) expect(reply.body.productionReview).not.toHaveProperty(key);
+      expect(reply.body.productionReview.approvals.art).toBeTruthy();
+    }
+    expect((await store.getProject(project.id)).productionReview.approvalHistory).toHaveLength(1);
+  });
+
   it('drafts storyboard shots for planned scenes, taking camera and transition from the Cast & Sets world', async () => {
     await save({ ...draft, storyboard: [] });
     await store.mutateProjectRecord(project.id, current => ({ project: { ...current,

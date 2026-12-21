@@ -50,7 +50,8 @@ import { resolveRenderVideoFile } from '../../services/musicVideo/render/finalRe
 import { labelProjectReferences } from '../../services/musicVideo/referenceLabels.js';
 import { getActiveMidiTranscriptionJobId } from '../../services/audioMidiTranscription.js';
 import { getActivePublishKitBuild } from '../../services/musicVideo/publishKit.js';
-import { presentProjectForRead, withoutReviewHistory } from '../../services/musicVideo/projects/projectPresentation.js';
+import { presentProjectForRead } from '../../services/musicVideo/projects/projectPresentation.js';
+import { withoutReviewHistory } from '../../services/musicVideo/projects/withoutReviewHistory.js';
 import { listProjectCards, listProjectCardPage, listProjectNavRows } from '../../services/musicVideo/projects/projectCards.js';
 import { getMusicVideoOutroStats } from '../../services/musicVideo/statsOutro.js';
 import lyricsRoutes from './lyrics.js';
@@ -232,7 +233,7 @@ router.put('/:id/finished-outside', asyncHandler(async (req, res) => {
   }
   const finishedOutside = finished ? { markedAt: new Date().toISOString(), ...(note ? { note } : {}) } : null;
   await updateProject(req.params.id, { finishedOutside });
-  res.json(await presentProjectForRead(await getProject(req.params.id)));
+  res.json(withoutReviewHistory(await presentProjectForRead(await getProject(req.params.id))));
 }));
 
 // Director's own word on whether the video is finished (`complete`, `in-progress`, or `auto`).
@@ -243,14 +244,14 @@ router.put('/:id/completion', asyncHandler(async (req, res) => {
     if (blocker) throw new ServerError(blocker, { status: 409, code: 'MUSIC_VIDEO_NO_FINAL_RENDER' });
   }
   await updateProject(req.params.id, { completion: state === 'auto' ? null : { state, markedAt: new Date().toISOString() } });
-  res.json(await presentProjectForRead(await getProject(req.params.id)));
+  res.json(withoutReviewHistory(await presentProjectForRead(await getProject(req.params.id))));
 }));
 
 // Library organization only: keep the render, progress, and manual completion mark.
 router.put('/:id/library-archive', asyncHandler(async (req, res) => {
   const { archived } = validateRequest(musicVideoLibraryArchiveSchema, req.body);
   await updateProject(req.params.id, { libraryArchived: archived });
-  res.json(await presentProjectForRead(await getProject(req.params.id)));
+  res.json(withoutReviewHistory(await presentProjectForRead(await getProject(req.params.id))));
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {

@@ -66,6 +66,19 @@ describe('song audio replaced in place', () => {
     expect(kept.body.lyricCues[0]).toMatchObject({ startSec: 1, endSec: 2 });
   });
 
+  it('keeps the archived review history out of the keep-timing reply', async () => {
+    await projects.setProjectAnalysis(project.id, analysis('take-1.wav'), project);
+    await projects.mutateProjectRecord(project.id, (current) => ({ project: { ...current,
+      lyricTimingMasterFilename: 'take-1.wav', lyricCues: [{ id: 'c1', text: 'la la', startSec: 1, endSec: 2 }],
+      productionReview: { approvals: {}, feedback: [], reviewedRevisions: { 'basis-a': { draft: { cast: 'Synthetic figure' } } }, approvalHistory: [{ stage: 'art' }] },
+    } }));
+    const kept = await request(app).post(`/api/music-video/${project.id}/song/keep-timing`);
+    expect(kept.status).toBe(200);
+    expect(kept.body.productionReview).not.toHaveProperty('reviewedRevisions');
+    expect(kept.body.productionReview).not.toHaveProperty('approvalHistory');
+    expect((await projects.getProject(project.id)).productionReview.approvalHistory).toHaveLength(1);
+  });
+
   it('refuses a malformed prepare body instead of ignoring it', async () => {
     const r = await request(app).post(`/api/music-video/${project.id}/song/prepare`).send({ refresh: 'yes' });
     expect(r.status).toBe(400);
