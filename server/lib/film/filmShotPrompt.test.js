@@ -28,6 +28,24 @@ describe('film shot prompt', () => {
     expect(additions.map((addition) => addition.id)).toEqual(expect.arrayContaining(['scene-style', 'scene-featuring']));
   });
 
+  it('includes a silent character named in the action once, matched by alias, after the speakers', () => {
+    const mara = { id: 'c2', name: 'Mara Voss', aliases: ['MARA'], physicalDescription: 'short, red scarf', referenceSheetImageRef: 'mara-sheet.png' };
+    const silent = { heading: 'EXT. PLATFORM', action: 'MARA crosses the platform. Mara pauses.', blocks: [] };
+    const out = composeShotPrompt({ ...base, shot: silent, characters: [mara], places: [] });
+    expect(out.prompt).toContain('Mara Voss: short, red scarf');
+    expect(out.chips.filter((chip) => chip.id === 'char:c2')).toHaveLength(1);
+    expect(out.referenceFiles).toEqual(['mara-sheet.png']);
+    const both = composeShotPrompt({ ...base, shot: { ...shot, action: 'Aria and Mara talk.' }, characters: [mara, aria] });
+    expect(both.chips.filter((chip) => chip.id.startsWith('char:')).map((chip) => chip.id)).toEqual(['char:c1', 'char:c2']);
+  });
+
+  it('leaves a shot that names nobody unchanged', () => {
+    const quiet = { heading: 'INT. KITCHEN - NIGHT', action: 'A pot boils.', blocks: [] };
+    const out = composeShotPrompt({ ...base, shot: quiet });
+    expect(out.chips.some((chip) => chip.id.startsWith('char:'))).toBe(false);
+    expect(out.referenceFiles).toEqual([]);
+  });
+
   it('leaves a dropped chip out of the prompt and the references', () => {
     const { prompt, chips, referenceFiles } = composeShotPrompt({ ...base, dropped: ['char:c1', 'scene-style'] });
     expect(prompt).not.toContain('Aria Reyes');
