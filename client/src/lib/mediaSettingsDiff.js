@@ -1,3 +1,6 @@
+/**
+ * Settings diff for the Media History compare dialog: turns two full media records into comparable rows and decides when a pair is comparable.
+ */
 import { extractVideoSourceImages } from '../components/media/lightboxMeta.js';
 
 const present = (value) => (value === undefined || value === null || value === '' ? null : value);
