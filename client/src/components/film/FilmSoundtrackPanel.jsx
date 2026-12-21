@@ -67,8 +67,12 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
                 aria-label={`${label} level`}
                 className="min-w-0 flex-1"
                 value={track.gain}
-                onChange={(event) => soundtrack.patch(role, { gain: Number(event.target.value) })}
+                onChange={(event) => soundtrack.preview(role, { gain: Number(event.target.value) })}
+                onPointerUp={soundtrack.settle}
+                onKeyUp={soundtrack.settle}
+                onBlur={soundtrack.settle}
               />
+              <span className="w-9 text-right tabular-nums">{Math.round(track.gain * 100)}%</span>
             </label>
             <label className="flex min-h-7 items-center gap-1 pointer-coarse:min-h-11">
               <input

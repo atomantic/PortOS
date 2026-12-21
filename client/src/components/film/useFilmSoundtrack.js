@@ -36,6 +36,9 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     }, { silent: true }),
   });
   const base = { tracks: serverTracks };
+  // A slider drag previews here (audio and readout follow it) and commits once in `settle`.
+  const [live, setLive] = useState(null);
+  const liveRef = useRef(null);
 
   const update = (change) => commit((body) => ({ ...body, tracks: change(body.tracks) }), { base });
 
@@ -92,8 +95,25 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
   const clearOverrun = (sceneId) => setVoiceReport((report) => (report?.overruns
     ? { ...report, overruns: report.overruns.filter((overrun) => overrun.sceneId !== sceneId) } : report));
 
+  const tracks = pending?.tracks ?? serverTracks;
+  const preview = (role, fields) => {
+    const current = liveRef.current;
+    const next = { role, fields: { ...(current?.role === role ? current.fields : {}), ...fields } };
+    liveRef.current = next;
+    setLive(next);
+  };
+  const settle = () => {
+    const current = liveRef.current;
+    if (!current) return;
+    liveRef.current = null;
+    setLive(null);
+    update((list) => list.map((track) => (track.role === current.role ? { ...track, ...current.fields } : track)));
+  };
+
   return {
-    tracks: pending?.tracks ?? serverTracks,
+    tracks: live ? tracks.map((track) => (track.role === live.role ? { ...track, ...live.fields } : track)) : tracks,
+    preview,
+    settle,
     voices: pending?.voices ?? serverVoices,
     available: Boolean(draftId),
     uploading,

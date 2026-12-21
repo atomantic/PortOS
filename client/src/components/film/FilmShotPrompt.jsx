@@ -51,7 +51,7 @@ function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, onSavePrompt, 
           <p className="text-[11px] text-port-text-muted">Added to the prompt from your work. Click to leave one out.</p>
           <ul className="flex flex-wrap gap-1" aria-label="Prompt additions">
             {chips.map((chip) => (
-              <li key={chip.id}>
+              <li key={chip.id} className="min-w-0 max-w-full">
                 <button
                   type="button"
                   aria-pressed={!chip.dropped}
@@ -102,7 +102,7 @@ function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, onSavePrompt, 
 
 
 // Per-shot clip sound and start for the default video take; rehearsal and Prepare cut both follow them.
-function ClipFinishing({ shotId, saved, onPatch }) {
+function ClipFinishing({ shotId, saved, onPatch, onPreview, onSettle }) {
   const volume = saved?.clipVolume ?? 0;
   const start = saved?.clipStartSec ?? 0;
   const [startText, setStartText] = useState(String(start));
@@ -114,7 +114,10 @@ function ClipFinishing({ shotId, saved, onPatch }) {
         Clip sound
         <input
           id="film-clip-volume" type="range" min="0" max="100" step="5" value={Math.round(volume * 100)}
-          onChange={(event) => onPatch(shotId, { clipVolume: Number(event.target.value) / 100 })}
+          onChange={(event) => onPreview(shotId, { clipVolume: Number(event.target.value) / 100 })}
+          onPointerUp={onSettle}
+          onKeyUp={onSettle}
+          onBlur={onSettle}
         />
         <span className="w-9 tabular-nums">{Math.round(volume * 100)}%</span>
       </label>
@@ -135,7 +138,7 @@ function ClipFinishing({ shotId, saved, onPatch }) {
   );
 }
 
-export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, onUseDefault, onKeep, onStoryboardTake }) {
+export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, onUseDefault, onKeep, onStoryboardTake }) {
   return (
     <div className="space-y-2.5">
       <div className="space-y-1.5">
@@ -202,8 +205,8 @@ export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, 
             {take.review && <span className="text-[11px] text-port-text-muted">Marked {take.review} in the script.</span>}
           </div>
         )}
-        {take?.video && onPatchFinishing && (
-          <ClipFinishing shotId={shot.sceneId} saved={savedFinishing} onPatch={onPatchFinishing} />
+        {take?.video && onPatchFinishing && onPreviewFinishing && (
+          <ClipFinishing shotId={shot.sceneId} saved={savedFinishing} onPatch={onPatchFinishing} onPreview={onPreviewFinishing} onSettle={onSettleFinishing} />
         )}
         <p className="text-[11px] text-port-text-subtle">
           Local files stay for this visit unless you keep them; short clips hold their final frame.

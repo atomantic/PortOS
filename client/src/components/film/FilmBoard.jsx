@@ -49,6 +49,8 @@ const EMPTY_FINISHING = Object.freeze({
   saveFilmLook: () => {},
   saveFrame: () => {},
   patchShot: () => {},
+  previewShot: () => {},
+  settleShot: () => {},
 });
 const NO_SCENES = Object.freeze([]);
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
@@ -554,6 +556,8 @@ export default function FilmWorkspace({
           shortfalls={shortfalls}
           savedFinishing={finishing.shots[shot.sceneId]}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}
+          onPreviewFinishing={finishing.available ? finishing.previewShot : null}
+          onSettleFinishing={finishing.settleShot}
           changeTakes={changeTakes}
           onTryFiles={onTryFiles}
           onUseDefault={disabled ? null : setDefaultTake}

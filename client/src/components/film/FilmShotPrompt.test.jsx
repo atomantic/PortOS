@@ -10,6 +10,30 @@ function renderPanel(props) {
     promptContext={{ title: 'T', worldStyle: '', cast: { characters: [], places: [] }, savedPrompt: null, onSavePrompt: vi.fn(), ...props.promptContext }} />);
 }
 
+describe('Prompt additions and clip sound (#24926)', () => {
+  it('keeps a long addition chip inside the dock pane', () => {
+    renderPanel({ promptContext: { worldStyle: 'Long style words '.repeat(12) } });
+    const chip = screen.getByLabelText('Prompt additions').querySelector('li');
+    expect(chip).toHaveClass('min-w-0', 'max-w-full');
+  });
+
+  it('previews clip sound while dragging and commits once on release', () => {
+    const onPatchFinishing = vi.fn();
+    const onPreviewFinishing = vi.fn();
+    const onSettleFinishing = vi.fn();
+    render(<FilmTakesPromptPanel workId="w" shot={shot} take={{ name: 'Take 1', video: 'v.mp4', filename: 'v.mp4' }} choices={[]} shortfalls={new Map()}
+      changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false}
+      savedFinishing={{ clipVolume: 0.5 }} onPatchFinishing={onPatchFinishing} onPreviewFinishing={onPreviewFinishing} onSettleFinishing={onSettleFinishing} />);
+    const slider = screen.getByLabelText(/Clip sound/);
+    fireEvent.change(slider, { target: { value: '70' } });
+    fireEvent.change(slider, { target: { value: '80' } });
+    expect(onPreviewFinishing).toHaveBeenLastCalledWith('door', { clipVolume: 0.8 });
+    expect(onPatchFinishing).not.toHaveBeenCalled();
+    fireEvent.pointerUp(slider);
+    expect(onSettleFinishing).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('ShotPrompt typed draft (#24803)', () => {
   it('reverts a whitespace-only entry to the script prompt on blur', () => {
     const onSavePrompt = vi.fn();
