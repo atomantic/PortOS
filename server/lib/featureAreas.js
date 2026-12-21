@@ -358,6 +358,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/lib/{filmClipLanes,filmLibrarySummary,filmShotPrompt}*',
       'server/services/film/filmTakeHook*',
       'client/src/services/apiFilmDevelopment.js',
+      'client/src/services/apiFilm.js',
     ],
   }),
   area({

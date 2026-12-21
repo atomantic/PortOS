@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import useFilmFinishing from './useFilmFinishing.js';
-import { saveWritersRoomFinishing } from '../../services/apiWritersRoom';
+import { saveWritersRoomFinishing } from '../../services/apiFilm';
 
-vi.mock('../../services/apiWritersRoom', () => ({ saveWritersRoomFinishing: vi.fn() }));
+vi.mock('../../services/apiFilm', () => ({ saveWritersRoomFinishing: vi.fn() }));
 vi.mock('../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), dismiss: vi.fn() }) }));
 
 describe('useFilmFinishing clip sound drag (#24926)', () => {
