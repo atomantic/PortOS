@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { filmClipLaneOptions, filmClipModelOptions, FILM_CLIPS_MAX_BATCH } from '../../lib/filmClipLanes.js';
 import { formatUsd, plural } from '../../lib/formatters.js';
 import { listVideoModels } from '../../services/apiImageVideo';
-import { cancelQueuedFilmClips, previewFilmClips, queueFilmClips, retryFailedFilmClips } from '../../services/apiWritersRoom';
+import { cancelQueuedFilmClips, previewFilmClips, queueFilmClips, retryFailedFilmClips } from '../../services/apiFilm';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 import { BatchQueueStrip, useBatchQueueActions } from './FilmBatchQueue.jsx';

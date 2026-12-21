@@ -354,6 +354,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/film/**',
       'client/src/lib/filmScript*',
       'client/src/services/apiFilmDevelopment.js',
+      'client/src/services/apiFilm.js',
     ],
   }),
   area({

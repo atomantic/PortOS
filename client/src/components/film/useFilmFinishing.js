@@ -5,7 +5,7 @@ import useDraftSlotSave from './useDraftSlotSave.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { cleanShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
 import { isDefaultFrame, normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
-import { saveWritersRoomFinishing } from '../../services/apiWritersRoom';
+import { saveWritersRoomFinishing } from '../../services/apiFilm';
 
 const EMPTY_SHOTS = {};
 

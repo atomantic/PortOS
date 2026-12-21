@@ -8,7 +8,7 @@
 import { useCallback, useMemo } from 'react';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { listFilmClips, listFilmStills } from '../../services/apiWritersRoom';
+import { listFilmClips, listFilmStills } from '../../services/apiFilm';
 
 const NO_EVENTS = [];
 const NO_JOBS = [];
