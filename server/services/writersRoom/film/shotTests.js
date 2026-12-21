@@ -1,0 +1,200 @@
+/**
+ * Film "Test this shot first" (#25125): adapts the shared shot-test core to the Film stills and clips batches.
+ *
+ * A preview queues nothing; a submit queues exactly the one named shot through the same batch services (so
+ * queue room, price and in-flight checks are the batch's own) and files a test record. A finished job proves
+ * nothing: the outcome is recorded from what the director saw.
+ *
+ *   data/film-shot-tests/<workId>.json   { workId, tests: [...] }   machine-local
+ */
+import { randomUUID } from 'crypto';
+import { join } from 'path';
+import { ServerError } from '../../../lib/errorHandler.js';
+import { atomicWrite, PATHS, readJSONFile } from '../../../lib/fileUtils.js';
+import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
+import { filmShotCamera } from '../../../lib/film/camera/filmCameraSetups.js';
+import {
+  buildShotTestSpec, currentShotTestResult, evaluateShotTest, planShotTestRoute, shotTestBasis, shotTestEvidenceFor, staleShotTests, suggestShotTest,
+} from '../../../lib/shotTest/shotTest.js';
+import { checkedFilmScript, composeFilmShot } from '../filmStills.js';
+import { inFlightFilmShots } from '../filmShotJobs.js';
+import { WORK_ID_RE } from '../_shared.js';
+
+const fail = (message, status = 422, code = 'FILM_SHOT_TEST') => new ServerError(message, { status, code });
+const withWrite = createKeyCachedQueue();
+const FALLBACK = {
+  clip: 'If the test is inconclusive, re-test with the action reworded or judge a still of the starting positions; no follow-up render is queued for you.',
+  still: 'If the test is inconclusive, change the framing or pose and test again; no follow-up render is queued for you.',
+};
+
+const storePath = (workId) => {
+  if (typeof workId !== 'string' || !WORK_ID_RE.test(workId)) throw fail('Invalid work id', 400, 'VALIDATION_ERROR');
+  return join(PATHS.data, 'film-shot-tests', `${workId}.json`);
+};
+
+async function readTests(workId) {
+  const doc = await readJSONFile(storePath(workId), null, { strict: true, allowArray: false });
+  if (doc == null) return [];
+  if (!Array.isArray(doc.tests)) throw fail('The shot tests on this machine are unreadable', 500, 'UNREADABLE_STORE');
+  return doc.tests;
+}
+
+const mutateTests = (workId, mutate) => withWrite(workId, async () => {
+  const tests = await readTests(workId);
+  const out = await mutate(tests);
+  await atomicWrite(storePath(workId), { workId, tests: out.tests });
+  return out.result;
+});
+
+async function loadScript(workId, input) {
+  const [{ getWorkWithBody }, { loadWorkCast }] = await Promise.all([import('../local.js'), import('../workCast.js')]);
+  const { manifest, body } = await getWorkWithBody(workId);
+  const { active, plan } = checkedFilmScript(manifest, body, input);
+  const cast = await loadWorkCast(workId);
+  return { manifest, active, plan, cast };
+}
+
+/** Everything a shot's result depends on: camera, references, motion (the composed prompt), model and timing. */
+function shotBasisInputs(script, shot, { route, lane = null, mode = null, model = null }) {
+  const composed = composeFilmShot(script.manifest, script.active, shot, script.cast);
+  return {
+    camera: filmShotCamera(script.active.finishing, shot.sceneId), references: composed.referenceFiles || [], motion: composed.prompt,
+    model, lane: route === 'clip' ? lane : mode, seconds: Math.round((shot.endSec - shot.startSec) * 1000) / 1000,
+  };
+}
+
+const requireShot = (script, shotId) => {
+  const shot = script.plan.scenes.find((item) => item.sceneId === shotId);
+  if (!shot) throw fail(`Shot ${shotId} is no longer in the saved script.`, 409, 'FILM_STILLS_STALE');
+  return shot;
+};
+
+/** Which shot is riskiest, with the evidence from the shots themselves. Reads only; nothing is rendered. */
+export async function suggestFilmShotTest(workId, input) {
+  const script = await loadScript(workId, input);
+  const wanted = input.shotIds && new Set(input.shotIds);
+  const shots = script.plan.scenes.filter((shot) => !wanted || wanted.has(shot.sceneId))
+    .map((shot) => ({ shotId: shot.sceneId, text: [shot.direction, shot.action, shot.sound].filter(Boolean).join(' . ') }));
+  return { draftId: script.active.id, suggestion: suggestShotTest(shots) };
+}
+
+async function buildPlan(workId, input) {
+  const script = await loadScript(workId, input);
+  const shot = requireShot(script, input.shotId);
+  const seconds = Math.round((shot.endSec - shot.startSec) * 1000) / 1000;
+  const built = buildShotTestSpec(input, { shotSeconds: seconds });
+  if (built.problem) throw fail(built.problem);
+  const planned = planShotTestRoute(built.spec.requirements);
+  const route = input.route ?? planned.route;
+  const request = { route, lane: input.lane ?? null, mode: input.mode ?? null, model: input.model ?? null };
+  const basis = shotTestBasis(shotBasisInputs(script, shot, request));
+  const tests = await readTests(workId);
+  const order = script.plan.scenes.map((item) => item.sceneId);
+  const next = order[order.indexOf(input.shotId) + 1];
+  return { script, shot, spec: built.spec, planned, route, request, basis, seconds, tests,
+    dependents: [...new Set([...(input.batchShotIds || []).filter((id) => id !== input.shotId), ...(next ? [next] : [])])] };
+}
+
+async function renderPreview(workId, input, ctx) {
+  const base = { draftVersionId: input.draftVersionId, expectedContentHash: input.expectedContentHash };
+  if (ctx.route === 'clip') {
+    if (!input.lane) throw fail('Choose a video renderer for the clip test.', 400, 'FILM_CLIPS_LANE');
+    const { previewFilmClips } = await import('../filmClips.js');
+    return previewFilmClips(workId, { ...base, lane: input.lane, model: input.model ?? null, onlyApproved: false,
+      fromShot: input.shotId, toShot: input.shotId, acceptUnpriced: input.acceptUnpriced });
+  }
+  const { previewFilmStills } = await import('../filmStills.js');
+  return previewFilmStills(workId, { ...base, shotIds: [input.shotId], mode: input.mode ?? null, model: input.model ?? null });
+}
+
+/**
+ * The plan one test would run, for the editor and for outside agents: route and why, inputs, duration, price
+ * (or unknown), dependent shots, fallback, whether it is a rehearsal and any current result to reuse.
+ * Queues nothing and charges nothing.
+ */
+export async function previewFilmShotTest(workId, input) {
+  const ctx = await buildPlan(workId, input);
+  const reusable = input.rerun ? null : currentShotTestResult(ctx.tests, input.shotId, ctx.basis);
+  const preview = reusable ? null : await renderPreview(workId, input, ctx);
+  const sent = preview?.shots?.[0] ?? null;
+  const blockers = reusable ? [] : (preview?.skipped ?? []).filter((item) => item.shotId === input.shotId).map((item) => item.reason);
+  return {
+    draftId: ctx.script.active.id, shotId: input.shotId, spec: ctx.spec, route: ctx.route, routeWhy: ctx.planned.why,
+    evidenceFor: shotTestEvidenceFor({ model: input.model ?? null, productionModel: input.productionModel ?? null }),
+    seconds: ctx.seconds, lane: input.lane ?? null, model: preview?.model ?? ctx.request.model, count: sent ? 1 : 0,
+    estimateUsd: preview ? preview.estimateUsd : 0, unpriced: preview?.unpriced ?? 0, shot: sent, blockers,
+    dependents: ctx.dependents, fallback: FALLBACK[ctx.route], basis: ctx.basis,
+    reusable: reusable && { testId: reusable.id, outcome: reusable.outcome, recordedAt: reusable.recordedAt },
+  };
+}
+
+/** Queue exactly the one test. A current result is reused unless `rerun`; a test already rendering is not queued twice. */
+export async function submitFilmShotTest(workId, input) {
+  const ctx = await buildPlan(workId, input);
+  if (!input.rerun && currentShotTestResult(ctx.tests, input.shotId, ctx.basis)) {
+    throw fail('This shot already has a current result. Reuse it, or rerun the test to replace it.', 409, 'FILM_SHOT_TEST_CURRENT');
+  }
+  const kind = ctx.route === 'clip' ? 'video' : 'image';
+  if ((await inFlightFilmShots(workId, kind)).has(input.shotId)) throw fail('A render for this shot is already queued or running.', 409, 'FILM_SHOT_TEST_RENDERING');
+  const base = { draftVersionId: input.draftVersionId, expectedContentHash: input.expectedContentHash };
+  let queued;
+  if (ctx.route === 'clip') {
+    if (!input.lane) throw fail('Choose a video renderer for the clip test.', 400, 'FILM_CLIPS_LANE');
+    const { queueFilmClips } = await import('../filmClips.js');
+    queued = await queueFilmClips(workId, { ...base, lane: input.lane, model: input.model ?? null, onlyApproved: false,
+      fromShot: input.shotId, toShot: input.shotId, acceptUnpriced: input.acceptUnpriced });
+  } else {
+    const { queueFilmStills } = await import('../filmStills.js');
+    queued = await queueFilmStills(workId, { ...base, shotIds: [input.shotId], mode: input.mode ?? null, model: input.model ?? null });
+  }
+  const test = {
+    id: `fst-${randomUUID()}`, shotId: input.shotId, draftId: queued.draftId, spec: ctx.spec, route: ctx.route,
+    lane: queued.lane ?? queued.mode ?? null, model: queued.model ?? null, productionModel: input.productionModel ?? null,
+    evidenceFor: shotTestEvidenceFor({ model: queued.model ?? null, productionModel: input.productionModel ?? null }),
+    seconds: ctx.seconds, basis: ctx.basis, request: ctx.request, jobs: queued.jobs, status: 'queued', outcome: null, createdAt: new Date().toISOString(),
+  };
+  await mutateTests(workId, (tests) => ({
+    tests: [...tests.map((item) => (item.shotId === test.shotId && item.status === 'queued' ? { ...item, status: 'superseded' } : item)), test], result: test,
+  }));
+  console.log(`🧪 Film shot test ${workId}: ${test.shotId} route=${test.route}`);
+  return test;
+}
+
+/**
+ * File what the director saw on the test's media. The outcome is computed from the observations and coverage:
+ * a completed job alone, an unseen requirement or a final pose never passes. A provider refusal is its own outcome.
+ */
+export async function recordFilmShotTest(workId, testId, input) {
+  const tests = await readTests(workId);
+  const test = tests.find((item) => item.id === testId);
+  if (!test) throw fail('That shot test is not on this machine.', 404, 'FILM_SHOT_TEST_NOT_FOUND');
+  const known = new Set(test.spec.requirements.map((req) => req.id));
+  const stray = input.observations.find((obs) => !known.has(obs.requirementId));
+  if (stray) throw fail(`${stray.requirementId} is not one of this test's requirements.`);
+  if (!input.refused && !input.media) throw fail('Name the take you watched so the result links to the actual media.', 422, 'FILM_SHOT_TEST_MEDIA');
+  if (input.media) {
+    const [{ getWorkWithBody }, { filmScript }] = await Promise.all([import('../local.js'), import('../../../lib/film/filmScript.js')]);
+    const shot = filmScript((await getWorkWithBody(workId)).body).scenes.find((item) => item.sceneId === test.shotId);
+    if (!shot?.takes.some((take) => take.filename === input.media)) throw fail(`${input.media} is not a take of shot ${test.shotId}.`, 409, 'FILM_SHOT_TEST_MEDIA');
+  }
+  const evaluated = evaluateShotTest({ requirements: test.spec.requirements, observations: input.observations, coverage: input.coverage, refused: input.refused });
+  return mutateTests(workId, (current) => {
+    const held = current.find((item) => item.id === testId);
+    if (!held) throw fail('That shot test is not on this machine.', 404, 'FILM_SHOT_TEST_NOT_FOUND');
+    const recorded = { ...held, status: 'recorded', outcome: evaluated.outcome, findings: evaluated.findings, remedy: evaluated.remedy,
+      coverage: input.coverage, media: input.media ?? null, observations: input.observations, recordedAt: new Date().toISOString() };
+    return { tests: current.map((item) => (item.id === testId ? recorded : item)), result: recorded };
+  });
+}
+
+/** This work's tests, each marked current or stale against the saved script, with the shots a stale one affects. */
+export async function listFilmShotTests(workId, input) {
+  const [tests, script] = await Promise.all([readTests(workId), loadScript(workId, input)]);
+  const basisByShot = Object.fromEntries(tests.map((test) => [test.shotId, script.plan.scenes.find((s) => s.sceneId === test.shotId)])
+    .filter(([, shot]) => shot).map(([id, shot]) => {
+      const held = tests.findLast((test) => test.shotId === id);
+      return [id, shotTestBasis(shotBasisInputs(script, shot, held.request))];
+    }));
+  const stale = staleShotTests(tests, basisByShot);
+  return { draftId: script.active.id, tests: tests.map((test) => ({ ...test, current: !stale.some((item) => item.testId === test.id) })), stale };
+}
