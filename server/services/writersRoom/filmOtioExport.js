@@ -37,17 +37,22 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames }
       availableFrames: Math.max(Math.round((durations.get(segment.videoPath) ?? segment.outSec) * mediaFps), Math.ceil((sourceStart + frames) * mediaFps / fps)),
     };
   });
-  const audioTracks = resolved.audioTracks.map((track, index) => {
-    const sourceStart = Math.round(track.offsetSec * fps);
-    const frames = Math.max(1, Math.round(track.durationSec * fps));
+  const audioTracks = resolved.audioTracks.flatMap((track, index) => {
+    // resolveTimeline pulls an exhausted track's offset back inside the file; the saved offset says whether the cut starts past its end.
+    const sourceStart = Math.round((lanes.audio?.tracks?.[index]?.offsetSec ?? track.offsetSec) * fps);
+    const requested = Math.max(1, Math.round(track.durationSec * fps));
     const available = Math.round((audioDurations.get(track.assetPath) ?? 0) * fps);
-    return {
+    // A probed length is the truth: never claim media beyond it, and drop tracks the cut starts past.
+    const probed = available > 0;
+    if (probed && sourceStart >= available) return [];
+    const frames = probed ? Math.max(1, Math.min(requested, available - sourceStart)) : requested;
+    return [{
       name: audioNames[index] ?? `A${index + 1}`,
       clips: [{
         label: audioNames[index] ?? `Audio ${index + 1}`, target: stage(track.assetPath, 'audio'), sourceStart, frames,
-        availableFrames: Math.max(available, sourceStart + frames), startFrame: Math.round(track.startSec * fps),
+        availableFrames: probed ? available : sourceStart + frames, startFrame: Math.round(track.startSec * fps),
       }],
-    };
+    }];
   });
   const timeline = buildOtioTimeline({
     name: lanes.name, fps, segments: video, audioTracks,
