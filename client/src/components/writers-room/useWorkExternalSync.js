@@ -15,6 +15,7 @@ const META_FIELDS = ['title', 'status', 'kind', 'folderId', 'imageStyle', 'relea
 export default function useWorkExternalSync({ work, onChange, persistence }) {
   const [elsewhere, setElsewhere] = useState(false);
   const pending = useRef(false);
+  // One read at a time, whether the sync or a manual reload started it, so reads cannot land out of order.
   const inFlight = useRef(false);
   // Counts saves and draft transitions settling, which outrank any read that began before them.
   const writeGen = useRef(0);
@@ -86,21 +87,26 @@ export default function useWorkExternalSync({ work, onChange, persistence }) {
       toast('Wait for the save to finish, then reload.', { icon: '⚠️' });
       return;
     }
+    if (inFlight.current) return;
     const startOwner = editor.ownerKeyRef.current;
     const startGen = writeGen.current;
+    const startBody = editor.bodyRef.current;
+    inFlight.current = true;
     const fresh = await getWritersRoomWork(current.id, { silent: true }).catch((err) => {
       if (editor.mountedRef.current) toast.error(`Could not load the latest saved text: ${err.message}`);
       return null;
     });
+    inFlight.current = false;
     if (!editor.mountedRef.current || !fresh || fresh.id !== latest.current.work.id) return;
     // A save or draft switch that ran during the read makes it stale; the banner stays so the writer can retry.
-    if (writing() || writeGen.current !== startGen || editor.ownerKeyRef.current !== startOwner) {
+    if (writing() || writeGen.current !== startGen || editor.ownerKeyRef.current !== startOwner || editor.bodyRef.current !== startBody) {
       toast('The work changed while reloading. Try Reload latest again.', { icon: '⚠️' });
       return;
     }
     editor.rebase(fresh, fresh.activeDraftBody || '');
     setElsewhere(false);
-  }, []);
+    flush();
+  }, [flush]);
 
   const keepEditing = useCallback(() => setElsewhere(false), []);
   const markElsewhere = useCallback(() => setElsewhere(true), []);
