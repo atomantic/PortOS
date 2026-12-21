@@ -255,9 +255,16 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
     try {
       await isolateFixturePage(page, fixture.origin);
       const requests = [];
-      await page.route('**/api/music-video/test-project/scenes/layout/clips/*/refine', (route) => {
+      await page.route('**/api/music-video/test-project/scenes/layout/clips/*/refine{,/preview}', (route) => {
         const req = route.request();
         requests.push([req.method(), new URL(req.url()).pathname, req.postDataJSON()]);
+        if (req.url().endsWith('/refine/preview')) {
+          return route.fulfill({ json: {
+            source: { id: 'alternate', filename: 'alternate.mp4', revision: 'rev1', sentRange: { startSec: 0, endSec: 4 }, requestedRange: null, audio: 'The whole source file is uploaded.' },
+            backend: { id: 'gemini', label: 'Gemini Omni' }, attachments: [], outputAudio: 'The result is silent.',
+            effectivePrompt: 'Change the paint. Keep the angle.', cost: { estimateUsd: 0.1, priced: true, basis: 'Fake.' }, blockers: [],
+          } });
+        }
         return route.fulfill({ json: req.method() === 'GET' ? {
           source: { id: 'alternate', filename: 'alternate.mp4' },
           models: [{ id: 'gemini', label: 'Gemini Omni', enabled: true, limit: 5 }],
@@ -275,11 +282,14 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       await page.getByRole('button', { name: 'Bike', exact: true }).click();
       const prompt = 'Change the paint. Keep the angle.';
       await form.getByRole('textbox', { name: 'Edit prompt' }).fill(prompt);
+      await form.getByRole('button', { name: 'Preview request' }).click();
       await form.getByRole('button', { name: 'Queue refinement' }).click();
       await form.waitFor({ state: 'hidden' });
+      const body = { backend: 'gemini', intent: 'free', prompt, referenceImages: ['bike.png'] };
       expect(requests).toEqual([
         ['GET', '/api/music-video/test-project/scenes/layout/clips/alternate/refine', null],
-        ['POST', '/api/music-video/test-project/scenes/layout/clips/alternate/refine', { backend: 'gemini', prompt, referenceImages: ['bike.png'] }],
+        ['POST', '/api/music-video/test-project/scenes/layout/clips/alternate/refine/preview', body],
+        ['POST', '/api/music-video/test-project/scenes/layout/clips/alternate/refine', { ...body, expectedSourceRevision: 'rev1' }],
       ]);
     } finally { await page.close(); }
   });
