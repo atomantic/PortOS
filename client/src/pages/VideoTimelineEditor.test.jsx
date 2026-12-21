@@ -7,7 +7,7 @@ import { MockEventSource, lastEventSource } from '../test/mockEventSource';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
 
 const undoToastState = vi.hoisted(() => ({ onUndo: null }));
-vi.mock('../components/musicVideo/BoardUndoToast.jsx', () => ({
+vi.mock('../components/ui/BoardUndoToast.jsx', () => ({
   showBoardUndoToast: (_message, onUndo) => { undoToastState.onUndo = onUndo; },
 }));
 
