@@ -9,6 +9,7 @@ import { fenceBlock, fenceBlockReport } from '../../lib/promptFencing.js';
 import { promptAddition, shortenedAddition } from '../../lib/modelInput.js';
 import { PUBLISH_COPY_CHAPTERS_MAX, PUBLISH_COPY_LESSONS_MAX, PUBLISH_COPY_LYRICS_MAX, PUBLISH_COPY_NOTES_MAX } from '../../lib/musicVideo/publishCopyLimits.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
+import { MIN_CHAPTER_SEC, MIN_CHAPTERS, chaptersText } from '../../lib/primitives/chapterTimes.js';
 import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { ENDING_PART_LABELS, endingParts } from '../../lib/musicVideo/musicVideoEnding.js';
 
@@ -17,10 +18,7 @@ const finite = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 // Seconds of cold open before the song in the final; lyric and section times are on the song's own clock.
 const leadOffset = (leadSec) => Math.max(0, finite(leadSec) ?? 0);
 
-// YouTube only turns a description's timestamps into chapters when the first
-// is 0:00, there are at least three, and each runs at least 10 seconds.
-export const MIN_CHAPTER_SEC = 10;
-const MIN_CHAPTERS = 3;
+// YouTube's chapter rules (first at 0:00, three or more, 10 s each) live in the shared formatter.
 const MAX_LABEL = 45;
 const COLD_OPEN_LABEL = 'Cold open';
 
@@ -97,15 +95,6 @@ export function buildChapters(project, { leadSec = 0, songSec = null } = {}) {
   return chapters;
 }
 
-function formatChapterTime(sec) {
-  const s = Math.max(0, Math.floor(sec));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const r = String(s % 60).padStart(2, '0');
-  return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`;
-}
-
-export const chaptersText = (chapters) => chapters.map((c) => `${formatChapterTime(c.startSec)} ${c.label}`).join('\n');
 
 const srtTime = (sec) => {
   const ms = Math.max(0, Math.round(sec * 1000));

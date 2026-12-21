@@ -575,3 +575,21 @@ it('frames attested protected memories and reflection separately from legacy ref
   });
   expect(changed.reflection.block).toContain(UNTRUSTED_REFERENCE_NOTICE);
 });
+
+it('pins unsent output feedback across failed turns and only acknowledges included ratings', () => {
+  const feedback = (sequence) => event({
+    eventId: `output-${sequence}`, sequence, kind: 'mind.annotation.accepted', text: `Owner feedback ${sequence}`,
+    data: { outputFeedback: { kind: 'wake', rating: 'negative', target: 'wake' } },
+  });
+  const ordinary = event({ eventId: 'newer', sequence: 5, kind: 'mind.message.accepted', text: 'A newer unrelated message' });
+  const failed = event({ eventId: 'failed', sequence: 4, kind: 'mind.failed', turnId: 'failed-turn' });
+  const completed = event({ eventId: 'completed', sequence: 6, kind: 'mind.turn.completed', turnId: 'done-turn',
+    data: { outputFeedbackIds: ['output-1'] } });
+  const first = assemblePersistentMindContext({ events: [feedback(1), feedback(3), failed, ordinary], recentEventLimit: 1 });
+  expect(first.outputFeedbackIds).toEqual(['output-1', 'output-3']);
+  expect(first.text).toContain('Owner feedback 1');
+  expect(first.text).toContain('A newer unrelated message');
+  const next = assemblePersistentMindContext({ events: [feedback(1), feedback(3), failed, ordinary, completed], recentEventLimit: 1 });
+  expect(next.outputFeedbackIds).toEqual(['output-3']);
+  expect(next.text).not.toContain('Owner feedback 1');
+});

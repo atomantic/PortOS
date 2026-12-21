@@ -8,6 +8,9 @@ import { downloadBlob } from '../../lib/downloadBlob.js';
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
+import { copyToClipboard } from '../../lib/clipboard.js';
+import { filmChapterText } from '../../../../server/lib/primitives/filmChapterText.js';
+import { filmCutIsStale } from '../../lib/filmChecklist.js';
 import { formatDateShort, formatDurationSec } from '../../lib/formatters.js';
 
 const CUT_EVENTS = ['writers-room:film-cuts'];
@@ -81,6 +84,9 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
       if (mounted.current) setCut({ error: error.message || 'Could not export this timeline.' });
     }
   }
+  // The times come from the saved-or-edited script's plan, so a script with timing issues has none to copy.
+  const chapterCopy = plan.issues.length ? { text: '', reason: 'Fix the timing notes in the script first.' } : filmChapterText(plan.chapters);
+
   // One chapter at a time is being renamed ({ id, value }) or confirmed for removal (id).
   const [renaming, setRenaming] = useState(null);
   const [removing, setRemoving] = useState(null);
@@ -144,9 +150,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
               <p className="text-xs font-semibold">Cuts of this film</p>
               <ul className="max-h-40 space-y-1 overflow-y-auto">
                 {cuts.map(item => {
-                  const stale = item.draftId !== revision?.id || item.contentHash !== revision?.contentHash
-                    || (item.soundtrackRevision !== undefined && item.soundtrackRevision !== (revision?.soundtrack?.revision ?? null))
-                    || (item.finishingRevision !== undefined && item.finishingRevision !== (revision?.finishing?.revision ?? null));
+                  const stale = filmCutIsStale(item, revision);
                   return (
                     <li key={item.projectId} className="flex flex-wrap items-center justify-between gap-1 text-xs">
                       <span className="min-w-0 break-words">
@@ -164,6 +168,11 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
               </ul>
             </div>
           )}
+        </div>
+        <div className="space-y-1">
+          <button type="button" className="port-studio-btn" disabled={!chapterCopy.text} aria-describedby={chapterCopy.reason ? `${formId}-copy-reason` : undefined}
+            onClick={() => copyToClipboard(chapterCopy.text, 'Chapter times copied')}>Copy chapter times</button>
+          {chapterCopy.reason && <p id={`${formId}-copy-reason`} className="text-xs text-port-text-muted">{chapterCopy.reason}</p>}
         </div>
         {plan.chapters.length > 0 && (
           <ol className="max-h-52 space-y-2 overflow-y-auto">

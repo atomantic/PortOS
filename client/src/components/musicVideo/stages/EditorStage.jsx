@@ -19,7 +19,7 @@ import { scenePlayableClipId } from '../../../../../server/lib/musicVideo/musicV
 import { songScenes } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { MUSIC_VIDEO_SCROLL_ID } from '../MusicVideoLayout.jsx';
 import toast from '../../ui/Toast';
-import useBoardUndoShortcut from '../hooks/useBoardUndoShortcut.js';
+import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import {
   duplicateMusicVideoAudioLayer, restoreMusicVideoAudioLayerOriginal, splitMusicVideoAudioLayer, uploadMusicVideoAudioLayer,
 } from '../../../services/apiMusicVideo.js';

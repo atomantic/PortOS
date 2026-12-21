@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import toast from '../../ui/Toast';
-import { showBoardUndoToast } from '../BoardUndoToast.jsx';
+import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import {
   addMusicVideoScene,
   approveMusicVideoFinal,

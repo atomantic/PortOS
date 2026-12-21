@@ -19,10 +19,11 @@ vi.mock('../../hooks/useWritingLibrary', () => ({
 }));
 const resourceOptions = [];
 let openThreads = [];
+let featured = { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null };
 vi.mock('../../hooks/useSocketResource', () => ({
   useSocketResource: (_fetch, options) => (resourceOptions.push(options), options?.events?.includes('brain:threads:changed')
     ? { data: { threads: openThreads }, error: null, refetch: vi.fn() }
-    : { data: { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null }, error: null, refetch: vi.fn() }),
+    : { data: featured, error: null, refetch: vi.fn() }),
 }));
 vi.mock('../../lib/filmScript.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -49,6 +50,27 @@ function SearchProbe() {
 }
 const renderAt = (entry) => render(<MemoryRouter initialEntries={[entry]}><SearchProbe /><FilmLibrary /></MemoryRouter>);
 const lastQuery = () => libraryQueries.at(-1);
+
+describe('FilmLibrary chosen poster', () => {
+  it('leads the featured cover over the first shot, then falls back to the shot still when its file fails', () => {
+    featured = { ...featured, posterFile: 'hero.png' };
+    try {
+      render(<MemoryRouter><FilmLibrary /></MemoryRouter>);
+      const cover = document.querySelector('.film-cover');
+      expect(cover.getAttribute('src')).toBe('/data/image-covers/hero.webp');
+      fireEvent.error(cover);
+      fireEvent.error(cover);
+      expect(document.querySelector('.film-cover').getAttribute('src')).toBe('/data/image-covers/door.webp');
+    } finally { featured = { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null }; }
+  });
+
+  it('shows a row the cover the server resolved from the chosen poster', () => {
+    libraryItems = [{ ...harbor, posterFile: 'hero.png', film: { ...film, poster: 'hero.png' } }];
+    renderAt('/film?kind=all');
+    expect(screen.getByText('Harbor').closest('li').querySelector('img').getAttribute('src')).toBe('/data/image-thumbnails/hero.webp');
+    libraryItems = [harbor];
+  });
+});
 
 describe('FilmLibrary featured film', () => {
   it('re-reads when the film\'s own work changes and ignores other works', () => {
@@ -108,6 +130,14 @@ describe('FilmLibrary row summary', () => {
     expect(row).toHaveTextContent('12 shots · 8 with picture · 3 approved');
     expect(row.querySelector('img').getAttribute('src')).toBe('/data/image-thumbnails/door.webp');
     expect(row.querySelectorAll('[data-testid="film-row-coverage"] > span')).toHaveLength(4);
+  });
+
+  it('shows the matching script line under a row found by its script', () => {
+    libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay', scriptMatch: 'A beam from the lighthouse sweeps the water.' }];
+    renderAt('/film?kind=all&q=lighthouse');
+    expect(screen.getByText('Quay').closest('li')).toHaveTextContent('A beam from the lighthouse sweeps the water.');
+    expect(screen.getByText('Harbor').closest('li').querySelector('[data-testid="film-row-script-match"]')).toBeNull();
+    expect(screen.getByPlaceholderText('Search titles and scripts')).toBeInTheDocument();
   });
 
   it('shows the open thread next step on the row of the film it references', () => {

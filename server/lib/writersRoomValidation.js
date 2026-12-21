@@ -95,12 +95,17 @@ const writersRoomVoiceExemplarSchema = z.object({
 }).strict();
 const writersRoomVoiceExemplarsSchema = z.array(writersRoomVoiceExemplarSchema).max(3);
 
+/** A Film's chosen poster is a gallery still named like a `[[TAKE <file>]]` image: a plain filename, never a path. */
+export const isFilmPosterFile = (value) => typeof value === 'string' && value.length <= 255 && /^[\w-][\w.-]*\.(png|webp|jpe?g)$/i.test(value);
+
 export const writersRoomWorkUpdateSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   kind: writersRoomWorkKindSchema.optional(),
   status: writersRoomWorkStatusSchema.optional(),
   // Where a finished film was released; http(s) only because it renders as a link. '' clears it.
   releaseUrl: z.union([httpUrlSchema.max(500), z.literal('')]).optional(),
+  // The gallery still Film shows as its cover instead of the first shot's. '' clears it.
+  posterFile: z.union([z.string().refine(isFilmPosterFile, 'posterFile must be a gallery image filename'), z.literal('')]).optional(),
   folderId: wrIdNullable.optional(),
   imageStyle: writersRoomImageStyleSchema.optional(),
   // partialWithoutDefaults (not .partial()) so a single-knob PATCH doesn't inject
@@ -550,6 +555,8 @@ export const writersRoomWorkSummarySchema = z.object({
     byStatus: z.record(z.string(), z.number()),
   }).optional(),
   pipelineSeriesId: z.string().nullable(), pipelineIssueId: z.string().nullable(),
+  // Present on a library search row matched by its script rather than its title.
+  scriptMatch: z.string().optional(),
   createdAt: z.string(), updatedAt: z.string(),
 });
 export const writersRoomWorksResponseSchema = z.union([

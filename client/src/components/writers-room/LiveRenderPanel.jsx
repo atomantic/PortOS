@@ -10,6 +10,7 @@ import {
 } from '../../services/apiWritersRoom';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import useMounted from '../../hooks/useMounted';
+import { createOrphanTerminalBuffer } from '../../lib/orphanTerminalBuffer';
 import useMediaJobReconnectSettle from '../../hooks/useMediaJobReconnectSettle';
 import { WR_IMAGE_DEFAULTS, buildSceneRenderPayload } from '../../lib/wrImageDefaults';
 import { sceneAtCursor } from '../../lib/wrSceneCursor';
@@ -64,6 +65,8 @@ export default function LiveRenderPanel({
   // socket events whose generationId doesn't match jobId are ignored.
   const pendingJobRef = useRef(null);
   const [genStatus, setGenStatus] = useState('idle');
+  // A terminal event that beats the kickoff response (a render that fails at once) is kept until the id is known.
+  const [orphanTerminals] = useState(createOrphanTerminalBuffer);
 
   // Read the attach callback through a ref so the socket effect (and the
   // shared persist helper) stay identity-stable as the parent re-renders.
@@ -113,6 +116,7 @@ export default function LiveRenderPanel({
   useEffect(() => {
     const onCompleted = (data) => {
       const job = pendingJobRef.current;
+      if (!job) orphanTerminals.note(data.generationId, true);
       if (!job || data.generationId !== job.jobId) return;
       pendingJobRef.current = null;
       if (mountedRef.current) setGenStatus('idle');
@@ -123,6 +127,7 @@ export default function LiveRenderPanel({
     };
     const onFailed = (data) => {
       const job = pendingJobRef.current;
+      if (!job) orphanTerminals.note(data.generationId, true);
       if (!job || data.generationId !== job.jobId) return;
       pendingJobRef.current = null;
       if (mountedRef.current) setGenStatus('idle');
@@ -154,7 +159,7 @@ export default function LiveRenderPanel({
     // The job snapshot is read from pendingJobRef (set at kickoff); the attach
     // bridge is read through onAttachedRef. Re-bind when workId changes so the
     // scene-image gate matches the current work.
-  }, [mountedRef, workId]);
+  }, [mountedRef, workId, orphanTerminals]);
 
   // A terminal event emitted while the socket was down is never replayed, which
   // would leave the button on "Rendering…" until reload (#15167). On reconnect the
@@ -250,6 +255,11 @@ export default function LiveRenderPanel({
       persistAttach(job);
       return;
     }
+    if (orphanTerminals.take(jobId)) {
+      // The job already ended; its event arrived before this response.
+      setGenStatus('idle');
+      return;
+    }
     pendingJobRef.current = job;
     // Register into the shared render dock so the job shows alongside storyboard
     // renders.
@@ -258,7 +268,7 @@ export default function LiveRenderPanel({
     const sceneLabel = `${numLabel} ${scene.heading || ''}`.trim() || scene.heading || 'Scene';
     registerQueue?.({ jobId, sceneId: scene.id, sceneLabel: `Preview · ${sceneLabel}` });
     toast('Live preview rendering — see the render dock', { icon: '🎬' });
-  }, [reserving, genStatus, getCursorOffset, scenes, body, analysisId, workId, workTitle, imageCfg, ctx, registerQueue, persistAttach, mountedRef]);
+  }, [reserving, genStatus, getCursorOffset, scenes, body, analysisId, workId, workTitle, imageCfg, ctx, registerQueue, persistAttach, mountedRef, orphanTerminals]);
 
   if (!liveMode?.enabled) return null;
 

@@ -56,12 +56,16 @@ function FeaturedFilm({ work, resume, search }) {
     return still ? [{ ...still, id: item.sceneId }] : [];
   });
   const poster = posters.find(item => item.id === cover) || posters.find(item => item.id === resumeShot?.sceneId) || posters[0];
+  // The director's chosen poster leads until a strip tile is picked or its file fails to load; the shot link and strip stay on shot stills.
+  const chosen = data ? data.posterFile : work.posterFile;
+  const chosenSrc = !cover && chosen ? `/data/images/${encodeURIComponent(chosen)}` : null;
+  const coverSrc = chosenSrc && !failed.includes(chosenSrc) ? chosenSrc : poster?.src;
   const path = filmPath(work);
   const suffix = resumeShot ? '/' + encodeURIComponent(resumeShot.sceneId) : '';
   const script = path + '/script' + suffix;
   const version = data?.drafts?.find(item => item.id === data.activeDraftVersionId);
   return <section className="film-feature" aria-label="Featured film">
-    {poster && <MediaImage cover className="film-cover" key={poster.src} alt="" src={poster.src} onError={() => setFailed(prev => [...prev, poster.src])} />}
+    {coverSrc && <MediaImage cover className="film-cover" key={coverSrc} alt="" src={coverSrc} onError={() => setFailed(prev => [...prev, coverSrc])} />}
     <div className="film-feature-copy">
       <div className="film-eyebrow flex flex-wrap items-center gap-2"><Clapperboard size={16} />{resumeShot ? 'Continue working' : 'Recently updated'}
         {version && <span className="film-edition">{version.label}</span>}
@@ -111,6 +115,7 @@ function ProjectRow({ work, search, thread }) {
       <span className="min-w-0"><strong className="block break-words font-semibold">{work.title}</strong>
         <span className="text-xs text-port-text-muted">{KIND_LABELS[work.kind]} · {plural(work.wordCount, 'word')}
           {film && <> · <span className="tabular-nums">{formatDurationSec(film.runtimeSec)}</span></>}</span>
+        {work.scriptMatch && <span className="mt-0.5 block break-words text-xs italic text-port-text-muted" data-testid="film-row-script-match">{work.scriptMatch}</span>}
         {film && <span className="mt-1 block max-w-xs">
           <span className="flex h-1 gap-px overflow-hidden rounded bg-port-border" aria-hidden="true" data-testid="film-row-coverage">
             {FILM_COVERAGE_SEGMENTS.map(({ id }) => film.byStatus[id] > 0 && <span key={id} data-status={id} style={{ flex: film.byStatus[id] }}
@@ -156,7 +161,7 @@ export default function FilmLibrary() {
     <div className="flex flex-wrap items-center gap-2">
       <h2 className="mr-auto flex items-center gap-2 text-lg font-semibold">Projects {library.total != null && <span className="film-count">{formatCount(library.total)}</span>}</h2>
       <div className="min-w-40 flex-1 sm:w-64 sm:flex-none">
-        <SearchField label="Search projects" placeholder="Search titles" value={term} onChange={value => {
+        <SearchField label="Search projects" placeholder="Search titles and scripts" value={term} onChange={value => {
           if (value) changeTerm(value);
           else { cancel(); setTerm(''); updateParams({ q: null }, { replace: true }); }
         }} />

@@ -403,6 +403,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/sockets/fableLoomHosted.js',
       'client/src/routes/{FableLoomRoutes,PipelineRoutes,RoundsRoutes,UniverseRouteRedirect,UniversesRoutes}.jsx',
       'server/services/writersRoom/!(film*)',
+      'server/services/writersRoom/search/**',
       'client/src/pages/{Pipeline,Rounds,RoundEditor,RoundsGuide,WritersRoom,StoryBuilder,Storyboard,Universe,Deck,Mood,FableLoom,Game,Importer,Authors,Sharing,StartStory}*',
       'client/src/components/{pipeline,writers-room,storyBuilder,universe,universeBuilder,storyboards,decks,moodBoard,fableloom,games,sharing}/**',
       'client/src/components/importer/**',

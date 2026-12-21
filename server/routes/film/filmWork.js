@@ -52,6 +52,13 @@ router.get('/works/:id/film-cuts', asyncHandler(async (req, res) => {
   res.json(await listFilmCuts(req.params.id));
 }));
 
+// What the film's paid stills and clips cost (#24999): the Music Video spend summary, keyed by work.
+router.get('/works/:id/film/spend', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { readFilmSpend } = await import('../../services/musicVideo/render/renderSpend.js');
+  res.json(await readFilmSpend(req.params.id));
+}));
+
 // Film stills batch (#24606): stills in flight, a no-queue preview for the confirm panel, then the queue.
 router.get('/works/:id/film/stills', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);

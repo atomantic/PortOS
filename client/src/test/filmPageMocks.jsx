@@ -1,0 +1,141 @@
+/**
+ * Shared mock scaffold for the Film page suites (`pages/Film*.test.jsx`).
+ *
+ * **Importing this module registers the mocks.** `vi.mock` is hoisted only within the
+ * file that writes it, so these registrations run when this module is evaluated: each
+ * Film suite imports it before any mocked module (services, Toast) so its own bindings
+ * are the mocked ones.
+ */
+import { vi } from 'vitest';
+import { act, render } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
+import Film from '../pages/Film.jsx';
+
+// A stand-in for the server's push channel: tests emit the events the real socket would deliver.
+const socketListeners = vi.hoisted(() => new Map());
+vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: ({ kind, id }) => <div data-testid="thread-strip" data-kind={kind} data-id={id} /> }));
+vi.mock('../services/socket', () => ({
+  default: {
+    on: (event, handler) => socketListeners.set(event, [...(socketListeners.get(event) || []), handler]),
+    off: (event, handler) => socketListeners.set(event, (socketListeners.get(event) || []).filter((item) => item !== handler)),
+    emit: vi.fn(), connected: false,
+  },
+}));
+export const pushWorkChanged = (payload) => act(() => { (socketListeners.get('writers-room:work-changed') || []).forEach((handler) => handler({ workId: 'example', draftId: null, ...payload })); });
+
+vi.mock('../services/apiWritersRoom.js', () => ({
+  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), importFilmBundle: vi.fn(),
+  saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
+  getWorkCast: vi.fn(async () => ({
+    characters: [{ id: 'c-1', type: 'character', name: 'Captain', physicalDescription: 'A long white beard.' }], places: [],
+  })),
+  listWritersRoomAnalyses: vi.fn(), getWritersRoomAnalysis: vi.fn(),
+}));
+vi.mock('../services/apiFilm.js', () => ({
+  createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), listFilmCuts: vi.fn(async () => []), updateFilmCut: vi.fn(),
+  saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
+  saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(),
+  listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
+  cancelQueuedFilmStills: vi.fn(), retryFailedFilmStills: vi.fn(),
+  listFilmClips: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmClips: vi.fn(), queueFilmClips: vi.fn(),
+  cancelQueuedFilmClips: vi.fn(), retryFailedFilmClips: vi.fn(),
+}));
+vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
+vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));
+export const pushSocket = (event, payload) => act(() => { (socketListeners.get(event) || []).forEach((handler) => handler(payload)); });
+
+// The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
+vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({
+  default: ({ frame, orbit }) => (
+    <output data-testid="previz-frame" data-orbit={String(Boolean(orbit))}>
+      {`${frame.cut.sceneId}: ${frame.actors.filter((actor) => actor.visible).map((actor) => actor.name).join(', ') || 'nobody'} at ${frame.camera.position.map((n) => n.toFixed(2)).join(' ')}`}
+    </output>
+  ),
+}));
+
+// The Development library: an in-memory library per test, updated by the import call.
+const devLibrary = vi.hoisted(() => ({ current: null }));
+vi.mock('../services/apiFilmDevelopment.js', () => ({
+  getFilmDevelopment: vi.fn(async (workId) => devLibrary.current || { workId, devArtifacts: [], updatedAt: null }),
+  uploadFilmDevelopmentFile: vi.fn(),
+  updateFilmDevelopmentFile: vi.fn(), restoreFilmDevelopmentVersion: vi.fn(), addFilmDevelopmentNote: vi.fn(),
+  resolveFilmDevelopmentNote: vi.fn(), reviewFilmDevelopmentFile: vi.fn(), deleteFilmDevelopmentFile: vi.fn(),
+  filmDevelopmentFileUrl: (workId, artifactId, version = null) => `/api/writers-room/works/${workId}/development/${artifactId}/file${version ? `?version=${version}` : ''}`,
+}));
+
+vi.mock('../services/apiImageVideo.js', async importOriginal => ({
+  ...await importOriginal(),
+  uploadGalleryVideo: vi.fn(), uploadGalleryImage: vi.fn(),
+  // Saved takes look up their delivery shortfall (#24706); none of these fixtures was delivered short.
+  getGalleryImages: vi.fn(async () => []), getVideoHistoryByIds: vi.fn(async () => []),
+}));
+
+vi.mock('../services/apiSystem.js', () => ({
+  getSettings: vi.fn(async () => ({ filmLookPresets: [] })),
+  updateSettings: vi.fn(async () => ({})),
+}));
+
+// Effect tiles paint with the render's canvas painter, which needs a real 2D canvas.
+vi.mock('../../../server/lib/musicVideo/musicVideoGlitchCanvas.js', () => ({
+  createMusicVideoGlitchPainter: () => () => {},
+}));
+vi.mock('../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
+
+vi.mock('../services/apiPipeline.js', async importOriginal => ({
+  ...await importOriginal(),
+  listPipelineTtsVoices: vi.fn(async () => ({ voices: [
+    { id: 'piper:alpha', engine: 'piper', voice: 'alpha', name: 'alpha' },
+    { id: 'piper:beta', engine: 'piper', voice: 'beta', name: 'beta' },
+  ] })),
+  previewPipelineTtsVoice: vi.fn(),
+}));
+
+vi.mock('../services/apiTracks.js', () => ({
+  uploadMusicLibraryFile: vi.fn(), listMusicLibrary: vi.fn(),
+  trackAudioUrl: (filename) => `/data/music/${filename}`,
+}));
+
+vi.mock('../services/apiCatalog.js', async importOriginal => ({
+  ...await importOriginal(),
+  listCatalogIngredientsForRef: vi.fn(async () => [{
+    role: 'cast', ingredient: { id: 'c-1', type: 'character', name: 'Captain', payload: { physicalDescription: 'A long white beard.' } },
+  }]),
+}));
+
+export const draft = { id: 'example', title: 'A Journey', activeDraftBody: `Title: A Journey
+
+EXT. HARBOUR - DAY
+
+[[SHOT pier 4s | Long lens.]]
+[[TAKE pier.png | Frame]]
+[[TAKE test.mp4 | Motion]]
+A boat drifts.
+
+ME (V.O.)
+My return.
+[[SOUND A gull.]]
+
+INT. CABIN - DAY
+
+[[SHOT cabin 6s | Close.]]
+A door opens.
+
+CAPTAIN
+Come in.` };
+
+export function Destination() {
+  const { state, pathname, search } = useLocation();
+  return <p>{pathname}{search} • {state.mediaPrompt}</p>;
+}
+
+export function open(path) {
+  render(<MemoryRouter initialEntries={[path]}><Routes>
+    <Route path="/film" element={<Film />} />
+    <Route path="/film/:workId" element={<Film />} />
+    <Route path="/film/:workId/script/:shotId?" element={<Film script />} />
+    <Route path="/film/:workId/shot/:shotId" element={<Film />} />
+    <Route path="/media/:kind" element={<Destination />} />
+  </Routes></MemoryRouter>);
+}
+
+export { socketListeners, devLibrary };

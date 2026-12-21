@@ -113,7 +113,10 @@ export const NOTIFICATION_ACTION_POLICY = Object.freeze({
     actionKind: 'media.research-ready',
     required: true,
     referenceFields: ['renderId'],
-    operations: [{ id: 'complete', label: 'Mark reviewed', available: true }],
+    operations: [
+      { id: 'rate', label: 'Rate draft', available: true, input: { type: 'rating', required: true, options: ['positive', 'negative'] } },
+      { id: 'complete', label: 'Mark reviewed without rating', available: true },
+    ],
   },
   [NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION]: {
     label: 'Music video needs attention',

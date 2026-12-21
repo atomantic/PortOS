@@ -5,7 +5,7 @@ import { listMusicLibrary } from '../services/apiTracks.js';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import { laneKey, timelinePatch, withKeys } from '../lib/videoTimelineModel';
-import { showBoardUndoToast } from '../components/musicVideo/BoardUndoToast.jsx';
+import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 
 const EMPTY_LANES = { segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] } };
 // Default lengths for a newly-added still/overlay/bed. The bed length is a

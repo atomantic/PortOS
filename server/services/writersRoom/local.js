@@ -13,6 +13,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { writersRoomWorksQuerySchema } from '../../lib/pipeline/pipelineValidation.js';
 import { randomUUID } from 'crypto';
 import { mkdir } from 'fs/promises';
@@ -21,16 +22,18 @@ import { atomicWrite, ensureDir, rmGuarded } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { afterTransactionCommit } from '../../lib/db.js';
 import { isSafeHref } from '../../lib/isSafeHref.js';
+import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
 import { sanitizeVoiceExemplars } from '../../lib/styleGuide.js';
 import { emitRecordUpdated, emitRecordDeleted, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
-import { nowIso, badRequest, notFound, wrWorkDir, wrDraftPath, queueWorkWrite } from './_shared.js';
+import { applyFilmPosters, nowIso, badRequest, notFound, wrWorkDir, wrDraftPath, queueWorkWrite } from './_shared.js';
 import { writersRoomStore } from './store.js';
 import { WRITERS_ROOM_WORK_KIND } from './syncLogic.js';
 import { publishFilmWorkFiles } from './filmBundleWorkFiles.js';
 import { contentHash } from './textIndex.js';
 import { buildDraftMeta } from './drafts.js';
 import { getWork, saveManifest, announceWorkChanged } from './workManifest.js';
+import { readScriptText, matchingScriptLine } from './search/scriptText.js';
 
 // Extracted concerns are re-exported so existing importers keep working.
 export { countWords, contentHash, buildSegmentIndex, segmentEvidenceRefs, renderWorkCharacterEvolutions, renderWorkVoiceGuide } from './textIndex.js';
@@ -94,7 +97,7 @@ export async function repointWorkMediaCollections(fromIds, toId) {
 }
 
 export async function listWorks() {
-  return (await store().listWorkSummaries())
+  return (await applyFilmPosters(await store().listWorkSummaries()))
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 }
 
@@ -103,6 +106,34 @@ export async function listWorks() {
 const workSnapshots = new Map();
 const SNAPSHOT_TTL = 5 * 60 * 1000;
 const MAX_SNAPSHOTS = 32;
+// Shorter queries match titles only: a two-letter query would match nearly every script.
+const SCRIPT_SEARCH_MIN_CHARS = 3;
+
+const titleMatches = (work, lower) => work.title.toLowerCase().includes(lower);
+
+// Titles first, then works whose active draft body contains the query. `filters.q` is the
+// title-only match both backends already implement.
+async function listOrderedWorkIdsWithScripts(filters) {
+  const titleIds = await store().listOrderedWorkIds(filters);
+  if (!filters.q || filters.q.length < SCRIPT_SEARCH_MIN_CHARS) return titleIds;
+  const lower = filters.q.toLowerCase();
+  const titled = new Set(titleIds);
+  const others = (await store().listOrderedWorkIds({ ...filters, q: undefined })).filter(id => !titled.has(id));
+  const works = await store().listWorkSummaries(others);
+  const texts = await mapWithConcurrency(works, 4, work => readScriptText(work).catch(() => ''));
+  return [...titleIds, ...works.filter((_, i) => texts[i].toLowerCase().includes(lower)).map(work => work.id)];
+}
+
+// A row found by its script (not its title) carries the line that matched.
+async function withScriptMatches(items, q) {
+  if (!q || q.length < SCRIPT_SEARCH_MIN_CHARS) return items;
+  const lower = q.toLowerCase();
+  return mapWithConcurrency(items, 4, async (work) => {
+    if (titleMatches(work, lower)) return work;
+    const scriptMatch = matchingScriptLine(await readScriptText(work).catch(() => ''), lower);
+    return scriptMatch ? { ...work, scriptMatch } : work;
+  });
+}
 
 export async function listWorksPage(query = {}) {
   const { limit, offset, cursor, ...filters } = writersRoomWorksQuerySchema.parse(query);
@@ -121,12 +152,12 @@ export async function listWorksPage(query = {}) {
       throw new ServerError('Invalid library cursor', { status: 400, code: 'INVALID_CURSOR' });
     }
   } else {
-    snapshot = { id: randomUUID(), ids: await store().listOrderedWorkIds(filters), expires: now + SNAPSHOT_TTL };
+    snapshot = { id: randomUUID(), q: filters.q, ids: await listOrderedWorkIdsWithScripts(filters), expires: now + SNAPSHOT_TTL };
     while (workSnapshots.size >= MAX_SNAPSHOTS) workSnapshots.delete(workSnapshots.keys().next().value);
     workSnapshots.set(snapshot.id, snapshot);
   }
   const ids = snapshot.ids.slice(position, position + limit);
-  const items = await store().listWorkSummaries(ids);
+  const items = await withScriptMatches(await applyFilmPosters(await store().listWorkSummaries(ids)), snapshot.q);
   const next = position + ids.length;
   return { items, total: snapshot.ids.length, limit, offset: position,
     nextCursor: next < snapshot.ids.length ? `${snapshot.id}.${next}` : null };
@@ -193,7 +224,7 @@ export async function createWork({ folderId = null, title, kind = 'short-story' 
 }
 
 /** Persist a validated Film import under fresh IDs; callers hold the backup publication lease. */
-export function createImportedFilmWork({ id, title, kind, status, releaseUrl, style, drafts, activeDraftVersionId, bibles, provenance, mediaCollectionId, client, timestamp }) {
+export function createImportedFilmWork({ id, title, kind, status, releaseUrl, posterFile, style, drafts, activeDraftVersionId, bibles, provenance, mediaCollectionId, client, timestamp }) {
   return queueWorkWrite(id, async () => withBackupAssetPublication(async () => {
     const directory = wrWorkDir(id);
     if (client) {
@@ -201,7 +232,7 @@ export function createImportedFilmWork({ id, title, kind, status, releaseUrl, st
       if (rowCount) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     } else if (await store().readWork(id, { includeDeleted: true })) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     const now = timestamp ?? nowIso();
-    const manifest = { id, folderId: null, title, kind, status, ...(releaseUrl ? { releaseUrl } : {}), ...style, activeDraftVersionId, ...(mediaCollectionId ? { mediaCollectionId } : {}),
+    const manifest = { id, folderId: null, title, kind, status, ...(releaseUrl ? { releaseUrl } : {}), ...(posterFile ? { posterFile } : {}), ...style, activeDraftVersionId, ...(mediaCollectionId ? { mediaCollectionId } : {}),
       drafts: drafts.map(({ body, ...meta }) => buildDraftMeta(body, meta, kind)), createdAt: now, updatedAt: now, filmBundle: provenance };
     if (client) {
       await publishFilmWorkFiles({ id, drafts, bibles, timestamp: now });
@@ -269,7 +300,7 @@ export function resolveLiveMode(manifest) {
 export async function updateWork(id, patch) {
   return queueWorkWrite(id, async () => {
     const manifest = await getWork(id);
-    const allowed = ['title', 'folderId', 'kind', 'status', 'imageStyle', 'releaseUrl'];
+    const allowed = ['title', 'folderId', 'kind', 'status', 'imageStyle', 'releaseUrl', 'posterFile'];
     const next = { ...manifest, updatedAt: nowIso() };
     for (const key of allowed) {
       if (patch[key] === undefined) continue;
@@ -279,6 +310,12 @@ export async function updateWork(id, patch) {
         if (patch.releaseUrl === '') delete next.releaseUrl;
         else if (isSafeHref(patch.releaseUrl) && patch.releaseUrl.length <= 500) next.releaseUrl = patch.releaseUrl;
         else throw badRequest('releaseUrl must be an http(s) URL');
+        continue;
+      }
+      if (key === 'posterFile') {
+        if (patch.posterFile === '') delete next.posterFile;
+        else if (isFilmPosterFile(patch.posterFile)) next.posterFile = patch.posterFile;
+        else throw badRequest('posterFile must be a gallery image filename');
         continue;
       }
       next[key] = patch[key];

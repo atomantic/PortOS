@@ -8,6 +8,8 @@ import { findPaneForPanel, focusDockPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import { listFilmCuts } from '../../services/apiFilm.js';
 import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
 import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../icons';
@@ -58,6 +60,7 @@ const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available:
 // The Film page owns the still jobs (#24684) so its version controls can see them.
 const NO_STILL_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
 const NO_CLIP_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
+const CUT_EVENTS = ['writers-room:film-cuts'];
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
 
 function cueSheet(plan) {
@@ -84,8 +87,9 @@ function FilmCastPane({ workId, title, loaded, onLoad, onChange }) {
 
 // onChange applies a script edit the open shot editor follows (it folds any outside body change into its frozen excerpt);
 // onReplaceBody is for a rewrite it cannot follow and remounts the editor.
+// Both take the edit's undo label as a second argument; the script editor's typing passes none and is not undoable here.
 export default function FilmWorkspace({
-  workId, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '',
+  workId, posterFile = '', onSetPoster = null, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '',
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
@@ -179,6 +183,13 @@ export default function FilmWorkspace({
   const choices = shot ? shotChoices(shot, takes) : [];
   const take = choices[0] ?? null;
   const shortfalls = useFilmTakeShortfalls(choices);
+  // The checklist's short-clip item needs every clip's delivery record, not only the open shot's.
+  const clipTakes = useMemo(() => filmProject.scenes.flatMap((item) => item.takes.filter((t) => t.video)), [filmProject.scenes]);
+  const clipShortfalls = useFilmTakeShortfalls(clipTakes);
+  const { data: cuts } = useSocketResource(
+    ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
+    { events: CUT_EVENTS, resourceKey: workId, matchesEvent: (event) => event?.workId === workId },
+  );
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
@@ -204,7 +215,7 @@ export default function FilmWorkspace({
     setTakes((prev) => ({ ...prev, [shot.sceneId]: list }));
   };
   const choose = (item) => {
-    if (!item.file) onChange(chooseFilmTake(body, shot, item.src));
+    if (!item.file) onChange(chooseFilmTake(body, shot, item.src), 'Choose take');
     changeTakes([item, ...choices.filter(other => other !== item)]);
     setStage3d(false);
   };
@@ -216,7 +227,7 @@ export default function FilmWorkspace({
   const setDefaultTake = (saved) => {
     if (!shot || !saved.filename) return;
     const next = moveFilmTakeFirst(body, shot.sceneId, saved.filename);
-    if (next !== body) onChange(next);
+    if (next !== body) onChange(next, 'Use as default take');
   };
   // Upload a local audition into the gallery, then list it in the shot's TAKE notes under its original name.
   const keepTake = async (item) => {
@@ -237,7 +248,7 @@ export default function FilmWorkspace({
       toast.error(`${item.name} is in the gallery, but shot ${sceneId} changed. Add a TAKE note for ${saved.filename || 'it'} in Script.`);
       return;
     }
-    if (next !== bodyRef.current) onChange(next);
+    if (next !== bodyRef.current) onChange(next, 'Keep take');
     setTakes((prev) => ({ ...prev, [sceneId]: (prev[sceneId] || []).map((entry) => (
       entry === item ? { name: item.name, video: item.video, src: `/data/${item.video ? 'videos' : 'images'}/${saved.filename}` } : entry
     )) }));
@@ -251,12 +262,12 @@ export default function FilmWorkspace({
       toast.error(`Shot ${shot.sceneId} already lists ${filename}, or has no SHOT note to file it under.`);
       return;
     }
-    onChange(next);
+    onChange(next, 'Add storyboard take');
     toast.success('Take added to the script. Save script to keep it.');
   };
   const reviewTake = (saved, review) => {
     const next = setFilmTakeReview(body, saved, review);
-    if (next !== null && next !== body) onChange(next);
+    if (next !== null && next !== body) onChange(next, { approved: 'Approve take', rejected: 'Reject take' }[review] ?? 'Clear take review');
   };
   // Notes are script lines, so adding or finishing one is a normal unsaved script edit.
   const addNote = (text) => {
@@ -266,7 +277,7 @@ export default function FilmWorkspace({
       toast.error(`Could not add a note to shot ${shot.sceneId}. Add it in Script.`);
       return;
     }
-    onChange(next);
+    onChange(next, 'Add note');
   };
   const doneNote = (note) => {
     const next = removeFilmNote(bodyRef.current, note);
@@ -274,7 +285,7 @@ export default function FilmWorkspace({
       toast.error('The note changed. Select the shot again to finish it.');
       return;
     }
-    onChange(next);
+    onChange(next, 'Finish note');
   };
   const removeTake = (saved) => {
     const next = removeFilmTake(body, saved);
@@ -282,7 +293,7 @@ export default function FilmWorkspace({
       toast.error('The take note changed. Select the take again to remove it.');
       return;
     }
-    onChange(next);
+    onChange(next, 'Remove take');
     setTakes(prev => ({
       ...prev, [shot.sceneId]: (prev[shot.sceneId] ?? []).filter(item => item.src !== saved.src),
     }));
@@ -304,7 +315,7 @@ export default function FilmWorkspace({
       toast.error(`Shot ${sceneId} has no [[SHOT]] length note to change. Add one in Script.`);
       return;
     }
-    onReplaceBody(next);
+    onReplaceBody(next, 'Lengthen shot');
     soundtrack.clearOverrun(sceneId);
   };
 
@@ -315,7 +326,7 @@ export default function FilmWorkspace({
       toast.error('That cut needs explicit [[SHOT]] notes on both sides, with lengths from 0.1 to 3600 seconds. Add them in Script.');
       return;
     }
-    onReplaceBody(next);
+    onReplaceBody(next, 'Move cut');
   };
   // Ids a removed shot left behind (saved finishing, blocking, render jobs): a new shot reusing one would inherit them.
   const reservedShotIds = () => [
@@ -329,7 +340,7 @@ export default function FilmWorkspace({
       toast.error(`Shot ${sceneId} needs an explicit [[SHOT]] note to split, and each half at least 0.1 seconds. Add one in Script.`);
       return;
     }
-    onReplaceBody(split.body);
+    onReplaceBody(split.body, 'Split shot');
     // The picture is carried by the script; what belonged to the whole shot or its end moves with the split.
     if (finishing.available) finishing.splitShot(sceneId, split.newId, split.firstSec, { video: Boolean(split.take?.video) });
     if (previz.available && Object.hasOwn(previz.previz.shots, sceneId)) {
@@ -344,7 +355,7 @@ export default function FilmWorkspace({
       toast.error('Only explicit [[SHOT]] notes within the same scene can be reordered here. Add notes in Script, or move text across scenes there.');
       return;
     }
-    onReplaceBody(next);
+    onReplaceBody(next, 'Reorder shot');
   };
   // A new explicit 5s shot follows the open one, then opens in Script for editing.
   const addShot = (afterSceneId) => {
@@ -353,9 +364,10 @@ export default function FilmWorkspace({
       toast.error(`Could not add a shot after ${afterSceneId}. Check that the Script has one shot with that ID.`);
       return;
     }
-    onReplaceBody(added.body);
+    onReplaceBody(added.body, 'Add shot');
     editShot(added.sceneId);
   };
+  const openPanel = (id) => onDockLayoutChange((prev) => focusDockPanel(prev, id));
   const openEffects = () => onDockLayoutChange((prev) => focusDockPanel(prev, 'effects'));
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
@@ -434,6 +446,7 @@ export default function FilmWorkspace({
           onAdd={disabled ? null : addShot}
           onOpenEditor={reviewShot}
           rendering={stillJobs.rendering}
+          checklist={{ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: openPanel }}
           stills={{
             workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, waiting: stillJobs.waiting, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
@@ -596,6 +609,8 @@ export default function FilmWorkspace({
           onSettleFinishing={finishing.settleShot}
           changeTakes={changeTakes}
           onTryFiles={onTryFiles}
+          posterFile={posterFile}
+          onSetPoster={onSetPoster}
           onUseDefault={disabled ? null : setDefaultTake}
           onKeep={disabled || keeping ? null : keepTake}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
