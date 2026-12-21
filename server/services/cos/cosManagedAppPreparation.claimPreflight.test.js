@@ -201,6 +201,16 @@ describe('scheduled claim-work pre-selection and server provisioning', () => {
     expect(res.task.description).toContain('git worktree add --no-track');
   });
 
+  it('keeps ordinary issue screening for a selected GitHub Actions issue', async () => {
+    state.interval = { perpetual: true, taskMetadata: { issueAuthorFilter: 'collaborators' } };
+    state.preflight.issueAuthor = 'github-actions[bot]';
+    state.detection.candidates[0].author = 'app/github-actions';
+    const res = await prepareManagedAppImprovementTask('claim-work', APP, COS_STATE);
+    expect(res.task.metadata.claimTarget).toBe('42');
+    expect(res.task.metadata.claimServerCheckout).toBeUndefined();
+    expect(res.task.description).toContain('git worktree add --no-track');
+  });
+
   it('does not pre-pin a single target when swarm mode is enabled', async () => {
     state.interval = { perpetual: true, taskMetadata: { issueAuthorFilter: 'self', swarmCount: 3 } };
 

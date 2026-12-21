@@ -1,5 +1,6 @@
 /** Prepare one managed-app improvement task: resolve eligibility, claim routing, provider pins, prompt, pipeline and preflight handoff. */
 
+import { matchesGithubActionsIssueLogin } from '../../lib/cos/githubActionsIssueAuthor.js';
 import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 import { auditQualityInstructions } from '../../lib/auditQuality.js';
 import { isPrivateSecurityTask, PRIVATE_SECURITY_DELIVERY } from '../../lib/privateSecurityPolicy.js';
@@ -570,8 +571,9 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
       // Only stamp @me + in-progress eagerly on trusted/self-authored issues;
       // an unscreened third-party issue under `any` waits for the agent's
       // cognitive security check before claiming markers on the forge.
-      const trustedAuthor = authorFilter !== 'any'
-        || Boolean(preflight.issueAuthor && preflight.forgeContext?.me && preflight.issueAuthor === preflight.forgeContext.me.toLowerCase());
+      const actionsIssue = tracker === 'github' && [candidate.author, preflight.issueAuthor].some(matchesGithubActionsIssueLogin);
+      const trustedAuthor = !actionsIssue && (authorFilter !== 'any'
+        || Boolean(preflight.issueAuthor && preflight.forgeContext?.me && preflight.issueAuthor === preflight.forgeContext.me.toLowerCase()));
       return {
         target: targetRef,
         epic: preflight.epic === true,

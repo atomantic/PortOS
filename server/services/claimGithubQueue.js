@@ -2,12 +2,13 @@
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { runCliBounded } from '../lib/runCliBounded.js';
 import { claimIssueNumber, collectGithubPrIssueNumbers, githubClaimPrArgs, githubPrRowsFromPages, issueCreatedBeforeMs } from '../lib/issueClaimEvidence.js';
+import { GITHUB_ACTIONS_ISSUE_LOGIN, isPortosActionsClaimRepo } from '../lib/cos/githubActionsIssueAuthor.js';
 import { isActionableIssue } from './perpetualWork.js';
 
 const nonempty = value => typeof value === 'string' && value.length > 0;
 const login = value => nonempty(value) ? value.toLowerCase() : null;
 
-async function readAuthors(mode, read, readPages, repo, owner) {
+async function readAuthors(mode, read, readPages, repo, owner, target) {
   if (mode === 'any') return () => true;
   if (mode === 'owner') {
     if (owner?.type === 'Organization') return () => false;
@@ -22,7 +23,9 @@ async function readAuthors(mode, read, readPages, repo, owner) {
   const members = pages.flat().map(row => login(row?.login));
   if (members.includes(null)) return null;
   const authors = new Set([self, ...members]);
-  return issue => authors.has(login(issue.user?.login));
+  const includePortosActions = isPortosActionsClaimRepo(target.apiHost, target.fullName);
+  return issue => authors.has(login(issue.user?.login))
+    || (includePortosActions && issue.user?.type === 'Bot' && login(issue.user.login) === GITHUB_ACTIONS_ISSUE_LOGIN);
 }
 
 function validIssue(issue, mode) {
@@ -44,7 +47,7 @@ export async function readGithubClaimQueue({ target, run, source, metadata }) {
   const mode = metadata?.issueAuthorFilter;
   const repository = await read(repo);
   if (repository?.full_name?.toLowerCase() !== target.fullName.toLowerCase()) return null;
-  const authorMatches = await readAuthors(mode, read, readPages, repo, repository.owner);
+  const authorMatches = await readAuthors(mode, read, readPages, repo, repository.owner, target);
   if (!authorMatches) return null;
 
   // The picker uses an oldest-first search window. The final proof needs every
