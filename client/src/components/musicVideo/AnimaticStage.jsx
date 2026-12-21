@@ -14,7 +14,7 @@ import ExactDocumentFrame from './document/ExactDocumentFrame.jsx';
 import { DocumentFootageMove, DocumentTemplateFinish } from './document/DocumentTemplateLayers.jsx';
 import DocumentTemplateCanvas from './document/DocumentTemplateCanvas.jsx';
 import ImageEffectStill from './ImageEffectStill.jsx';
-import PreviewStill, { useShotStillUrl } from './PreviewStill.jsx';
+import PreviewStill, { useShotStillUrl } from './scene/PreviewStill.jsx';
 import { clipOffsetSec, clipReversed, clipSpeedRate, isSelfDrawnLayer, sceneVisualLayer, stillFrameTransform } from '../../lib/musicVideoLayers.js';
 import { sceneImageEffect, scenePhotoSequence } from '../../../../server/lib/musicVideo/musicVideoImageEffects.js';
 import { ANIMATIC_FPS, clipTimeAt, playedScene, releaseVideo, useSongFrames } from './animaticTiming.js';

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { shotImageUrl, shotPreviewImageUrl } from './scene/sceneImageTreatmentUrls.js';
+import { shotImageUrl, shotPreviewImageUrl } from './sceneImageTreatmentUrls.js';
 
 // Past this stage width the 1920px derivative would be upscaled, so the original draws instead.
 export const PREVIEW_COVER_MAX_WIDTH = 1920;

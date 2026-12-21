@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import useAnimaticPlayback from './useAnimaticPlayback.jsx';
 import { captureAnimaticFrame } from './animaticCapture.js';
 import AnimaticStage from './AnimaticStage.jsx';
-import { FullSizeStillsContext, useWiderThanCover } from './PreviewStill.jsx';
+import { FullSizeStillsContext, useWiderThanCover } from './scene/PreviewStill.jsx';
 import AnimaticTransportBar from './AnimaticTransportBar.jsx';
 
 /**
