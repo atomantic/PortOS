@@ -90,7 +90,7 @@ function FilmCastPane({ workId, title, loaded, onLoad, onChange }) {
 // onReplaceBody is for a rewrite it cannot follow and remounts the editor.
 // Both take the edit's undo label as a second argument; the script editor's typing passes none and is not undoable here.
 export default function FilmWorkspace({
-  workId, posterFile = '', onSetPoster = null, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '',
+  workId, posterFile = '', onSetPoster = null, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
@@ -672,6 +672,8 @@ export default function FilmWorkspace({
           posters={posters}
           playheadFrameSrc={playheadFrameSrc}
           finishing={finishing}
+          imageStyle={imageStyle}
+          onStyleChange={onStyleChange}
         />
       ) : null,
     },
