@@ -130,3 +130,52 @@ describe('LiveRenderPanel reconnect settle', () => {
     expect(screen.getByRole('button', { name: /Rendering…/ })).toBeDisabled();
   });
 });
+
+describe('SceneCard failed re-render keeps the earlier picture', () => {
+  const scene = { id: 's1', heading: 'Kitchen', visualPrompt: 'a kitchen at dawn' };
+  const initialImage = { filename: 'old.png', jobId: 'job-0', prompt: 'old prompt' };
+  const renderButton = () => screen.getByTitle("Queue an image render using this scene's visual prompt");
+
+  async function rerender(props = {}) {
+    render(<SceneCard scene={scene} workId="w1" analysisId="a1" workTitle="Example Work" initialImage={initialImage} {...props} />);
+    await act(async () => { fireEvent.click(renderButton()); });
+  }
+
+  it('shows the earlier picture and the error together when the re-render fails', async () => {
+    await rerender();
+    act(() => handlers.get('image-gen:failed')({ generationId: 'job-1', error: 'GPU out of memory' }));
+    expect(document.querySelector('img[src="/data/images/old.png"]')).not.toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('GPU out of memory');
+    expect(renderButton()).not.toBeDisabled();
+  });
+
+  it('retries the render from the Retry button on the failed card', async () => {
+    await rerender();
+    act(() => handlers.get('image-gen:failed')({ generationId: 'job-1', error: 'boom' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    expect(generateImage).toHaveBeenCalledTimes(2);
+  });
+
+  it('restores the earlier picture when the render request is refused', async () => {
+    generateImage.mockRejectedValueOnce(new Error('insufficient balance'));
+    await rerender();
+    expect(document.querySelector('img[src="/data/images/old.png"]')).not.toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('insufficient balance');
+  });
+
+  it('replaces the earlier picture with the new one when the re-render succeeds', async () => {
+    await rerender();
+    act(() => handlers.get('image-gen:completed')({ generationId: 'job-1', path: '/data/images/new.png' }));
+    expect(document.querySelector('img[src="/data/images/new.png"]')).not.toBeNull();
+    expect(document.querySelector('img[src="/data/images/old.png"]')).toBeNull();
+  });
+
+  it('shows only the error when the first render of a scene fails', async () => {
+    render(<SceneCard scene={scene} workId="w1" analysisId="a1" workTitle="Example Work" />);
+    await act(async () => { fireEvent.click(renderButton()); });
+    act(() => handlers.get('image-gen:failed')({ generationId: 'job-1', error: 'GPU out of memory' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('GPU out of memory');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(document.querySelector('img')).toBeNull();
+  });
+});
