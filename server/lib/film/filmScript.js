@@ -272,6 +272,40 @@ export function removeFilmTake(body, saved) {
   return body.slice(0, start) + (end === -1 ? '' : body.slice(end + 1));
 }
 
+// Locate the one `[[CHAPTER id | title]]` line for a named chapter. Null when the chapter is missing, duplicated or the script has issues.
+function chapterMarkerLine(body, chapterId) {
+  const plan = filmScript(body);
+  if (plan.issues.length) return null;
+  const matches = plan.chapters.filter(item => item.id === String(chapterId).toLowerCase());
+  if (matches.length !== 1) return null;
+  const start = matches[0].sourceStart;
+  const newline = body.indexOf('\n', start);
+  return { start, end: newline === -1 ? body.length : newline + 1, text: body.slice(start, newline === -1 ? body.length : newline) };
+}
+
+/** Retitle one chapter's marker line, keeping its id, indentation and line ending. Null for an unknown chapter or an empty or bracketed title. */
+export function renameFilmChapter(body, chapterId, title) {
+  const next = typeof title === 'string' ? title.trim() : '';
+  if (!next || next.length > 120 || /[[\]\r\n]/.test(next)) return null;
+  const line = chapterMarkerLine(body, chapterId);
+  if (!line) return null;
+  const trimmed = line.text.trim();
+  const marker = trimmed.match(chapterMarker);
+  if (!marker) return null;
+  const at = line.start + line.text.indexOf(trimmed);
+  return `${body.slice(0, at)}[[CHAPTER ${marker[1]} | ${next}]]${body.slice(at + trimmed.length)}`;
+}
+
+/** Remove only one chapter's marker line and the blank separator after it; its shots stay in place. Null for an unknown chapter. */
+export function removeFilmChapter(body, chapterId) {
+  const line = chapterMarkerLine(body, chapterId);
+  if (!line) return null;
+  let end = line.end;
+  const blank = /^[ \t]*\r?\n/.exec(body.slice(end));
+  if (blank) end += blank[0].length;
+  return body.slice(0, line.start) + body.slice(end);
+}
+
 const FILM_MIN_SHOT_SEC = 0.1;
 const FILM_MAX_SHOT_SEC = 3600;
 const roundMs = (value) => Math.round(value * 1000) / 1000;

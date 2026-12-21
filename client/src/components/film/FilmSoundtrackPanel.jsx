@@ -150,7 +150,7 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
       </div>
       {voiceStale && (
         <p role="status" className="text-[11px] text-port-warning">
-          Voice lines are out of date: a spoken line, a voice or a shot start changed since they were rendered.
+          Voice lines are out of date: a spoken line, a voice, or a spoken shot's timing changed since they were rendered.
         </p>
       )}
       {report?.error && (
