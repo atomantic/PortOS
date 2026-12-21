@@ -65869,6 +65869,1281 @@
       "tokensPerSecond": null,
       "quota": null,
       "notes": "Independent model-level evaluation. Harness and grading: https://artificialanalysis.ai/methodology/intelligence-benchmarking. Separate from Anthropic-run launch evaluations and from the v5.1 aggregate task cost."
+    },
+    {
+      "id": "aa-v5.1-anthropic-claude-opus-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "low",
+      "configuration": "Adaptive reasoning, low effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 59,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis public Release Comparison Tool, v5.1 composite score (displayed whole index points) for low effort with Default Fallback. Configuration and version confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": {
+        "value": 1.44,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis v5.1 weighted average USD per Intelligence Index task, calculated by the publisher from observed input, cache-hit, cache-write, reasoning and answer token usage and API rates; displayed to cents."
+        }
+      },
+      "inputPerMillion": {
+        "value": 4,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Anthropic Claude API standard list price in USD per million uncached input tokens for claude-opus-5-6."
+        }
+      },
+      "outputPerMillion": {
+        "value": 20,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Anthropic Claude API standard list price in USD per million output tokens for claude-opus-5-6."
+        }
+      },
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "API reference rates and publisher-calculated benchmark task cost for the Default Fallback configuration. Subscription allowance and runtime throughput are unknown. Cache read $0.20/MTok, 5-minute write $5/MTok and 1-hour write $8/MTok are separately priced; no separate reasoning rate is listed.",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "outputTokens": {
+        "value": 30900,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-opus-5-6",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis v5.1 weighted average output tokens per index task as displayed in the model FAQ (rounded to the published precision)."
+        }
+      },
+      "tokenBasis": "measured"
+    },
+    {
+      "id": "aa-aa-briefcase-v1.1-anthropic-claude-opus-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "low",
+      "configuration": "Adaptive reasoning, low effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 1616,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published Elo rating for AA-Briefcase v1.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, low effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "AA-Briefcase v1.1"
+    },
+    {
+      "id": "aa-automationbench-aa-v1.5-anthropic-claude-opus-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "low",
+      "configuration": "Adaptive reasoning, low effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 79.4,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for AutomationBench-AA v1.5 from the Artificial Analysis Release Comparison Tool; independent API evaluation, low effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "AutomationBench-AA v1.5"
+    },
+    {
+      "id": "aa-terminal-bench-v4.1-anthropic-claude-opus-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "low",
+      "configuration": "Adaptive reasoning, low effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 64.6,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for Terminal-Bench 4.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, low effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "Terminal-Bench 4.1"
+    },
+    {
+      "id": "aa-frontiercode-aa-v2.0-anthropic-claude-opus-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "low",
+      "configuration": "Adaptive reasoning, low effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 54.3,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for FrontierCode-AA 2.0 from the Artificial Analysis Release Comparison Tool; independent API evaluation, low effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "FrontierCode-AA 2.0"
+    },
+    {
+      "id": "aa-gdp-pdf-v1.1-anthropic-claude-opus-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "low",
+      "configuration": "Adaptive reasoning, low effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 42,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for GDP.pdf v1.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, low effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "GDP.pdf v1.1"
+    },
+    {
+      "id": "aa-hle-diamond-anthropic-claude-opus-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "low",
+      "configuration": "Adaptive reasoning, low effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 68.6,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for HLE-Diamond from the Artificial Analysis Release Comparison Tool; independent API evaluation, low effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "HLE-Diamond"
+    },
+    {
+      "id": "aa-frontierphysics-anthropic-claude-opus-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "low",
+      "configuration": "Adaptive reasoning, low effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 23.3,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for FrontierPhysics from the Artificial Analysis Release Comparison Tool; independent API evaluation, low effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "FrontierPhysics"
+    },
+    {
+      "id": "aa-terminal-bench-science-v0.1-anthropic-claude-opus-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "low",
+      "configuration": "Adaptive reasoning, low effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 65.7,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for Terminal-Bench-Science 0.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, low effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "Terminal-Bench-Science 0.1"
+    },
+    {
+      "id": "aa-v5.1-anthropic-claude-opus-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive reasoning, medium effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 59,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis public Release Comparison Tool, v5.1 composite score (displayed whole index points) for medium effort with Default Fallback. Configuration and version confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": {
+        "value": 1.62,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis v5.1 weighted average USD per Intelligence Index task, calculated by the publisher from observed input, cache-hit, cache-write, reasoning and answer token usage and API rates; displayed to cents."
+        }
+      },
+      "inputPerMillion": {
+        "value": 4,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Anthropic Claude API standard list price in USD per million uncached input tokens for claude-opus-5-6."
+        }
+      },
+      "outputPerMillion": {
+        "value": 20,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Anthropic Claude API standard list price in USD per million output tokens for claude-opus-5-6."
+        }
+      },
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "API reference rates and publisher-calculated benchmark task cost for the Default Fallback configuration. Subscription allowance and runtime throughput are unknown. Cache read $0.20/MTok, 5-minute write $5/MTok and 1-hour write $8/MTok are separately priced; no separate reasoning rate is listed.",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "outputTokens": {
+        "value": 34400,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-opus-5-6",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis v5.1 weighted average output tokens per index task as displayed in the model FAQ (rounded to the published precision)."
+        }
+      },
+      "tokenBasis": "measured"
+    },
+    {
+      "id": "aa-aa-briefcase-v1.1-anthropic-claude-opus-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive reasoning, medium effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 1647,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published Elo rating for AA-Briefcase v1.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, medium effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "AA-Briefcase v1.1"
+    },
+    {
+      "id": "aa-automationbench-aa-v1.5-anthropic-claude-opus-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive reasoning, medium effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 82.1,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for AutomationBench-AA v1.5 from the Artificial Analysis Release Comparison Tool; independent API evaluation, medium effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "AutomationBench-AA v1.5"
+    },
+    {
+      "id": "aa-terminal-bench-v4.1-anthropic-claude-opus-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive reasoning, medium effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 66.2,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for Terminal-Bench 4.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, medium effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "Terminal-Bench 4.1"
+    },
+    {
+      "id": "aa-frontiercode-aa-v2.0-anthropic-claude-opus-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive reasoning, medium effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 52.9,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for FrontierCode-AA 2.0 from the Artificial Analysis Release Comparison Tool; independent API evaluation, medium effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "FrontierCode-AA 2.0"
+    },
+    {
+      "id": "aa-gdp-pdf-v1.1-anthropic-claude-opus-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive reasoning, medium effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 41,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for GDP.pdf v1.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, medium effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "GDP.pdf v1.1"
+    },
+    {
+      "id": "aa-hle-diamond-anthropic-claude-opus-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive reasoning, medium effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 70.9,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for HLE-Diamond from the Artificial Analysis Release Comparison Tool; independent API evaluation, medium effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "HLE-Diamond"
+    },
+    {
+      "id": "aa-frontierphysics-anthropic-claude-opus-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive reasoning, medium effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 25,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for FrontierPhysics from the Artificial Analysis Release Comparison Tool; independent API evaluation, medium effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "FrontierPhysics"
+    },
+    {
+      "id": "aa-terminal-bench-science-v0.1-anthropic-claude-opus-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive reasoning, medium effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 62.4,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for Terminal-Bench-Science 0.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, medium effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "Terminal-Bench-Science 0.1"
+    },
+    {
+      "id": "aa-v5.1-anthropic-claude-opus-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "high",
+      "configuration": "Adaptive reasoning, high effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 61,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis public Release Comparison Tool, v5.1 composite score (displayed whole index points) for high effort with Default Fallback. Configuration and version confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": {
+        "value": 2.2,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis v5.1 weighted average USD per Intelligence Index task, calculated by the publisher from observed input, cache-hit, cache-write, reasoning and answer token usage and API rates; displayed to cents."
+        }
+      },
+      "inputPerMillion": {
+        "value": 4,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Anthropic Claude API standard list price in USD per million uncached input tokens for claude-opus-5-6."
+        }
+      },
+      "outputPerMillion": {
+        "value": 20,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Anthropic Claude API standard list price in USD per million output tokens for claude-opus-5-6."
+        }
+      },
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "API reference rates and publisher-calculated benchmark task cost for the Default Fallback configuration. Subscription allowance and runtime throughput are unknown. Cache read $0.20/MTok, 5-minute write $5/MTok and 1-hour write $8/MTok are separately priced; no separate reasoning rate is listed.",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "outputTokens": {
+        "value": 44800,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-opus-5-6",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis v5.1 weighted average output tokens per index task as displayed in the model FAQ (rounded to the published precision)."
+        }
+      },
+      "tokenBasis": "measured"
+    },
+    {
+      "id": "aa-aa-briefcase-v1.1-anthropic-claude-opus-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "high",
+      "configuration": "Adaptive reasoning, high effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 1678,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published Elo rating for AA-Briefcase v1.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, high effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "AA-Briefcase v1.1"
+    },
+    {
+      "id": "aa-automationbench-aa-v1.5-anthropic-claude-opus-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "high",
+      "configuration": "Adaptive reasoning, high effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 83.7,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for AutomationBench-AA v1.5 from the Artificial Analysis Release Comparison Tool; independent API evaluation, high effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "AutomationBench-AA v1.5"
+    },
+    {
+      "id": "aa-terminal-bench-v4.1-anthropic-claude-opus-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "high",
+      "configuration": "Adaptive reasoning, high effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 67.7,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for Terminal-Bench 4.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, high effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "Terminal-Bench 4.1"
+    },
+    {
+      "id": "aa-frontiercode-aa-v2.0-anthropic-claude-opus-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "high",
+      "configuration": "Adaptive reasoning, high effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 53.2,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for FrontierCode-AA 2.0 from the Artificial Analysis Release Comparison Tool; independent API evaluation, high effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "FrontierCode-AA 2.0"
+    },
+    {
+      "id": "aa-gdp-pdf-v1.1-anthropic-claude-opus-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "high",
+      "configuration": "Adaptive reasoning, high effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 42.2,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for GDP.pdf v1.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, high effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "GDP.pdf v1.1"
+    },
+    {
+      "id": "aa-hle-diamond-anthropic-claude-opus-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "high",
+      "configuration": "Adaptive reasoning, high effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 73.4,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for HLE-Diamond from the Artificial Analysis Release Comparison Tool; independent API evaluation, high effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "HLE-Diamond"
+    },
+    {
+      "id": "aa-frontierphysics-anthropic-claude-opus-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "high",
+      "configuration": "Adaptive reasoning, high effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 24.4,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for FrontierPhysics from the Artificial Analysis Release Comparison Tool; independent API evaluation, high effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "FrontierPhysics"
+    },
+    {
+      "id": "aa-terminal-bench-science-v0.1-anthropic-claude-opus-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "high",
+      "configuration": "Adaptive reasoning, high effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 71.9,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for Terminal-Bench-Science 0.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, high effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "Terminal-Bench-Science 0.1"
+    },
+    {
+      "id": "aa-v5.1-anthropic-claude-opus-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive reasoning, xhigh effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 62,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis public Release Comparison Tool, v5.1 composite score (displayed whole index points) for xhigh effort with Default Fallback. Configuration and version confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": {
+        "value": 3.48,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis v5.1 weighted average USD per Intelligence Index task, calculated by the publisher from observed input, cache-hit, cache-write, reasoning and answer token usage and API rates; displayed to cents."
+        }
+      },
+      "inputPerMillion": {
+        "value": 4,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Anthropic Claude API standard list price in USD per million uncached input tokens for claude-opus-5-6."
+        }
+      },
+      "outputPerMillion": {
+        "value": 20,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Anthropic Claude API standard list price in USD per million output tokens for claude-opus-5-6."
+        }
+      },
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "API reference rates and publisher-calculated benchmark task cost for the Default Fallback configuration. Subscription allowance and runtime throughput are unknown. Cache read $0.20/MTok, 5-minute write $5/MTok and 1-hour write $8/MTok are separately priced; no separate reasoning rate is listed.",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "outputTokens": {
+        "value": 68200,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-opus-5-6",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis v5.1 weighted average output tokens per index task as displayed in the model FAQ (rounded to the published precision)."
+        }
+      },
+      "tokenBasis": "measured"
+    },
+    {
+      "id": "aa-aa-briefcase-v1.1-anthropic-claude-opus-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive reasoning, xhigh effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 1702,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published Elo rating for AA-Briefcase v1.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, xhigh effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "AA-Briefcase v1.1"
+    },
+    {
+      "id": "aa-automationbench-aa-v1.5-anthropic-claude-opus-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive reasoning, xhigh effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 85.7,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for AutomationBench-AA v1.5 from the Artificial Analysis Release Comparison Tool; independent API evaluation, xhigh effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "AutomationBench-AA v1.5"
+    },
+    {
+      "id": "aa-terminal-bench-v4.1-anthropic-claude-opus-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive reasoning, xhigh effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 68.7,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for Terminal-Bench 4.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, xhigh effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "Terminal-Bench 4.1"
+    },
+    {
+      "id": "aa-frontiercode-aa-v2.0-anthropic-claude-opus-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive reasoning, xhigh effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 53.2,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for FrontierCode-AA 2.0 from the Artificial Analysis Release Comparison Tool; independent API evaluation, xhigh effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "FrontierCode-AA 2.0"
+    },
+    {
+      "id": "aa-gdp-pdf-v1.1-anthropic-claude-opus-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive reasoning, xhigh effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 41.8,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for GDP.pdf v1.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, xhigh effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "GDP.pdf v1.1"
+    },
+    {
+      "id": "aa-hle-diamond-anthropic-claude-opus-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive reasoning, xhigh effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 74.8,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for HLE-Diamond from the Artificial Analysis Release Comparison Tool; independent API evaluation, xhigh effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "HLE-Diamond"
+    },
+    {
+      "id": "aa-frontierphysics-anthropic-claude-opus-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive reasoning, xhigh effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 25.3,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for FrontierPhysics from the Artificial Analysis Release Comparison Tool; independent API evaluation, xhigh effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "FrontierPhysics"
+    },
+    {
+      "id": "aa-terminal-bench-science-v0.1-anthropic-claude-opus-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive reasoning, xhigh effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 72.9,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for Terminal-Bench-Science 0.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, xhigh effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "Terminal-Bench-Science 0.1"
+    },
+    {
+      "id": "aa-v5.1-anthropic-claude-opus-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "max",
+      "configuration": "Adaptive reasoning, max effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 65,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis public Release Comparison Tool, v5.1 composite score (displayed whole index points) for max effort with Default Fallback. Configuration and version confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": {
+        "value": 11.56,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis v5.1 weighted average USD per Intelligence Index task, calculated by the publisher from observed input, cache-hit, cache-write, reasoning and answer token usage and API rates; displayed to cents."
+        }
+      },
+      "inputPerMillion": {
+        "value": 4,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Anthropic Claude API standard list price in USD per million uncached input tokens for claude-opus-5-6."
+        }
+      },
+      "outputPerMillion": {
+        "value": 20,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Anthropic Claude API standard list price in USD per million output tokens for claude-opus-5-6."
+        }
+      },
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "API reference rates and publisher-calculated benchmark task cost for the Default Fallback configuration. Subscription allowance and runtime throughput are unknown. Cache read $0.20/MTok, 5-minute write $5/MTok and 1-hour write $8/MTok are separately priced; no separate reasoning rate is listed.",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "outputTokens": {
+        "value": 199000,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-opus-5-6",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Artificial Analysis v5.1 weighted average output tokens per index task as displayed in the model FAQ (rounded to the published precision)."
+        }
+      },
+      "tokenBasis": "measured"
+    },
+    {
+      "id": "aa-aa-briefcase-v1.1-anthropic-claude-opus-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "max",
+      "configuration": "Adaptive reasoning, max effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 1758,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published Elo rating for AA-Briefcase v1.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, max effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "AA-Briefcase v1.1"
+    },
+    {
+      "id": "aa-automationbench-aa-v1.5-anthropic-claude-opus-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "max",
+      "configuration": "Adaptive reasoning, max effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 91.8,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for AutomationBench-AA v1.5 from the Artificial Analysis Release Comparison Tool; independent API evaluation, max effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "AutomationBench-AA v1.5"
+    },
+    {
+      "id": "aa-terminal-bench-v4.1-anthropic-claude-opus-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "max",
+      "configuration": "Adaptive reasoning, max effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 73.2,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for Terminal-Bench 4.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, max effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "Terminal-Bench 4.1"
+    },
+    {
+      "id": "aa-frontiercode-aa-v2.0-anthropic-claude-opus-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "max",
+      "configuration": "Adaptive reasoning, max effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 50.9,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for FrontierCode-AA 2.0 from the Artificial Analysis Release Comparison Tool; independent API evaluation, max effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "FrontierCode-AA 2.0"
+    },
+    {
+      "id": "aa-gdp-pdf-v1.1-anthropic-claude-opus-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "max",
+      "configuration": "Adaptive reasoning, max effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 42,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for GDP.pdf v1.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, max effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "GDP.pdf v1.1"
+    },
+    {
+      "id": "aa-hle-diamond-anthropic-claude-opus-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "max",
+      "configuration": "Adaptive reasoning, max effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 75.9,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for HLE-Diamond from the Artificial Analysis Release Comparison Tool; independent API evaluation, max effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "HLE-Diamond"
+    },
+    {
+      "id": "aa-frontierphysics-anthropic-claude-opus-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "max",
+      "configuration": "Adaptive reasoning, max effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 34.4,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for FrontierPhysics from the Artificial Analysis Release Comparison Tool; independent API evaluation, max effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "FrontierPhysics"
+    },
+    {
+      "id": "aa-terminal-bench-science-v0.1-anthropic-claude-opus-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-opus-5-6",
+      "effort": "max",
+      "configuration": "Adaptive reasoning, max effort, Default Fallback; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 77.6,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/comparisons",
+          "retrievedAt": "2026-12-21T23:03:15.659Z",
+          "methodology": "Published percentage score for Terminal-Bench-Science 0.1 from the Artificial Analysis Release Comparison Tool; independent API evaluation, max effort and Default Fallback. Model configuration confirmed at https://artificialanalysis.ai/models/claude-opus-5-6."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
+      "benchmark": "Terminal-Bench-Science 0.1"
     }
   ]
 }
