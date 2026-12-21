@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 // re-cued (an audible skip) for ordinary clock jitter.
 const CUE_TOLERANCE_SEC = 0.05;
 const DRIFT_TOLERANCE_SEC = 0.25;
+const PRELOAD_AHEAD_SEC = 1.5;
 const SONG_EVENTS = ['play', 'playing', 'pause', 'seeked', 'ended', 'ratechange', 'timeupdate'];
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -38,15 +39,15 @@ export function fadeEnvelope(rel, durationSec, fadeInSec = 0, fadeOutSec = 0) {
 export default function useAudioLayerPlayback(rootRef, entries, enabled) {
   const players = useRef(new Map());
   const audioContext = useRef(null);
-  const cueTimers = useRef([]);
+  const cueTimer = useRef(null);
   const frame = useRef(0);
   // The song's own volume before a dip, restored once no sound dips it.
   const songVolume = useRef(null);
   const syncRef = useRef(() => {});
 
   syncRef.current = (tolerance = CUE_TOLERANCE_SEC) => {
-    for (const id of cueTimers.current) clearTimeout(id);
-    cueTimers.current = [];
+    clearTimeout(cueTimer.current);
+    let nextCue = Infinity;
     const clock = rootRef.current?.querySelector('[data-song-clock]');
     const playing = !!clock && !clock.paused && !clock.ended;
     const t = clock ? clock.currentTime + (Number(clock.dataset.songClock) || 0) : 0;
@@ -61,14 +62,17 @@ export default function useAudioLayerPlayback(rootRef, entries, enabled) {
       const ends = Math.min(entry.durationSec || Infinity, fileSec != null && !entry.sourceAt ? fileSec : Infinity);
       if (playing && rel < 0) {
         if (!audio.paused) audio.pause();
-        // Cue it to start on time; the song's own events re-schedule this on any change.
-        cueTimers.current.push(setTimeout(() => syncRef.current(), (-rel / rate) * 1000));
+        // Give the browser time to fetch the opening syllable without loading every track on entry.
+        const untilStart = -rel / rate;
+        if (untilStart <= PRELOAD_AHEAD_SEC && audio.preload === 'none') audio.preload = 'auto';
+        nextCue = Math.min(nextCue, untilStart);
         continue;
       }
       if (!playing || rel >= ends || !(source >= 0) || (fileSec != null && source >= fileSec)) {
         if (!audio.paused) audio.pause();
         continue;
       }
+      nextCue = Math.min(nextCue, (ends - rel) / rate);
       const envelope = fadeEnvelope(rel, ends, entry.fadeInSec, entry.fadeOutSec);
       if (entry.musicLevel != null && entry.musicLevel < 1) duck *= 1 - (1 - entry.musicLevel) * envelope;
       if (envelope < 1 || (entry.musicLevel != null && entry.musicLevel < 1)) moving = true;
@@ -80,6 +84,11 @@ export default function useAudioLayerPlayback(rootRef, entries, enabled) {
         audio.play().catch(() => {});
       }
       applyLevel(player, envelope);
+    }
+    // A trim can fall between timeupdate events. Wake at the nearest boundary
+    // and leave already playing layers alone through ordinary clock jitter.
+    if (Number.isFinite(nextCue)) {
+      cueTimer.current = setTimeout(() => syncRef.current(DRIFT_TOLERANCE_SEC), Math.max(8, nextCue * 1000));
     }
     if (clock) dipSong(clock, duck, songVolume);
     cancelAnimationFrame(frame.current);
@@ -97,7 +106,7 @@ export default function useAudioLayerPlayback(rootRef, entries, enabled) {
       if (!player || player.src !== entry.src) {
         if (player) disposePlayer(player);
         const audio = new Audio(entry.src);
-        // Nothing downloads until the song first plays; play() on a 'none' element starts the fetch.
+        // A project can have hundreds of layers. Only warm up nearby cues while playing.
         audio.preload = 'none';
         player = { audio, src: entry.src, gain: null };
         map.set(entry.id, player);
@@ -123,7 +132,7 @@ export default function useAudioLayerPlayback(rootRef, entries, enabled) {
   }, [rootRef]);
 
   useEffect(() => () => {
-    for (const id of cueTimers.current) clearTimeout(id);
+    clearTimeout(cueTimer.current);
     cancelAnimationFrame(frame.current);
     for (const player of players.current.values()) disposePlayer(player);
     players.current.clear();

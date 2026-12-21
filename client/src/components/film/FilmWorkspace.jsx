@@ -711,35 +711,33 @@ export default function FilmWorkspace({
       icon: FilmIcon,
       padless: true,
       content: ready && !staleShot && shot ? (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <ShotTimeline
-            flush
-            soundtrack
-            project={{ ...filmProject, audioLayers: audio.layers }}
-            monitorRows={audio.monitorRows}
-            onAddAudioLayer={recordBlocked ? null : soundtrack.addLayer}
-            onEditAudioLayers={soundtrack.available && !disabled && !soundtrack.rendering ? audio.edit : null}
-            posters={posters}
-            playheadPicture={playheadFrameSrc}
-            sections={plan.sections}
-            sectionLabel="Scenes"
-            cueTracks={[...plan.tracks, ...cueRow, ...cameraCueRow]}
-            fitLabel="Fit the whole film"
-            activeSceneId={shot.sceneId}
-            songClock={playback.read}
-            onSeek={playback.preview}
-            onPreview={playback.preview}
-            onOpenShot={next => next.sceneId === currentShotId ? reviewShot(next) : select(next)}
-            shotName={shotName}
-            effectOptions={FILM_EFFECT_OPTIONS}
-            onEditShot={finishing.available ? finishing.patchShot : null}
-            onMoveCut={disabled ? null : moveCut}
-            onSplitShot={disabled ? null : splitShot}
-            onReorder={disabled ? null : reorderShot}
-            onOpenEffects={openEffects}
-            libraryEl={effectsVisible ? effectsEl : null}
-          />
-        </div>
+        <ShotTimeline
+          flush
+          soundtrack
+          project={{ ...filmProject, audioLayers: audio.layers }}
+          monitorRows={audio.monitorRows}
+          onAddAudioLayer={recordBlocked ? null : soundtrack.addLayer}
+          onEditAudioLayers={soundtrack.available && !disabled && !soundtrack.rendering ? audio.edit : null}
+          posters={posters}
+          playheadPicture={playheadFrameSrc}
+          sections={plan.sections}
+          sectionLabel="Scenes"
+          cueTracks={[...plan.tracks, ...cueRow, ...cameraCueRow]}
+          fitLabel="Fit the whole film"
+          activeSceneId={shot.sceneId}
+          songClock={playback.read}
+          onSeek={playback.preview}
+          onPreview={playback.preview}
+          onOpenShot={next => next.sceneId === currentShotId ? reviewShot(next) : select(next)}
+          shotName={shotName}
+          effectOptions={FILM_EFFECT_OPTIONS}
+          onEditShot={finishing.available ? finishing.patchShot : null}
+          onMoveCut={disabled ? null : moveCut}
+          onSplitShot={disabled ? null : splitShot}
+          onReorder={disabled ? null : reorderShot}
+          onOpenEffects={openEffects}
+          libraryEl={effectsVisible ? effectsEl : null}
+        />
       ) : (
         <div className="flex h-full items-center justify-center p-3 text-xs text-port-text-muted">
           Add timed shots in Script to populate the timeline.

@@ -252,6 +252,26 @@ describe('useAudioLayerPlayback', () => {
     expect(layer.paused).toBe(true);
   });
 
+  it('prepares the next line during playback, mixes the overlap and stops just the trimmed line at its out point', () => {
+    const songRef = { current: null };
+    const second = { ...voice, id: 'second', startSec: 5, filename: 'music-next.wav' };
+    render(<Dock songRef={songRef} layers={[{ ...voice, outSec: 1.2 }, second, { ...voice, id: 'later', startSec: 15 }]} />);
+    const [first, next, later] = made;
+    expect(next.preload).toBe('none');
+    const song = songRef.current;
+    songAt(song, 4.5, true);
+    expect(next.preload).toBe('auto');
+    expect(later.preload).toBe('none');
+    expect(next.play).not.toHaveBeenCalled();
+    Object.defineProperty(song, 'currentTime', { configurable: true, value: 5 });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect([first.paused, next.paused, song.volume]).toEqual([false, false, 1]);
+    Object.defineProperty(song, 'currentTime', { configurable: true, value: 5.21 });
+    act(() => { vi.advanceTimersByTime(210); });
+    expect([first.paused, next.paused, song.volume]).toEqual([true, false, 1]);
+    expect(next.play).toHaveBeenCalledTimes(1);
+  });
+
   it('plays a trimmed layer from its in point for its trimmed span', () => {
     const songRef = { current: null };
     render(<Dock songRef={songRef} layers={[{ ...voice, inSec: 0.5, outSec: 1.5 }]} />);

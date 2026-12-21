@@ -246,7 +246,7 @@ export default function EditorStage({ board }) {
         {board.previewDock}
       </div>
     ) },
-    { id: 'timeline', title: 'Timeline', icon: Film, padless: true, content: <div className="min-h-0 flex-1 overflow-auto">{timeline}</div> },
+    { id: 'timeline', title: 'Timeline', icon: Film, padless: true, content: timeline },
     ...(wideStage ? [{ id: 'effects', title: 'Effects', icon: Zap, padless: true, content:
       <section ref={setLibraryEl} aria-label="Effects" className="min-h-0 flex-1 overflow-y-auto" /> }] : []),
     { id: 'look', title: 'Film Look', icon: Aperture, badge: lookActive ? 'On' : null, content: lookOpen ? filmLookPanel : null },
