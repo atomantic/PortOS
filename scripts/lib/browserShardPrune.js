@@ -49,12 +49,13 @@ export function selectBrowserShards({ shards, remaining, retainOne }) {
 export function browserShardsRemaining({
   shards, shardCount, browserFiles, profile, memoDir, repoRoot, env = process.env,
   toolVersion = createToolVersionResolver({ env, verifyAudioPair: true }), plan = planTestMemo,
+  factsCache = null,
 }) {
   if (!memoDir || !hasMemoEntries(memoDir)) return null;
   if (!toolVersion('ffmpeg') || !toolVersion('chrome')) return null;
   const repoFiles = serverTestSelectors(browserTestProfileFiles(profile, browserFiles), env);
   if (repoFiles.length === 0) return null;
-  const factsCache = loadFactsCache(memoDir, 'server');
+  const facts = factsCache ?? loadFactsCache(memoDir, 'server');
   // One planner call over the union of every requested shard's slice: the planner's
   // git listing and cache loads then run once instead of once per shard.
   const slices = new Map(shards.map((index) => [index, browserShardSlice(repoFiles, { index, count: shardCount }, profile)]));
@@ -66,7 +67,7 @@ export function browserShardsRemaining({
     planBeforeServerSetup: true,
     caseFilter: browserTestProfileArgs(profile),
     acceptVerdictsFrom: browserProfileAcceptedVerdicts(profile),
-    factsCache,
+    factsCache: facts,
   });
   const runSet = new Set(run);
   const remaining = new Map();
