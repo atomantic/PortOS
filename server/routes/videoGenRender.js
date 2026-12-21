@@ -87,7 +87,17 @@ router.post('/', frameImageUpload, asyncHandler(async (req, res) => {
     await cleanupMultipartTemp(uploads);
     failValidation(parsed);
   }
-  const queued = await submitVideoGenJob(parsed.data, uploads, { grokOperatorRender: requestHasOperatorHostControl(req) });
+  // Saved-X study requests can narrow routing, never grant authority.
+  // An install default is not authorization to spend on a study.
+  const savedStudy = req.get('x-portos-saved-agent') === '1';
+  if (savedStudy && (parsed.data.mediaProviderPeerId || (parsed.data.backend && parsed.data.backend !== 'local'))) {
+    await cleanupMultipartTemp(uploads);
+    throw new ServerError('Saved X studies can only render locally. Choose a provider in Media Gen to start a separate render.', {
+      status: 403, code: 'X_SAVED_STUDY_LOCAL_ONLY',
+    });
+  }
+  const body = savedStudy ? { ...parsed.data, backend: 'local' } : parsed.data;
+  const queued = await submitVideoGenJob(body, uploads, { grokOperatorRender: requestHasOperatorHostControl(req) });
   try {
     const happenedAt = new Date().toISOString();
     await recordUserAction({
