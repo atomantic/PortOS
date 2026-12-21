@@ -1,6 +1,6 @@
 // The Shots panel's "what this film still needs" list (#25001): collapsed to a count and a progress ring, expanded on click.
 import { useState } from 'react';
-import StageChecklist from '../ui/StageChecklist.jsx';
+import StageChecklist from '../../ui/StageChecklist.jsx';
 
 const RADIUS = 7;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;

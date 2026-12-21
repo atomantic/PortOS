@@ -11,7 +11,7 @@ import FilePickerButton from '../ui/FilePickerButton';
 import { failedClipShots, failedStillShots } from './filmTakes.js';
 import FilmClipsBatch from './FilmClipsBatch.jsx';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
-import FilmChecklist from './FilmChecklist.jsx';
+import FilmChecklist from './checklist/FilmChecklist.jsx';
 import { filmChecklist } from '../../lib/filmChecklist.js';
 import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../lib/filmScript.js';
 
