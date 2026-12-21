@@ -20,6 +20,12 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
   const trackMedia = useRef(new Map());
   const [trackErrors, setTrackErrors] = useState({});
   const failTrack = useCallback((filename) => setTrackErrors((prev) => ({ ...prev, [filename]: true })), []);
+  // A file that loads after a failure (transient error, restored file) is no longer missing.
+  const clearTrackError = useCallback((filename) => setTrackErrors((prev) => {
+    if (!prev[filename]) return prev;
+    const { [filename]: _cleared, ...rest } = prev;
+    return rest;
+  }), []);
   const read = useCallback(() => {
     const { t, since } = clock.current;
     const time = since == null ? t : t + (performance.now() - since) / 1000;
@@ -78,5 +84,5 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     if (shot) sync(video.current, shot.startSec - (clipStarts[shot.sceneId] ?? 0));
     for (const track of soundtrack) syncTrack(trackMedia.current.get(track.role), track);
   }, [position, shot, sync, soundtrack, syncTrack, clipStarts]);
-  return { read, preview, clipStarts, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, syncTrack };
+  return { read, preview, clipStarts, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, clearTrackError, syncTrack };
 }
