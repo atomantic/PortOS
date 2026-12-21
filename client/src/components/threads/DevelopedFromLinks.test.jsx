@@ -3,8 +3,12 @@ import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import DevelopedFromLinks from './DevelopedFromLinks';
 import { listThreads } from '../../services/apiBrainThreads.js';
+import { listCatalogIngredientsByIds } from '../../services/apiCatalog.js';
 
 vi.mock('../../services/apiBrainThreads.js', () => ({ listThreads: vi.fn() }));
+vi.mock('../../services/apiCatalog.js', () => ({ listCatalogIngredientsByIds: vi.fn() }));
+const { socketMock } = vi.hoisted(() => ({ socketMock: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
+vi.mock('../../services/socket', () => ({ default: socketMock }));
 
 const wrap = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
@@ -26,8 +30,27 @@ describe('DevelopedFromLinks', () => {
       { kind: 'work', id: 'w1', label: 'Film' },
       { kind: 'catalog.ingredient', id: 'ing-1', label: 'Catalog idea' },
     ] }] });
+    listCatalogIngredientsByIds.mockResolvedValue([{ id: 'ing-1', type: 'idea' }]);
     wrap(<DevelopedFromLinks kind="work" id="w1" />);
     expect(await screen.findByRole('link', { name: 'Catalog idea' })).toHaveAttribute('href', '/catalog/idea/ing-1');
+  });
+
+  it('ignores Catalog characters, places and objects on the same thread', async () => {
+    listThreads.mockResolvedValue({ threads: [{ id: 't', refs: [
+      { kind: 'work', id: 'w1', label: 'Film' },
+      { kind: 'catalog.ingredient', id: 'ing-1', label: 'Catalog idea' },
+      { kind: 'catalog.ingredient', id: 'ing-2', label: 'Aunt Mae' },
+      { kind: 'catalog.ingredient', id: 'ing-3', label: 'Old Lighthouse' },
+    ] }] });
+    listCatalogIngredientsByIds.mockResolvedValue([
+      { id: 'ing-1', type: 'idea' }, { id: 'ing-2', type: 'character' }, { id: 'ing-3', type: 'place' },
+    ]);
+    wrap(<DevelopedFromLinks kind="work" id="w1" />);
+    expect(await screen.findByRole('link', { name: 'Catalog idea' })).toBeTruthy();
+    expect(screen.queryByText('Aunt Mae')).toBeNull();
+    expect(screen.queryByText('Old Lighthouse')).toBeNull();
+    expect(listCatalogIngredientsByIds).toHaveBeenCalledTimes(1);
+    expect(listCatalogIngredientsByIds).toHaveBeenCalledWith(['ing-1', 'ing-2', 'ing-3'], { silent: true });
   });
 
   it('renders nothing when no thread names an idea', async () => {

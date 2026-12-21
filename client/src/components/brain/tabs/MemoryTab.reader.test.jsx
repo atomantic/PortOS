@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import MemoryTab from './MemoryTab';
+import { listThreads } from '../../../services/apiBrainThreads.js';
 
 const api = vi.hoisted(() => ({
   getBrainMemories: vi.fn(), getBrainMemory: vi.fn().mockResolvedValue(null),
@@ -75,6 +76,24 @@ describe('Brain memory reader', () => {
     api.getBrainIdeas.mockResolvedValue([{ id: 'idea', title: 'Updated idea', oneLiner: 'Insight' }]);
     await act(async () => changed({ type: 'ideas', id: 'idea' }));
     expect(await screen.findByRole('button', { name: 'Read Updated idea' })).toBeTruthy();
+  });
+
+  it('reads idea development threads once for all idea cards and refreshes on thread changes', async () => {
+    api.getBrainIdeas.mockResolvedValue([1, 2, 3].map((n) => ({ id: `idea-${n}`, title: `Idea ${n}`, oneLiner: 'Insight' })));
+    listThreads.mockResolvedValue({ threads: [{ id: 't1', refs: [
+      { kind: 'brain.idea', id: 'idea-2', label: 'Idea 2' }, { kind: 'work', id: 'w1', label: 'Lighthouse' },
+    ] }] });
+    mount('/brain/ideas', 'ideas');
+    expect(await screen.findByRole('link', { name: 'Lighthouse' })).toHaveAttribute('href', '/film/w1');
+    expect(listThreads).toHaveBeenCalledTimes(1);
+    expect(listThreads).toHaveBeenCalledWith({ refKind: 'brain.idea' }, { silent: true });
+    listThreads.mockResolvedValue({ threads: [{ id: 't1', refs: [
+      { kind: 'brain.idea', id: 'idea-2', label: 'Idea 2' }, { kind: 'work', id: 'w2', label: 'Harbor' },
+    ] }] });
+    const changed = socketMock.on.mock.calls.find(([event]) => event === 'brain:threads:changed')[1];
+    await act(async () => changed({}));
+    expect(await screen.findByRole('link', { name: 'Harbor' })).toHaveAttribute('href', '/film/w2');
+    expect(listThreads.mock.calls.every(([filters]) => filters.refId === undefined)).toBe(true);
   });
 
   it('gates every create form on the required fields before requests can run', async () => {

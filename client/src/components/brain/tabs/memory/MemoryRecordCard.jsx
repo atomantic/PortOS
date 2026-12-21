@@ -56,7 +56,7 @@ const THREAD_KINDS = {
 
 export default function MemoryRecordCard({
   type, record, isSelected, basePath, search, confirmingDelete,
-  onMarkDone, onSendToCatalog, onEdit, onRequestDelete, onCancelDelete, onDelete,
+  onMarkDone, onSendToCatalog, onEdit, onRequestDelete, onCancelDelete, onDelete, developedThreads,
 }) {
   const navigate = useNavigate();
   return (
@@ -122,7 +122,7 @@ export default function MemoryRecordCard({
               <div className="mt-2">
                 <DevelopIdeaButton idea={record} onQueued={id => navigate(`/brain/ideas?view=workbench&draft=${encodeURIComponent(id)}`)} />
               </div>
-              <DevelopedAsLinks kind="brain.idea" id={record.id} />
+              <DevelopedAsLinks kind="brain.idea" id={record.id} threads={developedThreads || []} />
             </>
           )}
 

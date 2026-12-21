@@ -3,7 +3,9 @@
 import { useCallback } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { listThreads } from '../../services/apiBrainThreads.js';
-import useListResource from '../../hooks/useListResource';
+import { useSocketResource } from '../../hooks/useSocketResource';
+
+const THREAD_EVENTS = ['brain:threads:changed'];
 
 // Where each developed-target kind opens; other ref kinds on the thread are not developments.
 const TARGET_PATH = {
@@ -12,15 +14,18 @@ const TARGET_PATH = {
   storyboard: (id) => `/storyboards/${encodeURIComponent(id)}`,
 };
 
-export default function DevelopedAsLinks({ kind, id }) {
-  // Every status: a finished thread still records the development. useListResource needs a stable fetcher; the refId filter keeps this to threads mentioning this one idea.
+/** `threads` (optional) supplies a caller's batched lookup, so a list of cards issues one request instead of one each. */
+export default function DevelopedAsLinks({ kind, id, threads }) {
+  const supplied = Array.isArray(threads);
+  // Every status: a finished thread still records the development. The refId filter keeps this to threads mentioning this one idea.
   const fetchThreads = useCallback(
     () => listThreads({ refKind: kind, refId: id }, { silent: true })
       .then((res) => (Array.isArray(res?.threads) ? res.threads : [])),
     [kind, id],
   );
-  const { items, state } = useListResource(fetchThreads);
-  if (state !== 'ready') return null;
+  const { data, loading } = useSocketResource(fetchThreads, { events: THREAD_EVENTS, resourceKey: `${kind}:${id}`, enabled: !supplied });
+  const items = supplied ? threads : data;
+  if (!items || (!supplied && loading)) return null;
   const links = [];
   const seen = new Set();
   for (const thread of items) {

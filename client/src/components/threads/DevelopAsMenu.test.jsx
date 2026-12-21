@@ -7,6 +7,8 @@ import toast from '../ui/Toast';
 import { developIdea, listThreads } from '../../services/apiBrainThreads.js';
 
 vi.mock('../../services/apiBrainThreads.js', () => ({ developIdea: vi.fn(), listThreads: vi.fn() }));
+const { socketMock } = vi.hoisted(() => ({ socketMock: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
+vi.mock('../../services/socket', () => ({ default: socketMock }));
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/router/index.js', async (orig) => ({ ...(await orig()), useNavigate: () => navigate }));
 vi.mock('../ui/Toast');
@@ -73,5 +75,11 @@ describe('DevelopedAsLinks', () => {
     wrap(<DevelopedAsLinks kind="brain.idea" id="idea-1" />);
     expect(await screen.findByRole('link', { name: 'Lighthouse' })).toHaveAttribute('href', '/film/w1');
     expect(listThreads.mock.calls[0][0]).not.toHaveProperty('status');
+  });
+
+  it('renders supplied threads without issuing its own request', () => {
+    wrap(<DevelopedAsLinks kind="brain.idea" id="idea-1" threads={[{ id: 't', refs: [{ kind: 'work', id: 'w1', label: 'Lighthouse' }] }]} />);
+    expect(screen.getByRole('link', { name: 'Lighthouse' })).toHaveAttribute('href', '/film/w1');
+    expect(listThreads).not.toHaveBeenCalled();
   });
 });
