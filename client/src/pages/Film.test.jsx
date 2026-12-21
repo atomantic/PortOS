@@ -959,7 +959,10 @@ describe('Film soundtrack', () => {
       await openSoundtrack();
       fireEvent.click(screen.getByLabelText('Mute Score'));
       await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(1));
-      fireEvent.change(screen.getByLabelText('Score level'), { target: { value: '0.5' } });
+      const level = screen.getByLabelText('Score level');
+      fireEvent.change(level, { target: { value: '0.5' } });
+      expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(1);
+      fireEvent.pointerUp(level);
       expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(1);
       release();
       await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(2));

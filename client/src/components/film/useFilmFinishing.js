@@ -1,6 +1,6 @@
 // Persist the active draft version's film look and per-shot finishing effects, one save at a time.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { cleanShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
@@ -26,6 +26,9 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
 
   // `liveLook` updates on every slider drag; `pending` holds the latest committed payload in flight.
   const [liveLook, setLiveLook] = useState(undefined);
+  // Shot finishing while a slider drags; `liveShotsRef` mirrors it for handlers that run between renders.
+  const [liveShots, setLiveShots] = useState(null);
+  const liveShotsRef = useRef(null);
   const { pending, inFlight, commit: commitSlot, retry, error } = useDraftSlotSave({
     work, draftId, slot: 'finishing', baseRevision: stored?.revision, label: 'Finishing', onChange, onConflict,
     onSettled: () => setLiveLook(undefined),
@@ -60,11 +63,26 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   }, [commit]);
 
   const activeLook = liveLook !== undefined ? liveLook : (pending ? pending.filmLook : serverLook);
-  const activeShots = pending ? pending.shots : serverShots;
+  const shownShots = pending ? pending.shots : serverShots;
+
+  // A slider drag previews here (playback follows it) and commits once in `settleShot`.
+  const previewShot = useCallback((sceneId, patch) => {
+    const next = applyShotPatch(liveShotsRef.current ?? shownShots, sceneId, patch);
+    liveShotsRef.current = next;
+    setLiveShots(next);
+  }, [shownShots]);
+
+  const settleShot = useCallback(() => {
+    const next = liveShotsRef.current;
+    if (!next) return;
+    liveShotsRef.current = null;
+    setLiveShots(null);
+    commit((state) => ({ ...state, shots: next }));
+  }, [commit]);
 
   return {
     filmLook: activeLook,
-    shots: activeShots,
+    shots: liveShots ?? shownShots,
     frame: normalizeFrame(pending ? pending.frame : serverFrame),
     available: Boolean(draftId),
     busy: pending !== null,
@@ -75,5 +93,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     saveFilmLook,
     saveFrame,
     patchShot,
+    previewShot,
+    settleShot,
   };
 }
