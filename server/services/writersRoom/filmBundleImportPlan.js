@@ -6,7 +6,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { httpUrlSchema } from '../../lib/sharedSchemas.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
-import { writersRoomFinishingSchema, writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js';
+import { isFilmPosterFile, writersRoomFinishingSchema, writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js';
 import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
 import { filmPrevizStoredSchema } from '../../lib/film/filmPrevizValidation.js';
 import { DRAFT_ID_RE, WORK_ID_RE } from './_shared.js';
@@ -25,7 +25,8 @@ const draft = z.object({ id: z.string().regex(DRAFT_ID_RE), label: z.string().mi
 const retainedMedia = z.object({ area: z.enum(['images', 'imageRefs', 'videos', 'videoThumbnails', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
   localFilename: z.string().min(1).max(255), sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0) }).passthrough();
 const work = z.object({ id: z.string().regex(WORK_ID_RE), title: z.string().trim().min(1).max(300),
-  kind: z.enum(WORK_KINDS), status: z.enum(WORK_STATUSES), releaseUrl: httpUrlSchema.max(500).optional().catch(undefined), activeDraftVersionId: z.string().regex(DRAFT_ID_RE),
+  kind: z.enum(WORK_KINDS), status: z.enum(WORK_STATUSES), releaseUrl: httpUrlSchema.max(500).optional().catch(undefined),
+  posterFile: z.string().refine(isFilmPosterFile).optional().catch(undefined), activeDraftVersionId: z.string().regex(DRAFT_ID_RE),
   drafts: z.array(draft).min(1).max(200), filmBundle: z.object({ media: z.array(retainedMedia).max(4096) }).passthrough().optional(),
 }).passthrough();
 const projectSchema = z.strictObject({ work, drafts: z.array(z.strictObject({ id: z.string().regex(DRAFT_ID_RE), body: z.string().max(5_000_000) })).min(1).max(200),
@@ -110,6 +111,7 @@ export function planFilmBundleManifest(manifest, bytesByHash) {
     return asset;
   };
   for (const body of draftById.values()) for (const ref of filmTakeReferences(body)) need(ref.area, ref.filename);
+  if (project.work.posterFile) need('images', project.work.posterFile);
   for (const item of project.collection?.items ?? []) if (item.kind === 'image') need('images', item.ref);
   for (const row of videoHistory) { need('videos', row.filename); if (row.thumbnail) need('videoThumbnails', row.thumbnail); }
   filmBibleMedia(project.bibles, filename => { need('imageRefs', filename); return filename; });

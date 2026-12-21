@@ -6,9 +6,10 @@
  * instead of a SQL walk. Every draft counts: the active version's takes as they
  * are, older versions marked `earlier` so switching back never lands on a deleted
  * file. A file an active take already lists is not repeated as an earlier take of
- * the same shot.
+ * the same shot. The work's chosen `posterFile` counts as a use too.
  */
 import { readFile } from 'fs/promises';
+import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { filmScript } from '../../lib/film/filmScript.js';
 import { writersRoomStore } from './store.js';
 import { wrDraftPath } from './_shared.js';
@@ -31,7 +32,7 @@ function draftTakes(body, earlier) {
   return filmScript(body).scenes.flatMap((shot) => shot.takes.map((take) => ({ shotId: shot.sceneId, file: take.filename, earlier })));
 }
 
-/** `[{ id, title, data: { shots } }]` for each live work with at least one take note in any draft. */
+/** `[{ id, title, data: { shots, posterFile? } }]` for each live work with a take note in any draft or a chosen poster. */
 export async function listFilmTakeUsageRows() {
   const rows = [];
   for (const work of await writersRoomStore().listWorks()) {
@@ -49,7 +50,9 @@ export async function listFilmTakeUsageRows() {
     // Active first so its takes win the dedupe against the same take in an older version.
     drafts.forEach((d, i) => { if (d.id === work.activeDraftVersionId) draftTakes(bodies[i], false).forEach(add); });
     drafts.forEach((d, i) => { if (d.id !== work.activeDraftVersionId) draftTakes(bodies[i], true).forEach(add); });
-    if (shots.length) rows.push({ id: work.id, title: typeof work.title === 'string' ? work.title : null, data: { shots } });
+    // The chosen poster is a use too, so deleting it from the gallery asks first.
+    const posterFile = isFilmPosterFile(work.posterFile) ? work.posterFile : null;
+    if (shots.length || posterFile) rows.push({ id: work.id, title: typeof work.title === 'string' ? work.title : null, data: { shots, ...(posterFile ? { posterFile } : {}) } });
   }
   return rows;
 }

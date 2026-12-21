@@ -336,6 +336,17 @@ describe('exported kind constants', () => {
   });
 });
 
+describe('posterFile on a synced work', () => {
+  it('keeps a plain image filename and drops a path or non-image value without rejecting the work', () => {
+    expect(sanitizeWorkForSync(work({ posterFile: 'hero-1.png' })).posterFile).toBe('hero-1.png');
+    for (const posterFile of ['../hero.png', 'a/b.png', 'notes.txt', 7]) {
+      const unsafe = sanitizeWorkForSync(work({ posterFile }));
+      expect(unsafe).not.toBeNull();
+      expect('posterFile' in unsafe).toBe(false);
+    }
+  });
+});
+
 describe('releaseUrl on a synced work', () => {
   it('keeps an http(s) link verbatim and drops an unsafe one without rejecting the work', () => {
     expect(sanitizeWorkForSync(work({ releaseUrl: 'https://example.com/film' })).releaseUrl).toBe('https://example.com/film');
