@@ -21,6 +21,9 @@ export const listFilmCuts = (id, options = {}) => request(`/writers-room/works/$
 // The work's bible merged with its linked Catalog cast: `{ characters, places }` as Film composes prompts from them.
 export const getWorkCast = (id, options = {}) => request(`/writers-room/works/${enc(id)}/cast`, options);
 
+// Film "Start from previous shot" (#24998): extracts the previous shot's last frame into the gallery. Resolves `{ filename, atSec, fromShotId }`.
+export const createFilmHandoffFrame = (id, shotId, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/handoff-frame`, { ...options, method: 'POST' });
+
 // Film stills batch (#24606): `input` is { draftVersionId, expectedContentHash, shotIds?, mode?, model? }.
 export const listFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, options);
 export const previewFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/preview`, {

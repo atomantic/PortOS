@@ -220,6 +220,13 @@ router.post('/works/:id/film/clips', asyncHandler(async (req, res) => {
   res.status(202).json(await queueFilmClips(req.params.id, input));
 }));
 
+// Film "Start from previous shot" (#24998): the previous shot's last frame, extracted into the gallery as a still for this shot.
+router.post('/works/:id/film/shots/:shotId/handoff-frame', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { createFilmHandoffFrame } = await import('../services/writersRoom/film/handoff.js');
+  res.json(await createFilmHandoffFrame(req.params.id, req.params.shotId));
+}));
+
 router.put('/works/:id/draft', asyncHandler(async (req, res) => {
   const { body, referencedIngredientIds, baseDraft } = validateRequest(writersRoomDraftSaveSchema, req.body);
   // Capture which catalog ingredients this version references. The client may
