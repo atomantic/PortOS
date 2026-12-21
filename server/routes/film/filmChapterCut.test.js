@@ -150,3 +150,47 @@ it('lists the cuts prepared from one film, with their source, and never another 
   expect(del.status).toBe(200);
   expect((await request(app).get(`${one.base}/film-cuts`)).body).toHaveLength(1);
 });
+
+it('updates a stale cut in place: Film lanes and soundtrack are replaced, overlays and extra audio stay, and a timeline edited meanwhile is refused', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Updated Film', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const script = shots => `[[CHAPTER first | First]]\nINT. ROOM\n${shots}`;
+  const saved = await request(app).put(`${base}/draft`).send({ body: script('[[SHOT a 2s]]\n[[TAKE a.png]]\nWait.\n[[SHOT b 3s]]\n[[TAKE b.png]]\nRun.\n') });
+  const revision = saved.body.drafts.find(draft => draft.id === saved.body.activeDraftVersionId);
+  await mkdir(join(ROOT(), 'images'), { recursive: true });
+  for (const name of ['a.png', 'b.png', 'logo.png']) await writeFile(join(ROOT(), 'images', name), 'fixture');
+  const cut = await request(app).post(`${base}/film-chapter-cut`)
+    .send({ draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null, target: 'film' });
+  expect(cut.status).toBe(201);
+  const overlay = { assetKind: 'images', assetFile: 'logo.png', startSec: 3, durationSec: 2 };
+  const bed = { assetKind: 'music', assetFile: 'bed.wav', startSec: 0, durationSec: 4 };
+  const edited = await request(app).patch(`/api/video-timeline/projects/${cut.body.id}`)
+    .send({ overlays: [overlay], audio: { tracks: [bed] }, expectedUpdatedAt: cut.body.updatedAt });
+  expect(edited.status).toBe(200);
+  // Shorten the film so the overlay (3s to 5s) runs past the new 2s end.
+  const next = await request(app).put(`${base}/draft`).send({ body: script('[[SHOT a 2s]]\n[[TAKE a.png]]\nWait.\n') });
+  const fresh = next.body.drafts.find(draft => draft.id === next.body.activeDraftVersionId);
+  const update = { draftId: fresh.id, contentHash: fresh.contentHash, soundtrackRevision: null };
+  const url = `${base}/film-cuts/${cut.body.id}/update`;
+
+  // A save in Video Timeline after the list loaded refuses the update and leaves the timeline alone.
+  const behind = await request(app).post(url).send({ ...update, expectedUpdatedAt: cut.body.updatedAt });
+  expect(behind.status).toBe(409);
+  expect(behind.body.error).toMatch(/Reload the cuts/);
+  expect((await getProject(cut.body.id)).segments).toHaveLength(2);
+
+  const done = await request(app).post(url).send({ ...update, expectedUpdatedAt: edited.body.updatedAt });
+  expect(done.status).toBe(200);
+  expect(done.body.overlaysPastEnd).toEqual([overlay]);
+  const project = await getProject(cut.body.id);
+  expect(project).toMatchObject({
+    name: 'Updated Film · Full film', segments: [{ assetFile: 'a.png', durationSec: 2 }],
+    overlays: [overlay], audio: { tracks: [{ assetFile: 'bed.wav' }] }, source: { draftId: fresh.id, contentHash: fresh.contentHash },
+  });
+  const listed = (await request(app).get(`${base}/film-cuts`)).body;
+  expect(listed).toHaveLength(1);
+  expect(listed[0]).toMatchObject({ projectId: cut.body.id, draftId: fresh.id, contentHash: fresh.contentHash });
+  // Another film's id or an unknown timeline is a 404, and a bad body is a 400.
+  expect((await request(app).post(`${base}/film-cuts/absent/update`).send({ ...update, expectedUpdatedAt: 'x' })).status).toBe(404);
+  expect((await request(app).post(url).send({ ...update, target: 'film', expectedUpdatedAt: 'x' })).status).toBe(400);
+});

@@ -19,7 +19,7 @@ import {
   writersRoomObjectCreateSchema, writersRoomObjectUpdateSchema, writersRoomWorksQuerySchema,
   writersRoomSceneImageBodySchema, writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema
 } from '../lib/pipeline/pipelineValidation.js';
-import { filmChapterCutSchema } from '../lib/film/filmChapterValidation.js';
+import { filmChapterCutSchema, filmCutUpdateSchema } from '../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../lib/film/filmPrevizValidation.js';
 import {
   listFolders, createFolder, deleteFolder,
@@ -145,6 +145,14 @@ router.post('/works/:id/film-otio-export', asyncHandler(async (req, res) => {
     const { streamFilmOtioExport } = await import('../services/writersRoom/filmOtioExport.js');
     await streamFilmOtioExport(req.params.id, input, res, { signal: abort.signal });
   } finally { res.off('close', onClose); }
+}));
+
+// Re-prepare a stale cut in place: Film's lanes are replaced, overlays and extra audio stay.
+router.post('/works/:id/film-cuts/:projectId/update', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmCutUpdateSchema, req.body);
+  const { updateFilmChapterCut } = await import('../services/writersRoom/filmChapterCut.js');
+  res.json(await updateFilmChapterCut(req.params.id, req.params.projectId, input));
 }));
 
 router.get('/works/:id/film-cuts', asyncHandler(async (req, res) => {
