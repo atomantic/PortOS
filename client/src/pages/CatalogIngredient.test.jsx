@@ -1132,18 +1132,32 @@ it('keeps meaningful incomplete compact rows dirty across tabs and refuses a Sav
 it('returns to an allowed Universe Cast context while retaining compact page query through media navigation', async () => {
   const back = '/universes/example-world?tab=cast&series=example-series';
   const { router } = await renderPage(`/casting/cat-chr-1?${new URLSearchParams({ returnTo: back })}`);
-  expect(screen.getByRole('link', { name: 'Back to Casting' })).toHaveAttribute('href', back);
+  expect(screen.getByRole('link', { name: 'Back to Universe' })).toHaveAttribute('href', back);
   await act(async () => fireEvent.click(screen.getByRole('tab', { name: 'Story' })));
   await act(async () => router.navigate(`/casting/cat-chr-1/references${router.state.location.search}`));
   await act(async () => router.navigate(`/casting/cat-chr-1/profile${router.state.location.search}`));
   expect(screen.getByRole('tab', { name: 'Story' })).toHaveAttribute('aria-selected', 'true');
-  expect(screen.getByRole('link', { name: 'Back to Casting' })).toHaveAttribute('href', back);
+  expect(screen.getByRole('link', { name: 'Back to Universe' })).toHaveAttribute('href', back);
 });
 
 it('returns to the music video that opened a cast member to revise its look', async () => {
   const back = '/music-video/example-project/cast-sets';
   await renderPage(`/casting/cat-chr-1?${new URLSearchParams({ returnTo: back })}`);
   expect(screen.getByRole('link', { name: 'Back to music video' })).toHaveAttribute('href', back);
+});
+
+it.each([
+  ['/environments?scope=u1&q=cave'],
+  ['/objects?scope=u1&story=work:w1'],
+])('keeps the filtered %s listing as the Back target', async back => {
+  await renderPage(`/casting/cat-chr-1?${new URLSearchParams({ returnTo: back })}`);
+  expect(screen.getByRole('link', { name: 'Back to Casting' })).toHaveAttribute('href', back);
+});
+
+it('labels the Back link Film when opened from a film', async () => {
+  const back = '/film/example-film';
+  await renderPage(`/casting/cat-chr-1?${new URLSearchParams({ returnTo: back })}`);
+  expect(screen.getByRole('link', { name: 'Back to Film' })).toHaveAttribute('href', back);
 });
 
 describe('Catalog writing workspace', () => {

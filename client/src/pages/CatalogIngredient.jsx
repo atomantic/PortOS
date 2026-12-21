@@ -57,6 +57,17 @@ const DETAIL_TAB_ICONS = {
   images: ImageIcon,
 };
 
+// returnTo values a Back link may return to. Environments, Objects and Catalog
+// carry their filter query; the label falls back to the library's own label.
+const BACK_TARGETS = [
+  { pattern: /^\/casting(?:\?|$)/ },
+  { pattern: /^\/environments(?:\?|$)/ },
+  { pattern: /^\/objects(?:\?|$)/ },
+  { pattern: /^\/catalog(?:\?|$)/ },
+  { pattern: /^\/universes\/[^/?#]+(?:\?|$)/, label: 'Universe' },
+  { pattern: /^\/film\/[^/?#]+(?:\?|$)/, label: 'Film' },
+];
+
 export default function CatalogIngredient() {
   const { id } = useParams();
   // One owner per ingredient visit: late mutations and child-local drafts must
@@ -74,7 +85,11 @@ function IngredientEditor() {
   const requestedBack = new URLSearchParams(search).get('returnTo') || '';
   // A music video's Cast & Sets links here to revise a look and comes back to its stage.
   const backToVideo = /^\/music-video\/[^/?#]+(?:\/[^/?#]+)?(?:\?|#|$)/.test(requestedBack);
-  const backPath = backToVideo || /^\/(?:casting(?:\?|$)|universes\/[^/?#]+(?:\?|$)|film\/[^/?#]+(?:\?|$))/.test(requestedBack) ? requestedBack : library?.path || '/catalog';
+  // Allowed Back targets. Film and Universe callers get their own label; the
+  // rest keep the library's label so the link names where it returns.
+  const backTarget = BACK_TARGETS.find(({ pattern }) => pattern.test(requestedBack));
+  const backPath = backToVideo || backTarget ? requestedBack : library?.path || '/catalog';
+  const backLabel = backToVideo ? 'music video' : backTarget?.label || library?.label || 'Catalog';
   const profileActive = !library || resolveDetailTab(library, tabParam) === 'profile';
   const [profileVisited, setProfileVisited] = useState(profileActive);
   useEffect(() => { if (profileActive) setProfileVisited(true); }, [profileActive]);
@@ -181,7 +196,7 @@ function IngredientEditor() {
         heading={<h1 className="min-w-0 truncate text-lg sm:text-xl font-bold text-white leading-tight" title={record.name || '(untitled)'}>
           {record.name || '(untitled)'}
         </h1>}
-        backLabel={backToVideo ? 'music video' : library?.label || 'Catalog'}
+        backLabel={backLabel}
         isDirty={isDirty} overlongVideoDescription={editor.overlongVideoDescription} saving={saving}
         saveDisabled={longTextOverLimit || saving || lookSaving || editor.greyboxBusy || unlocking || characterActionBusy || editor.mergeBusy || identityReadOnly || !!externalDetails || !!editor.overlongVideoDescription}
         onSave={longTextOverLimit ? undefined : editor.handleSave} readOnly={identityReadOnly} onDelete={editor.handleDelete}>
