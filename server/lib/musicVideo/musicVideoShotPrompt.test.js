@@ -495,6 +495,13 @@ describe('clip cast lock', () => {
     expect(cast.prompt).not.toContain('..');
   });
 
+  // #24911: a typed prompt is sent as written; a sheet-driven shot has no typed text, so the card's chip still applies.
+  it('keeps the lock on a card shot with no typed text and drops it for a typed prompt', () => {
+    expect(lock(musicVideoShotModelInput(null, scene, { authored: '', asTyped: true }))?.id).toBe('cast-lock');
+    expect(lock(musicVideoShotModelInput(null, scene, { authored: '', asTyped: true, castLock: false }))).toBeUndefined();
+    expect(lock(musicVideoShotModelInput(null, scene, { authored: 'A rider turns', asTyped: true }))).toBeUndefined();
+  });
+
   it('treats a cameo shot as having a subject in frame', () => {
     expect(lock(musicVideoShotModelInput(null, { ...scene, cameoId: 'mvcam-1' }))?.text).toMatch(/^Only the people in the opening frame/);
   });

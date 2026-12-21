@@ -7,7 +7,7 @@ import { musicVideoClipConditioningReferences } from './musicVideoConditioning.j
 import { shotWantsClipSound } from './musicVideoClipSound.js';
 import { sceneEndFrameRequestFields } from './musicVideoEndFrame.js';
 import { isMusicVideoSetOmitted } from './musicVideoGreybox.js';
-import { authoredShotPrompt } from './musicVideoShotPrompt.js';
+import { authoredShotPrompt, musicVideoShotModelInput } from './musicVideoShotPrompt.js';
 import {
   falSceneTake, falTakeRequestFields, grokSceneRequestDuration, isPerformanceScene, ltxReferenceFrames, performanceBlockedReason,
   runwaySceneTake, runwayTakeRequestFields, sceneRenderShot, shotRequestSpanSec,
@@ -81,7 +81,10 @@ export function buildSceneClipRequest({ scene, project, card = {}, target, tier,
   const problem = shotActionContractProblem(scene.direction?.actionContract, scene);
   if (problem) return refusal(problem, 'MUSIC_VIDEO_SHOT_INTENT_INVALID');
   const prompt = card.prompt || authoredShotPrompt(scene);
-  if (!prompt) return refusal('Add a shot prompt first', 'MUSIC_VIDEO_CLIP_UNPROMPTED');
+  // The shot card sends its prompt key even when blank; a sheet-driven shot has no typed text but a composed one
+  // (the cast lock alone is no direction, so it does not count).
+  const fromCard = typeof card.prompt === 'string';
+  if (!prompt && !(fromCard && musicVideoShotModelInput(project, scene, { asTyped: true, castLock: false }).prompt)) return refusal('Add a shot prompt first', 'MUSIC_VIDEO_CLIP_UNPROMPTED');
 
   const audioReactive = sceneClipUsesAudioReactive(settings);
   if (audioReactive && (!audioReactiveLora?.filename || model?.runtime !== 'ltx2')) {
@@ -135,7 +138,7 @@ export function buildSceneClipRequest({ scene, project, card = {}, target, tier,
       compose: true,
       expectedShot: sceneRenderShot(scene),
       ...(revisionId ? { revisionId } : {}),
-      ...(card.prompt ? { promptAsTyped: true } : {}),
+      ...(card.prompt || (fromCard && !prompt) ? { promptAsTyped: true } : {}),
       ...(hostedPerformance ? { songAudio: false } : {}),
       ...(typeof card.songAudio === 'boolean' && !performance ? { songAudio: card.songAudio } : {}),
       ...(card.wholeLine && performance ? { wholeLine: true } : {}),

@@ -67,6 +67,21 @@ describe('buildSceneClipRequest', () => {
     expect(body).not.toHaveProperty('icReferenceImageFiles');
   });
 
+  // #24911: a sheet-driven shot has no general prompt; the card shows its composed sheet text, so Render sends it.
+  it('renders a shot-sheet-driven clip with no general prompt, previewed as the card sends it', () => {
+    const sheetScene = { ...scene, prompt: '', shotSheet: { promptFromSheet: true, view: 'Wide', action: 'She leaps' } };
+    const sheetProject = { id: 'p1', scenes: [sheetScene] };
+    const sent = buildSceneClipRequest({ scene: sheetScene, project: sheetProject, settings: { backend: 'fal' }, card: { prompt: '' } });
+    expect(sent.error).toBeUndefined();
+    expect(sent.body.prompt).toBe('');
+    expect(sent.body.musicVideo).toMatchObject({ compose: true, promptAsTyped: true });
+    // Not from the shot card (no prompt key), a blank shot is still refused.
+    expect(buildSceneClipRequest({ scene: sheetScene, project: sheetProject, settings: { backend: 'fal' } }).error.code).toBe('MUSIC_VIDEO_CLIP_UNPROMPTED');
+    const blank = { ...scene, prompt: '' };
+    expect(buildSceneClipRequest({ scene: blank, project: { id: 'p1', scenes: [blank] }, settings: { backend: 'fal' }, card: { prompt: '' } }).error.code)
+      .toBe('MUSIC_VIDEO_CLIP_UNPROMPTED');
+  });
+
   it('keeps the Grok duration pin for an unnamed backend', () => {
     expect(request({ grokDuration: 10 }).body).toMatchObject({ grokDuration: 10, disableAudio: true });
   });

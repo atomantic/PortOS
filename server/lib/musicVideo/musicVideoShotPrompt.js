@@ -241,7 +241,8 @@ function composeShotModelInput(project, scene, {
   const route = addition('route-map', 'Route', routeMapShotText(project, scene));
   const actions = addition('shot-actions', 'Shot actions', project ? shotActionPrompt(project, scene, { offsetSec, heard: hears }) : '');
   const noteAddition = takeNoteAddition(takeNote);
-  const castAddition = asTyped || audioReactive || !castLock ? null : addition('cast-lock', 'People in frame', castLockClause(project, scene));
+  // A typed prompt is sent as written; a sheet-driven shot has no typed text, so it keeps the cast lock.
+  const castAddition = (asTyped && text) || audioReactive || !castLock ? null : addition('cast-lock', 'People in frame', castLockClause(project, scene));
   const tail = audioReactive
     ? [noteAddition, addition('audio-reactive-guard', 'Audio-reactive guard', AUDIO_REACTIVE_PERFORMANCE_GUARD)]
     : [

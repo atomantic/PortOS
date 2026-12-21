@@ -103,6 +103,10 @@ describe('previewVideoPrompt', () => {
     await expect(previewVideoPrompt({ prompt, musicVideo })).rejects.toMatchObject({ status: 400, code: 'MUSIC_VIDEO_SOURCE_REQUIRED' });
   });
 
+  it('previews a sheet-driven shot card that sends no general prompt', async () => {
+    await expect(previewVideoPrompt({ prompt: '', musicVideo })).rejects.toMatchObject({ status: 400, code: 'MUSIC_VIDEO_SOURCE_REQUIRED' });
+  });
+
   it('refuses to preview a typed Grok shot without a resolvable source', async () => {
     await expect(previewVideoPrompt({ backend: 'grok', prompt, musicVideo, sourceImageFile: 'missing.png' }))
       .rejects.toMatchObject({ status: 400, code: 'MUSIC_VIDEO_SOURCE_REQUIRED' });
