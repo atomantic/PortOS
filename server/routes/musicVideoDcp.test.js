@@ -25,7 +25,7 @@ describe('cinema package job admission', () => {
     const events = await request(app).get(`/api/music-video/dcp/${started.body.jobId}/events`);
     expect(events.text).toContain('Install DCP-o-matic');
     expect((await projects.getProject(project.id)).dcpExports).toBeUndefined();
-  }, 15000);
+  }, 3000); // terminal frame must end the stream; the 5s SSE cleanup delay would time out
   it('reattaches and cancels a job during preparation', async () => {
     let release;
     preflight.inspectDcpReadiness.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(readiness); }));
@@ -39,6 +39,6 @@ describe('cinema package job admission', () => {
     const events = await request(app).get(`/api/music-video/dcp/${started.body.jobId}/events`);
     expect(events.text).toContain('"type":"canceled"');
     expect((await projects.getProject(project.id)).dcpExports).toBeUndefined();
-  }, 15000);
+  }, 3000); // terminal frame must end the stream; the 5s SSE cleanup delay would time out
 });
 afterAll(() => cleanupTempDataRoots());
