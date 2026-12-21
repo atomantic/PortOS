@@ -1,6 +1,7 @@
 // The one cleaner for a Film shot's finishing entry, shared by the Writers Room save and the client editor so the field list lives once.
 
 import { normalizeFilmLook } from './filmLook.js';
+import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 
 /** Keep only the finishing fields a shot may carry; null when none remain. */
 export function cleanShotFinishing(entry) {
@@ -16,6 +17,7 @@ export function cleanShotFinishing(entry) {
   if (entry.wipeIn) cleaned.wipeIn = entry.wipeIn;
   if (entry.wipeOut) cleaned.wipeOut = entry.wipeOut;
   if (entry.cutEffect) cleaned.cutEffect = entry.cutEffect;
+  if (SCREEN_TRAVEL_DIRECTIONS.includes(entry.screenTravel)) cleaned.screenTravel = entry.screenTravel;
   if (typeof entry.prompt === 'string' && entry.prompt.trim()) cleaned.prompt = entry.prompt;
   // Absent means 0 for both, so a zero is dropped rather than stored.
   if (Number.isFinite(entry.clipVolume) && entry.clipVolume > 0) cleaned.clipVolume = Math.min(1, entry.clipVolume);

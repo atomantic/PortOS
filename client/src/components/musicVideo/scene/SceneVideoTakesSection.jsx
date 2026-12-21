@@ -22,6 +22,7 @@ import SceneClipPreview from './SceneClipPreview.jsx';
 import VideoGifExport from '../../media/VideoGifExport.jsx';
 import SceneClipReferences from './SceneClipReferences.jsx';
 import SceneClipTiming from './SceneClipTiming.jsx';
+import ScreenTravelSelect from '../../media/ScreenTravelSelect.jsx';
 import SceneFinalApproval from './SceneFinalApproval.jsx';
 import SceneFrameFit from './SceneFrameFit.jsx';
 import SceneImageEffect from './SceneImageEffect.jsx';
@@ -77,6 +78,11 @@ function SceneClipMediaPreview({
       {/* One take cut across shots needs a source clip longer than this shot's span, and may need another model. */}
       {layer === 'footage' && !performance && (
         <SceneClipLength fieldId={fieldId} scene={scene} settings={renderSettings || {}} onChange={applyPatch} />
+      )}
+      {/* #25030: which way the shot travels; told to the clip prompt, and a take going the other way says so. */}
+      {layer === 'footage' && !performance && (
+        <ScreenTravelSelect id={fieldId('screen-travel')} value={scene.screenTravel ?? null}
+          disabled={takes.busy || takes.pending?.size > 0} onChange={(screenTravel) => applyPatch({ screenTravel })} />
       )}
       {/* Speed and offset by hand, from the same clip file, in the player and the final render. */}
       {/* The Blender film is seeked from its own renders and never reads a shot's clip flip, so Mirror is not offered there. */}
@@ -460,7 +466,12 @@ export default function SceneVideoTakesSection({
             onOpenPreview={actions.onOpenPreview} marks={project?.assetMarks} onMark={actions.onMarkTake}
             onRefine={project?.id && !locked ? (take) => setRefineTarget({ projectId: project.id, sceneId: scene.sceneId, sourceId: take.assetId }) : null}
             refineDisabled={media.settingsSaving || !!media.generatingVideo}
-            onMove={actions.onMoveTake ? (take, toSceneId) => actions.onMoveTake(scene, take, toSceneId) : null} />
+            onMove={actions.onMoveTake ? (take, toSceneId) => actions.onMoveTake(scene, take, toSceneId) : null}
+            travel={layer === 'footage' ? {
+              // The Blender film never reads a shot's Mirror, so only a trim is offered there.
+              onMirror: project?.composition?.mode !== 'blender' ? () => applyPatch({ mirror: scene.mirror === true ? null : true }) : null,
+              onTrim: actions.onTrimClip ? (take, range) => actions.onTrimClip(scene, range, take.assetId) : null,
+            } : null} />
           {layer === 'footage' && (
             <SceneFinalApproval scene={scene} locked={locked} busy={takes.busy} onApprove={actions.onApproveFinal} onSelectTake={actions.onSelectTake} />
           )}

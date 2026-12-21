@@ -20,6 +20,7 @@
 import { createMediaJobImageHook } from '../mediaJobImageHook.js';
 import { editDescendantDraftBody, announceFilmTakeSkipped } from '../writersRoom/local.js';
 import { getHistoryItem } from '../videoGen/history.js';
+import { clipTravelOf } from '../videoGen/clipTravel.js';
 import { filmScript, insertFilmTake } from '../../lib/film/filmScript.js';
 
 const KIND_LABELS = { image: 'Still', video: 'Clip' };
@@ -71,8 +72,10 @@ const hook = createMediaJobImageHook({
     }
     return { file };
   },
-  onAttached: ({ workId, shotId }, { file }) => {
+  onAttached: ({ workId, shotId, videoHistoryId }, { file }) => {
     console.log(`🎬 film take ${workId}/${shotId} ← ${file}`);
+    // #25030: measure which way a filed clip travels now, so the shot panel's badge reads it from the memo.
+    if (videoHistoryId) void clipTravelOf(videoHistoryId);
   },
 });
 

@@ -59,9 +59,10 @@ export function checkedFilmScript(work, body, input) {
 
 /** One shot as a batch renders it: the prompt the shot panel composes, its labelled additions and the cast's reference sheets. */
 export function composeFilmShot(work, active, shot, { characters, places }) {
-  const visual = shotVisual(shot, active.finishing?.shots?.[shot.sceneId]?.prompt);
+  const finishing = active.finishing?.shots?.[shot.sceneId];
+  const visual = shotVisual(shot, finishing?.prompt);
   const { prompt, additions, referenceFiles, references } = composeShotPrompt({
-    title: work.title, shot, text: visual.text, worldStyle: work.imageStyle?.prompt || '', characters, places,
+    title: work.title, shot, text: visual.text, worldStyle: work.imageStyle?.prompt || '', characters, places, screenTravel: finishing?.screenTravel ?? null,
   });
   return {
     shotId: shot.sceneId, number: shot.number, heading: shot.heading, direction: shot.direction,

@@ -37,6 +37,7 @@ import { musicVideoEvents } from './musicVideo/events.js';
 import { recordSceneLastFailure } from './musicVideo/sceneFailure.js';
 import { alignPerformanceInstruction } from './musicVideo/takeAudioAlignment.js';
 import { getHistoryItem } from './videoGen/history.js';
+import { clipTravelOf } from './videoGen/clipTravel.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { extendTakeInPointFrames } from '../lib/musicVideo/musicVideoSequenceTake.js';
 import { storyboardFirstFrameFile } from '../lib/storyboard/storyboardGuidance.js';
@@ -98,17 +99,19 @@ const hook = createMediaJobImageHook({
   describe: ({ projectId, sceneId }) => `${projectId}/${sceneId}`,
   // A deleted project/scene 404s here, so a late completion can't resurrect it.
   attach: async ({ projectId, sceneId, videoHistoryId, job }) => {
+    // #25030: which way the clip travels, measured once here so the take carries it (null when unreadable).
+    const clipTravel = await clipTravelOf(videoHistoryId);
     if (job.kind === 'video-upscale' && job.params.musicVideo?.selectOnComplete) {
       return appendSceneTakes(projectId, sceneId, [{
         kind: 'video', assetId: videoHistoryId, source: 'generated', provider: 'portos',
-        upscaledFrom: job.params.historyId, tier: 'final', jobId: job.id,
+        upscaledFrom: job.params.historyId, tier: 'final', jobId: job.id, clipTravel,
         costUsd: job.params.musicVideoCostUsd, costModelId: job.params.musicVideoCostModelId,
       }]);
     }
     if (job.kind === 'video-erase') {
       return appendSceneTakes(projectId, sceneId, [{
         kind: 'video', assetId: videoHistoryId, source: 'generated', provider: 'portos',
-        erasedFrom: job.params.historyId, tier: 'final', jobId: job.id,
+        erasedFrom: job.params.historyId, tier: 'final', jobId: job.id, clipTravel,
         prompt: typeof job.params?.prompt === 'string' ? job.params.prompt : null,
         autoSelect: Boolean(job.params.musicVideo?.selectOnComplete),
         costUsd: job.params.musicVideoCostUsd ?? null, costModelId: job.params.musicVideoCostModelId ?? null,
@@ -118,7 +121,7 @@ const hook = createMediaJobImageHook({
       return appendSceneTakes(projectId, sceneId, [{
         kind: 'video', assetId: videoHistoryId, source: 'generated', provider: job.params.mode,
         jobId: job.id, prompt: job.params.prompt, autoSelect: false,
-        deliveryShortfall: await clipDeliveryShortfall(videoHistoryId),
+        deliveryShortfall: await clipDeliveryShortfall(videoHistoryId), clipTravel,
         costUsd: job.params.musicVideoCostUsd ?? null, costModelId: job.params.musicVideoCostModelId ?? null,
       }]);
     }
@@ -137,6 +140,7 @@ const hook = createMediaJobImageHook({
     jobId: typeof job.id === 'string' ? job.id : null,
     prompt: typeof job.params?.prompt === 'string' ? job.params.prompt : null,
     deliveryShortfall: await clipDeliveryShortfall(videoHistoryId),
+    clipTravel,
     // The frame this clip was generated from — a basename only; job params
     // carry the server's absolute path, which never belongs on a synced record.
     sourceImageId: firstFrame || job.params?.musicVideoDependencies?.references?.find(ref => ref.role === 'plate')?.assetId || (typeof job.params?.sourceImagePath === 'string' ? basename(job.params.sourceImagePath) : null),

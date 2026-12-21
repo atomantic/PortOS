@@ -37,3 +37,13 @@ describe('Film clip sound and start in finishing', () => {
     expect(shotFinishingSchema.safeParse({ clipStartSec: -1 }).success).toBe(false);
   });
 });
+
+describe('Film screen travel in finishing (#25030)', () => {
+  it('keeps a direction through the save schema and the cleaner, and clears it with null', () => {
+    const parsed = writersRoomFinishingSchema.parse({ baseRevision: null, shots: { A1: { screenTravel: 'right' } } });
+    expect(cleanShotFinishing(parsed.shots.A1)).toEqual({ screenTravel: 'right' });
+    expect(cleanShotFinishing({ screenTravel: null, clipVolume: 0.5 })).toEqual({ clipVolume: 0.5 });
+    expect(shotFinishingSchema.safeParse({ screenTravel: 'up' }).success).toBe(false);
+    expect(cleanShotFinishing({ screenTravel: 'up' })).toBeNull();
+  });
+});

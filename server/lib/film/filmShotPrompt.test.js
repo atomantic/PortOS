@@ -54,6 +54,20 @@ describe('film shot prompt', () => {
     expect(referenceFiles).toEqual([]);
     expect(chips.find((chip) => chip.id === 'char:c1').dropped).toBe(true);
   });
+
+  // #25030: the shot's Screen travel is a labelled, droppable part of the prompt; a shot without one adds nothing.
+  it('adds the screen travel as its own chip and leaves it out when dropped or unset', () => {
+    const travelling = composeShotPrompt({ ...base, screenTravel: 'left' });
+    const text = 'Direction of travel: right to left across the frame, the same way for the whole shot.';
+    expect(travelling.prompt.endsWith(`A pot on the stove ${text}`)).toBe(true);
+    expect(travelling.additions.find((addition) => addition.id === 'screen-travel')).toEqual({ id: 'screen-travel', label: 'Screen travel', text });
+    const dropped = composeShotPrompt({ ...base, screenTravel: 'left', dropped: ['screen-travel'] });
+    expect(dropped.prompt).not.toContain('Direction of travel');
+    expect(dropped.chips.find((chip) => chip.id === 'screen-travel').dropped).toBe(true);
+    const unset = composeShotPrompt(base);
+    expect(unset.prompt).toBe(composeShotPrompt({ ...base, screenTravel: null }).prompt);
+    expect(unset.chips.some((chip) => chip.id === 'screen-travel')).toBe(false);
+  });
 });
 
 describe('director notes stay out of the prompt (#24996)', () => {

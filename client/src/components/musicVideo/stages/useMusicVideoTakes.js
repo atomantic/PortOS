@@ -215,8 +215,8 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
 
   // "Start/End clip here": a frame range (`{ startSec }` or `{ endSec }`) of the shot's clip becomes a new clip take, and the selected one.
   // It keeps the cut clip's still and provider, so a still change still marks it stale and the pool pairs it.
-  const clipProvenance = (scene) => {
-    const origin = scene.takes?.find((take) => take.kind === 'video' && take.assetId === scene.videoHistoryId);
+  const clipProvenance = (scene, sourceId) => {
+    const origin = scene.takes?.find((take) => take.kind === 'video' && take.assetId === sourceId);
     return {
       ...(origin?.sourceImageId ? { sourceImageId: origin.sourceImageId } : {}),
       // Only a slug the take route accepts; an older free-form label is left off rather than failing the trim.
@@ -225,10 +225,11 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
   };
   // A derived copy of the shot's clip (`make` resolves to the new gallery video) becomes a new clip take, and the selected one.
   // Two writes, so each reply's edit result is applied in turn: the select's diff starts from the revision the add left.
-  const deriveClipTake = (scene, make, source, failMessage) => {
-    const provenance = clipProvenance(scene);
+  // `sourceId` is the clip to copy: the shot's selected one unless a take's own fix names another (#25030).
+  const deriveClipTake = (scene, make, source, failMessage, sourceId = scene.videoHistoryId) => {
+    const provenance = clipProvenance(scene, sourceId);
     return runTakeOp(
-      (projectId) => make(scene.videoHistoryId)
+      (projectId) => make(sourceId)
         .then(({ video }) => addMusicVideoSceneTake(projectId, scene.sceneId, { kind: 'video', assetId: video.id, source, ...provenance }, own()))
         .then(({ take, edit }) => {
           if (edit && applyEdit && runningRef.current === 1) applyEdit(projectId, edit);
@@ -237,7 +238,7 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
       failMessage,
     );
   };
-  const trimClipTake = (scene, range) => deriveClipTake(scene, (id) => trimVideo(id, range, { silent: true }), 'trimmed', 'Failed to trim the clip');
+  const trimClipTake = (scene, range, sourceId) => deriveClipTake(scene, (id) => trimVideo(id, range, { silent: true }), 'trimmed', 'Failed to trim the clip', sourceId);
   // Handheld camera (`{ shake, steps, seed }`): the clip re-shot as if held by a walking operator.
   const handheldClipTake = (scene, settings) => deriveClipTake(scene, (id) => handheldVideo(id, settings, { silent: true }), 'handheld', 'Failed to add the handheld camera');
 

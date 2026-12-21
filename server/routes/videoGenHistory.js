@@ -7,16 +7,18 @@ import { updateVideoPoster, createSharingCopy } from '../services/videoGen/poste
 import { asyncHandler, failValidation } from '../lib/errorHandler.js';
 import { createVideoHistoryItemRead, historyRecordIdSchema } from './videoHistoryRead.js';
 import { optionalUpload } from '../lib/multipart.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { deleteVideoHostedCopy } from '../services/hostedRenderRemoteDelete.js';
 import { loadHistory, getHistoryItem, setHistoryItemHidden, updateHistoryItemPrompt, extractLastFrame } from '../services/videoGen/local.js';
 import { readHistorySnapshot } from '../services/videoGen/history.js';
+import { clipTravelByIds } from '../services/videoGen/clipTravel.js';
 import { cleanupMultipartTemp } from '../services/videoGen/prepareParams.js';
 import { saveUploadedGalleryVideo, saveUploadedGalleryVideoFile } from '../services/videoUpload.js';
 import { deleteMediaAnywhere, cancelPendingDelete } from '../services/mediaRemoteDelete.js';
 import { assertMediaDeletable } from '../services/mediaUsage.js';
 import { hostedProviderParamSchema, mediaDeleteQuerySchema } from '../lib/mediaGenerationValidation.js';
-import { historyIdSchema, posterSchema, updatePromptSchema, uploadVideoSchema, visibilitySchema } from '../lib/video/videoGenValidation.js';
+import { clipTravelBodySchema, historyIdSchema, posterSchema, updatePromptSchema, uploadVideoSchema, visibilitySchema } from '../lib/video/videoGenValidation.js';
 
 import videoGenGif from './videoGenGif.js';
 
@@ -28,6 +30,14 @@ router.get('/history', asyncHandler(async (req, res) => {
   if (!isHistoryListQuery(req.query)) return res.json(await withMediaFileSizes(await loadHistory(), 'video'));
   const options = validateRequest(historyListQuerySchema, req.query);
   res.json(await listVideoHistoryQuery(options, await readHistorySnapshot()));
+}));
+
+// Which way each clip travels across the frame (#25030), for the shot panels' take badges. A POST because
+// a clip nobody has measured since the server started is measured now.
+router.post('/history/travel', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { ids } = validateRequest(clipTravelBodySchema, req.body ?? {});
+  res.json({ travel: await clipTravelByIds(ids) });
 }));
 
 // One history entry by id (#4165) — see videoHistoryRead.js.

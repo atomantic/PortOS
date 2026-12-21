@@ -2,6 +2,7 @@
 
 import { z } from '../schema/index.js';
 import { filmLookSchema } from './filmLookValidation.js';
+import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 import {
   MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC,
   MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS,
@@ -50,6 +51,8 @@ export const shotFinishingFields = {
   glitches: z.array(shotGlitchSchema).max(MUSIC_VIDEO_SHOT_GLITCH_LIMIT).nullable().optional(),
   // An effect across the cut out of this shot (musicVideoCutEffects.js); null clears it.
   cutEffect: shotCutEffectSchema.nullable().optional(),
+  // Which way the shot travels across the frame (lib/video/screenTravel.js); null clears it.
+  screenTravel: z.enum(SCREEN_TRAVEL_DIRECTIONS).nullable().optional(),
 };
 
 // The director's visual prompt for a Film shot. Counted and refused over the limit, never cut.

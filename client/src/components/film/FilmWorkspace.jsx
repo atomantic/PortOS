@@ -28,7 +28,8 @@ import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import useFilmPromptCast from './useFilmPromptCast.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
 import useFilmTakeShortfalls from './useFilmTakeShortfalls.js';
-import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
+import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
+import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
@@ -175,6 +176,8 @@ export default function FilmWorkspace({
   const choices = shot ? shotChoices(shot, takes) : [];
   const take = choices[0] ?? null;
   const shortfalls = useFilmTakeShortfalls(choices);
+  const screenTravel = shot ? finishing.shots?.[shot.sceneId]?.screenTravel ?? null : null;
+  const travel = useClipTravelAdvice(filmTakeTravelEntries(choices), { screenTravel });
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
@@ -581,6 +584,7 @@ export default function FilmWorkspace({
           take={take}
           choices={choices}
           shortfalls={shortfalls}
+          travel={travel}
           savedFinishing={finishing.shots[shot.sceneId]}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}
           onPreviewFinishing={finishing.available ? finishing.previewShot : null}
@@ -597,6 +601,7 @@ export default function FilmWorkspace({
           promptContext={{
             title, worldStyle, cast: promptCast,
             savedPrompt: finishing.shots[shot.sceneId]?.prompt,
+            screenTravel,
             onOpen: () => setPromptOpened(true),
             onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
           }}
@@ -688,7 +693,7 @@ export default function FilmWorkspace({
         className="flex-1 min-h-0"
       />
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls}
+        <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
           onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
           onReview={disabled ? null : reviewTake}
