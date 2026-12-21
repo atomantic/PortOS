@@ -130,6 +130,16 @@ describe('xSavedPrompts', () => {
     });
     expect(prompt).toContain('/api/x/accounts/00000000-0000-4000-8000-000000000001/saved/30003/style-studies/00000000-0000-4000-8000-0000000000aa/result');
     expect(prompt).toContain('"videoHistoryId":"<Video Gen history id of the render>"');
+    expect(prompt).toContain('"backend":"local","mode":"text"');
+    expect(prompt).toContain('Preserve the saved-agent header');
+    expect(prompt).toContain('Do not switch providers');
+    expect(prompt).toContain('screened `signals.replyParent.text`');
+    expect(prompt).toContain('every frame is code');
+    expect(prompt).toContain('author and render the test from original code');
+    expect(prompt).toContain('/api/video-gen/upload');
+    expect(prompt).toContain('Do not substitute generated video for a coded study');
+    expect(prompt).toContain('For other production methods');
+    expect(prompt).not.toContain("install's default video model");
     // The curl payload is single-quoted in the shell, so the template itself must not contain one.
     expect(prompt.match(/-d '([^']*)'/)?.[1]).toContain('"prompt"');
   });

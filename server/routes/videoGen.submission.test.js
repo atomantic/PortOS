@@ -27,6 +27,30 @@ describe('videoGen routes', () => {
       imageGen: { grok: { enabled: true, grokPath: '/example/grok', aspectRatio: '16:9' } },
       videoGen: { fal: { apiKey: 'example-fal-key' }, reactor: { apiKey: 'example-reactor-key' } },
     };
+    it.each([undefined, 'local'])('keeps a saved X study local even with a fal install default (backend %s)', async (backend) => {
+      const { getSettings } = await import('../services/settings.js');
+      getSettings.mockResolvedValueOnce({ ...settings, imageGen: { local: { pythonPath: '/usr/bin/python3' } },
+        videoGen: { ...settings.videoGen, mode: 'fal' } });
+      const response = await request(app).post('/api/video-gen/').set('X-PortOS-Saved-Agent', '1')
+        .send({ backend, mode: 'text', prompt: 'An engraved astrolabe' });
+      expect(response.status).toBe(200);
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        kind: 'video', params: expect.objectContaining({ mode: 'text' }),
+      }));
+    });
+
+    it.each([
+      ['fal', { backend: 'fal' }],
+      ['grok', { backend: 'grok' }],
+      ['a peer', { backend: 'local', mediaProviderPeerId: '00000000-0000-4000-8000-000000000001' }],
+    ])('refuses a saved X study explicitly requesting %s', async (_label, input) => {
+      const response = await request(app).post('/api/video-gen/').set('X-PortOS-Saved-Agent', '1')
+        .send({ ...input, prompt: 'An engraved astrolabe' });
+      expect(response.status).toBe(403);
+      expect(response.body.error).toMatch(/only render locally/);
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['aleph2', 'runway'], ['act_two', 'runway'],
       ['aleph2', undefined], ['act_two', undefined],
