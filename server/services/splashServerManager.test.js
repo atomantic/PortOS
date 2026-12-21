@@ -442,6 +442,11 @@ it('prepares and starts a capped companion without touching primary; stops only 
   ]));
   expect(await getSplashCompanionStatus()).toMatchObject({ managed: true, state: 'running', prepared: true });
   await stopSplashServer();
+  const runningCompanion = mocks.companion;
+  const releaseDownloads = mocks.download.mock.calls.length;
+  await expect(installSplashRuntime()).resolves.toMatchObject({ success: true });
+  expect(mocks.companion).toBe(runningCompanion);
+  expect(mocks.download.mock.calls).toHaveLength(releaseDownloads);
   await expect(uninstallSplashRuntime()).rejects.toThrow('Stop the Splash Glimmer companion');
   await stopSplashCompanion();
   expect(mocks.pm2Command).toHaveBeenCalledWith(['delete', '43']);

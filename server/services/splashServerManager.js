@@ -137,7 +137,7 @@ export function installSplashRuntime({ onProgress = () => {}, signal, expectedMo
       const status = await daemon.requireStatus(version);
       signal?.throwIfAborted();
       if (status.owned && status.active) throw fail('Stop the PortOS-managed Splash server before updating it.');
-      await assertCompanionStoppedForBundleChange(version);
+      if (version !== SPLASH_VERSION) await assertCompanionStoppedForBundleChange(version);
       if (status.owned) await daemon.remove(status);
     }
     await installPinnedSplash({ previousVersion: version, modelId: model.id, emit: guardedProgress(onProgress), signal });
