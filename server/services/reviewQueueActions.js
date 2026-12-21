@@ -141,6 +141,10 @@ const SOURCE_ACTIONS = Object.freeze({
     complete: (id) => resolveSourceOwnedHold('autopilot', id),
   }),
   media: Object.freeze({
+    rate: async (renderId, input) => {
+      const { rateMindResearchRender } = await import('./persistent/persistentMindOutputFeedback.js');
+      return rateMindResearchRender(renderId, input);
+    },
     complete: async (id) => (await resolveNotificationHold('media', id)).length ? { resolved: true } : null,
   }),
   review: Object.freeze({

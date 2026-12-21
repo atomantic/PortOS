@@ -865,6 +865,25 @@ describe('library snapshot pages', () => {
     expect((await local.listWorksPage({ q: 'AUTUMN' })).items.map(item => item.kind)).toEqual(['essay']);
   });
 
+  it('finds a work by its script after its title matches, and shows the matching line', async () => {
+    const byTitle = await createWork({ title: 'Lighthouse keeper', kind: 'screenplay' });
+    const byScript = await createWork({ title: 'Quiet harbor', kind: 'screenplay' });
+    const other = await createWork({ title: 'Far field', kind: 'screenplay' });
+    await saveDraftBody(byScript.id, 'INT. QUAY - DAWN\nA beam from the lighthouse sweeps the water.\n');
+    await saveDraftBody(other.id, 'EXT. FIELD - DAY\nWheat.\n');
+    const page = await local.listWorksPage({ q: 'LIGHTHOUSE' });
+    expect(page.items.map(item => [item.title, item.scriptMatch])).toEqual([
+      ['Lighthouse keeper', undefined],
+      ['Quiet harbor', 'A beam from the lighthouse sweeps the water.'],
+    ]);
+    expect(page.total).toBe(2);
+    expect(byTitle.id).toBe(page.items[0].id);
+    // A heading word is found, and a query under three characters stays title-only.
+    expect((await local.listWorksPage({ q: 'quay' })).items.map(item => item.title)).toEqual(['Quiet harbor']);
+    expect((await local.listWorksPage({ q: 'qu' })).items.map(item => item.title)).toEqual(['Quiet harbor']);
+    expect((await local.listWorksPage({ q: 'wh' })).items).toEqual([]);
+  });
+
   it('filters by status before paging: active excludes complete and archived', async () => {
     const drafting = await createWork({ title: 'Drafting', kind: 'screenplay' });
     const done = await createWork({ title: 'Done', kind: 'screenplay' });

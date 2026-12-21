@@ -15,7 +15,7 @@ export default function useTimelinePointerInteractions({
   const seekAt = (clientX) => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
-    const x = clientX - scroller.getBoundingClientRect().left + scroller.scrollLeft;
+    const x = clientX - scroller.getBoundingClientRect().left + scroller.scrollLeft - live.current.originPx;
     const t = Math.min(Math.max(0, x / live.current.pxPerSec), live.current.durationSec);
     timeRef.current = t;
     onSeek?.(Math.round(t * 1000) / 1000);
@@ -88,7 +88,7 @@ export default function useTimelinePointerInteractions({
   const suppressClick = useRef(false);
   const indexAt = (clientX) => {
     const scroller = scrollerRef.current;
-    const t = (clientX - scroller.getBoundingClientRect().left + scroller.scrollLeft) / live.current.pxPerSec;
+    const t = (clientX - scroller.getBoundingClientRect().left + scroller.scrollLeft - live.current.originPx) / live.current.pxPerSec;
     const at = savedShots.findIndex((shot) => t < shot.endSec);
     return at < 0 ? savedShots.length - 1 : at;
   };

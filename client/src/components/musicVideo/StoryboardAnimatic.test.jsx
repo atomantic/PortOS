@@ -457,6 +457,38 @@ describe('StoryboardAnimatic clips', () => {
     expect(clipB.currentTime).toBeCloseTo(1.875, 2);
   });
 
+  // Uniquely catches a stepped project previewing smooth motion (or a performance shot being stepped) while the final holds frames.
+  it('holds a stepped project\'s clip frames in pairs on the shots the final holds, and says so', async () => {
+    const scenes = [
+      { sceneId: 'a', label: 'One', startSec: 0, endSec: 4, videoHistoryId: 'clip-a' },
+      { sceneId: 'p', label: 'Sing', startSec: 4, endSec: 8, videoHistoryId: 'clip-p', shotMode: 'performance' },
+    ];
+    const render_ = (project) => render(<StoryboardAnimatic project={project} audioUrl="/song.mp3" />);
+    const { unmount } = render_({ id: 'p', productionMedium: 'stepped', scenes });
+    expect(screen.getByText('Stepped: the final holds frames')).toBeTruthy();
+    const audio = screen.getByLabelText('Song for the storyboard animatic');
+    Object.defineProperty(audio, 'paused', { value: true, configurable: true });
+    const at = (t) => { Object.defineProperty(audio, 'currentTime', { value: t, configurable: true }); fireEvent.timeUpdate(audio); };
+    const held = await screen.findByLabelText('Clip for One');
+    await waitFor(() => expect(held.getAttribute('src')).toBe('/data/videos/clip-a.mov'));
+    Object.defineProperty(held, 'readyState', { value: 4, configurable: true });
+    // Frames 25 and 24 at 24 fps are one pair: both show frame 24.
+    at(25 / 24 + 0.001);
+    expect(held.currentTime).toBeCloseTo(1, 1);
+    at(26 / 24 + 0.001);
+    expect(held.currentTime).toBeCloseTo(26 / 24 + 0.02, 1);
+    at(5.01);
+    const sung = screen.getByLabelText('Clip for Sing');
+    await waitFor(() => expect(sung.getAttribute('src')).toBe('/data/videos/clip-p.mov'));
+    Object.defineProperty(sung, 'readyState', { value: 4, configurable: true });
+    at(5.01 + 1 / 24);
+    expect(sung.currentTime).toBeCloseTo(1.052, 2);
+    unmount();
+    render_({ id: 'p', scenes });
+    expect(screen.queryByText('Stepped: the final holds frames')).toBeNull();
+    await act(async () => {});
+  });
+
   // Uniquely catches the animatic's dissolve or fade through black (including one the
   // storyboard plans) showing on frames the final render does not, or not ramping.
   it('fades the next shot in over a dissolve and darkens through black around a fade', async () => {

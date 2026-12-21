@@ -68,7 +68,10 @@ export const annotationSchema = z.object({
   text,
   turnId: z.string().trim().min(1).max(128).nullable().optional(),
   targetEventId: eventId.nullable().optional(),
-}).strict();
+  rating: z.enum(['positive', 'negative']).optional(),
+}).strict()
+  .refine((input) => !input.rating || Boolean(input.targetEventId), { message: 'Output ratings require a target event', path: ['targetEventId'] })
+  .refine((input) => !input.rating || input.text.length <= 1000, { message: 'Output feedback can be up to 1000 characters', path: ['text'] });
 export const pauseSchema = z.object({ reason: z.string().trim().min(1).max(PERSISTENT_MIND_LIMITS.MAX_REASON_CHARS).optional() }).strict();
 export const acknowledgementSchema = z.object({ id: idempotencyId }).strict();
 export const eventParamsSchema = z.object({ eventId }).strict();

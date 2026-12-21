@@ -18,6 +18,13 @@
 
 export const PRODUCTION_MEDIUMS = Object.freeze(['stepped', 'beat-graphic']);
 
+/** The settings select's `{ id, label, help }` choices, in order; `id: null` clears the medium. */
+export const PRODUCTION_MEDIUM_OPTIONS = Object.freeze([
+  { id: null, label: 'None', help: 'No handmade surface: the render is as the clips were made.' },
+  { id: 'stepped', label: 'Stepped', help: 'Holds frames for a hand-animated, stop-motion feel; lip-sync shots keep their own frames.' },
+  { id: 'beat-graphic', label: 'Beat graphic', help: 'Lettering and interface elements are added in the compositor, and every section cuts on the two-beat loud tier.' },
+]);
+
 /** The stored medium, or null (today's behavior) for anything unrecognized. */
 export const normalizeProductionMedium = (value) => (PRODUCTION_MEDIUMS.includes(value) ? value : null);
 
@@ -96,4 +103,34 @@ export function steppedHoldPlan(sections, { performanceSceneIds = [], fps = 24, 
     merge(parts, paired, endFrame, held);
   }
   return { parts, exemptSceneIds: [...exempt] };
+}
+
+/** The hold options for a project on the stepped medium; null for any other. */
+export const projectFrameHold = (project) => (project?.productionMedium === 'stepped'
+  ? { performanceSceneIds: (project.scenes || []).filter((scene) => scene.shotMode === 'performance').map((scene) => scene.sceneId) }
+  : null);
+
+/**
+ * The song-time view of the stepped hold, for a preview that plays the shots
+ * live. `sections` are the `{ sceneId, startSec, endSec }` song spans; the plan
+ * is the one the final render holds. Null unless the project is stepped.
+ * `holds(sceneId)`: whether that shot is held. `timeAt(t)`: the song time whose
+ * frame the final shows at `t`, a held pair's first frame (`t` itself elsewhere).
+ */
+export function steppedClock(project, sections, { fps = 24 } = {}) {
+  const hold = projectFrameHold(project);
+  if (!hold) return null;
+  const { parts, exemptSceneIds } = steppedHoldPlan(sections, { ...hold, fps });
+  const exempt = new Set(exemptSceneIds);
+  const held = new Set((Array.isArray(sections) ? sections : []).filter((section) => !exempt.has(section.sceneId)).map((section) => section.sceneId));
+  return {
+    holds: (sceneId) => held.has(sceneId),
+    timeAt(t) {
+      const frame = Math.floor(t * fps + 1e-6);
+      const part = parts.find((p) => frame >= p.startFrame && frame < p.endFrame);
+      if (!part?.held) return t;
+      // The middle of the pair's first frame, so a seek lands inside it.
+      return (part.startFrame + 2 * Math.floor((frame - part.startFrame) / 2) + 0.5) / fps;
+    },
+  };
 }

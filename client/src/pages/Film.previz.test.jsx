@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { draft, open } from '../test/filmPageMocks.jsx';
+import { getWritersRoomWork } from '../services/apiWritersRoom.js';
+import { saveWritersRoomPreviz } from '../services/apiFilm.js';
+
+describe('Film 3D blocking', () => {
+  const hash = 'a'.repeat(64);
+  const work = { ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: hash }] };
+  const saved = () => saveWritersRoomPreviz.mock.calls.at(-1)[2];
+
+  it('builds cuts for every shot, plays them in 3D at the Stage playhead and keys people, a point of view and a camera', async () => {
+    getWritersRoomWork.mockResolvedValue(work);
+    let rev = 0;
+    saveWritersRoomPreviz.mockImplementation(async (_id, _draftId, { previz }) => ({ revision: `p${++rev}`, ...previz }));
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Blocking/ }));
+    expect(await screen.findByText('0 of 2 shots blocked')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Build all cuts' }));
+    await waitFor(() => expect(saveWritersRoomPreviz).toHaveBeenCalledWith('example', 'one', expect.objectContaining({ baseRevision: null, baseContentHash: hash }), { silent: true }));
+    const built = saved().previz;
+    expect(built.cast).toEqual([expect.objectContaining({ name: 'Captain', ingredientId: 'c-1' })]);
+    expect(Object.keys(built.shots)).toEqual(['pier', 'cabin']);
+    expect(await screen.findByText('2 of 2 shots blocked')).toBeInTheDocument();
+
+    // A second instance of the same Catalog character gets its own ID and figure scale.
+    fireEvent.change(screen.getByLabelText('Add from Cast'), { target: { value: 'c-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add instance' }));
+    await waitFor(() => expect(saved().previz.cast).toHaveLength(2));
+    expect(saved().baseRevision).toBe('p1');
+    const [first, extra] = saved().previz.cast;
+    expect(extra.id).not.toBe(first.id);
+    fireEvent.change(screen.getByLabelText('Scale', { selector: `#film-cast-scale-${extra.id}` }), { target: { value: '0.5' } });
+    fireEvent.blur(screen.getByLabelText('Scale', { selector: `#film-cast-scale-${extra.id}` }));
+    await waitFor(() => expect(saved().previz.cast[1].scale).toBe(0.5));
+
+    // The Stage switches to 3D at the same shot and steps with the shared transport.
+    fireEvent.click(screen.getByRole('button', { name: '3D' }));
+    expect(await screen.findByTestId('previz-frame')).toHaveTextContent(/^pier: Captain at /);
+    fireEvent.click(screen.getByRole('button', { name: 'Bring in Captain 2' }));
+    await waitFor(() => expect(saved().previz.shots.pier.blocking.map((track) => track.instanceId)).toEqual([first.id, extra.id]));
+    expect(screen.getByTestId('previz-frame')).toHaveTextContent(/^pier: Captain, Captain 2 at /);
+
+    // The first Captain holds the camera: a standing point of view at eye height, its holder hidden.
+    fireEvent.change(screen.getByLabelText('Point of view'), { target: { value: first.id } });
+    await waitFor(() => expect(saved().previz.shots.pier.holderId).toBe(first.id));
+    expect(screen.getByTestId('previz-frame')).toHaveTextContent(/^pier: Captain 2 at /);
+    expect(screen.getByText(/POV: Captain \(standing\)/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Key camera here' })).toBeDisabled();
+
+    // A head-only glance keys at the playhead without turning the body.
+    const turn = screen.getByLabelText('Head turn°', { selector: `#film-person-${extra.id}-head-yaw` });
+    fireEvent.change(turn, { target: { value: '45' } });
+    fireEvent.blur(turn);
+    await waitFor(() => expect(saved().previz.shots.pier.blocking[1].keys[0]).toEqual(expect.objectContaining({ at: 0, facingDegrees: 0, head: { yaw: 45, pitch: 0, roll: 0 } })));
+
+    // Leaving the holder out of the shot also ends their point of view, so the camera can be keyed again.
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Captain out' }));
+    await waitFor(() => expect(saved().previz.shots.pier).toEqual(expect.objectContaining({ holderId: null, blocking: [expect.objectContaining({ instanceId: extra.id })] })));
+    expect(screen.getByRole('button', { name: 'Key camera here' })).toBeEnabled();
+
+    // Orbit looks around the set without changing the shot's camera; Take returns to the picture.
+    fireEvent.click(screen.getByRole('button', { name: 'Orbit' }));
+    expect(screen.getByTestId('previz-frame')).toHaveAttribute('data-orbit', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
+    await waitFor(() => expect(screen.getByTestId('previz-frame')).toHaveTextContent(/^cabin: /));
+    fireEvent.change(screen.getByLabelText('Point of view'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('z', { selector: '#film-camera-pos-z' }), { target: { value: '9' } });
+    fireEvent.blur(screen.getByLabelText('z', { selector: '#film-camera-pos-z' }));
+    await waitFor(() => expect(saved().previz.shots.cabin.camera).toEqual([expect.objectContaining({ at: 0 })]));
+    expect(saved().previz.shots.cabin.camera[0].position[2]).toBe(9);
+    expect(screen.getByTestId('previz-frame')).toHaveTextContent(/ 9\.00$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Take' }));
+    expect(screen.queryByTestId('previz-frame')).not.toBeInTheDocument();
+    expect(screen.getByText('A door opens.')).toBeInTheDocument();
+  });
+
+  it('does not play provisional blocking and relinks it only to the selected explicit shot', async () => {
+    const legacy = { camera: [{ at: 0, position: [10, 2, 9], target: [0, 1, 0], focalLengthMm: 57 }], blocking: [] };
+    getWritersRoomWork.mockResolvedValue({ ...work, activeDraftBody: 'EXT. STAIRS\n\nA figure climbs.\n\n' + draft.activeDraftBody.slice(draft.activeDraftBody.indexOf('EXT. HARBOUR')),
+      drafts: [{ id: 'one', contentHash: hash, previz: { revision: 'p9', cast: [], shots: { 'auto-1': legacy } } }] });
+    saveWritersRoomPreviz.mockImplementation(async (_id, _draftId, { previz }) => ({ revision: 'p10', ...previz }));
+    const before = saveWritersRoomPreviz.mock.calls.length;
+    open('/film/example/shot/auto-1');
+    fireEvent.click(await screen.findByRole('tab', { name: /Blocking/ }));
+    expect(screen.getByText(/Saved blocking is kept off the Stage/)).toHaveTextContent('auto-1');
+    expect(screen.getByText(/Before blocking these shots, add a unique note/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '3D' }));
+    expect(screen.queryByTestId('previz-frame')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Block this shot' })).not.toBeInTheDocument();
+    expect(saveWritersRoomPreviz.mock.calls).toHaveLength(before);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
+    fireEvent.change(await screen.findByLabelText('Saved blocking'), { target: { value: 'auto-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Relink to this shot' }));
+    await waitFor(() => expect(saved()).toEqual({ previz: { cast: [], shots: { pier: legacy } }, baseRevision: 'p9', baseContentHash: hash }));
+    expect(await screen.findByTestId('previz-frame')).toHaveTextContent(/^pier: nobody at 10.00 2.00 9.00$/);
+  });
+
+  it('discards only the confirmed unassigned entry even when no destination shot exists', async () => {
+    const cast = [{ id: 'i-captain', name: 'Captain' }];
+    const other = { blocking: [] };
+    const shots = { 'auto-1': { holderId: 'i-captain', blocking: [] }, 'auto-2': other };
+    getWritersRoomWork.mockResolvedValue({ ...work, activeDraftBody: 'EXT. STAIRS\n\nA figure climbs.',
+      drafts: [{ id: 'one', contentHash: hash, previz: { revision: 'p9', cast, shots } }] });
+    saveWritersRoomPreviz.mockImplementation(async (_id, _draftId, { previz }) => ({ revision: 'p10', ...previz }));
+    const before = saveWritersRoomPreviz.mock.calls.length;
+    open('/film/example/shot/auto-1');
+    fireEvent.click(await screen.findByRole('tab', { name: /Blocking/ }));
+    expect(screen.getByRole('button', { name: 'Remove Captain' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Relink to this shot' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Unassigned blocking'), { target: { value: 'auto-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard selected blocking' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(saveWritersRoomPreviz.mock.calls).toHaveLength(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard selected blocking' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard blocking' }));
+    await waitFor(() => expect(saved().previz).toEqual({ cast, shots: { 'auto-2': other } }));
+    expect(screen.getByRole('button', { name: 'Remove Captain' })).toBeEnabled();
+  });
+
+  it('reloads the draft when a blocking save is refused as stale and offers to remove blocking for shots that left the script', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...work, drafts: [{ id: 'one', contentHash: hash, previz: { revision: 'p9', cast: [], shots: { gone: { blocking: [] } } } }] });
+    saveWritersRoomPreviz.mockRejectedValueOnce(Object.assign(new Error('Blocking changed elsewhere'), { status: 409 }));
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    fireEvent.click(screen.getByRole('tab', { name: /Blocking/ }));
+    expect(await screen.findByText(/Blocking for shots no longer in this draft: gone/)).toBeInTheDocument();
+    const reads = getWritersRoomWork.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Remove it' }));
+    await waitFor(() => expect(saveWritersRoomPreviz).toHaveBeenCalledWith('example', 'one', { previz: { cast: [], shots: {} }, baseRevision: 'p9', baseContentHash: hash }, { silent: true }));
+    await waitFor(() => expect(getWritersRoomWork.mock.calls.length).toBeGreaterThan(reads));
+  });
+});
+

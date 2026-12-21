@@ -120,7 +120,7 @@ export default function useMediaPreviewActions({ onCleanComplete = null } = {}) 
     }
     if (item.kind === 'video') {
       if (item.id != null && item.id !== '') {
-        const params = new URLSearchParams({ remix: String(item.id), ...musicVideoShotParamsOf(item) });
+        const params = new URLSearchParams({ remix: String(item.id), ...filmShotParamsOf(item), ...musicVideoShotParamsOf(item) });
         navigate(`/media/video?${params}`);
         return;
       }
@@ -149,7 +149,7 @@ export default function useMediaPreviewActions({ onCleanComplete = null } = {}) 
       return;
     }
     if (item.filename) {
-      const params = new URLSearchParams({ remix: item.filename, ...musicVideoShotParamsOf(item, { keepSlot: true }) });
+      const params = new URLSearchParams({ remix: item.filename, ...filmShotParamsOf(item), ...musicVideoShotParamsOf(item, { keepSlot: true }) });
       navigate(`/media/image?${params}`);
       return;
     }

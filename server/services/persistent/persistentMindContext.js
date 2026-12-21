@@ -689,6 +689,7 @@ export function appendPersistentMindAnnotation({
   turnId = null,
   targetEventId = null,
   text,
+  outputFeedback = null,
   at,
 } = {}) {
   if (typeof id !== 'string' || !id.trim() || typeof text !== 'string' || !text.trim()) {
@@ -705,6 +706,7 @@ export function appendPersistentMindAnnotation({
       targetEventId: typeof targetEventId === 'string' ? targetEventId : null,
       displayText: text.trim(),
       textChars: text.trim().length,
+      ...(outputFeedback && { outputFeedback }),
     },
   });
 }

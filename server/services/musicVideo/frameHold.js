@@ -11,7 +11,10 @@
 import { rm } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { BT709_CONTAINER_ARGS, H264_ENCODE_ARGS, findFfmpeg, installEncodedVideo, probeVideoGeometry, runFfmpegProcess } from '../../lib/ffmpeg.js';
-import { steppedHoldPlan } from '../../lib/musicVideo/musicVideoProductionMedium.js';
+import { projectFrameHold, steppedHoldPlan } from '../../lib/musicVideo/musicVideoProductionMedium.js';
+
+// Re-exported for the render and its tests; the rule itself lives beside the plan.
+export { projectFrameHold };
 
 /**
  * The `-filter_complex` graph for `parts` (tiling the file, from
@@ -32,11 +35,6 @@ function frameHoldGraph(parts, fps) {
   // index: an output-side -frames:v would cut off trailing copied audio.
   return [...chains, `${joined}concat=n=${parts.length}:v=1:a=0,setpts=N/(${fps}*TB)[outv]`].join(';');
 }
-
-/** The hold options for a project on the stepped medium; null for any other. */
-export const projectFrameHold = (project) => (project?.productionMedium === 'stepped'
-  ? { performanceSceneIds: (project.scenes || []).filter((scene) => scene.shotMode === 'performance').map((scene) => scene.sceneId) }
-  : null);
 
 /**
  * Hold `path`'s stepped spans in place. `sections` are the render's

@@ -60,7 +60,7 @@ export default function useTimelinePlayheadLoop({
     let drawn = { t: null, px: null };
     const updateRange = rangePlayback(setPointMessage, setPreviewMessage);
     const tick = () => {
-      const { pxPerSec: px, shots: list, songClock: clock, durationSec: total, range: selected, onPreview: previewSong } = live.current;
+      const { pxPerSec: px, originPx: origin = 0, shots: list, songClock: clock, durationSec: total, range: selected, onPreview: previewSong } = live.current;
       const reading = clock?.() || null;
       const t = Math.min(Math.max(0, reading?.t ?? timeRef.current), total);
       const isPlaying = !!reading?.playing;
@@ -78,8 +78,8 @@ export default function useTimelinePlayheadLoop({
         const scroller = scrollerRef.current;
         // The view follows the playhead as it plays, and jumps to it when a seek lands out of view.
         if (moved && scroller && drawn.t != null) {
-          const x = t * px - scroller.scrollLeft;
-          if (x < 0 || x > scroller.clientWidth - FOLLOW_MARGIN_PX) scroller.scrollLeft = Math.max(0, t * px - scroller.clientWidth * 0.1);
+          const x = t * px + origin - scroller.scrollLeft;
+          if (x < 0 || x > scroller.clientWidth - FOLLOW_MARGIN_PX) scroller.scrollLeft = Math.max(0, t * px + origin - scroller.clientWidth * 0.1);
         }
         drawn = { t, px };
         const loop = rangeLoop ? null : loopRef.current;

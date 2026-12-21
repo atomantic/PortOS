@@ -554,6 +554,8 @@ export const writersRoomWorkSummarySchema = z.object({
   }).optional(),
   pipelineSeriesId: z.string().nullable(), pipelineIssueId: z.string().nullable(),
   moodBoardId: z.string().nullable().optional(), universeId: z.string().nullable().optional(),
+  // Present on a library search row matched by its script rather than its title.
+  scriptMatch: z.string().optional(),
   createdAt: z.string(), updatedAt: z.string(),
 });
 export const writersRoomWorksResponseSchema = z.union([

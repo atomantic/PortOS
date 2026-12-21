@@ -85,6 +85,23 @@ const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
 /** The cold-open shots in play order. */
 export const coldOpenScenes = (project) => (Array.isArray(project?.scenes) ? project.scenes : []).filter(isPreMusicShot).sort(byOrder);
 
+/** Render styles that draw the film from a composition rather than footage: no footage timeline to cut a cold open into. */
+const SEEKED_MODES = new Set(['blender', 'code', 'document', 'eidoverse']);
+/** The seeked styles that refuse every cold-open shot (a Blender film's own lead-in shots may play before the song). */
+const COLD_OPEN_REFUSING_MODES = new Set(['code', 'document', 'eidoverse']);
+export const modeRefusesColdOpen = (mode) => COLD_OPEN_REFUSING_MODES.has(mode);
+
+/**
+ * The cold-open shots the project's render style cannot play before the song:
+ * every one in a code, document or Eidoverse render, and in a Blender film each
+ * not in `allowedSceneIds` (its own lead-in shots, read from the manifest).
+ * The one check the final render and the readiness problem share.
+ */
+export function coldOpenWithoutFootage(project, allowedSceneIds = new Set()) {
+  if (!SEEKED_MODES.has(project?.composition?.mode)) return [];
+  return coldOpenScenes(project).filter((scene) => !allowedSceneIds.has(scene.sceneId));
+}
+
 /** The shots that play on the song (everything not marked before it), in their stored order. */
 export const songScenes = (project) => (Array.isArray(project?.scenes) ? project.scenes : []).filter((scene) => !isPreMusicShot(scene));
 
