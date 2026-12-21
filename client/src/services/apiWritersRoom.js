@@ -22,6 +22,7 @@ export const listFilmCuts = (id, options = {}) => request(`/writers-room/works/$
 export const getWorkCast = (id, options = {}) => request(`/writers-room/works/${enc(id)}/cast`, options);
 
 // Film stills batch (#24606): `input` is { draftVersionId, expectedContentHash, shotIds?, mode?, model? }.
+export const getFilmSpend = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/spend`, options);
 export const listFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, options);
 export const previewFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/preview`, {
   ...options, method: 'POST', body: JSON.stringify(input),
