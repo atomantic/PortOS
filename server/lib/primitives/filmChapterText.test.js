@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { filmChapterText } from './filmChapterText.js';
-import { filmScript } from './filmScript.js';
+import { filmScript } from '../film/filmScript.js';
 
 const chapter = (title, startSec, endSec, shotCount = 1) => ({ title, startSec, endSec, shotCount });
 

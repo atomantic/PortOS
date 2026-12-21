@@ -18,7 +18,6 @@ import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../components/film/FilmChapters.jsx';
 import { hasUnsavedDefaultTake } from '../components/film/filmTakes.js';
 import FilmWorkspace from '../components/film/FilmWorkspace';
-import useFilmPoster from '../components/film/useFilmPoster.js';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
 import { STATUS_LABELS } from '../components/writers-room/labels.js';
 import FilmReleaseLink from '../components/film/FilmReleaseLink.jsx';
@@ -28,7 +27,8 @@ import useDockLayout from '../hooks/useDockLayout.js';
 import useMounted from '../hooks/useMounted';
 import useAsyncAction from '../hooks/useAsyncAction';
 import { useSocketResource } from '../hooks/useSocketResource';
-import { createWritersRoomWork, getWritersRoomWork, importFilmBundle } from '../services/apiWritersRoom';
+import { createWritersRoomWork, getWritersRoomWork, importFilmBundle, updateWritersRoomWork } from '../services/apiWritersRoom';
+import toast from '../components/ui/Toast';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { filmScript } from '../lib/filmScript.js';
 import { copyToClipboard } from '../lib/clipboard.js';
@@ -205,7 +205,15 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const development = useFilmDevelopment({ workId });
   const developmentCount = development.artifacts.length;
   const busy = draft.saving || draft.switchingDraft;
-  const setPoster = useFilmPoster({ workId, draft });
+  // The chosen poster saves at once and the response is applied locally; '' clears it.
+  const setPoster = async (filename) => {
+    const startOwner = draft.ownerKeyRef.current;
+    const updated = await updateWritersRoomWork(workId, { posterFile: filename }, { silent: true }).catch((err) => {
+      toast.error(`Poster save failed: ${err.message}`);
+      return null;
+    });
+    if (draft.publishMetadata(updated, ['posterFile'], startOwner)) toast.success(filename ? 'Poster set' : 'Poster cleared');
+  };
   // Reads of changes made elsewhere wait for every write in flight.
   // Only requests in flight make a read unsafe; a failed slot save waits for Retry without freezing incoming updates.
   const writing = busy || soundtrack.inFlight || finishing.inFlight || previz.inFlight;

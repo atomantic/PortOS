@@ -6,7 +6,7 @@
  */
 import { publishExportLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
 import { ServerError } from '../../../lib/errorHandler.js';
-import { chaptersText } from '../../../lib/chapterTimes.js';
+import { chaptersText } from '../../../lib/primitives/chapterTimes.js';
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
 import { suggestDistrokidGenres } from '../../../lib/distrokidGenres.js';
 import { kitCutWindows, latestSunoHookStartSec, suggestSocialCuts } from '../socialCuts.js';

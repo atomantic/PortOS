@@ -9,7 +9,7 @@ import { fenceBlock, fenceBlockReport } from '../../lib/promptFencing.js';
 import { promptAddition, shortenedAddition } from '../../lib/modelInput.js';
 import { PUBLISH_COPY_CHAPTERS_MAX, PUBLISH_COPY_LESSONS_MAX, PUBLISH_COPY_LYRICS_MAX, PUBLISH_COPY_NOTES_MAX } from '../../lib/musicVideo/publishCopyLimits.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
-import { MIN_CHAPTER_SEC, MIN_CHAPTERS, chaptersText } from '../../lib/chapterTimes.js';
+import { MIN_CHAPTER_SEC, MIN_CHAPTERS, chaptersText } from '../../lib/primitives/chapterTimes.js';
 import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 
 const finite = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null);

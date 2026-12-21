@@ -1,5 +1,5 @@
 /** A film's chapters as the description text YouTube turns into chapters. */
-import { chaptersText, youtubeChapterSpans, MIN_CHAPTERS, MIN_CHAPTER_SEC } from '../chapterTimes.js';
+import { chaptersText, youtubeChapterSpans, MIN_CHAPTERS, MIN_CHAPTER_SEC } from './chapterTimes.js';
 
 /**
  * `{ text, reason }` from `filmScript(...).chapters`: `text` is `0:00 Title` lines, or '' with the `reason`

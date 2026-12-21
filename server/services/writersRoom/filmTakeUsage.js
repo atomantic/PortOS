@@ -9,7 +9,7 @@
  * the same shot. The work's chosen `posterFile` counts as a use too.
  */
 import { readFile } from 'fs/promises';
-import { isFilmPosterFile } from '../../lib/film/filmPosterFile.js';
+import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { filmScript } from '../../lib/film/filmScript.js';
 import { writersRoomStore } from './store.js';
 import { wrDraftPath } from './_shared.js';

@@ -8,7 +8,7 @@ import { downloadBlob } from '../../lib/downloadBlob.js';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
-import { filmChapterText } from '../../../../server/lib/film/filmChapterText.js';
+import { filmChapterText } from '../../../../server/lib/primitives/filmChapterText.js';
 import { formatDateShort, formatDurationSec } from '../../lib/formatters.js';
 
 const CUT_EVENTS = ['writers-room:film-cuts'];

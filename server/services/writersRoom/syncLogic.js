@@ -18,7 +18,7 @@ import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import { WORK_ID_RE, DRAFT_ID_RE, FOLDER_ID_RE, EXERCISE_ID_RE } from './_shared.js';
 import { isStr } from '../../lib/textUtils.js';
 import { isSafeHref } from '../../lib/isSafeHref.js';
-import { isFilmPosterFile } from '../../lib/film/filmPosterFile.js';
+import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 
 // The peer-sync record kind + the asset kind its draft bodies ride. Exported so
 // peerSync.js / sync.js reference one source of truth instead of bare strings.

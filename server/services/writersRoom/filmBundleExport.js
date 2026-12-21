@@ -6,7 +6,7 @@ import { isUtf8 } from 'node:buffer';
 import { extname, join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { isFilmPosterFile } from '../../lib/film/filmPosterFile.js';
+import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { getWork } from './local.js';
 import { queueWorkWrite, wrDraftPath } from './_shared.js';
 import { listCharacters } from './characters.js';

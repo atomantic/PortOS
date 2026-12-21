@@ -3,6 +3,7 @@
 // shorthands plus the work-id shape check; duplicating them turned into
 // byte-for-byte drift risk.
 
+import { stat } from 'node:fs/promises';
 import { join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
@@ -116,4 +117,13 @@ export async function restoreBodylessRecord(id, patch, { queue, read, write, kin
 /** Tell open pages about works a peer sync actually changed (a tombstone drops the row), once the merge has persisted. */
 export function announceSyncedWorks(works) {
   for (const work of works) emitRecordInvalidated('writersRoomWork', work.id, { deleted: work.deleted === true });
+}
+
+/** Library summaries with the cover a row shows: `film.poster` replaced by `posterFile` when that gallery file is still on disk. */
+export function applyFilmPosters(items) {
+  return Promise.all(items.map(async (item) => {
+    if (!item.posterFile || !item.film) return item;
+    const present = await stat(join(PATHS.images, item.posterFile)).then((info) => info.isFile(), () => false);
+    return present ? { ...item, film: { ...item.film, poster: item.posterFile } } : item;
+  }));
 }

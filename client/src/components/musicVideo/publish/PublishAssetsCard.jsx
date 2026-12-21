@@ -8,7 +8,7 @@ import PublishCropPreview from './PublishCropPreview.jsx';
 import PublishVerticalPreview from './PublishVerticalPreview.jsx';
 import VideoUpscaleDrawer from '../../media/VideoUpscaleDrawer.jsx';
 import MediaJobsQueue from '../../media/MediaJobsQueue.jsx';
-import { chaptersText, formatChapterTime as fmtTime } from '../../../../../server/lib/chapterTimes.js';
+import { chaptersText, formatChapterTime as fmtTime } from '../../../../../server/lib/primitives/chapterTimes.js';
 import { formatLoudness } from '../../../lib/formatters.js';
 
 function KitDownloads({ kit }) {

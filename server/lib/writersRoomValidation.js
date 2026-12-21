@@ -3,7 +3,6 @@
 import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { isSafeMusicFilename } from './musicFilename.js';
-import { isFilmPosterFile } from './film/filmPosterFile.js';
 import { FRAME_ASPECTS, FRAME_HEIGHTS } from './film/filmFrame.js';
 import { voiceOverLineSchema } from './projectVoiceOver.js';
 import { WORK_KINDS, WORK_STATUSES, ANALYSIS_KINDS, parseWorkStatusFilter } from './writersRoomPresets.js';
@@ -95,6 +94,9 @@ const writersRoomVoiceExemplarSchema = z.object({
   note: z.string().max(200).optional(),
 }).strict();
 const writersRoomVoiceExemplarsSchema = z.array(writersRoomVoiceExemplarSchema).max(3);
+
+/** A Film's chosen poster is a gallery still named like a `[[TAKE <file>]]` image: a plain filename, never a path. */
+export const isFilmPosterFile = (value) => typeof value === 'string' && value.length <= 255 && /^[\w-][\w.-]*\.(png|webp|jpe?g)$/i.test(value);
 
 export const writersRoomWorkUpdateSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
