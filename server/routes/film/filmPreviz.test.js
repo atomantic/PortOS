@@ -27,7 +27,10 @@ const previz = {
       camera: [{ at: 0, position: [0, 1.6, 6], target: [0, 1.2, 0], focalLengthMm: 35 }],
       blocking: [
         { instanceId: 'i-ana', gaze: true, keys: [{ at: 0, position: [0, 0, 0], facingDegrees: 0, pose: 'sit' }, { at: 0.5, position: [0, 0, 0], facingDegrees: 0, head: { yaw: 60, pitch: -5, roll: 0 } }] },
-        { instanceId: 'i-ana-2', keys: [{ at: 0, position: [1, 0, 0], facingDegrees: 90, pose: 'crouch' }] },
+        { instanceId: 'i-ana-2', keys: [
+          { at: 0, position: [1, 0, 0], facingDegrees: 90, pose: 'lie-right' },
+          { at: 0.5, position: [1, 0, 0], facingDegrees: 90, pose: 'lie-right', hands: { left: [0.2, 1.1, 0.3], right: [-0.2, 0.9, 0.2] } },
+        ] },
       ],
     },
   },
@@ -62,6 +65,9 @@ describe('Film previz per draft version', () => {
     const unbounded = await save(first, { baseRevision: firstSave.body.revision, baseContentHash: saved.contentHash,
       previz: { ...previz, shots: { A1: { blocking: [{ instanceId: 'i-ana', keys: [{ at: 0, position: [0, 0, 1e9], facingDegrees: 0 }] }] } } } });
     expect(unbounded.status).toBe(400);
+    const badHands = await save(first, { baseRevision: firstSave.body.revision, baseContentHash: saved.contentHash,
+      previz: { ...previz, shots: { A1: { blocking: [{ instanceId: 'i-ana', keys: [{ at: 0, position: [0, 0, 0], facingDegrees: 0, pose: 'lie-left', hands: { left: [0, 1] } }] }] } } } });
+    expect(badHands.status).toBe(400);
     expect(active(await read()).previz).toEqual(firstSave.body);
 
     // A prose save keeps the blocking; the next previz save must name the new screenplay.

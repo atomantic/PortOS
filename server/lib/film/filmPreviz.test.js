@@ -311,3 +311,68 @@ describe('splitFilmPrevizShot (#24977)', () => {
     expect(splitFilmPrevizShot(previz, 'a', 'a-2', 1)).toBe(previz);
   });
 });
+
+describe('side-lying poses and hand gestures', () => {
+  const sleeper = (hands) => ({
+    set: { kind: 'builtin', id: 'floor' },
+    blocking: [{ instanceId: 'i-ana', keys: [
+      { at: 0, position: [0, 0, 0], facingDegrees: 0, pose: 'lie-left' },
+      { at: 0.4, position: [0, 0, 0], facingDegrees: 0, pose: 'lie-left', hands: { right: hands } },
+      { at: 0.8, position: [0, 0, 0], facingDegrees: 0, pose: 'lie-left' },
+    ] }],
+  });
+  const doc = (shot, cast = [{ id: 'i-ana', name: 'Ana' }]) => ({ cast, shots: { glance: shot } });
+
+  it('validates both sleeping sides and wrist targets, and rejects malformed hands', () => {
+    const base = { revision: 'r1' };
+    for (const pose of ['lie-left', 'lie-right']) {
+      const shot = { blocking: [{ instanceId: 'i-ana', keys: [{ at: 0, position: [0, 0, 0], facingDegrees: 0, pose, hands: { left: [0, 1, 0.2], right: [0, 1, 0.2] } }] }] };
+      expect(filmPrevizStoredSchema.safeParse({ ...base, ...doc(shot) }).success).toBe(true);
+    }
+    const bad = (hands) => filmPrevizStoredSchema.safeParse({ ...base, ...doc({ blocking: [{ instanceId: 'i-ana', keys: [{ at: 0, position: [0, 0, 0], facingDegrees: 0, hands }] }] }) }).success;
+    expect(bad({ left: [0, 1] })).toBe(false);
+    expect(bad({ left: [0, 1, 99] })).toBe(false);
+    expect(bad({ left: [0, 1, 0], middle: [0, 1, 0] })).toBe(false);
+    expect(bad({ left: [0, Number.NaN, 0] })).toBe(false);
+    expect(bad({})).toBe(true);
+  });
+
+  it('plays a five-pose draft unchanged: no hands on any sample', () => {
+    const { previz } = buildFilmPreviz(null, scenes, catalog);
+    const model = filmPrevizProject(previz, scenes, catalog);
+    const frame = filmPrevizFrameAt(model, 1, duration);
+    expect(frame.actors.length).toBeGreaterThan(0);
+    for (const actor of frame.actors) expect(actor.hands).toBeUndefined();
+  });
+
+  it('raises, sweeps and rests a hand while the trunk holds, and reverse scrubbing matches forward playback', () => {
+    const { previz } = buildFilmPreviz(null, scenes, catalog);
+    const shot = sleeper([0.2, 1.1, 0.3]);
+    const model = filmPrevizProject({ ...previz, shots: { ...previz.shots, approach: shot } }, scenes, catalog);
+    const at = (fraction) => filmPrevizFrameAt(model, 4 * fraction, duration).actors.find((actor) => actor.name === 'Ana');
+    const times = [0, 0.1, 0.2, 0.4, 0.6, 0.8, 0.95];
+    const forward = times.map(at);
+    const backward = [...times].reverse().map(at).reverse();
+    expect(backward).toEqual(forward);
+    for (const actor of forward) {
+      expect(actor.pose).toBe('lie-left');
+      expect(actor.position).toEqual([0, 0, 0]);
+      expect(actor.head).toEqual({ yaw: 0, pitch: 0, roll: 0 });
+    }
+    expect(forward[0].hands).toBeUndefined();
+    expect(forward[3].hands.right).toEqual({ target: [0.2, 1.1, 0.3], weight: 1 });
+    expect(forward[1].hands.right.weight).toBeCloseTo(0.25, 2);
+    expect(forward[6].hands).toBeUndefined();
+  });
+
+  it('keys hands through keyFilmBlocking and carries a raised hand into an inserted key', () => {
+    const shot = sleeper([0.2, 1.1, 0.3]);
+    const track = shot.blocking[0];
+    expect(sampleFilmBlocking(track, 0.4).hands).toEqual({ right: [0.2, 1.1, 0.3] });
+    expect(sampleFilmBlocking(track, 0.1).hands).toBeUndefined();
+    const keyed = keyFilmBlocking(shot, 'i-ana', 0.45, { facingDegrees: 10 });
+    expect(keyed.blocking[0].keys.find((key) => key.at === 0.45).hands).toEqual({ right: [0.2, 1.1, 0.3] });
+    const cleared = keyFilmBlocking(shot, 'i-ana', 0.4, { hands: {} });
+    expect(cleared.blocking[0].keys[1].hands).toEqual({});
+  });
+});

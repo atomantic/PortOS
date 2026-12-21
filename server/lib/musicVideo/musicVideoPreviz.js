@@ -53,9 +53,11 @@ import { activeMusicVideoSubjects, musicVideoPrevizForActiveCast } from './music
 import { timelineActorsAt, timelineClockAt, previzTimeline, previzVehicleInText, previzVehicles, suggestPrevizVehicles } from './musicVideoPrevizTimeline.js';
 import { PREVIZ_CUTS_MAX, PREVIZ_KEYS_MAX, PREVIZ_PAWN_COLORS, PREVIZ_TRACKS_MAX } from './musicVideoPrevizLimits.js';
 import { escapeRegExp } from '../textUtils.js';
+import { sampleHands } from './previzFigure.js';
 
-const EYE_HEIGHT = { stand: 1.6, walk: 1.6, run: 1.5, crouch: 1.0, sit: 1.2, ride: 1.75 };
-const CHEST_HEIGHT = { stand: 1.25, walk: 1.25, run: 1.2, crouch: 0.8, sit: 0.95, ride: 1.4 };
+// A side sleeper's eyes and chest sit just above the floor.
+const EYE_HEIGHT = { stand: 1.6, walk: 1.6, run: 1.5, crouch: 1.0, sit: 1.2, ride: 1.75, 'lie-left': 0.3, 'lie-right': 0.3 };
+const CHEST_HEIGHT = { stand: 1.25, walk: 1.25, run: 1.2, crouch: 0.8, sit: 0.95, ride: 1.4, 'lie-left': 0.25, 'lie-right': 0.25 };
 const FIGURE_SPACING = 0.9;
 // The end key of a cut sits this far before the cut's end, so a figure holds its mark for
 // the whole cut instead of sliding toward where it stands in the next one.
@@ -912,9 +914,11 @@ export function samplePrevizTrack(track, t) {
   const keys = track?.keys || [];
   if (!keys.length) return null;
   const [a, b, f] = keyedSpan(keys, t);
-  if (!b) return { ...a, head: headOf(a) };
+  const hands = sampleHands(a.hands, b ? b.hands : a.hands, b ? f : 0);
+  if (!b) return { ...a, head: headOf(a), hands };
   const [ha, hb] = [headOf(a), headOf(b)];
   return {
+    ...(hands ? { hands } : {}),
     timeSec: t, position: a.position.map((v, i) => lerp(v, b.position[i], f)), facingDegrees: arcMix(a.facingDegrees, b.facingDegrees, f),
     head: { yaw: arcMix(ha.yaw, hb.yaw, f), pitch: arcMix(ha.pitch, hb.pitch, f), roll: arcMix(ha.roll, hb.roll, f) },
     pose: a.pose, vehicleSubjectId: a.vehicleSubjectId,
@@ -1109,7 +1113,7 @@ export function previzFrameAt(project, loadedPlaces, songTime, timelineWorld = n
       const stance = pose?.pose || 'stand';
       return pose && {
         subjectId: track.subjectId, name: names.get(track.subjectId), position: pose.position, facingDegrees: pose.facingDegrees,
-        pose: stance, head: pose.head, scale, gaze: !!track.gaze, eyeHeight: round((EYE_HEIGHT[stance] || EYE_HEIGHT.stand) * scale),
+        pose: stance, head: pose.head, ...(pose.hands ? { hands: pose.hands } : {}), scale, gaze: !!track.gaze, eyeHeight: round((EYE_HEIGHT[stance] || EYE_HEIGHT.stand) * scale),
         color: colors[track.subjectId].figure.hex, ...vehicleOf(project, colors, pose.vehicleSubjectId), visible: track.subjectId === cut.holderSubjectId ? !!cut.selfie : visible.has(track.subjectId), holder: track.subjectId === cut.holderSubjectId,
       };
     })

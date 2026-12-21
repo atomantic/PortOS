@@ -260,10 +260,16 @@ export function relinkFilmPrevizShot(previz, scenes, from, to) {
   return { ...previz, shots: { ...remaining, [to]: entry } };
 }
 
-/** An instance's sampled blocking at shot fraction `at` (`{ position, facingDegrees, head, pose }`), or null. */
+/** An instance's sampled blocking at shot fraction `at` (`{ position, facingDegrees, head, pose, hands? }`), or null. */
 export function sampleFilmBlocking(track, at) {
   const sample = samplePrevizTrack({ keys: (track?.keys || []).map((key) => ({ ...key, timeSec: key.at })) }, at);
-  return sample && { position: sample.position.map(round), facingDegrees: round(sample.facingDegrees), head: sample.head, pose: sample.pose || 'stand' };
+  if (!sample) return sample;
+  // A hand still more than half raised counts as raised, so a key inserted mid-lowering holds the gesture rather than a half-weight one.
+  const hands = Object.fromEntries(Object.entries(sample.hands || {}).filter(([, hand]) => hand.weight >= 0.5).map(([side, hand]) => [side, hand.target.map(round)]));
+  return {
+    position: sample.position.map(round), facingDegrees: round(sample.facingDegrees), head: sample.head, pose: sample.pose || 'stand',
+    ...(Object.keys(hands).length ? { hands } : {}),
+  };
 }
 
 /** Keys with `patch` merged into the key at `at`, inserting one (from `base`) when none is that close. */
@@ -278,7 +284,7 @@ const clampAt = (at) => Math.max(0, Math.min(1, Number.isFinite(at) ? at : 0));
 
 /**
  * Key one instance's blocking in a shot at fraction `at`: merge `patch` (position, facingDegrees,
- * pose, head) into the key there, or add a key holding where they are at that moment.
+ * pose, head, hands) into the key there, or add a key holding where they are at that moment.
  */
 export function keyFilmBlocking(shot, instanceId, at, patch) {
   const when = clampAt(at);
