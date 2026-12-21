@@ -506,7 +506,7 @@ function PostPreview({ label, preview }) {
 
 const STATUS = { posted: ['Done', 'bg-port-success/15 text-port-success border-port-success/60 font-medium'], draft: ['Draft open', 'text-port-warning border-port-warning/40'], none: ['To do', 'text-port-text-muted border-port-border'] };
 
-function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl }) {
+function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, copySaving }) {
   const { target, label, note, linkPlaceholder } = entry;
   const idFor = (key) => `mv-post-${project.id}-${target}-${key}`;
   const [options, setOptions] = useState(() => {
@@ -609,6 +609,8 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl })
   const Chevron = open ? ChevronDown : ChevronRight;
   const clean = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== '' && v != null));
   const fill = (extra) => publishing.prepare(target, { ...clean, ...extra });
+  // A release-copy save still in flight would leave the browser draft filled from the stale server copy.
+  const fillBlocked = !!busy || !!copySaving;
   // A linked take is a live fallback, not a saved answer. Only send explicit edits;
   // preview and fill both resolve the current master again on the server.
   const defaultSongUrl = target === 'suno' || target === 'sunoHook'
@@ -646,18 +648,19 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl })
               ariaLabel={`Confirm posting to ${label} again`}
               confirmAriaLabel={`Confirm posting to ${label} again`}
               largeTouchTargets
-              busy={!!busy}
+              busy={fillBlocked}
               onConfirm={() => { setConfirmAgain(false); fill({ again: true }); }}
               onCancel={() => setConfirmAgain(false)}
             />
           ) : (
-            <button type="button" onClick={() => setConfirmAgain(true)} disabled={!!busy}
+            <button type="button" onClick={() => setConfirmAgain(true)} disabled={fillBlocked}
               className="flex items-center gap-1 border border-port-border disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
               {busy === 'prepare' ? 'Filling…' : 'Post again…'}
             </button>
           )
         ) : (
-          <button type="button" onClick={() => fill(posted ? { again: true } : {})} disabled={!!busy}
+          <button type="button" onClick={() => fill(posted ? { again: true } : {})} disabled={fillBlocked}
+            title={copySaving ? 'Saving your release copy first' : undefined}
             className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
             {busy === 'prepare' ? 'Filling…' : (draft ? 'Fill again' : 'Fill draft')}
           </button>
@@ -744,7 +747,7 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl })
  * a new tab, with the director's signed-in sessions) and shown back here as
  * a screenshot and summary. Publication is performed manually on the platform.
  */
-export default function PublishPostingPanel({ project, publishing, excerpts = null }) {
+export default function PublishPostingPanel({ project, publishing, excerpts = null, copySaving = false }) {
   const kit = project?.publishKit || {};
   // Only the platforms the director turned on (#9287), in posting order.
   const targets = PUBLISH_TARGETS.filter((entry) => publishing.enabledTargets?.includes(entry.target));
@@ -760,7 +763,7 @@ export default function PublishPostingPanel({ project, publishing, excerpts = nu
       {publishing.draftsError && <ListLoadError what="the drafts already filled" error={publishing.draftsError} onRetry={publishing.retryDrafts} />}
       {!targets.length && publishing.enabledTargets && <p className="text-port-text-muted">Turn on the platforms you use under Where you post to prepare drafts. Final publication happens on each platform.</p>}
       <ul className="space-y-2">
-        {targets.map((entry) => <TargetRow key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing} excerpts={excerpts} sourceSongUrl={sourceSongUrl} />)}
+        {targets.map((entry) => <TargetRow key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing} excerpts={excerpts} sourceSongUrl={sourceSongUrl} copySaving={copySaving} />)}
       </ul>
       {(() => {
         const skippedSet = new Set(publishing.skippedTargets || kit.skippedTargets || []);

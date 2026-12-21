@@ -1,16 +1,18 @@
 import { inputXsShrinkClass as inputCls } from '../controlClasses.js';
 import { useState } from 'react';
+import useCommitOnUnmount from '../../../hooks/useCommitOnUnmount.js';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea.jsx';
 import { SHOT_CAMERA_SET_DOWN, normalizeShotSheet, shotSheetCast, shotSheetOptions } from '../../../../../server/lib/musicVideo/musicVideoShotSheet.js';
 
 const labelCls = 'block text-[11px] text-port-text-muted';
 
-/** A text box that commits on blur, only when its text changed; a save elsewhere replaces what's shown. */
+/** A text box that commits on blur (or on unmount), only when its text changed; a save elsewhere replaces what's shown. */
 function FieldText({ id, label, value = '', rows = 1, list, maxLength, disabled, onCommit }) {
   const [draft, setDraft] = useState(value);
   const [saved, setSaved] = useState(value);
   if (value !== saved) { setSaved(value); setDraft(value); }
-  const props = { value: draft, disabled, maxLength, className: inputCls, onChange: (e) => setDraft(e.target.value), onBlur: () => { if (draft !== value) onCommit(draft); } };
+  const commit = useCommitOnUnmount(disabled ? null : draft, value, onCommit);
+  const props = { value: draft, disabled, maxLength, className: inputCls, onChange: (e) => setDraft(e.target.value), onBlur: () => commit(draft) };
   return list
     ? <input id={id} aria-label={label} list={list} {...props} />
     : <AutoSizeTextarea id={id} aria-label={label} rows={rows} {...props} />;

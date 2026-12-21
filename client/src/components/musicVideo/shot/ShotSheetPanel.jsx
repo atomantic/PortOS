@@ -1,6 +1,7 @@
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { inputXsShrinkClass as inputCls } from '../controlClasses.js';
 import { useMemo, useState } from 'react';
+import useCommitOnUnmount from '../../../hooks/useCommitOnUnmount.js';
 import { Plus, Trash2 } from '../../icons';
 import ColorMatchBoard from './ColorMatchBoard.jsx';
 import StageSection from '../StageSection.jsx';
@@ -27,19 +28,24 @@ function SheetText({ label, value = '', rows = 2, disabled, onCommit, maxLength 
   const [saved, setSaved] = useState(value);
   // A save or an AI fill elsewhere replaces what's shown.
   if (value !== saved) { setSaved(value); setDraft(value); }
+  const commit = useCommitOnUnmount(disabled ? null : draft, value, onCommit);
   return (
     <LimitedTextarea autoSize aria-label={label} rows={rows} value={draft} disabled={disabled} limit={maxLength}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => { if (draft !== value) onCommit(draft); }}
+      onBlur={() => commit(draft)}
       className={inputCls} />
   );
 }
 
 /** A column you can pick from or type into: one list per column on the page, shared by every row. */
 function SheetPick({ label, field, value = '', disabled, onCommit, maxLength }) {
+  // The input is uncontrolled, so what is typed is tracked here for the unmount commit.
+  const [typed, setTyped] = useState(null);
+  const commit = useCommitOnUnmount(disabled ? null : typed, value, onCommit);
   return (
     <input key={value} aria-label={label} list={`mv-sheet-${field}`} defaultValue={value} disabled={disabled} maxLength={maxLength}
-      onBlur={(event) => { if (event.target.value !== value) onCommit(event.target.value); }}
+      onChange={(event) => setTyped(event.target.value)}
+      onBlur={(event) => { commit(event.target.value); setTyped(null); }}
       className={inputCls} />
   );
 }

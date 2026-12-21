@@ -63,4 +63,26 @@ describe('PublishCopyCard', () => {
     expect(publishKit.draftCopy).not.toHaveBeenCalled();
     expect(screen.getByText('Filled 2 posts. Left 1 that already had text. X skipped: 300 characters, limit 280.')).toBeInTheDocument();
   });
+  // Catches a typed post or note dropped on a stage switch, and a blur-then-unmount saving twice.
+  it('saves pending copy and notes when the card unmounts, once after a blur', async () => {
+    const project = { id: 'mv-1', name: 'Test Song', publishKit: { notes: 'old notes', copy: { youtube: { title: 'Old' } } } };
+    const publishKit = { drafting: false, saving: false, draftCopy: vi.fn(), saveCopy: vi.fn(async () => true) };
+    const { unmount } = render(<PublishCopyCard project={project} publishKit={publishKit} enabledTargets={['youtube']} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Release copy/ }));
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'New title' } });
+    fireEvent.change(screen.getByLabelText(/Making-of notes/), { target: { value: 'new notes' } });
+    unmount();
+    expect(publishKit.saveCopy).toHaveBeenCalledTimes(2);
+    expect(publishKit.saveCopy).toHaveBeenCalledWith({ youtube: { title: 'New title' } });
+    expect(publishKit.saveCopy).toHaveBeenCalledWith({ notes: 'new notes' });
+
+    publishKit.saveCopy.mockClear();
+    const second = render(<PublishCopyCard project={project} publishKit={publishKit} enabledTargets={['youtube']} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Release copy/ }));
+    const title = await screen.findByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'Blurred' } });
+    fireEvent.blur(title);
+    second.unmount();
+    expect(publishKit.saveCopy).toHaveBeenCalledTimes(1);
+  });
 });
