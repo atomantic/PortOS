@@ -312,6 +312,7 @@ export const FEATURE_AREAS = Object.freeze([
     platformEssential: true,
     navPathPrefixes: ['/system-resources', '/system/resources', '/system-health', '/import'],
     codeGlobs: [
+      'server/services/folderAccessHealth.js',
       'server/routes/{gpuQuietHours,maintenance,systemActivity,systemCapabilities,systemHealth,systemResources}*',
       'server/services/{gpuReservation,gpuQuietHours,healthAlert,healthCritical,maintenance,systemActivity,systemHealth,systemResources}*',
       'server/lib/systemResources*',
@@ -387,6 +388,7 @@ export const FEATURE_AREAS = Object.freeze([
       '/importer', '/authors', '/universes', '/decks', '/mood-boards', '/storyboards', '/voices', '/fableloom', '/game', '/tabletop',
     ],
     codeGlobs: [
+      'server/services/canonUsage.js',
       'server/routes/{pipeline,universeBuilder}/**',
       'server/routes/{pipeline,rounds,writersRoom,storyBuilder,universeBuilder,storyboards,decks,moodBoard,fableLoom,games,importer,authors,sharing}*',
       'server/lib/{story,storyboard,universe,fable,series,editorial,manuscript,deck,mood,pipeline,writers,rounds,bible}*',
@@ -518,6 +520,7 @@ export const FEATURE_AREAS = Object.freeze([
   area({
     id: 'calendar', label: 'Calendar', navSections: ['Calendar'],
     codeGlobs: [
+      'server/services/googleOAuthAutoConfig.js',
       'server/routes/calendar*',
       'server/lib/calendar*',
       'server/services/calendar*',
@@ -529,6 +532,7 @@ export const FEATURE_AREAS = Object.freeze([
   area({
     id: 'digital-twin', label: 'Digital twin and identity', navSections: ['Identity', 'Goals'],
     codeGlobs: [
+      'server/services/feedbackLoop.js',
       'server/routes/{digital-twin,identity,character,avatar,ask,insights,privacy,legacyExport}*',
       'server/routes/digital-twin/**',
       'server/lib/{digital,persona,character,avatar,privacy,identity,insights,goal}*',
@@ -563,6 +567,7 @@ export const FEATURE_AREAS = Object.freeze([
     platformEssential: true,
     navPathPrefixes: ['/review'],
     codeGlobs: [
+      'server/services/{blockedSystemInvestigation,checkoutOwnership,cleanupOnlyCompletion,dependencyManifestProbe,detachedReviewMergeTarget,explicitSpawnBudgetReset,forkReviewMergeTarget,mainHealthClosure,pendingMergeRecovery,privateSecurityAssessment,publicReviewProviderSelection,publicReviewSpawnInput,publicationValidation,requiredCiMigrationReview,runtimeVerification,supersededCheckoutBackup,workflow}.js',
       'server/routes/cos!(Mind*)',
       'server/routes/{agent,attachments,featureAgents,runs,review,codeReview,humanActions}*',
       'server/lib/{cos,task,audit,autonomous,agent,reviewer,slashdo,claim,issue,release}*',
@@ -609,6 +614,7 @@ export const FEATURE_AREAS = Object.freeze([
     platformEssential: true,
     navSections: ['Dev Tools', 'Apps'], navPathPrefixes: ['/apps', '/templates'],
     codeGlobs: [
+      'server/services/streamingDetect.js',
       'server/routes/{scaffold,git,github,history,loops,dataManager,dataMaintenance,referenceRepos,workspaceContexts,managed,apiDocs}*',
       'server/routes/apps/**',
       'server/sockets/apps.js',
@@ -726,6 +732,7 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'settings-core', label: 'Settings and platform', navSections: ['Settings'],
     platformEssential: true,
     codeGlobs: [
+      'server/services/{interruptedRunRecovery,orphanedPartialGc,requestedCollectionHook}.js',
       'server/routes/auth!(ors*)',
       'server/routes/{settings,backup,database,capabilities,update,network,ports,platform,notifications}*',
       'server/lib/{backup,database,pg,settings,credential,security,secret,update,ports,instance}*',

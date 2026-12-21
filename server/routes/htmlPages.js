@@ -1,10 +1,10 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { htmlPagesPageParamsSchema, htmlPagesRunSchema, htmlStoryTaskParamsSchema, htmlStoryTaskSchema } from '../lib/htmlPagesValidation.js';
+import { htmlPagesPageParamsSchema, htmlPagesRunQuerySchema, htmlPagesRunSchema, htmlStoryTaskParamsSchema, htmlStoryTaskSchema } from '../lib/htmlPagesValidation.js';
 import { HTML_STORY_CHALLENGES } from '../lib/htmlStoryBench.js';
 import { createCustomTask, deleteCustomTask, listCustomChallenges, updateCustomTask } from '../services/htmlPages/customTasks.js';
-import { listRuns, listSelectableModels, pageFile, readRun, removeRun, resumeRun, startRuns } from '../services/htmlPages/index.js';
+import { listRuns, listSelectableModels, pageFile, readRun, removeRun, resumeRun, startRuns, summarizeRun } from '../services/htmlPages/index.js';
 
 const router = Router();
 
@@ -43,7 +43,8 @@ router.post('/runs', asyncHandler(async (req, res) => {
 }));
 
 router.get('/runs/:id', asyncHandler(async (req, res) => {
-  res.json(await readRun(req.params.id));
+  const run = await readRun(req.params.id);
+  res.json(validateRequest(htmlPagesRunQuerySchema, req.query).view === 'summary' ? summarizeRun(run) : run);
 }));
 
 // One page as a file download, from data/html-pages (written from the record first if it is missing).

@@ -148,7 +148,7 @@ export const MUSIC_VRAM_READINESS = Object.freeze({
 // listening review (issue #4359). `minVramGb` is set above the observed peak
 // for desktop/driver headroom; only this card class has been validated, so
 // `recommendedVramGb` matches it rather than claiming a lower comfortable tier.
-export const MINIMAX_MUSIC3_VRAM_PROFILES = Object.freeze({
+const MINIMAX_MUSIC3_VRAM_PROFILES = Object.freeze({
   'cuda-bf16-auto-experimental': Object.freeze({
     label: 'CUDA BF16 (automatic full-residency/offload placement)',
     minVramGb: 20,
@@ -179,7 +179,7 @@ export const MINIMAX_MUSIC3_MLX_MODELS = Object.freeze([
 
 // The Gemini app's "Create music" tool offers a Length menu rather than seconds, so each
 // choice is a model. Short measured 65 s (2026-12-01); Gemini decides the exact length.
-export const GEMINI_WEB_MUSIC_MODELS = Object.freeze([
+const GEMINI_WEB_MUSIC_MODELS = Object.freeze([
   { id: 'gemini-music-standard', name: 'Gemini Create music — Standard length', length: 'Standard' },
   { id: 'gemini-music-short', name: 'Gemini Create music — Short (about a minute)', length: 'Short' },
 ]);

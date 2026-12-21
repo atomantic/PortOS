@@ -11,6 +11,9 @@ export const listHtmlPageRuns = (options) => request('/html-pages/runs', options
 
 export const getHtmlPageRun = (id, options) => request(`/html-pages/runs/${encodeURIComponent(id)}`, options);
 
+// One run without its generated HTML, prompts and plans, for live progress reads.
+export const getHtmlPageRunSummary = (id, options) => request(`/html-pages/runs/${encodeURIComponent(id)}?view=summary`, options);
+
 export const startHtmlPageRuns = (payload, options) =>
   request('/html-pages/runs', { method: 'POST', body: JSON.stringify(payload), ...options });
 

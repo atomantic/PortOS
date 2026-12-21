@@ -71,7 +71,6 @@ import { isNonBlankStr } from './textUtils.js';
  *                    partial review that reported two findings must not read
  *                    as "those two and no more".
  */
-export const EVOLUTION_COVERAGE_STATUSES = Object.freeze(['verified', 'findings', 'unreviewed']);
 
 export const EVOLUTION_COVERAGE_CODES = Object.freeze({
   EVIDENCE_STALE: 'EVOLUTION_EVIDENCE_STALE',

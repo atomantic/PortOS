@@ -28,7 +28,6 @@ const REL_PATH = 'data/meatspace/post-config.json';
 // as literals (not imported from the service) so the migration is frozen to the
 // value it shipped for — a later default change must not retroactively alter
 // what this one-time migration rewrites.
-export const LEGACY_SESSION_MODULES = ['mental-math'];
 export const NEW_SESSION_MODULES = ['mental-math', 'cognitive'];
 
 const isLegacy = (mods) =>

@@ -5,7 +5,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { listCodeAnimationTasks, startCodeAnimationTask } from '../../services/apiCodeAnimation.js';
-import { getHtmlPageRun, listHtmlPageRuns, listHtmlStoryTasks } from '../../services/apiHtmlPages.js';
+import { getHtmlPageRunSummary, listHtmlPageRuns, listHtmlStoryTasks } from '../../services/apiHtmlPages.js';
 import BenchmarkTaskLibrary from '../htmlPages/BenchmarkTaskLibrary';
 import { HTML_BRIEF_MAX_CHARS } from '../../../../server/lib/htmlPageBench.js';
 import { isActiveRun } from '../htmlPages/RunStatusChip';
@@ -32,7 +32,7 @@ const readBenchmarkRuns = (queuedIds, shown) => async ({ reconcile, events, sign
     return runs.filter((run) => queuedIds.current.has(run.id) || (run.storyChallenge && isActiveRun(run))).map(summarizeRun);
   }
   const ids = [...new Set(events.map(({ payload }) => payload?.id))];
-  const fresh = await Promise.all(ids.map((id) => getHtmlPageRun(id, { silent: true, signal })
+  const fresh = await Promise.all(ids.map((id) => getHtmlPageRunSummary(id, { silent: true, signal })
     .then(summarizeRun, (error) => { if (isNotFound(error)) return { id, removed: true }; throw error; })));
   const byId = new Map(fresh.map((run) => [run.id, run]));
   return shown.current.map((run) => byId.get(run.id) || run).filter((run) => !run.removed);
