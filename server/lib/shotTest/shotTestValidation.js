@@ -3,6 +3,7 @@ import { z } from '../schema/index.js';
 import { FILM_CLIP_LANES } from '../film/filmClipLanes.js';
 import { IMAGE_GEN_MODES } from '../generationModes.js';
 import { FILM_SHOT_ID_PATTERN } from '../film/filmPrevizVocabulary.js';
+import { MUSIC_VIDEO_RENDER_TIERS } from '../musicVideo/musicVideoRenderTier.js';
 import { COVERAGE, OBSERVATION_RESULTS, REQUIREMENT_KINDS, ROUTES, SHOT_TEST_LIMITS } from './shotTest.js';
 
 const requirement = z.object({
@@ -49,4 +50,20 @@ export const shotTestRecordSchema = z.object({
     result: z.enum(OBSERVATION_RESULTS),
     note: z.string().trim().max(SHOT_TEST_LIMITS.note).optional(),
   }).strict()).max(SHOT_TEST_LIMITS.requirements).default([]),
+}).strict();
+
+const sceneId = z.string().trim().min(1).max(64);
+
+/** Music Video: one body for preview and submit, keyed by the scene the test renders. */
+export const musicVideoShotTestSchema = z.object({
+  sceneId,
+  ...testFields,
+  tier: z.enum(MUSIC_VIDEO_RENDER_TIERS).optional(),
+  model: z.string().trim().min(1).max(128).nullable().optional(),
+  batchSceneIds: z.array(sceneId).max(500).optional(),
+  rerun: z.boolean().default(false),
+}).strict();
+
+export const musicVideoShotTestSuggestSchema = z.object({
+  sceneIds: z.array(sceneId).min(1).max(500).optional(),
 }).strict();

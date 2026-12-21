@@ -67,12 +67,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/voice/public/voices',
   ]),
   'agent-facing': Object.freeze([
-    // .agents/skills/portos-film/SKILL.md step 5b: outside agents suggest, preview, queue and record a Film shot test until the Film editor panel ships.
-    'GET /api/writers-room/works/:id/film/shot-tests',
-    'POST /api/writers-room/works/:id/film/shot-tests',
-    'POST /api/writers-room/works/:id/film/shot-tests/suggest',
-    'POST /api/writers-room/works/:id/film/shot-tests/preview',
-    'POST /api/writers-room/works/:id/film/shot-tests/:testId/record',
     // docs/API.md: minimized tool discovery resource for agents.
     'GET /api/api-docs/tools.min.json',
     // server/routes/apps/launchVideos.js includes the render URL in its launch-video agent prompt.

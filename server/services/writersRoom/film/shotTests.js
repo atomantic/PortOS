@@ -86,7 +86,8 @@ async function buildPlan(workId, input) {
   if (built.problem) throw fail(built.problem);
   const planned = planShotTestRoute(built.spec.requirements);
   const route = input.route ?? planned.route;
-  const request = { route, lane: input.lane ?? null, mode: input.mode ?? null, model: input.model ?? null };
+  // `model` names a video model: a still test renders on the image route, which has its own catalog.
+  const request = { route, lane: input.lane ?? null, mode: input.mode ?? null, model: route === 'clip' ? input.model ?? null : null };
   const basis = shotTestBasis(shotBasisInputs(script, shot, request));
   const tests = await readTests(workId);
   const order = script.plan.scenes.map((item) => item.sceneId);
@@ -104,7 +105,7 @@ async function renderPreview(workId, input, ctx) {
       fromShot: input.shotId, toShot: input.shotId, acceptUnpriced: input.acceptUnpriced });
   }
   const { previewFilmStills } = await import('../filmStills.js');
-  return previewFilmStills(workId, { ...base, shotIds: [input.shotId], mode: input.mode ?? null, model: input.model ?? null });
+  return previewFilmStills(workId, { ...base, shotIds: [input.shotId], mode: input.mode ?? null, model: ctx.request.model });
 }
 
 /**
@@ -120,7 +121,7 @@ export async function previewFilmShotTest(workId, input) {
   const blockers = reusable ? [] : (preview?.skipped ?? []).filter((item) => item.shotId === input.shotId).map((item) => item.reason);
   return {
     draftId: ctx.script.active.id, shotId: input.shotId, spec: ctx.spec, route: ctx.route, routeWhy: ctx.planned.why,
-    evidenceFor: shotTestEvidenceFor({ model: input.model ?? null, productionModel: input.productionModel ?? null }),
+    evidenceFor: shotTestEvidenceFor({ model: ctx.request.model, productionModel: input.productionModel ?? null }),
     seconds: ctx.seconds, lane: input.lane ?? null, model: preview?.model ?? ctx.request.model, count: sent ? 1 : 0,
     estimateUsd: preview ? preview.estimateUsd : 0, unpriced: preview?.unpriced ?? 0, shot: sent, blockers,
     dependents: ctx.dependents, fallback: FALLBACK[ctx.route], basis: ctx.basis,
@@ -145,7 +146,7 @@ export async function submitFilmShotTest(workId, input) {
       fromShot: input.shotId, toShot: input.shotId, acceptUnpriced: input.acceptUnpriced });
   } else {
     const { queueFilmStills } = await import('../filmStills.js');
-    queued = await queueFilmStills(workId, { ...base, shotIds: [input.shotId], mode: input.mode ?? null, model: input.model ?? null });
+    queued = await queueFilmStills(workId, { ...base, shotIds: [input.shotId], mode: input.mode ?? null, model: ctx.request.model });
   }
   const test = {
     id: `fst-${randomUUID()}`, shotId: input.shotId, draftId: queued.draftId, spec: ctx.spec, route: ctx.route,

@@ -565,3 +565,7 @@ are unverified. See the [SPArk Sequencer extension](https://extensions.blender.o
 and the [OTIO specification](https://opentimelineio.readthedocs.io/en/v0.18.1/).
 
 The Film Look panel in the full editor also has **Compare look**, which measures a shot's clip or frame against a target still or take (see [Film](./film.md#compare-look)).
+
+## Test this shot first
+
+Before a batch, the Footage section of the Shots stage can render the riskiest beat once as a test of one observable condition. It shares its core (`server/lib/shotTest/`) with Film: the server suggests a shot from the scene's own direction, plans the cheapest route (a still for angle, prop side and starting positions; a clip for motion, reactions and sound), previews price (or unknown), dependents and fallback, and queues only the named shot when **Run test** is pressed. Results are pass, fail, inconclusive or refused, filed from what was watched and linked to a take. A passing production-pilot review, including a director's manual acceptance, is reused rather than retested. Records are machine-local (`data/music-video-shot-tests/`); the adapter is `server/services/musicVideo/shotTests.js`. Endpoints are in the [Music Video skill](../../.agents/skills/portos-music-video/SKILL.md).

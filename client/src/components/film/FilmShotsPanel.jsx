@@ -10,6 +10,7 @@ import ShotStepper from '../musicVideo/shot/ShotStepper';
 import FilePickerButton from '../ui/FilePickerButton';
 import { failedClipShots, failedStillShots } from './filmTakes.js';
 import FilmClipsBatch from './FilmClipsBatch.jsx';
+import FilmShotTests from './FilmShotTests.jsx';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import FilmChecklist from './checklist/FilmChecklist.jsx';
 import { filmChecklist } from '../../lib/filmChecklist.js';
@@ -87,6 +88,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         )}
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
+      {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={scenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}
       {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} />}
       {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} />}
       <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
