@@ -110,12 +110,12 @@ async function inspectFinalFiles(project, history, pending) {
 
 const PREVIOUS_FINAL_REASON = 'Previous final kept so you can switch back to it';
 
-// The newest final other than the current one (history is newest-first). Journaled retirements are
-// already decided, so they never hold the slot.
+// The newest master final other than the current one (history is newest-first). Journaled retirements are
+// already decided, and festival variants are not masters, so neither ever holds the slot.
 function previousFinalId(project, history, pending, files) {
   const pendingIds = new Set(pending.map(entry => entry.id));
   return history.find(entry => entry.musicVideoProjectId === project.id && FINAL_MODELS.has(entry.modelId)
-    && !entry.upscaledFrom && entry.id !== project.renderHistoryId && !pendingIds.has(entry.id)
+    && !entry.upscaledFrom && !entry.festivalVariantId && entry.id !== project.renderHistoryId && !pendingIds.has(entry.id)
     && files.get(entry.id)?.inventory.videoStatus === 'present')?.id ?? null;
 }
 
