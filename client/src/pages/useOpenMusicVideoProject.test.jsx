@@ -18,7 +18,7 @@ const rec = (updatedAt, extra = {}) => ({ id: 'p1', name: 'n', updatedAt, scenes
 function mount(initial) {
   return renderHook(() => {
     const [selectedProject, setSelectedProject] = useState(initial);
-    const [items, setItems] = useState([]);
+    const [, setItems] = useState([]);
     const open = useOpenMusicVideoProject({ selectedId: 'p1', selectedProject, setSelectedProject, summaries: { setItems } });
     return { ...open, selectedProject };
   });
