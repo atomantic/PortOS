@@ -87,6 +87,15 @@ router.get('/:id/scenes/:sceneId/clips/:sourceId/refine', asyncHandler(async (re
   res.json(await getClipRefinementOptions(req.params.id, req.params.sceneId, sourceId));
 }));
 
+// Dry run of the submit below (#25120): the same body answers what would be sent and cost; nothing is uploaded or queued.
+router.post('/:id/scenes/:sceneId/clips/:sourceId/refine/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const sourceId = validateRequest(clipRefinementSourceIdSchema, req.params.sourceId);
+  const data = validateRequest(clipRefinementBodySchema, req.body);
+  const { previewClipRefinement } = await import('../services/musicVideo/clipRefinement.js');
+  res.json(await previewClipRefinement(req.params.id, req.params.sceneId, sourceId, data));
+}));
+
 router.post('/:id/scenes/:sceneId/clips/:sourceId/refine', asyncHandler(async (req, res) => {
   const sourceId = validateRequest(clipRefinementSourceIdSchema, req.params.sourceId);
   const data = validateRequest(clipRefinementBodySchema, req.body);

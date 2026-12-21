@@ -15,10 +15,13 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 3. **Review.** `GET /api/music-video/:id/production-review/readiness` names what blocks approval. Record notes with `POST /api/music-video/:id/production-review/feedback`. The archived review history is not in `GET /api/music-video/:id`; read it at `GET /api/music-video/:id/review-history`.
 4. **Cast & Sets.** `POST /api/music-video/:id/cast-and-sets` starts the check-in, `GET` reads it, `POST /api/music-video/:id/cast-and-sets/approve` accepts it.
 5. **Clips.** `POST /api/music-video/:id/scenes/:sceneId/clip` queues a shot's clip. Outside the board, `POST /api/video-gen` takes JSON with `sourceImageFile` (a gallery image name).
+5a. **Refine a clip.** `GET /api/music-video/:id/scenes/:sceneId/clips/:sourceId/refine` lists models and offered images. `POST .../refine/preview` with `{"backend":"gemini","prompt":"..."}` or `{"backend":"fal-kling-o3","intent":"lighting","lighting":{"change":"...","where":"...","when":"..."}}` is a dry run (no upload, no queue) showing the exact sent prompt, attachments, sound and price. Submit the same body plus `"expectedSourceRevision"` from the preview to `POST .../refine` (202) only when asked; the take lands unselected. See [Refine a clip](../../../docs/features/music-video.md#refine-a-clip).
 6. **Draft excerpt.** `POST /api/music-video/:id/excerpt` renders a cheap song window to check timing and look before the full render.
 7. **Approve.** `POST /api/music-video/:id/production-review/approve` after readiness is clear. Final public posting stays with the human.
 8. **Render.** `POST /api/music-video/:id/render` joins the clips with the song. `GET /api/music-video/:id/render` reports its state.
 9. **Jobs.** `GET /api/music-video/:id/active-jobs` and `GET /api/media-jobs` list work in flight. `POST /api/media-jobs/:id/cancel` stops one.
+
+To match a reference frame's lighting and color on the video or one shot (Develop look), follow [portos-look-development](../portos-look-development/SKILL.md).
 
 ## Continuity ledger
 

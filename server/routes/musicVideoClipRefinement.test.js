@@ -1,5 +1,5 @@
 import express from '../lib/http/index.js';
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -14,11 +14,13 @@ const stub = vi.hoisted(() => ({
   getSettings: vi.fn(async () => ({ videoGen: { fal: { apiKey: 'test-key' } } })),
   getHistoryItem: vi.fn(async (id) => ({ id, filename: id === 'clip-id' ? 'clip.mp4' : 'other.mp4', durationSec: 4 })),
   verifyFalRefinementSource: vi.fn(),
+  jobs: [],
 }));
 vi.mock('../services/settings.js', () => ({ getSettings: stub.getSettings }));
 vi.mock('../services/videoGen/history.js', () => ({ getHistoryItem: stub.getHistoryItem }));
-vi.mock('../services/mediaJobQueue/index.js', () => ({ enqueueJob: stub.enqueueJob }));
-vi.mock('../services/videoGen/fal.js', () => ({ verifyFalRefinementSource: stub.verifyFalRefinementSource }));
+vi.mock('../services/mediaJobQueue/index.js', () => ({ enqueueJob: stub.enqueueJob, listJobs: () => stub.jobs }));
+// The real request builder composes the preview's sent prompt; only the ffprobe-backed source check is faked.
+vi.mock('../services/videoGen/fal.js', async (original) => ({ ...await original(), verifyFalRefinementSource: stub.verifyFalRefinementSource }));
 
 const { PATHS } = await import('../lib/paths.js');
 const { default: routes } = await import('./musicVideoScenes.js');
@@ -48,6 +50,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  stub.jobs = [];
 });
 afterAll(cleanupTempDataRoots);
 
@@ -74,7 +77,7 @@ it('queues the chosen source and only explicitly selected image files in order; 
     kind: 'video',
     params: {
       mode: 'gemini', modelId: 'gemini-omni-1.2-flash', prompt, sourceVideoPath: join(PATHS.videos, 'clip.mp4'),
-      refinement: { sourceId: 'clip-id', sourceFilename: 'clip.mp4' },
+      refinement: { sourceId: 'clip-id', sourceFilename: 'clip.mp4', intent: 'free' },
       castReferences: [{ path: join(PATHS.images, 'b.jpg'), label: 'Shot end frame' }, { path: join(PATHS.images, 'a.png'), label: 'Shot start frame' }],
       musicVideo: { projectId, sceneId, selectOnComplete: false },
     },
@@ -141,4 +144,105 @@ it('refuses to refine on a project whose generated-video allowance rules footage
     await setPolicy(undefined);
   }
   expect((await request(app).post(clipUrl).send(action)).status).toBe(202);
+});
+
+// #25120: the dry run and the submit share one plan, so what the preview shows is what the queue receives.
+describe('preview and submit contract', () => {
+  const preview = (body) => request(app).post(`${clipUrl}/preview`).send(body);
+  const lighting = { change: 'Warm the existing light on the far wall', where: 'the far wall only, retaining the near face', when: '' };
+
+  it('previews a free-form edit without uploading or queuing, then submits the same prompt and attachments', async () => {
+    const body = { backend: 'gemini', prompt: 'Keep the framing. Repaint the bike.', referenceImages: ['a.png'] };
+    const dry = await preview(body);
+    expect(dry.status).toBe(200);
+    expect(stub.enqueueJob).not.toHaveBeenCalled();
+    expect(stub.verifyFalRefinementSource).not.toHaveBeenCalled();
+    expect(dry.body).toMatchObject({
+      dryRun: true, intent: 'free', prompt: body.prompt,
+      source: { id: 'clip-id', filename: 'clip.mp4', sendsWholeFile: true, sentRange: { startSec: 0, endSec: 4 }, requestedRange: null },
+      attachments: [{ kind: 'video', role: 'source', filename: 'clip.mp4' }, { kind: 'image', id: 'a.png', label: 'Shot start frame' }],
+      cost: { estimateUsd: null, priced: false }, blockers: [],
+    });
+    // Gemini names the attached image ahead of the director's text, exactly as its render does.
+    expect(dry.body.effectivePrompt).toContain(body.prompt);
+    const sent = await request(app).post(clipUrl).send({ ...body, expectedSourceRevision: dry.body.source.revision });
+    expect(sent.status).toBe(202);
+    const { params } = stub.enqueueJob.mock.calls[0][0];
+    expect(params.prompt).toBe(dry.body.prompt);
+    expect(params.castReferences.map((ref) => ref.label)).toEqual(dry.body.attachments.slice(1).map((ref) => ref.label));
+  });
+
+  it('composes a lighting-only edit with the source alone by default and keeps the sound only on request', async () => {
+    stub.verifyFalRefinementSource.mockResolvedValue({ durationSec: 5 });
+    const body = { backend: 'fal-kling-o3', intent: 'lighting', lighting };
+    const dry = await preview(body);
+    expect(dry.status).toBe(200);
+    expect(dry.body.attachments).toEqual([{ kind: 'video', role: 'source', name: '@Video1', filename: 'clip.mp4' }]);
+    expect(dry.body.effectivePrompt).toBe(dry.body.prompt);
+    expect(dry.body.prompt).toContain('Lighting-only edit of @Video1. Change only the light: Warm the existing light on the far wall.');
+    expect(dry.body.prompt).toContain('Keep unchanged:');
+    expect(dry.body.prompt).toContain('do not change the cast');
+    expect(dry.body.lighting.preserve.map((item) => item.id)).toEqual(['identity', 'action', 'composition', 'timing', 'sound']);
+    expect(dry.body.lighting.localAlternative).toMatch(/Film Look/);
+    expect(dry.body).toMatchObject({ includeAudio: false, requestBody: { keep_audio: false }, cost: { estimateUsd: 0.84, priced: true } });
+    const keep = await preview({ ...body, includeAudio: true });
+    expect(keep.body).toMatchObject({ includeAudio: true, requestBody: { keep_audio: true } });
+    expect((await request(app).post(clipUrl).send({ ...body, includeAudio: true })).status).toBe(202);
+    expect(stub.enqueueJob.mock.calls[0][0].params).toMatchObject({
+      prompt: dry.body.prompt, castReferences: [], generateAudio: true,
+      refinement: { sourceId: 'clip-id', sourceFilename: 'clip.mp4', intent: 'lighting' },
+      musicVideo: { projectId, sceneId, selectOnComplete: false },
+    });
+    stub.verifyFalRefinementSource.mockReset();
+  });
+
+  it('refuses the same over-limit, unsupported or mixed requests in preview and submit', async () => {
+    const cases = [
+      [{ backend: 'fal-kling-o3', prompt: 'x'.repeat(2501) }, 422, 'CLIP_REFINEMENT_PROMPT_LIMIT'],
+      [{ backend: 'fal-kling-o3', prompt: 'Relight.', referenceImages: ['a.png', 'b.jpg', 'unrelated.png', 'c.png', 'd.png'] }, 422, 'CLIP_REFINEMENT_REFERENCE_LIMIT'],
+      [{ backend: 'gemini', intent: 'lighting', lighting, includeAudio: true }, 422, 'CLIP_REFINEMENT_AUDIO_UNSUPPORTED'],
+      [{ backend: 'gemini', intent: 'lighting', lighting, prompt: 'also this' }, 400, 'VALIDATION_ERROR'],
+      [{ backend: 'local', prompt: 'Relight.' }, 400, 'VALIDATION_ERROR'],
+    ];
+    for (const [body, status, code] of cases) {
+      for (const res of [await preview(body), await request(app).post(clipUrl).send(body)]) {
+        expect([res.status, res.body.code]).toEqual([status, code]);
+      }
+    }
+    stub.getSettings.mockResolvedValueOnce({}).mockResolvedValueOnce({});
+    expect((await preview({ backend: 'fal', prompt: 'Relight.' })).body.code).toBe('VIDEO_BACKEND_UNAVAILABLE');
+    expect((await request(app).post(clipUrl).send({ backend: 'fal', prompt: 'Relight.' })).body.code).toBe('VIDEO_BACKEND_UNAVAILABLE');
+    expect(stub.enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('refuses a source that changed since the preview and a trim-only request unless the whole file is accepted', async () => {
+    const body = { backend: 'gemini', prompt: 'Relight the room.' };
+    const { revision } = (await preview(body)).body.source;
+    await writeFile(join(PATHS.videos, 'clip.mp4'), 'a re-rendered fixture');
+    const stale = await request(app).post(clipUrl).send({ ...body, expectedSourceRevision: revision });
+    expect([stale.status, stale.body.code]).toEqual([409, 'CLIP_REFINEMENT_SOURCE_STALE']);
+
+    const trim = { ...body, range: { startSec: 1, endSec: 2.5 } };
+    const dry = await preview(trim);
+    expect(dry.body.source).toMatchObject({ requestedRange: { startSec: 1, endSec: 2.5 }, sentRange: { startSec: 0, endSec: 4 } });
+    expect(dry.body.blockers.map((item) => item.code)).toEqual(['CLIP_REFINEMENT_WHOLE_FILE']);
+    const refused = await request(app).post(clipUrl).send(trim);
+    expect([refused.status, refused.body.code]).toEqual([409, 'CLIP_REFINEMENT_WHOLE_FILE']);
+    expect(stub.enqueueJob).not.toHaveBeenCalled();
+    expect((await request(app).post(clipUrl).send({ ...trim, acceptWholeFile: true })).status).toBe(202);
+  });
+
+  it('refuses a duplicate of an edit already rendering and previews the allowance refusal', async () => {
+    const body = { backend: 'gemini', prompt: 'Relight the room.' };
+    stub.jobs = [{ kind: 'video', status: 'running', params: { prompt: body.prompt, modelId: 'gemini-omni-1.2-flash', refinement: { sourceId: 'clip-id' }, musicVideo: { projectId, sceneId } } }];
+    const dup = await request(app).post(clipUrl).send(body);
+    expect([dup.status, dup.body.code]).toEqual([409, 'CLIP_REFINEMENT_DUPLICATE']);
+    await mutateProjectRecord(projectId, (current) => ({ project: { ...current, productionPolicy: { strategy: 'code-first', maxGeneratedVideoPercent: 0 } } }));
+    try {
+      expect((await preview(body)).body.code).toBe('MUSIC_VIDEO_NO_VIDEO_TOOL');
+    } finally {
+      await mutateProjectRecord(projectId, (current) => ({ project: { ...current, productionPolicy: undefined } }));
+    }
+    expect(stub.enqueueJob).not.toHaveBeenCalled();
+  });
 });

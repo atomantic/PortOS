@@ -90,3 +90,17 @@ it('opens the shot\'s continuity ledger on the saved draft and holds binding whi
   expect(await screen.findByText('Save the draft to bind continuity: bindings follow the saved script.')).toBeInTheDocument();
   expect(getContinuityLedger).toHaveBeenCalledWith({ kind: 'film', id: 'work-1', draftId: 'draft-1' }, { silent: true });
 });
+
+// #25120: Refine clip edits a saved clip take; the request is checked against the saved script.
+it('offers Refine clip on a saved clip take only, and waits for unsaved script edits', () => {
+  const onRefine = vi.fn();
+  const { unmount } = renderEditor([clip, saved(null)], { onRefine });
+  fireEvent.click(screen.getByRole('button', { name: 'Refine clip' }));
+  expect(onRefine).toHaveBeenCalledWith(clip);
+  unmount();
+  renderEditor([saved(null)], { onRefine });
+  expect(screen.queryByRole('button', { name: 'Refine clip' })).not.toBeInTheDocument();
+  renderEditor([clip], { onRefine, dirty: true });
+  expect(screen.getByRole('button', { name: 'Refine clip' })).toHaveAttribute('title', 'Save the draft before refining a clip.');
+  expect(screen.getByRole('button', { name: 'Refine clip' })).toBeDisabled();
+});

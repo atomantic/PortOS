@@ -33,13 +33,14 @@ describe('useFilmFinishing splitShot (#24977)', () => {
 
   it('moves the fade and later glitches to the new half and copies whole-shot settings', async () => {
     const result = await setup({
-      transitionOut: 'fade', clipVolume: 0.5, prompt: 'Rain', clipStartSec: 1, screenTravel: 'left',
+      transitionOut: 'fade', clipVolume: 0.5, prompt: 'Rain', motionMode: true, motionPrompt: 'The rain eases.', clipStartSec: 1, screenTravel: 'left',
       glitches: [{ atSec: 1, style: 'glitch' }, { atSec: 3.5, style: 'glitch' }],
     });
     act(() => { result.current.splitShot('door', 'door-2', 2, { video: true }); });
     await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
-    expect(saved().door).toEqual({ clipVolume: 0.5, prompt: 'Rain', clipStartSec: 1, screenTravel: 'left', glitches: [{ atSec: 1, style: 'glitch' }] });
-    expect(saved()['door-2']).toEqual({ transitionOut: 'fade', clipVolume: 0.5, prompt: 'Rain', clipStartSec: 3, screenTravel: 'left', glitches: [{ atSec: 1.5, style: 'glitch' }] });
+    expect(saved().door).toEqual({ clipVolume: 0.5, prompt: 'Rain', motionMode: true, motionPrompt: 'The rain eases.', clipStartSec: 1, screenTravel: 'left', glitches: [{ atSec: 1, style: 'glitch' }] });
+    // #25114: the motion text and its mode belong to the whole shot, so both halves keep them.
+    expect(saved()['door-2']).toEqual({ transitionOut: 'fade', clipVolume: 0.5, prompt: 'Rain', motionMode: true, motionPrompt: 'The rain eases.', clipStartSec: 3, screenTravel: 'left', glitches: [{ atSec: 1.5, style: 'glitch' }] });
   });
 
   it('leaves the clip start alone for a still take', async () => {

@@ -131,6 +131,7 @@ export const CREATIVE_NAMES = Object.freeze([
   'game-asset-feedback',
   'manuscript-reformat',
   'meatspace-post-llm', // creative-writing drills (story prompts, what-ifs, reframes)
+  'film-look-development', // reference-frame lighting and color plans for Film and Music Video
   'mood-board-composite-style',
   'mood-board-extract-taste',
   'mood-board-generate-more',

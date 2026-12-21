@@ -144,3 +144,43 @@ describe('previewVideoPrompt', () => {
     })).rejects.toMatchObject({ status: 400, code: 'VIDEO_REFERENCE_IMAGES_TOO_MANY' });
   });
 });
+
+describe('fal @ImageN reference slots (#25123)', () => {
+  const modelId = 'bytedance/seedance-2.5/reference-to-video';
+  const refs = [{ label: 'wheel.png' }, { label: 'pier.png' }];
+  const build = (text, extra = {}) => falVideoSentPrompt({
+    modelId, prompt: text, referenceCount: 2, clipReferenceLabels: refs, seconds: 5, generateAudio: false, ...extra,
+  });
+
+  it('reports an @Image slot the request does not send, with the ordered inputs', () => {
+    const { inputFindings, record } = build('The wheel turns in front of @Image8.');
+    expect(inputFindings).toHaveLength(1);
+    expect(inputFindings[0]).toMatchObject({ token: '@Image8', index: 8, slotCount: 2 });
+    expect(inputFindings[0].inputs.map((input) => input.label)).toEqual(['wheel.png', 'pier.png']);
+    expect(record.inputFindings).toEqual(inputFindings);
+  });
+
+  it('flags zero and two-digit indexes once, accepts the first and last slot and repeats', () => {
+    expect(build('@Image0 and @Image12 and @Image12').inputFindings.map((f) => f.token)).toEqual(['@Image0', '@Image12']);
+    const ok = build('@Image1 meets @Image2, then @Image1 again');
+    expect(ok.inputFindings).toEqual([]);
+    expect(ok.record.inputFindings).toBeUndefined();
+  });
+
+  it('leaves plain prose, emails and a corrected token alone', () => {
+    expect(build('Image 8 is a poster; mail a@Image8.com').inputFindings).toEqual([]);
+    expect(build('The wheel turns in front of @Image2.').inputFindings).toEqual([]);
+  });
+
+  it('counts a loose start frame as the first slot', () => {
+    const { inputFindings } = build('@Image3 shows the pier', { hasImage: true });
+    expect(inputFindings).toEqual([]);
+  });
+
+  it('previews the finding through previewVideoPrompt', async () => {
+    const result = await previewVideoPrompt({
+      backend: 'fal', prompt: 'Turn toward @Image5', falModelId: modelId, referenceImageFiles: ['a.png', 'b.png'],
+    });
+    expect(result.inputFindings?.[0]?.token).toBe('@Image5');
+  });
+});

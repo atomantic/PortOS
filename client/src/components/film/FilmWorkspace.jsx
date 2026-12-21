@@ -20,6 +20,9 @@ import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet, splitFilmPrevizShot } from '../../../../server/lib/film/filmPreviz.js';
 import ShotTimeline from '../musicVideo/shot/ShotTimeline';
+import PlanCoveragePanel from '../musicVideo/PlanCoveragePanel.jsx';
+import { filmCoverageInput } from '../../../../server/lib/video/coveragePlanInputs.js';
+import { hashString } from '../../lib/hashString.js';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
 import FilmCameraPanel from './camera/FilmCameraPanel.jsx';
@@ -43,6 +46,7 @@ import { chooseFilmTake, hasUsableFilmClip, stableFilmShotIds, filmScript, filmS
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
+const FilmClipRefinement = lazyWithReload(() => import('./refine/FilmClipRefinement.jsx'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
 const time = formatDurationSec;
 const _FILM_FPS = 24;
@@ -104,6 +108,8 @@ export default function FilmWorkspace({
   const [editRequest, setEditRequest] = useState(null);
   useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
   const [reviewing, setReviewing] = useState(false);
+  // The saved clip take Refine clip is open for (#25120).
+  const [refining, setRefining] = useState(null);
   // The default clip's own length, read from the stage player once its metadata loads; null until then (or when it reports none).
   const [loadedClip, setLoadedClip] = useState(null);
   const [keeping, setKeeping] = useState(false);
@@ -715,6 +721,8 @@ export default function FilmWorkspace({
             camera: shotCamera,
             onOpen: () => setPromptOpened(true),
             onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
+            savedMotion: finishing.shots[shot.sceneId] ?? null,
+            onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
           }}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}
@@ -789,6 +797,30 @@ export default function FilmWorkspace({
       content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} shots={plan.scenes} shotId={shotId} speakers={speakers} scriptDirty={dirty} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
     },
     {
+      id: 'coverage',
+      title: 'Plan coverage',
+      icon: Camera,
+      content: ready ? (
+        <PlanCoveragePanel
+          ranges={[
+            ...(shot ? [{ label: 'Selected shot', startSec: shot.startSec, endSec: shot.endSec }] : []),
+            { label: 'Whole film', startSec: 0, endSec: plan.duration },
+          ]}
+          position={playback.position.t}
+          onJump={playback.preview}
+          disabled={disabled}
+          buildInput={({ window, marks, preferences, locks }) => filmCoverageInput(plan, window, {
+            // The plan is bound to this exact script text: any edit since makes it stale.
+            revision: `film:${activeDraftId || 'draft'}:${body.length}:${hashString(body)}`,
+            dialogue: { current: voiceStatus === 'current', lines: dialogue?.lines, offsetSec: dialogue?.offsetSec },
+            marks, preferences, locks,
+          })}
+        />
+      ) : (
+        <p className="text-xs text-port-text-muted">Write timed shots in Script to plan coverage.</p>
+      ),
+    },
+    {
       id: 'guide',
       title: 'Guide',
       icon: BookOpen,
@@ -830,9 +862,16 @@ export default function FilmWorkspace({
           onKeep={disabled || keeping ? null : keepTake}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}
+          onRefine={disabled ? null : (take) => setRefining({ shotId: shot.sceneId, source: take.filename })}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
           onSave={onSave} dirty={dirty} busy={saving || disabled}
           continuity={workId && activeDraftId ? { workId, draftId: activeDraftId, stable: stableIds.has(shot.sceneId) } : null} />
+      )}
+      {refining && workId && (
+        <Suspense fallback={null}>
+          <FilmClipRefinement key={JSON.stringify([workId, refining.shotId, refining.source])} workId={workId}
+            shotId={refining.shotId} source={refining.source} onClose={() => setRefining(null)} />
+        </Suspense>
       )}
       {audioUrl && (
         <audio

@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
-import { composeShotPrompt, scriptShotPrompt } from '../../lib/film/filmShotPrompt.js';
+import { composeShotPrompt, scriptShotPrompt, shotMotionText } from '../../lib/film/filmShotPrompt.js';
 import { filmShotCamera } from '../../lib/film/camera/filmCameraSetups.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
 import { isEditCapableMode, maxInputImages } from '../../lib/image/imageGenCapabilities.js';
@@ -58,23 +58,27 @@ export function checkedFilmScript(work, body, input) {
   return { active, plan, stable: stableFilmShotIds(plan.scenes) };
 }
 
-/** One shot as a batch renders it: the prompt the shot panel composes, its labelled additions and the cast's reference sheets. */
-export function composeFilmShot(work, active, shot, { characters, places }) {
+/**
+ * One shot as a batch renders it: the prompt the shot panel composes, its labelled additions and the cast's reference sheets.
+ * `clip` composes the clip made from the shot's still, which sends the director's motion text when Motion from still is on (#25114).
+ */
+export function composeFilmShot(work, active, shot, { characters, places, clip = false }) {
   const finishing = active.finishing?.shots?.[shot.sceneId];
   const visual = shotVisual(shot, finishing?.prompt);
-  const { prompt, additions, referenceFiles, references } = composeShotPrompt({
+  const { prompt, additions, referenceFiles, references, motion } = composeShotPrompt({
     title: work.title, shot, text: visual.text, worldStyle: work.imageStyle?.prompt || '', characters, places, screenTravel: finishing?.screenTravel ?? null,
     // The panel's own inputs: Mirror asks for screen travel the other way, and the shot's effective camera setup.
     mirrored: finishing?.mirror === true, camera: filmShotCamera(active.finishing, shot.sceneId),
+    motion: clip ? shotMotionText(shot, finishing) : null,
   });
   return {
     shotId: shot.sceneId, number: shot.number, heading: shot.heading, direction: shot.direction,
-    hasTake: shot.takes.length > 0, composed: visual.composed, prompt, promptAdditions: additions, referenceFiles, references,
+    hasTake: shot.takes.length > 0, composed: visual.composed, motion, prompt, promptAdditions: additions, referenceFiles, references,
   };
 }
 
-/** A still's identity for "Retry failed": the prompt and labelled additions a batch composes for the shot. */
-const stillPromptHash = ({ prompt, promptAdditions }) => createHash('sha256').update(JSON.stringify([prompt, promptAdditions])).digest('hex');
+/** A render's prompt identity for "Retry failed": the prompt and labelled additions a batch composes for the shot. */
+export const shotPromptHash = ({ prompt, promptAdditions }) => createHash('sha256').update(JSON.stringify([prompt, promptAdditions])).digest('hex');
 
 /**
  * The shots a batch renders, each with the prompt the shot panel composes (`composeShotPrompt`),
@@ -225,7 +229,7 @@ export async function queueFilmStills(workId, input) {
   assertMediaQueueRoom(plan.shots.length);
   const jobs = [];
   for (const shot of plan.shots) {
-    const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { promptHash: stillPromptHash(shot) }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
+    const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { promptHash: shotPromptHash(shot) }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
     try {
       const job = await enqueueTaggedImage(stillBody(workId, plan, shot, target), { settings, local: target.local, cloud: target.cloud, tags: { filmShot } });
       jobs.push({ jobId: job.jobId, shotId: shot.shotId });
@@ -250,6 +254,6 @@ export const cancelQueuedFilmStills = workId => cancelQueuedFilmShotJobs(workId,
 /** Re-queue each shot's newest failed still; a shot with any picture now is skipped (see `retryFailedFilmShotJobs`). */
 export const retryFailedFilmStills = (workId, options) => retryFailedFilmShotJobs(
   workId, 'image', shot => shot.takes.length > 0,
-  (shot, { work, active, characters, places }) => ({ promptHash: stillPromptHash(composeFilmShot(work, active, shot, { characters, places })) }),
+  (shot, { work, active, characters, places }) => ({ promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places })) }),
   options,
 );

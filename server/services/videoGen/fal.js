@@ -57,7 +57,7 @@ import {
   readCompletedFalResult, resolveFalApiKey, submitFalRequest,
 } from '../falQueue.js';
 import { carriedPromptAdditions, promptAddition, sentPromptRecord } from '../../lib/modelInput.js';
-import { falClipReferenceAddition, falReferenceImageName, storyboardGuidanceAddition, storyboardGuidanceText } from '../../lib/storyboard/storyboardGuidance.js';
+import { falClipReferenceAddition, falReferenceImageName, falReferenceTokenFindings, storyboardGuidanceAddition, storyboardGuidanceText } from '../../lib/storyboard/storyboardGuidance.js';
 
 // The queue transport (submit / poll / retrieve / cancel) is shared with the
 // fal.ai image backend in `services/falQueue.js`. Re-exported so existing
@@ -158,6 +158,9 @@ export function falVideoSentPrompt({ hasImage = false, hasVideo = false, hasEndI
   if (hasEndImage && !planned) {
     throw new ServerError('End frames require a fal.ai model with catalogued end-frame support', { status: 400, code: 'VALIDATION_ERROR' });
   }
+  // Explicit @ImageN tokens must name an image the planned request really sends, in its order.
+  const inputFindings = planned ? falReferenceTokenFindings(planned.model, planned.body.prompt ?? prompt,
+    falPlannedImageInputs({ planned, hasImage, guidance, clipReferenceLabels, referenceCount })) : [];
   // The text fal receives: a negative prompt the model has no field for rides folded in as "Avoid:".
   const record = sentPromptRecord({
     sentPrompt: planned ? (planned.body.prompt ?? '') : buildRequestBody({ prompt, negativePrompt }).prompt,
@@ -171,7 +174,20 @@ export function falVideoSentPrompt({ hasImage = false, hasVideo = false, hasEndI
       (!planned || planned.model.negativePrompt === 'fold') && planned?.model.prompt !== 'none'
       ? promptAddition('avoid', 'Negative prompt, sent as "Avoid:"', negativePrompt) : null],
   });
-  return { planned, record, prompt };
+  return { planned, record: inputFindings.length ? { ...record, inputFindings } : record, prompt, inputFindings };
+}
+
+// The images the planned request sends, in order, named for the director.
+function falPlannedImageInputs({ planned, hasImage, guidance, clipReferenceLabels, referenceCount }) {
+  const list = planned.body[planned.model.referenceImages?.param];
+  if (!Array.isArray(list)) return [];
+  const looseStart = hasImage && !planned.model.image;
+  const labels = [
+    ...(looseStart ? [{ label: 'start frame', role: 'start' }] : []),
+    ...(guidance ? [{ label: 'storyboard panel', role: 'guidance' }] : []),
+    ...(clipReferenceLabels || []).map((ref) => ({ label: String(ref.label || ref.role || 'reference'), role: 'reference' })),
+  ];
+  return list.map((_, i) => labels[i] ?? { label: `reference ${i + 1}`, role: 'reference' });
 }
 
 // The panel is @Image1 / "Image 1"; the references follow it in order.
@@ -278,13 +294,17 @@ async function resolveFalRequestPlan({
   };
   // Without a storyboard panel the references go in as given: a music-video sequence take (#14241).
   const guidanceImages = editing ? editReferencePaths : guidanceImagePath ? [guidanceImagePath, ...referenceImagePaths] : referenceImagePaths;
-  const { planned, record: sentRecord, prompt: guidedPrompt } = falVideoSentPrompt({
+  const { planned, record: sentRecord, prompt: guidedPrompt, inputFindings } = falVideoSentPrompt({
     ...requestSpec, promptAdditions,
     hasImage: !!sourceImagePath, hasVideo: !!sourceVideoPath, hasEndImage: !!lastImagePath, hasAudio: !!audioFilePath,
     guidanceReferences: guidanceImagePath ? referenceImagePaths.length : null,
     referenceCount: guidanceImagePath ? 0 : guidanceImages.length,
     clipReferenceLabels: guidanceImagePath ? null : clipReferenceLabels,
   });
+  if (inputFindings.length) {
+    throw new ServerError(inputFindings.map((finding) => finding.message).join(' '),
+      { status: 400, code: 'VIDEO_REFERENCE_SLOT_MISSING', context: { inputFindings } });
+  }
   // The guided render sends the prompt with its role lines, exactly as the record shows.
   if (guidanceImagePath || clipReferenceLabels != null) requestSpec.prompt = guidedPrompt;
   return { planned, requestSpec, effectiveAspectRatio, guidanceImages, audioAsReference, sentRecord };
@@ -329,7 +349,10 @@ function buildFalVideoMeta({
     // #16150: the clip this render continues.
     ...(extendedFrom ? { extendedFrom, ...(extendSourceSec ? { extendSourceSec } : {}) } : {}),
     ...(extension ? { extensionDirection: extension.direction } : {}),
-    ...(editing ? { refinedFrom: refinement.sourceId, clipReferenceFiles: editReferencePaths.map((path) => basename(path)) } : {}),
+    ...(editing ? {
+      refinedFrom: refinement.sourceId, clipReferenceFiles: editReferencePaths.map((path) => basename(path)),
+      ...(refinement.intent ? { refinementIntent: refinement.intent } : {}),
+    } : {}),
     // #16145: a place's look-around clip names its place, motion and main plate (catalogLookAround.js).
     ...(lookAround?.ingredientId ? { lookAround } : {}),
     ...storyboardGuidanceMeta(guidanceImagePath, referenceImagePaths),

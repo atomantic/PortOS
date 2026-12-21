@@ -80,3 +80,15 @@ export const saveWritersRoomPreviz = (id, draftId, { previz, baseRevision, baseC
     body: JSON.stringify({ previz, baseRevision, baseContentHash }),
     ...options,
   });
+
+// Refine one saved clip take of a shot (#25120): options, a dry-run preview, then the explicit submit with the same body
+// ({ source, draftVersionId, expectedContentHash, backend, intent, prompt | lighting, referenceImages, ... }).
+const refinePath = (id, shotId) => `/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/refine`;
+export const getFilmClipRefinementOptions = (id, shotId, source, options = {}) =>
+  request(`${refinePath(id, shotId)}?source=${enc(source)}`, options);
+export const previewFilmClipRefinement = (id, shotId, body, options = {}) => request(`${refinePath(id, shotId)}/preview`, {
+  ...options, method: 'POST', body: JSON.stringify(body),
+});
+export const queueFilmClipRefinement = (id, shotId, body, options = {}) => request(refinePath(id, shotId), {
+  ...options, method: 'POST', body: JSON.stringify(body),
+});

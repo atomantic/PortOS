@@ -14,11 +14,23 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 3. **Stills.** `POST .../works/:id/film/stills/preview` with `{"draftVersionId","expectedContentHash","shotIds"?,"mode"?,"model"?}` lists shots, prompts, skips and the estimate, and queues nothing. `POST .../film/stills` with the same body queues (202) one still per shot without a picture. `GET .../film/stills` lists jobs; `.../film/stills/cancel-queued` and `.../film/stills/retry-failed` (POST) manage them.
 4. **Review takes.** A finished render is filed as a `[[TAKE]]` note under its shot. Edit the third field to `approved` or `rejected` and save. A shot's default take is its first take that is not rejected.
 5. **Clips.** `POST .../film/clips/preview`, then `POST .../film/clips`, with `{"draftVersionId","expectedContentHash","lane","model"?,"onlyApproved"?,"fromShot"?,"toShot"?,"acceptUnpriced"?}`. `lane` is `local`, `grok`, `fal`, `runway`, `higgsfield` or `google`; none is preselected, so ask the operator. Only shots with an approved still and no clip qualify (`onlyApproved:false` accepts any non-rejected still). One batch queues at most 40; the rest come back as skipped. A lane with no price (Grok) answers `409 FILM_CLIPS_PRICE_UNKNOWN` until `acceptUnpriced:true`, which only the operator's go-ahead justifies. Same list, cancel-queued and retry-failed routes under `.../film/clips`.
+5a. **Refine a clip take.** `GET .../film/shots/:shotId/refine?source=<take file>` lists the models, the shot's stills and `draft` (`draftVersionId`, `expectedContentHash`). Dry run first, then submit the same body only when the operator asks for the render:
+
+   ```bash
+   node scripts/portos-api.js post /api/writers-room/works/<id>/film/shots/<shotId>/refine/preview \
+     '{"source":"<take>.mp4","draftVersionId":"<draftId>","expectedContentHash":"<hash>","backend":"fal-kling-o3","intent":"lighting","lighting":{"change":"Warm the existing light on the far wall","where":"the far wall; keep the near face","when":""}}'
+   node scripts/portos-api.js post /api/writers-room/works/<id>/film/shots/<shotId>/refine \
+     '{...same body...,"expectedSourceRevision":"<preview source.revision>"}'
+   ```
+
+   The preview uploads and queues nothing; it returns `effectivePrompt`, `attachments` (the source clip only unless `referenceImages` names shot stills), `source.sentRange` (the whole file is always sent; a narrower `range` needs `acceptWholeFile:true`), `outputAudio`, `cost` and `blockers`. Seedance (`fal`) is unpriced and needs `acceptUnpriced:true`, from the operator. `includeAudio:true` keeps the source sound on Kling only. A free-form edit sends `"prompt"` instead of `intent`/`lighting`. The result is filed after the shot's takes and never becomes the default.
 6. **Soundtrack and voices.** `PUT .../works/:id/versions/:draftId/soundtrack` with `{"baseRevision","tracks":[{"role","filename",...}],"voices"?}` binds tracks (roles `master`, `score`, `effects`, `dialogue`; `master` replaces score and effects). `POST .../versions/:draftId/soundtrack/voice-lines` with `{"contentHash","baseRevision"}` speaks the saved lines with each speaker's local voice and binds a Dialogue stem. Finishing (`.../finishing`) and previz (`.../previz`) are saved the same way.
 7. **Cut.** `POST .../works/:id/film-chapter-cut` with `{"target":"film"|"chapter","chapterId"?,"draftId","contentHash","soundtrackRevision","finishingRevision"?}` builds an editable Video Timeline project (201); nothing is uploaded. `POST .../film-otio-export` takes the same body and streams a ZIP of `timeline.otio` and `media/`; its body is a ZIP, not JSON, so the `portos-api.js` text output is not a usable file: use it only to check the refusal messages, and leave the download to the Film page. Both refuse a missing take or a video shorter than its shot.
 8. **Cuts made.** `GET .../works/:id/film-cuts` lists the cuts prepared from this film, newest first, with `projectId`, `chapterId`, the `contentHash` it was cut from and its latest rendered MP4 (`lastRender`).
 
 All paths above start `/api/writers-room`.
+
+To match a reference frame's lighting and color on a shot (Develop look), follow [portos-look-development](../portos-look-development/SKILL.md): preview the plan, then adopt checked Film Look fields through the finishing save above.
 
 ## Script grammar
 
@@ -57,6 +69,6 @@ Stills, clips and Image/Video Gen handoffs add the facts in effect for the shot 
 
 ## Where things live
 
-Routes: `server/routes/writersRoom.js`. Services: `server/services/writersRoom/` (`filmStills.js`, `filmClips.js`, `filmVoiceLines.js`, `filmChapterCut.js`, `filmOtioExport.js`) and `server/services/film/filmTakeHook.js`. Script parser: `server/lib/film/filmScript.js`. Find helpers with `node scripts/lib-catalog.js --area film`.
+Routes: `server/routes/writersRoom.js`. Services: `server/services/writersRoom/` (`filmStills.js`, `filmClips.js`, `film/clipRefinement.js`, `filmVoiceLines.js`, `filmChapterCut.js`, `filmOtioExport.js`) and `server/services/film/filmTakeHook.js`. Script parser: `server/lib/film/filmScript.js`. Find helpers with `node scripts/lib-catalog.js --area film`.
 
 Details: [Film guide](../../../docs/features/film.md) and [implementation notes](../../../docs/internal/film-implementation.md).
