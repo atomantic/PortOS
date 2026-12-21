@@ -3,9 +3,12 @@ import { isUtf8 } from 'node:buffer';
 import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { assertBundleSpace } from '../../lib/projectBundles/bundleSpace.js';
 import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
-import { assertInsideWithoutSymlinks } from './workspace.js';
+import { assertInsideWithoutSymlinks, blenderRefusal } from './workspace.js';
+
+const PUBLISH_CONCURRENCY = 16;
 
 // These JSON indexes are read automatically when the restored workspace opens.
 // Source files under src/ are retained as inert bytes, not parsed here.
@@ -51,6 +54,12 @@ async function regularDirectory(path, conflict) {
   if (!info.isDirectory() || info.isSymbolicLink()) throw conflict('Film workspace path conflicts with an existing file');
 }
 
+/** Leaf check: the file itself must not be a symlink (ancestors are verified per parent directory). */
+async function assertNotSymlink(target) {
+  const info = await lstat(target).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+  if (info?.isSymbolicLink()) throw blenderRefusal('Symbolic links are not followed inside the Blender workspace', 'MUSIC_VIDEO_BLENDER_PATH');
+}
+
 export async function publishWorkspace(root, workspace, sources, { conflict }) {
   if (!workspace.exists) return;
   const base = dirname(root);
@@ -72,26 +81,30 @@ export async function publishWorkspace(root, workspace, sources, { conflict }) {
     await assertInsideWithoutSymlinks(root, target);
     await regularDirectory(target, conflict);
   }
-  let needed = 0;
-  const missing = [];
-  for (const file of workspace.files) {
+  // Directories were verified above, so one ancestor walk per distinct parent covers every
+  // file inside it; each file's own leaf is still checked with lstat in the per-file step.
+  const parents = [...new Set(workspace.files.map(file => dirname(join(root, ...file.path.split('/')))))].filter(parent => parent !== root);
+  await mapWithConcurrency(parents, PUBLISH_CONCURRENCY, parent => assertInsideWithoutSymlinks(root, parent));
+  const checked = await mapWithConcurrency(workspace.files, PUBLISH_CONCURRENCY, async file => {
     const target = join(root, ...file.path.split('/'));
-    await assertInsideWithoutSymlinks(root, target);
-    if (!await copyCheckedFile(target, file.sha256, file.size, undefined, { error: conflict })) { missing.push({ ...file, target }); needed += file.size; }
-  }
+    await assertNotSymlink(target);
+    return await copyCheckedFile(target, file.sha256, file.size, undefined, { error: conflict }) ? null : { ...file, target };
+  });
+  const missing = checked.filter(Boolean);
+  const needed = missing.reduce((sum, file) => sum + file.size, 0);
   await assertBundleSpace(root, needed, 'Insufficient space for Film workspace');
   const scratch = await mkdtemp(join(base, '.film-import-'));
   try {
-    for (const [index, file] of missing.entries()) {
+    await mapWithConcurrency(missing, PUBLISH_CONCURRENCY, async (file, index) => {
       const staged = join(scratch, String(index)), output = await open(staged, 'wx', 0o600);
       try {
         if (!await copyCheckedFile(sources.get(file.sha256), file.sha256, file.size, output, { error: conflict })) throw conflict('Film workspace source disappeared');
         await output.sync();
       } finally { await output.close(); }
-      await assertInsideWithoutSymlinks(root, file.target);
+      await assertNotSymlink(file.target);
       try { await link(staged, file.target); }
       catch (error) { if (error.code !== 'EEXIST' || !await copyCheckedFile(file.target, file.sha256, file.size, undefined, { error: conflict })) throw error; }
-    }
+    });
     for (const path of [...workspace.directories].sort((a, b) => b.split('/').length - a.split('/').length)) await syncDirectory(join(root, ...path.split('/')));
     await syncDirectory(root);
   } finally { await rm(scratch, { recursive: true, force: true }); }

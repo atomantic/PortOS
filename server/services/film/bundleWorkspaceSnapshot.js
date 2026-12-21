@@ -5,10 +5,12 @@
  */
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PRODUCTION_FILM_MAX_ITEMS } from '../../lib/projectBundles/productionFilmBundleLimits.js';
 
 const MAX_DEPTH = 16;
+const SNAPSHOT_CONCURRENCY = 16;
 const MAX_PATH_BYTES = 1024;
 export function isPortableFilmWorkspacePath(path) {
   if (typeof path !== 'string' || !path || Buffer.byteLength(path) > MAX_PATH_BYTES) return false;
@@ -36,7 +38,8 @@ export async function snapshotFilmWorkspace(root, snapshot, { signal, maxEntries
     if (!before.isDirectory() || before.isSymbolicLink()) throw fail('A Film workspace directory is unsafe');
     const entries = await readdir(directory, { withFileTypes: true });
     entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-    for (const entry of entries) {
+    // Validate names and counts in sorted order first, so a refusal does not depend on I/O timing.
+    const planned = entries.map(entry => {
       signal?.throwIfAborted();
       const name = entry.name;
       const path = relative ? `${relative}/${name}` : name;
@@ -47,20 +50,30 @@ export async function snapshotFilmWorkspace(root, snapshot, { signal, maxEntries
       if (names.has(key)) throw fail('Film workspace paths collide on a destination filesystem');
       names.add(key);
       if (++count > maxEntries) throw fail('Film workspace has too many entries', 413);
-      const absolute = join(directory, name);
+      if (!entry.isDirectory() && !entry.isFile()) throw fail('Film workspace contains a symbolic link or unsupported filesystem entry');
+      return { entry, path, absolute: join(directory, name) };
+    });
+    // Independent file snapshots run with bounded concurrency; results keep sorted order.
+    const staged = await mapWithConcurrency(planned.filter(item => item.entry.isFile()), SNAPSHOT_CONCURRENCY, async ({ absolute, path }) => {
+      signal?.throwIfAborted();
+      const beforeFile = await lstat(absolute);
+      if (!beforeFile.isFile()) throw fail('Film workspace changed during export');
+      const copy = await snapshot(absolute);
+      const afterFile = await lstat(absolute);
+      if (!afterFile.isFile() || !sameEntry(beforeFile, afterFile)) throw fail('Film workspace changed during export');
+      return { absolute, info: afterFile, file: { path, stagedPath: copy.path, size: copy.size, sha256: copy.sha256 } };
+    });
+    let nextFile = 0;
+    for (const { entry, path, absolute } of planned) {
       if (entry.isDirectory()) {
         if (depth >= MAX_DEPTH) throw fail('Film workspace nesting exceeds the bundle limit', 413);
         directories.push(path);
         await visit(absolute, path, depth + 1);
-      } else if (entry.isFile()) {
-        const beforeFile = await lstat(absolute);
-        if (!beforeFile.isFile()) throw fail('Film workspace changed during export');
-        const staged = await snapshot(absolute);
-        const afterFile = await lstat(absolute);
-        if (!afterFile.isFile() || !sameEntry(beforeFile, afterFile)) throw fail('Film workspace changed during export');
-        observed.push({ absolute, info: afterFile });
-        files.push({ path, stagedPath: staged.path, size: staged.size, sha256: staged.sha256 });
-      } else throw fail('Film workspace contains a symbolic link or unsupported filesystem entry');
+      } else {
+        const { file, absolute: filePath, info } = staged[nextFile++];
+        observed.push({ absolute: filePath, info });
+        files.push(file);
+      }
     }
     const after = await lstat(directory);
     if (!sameDirectory(before, after)) throw fail('Film workspace changed during export');
