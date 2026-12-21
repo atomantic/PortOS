@@ -7,7 +7,7 @@ import { normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.j
 
 import { isNonBlankStr as text } from '../../lib/textUtils.js';
 import { cameraMovementFromText, getCameraMovement, shotCameraLabel } from '../../lib/cameraMovements.js';
-import { cameraVarietyReport } from './shots/shotCamera.js';
+import { cameraEnergyOf, cameraVarietyReport } from './shots/shotCamera.js';
 import { overlayTextReport } from './overlayText.js';
 import { hasPlayableLyricWordTimings } from './timedText.js';
 import { cuesSungWithin, lyricAnchorOnset } from '../../lib/musicVideo/musicVideoLyricAnchors.js';
@@ -612,7 +612,7 @@ export function productionReadiness(project) {
   const mediaScenes = project.scenes || [];
   const takeContext = { layered: isLayeredComposition(project), scenes: mediaScenes, assetMarks: project.assetMarks };
   const selectedTakeMarkedBad = mediaScenes.some(scene => sceneTakeProblems(scene, takeContext).bad);
-  const camera = storyboardCameraReport(scenes, documentShots ? null : boardStoryboard(project));
+  const camera = storyboardCameraReport(scenes, documentShots ? null : boardStoryboard(project), cameraEnergyOf(project));
   const proof = proofReadiness(project, review, basis, storyboardApproved);
   return { basis, inputs, alignment: { basis: alignmentBasis, status: alignmentStatus(draft, alignmentVerified) }, documentShotImport: { documentDirectory: project.composition?.document?.directory || null, audioBasis: alignmentBasis }, art: { approved: artApproved, ...problemFields(artProblems), stale: artApproved ? null : staleApproval(project, 'art', basis.art, inputs) },
     // The overlay text check is advice on the storyboard, like camera variety; it never blocks approval.
@@ -638,14 +638,14 @@ export function productionReadiness(project) {
  * scene's planned `camera.move` wins; otherwise the draft shot's free-text
  * camera is matched against the catalog (document shots use their own text).
  */
-function storyboardCameraReport(scenes, draftShots) {
+function storyboardCameraReport(scenes, draftShots, cameraEnergy) {
   const shots = scenes.filter(s => Number.isFinite(s.startSec)).sort((a, b) => a.startSec - b.startSec).map((scene) => {
     const shot = draftShots ? draftShots.find(s => s.sceneId === scene.sceneId) : scene;
     const planned = getCameraMovement(scene.camera?.move)?.value;
     return { label: scene.label || scene.sceneId, move: planned || cameraMovementFromText(typeof shot?.camera === 'string' ? shot.camera : ''),
       sectionKey: scene.sectionIndex ?? scene.sectionLabel ?? null, sectionLabel: scene.sectionLabel || '', startSec: scene.startSec };
   });
-  return cameraVarietyReport(shots);
+  return cameraVarietyReport(shots, { cameraEnergy });
 }
 
 /**

@@ -112,6 +112,10 @@ const THINKING_STYLE = {
 
 const asObject = (value) => (isPlainObject(value) ? value : {});
 
+// Match Splash's launcher: reserve up to 32K response tokens, but at
+// most a quarter of the active window so small contexts retain input room.
+const splashResponseTokens = (context) => Math.min(32768, Math.max(1, Math.floor(context / 4)));
+
 // Ollama's OpenAI-compatible endpoint sends and reads `reasoning` on assistant
 // messages. OpenCode otherwise echoes `reasoning_content`, which the Inkling
 // renderer never sees on the next tool step. OpenCode 2 also migrates this
@@ -121,13 +125,20 @@ function localModelEntry(providerKey, id, existing) {
     // OpenCode otherwise assumes 0 context for a custom ID and never compacts.
     const context = providerKey === 'splash' && splashModelById(id) ? SPLASH_CONTEXT
       : providerKey === 'mkserve' && id === MKSERVE_MODEL ? MKSERVE_CONTEXT : null;
-    const limits = context ? { limit: { context, output: 8192 } } : {};
+    const stored = asObject(existing);
+    const limit = asObject(stored.limit);
+    const effectiveContext = Number.isSafeInteger(limit.context) && limit.context > 0 ? limit.context : context;
+    const defaults = context ? { limit: { context, output: 8192 } } : {};
+    const splashLimits = providerKey === 'splash' && context
+      ? { limit: { context, output: splashResponseTokens(effectiveContext), ...limit } }
+      : {};
     return {
       name: id,
       reasoning: true,
       interleaved: { field: 'reasoning_content' },
-      ...limits,
-      ...asObject(existing),
+      ...defaults,
+      ...stored,
+      ...splashLimits,
       tool_call: true,
     };
   }
@@ -448,7 +459,7 @@ function generationForModel(provider, model) {
   return resolved === stored ? provider : { ...provider, effort: resolved || null };
 }
 
-function applyOpenCodeContext(config, namespace, override) {
+function applyOpenCodeContext(config, namespace, override, base) {
   const { model, tokens } = override ?? {};
   if (!model || !Number.isSafeInteger(tokens)) return;
   const slash = model.indexOf('/');
@@ -460,7 +471,10 @@ function applyOpenCodeContext(config, namespace, override) {
   const models = asObject(entry.models);
   const existing = asObject(models[id]);
   const limit = asObject(existing.limit);
-  const output = limit.output ?? Math.min(4096, Math.floor(tokens / 4));
+  const storedOutput = base?.provider?.[key]?.models?.[id]?.limit?.output;
+  const output = key === 'splash' && splashModelById(id)
+    ? storedOutput ?? splashResponseTokens(tokens)
+    : limit.output ?? Math.min(4096, Math.floor(tokens / 4));
   if (output >= tokens || limit.input > tokens) return; // A later environment edit can invalidate the saved override.
   entry.models = { ...models, [id]: { ...existing, limit: { ...limit, context: tokens, output } } };
 }
@@ -503,7 +517,7 @@ export function buildOpencodeEnvVars(provider, model, { safetyProfile = null, to
     model,
   ];
   const config = buildOpencodeConfig(ids, base, providerKey, generationForModel(provider, model));
-  applyOpenCodeContext(config, providerKey, provider?.harnessContext);
+  applyOpenCodeContext(config, providerKey, provider?.harnessContext, base);
   // Pin the auxiliary model for OpenCode's OWN side work (titles, summarization):
   // unset, it falls back to a built-in hosted model nobody chose (paid calls, or a
   // cloud provider via an inherited API key), which the AI Provider Usage Policy

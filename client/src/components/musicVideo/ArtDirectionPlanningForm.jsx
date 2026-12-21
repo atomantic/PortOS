@@ -32,6 +32,13 @@ export default function ArtDirectionPlanningForm({ project, review, draft, dirty
         placeholder={'Energy target: restrained, driving, explosive, or a described arc.\n0:00–0:08 / first downbeat: subject reaches, prop unfolds; camera pushes in; title lands on the vocal.\n0:08–0:16 / chorus hit: full-body turn and prop release; camera arcs; type expands then clears.\nRepeated chorus: preserve the motif, escalate pose range, travel, camera depth or transition scale.'} />
     </label>
     <p id={fieldId('motion-help')} className="text-xs text-port-text-muted">Choose the intended energy explicitly. For each time range and beat, word or section anchor, describe subject and prop actions, pose or travel changes, camera movement, typography and the transition. Name intentional holds and how each repeated chorus develops. The saved plan guides UI authoring and autopilot.</p>
+    <label htmlFor={fieldId('cameraEnergy')} className="block text-sm">Camera energy
+      <select id={fieldId('cameraEnergy')} value={draft.cameraEnergy || 'match-song'} onChange={e => set('cameraEnergy', e.target.value)} className={fieldClass}>
+        <option value="match-song">Follows the song</option>
+        <option value="restrained">Restrained</option>
+      </select>
+    </label>
+    <p className="text-xs text-port-text-muted">Restrained plans no snap or high-energy camera moves, even in loud choruses. A move it softens says so on the shot.</p>
     <label htmlFor={fieldId('implementation')} className="block text-sm">Implementation and feasibility for {project.composition?.mode || 'composed'} rendering
       <textarea id={fieldId('implementation')} rows={5} value={draft.implementationPlan || ''} onChange={e => set('implementationPlan', e.target.value)} className={fieldClass}
         placeholder="Map each timed action to scene graph layers, vector/mesh construction, rig joints, pose limits and prop mechanics; specify camera paths and typography timing, transitions, frame rate, geometry and draw-call budgets." />

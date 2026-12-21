@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildCreativeRows, creativeFilmGlance, creativeNextStepText, creativeProjectPath, creativeProjectPhase, creativeProjectStatusLabel,
+  buildCreativeRows, CREATIVE_SUITES, creativeFilmGlance, creativeNextStepText, creativeProjectPath, creativeProjectPhase, creativeProjectStatusLabel,
   indexThreadsByRecord, threadForProject,
 } from './creativeProjectPhase.js';
 
@@ -140,5 +140,31 @@ describe('creativeFilmGlance', () => {
     expect(creativeFilmGlance({ film: { ...film, poster: null } }).poster).toBeNull();
     expect(creativeFilmGlance({})).toBeNull();
     expect(creativeFilmGlance({ film: { shots: 0, runtimeSec: 0 } })).toBeNull();
+  });
+});
+
+describe('storyboards and finished code-animation films', () => {
+  it('lists a storyboard as in flight, linked to its own page', () => {
+    expect(creativeProjectPhase('storyboard', { id: 'sb1', name: 'Board' })).toBe('active');
+    expect(creativeProjectPath('storyboard', { id: 'sb1' })).toBe('/storyboards/sb1');
+    expect(CREATIVE_SUITES.storyboard).toBe('Storyboard');
+  });
+
+  it('marks a code-animation film done once its accepted final is settled, and back to active after an edit', () => {
+    const finishedAt = '2026-12-20T10:00:00.000Z';
+    expect(creativeProjectPhase('code-animation', { finished: true, finishedAt, updatedAt: '2026-12-20T10:00:03.000Z' })).toBe('done');
+    expect(creativeProjectPhase('code-animation', { finished: true, finishedAt, updatedAt: '2026-12-20T11:00:00.000Z' })).toBe('active');
+    expect(creativeProjectPhase('code-animation', { finished: false, updatedAt: finishedAt })).toBe('active');
+  });
+
+  it('sorts a pinned thread above newer unpinned rows that need no action', () => {
+    const newer = { id: 'new', updatedAt: '2026-12-20T12:00:00.000Z' };
+    const older = { id: 'pinned', updatedAt: '2026-12-01T00:00:00.000Z' };
+    const thread = { id: 't-pin', status: 'open', pinned: true, refs: [{ kind: 'work', id: 'pinned' }] };
+    const index = indexThreadsByRecord([thread]);
+    const rows = buildCreativeRows({ film: [newer, older] }, index);
+    expect(rows.map((row) => row.project.id)).toEqual(['pinned', 'new']);
+    const unpinned = buildCreativeRows({ film: [newer, older] }, indexThreadsByRecord([]));
+    expect(unpinned.map((row) => row.project.id)).toEqual(['new', 'pinned']);
   });
 });

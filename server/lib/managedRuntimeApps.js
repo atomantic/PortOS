@@ -14,8 +14,11 @@ export const MANAGED_RUNTIME_APPS = Object.freeze({
   omlx: Object.freeze({ app: 'portos-omlx', bootPersist: false }),
 });
 
+// The second Splash slot shares the same runtime definition and installed bundle.
+export const SPLASH_COMPANION_APP = 'portos-splash-companion';
+
 /** PM2 app name of every managed runtime. */
-export const managedRuntimeAppNames = () => Object.values(MANAGED_RUNTIME_APPS).map((row) => row.app);
+export const managedRuntimeAppNames = () => [...Object.values(MANAGED_RUNTIME_APPS).map((row) => row.app), SPLASH_COMPANION_APP];
 
 /** PM2 app names left out of the saved boot list (runtimes that start on demand). */
-export const onDemandRuntimeAppNames = () => Object.values(MANAGED_RUNTIME_APPS).filter((row) => !row.bootPersist).map((row) => row.app);
+export const onDemandRuntimeAppNames = () => [...Object.values(MANAGED_RUNTIME_APPS).filter((row) => !row.bootPersist).map((row) => row.app), SPLASH_COMPANION_APP];

@@ -1,4 +1,4 @@
-// Stage preview and Guide panels, split out of FilmBoard.jsx.
+// Stage preview and Guide panels, split out of FilmWorkspace.jsx.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDurationSec } from '../../lib/formatters.js';

@@ -17,7 +17,7 @@ describe('MusicVideoShotFilingChip', () => {
     mount('/media/video?musicVideo=mv-a&musicVideoShot=shot-1&sourceImageFile=a.png');
     expect(screen.getByRole('status')).toHaveTextContent('Rendering for music video shot shot-1');
     expect(screen.getByRole('link', { name: 'Open shot' })).toHaveAttribute('href', '/music-video/mv-a/produce#scene-shot-1');
-    expect(screen.getByTestId('probe').textContent).toContain('{"musicVideo":{"projectId":"mv-a","sceneId":"shot-1"}}');
+    expect(screen.getByTestId('probe').textContent).toContain('{"musicVideo":{"projectId":"mv-a","sceneId":"shot-1","promptAsTyped":true,"candidate":true}}');
     fireEvent.click(screen.getByRole('button', { name: "Don't add to shot" }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.getByTestId('probe').textContent).toBe('?musicVideo=mv-a&sourceImageFile=a.png|{"musicVideoProjectId":"mv-a"}');

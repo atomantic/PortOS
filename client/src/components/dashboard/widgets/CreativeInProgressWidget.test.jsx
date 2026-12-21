@@ -7,7 +7,7 @@ const { api, socket } = vi.hoisted(() => {
   return {
     api: {
       listMusicVideoProjectSummaries: vi.fn(), listWritersRoomWorks: vi.fn(), listCreativeDirectorProjects: vi.fn(),
-      listRecentPipelineIssues: vi.fn(), listCodeAnimationProjects: vi.fn(), listStorySessionsPage: vi.fn(), listThreads: vi.fn(),
+      listRecentPipelineIssues: vi.fn(), listCodeAnimationProjects: vi.fn(), listStorySessionsPage: vi.fn(), listStoryboards: vi.fn(), listThreads: vi.fn(),
     },
     socket: {
       on: (event, fn) => { if (!handlers.has(event)) handlers.set(event, new Set()); handlers.get(event).add(fn); },
@@ -25,6 +25,7 @@ vi.mock('../../../services/apiCreativeDirector.js', () => ({ listCreativeDirecto
 vi.mock('../../../services/apiPipelineSeries.js', () => ({ listRecentPipelineIssues: api.listRecentPipelineIssues }));
 vi.mock('../../../services/apiCodeAnimation.js', () => ({ listCodeAnimationProjects: api.listCodeAnimationProjects }));
 vi.mock('../../../services/apiStoryBuilder.js', () => ({ listStorySessionsPage: api.listStorySessionsPage }));
+vi.mock('../../../services/apiStoryboards.js', () => ({ listStoryboards: api.listStoryboards }));
 vi.mock('../../../services/apiBrainThreads.js', () => ({ listThreads: api.listThreads, attachToThread: vi.fn() }));
 
 import CreativeInProgressWidget from './CreativeInProgressWidget.jsx';
@@ -58,6 +59,7 @@ beforeEach(() => {
   api.listWritersRoomWorks.mockResolvedValue({ items: works });
   api.listCreativeDirectorProjects.mockResolvedValue(cdProjects);
   api.listRecentPipelineIssues.mockResolvedValue({ items: [], total: 0 });
+  api.listStoryboards.mockResolvedValue({ items: [], total: 0 });
   api.listCodeAnimationProjects.mockResolvedValue({ items: [], total: 0, nextCursor: null });
   api.listStorySessionsPage.mockResolvedValue({ items: [], total: 0 });
   api.listThreads.mockResolvedValue({ threads: [], total: 0 });
@@ -87,7 +89,7 @@ describe('CreativeInProgressWidget', () => {
     expect(api.listWritersRoomWorks).toHaveBeenCalledWith({ kind: 'screenplay', status: 'active', sort: 'recent', limit: 50 }, { silent: true });
   });
 
-  it('lists a long-lived project edited a minute ago and counts the server total in "+N more"', async () => {
+  it('lists a long-lived project edited a minute ago and counts the server total behind Show all', async () => {
     // The server already cut the Music Video page to the 8 most recently updated of 10.
     const page = Array.from({ length: 8 }, (_, i) => ({
       id: `mv-${i}`, name: i === 0 ? 'Old But Hot' : `Take ${i}`, stage: 'board', updatedAt: iso(-(i === 0 ? 1 / 60 : 10 + i) * HOUR),
@@ -99,11 +101,11 @@ describe('CreativeInProgressWidget', () => {
     expect(await screen.findByText('Old But Hot')).toBeTruthy();
     expect(rowNames()[0]).toMatch(/Old But Hot/);
     // 8 rows came back of the server's 10, so two are not listed.
-    expect(screen.getByText('+2 more in the suites')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show all (+2 more)' })).toBeTruthy();
 
     api.listMusicVideoProjectSummaries.mockResolvedValue({ items: page, total: 14 });
     await act(async () => { socket.receive('music-video:project:changed', { id: 'mv-0' }); });
-    expect(await screen.findByText('+6 more in the suites')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Show all (+6 more)' })).toBeTruthy();
   });
 
   it('shows an interrupted Music Video run as waiting on you with its stage', async () => {
@@ -115,6 +117,15 @@ describe('CreativeInProgressWidget', () => {
     const link = (await screen.findByText('Stalled Song')).closest('a');
     expect(within(link).getByText('Waiting on you')).toBeTruthy();
     expect(within(link).getByText('· Run interrupted · Look')).toBeTruthy();
+  });
+
+  it('lists a storyboard and marks its pinned thread', async () => {
+    api.listStoryboards.mockResolvedValue({ items: [{ id: 'sb-1', name: 'Harbor Board', updatedAt: iso(-HOUR) }], total: 1 });
+    api.listThreads.mockResolvedValue({ threads: [{ id: 'th-pin', title: 'Pinned reel', status: 'open', pinned: true, refs: [{ kind: 'storyboard', id: 'sb-1' }] }] });
+    renderWidget();
+    expect(await screen.findByText('Harbor Board')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Pinned' })).toBeTruthy();
+    expect(screen.getByText('Pinned reel')).toBeTruthy();
   });
 
   it('omits complete and archived work', async () => {
@@ -207,7 +218,7 @@ describe('CreativeInProgressWidget', () => {
     it('counts rows beyond each source page from its server total', async () => {
       api.listRecentPipelineIssues.mockResolvedValue({ items: issues, total: 12 });
       renderWidget();
-      expect(await screen.findByText('+10 more in the suites')).toBeTruthy();
+      expect(await screen.findByRole('button', { name: 'Show all (+10 more)' })).toBeTruthy();
     });
 
     it('drops a finished story and refreshes issues on their series channel', async () => {
