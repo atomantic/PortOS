@@ -4,6 +4,8 @@ import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import SearchField from '../ui/SearchField';
 import MusicVideoProjectCard from './MusicVideoProjectCard.jsx';
 import { groupMusicVideoProjects } from '../../lib/musicVideoProjectList.js';
+import { threadForProject } from '../../lib/creativeProjectPhase.js';
+import useOpenThreadIndex from '../../hooks/useOpenThreadIndex';
 import { latestMusicVideoReviewDraft } from '../../../../server/lib/musicVideo/musicVideoReviewDraft.js';
 
 /**
@@ -16,6 +18,7 @@ export default function ProjectIndex({
   onSelect, onClone, deletion, cloningId, onRename,
 }) {
   const projectGroups = useMemo(() => groupMusicVideoProjects(projects, nameQuery), [projects, nameQuery]);
+  const { index: threadIndex } = useOpenThreadIndex();
   // A fork group keeps its card when one version goes, so only a group's last
   // version collapses; otherwise the removal completes at once.
   const survivingGroupIds = useMemo(
@@ -64,6 +67,7 @@ export default function ProjectIndex({
               trackLabel={trackName(project.trackId)}
               trackLinkable={Boolean(project.trackId) && trackExists(project.trackId)}
               universeNames={universeNames}
+              thread={threadForProject(threadIndex, 'music-video', project)}
               onSelect={() => onSelect(project.id)}
               onReview={project.preview?.source === 'final' || project.preview?.source === 'animatic' || project.renderHistoryId || latestMusicVideoReviewDraft(project)
                 ? () => onSelect(project.id, 'review') : null}

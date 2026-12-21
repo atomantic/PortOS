@@ -55,8 +55,10 @@ export async function deleteProjectRecord(id) {
 }
 
 const KIND_SQL = "COALESCE(data->>'kind', 'package')";
+// `finished` and `finishedAt` read the accepted output without loading `data`; a summary carries no film body.
 const summaryColumns = `id, title, ${KIND_SQL} AS kind, accepted_revision_id AS "acceptedRevisionId",
-  candidate_revision_id AS "candidateRevisionId", created_at AS "createdAt", updated_at AS "updatedAt"`;
+  candidate_revision_id AS "candidateRevisionId", created_at AS "createdAt", updated_at AS "updatedAt",
+  data->'acceptedOutput' IS NOT NULL AS finished, data->'acceptedOutput'->>'acceptedAt' AS "finishedAt"`;
 
 // Most recently edited first, for a "what is in flight" read. Keyset paging is by creation time, so this
 // sort is a bounded head (`limit` rows plus the filtered total) and never carries a cursor.
