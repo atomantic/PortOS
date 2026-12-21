@@ -37,6 +37,10 @@ describe('filmChecklist', () => {
     expect(items.find((i) => i.id === 'dialogue').done).toBe(true);
   });
 
+  it('ignores a cut list that is not an array', () => {
+    expect(filmChecklist({ scenes: [shot('a', 1, [still])] }, { cuts: { id: 'work' }, revision }).some((i) => i.id === 'cut')).toBe(false);
+  });
+
   it('treats a stale or chapter-only cut list as no current cut', () => {
     const scenes = [shot('a', 1, [still])];
     expect(open(filmChecklist({ scenes }, { cuts: [cut({ contentHash: 'old' })], revision }))).toEqual(['cut']);

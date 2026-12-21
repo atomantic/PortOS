@@ -61,7 +61,7 @@ export function filmChecklist(plan, { voiceStatus, cuts = null, shortfalls, fail
     detail: 'The script changed since the voice lines were made. Render them again.',
     action: { label: 'Open Soundtrack', anchor: 'soundtrack' },
   });
-  if (cuts && revision) {
+  if (Array.isArray(cuts) && revision) {
     const fullCuts = cuts.filter((cut) => !cut.chapterId);
     const current = fullCuts.some((cut) => !filmCutIsStale(cut, revision));
     items.push({
