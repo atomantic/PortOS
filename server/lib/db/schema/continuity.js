@@ -1,4 +1,5 @@
 // Machine-local creative records. Reference stills use the existing image gallery.
+
 // A Film binding belongs to one draft version (`draft_id`); the unversioned kinds keep ''.
 // `draft_id` is the bindings' last column, where the upgrade's ADD COLUMN puts it, so fresh
 // and upgraded installs share one layout.
