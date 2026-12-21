@@ -78,6 +78,24 @@ describe('sequenceTake', () => {
     expect(Object.keys(params.musicVideoSequenceDependencies)).toEqual(['a', 'b', 'c']);
   });
 
+  it('carries each shot\'s camera rule identically in the preview and the queued request, and not in a typed prompt (#25111)', async () => {
+    const cameras = [
+      { id: 'floor', name: 'Floor', kind: 'observer', rule: 'Stay at ankle height.' },
+      { id: 'balcony', name: 'Balcony', kind: 'observer', rule: 'Look down over the rail.' },
+    ];
+    stored = { ...project([shot('a', 0, 0, 3, { shotSheet: { cameraId: 'floor' } }), shot('b', 1, 3, 6, { shotSheet: { cameraId: 'balcony' } })]), cameras };
+    const plan = await sequenceTake('p1', { sceneIds: ['a', 'b'], dryRun: true });
+    const [first, second] = plan.prompt.split('\nHard cut.\n');
+    expect(first).toContain('Stay at ankle height');
+    expect(second).toContain('Look down over the rail');
+    await sequenceTake('p1', { sceneIds: ['a', 'b'] });
+    const [{ params }] = enqueueJob.mock.calls[0];
+    expect(params.prompt).toBe(plan.prompt);
+    expect(params.promptAdditions.filter((x) => x.id.endsWith('-camera-rule')).map((x) => x.id)).toEqual(['shot-1-camera-rule', 'shot-2-camera-rule']);
+    const typed = await sequenceTake('p1', { sceneIds: ['a', 'b'], prompt: 'Verbatim text.', dryRun: true });
+    expect(typed).toMatchObject({ prompt: 'Verbatim text.', promptAdditions: [] });
+  });
+
   it('sends a typed prompt as written, with no additions', async () => {
     const plan = await sequenceTake('p1', { sceneIds: ['a', 'b'], prompt: 'Two shots of Alice at the diner.', dryRun: true });
     expect(plan).toMatchObject({ prompt: 'Two shots of Alice at the diner.', promptOverride: true, promptAdditions: [] });

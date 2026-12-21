@@ -17,7 +17,7 @@
  */
 
 import { getFalVideoModel, FAL_VIDEO_MODELS, falReferenceImageName } from '../falVideoModels.js';
-import { authoredShotPrompt, castLockClauseForShots, styleAddition, visualDirection } from './musicVideoShotPrompt.js';
+import { authoredShotPrompt, castLockClauseForShots, shotCameraLine, styleAddition, visualDirection } from './musicVideoShotPrompt.js';
 import { shotCameraPrompt } from '../cameraMovements.js';
 import { isPerformanceScene } from './musicVideoShotTiming.js';
 import { isContinuingScene } from './musicVideoSourceTake.js';
@@ -219,8 +219,11 @@ export function composeSequenceTakePrompt({ project, members, modelId, reference
     const window = windows[i];
     const frame = frameIndex.has(sceneKey(scene)) ? `${nameOf(frameIndex.get(sceneKey(scene)))}. ` : '';
     const camera = add(`shot-${i + 1}-camera`, `Shot ${i + 1} camera move`, shotCameraPrompt(scene.camera));
+    // The shot's assigned camera rides inside its own window, so the viewpoint changes at the cut.
+    const cameraLine = shotCameraLine(project, scene);
+    const cameraRule = cameraLine && add(`shot-${i + 1}-camera-rule`, `Shot ${i + 1} camera`, cameraLine.text);
     const own = authoredShotPrompt(scene);
-    return `Shot ${i + 1} (${fmt(window.startSec)}-${fmt(window.endSec)}s): ${frame}${[own, camera].filter(Boolean).join(' ')}`.trim();
+    return `Shot ${i + 1} (${fmt(window.startSec)}-${fmt(window.endSec)}s): ${frame}${[own, cameraRule, camera].filter(Boolean).join(' ')}`.trim();
   });
   add('shot-headers', 'Shot numbers, times and frames', `Each shot line starts "Shot n (start-end s): ${model?.backend === 'grok' ? 'its frame' : 'Image n'}." and shots are joined by "Hard cut."`);
   const prompt = [structure, map, style, direction, castLock, shots.join('\nHard cut.\n')].filter(Boolean).join('\n');

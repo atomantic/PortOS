@@ -179,6 +179,61 @@ describe('composeSequenceTakePrompt', () => {
     });
   });
 
+  describe('camera rule per shot (#25111)', () => {
+    const cameras = [
+      { id: 'floor', name: 'Floor', kind: 'observer', rule: 'Stay at ankle height.' },
+      { id: 'balcony', name: 'Balcony', kind: 'observer', rule: 'Look down over the rail.' },
+      { id: 'phone', name: 'Phone', kind: 'in-world', owner: 'Rider', rule: 'Shaky selfie angle.' },
+    ];
+    const run = (sheets, promptFromSheet) => sheets.map((sheet, i) => shot(i + 1, i * 3, i * 3 + 3, {
+      camera: { move: i ? 'locked-off' : 'slow-dolly-in' }, ...(sheet ? { shotSheet: { cameraId: sheet, promptFromSheet } } : {}),
+    }));
+    const compose = (members) => composeSequenceTakePrompt({ project: project(members, { cameras }), members, modelId: SEEDANCE, references: [] });
+    const lines = (prompt) => prompt.split('\nHard cut.\n').map((part) => part.slice(part.indexOf('Shot ')));
+
+    for (const promptFromSheet of [false, true]) {
+      it(`puts each rule once inside its own shot window (sheet prompting ${promptFromSheet ? 'on' : 'off'})`, () => {
+        const { prompt, promptAdditions } = compose(run(['floor', 'balcony'], promptFromSheet));
+        const [a, b] = lines(prompt);
+        expect(a).toContain('Floor');
+        expect(a).toContain('Stay at ankle height');
+        expect(a).not.toContain('Balcony');
+        expect(b).toContain('Balcony');
+        expect(b).toContain('Look down over the rail');
+        expect(b).not.toContain('Floor');
+        expect(prompt.match(/Stay at ankle height/g)).toHaveLength(1);
+        expect(prompt.match(/Look down over the rail/g)).toHaveLength(1);
+        expect(promptAdditions.filter((x) => x.id.endsWith('-camera-rule')).map((x) => [x.id, x.label])).toEqual([
+          ['shot-1-camera-rule', 'Shot 1 camera'], ['shot-2-camera-rule', 'Shot 2 camera'],
+        ]);
+        // The move stays next to the camera, in the same shot.
+        expect(a).toContain('Stay at ankle height');
+        expect(prompt).toMatch(/Shot 1 \(0-3s\):/);
+        expect(prompt).toMatch(/Shot 2 \(3-6s\):/);
+      });
+    }
+
+    it('says who is taking the picture for a held in-world camera and writes nothing for a missing camera', () => {
+      const { prompt, promptAdditions } = compose(run(['phone', null]));
+      const [a, b] = lines(prompt);
+      expect(a).toContain('Phone');
+      expect(a).toContain('not in the frame');
+      expect(a).toContain('Shaky selfie angle');
+      expect(b).not.toMatch(/Camera:/);
+      expect(promptAdditions.map((x) => x.id)).not.toContain('shot-2-camera-rule');
+    });
+
+    it('keeps the shot windows, frame names and moves intact', () => {
+      const members = run(['floor', 'balcony']);
+      const withRefs = composeSequenceTakePrompt({
+        project: project(members, { cameras }), members, modelId: SEEDANCE,
+        references: members.map((m) => ({ kind: 'frame', sceneId: m.sceneId })),
+      });
+      expect(withRefs.windows).toEqual([{ sceneId: 's1', startSec: 0, endSec: 3 }, { sceneId: 's2', startSec: 3, endSec: 6 }]);
+      expect(withRefs.prompt).toContain('Shot 1 (0-3s): @Image1');
+    });
+  });
+
   it('describes a shared comparison sheet as several people, not one face', () => {
     const pair = [...references.slice(0, 3), { kind: 'reference', label: 'Alice and Bob · comparison sheet', role: 'character', comparison: { names: ['Alice', 'Bob'], sides: true } }];
     const { prompt } = composeSequenceTakePrompt({ project: project(members), members, modelId: H3, references: pair });
