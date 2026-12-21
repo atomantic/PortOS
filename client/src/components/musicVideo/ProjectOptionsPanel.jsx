@@ -10,6 +10,7 @@ import { compositionDraft, RENDER_STYLE_HELP } from './compositionDraft.js';
 import { describePreviewSourceChange, listPreviewSources } from '../../lib/musicVideoStages.js';
 import { normalizeMusicVideoProductionPolicy } from '../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
 import { MUSIC_VIDEO_AUTOMATION_TOOLS, automationDraftFrom, automationFromDraft } from '../../lib/musicVideoAutomation.js';
+import { PRODUCTION_MEDIUM_OPTIONS, normalizeProductionMedium } from '../../../../server/lib/musicVideo/musicVideoProductionMedium.js';
 import { musicVideoMediaMode } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
 import { formatUsd } from '../../lib/formatters.js';
 import { finishedOutsideBlocker } from '../../../../server/lib/musicVideo/musicVideoFinishedOutside.js';
@@ -35,7 +36,7 @@ const headCls = 'pt-1.5 text-xs font-medium text-port-text-muted';
  * progress, whatever its final render's evidence says.
  */
 export default function ProjectOptionsPanel({
-  project, videoSettings, generatingVideos = false, onMediaMode, onRenderStyle, onSaveAutomation, onSavePolicy, onProjectUpdated,
+  project, videoSettings, generatingVideos = false, onMediaMode, onRenderStyle, onProductionMedium, onSaveAutomation, onSavePolicy, onProjectUpdated,
 }) {
   // The stored marker, even while it does not count (no final render yet), so it can still be cleared.
   const external = project.finishedOutside?.markedAt ? project.finishedOutside : null;
@@ -76,6 +77,7 @@ export default function ProjectOptionsPanel({
       .catch(() => {}) // request() already toasted
       .finally(() => setLibrarySaving(false));
   };
+  const productionMedium = normalizeProductionMedium(project.productionMedium);
   const [styleNotice, setStyleNotice] = useState('');
   const changeRenderStyle = (mode) => {
     const next = { ...project, composition: compositionDraft(project, { mode }) };
@@ -164,6 +166,19 @@ export default function ProjectOptionsPanel({
           <span className="text-xs text-port-text-muted">How the final video is put together; Compose holds its details.</span>
           <p className="w-full text-xs text-port-text-muted" id="mv-setup-render-style-help">{RENDER_STYLE_HELP[compositionDraft(project).mode] || RENDER_STYLE_HELP.concat}</p>
           {styleNotice && <p role="status" className="w-full text-xs text-port-warning">{styleNotice}</p>}
+        </div>
+      </div>
+      <div className={rowCls}>
+        <label htmlFor="mv-setup-production-medium" className={headCls}>Production medium</label>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <select id="mv-setup-production-medium" value={productionMedium ?? ''}
+            onChange={(e) => onProductionMedium?.(e.target.value || null)}
+            className="min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm pointer-fine:sm:min-h-0">
+            {PRODUCTION_MEDIUM_OPTIONS.map(({ id, label }) => <option key={id ?? 'none'} value={id ?? ''}>{label}</option>)}
+          </select>
+          <p className="w-full text-xs text-port-text-muted">
+            {PRODUCTION_MEDIUM_OPTIONS.find(({ id }) => id === productionMedium)?.help} Changing it makes the final render out of date.
+          </p>
         </div>
       </div>
       <div className={rowCls}>
