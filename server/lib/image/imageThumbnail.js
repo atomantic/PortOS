@@ -1,5 +1,5 @@
 /**
- * Lazy, single-flight WebP previews for flat gallery PNG files and video poster JPEGs, refreshed when the source changes.
+ * Lazy, single-flight WebP previews for flat gallery image files and video poster JPEGs, refreshed when the source changes.
  */
 
 import { lstat } from 'node:fs/promises';
@@ -64,14 +64,17 @@ async function ensureWebpThumbnail(filename, { sourceDir, exts, targetDir, size 
   }
 }
 
-/** Lazily build a small WebP for a gallery PNG. Returns false if its source is absent. */
+// Uploaded and imported gallery originals can be PNG, JPEG or WebP; all decode through sharp.
+const GALLERY_IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
+
+/** Lazily build a small WebP for a gallery image. Returns false if its source is absent. */
 export const ensureImageThumbnail = (filename) =>
-  ensureWebpThumbnail(filename, { sourceDir: PATHS.images, exts: ['.png'], targetDir: PATHS.imageThumbnails });
+  ensureWebpThumbnail(filename, { sourceDir: PATHS.images, exts: GALLERY_IMAGE_EXTS, targetDir: PATHS.imageThumbnails });
 
 /** Lazily build a small WebP for a video-thumbnails frame (`<stem>.jpg` poster or `<stem>.png` publish-kit frame / contact sheet). Returns false if absent. */
 export const ensureVideoPosterThumbnail = (filename) =>
   ensureWebpThumbnail(filename, { sourceDir: PATHS.videoThumbnails, exts: ['.jpg', '.png'], targetDir: PATHS.videoPosterThumbnails });
 
-/** Lazily build a display-size WebP cover (longest side 1920 px, never enlarged) for a gallery PNG. Returns false if its source is absent. */
+/** Lazily build a display-size WebP cover (longest side 1920 px, never enlarged) for a gallery image. Returns false if its source is absent. */
 export const ensureImageCover = (filename) =>
-  ensureWebpThumbnail(filename, { sourceDir: PATHS.images, exts: ['.png'], targetDir: PATHS.imageCovers, size: COVER_SIZE });
+  ensureWebpThumbnail(filename, { sourceDir: PATHS.images, exts: GALLERY_IMAGE_EXTS, targetDir: PATHS.imageCovers, size: COVER_SIZE });

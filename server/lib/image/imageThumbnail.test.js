@@ -51,6 +51,18 @@ describe('image thumbnails', () => {
     expect(sharpCalls.count).toBe(1);
   });
 
+  it('builds thumbnails from JPEG and WebP gallery originals', async () => {
+    const dir = join(tempRoot, 'images');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'photo.jpg'), await sharp({ create: { width: 1024, height: 768, channels: 3, background: '#654321' } }).jpeg().toBuffer());
+    writeFileSync(join(dir, 'clip.webp'), await sharp({ create: { width: 1024, height: 768, channels: 3, background: '#abcdef' } }).webp().toBuffer());
+    expect(await ensureImageThumbnail('photo.webp')).toBe(true);
+    expect(await ensureImageThumbnail('clip.webp')).toBe(true);
+    expect(await sharp(join(tempRoot, 'image-thumbnails/photo.webp')).metadata()).toMatchObject({ format: 'webp', width: 683 });
+    expect(await ensureImageCover('clip.webp')).toBe(true);
+    expect(await sharp(join(tempRoot, 'image-covers/clip.webp')).metadata()).toMatchObject({ format: 'webp', width: 1024 });
+  });
+
   it('refuses absent sources, paths, and non-image names', async () => {
     for (const name of ['missing.webp', '../example.webp', 'example.png', 'nested/example.webp', '.webp']) {
       expect(await ensureImageThumbnail(name)).toBe(false);

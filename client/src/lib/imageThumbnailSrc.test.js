@@ -7,6 +7,12 @@ describe('imageThumbnailSrc', () => {
     expect(imageThumbnailSrc('/data/images/a.png')).toBe('/data/image-thumbnails/a.webp');
   });
 
+  it('maps gallery JPEG and WebP originals to image thumbnails', () => {
+    expect(imageThumbnailSrc('/data/images/photo.jpg')).toBe('/data/image-thumbnails/photo.webp');
+    expect(imageThumbnailSrc('/data/images/photo.jpeg')).toBe('/data/image-thumbnails/photo.webp');
+    expect(imageThumbnailSrc('/data/images/photo.webp')).toBe('/data/image-thumbnails/photo.webp');
+  });
+
   it('maps video-thumbnails PNG frames (publish kit, contact sheets) to poster thumbnails', () => {
     expect(imageThumbnailSrc('/data/video-thumbnails/example.png')).toBe('/data/video-poster-thumbnails/example.webp');
   });
@@ -24,8 +30,11 @@ describe('imageThumbnailSrc', () => {
 });
 
 describe('imageCoverSrc', () => {
-  it('maps gallery PNGs to image covers and leaves everything else unmapped', () => {
+  it('maps gallery PNGs, JPEGs and WebPs to image covers and leaves everything else unmapped', () => {
     expect(imageCoverSrc('/data/images/a.png')).toBe('/data/image-covers/a.webp');
+    expect(imageCoverSrc('/data/images/a.jpg')).toBe('/data/image-covers/a.webp');
+    expect(imageCoverSrc('/data/images/a.jpeg')).toBe('/data/image-covers/a.webp');
+    expect(imageCoverSrc('/data/images/a.webp')).toBe('/data/image-covers/a.webp');
     for (const src of ['/data/video-thumbnails/a.jpg', '/data/images/a.png?x=1', '/data/images/n/a.png', null, undefined]) {
       expect(imageCoverSrc(src)).toBeNull();
     }
