@@ -136,7 +136,7 @@ it('refuses every short shot together by shot id, listing the ids the one-click 
   const short = [{ ...history[0], numFrames: 24 }];
   const run = () => filmChapterCutPlan({ ...work, drafts: [{ ...draft, contentHash: hash }] }, two, { ...snapshot, contentHash: hash, target: 'film' }, short);
   expect(run).toThrow(/Shot one's clip is 1 s short .* 1 more shot has the same problem/);
-  try { run(); } catch (error) { expect(error.context).toEqual({ shortShotIds: ['one', 'two'] }); }
+  expect(run).toThrow(expect.objectContaining({ context: { shortShotIds: ['one', 'two'] } }));
 });
 
 it('holds the last frame of a short take for the shortfall instead of refusing, and only for that shot', () => {
