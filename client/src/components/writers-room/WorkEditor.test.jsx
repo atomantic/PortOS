@@ -51,9 +51,10 @@ vi.mock('./PolishPanel', () => ({
 vi.mock('../CatalogCastPanel', () => ({ default: () => <div>Catalog cast controls</div> }));
 vi.mock('./LibraryPane', () => ({ default: () => <div>Library controls</div> }));
 
+import socket from '../../services/socket';
 import WorkEditor from './WorkEditor';
 import WritersRoom from '../../pages/WritersRoom';
-import { getWritersRoomWork, runWritersRoomAnalysis, saveWritersRoomDraft, updateWritersRoomWork, setWritersRoomActiveDraft, snapshotWritersRoomDraft, listWritersRoomExercises, promoteWritersRoomExercise, promoteWritersRoomWorkToPipeline } from '../../services/apiWritersRoom';
+import { listWritersRoomWorks, getWritersRoomWork, runWritersRoomAnalysis, saveWritersRoomDraft, updateWritersRoomWork, setWritersRoomActiveDraft, snapshotWritersRoomDraft, listWritersRoomExercises, promoteWritersRoomExercise, promoteWritersRoomWorkToPipeline } from '../../services/apiWritersRoom';
 
 const work = {
   id: 'wr-work-1',
@@ -636,4 +637,75 @@ describe('Writers Room metadata and draft transition safety', () => {
     expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
   });
 
+});
+
+describe('Writers Room live sync with Film (#24903)', () => {
+  const renderPage = async () => {
+    getWritersRoomWork.mockResolvedValue(work);
+    const router = createMemoryRouter([
+      { path: '/writers-room/works/:workId', element: <WritersRoom /> },
+    ], { initialEntries: ['/writers-room/works/wr-work-1'] });
+    const view = render(<RouterProvider router={router} />);
+    await act(async () => {});
+    return { area: view.container.querySelector('textarea') };
+  };
+  const announce = async (payload = { workId: work.id, part: 'body' }) => {
+    const handlers = socket.on.mock.calls.filter(([event]) => event === 'writers-room:work-changed').map(([, handler]) => handler);
+    expect(handlers.length).toBeGreaterThan(0);
+    await act(async () => { handlers.forEach((handler) => handler(payload)); });
+  };
+
+  it('adopts a title and body change made elsewhere while the editor is clean', async () => {
+    const { area } = await renderPage();
+    getWritersRoomWork.mockResolvedValue({ ...work, title: 'Renamed in Film', activeDraftBody: 'The hero runs.' });
+    await announce();
+    expect(area).toHaveValue('The hero runs.');
+    expect(screen.getByLabelText('Work title')).toHaveValue('Renamed in Film');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('refreshes the library list on work-changed', async () => {
+    vi.useFakeTimers();
+    try {
+      await renderPage();
+      listWritersRoomWorks.mockClear();
+      await announce();
+      await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+      expect(listWritersRoomWorks).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps unsaved prose on an external body change and offers Keep editing, then Reload latest', async () => {
+    const { area } = await renderPage();
+    await act(async () => { fireEvent.change(area, { target: { value: 'My unsaved prose.' } }); });
+    getWritersRoomWork.mockResolvedValue({ ...work, status: 'complete', activeDraftBody: 'Film wrote this.' });
+    await announce();
+    expect(area).toHaveValue('My unsaved prose.');
+    expect(screen.getByLabelText('Status')).toHaveValue('complete');
+    expect(screen.getByRole('alert')).toHaveTextContent('changed elsewhere');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(area).toHaveValue('My unsaved prose.');
+
+    await announce();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload latest' }));
+    await act(async () => {});
+    expect(area).toHaveValue('Film wrote this.');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('raises the conflict banner when a save is refused with DRAFT_CONFLICT and reloads on request', async () => {
+    const { area } = await renderPage();
+    await act(async () => { fireEvent.change(area, { target: { value: 'My unsaved prose.' } }); });
+    saveWritersRoomDraft.mockRejectedValueOnce(Object.assign(new Error('Draft changed'), { code: 'DRAFT_CONFLICT' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Sav/ })); });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(area).toHaveValue('My unsaved prose.');
+    getWritersRoomWork.mockResolvedValue({ ...work, activeDraftBody: 'Server copy.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Reload latest' }));
+    await act(async () => {});
+    expect(area).toHaveValue('Server copy.');
+  });
 });

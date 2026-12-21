@@ -19,6 +19,7 @@ import WorkEditorToolbar, { DRAWER } from './WorkEditorToolbar';
 import WorkEditorSidebar from './WorkEditorSidebar';
 import WorkEditorProsePane from './WorkEditorProsePane';
 import useWorkDraftPersistence from './useWorkDraftPersistence';
+import useWorkExternalSync from './useWorkExternalSync';
 import useWorkAnalysisPipeline, { ANALYSIS_LABELS } from './useWorkAnalysisPipeline';
 
 // Drawer bodies and the hover popover only mount on demand (drawer starts null,
@@ -54,12 +55,18 @@ function readSidebarTab() {
 export default function WorkEditor({ work, onChange, onToggleExercise, exerciseOpen, onDirtyChange, headerCollapsed = false, draftMutation = null, beginDraftMutation, endDraftMutation }) {
   const exercisePending = draftMutation?.kind === 'exercise';
 
+  // The save hook reports a refused save before the sync hook (which needs the save hook's refs) exists.
+  const conflictRef = useRef(null);
+  const onDraftConflict = useCallback(() => conflictRef.current?.(), []);
+  const persistence = useWorkDraftPersistence({ work, onChange, exercisePending, beginDraftMutation, endDraftMutation, onDraftConflict });
   const {
     body, setBody, title, setTitle, status, dirty, saving, switchingDraft, polishBusy, setPolishBusy,
     bodyRef, savedBodyRef, ownerKeyRef, mountedRef, savingRef, draftTransitionRef,
     handleSave, handleSnapshot, commitTitle, commitImageStyle, commitStatus, switchToDraft,
     publishMetadata, applyFormatText, reloadBodyFromServer, routeGuard, discardAndExit,
-  } = useWorkDraftPersistence({ work, onChange, exercisePending, beginDraftMutation, endDraftMutation });
+  } = persistence;
+  const external = useWorkExternalSync({ work, onChange, persistence });
+  conflictRef.current = external.markElsewhere;
   const analysis = useWorkAnalysisPipeline({
     workId: work.id, bodyRef, savedBodyRef, ownerKeyRef, draftTransitionRef, savingRef, mountedRef,
     setBody, polishBusy, exercisePending,
@@ -332,6 +339,14 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
         label={`Discard unsaved changes to ${title || 'this work'}`}
         onDiscard={discardAndExit}
       />
+
+      {external.elsewhere && (
+        <div role="alert" className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-sm text-port-warning">
+          <span className="flex-1 min-w-0">This work was changed elsewhere. Your unsaved edits are untouched.</span>
+          <button type="button" onClick={external.reload} className="port-btn port-btn-secondary min-h-[44px]">Reload latest</button>
+          <button type="button" onClick={external.keepEditing} className="port-btn port-btn-tint min-h-[44px]">Keep editing</button>
+        </div>
+      )}
 
       {runningKind && (
         <AnalysisRunBanner
