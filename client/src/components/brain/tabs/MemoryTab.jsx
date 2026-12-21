@@ -13,6 +13,8 @@ import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import useMounted from '../../../hooks/useMounted';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import { useSocketResource } from '../../../hooks/useSocketResource';
+import { listThreads } from '../../../services/apiBrainThreads.js';
 import useCoalescedRead from '../../../hooks/useCoalescedRead';
 import useLatestRequest from '../../../hooks/useLatestRequest';
 import MemoryRecordForm from './memory/MemoryRecordForm';
@@ -23,6 +25,21 @@ import { adapterFor, canCreate } from './memory/memoryRecordApi.js';
 export { transcriptTeaser } from './memory/memoryRecordApi.js';
 
 const MemoryEditModal = lazyWithReload(() => import('../../cos/tabs/MemoryEditModal.jsx'));
+
+const THREAD_EVENTS = ['brain:threads:changed'];
+// One read of every idea-referencing thread, indexed by idea id, replaces a per-card request.
+const fetchIdeaThreads = () => listThreads({ refKind: 'brain.idea' }, { silent: true }).then((res) => {
+  const byIdea = new Map();
+  for (const thread of Array.isArray(res?.threads) ? res.threads : []) {
+    for (const ref of thread.refs || []) {
+      if (ref.kind !== 'brain.idea') continue;
+      const list = byIdea.get(ref.id) || [];
+      if (!list.includes(thread)) list.push(thread);
+      byIdea.set(ref.id, list);
+    }
+  }
+  return byIdea;
+});
 
 export default function MemoryTab(props) {
   const { recordType, recordId } = useParams();
@@ -333,6 +350,8 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     onRetry: startEdit,
   };
 
+  const { data: ideaThreads } = useSocketResource(fetchIdeaThreads, { events: THREAD_EVENTS, enabled: activeType === 'ideas' });
+
   const renderRecord = (record) => (
     editingId === record.id && recordId !== record.id
       ? <MemoryRecordEditPanel key={record.id} type={activeType} record={record} edit={editState} />
@@ -351,6 +370,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
           onRequestDelete={requestDelete}
           onCancelDelete={cancelDelete}
           onDelete={handleDelete}
+          developedThreads={ideaThreads?.get(record.id)}
         />
       )
   );
