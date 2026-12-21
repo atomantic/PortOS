@@ -89,16 +89,17 @@ describe('moveFilmShotCut', () => {
 
 describe('splitFilmShot', () => {
   it('splits into two explicit shots, keeping takes on the first and later times', () => {
-    const next = splitFilmShot(cutScript, 'b', 9);
+    const { body: next, newId, firstSec } = splitFilmShot(cutScript, 'b', 9);
+    expect([newId, firstSec]).toEqual(['b-2', 5]);
     expect(timing(next)).toEqual([['a', 0, 4], ['b', 4, 9], ['b-2', 9, 10], ['c', 10, 12]]);
     expect(filmScript(next).scenes[1].direction).toBe('wide');
     expect(filmScript(next).duration).toBe(12);
     expect(filmScript(next).issues).toEqual([]);
-    expect(filmScript(splitFilmShot(cutScript, 'a', 1)).scenes[0].takes).toHaveLength(1);
+    expect(filmScript(splitFilmShot(cutScript, 'a', 1).body).scenes[0].takes).toHaveLength(1);
   });
   it('picks the next free suffix and handles the last shot', () => {
     const body = `${cutScript}\n\n[[SHOT c-2 1s]]`;
-    const next = splitFilmShot(body, 'c', 11);
+    const next = splitFilmShot(body, 'c', 11).body;
     expect(timing(next).map(row => row[0])).toEqual(['a', 'b', 'c', 'c-3', 'c-2']);
     expect(filmScript(next).duration).toBe(13);
   });
@@ -110,8 +111,26 @@ describe('splitFilmShot', () => {
     expect(splitFilmShot(`${cutScript}\n\n[[SHOT a 1s]]`, 'a', 2)).toBeNull();
   });
   it('keeps CRLF scripts consistent', () => {
-    const next = splitFilmShot('[[SHOT a 4s]]\r\nHi.', 'a', 1);
+    const next = splitFilmShot('[[SHOT a 4s]]\r\nHi.', 'a', 1).body;
     expect(next).toBe('[[SHOT a 1s]]\r\nHi.\r\n\r\n[[SHOT a-2 3s]]');
+  });
+});
+
+describe('splitFilmShot take carry (#24977)', () => {
+  const takes = '[[SHOT a 4s]]\nHi.\n[[TAKE bad.png | Bad | rejected]]\n  [[TAKE good.mp4 | Wide | approved]]\n\n[[SHOT b 2s]]\nEnd.';
+  it('writes the default take under the new marker, skipping rejected takes', () => {
+    const result = splitFilmShot(takes, 'a', 1);
+    const [first, second] = filmScript(result.body).scenes;
+    expect(result.take.filename).toBe('good.mp4');
+    expect(first.takes).toHaveLength(2);
+    expect(second.takes.map(item => [item.filename, item.label, item.review])).toEqual([['good.mp4', 'Wide', null]]);
+    expect(filmScript(result.body).issues).toEqual([]);
+  });
+  it('carries nothing when every take is rejected or carryTake is off', () => {
+    const rejected = '[[SHOT a 4s]]\n[[TAKE bad.png | | rejected]]';
+    expect(splitFilmShot(rejected, 'a', 1).take).toBeNull();
+    expect(filmScript(splitFilmShot(rejected, 'a', 1).body).scenes[1].takes).toEqual([]);
+    expect(filmScript(splitFilmShot(takes, 'a', 1, { carryTake: false }).body).scenes[1].takes).toEqual([]);
   });
 });
 

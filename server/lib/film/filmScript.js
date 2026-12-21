@@ -348,9 +348,12 @@ const lineIndent = (body, at) => body.slice(body.lastIndexOf('\n', at - 1) + 1, 
 /**
  * Split explicit shot `sceneId` at script time `atSec` into itself (keeping its notes and takes) and an empty
  * `<id>-2` (next free suffix) that runs to the old end, so total runtime and later shots keep their times.
- * Returns null when the shot is provisional or not exactly one shot, or either half would leave 0.1..3600 s.
+ * The new half gets a copy of the shot's default take note (label included, review mark and rejected takes
+ * left behind) unless `carryTake` is false, so both halves show the same picture and the cut still prepares.
+ * Returns `{ body, newId, firstSec, take }` (`take` is the carried take or null), or null when the shot is
+ * provisional or not exactly one shot, or either half would leave 0.1..3600 s.
  */
-export function splitFilmShot(body, sceneId, atSec) {
+export function splitFilmShot(body, sceneId, atSec, { carryTake = true } = {}) {
   const { scenes } = filmScript(body);
   const matches = scenes.filter(shot => shot.sceneId === sceneId);
   if (matches.length !== 1 || matches[0].estimated || !Number.isFinite(atSec)) return null;
@@ -368,7 +371,12 @@ export function splitFilmShot(body, sceneId, atSec) {
   const eol = body.includes('\r\n') ? '\r\n' : '\n';
   const marked = body.slice(0, shot.markerStart) + withShotLength(shot, first) + body.slice(shot.markerStart + shot.markerText.length);
   const shift = marked.length - body.length;
-  return `${marked.slice(0, at + shift)}${eol}${eol}${indent}[[SHOT ${newId} ${second}s]]${marked.slice(at + shift)}`;
+  const carried = carryTake ? filmDefaultTake(shot) : null;
+  const takeNote = carried ? `${eol}${indent}[[TAKE ${carried.filename}${carried.label ? ` | ${carried.label}` : ''}]]` : '';
+  return {
+    body: `${marked.slice(0, at + shift)}${eol}${eol}${indent}[[SHOT ${newId} ${second}s]]${takeNote}${marked.slice(at + shift)}`,
+    newId, firstSec: first, take: carried,
+  };
 }
 
 /**

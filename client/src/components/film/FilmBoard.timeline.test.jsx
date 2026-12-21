@@ -57,6 +57,21 @@ describe('Film timeline editing (#24805)', () => {
     expect(onReplaceBody.mock.calls[0][0]).toContain('[[SHOT b-2 3s]]');
   });
 
+  it('carries the picture, the fade and the blocking onto the second half', () => {
+    const withTake = '[[SHOT a 4s]]\nOne.\n[[TAKE a.mp4 | Wide]]\n\n[[SHOT b 6s]]\nTwo.';
+    const splitShot = vi.fn();
+    const commit = vi.fn();
+    const shot = { set: { kind: 'builtin', id: 'floor' }, blocking: [] };
+    const { onReplaceBody } = mount(withTake, {
+      finishing: { available: true, shots: {}, splitShot },
+      previz: { previz: { cast: [], shots: { a: shot } }, available: true, busy: false, commit },
+    });
+    timeline.props.onSplitShot('a', 1);
+    expect(filmScript(onReplaceBody.mock.calls[0][0]).scenes[1].takes[0].filename).toBe('a.mp4');
+    expect(splitShot).toHaveBeenCalledWith('a', 'a-2', 1, { video: true });
+    expect(commit.mock.calls[0][0]({ cast: [], shots: { a: shot } }).shots['a-2']).toEqual(shot);
+  });
+
   it('explains why a provisional shot cannot be moved or split', () => {
     const { onReplaceBody } = mount(provisional);
     timeline.props.onMoveCut('auto-1', 'end', 5);
