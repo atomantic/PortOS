@@ -36,9 +36,11 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
   const statusCount = id => scenes.filter(item => statuses.get(item.sceneId) === id).length;
   const failedStills = useMemo(() => failedStillShots(scenes, rendering, stills?.failed ?? NO_FAILED_STILLS), [scenes, rendering, stills?.failed]);
   const failedClips = useMemo(() => failedClipShots(scenes, clips?.rendering ?? NO_SHOTS, clips?.failed ?? NO_FAILED_CLIPS), [scenes, clips?.rendering, clips?.failed]);
+  const notedCount = scenes.filter(item => item.notes.length).length;
   const matches = scenes.filter(item => {
     const status = statuses.get(item.sceneId);
     if (filter === 'picture') return status !== 'none';
+    if (filter === 'notes') return item.notes.length > 0;
     if (filter === 'voice') return item.narration.length || item.dialogue.length;
     return filter === 'all' || filter === status;
   });
@@ -79,6 +81,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
           <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
           {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
           <option value="voice">Voice</option>
+          <option value="notes">With notes ({notedCount})</option>
         </select>
       </label>
       <ol aria-label="Shot list" className="min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">
@@ -120,6 +123,11 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
                   {failedClips.has(item.sceneId) && (
                     <span className="rounded bg-port-error/15 px-1 text-[10px] text-port-error" title={failedClips.get(item.sceneId).error || 'The clip failed'}>
                       Clip failed
+                    </span>
+                  )}
+                  {item.notes.length > 0 && (
+                    <span className="rounded bg-port-warning/15 px-1 text-[10px] text-port-warning" title={plural(item.notes.length, 'note')}>
+                      {plural(item.notes.length, 'note')}
                     </span>
                   )}
                   {fxCount > 0 && (

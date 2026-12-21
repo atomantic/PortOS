@@ -138,9 +138,43 @@ function ClipFinishing({ shotId, saved, onPatch, onPreview, onSettle }) {
   );
 }
 
-export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, onUseDefault, onKeep, onStoryboardTake }) {
+// Director notes live in the script as `[[NOTE ...]]` lines and are never sent to the generators.
+function ShotNotes({ shot, onAddNote, onDoneNote }) {
+  const [draft, setDraft] = useState('');
+  const submit = (event) => {
+    event.preventDefault();
+    if (!draft.trim()) return;
+    onAddNote(draft);
+    setDraft('');
+  };
+  if (!shot.notes.length && !onAddNote) return null;
+  return (
+    <section aria-label="Shot notes" className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
+      <h3 className="text-xs font-medium text-port-text">Notes ({shot.notes.length})</h3>
+      {shot.notes.length > 0 && <p className="text-[11px] text-port-text-muted">Notes stay in the script and are not sent to the generators.</p>}
+      <ul className="space-y-1">
+        {shot.notes.map((note) => (
+          <li key={`${note.start}-${note.end}`} className="flex items-start justify-between gap-2 text-xs">
+            <span className="min-w-0 break-words">{note.text}</span>
+            {onDoneNote && <button type="button" className="port-studio-btn shrink-0" aria-label={`Done: ${note.text}`} onClick={() => onDoneNote(note)}>Done</button>}
+          </li>
+        ))}
+      </ul>
+      {onAddNote && (
+        <form className="flex items-center gap-1.5" onSubmit={submit}>
+          <input aria-label="Note for this shot" className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 text-xs pointer-coarse:min-h-11"
+            value={draft} maxLength={500} onChange={(event) => setDraft(event.target.value)} />
+          <button type="submit" className="port-studio-btn" disabled={!draft.trim()}>Add note</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, onUseDefault, onKeep, onStoryboardTake, onAddNote = null, onDoneNote = null }) {
   return (
     <div className="space-y-2.5">
+      <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*" onChange={onTryFiles}>
