@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
 import useMounted from '../../hooks/useMounted';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
+import { SOUNDTRACK_MAX_TRACKS, soundtrackTrackKey } from '../../lib/filmScript.js';
 import { renderFilmVoiceLines, saveWritersRoomSoundtrack } from '../../services/apiFilm';
 import { uploadMusicLibraryFile } from '../../services/apiTracks';
 import toast from '../ui/Toast';
@@ -11,7 +12,8 @@ import toast from '../ui/Toast';
 const EMPTY = [];
 const NO_VOICES = {};
 
-export default function useFilmSoundtrack({ work, onChange, onConflict }) {
+// `plan` is the script's parsed shots: it stamps each anchored cue with its shot's film second, kept if the shot later leaves the script.
+export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) {
   const draftId = work.activeDraftVersionId;
   const draft = work.drafts?.find((item) => item.id === draftId);
   const stored = draft?.soundtrack;
@@ -42,12 +44,21 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
   const [live, setLive] = useState(null);
   const liveRef = useRef(null);
 
-  const update = (change) => commit((body) => ({ ...body, tracks: change(body.tracks) }), { base });
+  const stampAnchors = (tracks) => tracks.map((track) => {
+    const shot = track.anchorShotId ? plan?.scenes?.find((item) => item.sceneId === track.anchorShotId) : null;
+    return shot && track.anchorAtSec !== shot.startSec ? { ...track, anchorAtSec: shot.startSec } : track;
+  });
+  const update = (change) => commit((body) => ({ ...body, tracks: stampAnchors(change(body.tracks)) }), { base });
 
-  const bind = (role, filename, label) => update((tracks) => [
-    ...tracks.filter((track) => track.role !== role),
+  // With `cue` ({ anchorShotId }) a score or effects file is added as one more cue; otherwise it replaces the role's film-wide track.
+  const bind = (role, filename, label, cue) => update((tracks) => (cue ? [
+    ...tracks,
+    { role, id: `cue-${Math.random().toString(36).slice(2, 10)}`, filename, label: label.slice(0, 200), offsetSec: 0, gain: 1, muted: false,
+      ...(cue.anchorShotId ? { anchorShotId: cue.anchorShotId } : {}) },
+  ] : [
+    ...tracks.filter((track) => track.role !== role || track.id),
     { role, filename, label: label.slice(0, 200), offsetSec: 0, gain: 1, muted: false },
-  ]);
+  ]));
 
   const setVoice = (speaker, voice) => commit((body) => {
     const voices = { ...(body.voices ?? serverVoices) };
@@ -60,7 +71,7 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
   const bindRef = useRef(bind);
   bindRef.current = bind;
 
-  const upload = async (role, file) => {
+  const upload = async (role, file, cue) => {
     setUploading(true);
     const result = await uploadMusicLibraryFile(file, { silent: true }).catch((err) => {
       if (mounted.current) toast.error(`Audio import failed: ${err.message}`);
@@ -69,7 +80,7 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     if (!mounted.current) return;
     setUploading(false);
     if (result) setLibraryEpoch((epoch) => epoch + 1);
-    if (result) bindRef.current(role, result.filename, file.name);
+    if (result) bindRef.current(role, result.filename, file.name, cue);
   };
 
   const renderVoices = useSingleFlight(async () => {
@@ -100,9 +111,9 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     ? { ...report, overruns: report.overruns.filter((overrun) => overrun.sceneId !== sceneId) } : report));
 
   const tracks = pending?.tracks ?? serverTracks;
-  const preview = (role, fields) => {
+  const preview = (key, fields) => {
     const current = liveRef.current;
-    const next = { role, fields: { ...(current?.role === role ? current.fields : {}), ...fields } };
+    const next = { key, fields: { ...(current?.key === key ? current.fields : {}), ...fields } };
     liveRef.current = next;
     setLive(next);
   };
@@ -111,11 +122,11 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     if (!current) return;
     liveRef.current = null;
     setLive(null);
-    update((list) => list.map((track) => (track.role === current.role ? { ...track, ...current.fields } : track)));
+    update((list) => list.map((track) => (soundtrackTrackKey(track) === current.key ? { ...track, ...current.fields } : track)));
   };
 
   return {
-    tracks: live ? tracks.map((track) => (track.role === live.role ? { ...track, ...live.fields } : track)) : tracks,
+    tracks: live ? tracks.map((track) => (soundtrackTrackKey(track) === live.key ? { ...track, ...live.fields } : track)) : tracks,
     preview,
     settle,
     voices: pending?.voices ?? serverVoices,
@@ -133,7 +144,9 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     setVoice,
     renderVoices,
     clearOverrun,
-    patch: (role, fields) => update((tracks) => tracks.map((track) => (track.role === role ? { ...track, ...fields } : track))),
-    remove: (role) => update((tracks) => tracks.filter((track) => track.role !== role)),
+    // `key` is a track's role, or a cue's id.
+    patch: (key, fields) => update((tracks) => tracks.map((track) => (soundtrackTrackKey(track) === key ? { ...track, ...fields } : track))),
+    remove: (key) => update((tracks) => tracks.filter((track) => soundtrackTrackKey(track) !== key)),
+    canAddCue: tracks.length < SOUNDTRACK_MAX_TRACKS && !tracks.some((track) => track.role === 'master'),
   };
 }

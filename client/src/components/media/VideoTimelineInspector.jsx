@@ -150,7 +150,8 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
             onCommit={(n) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { outSec: n }, selectedSourceDur, selectedMeta?.fps))}
           />
           <div className="text-[10px] text-gray-500">
-            trimmed: {segmentDuration(selectedSegment).toFixed(2)}s
+            trimmed: {(segmentDuration(selectedSegment) - (selectedSegment.holdSec || 0)).toFixed(2)}s
+            {selectedSegment.holdSec > 0 && ` + ${selectedSegment.holdSec.toFixed(2)}s held last frame`}
           </div>
           <FadeFields
             idPrefix="segment"

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
+import { soundtrackTrackKey } from '../../lib/filmScript.js';
 
 // Elapsed editorial time keeps advancing over missing footage and short takes.
 // Narration, the saved soundtrack and the current picture all follow that clock.
@@ -15,7 +16,7 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
   const clock = useRef({ t: start, since: null });
   const voice = useRef(null);
   const video = useRef(null);
-  // Soundtrack <audio> elements by role. A broken one is reported on its own
+  // Soundtrack <audio> elements by track key (a cue's id, else its role). A broken one is reported on its own
   // track and never stops the others.
   const trackMedia = useRef(new Map());
   const [trackErrors, setTrackErrors] = useState({});
@@ -49,15 +50,16 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
       if (loopShot && shot && next.t >= shot.endSec - 1e-3) preview(shot.startSec, true);
       else if (!next.playing || !shot) preview(duration);
       else if (next.t >= shot.endSec || Math.floor(next.t) !== Math.floor(position.t)
-        // A track starting between whole seconds must start on time.
-        || soundtrack.some(({ offsetSec }) => position.t < offsetSec && next.t >= offsetSec)) setPosition(next);
+        // A track starting or stopping between whole seconds must do so on time.
+        || soundtrack.some(({ offsetSec, stopSec = null }) => (position.t < offsetSec && next.t >= offsetSec)
+          || (stopSec !== null && position.t < stopSec && next.t >= stopSec))) setPosition(next);
       else frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [position, read, preview, duration, shot, soundtrack, loopShot]);
 
-  const sync = useCallback((media, offset, onFail) => {
+  const sync = useCallback((media, offset, onFail, stopAt = null) => {
     if (!media?.readyState) return;
     const { t, playing } = read();
     const at = t - offset;
@@ -67,7 +69,7 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     const target = finiteDuration ? Math.min(media.duration, time) : time;
     if (Number.isFinite(target) && Math.abs(media.currentTime - target) > (playing ? 0.15 : 0.001)) media.currentTime = target;
     // Silent before its start offset and after a short recording ends.
-    if (!playing || at < 0 || (finiteDuration && at >= media.duration)) media.pause();
+    if (!playing || at < 0 || (finiteDuration && at >= media.duration) || (stopAt !== null && t >= stopAt)) media.pause();
     else if (media.paused) media.play().catch(err => {
       if (!media.isConnected || err.name === 'AbortError') return;
       if (onFail) return onFail();
@@ -75,14 +77,14 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
       setError('Playback failed. Check the local media file and try again.');
     });
   }, [preview, read]);
-  const syncTrack = useCallback((media, { filename, offsetSec }) => {
-    sync(media, offsetSec, () => failTrack(filename));
+  const syncTrack = useCallback((media, { filename, offsetSec, stopSec = null }) => {
+    sync(media, offsetSec, () => failTrack(filename), stopSec);
   }, [sync, failTrack]);
   useEffect(() => {
     sync(voice.current, 0);
     // A clip starting at `clipStartSec` reads that far into the file when the shot begins.
     if (shot) sync(video.current, shot.startSec - (clipStarts[shot.sceneId] ?? 0));
-    for (const track of soundtrack) syncTrack(trackMedia.current.get(track.role), track);
+    for (const track of soundtrack) syncTrack(trackMedia.current.get(soundtrackTrackKey(track)), track);
   }, [position, shot, sync, soundtrack, syncTrack, clipStarts]);
   return { read, preview, clipStarts, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, clearTrackError, syncTrack };
 }

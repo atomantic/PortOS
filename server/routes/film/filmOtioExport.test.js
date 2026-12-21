@@ -15,7 +15,7 @@ vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngr
 // Real ffprobe is not needed: every fixture file is a stub of a known length.
 vi.mock('../../lib/ffmpeg.js', async importOriginal => ({
   ...await importOriginal(),
-  probeVideoDuration: async path => (path.endsWith('short.wav') ? 3 : path.endsWith('brief.wav') ? 1 : path.endsWith('.wav') ? 20 : 10),
+  probeVideoDuration: async path => (path.endsWith('three.mp4') ? 6 : path.endsWith('short.wav') ? 3 : path.endsWith('brief.wav') ? 1 : path.endsWith('.wav') ? 20 : 10),
   hasAudioStream: async () => false,
 }));
 vi.mock('../../services/videoGen/history.js', async importOriginal => ({
@@ -23,10 +23,13 @@ vi.mock('../../services/videoGen/history.js', async importOriginal => ({
   loadHistory: async () => [
     { id: 'upload-aaaa1111', filename: 'one.mp4', numFrames: 240, fps: 24 },
     { id: 'upload-bbbb2222', filename: 'two.mp4', numFrames: 240, fps: 24 },
+    // Media History says 10 s; the file on disk is only 6 s.
+    { id: 'upload-cccc3333', filename: 'three.mp4', numFrames: 240, fps: 24 },
   ],
 }));
 
 const { default: router } = await import('../writersRoom.js');
+const { getProject } = await import('../../services/videoTimeline/local.js');
 const { withSeekableStoredZip64 } = await import('../../lib/projectBundles/seekableStoredZip64.js');
 const app = express();
 app.use(express.json());
@@ -146,4 +149,52 @@ it('clamps audio to its probed length and omits a track a later chapter starts p
   expect(later.otio.tracks.children[1].children[0].source_range.duration.value).toBe(24);
   expect(later.names.filter(name => name.includes('audio-'))).toEqual(['media/audio-3.wav']);
   expect(film.otio.tracks.children).toHaveLength(3);
+});
+
+it('refuses short shots by shot id, then holds their last frame once ticked, in the cut and the OTIO export', async () => {
+  const script = '[[CHAPTER one | One]]\nINT. ROOM\n[[SHOT a 12s]]\n[[TAKE one.mp4]]\nWait.\n[[SHOT b 8s]]\n[[TAKE three.mp4]]\nRun.\n[[SHOT c 2s]]\n[[TAKE two.mp4]]\nStop.';
+  const { base, revision } = await setup('Held Film', [['videos', 'one.mp4'], ['videos', 'two.mp4'], ['videos', 'three.mp4']], script);
+  const input = { target: 'film', draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null };
+  // Shot a is 2 s past its 10 s take (known from Media History); shot b is short only on disk.
+  const refused = await request(app).post(`${base}/film-chapter-cut`).send(input);
+  expect(refused.status).toBe(422);
+  expect(refused.body.error).toBe("Shot a's clip is 2 s short (starts at 0 s, take is 10 s, shot is 12 s). Tick Hold last frame, move Start clip at earlier, shorten the shot or choose a longer take.");
+  expect(refused.body.context).toEqual({ shortShotIds: ['a'] });
+  const probeOnly = await request(app).post(`${base}/film-otio-export`).send({ ...input, target: 'film' });
+  expect(probeOnly.status).toBe(422);
+  // Tick Hold last frame on shot a: shot b, short only on disk, is then the one named.
+  const hold = await request(app).put(`${base}/versions/${revision.id}/finishing`).send({ baseRevision: null, shots: { a: { holdLastFrame: true } } });
+  expect(hold.status).toBe(200);
+  const withA = { ...input, finishingRevision: hold.body.revision };
+  const second = await request(app).post(`${base}/film-chapter-cut`).send(withA);
+  expect(second.status).toBe(422);
+  expect(second.body.error).toMatch(/^Shot b's clip is 2 s short \(starts at 0 s, take is 6 s, shot is 8 s\)\./);
+  expect(second.body.context).toEqual({ shortShotIds: ['b'] });
+  const both = await request(app).put(`${base}/versions/${revision.id}/finishing`)
+    .send({ baseRevision: hold.body.revision, shots: { a: { holdLastFrame: true }, b: { holdLastFrame: true } } });
+  expect(both.status).toBe(200);
+  const cut = await request(app).post(`${base}/film-chapter-cut`).send({ ...input, finishingRevision: both.body.revision });
+  expect(cut.status).toBe(201);
+  const project = await getProject(cut.body.id);
+  expect(project.segments).toMatchObject([
+    { clipId: 'upload-aaaa1111', inSec: 0, outSec: 10, holdSec: 2 },
+    // The file is shorter than Media History said, so the hold covers what the file lacks.
+    { clipId: 'upload-cccc3333', inSec: 0, outSec: 6, holdSec: 2 },
+    { clipId: 'upload-bbbb2222', inSec: 0, outSec: 2 },
+  ]);
+  expect(project.segments[2]).not.toHaveProperty('holdSec');
+  const res = await download(base, { ...input, finishingRevision: both.body.revision });
+  expect(res.status).toBe(200);
+  const archive = join(scratch, 'held.zip');
+  await writeFile(archive, res.body);
+  await withSeekableStoredZip64(archive, async reader => {
+    const otio = JSON.parse((await reader.readSmall('timeline.otio', 1024 * 1024)).toString());
+    const picture = otio.tracks.children[0];
+    expect(picture.children.map(child => [child.OTIO_SCHEMA, child.source_range.duration.value])).toEqual([
+      ['Clip.1', 240], ['Gap.1', 48], ['Clip.1', 144], ['Gap.1', 48], ['Clip.1', 48],
+    ]);
+    expect(picture.markers.map(marker => [marker.name, marker.marked_range.start_time.value])).toEqual([
+      ['One', 0], ['a', 0], ['Shot 1: hold last frame', 240], ['b', 288], ['Shot 2: hold last frame', 432], ['c', 480],
+    ]);
+  });
 });

@@ -28,6 +28,7 @@ import { characterEvolutionSchema } from './characterEvolutionValidation.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
+import { SOUNDTRACK_MAX_TRACKS } from './film/soundtrack/cues.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
 import { FILM_CLIP_LANES } from './film/filmClipLanes.js';
 import { httpUrlSchema, nullishString } from './sharedSchemas.js';
@@ -205,6 +206,13 @@ const soundtrackTrack = z.object({
   // Tracks from before these existed have neither and count as unknown, not stale.
   source: z.string().regex(/^[a-f0-9]{1,32}$/).optional(),
   lines: z.array(dialogueLine).max(600).optional(),
+  // Score and effects cues (#25002). `id` names a cue among repeated roles. `anchorShotId` makes `offsetSec` count from that
+  // shot's start; `anchorAtSec` is the shot's last known film second, kept so a cue whose shot left the script stays put.
+  // `endSec` is the length to play, so a cue can stop before its file ends.
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  anchorShotId: z.string().regex(FILM_SHOT_ID_PATTERN).optional(),
+  anchorAtSec: z.number().min(0).max(36_000).optional(),
+  endSec: z.number().gt(0).max(36_000).optional(),
 }).strict();
 
 // Speaker (parentheticals stripped) → catalog voice for the rendered Dialogue stem.
@@ -216,9 +224,17 @@ export const writersRoomSoundtrackSchema = z.object({
   baseRevision: z.string().max(128).nullable(),
   // Absent keeps the saved speaker voices; an empty map clears them.
   voices: filmSoundtrackVoicesSchema.optional(),
-  tracks: z.array(soundtrackTrack).max(4).superRefine((tracks, ctx) => {
+  tracks: z.array(soundtrackTrack).max(SOUNDTRACK_MAX_TRACKS).superRefine((tracks, ctx) => {
     const roles = tracks.map((track) => track.role);
-    if (new Set(roles).size !== roles.length) ctx.addIssue({ code: 'custom', message: 'Each soundtrack role can be bound once' });
+    // Score and effects repeat as cues, each with its own id; every other track (and a score or effects without an id) binds its role once.
+    const keys = tracks.map((track) => track.id ?? track.role);
+    if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'Each soundtrack role can be bound once' });
+    if (roles.filter((role) => role === 'master').length > 1 || roles.filter((role) => role === 'dialogue').length > 1) {
+      ctx.addIssue({ code: 'custom', message: 'Each soundtrack role can be bound once' });
+    }
+    if (tracks.some((track) => (track.id || track.anchorShotId || track.endSec !== undefined) && track.role !== 'score' && track.role !== 'effects')) {
+      ctx.addIssue({ code: 'custom', message: 'Only score and effects tracks can be cues' });
+    }
     if (roles.includes('master') && (roles.includes('score') || roles.includes('effects'))) {
       ctx.addIssue({ code: 'custom', message: 'A master track replaces the score and effects tracks' });
     }

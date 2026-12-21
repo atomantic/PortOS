@@ -103,10 +103,15 @@ function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, screenTravel =
 }
 
 
-// Per-shot clip sound and start for the default video take; rehearsal and Prepare cut both follow them.
-function ClipFinishing({ shotId, saved, onPatch, onPreview, onSettle }) {
+const roundSec = (value) => Math.round(value * 100) / 100;
+
+// Per-shot clip sound, start and hold for the default video take; rehearsal and Prepare cut both follow them.
+// `clipSec` is the loaded clip's own length (null until known) and `shotSec` the shot's.
+function ClipFinishing({ shotId, saved, clipSec, shotSec, onPatch, onPreview, onSettle }) {
   const volume = saved?.clipVolume ?? 0;
   const start = saved?.clipStartSec ?? 0;
+  const hold = saved?.holdLastFrame === true;
+  const shortBy = clipSec != null ? roundSec(start + shotSec - clipSec) : 0;
   const [startText, setStartText] = useState(String(start));
   useEffect(() => { setStartText(String(start)); }, [shotId, start]);
   const field = 'min-h-7 rounded border border-port-border bg-port-bg px-2 text-xs pointer-coarse:min-h-11';
@@ -127,6 +132,7 @@ function ClipFinishing({ shotId, saved, onPatch, onPreview, onSettle }) {
         Start clip at
         <input
           id="film-clip-start" type="number" min="0" step="0.1" className={`${field} w-20`} value={startText}
+          aria-describedby={clipSec != null ? 'film-clip-length' : undefined}
           onChange={(event) => setStartText(event.target.value)}
           onBlur={() => {
             const next = Number(startText);
@@ -134,8 +140,22 @@ function ClipFinishing({ shotId, saved, onPatch, onPreview, onSettle }) {
             else setStartText(String(start));
           }}
         />
-        s
+        s{clipSec != null && <span id="film-clip-length" className="text-port-text-subtle">of {roundSec(clipSec)} s</span>}
       </label>
+      <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-clip-hold">
+        <input
+          id="film-clip-hold" type="checkbox" checked={hold}
+          onChange={(event) => onPatch(shotId, { holdLastFrame: event.target.checked })}
+        />
+        Hold last frame
+      </label>
+      {shortBy > 0.05 && (
+        <p role="status" className={`basis-full text-[11px] ${hold ? 'text-port-text-muted' : 'text-port-warning'}`}>
+          {hold
+            ? `The clip ends ${shortBy} s before the shot does; its last frame holds for ${shortBy} s.`
+            : `Starting at ${roundSec(start)} s, the clip runs out ${shortBy} s before the shot ends (clip ${roundSec(clipSec)} s, shot ${roundSec(shotSec)} s). Prepare cut will refuse it: tick Hold last frame, start the clip earlier or shorten the shot.`}
+        </p>
+      )}
     </div>
   );
 }
@@ -184,7 +204,7 @@ function ShotNotes({ shot, onAddNote, onDoneNote }) {
   );
 }
 
-export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, travel = null, savedFinishing, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake, startFromPrevious = null, onAddNote = null, onDoneNote = null }) {
+export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake, startFromPrevious = null, onAddNote = null, onDoneNote = null }) {
   return (
     <div className="space-y-2.5">
       <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
@@ -275,10 +295,10 @@ export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, 
             onChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })} />
         )}
         {take?.video && onPatchFinishing && onPreviewFinishing && (
-          <ClipFinishing shotId={shot.sceneId} saved={savedFinishing} onPatch={onPatchFinishing} onPreview={onPreviewFinishing} onSettle={onSettleFinishing} />
+          <ClipFinishing shotId={shot.sceneId} saved={savedFinishing} clipSec={clipSec} shotSec={shot.endSec - shot.startSec} onPatch={onPatchFinishing} onPreview={onPreviewFinishing} onSettle={onSettleFinishing} />
         )}
         <p className="text-[11px] text-port-text-subtle">
-          Local files stay for this visit unless you keep them; short clips hold their final frame.
+          Local files stay for this visit unless you keep them. Rehearsal holds a short clip's final frame; Prepare cut does too when Hold last frame is ticked.
         </p>
       </div>
 

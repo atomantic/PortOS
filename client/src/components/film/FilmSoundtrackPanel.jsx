@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import { Link } from '../../lib/router/index.js';
 import { listMusicLibrary } from '../../services/apiTracks';
+import { resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.js';
 import DraftNumber from '../ui/DraftNumber';
 import FilePickerButton from '../ui/FilePickerButton';
 import toast from '../ui/Toast';
@@ -23,7 +24,9 @@ function blockedReason(role, bound) {
   return '';
 }
 
-function TrackRow({ role, label, track, missing, blocked, soundtrack, library, loadLibrary }) {
+// A cue (a score or effects track with an id) already has its file; it only mixes and places it.
+function TrackRow({ role, label, track, missing, blocked, soundtrack, library, loadLibrary, cue = null }) {
+  const key = track ? soundtrackTrackKey(track) : role;
   // An edit during a voice render bumps the slot revision and fails the render with a conflict.
   const locked = soundtrack.rendering;
   return (
@@ -31,7 +34,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h4 className="text-xs font-semibold text-port-text">{label}</h4>
         {track && (
-          <button type="button" className="port-studio-btn" aria-label={`Remove ${label} track`} disabled={locked} onClick={() => soundtrack.remove(role)}>
+          <button type="button" className="port-studio-btn" aria-label={`Remove ${label} track`} disabled={locked} onClick={() => soundtrack.remove(key)}>
             Remove
           </button>
         )}
@@ -39,6 +42,11 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
       {track ? (
         <>
           <p className="break-all text-[11px] text-port-text-muted">{track.label || track.filename}</p>
+          {cue?.anchorMissing && (
+            <p role="status" className="text-[11px] text-port-warning">
+              Anchor missing: shot {track.anchorShotId} is no longer in the script. This cue stays at its last known time.
+            </p>
+          )}
           {missing && (
             <p role="alert" className="text-[11px] text-port-error">
               {label} audio is missing or unreadable on this machine. Replace or remove it.
@@ -46,8 +54,8 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
           )}
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-port-text-muted">
             <label className="flex items-center gap-1">
-              Start (s)
-              <DraftNumber value={track.offsetSec} min={0} max={36000} onCommit={(offsetSec) => soundtrack.patch(role, { offsetSec })}>
+              {cue?.anchorLabel ? 'After shot start (s)' : 'Start (s)'}
+              <DraftNumber value={track.offsetSec} min={0} max={36000} onCommit={(offsetSec) => soundtrack.patch(key, { offsetSec })}>
                 {(field) => (
                   <input
                     type="number"
@@ -60,6 +68,24 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
                 )}
               </DraftNumber>
             </label>
+            {cue && (
+              <label className="flex items-center gap-1">
+                Length (s)
+                <DraftNumber value={track.endSec ?? 0} min={0} max={36000} onCommit={(endSec) => soundtrack.patch(key, { endSec: endSec > 0 ? endSec : undefined })}>
+                  {(field) => (
+                    <input
+                      type="number"
+                      step="0.1"
+                      placeholder="whole file"
+                      aria-label={`${label} length in seconds`}
+                      disabled={locked}
+                      className="min-h-7 w-20 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
+                      {...field}
+                    />
+                  )}
+                </DraftNumber>
+              </label>
+            )}
             <label className="flex min-w-0 flex-1 items-center gap-1">
               Level
               <input
@@ -71,7 +97,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
                 disabled={locked}
                 className="min-w-0 flex-1"
                 value={track.gain}
-                onChange={(event) => soundtrack.preview(role, { gain: Number(event.target.value) })}
+                onChange={(event) => soundtrack.preview(key, { gain: Number(event.target.value) })}
                 onPointerUp={soundtrack.settle}
                 onKeyUp={soundtrack.settle}
                 onBlur={soundtrack.settle}
@@ -84,7 +110,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
                 aria-label={`Mute ${label}`}
                 disabled={locked}
                 checked={track.muted}
-                onChange={(event) => soundtrack.patch(role, { muted: event.target.checked })}
+                onChange={(event) => soundtrack.patch(key, { muted: event.target.checked })}
               />
               Mute
             </label>
@@ -125,6 +151,83 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
         </div>
       )}
     </li>
+  );
+}
+
+const CUE_ROLES = [{ role: 'score', label: 'Score' }, { role: 'effects', label: 'Effects' }];
+
+// Score and effects cues placed at a shot: they follow it when the script is retimed.
+function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary }) {
+  const [role, setRole] = useState('score');
+  const placed = resolveSoundtrackCues({ scenes: shots }, soundtrack.tracks.filter((track) => track.id))
+    .sort((left, right) => left.startSec - right.startSec);
+  const locked = soundtrack.rendering;
+  const addable = soundtrack.canAddCue && !locked;
+  const anchor = shots.some((shot) => shot.sceneId === shotId) ? { anchorShotId: shotId } : {};
+  const where = anchor.anchorShotId ? `at shot ${shotId}` : 'at the start of the film';
+  const groups = [...new Set(placed.map((cue) => cue.anchorShotId ?? ''))];
+  return (
+    <section aria-labelledby="film-cues" className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
+      <h4 id="film-cues" className="text-xs font-semibold text-port-text">Cues</h4>
+      <p className="text-[11px] text-port-text-muted">
+        Place music or an effect at a shot. A cue starts at its shot and moves with it when the script is retimed. Set a length to stop it early with a short fade.
+      </p>
+      {groups.map((group) => (
+        <div key={group || 'film'} className="space-y-1.5">
+          <h5 className="text-[11px] font-semibold text-port-text-muted">{group ? `Shot ${group}` : 'Whole film'}</h5>
+          <ul className="space-y-2">
+            {placed.filter((cue) => (cue.anchorShotId ?? '') === group).map((cue) => (
+              <TrackRow
+                key={cue.id}
+                role={cue.role}
+                label={`${cue.role === 'effects' ? 'Effects' : 'Score'} cue ${cue.label || cue.filename}`.slice(0, 80)}
+                track={soundtrack.tracks.find((track) => track.id === cue.id)}
+                missing={missing[cue.id]}
+                blocked=""
+                soundtrack={soundtrack}
+                library={library}
+                loadLibrary={loadLibrary}
+                cue={{ anchorLabel: group, anchorMissing: cue.anchorMissing }}
+              />
+            ))}
+          </ul>
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <select aria-label="Cue type" className="min-h-7 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
+          value={role} disabled={!addable} onChange={(event) => setRole(event.target.value)}>
+          {CUE_ROLES.map((item) => <option key={item.role} value={item.role}>{item.label}</option>)}
+        </select>
+        <FilePickerButton
+          className="port-studio-btn"
+          accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"
+          ariaLabel={`Upload cue audio ${where}`}
+          disabled={soundtrack.uploading || !addable}
+          onChange={(event) => {
+            const file = event.target.files[0];
+            return file ? soundtrack.upload(role, file, anchor) : undefined;
+          }}
+        >
+          Add cue {where}
+        </FilePickerButton>
+        <select
+          aria-label={`Cue from audio library ${where}`}
+          className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
+          value=""
+          disabled={!addable}
+          onFocus={loadLibrary}
+          onPointerDown={loadLibrary}
+          onChange={(event) => {
+            const item = library?.find((entry) => entry.filename === event.target.value);
+            if (item) soundtrack.bind(role, item.filename, item.title || item.label || item.filename, anchor);
+          }}
+        >
+          <option value="">{library ? 'Cue from audio library…' : 'Audio library…'}</option>
+          {library?.map((item) => <option key={item.filename} value={item.filename}>{item.title || item.label}</option>)}
+        </select>
+      </div>
+      {!soundtrack.canAddCue && <p className="text-[11px] text-port-text-subtle">Cues need stems, not a master, and at most 16 tracks.</p>}
+    </section>
   );
 }
 
@@ -186,7 +289,7 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
   );
 }
 
-export default function FilmSoundtrackPanel({ soundtrack, missing, speakers = [], scriptDirty = false, voiceStale = false, onLengthenShot }) {
+export default function FilmSoundtrackPanel({ soundtrack, missing, shots = [], shotId = null, speakers = [], scriptDirty = false, voiceStale = false, onLengthenShot }) {
   const [library, setLibrary] = useState(null);
   const mounted = useMounted();
   // An upload or render may add files; refetch on the next open. A fetch begun
@@ -210,7 +313,8 @@ export default function FilmSoundtrackPanel({ soundtrack, missing, speakers = []
     });
     if (result && mounted.current && epoch === epochRef.current) setLibrary(result.tracks);
   };
-  const bound = new Set(soundtrack.tracks.map((track) => track.role));
+  const bound = new Set(soundtrack.tracks.filter((track) => !track.id).map((track) => track.role));
+  const roles = new Set(soundtrack.tracks.map((track) => track.role));
   return (
     <div className="space-y-2">
       <p role="status" className="text-[11px] text-port-text-muted">
@@ -227,15 +331,16 @@ export default function FilmSoundtrackPanel({ soundtrack, missing, speakers = []
             key={role}
             role={role}
             label={label}
-            track={soundtrack.tracks.find((track) => track.role === role)}
+            track={soundtrack.tracks.find((track) => track.role === role && !track.id)}
             missing={missing[role]}
-            blocked={bound.has(role) ? '' : blockedReason(role, bound)}
+            blocked={bound.has(role) ? '' : blockedReason(role, roles)}
             soundtrack={soundtrack}
             library={library}
             loadLibrary={loadLibrary}
           />
         ))}
       </ul>
+      <Cues soundtrack={soundtrack} shots={shots} shotId={shotId} missing={missing} library={library} loadLibrary={loadLibrary} />
       <VoiceLines soundtrack={soundtrack} speakers={speakers} scriptDirty={scriptDirty} voiceStale={voiceStale} onLengthenShot={onLengthenShot} />
     </div>
   );

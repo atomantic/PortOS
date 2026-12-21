@@ -10,6 +10,7 @@ import {
   MAX_FADE_SEC,
   MAX_STILL_SEC,
   MAX_VOLUME,
+  MAX_HOLD_SEC,
 } from './videoTimelineConstraints.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
 import { filmLookSchema } from '../film/filmLookValidation.js';
@@ -66,6 +67,8 @@ const clipSegmentSchema = z.object({
   type: z.literal('clip'),
   ...clipTrimFields,
   volume: z.number().min(0).max(MAX_VOLUME).optional(),
+  // Seconds the last frame is held after the trim (Film's Hold last frame); absent means none.
+  holdSec: z.number().min(0).max(MAX_HOLD_SEC).optional(),
   ...fadeFields,
   filmLook: filmLookSchema.optional(),
   ...segmentEffectFields,
