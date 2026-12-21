@@ -17,6 +17,11 @@ export const exportFilmOtio = (id, input, options = {}) => request(`/writers-roo
   ...options, method: 'POST', body: JSON.stringify(input), responseType: 'blob',
 });
 
+// Re-prepare a stale cut in place: `input` is the saved identity plus the row's `expectedUpdatedAt`; resolves `{ project, overlaysPastEnd }`.
+export const updateFilmCut = (id, projectId, input, options = {}) => request(`/writers-room/works/${enc(id)}/film-cuts/${enc(projectId)}/update`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+
 export const listFilmCuts = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film-cuts`, options);
 
 // Film stills batch (#24606): `input` is { draftVersionId, expectedContentHash, shotIds?, mode?, model? }.
