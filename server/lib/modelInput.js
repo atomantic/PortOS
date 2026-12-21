@@ -22,6 +22,13 @@ export function promptAddition(id, label, text) {
   return trimmed ? { id, label, text: trimmed } : null;
 }
 
+/** The addition naming a derived input a builder cut at `maxChars` (the creator cannot edit it there). */
+export const shortenedAddition = (id, label, maxChars) => promptAddition(
+  `${id}-shortened`,
+  `${label} shortened to ${maxChars} characters`,
+  `${label} is longer than ${maxChars} characters, so only the first ${maxChars} are sent, ending with a truncation marker.`,
+);
+
 /** The additions a request already carries (from the composer that built it). */
 export const carriedPromptAdditions = (params) => (Array.isArray(params?.promptAdditions)
   ? params.promptAdditions.filter((item) => item && typeof item.text === 'string' && item.text.trim())

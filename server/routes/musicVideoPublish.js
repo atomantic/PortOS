@@ -36,7 +36,7 @@ import {
 } from '../lib/musicVideo/routeValidation/publish.js';
 import { uploadSingle } from '../lib/multipart.js';
 import { requireProject } from '../services/musicVideo/requireProject.js';
-import { startPublishKitBuild, getPublishKitCropPreview, attachPublishKitSseClient, cancelPublishKitBuild, draftPublishKitCopy, updatePublishKitCopy, finalRenderFile, capturePublishKitFrame, describePublishFrameSource } from '../services/musicVideo/publishKit.js';
+import { previewPublishKitCopy, startPublishKitBuild, getPublishKitCropPreview, attachPublishKitSseClient, cancelPublishKitBuild, draftPublishKitCopy, updatePublishKitCopy, finalRenderFile, capturePublishKitFrame, describePublishFrameSource } from '../services/musicVideo/publishKit.js';
 import { preparePublishDraft, previewPublishPost, discardPublishDraft, listPublishDrafts, recordPublishPost, removePublishPost, prepareCrossLinkEdit, setPublishCrossLinks } from '../services/musicVideo/publish/index.js';
 import { getPublishPlatforms, updatePublishPlatforms, publishHistory } from '../services/musicVideo/publish/platforms.js';
 import { listArtistStyles, saveArtistStyle, removeArtistStyle } from '../services/musicVideo/publish/artistStyles.js';
@@ -89,6 +89,12 @@ router.post('/:id/publish-kit/copy', asyncHandler(async (req, res) => {
   res.json({ project });
 }));
 
+// What "Draft copy" would send: the same builder as the draft, no provider call.
+router.post('/:id/publish-kit/copy/preview', asyncHandler(async (req, res) => {
+  const input = validateRequest(musicVideoPublishCopyDraftSchema, req.body || {});
+  res.json(await previewPublishKitCopy(req.params.id, input));
+}));
+
 // The release's scheduled promotion steps (open ones), soonest first.
 router.get('/:id/publish/promotion-plan', asyncHandler(async (req, res) => {
   const { promotionPlanSteps } = await import('../services/musicVideo/promotionPlan.js');
@@ -100,6 +106,13 @@ router.post('/:id/publish/promotion-plan', asyncHandler(async (req, res) => {
   const input = validateRequest(musicVideoPromotionPlanSchema, req.body || {});
   const { planMusicVideoPromotion } = await import('../services/musicVideo/promotionPlan.js');
   res.status(201).json(await planMusicVideoPromotion(req.params.id, input));
+}));
+
+// What "Plan promotion" would send, read-only. Registered before the generic /:id/publish/:target/preview.
+router.post('/:id/publish/promotion-plan/preview', asyncHandler(async (req, res) => {
+  const input = validateRequest(musicVideoPromotionPlanSchema, req.body || {});
+  const { previewMusicVideoPromotion } = await import('../services/musicVideo/promotionPlan.js');
+  res.json(await previewMusicVideoPromotion(req.params.id, input));
 }));
 
 router.patch('/:id/publish-kit/copy', asyncHandler(async (req, res) => {
@@ -166,6 +179,13 @@ router.post('/:id/publish-kit/cover-art/design', asyncHandler(async (req, res) =
   const { designCoverArt } = await import('../services/musicVideo/coverArt.js');
   const { project } = await designCoverArt(req.params.id, input);
   res.json({ project });
+}));
+
+// What the design draft / "Restyle the lettering" would send: the same builder, read-only.
+router.post('/:id/publish-kit/cover-art/design/preview', asyncHandler(async (req, res) => {
+  const input = validateRequest(musicVideoCoverArtDesignSchema, req.body || {});
+  const { previewCoverDesignRequest } = await import('../services/musicVideo/coverArt.js');
+  res.json(await previewCoverDesignRequest(req.params.id, input));
 }));
 
 // #10345: the Lettering controls set the design directly, with no AI call.

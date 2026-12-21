@@ -8,6 +8,7 @@ import { CROSS_LINK_EDIT_TARGETS } from '../musicVideoCrossLinks.js';
 import { MUSIC_VIDEO_PUBLISH_TARGETS } from '../musicVideoValidation.js';
 import { VERTICAL_FRAME_THEME_IDS } from '../musicVideoVerticalFrame.js';
 import { videoHistoryIdSchema } from './shared.js';
+import { PUBLISH_COPY_NOTES_MAX } from '../publishCopyLimits.js';
 
 // #9281: publishing kit — per-platform copy edits, the copy draft request, the chosen thumbnail.
 const kitText = (max) => z.string().max(max);
@@ -51,7 +52,7 @@ export const musicVideoPublishCopyPatchSchema = z.object({
 export const musicVideoPublishCopyDraftSchema = z.object({
   providerId: z.string().max(200).nullable().optional(),
   model: z.string().max(200).nullable().optional(),
-  notes: kitText(8000).optional(),
+  notes: kitText(PUBLISH_COPY_NOTES_MAX).optional(),
   links: z.object({ youtube: z.string().url().max(500), song: z.string().url().max(500) }).partial().strict().optional(),
   // What the draft may use beyond the notes and links; omitted keys keep their defaults (title on, the rest off).
   include: z.object({ title: z.boolean(), lyrics: z.boolean(), spend: z.boolean(), chapters: z.boolean(), hashtags: z.boolean() }).partial().strict().optional(),

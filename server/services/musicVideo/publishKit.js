@@ -32,6 +32,7 @@ import { publishCropRect } from '../../lib/musicVideo/musicVideoPublishCrop.js';
 import { clipMirrored } from '../../lib/musicVideo/musicVideoLayers.js';
 import { defaultVerticalFrameOptions, projectTimedLyricLines, verticalSongSeconds, VERTICAL_SONG_LIMIT_SEC } from '../../lib/musicVideo/musicVideoVerticalFrame.js';
 import { musicVideoDependencyChanges } from '../../lib/musicVideo/musicVideoDependencies.js';
+import { PUBLISH_COPY_NOTES_MAX } from '../../lib/musicVideo/publishCopyLimits.js';
 import { buildChapters, buildSrt, buildPublishCopyPrompt, parsePublishCopy, normalizeCopyOptions, PUBLISH_PLATFORMS } from './publishKitText.js';
 import { canonicalizeSunoUrl, isSunoShareLink } from '../sunoShareLink.js';
 import { admittedRenderMap } from '../renderActivity.js';
@@ -587,6 +588,36 @@ function spentUsd(project) {
 }
 
 /**
+ * The one builder behind the copy draft and its preview: the platforms the
+ * director posts to, their ratings of earlier posts, the final's cold open and
+ * the exact prompt with its labeled additions. A notes field over its cap is
+ * refused (422), never cut.
+ */
+async function composePublishCopyRequest(project, basis, { notes = '', links = {}, include, length }, deps = {}) {
+  if (notes.length > PUBLISH_COPY_NOTES_MAX) throw kitError(422, 'VALIDATION_ERROR', `The making-of notes are ${notes.length} characters; the limit is ${PUBLISH_COPY_NOTES_MAX}. Shorten them to draft.`, { field: 'notes' });
+  const { getPublishPlatforms, publishHistory } = await import('./publish/platforms.js');
+  const enabled = deps.platforms || await getPublishPlatforms();
+  // Only where the director posts (#9287), minus any skipped for this release; Suno's caption reuses the YouTube description.
+  const skipped = new Set(basis.skippedTargets || []);
+  const platforms = PUBLISH_PLATFORMS.filter((p) => !skipped.has(p) && (enabled[p]?.enabled || (p === 'youtube' && enabled.suno?.enabled && !skipped.has('suno'))));
+  if (!platforms.length) throw kitError(409, 'PUBLISH_NO_PLATFORMS', 'Turn on at least one platform under "Where you post" before drafting copy');
+  const history = deps.history || await publishHistory().catch(() => ({}));
+  const lessons = Object.entries(history).flatMap(([platform, h]) => (h?.notes || []).map((n) => ({ platform, ...n })));
+  const options = normalizeCopyOptions({ include, length });
+  // Chapters in the prompt are timed to the final the posts will sit beside.
+  const leadSec = options.include.chapters && project.renderHistoryId ? (await getHistoryItem(project.renderHistoryId).catch(() => null))?.songStartSec : 0;
+  const built = buildPublishCopyPrompt(project, { notes, spentUsd: spentUsd(project), links, platforms, lessons, leadSec, ...options });
+  return { ...built, platforms, options };
+}
+
+/** What "Draft copy" would send, read-only: the same builder as the draft, no provider call. */
+export async function previewPublishKitCopy(projectId, input = {}, deps = {}) {
+  const project = await requireProject(projectId);
+  const { prompt, promptAdditions } = await composePublishCopyRequest(project, projectPublishKit(project), input, deps);
+  return { prompt, promptAdditions };
+}
+
+/**
  * Draft the copy for every platform the director posts to, in ONE provider call they asked for.
  * `notes` (their making-of story) and what they chose to include (`include`,
  * `length`) are saved with the kit so a redraft reuses them. A draft replaces
@@ -600,21 +631,10 @@ export async function draftPublishKitCopy(projectId, { providerId = null, model 
   const basis = projectPublishKit(project);
   const editedCopy = () => kitError(409, 'PUBLISH_COPY_EDITED', 'The posts were edited by hand since the last draft; confirm replacing them to draft again');
   if (!replaceEdited && copyEditedSinceDraft(basis)) throw editedCopy();
-  const { getPublishPlatforms, publishHistory } = await import('./publish/platforms.js');
-  const enabled = deps.platforms || await getPublishPlatforms();
-  // Only where the director posts (#9287), minus any skipped for this release; Suno's caption reuses the YouTube description.
-  const skipped = new Set(basis.skippedTargets || []);
-  const platforms = PUBLISH_PLATFORMS.filter((p) => !skipped.has(p) && (enabled[p]?.enabled || (p === 'youtube' && enabled.suno?.enabled && !skipped.has('suno'))));
-  if (!platforms.length) throw kitError(409, 'PUBLISH_NO_PLATFORMS', 'Turn on at least one platform under "Where you post" before drafting copy');
-  const history = deps.history || await publishHistory().catch(() => ({}));
-  const lessons = Object.entries(history).flatMap(([platform, h]) => (h?.notes || []).map((n) => ({ platform, ...n })));
+  const { prompt, platforms, options } = await composePublishCopyRequest(project, basis, { notes, links, include, length }, deps);
   const { resolveProviderAndModel, runPromptThroughProvider } = deps.runner || await import('../promptRunner.js');
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   if (!provider) throw kitError(503, 'NO_PROVIDER', 'No AI provider is available to draft the copy');
-  const options = normalizeCopyOptions({ include, length });
-  // Chapters in the prompt are timed to the final the posts will sit beside.
-  const leadSec = options.include.chapters && project.renderHistoryId ? (await getHistoryItem(project.renderHistoryId).catch(() => null))?.songStartSec : 0;
-  const prompt = buildPublishCopyPrompt(project, { notes, spentUsd: spentUsd(project), links, platforms, lessons, leadSec, ...options });
   const { text } = await runPromptThroughProvider({ provider, model: selectedModel, prompt, source: 'music-video-publish-copy' });
   const copy = parsePublishCopy(text, platforms, { hashtags: options.include.hashtags });
   if (!copy) throw kitError(502, 'PUBLISH_COPY_UNPARSEABLE', 'The copy draft came back without usable JSON — try again or another model');

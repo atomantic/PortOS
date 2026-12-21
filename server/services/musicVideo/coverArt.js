@@ -40,6 +40,7 @@ export { defaultImageRoute, projectCoverArt, songCoverDesign, sourcePath };
 
 // Cover photos render square at 1024; the compose scales them to the store size.
 const SOURCE_PX = 1024;
+const DESIGN_DIRECTION_MAX = 1500;
 
 const defaults = {
   compose: composeCoverArt,
@@ -119,6 +120,24 @@ export async function composeProjectCoverArt(projectId, { source = null, title, 
   return { project: out.project };
 }
 
+/** The one builder behind the cover design draft and its preview. An over-long direction is refused, never cut. */
+async function composeCoverDesignRequest(project, art, direction) {
+  if (direction.length > DESIGN_DIRECTION_MAX) throw coverError(422, 'VALIDATION_ERROR', `The direction is ${direction.length} characters; the limit is ${DESIGN_DIRECTION_MAX}.`);
+  const previous = art.design ? { design: art.design, imagePrompt: art.imagePrompt || '' } : null;
+  const fonts = await deps.fonts();
+  // A fresh design starts from the artist's saved style, when they have one.
+  const artistStyle = previous ? null : await artistStyleFor(art.tag ?? await defaultTag()).catch(() => null);
+  const built = buildCoverDesignPrompt(project, { direction, previous, artistStyle: artistStyle?.design || null, fonts });
+  return { ...built, previous, fonts };
+}
+
+/** What "Restyle the lettering" / the first design would send, read-only: the same builder, no provider call. */
+export async function previewCoverDesignRequest(projectId, { direction = '' } = {}) {
+  const project = await requireProject(projectId);
+  const { prompt, promptAdditions } = await composeCoverDesignRequest(project, projectCoverArt(project), direction);
+  return { prompt, promptAdditions };
+}
+
 /**
  * Draft this song's cover design (lettering and the photo to make) in one
  * provider call. With a design already in place, `direction` adjusts it. An
@@ -133,11 +152,7 @@ export async function designCoverArt(projectId, { direction = '', providerId = n
   const { resolveProviderAndModel, runPromptThroughProvider } = await deps.runner();
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   if (!provider) throw coverError(503, 'NO_PROVIDER', 'No AI provider is available to design the cover');
-  const previous = art.design ? { design: art.design, imagePrompt: art.imagePrompt || '' } : null;
-  const fonts = await deps.fonts();
-  // A fresh design starts from the artist's saved style, when they have one.
-  const artistStyle = previous ? null : await artistStyleFor(art.tag ?? await defaultTag()).catch(() => null);
-  const prompt = buildCoverDesignPrompt(project, { direction: trimTo(direction, 1500), previous, artistStyle: artistStyle?.design || null, fonts });
+  const { prompt, previous, fonts } = await composeCoverDesignRequest(project, art, direction);
   const { text } = await runPromptThroughProvider({ provider, model: selectedModel, prompt, source: 'music-video-cover-design' });
   const drafted = parseCoverDesign(text, { fonts });
   if (!drafted) throw coverError(502, 'COVER_DESIGN_UNPARSEABLE', 'The cover design came back without a usable design. Try again or another model');
@@ -150,7 +165,7 @@ export async function designCoverArt(projectId, { direction = '', providerId = n
       design: drafted.design,
       imagePrompt: drafted.imagePrompt || current.imagePrompt || '',
       rationale: drafted.rationale,
-      direction: trimTo(direction, 1500),
+      direction,
       designedAt: new Date().toISOString(),
       lastError: null,
     };
