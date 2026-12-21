@@ -14,7 +14,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from '../../../lib/router/index.js';
 import LoadFailedState from '../../ui/LoadFailedState';
-import { createDawSession, openDawTrackProject } from '../../../services/apiDaw.js';
+import { createDawSession, getDawSession, listDawSessions, openDawTrackProject } from '../../../services/apiDaw.js';
 import { getTrack } from '../../../services/apiTracks.js';
 import { fetchTrackMidiBytes, getTrackMidi } from '../../../services/apiTrackMidi.js';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
@@ -53,6 +53,23 @@ function TrackProjectLoader({ trackId, renderId = null, focusPanel = null }) {
   return error
     ? <LoadFailedState title="Could not open the DAW project" hint={error} onRetry={() => setAttempt((n) => n + 1)} />
     : <p role="status" className="p-4 text-sm text-port-text-muted">Opening music project in DAW…</p>;
+}
+
+// The newest sketch of this language is reused while it is still the starter: no edit has bumped
+// updatedAt, it has one lane, and that lane holds the default content. Visits must not pile up
+// empty "… sketch" projects.
+async function findUntouchedCodeSketch(language) {
+  const sessions = await listDawSessions({ silent: true });
+  const newest = sessions
+    .filter((session) => session.kinds?.includes(language))
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))[0];
+  if (!newest || newest.laneCount !== 1 || newest.createdAt !== newest.updatedAt) return null;
+  const session = await getDawSession(newest.id, { silent: true });
+  if (session.lanes?.length !== 1) return null;
+  const { id: _starterId, ...starter } = newCodeLane(language, 120);
+  const { id: _laneId, ...lane } = session.lanes[0];
+  const isStarter = Object.keys(starter).every((key) => JSON.stringify(lane[key]) === JSON.stringify(starter[key]));
+  return isStarter ? newest.id : null;
 }
 
 function CodeRouteLoader({ languageParam }) {
@@ -111,6 +128,8 @@ function CodeRouteLoader({ languageParam }) {
         return opened.id;
       }
       const language = currentCodeLanguage(languageParam) || 'synth';
+      const untouched = await findUntouchedCodeSketch(language);
+      if (untouched) return untouched;
       const lane = newCodeLane(language, 120);
       const created = await createDawSession({ title: `${lane.name} sketch`, bpm: 120, lanes: [lane] }, { silent: true });
       return created.id;
