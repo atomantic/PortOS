@@ -531,6 +531,11 @@ export const upscaleMethodSchema = z.object({
   sceneId: z.string().min(1).max(128).optional(),
 });
 
+// The clips whose screen travel a shot panel needs (#25030); a shot's takes, so a small list.
+export const clipTravelBodySchema = z.object({
+  ids: z.array(historyIdSchema).min(1).max(50),
+}).strict();
+
 export const trimBodySchema = z.object({
   startSec: z.number().finite().positive().max(3600).optional(),
   endSec: z.number().finite().positive().max(3600).optional(),

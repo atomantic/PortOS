@@ -27,6 +27,9 @@ const boardEdits = await import('./musicVideo/projects/projectBoardEdits.js');
 const imageHook = await import('./musicVideoSceneImageHook.js');
 const videoHook = await import('./musicVideoSceneVideoHook.js');
 const spendHook = await import('./musicVideoRenderSpendHook.js');
+const { findFfmpeg, runFfmpegProcess } = await import('../lib/ffmpeg.js');
+const clipTravel = await import('./videoGen/clipTravel.js');
+const ffmpeg = await findFfmpeg();
 const { readProjectRenderSpend } = await import('./musicVideo/render/renderSpend.js');
 
 // A ceiling, not a delay: it returns the moment the predicate holds. Kept well under
@@ -89,6 +92,7 @@ describe('music-video scene completion hooks → takes', () => {
     }))));
     imageHook.__testing.reset();
     videoHook.__testing.reset();
+    clipTravel.__testing.reset();
     imageHook.initMusicVideoSceneImageHook();
     videoHook.initMusicVideoSceneVideoHook();
     emitted = [];
@@ -347,6 +351,22 @@ describe('music-video scene completion hooks → takes', () => {
     expect(takes['cropped.png'].deliveryShortfall).toEqual({ aspectCrop: { from: '640x640', to: '640x360' } });
     expect(takes['clip-plain']).not.toHaveProperty('deliveryShortfall');
     expect(takes['first.png']).not.toHaveProperty('deliveryShortfall');
+  });
+
+  // #25030: a filed clip carries which way it travels; one ffmpeg cannot read files none.
+  it.skipIf(!ffmpeg)('measures a filed clip and stamps its screen travel on the take', async () => {
+    const made = await runFfmpegProcess({
+      bin: ffmpeg,
+      args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=960x180:rate=24:duration=3',
+        '-vf', "crop=320:180:'t*80':0", '-pix_fmt', 'yuv420p', join(TEST_DATA_ROOT, 'videos', 'clip-ok.mp4')],
+    });
+    expect(made.ok, made.reason).toBe(true);
+    mediaJobEvents.emit('completed', videoJob(project.id, scene.sceneId, 'clip-ok'));
+    mediaJobEvents.emit('completed', videoJob(project.id, scene.sceneId, 'clip-plain'));
+    await waitFor(async () => (await sceneOf(project.id, scene.sceneId))?.takes?.length === 2);
+    const takes = Object.fromEntries((await sceneOf(project.id, scene.sceneId)).takes.map((t) => [t.assetId, t]));
+    expect(takes['clip-ok'].clipTravel).toMatchObject({ direction: 'right', flipAtSec: null });
+    expect(takes['clip-plain']).not.toHaveProperty('clipTravel');
   });
 
   // Uniquely catches a completed clip dropping the character references its submit recorded (#16473).

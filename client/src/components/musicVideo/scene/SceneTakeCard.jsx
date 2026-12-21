@@ -11,6 +11,7 @@ import { AssetReferenceFeedback, useAssetReferenceCopy } from '../../media/Asset
 import OverflowMenu from '../../ui/OverflowMenu.jsx';
 import SceneTakeWarnings, { plateVerdict, SceneTakeVerdict, SceneTakeVerdictIssues } from './SceneTakeWarnings.jsx';
 import TakeExtend, { useTakeExtendModel } from './TakeExtend.jsx';
+import ClipTravelBadge from '../../media/ClipTravelBadge.jsx';
 
 async function videoTakeUrl(take) {
   const record = await getVideoHistoryItem(take.assetId, { silent: true });
@@ -240,7 +241,7 @@ function TakeNoteInput({ take, scene, notes }) {
   );
 }
 
-export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kind, thumbClass, isSelected, busy, saving, playback, verdict: verdictState, notes, move, actions }) {
+export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kind, thumbClass, isSelected, busy, saving, playback, verdict: verdictState, notes, move, actions, travel = null }) {
   const { openVerdict, setOpenVerdict } = verdictState;
   const { onOpenPreview, onReview, marks, checking } = actions;
   const { noteFor, openNote } = notes;
@@ -337,6 +338,12 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
       {deliveryShortfallChips(take.deliveryShortfall).map((chip) => (
         <p key={chip} className="break-words text-[10px] text-port-warning" data-testid="take-delivery-shortfall">{chip}</p>
       ))}
+      {/* #25030: a clip travelling against the shot's Screen travel. Mirror flips the whole shot, so only the take in use offers it. */}
+      {travel && (
+        <ClipTravelBadge advice={travel.advice} disabled={busy}
+          onMirror={isSelected ? travel.onMirror : null} mirrorLabel={scene.mirror === true ? 'Unmirror' : 'Mirror'}
+          onTrim={travel.onTrim && take.takeId ? (range) => travel.onTrim(take, range) : null} />
+      )}
       {verdictOpen && <SceneTakeVerdictIssues verdict={verdict} />}
       {take.note && !editingNote && (
         <p className="text-[10px] text-port-warning break-words">{take.note}</p>

@@ -16,6 +16,8 @@ vi.mock('../instances.js', async (importOriginal) => mockNoPeers(await importOri
 vi.mock('../sharing/index.js', async (importOriginal) => mockNoPeerSync(await importOriginal()));
 const getHistoryItem = vi.fn(async () => null);
 vi.mock('../videoGen/history.js', () => ({ getHistoryItem }));
+const clipTravelOf = vi.fn(async () => null);
+vi.mock('../videoGen/clipTravel.js', () => ({ clipTravelOf }));
 
 const { mediaJobEvents } = await import('../mediaJobQueue/index.js');
 const { createWork, saveDraftBody, snapshotDraft, getWorkWithBody, setActiveDraft } = await import('../writersRoom/local.js');
@@ -52,6 +54,7 @@ describe('filmTakeHook', () => {
     hook.__testing.reset();
     hook.initFilmTakeHook();
     getHistoryItem.mockClear();
+    clipTravelOf.mockClear();
   });
 
   afterEach(() => {
@@ -67,6 +70,14 @@ describe('filmTakeHook', () => {
     // The same completion delivered twice files nothing new.
     await completed('video', { workId, draftId, shotId: 'pier' }, { id: 'clip-1' });
     expect((await savedBody(workId)).match(/clip-1\.mp4/g)).toHaveLength(1);
+  });
+
+  // #25030: a filed clip is measured off the request path, so its badge is ready when the shot opens.
+  it('measures which way a filed clip travels, and not a still', async () => {
+    const { workId, draftId } = await filmWork();
+    await completed('image', { workId, draftId, shotId: 'pier' }, { id: 'still-1' });
+    await completed('video', { workId, draftId, shotId: 'pier' }, { id: 'clip-1' });
+    expect(clipTravelOf.mock.calls).toEqual([['clip-1']]);
   });
 
   it('labels each render with its kind, its number among the shot\'s takes and the model id tail', async () => {

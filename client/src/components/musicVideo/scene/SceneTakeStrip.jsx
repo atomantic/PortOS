@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from '../../icons';
 import { sceneTakeList, TAKE_SLOT } from '../../../lib/musicVideoTakes.js';
 import SceneTakeCard from './SceneTakeCard.jsx';
+import useClipTravelAdvice from '../../../hooks/useClipTravelAdvice.js';
 
 const KIND_LABEL = { image: 'Frame takes', video: 'Clip takes', endImage: 'End frame takes' };
 
@@ -28,10 +29,12 @@ const KIND_LABEL = { image: 'Frame takes', video: 'Clip takes', endImage: 'End f
  * each shows it is saving and stays disabled until the reply, so a slow reply is not pressed twice.
  * `onMove(take, toSceneId)` moves a take the shot is not using to another shot of `project`, to organize takes
  * (a rejected or bad one included); it keeps its status and note there.
+ * `travel` (`{ onMirror, onTrim(take, range) }`, clip takes only) turns on the #25030 screen-travel badges for a
+ * shot with a Screen travel setting: a take filed before the measure existed is measured when the shot opens.
  */
 export default function SceneTakeStrip({
   scene, project = null, greyboxPlaces, kind, busy = false, saving = null, large = false, grid = false, onSelect, onReview, onOpenPreview, marks = null, onMark = null, pending = [],
-  onCheck = null, checking = null, onRefine = null, refineDisabled = false, onMove = null,
+  onCheck = null, checking = null, onRefine = null, refineDisabled = false, onMove = null, travel = null,
 }) {
   const [noteFor, setNoteFor] = useState(null);
   const [moveFor, setMoveFor] = useState(null);
@@ -45,6 +48,9 @@ export default function SceneTakeStrip({
   }, [noteFor]);
   const takes = sceneTakeList(scene, kind);
   const selected = scene[TAKE_SLOT[kind]] || null;
+  const travelAdvice = useClipTravelAdvice(travel && kind === 'video' ? takes.map((take) => ({ key: take.assetId, id: take.assetId, travel: take.clipTravel })) : [],
+    { screenTravel: scene.screenTravel, mirrored: scene.mirror === true });
+  const travelFor = (take) => (travelAdvice.has(take.assetId) ? { ...travel, advice: travelAdvice.get(take.assetId) } : null);
   const rendering = Array.isArray(pending) ? pending : [];
   if (takes.length === 0 && rendering.length === 0) return null;
 
@@ -69,7 +75,8 @@ export default function SceneTakeStrip({
             playback={{ playingId, setPlayingId, copyPointer }} verdict={{ openVerdict, setOpenVerdict }}
             notes={{ noteFor, noteDraft, setNoteDraft, noteInputRef, openNote, saveNote }}
             move={{ moveFor, setMoveFor, moveTargets, onMove }}
-            actions={{ onSelect, onReview, onOpenPreview, marks, onMark, onCheck, checking, onRefine, refineDisabled }} />
+            actions={{ onSelect, onReview, onOpenPreview, marks, onMark, onCheck, checking, onRefine, refineDisabled }}
+            travel={travelFor(take)} />
         ))}
         {rendering.map((job) => {
           const pct = job.running && typeof job.progress === 'number' ? Math.round(job.progress * 100) : null;

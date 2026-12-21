@@ -23,6 +23,7 @@ import { musicVideoSubjectScaleText } from './musicVideoSubjectScale.js';
 import { activeMusicVideoSubjects, musicVideoReferenceSubjectIds } from './musicVideoCastSelection.js';
 import { musicVideoConditioningReferences } from './musicVideoConditioning.js';
 import { routeMapShotText } from './musicVideoRouteMaps.js';
+import { screenTravelPromptText } from '../video/screenTravel.js';
 import { sceneFramingScale, lyricOverlayOff, shotCameraRuleText, shotCameraStyle, shotSheetCharacterNames, shotSheetDrivesPrompt, shotSheetFocalSubject, shotSheetFramingConflicts, shotSheetPromptLines } from './musicVideoShotSheet.js';
 import { shotFilmLook } from './musicVideoFilmLook.js';
 
@@ -239,6 +240,8 @@ function composeShotModelInput(project, scene, {
   const camera = addition('camera-move', 'Camera move', shotCameraPrompt(cameraSpec));
   // Where the shot is on a route map, so neighbouring shots keep one direction of travel.
   const route = addition('route-map', 'Route', routeMapShotText(project, scene));
+  // #25030: the shot's own Screen travel, asked the other way when Mirror flips the clip in the render.
+  const travel = addition('screen-travel', 'Screen travel', screenTravelPromptText(scene?.screenTravel, { mirrored: scene?.mirror === true }));
   const actions = addition('shot-actions', 'Shot actions', project ? shotActionPrompt(project, scene, { offsetSec, heard: hears }) : '');
   const noteAddition = takeNoteAddition(takeNote);
   // A typed prompt is sent as written; a sheet-driven shot has no typed text, so it keeps the cast lock.
@@ -258,10 +261,10 @@ function composeShotModelInput(project, scene, {
   // The sheet's Camera line already carries the rule; a second Camera chip collides with it in the preview.
   const cameraRule = sheet.some((item) => item.id === 'shot-sheet-camera') ? null : addition('camera-rule', 'Camera', shotCameraRuleText(project, scene));
   const firstLine = [text, ...[...look, ...direction].filter(Boolean).map((item) => item.text)].filter(Boolean).join(', ');
-  const body = [firstLine, ...sheet.map((item) => item.text), cameraRule?.text, camera?.text, route?.text, actions?.text].filter(Boolean).join('\n');
+  const body = [firstLine, ...sheet.map((item) => item.text), cameraRule?.text, camera?.text, route?.text, travel?.text, actions?.text].filter(Boolean).join('\n');
   // The tail's parts join with '. ', so the cast lock's own closing period is dropped.
   const prompt = [body, ...tail.filter(Boolean).map((item) => (item.id === 'cast-lock' ? item.text.replace(/\.$/, '') : item.text))].filter(Boolean).join('. ');
-  return { prompt, promptAdditions: [...sheet, cameraRule, ...look, ...direction, camera, route, actions, ...tail].filter(Boolean) };
+  return { prompt, promptAdditions: [...sheet, cameraRule, ...look, ...direction, camera, route, travel, actions, ...tail].filter(Boolean) };
 }
 
 /** A refine edit's wrapper around the director's instruction ("[instruction]" marks where it goes). */

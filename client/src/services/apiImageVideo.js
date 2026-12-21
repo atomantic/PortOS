@@ -501,6 +501,12 @@ export const trimVideo = (id, { startSec, endSec } = {}, options = {}) => reques
   body: JSON.stringify({ startSec, endSec }),
   ...options,
 });
+// Which way each clip travels across the frame (#25030): `{ travel: { [id]: measure | null } }`, measured on demand.
+export const getClipTravel = (ids, options = {}) => request('/video-gen/history/travel', {
+  method: 'POST',
+  body: JSON.stringify({ ids }),
+  ...options,
+});
 // Re-shoot a clip with handheld camera motion `{ shake, steps, seed }` as a NEW gallery entry.
 export const handheldVideo = (id, { shake, steps, seed } = {}, options = {}) => request(`/video-gen/history/${encodeURIComponent(id)}/handheld`, {
   method: 'POST',

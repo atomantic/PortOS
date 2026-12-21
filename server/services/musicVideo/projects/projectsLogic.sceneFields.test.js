@@ -23,7 +23,7 @@ export function fullShot(overrides = {}) {
     camera: { move: 'slow-dolly-in' },
     visualLayer: 'still', stillMove: 'push', frameFit: 'fill', speedFps: 12, offsetFrames: 6,
     clipLengthSec: 10, clipModelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video',
-    reverse: true, mirror: true, holdLastFrame: true, filmLook: { preset: 'vhs' }, templateEffects: { grain: 0 },
+    reverse: true, mirror: true, screenTravel: 'right', holdLastFrame: true, filmLook: { preset: 'vhs' }, templateEffects: { grain: 0 },
     transitionIn: 'vhs-glitch', transitionOut: 'vhs-glitch',
     wipeIn: { style: 'iris', lengthSec: 0.5, color: '#ff00aa' }, wipeOut: { style: 'push-left' },
     glitches: [{ atSec: 0.5, style: 'vhs-glitch' }], cutEffect: { style: 'dissolve' },

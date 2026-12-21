@@ -257,6 +257,7 @@ vi.mock('../services/apiImageVideo.js', () => ({
   previewImagePrompt: vi.fn(async (body) => ({ sentPrompt: body.prompt, promptAdditions: [] })),
   uploadGalleryVideo: vi.fn(),
   trimVideo: vi.fn(),
+  getClipTravel: vi.fn(async () => ({ travel: {} })),
   listLorasFull: vi.fn(async () => [{
     filename: 'audio-reactive.safetensors',
     name: 'Audio Reactive',

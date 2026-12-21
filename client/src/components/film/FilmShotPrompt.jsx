@@ -9,16 +9,18 @@ import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
+import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
+import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
-function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, onSavePrompt, onOpen, onGenerate, generateBlocked }) {
+function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, screenTravel = null, onSavePrompt, onOpen, onGenerate, generateBlocked }) {
   const scriptPrompt = scriptShotPrompt(shot);
   // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
   const [typed, setTyped] = useState(null);
   const text = typed ?? savedPrompt ?? scriptPrompt;
   const [dropped, setDropped] = useState([]);
   const { prompt, chips, referenceFiles } = useMemo(
-    () => composeShotPrompt({ title, shot, text, worldStyle, characters: cast.characters, places: cast.places, dropped }),
-    [title, shot, text, worldStyle, cast.characters, cast.places, dropped],
+    () => composeShotPrompt({ title, shot, text, worldStyle, characters: cast.characters, places: cast.places, dropped, screenTravel }),
+    [title, shot, text, worldStyle, cast.characters, cast.places, dropped, screenTravel],
   );
   const over = text.length > FILM_SHOT_PROMPT_MAX;
   const saveText = () => {
@@ -159,6 +161,17 @@ function ClipFinishing({ shotId, saved, clipSec, shotSec, onPatch, onPreview, on
   );
 }
 
+// #25030: Film takes are screenplay notes, so a saved clip's measure is asked by its history id, the file's stem.
+export const filmTakeTravelEntries = (choices) => (choices || []).filter((item) => item?.video && item.filename && !item.file)
+  .map((item) => ({ key: item.filename, id: item.filename.replace(/\.[^.]+$/, '') }));
+
+// #25030: the in-draft take's screen-travel badge. Film has no Mirror, and a clip only starts later (Start clip at),
+// so the one fix offered is starting the clip where it turns the right way.
+function TakeTravel({ advice, onStartAt }) {
+  const startSec = advice?.trim?.startSec;
+  return <ClipTravelBadge advice={advice} onTrim={onStartAt && startSec != null ? () => onStartAt(startSec) : null} />;
+}
+
 // Director notes live in the script as `[[NOTE ...]]` lines and are never sent to the generators.
 function ShotNotes({ shot, onAddNote, onDoneNote }) {
   const [draft, setDraft] = useState('');
@@ -192,7 +205,7 @@ function ShotNotes({ shot, onAddNote, onDoneNote }) {
   );
 }
 
-export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, clipSec = null, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake, moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null }) {
+export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake, moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null }) {
   return (
     <div className="space-y-2.5">
       <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
@@ -244,6 +257,10 @@ export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, 
           </div>
         )}
         {take?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />}
+        {take?.filename && (
+          <TakeTravel advice={travel?.get(take.filename)}
+            onStartAt={onPatchFinishing ? (startSec) => onPatchFinishing(shot.sceneId, { clipStartSec: startSec }) : null} />
+        )}
         {take && !take.file && take.filename && onUseDefault && take.review !== 'rejected' && take.src !== filmDefaultTake(shot)?.src && (
           <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
         )}
@@ -274,6 +291,10 @@ export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, 
             ))}
             {take.review && <span className="text-[11px] text-port-text-muted">Marked {take.review} in the script.</span>}
           </div>
+        )}
+        {onPatchFinishing && (
+          <ScreenTravelSelect id="film-screen-travel" value={savedFinishing?.screenTravel ?? null}
+            onChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })} />
         )}
         {take?.video && onPatchFinishing && onPreviewFinishing && (
           <ClipFinishing shotId={shot.sceneId} saved={savedFinishing} clipSec={clipSec} shotSec={shot.endSec - shot.startSec} onPatch={onPatchFinishing} onPreview={onPreviewFinishing} onSettle={onSettleFinishing} />

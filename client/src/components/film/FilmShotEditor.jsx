@@ -9,6 +9,7 @@ import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import MediaComparePane from '../media/MediaComparePane.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
+import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 
 function Picture({ take, thumbnail = false }) {
   const url = useFileObjectUrl(take.file);
@@ -65,7 +66,7 @@ function TakeActions({ take, current, first, busy, onChoose, onReview, onKeep, o
   );
 }
 
-function ComparisonPane({ side, take, other, choices, onPick, frameAspect, shortfalls, actions }) {
+function ComparisonPane({ side, take, other, choices, onPick, frameAspect, shortfalls, travel, actions }) {
   return (
     <MediaComparePane ariaLabel={`${side} take`} ratio={frameRatio(frameAspect)} stageClassName="grid w-full min-w-0 grid-cols-1 grid-rows-1 place-items-center rounded-lg"
       stageStyle={{ maxWidth: `${60 * frameRatio(frameAspect)}vh` }}
@@ -80,7 +81,12 @@ function ComparisonPane({ side, take, other, choices, onPick, frameAspect, short
           </select>
         </label>
       )}
-      notes={take.filename && <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />}
+      notes={take.filename && (
+        <>
+          <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />
+          <ClipTravelBadge advice={travel?.get(take.filename)} />
+        </>
+      )}
       actions={<TakeActions take={take} {...actions} />}>
       <Picture take={take} />
     </MediaComparePane>
@@ -88,7 +94,7 @@ function ComparisonPane({ side, take, other, choices, onPick, frameAspect, short
 }
 
 export default function FilmShotEditor({
-  shot, scenes, choices, shortfalls, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
+  shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
 }) {
   const [group, setGroup] = useState('all');
   const [candidate, setCandidate] = useState(null);
@@ -130,9 +136,9 @@ export default function FilmShotEditor({
           <div className="space-y-2 p-3">
             <div className="grid min-w-0 gap-3 @lg:grid-cols-2">
               <ComparisonPane side="Left" take={left} other={right} choices={choices} onPick={item => setCandidate(keyOf(item))}
-                frameAspect={frameAspect} shortfalls={shortfalls} actions={actions} />
+                frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} />
               <ComparisonPane side="Right" take={right} other={left} choices={choices} onPick={item => setOtherCandidate(keyOf(item))}
-                frameAspect={frameAspect} shortfalls={shortfalls} actions={actions} />
+                frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} />
             </div>
             <p className="text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
             <p className="whitespace-pre-line text-sm">{shot.action}</p>
@@ -147,6 +153,7 @@ export default function FilmShotEditor({
               </div>
               {preview && <p className="mt-2 break-words text-sm font-medium">{preview.name}</p>}
               {preview?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(preview.filename)} className="mt-1" />}
+              {preview?.filename && <ClipTravelBadge advice={travel?.get(preview.filename)} className="mt-1" />}
               <p className="mt-1 text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
               <p className="mt-1 whitespace-pre-line text-sm">{shot.action}</p>
             </section>
@@ -172,6 +179,7 @@ export default function FilmShotEditor({
                       </span>
                       <span className="mt-1 block break-words px-1 text-xs">{item.name}</span>
                       {item.filename && <FilmTakeShortfall shortfall={shortfalls?.get(item.filename)} className="px-1" />}
+                      {item.filename && <ClipTravelBadge advice={travel?.get(item.filename)} className="px-1" />}
                       <span className={`block px-1 text-[11px] ${linked ? 'text-port-accent' : 'text-port-text-muted'}`}>
                         {item.video ? 'Clip' : 'Frame'}{linked ? ' · In draft' : item.file ? ' · Local' : ''}
                         {item.review ? ` · ${item.review === 'approved' ? 'Approved' : 'Rejected'}` : ''}

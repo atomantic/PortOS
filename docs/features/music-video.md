@@ -398,6 +398,25 @@ animatic and the **Source clip** preview flip with CSS; **Final look** plays a r
 that already carries the flip. A start frame sent to a clip render is the stored,
 unflipped picture: the flag applies at playback, to still and clip alike.
 
+## Screen travel
+
+Set **Screen travel** (None, Left to right, Right to left) on a footage shot's **Clip**
+tab to say which way the shot travels across the frame: the way the camera, and a
+subject it tracks, moves on screen. The clip prompt gains a labelled **Screen travel**
+chip; on a mirrored shot it asks for the other way, because the render flips it back.
+
+Every clip take is measured when it is filed: ffmpeg samples it small and grey at six
+frames a second, and the shift between samples says whether it travels left, right,
+stays still or turns part-way, and when. A locked-off shot reads as still whatever
+crosses it, and a clip over 30 seconds is not measured. A take filed before this is
+measured when a shot with a setting is opened (`POST /api/video-gen/history/travel`).
+When a take travels the other way, it shows an amber note such as **Moves right to
+left**: the take in use offers **Mirror** (or **Unmirror**), and a clip that turns
+part-way offers **Trim at 2.4 s**, which keeps the part that travels the right way as
+a new selected take. The note is advice only and never blocks choosing or rendering
+the take. Shots without a setting show nothing new. Screen travel is kept on re-plan,
+split pieces and duplicates, and travels with bundles and sync.
+
 ## Blender films
 
 Use Blender mode to build and render scripted shots against the song. Music

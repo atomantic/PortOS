@@ -355,6 +355,27 @@ describe('local clip prompts', () => {
   });
 });
 
+// #25030: a shot's Screen travel reaches the clip as its own chip, flipped for a mirrored shot, and nothing without one.
+describe('screen travel', () => {
+  const shot = { sceneId: 's1', startSec: 0, endSec: 4, prompt: 'a cyclist on the coast road' };
+  const travelChip = (input) => input.promptAdditions.find((item) => item.id === 'screen-travel');
+
+  it('tells the clip which way to travel, as typed or planned, and leaves a shot without it alone', () => {
+    for (const options of [{}, { asTyped: true }]) {
+      const input = musicVideoShotModelInput(project, { ...shot, screenTravel: 'right' }, options);
+      expect(travelChip(input)).toMatchObject({ label: 'Screen travel', text: 'Direction of travel: left to right across the frame, the same way for the whole shot.' });
+      expect(input.prompt).toContain(travelChip(input).text);
+    }
+    expect(travelChip(musicVideoShotModelInput(project, shot))).toBeUndefined();
+    expect(musicVideoShotModelInput(project, shot).prompt).not.toContain('Direction of travel');
+  });
+
+  it('asks a mirrored shot for the other way, since the render flips it back', () => {
+    const input = musicVideoShotModelInput(project, { ...shot, screenTravel: 'right', mirror: true });
+    expect(travelChip(input).text).toContain('right to left');
+  });
+});
+
 // #15639: exercise the actual frame/clip input and visible additions rather
 // than just a classifier, including precedence and authored-text preservation.
 describe('framing-aware production bible additions', () => {

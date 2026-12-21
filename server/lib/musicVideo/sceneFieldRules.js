@@ -102,6 +102,8 @@ export const SCENE_FIELD_RULES = {
   wipeOut: rule('keep', 'drop', true),
   glitches: rule('keep', 'drop', true),
   cutEffect: rule('keep', 'drop', true),
+  // The travel continues across a split, so each piece keeps it.
+  screenTravel: rule('keep', 'copy', true),
   imageEffect: rule(keepStillEffect, 'copy', true),
   imageEffectSec: rule('with:imageEffect', 'copy', true),
   imageTreatments: rule('keep', 'copy', true),

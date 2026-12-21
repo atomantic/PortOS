@@ -1368,6 +1368,7 @@ describe('create-schema parity', () => {
     offsetFrames: 6,
     reverse: true,
     mirror: true,
+    screenTravel: 'left',
     holdLastFrame: true,
     filmLook: { preset: 'vhs' },
     templateEffects: { grain: 0 },
