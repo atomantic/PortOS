@@ -7,7 +7,7 @@ import { selectedPerformanceInstruction } from '../../../lib/musicVideoShotTimin
 import { takeClipUrl } from '../../../lib/musicVideoTakes.js';
 import { isLowResVideo } from '../../../lib/videoResolution.js';
 import { clipTimeAt, releaseVideo, useSongFrames } from '../animaticTiming.js';
-import { sceneFrameFit } from './SceneFrameFit.jsx';
+import { sceneFrameFit, sceneMirrorStyle } from './SceneFrameFit.jsx';
 import { SECONDARY_BUTTON } from './sceneCardProps.js';
 
 function TakeFrames({ scene, src, fps, audioRef, time, label, onMeasure, onError }) {
@@ -43,7 +43,7 @@ function TakeFrames({ scene, src, fps, audioRef, time, label, onMeasure, onError
   };
   return (
     <video ref={videoRef} src={src} muted playsInline preload="auto" aria-label={`Take ${label} footage`}
-      onLoadedMetadata={onLoadedMetadata} onLoadedData={nudge} onSeeked={nudge} onError={onError}
+      style={sceneMirrorStyle(scene)} onLoadedMetadata={onLoadedMetadata} onLoadedData={nudge} onSeeked={nudge} onError={onError}
       className={`absolute inset-0 h-full w-full ${sceneFrameFit(scene) === 'fill' ? 'object-cover' : 'object-contain'} ${seekingFirstFrame ? 'opacity-0' : ''}`} />
   );
 }
