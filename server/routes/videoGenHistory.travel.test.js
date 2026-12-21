@@ -1,4 +1,4 @@
-/** POST /api/video-gen/history/travel (#25030): each clip's measured screen travel, from real ffmpeg. */
+/** POST /api/video-gen/history/travel (#25030): each clip's measured screen travel, from real ffmpeg where installed. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,18 +24,20 @@ vi.mock('../services/videoGen/history.js', async (importOriginal) => ({ ...await
 
 const { default: travelRoutes } = await import('./videoGenHistory.js');
 const { __testing } = await import('../services/videoGen/clipTravel.js');
+const ffmpeg = await findFfmpeg();
 
 async function clip(name, x) {
   const made = await runFfmpegProcess({
-    bin: await findFfmpeg(),
+    bin: ffmpeg,
     args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=960x180:rate=24:duration=3',
       '-vf', `crop=320:180:${x}:0`, '-pix_fmt', 'yuv420p', join(videoDir, `${name}.mp4`)],
   });
-  expect(made.ok).toBe(true);
+  expect(made.ok, made.reason).toBe(true);
 }
 
 beforeAll(async () => {
   videoDir = await mkdtemp(join(tmpdir(), 'portos-clip-travel-'));
+  if (!ffmpeg) return;
   await clip('clip-left', "'600-t*80'");
   await clip('clip-still', '320');
 });
@@ -57,7 +59,13 @@ describe('POST /api/video-gen/history/travel', () => {
     expect(isHostControlRoute('POST', path)).toBe(true);
   });
 
-  it('measures each clip once and answers null for one it cannot read', async () => {
+  it('answers null for a clip it cannot read', async () => {
+    const res = await request(appFor()).post(path).send({ ids: ['clip-unsynced', 'not-a-clip'] });
+    expect(res.status).toBe(200);
+    expect(res.body.travel).toEqual({ 'clip-unsynced': null, 'not-a-clip': null });
+  });
+
+  it.skipIf(!ffmpeg)('measures each clip once and answers null for one it cannot read', async () => {
     const app = appFor();
     const first = await request(app).post(path).send({ ids: ['clip-left', 'clip-still', 'clip-unsynced', 'not-a-clip'] });
     expect(first.status).toBe(200);

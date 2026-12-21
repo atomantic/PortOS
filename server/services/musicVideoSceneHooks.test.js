@@ -29,6 +29,7 @@ const videoHook = await import('./musicVideoSceneVideoHook.js');
 const spendHook = await import('./musicVideoRenderSpendHook.js');
 const { findFfmpeg, runFfmpegProcess } = await import('../lib/ffmpeg.js');
 const clipTravel = await import('./videoGen/clipTravel.js');
+const ffmpeg = await findFfmpeg();
 const { readProjectRenderSpend } = await import('./musicVideo/render/renderSpend.js');
 
 // A ceiling, not a delay: it returns the moment the predicate holds. Kept well under
@@ -353,13 +354,13 @@ describe('music-video scene completion hooks → takes', () => {
   });
 
   // #25030: a filed clip carries which way it travels; one ffmpeg cannot read files none.
-  it('measures a filed clip and stamps its screen travel on the take', async () => {
+  it.skipIf(!ffmpeg)('measures a filed clip and stamps its screen travel on the take', async () => {
     const made = await runFfmpegProcess({
-      bin: await findFfmpeg(),
+      bin: ffmpeg,
       args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=960x180:rate=24:duration=3',
         '-vf', "crop=320:180:'t*80':0", '-pix_fmt', 'yuv420p', join(TEST_DATA_ROOT, 'videos', 'clip-ok.mp4')],
     });
-    expect(made.ok).toBe(true);
+    expect(made.ok, made.reason).toBe(true);
     mediaJobEvents.emit('completed', videoJob(project.id, scene.sceneId, 'clip-ok'));
     mediaJobEvents.emit('completed', videoJob(project.id, scene.sceneId, 'clip-plain'));
     await waitFor(async () => (await sceneOf(project.id, scene.sceneId))?.takes?.length === 2);
