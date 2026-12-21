@@ -20,8 +20,8 @@ vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await imp
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  generateThumbnail: vi.fn(async (_video, jobId) => {
-    const dir = join(ROOT(), 'video-thumbnails');
+  generateThumbnail: vi.fn(async (_video, jobId, { outDir } = {}) => {
+    const dir = outDir ?? join(ROOT(), 'video-thumbnails');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${jobId}.jpg`), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
     return `${jobId}.jpg`;

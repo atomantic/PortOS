@@ -21,9 +21,9 @@ const posters = vi.hoisted(() => ({ made: 0 }));
 // ffmpeg itself is covered elsewhere; here it writes a stand-in poster where the real one would.
 vi.mock('../lib/ffmpeg.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  generateThumbnail: vi.fn(async (_video, jobId) => {
+  generateThumbnail: vi.fn(async (_video, jobId, { outDir } = {}) => {
     const { mkdirSync, writeFileSync } = await import('fs');
-    const dir = join(ROOT(), 'video-thumbnails');
+    const dir = outDir ?? join(ROOT(), 'video-thumbnails');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${jobId}.jpg`), POSTER);
     posters.made += 1;
@@ -245,6 +245,9 @@ describe('music-video development artifacts', () => {
     expect(poster.bytes.equals(POSTER)).toBe(true);
     await fetchBytes(url(clip.id, '?size=thumb'));
     expect(posters.made).toBe(1);
+    // Previews live in their own regenerable folder, never beside generated-video posters.
+    expect(existsSync(join(ROOT(), 'video-thumbnails'))).toBe(false);
+    expect(readdirSync(join(ROOT(), 'dev-artifact-previews')).sort()).toEqual([`${clip.id}.v1.jpg`, `${image.id}.v1.webp`].sort());
 
     // Other kinds fall back to the file itself; an unknown artifact still 404s; only 'thumb' is a size.
     const sheet = (await upload(project.id, { fields: { kind: 'cast-sets' } })).body.artifact;
