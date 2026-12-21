@@ -476,6 +476,8 @@ export default function FilmWorkspace({
             onRetry={previz.retry}
             loop={loopShot}
             onToggleLoop={() => setLoopShot((on) => !on)}
+            // Stop just inside the shot: its end instant belongs to the next shot.
+            onSeek={(fraction) => playback.preview(Math.min(shot.startSec + fraction * (shot.endSec - shot.startSec), shot.endSec - 0.001))}
           />
         ) : (
           <p className="text-xs text-port-text-muted">Add timed shots in Script to block them in 3D.</p>

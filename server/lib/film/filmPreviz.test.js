@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildFilmPreviz, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, keyFilmBlocking, keyFilmCamera,
+  buildFilmPreviz, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, keyFilmBlocking, keyFilmCamera, removeFilmBlockingKey, removeFilmCameraKey,
   pruneFilmPrevizShots, relinkFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera,
 } from './filmPreviz.js';
 import { filmScript } from './filmScript.js';
@@ -258,5 +258,31 @@ describe('Film previz validation', () => {
     expect(body({ cast: [{ id: 'i-ana', name: 'Ana', scale: 9 }], shots: {} }).success).toBe(false);
     expect(body({ cast, shots: { s1: { set: { kind: 'builtin', id: 'castle' } } } }).success).toBe(false);
     expect(body({ cast, shots: { s1: { camera: [{ at: 0, position: [0, 1, 0], target: [0, 1, 0], focalLengthMm: 35 }] } } }).success).toBe(false);
+  });
+});
+
+describe('removing single keyframes (#24900)', () => {
+  const cam = { position: [0, 1, 5], target: [0, 1, 0], focalLengthMm: 35 };
+  const track = (ats) => ({ instanceId: 'ann', keys: ats.map((at) => ({ at, position: [at, 0, 0], facingDegrees: 0, pose: 'stand' })) });
+
+  it('removes one actor key but never the last', () => {
+    const shot = { blocking: [track([0, 0.5, 1])] };
+    const next = removeFilmBlockingKey(shot, 'ann', 0.5);
+    expect(next.blocking[0].keys.map((key) => key.at)).toEqual([0, 1]);
+    const one = { blocking: [track([0])] };
+    expect(removeFilmBlockingKey(one, 'ann', 0)).toBe(one);
+    expect(removeFilmBlockingKey(shot, 'ann', 0.25)).toBe(shot);
+    expect(removeFilmBlockingKey(shot, 'bob', 0)).toBe(shot);
+    const close = { blocking: [track([0, 0.5, 0.501])] };
+    expect(removeFilmBlockingKey(close, 'ann', 0.5).blocking[0].keys.map((key) => key.at)).toEqual([0, 0.501]);
+  });
+
+  it('removes one camera key and clears the track when none remain', () => {
+    let shot = keyFilmCamera({ camera: [] }, 0, cam);
+    shot = keyFilmCamera(shot, 1, cam);
+    shot = removeFilmCameraKey(shot, 1);
+    expect(shot.camera.map((key) => key.at)).toEqual([0]);
+    expect(removeFilmCameraKey(shot, 0).camera).toEqual([]);
+    expect(removeFilmCameraKey(shot, 0.7)).toBe(shot);
   });
 });

@@ -25,7 +25,7 @@ const round = (n) => Math.round(n * 1000) / 1000;
 const BUILTIN_KEY = (id) => `film-builtin:${id}`;
 const SET_SUBJECT = (shotId) => `film-set:${shotId}`;
 // Two keys closer than this on the shot's own 0-1 scale are the same key.
-const KEY_EPSILON = 0.002;
+export const KEY_EPSILON = 0.002;
 const FIGURE_SPACING = 0.9;
 
 const NEUTRAL_FLOOR = Object.freeze({
@@ -306,4 +306,20 @@ export function keyFilmCamera(shot, at, camera) {
   const keys = shot.camera || [];
   if (keys.length >= FILM_PREVIZ_LIMITS.cameraKeys && !keys.some((key) => Math.abs(key.at - when) < KEY_EPSILON)) return shot;
   return { ...shot, camera: upsertKey(keys, when, value, value) };
+}
+
+/** Drop the key at exactly `at` (a chip's own timestamp; keys closer than KEY_EPSILON can coexist) from one actor's track; the sole remaining key is kept (a track needs at least one). */
+export function removeFilmBlockingKey(shot, instanceId, at) {
+  const track = (shot.blocking || []).find((entry) => entry.instanceId === instanceId);
+  if (!track || track.keys.length <= 1) return shot;
+  const keys = track.keys.filter((key) => key.at !== at);
+  if (keys.length === track.keys.length || !keys.length) return shot;
+  return { ...shot, blocking: shot.blocking.map((entry) => (entry === track ? { ...entry, keys } : entry)) };
+}
+
+/** Drop the camera key at `at`; removing the last one clears the camera track. */
+export function removeFilmCameraKey(shot, at) {
+  const keys = shot.camera || [];
+  const kept = keys.filter((key) => key.at !== at);
+  return kept.length === keys.length ? shot : { ...shot, camera: kept };
 }
