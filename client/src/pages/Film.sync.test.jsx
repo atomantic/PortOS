@@ -175,9 +175,12 @@ describe('Film changes made elsewhere', () => {
     expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
   });
 
-  it('leaves a shot whose still is queued out of the without-a-picture count and shows it failed with Retry failed and Cancel queued', async () => {
+  it.each(['empty', 'rejected-only'])('counts and retries a failed still for a %s shot', async (picture) => {
     const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
-    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    const activeDraftBody = picture === 'rejected-only' ? draft.activeDraftBody.replace(
+      '[[SHOT cabin 6s | Close.]]', '[[SHOT cabin 6s | Close.]]\n[[TAKE rejected.png | Old | rejected]]',
+    ) : draft.activeDraftBody;
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftBody, activeDraftVersionId: saved.id, drafts: [saved] });
     listFilmStills.mockResolvedValueOnce({ jobs: [{ jobId: 'cabin-job', shotId: 'cabin', draftId: saved.id, status: 'queued' }], failed: [] });
     open('/film/example/shot/pier');
     const list = await screen.findByRole('list', { name: 'Shot list' });

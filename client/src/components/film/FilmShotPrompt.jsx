@@ -61,7 +61,7 @@ const OverLimit = ({ length }) => (
 const toggled = (list, id) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
 
 // #25114: Frame is the still's full visual prompt; Clip is what Video Gen gets, the motion text alone when a clip starts from the shot's still.
-function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, savedMotion = null, screenTravel = null, mirrored = false, camera = null, onSavePrompt, onSaveMotion = null, onOpen, onGenerate, generateBlocked }) {
+function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt, savedMotion = null, screenTravel = null, mirrored = false, camera = null, onSavePrompt, onSaveMotion = null, onOpen, onGenerate, generateBlocked }) {
   const [view, setView] = useState('frame');
   const scriptPrompt = scriptShotPrompt(shot);
   // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
@@ -109,6 +109,7 @@ function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, savedMotion = 
           <label className="block text-[11px] text-port-text-muted" htmlFor="film-prompt-sent">Sent to the generator</label>
           <textarea id="film-prompt-sent" readOnly rows={3} value={still.prompt}
             className="my-1.5 w-full rounded border border-port-border bg-port-bg/60 p-2 text-xs leading-relaxed text-port-text-muted" />
+          {negativePrompt && <p className="mb-1.5 whitespace-pre-wrap break-words text-[11px] text-port-text-muted">Negative: {negativePrompt}</p>}
           {moving && <p className="mb-1.5 text-[11px] text-port-text-muted">Video Gen gets the Clip view&apos;s motion text, starting from the shot&apos;s still.</p>}
           {still.referenceFiles.length > 0 && (
             <p className="mb-1.5 text-[11px] text-port-text-muted">

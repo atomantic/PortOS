@@ -4,6 +4,7 @@
 // **Render** is pressed.
 
 import { useEffect, useMemo, useState } from 'react';
+import { hasUsableFilmPicture } from '../../lib/filmScript.js';
 import { formatUsd, plural } from '../../lib/formatters.js';
 import { modeLabel } from '../../lib/imageGenBackends';
 import { cancelQueuedFilmStills, previewFilmStills, queueFilmStills, retryFailedFilmStills } from '../../services/apiFilm';
@@ -63,7 +64,7 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [submitting, setSubmitting] = useState(false);
   const eligible = useMemo(() => scenes.filter((shot) => stableIds.has(shot.sceneId)), [scenes, stableIds]);
-  const missingCount = eligible.filter((shot) => !shot.takes.length && !rendering.has(shot.sceneId)).length;
+  const missingCount = eligible.filter((shot) => !hasUsableFilmPicture(shot) && !rendering.has(shot.sceneId)).length;
   const failedShots = useMemo(() => failedStillShots(scenes, rendering, failed), [scenes, rendering, failed]);
   const shotIds = open === 'selected' ? eligible.filter((shot) => picked.has(shot.sceneId)).map((shot) => shot.sceneId) : null;
   const shotKey = shotIds?.join('\n') ?? '';

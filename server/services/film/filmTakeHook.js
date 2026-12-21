@@ -13,7 +13,7 @@
  * synchronous lane), so this completion listener covers them all.
  *
  * A Film stills batch (#24606) tags a shot that had no picture with
- * `onlyWithoutTake`: if the shot gained a take while the still rendered, the
+ * `onlyWithoutTake`: if the shot gained a usable take while the still rendered, the
  * shot is left alone and the still stays in the gallery only.
  */
 
@@ -21,7 +21,7 @@ import { createMediaJobImageHook } from '../mediaJobImageHook.js';
 import { editDescendantDraftBody, announceFilmTakeSkipped } from '../writersRoom/local.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { clipTravelOf } from '../videoGen/clipTravel.js';
-import { filmScript, insertFilmTake } from '../../lib/film/filmScript.js';
+import { filmScript, hasUsableFilmPicture, insertFilmTake } from '../../lib/film/filmScript.js';
 
 const KIND_LABELS = { image: 'Still', video: 'Clip' };
 const VIDEO_FILE = /\.(mp4|mov|m4v|webm)$/i;
@@ -62,12 +62,12 @@ const hook = createMediaJobImageHook({
     const result = await editDescendantDraftBody(workId, draftId, (body) => {
       const shots = filmScript(body).scenes.filter(shot => shot.sceneId === shotId);
       shotGone = shots.length === 0;
-      gainedTake = onlyWithoutTake && shots.some(shot => shot.takes.length > 0);
+      gainedTake = onlyWithoutTake && shots.some(hasUsableFilmPicture);
       return gainedTake ? body : insertFilmTake(body, shotId, file, takeLabel(job, shots[0]));
     });
     if (result.status !== 'saved') {
       const reason = result.status === 'inactive' ? 'draft is not the active version or an ancestor of it'
-        : gainedTake ? 'shot gained a take meanwhile; the still stays in the gallery' : 'shot is gone or already lists it';
+        : gainedTake ? 'shot gained a usable take meanwhile; the still stays in the gallery' : 'shot is gone or already lists it';
       console.log(`🎬 film take ${file} not filed on ${workId}/${shotId}: ${reason}`);
       if (result.status === 'inactive' || shotGone) announceFilmTakeSkipped(workId, shotId, result.status === 'inactive' ? 'inactive' : 'shot-gone');
       return null;

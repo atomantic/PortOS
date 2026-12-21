@@ -779,7 +779,7 @@ export default function FilmWorkspace({
           onAddNote={disabled ? null : addNote}
           onDoneNote={disabled ? null : doneNote}
           promptContext={{
-            title, worldStyle, cast: promptCast,
+            title, worldStyle, negativePrompt: imageStyle?.negativePrompt, cast: promptCast,
             savedPrompt: finishing.shots[shot.sceneId]?.prompt,
             screenTravel,
             mirrored,

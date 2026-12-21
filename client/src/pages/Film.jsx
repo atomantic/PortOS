@@ -240,7 +240,13 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         imageStyle={data.imageStyle}
         onStyleChange={saveStyle}
         generateBlocked={draft.dirty || busy}
-        onGenerate={(kind, mediaPrompt, shot, referenceFiles = []) => navigate(filmGeneratorPath(kind, workId, data.activeDraftVersionId, shot, finishing.frame), { state: { mediaPrompt, mediaReferenceFiles: referenceFiles } })}
+        onGenerate={(kind, mediaPrompt, shot, referenceFiles = []) => {
+          const negativePrompt = kind === 'image' && data.imageStyle?.negativePrompt;
+          navigate(filmGeneratorPath(kind, workId, data.activeDraftVersionId, shot, finishing.frame), {
+            state: { mediaPrompt, mediaReferenceFiles: referenceFiles,
+              ...(negativePrompt ? { imageStylePreset: { prompt: '', negativePrompt, additionLabel: 'Film style' } } : {}) },
+          });
+        }}
       />
     </PageLayout>
   );

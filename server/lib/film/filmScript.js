@@ -185,6 +185,9 @@ export function filmDefaultTake(shot, { kind } = {}) {
   return (shot?.takes ?? []).find(item => item.review !== 'rejected' && (kind !== 'still' || !item.video)) ?? null;
 }
 
+/** A clip is also a picture; rejected takes never satisfy still coverage. */
+export const hasUsableFilmPicture = shot => (shot?.takes ?? []).some(take => take.review !== 'rejected');
+
 /** True when a shot has a clip take that is not rejected: the clip the film uses, so no clip is missing. */
 export const hasUsableFilmClip = shot => (shot?.takes ?? []).some(take => take.video && take.review !== 'rejected');
 
