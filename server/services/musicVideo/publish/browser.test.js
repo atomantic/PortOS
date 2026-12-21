@@ -10,7 +10,7 @@ vi.mock('playwright-core', () => ({ chromium: pw }));
 
 import {
   connectPortosBrowser, serializeBrowserOperation, browserOperationInProgress,
-  step, pageTargetId, landedOnPost,
+  step, pageTargetId, landedOnPost, cannotChoose,
 } from './browser.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 
@@ -118,10 +118,25 @@ describe('step', () => {
     await expect(serializeBrowserOperation(() => step('X', 'go', async () => { throw err; }))).rejects.toBe(err);
   });
 
-  it('wraps a timeout as 502 PUBLISH_STEP_FAILED with the tab-focus hint', async () => {
+  it('wraps a timeout as a 409 PUBLISH_STEP_TIMEOUT with the tab-focus hint', async () => {
     const res = serializeBrowserOperation(() => step('X', 'click post', async () => { throw new Error('Timeout 30000ms exceeded\nwaiting for locator'); }));
-    await expect(res).rejects.toMatchObject({ status: 502, code: 'PUBLISH_STEP_FAILED' });
+    await expect(res).rejects.toMatchObject({ status: 409, code: 'PUBLISH_STEP_TIMEOUT' });
     await expect(res).rejects.toThrow(/X: click post \(Timeout 30000ms exceeded\)\. Leave the PortOS Browser/);
+  });
+
+  it('says a tab closed mid-fill in plain words as a 409', async () => {
+    const res = serializeBrowserOperation(() => step('X', 'click post', async () => { throw new Error('page.click: Target page, context or browser has been closed'); }));
+    await expect(res).rejects.toMatchObject({ status: 409, code: 'PUBLISH_TAB_CLOSED', message: 'The tab was closed while it was being filled. Fill again and leave it open.' });
+  });
+
+  it('keeps a selector the page no longer has as a 502 fault', async () => {
+    const res = serializeBrowserOperation(() => step('X', 'click post', async () => { throw new Error('no editor matched #post'); }));
+    await expect(res).rejects.toMatchObject({ status: 502, code: 'PUBLISH_STEP_FAILED' });
+  });
+
+  it('passes an adapter\'s own cannot-choose refusal through as a 409 with its reason', async () => {
+    const res = serializeBrowserOperation(() => step('X', 'pick', async () => { throw cannotChoose('X', '2 rows share that title'); }));
+    await expect(res).rejects.toMatchObject({ status: 409, code: 'PUBLISH_CANNOT_CHOOSE', message: 'X: 2 rows share that title' });
   });
 
   it('wraps a non-timeout failure without the hint', async () => {

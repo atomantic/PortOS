@@ -437,6 +437,18 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(alert).toHaveTextContent('https://www.tiktok.com/login');
   });
 
+  it('offers Upload again anyway beside a partial-fill refusal, and sends uploadAgain', () => {
+    const publishing = hook({ errors: { youtube: { message: 'The video was uploaded to YouTube as a Private draft. Finish it in the open tab, or delete it in Studio before filling again.', code: 'PUBLISH_PARTIAL_FILL' } } });
+    render(<PublishPostingPanel project={project()} publishing={publishing} />);
+    expandAll();
+    const yt = row('YouTube');
+    expect(within(yt).getByRole('alert')).toHaveTextContent('uploaded to YouTube as a Private draft');
+    expect(publishing.prepare).not.toHaveBeenCalled();
+    fireEvent.click(within(yt).getByRole('button', { name: 'Upload again anyway' }));
+    expect(publishing.prepare).toHaveBeenCalledWith('youtube', { uploadAgain: true });
+    expect(within(row('TikTok')).queryByRole('button', { name: 'Upload again anyway' })).toBeNull();
+  });
+
   it('offers only the platforms turned on, with the account posted as', () => {
     render(<PublishPostingPanel project={project()} publishing={hook({ enabledTargets: ['x', 'youtube'], platforms: { x: { enabled: true, account: 'antic' } } })} />);
     expandAll();

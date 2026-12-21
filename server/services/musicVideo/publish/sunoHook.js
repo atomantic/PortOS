@@ -18,7 +18,7 @@
 import { SUNO_LEGACY_CLASSES } from '../sunoControls.js';
 import { pickSongRow } from '../../../lib/sunoSongPicker.js';
 import { clamp } from '../../../lib/vectorMath.js';
-import { PUBLISH_STEP_TIMEOUT_MS as T, clickVisibleText, loginRequired, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, cannotChoose, clickVisibleText, loginRequired, step } from './browser.js';
 
 const CREATE_URL = 'https://suno.com/hooks/create';
 const label = 'Suno Hook';
@@ -199,11 +199,11 @@ async function selectSong(page, payload) {
     // if results reorder, never to a similar title or a rounded duration.
     const shorter = title.replace(/^(?:the|an?)\s+/i, '').trim();
     if (!songId || !shorter || shorter === title) {
-      throw new Error(`Suno returned ${rows.length} results for "${title}" without a unique song ID or title and length match`);
+      throw cannotChoose(label, `Suno returned ${rows.length} results for "${title}" without a unique song ID or title and length match`);
     }
     await searchSongRows(page, search, shorter, songId);
     const exact = page.locator('[role=dialog] li:visible').filter({ has: page.locator(`a[href="/song/${songId}" i]`) });
-    if (await exact.count() !== 1) throw new Error(`Suno did not show a unique link to the selected song after searching for "${title}" and "${shorter}"`);
+    if (await exact.count() !== 1) throw cannotChoose(label, `Suno did not show a unique link to the selected song after searching for "${title}" and "${shorter}"`);
     await exact.getByRole('button', { name: 'Use', exact: true }).click({ timeout: T });
   }
   await search.locator('xpath=ancestor::*[@role="dialog"][1]').waitFor({ state: 'hidden', timeout: T });
