@@ -41,7 +41,8 @@ export function musicVideoFilingFields(searchParams, { kind = 'video' } = {}) {
   const target = musicVideoShotOf(searchParams);
   if (!target) return {};
   if (!target.sceneId) return { musicVideoProjectId: target.projectId };
-  const musicVideo = { projectId: target.projectId, sceneId: target.sceneId };
+  // A take sent from Image Gen / Video Gen is sent as typed and judged as a free-form candidate, not the shot's planned clip.
+  const musicVideo = { projectId: target.projectId, sceneId: target.sceneId, promptAsTyped: true, candidate: true };
   if (kind === 'image' && target.slot) musicVideo.slot = target.slot;
   return { musicVideo };
 }
