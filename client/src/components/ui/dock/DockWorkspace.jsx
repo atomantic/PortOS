@@ -36,6 +36,7 @@ export default function DockWorkspace({
   panels,
   ariaLabel = 'Dockable workspace',
   mobileBreakpoint = 768,
+  mobileOverride = null,
   gap = DOCK_GAP_PX,
   headerSize = DOCK_HEADER_PX,
   railSize = DOCK_RAIL_PX,
@@ -46,7 +47,8 @@ export default function DockWorkspace({
   const canvasRef = useRef(null);
   const tabStripNodes = useRef(new Map());
   const [measured, setMeasured] = useState({ width: 0, height: 0 });
-  const [mobilePanelId, setMobilePanelId] = useState(() => panels[0]?.id ?? '');
+  const [selectedMobilePanel, setMobilePanelId] = useState(() => panels[0]?.id ?? '');
+  const mobilePanelId = mobileOverride ?? selectedMobilePanel;
   // Track panels that have been shown at least once so inactive tabs and
   // collapsed/folded panes don't mount until first visibility, yet never
   // unmount afterward (preserving players, audio engines, and draft state).

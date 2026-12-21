@@ -46,6 +46,18 @@ function mount(text, extra = {}) {
 describe('Film timeline editing (#24805)', () => {
   beforeEach(() => { timeline.props = null; toastError.mockClear(); });
 
+  it('edits the cue relative to its shot while the shared timeline shows absolute time', () => {
+    const track = { id: 'v', role: 'voiceover', filename: 'v.wav', label: 'One', anchorShotId: 'b', offsetSec: 0.5, gain: 1, muted: false };
+    const soundtrack = { available: true, tracks: [track], voices: {}, patch: vi.fn(), remove: vi.fn() };
+    mount(body, { soundtrack });
+    const [layer] = timeline.props.project.audioLayers;
+    expect(layer).toMatchObject({ id: 'v', startSec: 4.5 });
+    timeline.props.onEditAudioLayers([{ ...layer, startSec: 5.25, muted: true }]);
+    expect(soundtrack.patch).toHaveBeenCalledWith('v', { offsetSec: 1.25, muted: true });
+    timeline.props.onEditAudioLayers([]);
+    expect(soundtrack.remove).toHaveBeenCalledWith('v');
+  });
+
   it('rolls a dragged cut into the script as an unsaved edit', () => {
     const { onReplaceBody } = mount(body);
     timeline.props.onMoveCut('a', 'end', 5);

@@ -180,7 +180,9 @@ const buttonCls = 'flex min-h-[44px] items-center gap-1 rounded border border-po
  * and isolates the voice in its file ("Use original" switches back; `tools.isolation` is the job slot).
  * A layer playing its isolated stem is marked "voice only".
  */
-export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove, onClose, tools = null }) {
+export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove, onClose, tools = null, maxVolume = AUDIO_LAYER_MAX_VOLUME }) {
+  const controls = useRef(null);
+  useEffect(() => { controls.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
   const [volume, setVolume] = useState(layer.volume);
   const [label, setLabel] = useState(layer.label);
   const [start, setStart] = useState(String(layer.startSec));
@@ -207,7 +209,7 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
     else setStart(String(layer.startSec));
   };
   return (
-    <section aria-label={`Audio layer ${layer.label}`} className="flex min-w-0 flex-wrap items-end gap-2 border-t border-port-border px-2 py-2 text-xs">
+    <section ref={controls} aria-label={`Audio layer ${layer.label}`} className="flex min-w-0 flex-wrap items-end gap-2 border-t border-port-border px-2 py-2 text-xs">
       <div className="min-w-0">
         <label htmlFor={`${id}-label`} className="block text-[10px] text-port-text-muted">Audio layer</label>
         <input id={`${id}-label`} value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} onBlur={commitLabel}
@@ -221,7 +223,7 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
       </div>
       <div>
         <label htmlFor={`${id}-volume`} className="block text-[10px] text-port-text-muted">Level ({Math.round(volume * 100)}%)</label>
-        <input id={`${id}-volume`} type="range" min={0} max={AUDIO_LAYER_MAX_VOLUME} step={0.05} value={volume}
+        <input id={`${id}-volume`} type="range" min={0} max={maxVolume} step={0.05} value={volume}
           onChange={(e) => setVolume(Number(e.target.value))} onPointerUp={commitVolume} onKeyUp={commitVolume} onBlur={commitVolume}
           className="w-32" />
       </div>

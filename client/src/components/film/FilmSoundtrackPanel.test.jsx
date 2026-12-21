@@ -64,6 +64,11 @@ describe('FilmSoundtrackPanel (#24896)', () => {
       render(cueUi(soundtrack));
       expect(screen.getByRole('heading', { name: 'Shot b' })).toBeTruthy();
       fireEvent.click(screen.getByLabelText('Remove Score cue Theme track'));
+      expect(soundtrack.remove).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+      expect(soundtrack.remove).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByLabelText('Remove Score cue Theme track'));
+      fireEvent.click(screen.getByLabelText('Confirm remove Score cue Theme track'));
       expect(soundtrack.remove).toHaveBeenCalledWith('cue-1');
       expect(screen.getByLabelText('Score cue Theme length in seconds')).toBeTruthy();
       // The film-wide Score row is still empty: the cue does not fill it.

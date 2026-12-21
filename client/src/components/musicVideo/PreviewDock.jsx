@@ -1,7 +1,8 @@
+import { useEditorAudio } from '../../hooks/useEditorMonitor.js';
 import { hasTemplateBeatReaction } from '../../../../server/lib/musicVideo/musicVideoTemplateEffects.js';
 import useAudioLayerPlayback from './useAudioLayerPlayback.js';
 import usePreviewSounds from './usePreviewSounds.js';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { useSearchParams } from '../../lib/router/index.js';
 import { ChevronDown, ChevronUp, Maximize2, Minimize2, MonitorPlay } from '../icons';
@@ -183,8 +184,32 @@ export default function PreviewDock({ project, sources, audioUrl, seekRequest, c
   // (the Blender film panel's shot player). Muted media (a shot's clip under the song) has no say.
   const dockRef = useRef(null);
   // The timeline's audio layers and the shots' clip sound play over the song live; a render already has them mixed in.
-  const previewSounds = usePreviewSounds(project);
-  useAudioLayerPlayback(dockRef, previewSounds, !!source && source.kind !== 'video');
+  const monitor = useEditorAudio()?.monitor;
+  const previewSounds = usePreviewSounds(project, monitor);
+  const baked = source?.kind === 'video';
+  useAudioLayerPlayback(dockRef, previewSounds, !!source && !baked && !monitor?.silent);
+  // Keep the transport running. Preserve a user's own media mute across
+  // recording and solo, including players mounted after a lazy preview loads.
+  const quiet = baked ? monitor?.silent : monitor?.quiet('song');
+  useLayoutEffect(() => {
+    const dock = dockRef.current;
+    if (!quiet || !dock) return undefined;
+    const previous = new Map();
+    const silence = media => {
+      if (!media.matches('audio, video[data-song-clock]')) return;
+      if (!previous.has(media)) previous.set(media, media.muted);
+      if (!media.muted) media.muted = true;
+    };
+    dock.querySelectorAll('audio, video[data-song-clock]').forEach(silence);
+    const check = e => silence(e.target);
+    dock.addEventListener('play', check, true);
+    dock.addEventListener('volumechange', check, true);
+    return () => {
+      dock.removeEventListener('play', check, true);
+      dock.removeEventListener('volumechange', check, true);
+      for (const [media, muted] of previous) media.muted = muted;
+    };
+  }, [quiet]);
   const solo = useSoloPlayback(() => {
     for (const media of dockRef.current?.querySelectorAll('audio, video') || []) if (!media.muted) media.pause();
   });
@@ -201,7 +226,7 @@ export default function PreviewDock({ project, sources, audioUrl, seekRequest, c
       const start = media.dataset.songStart == null ? offset : Number(media.dataset.songStart);
       const mediaEnd = Number.isFinite(media.duration) ? offset + media.duration : Infinity;
       const end = Math.min(mediaEnd, media.dataset.songEnd == null ? Infinity : Number(media.dataset.songEnd));
-      return { t: unknownSongOffset ? null : media.currentTime + offset, playing: !media.paused && !media.ended, ended: media.ended, start, end, unknownSongOffset };
+      return { t: unknownSongOffset ? null : media.currentTime + offset, playing: !media.paused && !media.ended, ready: media.readyState >= 2 && !media.seeking, ended: media.ended, start, end, unknownSongOffset };
     };
     return () => { clockRef.current = null; };
   }, [clockRef]);
@@ -255,6 +280,9 @@ export default function PreviewDock({ project, sources, audioUrl, seekRequest, c
           <Chevron size={16} aria-hidden="true" />
         </button>
       </div>
+      {monitor && baked && !monitor.silent && <p className="text-xs text-port-text-muted">
+        This render has a fixed mix. Choose a live preview to hear track edits, mute and solo.
+      </p>}
       {!source && (
         <p className={`text-xs text-port-text-muted ${collapsed ? 'max-xl:hidden' : ''}`}>
           {project.trackId || project.uploadedAudioFilename

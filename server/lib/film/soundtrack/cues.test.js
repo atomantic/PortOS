@@ -49,7 +49,17 @@ describe('soundtrack schema with cues', () => {
     expect(parse([track(), track({ role: 'effects' }), track({ role: 'dialogue' })]).success).toBe(true);
   });
 
-  it('keeps master and dialogue single, and a master excludes cues', () => {
+  it('mixes independent voiceovers over a master without replacing scripted dialogue', () => {
+    const voice = track({ role: 'voiceover', offsetSec: 3.125 });
+    expect(parse([voice]).success).toBe(false);
+    const { data } = parse([track({ role: 'master' }), track({ role: 'dialogue' }),
+      { ...voice, id: 'first', muted: true }, { ...voice, id: 'second' }]);
+    const cues = resolveSoundtrackCues(plan, data.tracks);
+    expect(cueWindow(cues[2], 0, 8)).toBeNull();
+    expect(cueWindow(cues[3], 0, 8)).toMatchObject({ startSec: 3.125, durationSec: 4.875 });
+  });
+
+  it('keeps master and dialogue single, and a master excludes score cues', () => {
     expect(parse([track({ role: 'dialogue' }), track({ role: 'dialogue', filename: 'b.wav' })]).success).toBe(false);
     expect(parse([track({ role: 'master' }), track({ role: 'master', filename: 'b.wav' })]).success).toBe(false);
     expect(parse([track({ role: 'master' }), track({ id: 'a' })]).success).toBe(false);

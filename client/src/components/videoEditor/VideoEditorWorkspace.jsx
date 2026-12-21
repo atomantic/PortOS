@@ -1,0 +1,119 @@
+import { useId, useRef, useState } from 'react';
+import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import { formatTimecode } from '../../lib/formatters.js';
+import { Mic, Square, Trash2 } from '../icons';
+import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
+import { EditorAudioContext, useEditorAudio } from '../../hooks/useEditorMonitor.js';
+import useVoiceover from './useVoiceover.js';
+
+const small = 'port-studio-btn min-h-7 pointer-coarse:min-h-11';
+const strip = 'flex min-w-0 shrink-0 flex-wrap items-center gap-2 rounded border border-port-border bg-port-card px-2 py-1.5 text-xs text-port-text';
+
+function TakeReview({ voice, seek }) {
+  const id = useId();
+  const { file, startSec } = voice.take;
+  const url = useFileObjectUrl(file);
+  const player = useRef(null);
+  const [name, setName] = useState('Voiceover ' + formatTimecode(startSec).replaceAll(':', '-'));
+  const saving = voice.phase === 'saving';
+  return (
+    <div className={strip}>
+      <label htmlFor={id}>Take at {formatTimecode(startSec)}</label>
+      <input id={id} className="min-h-8 w-40 max-w-full rounded border border-port-border bg-port-bg px-2" value={name}
+        disabled={saving} maxLength={110} onChange={e => setName(e.target.value)} />
+      <audio ref={player} src={url || undefined} aria-label="Review recording" controls className="h-9 w-56 max-w-full"
+        onPlay={() => seek(startSec, false)}><track kind="captions" /></audio>
+      <button type="button" className="port-btn port-btn-primary" disabled={saving || !!voice.blocked}
+        onClick={() => { player.current?.pause(); void voice.save(name); }}>{saving ? 'Saving…' : 'Save as new track'}</button>
+      <button type="button" disabled={saving} className={small} onClick={voice.discard}>Discard take</button>
+      {voice.blocked && <span role="status">{voice.blocked}</span>}
+    </div>
+  );
+}
+
+export function RecordButton() {
+  const editor = useEditorAudio();
+  if (!editor) return null;
+  const { voice } = editor;
+  return (
+    <>
+      <button type="button" className={small + ' gap-1'} disabled={!!voice.blocked || !!voice.take || voice.phase !== 'idle'}
+        title="Record a new audio track from the playhead with the picture playing silently" onClick={voice.start}>
+        <Mic size={15} className="text-port-error" aria-hidden="true" /> Record
+      </button>
+      {voice.blocked && !voice.take && <span className="text-xs text-port-text-muted">{voice.blocked}</span>}
+    </>
+  );
+}
+
+export function RemoveTrack({ name, disabled, onRemove, compact = false, children }) {
+  const [confirm, setConfirm] = useState(false);
+  if (confirm) return (
+    <span className="flex shrink-0 items-center gap-1">
+      <button type="button" className={small + ' text-port-error'} disabled={disabled}
+        aria-label={'Confirm remove ' + name} onClick={() => { setConfirm(false); onRemove(); }}>Remove</button>
+      <button type="button" className={small} onClick={() => setConfirm(false)}>Keep</button>
+    </span>
+  );
+  return (
+    <>
+      {children}
+      <button type="button" aria-label={'Remove ' + name} title={'Remove ' + name} disabled={disabled}
+        className={compact ? 'grid size-6 shrink-0 place-items-center rounded text-port-text-muted hover:bg-port-error/10 hover:text-port-error pointer-coarse:size-11' : small}
+        onClick={() => setConfirm(true)}>{compact ? <Trash2 size={13} aria-hidden="true" /> : 'Remove'}</button>
+    </>
+  );
+}
+
+export function TrackHeader({ name, trackKey, layer, onMute, onRemove }) {
+  const { monitor } = useEditorAudio();
+  const muted = layer ? layer.muted : monitor.muted.includes(trackKey);
+  const solo = monitor.solo === trackKey;
+  const toggle = (letter, action, active, fn) => (
+    <button type="button" aria-pressed={!!active} aria-label={action + ' ' + name}
+      title={action + ' ' + name + (letter === 'S' || !layer ? ' (preview only)' : '')}
+      onClick={fn} disabled={!fn}
+      className={'grid size-6 shrink-0 place-items-center rounded border font-semibold pointer-coarse:size-11 ' +
+        (active ? 'border-port-accent bg-port-accent/20 text-port-accent' : 'border-port-border text-port-text-muted hover:border-port-accent')}>
+      {letter}
+    </button>
+  );
+  const controls = (
+    <>
+      {toggle('M', muted ? 'Unmute' : 'Mute', muted, layer ? onMute : () => monitor.toggleMute(trackKey))}
+      {toggle('S', 'Solo', solo, () => monitor.toggleSolo(trackKey))}
+    </>
+  );
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-0.5">
+      <span title={name} className="min-w-0 flex-1 truncate">{name}</span>
+      {onRemove ? <RemoveTrack compact name={name} onRemove={onRemove}>{controls}</RemoveTrack> : controls}
+    </div>
+  );
+}
+
+// Keep the transport outside the movable panes. Stop and unsaved takes must
+// stay reachable even with the timeline folded or the stage maximized.
+export default function VideoEditorWorkspace({ monitor, recording, ...dock }) {
+  const voice = useVoiceover({ ...recording, setSilent: monitor.setSilent });
+  return (
+    <EditorAudioContext.Provider value={{ monitor, voice }}>
+      {voice.capturing && (
+        <div className={strip} role="status">
+          <Mic size={16} className="text-port-error" aria-hidden="true" />
+          {voice.phase === 'arming' ? 'Waiting for microphone and picture…' : <>Recording <span className="tabular-nums" ref={voice.elapsed} /></>}
+          <span className="text-port-text-muted">Preview audio off</span>
+          <button type="button" className="port-btn port-btn-danger" onClick={voice.stop}>
+            <Square size={12} aria-hidden="true" /> {voice.phase === 'arming' ? 'Cancel' : 'Stop recording'}
+          </button>
+        </div>
+      )}
+      {voice.phase === 'encoding' && <div className={strip} role="status">Preparing recording…</div>}
+      {voice.take && <TakeReview voice={voice} seek={recording.seek} />}
+      {voice.error && <div className={strip} role="alert">{voice.error}<button type="button" className={small} onClick={voice.dismiss}>Dismiss</button></div>}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col" inert={voice.capturing || undefined}>
+        <DockWorkspace {...dock} mobileOverride={voice.capturing ? 'stage' : null} />
+      </div>
+    </EditorAudioContext.Provider>
+  );
+}

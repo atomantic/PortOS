@@ -1,3 +1,4 @@
+import { RecordButton } from '../../videoEditor/VideoEditorWorkspace.jsx';
 import { ChevronLeft, ChevronRight, FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { TIMELINE_ZOOM_STEP, timelineSplitAt } from '../../../lib/musicVideoTimeline.js';
@@ -64,6 +65,7 @@ export default function ShotTimelineToolbar({
           <Repeat size={14} aria-hidden="true" />
         </button>
       )}
+      <RecordButton />
       {onAddAudioLayer && (
         <FilePickerButton accept={AUDIO_LAYER_ACCEPT} disabled={addingLayer} className={zoomButtonCls}
           ariaLabel="Add an audio layer at the playhead" title={addingLayer ? 'Adding the audio layer…' : 'Add an audio file as a layer at the playhead'}

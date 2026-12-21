@@ -284,6 +284,22 @@ Document source to keep the authored sections and add wipe rendering.
 
 ## Audio layers
 
+Drag panel tabs and dividers to arrange the Editor. **Layout** restores the default
+or opens the **Audio editing** preset on wide screens. The browser remembers
+the arrangement separately for wide and compact layouts.
+
+Choose a live preview such as **Animatic**, cue the timeline and press **Record**.
+Allow microphone access over HTTPS. The picture plays silently until you press
+**Stop recording** or reach the end. Listen back, name the take and choose
+**Save as new track** to add a WAV at the original playhead position, or
+**Discard take** to try again. Unsaved takes stay in the open editor only.
+
+Use **S** to hear one layer in isolation, even a muted one. Press **S** again to
+return to the mix. **M** on a layer saves its mute for preview and render.
+Solo and the Song and Clip sound monitor buttons affect only live playback.
+To switch performances, mute the old layer and unmute the new one.
+Removing a layer asks for confirmation. An existing render has a fixed mix.
+
 The Editor timeline takes extra audio files (a spoken line, a sound effect) as
 layers over the song. Select a layer to move, trim, level, mute or remove it.
 

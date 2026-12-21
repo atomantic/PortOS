@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { PROJECT_WITH_CLIP, PROJECT_ANALYZED, MV_ROUTES, LocationProbe, NavTo, editResult, installMusicVideoPageHooks } from '../../../test/musicVideoPageMocks.jsx';
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
-import { getMusicVideoProject, listMusicVideoProjects, renderMusicVideoExcerpt, splitMusicVideoAudioLayer, undoMusicVideoBoardEdit, updateMusicVideoProject, updateMusicVideoScene } from '../../../services/apiMusicVideo.js';
+import { getMusicVideoProject, listMusicVideoProjects, renderMusicVideoExcerpt, splitMusicVideoAudioLayer, undoMusicVideoBoardEdit, updateMusicVideoProject, updateMusicVideoScene, uploadMusicVideoAudioLayer } from '../../../services/apiMusicVideo.js';
 import { filmLookPreset } from '../../../lib/filmLook.js';
 
 // The effects library's canvas thumbnails need a real 2D context.
@@ -271,6 +271,77 @@ describe('MusicVideo editor page', () => {
     const VOICE = { id: 'layer-1', filename: 'music-example.wav', label: 'sky line', startSec: 4, durationSec: 2, volume: 1, muted: false };
     const UNDO = { count: 1, label: 'split audio layer' };
     const withUndo = { ...PROJECT, audioLayers: [VOICE], boardUndo: UNDO };
+
+    it('auditions a saved mute without a write and confirms before removing the layer', async () => {
+      listMusicVideoProjects.mockResolvedValue([{ ...PROJECT, audioLayers: [{ ...VOICE, muted: true }] }]);
+      const { container } = renderAt('/music-video/mv-1/editor?play=animatic');
+      const solo = await screen.findByRole('button', { name: 'Solo sky line' });
+      const song = container.querySelector('[data-song-clock]');
+      fireEvent.click(solo);
+      expect(song.muted).toBe(true);
+      expect(solo).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(solo);
+      expect(song.muted).toBe(false);
+      expect(screen.getByLabelText('Unmute sky line')).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByLabelText('Remove sky line'));
+      expect(updateMusicVideoProject).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByLabelText('Confirm remove sky line'));
+      await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-1', { audioLayers: [] }, expect.anything()));
+    });
+
+    it('records only while the preview runs silently, releases the mic and keeps the take through a failed save', async () => {
+      listMusicVideoProjects.mockResolvedValue([PROJECT]);
+      const { container } = renderAt('/music-video/mv-1/editor?play=animatic');
+      const record = await screen.findByRole('button', { name: 'Record' });
+      const song = container.querySelector('[data-song-clock]');
+      let paused = true;
+      Object.defineProperties(song, {
+        readyState: { value: 4 }, paused: { get: () => paused },
+        play: { value: async () => { paused = false; } }, pause: { value: () => { paused = true; } },
+      });
+      song.currentTime = 3.125;
+      const stop = vi.fn();
+      const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+      const start = vi.fn();
+      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+      vi.stubGlobal('MediaRecorder', function Recorder() {
+        this.state = 'inactive';
+        this.start = () => { start(song.muted, song.paused); this.state = 'recording'; };
+        this.stop = () => {
+          this.state = 'inactive';
+          this.ondataavailable({ data: new Blob(['audio']) });
+          queueMicrotask(() => this.onstop());
+        };
+      });
+      vi.stubGlobal('OfflineAudioContext', function Decoder() {
+        this.decodeAudioData = async () => ({ numberOfChannels: 1, sampleRate: 48000, length: 2, getChannelData: () => [0, 0.5] });
+      });
+      try {
+        expect(getUserMedia).not.toHaveBeenCalled();
+        fireEvent.click(record);
+        fireEvent.click(await screen.findByRole('button', { name: 'Stop recording' }));
+        expect(start).toHaveBeenCalledWith(true, false);
+        expect(stop).toHaveBeenCalled();
+        const save = await screen.findByRole('button', { name: 'Save as new track' });
+        expect(song.paused).toBe(true);
+        expect(song.muted).toBe(false);
+        expect(song.currentTime).toBe(3.125);
+        expect(uploadMusicVideoAudioLayer).not.toHaveBeenCalled();
+        fireEvent.change(screen.getByRole('textbox', { name: /Take at/ }), { target: { value: 'Take two' } });
+        uploadMusicVideoAudioLayer.mockRejectedValueOnce(new Error('Upload refused'));
+        fireEvent.click(save);
+        await screen.findByText('Upload refused');
+        expect(screen.getByLabelText('Review recording')).toBeInTheDocument();
+        uploadMusicVideoAudioLayer.mockResolvedValueOnce({ project: { ...PROJECT, audioLayers: [VOICE] }, layer: VOICE });
+        fireEvent.click(save);
+        await screen.findByLabelText('Solo sky line');
+        expect(uploadMusicVideoAudioLayer).toHaveBeenLastCalledWith('mv-1',
+          expect.objectContaining({ name: 'Take two.wav', type: 'audio/wav', size: 48 }), { silent: true, startSec: 3.125 });
+        expect(screen.queryByLabelText('Review recording')).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
 
     // Uniquely catches the Editor having no way to reach Board Undo: toolbar button and Cmd/Ctrl+Z.
     it('undoes the latest board edit from the timeline toolbar and on Cmd/Ctrl+Z outside inputs', async () => {

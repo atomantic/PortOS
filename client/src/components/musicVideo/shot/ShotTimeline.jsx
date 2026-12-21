@@ -1,3 +1,5 @@
+import { useEditorAudio } from '../../../hooks/useEditorMonitor.js';
+import { TrackHeader } from '../../videoEditor/VideoEditorWorkspace.jsx';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import useKeyCapture from '../../../hooks/useKeyCapture.js';
@@ -142,7 +144,9 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * whose styles add at the playhead, and a selected effect's controls take its
  * place there until closed; without it the controls show under the timeline.
  */
-export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false }) {
+export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [] }) {
+  const editor = useEditorAudio();
+  const recording = editor?.voice.capturing;
   const { shots: savedShots, off } = useMemo(() => timelineShots(project), [project]);
   const durationSec = timelineDurationSec(project, savedShots);
   // The cold open before the song and the ending after it: read-only bands around the song's clock, which stays the ruler's zero.
@@ -163,8 +167,11 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   const cues = useMemo(() => lyricSpans(project.lyricCues), [project.lyricCues]);
   const wave = useMemo(() => waveformPath(project.audioAnalysis?.features?.envelopes), [project.audioAnalysis]);
   const textRows = cues.length ? [{ label: 'Lyrics', cues }, ...cueTracks] : cueTracks;
+  const hasSong = !!wave || (editor && !soundtrack);
   const audioLayers = useMemo(() => (Array.isArray(project.audioLayers) ? project.audioLayers : []), [project.audioLayers]);
   const [audioLayerId, setAudioLayerId] = useState(null);
+  const recordedId = editor?.voice.savedLayerId;
+  useEffect(() => { if (recordedId) setAudioLayerId(recordedId); }, [recordedId]);
   const selectedLayer = audioLayers.find((layer) => layer.id === audioLayerId) || null;
   const [addingLayer, setAddingLayer] = useState(false);
 
@@ -190,7 +197,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
 
   // What the frame loop reads: kept in a ref so the loop is started once.
   const live = useRef({});
-  live.current = { pxPerSec, originPx: leadPx, shots, songClock, durationSec, range: validRange ? range : null, onPreview };
+  live.current = { pxPerSec, originPx: leadPx, shots, songClock, durationSec, recording, range: validRange && !recording ? range : null, onPreview };
   const playhead = useTimelinePlayheadLoop({ live, scrollerRef });
   const { playheadRef, rulerRef, onScreenId, playing, previewMessage, pointMessage, loopRef, timeRef } = playhead;
   const clipSoundRow = useMemo(() => clipSoundShots(project.scenes), [project.scenes]);
@@ -272,7 +279,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     onPreview(roundMs(loop && (t < loop.start || t >= loop.end) ? loop.start : t), true);
   };
   useKeyCapture({
-    enabled: !!onPreview,
+    enabled: !!onPreview && !recording,
     onKeyDown: (event) => {
       if (event.code !== 'Space' || event.metaKey || event.ctrlKey || event.altKey) return false;
       if (!event.repeat) togglePlay();
@@ -282,9 +289,11 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   const effectRows = timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, selectedFx, selectEffects, selectEffect, onEditShot, snapPoints });
   const rowLabels = [
     ['Time', RULER_ROW_H], ...(sections.length ? [[sectionLabel, 'h-4']] : []), ['Shots', 'h-14'],
-    ...effectRows.map((row) => [row.label, FX_ROW_H]), ...textRows.map(row => [row.label, textRowHeight(row)]), ...(wave ? [['Song', 'h-8']] : []),
-    ...audioLayers.map((layer) => [layer.label || 'Audio', AUDIO_LAYER_ROW_H, `audio:${layer.id}`]),
-    ...(clipSoundRow.length ? [['Clip sound', AUDIO_LAYER_ROW_H]] : []),
+    ...effectRows.map((row) => [row.label, FX_ROW_H]), ...textRows.map(row => [row.label, textRowHeight(row)]),
+    ...(hasSong ? [['Song', AUDIO_LAYER_ROW_H, 'song']] : []),
+    ...audioLayers.map((layer) => [layer.label || 'Audio', AUDIO_LAYER_ROW_H, 'layer:' + layer.id, layer]),
+    ...(clipSoundRow.length ? [['Clip sound', AUDIO_LAYER_ROW_H, 'clips']] : []),
+    ...monitorRows.map(row => [row.label, AUDIO_LAYER_ROW_H, row.id]),
   ];
 
   const stepSec = rulerStepSec(pxPerSec);
@@ -298,18 +307,20 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
         onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}
         onSplitShot={onSplitShot} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
         boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard}
-        addingLayer={addingLayer} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />
+        addingLayer={addingLayer || !!editor?.voice.take} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />
       {onRangeChange && <TimelineRangeControls range={range} valid={validRange} limit={rangeLimit} rangeMessage={rangeMessage}
         previewMessage={previewMessage} pointMessage={pointMessage}
         onSetPoint={(edge) => { if (!songClock?.()?.unknownSongOffset) setRangePoint(edge, timeRef.current); }}
         onChange={onRangeChange} excerpts={excerpts} draftUnavailable={draftUnavailable} projectId={project.id} />}
-      <div className="flex min-w-0 border-t border-port-border bg-port-bg">
+      <div className="flex min-w-0 shrink-0 border-t border-port-border bg-port-bg">
       {/* Each row's name, beside the row; it stays put while the rows scroll. */}
-      <div aria-hidden="true" className="w-[4.5rem] shrink-0 border-r border-port-border bg-port-card sm:w-24">
-        {rowLabels.map(([label, height, key]) => (
-          <div key={key || label} className={`${ROW_CLS} ${height} flex items-center px-1.5 text-[10px] font-medium leading-3 text-port-text-muted`}>
-            {/* A layer's name is the director's (often a file name): two lines at most, broken anywhere. */}
-            {key ? <span className="line-clamp-2 [overflow-wrap:anywhere]">{label}</span> : label}
+      <div className={'shrink-0 border-r border-port-border bg-port-card ' + (editor && rowLabels.some(row => row[2]) ? 'w-36 sm:w-48 pointer-coarse:w-52' : 'w-[4.5rem] sm:w-24')}>
+        {rowLabels.map(([label, height, key, layer]) => (
+          <div aria-hidden={!(key && editor)} key={key || label} className={`${ROW_CLS} ${height} flex items-center px-1.5 text-[10px] font-medium leading-3 text-port-text-muted`}>
+            {key && editor ? <TrackHeader name={label} trackKey={key} layer={layer}
+              onMute={layer && onEditAudioLayers ? () => editLayer(layer.id, { muted: !layer.muted }) : null}
+              onRemove={layer && onEditAudioLayers ? () => removeLayer(layer.id) : null} />
+              : <span className="line-clamp-2 [overflow-wrap:anywhere]">{label}</span>}
           </div>
         ))}
       </div>
@@ -449,8 +460,9 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
               })}
             </div>
           ))}
+          {hasSong && !wave && <div className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H}`} />}
           {wave && (
-            <svg aria-hidden="true" data-testid="shot-timeline-waveform" className={`${ROW_CLS} block h-8 text-port-accent/60`} width={durationSec * pxPerSec}
+            <svg aria-hidden="true" data-testid="shot-timeline-waveform" className={`${ROW_CLS} block ${AUDIO_LAYER_ROW_H} text-port-accent/60`} width={durationSec * pxPerSec}
               viewBox={`0 0 ${durationSec} 1`} preserveAspectRatio="none">
               <path d={wave} fill="currentColor" />
             </svg>
@@ -460,7 +472,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
               <TimelineAudioLayerRow layer={layer} pxPerSec={pxPerSec} durationSec={durationSec} snapPoints={snapPoints}
                 selected={layer.id === audioLayerId} onSelect={(id, toggle = true) => setAudioLayerId((current) => (toggle && current === id ? null : id))}
                 onMove={onEditAudioLayers ? (id, startSec) => editLayer(id, { startSec }) : null}
-                onTrim={onEditAudioLayers ? (id, patch) => editLayer(id, patch) : null} />
+                onTrim={onEditAudioLayers && !soundtrack ? (id, patch) => editLayer(id, patch) : null} />
             </div>
           ))}
           {clipSoundRow.length > 0 && (
@@ -468,13 +480,16 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
               <TimelineClipSoundRow shots={clipSoundRow} pxPerSec={pxPerSec} shotName={shotName} activeSceneId={activeSceneId} onOpen={onOpenShot} />
             </div>
           )}
+          {monitorRows.map(row => (
+            <div key={row.id} className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H} flex items-center px-2 text-xs text-port-text-muted truncate`}>{row.detail}</div>
+          ))}
           <div ref={playheadRef} data-testid="shot-timeline-playhead" aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 z-20 w-px bg-port-error" />
          </div>
         </div>
       </div>
       </div>
       {selectedLayer && onEditAudioLayers && (
-        <TimelineAudioLayerPanel key={selectedLayer.id} layer={selectedLayer} playheadSec={() => timeRef.current}
+        <TimelineAudioLayerPanel maxVolume={soundtrack ? 1 : undefined} key={selectedLayer.id} layer={selectedLayer} playheadSec={() => timeRef.current}
           onChange={(patch) => editLayer(selectedLayer.id, patch)}
           tools={audioLayerTools} onRemove={() => removeLayer(selectedLayer.id)} onClose={() => setAudioLayerId(null)} />
       )}

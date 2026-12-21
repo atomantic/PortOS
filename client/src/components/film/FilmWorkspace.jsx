@@ -24,7 +24,9 @@ import PlanCoveragePanel from '../musicVideo/planCoverage/PlanCoveragePanel.jsx'
 import { filmCoverageInput } from '../../../../server/lib/video/coveragePlanInputs.js';
 import { filmCoverageApply } from '../../../../server/lib/video/coveragePlanApply.js';
 import { hashString } from '../../lib/hashString.js';
-import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
+import VideoEditorWorkspace from '../videoEditor/VideoEditorWorkspace.jsx';
+import { useEditorMonitor } from '../../hooks/useEditorMonitor.js';
+import useFilmTimelineAudio from './soundtrack/useFilmTimelineAudio.js';
 import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
 import FilmCameraPanel from './camera/FilmCameraPanel.jsx';
 import { filmCameraMarkers, filmCameraRows } from '../../../../server/lib/film/camera/filmCameraCuts.js';
@@ -188,7 +190,13 @@ export default function FilmWorkspace({
     .filter(([, entry]) => entry?.clipStartSec > 0).map(([id, entry]) => [id, entry.clipStartSec])), [finishing.shots]);
   // Cues sit on the picture clock where their anchor shots are now, so retiming a shot carries its cues.
   const placedTracks = useMemo(() => resolveSoundtrackCues(plan, soundtrack.tracks).map((track) => ({ ...track, offsetSec: track.startSec })), [plan, soundtrack.tracks]);
-  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, loopShot, clipStarts);
+  const audio = useFilmTimelineAudio(soundtrack, placedTracks, audioUrl, recording, filmProject.scenes);
+  const monitor = useEditorMonitor(activeDraftId, audio.keys);
+  const recordBlocked = !soundtrack.available || disabled || reading || !ready ? 'Open a saved draft in the editor to record.'
+    : soundtrack.error ? 'Retry the failed save in Soundtrack.'
+      : soundtrack.busy ? 'Waiting for the soundtrack to save…'
+        : !soundtrack.canAddLayer ? 'Remove a track before adding another.' : '';
+  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, loopShot && !monitor.silent, clipStarts);
   const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [soundtrackTrackKey(track), !!playback.trackErrors[track.filename]]));
   // One Timeline row of cue markers, each from its start to where it stops (or a beat later when it plays to the end of its file).
   const cueRow = useMemo(() => {
@@ -573,7 +581,7 @@ export default function FilmWorkspace({
           scenes={filmProject.scenes}
           shot={shot}
           position={playback.position}
-          keys={!reviewing && !reading}
+          keys={!reviewing && !reading && !monitor.silent}
           select={select}
           lines={lines}
           subtitles={subtitles}
@@ -632,7 +640,7 @@ export default function FilmWorkspace({
           lookEnabled={stageLookOn}
           onToggleLook={() => setStageLookOn((on) => !on)}
           videoRef={playback.video}
-          clipVolume={finishing.shots[shot.sceneId]?.clipVolume ?? 0}
+          clipVolume={monitor.quiet('clips') ? 0 : finishing.shots[shot.sceneId]?.clipVolume ?? 0}
           clipStartSec={finishing.shots[shot.sceneId]?.clipStartSec ?? 0}
           mirrored={mirrored}
           onClipLength={(loadedSrc, sec) => setLoadedClip(Number.isFinite(sec) && sec > 0 ? { src: loadedSrc, sec } : null)}
@@ -706,7 +714,11 @@ export default function FilmWorkspace({
         <div className="min-h-0 flex-1 overflow-auto">
           <ShotTimeline
             flush
-            project={filmProject}
+            soundtrack
+            project={{ ...filmProject, audioLayers: audio.layers }}
+            monitorRows={audio.monitorRows}
+            onAddAudioLayer={recordBlocked ? null : soundtrack.addLayer}
+            onEditAudioLayers={soundtrack.available && !disabled && !soundtrack.rendering ? audio.edit : null}
             posters={posters}
             playheadPicture={playheadFrameSrc}
             sections={plan.sections}
@@ -900,7 +912,11 @@ export default function FilmWorkspace({
   // The audio elements live outside the dock so hiding a panel never stops them.
   return (
     <>
-      <DockWorkspace
+      <VideoEditorWorkspace
+        key={activeDraftId}
+        monitor={monitor}
+        recording={{ read: playback.read, seek: playback.preview, duration: plan.duration, blocked: recordBlocked,
+          prepare: () => openPanel('stage'), add: soundtrack.addLayer }}
         layout={dockLayout}
         onLayoutChange={onDockLayoutChange}
         panels={panels}
@@ -928,6 +944,7 @@ export default function FilmWorkspace({
       {audioUrl && (
         <audio
           ref={playback.voice}
+          muted={monitor.quiet('scratch')}
           src={audioUrl}
           preload="auto"
           onLoadedMetadata={(e) => playback.sync(e.currentTarget, 0)}
@@ -948,12 +965,13 @@ export default function FilmWorkspace({
               return;
             }
             element.volume = track.gain;
-            element.muted = track.muted;
+            element.muted = monitor.quiet('layer:' + soundtrackTrackKey(track), track.muted);
             playback.trackMedia.current.set(soundtrackTrackKey(track), element);
           }}
           src={trackAudioUrl(track.filename)}
           preload="auto"
           onLoadedMetadata={(e) => {
+            audio.setDuration(track.filename, e.currentTarget.duration);
             playback.clearTrackError(track.filename);
             playback.syncTrack(e.currentTarget, placedTracks.find((placed) => soundtrackTrackKey(placed) === soundtrackTrackKey(track)) ?? track);
           }}

@@ -1,10 +1,15 @@
 import useCatalogCastSetsCheckin from '../../../hooks/useCatalogCastSetsCheckin.js';
-import { Suspense, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import useContainerWidth from '../../../hooks/useContainerWidth.js';
 import useFilmPlayheadFrame, { usePlayheadScene } from '../../../hooks/useFilmPlayheadFrame.js';
-import { Aperture, ChevronDown, ChevronUp, Zap } from '../../icons';
+import { Aperture, Film, MonitorPlay, Zap } from '../../icons';
 import Drawer from '../../Drawer';
-import TabPills, { TabPanel } from '../../ui/TabPills.jsx';
+import useDockLayout from '../../../hooks/useDockLayout.js';
+import { createDockPane, createDockSplit, findPaneForPanel } from '../../../lib/dockLayout.js';
+import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
+import VideoEditorWorkspace from '../../videoEditor/VideoEditorWorkspace.jsx';
+import { useEditorMonitor } from '../../../hooks/useEditorMonitor.js';
+import { MUSIC_VIDEO_AUDIO_LAYER_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoLimits.js';
 import ShotTimeline from '../shot/ShotTimeline.jsx';
 import EditorFilmLookPanel from './EditorFilmLookPanel.jsx';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
@@ -28,6 +33,23 @@ import useMusicVideoLayerIsolation from '../hooks/useMusicVideoLayerIsolation.js
 const ShotCardHost = lazyWithReload(() => import('../shot/ShotCardHost.jsx'));
 
 const WIDE_EDITOR_WIDTH = 900;
+
+const pane = createDockPane;
+const split = createDockSplit;
+const tools = pane('tools', ['effects', 'look'], 'effects');
+const stage = pane('picture', ['stage'], 'stage');
+const timelinePane = pane('tracks', ['timeline'], 'timeline');
+const studio = split('studio', 'col', [
+  split('upper', 'row', [tools, stage], [0.3, 0.7]), timelinePane,
+], [0.54, 0.46]);
+const presets = [
+  { id: 'studio', label: 'Studio', layout: studio },
+  { id: 'mix', label: 'Audio editing', layout: split('mix', 'col', [
+    pane('monitor', ['stage', 'effects', 'look'], 'stage'), timelinePane,
+  ], [0.42, 0.58]) },
+];
+const compact = split('compact', 'col', [stage, pane('lower', ['timeline', 'look'], 'timeline')], [0.47, 0.53]);
+const panelIds = ['stage', 'timeline', 'effects', 'look'];
 
 // What a PATCH of `audioLayers` may carry: the server keeps each layer's file and length.
 // An untrimmed edge is sent as null, which clears a trim the layer had.
@@ -96,17 +118,7 @@ function usePreviewFit(cell) {
   return maxWidth;
 }
 
-/**
- * On wide stages the effects library (or a selected effect's settings) sits
- * beside the fitted preview, with the timeline docked across the bottom.
- * On narrower stages they stack:
- * preview, then the timeline with an effect's settings under it. A tapped shot
- * opens its card in the same slide-in drawer the Shots board uses.
- *
- * It is another view of the Shots board, not a second copy of it: the player
- * is the workspace's preview (`board.previewDock`), the card is the board's own
- * (`ShotCardHost`), and the open shot is the route (`…/editor/scene/:sceneId`).
- */
+// The workspace keeps the board's player and shot drawer alive across pane moves.
 export default function EditorStage({ board }) {
   const { project, activeSceneId, onToggleSceneExpand } = board;
   const catalog = useCatalogCastSetsCheckin(project, board.applyCatalogCheckin, board.applyShotReferenceRepair, { active: Boolean(activeSceneId) });
@@ -120,17 +132,21 @@ export default function EditorStage({ board }) {
     [layered, storyboardRows, project.cameras]);
   const [stageRef, stageWidth] = useContainerWidth();
   const wideStage = stageWidth >= WIDE_EDITOR_WIDTH;
-  const toolsPrefix = useId();
-  const [sideTab, setSideTab] = useState('effects');
-  const [narrowLookOpen, setNarrowLookOpen] = useState(false);
+  const dock = useDockLayout({
+    workspaceId: wideStage ? 'music-video-editor' : 'music-video-editor-compact',
+    defaultLayout: wideStage ? studio : compact,
+    presets: wideStage ? presets : [],
+    panelIds: wideStage ? panelIds : ['stage', 'timeline', 'look'],
+  });
+  const monitor = useEditorMonitor(project.id, ['song', 'clips', ...(project.audioLayers || []).map(l => 'layer:' + l.id)]);
   const [libraryEl, setLibraryEl] = useState(null);
   const [previewCell, setPreviewCell] = useState(null);
   const previewWidth = usePreviewFit(wideStage ? previewCell : null);
   const [screenEl, setScreenEl] = useState(null);
-  const screenHeight = useScreenFill(wideStage ? screenEl : null);
+  const screenHeight = useScreenFill(screenEl);
   const posters = useMemo(() => blenderShotPosters(project, board.blender), [project, board.blender]);
-  const lookOpen = wideStage ? sideTab === 'look' : narrowLookOpen;
-  const playheadHit = usePlayheadScene(scenes, board.songClock, activeSceneId, wideStage || narrowLookOpen);
+  const lookOpen = findPaneForPanel(dock.layout, 'look')?.activeTab === 'look';
+  const playheadHit = usePlayheadScene(scenes, board.songClock, activeSceneId, wideStage || lookOpen);
   const playheadScene = playheadHit?.scene || null;
   const playheadFallbackSrc = useMemo(() => {
     if (playheadScene) {
@@ -147,24 +163,32 @@ export default function EditorStage({ board }) {
     container: previewCell,
     fallbackSrc: playheadFallbackSrc,
     songClock: board.songClock,
-    active: wideStage || narrowLookOpen,
+    active: wideStage || lookOpen,
     captureWhilePlaying: lookOpen,
     revision: playheadScene?.sceneId || '',
   });
-  const openEffectsTab = useCallback(() => setSideTab('effects'), []);
+  const openEffectsTab = () => dock.focusPanel('effects');
   const lookActive = hasMusicVideoFilmLook(project);
   // Audio layers over the song: shown at once, saved in order with the board's other project saves.
+  const [uploading, setUploading] = useState(false);
+  const blocked = board.locked || uploading ? 'Waiting for project changes to save…'
+    : !board.replaceProject || !board.seekInSong || !projectHasAudio(project) ? 'Attach a song to record audio.'
+      : project.audioLayers?.length >= MUSIC_VIDEO_AUDIO_LAYER_LIMIT ? 'Remove a layer before adding another track.' : '';
   const editAudioLayers = (audioLayers) => {
     board.editProjectLocal({ audioLayers });
     return board.saveProjectFields({ audioLayers: audioLayers.map(layerPatch) });
   };
-  const addAudioLayer = (file, startSec) => uploadMusicVideoAudioLayer(project.id, file, { startSec, silent: true })
-    .then(({ project: updated, layer }) => {
-      board.replaceProject(updated);
-      toast.success(`Added ${layer.label} at ${startSec.toFixed(2)}s — drag it along its row to move it`);
-      return layer;
-    })
-    .catch((err) => { toast.error(err?.message || 'Failed to add the audio layer'); throw err; });
+  const addAudioLayer = (file, startSec) => {
+    setUploading(true);
+    return uploadMusicVideoAudioLayer(project.id, file, { startSec, silent: true })
+      .then(({ project: updated, layer }) => {
+        board.replaceProject(updated);
+        toast.success(`Added ${layer.label} at ${startSec.toFixed(2)}s — drag it along its row to move it`);
+        return layer;
+      })
+      .catch((err) => { toast.error(err?.message || 'Failed to add the audio layer'); throw err; })
+      .finally(() => setUploading(false));
+  };
   // Split, duplicate and use-original answer a board edit result, folded in by the board's edit path
   // (own-write origin, Undo toast). Board Undo reverses them.
   const layerEdit = (label, failure, send) => board.onAudioLayerEdit(
@@ -224,8 +248,8 @@ export default function EditorStage({ board }) {
       range={board.editorRange} onRangeChange={board.setEditorRange}
       excerpts={excerpts} draftUnavailable={draftUnavailable}
       libraryEl={wideStage ? libraryEl : null}
-      onAddAudioLayer={board.replaceProject ? addAudioLayer : null}
-      onEditAudioLayers={board.saveProjectFields ? editAudioLayers : null}
+      onAddAudioLayer={blocked ? null : addAudioLayer}
+      onEditAudioLayers={board.saveProjectFields && !uploading ? editAudioLayers : null}
       audioLayerTools={audioLayerTools}
       boardUndo={board.boardUndo} onUndoBoardEdit={board.locked ? null : board.onUndoBoardEdit} undoingBoard={board.undoingBoard} />
   );
@@ -242,65 +266,31 @@ export default function EditorStage({ board }) {
       onEditShot={board.locked ? null : editShot}
     />
   );
-  const panelCls = 'min-h-0 rounded-lg border border-port-border bg-port-card';
-  const sideTabs = [
-    { id: 'effects', label: 'Effects', icon: Zap },
-    {
-      id: 'look',
-      label: 'Film Look',
-      icon: Aperture,
-      trailing: lookActive ? <span className="rounded bg-port-accent/20 px-1 py-px text-[10px] text-port-accent">On</span> : null,
-    },
+  const panels = [
+    { id: 'stage', title: 'Preview', icon: MonitorPlay, padless: true, content: (
+      <div ref={setPreviewCell} className="flex min-h-0 min-w-0 flex-1 items-start justify-center overflow-auto">
+        <div className="w-full min-w-0" style={previewWidth > 0 ? { maxWidth: previewWidth } : undefined}>{board.previewDock}</div>
+      </div>
+    ) },
+    { id: 'timeline', title: 'Timeline', icon: Film, padless: true, content: <div className="min-h-0 flex-1 overflow-auto">{timeline}</div> },
+    ...(wideStage ? [{ id: 'effects', title: 'Effects', icon: Zap, padless: true, content:
+      <section ref={setLibraryEl} aria-label="Effects" className="min-h-0 flex-1 overflow-y-auto" /> }] : []),
+    { id: 'look', title: 'Film Look', icon: Aperture, badge: lookActive ? 'On' : null, content: lookOpen ? filmLookPanel : null },
   ];
   return (
     <div ref={stageRef} className="min-w-0">
-      <div ref={setScreenEl} style={wideStage && screenHeight ? { height: screenHeight } : undefined}
-        className={wideStage
-          ? 'grid h-[calc(var(--mv-scroll-h,100dvh)-var(--mv-header-h,9rem)-3rem)] min-h-[32rem] grid-rows-[minmax(0,1fr)_auto] gap-3'
-          : 'space-y-3'}>
-        <div className={wideStage ? 'flex min-h-0 min-w-0 gap-3' : undefined}>
-          {wideStage && (
-            <div className={`${panelCls} flex w-[clamp(16rem,28%,24rem)] shrink-0 flex-col overflow-hidden`}>
-              <TabPills
-                tabs={sideTabs}
-                activeTab={sideTab}
-                onChange={setSideTab}
-                variant="underline"
-                size="sm"
-                stretch
-                ariaLabel="Editor tools"
-                controlsIdPrefix={toolsPrefix}
-                className="shrink-0"
-              />
-              <TabPanel prefix={toolsPrefix} tabId={sideTab} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <section ref={setLibraryEl} aria-label="Effects" hidden={sideTab !== 'effects'} className="min-h-0 flex-1 overflow-y-auto" />
-                {sideTab === 'look' && <div className="min-h-0 flex-1 overflow-y-auto p-2.5">{filmLookPanel}</div>}
-              </TabPanel>
-            </div>
-          )}
-          <div ref={setPreviewCell} className={wideStage ? 'flex min-h-0 min-w-0 flex-1 items-start justify-center overflow-y-auto' : undefined}>
-            <div className="w-full min-w-0" style={wideStage && previewWidth > 0 ? { maxWidth: previewWidth } : undefined}>{board.previewDock}</div>
-          </div>
+      <div ref={setScreenEl} style={screenHeight ? { height: screenHeight } : undefined}
+        className="flex h-[calc(var(--mv-scroll-h,100dvh)-var(--mv-header-h,9rem)-3rem)] min-h-[32rem] min-w-0 flex-col gap-1">
+        <div className="flex shrink-0 items-center justify-end">
+          <DockLayoutMenu label="Editor layout" buttonText="Layout" panels={panels} presets={wideStage ? presets : []}
+            activePresetId={dock.activePresetId} onApplyPreset={dock.applyPreset} onFocusPanel={dock.focusPanel} onResetLayout={dock.resetLayout} />
         </div>
-        {!wideStage && (
-          <div className={panelCls}>
-            <button
-              type="button"
-              aria-expanded={narrowLookOpen}
-              onClick={() => setNarrowLookOpen((open) => !open)}
-              className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs font-medium text-port-text pointer-fine:sm:min-h-[34px]"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Aperture size={14} className="text-port-accent" aria-hidden="true" />
-                Film Look
-                {lookActive && <span className="rounded bg-port-accent/20 px-1.5 py-px text-[10px] text-port-accent">On</span>}
-              </span>
-              {narrowLookOpen ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-            </button>
-            {narrowLookOpen && <div className="border-t border-port-border p-2.5">{filmLookPanel}</div>}
-          </div>
-        )}
-        <div className={wideStage ? 'max-h-[45dvh] min-h-0 overflow-y-auto' : undefined}>{timeline}</div>
+        <VideoEditorWorkspace key={project.id} monitor={monitor} recording={{
+          blocked, read: board.songClock, duration: project.audioAnalysis?.durationSec,
+          add: addAudioLayer, prepare: () => dock.focusPanel('stage'),
+          seek: (t, play) => board.seekInSong(t, { play, pause: !play, songOnly: true }),
+        }} layout={dock.layout} onLayoutChange={dock.setLayout} panels={panels}
+          ariaLabel="Music video editor workspace" className="min-h-0 flex-1" mobileBreakpoint={0} flush />
       </div>
       {/* The shot draws its own header (thumbnail, timing, previous / next, close). */}
       <Drawer open={!!activeScene} size="xl" onClose={closeShot} title={activeScene ? shotName(activeScene) : 'Shot'}
