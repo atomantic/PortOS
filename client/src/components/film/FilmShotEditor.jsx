@@ -37,7 +37,7 @@ const REVIEWS = [['approved', 'Approve'], ['rejected', 'Reject']];
 const keyOf = item => item.file || item.src;
 const matches = (item, group) => group === 'all' || item.video === (group === 'clip');
 
-function TakeActions({ take, current, first, busy, onChoose, onReview, onKeep, onRemove }) {
+function TakeActions({ take, current, first, busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine }) {
   const selected = take && !take.file && take.src === current?.src;
   // A rejected saved take is skipped by filmDefaultTake until its rejection is cleared.
   const rejected = Boolean(take && !take.file && take.review === 'rejected');
@@ -61,6 +61,11 @@ function TakeActions({ take, current, first, busy, onChoose, onReview, onKeep, o
       {take && !take.file && onRemove && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy}
           onClick={() => onRemove(take)}>Remove from shot</button>
+      )}
+      {take?.video && !take.file && take.filename && onRefine && (
+        // The edit is checked against the saved script, so unsaved take edits must be saved first.
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
+          title={dirty ? 'Save the draft before refining a clip.' : undefined} onClick={() => onRefine(take)}>Refine clip</button>
       )}
     </>
   );
@@ -94,7 +99,7 @@ function ComparisonPane({ side, take, other, choices, onPick, frameAspect, short
 }
 
 export default function FilmShotEditor({
-  shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
+  shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onRefine = null, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
 }) {
   const [group, setGroup] = useState('all');
   const [candidate, setCandidate] = useState(null);
@@ -107,7 +112,7 @@ export default function FilmShotEditor({
   const left = preview ?? choices[0];
   const nextChoice = choices[choices.indexOf(left) + 1] ?? choices[0];
   const right = choices.find(item => item !== left && keyOf(item) === otherCandidate) ?? nextChoice;
-  const actions = { current, first: choices[0], busy, onChoose, onReview, onKeep, onRemove };
+  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine };
   const toggleCompare = () => {
     if (!comparing) {
       setCandidate(left ? keyOf(left) : null);

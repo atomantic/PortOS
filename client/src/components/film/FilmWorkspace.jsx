@@ -46,6 +46,7 @@ import { chooseFilmTake, hasUsableFilmClip, stableFilmShotIds, filmScript, filmS
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
+const FilmClipRefinement = lazyWithReload(() => import('./refine/FilmClipRefinement.jsx'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
 const time = formatDurationSec;
 const _FILM_FPS = 24;
@@ -107,6 +108,8 @@ export default function FilmWorkspace({
   const [editRequest, setEditRequest] = useState(null);
   useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
   const [reviewing, setReviewing] = useState(false);
+  // The saved clip take Refine clip is open for (#25120).
+  const [refining, setRefining] = useState(null);
   // The default clip's own length, read from the stage player once its metadata loads; null until then (or when it reports none).
   const [loadedClip, setLoadedClip] = useState(null);
   const [keeping, setKeeping] = useState(false);
@@ -859,8 +862,15 @@ export default function FilmWorkspace({
           onKeep={disabled || keeping ? null : keepTake}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}
+          onRefine={disabled ? null : (take) => setRefining({ shotId: shot.sceneId, source: take.filename })}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
           onSave={onSave} dirty={dirty} busy={saving || disabled} />
+      )}
+      {refining && workId && (
+        <Suspense fallback={null}>
+          <FilmClipRefinement key={JSON.stringify([workId, refining.shotId, refining.source])} workId={workId}
+            shotId={refining.shotId} source={refining.source} onClose={() => setRefining(null)} />
+        </Suspense>
       )}
       {audioUrl && (
         <audio

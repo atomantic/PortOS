@@ -176,6 +176,25 @@ describe('filmTakeHook', () => {
     expect(body).toBe(SCRIPT.replace('[[SHOT cabin 2s]]', '[[SHOT cabin 2s]]\n[[TAKE batch-cabin.png | Still 1]]'));
   });
 
+  // #25120: a refinement is an alternate under its shot, wherever the shot moved; the original and default stay put.
+  it('files a refined clip after the shot\'s takes, follows a moved shot and files nothing for a failed edit', async () => {
+    const { workId, draftId } = await filmWork(SCRIPT.replace('[[TAKE pier.png | Frame]]', '[[TAKE pier.png | Frame]]\n[[TAKE source.mp4 | Clip 1]]'));
+    const moved = (await savedBody(workId)).split('\n\n').reverse().join('\n\n');
+    await saveDraftBody(workId, moved);
+    const refine = (id, intent) => ({
+      kind: 'video', id, params: { prompt: 'warm the wall', modelId: 'fal-ai/kling-video/o3/pro/video-to-video/edit',
+        refinement: { sourceId: 'source', sourceFilename: 'source.mp4', intent }, filmShot: { workId, draftId, shotId: 'pier' } },
+      result: { generationId: id, filename: `${id}.mp4` },
+    });
+    mediaJobEvents.emit('failed', { ...refine('lost', 'lighting'), result: null, error: 'provider said no' });
+    mediaJobEvents.emit('completed', refine('relit', 'lighting'));
+    await hook.__testing.settled();
+    const body = await savedBody(workId);
+    expect(body.indexOf('[[SHOT cabin')).toBeLessThan(body.indexOf('[[SHOT pier'));
+    expect(body).toContain('[[TAKE pier.png | Frame]]\n[[TAKE source.mp4 | Clip 1]]\n[[TAKE relit.mp4 | Clip 2 · Lighting edit · edit]]');
+    expect(body).not.toContain('lost.mp4');
+  });
+
   it('lands both takes when two renders for one work finish together', async () => {
     const { workId, draftId } = await filmWork();
     mediaJobEvents.emit('completed', { kind: 'image', id: 'a', params: { filmShot: { workId, draftId, shotId: 'pier' } }, result: { filename: 'a.png' } });

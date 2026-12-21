@@ -386,13 +386,37 @@ changes.
 ## Refine a clip
 
 In the shot editor's **Clip** tab, choose **Refine clip** on any saved local
-clip take. Pick Gemini Omni (the signed-in PortOS Browser) or fal.ai Seedance
-2.5 (billable at 720p), write an edit prompt, and optionally pick shot or
-project images from the reference picker. PortOS sends the full source file and
-only the image references you pick.
-Gemini takes up to five; Seedance takes up to 30 and names them `@Image1`,
-`@Image2`, etc., with the clip as `@Video1`. The result is a separate take:
-the original and timeline selection stay unchanged until you pick a take.
+clip take. Pick Gemini Omni (the signed-in PortOS Browser), Kling O3 Pro edit or
+fal.ai Seedance 2.5 (billable at 720p). Choose the edit type:
+
+- **Free-form edit** sends your prompt as written.
+- **Lighting only** takes what changes, where and when (for example, warm the
+  existing light on the far wall while keeping the near face). PortOS adds a
+  fixed scope that asks the model to keep identity, action, composition, camera
+  path, timing and sound, and to add no cuts, props or cast. These are requests,
+  not guarantees, so compare the result before you pick it. A whole-frame
+  warmth, exposure or contrast change needs no regeneration: use **Film Look**.
+
+Optionally pick shot or project images from the reference picker; only those are
+sent. Gemini takes up to five; Kling up to four and Seedance up to 30, named
+`@Image1`, `@Image2`, etc., with the clip as `@Video1`. Kling can keep the source
+sound (**Keep the source sound in the result**); Seedance returns a silent clip.
+
+**Preview request** is a dry run: it shows the source and the range sent (every
+backend receives the whole file, including its sound), the attachments, the
+exact prompt the provider receives, what happens to the sound and the price
+(Kling's list price per source second; Seedance and Gemini are unpriced or use
+your allowance). Nothing is uploaded or queued. **Queue refinement** sends the
+same request with the previewed source revision, so a clip that changed since
+the preview is refused. The result is a separate take: the original, its sound
+and the timeline selection stay unchanged until you pick a take.
+
+Endpoints: `GET .../scenes/:sceneId/clips/:sourceId/refine` (options),
+`POST .../refine/preview` (dry run) and `POST .../refine` (queue, 202). The
+body is `{ backend, intent?, prompt | lighting, referenceImages?, includeAudio?,
+range?, acceptWholeFile?, acceptUnpriced?, expectedSourceRevision? }`; a body
+without `intent` is a free-form edit, as before. Film shares the same contract
+([Film](film.md#review-and-generate)).
 
 ## Mirror a shot
 

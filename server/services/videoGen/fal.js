@@ -349,7 +349,10 @@ function buildFalVideoMeta({
     // #16150: the clip this render continues.
     ...(extendedFrom ? { extendedFrom, ...(extendSourceSec ? { extendSourceSec } : {}) } : {}),
     ...(extension ? { extensionDirection: extension.direction } : {}),
-    ...(editing ? { refinedFrom: refinement.sourceId, clipReferenceFiles: editReferencePaths.map((path) => basename(path)) } : {}),
+    ...(editing ? {
+      refinedFrom: refinement.sourceId, clipReferenceFiles: editReferencePaths.map((path) => basename(path)),
+      ...(refinement.intent ? { refinementIntent: refinement.intent } : {}),
+    } : {}),
     // #16145: a place's look-around clip names its place, motion and main plate (catalogLookAround.js).
     ...(lookAround?.ingredientId ? { lookAround } : {}),
     ...storyboardGuidanceMeta(guidanceImagePath, referenceImagePaths),
