@@ -6,7 +6,7 @@ import { getSelectableProviders } from '../services/provider/providers.js';
 import { antigravityBaseModels, effortLevelsForProvider, filterSelectableModels, isAntigravityProvider } from '../lib/provider/providerModels.js';
 import { localRuntimeKind } from '../lib/modelPinMembership.js';
 import { gatewayIdForProvider } from '../lib/provider/providerGateways.js';
-import { COMPARISON_ANCHOR, CURRENT_COMPARISON_ANCHOR, expandModelComparisonMethods } from '../lib/modelComparisonComposite.js';
+import { COMPARISON_ANCHOR, CURRENT_COMPARISON_ANCHOR, buildModelComparisonChart, buildModelComparisonEvidence, expandModelComparisonMethods } from '../lib/modelComparisonComposite.js';
 import { modelComparisonImportSchema, modelComparisonQuerySchema } from '../lib/modelComparisonValidation.js';
 import { captureLiveEnvironments, loadAssessments } from '../services/localModelAssessmentStore.js';
 import { localPerformanceFromAssessments } from '../lib/localModelAssessment.js';
@@ -33,9 +33,12 @@ export function createModelComparisonRoutes(providerService = { getSelectablePro
     const liveEnvironments = await captureLiveEnvironments({ backends: [...new Set(assessments.map(a => a?.backend).filter(Boolean))] });
     const localPerformance = localPerformanceFromAssessments(assessments, liveEnvironments);
     const { observations, ...metadata } = catalog;
-    if (view === 'summary') {
+    if (view === 'summary' || view === 'chart' || view === 'evidence') {
       const selectedAnchor = anchors.includes(anchor) ? anchor : CURRENT_COMPARISON_ANCHOR;
       const [composite] = getModelComparisonComposites(catalog, inventory, localPerformance, [selectedAnchor]);
+      // chart: scatter payload without evidence references; evidence: those references, fetched when the table opens.
+      if (view === 'chart') return res.json({ ...metadata, anchors, providers: Object.fromEntries(inventory.map(({ id, name }) => [id, name])), composite: buildModelComparisonChart(composite) });
+      if (view === 'evidence') return res.json(buildModelComparisonEvidence(composite));
       return res.json({ ...metadata, inventory, anchors, composite });
     }
     const [currentComposite, composite] = getModelComparisonComposites(catalog, inventory, localPerformance, fullAnchors)
