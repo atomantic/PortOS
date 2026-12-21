@@ -622,10 +622,16 @@ export const threadQuerySchema = z.object({
   // value. A bare `?pinned` (empty string) reads as true, matching how the UI
   // would emit a flag-shaped param.
   pinned: z.enum(['true', 'false', '']).optional(),
-  q: z.string().trim().max(200).optional()
+  q: z.string().trim().max(200).optional(),
+  // `links` adds `resolvedRefs` (current labels, missing targets) to each row; only for a
+  // record-scoped read so the resolver probes a small set, never the whole Threads list.
+  resolve: z.literal('links').optional()
 }).refine((query) => query.refId === undefined || query.refKind !== undefined, {
   message: 'refId requires refKind',
   path: ['refId'],
+}).refine((query) => query.resolve === undefined || query.refKind !== undefined, {
+  message: 'resolve requires refKind',
+  path: ['resolve'],
 });
 
 // On-demand discovery of assigned GitHub issues for one saved managed app.
