@@ -46,5 +46,8 @@ describe('filmChecklist', () => {
     expect(open(filmChecklist({ scenes }, { cuts: [cut({ contentHash: 'old' })], revision }))).toEqual(['cut']);
     expect(open(filmChecklist({ scenes }, { cuts: [cut({ chapterId: 'ch1' })], revision }))).toEqual(['cut']);
     expect(filmCutIsStale(cut(), revision)).toBe(false);
+    // New version copies the body and revisions under a new draft id; the cut still matches.
+    expect(filmCutIsStale(cut({ draftId: 'd0' }), revision)).toBe(false);
+    expect(filmCutIsStale(cut({ contentHash: 'old' }), revision)).toBe(true);
   });
 });

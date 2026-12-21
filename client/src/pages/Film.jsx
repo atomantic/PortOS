@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import RecordThreadsStrip from '../components/threads/RecordThreadsStrip.jsx';
 import { Link, useLocation, useNavigate, useParams } from '../lib/router/index.js';
 import { Aperture, BookOpen, Box, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
-import FilePickerButton from '../components/ui/FilePickerButton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import useWorkDraftPersistence from '../components/writers-room/useWorkDraftPersistence';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
@@ -19,10 +17,10 @@ import FilmChapters from '../components/film/FilmChapters.jsx';
 import { hasUnsavedDefaultTake } from '../components/film/filmTakes.js';
 import FilmWorkspace from '../components/film/FilmWorkspace';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
-import { STATUS_LABELS } from '../components/writers-room/labels.js';
-import FilmSpend from '../components/film/spend/FilmSpend.jsx';
-import FilmReleaseLink from '../components/film/FilmReleaseLink.jsx';
-import FilmProjectLibrary from '../components/film/FilmLibrary.jsx';
+import FilmProjectMenu from '../components/film/shell/FilmProjectMenu.jsx';
+import FilmBundleMenu from '../components/film/shell/FilmBundleMenu.jsx';
+import FilmImportNotices from '../components/film/shell/FilmImportNotices.jsx';
+import FilmLibraryPage from '../components/film/shell/FilmLibraryPage.jsx';
 import '../components/film/film.css';
 import toast from '../components/ui/Toast';
 import useFilmBodyUndo from '../components/film/undo/useFilmBodyUndo.js';
@@ -30,14 +28,13 @@ import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../hooks/useBoardUndoShortcut.js';
 import useDockLayout from '../hooks/useDockLayout.js';
 import useMounted from '../hooks/useMounted';
-import useAsyncAction from '../hooks/useAsyncAction';
 import { useSocketResource } from '../hooks/useSocketResource';
-import { createWritersRoomWork, getWritersRoomWork, importFilmBundle, updateWritersRoomWork } from '../services/apiWritersRoom';
+import { getWritersRoomWork, updateWritersRoomWork } from '../services/apiWritersRoom';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { filmScript } from '../lib/filmScript.js';
 import { copyToClipboard } from '../lib/clipboard.js';
 import { filmGeneratorPath } from '../lib/filmFiling.js';
-import { formatDateTime, plural } from '../lib/formatters';
+import { formatDateTime } from '../lib/formatters';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const editPath = (id) => `/writers-room/works/${encodeURIComponent(id)}`;
@@ -59,84 +56,6 @@ const FILM_PANEL_META = [
   { id: 'development', title: 'Development', icon: FolderOpen },
 ];
 
-function FilmLibrary() {
-  const navigate = useNavigate();
-  const mounted = useMounted();
-  const [title, setTitle] = useState('');
-  const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState('');
-  const importBundle = async (event) => {
-    const file = event.target.files?.[0];
-    if (!file || importing) return;
-    setImporting(true);
-    setImportError('');
-    try {
-      const result = await importFilmBundle(file, { silent: true });
-      if (mounted.current) navigate(`/film/${encodeURIComponent(result.work.id)}`);
-    } catch (error) {
-      if (mounted.current) setImportError(error.message || 'Could not import Film bundle');
-    } finally { if (mounted.current) setImporting(false); }
-  };
-  const [create, creating] = useAsyncAction(async () => {
-    const work = await createWritersRoomWork({ title: title.trim(), kind: 'screenplay' }, { silent: true });
-    if (mounted.current) navigate(`/film/${encodeURIComponent(work.id)}/script`);
-  });
-  return (
-    <PageLayout
-      className="film"
-      header={
-        <PageHeader
-          compact
-          icon={Clapperboard}
-          title="Film"
-          subtitle="Screenplay & shot studio"
-          actions={<Link to="/writers-room" className="port-studio-btn">Writers Room</Link>}
-        />
-      }
-      bodyClassName="overflow-auto p-3 sm:p-4"
-    >
-      <div className="mx-auto max-w-7xl space-y-3">
-        <form
-          className="flex flex-wrap items-end gap-2 rounded-lg border border-port-border bg-port-card p-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!creating && title.trim()) create();
-          }}
-        >
-          <div className="min-w-0 flex-1 basis-56">
-            <label className="text-xs font-medium text-port-text-muted" htmlFor="film-title">
-              New screenplay in Writers Room
-            </label>
-            <input
-              id="film-title"
-              className="mt-1 block min-h-9 w-full rounded border border-port-border bg-port-bg px-2.5 text-sm pointer-coarse:min-h-11"
-              placeholder="Working title"
-              maxLength={300}
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </div>
-          <button
-            type="submit"
-            className="port-studio-btn port-studio-btn-primary min-h-9 px-3 text-xs pointer-coarse:min-h-11"
-            disabled={creating || !title.trim()}
-          >
-            Write screenplay
-          </button>
-        </form>
-        <div className="flex flex-wrap items-center gap-2">
-          <FilePickerButton className="port-studio-btn" accept=".zip,application/zip" disabled={importing} onChange={importBundle}>
-            {importing ? 'Importing…' : 'Import Film bundle'}
-          </FilePickerButton>
-          <span className="text-xs text-port-text-muted">These bundles cover Writers Room Film drafts. Production Films have their own bundle controls in Production; Footage and code-rendered Music Video projects have separate bundle controls in Music Video; other Music Video modes are not yet supported. ZIP64 imports require PostgreSQL and available disk space.</span>
-          {importError && <p role="alert" className="basis-full text-xs text-port-error">{importError}</p>}
-        </div>
-
-        <FilmProjectLibrary />
-      </div>
-    </PageLayout>
-  );
-}
 
 // The library's query string, carried in router state by the library's links, so "All drafts" keeps its filters.
 function useLibraryPath() {
@@ -184,6 +103,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const navigate = useNavigate();
   const [castLoaded, setCastLoaded] = useState(false);
   const [rename, setRename] = useState(false);
+  const mounted = useMounted();
   const playingShotRef = useRef(null);
   const [scriptEditReset, setScriptEditReset] = useState(0);
   // Auditions and the narration take are valid in any copy of this text, so they outlive the workspace remount a new version causes.
@@ -216,7 +136,6 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const copyMine = () => copyToClipboard(draft.bodyRef.current, 'Copied your script text');
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
-  const [pendingSwitch, setPendingSwitch] = useState(null);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
   const { trackWrite, syncSlot, request } = sync;
   const soundtrack = useFilmSoundtrack({ work: data, onChange: trackWrite, onConflict: () => syncSlot('soundtrack') });
@@ -225,6 +144,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const development = useFilmDevelopment({ workId });
   const developmentCount = development.artifacts.length;
   const busy = draft.saving || draft.switchingDraft;
+  const slotsBusy = draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy;
   // The chosen poster saves at once and the response is applied locally; '' clears it.
   const setPoster = async (filename) => {
     const startOwner = draft.ownerKeyRef.current;
@@ -242,6 +162,13 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   useEffect(() => { if (!writing) flush(); }, [writing, flush]);
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
   const revision = data.drafts?.find((item) => item.id === data.activeDraftVersionId);
+  const saveStyle = async (next) => {
+    const updated = await updateWritersRoomWork(workId, { imageStyle: next }, { silent: true }).catch((err) => {
+      if (mounted.current) toast.error(`Style save failed: ${err.message}`);
+      return null;
+    });
+    if (updated && mounted.current) onChange(previous => ({ ...previous, imageStyle: updated.imageStyle, updatedAt: updated.updatedAt }));
+  };
   const switchVersion = async (draftId) => {
     if (await draft.switchToDraft(draftId)) {
       setTakes({});
@@ -309,49 +236,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
                     ? 'Unsaved changes · Save before creating a version or preparing media.'
                     : 'Saved in Writers Room'}
               </span>
-              <details className="relative">
-                <summary className="port-studio-btn cursor-pointer">Project</summary>
-                <div className="absolute right-0 z-30 mt-1 w-64 max-w-[calc(100vw-1rem)] space-y-2 rounded border border-port-border bg-port-card p-3 shadow-lg">
-                  {/* A screenplay is a Writers Room work, so this is the same thread the Writers Room shows. */}
-                  <RecordThreadsStrip kind="work" id={workId} label={data.title} className="flex-col items-start" developedFrom />
-                  {rename ? <form className="flex flex-wrap items-center gap-1" onSubmit={async event => {
-                    event.preventDefault();
-                    if (!draft.title.trim()) return;
-                    await draft.commitTitle();
-                    setRename(false);
-                  }}>
-                    <input aria-label="Film title" className="w-full rounded border border-port-border bg-port-bg px-2 text-xs" maxLength={300} value={draft.title} onChange={event => draft.setTitle(event.target.value)} />
-                    <button type="submit" className="port-studio-btn" disabled={!draft.title.trim()}>Rename</button>
-                    <button type="button" className="port-studio-btn" onClick={() => { draft.setTitle(data.title); setRename(false); }}>Cancel</button>
-                  </form> : <button type="button" aria-label={`Rename ${data.title}`} className="port-studio-btn" disabled={busy} onClick={() => setRename(true)}>Rename film</button>}
-                  <label className="flex flex-col gap-1 text-xs">Project status
-                    <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" disabled={busy} value={draft.status || 'drafting'} onChange={event => draft.commitStatus(event.target.value)}>
-                      {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                    </select>
-                  </label>
-                  <FilmReleaseLink work={data} busy={busy} draft={draft} />
-                  <FilmSpend workId={workId} />
-                  {revision && <label className="flex flex-col gap-1 text-xs">Active version
-                    <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy} onChange={event => {
-                      const target = event.target.value;
-                      const stranded = stillJobs.strandedBy(target) + clipJobs.strandedBy(target);
-                      if (stranded) setPendingSwitch({ id: target, stranded });
-                      else switchVersion(target);
-                    }}>
-                      {data.drafts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-                    </select>
-                  </label>}
-                  {pendingSwitch && (
-                    <div role="alertdialog" aria-label="Switch version with renders in flight" className="space-y-1 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs">
-                      <p>{plural(pendingSwitch.stranded, 'render')} in flight {pendingSwitch.stranded === 1 ? 'was' : 'were'} started for a version this one is not made from, so {pendingSwitch.stranded === 1 ? 'it' : 'they'} will stay in Media History instead of joining the film.</p>
-                      <div className="flex gap-1">
-                        <button type="button" className="port-studio-btn" onClick={() => { const { id } = pendingSwitch; setPendingSwitch(null); switchVersion(id); }}>Switch anyway</button>
-                        <button type="button" className="port-studio-btn" onClick={() => setPendingSwitch(null)}>Cancel</button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </details>
+              <FilmProjectMenu work={data} draft={draft} renaming={rename} setRenaming={setRename} busy={busy} slotsBusy={slotsBusy}
+                revision={revision} stillJobs={stillJobs} clipJobs={clipJobs} onSwitchVersion={switchVersion} />
               {script ? (
                 <button
                   type="button"
@@ -381,7 +267,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
               <button
                 type="button"
                 className="port-studio-btn"
-                disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy}
+                disabled={slotsBusy}
                 onClick={() => draft.handleSnapshot()}
               >
                 New version
@@ -404,20 +290,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
               <FilmChapters key={revision?.id} workId={workId} workTitle={data.title} body={draft.body} plan={plan} disabled={busy}
                 revision={revision} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
                 onChange={replaceBody} onJump={(id) => onView(id, script)} onHoldShots={finishing.available ? finishing.holdShots : null} />
-              <details className="relative">
-                <summary className="port-studio-btn cursor-pointer">Export bundle</summary>
-                <div className="absolute right-0 z-30 mt-1 w-64 max-w-[calc(100vw-1rem)] rounded border border-port-border bg-port-card p-3 shadow-lg">
-                  <p className="mb-2 text-xs text-port-text-muted">Preview, not a full backup. Voice assets are not included; verify bindings after import. External links and pending requests are kept as inactive references.</p>
-                  {developmentCount > 0 && (
-                    <p role="status" className="mb-2 text-xs text-port-warning">
-                      {plural(developmentCount, 'Development file')} {developmentCount === 1 ? 'stays' : 'stay'} on this machine and {developmentCount === 1 ? 'is' : 'are'} not included. Download the originals you need from the Development panel.
-                    </p>
-                  )}
-                  <a className="port-studio-btn aria-disabled:opacity-50" aria-disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy}
-                    href={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy ? undefined : `/api/writers-room/works/${encodeURIComponent(workId)}/film-bundle-stream`}
-                    download="portos-film.zip">Download bundle (preview)</a>
-                </div>
-              </details>
+              <FilmBundleMenu workId={workId} developmentCount={developmentCount} disabled={slotsBusy} />
               <Link to={editPath(workId)} className="port-studio-btn max-lg:hidden" title="Edit in Writers Room">
                 Writers Room
               </Link>
@@ -436,30 +309,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
       }
       bodyClassName="flex flex-1 flex-col min-h-0 overflow-hidden"
     >
-      {data.filmBundle?.catalogReport?.some(item => item.referenceMismatch || item.metadataMismatch) && (
-        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
-          Imported reference media is retained. Catalog details or reference images differ or could not be verified; review them before rerendering.
-        </p>
-      )}
-      {data.filmBundle?.voiceBindings?.length > 0 && (
-        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
-          Imported voice bindings have not been verified on this installation. Voice models and recordings are not included; review these before generating speech:{' '}
-          {data.filmBundle.voiceBindings.map(binding => {
-            const character = data.filmBundle.sourceBibles?.characters?.find(item => item.id === binding.characterId);
-            return `${character?.name ? `${character.name}: ` : ''}${binding.voiceId}`;
-          }).join(', ')}.
-        </p>
-      )}
-      {data.filmBundle?.sourceVideoHistory?.length > 0 && (
-        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
-          Collection videos have new local playback entries. Their original history and external links are retained as source metadata.
-        </p>
-      )}
-      {(data.filmBundle?.sourceCollection?.universeId || data.filmBundle?.sourceCollection?.seriesId || data.filmBundle?.sourceCollection?.primaryInstanceId) && (
-        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
-          The source collection’s external owner or machine link was retained as metadata and needs review.
-        </p>
-      )}
+      <FilmImportNotices filmBundle={data.filmBundle} />
       {sync.elsewhere && (
         <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1 text-xs text-port-warning">
           <span>Saved text changed elsewhere</span>
@@ -512,6 +362,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         onLoadCast={() => setCastLoaded(true)}
         missing={<p>Shot unavailable in this draft. <Link className={link} to={base}>Open from the start</Link></p>}
         worldStyle={data.imageStyle?.prompt || ''}
+        imageStyle={data.imageStyle}
+        onStyleChange={saveStyle}
         generateBlocked={draft.dirty || busy}
         onGenerate={(kind, mediaPrompt, shot, referenceFiles = []) => navigate(filmGeneratorPath(kind, workId, data.activeDraftVersionId, shot, finishing.frame), { state: { mediaPrompt, mediaReferenceFiles: referenceFiles } })}
       />
@@ -521,5 +373,5 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
 
 export default function Film({ script = false }) {
   const { workId, shotId } = useParams();
-  return workId ? <FilmWork key={workId} workId={workId} shotId={shotId} script={script} /> : <FilmLibrary />;
+  return workId ? <FilmWork key={workId} workId={workId} shotId={shotId} script={script} /> : <FilmLibraryPage />;
 }
