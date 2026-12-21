@@ -43,7 +43,7 @@ function ghText(args) {
 
 const DEFAULT_WINDOW = 20;
 
-function findGreenMainRunsWithArtifacts(scope, shardCount, limit) {
+function findGreenMainRunsWithArtifacts(scope, limit) {
   const { workflow_runs: runs = [] } = ghJson([
     'api', 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100',
   ]);
@@ -56,7 +56,8 @@ function findGreenMainRunsWithArtifacts(scope, shardCount, limit) {
       'api', `repos/{owner}/{repo}/actions/runs/${run.id}/artifacts?per_page=100`,
     ]);
     const timingArtifacts = artifacts.filter((artifact) => !artifact.expired && artifact.name.startsWith(timingArtifactPrefix(scope)));
-    if (timingArtifacts.length >= shardCount) {
+    // Fully memoized shards upload nothing; partial runs still carry valid samples.
+    if (timingArtifacts.length >= 1) {
       found.push({ runId: run.id, artifactCount: timingArtifacts.length });
     }
   }
@@ -170,7 +171,7 @@ function main() {
   } else {
     let runIds = values.run ? [values.run] : [];
     if (runIds.length === 0) {
-      runIds = findGreenMainRunsWithArtifacts(scope, FULL_SUITE_SHARDS[scope], windowSize).map(found => String(found.runId));
+      runIds = findGreenMainRunsWithArtifacts(scope, windowSize).map(found => String(found.runId));
       if (runIds.length === 0) {
         console.error(`❌ rebalance-server-shards: no green full main CI run with ${scope}-test-timings-* artifacts found. Pass --run <id> --from-logs to bootstrap from job logs, or wait for a full main run after timing uploads land.`);
         process.exitCode = 2;
