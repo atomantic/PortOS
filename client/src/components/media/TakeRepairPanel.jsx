@@ -101,6 +101,18 @@ function PinNotes({ pin, busy, onSave }) {
   );
 }
 
+// One check result: a labelled choice of `options`.
+function ResultRow({ id, label, value, onChange, options }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-2">
+      <label htmlFor={id} className="min-w-0 break-words text-sm">{label}</label>
+      <select id={id} className={FIELD} value={value} onChange={(event) => onChange(event.currentTarget.value)}>
+        {options.map((option) => <option key={option} value={option}>{RESULT_LABELS[option]}</option>)}
+      </select>
+    </div>
+  );
+}
+
 function CheckForm({ pin, candidate, busy, onRecord }) {
   const ids = useId();
   const prior = latestTakeRepairCheck(pin, candidate.id);
@@ -109,11 +121,6 @@ function CheckForm({ pin, candidate, busy, onRecord }) {
   const [fullImage, setFullImage] = useState(prior?.fullImage ?? 'unchecked');
   const [note, setNote] = useState(prior?.note ?? '');
   const still = pin.media.kind === 'still';
-  const select = (id, value, onChange, options) => (
-    <select id={id} className={FIELD} value={value} onChange={(event) => onChange(event.currentTarget.value)}>
-      {options.map((option) => <option key={option} value={option}>{RESULT_LABELS[option]}</option>)}
-    </select>
-  );
   const submit = (event) => {
     event.preventDefault();
     onRecord({ candidateId: candidate.id, candidateLabel: candidate.label, details, fault, ...(still ? { fullImage } : {}), note: note.trim() });
@@ -123,20 +130,12 @@ function CheckForm({ pin, candidate, busy, onRecord }) {
       <h4 className="text-xs font-semibold uppercase text-port-text-muted">Check {candidate.label}</h4>
       {pin.preserve.length === 0 && <p className="text-xs text-port-text-muted">Add what to keep from the baseline to check each detail.</p>}
       {pin.preserve.map((detail, index) => (
-        <div key={detail} className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-2">
-          <label htmlFor={`${ids}-d${index}`} className="min-w-0 break-words text-sm">{detail}</label>
-          {select(`${ids}-d${index}`, details[detail], (value) => setDetails((current) => ({ ...current, [detail]: value })), TAKE_REPAIR_DETAIL_RESULTS)}
-        </div>
+        <ResultRow key={detail} id={`${ids}-d${index}`} label={detail} value={details[detail]} options={TAKE_REPAIR_DETAIL_RESULTS}
+          onChange={(value) => setDetails((current) => ({ ...current, [detail]: value }))} />
       ))}
-      <div className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-2">
-        <label htmlFor={`${ids}-fault`} className="min-w-0 break-words text-sm">Fault{pin.fault ? `: ${pin.fault}` : ''}</label>
-        {select(`${ids}-fault`, fault, setFault, TAKE_REPAIR_FAULT_RESULTS)}
-      </div>
+      <ResultRow id={`${ids}-fault`} label={`Fault${pin.fault ? `: ${pin.fault}` : ''}`} value={fault} onChange={setFault} options={TAKE_REPAIR_FAULT_RESULTS} />
       {still && (
-        <div className="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-2">
-          <label htmlFor={`${ids}-full`} className="min-w-0 text-sm">Full image (outside the corrected region)</label>
-          {select(`${ids}-full`, fullImage, setFullImage, TAKE_REPAIR_FULL_IMAGE_RESULTS)}
-        </div>
+        <ResultRow id={`${ids}-full`} label="Full image (outside the corrected region)" value={fullImage} onChange={setFullImage} options={TAKE_REPAIR_FULL_IMAGE_RESULTS} />
       )}
       <label htmlFor={`${ids}-note`} className="block text-xs">Note</label>
       <input id={`${ids}-note`} className={FIELD} value={note} maxLength={500} onChange={(event) => setNote(event.currentTarget.value)} />
