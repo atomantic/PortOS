@@ -1,12 +1,10 @@
 import { ownWrite } from '../services/socketWriteOrigin.js';
 import useSingleFlight from '../hooks/useSingleFlight.js';
-import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
-import { Suspense, useEffect, useLayoutEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { flushSync } from 'react-dom';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
+import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Plus, Film, Wand2 } from '../components/icons';
 import toast from '../components/ui/Toast';
-import socket from '../services/socket';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -37,9 +35,9 @@ import { MUSIC_VIDEO_PAGE_ID, MUSIC_VIDEO_SCROLL_ID } from '../components/musicV
 import { distinctMusicVideoLabels, groupMusicVideoProjects, musicVideoVersionLabels } from '../lib/musicVideoProjectList.js';
 import ProjectIndex from '../components/musicVideo/ProjectIndex.jsx';
 import useMusicVideoJobSlots from '../components/musicVideo/hooks/useMusicVideoJobSlots.js';
+import useOpenMusicVideoProject from './useOpenMusicVideoProject.js';
 import useProjectSummarySync from '../components/musicVideo/useProjectSummarySync.js';
 import { resolveStageParam, compareMusicVideoProjectsNewestFirst } from '../lib/musicVideoStages.js';
-import { applyMusicVideoEdit } from '../../../server/lib/musicVideo/musicVideoEditResult.js';
 import { matchesMusicVideoLibraryFilter } from '../../../server/lib/musicVideo/musicVideoSummary.js';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
@@ -74,22 +72,6 @@ const loadUniverses = () => listUniverseNames({ silent: true });
 const MUSIC_VIDEO_STATUS_FILTERS = [['all', 'All'], ['completed', 'Completed'], ['in-progress', 'In Progress'], ['archived', 'Archive']];
 // Values match the server's summary `sort`; 'created' is its default order and is never written to the URL.
 const MUSIC_VIDEO_SORTS = [['updated', 'Last updated'], ['name', 'Name'], ['created', 'Created']];
-
-// Shot fields typed locally and not yet saved keep their text over an incoming scene list.
-// Returns the merged scenes and whether a kept field differs from the incoming one (a conflict).
-function preserveUnsavedScenes(prev, next, unsaved) {
-  let conflict = false;
-  const local = new Map((prev.scenes || []).map((s) => [s.sceneId, s]));
-  const scenes = (next.scenes || []).map((scene) => {
-    const mine = local.get(scene.sceneId);
-    const keys = unsaved.get(scene.sceneId);
-    if (!mine || !keys?.size) return scene;
-    const kept = { ...scene };
-    keys.forEach((k) => { if (kept[k] !== mine[k]) { conflict = true; kept[k] = mine[k]; } });
-    return kept;
-  });
-  return { scenes, conflict };
-}
 
 export default function MusicVideo() {
   // Deep-linkable project selection: the selected project lives in the URL
@@ -136,22 +118,6 @@ export default function MusicVideo() {
   // it mid-flight (a job finishing) can refetch instead of being folded into a
   // response that may predate it.
   const fetchingIdRef = useRef(null);
-  // The newest saved revision of the open project this tab has applied (a read or an edit reply).
-  // An edit reply is a diff against the record before it, and a read can be older than a reply that
-  // landed first, so neither is applied over a newer one (#16247).
-  const savedRevision = useRef({ id: null, updatedAt: null });
-  const isOlderThanApplied = useCallback((projectId, updatedAt) => savedRevision.current.id === projectId
-    && !!updatedAt && !!savedRevision.current.updatedAt && updatedAt < savedRevision.current.updatedAt, []);
-  const noteApplied = useCallback((projectId, updatedAt) => {
-    if (!updatedAt || isOlderThanApplied(projectId, updatedAt)) return;
-    savedRevision.current = { id: projectId, updatedAt };
-  }, [isOlderThanApplied]);
-  const appliedProjectId = selectedProject?.id;
-  const appliedUpdatedAt = selectedProject?.updatedAt;
-  // Functional patches derive their revision from the record they actually update.
-  useLayoutEffect(() => {
-    if (appliedProjectId) noteApplied(appliedProjectId, appliedUpdatedAt);
-  }, [appliedProjectId, appliedUpdatedAt, noteApplied]);
   // The music library the pickers read. A failed read is shown as such, with
   // Retry, never as an empty library; an import appends to it locally.
   const trackLibrary = useListResource(loadTracks);
@@ -218,6 +184,10 @@ export default function MusicVideo() {
   const projectsError = selectedId ? (fault?.notFound ? null : fault?.message) : stageOnlyParam ? summaries.error?.message
     : !indexSummaries.loaded ? (indexSummaries.error?.message || listError) : null;
 
+  const {
+    replaceProject, mergeFetchedProject, reloadOpenProject, applyEdit, resetApplied, unsavedSceneFields, takesRef,
+  } = useOpenMusicVideoProject({ selectedId, selectedProject, setSelectedProject, summaries });
+
   useEffect(() => {
     if (!selectedId) return undefined;
     let cancelled = false;
@@ -228,7 +198,7 @@ export default function MusicVideo() {
         if (cancelled) return;
         setSelectedFault(project ? null : { id: selectedId, notFound: true });
         if (project) {
-          savedRevision.current = { id: project.id, updatedAt: project.updatedAt ?? null };
+          resetApplied(project);
           setSelectedProject(project);
         }
       })
@@ -298,23 +268,6 @@ export default function MusicVideo() {
       <button type="button" onClick={() => setRenamingId(null)} className="rounded border border-port-border px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0">Cancel</button>
     </form>
   ) : null;
-  // A full record replaces its summary in the index list; the project card
-  // derives from whichever it holds, so no summary-only field can go stale.
-  // `renderSpend` is attached only when the server presents a read (#16506); a mutation or run
-  // event's record without it keeps the one already held until the next read or spend event.
-  const replaceProject = (next) => {
-    if (next.id === savedRevision.current.id) noteApplied(next.id, next.updatedAt);
-    // A late push older than the held copy never regresses it; equal revisions still apply (optimistic rollbacks).
-    const older = (held) => !!next.updatedAt && !!held.updatedAt && next.updatedAt < held.updatedAt;
-    const withSpend = (prev) => (next.renderSpend || !prev?.renderSpend ? next : { ...next, renderSpend: prev.renderSpend });
-    setSelectedProject((prev) => {
-      if (prev?.id !== next.id || older(prev)) return prev;
-      const merged = withSpend(prev);
-      if (!merged.scenes) return merged;
-      return { ...merged, scenes: preserveUnsavedScenes(prev, merged, unsavedSceneFields.current).scenes };
-    });
-    summaries.setItems((prev) => prev.map((p) => (p.id === next.id && !older(p) ? withSpend(p) : p)));
-  };
   // Open a project the page just received whole (created, forked, started).
   const openProject = (proj) => {
     summaries.setItems((prev) => [proj, ...prev.filter((p) => p.id !== proj.id)]);
@@ -427,85 +380,6 @@ export default function MusicVideo() {
       stopRenderSpend();
     };
   }, [selectedId, stageOnlyParam, statusFilter, serverQuery]);
-
-  // Shot fields typed locally and not yet saved: a refetch after a change made elsewhere keeps these.
-  const unsavedSceneFields = useRef(new Map());
-  // The open workspace's take actions: a change made elsewhere is read once this tab's queued take decisions land.
-  const takesRef = useRef(null);
-  // A freshly read record replaces the open project; shot fields typed and not yet saved keep their text.
-  // Returns true for a conflict, or null when a queued patch made the read stale.
-  const mergeFetchedProject = (fresh) => {
-    let conflict = false;
-    let stale = false;
-    flushSync(() => setSelectedProject((prev) => {
-      if (prev?.id !== fresh.id) return prev;
-      if (fresh.updatedAt && prev.updatedAt && fresh.updatedAt < prev.updatedAt) {
-        stale = true;
-        return prev;
-      }
-      const merged = preserveUnsavedScenes(prev, fresh, unsavedSceneFields.current);
-      if (merged.conflict) conflict = true;
-      return { ...fresh, scenes: merged.scenes };
-    }));
-    if (stale) return null;
-    noteApplied(fresh.id, fresh.updatedAt);
-    summaries.setItems((prev) => prev.map((p) => (p.id === fresh.id ? fresh : p)));
-    return conflict;
-  };
-  // The one full reload of the open project after first load: a change made elsewhere, a reconnect,
-  // a refused edit, or an edit reply that cannot be applied. It reads once this tab's queued take
-  // decisions land, and reads again when an edit reply newer than the read landed meanwhile (that
-  // reply's diff assumed every change before it, which the stale read does not carry past it).
-  const reloadOpenProject = (projectId, { onMerged = null } = {}) => {
-    const read = () => getMusicVideoProject(projectId, { silent: true });
-    const attempt = (left) => (takesRef.current ? takesRef.current.afterTakeWrites(read) : read()).then((fresh) => {
-      if (!fresh || fresh.id !== projectId) return;
-      const conflict = isOlderThanApplied(projectId, fresh.updatedAt) ? null : mergeFetchedProject(fresh);
-      if (conflict === null) return left > 0 ? attempt(left - 1) : undefined;
-      onMerged?.(conflict);
-    });
-    return attempt(2).catch(() => {});
-  };
-  // A board edit's reply (lib/musicVideoEditResult.js) patched into the open project; fields typed and
-  // not yet saved keep their text. One that cannot be applied safely reloads instead.
-  const applyEdit = (projectId, edit) => {
-    if (!edit || isOlderThanApplied(projectId, edit.updatedAt)) { void reloadOpenProject(projectId); return; }
-    noteApplied(projectId, edit.updatedAt);
-    let refused = false;
-    // Applied at once, so a reply the open record refuses (one older than a change that landed since,
-    // say a rename) is known here and reloads.
-    flushSync(() => setSelectedProject((prev) => {
-      if (prev?.id !== projectId) return prev;
-      const next = applyMusicVideoEdit(prev, edit, { keep: unsavedSceneFields.current });
-      if (!next) refused = true;
-      return next || prev;
-    }));
-    if (refused) { void reloadOpenProject(projectId); return; }
-    if (edit.updatedAt) summaries.setItems((prev) => prev.map((p) => (p.id === projectId ? { ...p, updatedAt: edit.updatedAt } : p)));
-  };
-  // An edit made elsewhere (an agent, another tab) reaches the open project here; fields typed
-  // locally and not yet saved keep their text, with a notice that the shot changed. A reconnect
-  // reloads too: events sent while the socket was down are not replayed.
-  useEffect(() => {
-    if (!selectedId) return undefined;
-    let active = true;
-    const reload = () => reloadOpenProject(selectedId, { onMerged: (conflict) => {
-      if (active && conflict) toast.info('A shot changed elsewhere. Your unsaved text is kept; saving it replaces the other edit.');
-    } });
-    const onChanged = (data) => {
-      if (data?.id !== selectedId) return;
-      // This tab's own edit: its reply already updated the board.
-      if (data.origin && data.origin === socket.id) return;
-      void reload();
-    };
-    const stopProjectChanged = subscribeSocketEvent('music-video:project:changed', onChanged);
-    const stopReconcile = subscribeSocketReconcile(reload);
-    return () => {
-      active = false;
-      stopProjectChanged();
-      stopReconcile();
-    };
-  }, [selectedId]);
 
   // The index and the header picker share `summaries`. The open-project listener
   // above ignores every other id, and the first page is newest-created-first, so

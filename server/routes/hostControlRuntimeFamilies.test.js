@@ -68,6 +68,10 @@ vi.mock('../services/splashRuntimeStatus.js', () => ({
   getSplashRuntimeStatus: vi.fn(),
 }));
 vi.mock('../services/splashServerManager.js', () => ({
+  getSplashCompanionStatus: vi.fn(),
+  prepareSplashCompanion: vi.fn(),
+  startSplashCompanion: vi.fn(),
+  stopSplashCompanion: vi.fn(),
   installSplashRuntime: vi.fn(),
   saveSplashContextWindow: vi.fn(),
   startSplashServer: vi.fn(),

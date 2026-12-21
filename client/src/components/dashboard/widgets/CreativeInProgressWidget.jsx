@@ -3,9 +3,9 @@
 // Each source loads and fails on its own so one outage never blanks the others; threads are one more read,
 // refreshed on `brain:threads:changed`.
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { AlertTriangle, Check, Clapperboard, Loader2, Palette } from '../../icons';
+import { AlertTriangle, Check, Clapperboard, Loader2, Palette, Pin } from '../../icons';
 import MediaImage from '../../MediaImage';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { listMusicVideoProjectSummaries } from '../../../services/apiMusicVideoProjects.js';
@@ -14,14 +14,16 @@ import { listCreativeDirectorProjects } from '../../../services/apiCreativeDirec
 import { listRecentPipelineIssues } from '../../../services/apiPipelineSeries.js';
 import { listCodeAnimationProjects } from '../../../services/apiCodeAnimation.js';
 import { listStorySessionsPage } from '../../../services/apiStoryBuilder.js';
-import { listThreads } from '../../../services/apiBrainThreads.js';
+import { listStoryboards } from '../../../services/apiStoryboards.js';
 import AddToThreadButton from '../../threads/AddToThreadButton';
+import ThreadNextStepLine from '../../threads/ThreadNextStepLine';
+import useOpenThreadIndex from '../../../hooks/useOpenThreadIndex';
 import { imageSrcForJob, videoPosterForJob } from '../../../lib/creativeDirectorPreview.js';
 import {
-  CREATIVE_SOURCE_LISTS, CREATIVE_SUITES, CREATIVE_THREAD_KINDS, buildCreativeRows, creativeFilmGlance, creativeNextStepText,
-  creativeProjectPath, creativeProjectStatusLabel, indexThreadsByRecord,
+  CREATIVE_SOURCE_LISTS, CREATIVE_SUITES, CREATIVE_THREAD_KINDS, buildCreativeRows, creativeFilmGlance,
+  creativeProjectPath, creativeProjectStatusLabel,
 } from '../../../lib/creativeProjectPhase.js';
-import { formatDateShort, timeAgo } from '../../../lib/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { safeReadStorage, safeWriteStorage } from '../../../lib/safeStorage';
 
 // Per-browser marker, like While You Were Away: "Mark seen" advances it, and
@@ -39,7 +41,7 @@ const ISSUE_EVENTS = ['pipeline-series:changed'];
 const CODE_ANIMATION_EVENTS = ['code-animation:changed'];
 // Story Builder announces no change events; it reads on mount and on reconnect or tab show.
 const STORY_EVENTS = [];
-const THREAD_EVENTS = ['brain:threads:changed'];
+const STORYBOARD_EVENTS = ['storyboard:changed'];
 
 const readLastSeen = () => {
   const raw = safeReadStorage(LAST_SEEN_KEY);
@@ -61,7 +63,7 @@ const fetchCreativeDirector = async () => asPage(await listCreativeDirectorProje
 const fetchPipelineIssues = async () => asPage(await listRecentPipelineIssues({ limit: SOURCE_LIMIT, status: 'draft,running,needs-review' }, { silent: true }));
 const fetchCodeAnimation = async () => asPage(await listCodeAnimationProjects({ limit: SOURCE_LIMIT, kind: 'film', sort: 'updated' }));
 const fetchStories = async () => asPage(await listStorySessionsPage({ limit: SOURCE_LIMIT, status: 'in-progress' }, { silent: true }));
-const fetchThreads = () => listThreads({ status: 'open,waiting' }, { silent: true });
+const fetchStoryboards = async () => asPage(await listStoryboards({ silent: true }, { limit: SOURCE_LIMIT, offset: 0 }));
 
 function rowIdentity(suite, project) {
   if (suite === 'code-animation' || suite === 'story-builder') return { name: project.title, poster: null };
@@ -83,20 +85,8 @@ function rowIdentity(suite, project) {
 // loaded and none names this record, the control that starts one. While threads are unread or failed the row
 // shows neither, so "no thread" is never claimed without having read them.
 function NextStep({ row, name, threadsReady, onAttached }) {
-  const { suite, project, thread, overdue } = row;
-  if (thread) {
-    return (
-      <Link to={`/brain/threads?thread=${encodeURIComponent(thread.id)}`} className="block min-w-0 text-xs text-gray-400 hover:text-gray-200" title={thread.title}>
-        <span className="text-gray-500">Next: </span>
-        <span className="text-gray-300">{creativeNextStepText(thread)}</span>
-        {thread.dueAt && (
-          <span className={`ml-1.5 ${overdue ? 'text-port-error' : 'text-gray-500'}`}>
-            {overdue ? 'overdue ' : 'due '}{formatDateShort(thread.dueAt)}
-          </span>
-        )}
-      </Link>
-    );
-  }
+  const { suite, project, thread } = row;
+  if (thread) return <ThreadNextStepLine thread={thread} />;
   if (!threadsReady) return null;
   return (
     <AddToThreadButton
@@ -127,6 +117,7 @@ function Row({ row, lastSeen, threadsReady, onThreadAttached }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
             {changed && <span role="img" aria-label="Changed since you last marked seen" className="w-2 h-2 rounded-full bg-port-accent shrink-0" />}
+            {row.thread?.pinned === true && <span role="img" aria-label="Pinned" title="Pinned thread" className="text-port-accent shrink-0"><Pin size={12} aria-hidden="true" /></span>}
             <span className="text-sm text-gray-200 truncate">{name || 'Untitled'}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
@@ -148,6 +139,7 @@ function Row({ row, lastSeen, threadsReady, onThreadAttached }) {
 
 export default function CreativeInProgressWidget() {
   const [lastSeen, setLastSeen] = useState(readLastSeen);
+  const [showAll, setShowAll] = useState(false);
   const sources = [
     { suite: 'music-video', ...useSocketResource(fetchMusicVideo, { events: MV_EVENTS }) },
     { suite: 'film', ...useSocketResource(fetchFilm, { events: FILM_EVENTS, coalesceMs: 2000 }) },
@@ -155,19 +147,17 @@ export default function CreativeInProgressWidget() {
     { suite: 'pipeline-issue', ...useSocketResource(fetchPipelineIssues, { events: ISSUE_EVENTS, coalesceMs: 2000 }) },
     { suite: 'code-animation', ...useSocketResource(fetchCodeAnimation, { namespace: 'code-animation', events: CODE_ANIMATION_EVENTS, coalesceMs: 2000 }) },
     { suite: 'story-builder', ...useSocketResource(fetchStories, { events: STORY_EVENTS }) },
+    { suite: 'storyboard', ...useSocketResource(fetchStoryboards, { events: STORYBOARD_EVENTS }) },
   ];
-  const threads = useSocketResource(fetchThreads, { events: THREAD_EVENTS });
-  const threadIndex = useMemo(
-    () => (Array.isArray(threads.data?.threads) ? indexThreadsByRecord(threads.data.threads) : null),
-    [threads.data],
-  );
+  const { threads, index: threadIndex } = useOpenThreadIndex();
 
   const failed = sources.filter((s) => !s.data && s.error);
   const pending = sources.some((s) => !s.data && !s.error);
   const rows = buildCreativeRows(Object.fromEntries(sources.filter((s) => s.data).map((s) => [s.suite, s.data.items])), threadIndex);
   // Rows the suites hold beyond the page each one returned.
   const unfetched = sources.reduce((sum, s) => sum + (s.data ? Math.max(0, s.data.total - s.data.items.length) : 0), 0);
-  const shown = rows.slice(0, MAX_ROWS);
+  const shown = showAll ? rows : rows.slice(0, MAX_ROWS);
+  const hiddenCount = rows.length + unfetched - shown.length;
   const hasDot = lastSeen != null && shown.some(({ project }) => Date.parse(project.updatedAt) > lastSeen);
   const threadsFailed = !threads.data && Boolean(threads.error);
 
@@ -223,7 +213,11 @@ export default function CreativeInProgressWidget() {
           ))}
         </ul>
       )}
-      {rows.length + unfetched > shown.length && <p className="mt-2 text-xs text-gray-500">+{rows.length + unfetched - shown.length} more in the suites</p>}
+      {(rows.length > MAX_ROWS || unfetched > 0) && (
+        <button type="button" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)} className="mt-2 text-xs text-port-accent hover:underline">
+          {showAll ? 'Show fewer' : `Show all${hiddenCount > 0 ? ` (+${hiddenCount} more)` : ''}`}
+        </button>
+      )}
 
       {shown.length === 0 && pending && (
         <div className="flex items-center justify-center min-h-[80px]"><Loader2 className="w-5 h-5 text-gray-500 animate-spin" /></div>

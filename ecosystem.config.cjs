@@ -152,7 +152,8 @@ const PORTS = {
   JEV: 5566,           // Loopback openjev entailment scorer. On-demand sidecar started by services/jev.js on first score, reaped when idle.
   LLAMA_SERVER: 5568,  // Loopback llama.cpp speculative-decoding server
   VOICE_REALTIME: 5569, // Loopback realtime speech-to-speech Voice sidecar (on demand)
-  SPLASH: 8001,       // Managed loopback Splash / Inkling 2 Mini API
+  SPLASH: 8001,       // Managed loopback Splash API
+  SPLASH_COMPANION: 8004, // Optional loopback Splash Glimmer process
   OMLX: 8003,         // Managed loopback oMLX API
   MKSERVE: 8002,      // Managed loopback mkserve / Inkling 2 Mini API
   FLEET_LLM: 18022, // Authenticated shared inference queue for dedicated hosts

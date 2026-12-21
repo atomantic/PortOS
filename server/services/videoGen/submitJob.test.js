@@ -848,6 +848,20 @@ describe('shot intent at the video submission boundary', () => {
     expect(params.prompt).not.toMatch(/Sleep|Kodak|grain|Word \d|Musical onsets/);
   });
 
+  // #24989: a Remix / Continue from Video Gen is a free-form candidate, sent as typed and not judged against the shot's planned clip.
+  it('sends a candidate take byte-for-byte and accepts a clip shorter than the shot contract', async () => {
+    mocks.getMusicVideoProject.mockResolvedValue({ ...project(), concept: { style: 'grainy 35mm Kodak look' } });
+    const prompt = 'She shakes her head on "Sleep", grainy 35mm Kodak look';
+    mocks.prepareVideoGenParams.mockResolvedValue({ backend: 'fal', cleanupStaged: vi.fn(), sourceImagePath: '/example/frame.png' });
+    const musicVideo = { projectId: 'p', sceneId: 's', promptAsTyped: true };
+    await expect(submitVideoGenJob({ prompt, backend: 'fal', falDuration: 1, musicVideo }, {})).rejects.toMatchObject({ code: 'MUSIC_VIDEO_ACTION_CONTRACT_INVALID' });
+    mocks.enqueueJob.mockClear();
+    await submitVideoGenJob({ prompt, backend: 'fal', falDuration: 1, musicVideo: { ...musicVideo, candidate: true } }, {});
+    const { params } = mocks.enqueueJob.mock.calls[0][0];
+    expect(params.prompt).toBe(prompt);
+    expect(params.musicVideo).toMatchObject({ projectId: 'p', sceneId: 's', candidate: true });
+  });
+
   // Adam: the shot card's Render sends what the card shows, nothing the director cannot see.
   it('sends a shot card Render prompt exactly as typed', async () => {
     mocks.getMusicVideoProject.mockResolvedValue({ ...project(), concept: { style: 'grainy 35mm Kodak look' } });
