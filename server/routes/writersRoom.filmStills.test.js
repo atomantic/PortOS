@@ -117,7 +117,7 @@ describe('Film stills batch', () => {
     expect(state.room).toHaveBeenCalledWith(3);
     const params = state.enqueue.mock.calls.map(([job]) => job.params);
     expect(params.map((item) => item.filmShot)).toEqual(['A2', 'A4', 'B1'].map((shotId) => ({
-      workId, draftId: snapshot.draftVersionId, shotId, onlyWithoutTake: true,
+      workId, draftId: snapshot.draftVersionId, shotId, onlyWithoutTake: true, expected: { promptHash: expect.stringMatching(/^[0-9a-f]{64}$/) },
     })));
     expect(params[0]).toMatchObject({ mode: 'codex', prompt: keeper.prompt });
   });
@@ -246,8 +246,8 @@ describe('Film stills batch', () => {
     const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send({ ...snapshot, shotIds: ['A1', 'A4'] });
     expect(res.status).toBe(202);
     expect(state.enqueue.mock.calls.map(([job]) => job.params.filmShot)).toEqual([
-      { workId, draftId: snapshot.draftVersionId, shotId: 'A1' },
-      { workId, draftId: snapshot.draftVersionId, shotId: 'A4', onlyWithoutTake: true },
+      { workId, draftId: snapshot.draftVersionId, shotId: 'A1', expected: { promptHash: expect.any(String) } },
+      { workId, draftId: snapshot.draftVersionId, shotId: 'A4', onlyWithoutTake: true, expected: { promptHash: expect.any(String) } },
     ]);
     const missing = await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send({ ...snapshot, shotIds: ['Z9'] });
     expect(missing.status).toBe(409);
@@ -354,5 +354,42 @@ describe('Film stills batch', () => {
     state.enqueue.mockRejectedValueOnce(new Error('provider cap')).mockImplementation(async () => ({ jobId: 'retried-job', position: 1 }));
     const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/retry-failed`);
     expect(res.body).toMatchObject({ retried: 1, skipped: 2, failed: 1, reason: 'provider cap' });
+  });
+  describe('Retry failed after the shot changed (#24979)', () => {
+    async function failedStill(workId, snapshot, shotId) {
+      await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send({ ...snapshot, shotIds: [shotId] });
+      const { filmShot } = state.enqueue.mock.calls.at(-1)[0].params;
+      expect(filmShot.expected.promptHash).toMatch(/^[0-9a-f]{64}$/);
+      state.enqueue.mockClear();
+      return stillJob(`fail-${shotId}`, 'failed', workId, snapshot, shotId, { params: { filmShot } });
+    }
+
+    it('retries a failed still whose prompt is unchanged, and a legacy job that recorded no expectation', async () => {
+      const { workId, snapshot } = await screenplay();
+      state.jobs = [await failedStill(workId, snapshot, 'A2'), stillJob('legacy-A4', 'failed', workId, snapshot, 'A4')];
+      const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/retry-failed`);
+      expect(res.body).toMatchObject({ retried: 2, skipped: 0, failed: 0, changed: [] });
+    });
+
+    it('skips a failed still whose prompt was edited since, names the shot and queues nothing for it', async () => {
+      const { workId, snapshot } = await screenplay();
+      state.jobs = [await failedStill(workId, snapshot, 'A2')];
+      const edit = await request(app).put(`/api/writers-room/works/${workId}/versions/${snapshot.draftVersionId}/finishing`)
+        .send({ baseRevision: null, shots: { A2: { prompt: 'A keeper rings the bell in a gale' } } });
+      expect(edit.status, JSON.stringify(edit.body)).toBe(200);
+      const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/retry-failed`);
+      expect(res.body).toMatchObject({ retried: 0, skipped: 1, failed: 0, changed: ['A2'] });
+      expect(state.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('never retries a failure from a draft outside the active lineage', async () => {
+      const { workId, snapshot } = await screenplay();
+      const other = stillJob('fail-A2', 'failed', workId, snapshot, 'A2');
+      other.params.filmShot.draftId = 'draft-of-a-sibling-version';
+      state.jobs = [other];
+      const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/retry-failed`);
+      expect(res.body).toMatchObject({ retried: 0, skipped: 1, changed: [] });
+      expect(state.enqueue).not.toHaveBeenCalled();
+    });
   });
 });
