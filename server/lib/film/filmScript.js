@@ -8,6 +8,11 @@ const sound = /^\[\[SOUND\s+(.+?)\]\]$/i;
 // Script text may come from an import. A take can only name a gallery file.
 const take = /^\[\[TAKE\s+([\w-][\w.-]*\.(png|webp|jpe?g|mp4|mov|m4v|webm))(?:\s*\|\s*(.+?))?\]\]$/i;
 export const FILM_TAKE_REVIEWS = ['approved', 'rejected'];
+// A director's note: any `[[...]]` span that is not a reserved SHOT, SOUND, TAKE or CHAPTER marker.
+// It stays in the script text but never reaches an action line, prompt, voice line or runtime estimate.
+const NOTE_SPAN = /\[\[(?!(?:SHOT|SOUND|TAKE|CHAPTER)\b)[^[\]\r\n]*\]\]/gi;
+const FILM_NOTE_MAX = 500;
+const noteText = span => span.slice(2, -2).trim().replace(/^NOTE\b\s*/i, '');
 const speaker = /^\p{Lu}[\p{Lu}\p{M} .’'\d-]*(?:\([^)]+\))?$/u;
 const voiceOver = /\(V\.?\s*O\.?\)/i;
 
@@ -31,7 +36,8 @@ function readBlocks(lines) {
 // A script without shot notes gets one provisional shot per scene. Never infer
 // hard cuts from blank lines between action, dialogue and parentheticals.
 export function filmScript(body) {
-  const scenes = [], sections = [], chapters = [], issues = [];
+  const scenes = [], sections = [], chapters = [], issues = [], filmNotes = [];
+  let pendingNotes = [];
   const chapterIds = new Set();
   const ids = new Set();
   let label = 'Opening', section = null, startSec = 0;
@@ -40,7 +46,11 @@ export function filmScript(body) {
   function flush(end) {
     const blocks = readBlocks(lines);
     lines = [];
-    if (!note && !sounds.length && !blocks.action && !blocks.dialogue.length && !blocks.narration.length) return;
+    if (!note && !sounds.length && !blocks.action && !blocks.dialogue.length && !blocks.narration.length) {
+      // Notes with no shot yet belong to the film; later ones wait for the next shot.
+      if (!scenes.length) { filmNotes.push(...pendingNotes); pendingNotes = []; }
+      return;
+    }
     const number = scenes.length + 1;
     const sceneId = note?.[1] ?? `auto-${number}`;
     const duration = note ? Number(note[2]) : 8;
@@ -64,7 +74,8 @@ export function filmScript(body) {
     chapter.endSec = endSec;
     scenes.push({ sceneId, number, heading: label, section: section.number, chapterId: chapter.id, startSec, endSec, sourceStart, sourceEnd,
       markerStart: note ? markerStart : sourceStart, markerText: note?.[0] ?? '', seconds: note?.[2] ?? '8',
-      direction: note?.[3] || '', estimated: !note, ...blocks, sound: sounds.join('\n'), takes });
+      direction: note?.[3] || '', estimated: !note, ...blocks, sound: sounds.join('\n'), takes, notes: pendingNotes });
+    pendingNotes = [];
     startSec = endSec;
     sounds = [];
     takes = [];
@@ -127,9 +138,18 @@ export function filmScript(body) {
       issues.push(`Check the note on line ${index + 1}.`);
     } else if (titlePage || (!line && lineStart === sourceStart)) {
       sourceStart = offset;
-    } else lines.push(line);
+    } else {
+      const spans = [...raw.matchAll(NOTE_SPAN)];
+      for (const span of spans) {
+        const text = noteText(span[0]);
+        if (text) pendingNotes.push({ text, start: lineStart + span.index, end: lineStart + span.index + span[0].length });
+      }
+      const text = spans.length ? raw.replace(NOTE_SPAN, '').replace(/[ \t]{2,}/g, ' ').replace(/ ([.,;:!?])/g, '$1').trim() : line;
+      if (text || !spans.length) lines.push(text);
+    }
   }
   flush(body.length);
+  filmNotes.push(...pendingNotes);
   if (chapter) chapter.sourceEnd = body.length;
   const tracks = [['Narration', 'narration'], ['Dialogue', 'dialogue'], ['Sound', 'sound']].map(([label, key]) => ({
     label,
@@ -138,7 +158,7 @@ export function filmScript(body) {
       text: key === 'sound' ? shot.sound : shot[key].map(line => line.text).join(' '),
     })),
   })).filter(track => track.cues.length);
-  return { scenes, sections, chapters, tracks, duration: startSec, issues };
+  return { scenes, sections, chapters, tracks, duration: startSec, issues, notes: filmNotes };
 }
 
 export const isProvisionalFilmShotId = (id) => /^auto-\d+$/i.test(id);
@@ -424,4 +444,40 @@ export function reorderFilmShot(body, fromIndex, toIndex) {
   texts.splice(toIndex - first, 0, ...texts.splice(fromIndex - first, 1));
   const gaps = spans.slice(1).map(({ start }, index) => body.slice(spans[index].end, start));
   return body.slice(0, spans[0].start) + texts.map((text, index) => text + (gaps[index] ?? '')).join('') + body.slice(spans.at(-1).end);
+}
+
+/**
+ * Add `[[NOTE text]]` directly under explicit shot `shotId`'s SHOT note (or at the start of a provisional shot).
+ * Returns `body` unchanged when the shot is not exactly one shot or the text is empty.
+ */
+export function insertFilmNote(body, shotId, text) {
+  const shots = filmScript(body).scenes.filter(shot => shot.sceneId === shotId);
+  const clean = String(text ?? '').replace(/[[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, FILM_NOTE_MAX);
+  if (shots.length !== 1 || !clean) return body;
+  const [shot] = shots;
+  const note = `[[NOTE ${clean}]]`;
+  if (shot.estimated) return body.slice(0, shot.sourceStart) + note + '\n' + body.slice(shot.sourceStart);
+  const at = shot.markerStart + shot.markerText.length;
+  const lineStart = body.lastIndexOf('\n', at - 1) + 1;
+  const indent = body.slice(lineStart, at).match(/^[ \t]*/)[0];
+  const lineEnd = body.indexOf('\n', at);
+  const eol = lineEnd > 0 && body[lineEnd - 1] === '\r' ? '\r\n' : '\n';
+  return body.slice(0, at) + eol + indent + note + body.slice(at);
+}
+
+/**
+ * Remove one note (`{ start, end }` from a parsed shot) and its line when nothing else remains on it.
+ * Null when the span no longer matches `body`, so a stale plan never edits another line.
+ */
+export function removeFilmNote(body, note) {
+  const span = body.slice(note.start, note.end);
+  if (!new RegExp(`^${NOTE_SPAN.source}$`, 'i').test(span) || noteText(span) !== note.text) return null;
+  const lineStart = body.lastIndexOf('\n', note.start - 1) + 1;
+  const newline = body.indexOf('\n', note.end);
+  const lineEnd = newline === -1 ? body.length : newline;
+  const rest = body.slice(lineStart, note.start) + body.slice(note.end, lineEnd);
+  if (!rest.trim()) return body.slice(0, lineStart) + (newline === -1 ? '' : body.slice(newline + 1));
+  // Inline note: close the gap it leaves between words.
+  const after = /^[ \t]/.test(body[note.end] ?? '') && /[ \t]$/.test(body.slice(lineStart, note.start)) ? body.slice(note.end).replace(/^[ \t]+/, '') : body.slice(note.end);
+  return body.slice(0, note.start) + after;
 }

@@ -6,13 +6,13 @@ import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 
 const scene = (sceneId, startSec) => ({
   sceneId, startSec, endSec: startSec + 4, estimated: false, direction: '', heading: sceneId,
-  action: '', narration: [], dialogue: [], takes: [{ src: `/data/images/${sceneId}.png` }],
+  action: '', narration: [], dialogue: [], notes: [], takes: [{ src: `/data/images/${sceneId}.png` }],
 });
 
 vi.mock('../../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
 
 function renderRail(posters, extra = {}) {
-  const scenes = [scene('door', 0), scene('table', 4)];
+  const scenes = extra.scenes ?? [scene('door', 0), scene('table', 4)];
   const props = {
     plan: { sections: [], duration: 8, issues: [] }, scenes, shot: scenes[0], position: { t: 0 },
     select: vi.fn(), lines: [], recording: null, setRecording: vi.fn(), preview: null, read: false,
@@ -85,4 +85,16 @@ it('leaves arrows to the open review or script editor when its keys are disabled
   renderRail(new Map(), { select, keys: false });
   fireEvent.keyDown(window, { key: 'ArrowRight' });
   expect(select).not.toHaveBeenCalled();
+});
+
+describe('FilmShotsPanel notes (#24996)', () => {
+  it('counts notes on the row and filters to shots with notes', () => {
+    const noted = { ...scene('door', 0), notes: [{ text: 'redo the hands', start: 0, end: 10 }, { text: 'softer', start: 12, end: 20 }] };
+    renderRail(new Map(), { scenes: [noted, scene('table', 4)] });
+    expect(screen.getByText('2 notes')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Filter shots'), { target: { value: 'notes' } });
+    expect(screen.getByRole('option', { name: 'With notes (1)' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByRole('list', { name: 'Shot list' })).toHaveTextContent('door');
+  });
 });

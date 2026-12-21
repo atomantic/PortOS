@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { filmScript } from './filmScript.js';
 import { composeShotPrompt, scriptShotPrompt, shotSpeakers } from './filmShotPrompt.js';
 
 const shot = {
@@ -52,5 +53,14 @@ describe('film shot prompt', () => {
     expect(prompt).not.toContain('Film noir');
     expect(referenceFiles).toEqual([]);
     expect(chips.find((chip) => chip.id === 'char:c1').dropped).toBe(true);
+  });
+});
+
+describe('director notes stay out of the prompt (#24996)', () => {
+  it('composes a prompt without a [[note]] line or inline note', () => {
+    const [parsed] = filmScript('INT. KITCHEN - NIGHT\n[[SHOT a 4s | Wide]]\nAria stirs a pot [[redo the hands]].\n[[redo, the hands look wrong]]').scenes;
+    const { prompt } = composeShotPrompt({ ...base, shot: parsed, text: scriptShotPrompt(parsed) });
+    expect(prompt).toContain('Aria stirs a pot.');
+    expect(prompt).not.toMatch(/redo|hands/);
   });
 });
