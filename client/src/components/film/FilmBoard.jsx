@@ -679,14 +679,22 @@ export default function FilmWorkspace({
           key={`${track.role}:${track.filename}`}
           data-soundtrack={track.role}
           ref={(element) => {
-            if (!element) return;
+            // React detaches before it reattaches in one commit, so a replacement
+            // element re-registers right after this delete.
+            if (!element) {
+              playback.trackMedia.current.delete(track.role);
+              return;
+            }
             element.volume = track.gain;
             element.muted = track.muted;
             playback.trackMedia.current.set(track.role, element);
           }}
           src={trackAudioUrl(track.filename)}
           preload="auto"
-          onLoadedMetadata={(e) => playback.syncTrack(e.currentTarget, track)}
+          onLoadedMetadata={(e) => {
+            playback.clearTrackError(track.filename);
+            playback.syncTrack(e.currentTarget, track);
+          }}
           onError={() => playback.failTrack(track.filename)}
         >
           <track kind="captions" />
