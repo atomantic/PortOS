@@ -48,7 +48,7 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
   }
   const uploads = Object.fromEntries(previewUploads.map((field) => [field, {}]));
   const settings = await getSettings();
-  const continuity = body.continuityShot || body.musicVideo?.sceneId
+  const continuity = body.continuityShot || body.musicVideo?.sceneId || body.filmShot?.shotId
     ? await (await import('../continuityAudit/videoInputs.js')).prepareContinuityVideo(body, uploads, { preview: true, settings })
     : { body, chips: [] };
   body = continuity.body;

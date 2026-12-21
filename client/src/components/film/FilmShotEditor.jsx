@@ -10,6 +10,7 @@ import { filmDefaultTake } from '../../lib/filmScript.js';
 import MediaComparePane from '../media/MediaComparePane.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
+import ShotContinuityLedger from '../continuity/ShotContinuityLedger.jsx';
 
 function Picture({ take, thumbnail = false }) {
   const url = useFileObjectUrl(take.file);
@@ -93,8 +94,15 @@ function ComparisonPane({ side, take, other, choices, onPick, frameAspect, short
   );
 }
 
+// `continuity` is `{ workId, draftId, stable }` for a film whose active draft is saved; null hides the ledger.
+function continuityBlock({ stable }, dirty) {
+  if (!stable) return 'Give this shot its own [[SHOT <id> …]] note to bind continuity to it.';
+  return dirty ? 'Save the draft to bind continuity: bindings follow the saved script.' : '';
+}
+
 export default function FilmShotEditor({
   shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
+  continuity = null,
 }) {
   const [group, setGroup] = useState('all');
   const [candidate, setCandidate] = useState(null);
@@ -127,6 +135,8 @@ export default function FilmShotEditor({
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border px-3 py-2">
         <h2 className="min-w-0 truncate text-sm font-semibold">Shot editor · {shot.sceneId}</h2>
         <ShotStepper scenes={scenes} time={shot.startSec} onSeek={skip} disabled={busy} keys />
+        {continuity && <ShotContinuityLedger kind="film" projectId={continuity.workId} draftId={continuity.draftId} shotId={shot.sceneId}
+          bindable={!continuityBlock(continuity, dirty)} unbindableReason={continuityBlock(continuity, dirty)} />}
         <button type="button" className="port-btn port-btn-secondary" aria-pressed={comparing}
           disabled={choices.length < 2} onClick={toggleCompare}>Compare</button>
         <button type="button" className="port-btn port-btn-secondary" onClick={onClose}>Close</button>

@@ -176,8 +176,12 @@ function splitReferences(shot, target) {
   return { sent, skipped };
 }
 
-/** The request one still is rendered from: the film's frame size, the panel's prompt and the cast's reference sheets. */
-function stillBody(plan, shot, target) {
+/**
+ * The request one still is rendered from: the film's frame size, the panel's prompt and the cast's reference sheets.
+ * Its `filmShot` identity lets Image Gen add the shot's continuity facts (labelled chips and any reference stills
+ * that still fit), the same way for the preview and the queued render.
+ */
+function stillBody(workId, plan, shot, target) {
   const { mode, local, cloud } = target;
   const { sent } = splitReferences(shot, target);
   // A reference chip carries the sheet it attaches, so the preview shows it beside the text additions.
@@ -191,6 +195,7 @@ function stillBody(plan, shot, target) {
     prompt: shot.prompt, promptAdditions: [...shot.promptAdditions, ...sheets],
     ...(sent.length ? { referenceImageFiles: sent.map(reference => reference.filename) } : {}),
     ...(plan.negativePrompt ? { negativePrompt: plan.negativePrompt } : {}),
+    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId },
   };
 }
 
@@ -199,7 +204,7 @@ export async function previewFilmStills(workId, input) {
   const { plan, target } = await loadStillsInput(workId, input);
   const { previewImagePrompt } = await import('../imageGen/promptPreview.js');
   const shots = await mapWithConcurrency(plan.shots, 4, async shot => ({
-    ...shot, skippedReferences: splitReferences(shot, target).skipped, ...(await previewImagePrompt(stillBody(plan, shot, target))),
+    ...shot, skippedReferences: splitReferences(shot, target).skipped, ...(await previewImagePrompt(stillBody(workId, plan, shot, target))),
   }));
   const usd = perImageUsd(target);
   return {
@@ -222,7 +227,7 @@ export async function queueFilmStills(workId, input) {
   for (const shot of plan.shots) {
     const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { promptHash: stillPromptHash(shot) }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
     try {
-      const job = await enqueueTaggedImage(stillBody(plan, shot, target), { settings, local: target.local, cloud: target.cloud, tags: { filmShot } });
+      const job = await enqueueTaggedImage(stillBody(workId, plan, shot, target), { settings, local: target.local, cloud: target.cloud, tags: { filmShot } });
       jobs.push({ jobId: job.jobId, shotId: shot.shotId });
     } catch (err) {
       if (!jobs.length) throw err;

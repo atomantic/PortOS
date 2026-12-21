@@ -831,7 +831,8 @@ export default function FilmWorkspace({
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
-          onSave={onSave} dirty={dirty} busy={saving || disabled} />
+          onSave={onSave} dirty={dirty} busy={saving || disabled}
+          continuity={workId && activeDraftId ? { workId, draftId: activeDraftId, stable: stableIds.has(shot.sceneId) } : null} />
       )}
       {audioUrl && (
         <audio

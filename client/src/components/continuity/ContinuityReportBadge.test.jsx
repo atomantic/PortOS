@@ -26,3 +26,11 @@ it('opens the matching clip report and moves the flagged frame with its invarian
   expect(await screen.findByText('/media/annotate/image%3Aannotate.png No sparks — Sparks are visible')).toBeInTheDocument();
   expect(annotateContinuityFrame).toHaveBeenCalledWith('audit-id', 'frame.jpg', { silent: true });
 });
+
+it('says when the shot facts changed after the audit', async () => {
+  getContinuityReport.mockResolvedValue({ report: { status: 'pass', assetId: 'clip-2', jobId: 'audit-2', frames: [] }, factsChanged: true });
+  render(<MemoryRouter><ContinuityReportBadge assetId="clip-2" /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Continuity report' }));
+  fireEvent.click(await screen.findByText('Continuity pass'));
+  expect(screen.getByText(/continuity facts changed after this audit/)).toBeInTheDocument();
+});

@@ -114,8 +114,9 @@ describe.skipIf(!runDb)('continuity ledger with PostgreSQL', () => {
     };
     await saveContinuityReport(shot, report);
     await saveContinuityReport(shot, { ...report, status: 'pass' });
-    expect((await request(app).get(`/api/continuity/assets/${assetId}`)).body).toEqual({ report });
-    expect((await request(app).get(`/api/continuity/assets/${randomUUID()}`)).body).toEqual({ report: null });
+    // A report saved without its facts' identity cannot say whether they changed since.
+    expect((await request(app).get(`/api/continuity/assets/${assetId}`)).body).toEqual({ report, factsChanged: null });
+    expect((await request(app).get(`/api/continuity/assets/${randomUUID()}`)).body).toEqual({ report: null, factsChanged: null });
     expect((await request(app).put(`${path}/settings`).send({ settings: null })).status).toBe(200);
     expect((await request(app).get(path)).body.settings).toBeNull();
   });
