@@ -101,7 +101,8 @@ export async function publishWorkspace(root, workspace, sources, { conflict }) {
         if (!await copyCheckedFile(sources.get(file.sha256), file.sha256, file.size, output, { error: conflict })) throw conflict('Film workspace source disappeared');
         await output.sync();
       } finally { await output.close(); }
-      await assertNotSymlink(file.target);
+      // Full ancestor walk right before linking: a parent swapped for a symlink during staging must not redirect the write.
+      await assertInsideWithoutSymlinks(root, file.target);
       try { await link(staged, file.target); }
       catch (error) { if (error.code !== 'EEXIST' || !await copyCheckedFile(file.target, file.sha256, file.size, undefined, { error: conflict })) throw error; }
     });
