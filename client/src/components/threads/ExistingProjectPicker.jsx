@@ -45,6 +45,7 @@ export default function ExistingProjectPicker({ onPick, busy }) {
 
   return (
     <div className="space-y-1">
+      <label htmlFor="develop-existing-project" className="sr-only">Link to an existing project</label>
       <EntityCombobox
         items={items}
         value={query}
