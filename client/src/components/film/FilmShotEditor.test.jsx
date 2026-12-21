@@ -77,3 +77,17 @@ it('disables comparison for a single take', () => {
   renderEditor([saved(null)]);
   expect(screen.getByRole('button', { name: 'Compare' })).toBeDisabled();
 });
+
+// #25120: Refine clip edits a saved clip take; the request is checked against the saved script.
+it('offers Refine clip on a saved clip take only, and waits for unsaved script edits', () => {
+  const onRefine = vi.fn();
+  const { unmount } = renderEditor([clip, saved(null)], { onRefine });
+  fireEvent.click(screen.getByRole('button', { name: 'Refine clip' }));
+  expect(onRefine).toHaveBeenCalledWith(clip);
+  unmount();
+  renderEditor([saved(null)], { onRefine });
+  expect(screen.queryByRole('button', { name: 'Refine clip' })).not.toBeInTheDocument();
+  renderEditor([clip], { onRefine, dirty: true });
+  expect(screen.getByRole('button', { name: 'Refine clip' })).toHaveAttribute('title', 'Save the draft before refining a clip.');
+  expect(screen.getByRole('button', { name: 'Refine clip' })).toBeDisabled();
+});

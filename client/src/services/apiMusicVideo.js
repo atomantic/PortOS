@@ -8,6 +8,7 @@ export const inspectMusicVideoReference = (id, filename, options) =>
 export {
   getClipRefinementOptions,
   refineMusicVideoClip,
+  previewMusicVideoClipRefinement,
   startMusicVideoGreyboxMotion,
   getMusicVideoGreyboxMotion,
   musicVideoGreyboxMotionEventsUrl,

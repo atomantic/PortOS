@@ -32,7 +32,9 @@ function takeLabel(job, shot) {
   const wantVideo = job.kind === 'video';
   const n = (shot?.takes ?? []).filter(item => VIDEO_FILE.test(item.filename) === wantVideo).length + 1;
   const model = typeof job.params?.modelId === 'string' ? job.params.modelId.split(/[/\\]/).filter(Boolean).at(-1) : '';
-  return `${KIND_LABELS[job.kind]} ${n}${model ? ` · ${model}` : ''}`;
+  // A refinement (#25120) names its edit, so the alternate reads apart from the take it was made from.
+  const intent = job.params?.refinement ? (job.params.refinement.intent === 'lighting' ? 'Lighting edit' : 'Refined') : '';
+  return [`${KIND_LABELS[job.kind]} ${n}`, intent, model].filter(Boolean).join(' · ');
 }
 
 const hook = createMediaJobImageHook({

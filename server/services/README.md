@@ -54,6 +54,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `creativeCommissions/` | Commission style inputs, ability adapters, storage, and feedback. |
 | `dataSync/` | Federation data categories, snapshots, checksums, merges, peer sync executors, and orchestrator scheduling. |
 | `federatedMedia/` | Peer media routing, remote submission, and execution. |
+| `filmLook/` | Film Look development: reference and take frames, palette measurement and the optional vision read behind the look plan. |
 | `games/` | Game records, generated artwork, music publishing, and feedback. |
 | `tabletop/` | Board and card game studio records, rules spec storage, component art renders, deck imports, the print-ready PDF, and the AI component/rulebook/rules writer. |
 | `generatedPreview/` | Generated preview sessions, code animation previews, and playback recording. |

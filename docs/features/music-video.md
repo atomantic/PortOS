@@ -155,6 +155,13 @@ fields (`POST .../scenes/:sceneId/start` and `/end`). **Re-cut to pacing** is
 likewise refused on such a video, because its new pieces would share one
 storyboard panel; split a shot from the shot editor instead.
 
+**Plan coverage** on the board suggests and checks camera cuts for a range of the
+song without changing it: authored cuts are kept, a sung line may carry across a
+cut on the fixed soundtrack, and a cut inside a word is a warning that names the
+nearest word gap. Each shot's take keeps its alignment to the master, so a
+performance never slides. It shares the read-only API and panel with Film; see
+the [portos-plan-coverage skill](../../.agents/skills/portos-plan-coverage/SKILL.md).
+
 Save the visual guide and art direction before approving the storyboard. Include
 the timed choreography and energy plan in motion language, then record action,
 staging, camera, transitions and lyric anchors on the corresponding shots. Bind
@@ -379,13 +386,37 @@ changes.
 ## Refine a clip
 
 In the shot editor's **Clip** tab, choose **Refine clip** on any saved local
-clip take. Pick Gemini Omni (the signed-in PortOS Browser) or fal.ai Seedance
-2.5 (billable at 720p), write an edit prompt, and optionally pick shot or
-project images from the reference picker. PortOS sends the full source file and
-only the image references you pick.
-Gemini takes up to five; Seedance takes up to 30 and names them `@Image1`,
-`@Image2`, etc., with the clip as `@Video1`. The result is a separate take:
-the original and timeline selection stay unchanged until you pick a take.
+clip take. Pick Gemini Omni (the signed-in PortOS Browser), Kling O3 Pro edit or
+fal.ai Seedance 2.5 (billable at 720p). Choose the edit type:
+
+- **Free-form edit** sends your prompt as written.
+- **Lighting only** takes what changes, where and when (for example, warm the
+  existing light on the far wall while keeping the near face). PortOS adds a
+  fixed scope that asks the model to keep identity, action, composition, camera
+  path, timing and sound, and to add no cuts, props or cast. These are requests,
+  not guarantees, so compare the result before you pick it. A whole-frame
+  warmth, exposure or contrast change needs no regeneration: use **Film Look**.
+
+Optionally pick shot or project images from the reference picker; only those are
+sent. Gemini takes up to five; Kling up to four and Seedance up to 30, named
+`@Image1`, `@Image2`, etc., with the clip as `@Video1`. Kling can keep the source
+sound (**Keep the source sound in the result**); Seedance returns a silent clip.
+
+**Preview request** is a dry run: it shows the source and the range sent (every
+backend receives the whole file, including its sound), the attachments, the
+exact prompt the provider receives, what happens to the sound and the price
+(Kling's list price per source second; Seedance and Gemini are unpriced or use
+your allowance). Nothing is uploaded or queued. **Queue refinement** sends the
+same request with the previewed source revision, so a clip that changed since
+the preview is refused. The result is a separate take: the original, its sound
+and the timeline selection stay unchanged until you pick a take.
+
+Endpoints: `GET .../scenes/:sceneId/clips/:sourceId/refine` (options),
+`POST .../refine/preview` (dry run) and `POST .../refine` (queue, 202). The
+body is `{ backend, intent?, prompt | lighting, referenceImages?, includeAudio?,
+range?, acceptWholeFile?, acceptUnpriced?, expectedSourceRevision? }`; a body
+without `intent` is a free-form edit, as before. Film shares the same contract
+([Film](film.md#review-and-generate)).
 
 ## Mirror a shot
 
@@ -453,6 +484,10 @@ style marks only that camera's frames stale.
 Finished frame cleanup retains the encoded shot videos, stills and cuts. A fork
 copies editable source, settings and synced inventory into its own workspace
 and renders independently.
+
+## Develop look from a reference
+
+The editor's **Film Look** tab has **Develop look from a reference**, shared with Film. Pick a gallery image, a video frame or a Mood Board item as the reference. Pick a shot still as the take, or choose no footage to plan a capture. Then preview the plan. It measures palettes locally, or uses the vision provider you pick and shows what was sent. It anchors suggestions to surfaces the take shows and lists what a grade cannot do. **Apply** saves only the checked Film Look changes to the whole video or to the playhead shot's override. Unrelated controls, the shot's other settings and the media stay as they were. A plan made before the project last changed is refused. API and adoption steps: [portos-look-development](../../.agents/skills/portos-look-development/SKILL.md).
 
 ## CRT display finish
 
@@ -529,3 +564,5 @@ offset and picture gaps. SPArk imports the strips and gaps. Consult
 `export-report.json` for marker details. Resolve, Premiere Pro and Final Cut Pro
 are unverified. See the [SPArk Sequencer extension](https://extensions.blender.org/add-ons/spa-sequencer/)
 and the [OTIO specification](https://opentimelineio.readthedocs.io/en/v0.18.1/).
+
+The Film Look panel in the full editor also has **Compare look**, which measures a shot's clip or frame against a target still or take (see [Film](./film.md#compare-look)).

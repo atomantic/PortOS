@@ -157,7 +157,7 @@ async function generateVideoPrepared({
     ...(sourceImagePath ? { sourceImageFile: basename(sourceImagePath) } : {}),
     ...(lastImagePath ? { lastImageFile: basename(lastImagePath) } : {}),
     ...(castReferenceFiles.length ? { castReferenceFiles } : {}),
-    ...(refining ? { refinedFrom: refinement?.sourceId } : {}),
+    ...(refining ? { refinedFrom: refinement?.sourceId, ...(refinement?.intent ? { refinementIntent: refinement.intent } : {}) } : {}),
     ...(shotInstruction?.audioWindow ? { audioWindow: shotInstruction.audioWindow } : {}),
   };
   const imageCount = castReferences.length + (sourceImagePath ? 1 : 0) + (lastImagePath ? 1 : 0);
