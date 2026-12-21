@@ -13,6 +13,7 @@ import {
 import toast from '../ui/Toast';
 
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
+import { createOrphanTerminalBuffer } from '../../lib/orphanTerminalBuffer';
 import { getWritersRoomAnalysis } from '../../services/apiWritersRoom';
 import useMediaJobReconnectSettle from '../../hooks/useMediaJobReconnectSettle';
 import useClickOutside from '../../hooks/useClickOutside';
@@ -75,6 +76,8 @@ const SceneCard = forwardRef(function SceneCard({
   const [progress, setProgress] = useState(null);
   const [showDebugMenu, setShowDebugMenu] = useState(false);
   const jobIdRef = useRef(null);
+  // A terminal event that beats the kickoff response (a still that fails at once) is kept until the id is known.
+  const [orphanTerminals] = useState(createOrphanTerminalBuffer);
   const debugMenuRef = useRef(null);
   // Terminal handlers of the live socket effect, reused by the reconnect settle below.
   const terminalHandlersRef = useRef(null);
@@ -124,7 +127,11 @@ const SceneCard = forwardRef(function SceneCard({
       }));
     };
     const onCompleted = (data) => {
-      if (!jobIdRef.current || data.generationId !== jobIdRef.current) return;
+      if (!jobIdRef.current) {
+        orphanTerminals.note(data.generationId, { handler: 'onCompleted', data });
+        return;
+      }
+      if (data.generationId !== jobIdRef.current) return;
       // The optimistic preview already shows this render; the durable attach
       // onto the analysis snapshot is filed server-side by writersRoomSceneImageHook
       // off the same job's `writersRoom` tag (#1363), so no client round-trip here.
@@ -135,7 +142,11 @@ const SceneCard = forwardRef(function SceneCard({
       jobIdRef.current = null;
     };
     const onFailed = (data) => {
-      if (!jobIdRef.current || data.generationId !== jobIdRef.current) return;
+      if (!jobIdRef.current) {
+        orphanTerminals.note(data.generationId, { handler: 'onFailed', data });
+        return;
+      }
+      if (data.generationId !== jobIdRef.current) return;
       setError(data.error || data.message || 'Generation failed');
       setGenStatus('error');
       setProgress(null);
@@ -143,7 +154,11 @@ const SceneCard = forwardRef(function SceneCard({
       jobIdRef.current = null;
     };
     const onCanceled = (data) => {
-      if (!jobIdRef.current || data.generationId !== jobIdRef.current) return;
+      if (!jobIdRef.current) {
+        orphanTerminals.note(data.generationId, { handler: 'onCanceled', data });
+        return;
+      }
+      if (data.generationId !== jobIdRef.current) return;
       previousImageRef.current = null;
       jobIdRef.current = null;
       setProgress(null);
@@ -166,7 +181,7 @@ const SceneCard = forwardRef(function SceneCard({
       stopGenFailed();
       stopGenCanceled();
     };
-  }, [workId, analysisId, scene.id, initialImage]);
+  }, [workId, analysisId, scene.id, initialImage, orphanTerminals]);
 
   // A terminal event emitted while the socket was down is never replayed, so a
   // reconnect re-reads the pending job and runs the same handler the event would
@@ -243,6 +258,8 @@ const SceneCard = forwardRef(function SceneCard({
       previousImageRef.current = null;
       setGenStatus('done');
     }
+    const early = jobIdRef.current && orphanTerminals.take(jobIdRef.current);
+    if (early) terminalHandlersRef.current?.[early.handler](early.data);
   };
 
   // Drops jobIdRef so late socket events for the cancelled job are ignored,
