@@ -1,4 +1,4 @@
-// Shots rail panel, split out of FilmBoard.jsx.
+// Shots rail panel, split out of FilmWorkspace.jsx.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDurationSec, plural } from '../../lib/formatters.js';

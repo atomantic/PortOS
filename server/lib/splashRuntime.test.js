@@ -34,7 +34,7 @@ it('declares the exact OpenCode request and side model locally and keeps reasoni
   expect(config.provider.splash.options).toEqual({ baseURL: `${SPLASH_ORIGIN}/v1` });
   expect(config.provider.splash.models[SPLASH_MODEL]).toMatchObject({
     reasoning: true, interleaved: { field: 'reasoning_content' }, tool_call: true,
-    limit: { context: SPLASH_CONTEXT, output: 8192 },
+    limit: { context: SPLASH_CONTEXT, output: 16384 },
   });
   expect(env.OPENAI_API_KEY).toBeUndefined();
 });

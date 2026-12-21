@@ -4,12 +4,13 @@ import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
-import { bypassMediaJobGpuQuietHours, listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, getMediaJob, retryMediaJob, runMediaJobNow, runMediaJobNext, listMediaHolds, resumeMediaHold } from '../../services/apiMediaJobs.js';
+import { bypassMediaJobGpuQuietHours, listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, getMediaJob, retryMediaJob, runMediaJobNow, listMediaHolds, resumeMediaHold } from '../../services/apiMediaJobs.js';
 import { Link, useInRouterContext, useSearchParams } from '../../lib/router/index.js';
 import { useGpuQuietHours } from '../../hooks/useGpuQuietHours.js';
 import { formatCount, formatDateTime } from '../../lib/formatters';
 import { mediaJobLane } from '../../lib/imageGenBackends';
 import useMounted from '../../hooks/useMounted';
+import useRunMediaJobNext from '../../hooks/useRunMediaJobNext.js';
 import useSingleFlight from '../../hooks/useSingleFlight';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import JobRow from './MediaJobRow';
@@ -179,12 +180,7 @@ function MediaJobsQueueBody({ kind, recentLimit = 10, className = '', hideWhenEm
     })
     .catch((err) => toast.error(err?.message || 'Run-now failed'));
 
-  const handleRunNext = (id) => runMediaJobNext(id, { silent: true })
-    .then((result) => {
-      toast.success(result.moved ? 'Moved to the front of its lane' : 'Already next in its lane');
-      // The server's queue-changed event refreshes every open page, this one included.
-    })
-    .catch((err) => toast.error(err?.message || 'Could not move this render to the front'));
+  const { runNext: handleRunNext } = useRunMediaJobNext();
 
   const handleResume = (id) => {
     setResumingHold(id);

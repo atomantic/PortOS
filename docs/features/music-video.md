@@ -144,6 +144,8 @@ they are. **Undo** restores the board as it was before the re-plan. Through the
 API, `POST /api/music-video/:id/plan` with `mode: "replace"` takes optional
 `sectionIndexes`; without them the whole song is re-planned.
 
+**Camera energy** (Art direction planning form, saved on the production draft as `cameraEnergy`): *Follows the song* (default) gives loud sections high-energy moves and chorus hit points a snap. *Restrained* caps the tier at medium, lands hit points on the beat with a medium move at normal speed, replaces a model-proposed snap or high-energy move (noting "softened by the Restrained camera setting" in the shot's camera reason), and drops the review's "no snap move" notes. The planning prompt carries the matching rules. Hand-set cameras on existing shots are never rewritten by the setting.
+
 **Trim to clip** on a shot whose clip is shorter than its span moves the shot's
 cut like the End field does: the next shot starts at the new end, so no gap is
 left, and a linked storyboard is updated. On a video whose shots follow its
@@ -326,6 +328,16 @@ Some Grok builds on macOS (2.0.21 and 2.0.25 for image-to-video) refuse a restri
 - The draft clip backend picker marks Grok "board renders only on this Mac". It stays selectable, because a render you start from the board runs through the operator runner.
 - A job that was refused this way shows "Render from the board" and "Choose another route" in place of Retry, and the retry endpoint answers 409.
 - The in-job refusal is logged as a handled skip, not an error.
+- A Grok sequence take (below) is refused the same way when this build cannot save `reference_to_video` clips unattended.
+
+## Render shots as one take with Grok
+
+**Render shots as one take** on the board renders 2 to 6 consecutive shots as one clip and files it on every shot with its own in-point. Besides the fal.ai reference-to-video models it offers **Grok**, and a project whose clip backend is Grok defaults to it.
+
+- Grok renders fixed clips of 6, 10 or 15 seconds. The take asks for the shortest one that covers the shots, and a run longer than 15 seconds is refused before queueing with those lengths named; the plan shows the allowed lengths.
+- The first shot's frame is the start image. The other shots' frames, then the cast, set and prop sheets, follow as reference images in shot order, up to Grok's 7 references. Any sheets past the limit are counted as left out in the plan; shot frames are never dropped.
+- The camera, style and **People in frame** additions come from the same composer as fal takes and appear under **Sent to the model**. Grok gives no price estimate, so the plan shows none.
+- Unattended runs follow the preflight above. The take is never sent through the operator runner, and it needs Grok enabled in Media Gen Settings.
 
 ## Compare takes
 

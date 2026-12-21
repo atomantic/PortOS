@@ -64,6 +64,7 @@ and `PORTS.CDP_HEALTH` on `127.0.0.1`; the saved `cdpPort`, `healthPort` and
 | 8000 | portos-mtplx | - | Loopback MTPLX OpenAI-compatible API (upstream's own default, kept so the shipped provider presets match). Optional PM2 process, started/stopped from Models → Runtimes. See [MTPLX setup](./features/local-llm-runtimes.md#mtplx-on-apple-silicon). |
 | 8001 | portos-splash | - | Loopback Splash API; managed from Models → Runtimes. |
 | 8002 | portos-mkserve | - | Loopback mkserve API; managed from Models → Runtimes. |
+| 8004 | portos-splash-companion | - | Opt-in loopback Glimmer companion, sharing the Splash installation; not started at boot. |
 | 8003 | portos-omlx | - | Loopback oMLX API; managed from Models → Runtimes. See [oMLX setup](./features/local-llm-runtimes.md#omlx-on-apple-silicon). |
 | 18022 | PortOS model host | - | Opt-in bearer-authenticated inference queue for dedicated hosts; one active generation. See [fleet host](./features/fleet-llm-host.md). |
 | 18020 | vLLM (Docker) | - | Loopback vLLM Qwen3.8-27B / DFlash 2 container on an RTX 3090 host. Started explicitly from host setup or by the operator. Dedicated hosting opts into Docker restart persistence. See [vLLM setup](./features/local-llm-runtimes.md#vllm-on-rtx-3090). |

@@ -20,7 +20,7 @@ import { setLlamaServerAutoStart } from '../services/llamaServerAutoStart.js'
 import { onDemandRuntimeAppNames } from '../lib/managedRuntimeApps.js'
 import { getMtplxServerStatus, startMtplxServer, stopMtplxServer, installMtplx, uninstallMtplx, waitForMtplxReady } from '../services/mtplxServerManager.js'
 import { getSplashRuntimeStatus } from '../services/splashRuntimeStatus.js'
-import { installSplashRuntime, saveSplashContextWindow, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
+import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, installSplashRuntime, saveSplashContextWindow, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
 import { getMkserveRuntimeStatus, installMkserve, startMkserveServer, stopMkserveServer, uninstallMkserve } from '../services/mkserveRuntimeManager.js'
 import { getSlotstreamServerStatus, startSlotstreamServer, stopSlotstreamServer, installSlotstream, uninstallSlotstream, waitForSlotstreamReady } from '../services/slotstreamServerManager.js'
 import { cancelSlotstreamModelDownload, downloadSlotstreamModel, removeSlotstreamModel } from '../services/slotstreamModelManager.js'
@@ -84,6 +84,14 @@ const runtimeAdapters = {
     install: installSplashRuntime,
     upgrade: installSplashRuntime,
     uninstall: uninstallSplashRuntime,
+  },
+  'splash-companion': {
+    label: 'Splash Glimmer companion',
+    background: true,
+    status: getSplashCompanionStatus,
+    install: prepareSplashCompanion,
+    start: startSplashCompanion,
+    stop: stopSplashCompanion,
   },
   omlx: {
     label: 'oMLX',
@@ -219,7 +227,7 @@ const bundleActionRoute = (runtime, action) => asyncHandler(async (req, res) => 
       const done = { install: 'installation complete', repair: 'repair complete', upgrade: 'update complete', start: 'start completed', stop: 'stopped', uninstall: 'uninstalled' }[operation.action]
       emit('complete', `${label}: ${done}.`, { ...scope, operation: null, lastError: null })
       // Their start only resolves once the model answers, so no readiness wait.
-      if (action === 'start') refreshRuntimeModels(req, runtime)
+      if (action === 'start') refreshRuntimeModels(req, runtime === 'splash-companion' ? 'splash' : runtime)
     },
     (err) => {
       bundleOperations.delete(runtime)
@@ -286,6 +294,12 @@ router.post('/splash/cancel', bundleCancelRoute('splash'))
 router.post('/splash/start', bundleActionRoute('splash', 'start'))
 router.post('/splash/stop', bundleActionRoute('splash', 'stop'))
 router.post('/splash/uninstall', bundleActionRoute('splash', 'uninstall'))
+
+router.get('/splash-companion/status', statusRoute('splash-companion'))
+router.post('/splash-companion/install', bundleActionRoute('splash-companion', 'install'))
+router.post('/splash-companion/cancel', bundleCancelRoute('splash-companion'))
+router.post('/splash-companion/start', bundleActionRoute('splash-companion', 'start'))
+router.post('/splash-companion/stop', bundleActionRoute('splash-companion', 'stop'))
 
 router.get('/omlx/status', statusRoute('omlx'))
 router.post('/omlx/install', bundleActionRoute('omlx', 'install'))

@@ -5,12 +5,14 @@ import Film from './Film.jsx';
 import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills, listFilmClips, previewFilmClips, queueFilmClips, cancelQueuedFilmClips, retryFailedFilmClips, listWritersRoomAnalyses, getWritersRoomAnalysis } from '../services/apiWritersRoom.js';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
+import { runMediaJobNext } from '../services/apiMediaJobs.js';
 import { uploadGalleryVideo } from '../services/apiImageVideo.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 import { filmLookPreset } from '../lib/filmLook.js';
 import { filmScript, filmVoiceSource } from '../lib/filmScript.js';
 import toast from '../components/ui/Toast';
+vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
 
 // A stand-in for the server's push channel: tests emit the events the real socket would deliver.
 const socketListeners = vi.hoisted(() => new Map());
@@ -37,6 +39,7 @@ vi.mock('../services/apiWritersRoom.js', () => ({
   })),
   listWritersRoomAnalyses: vi.fn(), getWritersRoomAnalysis: vi.fn(),
 }));
+vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));
 const pushSocket = (event, payload) => act(() => { (socketListeners.get(event) || []).forEach((handler) => handler(payload)); });
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
@@ -732,6 +735,9 @@ describe('Film', () => {
     fireEvent.change(narration, { target: { files: [new File(['a'], 'voice.webm', { type: 'audio/webm' })] } });
     fireEvent.change(narration, { target: { files: [] } });
     expect(screen.getByRole('button', { name: 'Remove voice.webm' })).toBeInTheDocument();
+    // The playhead hook captures a frame on a settle timer and animation frame after the media events above;
+    // let them land inside act so their state updates are not reported as out-of-act on a slow host.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)); });
     vi.unstubAllGlobals();
   });
 
@@ -1632,6 +1638,38 @@ describe('Film changes made elsewhere', () => {
     pushSocket('image-gen:canceled', { generationId: 'retry-job' });
     expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
     expect(within(row('cabin')).queryByText('Still failed')).toBeNull();
+  });
+
+  it.each([
+    ['still', listFilmStills],
+    ['clip', listFilmClips],
+  ])('moves a waiting %s with Run next and follows the queue as it reorders and starts jobs', async (noun, listJobs) => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    const job = (shotId, status) => ({ jobId: `${shotId}-job`, shotId, draftId: saved.id, status });
+    const queueReads = (jobs) => listJobs.mockResolvedValueOnce({ jobs, failed: [] });
+    queueReads([job('pier', 'queued'), job('cabin', 'queued')]);
+    open('/film/example/shot/pier');
+    const waitingShots = () => within(screen.getByRole('list', { name: `Waiting ${noun}s`, hidden: true })).getAllByRole('listitem', { hidden: true }).map((row) => row.querySelector('strong').textContent);
+    await waitFor(() => expect(waitingShots()).toEqual(['pier', 'cabin']));
+
+    let settle;
+    runMediaJobNext.mockReturnValueOnce(new Promise((resolve) => { settle = resolve; }));
+    const button = screen.getByRole('button', { name: `Run next: ${noun} for shot cabin`, hidden: true });
+    fireEvent.click(button);
+    expect(runMediaJobNext).toHaveBeenCalledWith('cabin-job', { silent: true });
+    expect(button).toBeDisabled();
+    queueReads([job('cabin', 'queued'), job('pier', 'queued')]);
+    pushSocket('media-jobs:changed', {});
+    await waitFor(() => expect(waitingShots()).toEqual(['cabin', 'pier']));
+    await act(async () => settle({ moved: true, position: 1 }));
+    expect(screen.getByRole('button', { name: `Run next: ${noun} for shot cabin`, hidden: true })).toBeEnabled();
+
+    // A started job can no longer be moved, but its shot is still rendering.
+    queueReads([job('cabin', 'running'), job('pier', 'queued')]);
+    pushSocket('media-jobs:changed', {});
+    await waitFor(() => expect(waitingShots()).toEqual(['pier']));
+    expect(within(screen.getByRole('status', { name: `${noun === 'still' ? 'Stills' : 'Clips'} in the queue` })).getByText('2 rendering')).toBeInTheDocument();
   });
 
   it('names how many failed stills changed since they failed, so the director queues them again from the batch', async () => {

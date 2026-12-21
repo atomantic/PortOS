@@ -420,7 +420,7 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
               ariaLabel={`Add storyboard "${board.name || board.id}" to Brain thread`}
             />
           ) : (
-            <RecordThreadsStrip kind="storyboard" id={board.id} label={board.name || board.id} />
+            <RecordThreadsStrip kind="storyboard" id={board.id} label={board.name || board.id} developedFrom />
           )}
           <button type="button" onClick={() => setPlotOpen(true)} className={headerButton}>
             <ScrollText size={16} aria-hidden="true" /> Beats from plot

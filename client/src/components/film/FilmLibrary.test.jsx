@@ -18,8 +18,11 @@ vi.mock('../../hooks/useWritingLibrary', () => ({
   }),
 }));
 const resourceOptions = [];
+let openThreads = [];
 vi.mock('../../hooks/useSocketResource', () => ({
-  useSocketResource: (_fetch, options) => (resourceOptions.push(options), { data: { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null }, error: null, refetch: vi.fn() }),
+  useSocketResource: (_fetch, options) => (resourceOptions.push(options), options?.events?.includes('brain:threads:changed')
+    ? { data: { threads: openThreads }, error: null, refetch: vi.fn() }
+    : { data: { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null }, error: null, refetch: vi.fn() }),
 }));
 vi.mock('../../lib/filmScript.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -113,6 +116,15 @@ describe('FilmLibrary row summary', () => {
     expect(screen.getByText('Quay').closest('li')).toHaveTextContent('A beam from the lighthouse sweeps the water.');
     expect(screen.getByText('Harbor').closest('li').querySelector('[data-testid="film-row-script-match"]')).toBeNull();
     expect(screen.getByPlaceholderText('Search titles and scripts')).toBeInTheDocument();
+  });
+
+  it('shows the open thread next step on the row of the film it references', () => {
+    openThreads = [{ id: 'th-1', title: 'Final cut', status: 'open', nextAction: 'Lock the picture', refs: [{ kind: 'work', id: 'work-2' }] }];
+    libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay' }];
+    renderAt('/film?kind=all');
+    expect(screen.getByText('Quay').closest('li')).toHaveTextContent('Next: Lock the picture');
+    expect(screen.getByText('Harbor').closest('li')).not.toHaveTextContent('Next:');
+    openThreads = [];
   });
 
   it('renders a work without a summary as before, with no zeros', () => {

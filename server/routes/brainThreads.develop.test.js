@@ -38,6 +38,17 @@ vi.mock('../services/storyboards/index.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createStoryboard: vi.fn(async (input) => ({ id: 'sb-1', ...input })),
 }));
+vi.mock('../services/storyBuilder/crud.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  createStorySession: vi.fn(async (input) => ({ id: 'story-1', ...input })),
+}));
+const EXISTING_FILMS = vi.hoisted(() => ({ 'film-1': 'In Progress Film' }));
+vi.mock('../services/threadRefs.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  resolveThreadRefs: vi.fn(async ([ref]) => [EXISTING_FILMS[ref.id]
+    ? { kind: ref.kind, id: ref.id, label: EXISTING_FILMS[ref.id], url: `/film/${ref.id}`, resolved: true, state: 'live' }
+    : { kind: ref.kind, id: ref.id, label: ref.kind, url: null, resolved: false, reason: 'missing-target' }]),
+}));
 vi.mock('../services/brain/ideaWorkbenchStore.js', async (importOriginal) => ({ ...(await importOriginal()), readDraft: vi.fn() }));
 vi.mock('../services/auth.js', async (importOriginal) => ({ ...(await importOriginal()), verifyRequestSessionIdentity: vi.fn() }));
 
@@ -49,6 +60,7 @@ import { createWork, saveDraftBody } from '../services/writersRoom/local.js';
 import { linkIngredientToRef } from '../services/catalogDB/refs.js';
 import { createStoryboard } from '../services/storyboards/index.js';
 import { createProject } from '../services/musicVideo/projects/projects.js';
+import { createStorySession } from '../services/storyBuilder/crud.js';
 import developRoutes from './brain.js';
 
 const app = express();
@@ -127,6 +139,44 @@ describe('POST /api/brain/develop', () => {
     expect(linkIngredientToRef).not.toHaveBeenCalled();
   });
 
+  it('develops a Catalog idea as a Story Builder story seeded with its text, universe and ingredient', async () => {
+    getIngredient.mockResolvedValue({ ...INGREDIENT, owningUniverse: { id: 'uni-1' } });
+    const res = await develop({ kind: 'catalog.ingredient', id: INGREDIENT.id }, 'story-builder');
+    expect(res.status).toBe(201);
+    expect(createStorySession).toHaveBeenCalledWith({
+      title: INGREDIENT.name, seedIdea: 'A city made of glass.\n\nLight bends.', universeId: 'uni-1', catalogIngredientIds: [INGREDIENT.id],
+    });
+    expect(res.body.target).toMatchObject({ kind: 'story-builder', id: 'story-1', openPath: '/story-builder/story-1/idea' });
+    expect(res.body.thread.nextAction).toBe('Lock the idea');
+    expect(linkIngredientToRef).toHaveBeenCalledWith(INGREDIENT.id, 'story-builder', 'story-1', expect.anything());
+  });
+
+  describe('linking an existing project (targetId)', () => {
+    it('attaches the idea to the chosen film without creating a project', async () => {
+      const res = await request(app).post('/api/brain/develop').send({ source: { kind: 'brain.idea', id: IDEA.id }, target: 'screenplay', targetId: 'film-1' });
+      expect(res.status).toBe(201);
+      expect(createWork).not.toHaveBeenCalled();
+      expect(res.body.target).toEqual({ kind: 'work', id: 'film-1', label: 'In Progress Film', openPath: '/film/film-1' });
+      expect(res.body.thread.refs.map((r) => [r.kind, r.id])).toEqual([['brain.idea', IDEA.id], ['work', 'film-1']]);
+    });
+
+    it('merges into the idea\'s open thread and links the Catalog ingredient', async () => {
+      const source = { kind: 'catalog.ingredient', id: INGREDIENT.id };
+      await develop(source, 'music-video');
+      const res = await request(app).post('/api/brain/develop').send({ source, target: 'screenplay', targetId: 'film-1' });
+      expect(res.body.created).toBe(false);
+      expect(state.threads).toHaveLength(1);
+      expect(linkIngredientToRef).toHaveBeenLastCalledWith(INGREDIENT.id, 'work', 'film-1', expect.anything());
+    });
+
+    it('returns 404 and changes nothing when the project does not exist', async () => {
+      const res = await request(app).post('/api/brain/develop').send({ source: { kind: 'brain.idea', id: IDEA.id }, target: 'screenplay', targetId: 'gone' });
+      expect(res.status).toBe(404);
+      expect(brainStorage.create).not.toHaveBeenCalled();
+      expect(createWork).not.toHaveBeenCalled();
+    });
+  });
+
   it('adds both refs to the one open thread when developed twice', async () => {
     const source = { kind: 'brain.idea', id: IDEA.id };
     const first = await develop(source, 'screenplay');
@@ -179,6 +229,19 @@ describe('POST /api/brain/develop', () => {
         { kind: 'brain.idea', id: IDEA.id, label: IDEA.title },
         { kind: 'music-video', id: 'mv-1', label: IDEA.title },
       ]);
+    });
+
+    it('carries the parent idea\'s tags onto the new thread', async () => {
+      brainStorage.getById.mockImplementation(async (type, id) => (type === 'ideas' && id === IDEA.id ? { ...IDEA, tags: ['sea', ' sea ', 'light'] } : null));
+      const res = await develop(source, 'music-video');
+      expect(res.body.thread.tags).toEqual(['sea', 'light']);
+    });
+
+    it('returns 404 and creates nothing when the parent idea is gone', async () => {
+      brainStorage.getById.mockResolvedValue(null);
+      expect((await develop(source, 'music-video')).status).toBe(404);
+      expect(createProject).not.toHaveBeenCalled();
+      expect(brainStorage.create).not.toHaveBeenCalled();
     });
 
     it('seeds a screenplay from a ready draft and shares the idea thread with the idea-level action', async () => {
