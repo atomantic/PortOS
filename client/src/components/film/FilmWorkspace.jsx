@@ -20,8 +20,9 @@ import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet, splitFilmPrevizShot } from '../../../../server/lib/film/filmPreviz.js';
 import ShotTimeline from '../musicVideo/shot/ShotTimeline';
-import PlanCoveragePanel from '../musicVideo/PlanCoveragePanel.jsx';
+import PlanCoveragePanel from '../musicVideo/planCoverage/PlanCoveragePanel.jsx';
 import { filmCoverageInput } from '../../../../server/lib/video/coveragePlanInputs.js';
+import { filmCoverageApply } from '../../../../server/lib/video/coveragePlanApply.js';
 import { hashString } from '../../lib/hashString.js';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
@@ -380,6 +381,11 @@ export default function FilmWorkspace({
     }));
   };
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);
+  // Takes Plan coverage can sample or transcribe on request: each shot's clip takes, with where their source 0 sits on the timeline.
+  const coverageMedia = useMemo(() => (ready ? plan.scenes.flatMap((shot) => shot.takes.filter((t) => t.video && t.review !== 'rejected').map((t) => ({
+    id: `${shot.sceneId}:${t.filename}`, label: `${shot.sceneId} · ${t.label || t.name}`, filename: t.filename,
+    syncSec: shot.startSec - (clipStarts[shot.sceneId] ?? 0), startSec: shot.startSec, endSec: shot.endSec,
+  }))) : []), [ready, plan, clipStarts]);
   const speakers = useMemo(() => (ready ? filmSpeakers(plan.scenes) : []), [ready, plan]);
   const voiceSource = useMemo(() => (ready ? filmVoiceSource(plan.scenes, soundtrack.voices) : null), [ready, plan, soundtrack.voices]);
   const dialogue = soundtrack.tracks.find((track) => track.role === 'dialogue');
@@ -422,12 +428,37 @@ export default function FilmWorkspace({
       return;
     }
     onReplaceBody(split.body, 'Split shot');
-    // The picture is carried by the script; what belonged to the whole shot or its end moves with the split.
-    if (finishing.available) finishing.splitShot(sceneId, split.newId, split.firstSec, { video: Boolean(split.take?.video) });
-    if (previz.available && Object.hasOwn(previz.previz.shots, sceneId)) {
-      const fraction = split.firstSec / (before.endSec - before.startSec);
-      previz.commit((current) => splitFilmPrevizShot(current, sceneId, split.newId, fraction));
+    carrySplit({ fromId: sceneId, toId: split.newId, firstSec: split.firstSec, lengthSec: before.endSec - before.startSec, video: Boolean(split.take?.video) });
+  };
+  // The picture is carried by the script; what belonged to the whole shot or its end moves with the split.
+  function carrySplit({ fromId, toId, firstSec, lengthSec, video }) {
+    if (finishing.available) finishing.splitShot(fromId, toId, firstSec, { video });
+    if (previz.available && Object.hasOwn(previz.previz.shots, fromId)) {
+      previz.commit((current) => splitFilmPrevizShot(current, fromId, toId, firstSec / lengthSec));
     }
+  }
+  // Plan coverage (#25122) is bound to this exact script text: any edit since makes a plan stale.
+  const coverageRevision = (text) => `film:${activeDraftId || 'draft'}:${text.length}:${hashString(text)}`;
+  const coverageInput = (text, { window, marks, preferences, locks, transcript }) => filmCoverageInput(text === body ? plan : filmScript(text), window, {
+    revision: coverageRevision(text),
+    dialogue: { current: voiceStatus === 'current', lines: dialogue?.lines, offsetSec: dialogue?.offsetSec },
+    clipStarts, finishing, transcript, marks, preferences, locks,
+  });
+  // A checked plan becomes one undoable script edit (Split, the cut handles, Use as default) plus the clip starts and
+  // finishing a split carries; nothing renders. `run` refuses if the script changed after the edits were listed.
+  const prepareCoverageApply = (coveragePlan) => {
+    const text = bodyRef.current;
+    const applied = filmCoverageApply(text, coveragePlan, coverageInput(text, { window: coveragePlan.window }), { clipStarts, reserved: reservedShotIds() });
+    return {
+      edits: applied.edits,
+      skipped: applied.skipped,
+      run: () => {
+        if (bodyRef.current !== text || coverageRevision(text) !== coveragePlan.revision) throw new Error('The script changed. Plan coverage again before applying.');
+        onReplaceBody(applied.body, 'Apply coverage plan');
+        applied.splits.forEach(carrySplit);
+        if (finishing.available) Object.entries(applied.clipStarts).forEach(([sceneId, clipStartSec]) => finishing.patchShot(sceneId, { clipStartSec }));
+      },
+    };
   };
   // Reordering moves a whole explicit shot block inside one scene; the open shot keeps its ID, so it stays selected.
   const reorderShot = (fromIndex, toIndex) => {
@@ -809,12 +840,10 @@ export default function FilmWorkspace({
           position={playback.position.t}
           onJump={playback.preview}
           disabled={disabled}
-          buildInput={({ window, marks, preferences, locks }) => filmCoverageInput(plan, window, {
-            // The plan is bound to this exact script text: any edit since makes it stale.
-            revision: `film:${activeDraftId || 'draft'}:${body.length}:${hashString(body)}`,
-            dialogue: { current: voiceStatus === 'current', lines: dialogue?.lines, offsetSec: dialogue?.offsetSec },
-            marks, preferences, locks,
-          })}
+          buildInput={(options) => coverageInput(body, options)}
+          prepareApply={disabled ? null : prepareCoverageApply}
+          media={coverageMedia}
+          transcribe={voiceStatus !== 'current'}
         />
       ) : (
         <p className="text-xs text-port-text-muted">Write timed shots in Script to plan coverage.</p>

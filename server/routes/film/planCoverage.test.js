@@ -1,10 +1,27 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import planCoverageRoutes from './planCoverage.js';
+import { transcribe } from '../../services/voice/stt.js';
+import { encodePcm16Wav } from '../../services/musicVideo/lyrics/lyricAlignCore.js';
+
+// No media tools or recognizer run here: the gallery, ffmpeg decode, Whisper and the contact-sheet sampler are stand-ins.
+vi.mock('../../lib/pathSafety.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  resolveGalleryVideo: (name) => (name === 'take.mp4' ? '/gallery/take.mp4' : null),
+}));
+vi.mock('../../services/lyricAlignment/pipeline.js', () => ({ decodeSourceToWav: vi.fn(async () => encodePcm16Wav(16000 * 10)) }));
+vi.mock('../../services/voice/stt.js', () => ({ STT_TIMEOUT_MS: 30_000, transcribe: vi.fn() }));
+vi.mock('../../services/videoInspection.js', () => ({
+  videoThumbnailUrl: (name) => `/data/video-thumbnails/${name}`,
+  inspectVideoVisuals: vi.fn(async () => ({
+    sheetName: 'coverage-sheet-abc-sheet.png',
+    meta: { durationSec: 6, sheetColumns: 3, sheetRows: 1, sheetTimesSec: [0, 2, 4], cuts: [3.5] },
+  })),
+}));
 
 const app = express();
 app.use(express.json());
@@ -21,6 +38,10 @@ function skillExamples() {
   }
   return examples;
 }
+
+beforeEach(() => {
+  transcribe.mockReset();
+});
 
 describe('/api/plan-coverage', () => {
   it('answers every example in the portos-plan-coverage skill as documented', async () => {
@@ -56,5 +77,34 @@ describe('/api/plan-coverage', () => {
     expect(again.plan.segments.map((seg) => [seg.startFrame, seg.endFrame, seg.locked])).toEqual([[0, 48, false], [48, 144, true]]);
     const { body: check } = await request(app).post('/api/plan-coverage/check').send({ input, plan: again.plan });
     expect(check).toMatchObject({ ok: true, totalFrames: 144, expectedFrames: 144 });
+  });
+
+  it('transcribes the part of a take inside the range with the local recognizer, as timeline words', async () => {
+    transcribe.mockResolvedValue({ text: 'I thought you did.', words: [{ text: 'I', startSec: 0.2, endSec: 0.3 }, { text: 'thought', startSec: 0.35, endSec: 0.7 }] });
+    const answer = await request(app).post('/api/plan-coverage/transcribe').send({ filename: 'take.mp4', syncSec: 4, window: { startSec: 5, endSec: 8 } });
+    expect(answer.status).toBe(200);
+    // Source 1s..4s of the take plays at 5s..8s, so a word 0.2s into that span sits at 5.2s.
+    expect(answer.body).toEqual({ sourceStartSec: 1, sourceEndSec: 4, words: [{ text: 'I', startSec: 5.2, endSec: 5.3 }, { text: 'thought', startSec: 5.35, endSec: 5.7 }] });
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(transcribe.mock.calls[0][1]).toMatchObject({ verbose: true, prompt: '', mimeType: 'audio/wav' });
+  });
+
+  it('answers 503 when the recognizer is down and 404 for a file outside the gallery', async () => {
+    transcribe.mockRejectedValue(new Error('connect ECONNREFUSED'));
+    const down = await request(app).post('/api/plan-coverage/transcribe').send({ filename: 'take.mp4', syncSec: 0, window: { startSec: 0, endSec: 2 } });
+    expect(down.status).toBe(503);
+    expect(down.body.code).toBe('STT_UNAVAILABLE');
+    expect((await request(app).post('/api/plan-coverage/transcribe').send({ filename: 'other.mp4', syncSec: 0, window: { startSec: 0, endSec: 2 } })).status).toBe(404);
+    expect((await request(app).post('/api/plan-coverage/contact-sheet').send({ filename: '../take.mp4', syncSec: 0 })).status).toBe(400);
+  });
+
+  it('returns a timecoded contact sheet of a take on the timeline clock', async () => {
+    const answer = await request(app).post('/api/plan-coverage/contact-sheet').send({ filename: 'take.mp4', syncSec: 10 });
+    expect(answer.status).toBe(200);
+    expect(answer.body).toEqual({
+      sheetUrl: '/data/video-thumbnails/coverage-sheet-abc-sheet.png', columns: 3, rows: 1, durationSec: 6,
+      tiles: [{ index: 0, sourceSec: 0, timelineSec: 10 }, { index: 1, sourceSec: 2, timelineSec: 12 }, { index: 2, sourceSec: 4, timelineSec: 14 }],
+      cuts: [13.5],
+    });
   });
 });

@@ -1,29 +1,37 @@
 ---
 name: portos-plan-coverage
-description: Preview and validate camera cuts for a selected range of a Film or Music Video through the read-only Plan coverage API. Invoke when an agent needs to suggest where the camera changes and why (a pause, a glance, a held reaction, a sung line), check an edited cut list for gaps, broken holds or missing coverage, or export a plan, without changing the project or spending credits.
+description: Preview and validate camera cuts for a selected range of a Film or Music Video through the read-only Plan coverage API. Invoke when an agent needs to suggest where the camera changes and why (a pause, a glance, a held reaction, a sung line), check an edited cut list for gaps, broken holds or missing coverage, gather take evidence (local transcription, a timecoded contact sheet), or export a plan, without changing the project or spending credits.
 ---
 
 # Plan coverage through the API
 
-Call the endpoints with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). Both are pure functions of the request body: they read no project, write nothing, queue no job and call no provider. A plan is a suggestion. The director applies it, if at all, with the editors' own actions (split, move a cut, choose a take), so preview and check never touch the screenplay, authored cuts, approved media or pending work.
+Call the endpoints with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). Preview and check are pure functions of the request body: they read no project, write nothing, queue no job and call no provider. A plan is a suggestion. The director applies it, if at all, with the editors' own actions (split, move a cut, choose a take), so preview and check never touch the screenplay, authored cuts, approved media or pending work.
 
 | Endpoint | Body | Answer |
 | --- | --- | --- |
 | `POST /api/plan-coverage/preview` | the input below | `{ plan, check }` |
 | `POST /api/plan-coverage/check` | `{ input, plan }` | `{ ok, errors, warnings, exceptions, totalFrames, expectedFrames }` |
+| `POST /api/plan-coverage/transcribe` | `{ filename, syncSec, window }` | `{ words: [{ text, startSec, endSec }], sourceStartSec, sourceEndSec }` |
+| `POST /api/plan-coverage/contact-sheet` | `{ filename, syncSec }` | `{ sheetUrl, columns, rows, durationSec, tiles: [{ index, sourceSec, timelineSec }], cuts }` |
+
+`filename` is a gallery video (`data/videos`) and `syncSec` the timeline time of its source frame 0. Run the last two only when the user asks: `transcribe` sends the take's audio inside `window` to this install's local Whisper server (`server/services/voice/stt.js`; 503 `STT_UNAVAILABLE` when it is not running), and `contact-sheet` samples the take with local ffmpeg into a cached sheet. Both answer on the timeline clock. Send transcribed words as `word` cues with `source: "observed"` and a glance, reaction or action seen on a tile as an `observed` cue at that tile's `timelineSec`; `cuts` are hard cuts inside the take.
 
 ## Input
 
 - `editor`: `film` or `music-video`. `revision`: the source state the plan is made from (a Music Video project's `updatedAt`; for Film, any string that changes with the saved script). A plan checked against another revision is `STALE_REVISION`: recalculate before an export or handoff.
 - `fps` (default 24) and `window: { startSec, endSec }`. Every boundary is rounded to whole frames and the segments always tile the range, so the total frame count is conserved.
 - `takes`: existing media. `syncSec` is the timeline time of the take's source frame 0 and never moves, so the soundtrack and a performance stay in sync. `inSec`/`outSec` are the usable source span after trims. Optional `cameraId`, `framing` (`SHOT_TYPES` in `server/lib/shotGrammar.js`), `move` (`CAMERA_MOVEMENTS` ids in `server/lib/cameraMovements.js`), `subjects`.
-- `cameras`: the project's camera choices (`[{ id, label }]`); empty allows any camera.
+- `cameras`: the project's camera choices (`[{ id, label }]`); empty allows any camera. Film uses the draft's camera setups (#25113): each take's `cameraId`, `framing` and `move` come from its shot's effective setup (`server/lib/film/camera/filmCameraSetups.js`), and a deleted setup leaves the take with no camera. Music Video uses the project's cameras.
 - `cues`: `kind` is `word`, `line`, `phrase`, `beat`, `action`, `glance` or `reaction`, with `startSec`, optional `endSec`, `text`, `speaker` and `source`. `observed` means measured or marked on real media (aligned lyrics, rendered voice lines, a mark on a contact sheet); `suggested` means estimated. A `reaction` span is a protected hold: silence is a valid hold.
 - `holds`: protected ranges (`{ startSec, endSec, reason }`). `cuts`: authored cuts inside the range, kept unless `preferences.keepAuthoredCuts` is false.
 - `preferences`: `singleShot` (one uninterrupted shot), `speechFraming` (default `close`), `minShotSec` (0.5), `maxShotSec` (none; over-long shots split on a pause between sung lines, a lyric boundary, then a beat), `maxLargeMoves` (2), `minPauseSec` (0.25).
 - `locks`: segments from an earlier plan, kept verbatim while the spans between them are re-planned.
 
 The editors build this input with `musicVideoCoverageInput` and `filmCoverageInput` in `server/lib/video/coveragePlanInputs.js`.
+
+## Applying a plan
+
+There is no apply endpoint. In the editors, **Apply to timeline…** rechecks the plan against the current script or board, refuses it on any error (a stale revision included), lists the edits and runs them only when the director confirms. `server/lib/video/coveragePlanApply.js` maps the plan: a moved boundary is the cut handle (a roll edit), a new cut is Split, and in Film a changed take is Use as default with the shot's clip start set to the segment's source frame so the performance stays in sync. A boundary the plan removes, a take a Music Video shot card must choose, and missing coverage are listed and never acted on. An agent applying a plan by hand uses the same editor endpoints (for Music Video, `POST /api/music-video/:id/scenes/:sceneId/start` and `/split` with `atSec`) after a `check` against the current revision.
 
 ## Plan and check
 

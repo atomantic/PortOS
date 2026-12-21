@@ -322,6 +322,14 @@ export default function useProduceStageWiring({
       onMergeNextScene: handleMergeNextScene,
       onMergePreviousScene: handleMergePreviousScene,
       onMoveSceneStart: handleMoveSceneStart,
+      // Plan coverage (#25122): the board's own start and split edits in order, each waiting for the last and each undoable.
+      applyCoverageSteps: async (steps) => {
+        for (const step of steps) {
+          await boardEdit((projectId, options) => (step.kind === 'start'
+            ? moveMusicVideoSceneStart(projectId, step.sceneId, step.startSec, { ...options, silent: true })
+            : splitMusicVideoScene(projectId, step.sceneId, null, { atSec: step.atSec, ...options, silent: true })));
+        }
+      },
       onMoveSceneEnd: handleMoveSceneEnd,
       onRepairPerformance: revisions.repairPerformance,
       repairBusy: revisions.busy,
