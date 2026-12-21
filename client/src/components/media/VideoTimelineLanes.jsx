@@ -40,6 +40,23 @@ function FadeRamp({ side, fadeSec, duration }) {
   );
 }
 
+// Hatched tail over the last `holdSec` of a block: the clip's final frame is held there (Film's Hold last frame).
+function HoldTail({ holdSec, duration }) {
+  if (!(holdSec > 0)) return null;
+  return (
+    <span
+      data-testid="hold-tail"
+      aria-hidden="true"
+      title={`Last frame held for ${holdSec.toFixed(2)}s`}
+      style={{
+        width: `${Math.min(100, (holdSec / duration) * 100)}%`,
+        backgroundImage: 'repeating-linear-gradient(135deg, rgba(255,255,255,0.28) 0 3px, transparent 3px 7px)',
+      }}
+      className="absolute inset-y-0 right-0 rounded-r-md border-l border-dashed border-white/60 pointer-events-none"
+    />
+  );
+}
+
 // Draggable+sortable video-lane block. Snaps the segment's project-time length
 // to a width derived from `pxPerSec` so longer segments visibly take more
 // horizontal space.
@@ -85,12 +102,13 @@ export const TimelineBlock = memo(function TimelineBlock({
         )}
         <span className="absolute inset-0 rounded-md bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
         <FadeRamp side="in" fadeSec={clip.fadeInSec} duration={dur} />
+        <HoldTail holdSec={clip.holdSec} duration={dur} />
         <FadeRamp side="out" fadeSec={clip.fadeOutSec} duration={dur} />
         <span className="absolute bottom-1 left-1.5 right-1.5 text-[10px] text-white truncate font-medium">
           {isMissing ? '(missing)' : label}
         </span>
         <span className="absolute top-1 left-1.5 text-[9px] port-media-overlay px-1 rounded">
-          {isStill ? `still · ${dur.toFixed(2)}s` : `${dur.toFixed(2)}s`}
+          {isStill ? `still · ${dur.toFixed(2)}s` : `${dur.toFixed(2)}s${clip.holdSec > 0 ? ' · hold' : ''}`}
         </span>
       </button>
       <button

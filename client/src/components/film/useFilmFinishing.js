@@ -62,6 +62,14 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     commit((state) => ({ ...state, shots: applyShotPatch(state.shots, sceneId, patch) }));
   }, [commit]);
 
+  // Ticks Hold last frame on every shot in `ids` in one save. False when they all hold already, so nothing was saved.
+  const holdShots = useCallback((ids) => {
+    const current = pending ? pending.shots : serverShots;
+    if (!ids.some((id) => !current[id]?.holdLastFrame)) return false;
+    commit((state) => ({ ...state, shots: ids.reduce((shots, id) => applyShotPatch(shots, id, { holdLastFrame: true }), state.shots) }));
+    return true;
+  }, [commit, pending, serverShots]);
+
   // Splitting a shot at `firstSec` moves what belonged to its end onto `toId` and copies what belonged to the whole shot.
   const splitShot = useCallback((fromId, toId, firstSec, { video = false } = {}) => {
     commit((state) => {
@@ -70,10 +78,10 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
       const glitches = Array.isArray(from.glitches) ? from.glitches : [];
       const later = glitches.filter((glitch) => glitch.atSec >= firstSec)
         .map((glitch) => ({ ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 }));
-      const { filmLook, clipVolume, prompt, transitionOut, wipeOut, clipStartSec } = from;
+      const { filmLook, clipVolume, prompt, transitionOut, wipeOut, clipStartSec, holdLastFrame } = from;
       const shots = applyShotPatch(state.shots, fromId, { transitionOut: undefined, wipeOut: undefined, glitches: glitches.filter((glitch) => glitch.atSec < firstSec) });
       return { ...state, shots: applyShotPatch(shots, toId, {
-        filmLook, clipVolume, prompt, transitionOut, wipeOut, glitches: later,
+        filmLook, clipVolume, prompt, transitionOut, wipeOut, holdLastFrame, glitches: later,
         ...(video ? { clipStartSec: Math.round(((clipStartSec ?? 0) + firstSec) * 1000) / 1000 } : {}),
       }) };
     });
@@ -118,6 +126,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     saveFilmLook,
     saveFrame,
     patchShot,
+    holdShots,
     splitShot,
     pruneShots,
     previewShot,

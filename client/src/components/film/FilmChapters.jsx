@@ -1,5 +1,5 @@
 // Add named screenplay chapters and prepare or export chapter or full-film timeline cuts.
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -11,7 +11,7 @@ import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { filmChapterText } from '../../../../server/lib/primitives/filmChapterText.js';
 import { filmCutIsStale } from '../../lib/filmChecklist.js';
-import { formatDateShort, formatDurationSec } from '../../lib/formatters.js';
+import { formatDateShort, formatDurationSec, plural } from '../../lib/formatters.js';
 
 const CUT_EVENTS = ['writers-room:film-cuts'];
 
@@ -24,10 +24,12 @@ const cutRow = project => ({
   createdAt: project.createdAt, updatedAt: project.updatedAt,
 });
 
-export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, onChange, onJump }) {
+export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, onChange, onJump, onHoldShots = null }) {
   const formId = useId();
   const mounted = useMounted();
+  // `shortShotIds` are the shots a refusal named; `retry` is the cut to run again once Hold last frame has saved.
   const [cut, setCut] = useState({ pending: false });
+  const [retry, setRetry] = useState(null);
   const { data: cuts, updateData: updateCuts } = useSocketResource(
     ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
     { events: CUT_EVENTS, resourceKey: workId, matchesEvent: event => event?.workId === workId },
@@ -41,8 +43,8 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
     soundtrackRevision: revision.soundtrack?.revision ?? null,
     finishingRevision: revision.finishing?.revision ?? null,
   });
-  async function prepareCut(chapter) {
-    if (cutBlocked) return;
+  async function prepareCut(chapter, retrying = false) {
+    if (cutBlocked && !retrying) return;
     setCut({ pending: true });
     try {
       const result = await createFilmChapterCut(workId, cutInput(chapter), { silent: true });
@@ -51,7 +53,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
         updateCuts(previous => [cutRow(result), ...(previous ?? []).filter(item => item.projectId !== result.id)]);
       }
     } catch (error) {
-      if (mounted.current) setCut({ error: error.message || 'Could not prepare this cut.' });
+      if (mounted.current) setCut({ error: error.message || 'Could not prepare this cut.', shortShotIds: error.context?.shortShotIds, again: { action: 'prepare', chapter } });
     }
   }
   async function updateCut(item) {
@@ -73,17 +75,34 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
       if (mounted.current) setCut({ error: error.message || 'Could not update this cut.' });
     }
   }
-  async function exportTimeline(chapter) {
-    if (cutBlocked) return;
+  async function exportTimeline(chapter, retrying = false) {
+    if (cutBlocked && !retrying) return;
     setCut({ pending: true });
     try {
       const zip = await exportFilmOtio(workId, cutInput(chapter), { silent: true });
       downloadBlob(zip, `${workTitle} - ${chapter ? chapter.title : 'Full film'} timeline.zip`, 'application/zip');
       if (mounted.current) setCut({});
     } catch (error) {
-      if (mounted.current) setCut({ error: error.message || 'Could not export this timeline.' });
+      if (mounted.current) setCut({ error: error.message || 'Could not export this timeline.', shortShotIds: error.context?.shortShotIds, again: { action: 'export', chapter } });
     }
   }
+  // Ticks Hold last frame on the shots the refusal named, then runs the same cut again against the saved finishing.
+  function holdAndRetry() {
+    const { shortShotIds, again } = cut;
+    if (!onHoldShots || !shortShotIds?.length || !again) return;
+    const saving = onHoldShots(shortShotIds);
+    setCut({ pending: true });
+    if (saving) setRetry({ ...again, fromRevision: revision?.finishing?.revision ?? null });
+    else (again.action === 'export' ? exportTimeline : prepareCut)(again.chapter, true);
+  }
+  // The saved finishing carries a new revision once the hold lands; the retry waits for it so the cut is not refused as stale.
+  useEffect(() => {
+    if (!retry || cutDisabled || (revision?.finishing?.revision ?? null) === retry.fromRevision) return;
+    setRetry(null);
+    (retry.action === 'export' ? exportTimeline : prepareCut)(retry.chapter, true);
+  // exportTimeline/prepareCut are recreated every render and read only state this effect already tracks.
+  }, [retry, cutDisabled, revision?.finishing?.revision]);
+
   // The times come from the saved-or-edited script's plan, so a script with timing issues has none to copy.
   const chapterCopy = plan.issues.length ? { text: '', reason: 'Fix the timing notes in the script first.' } : filmChapterText(plan.chapters);
 
@@ -145,6 +164,11 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
           {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses each shot's default take.</p>}
           {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
           {cut.error && <p role="alert" className="text-xs text-port-error">{cut.error}</p>}
+          {cut.error && cut.shortShotIds?.length > 0 && onHoldShots && (
+            <button type="button" className="port-studio-btn" onClick={holdAndRetry}>
+              Hold the last frame on {cut.shortShotIds.length === 1 ? 'this shot' : `these ${plural(cut.shortShotIds.length, 'shot')}`}
+            </button>
+          )}
           {cuts?.length > 0 && (
             <div className="space-y-1 pt-1">
               <p className="text-xs font-semibold">Cuts of this film</p>

@@ -15,7 +15,7 @@ function frameBoundaries(durations, fps) {
 
 /**
  * The timeline, plus the local files it references. Pure: the caller supplies the probed length of each audio file.
- * Looks, fades and effects are not exported; OTIO has no portable form for them.
+ * Looks, fades and effects are not exported; OTIO has no portable form for them. A held last frame is a gap after its clip with a marker.
  */
 export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames }, audioDurations = new Map()) {
   const { fps, segments } = resolved;
@@ -25,17 +25,24 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames }
     return files.get(path);
   };
   const bounds = frameBoundaries(segments.map(segment => segment.duration), fps);
-  const video = segments.map((segment, index) => {
-    const frames = Math.max(1, bounds[index + 1] - bounds[index]);
+  const holdMarkers = [];
+  const video = segments.flatMap((segment, index) => {
+    const total = Math.max(1, bounds[index + 1] - bounds[index]);
     if (segment.type === 'still') {
-      return { label: `Shot ${index + 1}`, target: stage(segment.assetPath, 'image'), frames, availableFrames: frames };
+      return [{ label: `Shot ${index + 1}`, target: stage(segment.assetPath, 'image'), frames: total, availableFrames: total }];
     }
     const mediaFps = segment.fps || fps;
+    // A held shot plays its take, then freezes the last frame: a gap of the held length follows the clip, with a marker.
+    const holdFrames = segment.holdSec > 0 ? Math.min(Math.round(segment.holdSec * fps), total - 1) : 0;
+    const frames = total - holdFrames;
     const sourceStart = Math.round(segment.inSec * fps);
-    return {
+    const clip = {
       label: `Shot ${index + 1}`, target: stage(segment.videoPath, 'video'), sourceStart, frames, mediaFps,
       availableFrames: Math.max(Math.round((durations.get(segment.videoPath) ?? segment.outSec) * mediaFps), Math.ceil((sourceStart + frames) * mediaFps / fps)),
     };
+    if (holdFrames <= 0) return [clip];
+    holdMarkers.push({ label: `Shot ${index + 1}: hold last frame`, frame: bounds[index] + frames });
+    return [clip, { label: `Shot ${index + 1} hold`, frames: holdFrames }];
   });
   const audioTracks = resolved.audioTracks.flatMap((track, index) => {
     // resolveTimeline pulls an exhausted track's offset back inside the file; the saved offset says whether the cut starts past its end.
@@ -56,7 +63,7 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames }
   });
   const timeline = buildOtioTimeline({
     name: lanes.name, fps, segments: video, audioTracks,
-    markers: markers.map(({ label, shotIndex }) => ({ label, frame: bounds[shotIndex] })),
+    markers: [...markers.map(({ label, shotIndex }) => ({ label, frame: bounds[shotIndex] })), ...holdMarkers].sort((a, b) => a.frame - b.frame),
   });
   return { timeline, files };
 }

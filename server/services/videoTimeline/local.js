@@ -341,7 +341,12 @@ export async function resolveTimeline(rawProject) {
         status: 400, code: 'CLIP_TOO_SHORT', context: { index: i, clipId: seg.clipId },
       });
     }
-    prepared.push({ kind: 'clip', i, seg, entry, videoPath, inSec, outSec, duration, fades: { fadeInSec, fadeOutSec } });
+    // A hold appends the last frame after the trim (the fades already fit the held span).
+    const holdSec = seg.holdSec > 0 ? seg.holdSec : 0;
+    prepared.push({
+      kind: 'clip', i, seg, entry, videoPath, inSec, outSec, duration: duration + holdSec,
+      fades: { fadeInSec, fadeOutSec }, ...(holdSec > 0 ? { holdSec } : {}),
+    });
   }
 
   const overlays = [];
@@ -410,6 +415,7 @@ export async function resolveTimeline(rawProject) {
       fadeInSec: p.fades.fadeInSec,
       fadeOutSec: p.fades.fadeOutSec,
       volume: p.seg.volume,
+      ...(p.holdSec ? { holdSec: p.holdSec } : {}),
       sourceSec: historySourceDuration(p.entry),
       ...segmentEffects(p.seg),
     }));
@@ -500,11 +506,14 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
     // without it, concat fails with "Input link parameters do not match" when a
     // project mixes clips of different fps (e.g. a 24fps generation next to a
     // 30fps one) or holds a still alongside them.
+    // A held clip freezes its last frame (and pads its audio with silence) for `holdSec` after the trim.
+    const holdSec = !isStill && seg.holdSec > 0 ? seg.holdSec : 0;
+    const holdVideo = holdSec > 0 ? `,tpad=stop_mode=clone:stop_duration=${fmt(holdSec)}` : '';
     const trim = isStill
       ? `trim=start=0:end=${fmt(duration)}`
       : `trim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)}`;
     filters.push(
-      `[${vIdx}:v]${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${fadeChain('fade', seg, duration)}[v${i}]`
+      `[${vIdx}:v]${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${holdVideo}${fadeChain('fade', seg, duration)}[v${i}]`
     );
 
     // The silent stub must share the real-audio branches' sample format and
@@ -514,7 +523,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
       const vol = clipVolume * (seg.volume == null ? 1 : seg.volume);
       const lead = vol === 1 ? [] : [`volume=${fmt(vol)}`];
       filters.push(
-        `[${vIdx}:a]${AUDIO_NORM},atrim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)},asetpts=PTS-STARTPTS${fadeChain('afade', seg, duration, lead)}[a${i}]`
+        `[${vIdx}:a]${AUDIO_NORM},atrim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)},asetpts=PTS-STARTPTS${holdSec > 0 ? `,apad=pad_dur=${fmt(holdSec)}` : ''}${fadeChain('afade', seg, duration, lead)}[a${i}]`
       );
     } else {
       // -t bounds the otherwise-infinite anullsrc to the segment's duration so

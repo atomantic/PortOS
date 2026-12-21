@@ -101,6 +101,22 @@ describe('resolveTimeline — sources', () => {
   });
 });
 
+describe('resolveTimeline — hold last frame', () => {
+  it('adds a segment\'s hold to its project-time duration and refits its fades to the held span', async () => {
+    const { segments } = await resolveTimeline(project({
+      segments: [{ type: 'clip', clipId: CLIP_A, inSec: 8, outSec: 99, holdSec: 1.5, fadeOutSec: 2 }],
+    }));
+    // The source is 10 s: the trim clamps to 8..10 and the hold appends 1.5 s.
+    expect(segments[0]).toMatchObject({ inSec: 8, outSec: 10, holdSec: 1.5, duration: 3.5, fadeOutSec: 2 });
+  });
+
+  it('leaves a segment with no hold exactly as it was', async () => {
+    const { segments } = await resolveTimeline(project({ segments: [{ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 4 }] }));
+    expect(segments[0]).not.toHaveProperty('holdSec');
+    expect(segments[0].duration).toBe(4);
+  });
+});
+
 describe('resolveTimeline — canonical canvas', () => {
   it('skips a clip carrying no dimensions rather than letterboxing the project into the fallback', async () => {
     // An uploaded or downloaded clip has no width/height in history
