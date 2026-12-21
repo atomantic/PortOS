@@ -17,7 +17,7 @@ import { isDirectlyInvoked } from '../lib/directInvocation.js';
 import { readTimingFilesFromDir } from '../lib/serverShardRebalance.js';
 import {
   buildCiAuditReport, CI_AUDIT_USAGE, GH_UNAVAILABLE_NEXT_STEP,
-  parseCiAuditArgs, renderCiAuditMarkdown,
+  limitRunsSince, parseCiAuditArgs, renderCiAuditMarkdown,
 } from './ciCore.js';
 
 const execFileAsync = promisify(execFile);
@@ -110,13 +110,13 @@ async function fetchLatestTimingArtifacts(gh, runs) {
 }
 
 /** Run the CI audit; returns `{ unverified, nextStep }` when `gh` is unusable. */
-export async function runCiAudit({ runs: runLimit, gh = runGh }) {
+export async function runCiAudit({ runs: runLimit, since = null, gh = runGh }) {
   const auth = await checkGhAuth(gh);
   if (!auth.ok) return { unverified: auth.unverified, nextStep: auth.nextStep };
-  const runs = await fetchCompletedRuns(gh, runLimit);
+  const { runs, matched: sinceMatched } = limitRunsSince(await fetchCompletedRuns(gh, runLimit), since);
   const jobsByRunId = await fetchJobsForRuns(gh, runs);
   const { timingSourceRunId, timingFiles } = await fetchLatestTimingArtifacts(gh, runs);
-  return buildCiAuditReport({ runs, jobsByRunId, timingFiles, timingSourceRunId });
+  return buildCiAuditReport({ runs, jobsByRunId, timingFiles, timingSourceRunId, sinceMatched });
 }
 
 if (isDirectlyInvoked(import.meta.url)) {
@@ -131,7 +131,7 @@ if (isDirectlyInvoked(import.meta.url)) {
     if (options.help) {
       console.log(CI_AUDIT_USAGE);
     } else {
-      const report = await runCiAudit({ runs: options.runs });
+      const report = await runCiAudit({ runs: options.runs, since: options.since });
       if (report.unverified) {
         console.error(`❌ CI audit not run (${report.unverified}). ${report.nextStep}`);
         process.exitCode = 2;
