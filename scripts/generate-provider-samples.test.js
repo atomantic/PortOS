@@ -11,6 +11,7 @@
  * fresh install.
  */
 
+import { buildOpencodeEnvVars } from '../server/lib/opencodeConfig.js';
 import { describe, it, expect } from 'vitest';
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -90,7 +91,8 @@ describe('provider sample generator', () => {
       'opencode-ollama', 'opencode-ollama-tui', 'opencode-lmstudio', 'opencode-lmstudio-tui',
       'opencode-mtplx', 'opencode-mtplx-tui', 'opencode-llama-tui',
       'opencode-vllm', 'opencode-vllm-tui', 'opencode-sglang', 'opencode-sglang-tui',
-      'claude-sglang', 'claude-sglang-tui', 'opencode-splash', 'opencode-splash-tui', 'opencode-mkserve', 'opencode-mkserve-tui', 'claude-splash',
+      'claude-sglang', 'claude-sglang-tui', 'opencode-splash', 'opencode-splash-tui',
+      'opencode-inkling-splash-tui', 'opencode-qwen4-splash-tui', 'opencode-glimmer-ollama-tui', 'opencode-mkserve', 'opencode-mkserve-tui', 'claude-splash',
       'orcarouter', 'opencode-orcarouter', 'openrouter', 'opencode-openrouter', 'opencode-openrouter-tui',
       'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'nodecode', 'opencode-nodecode', 'opencode-nodecode-tui', 'atlara', 'opencode-atlara', 'opencode-atlara-tui', 'opencode-orcarouter-tui',
       'opencode-zen', 'opencode-zen-cli', 'opencode-zen-tui',
@@ -101,6 +103,24 @@ describe('provider sample generator', () => {
       'grok', 'grok-cli', 'grok-tui', 'kimi-cli', 'kimi-tui', 'cursor-cli', 'cursor-tui',
     ];
     expect([...PROVIDER_ORDER].sort()).toEqual([...SHIPPED_IDS].sort());
+  });
+
+  it.each([
+    ['opencode-inkling-splash-tui', 'splash', 'inkling2-mini'],
+    ['opencode-qwen4-splash-tui', 'splash', 'qwen4-35b-a3b'],
+    ['opencode-glimmer-ollama-tui', 'ollama', 'muse-glimmer-1.5:30b'],
+  ])('ships %s as an opt-in local route for %s/%s', (id, runtime, model) => {
+    const preset = buildProviders('reference')[id];
+    expect(preset).toMatchObject({
+      enabled: false, type: 'tui', command: 'opencode', defaultModel: model,
+      models: [model], catalogNarrowing: [model], fallbackProvider: null,
+    });
+    const { OPENCODE_CONFIG_CONTENT } = buildOpencodeEnvVars(preset, preset.defaultModel);
+    const config = JSON.parse(OPENCODE_CONFIG_CONTENT);
+    expect(Object.keys(config.provider)).toEqual([runtime]);
+    expect(new URL(config.provider[runtime].options.baseURL).hostname).toBe('127.0.0.1');
+    expect(Object.keys(config.provider[runtime].models)).toEqual([model]);
+    expect(config.small_model).toBe(`${runtime}/${model}`);
   });
 
   it('does not ship the retired NVIDIA Kimi preset', () => {

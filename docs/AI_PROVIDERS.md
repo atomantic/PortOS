@@ -29,6 +29,18 @@ The stored records, **grouped by harness** and ordered within a group by readine
 - A harness with both CLI and TUI modes has one shared provider configuration: catalog, access policy, model and tier pins, effort, fallback, hardware requirements, and generation settings. Saved tasks and peers keep working. When older records conflict on a shared setting, the CLI value takes precedence; if CLI is unset, a configured TUI value is retained. Their model catalogs and known context windows are merged. Arguments, headless-only arguments, timeouts, TUI timing, and CLI transport consent remain mode-specific because they control how each mode launches.
 - **Tiers** (Light / Medium / Heavy / Ultra, [Model tiers](#model-tiers)) are pins on a preset, so a `model: "heavy"` selection resolves on whichever preset the task names.
 
+### Recommended local coding presets
+
+In **Models → Providers → Presets**, choose **Disabled** or **All** and look for **Coding** under OpenCode. These optional TUI presets pin a named model and use only its local service:
+
+| Preset | What to have running |
+|---|---|
+| **Coding · Inkling 2 Mini · OpenCode / Splash** | Splash serving `inkling2-mini` |
+| **Coding · Qwen4 35B · OpenCode / Splash** | Splash serving `qwen4-35b-a3b` |
+| **Coding · Muse Glimmer 1.5 · OpenCode / Ollama** | Ollama with `muse-glimmer-1.5:30b` installed |
+
+Splash serves one model at a time. Check **Models → Runtimes** for the currently served model before launching either Splash preset. **Refresh models** lists what the runtime serves; it doesn't install or switch models. Adding these presets does not change your active provider, download weights, or restart a runtime.
+
 ### Mixture of Agents presets
 
 In **Models → Providers → Presets → Mixture of Agents**, select one aggregator and one to five reference models from enabled API providers. On a text run, the reference models answer in parallel, then the aggregator receives successful answers as advisory context. Each call is billed separately. An explicit selection can also be saved as a Persistent Mind thinking preset using the aggregator model without an effort pin.
