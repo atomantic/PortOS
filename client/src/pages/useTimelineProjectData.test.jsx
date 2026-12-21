@@ -14,7 +14,7 @@ vi.mock('../hooks/useGalleryPage', () => {
   const page = { items: [] };
   return { useGalleryPage: () => page };
 });
-vi.mock('../hooks/useUnsavedChangesGuard', () => ({ default: (dirty) => ({ dirty }) }));
+vi.mock('../hooks/useUnsavedChangesGuard', () => ({ default: (dirty) => ({ dirty, proceed: vi.fn() }) }));
 vi.mock('../components/musicVideo/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
 vi.mock('../components/ui/Toast', () => ({ default: { error: vi.fn() } }));
 
@@ -46,6 +46,19 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
+// A save the user abandoned mid-flight: the edit is discarded while the PATCH is
+// pending, so the eventual 409 finds no local edits to protect and reloads.
+// Returns the deferred PATCH so the caller decides when the server answers.
+function startAbandonedSave(result) {
+  const patch = deferred();
+  updateTimelineProject.mockImplementationOnce(() => patch.promise);
+  act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ outSec: 3 })));
+  let flushed;
+  act(() => { flushed = result.current.save.flushForRender(); });
+  act(() => result.current.save.discardAndExit());
+  return { patch, flushed };
+}
+
 async function mountProject() {
   const hook = renderHook(() => useTimelineProjectData(project.id));
   await waitFor(() => expect(hook.result.current.loading).toBe(false));
@@ -74,26 +87,61 @@ describe('useTimelineProjectData', () => {
     expect(result.current.lanes.segments[0]._key).toBe(originalKey);
     expect(result.current.save.routeGuard.dirty).toBe(false);
 
+    // Nothing is pending any more, so Render sends no redundant PATCH.
+    await act(async () => { expect(await result.current.save.flushForRender()).toBe(true); });
+    expect(updateTimelineProject).toHaveBeenCalledOnce();
+
+    act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ outSec: 2 })));
     await act(async () => { await result.current.save.flushForRender(); });
     expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({
       expectedUpdatedAt: 'revision-2',
     }), { silent: true });
   });
 
+  it('flushes the lanes an inspector blur just stored in the ref, not the stale render closure', async () => {
+    const { result } = await mountProject();
+    const key = result.current.lanes.segments[0]._key;
+    // The Render handler captured before the edit still has the pre-edit lanes in its closure.
+    const staleFlush = result.current.save.flushForRender;
+    act(() => result.current.patchLane('segment', key, () => ({ outSec: 3 })));
+    await act(async () => { expect(await staleFlush()).toBe(true); });
+    expect(updateTimelineProject).toHaveBeenCalledExactlyOnceWith(project.id, expect.objectContaining({
+      segments: [{ ...clip, outSec: 3 }],
+    }), { silent: true });
+    expect(result.current.save.routeGuard.dirty).toBe(false);
+  });
+
+  it('sends no PATCH when Render is clicked with nothing pending', async () => {
+    const { result } = await mountProject();
+    await act(async () => { expect(await result.current.save.flushForRender()).toBe(true); });
+    expect(updateTimelineProject).not.toHaveBeenCalled();
+  });
+
+  it('refuses to render over an unresolved conflict', async () => {
+    updateTimelineProject.mockRejectedValueOnce(conflict);
+    const { result } = await mountProject();
+    act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ outSec: 3 })));
+    await act(async () => { expect(await result.current.save.flushForRender()).toBe(false); });
+    expect(result.current.save.hasConflict).toBe(true);
+    await act(async () => { expect(await result.current.save.flushForRender()).toBe(false); });
+    expect(updateTimelineProject).toHaveBeenCalledOnce();
+  });
+
   it('reloads a conflict without a pending edit and restores selection on the new revision', async () => {
     getTimelineProject.mockResolvedValueOnce(project).mockResolvedValueOnce({
       ...project, updatedAt: 'remote-revision', segments: [{ ...clip, outSec: 2 }],
     });
-    updateTimelineProject.mockRejectedValueOnce(conflict);
     const { result } = await mountProject();
     const originalKey = result.current.lanes.segments[0]._key;
     act(() => result.current.setSelection({ lane: 'segment', key: originalKey }));
 
-    await act(async () => { expect(await result.current.save.flushForRender()).toBe(false); });
+    const { patch, flushed } = startAbandonedSave(result);
+    await act(async () => { patch.reject(conflict); expect(await flushed).toBe(false); });
 
     expect(getTimelineProject).toHaveBeenCalledTimes(2);
     expect(result.current.selected).toMatchObject({ clipId: clip.clipId, outSec: 2 });
     expect(result.current.selected._key).not.toBe(originalKey);
+    act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ outSec: 1 })));
     await act(async () => { await result.current.save.flushForRender(); });
     expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({
       expectedUpdatedAt: 'remote-revision',
@@ -105,28 +153,26 @@ describe('useTimelineProjectData', () => {
   // each 409 and start a same-project refresh.
   it('drops a superseded refresh that was already waiting for its image catalogue', async () => {
     const oldGallery = deferred();
-    const secondSave = deferred();
     getTimelineProject.mockResolvedValueOnce(bare)
       .mockResolvedValueOnce({ ...bare, name: 'Obsolete project', updatedAt: 'old', segments: [still] })
       .mockResolvedValueOnce({ ...bare, name: 'Current project', updatedAt: 'current', segments: [{ ...still, assetFile: 'logo.png' }] });
     getGalleryImages.mockResolvedValueOnce([])
       .mockImplementationOnce(() => oldGallery.promise)
       .mockResolvedValueOnce([{ filename: 'logo.png' }]);
-    updateTimelineProject.mockRejectedValueOnce(conflict).mockImplementationOnce(() => secondSave.promise);
     const { result } = await mountProject();
 
-    act(() => {
-      result.current.save.flushForRender();
-      result.current.save.flushForRender();
-    });
+    const first = startAbandonedSave(result);
+    const second = startAbandonedSave(result);
+    await act(async () => { first.patch.reject(conflict); });
     await waitFor(() => expect(getGalleryImages).toHaveBeenCalledTimes(2));
-    await act(async () => { secondSave.reject(conflict); });
+    await act(async () => { second.patch.reject(conflict); });
     await waitFor(() => expect(result.current.project?.name).toBe('Current project'));
     await act(async () => { oldGallery.resolve([]); });
 
     expect(result.current.project.name).toBe('Current project');
     expect(result.current.lanes.segments).toEqual([expect.objectContaining({ assetFile: 'logo.png' })]);
     expect(result.current.isSegmentMissing(result.current.lanes.segments[0])).toBe(false);
+    act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ durationSec: 4 })));
     await act(async () => { await result.current.save.flushForRender(); });
     expect(updateTimelineProject).toHaveBeenCalledTimes(3);
     expect(updateTimelineProject.mock.calls[2][1].expectedUpdatedAt).toBe('current');
@@ -138,13 +184,12 @@ describe('useTimelineProjectData', () => {
     getTimelineProject.mockResolvedValueOnce(bare)
       .mockImplementationOnce(() => oldReload.promise)
       .mockImplementationOnce(() => currentReload.promise);
-    updateTimelineProject.mockRejectedValueOnce(conflict).mockRejectedValueOnce(conflict);
     const { result } = await mountProject();
 
-    act(() => {
-      result.current.save.flushForRender();
-      result.current.save.flushForRender();
-    });
+    const first = startAbandonedSave(result);
+    const second = startAbandonedSave(result);
+    await act(async () => { first.patch.reject(conflict); });
+    await act(async () => { second.patch.reject(conflict); });
     await waitFor(() => expect(getTimelineProject).toHaveBeenCalledTimes(3));
     await act(async () => { currentReload.resolve({ ...bare, name: 'Current project', updatedAt: 'current' }); });
     await act(async () => { oldReload.reject(new Error('Obsolete failure')); });
@@ -152,6 +197,7 @@ describe('useTimelineProjectData', () => {
     expect(result.current.project.name).toBe('Current project');
     expect(result.current.error).toBeNull();
     expect(result.current.loading).toBe(false);
+    act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ outSec: 1 })));
     await act(async () => { await result.current.save.flushForRender(); });
     expect(updateTimelineProject).toHaveBeenCalledTimes(3);
     expect(updateTimelineProject.mock.calls[2][1].expectedUpdatedAt).toBe('current');
@@ -177,7 +223,9 @@ describe('useTimelineProjectData', () => {
     expect(message).toBe('Block removed');
     await act(async () => { expect(await undo()).toBe(true); });
     expect(result.current.selected._key).toBe(key);
-    await act(async () => { await result.current.save.flushForRender(); });
+    // Render stays refused while the conflict is unresolved; Retry resends the restored lanes.
+    await act(async () => { expect(await result.current.save.flushForRender()).toBe(false); });
+    await act(async () => { await result.current.save.retrySave(); });
     expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({
       segments: [first, clip],
     }), { silent: true });
@@ -265,8 +313,8 @@ describe('useTimelineProjectData', () => {
     expect(result.current.isSegmentMissing(clip)).toBe(false);
     expect(result.current.isOverlayMissing(overlay)).toBe(false);
 
-    updateTimelineProject.mockRejectedValueOnce(conflict);
-    await act(async () => { await result.current.save.flushForRender(); });
+    const { patch, flushed } = startAbandonedSave(result);
+    await act(async () => { patch.reject(conflict); await flushed; });
     expect(result.current.isSegmentMissing(clip)).toBe(true);
     expect(result.current.isOverlayMissing(overlay)).toBe(true);
     expect(result.current.library.musicStatus.loadFailure).toMatch(/couldn't load/i);

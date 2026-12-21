@@ -135,7 +135,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                       </span>
                       <span className="flex gap-1">
                         <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open</Link>
-                        {item.lastRender && <Link className="port-studio-btn" aria-label={`Open render of ${item.name}`} to={`/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>Open render</Link>}
+                        {item.lastRender && <Link className="port-studio-btn" aria-label={`Open render of ${item.name}`} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>Open render</Link>}
                       </span>
                     </li>
                   );

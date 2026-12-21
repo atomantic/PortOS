@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { writeFileSync, readFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
+import { writersRoomEvents } from '../writersRoomEvents.js';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 // CRUD round-trip for the layered timeline: a v1 project loads as lanes, both
@@ -141,6 +142,22 @@ describe('updateProject — lane writes', () => {
     expect(updated.name).toBe('Renamed');
     expect(updated.overlays).toHaveLength(1);
     expect(updated.audio.clipVolume).toBe(0.4);
+  });
+
+  it('announces a Film cut rename so the Cuts list updates live, but not a lane-only write', async () => {
+    const source = { kind: 'film', workId: 'work-1', draftId: 'wr-draft-1', contentHash: 'a'.repeat(64), chapterId: null };
+    seed([{ id: 'p1', name: 'Cut', updatedAt: 'u1', schemaVersion: 2, segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] }, clips: [], source }]);
+    const seen = [];
+    const listener = (event) => seen.push(event);
+    writersRoomEvents.on('film-cuts', listener);
+    try {
+      await updateProject('p1', { overlays: [] });
+      expect(seen).toEqual([]);
+      await updateProject('p1', { name: 'Renamed cut' });
+      expect(seen).toEqual([{ workId: 'work-1' }]);
+    } finally {
+      writersRoomEvents.off('film-cuts', listener);
+    }
   });
 
   it('rejects an invalid lane without writing anything', async () => {
