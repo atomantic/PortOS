@@ -32,4 +32,6 @@ export const musicVideoImageTreatmentQuerySchema = z.object({
       return z.NEVER;
     }
   }).pipe(musicVideoImageTreatmentSchema),
+  // `cover` answers a 1920px WebP for the docked preview; absent keeps the 1280px PNG.
+  size: z.literal('cover').optional(),
 }).strict();

@@ -14,7 +14,7 @@ import ExactDocumentFrame from './document/ExactDocumentFrame.jsx';
 import { DocumentFootageMove, DocumentTemplateFinish } from './document/DocumentTemplateLayers.jsx';
 import DocumentTemplateCanvas from './document/DocumentTemplateCanvas.jsx';
 import ImageEffectStill from './ImageEffectStill.jsx';
-import { shotImageUrl } from './scene/sceneImageTreatmentUrls.js';
+import PreviewStill, { useShotStillUrl } from './PreviewStill.jsx';
 import { clipOffsetSec, clipReversed, clipSpeedRate, isSelfDrawnLayer, sceneVisualLayer, stillFrameTransform } from '../../lib/musicVideoLayers.js';
 import { sceneImageEffect, scenePhotoSequence } from '../../../../server/lib/musicVideo/musicVideoImageEffects.js';
 import { ANIMATIC_FPS, clipTimeAt, playedScene, releaseVideo, useSongFrames } from './animaticTiming.js';
@@ -146,7 +146,8 @@ function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given
 // `camera` (a composition document's move for the scene) replaces the composed render's still move.
 function StillShot({ scene, projectId, audioRef, time, effect = null, fps, beats = [], startSec = scene.startSec, endSec = scene.endSec, camera = null }) {
   const ref = useRef(null);
-  const imageUrl = useCallback(id => shotImageUrl(projectId, scene, id), [projectId, scene]);
+  const urlFor = useShotStillUrl();
+  const imageUrl = useCallback(id => urlFor(projectId, scene, id), [urlFor, projectId, scene]);
   const sequence = useMemo(() => scenePhotoSequence(scene, { fps, beats }), [scene, fps, beats]);
   const getTime = useCallback(() => audioRef.current?.currentTime || 0, [audioRef]);
   const apply = useCallback((t) => {
@@ -164,7 +165,7 @@ function StillShot({ scene, projectId, audioRef, time, effect = null, fps, beats
               endSrc={scene.endImageId ? imageUrl(scene.endImageId) : null}
               startSec={startSec} time={time} playing={!!audioRef.current && !audioRef.current.paused} getTime={getTime} fps={fps} />
           ) : (
-            <img src={shotImageUrl(projectId, scene, scene.referenceImageId)} alt="" className="h-full w-full object-cover" />
+            <PreviewStill projectId={projectId} scene={scene} imageId={scene.referenceImageId} alt="" className="h-full w-full object-cover" />
           )}
         </div>
       </div>
@@ -224,7 +225,7 @@ function ToggleClip({ scene, projectId, toggle, audioRef, time, layered, fps, be
       </div>
     );
   }
-  return <img ref={mediaRef} src={shotImageUrl(projectId, scene, scene.referenceImageId)} alt="" data-testid="beat-toggle-clip" style={{ opacity: 0, ...sceneMirrorStyle(scene) }} className={className} />;
+  return <PreviewStill ref={mediaRef} projectId={projectId} scene={scene} imageId={scene.referenceImageId} alt="" data-testid="beat-toggle-clip" style={{ opacity: 0, ...sceneMirrorStyle(scene) }} className={className} />;
 }
 
 function FadeBlack({ fade, audioRef, time }) {
@@ -264,7 +265,7 @@ function AnimaticBasePicture({ project, film, shot, filmGap, filmClip, picture, 
     // Behind a VHS-edged clip the still stands in, blurred and faded, for the render's blur of the clip.
     return (
       <ShotColorMatchFrame project={project} scene={picture}>
-        <img src={shotImageUrl(project?.id, picture, picture.referenceImageId)} alt="" style={sceneMirrorStyle(picture)}
+        <PreviewStill projectId={project?.id} scene={picture} imageId={picture.referenceImageId} alt="" style={sceneMirrorStyle(picture)}
           className={`h-full w-full ${vhsEdges ? 'object-cover blur-md saturate-50 brightness-75' : stillEdges ? 'object-cover' : 'object-contain'}`} />
       </ShotColorMatchFrame>
     );

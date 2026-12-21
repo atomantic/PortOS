@@ -77,6 +77,11 @@ it('uses the same treated pixels in live previews, still/sequence render inputs 
   expect(inputs.icReferencePaths).toEqual([clip.photoPaths[1]]);
   expect(inputs.remoteMedia.inputAssets.map(asset => asset.path)).toEqual(clip.photoPaths);
 
+  // The docked preview asks for a 1920px WebP of the same treated pixels; the 1280px PNG stays the default.
+  const cover = await request(app).get(`${preview(url, first)}&size=cover`);
+  expect(cover.status).toBe(200);
+  expect(cover.headers['content-type']).toContain('image/webp');
+  expect((await request(app).get(`${preview(url, first)}&size=huge`)).status).toBe(400);
   expect((await request(app).get(preview(url, { ...first, imageId: 'out-of-shot.png' }))).status).toBe(404);
   expect((await request(app).get(preview(url, { ...first, imageId: '../a.png' }))).status).toBe(400);
   expect((await request(app).patch(url).send({ imageTreatments: [{ ...first, date: '1985-02-29' }] })).status).toBe(400);
