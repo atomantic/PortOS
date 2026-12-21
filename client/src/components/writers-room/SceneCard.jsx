@@ -78,6 +78,14 @@ const SceneCard = forwardRef(function SceneCard({
   const debugMenuRef = useRef(null);
   // Terminal handlers of the live socket effect, reused by the reconnect settle below.
   const terminalHandlersRef = useRef(null);
+  // Picture a render replaced when it started. A failed or refused render puts
+  // it back (the file is still on the server) so the card shows it beside the
+  // error. Cleared on every terminal path.
+  const previousImageRef = useRef(null);
+  const restorePreviousImage = () => {
+    setGenerated(previousImageRef.current);
+    previousImageRef.current = null;
+  };
 
   // Sync local image state when parent reloads analyses (e.g. post-re-Adapt)
   // so a fresh image appears without forcing the user to re-click Generate.
@@ -123,6 +131,7 @@ const SceneCard = forwardRef(function SceneCard({
       setGenerated((prev) => prev ? { ...prev, path: data.path || prev.path } : prev);
       setGenStatus('done');
       setProgress(null);
+      previousImageRef.current = null;
       jobIdRef.current = null;
     };
     const onFailed = (data) => {
@@ -130,10 +139,12 @@ const SceneCard = forwardRef(function SceneCard({
       setError(data.error || data.message || 'Generation failed');
       setGenStatus('error');
       setProgress(null);
+      restorePreviousImage();
       jobIdRef.current = null;
     };
     const onCanceled = (data) => {
       if (!jobIdRef.current || data.generationId !== jobIdRef.current) return;
+      previousImageRef.current = null;
       jobIdRef.current = null;
       setProgress(null);
       setError(null);
@@ -190,7 +201,10 @@ const SceneCard = forwardRef(function SceneCard({
     setGenStatus('running');
     setError(null);
     setProgress(null);
-    setGenerated(null);
+    // A picture already on the card stays until the render settles; only an
+    // empty card is reset to null.
+    previousImageRef.current = generated?.path ? generated : null;
+    if (!previousImageRef.current) setGenerated(null);
     const { prompt, additions } = buildScenePromptParts(workTitle, scene, matchedCharacters, imageStyle?.prompt || '', matchedPlace);
     const res = await generateImage(buildSceneRenderPayload({
       prompt,
@@ -203,6 +217,7 @@ const SceneCard = forwardRef(function SceneCard({
     }), { silent: true }).catch((err) => {
       setError(err.message);
       setGenStatus('error');
+      restorePreviousImage();
       return null;
     });
     if (!res) return;
@@ -225,6 +240,7 @@ const SceneCard = forwardRef(function SceneCard({
     }
     setGenerated({ path: res.path, jobId: res.jobId, prompt });
     if (res.status !== 'queued' && res.status !== 'running') {
+      previousImageRef.current = null;
       setGenStatus('done');
     }
   };
@@ -233,6 +249,7 @@ const SceneCard = forwardRef(function SceneCard({
   // and rolls state back to idle (or to the prior image if there was one).
   // Server-side cancellation is issued in bulk by the parent.
   const cancelLocal = () => {
+    previousImageRef.current = null;
     jobIdRef.current = null;
     setProgress(null);
     setError(null);
@@ -346,7 +363,7 @@ const SceneCard = forwardRef(function SceneCard({
             className="w-full h-full object-contain"
           />
         )}
-        {view === 'final' && (
+        {(view === 'final' || (view === 'error' && generated?.path)) && (
           <a href={generated.path} target="_blank" rel="noreferrer" className="block w-full h-full">
             <img
               src={generated.path}
@@ -371,9 +388,22 @@ const SceneCard = forwardRef(function SceneCard({
           </div>
         )}
         {view === 'error' && (
-          <div role="alert" className="text-port-error text-[11px] px-3 text-center break-words">
-            {error || 'Generation failed'}
-          </div>
+          generated?.path ? (
+            <div role="alert" className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-port-bg/90 px-2 py-1.5 text-port-error text-[11px]">
+              <span className="flex-1 min-w-0 break-words">{error || 'Generation failed'}</span>
+              <button
+                type="button"
+                onClick={() => generate()}
+                className="shrink-0 px-2 py-0.5 bg-port-bg border border-port-border rounded text-gray-300 hover:border-port-accent hover:text-white"
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            <div role="alert" className="text-port-error text-[11px] px-3 text-center break-words">
+              {error || 'Generation failed'}
+            </div>
+          )
         )}
         {view === 'placeholder' && (
           <div className="text-gray-500 text-[10px] flex flex-col items-center gap-1 px-3 text-center">
