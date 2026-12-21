@@ -34,17 +34,28 @@ async function readDraft(workId, draftId, snapshot) {
   return { work, draft, plan };
 }
 
+function candidateResponse(draft) {
+  const { revision = null, candidate = null } = draft.audioCue ?? {};
+  return { candidate, candidateRevision: revision };
+}
+
+function changeCandidate(draft, candidate) {
+  const previousCandidateRevision = draft.audioCue?.revision ?? null;
+  draft.audioCue = { revision: randomUUID(), candidate };
+  return { ...candidateResponse(draft), previousCandidateRevision };
+}
+
 async function writeCandidate(work, draft, candidate) {
-  draft.audioCue = candidate;
+  const result = changeCandidate(draft, candidate);
   // Candidate execution state is machine-local; leave the federated record clock alone.
   await saveManifest(work.id, work, { announce: false });
   announceWorkChanged(work.id, draft.id, 'audioCue');
-  return { candidate };
+  return result;
 }
 
 function assertCandidate(draft, id) {
-  if (draft.audioCue?.id !== id) throw invalid('This audio candidate changed. Reload the draft.', 409);
-  return draft.audioCue;
+  if (draft.audioCue?.candidate?.id !== id) throw invalid('This audio candidate changed. Reload the draft.', 409);
+  return draft.audioCue.candidate;
 }
 
 const creativeRequest = candidate => ({ kind: 'audio', model: candidate.model, prompt: candidate.prompt, uploadedReference: true });
@@ -54,7 +65,7 @@ const cutSnapshot = (draftId, snapshot) => ({ draftId, ...snapshot, target: 'fil
 export function previewFilmCue(workId, draftId, input) {
   return operations(`${workId}:${draftId}`, async () => {
     const { draft, plan } = await readDraft(workId, draftId, input);
-    if (draft.audioCue) throw invalid('Finish or discard the current audio candidate first.', 409);
+    if (draft.audioCue?.candidate) throw invalid('Finish or discard the current audio candidate first.', 409);
     const range = filmShotRange(plan.scenes, input.startShotId, input.endShotId);
     if (!range.length) throw invalid('Choose a start and end shot in script order.');
     const picture = filmCuePicture(plan.scenes, draft.finishing, input.startShotId, input.endShotId);
@@ -78,12 +89,12 @@ export function previewFilmCue(workId, draftId, input) {
     const snapshot = snapshotOf(draft);
     const candidate = { id: randomUUID(), instanceId: await ensureInstanceId(), workId, draftId, status: 'preview',
       ...snapshot, picture, durationSec, role: input.role, model: input.model, prompt, additions };
-    return withFilmCueReference(workId, cutSnapshot(draftId, snapshot), rangeOf(candidate), draft.finishing?.frame, candidate.durationSec, async referenceFile => {
+    return withFilmCueReference(workId, cutSnapshot(draftId, snapshot), rangeOf(candidate), draft.finishing?.frame, candidate.picture, async referenceFile => {
       if (referenceFile.size > bounds.maxBytes) throw invalid('The prepared reference exceeds the model upload limit. Shorten the range.');
       if (referenceFile.durationSeconds < bounds.min || referenceFile.durationSeconds > bounds.max) throw invalid(`The encoded range must be ${bounds.min}–${bounds.max} seconds. Adjust the range.`);
       return queueWorkWrite(workId, async () => {
         const { work, draft: latest } = await readDraft(workId, draftId, snapshot);
-        if (latest.audioCue) throw invalid('Another audio candidate already exists.', 409);
+        if (latest.audioCue?.candidate) throw invalid('Another audio candidate already exists.', 409);
         return writeCandidate(work, latest, { ...candidate, credits: null, limits: { min: bounds.min, max: bounds.max, maxBytes: bounds.maxBytes }, size: referenceFile.size, referenceHash: referenceFile.sha256, referenceDuration: referenceFile.durationSeconds });
       });
     });
@@ -93,10 +104,9 @@ export function previewFilmCue(workId, draftId, input) {
 // Every paid submission consumes its durable preview before the network call. An ambiguous response (including
 // interruption at this boundary) can be investigated in Runway, but replaying its ID can never bill again.
 async function generate(workId, draftId, candidate) {
-  if (candidate.status !== 'preview') return { candidate };
   const { draft, plan } = await readDraft(workId, draftId, candidate);
   if (filmCuePictureStale(candidate, plan.scenes, draft.finishing)) throw invalid('The reference picture changed. Preview again.', 409);
-  return withFilmCueReference(workId, cutSnapshot(draftId, snapshotOf(draft)), rangeOf(candidate), draft.finishing?.frame, candidate.durationSec, async referenceFile => {
+  return withFilmCueReference(workId, cutSnapshot(draftId, snapshotOf(draft)), rangeOf(candidate), draft.finishing?.frame, candidate.picture, async referenceFile => {
     if (referenceFile.durationSeconds !== candidate.referenceDuration || referenceFile.size !== candidate.size || referenceFile.sha256 !== candidate.referenceHash) {
       throw invalid('The prepared reference changed. Discard this preview and preview again.', 409);
     }
@@ -126,10 +136,10 @@ async function attach(workId, draftId, candidate, input) {
       id: `cue-${current.id}`, role: current.role, filename: current.filename, label: input.label, gain: input.gain,
       offsetSec: 0, muted: false, anchorShotId: shot.sceneId, anchorAtSec: shot.startSec, endSec: current.durationSec, runwayCue,
     }] });
-    draft.audioCue = null;
+    const result = changeCandidate(draft, null);
     const soundtrack = await saveDraftSoundtrackNow(work, draft, next);
     announceWorkChanged(workId, draftId, 'audioCue');
-    return { candidate: null, soundtrack };
+    return { ...result, soundtrack };
   });
 }
 
@@ -140,16 +150,16 @@ export function actOnFilmCue(workId, draftId, input) {
     if (input.action !== 'discard' && (candidate.instanceId !== await ensureInstanceId() || candidate.workId !== workId || candidate.draftId !== draftId)) {
       throw invalid('This candidate belongs to another install or draft. Open it there, or discard it here.', 409);
     }
-    if (input.action === 'generate') return generate(workId, draftId, candidate);
+    if (input.action === 'generate') return candidate.status === 'preview' ? generate(workId, draftId, candidate) : candidateResponse(draft);
     if (input.action === 'attach') return attach(workId, draftId, candidate, input);
     let next = null;
     if (input.action === 'refresh') {
-      if (candidate.status !== 'running') return { candidate };
+      if (candidate.status !== 'running') return candidateResponse(draft);
       const result = await getRunwayCreativeTask({ id: candidate.taskId, kind: 'audio' });
       next = { ...candidate, status: result.status, ...(result.outputs ? { outputs: result.outputs } : {}) };
     }
     if (input.action === 'import') {
-      if (candidate.status === 'imported') return { candidate };
+      if (candidate.status === 'imported') return candidateResponse(draft);
       if (candidate.status !== 'ready' || !candidate.outputs?.some(output => output.index === input.outputIndex)) throw invalid('Choose an available audio output.');
       const result = await importRunwayCreativeTask({ ...creativeRequest(candidate), id: candidate.taskId, outputIndex: input.outputIndex });
       next = { ...candidate, ...result, status: 'imported' };

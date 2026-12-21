@@ -375,11 +375,11 @@ describe('releaseUrl on a synced work', () => {
 
 it('keeps consumed Film audio previews local and cannot restore one from a peer work update', () => {
   const local = work();
-  local.drafts[0].audioCue = { id: 'preview', status: 'submitting' };
+  local.drafts[0].audioCue = { revision: 'submitting', candidate: { id: 'preview', status: 'submitting' } };
   const wire = sanitizeRecordForWire('writersRoomWork', local);
   expect(wire.drafts[0]).not.toHaveProperty('audioCue');
   const remote = work({ updatedAt: '2026-01-05T00:00:00.000Z' });
-  remote.drafts[0].audioCue = { id: 'preview', status: 'preview' };
+  remote.drafts[0].audioCue = { revision: 'preview', candidate: { id: 'preview', status: 'preview' } };
   expect(mergeWorkRecord(local, remote).next.drafts[0].audioCue).toEqual(local.drafts[0].audioCue);
   expect(mergeWorkRecord(null, remote).next.drafts[0]).not.toHaveProperty('audioCue');
 });

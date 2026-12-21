@@ -106,7 +106,7 @@ export default function FilmAudioCueGeneration({ workId, draft, shots, shotId, s
         <>
           <p>{candidate.model} · {candidate.role === 'effects' ? 'Effects' : 'Score'} · {candidate.durationSec} s · {formatBytes(candidate.size)} · {candidate.credits == null ? 'Cost unknown' : `${formatCount(candidate.credits)} credits`}</p>
           {candidate.limits && <p className="text-port-text-muted">Reference {candidate.referenceDuration} s · model accepts {candidate.limits.min}–{candidate.limits.max} s, up to {formatBytes(candidate.limits.maxBytes)}</p>}
-          <p className="text-port-text-muted">Reference uses the selected takes and source trims, without source audio, soundtrack or finishing effects (except mirror).</p>
+          <p className="text-port-text-muted">Reference uses the saved default takes and source trims, without source audio, soundtrack or finishing effects (except mirror).</p>
           <ol className="space-y-1 text-port-text-muted">{candidate.picture.map(shot => <li key={shot.shotId} className="break-all">{shot.shotId} · {shot.take.split('/').at(-1)} · {shot.durationSec} s from {shot.clipStartSec} s{shot.holdLastFrame ? ' · hold allowed' : ''}{shot.mirror ? ' · mirrored' : ''}</li>)}</ol>
           <details><summary>Prompt additions ({candidate.additions.length})</summary><ul className="space-y-1">{candidate.additions.map(addition => <li key={addition}>{addition}</li>)}</ul></details>
           <label className="grid gap-1">Exact prompt<textarea className={`${field} min-h-24`} readOnly value={candidate.prompt} /></label>

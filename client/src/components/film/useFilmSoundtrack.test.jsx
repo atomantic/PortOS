@@ -121,3 +121,39 @@ describe('Film timeline recordings', () => {
     expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(saves);
   });
 });
+
+it('refuses a delayed candidate response after a newer candidate or soundtrack revision has arrived', async () => {
+  const initial = workFor('a');
+  initial.drafts[0].audioCue = { revision: 'cue-1', candidate: { id: 'first', status: 'imported' } };
+  const onChange = vi.fn();
+  const onCueConflict = vi.fn();
+  const { result, rerender } = renderHook(({ work }) => useFilmSoundtrack({ work, onChange, onCueConflict }), { initialProps: { work: initial } });
+  await act(async () => {});
+  const delayed = result.current.applyAudioCue;
+  const next = workFor('a');
+  next.drafts[0].audioCue = { revision: 'cue-3', candidate: { id: 'second', status: 'preview' } };
+  next.drafts[0].soundtrack.revision = 3;
+  rerender({ work: next });
+  act(() => delayed({ candidate: null, candidateRevision: 'cue-2', previousCandidateRevision: 'cue-1', soundtrack: { revision: 2, tracks: [] } }));
+  expect(onChange).not.toHaveBeenCalled();
+  expect(onCueConflict).toHaveBeenCalledWith('a');
+  expect(result.current.audioCue.id).toBe('second');
+  expect(result.current.revision).toBe(3);
+});
+
+it('applies a generation response after its own intermediate submitting event', async () => {
+  const initial = workFor('a');
+  initial.drafts[0].audioCue = { revision: 'preview', candidate: { id: 'first', status: 'preview' } };
+  const onChange = vi.fn();
+  const onCueConflict = vi.fn();
+  const { result, rerender } = renderHook(({ work }) => useFilmSoundtrack({ work, onChange, onCueConflict }), { initialProps: { work: initial } });
+  await act(async () => {});
+  const delayed = result.current.applyAudioCue;
+  const next = workFor('a');
+  next.drafts[0].audioCue = { revision: 'submitting', candidate: { id: 'first', status: 'submitting' } };
+  rerender({ work: next });
+  const running = { id: 'first', status: 'running' };
+  act(() => delayed({ candidate: running, candidateRevision: 'running', previousCandidateRevision: 'submitting' }));
+  expect(onCueConflict).not.toHaveBeenCalled();
+  expect(onChange.mock.calls[0][0](next).drafts[0].audioCue).toEqual({ revision: 'running', candidate: running });
+});

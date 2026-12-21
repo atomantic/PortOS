@@ -243,7 +243,7 @@ export default function FilmWorkspace({
     }
   }, [workId, activeDraftId, currentShotId, reading, dirty, disabled]);
 
-  const choices = shot ? shotChoices(shot, takes) : [];
+  const choices = shot ? shotChoices(shot, activeAudition ? {} : takes) : [];
   const take = choices[0] ?? null;
   const shortfalls = useFilmTakeShortfalls(choices);
   const screenTravel = shot ? finishing.shots?.[shot.sceneId]?.screenTravel ?? null : null;

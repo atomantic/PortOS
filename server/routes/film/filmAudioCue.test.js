@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import express from '../../lib/http/index.js';
@@ -35,6 +35,10 @@ const script = ['[[SHOT pre 1s]]', '[[TAKE a.mp4]]', 'Before.', '[[SHOT a 2s]]',
 const snapshot = draft => ({ contentHash: draft.contentHash, soundtrackRevision: draft.soundtrack?.revision ?? null, finishingRevision: draft.finishing?.revision ?? null });
 
 afterAll(cleanupTempDataRoots);
+beforeEach(() => {
+  for (const mock of Object.values(provider)) mock.mockReset();
+  provider.inspectRunwayCreative.mockResolvedValue({ models: { audio: [{ id: 'seed-audio-1.5', promptLimit: 8000, videoReference: { localUpload: true, min: 4, max: 360, maxBytes: 128 * 1024 ** 2 } }] } });
+});
 beforeAll(async () => {
   if (!ffmpeg || !ffprobe) return;
   await mkdir(join(ROOT(), 'videos'), { recursive: true });
@@ -70,7 +74,6 @@ async function setup() {
 }
 
 it.skipIf(!ffmpeg || !ffprobe)('prepares only the trimmed silent range, submits once, retries import, checks staleness and binds without replacing the mix', async () => {
-  provider.inspectRunwayCreative.mockResolvedValue({ models: { audio: [{ id: 'seed-audio-1.5', promptLimit: 8000, videoReference: { localUpload: true, min: 4, max: 360, maxBytes: 128 * 1024 ** 2 } }] } });
   const film = await setup();
   const tooShort = await film.preview({ endShotId: 'a' });
   expect(tooShort.status).toBe(422);
@@ -117,7 +120,7 @@ it.skipIf(!ffmpeg || !ffprobe)('prepares only the trimmed silent range, submits 
   try {
     const changed = script.replace('[[SHOT b 2s]]', '[[SHOT b 2.5s]]');
     await film.save(changed);
-    expect((await film.read()).audioCue.status).toBe('submitting');
+    expect((await film.read()).audioCue.candidate.status).toBe('submitting');
     expect(filmCuePictureStale(preview.body.candidate, filmScript(changed).scenes, (await film.read()).finishing)).toBe(true);
   } finally { release.resolve(); }
   expect((await pending).body.candidate.taskId).toBe('runway-task-1');
@@ -127,7 +130,7 @@ it.skipIf(!ffmpeg || !ffprobe)('prepares only the trimmed silent range, submits 
   expect((await film.act(id, 'refresh')).body.candidate.status).toBe('ready');
   provider.importRunwayCreativeTask.mockRejectedValueOnce(Object.assign(new Error('Import failed'), { status: 422 })).mockResolvedValueOnce({ trackId: 'test-track', filename: 'candidate.wav' });
   expect((await film.act(id, 'import', { outputIndex: 0 })).status).toBeGreaterThanOrEqual(400);
-  expect((await film.read()).audioCue.status).toBe('ready');
+  expect((await film.read()).audioCue.candidate.status).toBe('ready');
   expect((await film.act(id, 'import', { outputIndex: 0 })).body.candidate.filename).toBe('candidate.wav');
   const attach = async () => film.act(id, 'attach', { ...snapshot(await film.read()), label: 'Door and steps', gain: 0.6 });
   expect((await attach()).status).toBe(409);
@@ -144,12 +147,12 @@ it.skipIf(!ffmpeg || !ffprobe)('prepares only the trimmed silent range, submits 
   await request(app).put(film.slot).send({ baseRevision: master.soundtrack.revision, tracks: [{ role: 'score', filename: 'score.wav', gain: 0.3 }] });
   limit.value = 1;
   try { expect((await attach()).status).toBe(422); } finally { limit.value = 300; }
-  expect((await film.read()).audioCue.status).toBe('imported');
+  expect((await film.read()).audioCue.candidate.status).toBe('imported');
   const bound = await attach();
   expect(bound.status, JSON.stringify(bound.body)).toBe(200);
   expect(bound.body.soundtrack.tracks).toMatchObject([{ filename: 'score.wav', gain: 0.3 }, { filename: 'candidate.wav', role: 'effects', gain: 0.6, endSec: 6, anchorShotId: 'a', anchorAtSec: 1.5, runwayCue: { picture, prompt, taskId: 'runway-task-1' } }]);
   const current = await film.read();
-  expect(current.audioCue).toBeNull();
+  expect(current.audioCue.candidate).toBeNull();
   const placed = resolveSoundtrackCues(filmScript(retimed), current.soundtrack.tracks).at(-1);
   expect(placed).toMatchObject({ startSec: 1.5, stopSec: 7.5, gain: 0.6 });
   const cutInput = { ...snapshot(current), target: 'film', draftId: current.id };
@@ -189,17 +192,27 @@ it.skipIf(!ffmpeg || !ffprobe)('prepares only the trimmed silent range, submits 
 }, 120_000);
 
 it.skipIf(!ffmpeg || !ffprobe)('never replays an ambiguous paid submission, even after reloading its persisted candidate', async () => {
-  provider.inspectRunwayCreative.mockResolvedValue({ models: { audio: [{ id: 'seed-audio-1.5', promptLimit: 8000, videoReference: { localUpload: true, min: 4, max: 360, maxBytes: 128 * 1024 ** 2 } }] } });
-  provider.submitRunwayCreative.mockClear().mockRejectedValueOnce(new Error('Connection dropped'));
+  provider.submitRunwayCreative.mockRejectedValueOnce(new Error('Connection dropped'));
   const film = await setup();
   const preview = await film.preview();
   expect(preview.status).toBe(200);
   const { id } = preview.body.candidate;
   expect((await film.act(id, 'generate')).body.candidate.status).toBe('unknown');
-  expect((await film.read()).audioCue.status).toBe('unknown');
+  expect((await film.read()).audioCue.candidate.status).toBe('unknown');
   expect((await film.act(id, 'generate')).body.candidate.status).toBe('unknown');
   expect(provider.submitRunwayCreative).toHaveBeenCalledTimes(1);
   expect((await film.act(id, 'discard')).body.candidate).toBeNull();
   expect((await film.act(id, 'generate')).status).toBe(409);
   expect(provider.submitRunwayCreative).toHaveBeenCalledTimes(1);
+}, 60_000);
+
+it.skipIf(!ffmpeg || !ffprobe)('rounds fractional shot boundaries cumulatively before encoding the reference', async () => {
+  const film = await setup();
+  const fractional = Array.from({ length: 10 }, (_, index) => `[[SHOT s${index} 0.51s]]\n[[TAKE a.mp4]]\nShot ${index}.`).join('\n');
+  await film.save(fractional);
+  const preview = await film.preview({ startShotId: 's0', endShotId: 's9' });
+  expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+  expect(preview.body.candidate.durationSec).toBe(5.1);
+  expect(preview.body.candidate.picture).toHaveLength(10);
+  expect(Math.abs(preview.body.candidate.referenceDuration - 5.1)).toBeLessThan(1 / 24);
 }, 60_000);

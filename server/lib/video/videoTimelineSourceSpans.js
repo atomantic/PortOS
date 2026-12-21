@@ -50,3 +50,9 @@ export function resolveAudioSpan(track, fileDurationSec) {
     ...fitFades(track.fadeInSec, track.fadeOutSec, fittedDuration),
   };
 }
+
+/** Round cumulative editorial time to frame boundaries so per-shot rounding never drifts the cut. */
+export function timelineFrameBoundaries(durations, fps) {
+  let seconds = 0;
+  return [0, ...durations.map(duration => Math.round((seconds += duration) * fps))];
+}

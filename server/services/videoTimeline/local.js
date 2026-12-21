@@ -474,7 +474,7 @@ const fadeChain = (prefix, { fadeInSec = 0, fadeOutSec = 0 }, duration, lead = [
 // carries its on-disk path, its project-time `duration`, and (for a clip) its
 // probed `hasAudio`. Geometry comes off the timeline rather than being
 // re-derived here, so exactly one place decides the canvas.
-export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, pictureOnly = false, inputOptions = () => [] } = {}) {
+export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, pictureOnly = false, inputOptions = () => [], pictureFrameCounts = [] } = {}) {
   const t = timeline || {};
   const segments = t.segments || [];
   if (segments.length === 0) throw new Error('buildFfmpegArgs: empty clips');
@@ -521,8 +521,10 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     const trim = isStill
       ? `trim=start=0:end=${fmt(duration)}`
       : `trim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)}`;
+    // The silent Film reference uses cumulative editorial frame counts. Bound rounding padding to two frames.
+    const frameFit = pictureOnly && pictureFrameCounts[i] ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${pictureFrameCounts[i]}` : '';
     filters.push(
-      `[${vIdx}:v]${seg.mirror ? 'hflip,' : ''}${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${holdVideo}${fadeChain('fade', seg, duration)}[v${i}]`
+      `[${vIdx}:v]${seg.mirror ? 'hflip,' : ''}${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${holdVideo}${frameFit}${fadeChain('fade', seg, duration)}[v${i}]`
     );
 
     if (pictureOnly) {

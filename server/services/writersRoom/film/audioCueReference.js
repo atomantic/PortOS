@@ -3,6 +3,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../../lib/ffmpeg.js';
+import { timelineFrameBoundaries } from '../../../lib/video/videoTimelineSourceSpans.js';
 import { frameSize, normalizeFrame } from '../../../lib/film/filmFrame.js';
 import { RUNWAY_VIDEO_REFERENCE_MAX_BYTES } from '../../../lib/runwayCreativeValidation.js';
 import { sha256File } from '../../../lib/fileUtils.js';
@@ -18,7 +19,7 @@ function pictureInputOptions(path) {
   return ['-protocol_whitelist', 'file', '-format_whitelist', 'image2,png_pipe,jpeg_pipe,webp_pipe'];
 }
 
-export async function withFilmCueReference(workId, snapshot, range, frame, expectedDuration, useReference) {
+export async function withFilmCueReference(workId, snapshot, range, frame, picture, useReference) {
   const { resolved } = await resolveFilmCut(workId, { ...snapshot, range }, { pictureInputOptions });
   const bin = await findFfmpeg();
   if (!bin) throw new ServerError('Install FFmpeg before preparing a Film audio reference.', { status: 422 });
@@ -27,12 +28,18 @@ export async function withFilmCueReference(workId, snapshot, range, frame, expec
     const path = join(dir, 'reference.mp4');
     const { width, height } = frameSize({ ...normalizeFrame(frame), height: 720 });
     const { buildFfmpegArgs } = await import('../../videoTimeline/local.js');
-    const { args } = buildFfmpegArgs({ ...resolved, canonW: width, canonH: height }, path, { pictureOnly: true, inputOptions: pictureInputOptions });
+    const fps = 24;
+    const durations = picture.map(shot => shot.durationSec);
+    const bounds = timelineFrameBoundaries(durations, fps);
+    const pictureFrameCounts = durations.map((_, index) => bounds[index + 1] - bounds[index]);
+    const { args } = buildFfmpegArgs({ ...resolved, canonW: width, canonH: height, fps }, path, {
+      pictureOnly: true, inputOptions: pictureInputOptions, pictureFrameCounts,
+    });
     const render = await runFfmpegProcess({ bin, args, timeoutMs: 600_000 });
     if (!render.ok) throw new ServerError('Could not prepare the silent reference. Check the selected takes and trims.', { status: 422 });
     const [{ size }, durationSeconds] = await Promise.all([stat(path), probeVideoDuration(path)]);
     if (!size || size > RUNWAY_VIDEO_REFERENCE_MAX_BYTES) throw new ServerError('The reference exceeds the 128 MiB upload limit. Shorten the range.', { status: 422 });
-    if (!durationSeconds || Math.abs(durationSeconds - expectedDuration) > 1 / resolved.fps + 0.001) {
+    if (!durationSeconds || Math.abs(durationSeconds - durations.reduce((sum, duration) => sum + duration, 0)) > 1 / fps + 0.001) {
       throw new ServerError('The selected cuts do not encode to their requested duration. Adjust the shot lengths or trims.', { status: 422 });
     }
     return await useReference({ path, size, durationSeconds, sha256: await sha256File(path) });

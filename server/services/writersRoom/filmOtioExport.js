@@ -4,17 +4,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { ServerError } from '../../lib/errorHandler.js';
 import { pipeline } from 'node:stream/promises';
+import { timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
 import { buildOtioTimeline } from '../../lib/video/otioExport.js';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { streamStoredZip } from '../../lib/streamingZip.js';
 import { resolveFilmCut } from './filmChapterCut.js';
-
-/** Frame boundaries that accumulate seconds, so rounding never drifts the cut away from the soundtrack. */
-function frameBoundaries(durations, fps) {
-  let seconds = 0;
-  return [0, ...durations.map(duration => Math.round((seconds += duration) * fps))];
-}
 
 /**
  * The timeline, plus the local files it references. Pure: the caller supplies the probed length of each audio file.
@@ -27,7 +22,7 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, 
     if (!files.has(path)) files.set(path, `media/${prefix}-${files.size + 1}${extname(path).toLowerCase()}`);
     return files.get(path);
   };
-  const bounds = frameBoundaries(segments.map(segment => segment.duration), fps);
+  const bounds = timelineFrameBoundaries(segments.map(segment => segment.duration), fps);
   const holdMarkers = [];
   const video = segments.flatMap((segment, index) => {
     const total = Math.max(1, bounds[index + 1] - bounds[index]);
