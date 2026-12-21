@@ -9,7 +9,7 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 
 ## Stage order
 
-1. **Plan.** `POST /api/music-video` creates the project, `POST /api/music-video/:id/analyze` reads the song, `POST /api/music-video/:id/plan` tiles it into timed shots.
+1. **Plan.** `POST /api/music-video` creates the project, `POST /api/music-video/:id/analyze` reads the song, `POST /api/music-video/:id/plan` tiles it into timed shots. `productionReview.draft.cameraEnergy` (`match-song` default, `restrained`) keeps snap and high-energy camera moves out of the plan.
    `POST /api/music-video/autonomous` runs the whole path from a brief, with checkpoints you resume at `POST /api/music-video/:id/autonomous/resume`.
 2. **Stills.** `POST /api/music-video/:id/scenes/:sceneId/frame` queues one shot's still. Edit prompts first with `PATCH /api/music-video/:id/scenes/:sceneId`.
 3. **Review.** `GET /api/music-video/:id/production-review/readiness` names what blocks approval. Record notes with `POST /api/music-video/:id/production-review/feedback`.

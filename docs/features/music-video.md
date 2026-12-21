@@ -144,6 +144,8 @@ they are. **Undo** restores the board as it was before the re-plan. Through the
 API, `POST /api/music-video/:id/plan` with `mode: "replace"` takes optional
 `sectionIndexes`; without them the whole song is re-planned.
 
+**Camera energy** (Art direction planning form, saved on the production draft as `cameraEnergy`): *Follows the song* (default) gives loud sections high-energy moves and chorus hit points a snap. *Restrained* caps the tier at medium, lands hit points on the beat with a medium move at normal speed, replaces a model-proposed snap or high-energy move (noting "softened by the Restrained camera setting" in the shot's camera reason), and drops the review's "no snap move" notes. The planning prompt carries the matching rules. Hand-set cameras on existing shots are never rewritten by the setting.
+
 **Trim to clip** on a shot whose clip is shorter than its span moves the shot's
 cut like the End field does: the next shot starts at the new end, so no gap is
 left, and a linked storyboard is updated. On a video whose shots follow its
