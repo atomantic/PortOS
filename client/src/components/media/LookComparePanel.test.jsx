@@ -1,6 +1,6 @@
 // #25118: Compare look in the shared Film Look studio, driven by both editors' media lists.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 const compareLook = vi.fn();
 vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
@@ -64,8 +64,8 @@ describe('Compare look', () => {
     choose('Source', 'a');
     fireEvent.click(screen.getByRole('button', { name: 'Measure' }));
     choose('Target', 'c');
-    finish(result());
-    await waitFor(() => expect(screen.queryByText(/Shadows sit/)).toBeNull());
+    await act(async () => { finish(result()); });
+    expect(screen.queryByText(/Shadows sit/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Measure' })).not.toBeDisabled();
   });
 
