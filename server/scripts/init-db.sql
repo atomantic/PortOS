@@ -1792,10 +1792,10 @@ CREATE INDEX IF NOT EXISTS idx_continuity_entities_scope ON continuity_entities 
 CREATE TABLE IF NOT EXISTS shot_continuity_bindings (
     project_kind TEXT NOT NULL CHECK (project_kind IN ('creative-director', 'music-video', 'film')),
     project_id TEXT NOT NULL,
-    draft_id TEXT NOT NULL DEFAULT '',
     shot_id TEXT NOT NULL,
     entity_id UUID NOT NULL REFERENCES continuity_entities(id) ON DELETE CASCADE,
     data JSONB NOT NULL,
+    draft_id TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (project_kind, project_id, draft_id, shot_id, entity_id)
   );
 

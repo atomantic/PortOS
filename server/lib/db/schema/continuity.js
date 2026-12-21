@@ -1,5 +1,7 @@
 // Machine-local creative records. Reference stills use the existing image gallery.
 // A Film binding belongs to one draft version (`draft_id`); the unversioned kinds keep ''.
+// `draft_id` is the bindings' last column, where the upgrade's ADD COLUMN puts it, so fresh
+// and upgraded installs share one layout.
 export const continuityDdl = [
   `CREATE TABLE IF NOT EXISTS continuity_entities (
     id UUID PRIMARY KEY,
@@ -11,10 +13,10 @@ export const continuityDdl = [
   `CREATE TABLE IF NOT EXISTS shot_continuity_bindings (
     project_kind TEXT NOT NULL CHECK (project_kind IN ('creative-director', 'music-video', 'film')),
     project_id TEXT NOT NULL,
-    draft_id TEXT NOT NULL DEFAULT '',
     shot_id TEXT NOT NULL,
     entity_id UUID NOT NULL REFERENCES continuity_entities(id) ON DELETE CASCADE,
     data JSONB NOT NULL,
+    draft_id TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (project_kind, project_id, draft_id, shot_id, entity_id)
   )`,
   // Upgrade an install created before Film joined the ledger (#25124): admit the kind in
