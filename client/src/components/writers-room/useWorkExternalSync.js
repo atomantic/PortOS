@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { getWritersRoomWork } from '../../services/apiWritersRoom';
 import toast from '../ui/Toast';
+import { rebaseFilmTakeAdditions } from './rebaseFilmTakeAdditions';
 
 const EVENT = 'writers-room:work-changed';
 const META_FIELDS = ['title', 'status', 'kind', 'folderId', 'imageStyle', 'releaseUrl'];
@@ -52,7 +53,12 @@ export default function useWorkExternalSync({ work, onChange, persistence }) {
     }
     const sameText = fresh.activeDraftVersionId === current.activeDraftVersionId && (fresh.activeDraftBody ?? '') === editor.savedBodyRef.current;
     const unsaved = editor.bodyRef.current !== editor.savedBodyRef.current;
-    if (sameText || unsaved) {
+    // Film renders file TAKE notes into the saved screenplay; replay them onto the unsaved prose instead of raising the banner.
+    if (!sameText && unsaved && current.kind === 'screenplay'
+      // An unsaved title edit survives the rebase, as it does an external body change.
+      && rebaseFilmTakeAdditions(editor, editor.titleRef.current !== current.title ? { ...fresh, title: current.title } : fresh, current)) {
+      setElsewhere(false);
+    } else if (sameText || unsaved) {
       // Fields the writer is not mid-edit on; an unsaved body is never replaced.
       const fields = META_FIELDS.filter((field) => !(field === 'title' && editor.titleRef.current !== current.title));
       change(fresh, { fields, ownerKey: startOwner });
