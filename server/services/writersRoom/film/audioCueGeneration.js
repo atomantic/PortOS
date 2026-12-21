@@ -1,19 +1,19 @@
 /** Persist and audition one Runway audio candidate per Film draft, across requests and restarts. */
 import { randomUUID } from 'node:crypto';
-import { ServerError } from '../../lib/errorHandler.js';
-import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
-import { filmScript } from '../../lib/film/filmScript.js';
-import { filmCuePicture, filmCuePictureStale, filmShotRange } from '../../lib/film/soundtrack/cuePicture.js';
-import { filmCueSourceSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
-import { RUNWAY_VIDEO_AUDIO_SECONDS } from '../../lib/runwayCreativeValidation.js';
-import { writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js';
-import { ensureInstanceId } from '../instanceIdentity.js';
-import { inspectRunwayCreative, submitRunwayCreative, getRunwayCreativeTask, importRunwayCreativeTask } from '../runwayCreative/media.js';
-import { queueWorkWrite, notFound } from './_shared.js';
-import { getWork, readDraftFile, saveManifest, announceWorkChanged } from './workManifest.js';
-import { contentHash } from './textIndex.js';
-import { saveDraftSoundtrackNow } from './drafts.js';
-import { withFilmCueReference } from './filmCueReference.js';
+import { ServerError } from '../../../lib/errorHandler.js';
+import { createRecordWriteQueue } from '../../../lib/fileWriteQueue.js';
+import { filmScript } from '../../../lib/film/filmScript.js';
+import { filmCuePicture, filmCuePictureStale, filmShotRange } from '../../../lib/film/soundtrack/cuePicture.js';
+import { filmCueSourceSchema } from '../../../lib/film/soundtrack/cueGenerationValidation.js';
+import { RUNWAY_VIDEO_AUDIO_SECONDS } from '../../../lib/runwayCreativeValidation.js';
+import { writersRoomSoundtrackSchema } from '../../../lib/writersRoomValidation.js';
+import { ensureInstanceId } from '../../instanceIdentity.js';
+import { inspectRunwayCreative, submitRunwayCreative, getRunwayCreativeTask, importRunwayCreativeTask } from '../../runwayCreative/media.js';
+import { queueWorkWrite, notFound } from '../_shared.js';
+import { getWork, readDraftFile, saveManifest, announceWorkChanged } from '../workManifest.js';
+import { contentHash } from '../textIndex.js';
+import { saveDraftSoundtrackNow } from '../drafts.js';
+import { withFilmCueReference } from './audioCueReference.js';
 
 const operations = createRecordWriteQueue();
 const invalid = (message, status = 422) => new ServerError(message, { status, code: 'FILM_AUDIO_CUE' });

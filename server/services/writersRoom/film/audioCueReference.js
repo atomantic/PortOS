@@ -2,12 +2,12 @@
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
-import { frameSize, normalizeFrame } from '../../lib/film/filmFrame.js';
-import { RUNWAY_VIDEO_REFERENCE_MAX_BYTES } from '../../lib/runwayCreativeValidation.js';
-import { sha256File } from '../../lib/fileUtils.js';
-import { ServerError } from '../../lib/errorHandler.js';
-import { resolveFilmCut } from './filmChapterCut.js';
+import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../../lib/ffmpeg.js';
+import { frameSize, normalizeFrame } from '../../../lib/film/filmFrame.js';
+import { RUNWAY_VIDEO_REFERENCE_MAX_BYTES } from '../../../lib/runwayCreativeValidation.js';
+import { sha256File } from '../../../lib/fileUtils.js';
+import { ServerError } from '../../../lib/errorHandler.js';
+import { resolveFilmCut } from '../filmChapterCut.js';
 
 // Restrict the local decoder to actual gallery picture formats. In particular, a MOV data reference or
 // a playlist masquerading as a video must not read material outside the selected take.
@@ -26,7 +26,7 @@ export async function withFilmCueReference(workId, snapshot, range, frame, expec
   try {
     const path = join(dir, 'reference.mp4');
     const { width, height } = frameSize({ ...normalizeFrame(frame), height: 720 });
-    const { buildFfmpegArgs } = await import('../videoTimeline/local.js');
+    const { buildFfmpegArgs } = await import('../../videoTimeline/local.js');
     const { args } = buildFfmpegArgs({ ...resolved, canonW: width, canonH: height }, path, { pictureOnly: true, inputOptions: pictureInputOptions });
     const render = await runFfmpegProcess({ bin, args, timeoutMs: 600_000 });
     if (!render.ok) throw new ServerError('Could not prepare the silent reference. Check the selected takes and trims.', { status: 422 });

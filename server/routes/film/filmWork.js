@@ -205,14 +205,14 @@ router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, r
 router.post('/works/:id/versions/:draftId/soundtrack/audio-cue/preview', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(filmCuePreviewSchema, req.body);
-  const { previewFilmCue } = await import('../../services/writersRoom/filmCueGeneration.js');
+  const { previewFilmCue } = await import('../../services/writersRoom/film/audioCueGeneration.js');
   res.json(await previewFilmCue(req.params.id, req.params.draftId, input));
 }));
 
 router.post('/works/:id/versions/:draftId/soundtrack/audio-cue/action', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(filmCueActionSchema, req.body);
-  const { actOnFilmCue } = await import('../../services/writersRoom/filmCueGeneration.js');
+  const { actOnFilmCue } = await import('../../services/writersRoom/film/audioCueGeneration.js');
   res.json(await actOnFilmCue(req.params.id, req.params.draftId, input));
 }));
 
