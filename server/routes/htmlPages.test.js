@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   removeRun: vi.fn(),
   resumeRun: vi.fn(),
   startRuns: vi.fn(),
+  summarizeRun: vi.fn(({ prompts, ...run }) => run),
 }));
 vi.mock('../services/htmlPages/index.js', () => mocks);
 const taskMocks = vi.hoisted(() => ({
@@ -111,6 +112,12 @@ describe('reads and deletes', () => {
     expect((await request(app).get('/api/html-pages/runs')).body).toEqual([{ id: 'run-1' }]);
     mocks.readRun.mockRejectedValue(new ServerError('HTML pages run not found', { status: 404, code: 'NOT_FOUND' }));
     expect((await request(app).get('/api/html-pages/runs/nope')).status).toBe(404);
+  });
+
+  it('returns the summary without prompts for ?view=summary and the full run otherwise', async () => {
+    mocks.readRun.mockResolvedValue({ id: 'run-1', prompts: ['big'] });
+    expect((await request(app).get('/api/html-pages/runs/run-1?view=summary')).body).toEqual({ id: 'run-1' });
+    expect((await request(app).get('/api/html-pages/runs/run-1')).body).toEqual({ id: 'run-1', prompts: ['big'] });
   });
 
   it('deletes a run through the service so a generating one is stopped', async () => {

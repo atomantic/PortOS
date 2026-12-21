@@ -51,8 +51,6 @@ export function signalMessageRow(envelope, now = new Date()) {
   });
 }
 
-export const isSignalSession = isAddress;
-
 export function createSignalBridge({ onMessage, onDisconnect }) {
   let rpc = null;
   let account = null;

@@ -117,7 +117,7 @@ export async function listSelectableModels() {
 }
 
 /** A run without its generated HTML, plans and prompts: the list refetches on every progress event, and the pages are read one run at a time. */
-const summarize = ({ prompts, planPrompts, ...run }) => ({
+export const summarizeRun = ({ prompts, planPrompts, ...run }) => ({
   ...run,
   pages: (run.pages || []).map(({ html, plan, planPrompt, prompt, ...page }) => {
     const musicChoice = htmlStoryMusicChoice(html);
@@ -138,7 +138,7 @@ export async function listRuns() {
       throw err;
     }
   }));
-  return current.filter(Boolean).map(summarize);
+  return current.filter(Boolean).map(summarizeRun);
 }
 
 const markInterrupted = (id) => mutateRun(id, (current) => (ACTIVE.has(current.status)
@@ -270,7 +270,7 @@ export async function resumeRun(id) {
       if (!isRetryable(run)) {
         liveRuns.delete(id);
         console.log(`🧩 HTML pages: recovered ${recovered.size} cut page(s) of ${run.modelId} from saved run output; nothing left to retry`);
-        return summarize(run);
+        return summarizeRun(run);
       }
     }
     if (saved && !saved.deleted && isRetryable(run || saved) && saved.route) {
@@ -293,7 +293,7 @@ export async function resumeRun(id) {
   }
   console.log(`🧩 HTML pages: resuming ${run.modelId}, ${run.pageCount - run.pages.filter(pagePasses).length} of ${run.pageCount} page(s) to generate`);
   dispatch(id, local);
-  return summarize(run);
+  return summarizeRun(run);
 }
 
 /** Index → complete document, for each cut page a saved provider run output still holds whole. */

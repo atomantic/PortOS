@@ -17,7 +17,7 @@ const emitRun = async (payload) => act(async () => {
 
 const api = vi.hoisted(() => ({
   listHtmlPageRuns: vi.fn(),
-  getHtmlPageRun: vi.fn(),
+  getHtmlPageRunSummary: vi.fn(),
   listCodeAnimationTasks: vi.fn(),
   startCodeAnimationTask: vi.fn(),
   patchSettingsSlice: vi.fn(),
@@ -34,7 +34,7 @@ vi.mock('../../services/apiCodeAnimation.js', () => ({
 }));
 vi.mock('../../services/apiHtmlPages.js', () => ({
   listHtmlPageRuns: api.listHtmlPageRuns,
-  getHtmlPageRun: api.getHtmlPageRun,
+  getHtmlPageRunSummary: api.getHtmlPageRunSummary,
   listHtmlStoryTasks: api.listHtmlStoryTasks,
   createHtmlStoryTask: api.createHtmlStoryTask,
   updateHtmlStoryTask: api.updateHtmlStoryTask,
@@ -105,19 +105,19 @@ describe('BenchmarkTaskPanel', () => {
     expect(screen.queryByText(/old-model/)).toBeNull();
     expect(screen.getByRole('link', { name: /Open gallery/ }).getAttribute('href')).toBe('/code-animation/gallery');
 
-    api.getHtmlPageRun.mockResolvedValue({ ...queued, status: 'generating', startedAt: new Date().toISOString(), prompts: ['big'] });
+    api.getHtmlPageRunSummary.mockResolvedValue({ ...queued, status: 'generating', startedAt: new Date().toISOString(), prompts: ['big'] });
     await emitRun({ id: 'run-1' });
     expect(await within(row).findByText(/^Generating/)).toBeTruthy();
 
-    api.getHtmlPageRun.mockResolvedValue({ ...queued, status: 'complete', detail: { verdict: 'failed' }, finishedAt: new Date().toISOString() });
+    api.getHtmlPageRunSummary.mockResolvedValue({ ...queued, status: 'complete', detail: { verdict: 'failed' }, finishedAt: new Date().toISOString() });
     await emitRun({ id: 'run-1' });
     // Same verdict label HTML Pages shows for this run.
     expect(await within(row).findByText('No usable pages')).toBeTruthy();
     // Events read the one changed run; the full history is read only on load.
     expect(api.listHtmlPageRuns).toHaveBeenCalledTimes(1);
-    expect(api.getHtmlPageRun).toHaveBeenCalledTimes(2);
+    expect(api.getHtmlPageRunSummary).toHaveBeenCalledTimes(2);
     await emitRun({ id: 'other' });
-    expect(api.getHtmlPageRun).toHaveBeenCalledTimes(2);
+    expect(api.getHtmlPageRunSummary).toHaveBeenCalledTimes(2);
   });
 
   it('runs a task saved from the library at its own length, and lists the built-in briefs it can run', async () => {

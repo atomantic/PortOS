@@ -14,7 +14,7 @@
  * image-to-video or reference-to-video endpoint from the inputs the render
  * carries. Schemas were read from docs.higgsfield.ai workflow pages on
  * 2026-11-10. `rates` are the per-second list prices by route and resolution that
- * open.higgsfield.ai/pricing published on HIGGSFIELD_VIDEO_PRICING_VERIFIED_AT;
+ * open.higgsfield.ai/pricing published on 2026-11-16;
  * `higgsfieldVideoClipQuote` prices one clip from them, so Music Video spend
  * counts Higgsfield renders (#16506). They are estimates: the account balance
  * is the final word, and a tier with no listed rate prices as unknown.
@@ -46,7 +46,6 @@ const klingV4 = ({ id, resolutions, maxSec, endFrameField, rates, ...label }) =>
 });
 const TIERS = Object.freeze(['480p', '720p', '1080p']);
 
-export const HIGGSFIELD_VIDEO_PRICING_VERIFIED_AT = '2026-11-16';
 // A family with no resolution tier keys its one rate by NO_TIER.
 const NO_TIER = 'default';
 function freezeRates(rates) {

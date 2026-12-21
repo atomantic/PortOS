@@ -34,11 +34,11 @@ export const GITHUB_AGENT_RULE_KINDS = Object.freeze(['review-request', 'securit
   // By GitHub's notification reason; done / mute / leave only (REASON_RULE_KINDS).
   'reason-comment', 'reason-subscribed', 'reason-state-change', 'reason-assign', 'reason-author']);
 export const GITHUB_AGENT_RULE_ACTIONS = Object.freeze(['agent', 'done', 'mute', 'leave', 'do-review', 'untrusted-review', 'merge']);
-export const GITHUB_AGENT_RULE_REPO_RE = /^(?:\*|[A-Za-z0-9_.-]{1,100}\/(?:\*|[A-Za-z0-9_.-]{1,100}))$/;
+const GITHUB_AGENT_RULE_REPO_RE = /^(?:\*|[A-Za-z0-9_.-]{1,100}\/(?:\*|[A-Za-z0-9_.-]{1,100}))$/;
 const emptyToNullString = (value) => (value === '' ? null : value);
 // A legacy `agent: true/false` (rules saved before #13192) is accepted and
 // stored as `action: 'agent' / 'leave'`; `action` wins when both are sent.
-export const githubAgentRuleSchema = z.object({
+const githubAgentRuleSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
   kind: z.enum(GITHUB_AGENT_RULE_KINDS),
   repo: z.string().trim().regex(GITHUB_AGENT_RULE_REPO_RE, 'Use owner/repo, owner/* for an account or organization, or * for every repo'),
@@ -64,7 +64,7 @@ export const githubAgentRuleSchema = z.object({
     ctx.addIssue({ code: 'custom', path: ['action'], message: 'Automatic merge is available for verified Dependabot pull requests' });
   }
 }).transform(({ agent, ...rule }) => ({ ...rule, action: rule.action ?? (agent ? 'agent' : 'leave') }));
-export const githubAgentRulesSchema = z.array(githubAgentRuleSchema).max(200).superRefine((rules, ctx) => {
+const githubAgentRulesSchema = z.array(githubAgentRuleSchema).max(200).superRefine((rules, ctx) => {
   const seen = new Set();
   rules.forEach((rule, index) => {
     const key = `${rule.kind}#${rule.repo.toLowerCase()}`;
@@ -81,7 +81,7 @@ const githubAgentPinFields = {
   model: z.preprocess(emptyToNullString, z.string().trim().min(1).max(200).nullable()).optional(),
   effort: z.preprocess(emptyToNullString, z.enum(EFFORT_LEVELS).nullable()).optional(),
 };
-export const githubAgentDefaultsSchema = z.object(githubAgentPinFields).strict();
+const githubAgentDefaultsSchema = z.object(githubAgentPinFields).strict();
 export const githubNotificationAgentRunSchema = z.object(githubAgentPinFields).strict();
 export const githubNotificationPullRequestActionSchema = z.object({
   action: z.enum(['merge', 'do-review', 'untrusted-review']),

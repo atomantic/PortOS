@@ -184,27 +184,3 @@ export const embeddingHeadActionRequestSchema = z.object({
   adopted: z.boolean().optional(),
 }).strict();
 
-/** Every failure the store, the trainer and the engine can report. */
-export const EMBEDDING_HEAD_FAILURE_CODES = Object.freeze([
-  'embedding-head-invalid',
-  'embedding-head-too-large',
-  'embedding-head-not-found',
-  'embedding-head-unreadable',
-  'embedding-head-model-changed',
-  'embedding-head-options-changed',
-  'embedding-head-below-zero-shot',
-  'embedding-head-below-majority-class',
-  'embedding-head-metrics-invalid',
-  'embedding-head-guarded-wrong',
-  'embedding-head-no-provider',
-  'embedding-head-no-model',
-  'embedding-head-provider-not-local',
-  'embedding-head-not-ready',
-  'embedding-head-unavailable',
-  'embedding-head-premise-too-large',
-  'embedding-head-corpus-missing',
-  'embedding-head-corpus-too-small',
-  'embedding-head-embedding-failed',
-  'embedding-head-training-busy',
-  'embedding-head-training-cancelled',
-]);
