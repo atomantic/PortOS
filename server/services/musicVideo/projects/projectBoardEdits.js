@@ -20,13 +20,14 @@ import {
   appendSceneTakes as appendTakes, selectSceneTake as selectTake, rejectUnusedTakes, swapSceneFrames, reviewSceneTake as reviewTake,
   plateCheckPrompt, plateCheckTake, recordTakePlateEvidence, moveSceneTake as moveTake,
 } from '../takes.js';
-import { applyBoardUndoEntry, peekBoardUndo, popBoardUndo, recordBoardUndo, restoreBoardUndoEntry } from '../boardUndo.js';
+import { applyBoardUndoEntry, isLayerOnlyUndoEntry, peekBoardUndo, popBoardUndo, recordBoardUndo, restoreBoardUndoEntry } from '../boardUndo.js';
 
 const presentEdit = async ({ before, after, beforeBoardUndo }) => (await import('../editResult.js')).presentEditResult({ before, after, beforeBoardUndo });
 
 // A board that mirrors a linked storyboard is not undoable here: its shots follow the storyboard.
-function recordEditUndo(id, label, edit) {
-  if (!label || !edit.before || (edit.before.storyboardId && edit.before.storyboardSync === true)) return;
+// A `boardIndependent` edit (audio layers: timeline-only) is recorded either way.
+function recordEditUndo(id, label, edit, boardIndependent = false) {
+  if (!label || !edit.before || (!boardIndependent && edit.before.storyboardId && edit.before.storyboardSync === true)) return;
   recordBoardUndo(id, { label, before: edit.before, after: edit.after });
 }
 
@@ -34,11 +35,11 @@ function recordEditUndo(id, label, edit) {
 // `after` replaces its saved record when a board write followed. When `undoLabel` is given on a
 // board that does not mirror a linked storyboard, the pre-edit snapshot is pushed onto the undo stack.
 async function editWrite(id, transform, options = {}) {
-  const { undoLabel = null, ...mutateOptions } = options;
+  const { undoLabel = null, boardIndependent = false, ...mutateOptions } = options;
   const beforeBoardUndo = peekBoardUndo(id);
   const edit = {};
   const outcome = await mutateProjectRecord(id, transform, { ...mutateOptions, presentProject: false, edit });
-  recordEditUndo(id, undoLabel, edit);
+  recordEditUndo(id, undoLabel, edit, boardIndependent);
   edit.beforeBoardUndo = beforeBoardUndo;
   return { outcome, edit };
 }
@@ -61,7 +62,7 @@ export async function editProjectAudioLayers(id, label, change) {
   const { outcome, edit } = await editWrite(id, (current) => {
     const { layers, layer, added = null } = change(current.audioLayers);
     return { project: { ...current, audioLayers: layers }, layer, added };
-  }, { undoLabel: label });
+  }, { undoLabel: label, boardIndependent: true });
   const { edit: result } = await withEditResult({}, edit);
   return { layer: outcome.layer, added: outcome.added, edit: result };
 }
@@ -332,7 +333,7 @@ export async function undoProjectBoardEdit(id) {
   if (!entry) throw new ServerError('Nothing to undo for this project.', { status: 400, code: 'NOTHING_TO_UNDO' });
   try {
     const { outcome, edit } = await editWrite(id, (current) => {
-      if (current.storyboardId && current.storyboardSync === true) {
+      if (current.storyboardId && current.storyboardSync === true && !isLayerOnlyUndoEntry(entry)) {
         throw new ServerError("This video's shots follow its storyboard; undo panel changes in the storyboard.", { status: 409, code: 'UNDO_FOLLOWS_STORYBOARD' });
       }
       return { project: applyBoardUndoEntry(current, entry) };
@@ -340,6 +341,10 @@ export async function undoProjectBoardEdit(id) {
     edit.beforeBoardUndo = beforeBoardUndo;
     return withEditResult({ ...outcome, undone: entry.label }, edit);
   } catch (err) {
+    // A refusal because the board moved on never clears, so the step is dropped and the next one is offered.
+    if (err?.code === 'BOARD_CHANGED_SINCE_EDIT') {
+      throw new ServerError(err.message, { status: 409, code: err.code, context: { boardUndo: peekBoardUndo(id) } });
+    }
     restoreBoardUndoEntry(id, entry);
     throw err;
   }
