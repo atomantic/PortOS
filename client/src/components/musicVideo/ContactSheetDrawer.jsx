@@ -19,7 +19,7 @@ const FOCUS = '[data-take-focus]';
  * Up/Down to the first take of the previous/next scene.
  */
 export default function ContactSheetDrawer({
-  open, onClose, project, busy, saving = null, onSelectTake, onReviewTake, onMoveTake = null, onOpenPreview,
+  open, onClose, project, busy, saving = null, onSelectTake, onReviewTake, onMoveTake = null, onMarkTake = null, onOpenPreview,
   pendingOnly = false, onPendingOnlyChange, onRegenerateFrame, generatingScenes = {},
 }) {
   const listRef = useRef(null);
@@ -84,14 +84,15 @@ export default function ContactSheetDrawer({
                   </button>
                 )}
               </div>
-              {!(scene.takes?.length || scene.referenceImageId || scene.videoHistoryId) && (
+              {!(scene.takes?.length || scene.referenceImageId || scene.endImageId || scene.videoHistoryId) && (
                 <p className="text-[11px] text-port-text-muted">No takes yet.</p>
               )}
-              {['image', 'video'].map((kind) => (
+              {['image', 'endImage', 'video'].map((kind) => (
                 <SceneTakeStrip key={kind} project={project} scene={scene} kind={kind} busy={busy} saving={saving} large
                   onSelect={(take) => onSelectTake(scene, take)}
                   onReview={(take, review) => onReviewTake(scene, take, review)}
                   onMove={onMoveTake ? (take, toSceneId) => onMoveTake(scene, take, toSceneId) : null}
+                  marks={project?.assetMarks} onMark={onMarkTake}
                   onOpenPreview={onOpenPreview} />
               ))}
             </li>
