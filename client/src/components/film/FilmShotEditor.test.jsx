@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 vi.mock('../../services/apiImageVideo.js', () => ({
   getGalleryImages: vi.fn().mockResolvedValue([]),
   getVideoHistoryByIds: vi.fn().mockResolvedValue([]),
 }));
+const pinRead = vi.hoisted(() => vi.fn());
+vi.mock('../../services/apiTakeRepairPins.js', () => ({ takeRepairPinApi: () => ({ read: pinRead }) }));
 vi.mock('../../services/apiContinuity.js', () => ({
   getContinuityLedger: vi.fn().mockResolvedValue({
     universeId: null, draftId: 'draft-1', shotIds: ['door'], entities: [], bindings: [], rangeIssues: [],
@@ -48,7 +50,7 @@ it('compares any pair, with independent review, promotion and removal actions', 
   const left = within(screen.getByRole('region', { name: 'Left take' }));
   const right = within(screen.getByRole('region', { name: 'Right take' }));
   expect(left.getByRole('img', { name: 'Still' })).toBeVisible();
-  expect(right.getByLabelText('Motion')).toHaveAttribute('controls');
+  expect(right.getByLabelText('Motion')).not.toHaveAttribute('controls');
   fireEvent.click(left.getByRole('button', { name: 'Approve' }));
   fireEvent.click(right.getByRole('button', { name: 'Reject' }));
   expect(onReview.mock.calls).toEqual([[still, 'approved'], [clip, 'rejected']]);
@@ -58,8 +60,8 @@ it('compares any pair, with independent review, promotion and removal actions', 
   expect(onChoose).toHaveBeenCalledWith(secondStill);
   fireEvent.change(left.getByRole('combobox'), { target: { value: '1' } });
   fireEvent.change(right.getByRole('combobox'), { target: { value: '3' } });
-  expect(left.getByLabelText('Motion')).toHaveAttribute('controls');
-  expect(right.getByLabelText('Alternate motion')).toHaveAttribute('controls');
+  expect(left.getByLabelText('Motion')).not.toHaveAttribute('controls');
+  expect(right.getByLabelText('Alternate motion')).not.toHaveAttribute('controls');
   fireEvent.click(left.getByRole('button', { name: 'Remove from shot' }));
   expect(onRemove).toHaveBeenCalledWith(clip);
   fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
@@ -103,4 +105,193 @@ it('offers Refine clip on a saved clip take only, and waits for unsaved script e
   renderEditor([clip], { onRefine, dirty: true });
   expect(screen.getByRole('button', { name: 'Refine clip' })).toHaveAttribute('title', 'Save the draft before refining a clip.');
   expect(screen.getByRole('button', { name: 'Refine clip' })).toBeDisabled();
+});
+
+const priorClip = { ...clip, name: 'Prior motion', filename: 'prior.mp4', src: '/data/videos/prior.mp4' };
+const nextClip = { ...clip, name: 'Next motion', filename: 'next.mp4', src: '/data/videos/next.mp4' };
+const prior = { ...shot, sceneId: 'prior', startSec: 0, endSec: 4, takes: [priorClip] };
+const middle = { ...shot, startSec: 4, endSec: 8, takes: [clip, secondClip] };
+const following = { ...shot, sceneId: 'following', startSec: 8, endSec: 12, takes: [nextClip] };
+
+function openCompare() {
+  fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+  fireEvent.change(screen.getByLabelText('Handles'), { target: { value: '1.5' } });
+}
+
+function loadClip(name, duration) {
+  const video = screen.getByLabelText(name);
+  let paused = true;
+  Object.defineProperties(video, {
+    duration: { value: duration, configurable: true }, readyState: { value: 4, configurable: true }, paused: { get: () => paused },
+    currentTime: { value: 0, writable: true },
+    play: { value: vi.fn(async () => { paused = false; }) },
+    pause: { value: vi.fn(() => { paused = true; }) },
+  });
+  fireEvent.loadedMetadata(video);
+  return video;
+}
+
+it.each([
+  ['first', prior, [{ ...middle, takes: [] }], 'Previous cut: sequence boundary', 'Next cut: door · no default clip'],
+  ['last', following, [{ ...middle, takes: [] }], 'Previous cut: door · no default clip', 'Next cut: sequence boundary'],
+])('names the sequence boundary and missing clip for the %s shot', (position, current, neighbors, previousNote, nextNote) => {
+  const scenes = position === 'first' ? [current, ...neighbors] : [...neighbors, current];
+  renderEditor([clip, secondClip], { shot: current, scenes });
+  openCompare();
+  const cuts = within(screen.getByRole('region', { name: 'Adjacent cuts' }));
+  expect(cuts.getByText(previousNote)).toBeVisible();
+  expect(cuts.getByText(nextNote)).toBeVisible();
+});
+
+it('plays both comparisons and adjacent default clips on one film clock with offsets and holds', () => {
+  vi.useFakeTimers({ toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+  try {
+    const { unmount } = renderEditor([clip, secondClip], { shot: middle, scenes: [prior, middle, following],
+      finishingShots: { prior: { clipStartSec: 2 }, door: { clipStartSec: 1, holdLastFrame: true }, following: { clipStartSec: 0.5 } } });
+    openCompare();
+    const before = loadClip('Prior motion', 8);
+    const left = loadClip('Motion', 3);
+    const right = loadClip('Alternate motion', 8);
+    const after = loadClip('Next motion', 8);
+    expect(before.currentTime).toBeCloseTo(4.5);
+    expect(left.currentTime).toBeCloseTo(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(before.paused).toBe(false);
+    expect(left.paused).toBe(true);
+    act(() => { vi.advanceTimersByTime(1600); });
+    expect(before.paused).toBe(true);
+    expect(left.paused).toBe(false);
+    expect(right.paused).toBe(false);
+    expect(left.currentTime).toBeCloseTo(1.1, 1);
+    act(() => { vi.advanceTimersByTime(2200); });
+    expect(left.paused).toBe(true);
+    expect(left.currentTime).toBeCloseTo(2.999);
+    expect(right.paused).toBe(false);
+    act(() => { vi.advanceTimersByTime(1900); });
+    expect(right.paused).toBe(true);
+    expect(after.paused).toBe(false);
+    expect(after.currentTime).toBeCloseTo(0.7, 1);
+    act(() => { vi.advanceTimersByTime(1500); });
+    expect(after.paused).toBe(true);
+    expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled();
+    expect(Number(screen.getByLabelText('Film time').value)).toBe(9.5);
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(before.paused).toBe(false);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      fireEvent(document, new Event('visibilitychange'));
+      expect(before.paused).toBe(true);
+      expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled();
+      act(() => { vi.advanceTimersByTime(2000); });
+      expect(Number(screen.getByLabelText('Film time').value)).toBe(2.5);
+    } finally {
+      hidden.mockRestore();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(before.paused).toBe(false);
+    unmount();
+    expect(before.paused).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('maps repair check source times to the shared film time and seeks both clips', async () => {
+  pinRead.mockResolvedValue({ pins: { door: {
+    media: { kind: 'clip', id: clip.filename, label: clip.name }, preserve: [], fault: '', request: {}, checks: [],
+    revision: 'r1', pinnedAt: '2026-01-01T00:00:00.000Z', range: { inSec: 1, outSec: 4 },
+  } } });
+  renderEditor([clip, secondClip], { shot: middle, scenes: [prior, middle, following],
+    repairOwner: { workId: 'work', version: 'draft' }, finishingShots: { door: { clipStartSec: 1 } } });
+  openCompare();
+  const left = loadClip('Motion', 6);
+  const right = loadClip('Alternate motion', 6);
+  const panel = within(await screen.findByRole('region', { name: 'Repair baseline' }));
+  for (const [label, source] of [['In edge', 1], ['Middle', 2.5], ['Out edge', 4 - 1 / 24]]) {
+    fireEvent.click(panel.getByRole('button', { name: new RegExp(label) }));
+    expect(Number(screen.getByLabelText('Film time').value)).toBeCloseTo(4 + source - 1);
+    expect(left.currentTime).toBeCloseTo(source);
+    expect(right.currentTime).toBeCloseTo(source);
+  }
+});
+
+it('scrubs through a short clip without concealing its coverage gap', () => {
+  renderEditor([clip, secondClip], { shot: middle, scenes: [prior, middle, following] });
+  openCompare();
+  const left = loadClip('Motion', 2);
+  const right = loadClip('Alternate motion', 6);
+  fireEvent.change(screen.getByLabelText('Film time'), { target: { value: '7' } });
+  expect(left.currentTime).toBeCloseTo(1.999);
+  expect(right.currentTime).toBeCloseTo(3);
+  expect(within(screen.getByRole('region', { name: 'Left take' })).getByText('Coverage gap · no source frame')).toBeVisible();
+  expect(within(screen.getByRole('region', { name: 'Right take' })).queryByText('Coverage gap · no source frame')).not.toBeInTheDocument();
+  Object.defineProperty(left, 'duration', { value: 6 });
+  fireEvent.durationChange(left);
+  expect(left.currentTime).toBeCloseTo(3);
+  expect(within(screen.getByRole('region', { name: 'Left take' })).queryByText('Coverage gap · no source frame')).not.toBeInTheDocument();
+});
+
+it('shows cut boundaries on a still comparison as well as on a clip', () => {
+  renderEditor([saved(null), clip], { shot: middle, scenes: [prior, middle, following] });
+  openCompare();
+  const left = within(screen.getByRole('region', { name: 'Left take' }));
+  expect(left.getByText('Before cut')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Film time'), { target: { value: '6' } });
+  expect(left.queryByText('Before cut')).not.toBeInTheDocument();
+  expect(left.getByRole('img', { name: 'Still' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Film time'), { target: { value: '9' } });
+  expect(left.getByText('After cut')).toBeVisible();
+});
+
+it('holds the film clock while either active clip buffers and resumes together', () => {
+  vi.useFakeTimers({ toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+  try {
+    renderEditor([clip, secondClip], { shot: middle, scenes: [prior, middle, following] });
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    const left = loadClip('Motion', 6);
+    const right = loadClip('Alternate motion', 6);
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(left.paused).toBe(false);
+    expect(right.paused).toBe(false);
+    Object.defineProperty(right, 'readyState', { value: 2 });
+    fireEvent.waiting(right);
+    expect(screen.getByText('Buffering clips…')).toBeVisible();
+    expect(left.paused).toBe(true);
+    expect(right.paused).toBe(true);
+    act(() => { vi.advanceTimersByTime(1500); });
+    expect(Number(screen.getByLabelText('Film time').value)).toBe(4);
+    Object.defineProperty(right, 'readyState', { value: 4 });
+    fireEvent.canPlay(right);
+    expect(left.paused).toBe(false);
+    expect(right.paused).toBe(false);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(Number(screen.getByLabelText('Film time').value)).toBeCloseTo(4.5, 1);
+    expect(left.currentTime).toBeCloseTo(right.currentTime);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('inspects the exact pinned source frame outside the cut and returns to film time', async () => {
+  pinRead.mockResolvedValue({ pins: { door: {
+    media: { kind: 'clip', id: clip.filename, label: clip.name }, preserve: [], fault: '', request: {}, checks: [],
+    revision: 'r1', pinnedAt: '2026-01-01T00:00:00.000Z', range: { inSec: 0, outSec: 6 },
+  } } });
+  renderEditor([clip, secondClip], { shot: middle, scenes: [prior, middle, following],
+    repairOwner: { workId: 'work', version: 'draft' }, finishingShots: { door: { clipStartSec: 1 } } });
+  openCompare();
+  const left = loadClip('Motion', 6);
+  const right = loadClip('Alternate motion', 6);
+  const panel = within(await screen.findByRole('region', { name: 'Repair baseline' }));
+  fireEvent.click(panel.getByRole('button', { name: /In edge.*outside cut/ }));
+  expect(left.currentTime).toBe(0);
+  expect(right.currentTime).toBe(0);
+  expect(screen.getByText(/Inspecting source time/)).toBeVisible();
+  fireEvent.click(panel.getByRole('button', { name: /Out edge.*outside cut/ }));
+  expect(left.currentTime).toBeCloseTo(6 - 1 / 24);
+  expect(right.currentTime).toBeCloseTo(6 - 1 / 24);
+  fireEvent.click(screen.getByRole('button', { name: 'Return to cut' }));
+  expect(left.currentTime).toBeCloseTo(4.999);
+  expect(right.currentTime).toBeCloseTo(4.999);
+  expect(screen.queryByText(/Inspecting source time/)).not.toBeInTheDocument();
 });

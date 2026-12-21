@@ -149,7 +149,7 @@ function CheckForm({ pin, candidate, busy, onRecord }) {
  * `candidate` is the compared take that is not the pin; `mediaStatus` is resolveTakeRepairPin's status: `missing` when the pinned file left the shot's takes.
  */
 export default function TakeRepairPanel({
-  repair, candidate = null, proposed = null, mediaStatus = 'available', baselineSec = null, candidateSec = null, onSeek = null, neighbors = null,
+  repair, candidate = null, proposed = null, mediaStatus = 'available', baselineSec = null, candidateSec = null, onSeek = null, neighbors = null, seekLimits = null,
 }) {
   const { status, pin, busy } = repair;
   if (status === 'loading') return <p role="status" className="text-sm text-port-text-muted">Loading repair pin…</p>;
@@ -207,12 +207,15 @@ export default function TakeRepairPanel({
       )}
       {times.length > 0 && (
         <div role="group" aria-label="Check at matching action times" className="flex flex-wrap items-center gap-2 text-sm">
-          {times.map((point) => (
-            <button key={point.id} type="button" className="port-btn port-btn-secondary" disabled={!onSeek} onClick={() => onSeek?.(point.sec)}
-              title={point.inCandidate === false ? 'The candidate ends before this point' : undefined}>
-              {point.label} {formatTimecode(point.sec)}{point.inCandidate === false ? ' · past candidate' : ''}
-            </button>
-          ))}
+          {times.map((point) => {
+            const outsideCut = seekLimits && (point.sec < seekLimits.start || point.sec >= seekLimits.end);
+            return (
+              <button key={point.id} type="button" className="port-btn port-btn-secondary" disabled={!onSeek} onClick={() => onSeek?.(point.sec)}
+                title={outsideCut ? 'Inspect the source frame outside the edited cut' : point.inCandidate === false ? 'The candidate ends before this point' : undefined}>
+                {point.label} {formatTimecode(point.sec)}{point.inCandidate === false ? ' · past candidate' : ''}{outsideCut ? ' · outside cut' : ''}
+              </button>
+            );
+          })}
         </div>
       )}
       {pin.media.kind === 'still' && <p className="text-xs text-port-text-muted">Inspect the corrected region, then the whole image.</p>}

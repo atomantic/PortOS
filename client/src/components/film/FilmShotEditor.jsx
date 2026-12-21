@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { formatCount } from '../../lib/formatters.js';
+import { useState } from 'react';
+import { formatCount, formatTimecode } from '../../lib/formatters.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import Modal from '../ui/Modal.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
@@ -14,8 +14,9 @@ import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
 import useTakeRepairPin from '../../hooks/useTakeRepairPin.js';
 import { resolveTakeRepairPin, takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 import ShotContinuityLedger from '../continuity/ShotContinuityLedger.jsx';
+import { FilmCompareCutStatus, FilmCompareTransport, FilmCompareVideo, useFilmCompareClock } from './compare/FilmCompareTransport.jsx';
 
-function Picture({ take, thumbnail = false, onDuration = null }) {
+function Picture({ take, thumbnail = false, onDuration = null, playback = null }) {
   const url = useFileObjectUrl(take.file);
   const src = take.src || url;
   const [failed, setFailed] = useState(null);
@@ -27,7 +28,13 @@ function Picture({ take, thumbnail = false, onDuration = null }) {
     onError: () => setFailed(src),
   };
   if (!take.video && thumbnail) return <MediaImage thumbnail {...props} loading="lazy" alt="" />;
-  if (!take.video) return <img {...props} loading="eager" alt={take.name} />;
+  if (!take.video) return (
+    <>
+      <img {...props} loading="eager" alt={take.name} />
+      {playback && playback.sourceTime == null && <FilmCompareCutStatus shot={playback.shot} clock={playback.clock} />}
+    </>
+  );
+  if (playback) return <FilmCompareVideo key={src} {...props} {...playback} aria-label={take.name} onDuration={onDuration} />;
   return (
     <video {...props} controls={!thumbnail} muted={thumbnail} playsInline preload="metadata"
       onLoadedMetadata={onDuration ? (event) => onDuration(src, event.currentTarget.duration) : undefined}
@@ -88,10 +95,10 @@ function TakeActions({ take, current, first, busy, dirty, onChoose, onReview, on
   );
 }
 
-function ComparisonPane({ side, take, other, choices, onPick, frameAspect, shortfalls, travel, actions, onDuration }) {
+function ComparisonPane({ side, take, other, choices, onPick, frameAspect, shortfalls, travel, actions, onDuration, playback }) {
   return (
     <MediaComparePane ariaLabel={`${side} take`} ratio={frameRatio(frameAspect)} stageClassName="grid w-full min-w-0 grid-cols-1 grid-rows-1 place-items-center rounded-lg"
-      stageStyle={{ maxWidth: `${60 * frameRatio(frameAspect)}vh` }}
+      stageStyle={{ maxWidth: `${(playback.clock.handles ? 32 : 60) * frameRatio(frameAspect)}dvh` }}
       header={(
         <label className="mb-2 flex items-center gap-2 text-xs" htmlFor={`film-compare-${side.toLowerCase()}`}>
           {side} take
@@ -110,25 +117,76 @@ function ComparisonPane({ side, take, other, choices, onPick, frameAspect, short
         </>
       )}
       actions={<TakeActions take={take} {...actions} />}>
-      <Picture take={take} onDuration={onDuration} />
+      <Picture take={take} onDuration={onDuration} playback={playback} />
     </MediaComparePane>
   );
 }
 
-function FilmRepairPanel({ repair, shot, scenes, pair, owner, durations, compareRef }) {
+function FilmRepairPanel({ repair, shot, scenes, pair, owner, durations, onSeek, seekLimits }) {
   const pinnedId = repair.pin?.media.id;
   const candidateTake = pair.find((take) => repairTake(take) && take.filename !== pinnedId) ?? null;
   const pinnedTake = shot.takes.find((take) => take.filename === pinnedId);
   const { previous, next } = takeRepairNeighbors(scenes, shot.sceneId);
-  // Both compare players jump to the same moment of their takes.
-  const seek = (sec) => {
-    for (const video of compareRef.current?.querySelectorAll('video') ?? []) video.currentTime = sec;
-  };
   return (
     <TakeRepairPanel repair={repair} candidate={repairTake(candidateTake, owner.version)} proposed={owner.proposed}
       mediaStatus={resolveTakeRepairPin(repair.pin, shot.takes, (take) => take.filename).status}
       baselineSec={pinnedTake ? durations[pinnedTake.src] ?? null : null} candidateSec={candidateTake ? durations[candidateTake.src] ?? null : null}
-      onSeek={seek} neighbors={{ previous: previous?.sceneId ?? null, next: next?.sceneId ?? null }} />
+      onSeek={onSeek} seekLimits={seekLimits} neighbors={{ previous: previous?.sceneId ?? null, next: next?.sceneId ?? null }} />
+  );
+}
+
+function FilmAdjacentCuts({ previous, next, clock, finishing, frameAspect, sound }) {
+  return (
+    <section aria-label="Adjacent cuts" className="grid min-w-0 gap-2 @lg:grid-cols-2">
+      {[['Previous cut', previous], ['Next cut', next]].map(([label, neighbor]) => {
+        const take = filmDefaultTake(neighbor);
+        return take?.video ? (
+          <MediaComparePane key={label} ariaLabel={label} title={`${label} · ${neighbor.sceneId}`} ratio={frameRatio(frameAspect)}
+            stageStyle={{ maxWidth: `${18 * frameRatio(frameAspect)}dvh` }}>
+            <Picture take={take} playback={{ shot: neighbor, settings: finishing[neighbor.sceneId], clock, muted: sound === 'off' }} />
+          </MediaComparePane>
+        ) : <p key={label} className="text-xs text-port-text-muted">{label}: {neighbor ? `${neighbor.sceneId} · no default clip` : 'sequence boundary'}</p>;
+      })}
+    </section>
+  );
+}
+
+function FilmComparison({ shot, scenes, left, right, choices, shortfalls, travel, onPickLeft, onPickRight, frameAspect, actions, finishingShots, repair, repairOwner }) {
+  const [durations, setDurations] = useState({});
+  const { previous, next } = takeRepairNeighbors(scenes, shot.sceneId);
+  const clock = useFilmCompareClock(shot, previous, next);
+  const [sound, setSound] = useState('off');
+  const settings = finishingShots[shot.sceneId];
+  const clipStart = settings?.clipStartSec ?? 0;
+  const clipEnd = clipStart + shot.endSec - shot.startSec;
+  const onDuration = (src, sec) => setDurations(current => current[src] === sec ? current : { ...current, [src]: sec });
+  return (
+    <div className="space-y-2 p-3">
+      <FilmCompareTransport clock={clock} sound={sound} onSound={setSound} />
+      {clock.sourceTime !== null && <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
+        Inspecting source time {formatTimecode(clock.sourceTime)} outside the edited cut.
+        <button type="button" className="port-btn port-btn-secondary" onClick={() => clock.seek(clock.time)}>Return to cut</button>
+      </div>}
+      {clock.handles > 0 && <FilmAdjacentCuts previous={previous} next={next} clock={clock} finishing={finishingShots}
+        frameAspect={frameAspect} sound={sound} />}
+      <div className="grid min-w-0 gap-3 @lg:grid-cols-2">
+        <ComparisonPane side="Left" take={left} other={right} choices={choices} onPick={onPickLeft}
+          frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} playback={{ shot, settings, clock, sourceTime: clock.sourceTime, muted: sound !== 'Left' }} />
+        <ComparisonPane side="Right" take={right} other={left} choices={choices} onPick={onPickRight}
+          frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} playback={{ shot, settings, clock, sourceTime: clock.sourceTime, muted: sound !== 'Right' }} />
+      </div>
+      {repairOwner && (
+        <FilmRepairPanel repair={repair} shot={shot} scenes={scenes} pair={[right, left]} owner={repairOwner}
+          durations={durations} seekLimits={{ start: clipStart, end: clipEnd }}
+          onSeek={sec => {
+            const at = shot.startSec + sec - clipStart;
+            if (sec < clipStart || sec >= clipEnd) clock.inspectSource(Math.max(shot.startSec, Math.min(shot.endSec - 0.001, at)), sec);
+            else clock.seek(at);
+          }} />
+      )}
+      <p className="text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
+      <p className="whitespace-pre-line text-sm">{shot.action}</p>
+    </div>
   );
 }
 
@@ -141,7 +199,7 @@ function continuityBlock({ stable }, dirty) {
 export default function FilmShotEditor({
   shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onRefine = null, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
   continuity = null,
-  repairOwner = null,
+  repairOwner = null, finishingShots = {},
 }) {
   const [group, setGroup] = useState('all');
   const [candidate, setCandidate] = useState(null);
@@ -157,9 +215,6 @@ export default function FilmShotEditor({
   // The repair pin (#25126): `repairOwner` is { workId, version, proposed }, the request the shot's next render would send.
   const repair = useTakeRepairPin({ domain: 'film', ownerId: repairOwner?.workId ?? null, shotId: shot.sceneId });
   const version = repairOwner?.version ?? null;
-  const [durations, setDurations] = useState({});
-  const compareRef = useRef(null);
-  const onDuration = (src, sec) => { if (Number.isFinite(sec) && sec > 0) setDurations((current) => ({ ...current, [src]: sec })); };
   const actions = { current, first: choices[0], busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair: repairOwner ? repair : null, version };
   const toggleCompare = () => {
     if (!comparing) {
@@ -188,20 +243,9 @@ export default function FilmShotEditor({
       </header>
       <div className="@container min-h-0 overflow-auto">
         {comparing ? (
-          <div className="space-y-2 p-3">
-            <div ref={compareRef} className="grid min-w-0 gap-3 @lg:grid-cols-2">
-              <ComparisonPane side="Left" take={left} other={right} choices={choices} onPick={item => setCandidate(keyOf(item))}
-                frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} />
-              <ComparisonPane side="Right" take={right} other={left} choices={choices} onPick={item => setOtherCandidate(keyOf(item))}
-                frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} />
-            </div>
-            {repairOwner && (
-              <FilmRepairPanel repair={repair} shot={shot} scenes={scenes} pair={[right, left]} owner={repairOwner}
-                durations={durations} compareRef={compareRef} />
-            )}
-            <p className="text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
-            <p className="whitespace-pre-line text-sm">{shot.action}</p>
-          </div>
+          <FilmComparison shot={shot} scenes={scenes} left={left} right={right} choices={choices} shortfalls={shortfalls} travel={travel}
+            onPickLeft={item => setCandidate(keyOf(item))} onPickRight={item => setOtherCandidate(keyOf(item))}
+            frameAspect={frameAspect} actions={actions} finishingShots={finishingShots} repair={repair} repairOwner={repairOwner} />
         ) : (
           <div className="grid min-w-0 gap-3 p-3 @3xl:grid-cols-[minmax(0,1fr)_20rem]">
             <section className="min-w-0">
