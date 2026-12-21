@@ -3,9 +3,12 @@ import { isUtf8 } from 'node:buffer';
 import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { assertBundleSpace } from '../../lib/projectBundles/bundleSpace.js';
 import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
 import { assertInsideWithoutSymlinks } from './workspace.js';
+
+const PUBLISH_CONCURRENCY = 16;
 
 // These JSON indexes are read automatically when the restored workspace opens.
 // Source files under src/ are retained as inert bytes, not parsed here.
@@ -72,26 +75,28 @@ export async function publishWorkspace(root, workspace, sources, { conflict }) {
     await assertInsideWithoutSymlinks(root, target);
     await regularDirectory(target, conflict);
   }
-  let needed = 0;
-  const missing = [];
-  for (const file of workspace.files) {
+  const checked = await mapWithConcurrency(workspace.files, PUBLISH_CONCURRENCY, async file => {
     const target = join(root, ...file.path.split('/'));
+    // Full ancestor walk per file: a parent swapped for a symlink must not make an outside file look present.
     await assertInsideWithoutSymlinks(root, target);
-    if (!await copyCheckedFile(target, file.sha256, file.size, undefined, { error: conflict })) { missing.push({ ...file, target }); needed += file.size; }
-  }
+    return await copyCheckedFile(target, file.sha256, file.size, undefined, { error: conflict }) ? null : { ...file, target };
+  });
+  const missing = checked.filter(Boolean);
+  const needed = missing.reduce((sum, file) => sum + file.size, 0);
   await assertBundleSpace(root, needed, 'Insufficient space for Film workspace');
   const scratch = await mkdtemp(join(base, '.film-import-'));
   try {
-    for (const [index, file] of missing.entries()) {
+    await mapWithConcurrency(missing, PUBLISH_CONCURRENCY, async (file, index) => {
       const staged = join(scratch, String(index)), output = await open(staged, 'wx', 0o600);
       try {
         if (!await copyCheckedFile(sources.get(file.sha256), file.sha256, file.size, output, { error: conflict })) throw conflict('Film workspace source disappeared');
         await output.sync();
       } finally { await output.close(); }
+      // Full ancestor walk right before linking: a parent swapped for a symlink during staging must not redirect the write.
       await assertInsideWithoutSymlinks(root, file.target);
       try { await link(staged, file.target); }
       catch (error) { if (error.code !== 'EEXIST' || !await copyCheckedFile(file.target, file.sha256, file.size, undefined, { error: conflict })) throw error; }
-    }
+    });
     for (const path of [...workspace.directories].sort((a, b) => b.split('/').length - a.split('/').length)) await syncDirectory(join(root, ...path.split('/')));
     await syncDirectory(root);
   } finally { await rm(scratch, { recursive: true, force: true }); }

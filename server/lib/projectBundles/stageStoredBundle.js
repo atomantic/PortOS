@@ -2,10 +2,13 @@
 import { isUtf8 } from 'node:buffer';
 import { tmpdir } from 'node:os';
 import { ServerError } from '../errorHandler.js';
+import { mapWithConcurrency } from '../mapWithConcurrency.js';
 import { assertBundleSpace } from './bundleSpace.js';
 import { withTemporaryStoredZip64 } from './seekableStoredZip64.js';
 
 export const BUNDLE_MANIFEST_DEFAULT_MAX_BYTES = 4 * 1024 * 1024;
+
+const EXTRACT_CONCURRENCY = 16;
 
 const bad = message => new ServerError(message, { status: 400, code: 'BUNDLE_INVALID' });
 
@@ -49,7 +52,9 @@ export async function stageStoredBundle(path, { label, manifestMaxBytes = BUNDLE
       if (validateBeforeExtract) plan = (await validateBeforeExtract(plan, sources)) ?? plan;
       await assertBundleSpace(tmpdir(), [...digests.values()].reduce((sum, size) => sum + size, 0), `Insufficient space to stage ${label}`);
       const archiveHash = await archive.sha256();
-      for (const sha of digests.keys()) sources.set(sha, await archive.extract(`assets/${sha}`, sha));
+      const shas = [...digests.keys()];
+      const staged = await mapWithConcurrency(shas, EXTRACT_CONCURRENCY, sha => archive.extract(`assets/${sha}`, sha));
+      shas.forEach((sha, index) => sources.set(sha, staged[index]));
       return use(plan, { archiveHash, sources });
     }, { signal, ...(maxEntries ? { maxEntries } : {}) });
   } catch (error) {
