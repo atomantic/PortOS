@@ -221,6 +221,13 @@ export function snapshotDraft(workId, { label, baseDraft } = {}) {
       }, manifest.kind));
       manifest.activeDraftVersionId = newDraftId;
       manifest.updatedAt = nowIso();
+      // The new version starts with the Film continuity of its source for the same shot IDs.
+      // Copied first: a version that is saved always has them; a copy whose version never
+      // saved is pruned by the next manifest write.
+      if (manifest.kind === 'screenplay' && fromId) {
+        const { copyFilmDraftBindings } = await import('../continuityAudit/scopeLifecycle.js');
+        await copyFilmDraftBindings(workId, fromId, newDraftId, [...stableFilmShotIds(filmScript(body).scenes)]);
+      }
       await saveManifest(workId, manifest);
       announceWorkChanged(workId, newDraftId, 'body');
       console.log(`📚 wr: snapshot ${draftLabel} for ${manifest.title}`);

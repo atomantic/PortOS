@@ -893,7 +893,8 @@ export default function FilmWorkspace({
           onRemove={disabled || saving ? null : removeTake}
           onRefine={disabled ? null : (take) => setRefining({ shotId: shot.sceneId, source: take.filename })}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
-          onSave={onSave} dirty={dirty} busy={saving || disabled} />
+          onSave={onSave} dirty={dirty} busy={saving || disabled}
+          continuity={workId && activeDraftId ? { workId, draftId: activeDraftId, stable: stableIds.has(shot.sceneId) } : null} />
       )}
       {refining && workId && (
         <Suspense fallback={null}>

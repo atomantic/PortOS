@@ -1,0 +1,189 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, rm, writeFile } from 'fs/promises';
+import { join } from 'path';
+import { makePathsProxy, lazyTempDataRoot } from '../../lib/mockPathsDataRoot.js';
+import express from '../../lib/http/index.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
+import { request } from '../../lib/testHelper.js';
+import { PATHS } from '../../lib/fileUtils.js';
+
+const state = vi.hoisted(() => ({ submit: vi.fn(), preview: vi.fn(), room: vi.fn(), jobs: [], settings: {}, linked: [] }));
+// Both modules: the gallery resolver reads `paths.js`, the stores read `fileUtils.js`.
+vi.mock('../../lib/paths.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-shot-tests-') }));
+vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-shot-tests-') }));
+vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
+// The Film Cast tab's links live in Postgres; a test names them directly.
+vi.mock('../../services/catalog/catalogDB.js', async (original) => ({
+  ...await original(), listIngredientsForRef: async () => state.linked,
+}));
+vi.mock('../../services/settings.js', () => ({ getSettings: async () => state.settings }));
+vi.mock('../../services/videoGen/submitJob.js', () => ({ submitVideoGenJob: state.submit }));
+vi.mock('../../services/videoGen/promptPreview.js', () => ({ previewVideoPrompt: state.preview }));
+// The install's local catalog depends on the host platform; the batch only needs a model that starts from a still.
+vi.mock('../../lib/mediaModels.js', async (original) => ({
+  ...await original(), getVideoModels: () => [{ id: 'ltx23_unified', name: 'Example local model', supportedModes: ['text', 'image'] }],
+}));
+vi.mock('../../services/mediaJobQueue/index.js', async (original) => ({
+  ...await original(), assertMediaQueueRoom: state.room, enqueueJob: async () => ({ jobId: 'retry-job' }), listJobs: ({ kind } = {}) => state.jobs.filter(job => !kind || job.kind === kind),
+  cancelQueuedJobs: async ({ kind, match }) => {
+    const waiting = state.jobs.filter(job => job.status === 'queued' && (!kind || job.kind === kind) && (!match || match(job)));
+    waiting.forEach((job) => { job.status = 'canceled'; });
+    return { canceled: waiting.length };
+  },
+}));
+
+state.settings = {};
+const { default: writersRoomRoutes } = await import('../writersRoom.js');
+
+const app = express();
+app.use(express.json());
+app.use('/api/writers-room', writersRoomRoutes);
+app.use(errorMiddleware);
+
+afterAll(() => rm(lazyTempDataRoot('portos-film-shot-tests-'), { recursive: true, force: true }));
+
+const LOCAL = 'ltx23_unified';
+// Six timed shots: A1 and A2 are approved stills waiting for a clip, A3 already has a clip, A4's still is
+// rejected, A5 has a clip rendering and B1 has an approved still the gallery lost.
+const SCRIPT = [
+  'INT. LIGHTHOUSE - NIGHT',
+  '[[SHOT A1 4s | Keeper approaches the door and hands the bag over, rear three-quarter, her body behind his]]', '[[TAKE lamp.png | Image Gen still | approved]]', 'The lamp turns.',
+  '[[SHOT A2 3s | Close on the keeper]]', '[[TAKE keeper.png | Image Gen still | approved]]', 'MARA', 'Who rang the bell?',
+  '[[SHOT A3 2s]]', '[[TAKE stairs.png | Image Gen still | approved]]', '[[TAKE stairs.mp4 | Video Gen clip]]', 'Footsteps below.',
+  '[[SHOT A4 5s]]', '[[TAKE rain.png | Image Gen still | rejected]]', 'Rain on the glass.',
+  '[[SHOT A5 6s | Boat in the fog]]', '[[TAKE boat.png | Image Gen still | approved]]', 'A hull slides past.',
+  'EXT. PIER - DAWN',
+  '[[SHOT B1 4s]]', '[[TAKE gone.png | Image Gen still | approved]]', 'Gulls.',
+].join('\n');
+
+async function screenplay({ script = SCRIPT, frame } = {}) {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Light', kind: 'screenplay' })).body;
+  await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: script });
+  if (frame) {
+    const current = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
+    await request(app).put(`/api/writers-room/works/${work.id}/versions/${current.activeDraftVersionId}/finishing`).send({ baseRevision: null, frame });
+  }
+  const saved = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
+  const draft = saved.drafts.find((item) => item.id === saved.activeDraftVersionId);
+  return { workId: work.id, snapshot: { draftVersionId: draft.id, expectedContentHash: draft.contentHash, lane: 'local', model: LOCAL } };
+}
+
+
+const url = (workId, path = '') => `/api/writers-room/works/${workId}/film/shot-tests${path}`;
+const clipTest = (snapshot, extra = {}) => ({
+  ...snapshot, shotId: 'A1', condition: 'The approach, the handoff and his reaction are visible.', ...extra,
+});
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  state.jobs = [];
+  state.settings = {};
+  state.linked = [];
+  await mkdir(PATHS.images, { recursive: true });
+  for (const file of ['lamp', 'keeper', 'stairs', 'rain', 'boat']) await writeFile(join(PATHS.images, `${file}.png`), 'png');
+  let next = 0;
+  state.submit.mockImplementation(async () => ({ jobId: `clip-job-${++next}` }));
+  state.preview.mockImplementation(async (body) => ({ backend: body.backend, sentPrompt: body.prompt, sentNegativePrompt: null }));
+});
+
+describe('Film shot tests', () => {
+  it('suggests the shot whose description shows the risk and explains why', async () => {
+    const { workId, snapshot } = await screenplay();
+    const { draftVersionId, expectedContentHash } = snapshot;
+    const res = await request(app).post(url(workId, '/suggest')).send({ draftVersionId, expectedContentHash });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.suggestion).toMatchObject({ shotId: 'A1' });
+    expect(res.body.suggestion.reasons).toContain('a prop changing hands');
+  });
+
+  it('previews a motion test as one clip with its price, dependents and fallback, queueing nothing', async () => {
+    const { workId, snapshot } = await screenplay();
+    const res = await request(app).post(url(workId, '/preview')).send(clipTest(snapshot, { batchShotIds: ['A1', 'A2'], productionModel: 'other-model' }));
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ route: 'clip', count: 1, estimateUsd: 0, evidenceFor: 'rehearsal', dependents: ['A2'] });
+    expect(res.body.spec.requirements.map((r) => r.id)).toEqual(['approach', 'handoff', 'reaction']);
+    expect(res.body.fallback).toMatch(/inconclusive/);
+    expect(state.submit).not.toHaveBeenCalled();
+  });
+
+  it('plans a layout-only test as a still', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.settings = { imageGen: { mode: 'codex', codex: { enabled: true } } };
+    const res = await request(app).post(url(workId, '/preview')).send({ ...snapshot, shotId: 'A2', condition: 'Seen from behind, the bag sits on the left shoulder.' });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ route: 'still', count: 1, evidenceFor: 'production-model' });
+    expect(state.submit).not.toHaveBeenCalled();
+  });
+
+  it('queues only the requested shot, once, and refuses a second submit while it renders', async () => {
+    const { workId, snapshot } = await screenplay();
+    const first = await request(app).post(url(workId)).send(clipTest(snapshot));
+    expect(first.status, JSON.stringify(first.body)).toBe(202);
+    expect(first.body.jobs).toEqual([{ jobId: 'clip-job-1', shotId: 'A1' }]);
+    expect(state.submit).toHaveBeenCalledTimes(1);
+    expect(state.submit.mock.calls[0][0].filmShot.shotId).toBe('A1');
+    state.jobs = [{ id: 'clip-job-1', kind: 'video', status: 'running', params: { filmShot: { workId, draftId: snapshot.draftVersionId, shotId: 'A1' } } }];
+    const again = await request(app).post(url(workId)).send(clipTest(snapshot));
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('FILM_SHOT_TEST_RENDERING');
+    expect(state.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a failed test as that one shot only', async () => {
+    const { workId, snapshot } = await screenplay();
+    await request(app).post(url(workId)).send(clipTest(snapshot));
+    state.jobs = [{ id: 'clip-job-1', kind: 'video', status: 'failed', completedAt: '2026-12-01T09:30:00.000Z', params: { filmShot: { workId, draftId: snapshot.draftVersionId, shotId: 'A1' } } }];
+    const retry = await request(app).post(url(workId)).send(clipTest(snapshot));
+    expect(retry.status, JSON.stringify(retry.body)).toBe(202);
+    expect(state.submit.mock.calls.map(([body]) => body.filmShot.shotId)).toEqual(['A1', 'A1']);
+  });
+
+  it('records inconclusive for a final pose, then fails an unsupported angle apart from the prop side, and reuses a current result', async () => {
+    const { workId, snapshot } = await screenplay();
+    const test = (await request(app).post(url(workId)).send(clipTest(snapshot, { requirements: [
+      { id: 'handoff', kind: 'motion', text: 'The handoff is visible.' }, { id: 'angle', kind: 'angle', text: 'Rear three-quarter.' }, { id: 'side', kind: 'prop-side', text: 'Bag on the left.' },
+    ] }))).body;
+    const seen = await request(app).post(url(workId, `/${test.id}/record`)).send({ coverage: 'final-pose', media: 'lamp.png',
+      observations: [{ requirementId: 'handoff', result: 'met' }, { requirementId: 'angle', result: 'met' }, { requirementId: 'side', result: 'met' }] });
+    expect(seen.status, JSON.stringify(seen.body)).toBe(200);
+    expect(seen.body.outcome).toBe('inconclusive');
+    expect(seen.body.findings.find((f) => f.requirementId === 'handoff').cause).toBe('needs-motion');
+
+    const judged = await request(app).post(url(workId, `/${test.id}/record`)).send({ coverage: 'clip', media: 'lamp.png',
+      observations: [{ requirementId: 'handoff', result: 'met' }, { requirementId: 'angle', result: 'violated' }, { requirementId: 'side', result: 'met' }] });
+    expect(judged.body.outcome).toBe('fail');
+    expect(judged.body.findings.filter((f) => f.status === 'violated').map((f) => f.cause)).toEqual(['unsupported-angle']);
+
+    const preview = await request(app).post(url(workId, '/preview')).send(clipTest(snapshot, { requirements: test.spec.requirements }));
+    expect(preview.body.reusable).toMatchObject({ testId: test.id, outcome: 'fail' });
+    const refused = await request(app).post(url(workId)).send(clipTest(snapshot, { requirements: test.spec.requirements }));
+    expect(refused.body.code).toBe('FILM_SHOT_TEST_CURRENT');
+  });
+
+  it('refuses a recorded media file that is not a take of the shot, and tracks a provider refusal separately', async () => {
+    const { workId, snapshot } = await screenplay();
+    const test = (await request(app).post(url(workId)).send(clipTest(snapshot))).body;
+    const wrong = await request(app).post(url(workId, `/${test.id}/record`)).send({ coverage: 'clip', media: 'rain.png', observations: [] });
+    expect(wrong.status).toBe(409);
+    const refused = await request(app).post(url(workId, `/${test.id}/record`)).send({ coverage: 'clip', refused: true, observations: [] });
+    expect(refused.body.outcome).toBe('refused');
+  });
+
+  it('marks a result stale when the shot changes and keeps it current when an unrelated shot does', async () => {
+    const { workId, snapshot } = await screenplay();
+    const test = (await request(app).post(url(workId)).send(clipTest(snapshot))).body;
+    await request(app).post(url(workId, `/${test.id}/record`)).send({ coverage: 'clip', media: 'lamp.png', observations: [{ requirementId: 'approach', result: 'met' }] });
+    const list = async (script) => {
+      await request(app).put(`/api/writers-room/works/${workId}/draft`).send({ body: script });
+      const saved = (await request(app).get(`/api/writers-room/works/${workId}`)).body;
+      const draft = saved.drafts.find((item) => item.id === saved.activeDraftVersionId);
+      return (await request(app).get(`${url(workId)}?draftVersionId=${draft.id}&expectedContentHash=${draft.contentHash}`)).body;
+    };
+    expect((await list(SCRIPT.replace('Boat in the fog', 'Boat at dusk'))).tests[0].current).toBe(true);
+    const moved = await list(SCRIPT.replace('[[SHOT A1 4s |', '[[SHOT A1 6s |'));
+    expect(moved.tests[0].current).toBe(false);
+    expect(moved.stale).toEqual([{ testId: test.id, shotId: 'A1' }]);
+  });
+});

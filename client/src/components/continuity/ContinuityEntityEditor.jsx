@@ -16,17 +16,37 @@ export const CONTINUITY_TYPES = {
 export const continuityButton = 'rounded border border-port-border px-2 py-1 hover:bg-port-card disabled:opacity-50';
 export const continuityInput = 'w-full rounded border border-port-border bg-port-bg p-2';
 
-const emptyDetails = { description: '', dimensions: '', negatives: [], referenceImages: [] };
+// A body's own side stays put when the camera reverses; a screen side is a side of the frame.
+export const CONTINUITY_SIDES = {
+  'anatomical:left': "Subject's own left (anatomical)",
+  'anatomical:right': "Subject's own right (anatomical)",
+  'screen:left': 'Screen left',
+  'screen:right': 'Screen right',
+};
+const sideKey = side => (side ? `${side.frame}:${side.value}` : '');
+const sideOf = key => {
+  if (!key) return null;
+  const [frame, value] = key.split(':');
+  return { frame, value };
+};
+
+const emptyDetails = { description: '', dimensions: '', negatives: [], referenceImages: [], side: null };
 
 export function continuityDetails(entity) {
-  const { description, dimensions, negatives, referenceImages } = entity;
-  return { description, dimensions, negatives, referenceImages };
+  const { description, dimensions, negatives, referenceImages, side = null } = entity;
+  return { description, dimensions, negatives, referenceImages, side };
 }
+
+/** The saved entity as the entity input it was authored from. */
+export const entityInput = entity => ({
+  ...continuityDetails(entity), name: entity.name, type: entity.type, status: entity.status ?? 'accepted',
+});
 
 export function ContinuityDetailsView({ details }) {
   return <div className="space-y-2 text-sm">
     <p className="whitespace-pre-wrap break-words">{details.description}</p>
     {details.dimensions && <p>Dimensions {details.dimensions}</p>}
+    {details.side && <p>Side: {CONTINUITY_SIDES[sideKey(details.side)]}</p>}
     {details.negatives.length > 0 && <ul className="list-disc space-y-1 pl-5">
       {details.negatives.map(({ id, text }) => <li key={id} className="break-words">{text}</li>)}
     </ul>}
@@ -37,7 +57,7 @@ export function ContinuityDetailsView({ details }) {
   </div>;
 }
 
-export default function ContinuityEntityEditor({ initial, override = false, allowUniverse, onSubmit, onCancel, saving }) {
+export default function ContinuityEntityEditor({ initial, override = false, allowUniverse, affectedShots = [], onSubmit, onCancel, saving }) {
   const id = useId();
   const [name, setName] = useState(initial?.name ?? '');
   const [type, setType] = useState(initial?.type ?? 'prop');
@@ -52,7 +72,8 @@ export default function ContinuityEntityEditor({ initial, override = false, allo
     event.preventDefault();
     if (overLimit) return;
     const input = { ...details, negatives: details.negatives.filter(row => row.text.trim()) };
-    onSubmit(override ? input : { ...input, name, type }, inUniverse);
+    // An edit keeps a suggestion a suggestion; accepting it is its own action.
+    onSubmit(override ? input : { ...input, name, type, status: initial?.status ?? 'accepted' }, inUniverse);
   };
 
   return <form onSubmit={submit}>
@@ -80,6 +101,13 @@ export default function ContinuityEntityEditor({ initial, override = false, allo
         <input id={`${id}-dimensions`} className={continuityInput} value={details.dimensions} maxLength={100}
           onChange={event => update('dimensions', event.target.value)} placeholder="2.5 in × 4.5 in" />
       </label>
+      <label htmlFor={`${id}-side`} className="block">Side
+        <select id={`${id}-side`} className={continuityInput} value={sideKey(details.side)}
+          onChange={event => update('side', sideOf(event.target.value))}>
+          <option value="">No side</option>
+          {Object.entries(CONTINUITY_SIDES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
       <div className="space-y-2">
         <p>Negative invariants</p>
         {details.negatives.map((row, index) => <div key={row.id} className="flex items-center gap-2">
@@ -103,6 +131,9 @@ export default function ContinuityEntityEditor({ initial, override = false, allo
         <button type="button" className={continuityButton} disabled={details.referenceImages.length >= 4}
           onClick={() => setPicker(true)}>Pick reference still</button>
       </div>
+      {!override && affectedShots.length > 0 && <p role="status" className="text-sm text-port-text-muted">
+        Saving changes the facts of {affectedShots.length === 1 ? 'shot' : 'shots'} {affectedShots.join(', ')}. Audits of those shots made before this change no longer cover it.
+      </p>}
       <div className="flex gap-2">
         <button type="submit" disabled={overLimit} className={`${continuityButton} text-port-accent`}>Save {override ? 'shot override' : 'entity'}</button>
         <button type="button" className={continuityButton} onClick={onCancel}>Cancel</button>

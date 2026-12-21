@@ -10,6 +10,7 @@ import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { requestHasOperatorHostControl } from '../../lib/requestOrigin.js';
+import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
 import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { filmChapterCutSchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
@@ -125,6 +126,41 @@ router.post('/works/:id/film/clips', asyncHandler(async (req, res) => {
   const input = validateRequest(writersRoomFilmClipsSchema, req.body ?? {});
   const { queueFilmClips } = await import('../../services/writersRoom/filmClips.js');
   res.status(202).json(await queueFilmClips(req.params.id, input));
+}));
+
+// Film "Test this shot first" (#25125): preview the one test, queue only it, record what the director saw.
+router.get('/works/:id/film/shot-tests', asyncHandler(async (req, res) => {
+  const input = validateRequest(filmShotTestSuggestSchema, req.query);
+  const { listFilmShotTests } = await import('../../services/writersRoom/film/shotTests.js');
+  res.json(await listFilmShotTests(req.params.id, input));
+}));
+
+router.post('/works/:id/film/shot-tests/suggest', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmShotTestSuggestSchema, req.body ?? {});
+  const { suggestFilmShotTest } = await import('../../services/writersRoom/film/shotTests.js');
+  res.json(await suggestFilmShotTest(req.params.id, input));
+}));
+
+router.post('/works/:id/film/shot-tests/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmShotTestSchema, req.body ?? {});
+  const { previewFilmShotTest } = await import('../../services/writersRoom/film/shotTests.js');
+  res.json(await previewFilmShotTest(req.params.id, input));
+}));
+
+router.post('/works/:id/film/shot-tests', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmShotTestSchema, req.body ?? {});
+  const { submitFilmShotTest } = await import('../../services/writersRoom/film/shotTests.js');
+  res.status(202).json(await submitFilmShotTest(req.params.id, input));
+}));
+
+router.post('/works/:id/film/shot-tests/:testId/record', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(shotTestRecordSchema, req.body ?? {});
+  const { recordFilmShotTest } = await import('../../services/writersRoom/film/shotTests.js');
+  res.json(await recordFilmShotTest(req.params.id, req.params.testId, input));
 }));
 
 // Film "Start from previous shot" (#24998): the previous shot's last frame, extracted into the gallery as a still for this shot.

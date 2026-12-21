@@ -115,11 +115,14 @@ async function previousShotExit({ jobId, previousFrame, previousAssetId, signal 
   return { filename: frames.at(-1) };
 }
 
-export async function runContinuityAudit({ jobId, continuityAudit: { shot, settings, chips, previousFrame, previousAssetId, assetId } }) {
+export async function runContinuityAudit({ jobId, continuityAudit: { shot, settings, chips, factsHash, previousFrame, previousAssetId, assetId } }) {
   const controller = new AbortController();
   const { signal } = controller;
   active.set(jobId, controller);
-  const report = { jobId, assetId, auditedAt: new Date().toISOString(), status: 'warn', frames: [] };
+  const report = {
+    jobId, assetId, auditedAt: new Date().toISOString(), status: 'warn', frames: [],
+    ...(factsHash ? { factsHash } : {}), ...(shot.draftId ? { draftId: shot.draftId } : {}),
+  };
   try {
     const prior = await getContinuityReport({ jobId });
     if (prior) {

@@ -21,6 +21,19 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 8. **Render.** `POST /api/music-video/:id/render` joins the clips with the song. `GET /api/music-video/:id/render` reports its state.
 9. **Jobs.** `GET /api/music-video/:id/active-jobs` and `GET /api/media-jobs` list work in flight. `POST /api/media-jobs/:id/cancel` stops one.
 
+To match a reference frame's lighting and color on the video or one shot (Develop look), follow [portos-look-development](../portos-look-development/SKILL.md).
+
+## Continuity ledger
+
+Record a physical fact once and carry it across shots. The ledger is shared with Film and Creative Director; read, bind, override and review work the same way, with `:kind` `music-video` and `:id` the project id (see the [Film skill's continuity section](../portos-film/SKILL.md#continuity-ledger) for the full field list).
+
+- **Read.** `GET /api/continuity/music-video/:id` (`?shotId=` for one shot's effective bindings, plus `rangeIssues`); `GET .../shots/:sceneId` for the labelled chips a render adds.
+- **Author.** `POST .../entities` (`side` `anatomical` keeps a character's own side through reverse angles; `status:"suggested"` keeps a proposal out of prompts and audits until accepted).
+- **Bind and override.** `PUT .../shots/:sceneId/bindings/:entityId` with `{range,fromSeconds,muted,override}`; an override or mute is an exception for that shot only.
+- **Review.** `PUT .../shots/:sceneId/settings` opts future clips into a keyframe audit on the operator's request; `GET /api/continuity/assets/:assetId` returns the report and `factsChanged`.
+
+Music Video has no draft versions: a `draftId` is refused.
+
 ## Known traps
 
 - **Codex stills run one at a time** by default (`imageGen.codex.parallelLimit` is 1). Queue them all and wait; raising the limit is the operator's choice.

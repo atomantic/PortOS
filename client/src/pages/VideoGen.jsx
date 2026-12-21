@@ -1,5 +1,5 @@
 import ShotContinuityLedger from '../components/continuity/ShotContinuityLedger.jsx';
-import { continuityFields } from '../lib/continuityHandoff.js';
+import { continuityFields, continuityShotOf } from '../lib/continuityHandoff.js';
 /**
  * Video Generation page (LTX models via mlx_video on macOS, diffusers on
  * Windows), with local, Grok, and federated render targets.
@@ -209,7 +209,7 @@ export default function VideoGen() {
 
   // The form's request plus the music video it is filed under, if one is picked.
   const continuity = continuityFields(searchParams);
-  const shot = continuity.continuityShot;
+  const shot = continuityShotOf(searchParams);
   const [continuityRevision, setContinuityRevision] = useState(0);
   const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams), ...filmFilingFields(searchParams), ...continuity });
 
@@ -317,7 +317,7 @@ export default function VideoGen() {
             <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} />
           )}
 
-          {shot && <ShotContinuityLedger kind={shot.kind} projectId={shot.id} shotId={shot.shotId}
+          {shot && <ShotContinuityLedger kind={shot.kind} projectId={shot.id} draftId={shot.draftId} shotId={shot.shotId}
             onChange={() => setContinuityRevision(revision => revision + 1)} />}
           <VideoGenPrimaryActions
             run={run}

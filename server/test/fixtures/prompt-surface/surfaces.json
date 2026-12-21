@@ -12,9 +12,9 @@
       ]
     },
     "mind.all-families": {
-      "promptTokens": 15379,
+      "promptTokens": 15434,
       "toolCount": 86,
-      "toolTokens": 21857,
+      "toolTokens": 21953,
       "tools": [
         "brain.capture",
         "brain.recent",
@@ -170,7 +170,7 @@
     "ui.semantic": {
       "promptTokens": 0,
       "toolCount": 40,
-      "toolTokens": 7042,
+      "toolTokens": 7138,
       "tools": [
         "brain.capture",
         "brain.recent",

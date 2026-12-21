@@ -14,6 +14,8 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 3. **Stills.** `POST .../works/:id/film/stills/preview` with `{"draftVersionId","expectedContentHash","shotIds"?,"mode"?,"model"?}` lists shots, prompts, skips and the estimate, and queues nothing. `POST .../film/stills` with the same body queues (202) one still per shot without a picture. `GET .../film/stills` lists jobs; `.../film/stills/cancel-queued` and `.../film/stills/retry-failed` (POST) manage them.
 4. **Review takes.** A finished render is filed as a `[[TAKE]]` note under its shot. Edit the third field to `approved` or `rejected` and save. A shot's default take is its first take that is not rejected.
 5. **Clips.** `POST .../film/clips/preview`, then `POST .../film/clips`, with `{"draftVersionId","expectedContentHash","lane","model"?,"onlyApproved"?,"fromShot"?,"toShot"?,"acceptUnpriced"?}`. `lane` is `local`, `grok`, `fal`, `runway`, `higgsfield` or `google`; none is preselected, so ask the operator. Only shots with an approved still and no clip qualify (`onlyApproved:false` accepts any non-rejected still). One batch queues at most 40; the rest come back as skipped. A lane with no price (Grok) answers `409 FILM_CLIPS_PRICE_UNKNOWN` until `acceptUnpriced:true`, which only the operator's go-ahead justifies. Same list, cancel-queued and retry-failed routes under `.../film/clips`.
+5b. **Test the riskiest shot first.** `POST .../film/shot-tests/suggest` names the shot whose description shows the most risk (a handoff, a required angle, a reaction). `POST .../film/shot-tests/preview` with `{"draftVersionId","expectedContentHash","shotId","condition","window"?,"constraints"?,"requirements"?,"lane"?,"mode"?,"model"?,"productionModel"?,"batchShotIds"?}` returns the plan (route `still` or `clip`, why, price or unknown, dependents, fallback, rehearsal vs production model, a reusable current result) and queues nothing. `POST .../film/shot-tests` (same body) queues only that shot. `POST .../film/shot-tests/:testId/record` with `{"coverage":"final-pose|still|clip","media":"<take file>","observations":[{"requirementId","result":"met|violated|unseen"}]}` files pass, fail or inconclusive: motion, reaction and audio need `coverage:"clip"`; a finished job proves nothing. `refused:true` records a provider refusal separately. `GET .../film/shot-tests?draftVersionId=&expectedContentHash=` lists tests with `current` and `stale`. A changed camera, reference, prompt, model or length makes a result stale; unrelated edits do not.
+
 5a. **Refine a clip take.** `GET .../film/shots/:shotId/refine?source=<take file>` lists the models, the shot's stills and `draft` (`draftVersionId`, `expectedContentHash`). Dry run first, then submit the same body only when the operator asks for the render:
 
    ```bash
@@ -30,6 +32,8 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 
 All paths above start `/api/writers-room`.
 
+To match a reference frame's lighting and color on a shot (Develop look), follow [portos-look-development](../portos-look-development/SKILL.md): preview the plan, then adopt checked Film Look fields through the finishing save above.
+
 ## Script grammar
 
 | Line | Meaning |
@@ -42,6 +46,18 @@ All paths above start `/api/writers-room`.
 | `NAME` line then speech | Dialogue; `(V.O.)` in the name makes it narration |
 
 Any other `[[...]]` note, a repeated id or a bad review word is a note issue, and stills and clips refuse a script that has one. **The server writes `[[TAKE]]` lines into the saved script** when a render finishes, even after you read it. Always re-read before saving and merge your changes into the current body, never overwrite it with an older copy, or you erase takes.
+
+## Continuity ledger
+
+Record a physical fact once (a bag on the character's left shoulder until it is set down) and let every later shot carry it. Film shares the ledger with Music Video and Creative Director; only the scope differs. Paths start `/api/continuity/film/:id` (`:id` the work id). Entities belong to the work, bindings to one saved draft version: add `?draftId=<draftId>` to name it, or omit it for the active draft.
+
+- **Read.** `GET .../film/:id` lists `entities`, `bindings`, `shotIds` (script order), `draftId` and `rangeIssues` (a binding whose start or `through` end left the script, or whose end now comes before its start; it applies nowhere until rebound). `?shotId=<shot>` resolves the shot's effective bindings. `GET .../film/:id/shots/:shotId` returns the labelled `chips` a render adds.
+- **Author.** `POST .../film/:id/entities` with `{name,type,description,dimensions,negatives,referenceImages,side?,status?}`; `type` is `prop`, `rig_or_wardrobe`, `spatial_lock` or `state_transition`. `side` is `{frame:"anatomical"|"screen",value:"left"|"right"}`: anatomical is the subject's own side and survives a reverse angle. `PUT`/`DELETE .../entities/:entityId` edit or remove one. `POST /api/continuity/universe/:universeId/entities` shares one through the linked universe instead.
+- **Bind and override.** `PUT .../film/:id/shots/:shotId/bindings/:entityId?draftId=` with `{range,fromSeconds,muted,override}`. `range` is `{kind:"shot"}`, `{kind:"through",shotId}` or `{kind:"onward"}`; `fromSeconds` (state transitions only) is when the change happens inside the shot. A binding on a later shot shadows the inherited one there; `override` (any entity field) and `muted` are an exception for that one shot and never carry forward. `DELETE` the same path to remove it.
+- **Suggestions.** Propose a fact with `status:"suggested"`; it is listed but never sent to a model or an audit until the director accepts it (`PUT` with `status:"accepted"`). Do not accept your own suggestions.
+- **Review.** `PUT .../film/:id/shots/:shotId/settings` with `{settings:{providerId,model,usePreviousFrame}}` opts the shot's future clips into a keyframe audit (vision calls cost quota; only on the operator's request). `GET /api/continuity/assets/:assetId` returns the clip's `report` and `factsChanged` (true once the shot's facts changed since the audit, null when unknown).
+
+Stills, clips and Image/Video Gen handoffs add the facts in effect for the shot automatically, as labelled `continuity-*` prompt additions and any reference stills the renderer still has room for; the batch preview shows them. Traps: `409 CONTINUITY_DRAFT_STALE` means the draft is no longer active (earlier versions are read-only; re-read the work); `422 CONTINUITY_SHOT_PROVISIONAL` means the shot needs its own `[[SHOT]]` note. A new version (`New version`) starts with a copy of its source's bindings; restoring a version restores its own.
 
 ## Known traps
 
