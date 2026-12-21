@@ -613,3 +613,38 @@ it('short-circuits heavy walks on early-exit diffs while retaining gated-job clo
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it('keeps clientTestDependencies identical to a per-test forward closure and sees dirty test edits under git grep', () => {
+  const root = mkdtempSync(join(tmpdir(), 'portos-ci-parity-'));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const write = (path, source) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), source);
+  };
+  const leaf = 'scripts/lib/parityLeaf.js';
+  try {
+    git('init', '-q');
+    write(leaf, 'export const value = 1;\n');
+    write('client/src/test/a.js', "export * from '../../../scripts/lib/parityLeaf.js';\nexport * from './b.js';\n");
+    write('client/src/test/b.js', "export * from './a.js';\n");
+    write('client/src/test/cycle.test.js', "import './a.js';\n");
+    write('client/src/test/plain.test.js', 'export const x = 1;\n');
+    write('client/src/test/opaque.test.js', 'await import(computed);\n');
+    write('server/old.test.js', 'noop\n');
+    git('add', '--all');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'init');
+    // Dirty tracked test and untracked source: git grep must still see the edit.
+    write('server/old.test.js', "readFileSync('parityLeaf.js');\n");
+    let graph;
+    const inputs = collectPlanInputs({ baseSha: 'HEAD', changedFiles: [leaf], cwd: root, onModuleGraph: (g) => { graph = g; } });
+    const tests = ['client/src/test/cycle.test.js', 'client/src/test/plain.test.js', 'client/src/test/opaque.test.js'];
+    const expected = Object.fromEntries(tests.map((test) => [test,
+      graph.closure([test], graph.testDependencies)?.filter((p) => p === leaf) ?? null]));
+    expect(inputs.clientTestDependencies).toEqual(expected);
+    expect(expected['client/src/test/cycle.test.js']).toEqual([leaf]);
+    expect(expected['client/src/test/opaque.test.js']).toBeNull();
+    expect(inputs.pathContractTests[leaf]).toEqual(['server/old.test.js']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
