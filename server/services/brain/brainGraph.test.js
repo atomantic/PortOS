@@ -234,6 +234,14 @@ describe('getBrainGraphOverview', () => {
     }]);
   });
 
+  it('bounds node summaries to 200 chars for entities and goals', async () => {
+    onlyType('memories', [{ id: 'm1', title: 'Long', content: 'word '.repeat(1000) }]);
+    const result = await getBrainGraphOverview({ limit: 100 });
+    const summary = result.nodes.find(n => n.id === 'm1').summary;
+    expect(summary.length).toBeLessThanOrEqual(200);
+    expect(summary.endsWith('…')).toBe(true);
+  });
+
   it('summarizes a SongBook node with its artist, never its content object (#4105)', async () => {
     onlyType('songs', [{
       id: 's1',

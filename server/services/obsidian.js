@@ -305,7 +305,7 @@ export async function getNote(vaultId, notePath, { includeBacklinks = true } = {
     return { error: 'NOTE_EVICTED', message: 'This note is stored in iCloud and has not been downloaded to this Mac yet. A download was requested — try again shortly.' };
   }
   const stats = await stat(fullPath);
-  const { frontmatter, tags, wikilinks, body } = parseNoteMetadata(content);
+  const { frontmatter, tags, wikilinks } = parseNoteMetadata(content);
 
   const noteName = basename(notePath, '.md');
   const backlinks = includeBacklinks ? await findBacklinks(vault.path, noteName) : [];
@@ -314,7 +314,6 @@ export async function getNote(vaultId, notePath, { includeBacklinks = true } = {
     path: notePath,
     name: noteName,
     content,
-    body,
     frontmatter,
     tags,
     wikilinks,
@@ -781,6 +780,10 @@ function splitNoteFrontmatter(content) {
   }
 
   return { frontmatter, body };
+}
+
+export function stripNoteFrontmatter(content) {
+  return splitNoteFrontmatter(content).body;
 }
 
 function parseNoteMetadata(content) {
