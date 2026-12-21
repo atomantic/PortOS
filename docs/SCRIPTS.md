@@ -61,7 +61,12 @@ disabled and constructs the clients without linking or sending messages.
 
 Run `node scripts/mind-wake-audit.js '<previous-audit-cursor>'` from the PortOS checkout.
 Use an authenticated local PortOS agent connection. The cursor is the exact
-`sequence:eventId` of the last reviewed trajectory event. The command reads
+`sequence:eventId` of the last reviewed trajectory event. To bootstrap, read the retained tail with
+`node scripts/portos-api.js get '/api/cos/mind?limit=500'`, verify the wake
+ending at your intended start point, and construct the cursor from its
+`sequence` and `eventId`. After a retention gap, record what is unavailable
+before deliberately selecting a reviewed retained boundary the same way.
+Do not copy the response cursor before reviewing its coverage. The command reads
 the Mind ledger without waking it and summarizes completed wakes, call counts
 and tool outcomes separately from the Mind's narrative. Keep the cursor in
 the scheduling job's notepad. Save the proposed checkpoint only after the

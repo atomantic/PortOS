@@ -32,3 +32,12 @@ it('does not quietly replace a missing cursor with a partial tail', async () => 
   await expect(collectMindWakeAudit(async () => ({ events: [], gap: true }), { cursor: '1:event-1' }))
     .resolves.toMatchObject({ coverage: 'gap', checkpoint: null, wakes: [] });
 });
+
+it('covers a paused wake followed by a completed wake', async () => {
+  const events = [event(2, 'mind.wake', 'a'), event(3, 'mind.paused', 'a'),
+    event(4, 'mind.wake', 'b'), event(5, 'mind.turn.completed', 'b')];
+  await expect(collectMindWakeAudit(async () => ({ events }), { cursor: '1:event-1' })).resolves.toMatchObject({
+    coverage: 'complete', checkpoint: '5:event-5',
+    wakes: [{ turnId: 'a', state: 'mind.paused' }, { turnId: 'b', state: 'mind.turn.completed' }],
+  });
+});
