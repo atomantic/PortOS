@@ -80,7 +80,7 @@ export function useVideoGenForm({
   const fields = useVideoGenFieldState(incoming);
   const {
     prompt, setPrompt, negativePrompt, setNegativePrompt,
-    stylePreset, setStylePreset, selectedUniverse, setSelectedUniverse,
+    stylePreset, setStylePreset, selectedUniverse, setSelectedUniverse, videoCues, setVideoCues,
   } = fields.prompt;
   const {
     modelId, setModelId, setRemixSourceModel,
@@ -868,7 +868,7 @@ export function useVideoGenForm({
     hostedLane, grokDuration, hostedClips, runwayInputs,
     reactorClipId, reactorSeconds, reactorSeed, reactorAspect, remoteSubmissionFields,
     displaySleepEnabled,
-    prompt, negativePrompt, stylePreset, selectedUniverse,
+    prompt, negativePrompt, stylePreset, selectedUniverse, videoCues,
     width, height, mode, sourceImageFile, sourceImageUpload,
     numFrames, fps, steps, guidanceScale, seed, batchSize,
     currentModel, modelId, tiling, textEncoderId, speedProfileId, streamingMode, ltxVideoDecoder,
@@ -903,6 +903,7 @@ export function useVideoGenForm({
       negativePrompt, setNegativePrompt,
       stylePreset, setStylePreset,
       selectedUniverse, setSelectedUniverse,
+      videoCues, setVideoCues,
     },
     model: {
       modelId, handleModelChange, currentModel, visibleModels, otherModeModels, remixModelFallback,

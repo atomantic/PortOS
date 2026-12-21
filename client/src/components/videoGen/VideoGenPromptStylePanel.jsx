@@ -3,6 +3,9 @@ import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import StylePresetPicker from '../media/StylePresetPicker';
 import UniverseStylePicker from '../media/UniverseStylePicker';
 import PromptEnhancer from '../media/PromptEnhancer';
+import SentPromptPanel from '../media/SentPromptPanel';
+import VideoGenCuePicker from './VideoGenCuePicker';
+import { styledVideoPrompt, videoPromptAdditions } from '../../lib/buildVideoGenPayload.js';
 
 /**
  * Prompt styling for a VideoGen render: universe and style-preset pickers, the
@@ -14,7 +17,10 @@ export default function VideoGenPromptStylePanel({ promptFields, negativePromptS
   const {
     prompt, setPrompt, negativePrompt, setNegativePrompt,
     stylePreset, setStylePreset, selectedUniverse, setSelectedUniverse,
+    videoCues, setVideoCues,
   } = promptFields;
+  const styleArgs = { negativePrompt, stylePreset, selectedUniverse, videoCues, mode };
+  const additions = videoPromptAdditions({ prompt, ...styleArgs, isLocal: false });
   return (
     <>
       <div className="grid min-w-0 grid-cols-1 gap-3 @5xl/video-form:grid-cols-2">
@@ -27,6 +33,10 @@ export default function VideoGenPromptStylePanel({ promptFields, negativePromptS
           onChange={setStylePreset}
         />
       </div>
+      <VideoGenCuePicker cues={videoCues} onChange={setVideoCues} mode={mode} />
+      {additions.length > 0 && (
+        <SentPromptPanel prompt={prompt} sentPrompt={styledVideoPrompt(prompt, styleArgs)} additions={additions} asWrittenText="Sent exactly as written." />
+      )}
       {negativePromptSupported && (
         <FormField label="Negative Prompt" labelClassName="block text-xs font-medium text-gray-400 mb-1">
           <AutoSizeTextarea

@@ -8,6 +8,7 @@ import { IC_LORA_MODES } from '../../../server/lib/icLoraRegistry.js';
 import { MAX_REFERENCE_IMAGE_UPLOADS } from '../../../server/lib/video/videoGenRequestFields.js';
 import { isDefaultA2vLoraStages } from './videoLoraStages.js';
 import { composeStyledPrompt, stylePromptAdditions } from './composeStyledPrompt';
+import { videoCuePresets } from '../../../server/lib/videoPromptCues.js';
 import { universeStylePreset, withUniverseLabel } from './universeStylePreset.js';
 import { isLtx2FamilyRuntime } from './runnerFamilies';
 import { isDefaultI2vReferenceMode } from './videoReferenceModes';
@@ -31,9 +32,11 @@ import { GEMINI_WEB_CLIP_REFERENCE_LIMIT } from '../../../server/lib/geminiWebVi
 import { GROK_CLIP_REFERENCE_LIMIT } from './grokVideoClip.js';
 import { hostedClipBodyFields, hostedClipSetFields } from './hostedVideoClipFields.js';
 
-const stylePresetsFor = (selectedUniverse, stylePreset) => [
+// Universe, then the legacy style preset, then the opt-in Look/Motion cues (#25115) that apply to `mode`.
+const stylePresetsFor = (selectedUniverse, stylePreset, videoCues, mode) => [
   selectedUniverse ? withUniverseLabel(universeStylePreset(selectedUniverse)) : null,
   stylePreset,
+  ...videoCuePresets(videoCues, mode),
 ].filter(Boolean);
 
 /**
@@ -43,13 +46,13 @@ const stylePresetsFor = (selectedUniverse, stylePreset) => [
  * same string this module builds, not the raw textarea, or a preset silently
  * pushes a "safe" prompt over the cap.
  */
-export const styledVideoPrompt = (text, { negativePrompt, stylePreset, selectedUniverse } = {}) =>
-  composeStyledPrompt(text, negativePrompt, stylePresetsFor(selectedUniverse, stylePreset)).prompt;
+export const styledVideoPrompt = (text, { negativePrompt, stylePreset, selectedUniverse, videoCues, mode } = {}) =>
+  composeStyledPrompt(text, negativePrompt, stylePresetsFor(selectedUniverse, stylePreset, videoCues, mode)).prompt;
 
 export function envelopVideoPrompt(text, {
-  currentModel, negativePrompt, stylePreset, selectedUniverse, noMusic, disableAudio,
+  currentModel, negativePrompt, stylePreset, selectedUniverse, videoCues, mode, noMusic, disableAudio,
 }) {
-  const composed = composeStyledPrompt(text, negativePrompt, stylePresetsFor(selectedUniverse, stylePreset));
+  const composed = composeStyledPrompt(text, negativePrompt, stylePresetsFor(selectedUniverse, stylePreset, videoCues, mode));
   return addsNoMusic(composed.prompt, { currentModel, noMusic, disableAudio })
     ? `${composed.prompt}\n\n${NO_MUSIC_LINE}`
     : composed.prompt;
@@ -65,8 +68,8 @@ const addsNoMusic = (composedPrompt, { currentModel, noMusic, disableAudio }) =>
 };
 
 /** Everything the form adds around the typed prompt, as labeled chips (#11317). */
-export function videoPromptAdditions({ prompt, negativePrompt, stylePreset, selectedUniverse, currentModel, noMusic, disableAudio, isLocal = true }) {
-  const presets = stylePresetsFor(selectedUniverse, stylePreset);
+export function videoPromptAdditions({ prompt, negativePrompt, stylePreset, selectedUniverse, videoCues, mode, currentModel, noMusic, disableAudio, isLocal = true }) {
+  const presets = stylePresetsFor(selectedUniverse, stylePreset, videoCues, mode);
   const composed = composeStyledPrompt(prompt, negativePrompt, presets);
   return [
     ...stylePromptAdditions(presets),
@@ -488,12 +491,12 @@ const HOSTED_VIDEO_SUBMISSIONS = {
 export function buildVideoGenPayload(args) {
   const {
     hostedLane, remoteSubmissionFields,
-    prompt, negativePrompt, stylePreset, selectedUniverse,
+    prompt, negativePrompt, stylePreset, selectedUniverse, videoCues, mode,
     currentModel, disableAudio, noMusic, chainingActive, chunks, chunkPrompts,
   } = args;
-  const composed = composeStyledPrompt(prompt, negativePrompt, stylePresetsFor(selectedUniverse, stylePreset));
+  const composed = composeStyledPrompt(prompt, negativePrompt, stylePresetsFor(selectedUniverse, stylePreset, videoCues, mode));
   const withEnvelope = (text) => envelopVideoPrompt(text, {
-    currentModel, negativePrompt, stylePreset, selectedUniverse, noMusic, disableAudio,
+    currentModel, negativePrompt, stylePreset, selectedUniverse, videoCues, mode, noMusic, disableAudio,
   });
   const shared = { ...args, composed };
 
