@@ -465,6 +465,36 @@ describe('MoodBoardDetail stale-response guards', () => {
   });
 });
 
+describe('MoodBoardDetail live refresh after the board changes', () => {
+  it('shows the missing-board state when a live refresh finds the board deleted', async () => {
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [] });
+    renderPage();
+    await waitFor(() => expect(boardNameValue()).toBe('Board A'));
+
+    const changed = socketHandlers.get('mood-board:changed');
+    mockGetMoodBoard.mockRejectedValueOnce(Object.assign(new Error('Not found'), { status: 404 }));
+    await act(async () => changed({ id: 'a' }));
+
+    expect(await screen.findByText('This mood board doesn’t exist.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    expect(mockToastError).toHaveBeenCalledExactlyOnceWith('Mood board not found');
+  });
+
+  it('keeps the loaded board when a live refresh fails with a transient error', async () => {
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [] });
+    renderPage();
+    await waitFor(() => expect(boardNameValue()).toBe('Board A'));
+
+    const changed = socketHandlers.get('mood-board:changed');
+    mockGetMoodBoard.mockRejectedValueOnce(Object.assign(new Error('Server unavailable'), { status: 503 }));
+    await act(async () => changed({ id: 'a' }));
+
+    expect(mockToastError).toHaveBeenCalledExactlyOnceWith('Server unavailable');
+    expect(screen.queryByText('This mood board doesn’t exist.')).not.toBeInTheDocument();
+    expect(boardNameValue()).toBe('Board A');
+  });
+});
+
 describe('MoodBoardDetail failed read', () => {
   it('offers Retry for a failed read instead of saying the board does not exist', async () => {
     mockGetMoodBoard

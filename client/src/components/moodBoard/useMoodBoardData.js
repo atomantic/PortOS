@@ -122,6 +122,13 @@ export default function useMoodBoardData(id) {
       let error = null;
       const fresh = await getMoodBoard(id, { silent: true }).catch((err) => { error = err; return null; });
       if (!active || current !== loadSeqRef.current || !mountedRef.current) return;
+      // The board was deleted elsewhere: drop it so the page shows its missing-board state.
+      if (error?.status === 404) {
+        boardLoadedRef.current = false;
+        setBoard(null);
+        toast.error('Mood board not found');
+        return;
+      }
       if (error && !error.toasted) toast.error(error.message);
       if (!fresh) return;
       setBoard(fresh);
