@@ -226,14 +226,14 @@ describe('PublishKitPanel (#9281)', () => {
     const request = vi.spyOn(apiCore, 'request').mockReturnValueOnce(draft.promise).mockResolvedValueOnce({
       project: { ...project, publishKit: { ...built, copyDraftedAt: '2026-01-02T00:00:00.000Z',
         copy: { youtube: { title: 'Drafted title', description: 'Drafted description' } } } },
-    });
+    }).mockResolvedValueOnce({ project });
     function PublishRelease() {
       const [record, replaceProject] = useState(project);
       const publishKit = useMusicVideoPublishKit({ project: record, replaceProject });
       return <PublishKitPanel project={record} publishKit={publishKit} enabledTargets={['youtube']} />;
     }
     try {
-      render(<PublishRelease />);
+      const { unmount } = render(<PublishRelease />);
       expandAll();
       fireEvent.click(screen.getByRole('button', { name: 'Redraft copy' }));
       draft.reject(Object.assign(new Error('Copy edited'), { status: 409, code: 'PUBLISH_COPY_EDITED' }));
@@ -242,6 +242,9 @@ describe('PublishKitPanel (#9281)', () => {
       await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Drafted title'));
       expect(screen.getByLabelText('Description')).toHaveValue('Pending description');
       expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({ replaceEdited: true });
+      // The text typed during the draft is still unsaved, so leaving the stage saves it.
+      unmount();
+      expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ youtube: { description: 'Pending description' } });
     } finally {
       request.mockRestore();
     }
