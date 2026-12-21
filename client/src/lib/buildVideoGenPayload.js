@@ -8,7 +8,7 @@ import { IC_LORA_MODES } from '../../../server/lib/icLoraRegistry.js';
 import { MAX_REFERENCE_IMAGE_UPLOADS } from '../../../server/lib/video/videoGenRequestFields.js';
 import { isDefaultA2vLoraStages } from './videoLoraStages.js';
 import { composeStyledPrompt, stylePromptAdditions } from './composeStyledPrompt';
-import { videoCuePresets } from '../../../server/lib/videoPromptCues.js';
+import { videoCuePresets } from '../../../server/lib/video/videoPromptCues.js';
 import { universeStylePreset, withUniverseLabel } from './universeStylePreset.js';
 import { isLtx2FamilyRuntime } from './runnerFamilies';
 import { isDefaultI2vReferenceMode } from './videoReferenceModes';

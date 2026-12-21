@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import VideoGenPromptStylePanel from './VideoGenPromptStylePanel.jsx';
-import { NO_VIDEO_CUES } from '../../../../server/lib/videoPromptCues.js';
+import { NO_VIDEO_CUES } from '../../../../server/lib/video/videoPromptCues.js';
 
 const CINEMATIC = { id: 'cinematic', label: 'Cinematic', category: 'Film', prompt: 'cinematic film still, anamorphic lens, teal and orange grade' };
 

@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { X } from '../icons';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
-import { VIDEO_CUE_GROUPS, VIDEO_CUE_GROUP_IDS, pickVideoCue, videoCueSent } from '../../../../server/lib/videoPromptCues.js';
+import { VIDEO_CUE_GROUPS, VIDEO_CUE_GROUP_IDS, pickVideoCue, videoCueSent } from '../../../../server/lib/video/videoPromptCues.js';
 
 function CueGroup({ group, cues, onChange, mode }) {
   const { label, cues: options, textOnlyByDefault } = VIDEO_CUE_GROUPS[group];

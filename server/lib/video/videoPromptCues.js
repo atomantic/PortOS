@@ -1,5 +1,6 @@
 /**
- * Opt-in Look and Motion prompt cues for Video Gen (#25115): editable wording, one pick per group.
+ * Opt-in Look and Motion prompt cues for Video Gen (#25115), one editable pick per group.
+ *
  * Browser and server share this leaf. Cues name no devices, crops, aspect ratios, grain, audio or
  * mandatory grade, so they stay valid at any frame size and input mode. `movement` ties a Motion cue
  * to the shared camera vocabulary in `cameraMovements.js` where one applies.

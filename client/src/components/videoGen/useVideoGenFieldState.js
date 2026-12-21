@@ -8,7 +8,7 @@
 
 import { useRef, useState } from 'react';
 import { DEFAULT_I2V_REFERENCE_MODE } from '../../lib/videoReferenceModes.js';
-import { NO_VIDEO_CUES } from '../../../../server/lib/videoPromptCues.js';
+import { NO_VIDEO_CUES } from '../../../../server/lib/video/videoPromptCues.js';
 import {
   DEFAULT_CONTEXT_FRAMES,
   DEFAULT_SPEED_PROFILE_ID,
