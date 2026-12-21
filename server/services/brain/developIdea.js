@@ -1,12 +1,13 @@
 /**
  * Develop a Brain idea, Catalog idea ingredient or kept Idea Workbench draft into a
- * screenplay, Music Video or Storyboard (#24598, #24711, #24905).
+ * screenplay, Music Video, Storyboard or Story Builder story (#24598, #24711, #24905),
+ * or link it to an existing project of one of those kinds (`targetId`).
  *
  * No model call: the target is created from the source's own text, carried over
  * exactly, and a Brain thread records the link both ways (`refs: [source, target]`).
  * A Workbench draft seeds the target from its output but threads against its parent
  * idea, so "Developed as" shows on the idea. The source is never modified. A source
- * that does not resolve throws 404 before anything is created.
+ * (or an existing `targetId`) that does not resolve throws 404 before anything is created.
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
@@ -19,12 +20,15 @@ import { catalogReferenceRole } from '../../lib/catalog/catalogTypes.js';
 import { createStoryboard } from '../storyboards/index.js';
 import { createWork, saveDraftBody } from '../writersRoom/local.js';
 import { createProject } from '../musicVideo/projects/projects.js';
+import { createStorySession, SEED_MAX, TITLE_MAX } from '../storyBuilder/crud.js';
+import { resolveThreadRefs } from '../threadRefs.js';
 import { readDraft } from './ideaWorkbenchStore.js';
 
 const TARGETS = {
   screenplay: { refKind: 'work', nextAction: 'Write the opening scene' },
   'music-video': { refKind: 'music-video', nextAction: 'Choose the song' },
   storyboard: { refKind: 'storyboard', nextAction: 'Sketch the first beats' },
+  'story-builder': { refKind: 'story-builder', nextAction: 'Lock the idea' },
 };
 const THREAD_TAGS_MAX = 50;
 const THREAD_TAG_MAX_CHARS = 50;
@@ -46,8 +50,11 @@ async function loadSource({ kind, id }) {
     if (!DRAFT_SEEDABLE.includes(draft.status) || !draft.output?.trim()) {
       throw new ServerError('Only a ready or kept draft with text can be developed.', { status: 409, code: 'IDEA_DRAFT_NOT_READY' });
     }
-    // The thread is about the idea, not the draft: the draft's id is not a ref kind.
-    return { title: draft.title, text: [draft.output], threadRef: { kind: 'brain.idea', id: draft.idea_id } };
+    // The thread is about the idea, not the draft: the draft's id is not a ref kind. A parent that is gone
+    // would thread a dead ref, so it is a 404; the idea also supplies the tags the draft does not carry.
+    const idea = await brainStorage.getById('ideas', draft.idea_id);
+    if (!idea) throw notFound();
+    return { title: draft.title, text: [draft.output], tags: cleanTags(idea.tags), threadRef: { kind: 'brain.idea', id: draft.idea_id } };
   }
   if (kind === 'brain.idea') {
     const idea = await brainStorage.getById('ideas', id);
@@ -66,8 +73,29 @@ async function loadSource({ kind, id }) {
   };
 }
 
-async function createTarget(target, { title, text, universeId }) {
+// An existing project to link instead of creating one: 404 when the id does not resolve for the target's kind.
+async function resolveExistingTarget(target, targetId) {
+  const [hit] = await resolveThreadRefs([{ kind: TARGETS[target].refKind, id: targetId }]);
+  if (!hit?.resolved) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+  return { id: targetId, label: hit.label, openPath: hit.url, truncated: null };
+}
+
+async function createTarget(target, { title, text, universeId, ingredient }) {
   const body = text.filter((part) => typeof part === 'string' && part.trim()).join('\n\n');
+  if (target === 'story-builder') {
+    const session = await createStorySession({
+      title: clip(title, TITLE_MAX) || 'Untitled idea',
+      seedIdea: body,
+      ...(universeId ? { universeId } : {}),
+      ...(ingredient ? { catalogIngredientIds: [ingredient.id] } : {}),
+    });
+    return {
+      id: session.id,
+      label: session.title,
+      openPath: `/story-builder/${encodeURIComponent(session.id)}/idea`,
+      truncated: body.length > SEED_MAX ? { field: 'seedIdea', limit: SEED_MAX, length: body.length } : null,
+    };
+  }
   if (target === 'screenplay') {
     const work = await createWork({ title: clip(title, 300) || 'Untitled idea', kind: 'screenplay' });
     // The body is an action paragraph; no screenplay element syntax is invented.
@@ -98,9 +126,9 @@ async function createTarget(target, { title, text, universeId }) {
 
 const sameRef = (a, b) => canonicalThreadRefKind(a?.kind) === canonicalThreadRefKind(b?.kind) && a?.id === b?.id;
 
-export async function developIdea({ source, target }) {
+export async function developIdea({ source, target, targetId }) {
   const loaded = await loadSource(source);
-  const created = await createTarget(target, loaded);
+  const created = targetId ? await resolveExistingTarget(target, targetId) : await createTarget(target, loaded);
   // Record the development on the Catalog idea so its usage and "Used in" reflect it.
   if (loaded.ingredient) {
     await linkIngredientToRef(loaded.ingredient.id, TARGETS[target].refKind, created.id, catalogReferenceRole(loaded.ingredient.type, TARGETS[target].refKind));

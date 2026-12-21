@@ -1,0 +1,72 @@
+/**
+ * Film API: Writers Room work routes for the Film area (cuts, OTIO export, stills and clips
+ * batches, per-version soundtrack, voice lines, finishing, previz). Server: server/routes/film/filmWork.js.
+ */
+
+import { request } from './apiCore.js';
+
+const enc = encodeURIComponent;
+
+export const createFilmChapterCut = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film-chapter-cut`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+
+export const exportFilmOtio = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film-otio-export`, {
+  ...options, method: 'POST', body: JSON.stringify(input), responseType: 'blob',
+});
+
+export const listFilmCuts = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film-cuts`, options);
+
+// Film stills batch (#24606): `input` is { draftVersionId, expectedContentHash, shotIds?, mode?, model? }.
+export const listFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, options);
+export const previewFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/preview`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+export const queueFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+// Only this work's queued stills are canceled; failed ones are re-queued as they ran (answers the new jobs).
+export const cancelQueuedFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/cancel-queued`, { ...options, method: 'POST' });
+export const retryFailedFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/retry-failed`, { ...options, method: 'POST' });
+// Film clips batch (#24730): `input` is { draftVersionId, expectedContentHash, lane, model?, onlyApproved?, fromShot?, toShot?, acceptUnpriced? }.
+export const listFilmClips = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips`, options);
+export const previewFilmClips = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips/preview`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+export const queueFilmClips = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+export const cancelQueuedFilmClips = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips/cancel-queued`, { ...options, method: 'POST' });
+export const retryFailedFilmClips = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips/retry-failed`, { ...options, method: 'POST' });
+
+// Film soundtrack bindings of one draft version → `{ revision, tracks, voices? }`. Omitted `voices` keeps the saved speaker voices.
+export const saveWritersRoomSoundtrack = (id, draftId, { tracks, voices, baseRevision }, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack`, {
+    method: 'PUT',
+    body: JSON.stringify({ tracks, voices, baseRevision }),
+    ...options,
+  });
+
+// Speak the saved draft's lines with its speaker voices and bind the stem as Dialogue → `{ soundtrack, filename, lineCount, overruns }`.
+export const renderFilmVoiceLines = (id, draftId, { contentHash, baseRevision }, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack/voice-lines`, {
+    method: 'POST',
+    body: JSON.stringify({ contentHash, baseRevision }),
+    ...options,
+  });
+
+// Film finishing (film look + per-shot looks & shot effects) of one draft version → `{ revision, filmLook, shots }`.
+export const saveWritersRoomFinishing = (id, draftId, { filmLook, shots, baseRevision }, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/finishing`, {
+    method: 'PUT',
+    body: JSON.stringify({ filmLook, shots, baseRevision }),
+    ...options,
+  });
+
+// Film 3D previz (blocking, sets and cameras by shot ID) for one draft version.
+export const saveWritersRoomPreviz = (id, draftId, { previz, baseRevision, baseContentHash }, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/previz`, {
+    method: 'PUT',
+    body: JSON.stringify({ previz, baseRevision, baseContentHash }),
+    ...options,
+  });

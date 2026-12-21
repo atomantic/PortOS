@@ -14,7 +14,7 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 
 - **Body saves** check the active draft id and `contentHash` against the base the client edited. A mismatch throws `DRAFT_CONFLICT` (HTTP 409).
 - **Slot saves** (`saveDraftSoundtrack`, `saveDraftFinishing`, `saveDraftPreviz`) compare `baseRevision` with the stored slot revision and throw a 409 when they differ. Previz also compares `baseContentHash`. A 409 drops the edit and calls the hook's `onConflict`, so the caller can adopt the revision that won.
-- Routes: `PUT /api/writers-room/works/:id/versions/:draftId/{soundtrack,finishing,previz}` in `server/routes/writersRoom.js`.
+- Routes: `PUT /api/writers-room/works/:id/versions/:draftId/{soundtrack,finishing,previz}` in `server/routes/film/filmWork.js` (mounted by `server/routes/writersRoom.js`).
 
 ## Change events
 

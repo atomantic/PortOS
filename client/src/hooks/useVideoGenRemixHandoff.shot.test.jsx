@@ -23,7 +23,7 @@ describe('useVideoGenRemixHandoff in-page Remix of a music video shot clip', () 
     }, { wrapper: ({ children }) => <MemoryRouter initialEntries={['/media/video']}>{children}</MemoryRouter> });
     act(() => result.current.handoff.handleRemixVideo({ id: 'vid-1', raw: { id: 'vid-1', musicVideo: { projectId: 'mv-a', sceneId: 'shot-1' } } }));
     expect(applyRemix).toHaveBeenCalledOnce();
-    expect(musicVideoFilingFields(result.current.searchParams)).toEqual({ musicVideo: expect.objectContaining({ projectId: 'mv-a', sceneId: 'shot-1' }) });
+    expect(musicVideoFilingFields(result.current.searchParams)).toEqual({ musicVideo: { projectId: 'mv-a', sceneId: 'shot-1', promptAsTyped: true, candidate: true } });
   });
 });
 
