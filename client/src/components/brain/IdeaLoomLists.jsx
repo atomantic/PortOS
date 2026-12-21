@@ -1,6 +1,6 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { uuidv4 } from '../../lib/uuid.js';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle2, Download, Plus, RotateCcw, Save, Trash2, Upload, X } from '../icons';
 import { getNotesVaults } from '../../services/apiNotes.js';
 import {
@@ -20,6 +20,11 @@ import useUrlParams from '../../hooks/useUrlParams';
 import useListResource from '../../hooks/useListResource';
 import ListLoadError from '../ui/ListLoadError';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+
+// `list` selects the edited record and `view` swaps the whole panel out, so a change to either unmounts the draft.
+const GUARDED_PARAMS = ['list', 'view'];
 
 // Module-level so useListResource sees a stable fetcher. The row owns the error UI; the route returns a bare array.
 const fetchVaults = () => getNotesVaults({ silent: true });
@@ -101,9 +106,53 @@ export default function IdeaLoomLists() {
 
   const notice = settings && !settingsError ? integrationNotice(settings) : null;
   const selected = useMemo(() => lists.find((list) => list.id === selectedId) || null, [lists, selectedId]);
+  const [pendingNew, setPendingNew] = useState(false);
+  const wantNewRef = useRef(false);
+  const loadedIdRef = useRef(null);
+  const isDirty = useMemo(() => {
+    // A saved draft whose selection param has not landed yet (the guard parks that
+    // navigation) is clean by definition; comparing it to a blank list would
+    // deadlock the very navigation Save is waiting on.
+    if (!draft || (draft.id && !selected)) return false;
+    const base = selected ? { ...selected, ideas: hydrateIdeas(selected.ideas || []) } : emptyList();
+    return JSON.stringify(toPayload(draft)) !== JSON.stringify(toPayload(base));
+  }, [draft, selected]);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = isDirty;
+  const guard = useUnsavedChangesGuard(isDirty, { searchParam: GUARDED_PARAMS });
+
+  // A background refresh (Obsidian exchange) hands back fresh list objects for the
+  // SAME selection; only a different selection may replace a dirty draft.
   useEffect(() => {
-    if (selected) setDraft({ ...selected, ideas: hydrateIdeas(selected.ideas || []) });
-  }, [selected]);
+    if (selected) {
+      const sameRecord = loadedIdRef.current === selected.id;
+      loadedIdRef.current = selected.id;
+      wantNewRef.current = false;
+      if (sameRecord && dirtyRef.current) return;
+      setDraft({ ...selected, ideas: hydrateIdeas(selected.ideas || []) });
+    } else if (wantNewRef.current && !selectedId) {
+      wantNewRef.current = false;
+      loadedIdRef.current = null;
+      setDraft(emptyList());
+    }
+  }, [selected, selectedId]);
+
+  const startNew = () => {
+    setPendingNew(false);
+    setDraft(emptyList());
+    select(null);
+  };
+  const requestNew = () => {
+    if (!isDirty) return startNew();
+    // With a list selected, clearing the param is a navigation the guard parks; the
+    // draft resets once the user confirms and the selection actually clears.
+    if (selectedId) {
+      wantNewRef.current = true;
+      select(null);
+      return;
+    }
+    setPendingNew(true);
+  };
 
   // `overrides` lets a one-click action (completing a list) persist through the
   // same validated path instead of a second endpoint, so it can never drop the
@@ -186,7 +235,7 @@ export default function IdeaLoomLists() {
       <aside className="rounded-lg border border-port-border bg-port-card p-3">
         <div className="mb-3 flex items-center justify-between gap-2">
           <div><h2 className="font-medium text-white">IdeaLoom lists</h2><p className="text-xs text-gray-500">Separate from native Brain ideas</p></div>
-          <button type="button" onClick={() => { setDraft(emptyList()); select(null); }} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-h-[44px] rounded px-3 text-sm text-port-accent hover:bg-port-accent/10" aria-label="Create IdeaLoom list"><Plus size={16} /></button>
+          <button type="button" onClick={requestNew} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-h-[44px] rounded px-3 text-sm text-port-accent hover:bg-port-accent/10" aria-label="Create IdeaLoom list"><Plus size={16} /></button>
         </div>
         {settingsError && <ListLoadError what="IdeaLoom settings" error={settingsError} onRetry={loadSettings} retrying={settingsLoading} className="mb-3" />}
         {settingsLoading && !settings && !settingsError && <p className="mb-3 text-xs text-gray-500">Loading IdeaLoom settings…</p>}
@@ -225,6 +274,13 @@ export default function IdeaLoomLists() {
       </aside>
 
       <div className="rounded-lg border border-port-border bg-port-card p-4">
+        <UnsavedChangesConfirm
+          guard={guard}
+          question="Discard your unsaved IdeaLoom list changes?"
+          label="Discard unsaved IdeaLoom list changes"
+          onDiscard={guard.proceed}
+        />
+        {pendingNew && <InlineConfirmRow variant="separator" tone="warning" question="Discard your unsaved IdeaLoom list changes?" confirmText="Discard" cancelText="Keep editing" onConfirm={startNew} onCancel={() => setPendingNew(false)} aria-label="Discard unsaved IdeaLoom list changes" />}
         {!draft ? <p className="py-10 text-center text-gray-500">Choose a list or create one to edit its ordered ideas.</p> : <>
           <div className="mb-4 flex items-center justify-between gap-2"><h2 className="font-medium text-white">{draft.id ? 'Edit list' : 'New list'}</h2>{draft.id && <button type="button" onClick={() => requestDelete(draft.id)} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-h-[44px] px-2 text-port-error" aria-label="Delete list"><Trash2 size={16} /></button>}</div>
           {draft.id && isConfirming(draft.id) && <InlineConfirmRow question="Delete this list and its ideas?" confirmTitle="Delete list" cancelTitle="Cancel" onConfirm={() => confirmDelete(() => remove(draft.id))} onCancel={cancelDelete} />}
