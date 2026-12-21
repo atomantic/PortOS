@@ -5,6 +5,9 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../../lib/mockPathsDataRoot.js';
 import { vi } from 'vitest';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PATHS } from '../../../lib/fileUtils.js';
 
 vi.mock('../../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-mv-platforms-'),
@@ -62,5 +65,21 @@ describe('publishing platforms (#9287)', () => {
     expect(history.reddit.notes.map((n) => n.notes)).toEqual(['a few comments', 'downvoted']);
     expect(history.youtube).toMatchObject({ posts: 1, notes: [] });
     expect(history.x.good).toBe(1);
+  });
+});
+
+describe('publishHistory reads post fields only', () => {
+  it('rolls up posts from the publishPosts projection, never whole project records', async () => {
+    const projects = await import('../projects/projects.js');
+    const listProjects = vi.spyOn(projects, 'listProjects');
+    const posted = await projects.createProject({ name: 'Posted video' });
+    await projects.createProject({ name: 'No posts' });
+    const stored = JSON.parse(readFileSync(join(PATHS.data, 'music-video-projects.json'), 'utf8'));
+    stored.find((p) => p.id === posted.id).publishKit = { posts: { x: { reception: 'good', notes: 'Landed', postedAt: '2026-01-02T00:00:00.000Z' } } };
+    writeFileSync(join(PATHS.data, 'music-video-projects.json'), JSON.stringify(stored));
+    const history = await publishHistory();
+    expect(history.x).toMatchObject({ posts: 1, good: 1 });
+    expect(history.x.notes).toEqual([{ project: 'Posted video', reception: 'good', notes: 'Landed', at: '2026-01-02T00:00:00.000Z' }]);
+    expect(listProjects).not.toHaveBeenCalled();
   });
 });
