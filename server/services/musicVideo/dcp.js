@@ -24,6 +24,7 @@ const active = admittedRenderMap('music-video-dcp', { noun: 'cinema package expo
 const failure = (message, code = 'DCP_UNAVAILABLE', status = 409) => new ServerError(message, { status, code });
 const runner = createProjectJobRunner({
   label: 'Cinema package export',
+  endClients: true,
   active,
   errorCode: false,
   canceledFrame: { error: 'Cinema package export cancelled' },
