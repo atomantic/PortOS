@@ -49,6 +49,9 @@ export const composeMusicVideoCoverArt = (id, body, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/publish-kit/cover-art`, { method: 'POST', body: JSON.stringify(body || {}), ...options });
 export const designMusicVideoCoverArt = (id, body, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/publish-kit/cover-art/design`, { method: 'POST', body: JSON.stringify(body || {}), ...options });
+// What "Make a new image" would send (read-only): exact prompt, labeled additions and the reference image.
+export const previewMusicVideoCoverArt = (id, body, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/publish-kit/cover-art/preview`, { method: 'POST', body: JSON.stringify(body || {}), ...options });
 export const generateMusicVideoCoverArt = (id, body, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/publish-kit/cover-art/generate`, { method: 'POST', body: JSON.stringify(body || {}), ...options });
 // Lettering controls (#10345): `design` is any subset of the cover design, merged over the song's; recomposes at once.

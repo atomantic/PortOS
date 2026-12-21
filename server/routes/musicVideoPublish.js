@@ -176,6 +176,13 @@ router.put('/:id/publish-kit/cover-art/design', asyncHandler(async (req, res) =>
   res.json({ project });
 }));
 
+// What "Make a new image" would send: the same builder, read-only.
+router.post('/:id/publish-kit/cover-art/preview', asyncHandler(async (req, res) => {
+  const input = validateRequest(musicVideoCoverArtGenerateSchema, req.body ?? {});
+  const { previewCoverArtRequest } = await import('../services/musicVideo/coverArt.js');
+  res.json(await previewCoverArtRequest(req.params.id, input));
+}));
+
 router.post('/:id/publish-kit/cover-art/generate', asyncHandler(async (req, res) => {
   const input = validateRequest(musicVideoCoverArtGenerateSchema, req.body || {});
   const { generateCoverArtSource } = await import('../services/musicVideo/coverArt.js');

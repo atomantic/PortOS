@@ -3,7 +3,8 @@
  * cover finished elsewhere is used as it is, with no second title set on it.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { previewMusicVideoCoverArt } from '../../../services/apiMusicVideo.js';
 import CoverArtPanel, { coverArtSources } from './CoverArtPanel.jsx';
 
 // Lettering data (fonts, artist styles) loads from the server; this suite is about the cover's source and lettering switch.
@@ -12,6 +13,16 @@ vi.mock('../../imageGen/GalleryImagePicker', () => ({
   default: ({ open, onSelect, allowUpload }) => (open ? (
     <button type="button" data-upload={String(allowUpload)} onClick={() => onSelect({ filename: 'history-example.png' })}>Pick history-example</button>
   ) : null),
+}));
+
+vi.mock('../../../services/apiMusicVideo.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  previewMusicVideoCoverArt: vi.fn(async (_id, body) => ({
+    prompt: `Example cover prompt${body.notes ? ` + ${body.notes}` : ''}`,
+    promptAdditions: [{ id: 'cover-art-brief', label: 'Cover photo brief', text: 'Example brief' }],
+    referenceImage: { filename: body.reference?.filename || 'sheet.png', source: body.reference ? 'chosen' : 'cast-and-sets', label: body.reference ? 'The current cover image' : 'The Cast & Sets character sheet' },
+    needsInitialDesign: true,
+  })),
 }));
 
 const kit = (over = {}) => ({ composeCover: vi.fn(), designCover: vi.fn(), generateCover: vi.fn(), composing: false, designing: false, requestingImage: false, ...over });
@@ -66,5 +77,28 @@ describe('CoverArtPanel', () => {
     render(<CoverArtPanel project={{ ...project({}), scenes }} publishKit={kit()} />);
     expect(screen.getByText('Shot stills')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Make the cover from Shot / })).toHaveLength(60);
+  });
+
+  it('shows the server-composed prompt, its labeled additions and the reference image before Make a new image', async () => {
+    render(<CoverArtPanel project={project({ source: { kind: 'image', filename: 'current.png' } })} publishKit={kit()} />);
+    fireEvent.click(screen.getByText('What "Make a new image" will send'));
+    await waitFor(() => expect(screen.getByRole('button', { name: '+ Cover photo brief' })).toBeTruthy());
+    expect(screen.getByText(/Reference image sent: The Cast & Sets character sheet/)).toBeTruthy();
+    expect(screen.getByText(/A cover design is drafted first/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
+    expect(screen.getByText('Example cover prompt')).toBeTruthy();
+  });
+
+  it('refreshes the preview when the notes are committed and when the current image becomes the reference', async () => {
+    render(<CoverArtPanel project={project({ source: { kind: 'image', filename: 'current.png' } })} publishKit={kit()} />);
+    fireEvent.click(screen.getByText('What "Make a new image" will send'));
+    await waitFor(() => expect(previewMusicVideoCoverArt).toHaveBeenCalledTimes(1));
+    const notes = screen.getByLabelText(/Style direction for this song/);
+    fireEvent.change(notes, { target: { value: 'Warmer light' } });
+    fireEvent.blur(notes);
+    await waitFor(() => expect(previewMusicVideoCoverArt).toHaveBeenLastCalledWith('mv-1', { notes: 'Warmer light' }, { silent: true }));
+    fireEvent.click(screen.getByLabelText('Start from the current image'));
+    await waitFor(() => expect(previewMusicVideoCoverArt).toHaveBeenLastCalledWith('mv-1', { notes: 'Warmer light', reference: { kind: 'image', filename: 'current.png' } }, { silent: true }));
+    await waitFor(() => expect(screen.getByText(/Reference image sent: The current cover image/)).toBeTruthy());
   });
 });

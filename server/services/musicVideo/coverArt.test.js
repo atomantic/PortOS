@@ -144,6 +144,33 @@ describe('release cover art', () => {
     expect(art.filename).toMatch(/^cover-.+\.jpg$/);
   });
 
+  it('previews exactly the prompt, additions and reference the cover image request then sends', async () => {
+    const { id } = await projectWithThumbnail();
+    await projects.mutateProjectRecord(id, (current) => ({ project: { ...current, publishKit: { ...current.publishKit, coverArt: { design: DRAFT.design, imagePrompt: DRAFT.imagePrompt } } } }));
+    const notes = 'Warmer light';
+    const preview = await cover.previewCoverArtRequest(id, { notes });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(preview).toMatchObject({ needsInitialDesign: false, referenceImage: null });
+    expect(preview.promptAdditions.map((a) => a.id)).toEqual(['cover-art-brief', 'cover-art-framing']);
+    expect(preview.prompt).toContain('Adjustment from the artist: Warmer light');
+    await cover.generateCoverArtSource(id, { notes });
+    const job = enqueue.mock.calls[0][0];
+    expect(job.params.prompt).toBe(preview.prompt);
+    expect(job.params.promptAdditions).toEqual(preview.promptAdditions);
+  });
+
+  it('names the chosen reference image, and flags the design pass a new song gets first', async () => {
+    const { id } = await projectWithThumbnail();
+    await mkdir(PATHS.images, { recursive: true });
+    await writeFile(join(PATHS.images, 'ref-example.png'), 'png');
+    const preview = await cover.previewCoverArtRequest(id, { notes: 'Close-up', reference: { kind: 'image', filename: 'ref-example.png' } });
+    expect(preview.needsInitialDesign).toBe(true);
+    expect(preview.referenceImage).toMatchObject({ filename: 'ref-example.png', source: 'chosen' });
+    // Notes steer the design draft, so the photo prompt does not carry them yet.
+    expect(preview.prompt).not.toContain('Close-up');
+    await expect(cover.previewCoverArtRequest(id, { reference: { kind: 'image', filename: 'missing-example.png' } })).rejects.toMatchObject({ status: 422, code: 'PUBLISH_ASSET_MISSING' });
+  });
+
   it('records a failed cover image, and a stale one only joins the pickable sources', async () => {
     const { id } = await projectWithThumbnail();
     const { requestId } = (await cover.generateCoverArtSource(id)).project.publishKit.coverArt.pending;
