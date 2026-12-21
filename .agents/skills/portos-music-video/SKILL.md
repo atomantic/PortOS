@@ -20,6 +20,8 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 8. **Render.** `POST /api/music-video/:id/render` joins the clips with the song. `GET /api/music-video/:id/render` reports its state.
 9. **Jobs.** `GET /api/music-video/:id/active-jobs` and `GET /api/media-jobs` list work in flight. `POST /api/media-jobs/:id/cancel` stops one.
 
+To match a reference frame's lighting and color on the video or one shot (Develop look), follow [portos-look-development](../portos-look-development/SKILL.md).
+
 ## Known traps
 
 - **Codex stills run one at a time** by default (`imageGen.codex.parallelLimit` is 1). Queue them all and wait; raising the limit is the operator's choice.

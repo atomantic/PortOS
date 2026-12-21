@@ -20,6 +20,8 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 
 All paths above start `/api/writers-room`.
 
+To match a reference frame's lighting and color on a shot (Develop look), follow [portos-look-development](../portos-look-development/SKILL.md): preview the plan, then adopt checked Film Look fields through the finishing save above.
+
 ## Script grammar
 
 | Line | Meaning |

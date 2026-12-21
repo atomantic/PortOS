@@ -1,8 +1,10 @@
 /**
  * Shared Film Look studio body: sample-shot selector, sticky live preview with
- * hover override, optional caller controls, and the photochemical preset grid.
+ * hover override, optional caller controls, the photochemical preset grid and,
+ * when the caller passes `develop`, the Develop look reference plan (#25119).
  */
 import { useId, useState } from 'react';
+import DevelopLook from './DevelopLook.jsx';
 import FilmLookControls from './FilmLookControls.jsx';
 import FilmLookPreview from './FilmLookPreview.jsx';
 
@@ -17,6 +19,7 @@ export default function FilmLookStudio({
   selectLabel = 'Sample',
   previewClassName = 'flex items-center justify-center overflow-hidden rounded bg-black [&_img]:max-h-[28dvh]',
   children = null,
+  develop = null,
 }) {
   const selectId = useId();
   const [pickedId, setPickedId] = useState(null);
@@ -60,6 +63,15 @@ export default function FilmLookStudio({
       )}
 
       {children}
+
+      {develop && (
+        <details className="rounded border border-port-border bg-port-bg/40 p-2">
+          <summary className="cursor-pointer text-xs font-medium text-port-text">Develop look from a reference</summary>
+          <div className="mt-2">
+            <DevelopLook samples={samples} filmLook={look} {...develop} />
+          </div>
+        </details>
+      )}
 
       <FilmLookControls
         look={look}
