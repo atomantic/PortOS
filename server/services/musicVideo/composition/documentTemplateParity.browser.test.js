@@ -152,6 +152,8 @@ function App(){const[value,setValue]=useState(null);window.show=(project,data,t)
       app.get('/api/music-video/:id/lyrics/overlay/preview', async (_req, res, next) => { await buildLyricPlaythroughPreview(current, { overlay: true }).then(value => res.json(value)).catch(next); });
       app.get(stampedPath, (req, res) => req.originalUrl === stampedUrl ? res.sendFile(join(dir, 'stamped.png')) : res.sendStatus(404));
       app.get('/data/images/:file', (req, res) => res.sendFile(join(dir, req.params.file)));
+      // The docked preview draws the cover derivative; these fixtures hold PNGs, so serve those under the cover name.
+      app.get('/data/image-covers/:file', (req, res) => res.type('png').sendFile(join(dir, req.params.file.replace(/\.webp$/, '.png'))));
       app.get('/data/videos/:file', (req, res) => res.sendFile(join(dir, req.params.file === 'uniform.webm' ? 'uniform.webm' : 'clip.webm')));
       app.get('/song.wav', (_req, res) => res.sendFile(join(dir, 'song.wav')));
       app.use(staticFiles.serve(join(dir, 'dist')));
