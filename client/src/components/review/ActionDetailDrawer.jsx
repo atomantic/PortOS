@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Check, ExternalLink, Save } from '../icons';
 import Drawer from '../Drawer';
+import MindOutputRating from './MindOutputRating.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import BlenderUpdateControl from './BlenderUpdateControl';
 import RequiredCiMigrationApproval from './RequiredCiMigrationApproval';
@@ -282,11 +283,14 @@ export default function ActionDetailDrawer({
             onClose();
           }} />
         )}
+        {item.actionKind === 'media.research-ready' && operations.some((operation) => operation.id === 'rate') && (
+          <MindOutputRating onRate={(rating, comment) => onResolve(item, 'rate', { rating, comment })} disabled={triagePending} />
+        )}
         {((item.source !== 'feedback' && (operations.length > 0 || item.drillTo)) || hasPromotion || item.triageOperations?.length > 0) && (
           <footer className="pt-4 border-t border-port-border space-y-3">
             {item.source !== 'feedback' && operations.length > 0 && (
               <section className="flex flex-wrap gap-2">
-                {operations.map((operation) => (
+                {operations.filter((operation) => operation.id !== 'rate').map((operation) => (
                   <button
                     key={operation.id}
                     type="button"

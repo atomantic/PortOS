@@ -7,9 +7,10 @@
  * card's quote stands in when the record has none. A lane with no price records the render
  * unpriced, so the project shows how many renders its total cannot include.
  */
-import { renderSpendEntry, summarizeRenderSpend, mediaJobProjectId, isBilledFailure, METERED_RENDER_LANES } from '../../../lib/musicVideo/musicVideoSpend.js';
+import { renderSpendEntry, summarizeRenderSpend, mediaJobSpendOwner, isBilledFailure, FILM_SPEND_PREFIX, filmSpendOwner, METERED_RENDER_LANES } from '../../../lib/musicVideo/musicVideoSpend.js';
 import { addRenderSpendAdjustment, deleteRenderSpendAdjustment, findRenderSpendForAsset, listRenderSpend, recordRenderSpend } from './renderSpendStore.js';
 import { musicVideoEvents } from '../events.js';
+import { writersRoomEvents } from '../../writersRoomEvents.js';
 
 const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
@@ -29,9 +30,9 @@ async function renderRecord(job) {
   return { assetId, estimatedUsd: finite(metadata?.estimatedCostUsd), modelId: metadata?.modelId || metadata?.model || null };
 }
 
-/** True when a completed job belongs in some project's ledger; cheap, so the hook filters first. */
+/** True when a completed job belongs in some project's or film's ledger; cheap, so the hook filters first. */
 export const isMeteredProjectRender = (job) => (job?.kind === 'image' || job?.kind === 'video' || job?.kind === 'video-upscale' || job?.kind === 'video-erase')
-  && Boolean(mediaJobProjectId(job)) && METERED_RENDER_LANES.includes(job.params?.mode);
+  && Boolean(mediaJobSpendOwner(job)) && METERED_RENDER_LANES.includes(job.params?.mode);
 
 /**
  * Record one job's spend and push the project's new summary. Returns the entry, or null. A job
@@ -52,7 +53,12 @@ export async function recordCompletedRender(job) {
     at: job.completedAt || new Date().toISOString(),
   });
   await recordRenderSpend(entry);
-  await emitProjectSpend(entry.projectId);
+  if (entry.projectId.startsWith(FILM_SPEND_PREFIX)) {
+    // A film's ledger rides the Writers Room work event; the open Film page re-reads its spend on `spend`.
+    writersRoomEvents.emit('work-changed', { workId: entry.projectId.slice(FILM_SPEND_PREFIX.length), draftId: job.params?.filmShot?.draftId ?? null, part: 'spend' });
+  } else {
+    await emitProjectSpend(entry.projectId);
+  }
   return entry;
 }
 
@@ -101,4 +107,13 @@ export async function renderedTakeCost(projectId, kind, assetId) {
   if (!entry || entry.usd == null || entry.source === 'autopilot') return {};
   const modelId = entry.modelId?.startsWith(`${entry.lane}:`) ? entry.modelId.slice(entry.lane.length + 1) : entry.modelId;
   return { jobId: entry.jobId, costUsd: entry.usd, spendKind: entry.source, ...(modelId ? { costModelId: modelId } : {}) };
+}
+
+/**
+ * A film's spend summary (same shape as a music video's `renderSpend`) plus `since`, the first
+ * recorded entry's date: renders before the ledger tracked films are not backfilled.
+ */
+export async function readFilmSpend(workId) {
+  const entries = await listRenderSpend(filmSpendOwner(workId));
+  return { ...summarizeRenderSpend(entries, null), since: entries[0]?.at ?? null };
 }

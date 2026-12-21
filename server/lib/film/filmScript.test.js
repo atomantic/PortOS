@@ -314,3 +314,9 @@ describe('film director notes (#24996)', () => {
     expect(filmScript(next).scenes[0].action).toBe('A lamp.');
   });
 });
+
+it('never reuses a reserved id when adding or splitting a shot (#24981)', () => {
+  const script = '[[SHOT a 4s]]\nOne.\n\n[[SHOT b 6s]]\nTwo.';
+  expect(insertFilmShotAfter(script, 'a', { id: 'shot-3', reserved: ['shot-3'] }).sceneId).toBe('shot-3-2');
+  expect(splitFilmShot(script, 'a', 2, { reserved: new Set(['a-2']) }).newId).toBe('a-3');
+});

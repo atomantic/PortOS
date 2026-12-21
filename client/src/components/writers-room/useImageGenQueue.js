@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { cancelImageGen } from '../../services/apiImageVideo';
-import { evictOldest, ORPHAN_BUFFER_MAX } from '../../lib/boundedMap';
+import { ORPHAN_BUFFER_MAX } from '../../lib/boundedMap';
+import { createOrphanTerminalBuffer } from '../../lib/orphanTerminalBuffer';
 import toast from '../ui/Toast';
 import useMediaJobReconnectSettle from '../../hooks/useMediaJobReconnectSettle';
 
@@ -38,12 +39,9 @@ export default function useImageGenQueue() {
   // Race-buffer: image-gen:* events can arrive BEFORE register() — the
   // server emits started/progress while the HTTP response is still in
   // flight, so SceneCard learns the jobId after the events. Stash the
-  // latest state for unknown jobIds so register() can replay it.
-  //
-  // Bounded by both a TTL (per-entry expiry timer) and a hard size cap
-  // (LRU eviction) so unrelated global image-gen events don't accumulate.
-  const orphanEventsRef = useRef(new Map());
-  const orphanTimersRef = useRef(new Map());
+  // latest state for unknown jobIds so register() can replay it. Bounded by
+  // a TTL and a size cap so unrelated global image-gen events don't pile up.
+  const [orphanEvents] = useState(() => createOrphanTerminalBuffer({ ttlMs: ORPHAN_TTL_MS, max: ORPHAN_BUFFER_MAX }));
   // Tracks the post-cancel fallback prune timers. Stored so unmount can
   // clear them (avoids "setState on unmounted hook" warnings) and so a real
   // terminal socket event can supersede the fallback. Keyed: 'all' for
@@ -66,45 +64,16 @@ export default function useImageGenQueue() {
     pruneTimersRef.current.set(jobId, t);
   }, [patch]);
 
-  const clearOrphan = useCallback((jobId) => {
-    const t = orphanTimersRef.current.get(jobId);
-    if (t) {
-      clearTimeout(t);
-      orphanTimersRef.current.delete(jobId);
-    }
-    orphanEventsRef.current.delete(jobId);
-  }, []);
-
   const stashOrphan = useCallback((jobId, delta) => {
-    // Refresh the entry by re-inserting it last so the Map's iteration order
-    // gives us a cheap LRU for the size-cap eviction below.
-    const prior = orphanEventsRef.current.get(jobId) || {};
-    orphanEventsRef.current.delete(jobId);
-    orphanEventsRef.current.set(jobId, { ...prior, ...delta });
-    // (Re)arm TTL timer.
-    const existingTimer = orphanTimersRef.current.get(jobId);
-    if (existingTimer) clearTimeout(existingTimer);
-    const t = setTimeout(() => {
-      orphanTimersRef.current.delete(jobId);
-      orphanEventsRef.current.delete(jobId);
-    }, ORPHAN_TTL_MS);
-    orphanTimersRef.current.set(jobId, t);
-    // Hard cap: drop the oldest entry(ies) if we're over budget, tearing down
-    // each evicted entry's companion TTL timer as it goes.
-    evictOldest(orphanEventsRef.current, ORPHAN_BUFFER_MAX, (oldest) => {
-      const oldTimer = orphanTimersRef.current.get(oldest);
-      if (oldTimer) clearTimeout(oldTimer);
-      orphanTimersRef.current.delete(oldest);
-    });
-  }, []);
+    orphanEvents.note(jobId, { ...orphanEvents.peek(jobId), ...delta });
+  }, [orphanEvents]);
 
   const register = useCallback(({ jobId, sceneId, sceneLabel }) => {
     if (!jobId) return;
     // Replay any events that arrived before this jobId was registered, so
     // the row starts in its true current state (often already 'running' or
     // even 'done' for fast renders) instead of stale 'queued'.
-    const orphan = orphanEventsRef.current.get(jobId);
-    clearOrphan(jobId);
+    const orphan = orphanEvents.take(jobId);
     patch((prev) => {
       const idx = prev.findIndex((q) => q.jobId === jobId);
       const base = {
@@ -127,10 +96,10 @@ export default function useImageGenQueue() {
     if (orphan && (orphan.status === 'done' || orphan.status === 'error')) {
       schedulePrune(jobId);
     }
-  }, [patch, schedulePrune, clearOrphan]);
+  }, [patch, schedulePrune, orphanEvents]);
 
   // Apply an event's state delta to the queue. If the matching jobId hasn't
-  // been registered yet, stash the merged delta in orphanEventsRef so the
+  // been registered yet, stash the merged delta in the orphan buffer so the
   // eventual register() call can replay it.
   //
   // We probe the ref FIRST (no array allocation, no setState) and only call
@@ -213,12 +182,10 @@ export default function useImageGenQueue() {
   useEffect(() => () => {
     for (const t of pruneTimersRef.current.values()) clearTimeout(t);
     pruneTimersRef.current.clear();
-    for (const t of orphanTimersRef.current.values()) clearTimeout(t);
-    orphanTimersRef.current.clear();
-    orphanEventsRef.current.clear();
+    orphanEvents.clear();
     for (const t of cancelFallbackTimersRef.current.values()) clearTimeout(t);
     cancelFallbackTimersRef.current.clear();
-  }, []);
+  }, [orphanEvents]);
 
   // Hard cutoff: if the server never confirms cancellation with a terminal
   // event, fall back to pruning the canceling row so the dock doesn't pin a

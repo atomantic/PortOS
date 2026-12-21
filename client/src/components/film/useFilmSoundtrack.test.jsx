@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import useFilmSoundtrack from './useFilmSoundtrack.js';
-import { saveWritersRoomSoundtrack } from '../../services/apiWritersRoom';
+import { saveWritersRoomSoundtrack } from '../../services/apiFilm';
 
-vi.mock('../../services/apiWritersRoom', () => ({
+vi.mock('../../services/apiFilm', () => ({
   saveWritersRoomSoundtrack: vi.fn(),
   renderFilmVoiceLines: vi.fn(async () => ({ soundtrack: { revision: 2, tracks: [] }, lineCount: 3, overruns: [{ sceneId: 's1' }] })),
 }));
@@ -44,7 +44,7 @@ describe('useFilmSoundtrack level drag (#24926)', () => {
 
 describe('useFilmSoundtrack conflicts and library epoch', () => {
   it.each(['FILM_VOICE_LINES_STALE', 'SOUNDTRACK_CONFLICT'])('resyncs the slot when a render fails with %s', async (code) => {
-    const { renderFilmVoiceLines } = await import('../../services/apiWritersRoom');
+    const { renderFilmVoiceLines } = await import('../../services/apiFilm');
     renderFilmVoiceLines.mockRejectedValueOnce(Object.assign(new Error('stale'), { code }));
     const onConflict = vi.fn();
     const { result } = renderHook(() => useFilmSoundtrack({ work: workFor('a'), onChange: vi.fn(), onConflict }));
@@ -61,7 +61,7 @@ describe('useFilmSoundtrack conflicts and library epoch', () => {
 
   it('bumps the library epoch after an upload', async () => {
     const { uploadMusicLibraryFile } = await import('../../services/apiTracks');
-    const { saveWritersRoomSoundtrack } = await import('../../services/apiWritersRoom');
+    const { saveWritersRoomSoundtrack } = await import('../../services/apiFilm');
     saveWritersRoomSoundtrack.mockResolvedValue({ soundtrack: { revision: 2, tracks: [] } });
     uploadMusicLibraryFile.mockResolvedValueOnce({ filename: 'new.wav' });
     const { result } = renderHook(() => useFilmSoundtrack({ work: workFor('a'), onChange: vi.fn() }));

@@ -11,6 +11,8 @@ import FilePickerButton from '../ui/FilePickerButton';
 import { failedClipShots, failedStillShots } from './filmTakes.js';
 import FilmClipsBatch from './FilmClipsBatch.jsx';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
+import FilmChecklist from './checklist/FilmChecklist.jsx';
+import { filmChecklist } from '../../lib/filmChecklist.js';
 import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../lib/filmScript.js';
 
 const time = formatDurationSec;
@@ -19,7 +21,7 @@ const NO_SHOTS = Object.freeze(new Set());
 const NO_FAILED_STILLS = Object.freeze(new Map());
 const NO_FAILED_CLIPS = Object.freeze(new Map());
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onOpenEditor, rendering = NO_SHOTS, stills = null, clips = null }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onOpenEditor, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -36,6 +38,17 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
   const statusCount = id => scenes.filter(item => statuses.get(item.sceneId) === id).length;
   const failedStills = useMemo(() => failedStillShots(scenes, rendering, stills?.failed ?? NO_FAILED_STILLS), [scenes, rendering, stills?.failed]);
   const failedClips = useMemo(() => failedClipShots(scenes, clips?.rendering ?? NO_SHOTS, clips?.failed ?? NO_FAILED_CLIPS), [scenes, clips?.rendering, clips?.failed]);
+  // `checklist` is `{ voiceStatus, cuts, shortfalls, revision, onOpenPanel }`; the failed renders are the ones the rail already shows.
+  const checklistItems = useMemo(() => (checklist ? filmChecklist({ scenes }, {
+    voiceStatus: checklist.voiceStatus, cuts: checklist.cuts, shortfalls: checklist.shortfalls, revision: checklist.revision,
+    failed: { stills: failedStills, clips: failedClips },
+  }) : null), [checklist, scenes, failedStills, failedClips]);
+  const onChecklistAction = (action) => {
+    if (action.editShot) {
+      const target = scenes.find((item) => item.sceneId === action.editShot);
+      if (target) select(target);
+    } else if (action.anchor) checklist?.onOpenPanel?.(action.anchor);
+  };
   const notedCount = scenes.filter(item => item.notes.length).length;
   const matches = scenes.filter(item => {
     const status = statuses.get(item.sceneId);
@@ -73,6 +86,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
           <button type="button" className="port-studio-btn" onClick={() => onAdd(shot.sceneId)} title="Insert a new 5s shot after this one and open it for editing">Add shot</button>
         )}
       </div>
+      <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
       {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} />}
       {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} />}
       <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots

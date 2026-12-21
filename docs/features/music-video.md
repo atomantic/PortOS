@@ -213,6 +213,16 @@ or selected assets change. Fork before revisions that need an independently
 editable original. A footage adaptation retains the song, timing, storyboard and
 lineage while starting fresh footage conditioning and production.
 
+**Production medium.** Project settings → Project → Production medium picks an
+optional handmade surface: None, Stepped or Beat graphic (`productionMedium`).
+Stepped asks for no smooth motion or generated lettering in shot prompts and
+makes the final render play every other frame twice, except lip-sync shots; the
+animatic holds the same frames on the same shots and notes it ("Stepped: the
+final holds frames"). Beat graphic keeps lettering for the compositor and cuts
+every section on the two-beat loud tier. The shot prompt preview lists the
+medium's addition as a "Production medium" chip. Changing it makes the final
+render out of date.
+
 Under **Generate & revise → Marks**, upload static SVG artwork or choose the
 code provider and model, name a new mark, describe it and select **Author
 original mark**. Each project holds up to 24 marks of 64 KiB each. Use paths,
