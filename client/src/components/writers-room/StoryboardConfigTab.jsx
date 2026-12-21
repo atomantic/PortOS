@@ -24,7 +24,7 @@ function groupPresetsByCategory(presets) {
 // from there, which flips the presetId to 'custom' the moment text diverges.
 // Saves are debounced into a single PATCH on blur (not per-keystroke) — the
 // onChange contract is "give me the next imageStyle" not "save it now."
-function WorldStyleRow({ value, presets, onChange }) {
+export function WorldStyleRow({ value, presets, onChange }) {
   const [draftPrompt, setDraftPrompt] = useState(value.prompt || '');
   const [draftNeg, setDraftNeg] = useState(value.negativePrompt || '');
 

@@ -3,17 +3,26 @@ import { Aperture } from '../icons';
 import FilmLookStudio from '../media/FilmLookStudio.jsx';
 import FilmSaveError from './FilmSaveError.jsx';
 import ShotFilmLook from '../musicVideo/shot/ShotFilmLook.jsx';
+import { WorldStyleRow } from '../writers-room/StoryboardConfigTab.jsx';
+import ListLoadError from '../ui/ListLoadError';
 import useFilmLookPresets from '../../hooks/useFilmLookPresets.js';
+import useListResource from '../../hooks/useListResource';
+import { listImageStylePresets } from '../../services/apiImageVideo';
+import { EMPTY_IMAGE_STYLE } from '../../lib/wrImageDefaults';
 import { FRAME_ASPECTS, FRAME_HEIGHTS, frameSize } from '../../../../server/lib/film/filmFrame.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
+
+const fetchStylePresets = () => listImageStylePresets({ silent: true });
 
 /**
  * Film Editor's docked Film Look studio panel: shares presets, photochemical controls,
  * visual thumbnail previews over the live playhead frame or take still, before/after
- * split compare, and per-shot look overrides with the Music Video editor.
+ * split compare, and per-shot look overrides with the Music Video editor. The picture
+ * style prompt (the shot prompts' world style) sits above the grade and is saved apart from it.
  */
-export default function FilmLookStudioPanel({ project, shot, posters, playheadFrameSrc = null, finishing }) {
+export default function FilmLookStudioPanel({ project, shot, posters, playheadFrameSrc = null, finishing, imageStyle, onStyleChange }) {
   const saved = useFilmLookPresets();
+  const stylePresets = useListResource(fetchStylePresets);
 
   const samples = useMemo(
     () => (project.scenes || [])
@@ -34,6 +43,14 @@ export default function FilmLookStudioPanel({ project, shot, posters, playheadFr
 
   return (
     <section aria-label="Film look" className="space-y-3">
+      <section aria-label="Picture style" className="space-y-1.5 rounded border border-port-border bg-port-bg/40 p-2">
+        <h3 className="text-sm font-medium text-port-text">Picture style (prompt)</h3>
+        <p className="text-[11px] text-port-text-muted">Written into every shot prompt. Separate from the Film Look grade below.</p>
+        {stylePresets.state === 'error' && (
+          <ListLoadError what="style presets" error={stylePresets.error} onRetry={stylePresets.retry} />
+        )}
+        <WorldStyleRow value={imageStyle || EMPTY_IMAGE_STYLE} presets={stylePresets.items} onChange={onStyleChange} />
+      </section>
       <fieldset className="flex flex-wrap items-center gap-2 rounded border border-port-border bg-port-bg/40 p-2" disabled={!finishing.available}>
         <legend className="px-1 text-[11px] font-medium text-port-text">Frame format</legend>
         <label htmlFor="film-frame-aspect" className="text-[11px] text-port-text-muted">Aspect</label>
