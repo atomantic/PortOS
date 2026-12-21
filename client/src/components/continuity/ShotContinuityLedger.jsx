@@ -1,7 +1,9 @@
 import { useCallback, useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { continuityHandoffUrl } from '../../lib/continuityHandoff.js';
-import { compileContinuity, resolveShotBindings } from '../../../../server/lib/continuity/continuityBindings.js';
+import {
+  compileContinuity, continuityAffectedShots, continuityRangeIssues, resolveShotBindings,
+} from '../../../../server/lib/continuity/continuityBindings.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
 import useListResource from '../../hooks/useListResource.js';
 import {
@@ -11,10 +13,37 @@ import ContinuityAuditSettings from './ContinuityAuditSettings.jsx';
 import Drawer from '../Drawer.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';
-import ContinuityEntityEditor, { CONTINUITY_TYPES, ContinuityDetailsView, continuityButton, continuityInput } from './ContinuityEntityEditor.jsx';
+import ContinuityEntityEditor, {
+  CONTINUITY_TYPES, ContinuityDetailsView, continuityButton, continuityInput, entityInput,
+} from './ContinuityEntityEditor.jsx';
 
 const silent = { silent: true };
 const shotOnly = { kind: 'shot' };
+const RANGE_ISSUES = {
+  'start-missing': 'starts at a shot that is no longer in this plan',
+  'end-missing': 'ends at a shot that is no longer in this plan',
+  'end-before-start': 'now ends before the shot it starts at',
+};
+const shotLabel = (shotIds, shotId) => (shotIds.includes(shotId) ? `shot ${shotIds.indexOf(shotId) + 1}` : `shot ${shotId}`);
+
+// A range whose endpoint left the plan or was reordered applies nowhere until the author repairs it.
+// Derived from the loaded bindings, so it follows this drawer's own edits.
+function RangeIssues({ ledger, saving, onRemove }) {
+  const issues = continuityRangeIssues(ledger.bindings, ledger.shotIds);
+  if (!issues.length) return null;
+  const names = new Map(ledger.entities.map(entity => [entity.id, entity.name]));
+  return <div role="alert" className="space-y-1 rounded border border-port-warning p-2 text-sm">
+    <p>These bindings no longer apply anywhere. Bind them again from a shot in this plan or remove them.</p>
+    <ul className="list-disc space-y-1 pl-5">
+      {issues.map(issue => <li key={`${issue.entityId}:${issue.shotId}`} className="break-words">
+        {names.get(issue.entityId) ?? 'An entity'} from {shotLabel(ledger.shotIds, issue.shotId)} {RANGE_ISSUES[issue.reason]}
+        {issue.endShotId ? ` (${issue.endShotId})` : ''}
+        {onRemove && <button type="button" className={`ml-2 ${continuityButton}`} disabled={saving}
+          onClick={() => onRemove(issue)}>Remove binding</button>}
+      </li>)}
+    </ul>
+  </div>;
+}
 
 function BindingEditor({ entity, binding, otherShots, saving, onSave, onCancel }) {
   const id = useId();
@@ -57,13 +86,15 @@ function BindingEditor({ entity, binding, otherShots, saving, onSave, onCancel }
   </form>;
 }
 
-function LedgerContents({ kind, projectId, shotId, onChange, handoff }) {
+function LedgerContents({ kind, projectId, draftId, shotId, bindable, unbindableReason, onChange, handoff }) {
   const [editor, setEditor] = useState(null);
   const [auditOpen, setAuditOpen] = useState(false);
-  const fetchLedger = useCallback(async () => [await getContinuityLedger({ kind, id: projectId }, silent)], [kind, projectId]);
+  // A Film scope also names its saved draft version: bindings are per version, entities per work.
+  const scope = draftId ? { kind, id: projectId, draftId } : { kind, id: projectId };
+  const fetchLedger = useCallback(async () => [await getContinuityLedger(draftId ? { kind, id: projectId, draftId } : { kind, id: projectId }, silent)],
+    [kind, projectId, draftId]);
   const { items, setItems, error, state, retry } = useListResource(fetchLedger, { retainOnRetry: true });
   const ledger = items[0];
-  const scope = { kind, id: projectId };
   const [mutate, saving] = useAsyncAction(async (action, update) => {
     const result = await action();
     setItems(([current]) => [update(current, result)]);
@@ -76,14 +107,16 @@ function LedgerContents({ kind, projectId, shotId, onChange, handoff }) {
       ...current.bindings.filter(row => row.entityId !== entityId || row.shotId !== shotId), binding,
     ] }),
   );
-  const clearBinding = (entityId) => mutate(
-    () => removeContinuityBinding(scope, shotId, entityId, silent),
-    current => ({ ...current, bindings: current.bindings.filter(row => row.entityId !== entityId || row.shotId !== shotId) }),
+  const clearBinding = (entityId, fromShotId = shotId) => mutate(
+    () => removeContinuityBinding(scope, fromShotId, entityId, silent),
+    current => ({ ...current, bindings: current.bindings.filter(row => row.entityId !== entityId || row.shotId !== fromShotId) }),
   );
 
   if (!ledger && state === 'loading') return <p role="status">Loading continuity ledger…</p>;
   if (!ledger) return <ListLoadError what="the continuity ledger" error={error} onRetry={retry} />;
-  if (!ledger.shotIds.includes(shotId)) return <p role="alert">This shot is no longer in the project plan.</p>;
+  if (!ledger.shotIds.includes(shotId)) {
+    return <p role="alert">{kind === 'film' ? 'This shot is not in the saved draft. Save the script, then reopen the ledger.' : 'This shot is no longer in the project plan.'}</p>;
+  }
   const activeBindings = resolveShotBindings(ledger.bindings, ledger.shotIds, shotId);
   const active = new Map(activeBindings.map(binding => [binding.entityId, binding]));
   const chips = new Map(compileContinuity({ ...ledger, bindings: activeBindings }).map(chip => [chip.id, chip]));
@@ -92,7 +125,9 @@ function LedgerContents({ kind, projectId, shotId, onChange, handoff }) {
   const entity = ledger.entities.find(row => row.id === editor?.id);
 
   if (editor?.kind === 'entity') {
+    const affected = entity ? continuityAffectedShots(ledger.bindings, ledger.shotIds, entity.id) : [];
     return <ContinuityEntityEditor key={entity?.id ?? 'new'} initial={entity} allowUniverse={!entity && ledger.universeId}
+      affectedShots={affected.map(id => ledger.shotIds.indexOf(id) + 1)}
       saving={saving} onCancel={() => setEditor(null)} onSubmit={(input, inUniverse) => mutate(
         () => saveContinuityEntity(entity?.scope ?? (inUniverse ? { kind: 'universe', id: ledger.universeId } : scope),
           entity?.id, input, silent),
@@ -110,6 +145,8 @@ function LedgerContents({ kind, projectId, shotId, onChange, handoff }) {
       <Link className="text-port-accent underline" to={continuityHandoffUrl('image', { ...scope, shotId })}>Open in Image Gen</Link>
       <Link className="text-port-accent underline" to={continuityHandoffUrl('video', { ...scope, shotId })}>Open in Video Gen</Link>
     </div>}
+    {!bindable && <p role="status" className="text-sm text-port-text-muted">{unbindableReason}</p>}
+    <RangeIssues ledger={ledger} saving={saving} onRemove={bindable ? issue => clearBinding(issue.entityId, issue.shotId) : null} />
     {ledger.entities.length === 0 && <p className="text-port-text-muted">No continuity entities in this project.</p>}
     {ledger.entities.map(item => {
       const bound = active.get(item.id);
@@ -122,28 +159,38 @@ function LedgerContents({ kind, projectId, shotId, onChange, handoff }) {
         muted: bound?.muted ?? false,
         override: bound?.override ?? null,
       };
+      const suggested = item.status === 'suggested';
       return <details key={item.id} className="space-y-3 rounded border border-port-border p-3">
         <summary className="cursor-pointer break-words">{item.name} · {CONTINUITY_TYPES[item.type]}
+          {suggested && <span className="ml-2 text-port-warning">Suggested · not sent</span>}
           {bound && <span className="ml-2 text-port-text-muted">{bound.muted ? 'Muted' : inherited ? 'Inherited' : 'Attached'}</span>}
+          {inherited && <span className="ml-1 text-port-text-muted">from {shotLabel(ledger.shotIds, bound.shotId)}</span>}
+          {direct && bound.override && <span className="ml-1 text-port-text-muted">· exception for this shot</span>}
         </summary>
+        {suggested && <p className="text-sm text-port-text-muted">A suggestion is kept apart from the accepted facts: it is not added to prompts or audits until you accept it.</p>}
         <ContinuityDetailsView details={effective} />
         {chips.has(item.id) && <details className="rounded border border-port-border p-2 text-sm">
           <summary className="cursor-pointer">Continuity prompt addition</summary>
           <pre className="whitespace-pre-wrap break-words">{chips.get(item.id).text}</pre>
         </details>}
-        {localInput.fromSeconds != null && <p>Starts {bound.fromSeconds}s into this shot</p>}
+        {localInput.fromSeconds != null && <p>Changes state {bound.fromSeconds}s into this shot</p>}
+        {inherited && item.type === 'state_transition' && <p>State changed in {shotLabel(ledger.shotIds, bound.shotId)}</p>}
         <div className="flex flex-wrap gap-2">
+          {suggested && <button type="button" className={continuityButton} disabled={saving} onClick={() => mutate(
+            () => saveContinuityEntity(item.scope, item.id, { ...entityInput(item), status: 'accepted' }, silent),
+            (current, saved) => ({ ...current, entities: current.entities.map(row => (row.id === saved.id ? saved : row)) }),
+          )}>Accept suggestion</button>}
           <button type="button" className={continuityButton} disabled={saving}
             onClick={() => setEditor({ kind: 'entity', id: item.id })}>Edit entity</button>
-          <button type="button" className={continuityButton} disabled={saving}
-            onClick={() => setEditor({ kind: 'binding', id: item.id })}>{direct ? 'Edit range' : 'Attach to shot'}</button>
-          {bound && <button type="button" className={continuityButton} disabled={saving}
+          {bindable && <button type="button" className={continuityButton} disabled={saving}
+            onClick={() => setEditor({ kind: 'binding', id: item.id })}>{direct ? 'Edit range' : 'Attach to shot'}</button>}
+          {bindable && bound && <button type="button" className={continuityButton} disabled={saving}
             onClick={() => setBinding(item.id, { ...localInput, muted: !bound.muted })}>
             {bound.muted ? 'Unmute shot' : 'Mute shot'}
           </button>}
-          {bound && <button type="button" className={continuityButton} disabled={saving}
+          {bindable && bound && <button type="button" className={continuityButton} disabled={saving}
             onClick={() => setEditor({ kind: 'override', id: item.id })}>Override shot</button>}
-          {direct && <button type="button" className={continuityButton} disabled={saving}
+          {bindable && direct && <button type="button" className={continuityButton} disabled={saving}
             onClick={() => clearBinding(item.id)}>Remove binding</button>}
           <button type="button" className={continuityButton} disabled={saving}
             onClick={() => setEditor({ kind: 'delete', id: item.id })}>Delete entity</button>
@@ -164,12 +211,18 @@ function LedgerContents({ kind, projectId, shotId, onChange, handoff }) {
   </div>;
 }
 
-export default function ShotContinuityLedger({ kind, projectId, shotId, onChange, handoff = false }) {
+/**
+ * `draftId` names a Film shot's saved draft version. `bindable={false}` keeps the ledger readable
+ * but offers no binding changes, with `unbindableReason` saying why (a provisional Film shot or
+ * unsaved script edits).
+ */
+export default function ShotContinuityLedger({ kind, projectId, draftId, shotId, onChange, handoff = false, bindable = true, unbindableReason = '' }) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" className={continuityButton} onClick={() => setOpen(true)}>Continuity ledger</button>
     {open && <Drawer open onClose={() => setOpen(false)} title="Continuity ledger" closeLabel="Close continuity ledger">
-      <LedgerContents key={`${kind}/${projectId}/${shotId}`} kind={kind} projectId={projectId} shotId={shotId} onChange={onChange} handoff={handoff} />
+      <LedgerContents key={`${kind}/${projectId}/${draftId ?? ''}/${shotId}`} kind={kind} projectId={projectId} draftId={draftId} shotId={shotId}
+        onChange={onChange} handoff={handoff} bindable={bindable} unbindableReason={unbindableReason} />
     </Drawer>}
   </>;
 }

@@ -47,6 +47,18 @@ To match a reference frame's lighting and color on a shot (Develop look), follow
 
 Any other `[[...]]` note, a repeated id or a bad review word is a note issue, and stills and clips refuse a script that has one. **The server writes `[[TAKE]]` lines into the saved script** when a render finishes, even after you read it. Always re-read before saving and merge your changes into the current body, never overwrite it with an older copy, or you erase takes.
 
+## Continuity ledger
+
+Record a physical fact once (a bag on the character's left shoulder until it is set down) and let every later shot carry it. Film shares the ledger with Music Video and Creative Director; only the scope differs. Paths start `/api/continuity/film/:id` (`:id` the work id). Entities belong to the work, bindings to one saved draft version: add `?draftId=<draftId>` to name it, or omit it for the active draft.
+
+- **Read.** `GET .../film/:id` lists `entities`, `bindings`, `shotIds` (script order), `draftId` and `rangeIssues` (a binding whose start or `through` end left the script, or whose end now comes before its start; it applies nowhere until rebound). `?shotId=<shot>` resolves the shot's effective bindings. `GET .../film/:id/shots/:shotId` returns the labelled `chips` a render adds.
+- **Author.** `POST .../film/:id/entities` with `{name,type,description,dimensions,negatives,referenceImages,side?,status?}`; `type` is `prop`, `rig_or_wardrobe`, `spatial_lock` or `state_transition`. `side` is `{frame:"anatomical"|"screen",value:"left"|"right"}`: anatomical is the subject's own side and survives a reverse angle. `PUT`/`DELETE .../entities/:entityId` edit or remove one. `POST /api/continuity/universe/:universeId/entities` shares one through the linked universe instead.
+- **Bind and override.** `PUT .../film/:id/shots/:shotId/bindings/:entityId?draftId=` with `{range,fromSeconds,muted,override}`. `range` is `{kind:"shot"}`, `{kind:"through",shotId}` or `{kind:"onward"}`; `fromSeconds` (state transitions only) is when the change happens inside the shot. A binding on a later shot shadows the inherited one there; `override` (any entity field) and `muted` are an exception for that one shot and never carry forward. `DELETE` the same path to remove it.
+- **Suggestions.** Propose a fact with `status:"suggested"`; it is listed but never sent to a model or an audit until the director accepts it (`PUT` with `status:"accepted"`). Do not accept your own suggestions.
+- **Review.** `PUT .../film/:id/shots/:shotId/settings` with `{settings:{providerId,model,usePreviousFrame}}` opts the shot's future clips into a keyframe audit (vision calls cost quota; only on the operator's request). `GET /api/continuity/assets/:assetId` returns the clip's `report` and `factsChanged` (true once the shot's facts changed since the audit, null when unknown).
+
+Stills, clips and Image/Video Gen handoffs add the facts in effect for the shot automatically, as labelled `continuity-*` prompt additions and any reference stills the renderer still has room for; the batch preview shows them. Traps: `409 CONTINUITY_DRAFT_STALE` means the draft is no longer active (earlier versions are read-only; re-read the work); `422 CONTINUITY_SHOT_PROVISIONAL` means the shot needs its own `[[SHOT]]` note. A new version (`New version`) starts with a copy of its source's bindings; restoring a version restores its own.
+
 ## Known traps
 
 - `DRAFT_CONFLICT` (409) on `PUT .../draft`; `FILM_STILLS_STALE` (409) on a batch whose `expectedContentHash` no longer matches the saved script. Re-read, then retry with the new hash.

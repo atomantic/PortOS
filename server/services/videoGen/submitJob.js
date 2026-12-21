@@ -466,7 +466,7 @@ const submitValidatedVideoGenJob = async (body, uploads, inputs, mindResearch, m
 };
 
 const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderSettings, mindResearch, mindMediaOrigin, grokOperatorRender) => {
-  const continuity = body.continuityShot || body.musicVideo?.sceneId
+  const continuity = body.continuityShot || body.musicVideo?.sceneId || body.filmShot?.shotId
     ? await (await import('../continuityAudit/videoInputs.js')).prepareContinuityVideo(body, uploads) : { body, chips: [] };
   let prepared;
   ({ body, prepared } = await prepareVideoSubmissionInputs(continuity.body, uploads, inputs));

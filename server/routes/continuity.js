@@ -7,22 +7,28 @@ import { emptyQuerySchema } from '../lib/queryValidation.js';
 import {
   continuityBindingInputSchema, continuityBindingParamsSchema, continuityEntityInputSchema,
   continuityEntityParamsSchema, continuityLedgerQuerySchema, continuityScopeSchema,
-  continuityAssetParamsSchema, continuityAuditSettingsUpdateSchema, continuityReportFrameParamsSchema, continuityShotSchema,
+  continuityAssetParamsSchema, continuityAuditSettingsUpdateSchema, continuityDraftQuerySchema, continuityReportFrameParamsSchema,
+  continuityShotSchema,
 } from '../lib/continuityValidation.js';
 import {
   createContinuityEntity, deleteContinuityEntity, loadContinuityScope, readContinuityLedger, removeContinuityBinding, requireShot,
   setContinuityBinding, updateContinuityEntity,
 } from '../services/continuityAudit/ledger.js';
 
-import { getContinuityReport, getContinuitySettings, setContinuitySettings } from '../services/continuityAudit/reports.js';
+import {
+  getContinuityAssetReport, getContinuityReport, getContinuitySettings, setContinuitySettings,
+} from '../services/continuityAudit/reports.js';
 import { compileContinuity, reportFrameUrl, verifiedPreviousFrame } from '../services/continuityAudit/renderInputs.js';
 
 const router = Router();
 
+// A Film shot names its draft version in the query (`?draftId=`); absent means the active draft.
+const shotTarget = (schema, req) => validateRequest(schema, { ...req.params, ...validateRequest(continuityDraftQuerySchema, req.query) });
+
 router.get('/assets/:assetId', asyncHandler(async (req, res) => {
   const { assetId } = validateRequest(continuityAssetParamsSchema, req.params);
   validateRequest(emptyQuerySchema, req.query);
-  res.json({ report: await getContinuityReport({ assetId }) });
+  res.json(await getContinuityAssetReport(assetId));
 }));
 
 async function existingFrame(req, flagged = false) {
@@ -51,8 +57,7 @@ router.post('/reports/:jobId/frames/:filename/annotate', asyncHandler(async (req
 }));
 
 router.get('/:kind/:id/shots/:shotId', asyncHandler(async (req, res) => {
-  const shot = validateRequest(continuityShotSchema, req.params);
-  validateRequest(emptyQuerySchema, req.query);
+  const shot = shotTarget(continuityShotSchema, req);
   const context = await loadContinuityScope(shot);
   const index = requireShot(context.shots, shot.shotId);
   const ledger = await readContinuityLedger(shot, { shotId: shot.shotId, context });
@@ -65,8 +70,7 @@ router.get('/:kind/:id/shots/:shotId', asyncHandler(async (req, res) => {
 }));
 
 router.put('/:kind/:id/shots/:shotId/settings', asyncHandler(async (req, res) => {
-  const shot = validateRequest(continuityShotSchema, req.params);
-  validateRequest(emptyQuerySchema, req.query);
+  const shot = shotTarget(continuityShotSchema, req);
   const settings = validateRequest(continuityAuditSettingsUpdateSchema, req.body).settings;
   if (settings) {
     const { resolveAuditProvider } = await import('../services/continuityAudit/runAudit.js');
@@ -77,8 +81,8 @@ router.put('/:kind/:id/shots/:shotId/settings', asyncHandler(async (req, res) =>
 
 router.get('/:kind/:id', asyncHandler(async (req, res) => {
   const scope = validateRequest(continuityScopeSchema, req.params);
-  const { shotId } = validateRequest(continuityLedgerQuerySchema, req.query);
-  res.json(await readContinuityLedger(scope, { shotId }));
+  const { shotId, draftId } = validateRequest(continuityLedgerQuerySchema, req.query);
+  res.json(await readContinuityLedger(draftId === undefined ? scope : { ...scope, draftId }, { shotId }));
 }));
 
 router.post('/:kind/:id/entities', asyncHandler(async (req, res) => {
@@ -103,15 +107,13 @@ router.delete('/:kind/:id/entities/:entityId', asyncHandler(async (req, res) => 
 }));
 
 router.put('/:kind/:id/shots/:shotId/bindings/:entityId', asyncHandler(async (req, res) => {
-  const shot = validateRequest(continuityBindingParamsSchema, req.params);
-  validateRequest(emptyQuerySchema, req.query);
+  const shot = shotTarget(continuityBindingParamsSchema, req);
   const input = validateRequest(continuityBindingInputSchema, req.body);
   res.json(await setContinuityBinding(shot, input));
 }));
 
 router.delete('/:kind/:id/shots/:shotId/bindings/:entityId', asyncHandler(async (req, res) => {
-  const shot = validateRequest(continuityBindingParamsSchema, req.params);
-  validateRequest(emptyQuerySchema, req.query);
+  const shot = shotTarget(continuityBindingParamsSchema, req);
   await removeContinuityBinding(shot);
   res.sendStatus(204);
 }));

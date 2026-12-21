@@ -517,6 +517,9 @@ export async function persistWorkTx(client, manifest, { insertOnly = false } = {
   } else {
     await client.query(`DELETE FROM writers_room_draft_versions WHERE work_id = $1`, [manifest.id]);
   }
+  // A removed version's Film continuity bindings go with it; the other versions keep theirs.
+  const { pruneFilmDraftBindings } = await import('../continuityAudit/scopeLifecycle.js');
+  await pruneFilmDraftBindings(manifest.id, keepIds, client.query.bind(client));
 }
 
 /**
@@ -536,6 +539,9 @@ export async function deleteWork(id) {
     if (!row || (row.deleted === true && current?.deleted === true)) return;
     const now = new Date().toISOString();
     await persistWorkTx(client, { ...current, drafts: undefined, deleted: true, deletedAt: now, updatedAt: now });
+    // Film continuity is machine-local and does not outlive its work, as for other continuity scopes.
+    const { deleteContinuityScope } = await import('../continuityAudit/scopeLifecycle.js');
+    await deleteContinuityScope({ kind: 'film', id }, client.query.bind(client));
   });
 }
 
@@ -615,6 +621,8 @@ export async function pruneTombstonedWork(id, olderThanMs) {
     );
     if (rows.length === 0) return false;
     await client.query(`DELETE FROM writers_room_draft_versions WHERE work_id = $1`, [id]);
+    const { deleteContinuityScope } = await import('../continuityAudit/scopeLifecycle.js');
+    await deleteContinuityScope({ kind: 'film', id }, client.query.bind(client));
     return true;
   });
 }

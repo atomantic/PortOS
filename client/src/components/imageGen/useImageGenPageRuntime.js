@@ -1,4 +1,4 @@
-import { continuityFields } from '../../lib/continuityHandoff.js';
+import { continuityFields, continuityShotOf } from '../../lib/continuityHandoff.js';
 /**
  * Composes the Image Gen form and gallery with backend probes, job/SSE progress, batch submission,
  * cancellation, result/error state, federated targets, and regeneration.
@@ -637,7 +637,7 @@ export function useImageGenPageRuntime() {
   }, [navigate]);
 
   return {
-    continuityShot: continuity.continuityShot,
+    continuityShot: continuityShotOf(searchParams),
     onContinuityChange: () => setContinuityRevision(revision => revision + 1),
     form,
     backend: { ...backend, openRuntimeInstall },

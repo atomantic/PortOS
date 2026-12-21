@@ -28,7 +28,7 @@ export default function ImageGen() {
         actions={header.actions}
       />
       {continuityShot && <ShotContinuityLedger kind={continuityShot.kind} projectId={continuityShot.id}
-        shotId={continuityShot.shotId} onChange={onContinuityChange} />}
+        draftId={continuityShot.draftId} shotId={continuityShot.shotId} onChange={onContinuityChange} />}
       <ImageGenWorkspace
         form={form}
         backend={backend}

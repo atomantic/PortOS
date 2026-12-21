@@ -8,10 +8,17 @@
         "type": "string",
         "enum": [
           "creative-director",
-          "music-video"
+          "music-video",
+          "film"
         ]
       },
       "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$"
+      },
+      "draftId": {
         "type": "string",
         "minLength": 1,
         "maxLength": 120,
