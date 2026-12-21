@@ -30,7 +30,8 @@ export default function FilmAudioCueGeneration({ workId, draft, shots, shotId, s
   const mounted = useMounted();
   const candidate = soundtrack.audioCue;
   const snapshot = { contentHash: draft.contentHash, finishingRevision: finishing.revision ?? null, soundtrackRevision: soundtrack.revision ?? null };
-  const saved = !scriptDirty && !soundtrack.busy && !finishing.busy;
+  const saved = !scriptDirty && !soundtrack.busy && !soundtrack.inFlight && !soundtrack.error
+    && !finishing.busy && !finishing.inFlight && !finishing.error;
   const range = filmShotRange(shots, start, end);
   const seconds = range.length ? Math.round((range.at(-1).endSec - range[0].startSec) * 1000) / 1000 : 0;
   const model = models.find(item => item.id === modelId);
@@ -122,7 +123,7 @@ export default function FilmAudioCueGeneration({ workId, draft, shots, shotId, s
             <label className="grid gap-1">Cue name<input className={field} value={cueName} onChange={event => setLabel(event.target.value)} maxLength={200} /></label>
             <label className="flex items-center gap-2">Cue level<input type="range" aria-label="Cue level" min="0" max="1" step="0.05" value={gain} onChange={event => { setGain(Number(event.target.value)); onStopAudition(); }} />{Math.round(gain * 100)}%</label>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={button} disabled={busy || stale || !saved} onClick={auditioning ? onStopAudition : () => onAudition(candidate, gain)}>{auditioning ? 'Stop audition' : 'Audition with picture and mix'}</button>
+              <button type="button" className={button} disabled={!auditioning && (busy || stale || !saved)} onClick={auditioning ? onStopAudition : () => onAudition(candidate, gain)}>{auditioning ? 'Stop audition' : 'Audition with picture and mix'}</button>
               <button type="button" className={`${button} port-studio-btn-primary`} disabled={busy || stale || !saved || !soundtrack.canAddCue || !cueName.trim()} onClick={() => { onStopAudition(); void action('attach', { ...snapshot, label: cueName, gain }); }}>Attach cue</button>
             </div>
             {!soundtrack.canAddCue && <p className="text-port-warning">{soundtrack.limitReason || 'Remove the master to attach a score or effects cue.'}</p>}

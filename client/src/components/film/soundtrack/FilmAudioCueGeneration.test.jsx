@@ -19,10 +19,10 @@ const source = { id: 'candidate-1', status: 'preview', contentHash: 'hash', fini
 const audition = vi.fn();
 const stop = vi.fn();
 const change = vi.fn();
-function Harness({ initial = null, scenes = shots, canAddCue = true, scriptDirty = false }) {
+function Harness({ initial = null, scenes = shots, canAddCue = true, scriptDirty = false, soundtrackError, finishingError, auditioning = false }) {
   const [candidate, setCandidate] = useState(initial);
-  return <FilmAudioCueGeneration workId="film-1" draft={draft} shots={scenes} shotId="b" finishing={finishing} scriptDirty={scriptDirty}
-    soundtrack={{ revision: null, audioCue: candidate, canAddCue, applyAudioCue: result => { change(result); setCandidate(result.candidate); } }}
+  return <FilmAudioCueGeneration workId="film-1" draft={draft} shots={scenes} shotId="b" finishing={{ ...finishing, error: finishingError }} scriptDirty={scriptDirty} auditioning={auditioning}
+    soundtrack={{ revision: null, audioCue: candidate, canAddCue, error: soundtrackError, applyAudioCue: result => { change(result); setCandidate(result.candidate); } }}
     onAudition={audition} onStopAudition={stop} />;
 }
 
@@ -85,4 +85,19 @@ it('retries a failed library import, auditions at the chosen level, and attaches
   fireEvent.click(screen.getByRole('button', { name: 'Attach cue' }));
   await waitFor(() => expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ candidate: null })));
   expect(api.actOnFilmAudioCue).toHaveBeenLastCalledWith('film-1', 'draft-1', { action: 'attach', id: source.id, contentHash: 'hash', finishingRevision: null, soundtrackRevision: null, label: 'Door and steps', gain: 0.6 }, expect.anything());
+});
+
+
+it('blocks paid generation and attachment on failed saves while keeping an active audition stoppable', () => {
+  const preview = render(<Harness initial={source} soundtrackError="Save failed" />);
+  expect(screen.getByRole('button', { name: 'Generate with Runway credits' })).toBeDisabled();
+  preview.rerender(<Harness initial={source} finishingError="Save failed" />);
+  expect(screen.getByRole('button', { name: 'Generate with Runway credits' })).toBeDisabled();
+  preview.unmount();
+  render(<Harness initial={{ ...source, status: 'imported', filename: 'cue.wav' }} soundtrackError="Save failed" scriptDirty auditioning />);
+  expect(screen.getByRole('button', { name: 'Attach cue' })).toBeDisabled();
+  const stopButton = screen.getByRole('button', { name: 'Stop audition' });
+  expect(stopButton).toBeEnabled();
+  fireEvent.click(stopButton);
+  expect(stop).toHaveBeenCalledTimes(1);
 });
