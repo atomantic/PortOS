@@ -1,61 +1,70 @@
 /**
  * Small `?size=thumb` previews of development-artifact files: a 512px WebP for images, one poster JPEG for MP4s.
  *
- * Derivatives are keyed on source path, size and mtime, so each artifact version has its own.
+ * Version files are immutable at `.../dev/<artifactId>/v<N>.<ext>`, so a preview is keyed by artifact id and
+ * version (`data/dev-artifact-previews/<artifactId>.v<N>.webp|jpg`) and built once. After each build, previews of
+ * that artifact whose version file no longer exists are removed. The folder is regenerable and excluded from backups.
  */
 
-import { createHash } from 'node:crypto';
-import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
-import { createConcurrencyGate } from '../concurrencyGate.js';
-import { atomicWrite, PATHS, pathExists } from '../fileUtils.js';
+import { readdir, stat } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { PATHS, pathExists, unlinkGuarded } from '../fileUtils.js';
 import { generateThumbnail } from '../ffmpeg.js';
+import { buildWebpDerivative, runInTranscodeGate, THUMBNAIL_SIZE } from '../image/imageThumbnail.js';
 
 const pending = new Map();
-// Same cap as the gallery thumbnails: a cold grid of tiles must not flood libvips or spawn a burst of ffmpegs.
-const gate = createConcurrencyGate(4);
 
-const keyFor = (path, info) => createHash('sha1').update(`${path}|${info.size}|${info.mtimeMs}`).digest('hex').slice(0, 24);
+const VERSION_FILE_RE = /^v(\d+)\./;
 
-async function buildImage(path, key) {
-  const target = join(PATHS.imageThumbnails, `dev-${key}.webp`);
-  if (await pathExists(target)) return { path: target, mimeType: 'image/webp' };
-  await gate.run(async () => {
-    const { default: sharp } = await import('sharp');
-    const bytes = await sharp(path).rotate()
-      .resize({ width: 512, height: 512, fit: 'outside', withoutEnlargement: true })
-      .webp({ quality: 78 }).toBuffer();
-    await atomicWrite(target, bytes);
-  });
+async function buildImage(target, path) {
+  if (!await pathExists(target)) await buildWebpDerivative(path, target, THUMBNAIL_SIZE);
   return { path: target, mimeType: 'image/webp' };
 }
 
-async function buildPoster(path, key) {
-  const jobId = `dev-${key}`;
-  const target = join(PATHS.videoThumbnails, `${jobId}.jpg`);
+async function buildPoster(target, path, stem) {
   if (await pathExists(target)) return { path: target, mimeType: 'image/jpeg' };
-  const made = await gate.run(() => generateThumbnail(path, jobId));
-  return made ? { path: join(PATHS.videoThumbnails, made), mimeType: 'image/jpeg' } : null;
+  const made = await runInTranscodeGate(() => generateThumbnail(path, stem, { outDir: PATHS.devArtifactPreviews }));
+  return made ? { path: join(PATHS.devArtifactPreviews, made), mimeType: 'image/jpeg' } : null;
+}
+
+/** Remove this artifact's previews whose version file is gone from its folder. */
+async function pruneStalePreviews(artifactId, versionDir) {
+  const live = new Set((await readdir(versionDir)).map((name) => VERSION_FILE_RE.exec(name)?.[1]).filter(Boolean));
+  const prefix = `${artifactId}.v`;
+  for (const name of await readdir(PATHS.devArtifactPreviews)) {
+    if (!name.startsWith(prefix)) continue;
+    const version = /^(\d+)\.(?:webp|jpg)$/.exec(name.slice(prefix.length))?.[1];
+    if (version && !live.has(version)) await unlinkGuarded(join(PATHS.devArtifactPreviews, name));
+  }
 }
 
 /**
- * Small preview of an artifact file as `{ path, mimeType }`, or null when none can be made (other kinds,
- * no ffmpeg, an undecodable image); callers then serve the original.
+ * Small preview of an artifact version file as `{ path, mimeType }`, or null when none can be made (other kinds,
+ * no ffmpeg, an undecodable image, a path that is not a version file); callers then serve the original.
  */
 export async function resolveDevArtifactThumbnail(path, mimeType) {
   const isImage = typeof mimeType === 'string' && mimeType.startsWith('image/');
   if (!isImage && mimeType !== 'video/mp4') return null;
-  const info = await stat(path);
-  const key = keyFor(path, info);
-  const id = `${mimeType === 'video/mp4' ? 'v' : 'i'}:${key}`;
-  if (!pending.has(id)) {
-    const work = (isImage ? buildImage(path, key) : buildPoster(path, key))
+  const version = VERSION_FILE_RE.exec(basename(path))?.[1];
+  const versionDir = dirname(path);
+  const artifactId = basename(versionDir);
+  if (!version) return null;
+  await stat(path);
+  const stem = `${artifactId}.v${version}`;
+  const target = join(PATHS.devArtifactPreviews, `${stem}.${isImage ? 'webp' : 'jpg'}`);
+  if (!pending.has(target)) {
+    const work = (async () => {
+      const built = await (isImage ? buildImage(target, path) : buildPoster(target, path, stem));
+      await pruneStalePreviews(artifactId, versionDir)
+        .catch((error) => console.log(`⚠️ Artifact preview prune skipped: ${error.message}`));
+      return built;
+    })()
       .catch((error) => {
         console.log(`⚠️ Artifact thumbnail skipped, serving the original: ${error.message}`);
         return null;
       })
-      .finally(() => pending.delete(id));
-    pending.set(id, work);
+      .finally(() => pending.delete(target));
+    pending.set(target, work);
   }
-  return pending.get(id);
+  return pending.get(target);
 }

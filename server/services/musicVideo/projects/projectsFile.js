@@ -8,6 +8,7 @@ import { createProjectFileStore } from '../../projectFileStore.js';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import * as logic from './projectsLogic.js';
 import { compareMusicVideoProjectsNewestFirst, projectPickerHeader, toProjectSearchRow } from '../../../lib/musicVideo/musicVideoSummary.js';
+import { projectionFor } from './projectFieldProjections.js';
 import { invalidateProjectCards } from './projectCardCache.js';
 
 const store = createProjectFileStore({
@@ -45,6 +46,11 @@ export async function listProjectSearchRows() {
     conceptStyle: concept?.style,
     legacyConcept: typeof concept === 'string' ? concept : null,
   }));
+}
+
+export async function listProjectFields(name) {
+  const { pick } = projectionFor(name);
+  return (await store.loadStoredProjects()).filter(project => !project.deleted).map(pick);
 }
 
 export async function getProjectSummariesByIds(ids, options) {

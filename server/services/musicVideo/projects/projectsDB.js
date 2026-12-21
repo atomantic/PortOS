@@ -17,6 +17,7 @@ import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { createProjectDbStore } from '../../projectDbStore.js';
 import * as logic from './projectsLogic.js';
+import { projectionFor } from './projectFieldProjections.js';
 import { compareMusicVideoProjectsNewestFirst, projectPickerHeader, toProjectSearchRow } from '../../../lib/musicVideo/musicVideoSummary.js';
 
 const store = createProjectDbStore({
@@ -52,6 +53,13 @@ export async function listProjectSearchRows() {
            data->>'description' AS description, page_updated_at AS "updatedAt"
       FROM music_video_projects WHERE deleted = FALSE ORDER BY created_at ASC`);
   return rows.map(toProjectSearchRow);
+}
+
+/** A named summary projection of every live project (see projectFieldProjections.js); no project body leaves the database. */
+export async function listProjectFields(name) {
+  const { sql } = projectionFor(name);
+  const { rows } = await query(`SELECT ${sql} AS row FROM music_video_projects WHERE deleted = FALSE ORDER BY created_at ASC`);
+  return rows.map(({ row }) => row);
 }
 
 export async function listProjectPickerPage({ limit, offset }) {

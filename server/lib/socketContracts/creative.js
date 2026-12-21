@@ -16,13 +16,13 @@ export const CREATIVE_SOCKET_CONTRACTS = {
   },
   'writers-room:work-changed': {
     direction: 'server-to-client',
-    summary: "A work's saved state changed from any client: part is body (draft text, a new version or the active version), soundtrack, finishing, previz (one draft's Film slot) or meta (title, status, folder, kind, style); refetch or merge that part. take-skipped means a finished Film render could not be filed (reason inactive or shot-gone, with its shotId) and stayed in Media History.",
+    summary: "A work's saved state changed from any client: part is body (draft text, a new version or the active version), soundtrack, finishing, previz (one draft's Film slot) or meta (title, status, folder, kind, style); all means a peer sync replaced the work (re-read everything) and deleted means a peer sync removed it; refetch or merge that part. take-skipped means a finished Film render could not be filed (reason inactive or shot-gone, with its shotId) and stayed in Media History.",
     payloadSchema: {
       type: 'object', required: ['workId', 'draftId', 'part'], additionalProperties: false,
       properties: {
         workId: { type: 'string' },
         draftId: { type: ['string', 'null'] },
-        part: { type: 'string', enum: ['body', 'soundtrack', 'finishing', 'previz', 'meta', 'take-skipped'] },
+        part: { type: 'string', enum: ['body', 'soundtrack', 'finishing', 'previz', 'meta', 'all', 'deleted', 'take-skipped'] },
         shotId: { type: 'string' },
         reason: { type: 'string', enum: ['inactive', 'shot-gone'] },
       },

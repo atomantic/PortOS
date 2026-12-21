@@ -11,8 +11,10 @@
 
 import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link } from '../lib/router/index.js';
-import { Combine, Image as ImageIcon, Film, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw } from '../components/icons';
+import { Combine, Image as ImageIcon, Film, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw, Columns } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
+import MediaCompareDialog from '../components/media/MediaCompareDialog';
+import { comparablePair } from '../lib/mediaSettingsDiff';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import SearchField from '../components/ui/SearchField';
 import useUrlParams from '../hooks/useUrlParams';
@@ -118,6 +120,9 @@ export default function MediaHistory({ galleryRoute = false }) {
   const [showFiltersAndTools, setShowFiltersAndTools] = useState(false);
   const filtersAndToolsId = useId();
   const [selected, setSelected] = useState([]); // video ids
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareKeys, setCompareKeys] = useState([]); // media keys, in pick order
+  const [comparing, setComparing] = useState(false);
   const [stitching, setStitching] = useState(false);
   const [galleryUploading, setGalleryUploading] = useState(false);
   // Stitch job ids still running server-side; the toast waits for the job's own
@@ -155,6 +160,21 @@ export default function MediaHistory({ galleryRoute = false }) {
     if (collectionId && event?.id === collectionId) refresh();
   }, { reconcile: rereadCollections });
 
+  const toggleCompareKey = useCallback((key) => {
+    setCompareKeys((keys) => keys.includes(key) ? keys.filter((x) => x !== key) : [...keys, key]);
+  }, []);
+  const exitCompare = useCallback(() => {
+    setCompareMode(false);
+    setCompareKeys([]);
+    setComparing(false);
+  }, []);
+  // Resolve picks to the rows still on screen: a deleted or filtered-out pick drops out of the pair.
+  const comparePicks = useMemo(
+    () => compareKeys.map((key) => items.find((it) => it.key === key)).filter(Boolean),
+    [compareKeys, items],
+  );
+  const comparePair = comparablePair(comparePicks);
+
   const toggleSelect = useCallback((videoId) => {
     setSelected((s) => s.includes(videoId) ? s.filter((x) => x !== videoId) : [...s, videoId]);
   }, []);
@@ -181,9 +201,10 @@ export default function MediaHistory({ galleryRoute = false }) {
       // The tools that own these modes are about to be hidden.
       setStitchMode(false);
       setSelected([]);
+      exitCompare();
       if (verifyMode) handleCancelVerify();
     }
-  }, [galleryView, isGalleryRoute, verifyMode, handleCancelVerify]);
+  }, [galleryView, isGalleryRoute, verifyMode, handleCancelVerify, exitCompare]);
 
   const visibleImages = useMemo(() => items.filter((it) => it.kind === 'image' && it.filename), [items]);
 
@@ -418,6 +439,7 @@ export default function MediaHistory({ galleryRoute = false }) {
               else {
                 setVerifyMode(true);
                 setStitchMode(false);
+                exitCompare();
               }
             }}
             className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
@@ -434,6 +456,7 @@ export default function MediaHistory({ galleryRoute = false }) {
             onClick={() => {
               setStitchMode((m) => !m);
               setSelected([]);
+              exitCompare();
               if (verifyMode) handleCancelVerify();
             }}
             className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
@@ -443,6 +466,24 @@ export default function MediaHistory({ galleryRoute = false }) {
             }`}
           >
             <Combine className="w-3.5 h-3.5" /> {stitchMode ? `Cancel (${selected.length})` : 'Stitch'}
+          </button>
+          <button
+            type="button"
+            aria-pressed={compareMode}
+            onClick={() => {
+              if (compareMode) { exitCompare(); return; }
+              setCompareMode(true);
+              setStitchMode(false);
+              setSelected([]);
+              if (verifyMode) handleCancelVerify();
+            }}
+            className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
+              compareMode
+                ? 'bg-port-accent text-port-on-accent border-port-accent'
+                : 'border-port-border text-gray-300 hover:text-white hover:bg-port-border/50'
+            }`}
+          >
+            <Columns className="w-3.5 h-3.5" /> {compareMode ? `Cancel Compare (${compareKeys.length})` : 'Select to compare'}
           </button>
             </>
           )}
@@ -487,6 +528,13 @@ export default function MediaHistory({ galleryRoute = false }) {
           )}
         </div>
       </div>
+
+      {showTools && compareMode && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-xs">
+          <span>{comparePair ? 'Two selected' : comparePicks.length === 2 ? 'Pick two of the same kind (images or videos) to compare' : 'Pick two images or two videos to compare'}</span>
+          {comparePair && <button type="button" className="port-btn port-btn-primary" onClick={() => setComparing(true)}>Compare</button>}
+        </div>
+      )}
 
       {showTools && showHosting && <CollectionPrimaryControl collectionId={SHARED_MEDIA_ID} oneShot />}
 
@@ -555,17 +603,19 @@ export default function MediaHistory({ galleryRoute = false }) {
             actions={actions}
             galleryView={galleryView}
             density={density}
-            selecting={stitchMode || verifyMode}
-            autoLoad={!stitchMode}
+            selecting={stitchMode || verifyMode || compareMode}
+            autoLoad={!stitchMode && !compareMode}
             onPreview={setPreview}
             getCardProps={getCardProps}
             onToggleStar={toggleStar}
             itemProps={(it) => {
               const inStitch = stitchMode && it.kind === 'video';
               const inVerify = verifyMode && it.kind === 'image';
-              const order = inStitch ? selected.indexOf(it.id) : inVerify ? selectedVerify.indexOf(it.filename) : -1;
+              const order = inStitch ? selected.indexOf(it.id) : inVerify ? selectedVerify.indexOf(it.filename)
+                : compareMode ? compareKeys.indexOf(it.key) : -1;
               return {
-                onClick: inStitch ? () => toggleSelect(it.id) : inVerify ? () => toggleSelectVerify(it.filename) : undefined,
+                onClick: inStitch ? () => toggleSelect(it.id) : inVerify ? () => toggleSelectVerify(it.filename)
+                  : compareMode ? () => toggleCompareKey(it.key) : undefined,
                 selected: order !== -1,
                 selectionLabel: order !== -1 ? order + 1 : null,
                 disabled: (stitchMode && it.kind !== 'video') || (verifyMode && it.kind !== 'image'),
@@ -573,6 +623,17 @@ export default function MediaHistory({ galleryRoute = false }) {
             }}
           />
         </>
+      )}
+
+      {comparing && comparePair && (
+        <MediaCompareDialog
+          items={comparePair}
+          annotations={annotations}
+          onToggleStar={toggleStar}
+          onRemix={actions.cardActions.onRemix}
+          onOpen={(item) => { exitCompare(); setPreview(item); }}
+          onClose={() => setComparing(false)}
+        />
       )}
 
       <MediaPreview

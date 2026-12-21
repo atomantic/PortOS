@@ -137,6 +137,8 @@ function App(){const[state,setState]=useState(null);window.show=(project,t)=>{wi
       const app = express();
       const staticFiles = createRecordedStaticServer(express);
       app.get('/data/images/:id', (req, res) => res.sendFile(join(dir, req.params.id)));
+      // The docked preview draws the cover derivative; these fixtures hold PNGs, so serve those under the cover name.
+      app.get('/data/image-covers/:id', (req, res) => res.type('png').sendFile(join(dir, req.params.id.replace(/\.webp$/, '.png'))));
       app.get('/api/video-gen/history/:id', (req, res) => res.json({ id: req.params.id, filename: colorMatrices.includes(req.params.id) ? `${req.params.id}.webm` : 'clip.webm', fps: 24, numFrames: 96, width: 120, height: 240 }));
       app.get('/api/music-video/:id/stats-outro', (req, res) => res.json({ stats: { shots: 2, stills: { made: 3, kept: 1 }, clips: { made: 2, kept: 1 }, floorImages: [] } }));
       app.get('/api/music-video/:id/lyrics/overlay/preview', async (req, res, next) => {

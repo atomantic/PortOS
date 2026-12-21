@@ -18,9 +18,11 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 
 ## Change events
 
-- `announceWorkChanged` in `local.js` emits `work-changed` with `{ workId, draftId, part }`, where `part` is `body`, `soundtrack`, `finishing`, `previz` or `meta`. It is emitted only after the manifest is durable.
+- `announceWorkChanged` in `server/services/writersRoom/workManifest.js` emits `work-changed` with `{ workId, draftId, part }`, where `part` is `body`, `soundtrack`, `finishing`, `previz` or `meta`. It is emitted only after the manifest is durable. `drafts.js` also emits `work-changed` with `part: 'take-skipped'` (and `draftId: null`) when a film take is not filed.
 - `server/services/writersRoomEvents.js` is the bus. `server/services/socket/simpleBridges.js` forwards `work-changed` as `writers-room:work-changed`.
 - `film-development` (`{ workId, artifactId }`) is emitted by `server/services/writersRoom/filmDevelopment.js` when a development library changes.
+- `film-cuts` (`{ workId }`) is emitted by `server/services/videoTimeline/local.js` when a Video Timeline project sourced from a film is created, and bridged as `writers-room:film-cuts`.
+- Every screenplay edit helper is a pure function in `server/lib/film/filmScript.js`. `client/src/lib/filmScript.js` re-exports them by name, so a new helper is added on the server and re-exported, never copied.
 - `client/src/components/film/useFilmWorkSync.js` merges the event into the open film. A slot the user is editing is not overwritten.
 
 ## Renders, stills and voices (2026-12-19/20)
@@ -36,10 +38,11 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 - Route: `POST /api/writers-room/works/:id/film-chapter-cut`, handled by `createFilmChapterCut` in `server/services/writersRoom/filmChapterCut.js`.
 - `filmChapterCutPlan` turns the saved screenplay (or one chapter) into timeline lanes. The Film Look and each shot's look are re-timed to cut time by `cutFinishing`. Fades, supported transitions (dissolves with sufficient source footage), and glitches render in MP4. Wipes and the beat toggle stay preview-only.
 - The lanes are resolved with `resolveTimeline` and probed for take length. Then `createProject` in `server/services/videoTimeline/local.js` creates the editable Video Timeline. Nothing is uploaded or published.
+- Cuts made: `GET /api/writers-room/works/:id/film-cuts` (`listFilmCuts` in `filmChapterCut.js`) lists the Video Timeline projects whose `source.kind` is `film` for this work, newest first. Each row has `projectId`, `name`, `chapterId`, `draftId`, `contentHash`, the soundtrack and finishing revisions it was cut from when recorded, timestamps, and `lastRender` (`historyId`, `at`) from the newest Media History entry for that project.
 - Editable export: `POST /api/writers-room/works/:id/film-otio-export` (same body as the cut) is handled by `streamFilmOtioExport` in `server/services/writersRoom/filmOtioExport.js`. It shares `resolveFilmCut` with the cut, builds the timeline with `buildOtioTimeline` (`server/lib/video/otioExport.js`, also used by the Music Video export), and streams a ZIP64 of `timeline.otio` and `media/`. There is no job: refusals happen before the first byte.
 
 ## Client entry points
 
 - `client/src/pages/Film.jsx` is the route. It hosts the library and the editor.
-- `client/src/components/film/` holds the editor parts: `FilmBoard.jsx`, `FilmScriptEditor.jsx`, `FilmShotEditor.jsx`, `FilmShotsPanel.jsx`, `FilmStagePanel.jsx`, `FilmShotPrompt.jsx`, `FilmStillsBatch.jsx`, `FilmClipsBatch.jsx`, `FilmStoryboardPicks.jsx`, `FilmSoundtrackPanel.jsx`, `FilmLookStudioPanel.jsx`, `FilmPrevizPanel.jsx`, `FilmChapters.jsx`, and the development panel.
+- `client/src/components/film/` holds the editor parts: `FilmWorkspace.jsx`, `FilmScriptEditor.jsx`, `FilmShotEditor.jsx`, `FilmShotsPanel.jsx`, `FilmStagePanel.jsx`, `FilmShotPrompt.jsx`, `FilmStillsBatch.jsx`, `FilmClipsBatch.jsx`, `FilmStoryboardPicks.jsx`, `FilmSoundtrackPanel.jsx`, `FilmLookStudioPanel.jsx`, `FilmPrevizPanel.jsx`, `FilmChapters.jsx`, and the development panel.
 - Playback clock: `useFilmPlayback.js`. Shared dock layout: `filmDockLayout.js`.

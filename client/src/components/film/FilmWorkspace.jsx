@@ -34,7 +34,7 @@ import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { chooseFilmTake, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmTake, reorderFilmShot, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
+import { chooseFilmTake, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -263,6 +263,24 @@ export default function FilmWorkspace({
   const reviewTake = (saved, review) => {
     const next = setFilmTakeReview(body, saved, review);
     if (next !== null && next !== body) onChange(next);
+  };
+  // Notes are script lines, so adding or finishing one is a normal unsaved script edit.
+  const addNote = (text) => {
+    if (!shot) return;
+    const next = insertFilmNote(bodyRef.current, shot.sceneId, text);
+    if (next === bodyRef.current) {
+      toast.error(`Could not add a note to shot ${shot.sceneId}. Add it in Script.`);
+      return;
+    }
+    onChange(next);
+  };
+  const doneNote = (note) => {
+    const next = removeFilmNote(bodyRef.current, note);
+    if (next === null) {
+      toast.error('The note changed. Select the shot again to finish it.');
+      return;
+    }
+    onChange(next);
   };
   const removeTake = (saved) => {
     const next = removeFilmTake(body, saved);
@@ -586,6 +604,8 @@ export default function FilmWorkspace({
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
           onGenerate={onGenerate}
           generateBlocked={generateBlocked}
+          onAddNote={disabled ? null : addNote}
+          onDoneNote={disabled ? null : doneNote}
           promptContext={{
             title, worldStyle, cast: promptCast,
             savedPrompt: finishing.shots[shot.sceneId]?.prompt,

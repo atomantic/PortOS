@@ -707,6 +707,13 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, c
         <div role="alert" className="text-[11px] text-port-error space-y-0.5">
           <div className="flex items-center gap-1">{error.code === 'PUBLISH_LOGIN_REQUIRED' && <LogIn size={11} />}{error.message}</div>
           {error.url && <div className="text-port-text-muted break-all">Sign-in page: {error.url}</div>}
+          {/* A failed fill left an upload on the platform: a retry uploads another copy, so it is a deliberate click. */}
+          {error.code === 'PUBLISH_PARTIAL_FILL' && (
+            <button type="button" onClick={() => fill({ uploadAgain: true })} disabled={fillBlocked}
+              className="mt-1 border border-port-border disabled:opacity-50 rounded px-2 py-1.5 text-xs text-port-text min-h-[44px] pointer-fine:sm:min-h-0">
+              Upload again anyway
+            </button>
+          )}
         </div>
       )}
       {draft && (

@@ -103,6 +103,17 @@ describe('deleteImage → media asset index delete hook', () => {
     expect((await listMediaTombstones('image')).map((t) => t.key)).toEqual(['img-1.png']);
   });
 
+  it.each(['photo.jpg', 'photo.jpeg', 'photo.webp'])('removes the thumbnail and cover of a deleted %s original', async (filename) => {
+    seedImage(filename);
+    const derivatives = ['image-thumbnails', 'image-covers'].map((dir) => join(imagesDir, dir, 'photo.webp'));
+    for (const path of derivatives) {
+      mkdirSync(join(path, '..'), { recursive: true });
+      writeFileSync(path, 'derived preview');
+    }
+    await deleteImage(filename);
+    expect(derivatives.map((path) => existsSync(path))).toEqual([false, false]);
+  });
+
   it('a delete applying a peer tombstone records nothing itself', async () => {
     seedImage('img-4.png');
     await deleteImage('img-4.png', { fromRemoteTombstone: true });

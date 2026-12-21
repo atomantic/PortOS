@@ -49,7 +49,7 @@ import { addProjectScenes, mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 import { boardFollowsShots } from '../storyboards/followShots.js';
 import { productionFeedbackContext } from './productionReview.js';
-import { parseShotCamera, planShotCameras, shotCameraPromptSection } from './shots/shotCamera.js';
+import { cameraEnergyOf, parseShotCamera, planShotCameras, shotCameraPromptSection } from './shots/shotCamera.js';
 import { getCameraMovement } from '../../lib/cameraMovements.js';
 import { CLIP_PROMPT_WRITING, FRAME_PROMPT_WRITING } from '../../lib/musicVideo/musicVideoShotPrompt.js';
 import { midiSongSummary, midiWindowFacts } from '../../lib/musicVideo/musicVideoMidiDigest.js';
@@ -258,7 +258,7 @@ ${direction ? `- "subject": who the frame shows. "lead" for the protagonist, "no
 ${direction.sets?.length ? '- "set": only when a shot belongs in a different listed set than its assigned one, that set\'s exact name; otherwise leave it out.\n' : ''}` : ''}${revising ? '- These shots already exist. Revise each one\'s current frame and motion to address the unresolved review feedback, keeping what the feedback does not ask to change.\n' : ''}- If an energy target or required audio timing is absent, identify it as a director decision to review rather than inventing analysis or claiming the plan is approved.
 ${hasLyrics ? '- Let the lyric lines inform the imagery and emotion of their shot (interpret, do not illustrate word-for-word). Never render the lyrics as on-screen text in footage; assigned card layers use their explicit card text.\n' : ''}${hasDelivery ? '- Follow the delivery directions: spoken or whispered lines play as intimate close-ups; shouts land as hard-hitting cuts or impacts; a silence or stop is a held, frozen or cut-to-black beat.\n' : ''}- Keep the assigned layer and shot mode: performance uses source-audio lip-sync and a frontal medium close-up with the mouth visible; cutaways show narrative action without lip-sync; cards are graphic beats.\n- Honor any director intent given for a shot. Instrumental shots carry no singing or lip-sync.
 
-${shotCameraPromptSection()}
+${shotCameraPromptSection({ cameraEnergy: cameraEnergyOf(project) })}
 
 Respond with ONLY a JSON array, one object per shot, in shot-index order (replace every <…> with real content; do NOT output the literal angle-bracket text), no other text:
 [{ "index": 0, "framePrompt": "<the opening reference still, ready to render>", "prompt": "<the shot's motion, ready to render>", ${direction ? '"subject": "<lead|none|who else is in frame>", ' : ''}"camera": { "move": "<camera move id>", "speed": "<slow|moderate|fast|snap>", "endFraming": "<extreme-wide|wide|medium|close|extreme-close>", "onBeat": false, "reason": "<why the camera holds, only for a static move>" } }]`;
@@ -450,7 +450,7 @@ export async function planProject(id, { seedPrompts = true, providerId, model, e
   }
   // Every non-card shot gets a catalog camera move (#10589): the model's pick when
   // it passes the family/performance rules, otherwise a deterministic one.
-  planShotCameras(shots, proposedCameras).forEach((camera, idx) => {
+  planShotCameras(shots, proposedCameras, { cameraEnergy: cameraEnergyOf(project) }).forEach((camera, idx) => {
     if (camera && sceneInputs[idx]) sceneInputs[idx].camera = camera;
   });
 
@@ -540,9 +540,16 @@ export async function proposeShotRevisions(project, feedback, { providerId, mode
   const { seeded, reason } = await tryProposeScenePrompts(project, shots, { providerId, model, effort });
   if (!seeded) throw new ServerError(`No revised shots came back (${reason}). Edit the shots by hand or retry.`, { status: 422, code: 'SHOT_REVISION_FAILED' });
   const updates = new Map();
+  // Restrained: a revised camera that is a snap or high-energy move is replaced; shots the model left
+  // alone keep their (possibly hand-set) camera.
+  const cameraEnergy = cameraEnergyOf(project);
+  const revisedCameras = cameraEnergy === 'restrained'
+    ? planShotCameras(shots, new Map([...seeded].filter(([, fields]) => fields.camera).map(([index, fields]) => [index, fields.camera])), { cameraEnergy })
+    : null;
   for (const [index, fields] of seeded) {
     const shot = shots[index];
-    const camera = fields.camera && shot.visualLayer !== 'card' ? { camera: fields.camera } : {};
+    const revised = revisedCameras ? revisedCameras[index] : fields.camera;
+    const camera = fields.camera && revised && shot.visualLayer !== 'card' ? { camera: revised } : {};
     const prose = fields.framePrompt || fields.prompt;
     updates.set(shot.sceneId, shot.visualLayer && prose ? { ...directedPrompts(shot, fields, castSets(project)), ...camera } : {
       ...(fields.framePrompt ? { framePrompt: fields.framePrompt } : {}), ...(fields.prompt ? { prompt: fields.prompt } : {}), ...camera,

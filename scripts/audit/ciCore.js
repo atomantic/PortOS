@@ -6,7 +6,7 @@ import { table } from './report.js';
 
 export const DEFAULT_RUNS = 30;
 export const MAX_RUNS = 200;
-export const CI_AUDIT_USAGE = `Usage: npm run audit:ci -- [--runs <integer between 1 and ${MAX_RUNS}>] [--json] [--help]`;
+export const CI_AUDIT_USAGE = `Usage: npm run audit:ci -- [--runs <integer between 1 and ${MAX_RUNS}>] [--since <ISO date or commit SHA>] [--json] [--help]`;
 export const GH_UNAVAILABLE_NEXT_STEP = 'Install GitHub CLI (gh) and authenticate with `gh auth login`, then rerun.';
 
 const SHARD_SUFFIX_RE = /\s+\(\d+\/\d+\)$/;
@@ -21,6 +21,7 @@ export function parseCiAuditArgs(argv) {
     args: argv,
     options: {
       runs: { type: 'string', default: String(DEFAULT_RUNS) },
+      since: { type: 'string' },
       json: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
@@ -29,7 +30,34 @@ export function parseCiAuditArgs(argv) {
   if (!/^\d+$/.test(values.runs) || !Number.isSafeInteger(runs) || runs < 1 || runs > MAX_RUNS) {
     throw new Error(`--runs must be an integer between 1 and ${MAX_RUNS}.`);
   }
-  return { runs, json: values.json, help: values.help };
+  return { runs, since: parseSince(values.since), json: values.json, help: values.help };
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+const COMMIT_SHA = /^[0-9a-f]{7,40}$/i;
+
+/** `--since` value: `{ ms }` for an ISO date or `{ sha }` for a commit SHA prefix; null when absent. Throws on anything else. */
+export function parseSince(value) {
+  if (value === undefined) return null;
+  if (ISO_DATE.test(value) && Number.isFinite(Date.parse(value))) return { ms: Date.parse(value) };
+  if (COMMIT_SHA.test(value)) return { sha: value.toLowerCase() };
+  throw new Error('--since must be an ISO date (2026-12-20) or a commit SHA of at least 7 hex digits.');
+}
+
+const runStart = (run) => run?.created_at ?? run?.run_started_at;
+
+/**
+ * Keep the runs at or after `since`, given newest-first runs. A SHA keeps every
+ * run down to and including the first one whose head SHA matches; `matched` is
+ * false when no fetched run has that SHA (all fetched runs are kept).
+ */
+export function limitRunsSince(runs, since) {
+  if (!since) return { runs, matched: true };
+  if (since.ms !== undefined) {
+    return { runs: runs.filter((run) => Date.parse(runStart(run)) >= since.ms), matched: true };
+  }
+  const index = runs.findIndex((run) => String(run?.head_sha ?? '').toLowerCase().startsWith(since.sha));
+  return index === -1 ? { runs, matched: false } : { runs: runs.slice(0, index + 1), matched: true };
 }
 
 /** Quantile (`p` in 0..100) using linear interpolation on finite numeric samples. */
@@ -119,6 +147,7 @@ export function buildCiAuditReport({
   jobsByRunId = new Map(),
   timingFiles = [],
   timingSourceRunId = null,
+  sinceMatched = true,
   shardCount = FULL_SUITE_SHARDS.server,
   clientShardCount = FULL_SUITE_SHARDS.client,
 }) {
@@ -197,8 +226,13 @@ export function buildCiAuditReport({
     .slice(0, 10)
     .map(({ file, ms }) => ({ file, ms: Math.round(ms) }));
 
+  const dated = runs.filter((run) => Number.isFinite(Date.parse(runStart(run))))
+    .sort((a, b) => Date.parse(runStart(a)) - Date.parse(runStart(b)));
+  const describeRun = (run) => (run ? { at: new Date(runStart(run)).toISOString(), sha: String(run.head_sha ?? '').slice(0, 7) } : null);
+
   return {
     version: 1,
+    window: { oldest: describeRun(dated[0]), newest: describeRun(dated.at(-1)), sinceMatched },
     runsFetched: runs.length,
     runsAnalyzed: nonCancelled.length,
     cancelledSkipped,
@@ -233,11 +267,19 @@ function shardSection(scope, stats) {
   ];
 }
 
+function renderWindow(window) {
+  if (!window?.oldest) return 'Window: no runs.';
+  const label = ({ at, sha }) => `${at.slice(0, 16).replace('T', ' ')} UTC ${sha || 'unknown SHA'}`;
+  return `Window: oldest ${label(window.oldest)}, newest ${label(window.newest)}.`
+    + (window.sinceMatched ? '' : ' The --since SHA was not among the fetched runs; raise --runs.');
+}
+
 /** Render the `audit:ci` report as Markdown. */
 export function renderCiAuditMarkdown(report) {
   const { serverShards, clientShards, queueWait } = report;
   const sections = [
     `# CI audit (last ${report.runsFetched} completed runs)`,
+    renderWindow(report.window),
     `Analyzed ${report.runsAnalyzed} non-cancelled runs (${report.cancelledSkipped} cancelled skipped), ${report.totalJobSeconds} total job-seconds.`,
     '## Wall time by event',
     table(

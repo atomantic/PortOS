@@ -23,7 +23,6 @@ const UNOWNED = '(unowned)';
 
 // Feature-area ids that own a file; [] when no area claims it.
 const areaIdsFor = (path) => areasForFile(path).map(({ id }) => id);
-const featureIdsFor = (path) => (areaIdsFor(path).length ? areaIdsFor(path) : [UNOWNED]);
 
 function collect({ since, area = null }) {
   const cwd = process.cwd();
@@ -48,6 +47,7 @@ function collect({ since, area = null }) {
   let fixCommits = 0;
   let featureCommits = 0;
   let featuresTouchingRegistry = 0;
+  let fixesAlsoTouchingUnowned = 0;
   const areas = new Map();
   const featureAreas = new Map();
   const files = new Map();
@@ -69,8 +69,11 @@ function collect({ since, area = null }) {
     const paths = area ? allPaths.filter(path => areaIdsFor(path).includes(area)) : allPaths;
     if (!paths.length) continue;
     fixCommits++;
-    const featureIds = new Set(paths.flatMap(featureIdsFor));
-    for (const id of featureIds) increment(featureAreas, id);
+    // A commit is unowned only when no touched path has an owner; otherwise the
+    // owned areas count it and files without an area are reported separately.
+    const ownedIds = new Set(paths.flatMap(areaIdsFor));
+    for (const id of ownedIds.size ? ownedIds : [UNOWNED]) increment(featureAreas, id);
+    if (ownedIds.size && paths.some(path => !areaIdsFor(path).length)) fixesAlsoTouchingUnowned++;
     for (const topArea of new Set(paths.map(path => path.includes('/') ? path.split('/')[0] : '(root)'))) increment(areas, topArea);
     for (const [index, path] of paths.entries()) {
       increment(files, path);
@@ -79,7 +82,7 @@ function collect({ since, area = null }) {
   }
   return {
     area,
-    fixCommits, featureCommits, featuresTouchingRegistry,
+    fixCommits, fixesAlsoTouchingUnowned, featureCommits, featuresTouchingRegistry,
     registryShare: featureCommits ? featuresTouchingRegistry / featureCommits : null,
     areas: rankedCounts(areas).map(([area, count]) => ({ area, count })),
     featureAreas: rankedCounts(featureAreas).map(([id, count]) => ({ area: id, count })),
@@ -97,6 +100,7 @@ function markdown(report) {
     table(['Area', 'Fixes'], report.areas.map(({ area, count }) => [area, count])),
     '## Feature areas',
     table(['Feature area', 'Fixes'], report.featureAreas.map(({ area, count }) => [area, count])),
+    `Also touched shared or unowned files: ${report.fixesAlsoTouchingUnowned} (already counted under their owned area).`,
     '## Top files',
     table(['File', 'Fixes'], report.files.map(({ path, count }) => [path, count])),
     '## File pairs (three or more fixes)',

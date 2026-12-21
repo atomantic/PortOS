@@ -1,3 +1,5 @@
+import { imageCoverSrc } from '../../lib/imageThumbnailSrc.js';
+import { originalShotImageUrl } from './scene/sceneImageTreatmentUrls.js';
 import { capturePreviewFrame } from '../../lib/musicVideoFrameCapture.js';
 import { sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { sceneShotName } from '../../lib/musicVideoStages.js';
@@ -56,6 +58,12 @@ function waitForPreviewSettle(figureRef) {
   });
 }
 
+// The still a preview draws: the original, or the 1920px derivative the docked preview uses.
+const previewStillSources = (imageId) => {
+  const original = originalShotImageUrl(imageId);
+  return [original, imageCoverSrc(original)];
+};
+
 function ensureClipReadyForCapture({ basis, figureRef, film, filmClips, layered, selected, playedSelected, at }) {
   const clipExpected = film
     ? !!selected && filmClips.has(selected.sceneId) && !(at >= selected.endSec)
@@ -65,7 +73,7 @@ function ensureClipReadyForCapture({ basis, figureRef, film, filmClips, layered,
   const clip = figure?.querySelector('video[data-ready="true"]:not([aria-hidden="true"])');
   // A film shot has no still under its render to stand in for it.
   const fallback = film ? null : [...(figure?.querySelectorAll('img') || [])]
-    .find((image) => image.getAttribute('src') === `/data/images/${playedSelected.referenceImageId}` && image.complete && image.naturalWidth > 0);
+    .find((image) => previewStillSources(playedSelected.referenceImageId).includes(image.getAttribute('src')) && image.complete && image.naturalWidth > 0);
   if (!clip && !fallback) throw new Error('Video frame is still loading');
 }
 

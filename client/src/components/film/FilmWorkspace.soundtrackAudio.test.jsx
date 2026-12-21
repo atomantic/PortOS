@@ -18,7 +18,7 @@ vi.mock('./useFilmPlayback', async () => {
   return { default: (...args) => { playback.current = actual.default(...args); return playback.current; } };
 });
 
-const { default: FilmWorkspace } = await import('./FilmBoard.jsx');
+const { default: FilmWorkspace } = await import('./FilmWorkspace.jsx');
 
 const text = '[[SHOT a 4s]]\nOne.';
 const track = { role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false };

@@ -15,6 +15,9 @@ import { filmDefaultTake, filmScript, filmShotStatus } from '../../lib/filmScrip
 import { formatDateShort, formatDurationSec, plural, formatCount } from '../../lib/formatters';
 import { safeReadJsonStorage } from '../../lib/safeStorage.js';
 import { FILM_COVERAGE_SEGMENTS, filmLibrarySummary } from '../../lib/filmLibrarySummary.js';
+import { threadForProject } from '../../lib/creativeProjectPhase.js';
+import useOpenThreadIndex from '../../hooks/useOpenThreadIndex';
+import ThreadNextStepLine from '../threads/ThreadNextStepLine';
 
 const events = ['writers-room:work-changed'];
 
@@ -96,7 +99,7 @@ function FeaturedFilm({ work, resume, search }) {
   </section>;
 }
 
-function ProjectRow({ work, search }) {
+function ProjectRow({ work, search, thread }) {
   const path = filmPath(work);
   const Icon = work.kind === 'screenplay' ? Film : BookOpen;
   const film = filmLibrarySummary(work.film);
@@ -115,6 +118,7 @@ function ProjectRow({ work, search }) {
           </span>
           <span className="text-xs text-port-text-muted">{film.text}</span>
         </span>}
+        {thread && <ThreadNextStepLine thread={thread} link={false} className="mt-1" />}
       </span>
     </Link>
     <span className="flex min-w-0 flex-col items-start gap-1">
@@ -140,6 +144,7 @@ export default function FilmLibrary() {
   const [schedule, cancel] = useCancelableDebounce();
   const [last] = useState(() => safeReadJsonStorage('film.lastShot'));
   const library = useWritingLibrary({ kind: kind || undefined, q: q || undefined, sort, status: STATUS_FILTERS[statusKey].status });
+  const { index: threadIndex } = useOpenThreadIndex();
   // Back/forward or "Browse all writing" change the URL query without typing.
   useEffect(() => { setTerm(prev => (prev.trim() === q ? prev : q)); }, [q]);
   const changeTerm = value => { setTerm(value); schedule(() => updateParams({ q: value.trim() }, { replace: true }), 220); };
@@ -169,7 +174,7 @@ export default function FilmLibrary() {
     </div>
     {library.items.length > 0 && <ul className="film-panel overflow-hidden" aria-label="Film projects">
       <li className="film-project film-columns film-eyebrow" aria-hidden="true"><span>Title</span><span>Status</span><span>Drafts</span><span>Updated</span></li>
-      {library.items.map(work => <ProjectRow key={work.id} work={work} search={search} />)}
+      {library.items.map(work => <ProjectRow key={work.id} work={work} search={search} thread={threadForProject(threadIndex, 'film', work)} />)}
     </ul>}
     {empty && <div className="film-panel py-10 text-center">
       <Clapperboard className="mx-auto mb-3 text-port-text-muted" size={32} />

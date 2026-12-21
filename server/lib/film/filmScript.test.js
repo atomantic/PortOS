@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmTake, renameFilmChapter, reorderFilmShot, splitFilmShot } from './filmScript.js';
+import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, reorderFilmShot, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -262,5 +262,55 @@ describe('film chapter markers', () => {
     expect(filmScript(next).scenes.map(shot => shot.sceneId)).toEqual(['pier', 'cabin']);
     expect(removeFilmChapter(script, 'empty')).toBe(script.replace('[[CHAPTER empty | Empty]]\n\n', ''));
     expect(removeFilmChapter('[[CHAPTER only | Only]]', 'only')).toBe('');
+  });
+});
+
+describe('film director notes (#24996)', () => {
+  const body = [
+    'EXT. YARD - DAY', '[[NOTE check the light]]', '', '[[SHOT door 4s | Wide]]',
+    'She opens the door.', '[[redo, the hands look wrong]]', '',
+    'ANNA', 'Hello [[softer]] there.', '', '[[SHOT next 3s]]', 'Silence.',
+  ].join('\n');
+
+  it('keeps notes out of action and dialogue and collects them on the shot', () => {
+    const plan = filmScript(body);
+    const [door, next] = plan.scenes;
+    expect(door.action).toBe('She opens the door.');
+    expect(door.dialogue).toEqual([{ name: 'ANNA', text: 'Hello there.' }]);
+    expect(door.notes.map(item => item.text)).toEqual(['redo, the hands look wrong', 'softer']);
+    for (const note of door.notes) expect(body.slice(note.start, note.end)).toMatch(/^\[\[.*\]\]$/);
+    expect(next.notes).toEqual([]);
+    expect(plan.notes.map(item => item.text)).toEqual(['check the light']);
+    expect(plan.issues).toEqual([]);
+  });
+
+  it('still reports a malformed reserved note and leaves reserved markers alone', () => {
+    const plan = filmScript('[[SHOT a 3s]]\n[[SHOT]]\n[[SOUND rain]]\n[[TAKE a.png]]');
+    expect(plan.issues).toEqual(['Check the note on line 2.']);
+    expect(plan.scenes[0].sound).toBe('rain');
+    expect(plan.scenes[0].takes).toHaveLength(1);
+    expect(plan.scenes[0].notes).toEqual([]);
+  });
+
+  it('adds a note under the shot and removes it again', () => {
+    const added = insertFilmNote(body, 'next', 'fix <the> [pacing]');
+    expect(added).toContain('[[SHOT next 3s]]\n[[NOTE fix <the> pacing]]\nSilence.');
+    const note = filmScript(added).scenes[1].notes[0];
+    expect(note.text).toBe('fix <the> pacing');
+    expect(removeFilmNote(added, note)).toBe(body);
+    expect(insertFilmNote(body, 'missing', 'x')).toBe(body);
+    expect(insertFilmNote(body, 'next', ' [] ')).toBe(body);
+  });
+
+  it('removes only the span of an inline note and refuses a stale one', () => {
+    const [, inline] = filmScript(body).scenes[0].notes;
+    expect(removeFilmNote(body, inline)).toContain('Hello there.');
+    expect(removeFilmNote(body.replace('softer', 'louder'), inline)).toBeNull();
+  });
+
+  it('files a note on a provisional shot', () => {
+    const next = insertFilmNote('INT. ROOM\nA lamp.', 'auto-1', 'dim it');
+    expect(next).toBe('INT. ROOM\n[[NOTE dim it]]\nA lamp.');
+    expect(filmScript(next).scenes[0].action).toBe('A lamp.');
   });
 });

@@ -7,6 +7,7 @@ import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
 import MediaImage from '../MediaImage.jsx';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
+import MediaComparePane from '../media/MediaComparePane.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 
 function Picture({ take, thumbnail = false }) {
@@ -66,24 +67,23 @@ function TakeActions({ take, current, first, busy, onChoose, onReview, onKeep, o
 
 function ComparisonPane({ side, take, other, choices, onPick, frameAspect, shortfalls, actions }) {
   return (
-    <section aria-label={`${side} take`} className="min-w-0 space-y-2 rounded-lg border border-port-border p-2">
-      <label className="flex items-center gap-2 text-xs" htmlFor={`film-compare-${side.toLowerCase()}`}>
-        {side} take
-        <select id={`film-compare-${side.toLowerCase()}`} className="min-w-0 flex-1 rounded border border-port-border bg-port-bg p-1 text-sm"
-          value={choices.indexOf(take)} onChange={event => onPick(choices[Number(event.target.value)])}>
-          {choices.map((item, index) => (
-            <option key={index} value={index} disabled={item === other}>{item.name} · {item.video ? 'Clip' : 'Frame'}</option>
-          ))}
-        </select>
-      </label>
-      <div style={{ aspectRatio: frameRatio(frameAspect), maxWidth: `${60 * frameRatio(frameAspect)}vh` }} className="mx-auto grid w-full min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black">
-        <Picture take={take} />
-      </div>
-      {take.filename && <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />}
-      <div className="flex flex-wrap gap-1.5">
-        <TakeActions take={take} {...actions} />
-      </div>
-    </section>
+    <MediaComparePane ariaLabel={`${side} take`} ratio={frameRatio(frameAspect)} stageClassName="grid w-full min-w-0 grid-cols-1 grid-rows-1 place-items-center rounded-lg"
+      stageStyle={{ maxWidth: `${60 * frameRatio(frameAspect)}vh` }}
+      header={(
+        <label className="mb-2 flex items-center gap-2 text-xs" htmlFor={`film-compare-${side.toLowerCase()}`}>
+          {side} take
+          <select id={`film-compare-${side.toLowerCase()}`} className="min-w-0 flex-1 rounded border border-port-border bg-port-bg p-1 text-sm"
+            value={choices.indexOf(take)} onChange={event => onPick(choices[Number(event.target.value)])}>
+            {choices.map((item, index) => (
+              <option key={index} value={index} disabled={item === other}>{item.name} · {item.video ? 'Clip' : 'Frame'}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      notes={take.filename && <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />}
+      actions={<TakeActions take={take} {...actions} />}>
+      <Picture take={take} />
+    </MediaComparePane>
   );
 }
 

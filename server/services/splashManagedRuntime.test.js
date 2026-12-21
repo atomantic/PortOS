@@ -97,7 +97,7 @@ describe('Splash installation', () => {
     await seedPreviousRelease();
     // Model the official digest for the fixture archive so the real download
     // helper can pass verification without fetching the vendor's release.
-    vi.spyOn(fileCore, 'sha256File').mockResolvedValue('6d92a0fdf7b4347e19290519750496b11f365ee4033ed5fdb457a72dc63fa1c2');
+    vi.spyOn(fileCore, 'sha256File').mockResolvedValue('96a41123b4618e9023dbea8360a407200884be4b99f16c18652344a395a8bfe3');
     runStreamingCommand
       .mockImplementationOnce(async (_command, _args, _onLine, { cwd }) => {
         await writeRelease(join(cwd, asset));
@@ -158,8 +158,17 @@ describe('Splash model table', () => {
     }
   });
 
-  it('pins the reviewed 1.7.8 release', () => {
-    expect(SPLASH_VERSION).toBe('1.7.8');
+  it('launches Glimmer with pinned target and drafter on the requested loopback port', () => {
+    expect(splashLaunchArgs(SPLASH_VERSION, 'muse-glimmer-1.5-30b', 131072, 18051)).toEqual(expect.arrayContaining([
+      '--model', 'meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K',
+      '--revision', '916bf4e6737f6e99751310a7d4c569f21da516aa',
+      '--draft-revision', 'f8417c127ef82fd30337acd210ea2a89c9f9f65c',
+      '--host', '127.0.0.1', '--port', '18051', '--offline',
+    ]));
+  });
+
+  it('pins the reviewed 1.9.0 release', () => {
+    expect(SPLASH_VERSION).toBe('1.9.0');
   });
 
   it('refuses an unlisted model before downloading anything', async () => {

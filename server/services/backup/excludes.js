@@ -105,6 +105,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/image-thumbnails/', reason: 'Regenerable image grid previews', overridable: false },
   { path: '/image-covers/', reason: 'Regenerable full-bleed image covers', overridable: false },
   { path: '/video-poster-thumbnails/', reason: 'Regenerable video poster tile previews', overridable: false },
+  { path: '/dev-artifact-previews/', reason: 'Regenerable development-file tile previews', overridable: false },
   { path: '/tools/optional-runtimes/', reason: 'Regenerable runtimes for optional features, not user data', overridable: false },
   { path: '/tools/message-bridges/', reason: 'Regenerable lockfile-installed message bridge packages, not saved logins', overridable: false },
   { path: '/python/', reason: 'Managed Python virtualenvs, the Laya-MLX runtime/weights and the abuse guard candidate runtime/weights — rebuilt by the next Python-backed run; a restored venv has absolute interpreter paths and is broken on another machine', overridable: false },

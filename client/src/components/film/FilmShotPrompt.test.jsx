@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 
-const shot = { sceneId: 'door', startSec: 0, endSec: 4, estimated: false, direction: 'A door.', heading: 'door', action: 'It opens.', takes: [], dialogue: [], narration: [] };
+const shot = { sceneId: 'door', startSec: 0, endSec: 4, estimated: false, direction: 'A door.', heading: 'door', action: 'It opens.', takes: [], dialogue: [], narration: [], notes: [{ text: 'redo the hands', start: 3, end: 22 }] };
 
 function renderPanel(props) {
   return render(<FilmTakesPromptPanel workId="w" shot={shot} take={null} choices={[]} shortfalls={new Map()}
@@ -44,5 +44,20 @@ describe('ShotPrompt typed draft (#24803)', () => {
     fireEvent.blur(box);
     expect(onSavePrompt).toHaveBeenCalledWith(null);
     expect(box.value).toBe(script);
+  });
+});
+
+describe('Shot notes (#24996)', () => {
+  it('lists notes, adds one and finishes one through the script edit callbacks', () => {
+    const onAddNote = vi.fn();
+    const onDoneNote = vi.fn();
+    render(<FilmTakesPromptPanel workId="w" shot={shot} take={null} choices={[]} shortfalls={new Map()}
+      changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} onAddNote={onAddNote} onDoneNote={onDoneNote} />);
+    expect(screen.getByText('redo the hands')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Done: redo the hands' }));
+    expect(onDoneNote).toHaveBeenCalledWith(shot.notes[0]);
+    fireEvent.change(screen.getByLabelText('Note for this shot'), { target: { value: 'warmer light' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+    expect(onAddNote).toHaveBeenCalledWith('warmer light');
   });
 });

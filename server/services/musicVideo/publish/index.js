@@ -24,7 +24,7 @@ import { canonicalizeSunoUrl, isSunoShareLink, readSunoSongTitle } from '../../s
 import { connectPortosBrowser, serializeBrowserOperation as serialize } from './browser.js';
 import { createDraftTabs } from './draftTabs.js';
 import { assertAccount, assertPlatformEnabled, getPublishPlatforms, normalizePost } from './platforms.js';
-import { youtubeAdapter, shortsAdapter } from './youtube.js';
+import { PRIVATE_DRAFT_WARNING, youtubeAdapter, shortsAdapter } from './youtube.js';
 import { tiktokAdapter } from './tiktok.js';
 import { instagramAdapter } from './instagram.js';
 import { xAdapter } from './x.js';
@@ -57,6 +57,14 @@ const tabs = createDraftTabs({
   }),
 });
 const { drafts } = tabs;
+
+// Fills that failed after the platform kept the upload, by project and target. In memory only:
+// it guards the retry button in this session, and the Private draft itself is in the platform.
+const uploadedFills = new Map();
+const fillKey = (projectId, target) => `${projectId}:${target}`;
+const uploadedRefusal = (target) => new ServerError(`${PRIVATE_DRAFT_WARNING} Upload again anyway only if you want a second copy.`, {
+  status: 409, code: 'PUBLISH_PARTIAL_FILL', context: { target, uploaded: true, retry: true },
+});
 
 /**
  * Record the post the director just made by hand in a filled tab, and let the
@@ -216,6 +224,9 @@ export async function preparePublishDraft(projectId, target, options = {}, deps 
     const urls = existing.url ? [existing.url] : [];
     throw new ServerError(`Already posted to ${adapter.label}. Confirm "Post again" to fill another draft`, { status: 409, code: 'PUBLISH_ALREADY_POSTED', context: { target, urls } });
   }
+  // A fill that failed after the platform kept the upload (a YouTube Private draft) is not repeated
+  // until the director says so: each retry would add another video to the channel.
+  if (uploadedFills.has(fillKey(projectId, target)) && options.uploadAgain !== true) throw uploadedRefusal(target);
   const resolved = await withSongPage(target, project, withPlatformDefaults(target, options, platforms), deps);
   let payload = await checkedPublishPayload(target, project, resolved, { resolveMedia: true });
   payload = await withAudio(target, payload, project, deps);
@@ -226,7 +237,11 @@ export async function preparePublishDraft(projectId, target, options = {}, deps 
     deps, label: adapter.label, stepLabel: adapter.label, opening: `Opening ${adapter.label} in the PortOS Browser`, progress,
     replaces: (previous) => previous.projectId === projectId && previous.target === target,
   }, async (page) => {
-    const summary = await adapter.prepare(page, payload);
+    const summary = await adapter.prepare(page, payload).catch((err) => {
+      if (err?.code === 'PUBLISH_PARTIAL_FILL') uploadedFills.set(fillKey(projectId, target), true);
+      throw err;
+    });
+    uploadedFills.delete(fillKey(projectId, target));
     // A dedicated account for this content must be the one signed in (where the adapter can tell).
     assertAccount(platforms, target, summary?.account);
     return { projectId, target, payload, summary };
@@ -283,6 +298,8 @@ export async function recordPublishPost(projectId, target, input = {}, deps = {}
     const filled = [...drafts.values()].filter((d) => d.projectId === projectId && d.target === target).at(-1);
     if (filled?.payload?.crossLinks) input = { ...input, links: filled.payload.crossLinks };
   }
+  // Recording the post means the director finished that upload by hand.
+  if (input.url) uploadedFills.delete(fillKey(projectId, target));
   const { project } = await mutateProjectRecord(projectId, (current) => {
     const kit = current.publishKit && typeof current.publishKit === 'object' ? current.publishKit : {};
     let posts = { ...(kit.posts || {}) };

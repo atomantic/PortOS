@@ -27,6 +27,12 @@ describe('planPages', () => {
     expect(skipped.every(({ reason }) => reason)).toBe(true);
   });
 
+  it('limits pages to the nav paths a feature area owns with --area', () => {
+    const film = [{ path: '/film' }, { path: '/film/new' }, { path: '/music-video' }, { path: '/reports' }];
+    expect(planPages(film, { area: 'film' }).pages).toEqual(['/film', '/film/new']);
+    expect(planPages(film, { area: 'film', only: /new/ }).pages).toEqual(['/film/new']);
+  });
+
   it('narrows both lists with --only', () => {
     const { pages, skipped } = planPages(commands, { only: /^\/(reports|shell)/ });
     expect(pages).toEqual(['/reports']);
@@ -263,6 +269,8 @@ describe('parseAuditCliArgs', () => {
     expect(parseAuditCliArgs(['--width', '390', '--only', '^/media', '--json']).only.test('/media/x')).toBe(true);
     expect(() => parseAuditCliArgs(['--width', '10'])).toThrow('--width');
     expect(() => parseAuditCliArgs(['--only', '('])).toThrow('--only');
+    expect(parseAuditCliArgs(['--area', 'film']).area).toBe('film');
+    expect(() => parseAuditCliArgs(['--area', 'no-such-area'])).toThrow('--area');
     expect(() => parseAuditCliArgs(['/api/x'])).toThrow();
     expect(parseAuditCliArgs(['/api/system/health?days=7'], { positionals: true }).endpoints).toEqual(['/api/system/health?days=7']);
     expect(() => parseAuditCliArgs(['https://elsewhere.example/api/x'], { positionals: true })).toThrow('/api');
@@ -420,12 +428,26 @@ describe('oversized images', () => {
     });
   });
 
-  it('applies both the 4x area ratio and the 200 KiB floor, and skips hidden images', () => {
+  it('applies both the 4x area ratio and the 200 KiB floor', () => {
     expect(summarizeOversizedImages([imageFact({ bytes: 200 * 1024 })]).count).toBe(0);
     expect(summarizeOversizedImages([imageFact({ naturalWidth: 319, naturalHeight: 180 })]).count).toBe(0);
     expect(summarizeOversizedImages([imageFact({ naturalWidth: 320, naturalHeight: 180 })]).count).toBe(1);
-    expect(summarizeOversizedImages([imageFact({ renderedWidth: 0 })]).count).toBe(0);
     expect(summarizeOversizedImages(undefined)).toEqual({ count: 0, bytes: 0, top: [] });
+  });
+
+  it('lists a 2 MB image that was fetched but drawn at zero size, and not a small hidden one', () => {
+    const hidden = imageFact({ renderedWidth: 0, renderedHeight: 0 });
+    expect(summarizeOversizedImages([hidden]).count).toBe(1);
+    expect(summarizeOversizedImages([{ ...hidden, bytes: 20 * 1024 }]).count).toBe(0);
+  });
+
+  it('counts large image transfers with no measured element and says so in the report', () => {
+    const asset = bytes => ({ endpoint: '/data/:asset', bytes, kind: 'image' });
+    const visited = page('/film', { assets: [asset(2 * MIB), asset(2 * MIB), asset(50 * 1024), { endpoint: '/x', bytes: 5 * MIB, kind: 'media' }], images: [imageFact()] });
+    expect(visited.unmeasuredImageTransfers).toBe(1);
+    expect(visited.largestAssets[0]).toEqual({ endpoint: '/x', bytes: 5 * MIB });
+    const text = renderPagesReport(buildPagesReport({ width: 1280, planned: ['/film'], skipped: [], visited: [visited], blocked: new Map(), interrupted: false }));
+    expect(text).toContain('1 large image transfers (over 200 KiB) on 1 pages had no measured image element');
   });
 
   it('keeps the five largest and totals every oversized image', () => {

@@ -11,6 +11,7 @@ import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 import { filmLookPreset } from '../lib/filmLook.js';
 import { filmScript, filmVoiceSource } from '../lib/filmScript.js';
 import toast from '../components/ui/Toast';
+vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
 
 // A stand-in for the server's push channel: tests emit the events the real socket would deliver.
 const socketListeners = vi.hoisted(() => new Map());
@@ -732,6 +733,9 @@ describe('Film', () => {
     fireEvent.change(narration, { target: { files: [new File(['a'], 'voice.webm', { type: 'audio/webm' })] } });
     fireEvent.change(narration, { target: { files: [] } });
     expect(screen.getByRole('button', { name: 'Remove voice.webm' })).toBeInTheDocument();
+    // The playhead hook captures a frame on a settle timer and animation frame after the media events above;
+    // let them land inside act so their state updates are not reported as out-of-act on a slow host.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)); });
     vi.unstubAllGlobals();
   });
 

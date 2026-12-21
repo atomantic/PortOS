@@ -597,6 +597,25 @@ describe('publish drafts (#9282)', () => {
     expect(await listPublishDrafts(id, { connect })).toEqual([]);
   });
 
+  it('keeps the tab and warns before a second upload when a fill fails after the platform kept the upload', async () => {
+    const id = await readyProject();
+    const { connect, pages } = fakeBrowser();
+    const partial = Object.assign(new Error('The video was uploaded to YouTube as a Private draft.'), { status: 409, code: 'PUBLISH_PARTIAL_FILL' });
+    const prepare = vi.fn(async () => { throw partial; });
+    const adapters = { stackerNews: adapter({ prepare }) };
+    const deps = { connect, adapters, platforms };
+    await expect(preparePublishDraft(id, 'stackerNews', {}, deps)).rejects.toBe(partial);
+    expect(pages[0].closed).toBe(false);
+    // Fill again refuses before opening another tab or uploading anything.
+    await expect(preparePublishDraft(id, 'stackerNews', {}, deps)).rejects.toMatchObject({ status: 409, code: 'PUBLISH_PARTIAL_FILL', context: { uploaded: true, retry: true } });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(pages).toHaveLength(1);
+    // "Upload again anyway" fills; a clean fill clears the warning.
+    prepare.mockImplementation(async (_page, payload) => ({ title: payload.title }));
+    await expect(preparePublishDraft(id, 'stackerNews', { uploadAgain: true }, deps)).resolves.toMatchObject({ target: 'stackerNews' });
+    await expect(preparePublishDraft(id, 'stackerNews', {}, deps)).resolves.toMatchObject({ target: 'stackerNews' });
+  });
+
   it('refuses a platform the director has not turned on, before opening a tab', async () => {
     const id = await readyProject();
     const { connect } = fakeBrowser();

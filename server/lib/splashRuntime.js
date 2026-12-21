@@ -29,10 +29,21 @@ export const SPLASH_MODELS = Object.freeze([
     label: 'Qwen4-35B-A3B',
     repo: 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M',
     revision: '85a51187d937d87d799be9a10fa30732ee31432c',
-    draftRepo: 'RadixArk/Qwen4-35B-A3B-Dflash2',
+    draftRepo: 'incoai/Qwen4-35B-A3B-DFlash2',
+    draftRevision: 'c5a9152602aa9af9165e518f1df3aa09688217fe',
     downloadBytes: 36e9,
     license: 'Apache-2.0',
-    licenseNote: 'Its RadixArk DFlash2 draft states no license on its model card.',
+  }),
+  Object.freeze({
+    id: 'muse-glimmer-1.5-30b',
+    label: 'Muse Glimmer 1.5 30B',
+    repo: 'meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K',
+    revision: '916bf4e6737f6e99751310a7d4c569f21da516aa',
+    draftRepo: 'meta-models/Muse-Glimmer-1.5-30B-assistant',
+    draftRevision: 'f8417c127ef82fd30337acd210ea2a89c9f9f65c',
+    // INT4 target, vision projector, and Splash's default assistant checkpoint.
+    downloadBytes: 23e9,
+    license: 'Apache-2.0',
   }),
 ]);
 

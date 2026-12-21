@@ -573,7 +573,8 @@
       "splashBacked": true,
       "models": [
         "inkling2-mini",
-        "qwen4-35b-a3b"
+        "qwen4-35b-a3b",
+        "muse-glimmer-1.5-30b"
       ],
       "defaultModel": "inkling2-mini",
       "timeout": 900000,
@@ -595,7 +596,8 @@
       "splashBacked": true,
       "models": [
         "inkling2-mini",
-        "qwen4-35b-a3b"
+        "qwen4-35b-a3b",
+        "muse-glimmer-1.5-30b"
       ],
       "defaultModel": "inkling2-mini",
       "timeout": 900000,
@@ -737,7 +739,8 @@
       "splashBacked": true,
       "models": [
         "inkling2-mini",
-        "qwen4-35b-a3b"
+        "qwen4-35b-a3b",
+        "muse-glimmer-1.5-30b"
       ],
       "defaultModel": "inkling2-mini",
       "timeout": 900000,
@@ -1522,7 +1525,8 @@
       "splashBacked": true,
       "models": [
         "inkling2-mini",
-        "qwen4-35b-a3b"
+        "qwen4-35b-a3b",
+        "muse-glimmer-1.5-30b"
       ],
       "defaultModel": "inkling2-mini",
       "timeout": 600000,

@@ -12,6 +12,10 @@ import { browserOperationInProgress, connectPortosBrowser, pageTargetId, seriali
 // the CDP session is dropped; the tab closes on Discard, Fill again, or by hand.
 const DRAFT_DETACH_MS = 30 * 60 * 1000;
 
+// A fill that failed after the platform kept something (an interrupted X edit, a YouTube upload
+// saved as a Private draft) leaves its tab open so the director can finish or inspect it there.
+const KEEPS_TAB = new Set(['PUBLISH_EDIT_INTERRUPTED', 'PUBLISH_PARTIAL_FILL']);
+
 /**
  * A draft registry. `emit(draft, state?)` tells the UI a draft changed;
  * `present(draft)` is what the routes return for one.
@@ -106,7 +110,7 @@ export function createDraftTabs({ idPrefix, emit, present }) {
         drafts.set(id, draft);
         return opened(draft);
       } catch (err) {
-        if (err?.code !== 'PUBLISH_EDIT_INTERRUPTED') await tab?.close().catch(() => {});
+        if (!KEEPS_TAB.has(err?.code)) await tab?.close().catch(() => {});
         await browser.close().catch(() => {});
         throw err;
       }

@@ -24,6 +24,10 @@ import {
 } from '../../../lib/cameraMovements.js';
 
 export const MAX_FAMILY_RUN = 2;
+export const CAMERA_ENERGY_MODES = Object.freeze(['match-song', 'restrained']);
+export const SOFTENED_NOTE = 'softened by the Restrained camera setting';
+/** The project's saved camera energy setting; anything unknown reads as the default. */
+export const cameraEnergyOf = (project) => (project?.productionReview?.draft?.cameraEnergy === 'restrained' ? 'restrained' : 'match-song');
 const HIT_SECTION = /chorus|hook|drop/i;
 const REASON_MAX = 300;
 
@@ -40,7 +44,12 @@ const PERFORMANCE_FAMILIES = new Set(['static', 'push-pull', 'lateral', 'vertica
 const familyOf = (camera) => getCameraMovement(camera?.move)?.family || null;
 
 /** calm / medium / high for a shot's normalized section energy (a chorus with no analysis reads high). */
-function shotEnergyTier(shot) {
+function shotEnergyTier(shot, restrained = false) {
+  const tier = rawEnergyTier(shot);
+  return restrained && tier === 'high' ? 'medium' : tier;
+}
+
+function rawEnergyTier(shot) {
   const energy = shot?.sectionEnergy;
   if (typeof energy !== 'number' || !Number.isFinite(energy)) return HIT_SECTION.test(shot?.sectionLabel || '') ? 'high' : 'medium';
   return energy >= 0.67 ? 'high' : energy >= 0.34 ? 'medium' : 'calm';
@@ -72,14 +81,21 @@ export function parseShotCamera(raw) {
   };
 }
 
-function pick(shot, index, blockedFamily, previousMove) {
+// A move the Restrained setting refuses: a snap or high-energy move, or a snap speed.
+const loudCamera = (camera) => {
+  const move = getCameraMovement(camera?.move);
+  return Boolean(move && (move.snap || move.energy === 'high')) || camera?.speed === 'snap';
+};
+
+function pick(shot, index, blockedFamily, previousMove, restrained = false) {
   const performance = shot.shotMode === 'performance';
   const hit = !performance && isHitShot(shot);
-  const pool = performance ? PERFORMANCE_POOL : hit ? SNAP_POOL : POOLS[shotEnergyTier(shot)];
+  // Restrained: a hit point still lands on the beat, with a medium move at normal speed instead of a snap.
+  const pool = performance ? PERFORMANCE_POOL : hit ? (restrained ? POOLS.medium : SNAP_POOL) : POOLS[shotEnergyTier(shot, restrained)];
   for (let step = 0; step < pool.length; step++) {
     const move = pool[(index + step) % pool.length];
     if (move === previousMove || getCameraMovement(move).family === blockedFamily) continue;
-    return hit ? { move, speed: 'snap', onBeat: true } : { move };
+    return hit ? { move, ...(restrained ? {} : { speed: 'snap' }), onBeat: true } : { move };
   }
   // Every candidate collided (a one-family pool); any calm move outside the blocked family.
   return { move: POOLS.calm.find((move) => getCameraMovement(move).family !== blockedFamily) };
@@ -91,28 +107,36 @@ function pick(shot, index, blockedFamily, previousMove) {
  * would make a third consecutive shot from one family or break a performance
  * shot's framing, in which case the deterministic pick replaces it.
  */
-export function planShotCameras(shots, proposed = new Map()) {
+export function planShotCameras(shots, proposed = new Map(), { cameraEnergy = 'match-song' } = {}) {
+  const restrained = cameraEnergy === 'restrained';
   const cameras = [];
   for (const [index, shot] of shots.entries()) {
     if (shot.visualLayer === 'card') { cameras.push(null); continue; }
     const [a, b] = cameras.slice(-MAX_FAMILY_RUN).map(familyOf);
     const blockedFamily = cameras.length >= MAX_FAMILY_RUN && a && a === b ? a : null;
     let camera = parseShotCamera(proposed.get(index));
+    let softened = false;
+    if (restrained && camera && loudCamera(camera)) { camera = null; softened = true; }
     if (camera && familyOf(camera) === blockedFamily) camera = null;
     if (camera && shot.shotMode === 'performance' && !performanceSafe(getCameraMovement(camera.move))) camera = null;
-    cameras.push(camera || pick(shot, index, blockedFamily, cameras.at(-1)?.move));
+    cameras.push(camera || { ...pick(shot, index, blockedFamily, cameras.at(-1)?.move, restrained), ...(softened ? { reason: SOFTENED_NOTE } : {}) });
   }
   return cameras;
 }
 
 /** The camera vocabulary and rules the shot-planning prompt carries. */
-export function shotCameraPromptSection() {
+export function shotCameraPromptSection({ cameraEnergy = 'match-song' } = {}) {
+  const restrained = cameraEnergy === 'restrained';
+  const energyRules = restrained
+    ? `- RESTRAINED video: use only calm or medium moves, never a high-energy or snap move (no ${SNAP_POOL.join(', ')}) and never speed "snap", whatever a section's energy.
+- Hit points — a chorus's first downbeat, the OPENING HOOK, a hook word — land on the beat with a calm or medium move and "onBeat": true.`
+    : `- High-energy shots (energy 0.67 or more) use high-energy moves; calm shots use calm or medium ones.
+- Hit points — a chorus's first downbeat, the OPENING HOOK, a hook word — take a snap move (${SNAP_POOL.join(', ')}) with "onBeat": true.`;
   return `CAMERA VOCABULARY — give every shot a "camera" whose "move" is one of these ids (id (label) [family, energy]: what the camera does):
 ${cameraMovementCatalogForPrompt({ detail: true })}
 Camera rules:
 - At most ${MAX_FAMILY_RUN} consecutive shots may use moves from the same family.
-- High-energy shots (energy 0.67 or more) use high-energy moves; calm shots use calm or medium ones.
-- Hit points — a chorus's first downbeat, the OPENING HOOK, a hook word — take a snap move (${SNAP_POOL.join(', ')}) with "onBeat": true.
+${energyRules}
 - A static camera (${['locked-off', 'locked-time-lapse'].join(', ')}) must give its "reason".
 - Performance shots keep the frontal medium close-up: calm or medium push, lateral, vertical, lens or tracking moves only — no snap, orbit or roll.
 - "speed" is one of ${CAMERA_SPEEDS.join(', ')}; "endFraming" is one of ${CAMERA_FRAMINGS.join(', ')}.
@@ -129,7 +153,7 @@ const STATIC_RUN = 3;
  * (unknown). Flags runs of STATIC_RUN+ still shots and chorus / hook / drop
  * sections whose shots carry no snap move.
  */
-export function cameraVarietyReport(shots) {
+export function cameraVarietyReport(shots, { cameraEnergy = 'match-song' } = {}) {
   const staticRuns = [];
   let run = [];
   const flush = () => { if (run.length >= STATIC_RUN) staticRuns.push(run.map((s) => s.label)); run = []; };
@@ -146,7 +170,7 @@ export function cameraVarietyReport(shots) {
     if (last && last.key === shot.sectionKey && last.endIndex === index - 1) { last.shots.push(shot); last.endIndex = index; }
     else sections.push({ key: shot.sectionKey, label: shot.sectionLabel, startSec: shot.startSec, shots: [shot], endIndex: index });
   }
-  const snaplessChoruses = sections.filter((s) => !s.shots.some((shot) => getCameraMovement(shot.move)?.snap))
+  const snaplessChoruses = cameraEnergy === 'restrained' ? [] : sections.filter((s) => !s.shots.some((shot) => getCameraMovement(shot.move)?.snap))
     .map((s) => ({ label: s.label, startSec: Number.isFinite(s.startSec) ? s.startSec : null }));
   const notes = [
     ...staticRuns.map((labels) => `${labels.length} static shots in a row (${labels[0]} – ${labels.at(-1)}): give one of them a move, or make sure each hold is motivated.`),

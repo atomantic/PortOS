@@ -23,7 +23,7 @@ import {
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { listJobs, listQueueJobs, getJob, cancelJob, cancelQueuedJobs, removeArchivedJob, removeFailedCanceledJobs, runJobNow, bypassGpuQuietHours, listVideoHolds, resumeVideoHold, JOB_KINDS, JOB_STATUSES, MEDIA_QUEUE_SHUTTING_DOWN } from '../services/mediaJobQueue/index.js';
+import { listJobs, listQueueJobs, getJob, cancelJob, cancelQueuedJobs, moveJobToFront, removeArchivedJob, removeFailedCanceledJobs, runJobNow, bypassGpuQuietHours, listVideoHolds, resumeVideoHold, JOB_KINDS, JOB_STATUSES, MEDIA_QUEUE_SHUTTING_DOWN } from '../services/mediaJobQueue/index.js';
 import { refineMediaPrompt } from '../services/mediaPromptRefiner.js';
 import { saveMediaPromptExamination, listMediaPromptExaminations, getMediaPromptExamination } from '../services/mediaPromptHistory.js';
 import { promptFromMedia, promptFromNativeVideo } from '../services/mediaPromptFromMedia.js';
@@ -207,6 +207,15 @@ router.post('/:id/run-now', asyncHandler(async (req, res) => {
     throw new ServerError(result.error || 'Run-now failed', { status, code: result.code });
   }
   res.json(result);
+}));
+
+// Move one queued job to the head of its own lane. It still waits for the
+// running job and for any hold, schedule or quiet-hours gate on that lane.
+router.post('/:id/run-next', asyncHandler(async (req, res) => {
+  const { id } = validateRequest(jobParamsSchema, req.params);
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(resumeHoldBodySchema, req.body ?? {});
+  res.json({ ok: true, ...await moveJobToFront(id) });
 }));
 
 // Bulk-cancel every queued job (running jobs are left alone — they need a

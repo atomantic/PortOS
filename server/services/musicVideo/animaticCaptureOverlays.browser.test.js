@@ -93,7 +93,7 @@ describe.skipIf(!canRun)('saved storyboard pixels in a real browser', () => {
     });
     const styled = await capture();
     expect(await page.locator('[data-film-look="exact"]').count()).toBe(1);
-    expect(await page.locator('figure img').first().getAttribute('src')).toBe('/data/images/end.png');
+    expect(await page.locator('figure img').first().getAttribute('src')).toBe('/data/image-covers/end.webp');
     await page.getByRole('button', { name: 'Film look', exact: true }).click();
     await page.evaluate(() => { window.uploads = []; });
     const clean = await capture();

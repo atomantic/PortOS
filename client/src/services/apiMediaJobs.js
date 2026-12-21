@@ -61,6 +61,9 @@ export const bypassMediaJobGpuQuietHours = (id, options) =>
 
 export const runMediaJobNow = (id, options = {}) => request(`/media-jobs/${encodeURIComponent(id)}/run-now`, { method: 'POST', ...options });
 
+// Move one queued job to the head of its lane. It still waits for the running job and any hold.
+export const runMediaJobNext = (id, options = {}) => request(`/media-jobs/${encodeURIComponent(id)}/run-next`, { method: 'POST', ...options });
+
 // Bulk-cancel every queued (not running) job, optionally scoped to a kind.
 // Returns { canceled: <count> }. Running jobs need per-id cancelMediaJob.
 export const cancelQueuedMediaJobs = ({ kind } = {}, options = {}) =>
