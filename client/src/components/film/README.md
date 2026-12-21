@@ -10,6 +10,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `shell/useFilmWorkSettings.js`, `undo/useFilmBodyEdits.js` | Poster and picture-style saves; labelled script edits with undo. |
 | `FilmScriptEditor.jsx`, `FilmChapters.jsx` | Screenplay and chapter editing and cut export. |
 | `FilmShotsPanel.jsx`, `FilmShotEditor.jsx`, `FilmShotPrompt.jsx`, `FilmStagePanel.jsx` | Shot list, takes, prompts and stage preview. |
+| `compare/FilmCompareTransport.jsx` | Shared Film Compare clock, playback controls and timed clip panes. |
 | `FilmStillsBatch.jsx`, `FilmClipsBatch.jsx`, `FilmBatchQueue.jsx`, `FilmStoryboardPicks.jsx` | Batch shot generation and storyboard take selection. |
 | `FilmSoundtrackPanel.jsx`, `FilmLookStudioPanel.jsx`, `FilmPrevizPanel.jsx` | Soundtrack, finishing and 3D blocking. |
 | `FilmDevelopmentPanel.jsx`, `useFilmDevelopment.js`, `filmDevelopmentAdapter.js` | Development artifact library. |

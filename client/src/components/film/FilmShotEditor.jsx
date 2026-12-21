@@ -14,7 +14,7 @@ import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
 import useTakeRepairPin from '../../hooks/useTakeRepairPin.js';
 import { resolveTakeRepairPin, takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 import ShotContinuityLedger from '../continuity/ShotContinuityLedger.jsx';
-import { FilmCompareTransport, FilmCompareVideo, useFilmCompareClock } from './FilmCompareTransport.jsx';
+import { FilmCompareTransport, FilmCompareVideo, useFilmCompareClock } from './compare/FilmCompareTransport.jsx';
 
 function Picture({ take, thumbnail = false, onDuration = null, playback = null }) {
   const url = useFileObjectUrl(take.file);

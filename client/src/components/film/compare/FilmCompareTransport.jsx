@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatTimecode } from '../../lib/formatters.js';
+import { formatTimecode } from '../../../lib/formatters.js';
 
 const clamp = (time, start, end) => Math.max(start, Math.min(end, time));
 
