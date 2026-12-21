@@ -16,6 +16,7 @@ import { activeMusicVideoSubjects, omittedShotSubjectNames } from './musicVideoC
  * Otherwise the sheet is the director's plan beside the prompts and reaches no model.
  */
 import { sungLyricTextWithin } from './musicVideoLyricAnchors.js';
+import { shotCameraMoveContext } from '../video/shotPromptViews.js';
 
 export const SHOT_CAMERA_KINDS = ['in-world', 'observer'];
 export const SHOT_CAMERA_MAX = 12;
@@ -389,9 +390,10 @@ const SCALE_FRAMING = { close: 'close', medium: 'medium', wide: 'wide' };
  * neither is authored, so the move keeps its stock composition.
  */
 export function shotCameraContext(project, scene, panel = null) {
-  const framing = SCALE_FRAMING[sceneFramingScale(scene, panel)] ?? null;
-  const viewpoint = !!shotCameraRuleText(project, scene) || !!sheetText(scene?.shotSheet?.view);
-  return framing || viewpoint ? { framing, viewpoint } : null;
+  return shotCameraMoveContext({
+    framing: SCALE_FRAMING[sceneFramingScale(scene, panel)] ?? null,
+    viewpoint: !!shotCameraRuleText(project, scene) || !!sheetText(scene?.shotSheet?.view),
+  });
 }
 
 const automaticLayerMedium = (scene) => (

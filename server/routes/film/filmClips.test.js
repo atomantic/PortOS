@@ -6,7 +6,9 @@ import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { PATHS } from '../../lib/fileUtils.js';
-import { composeShotPrompt, scriptShotPrompt } from '../../lib/film/filmShotPrompt.js';
+import { composeShotPrompt, scriptShotPrompt, shotMotionText } from '../../lib/film/filmShotPrompt.js';
+import { filmShotCamera } from '../../lib/film/camera/filmCameraSetups.js';
+import { STYLE_PRESETS } from '../../lib/writersRoomStylePresets.js';
 import { filmScript } from '../../lib/film/filmScript.js';
 
 const state = vi.hoisted(() => ({ submit: vi.fn(), preview: vi.fn(), room: vi.fn(), jobs: [], settings: {}, linked: [] }));
@@ -287,7 +289,7 @@ describe('Film clips batch', () => {
       const queued = await request(app).post(url(workId)).send(snapshot);
       expect(queued.status, JSON.stringify(queued.body)).toBe(202);
       const tagged = state.submit.mock.calls.map(([body]) => body.filmShot);
-      expect(tagged.find(tag => tag.shotId === 'A1').expected).toEqual({ seconds: 4, still: 'lamp.png' });
+      expect(tagged.find(tag => tag.shotId === 'A1').expected).toEqual({ seconds: 4, still: 'lamp.png', promptHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
 
       state.jobs = [
         expectedJob('same', workId, snapshot, 'A1', { seconds: 4, still: 'lamp.png' }),
@@ -300,6 +302,83 @@ describe('Film clips batch', () => {
       expect(res.body).toMatchObject({ retried: 2, skipped: 3, failed: 0 });
       expect(res.body.changed.sort()).toEqual(['A2', 'A5']);
       expect(res.body.jobs.map(job => job.retriedFrom).sort()).toEqual(['legacy', 'same']);
+    });
+  });
+  describe('Motion from still (#25114)', () => {
+    const PIER = ['EXT. PIER - DAY', '[[SHOT A1 4s | Close-up from ankle height]]', '[[TAKE lamp.png | Image Gen still | approved]]', 'A wheel turns.'].join('\n');
+    const CINEMATIC = STYLE_PRESETS.find((preset) => preset.id === 'cinematic').prompt;
+    const SETUP = { id: 'cam-axle', name: 'Axle', viewpoint: 'beside the cart wheel', height: 'ground', shotSize: 'close', lens: 'wide-angle', support: 'handheld', motion: { move: 'slow-dolly-in' } };
+
+    async function pier(shot = {}) {
+      const made = await screenplay({ script: PIER });
+      await request(app).patch(`/api/writers-room/works/${made.workId}`).send({ title: 'Example', imageStyle: { presetId: 'cinematic', prompt: CINEMATIC } });
+      const finishing = { cameras: { setups: [SETUP], defaultId: SETUP.id }, shots: { A1: { screenTravel: 'right', ...shot } } };
+      const put = await request(app).put(`/api/writers-room/works/${made.workId}/versions/${made.snapshot.draftVersionId}/finishing`).send({ baseRevision: null, ...finishing });
+      expect(put.status, JSON.stringify(put.body)).toBe(200);
+      return { ...made, finishing: put.body };
+    }
+
+    // The shot panel's own composition (the editor handoff), from the same saved finishing.
+    function panel(finishing, { clip }) {
+      const scene = filmScript(PIER).scenes[0];
+      const own = finishing.shots.A1;
+      return composeShotPrompt({
+        title: 'Example', shot: scene, text: scriptShotPrompt(scene), worldStyle: CINEMATIC, screenTravel: own?.screenTravel ?? null,
+        mirrored: own?.mirror === true, camera: filmShotCamera(finishing, 'A1'), motion: clip ? shotMotionText(scene, own) : null,
+      });
+    }
+
+    const once = (text, part) => text.split(part).length - 1;
+
+    it('keeps the full visual prompt for a clip until Motion from still is on (legacy path)', async () => {
+      const { workId, snapshot, finishing } = await pier();
+      const preview = (await request(app).post(url(workId, '/preview')).send(snapshot)).body;
+      expect(preview.shots[0].prompt).toBe(panel(finishing, { clip: false }).prompt);
+      expect(preview.shots[0]).toMatchObject({ motion: false, still: 'lamp.png' });
+      expect(preview.shots[0].prompt).toContain('film still');
+    });
+
+    it('sends the motion text with the start still, action and camera once each, while the still keeps its full style', async () => {
+      const { workId, snapshot, finishing } = await pier({ motionMode: true });
+      const preview = (await request(app).post(url(workId, '/preview')).send(snapshot)).body;
+      const [shot] = preview.shots;
+      expect(shot.prompt).toBe(panel(finishing, { clip: true }).prompt);
+      expect(shot).toMatchObject({ motion: true, still: 'lamp.png' });
+      expect(shot.prompt.startsWith('A wheel turns. Hold the final frame for one beat.')).toBe(true);
+      for (const repeated of ['film still', '2.39:1', 'Example', 'EXT. PIER', 'wide-angle lens', 'seen from']) expect(shot.prompt).not.toContain(repeated);
+      expect(once(shot.prompt, 'A wheel turns')).toBe(1);
+      expect(once(shot.prompt, 'Camera movement: ')).toBe(1);
+      expect(once(shot.prompt, 'handheld')).toBe(1);
+      expect(shot.promptAdditions.map((addition) => addition.id)).toEqual(['camera-setup', 'camera-move', 'screen-travel']);
+      // The still is composed from the same saved shot with its full style, composition and viewpoint.
+      const still = panel(finishing, { clip: false }).prompt;
+      for (const kept of ['film still', '2.39:1', 'seen from beside the cart wheel']) expect(still).toContain(kept);
+
+      const queued = await request(app).post(url(workId)).send(snapshot);
+      expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+      expect(state.submit.mock.calls[0][0]).toMatchObject({ mode: 'image', sourceImageFile: 'lamp.png', prompt: shot.prompt });
+    });
+
+    it('sends an authored motion text as written, including an explicit change in lighting', async () => {
+      const motionPrompt = 'The wheel coasts to a stop as the light dims to dusk. Hold for one beat.';
+      const { workId, snapshot } = await pier({ motionMode: true, motionPrompt });
+      const [shot] = (await request(app).post(url(workId, '/preview')).send(snapshot)).body.shots;
+      expect(shot.prompt.startsWith(motionPrompt)).toBe(true);
+      expect(shot.prompt).not.toContain('A wheel turns');
+    });
+
+    it('skips retrying a failed clip whose motion text changed and retries one that still matches', async () => {
+      const { workId, snapshot, finishing } = await pier({ motionMode: true, motionPrompt: 'The wheel stops.' });
+      await request(app).post(url(workId)).send(snapshot);
+      const queuedTag = state.submit.mock.calls[0][0].filmShot;
+      const failed = (id) => ({ ...videoJob(id, 'failed', workId, snapshot, 'A1'), params: { mode: 'local', modelId: LOCAL, prompt: 'x', filmShot: queuedTag } });
+      state.jobs = [failed('same')];
+      expect((await request(app).post(url(workId, '/retry-failed'))).body).toMatchObject({ retried: 1, changed: [] });
+
+      const edit = { shots: { A1: { ...finishing.shots.A1, motionPrompt: 'The wheel spins faster.' } }, cameras: finishing.cameras, baseRevision: finishing.revision };
+      expect((await request(app).put(`/api/writers-room/works/${workId}/versions/${snapshot.draftVersionId}/finishing`).send(edit)).status).toBe(200);
+      state.jobs = [failed('edited')];
+      expect((await request(app).post(url(workId, '/retry-failed'))).body).toMatchObject({ retried: 0, changed: ['A1'] });
     });
   });
 });

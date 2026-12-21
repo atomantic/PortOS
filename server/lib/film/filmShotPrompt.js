@@ -9,10 +9,35 @@ import {
 } from '../scenePrompt.js';
 import { listSheetPointers, LEGACY_SHEET_VARIANT_ID, readSheetPointer } from '../sheetPointers.js';
 import { screenTravelPromptText } from '../video/screenTravel.js';
+import { shotViewText } from '../video/shotPromptViews.js';
 import { cameraPromptAdditions } from './camera/filmCameraSetups.js';
+import { filmDefaultTake } from './filmScript.js';
 
 /** What a shot's prompt starts as until the director edits it. */
 export const scriptShotPrompt = (shot) => [shot.heading, shot.direction, shot.action].filter(Boolean).join('\n');
+
+/**
+ * The editable motion text a clip made from a still starts as (#25114): the shot's action (else its direction)
+ * and a final hold. The still already shows who and where, so nothing from the frame's description is repeated.
+ */
+export function suggestedMotionPrompt(shot) {
+  const action = String(shot?.action || shot?.direction || '').replace(/\s+/g, ' ').trim();
+  if (!action) return '';
+  return `${/[.!?]$/.test(action) ? action : `${action}.`} Hold the final frame for one beat.`;
+}
+
+/** The still a clip of this shot starts from (its default still take), or null. A provisional shot files no take, so it has none. */
+export const shotStartImage = (shot) => (shot?.estimated ? null : filmDefaultTake(shot, { kind: 'still' })?.filename ?? null);
+
+/**
+ * The motion text a clip of this shot sends (#25114), or null when the clip uses the full visual prompt: Motion
+ * from still is off, or there is no start frame. The saved motion text, else the suggestion from the shot's action.
+ * `saved` is the shot's finishing entry; the saved text is kept while the start frame is away.
+ */
+export function shotMotionText(shot, saved, { startImage = shotStartImage(shot) } = {}) {
+  if (saved?.motionMode !== true || !startImage) return null;
+  return shotViewText('clip', { motion: saved.motionPrompt, frame: suggestedMotionPrompt(shot) });
+}
 
 /** The speakers named in a shot's dialogue, without "(V.O.)"-style notes. */
 export function shotSpeakers(shot) {
@@ -23,13 +48,32 @@ export function shotSpeakers(shot) {
 const sheetFile = (character) => readSheetPointer(character, LEGACY_SHEET_VARIANT_ID) || listSheetPointers(character)[0]?.filename || null;
 
 /**
- * `{ prompt, additions, chips, referenceFiles, references }` for one shot. `chips` lists every addition the cast, place,
+ * `{ prompt, additions, chips, referenceFiles, references, motion }` for one shot. `chips` lists every addition the cast, place,
  * style, the shot's effective camera setup (`filmShotCamera`, #25113) and its `screenTravel` (#25030) could make
  * (`{ id, label, text, dropped }`); an id in `dropped` is left out of `prompt` and the references. `prompt` is exactly
  * what is sent and `additions` the labelled parts of it.
+ *
+ * `motion` (a string, from `shotMotionText`) composes a clip made from a still (#25114): the director's motion text
+ * as written, then the camera's support and move and the screen travel. The title, world style, place, cast
+ * descriptions and the camera's composition are left out because the start frame already shows them, and no
+ * reference sheets are carried. `motion: true` comes back so callers can say which prompt was built.
  */
-export function composeShotPrompt({ title, shot, text, worldStyle = '', characters = [], places = [], dropped = [], screenTravel = null, mirrored = false, camera = null }) {
+export function composeShotPrompt({ title, shot, text, worldStyle = '', characters = [], places = [], dropped = [], screenTravel = null, mirrored = false, camera = null, motion = null }) {
   const out = new Set(dropped);
+  const travelText = screenTravelPromptText(screenTravel, { mirrored });
+  const travel = travelText ? [{ id: 'screen-travel', label: 'Screen travel', text: travelText }] : [];
+  if (typeof motion === 'string') {
+    const direction = [...cameraPromptAdditions(camera, { motion: true }), ...travel];
+    const sent = direction.filter((addition) => !out.has(addition.id));
+    return {
+      prompt: [motion.trim(), ...sent.map((addition) => addition.text)].filter(Boolean).join(' '),
+      additions: sent,
+      chips: direction.map((addition) => ({ ...addition, dropped: out.has(addition.id) })),
+      referenceFiles: [],
+      references: [],
+      motion: true,
+    };
+  }
   // Speakers first, then anyone the shot's action, direction or prompt names (silent characters), once each.
   const matchedCharacters = [...matchSceneCharacters(shotSpeakers(shot), buildCharByKey(characters))];
   const seen = new Set(matchedCharacters.map((character) => character.id));
@@ -45,8 +89,7 @@ export function composeShotPrompt({ title, shot, text, worldStyle = '', characte
     out.has('scene-style') ? '' : worldStyle,
     out.has('scene-setting') ? null : matchedPlace,
   );
-  const travelText = screenTravelPromptText(screenTravel, { mirrored });
-  const direction = [...cameraPromptAdditions(camera), ...(travelText ? [{ id: 'screen-travel', label: 'Screen travel', text: travelText }] : [])];
+  const direction = [...cameraPromptAdditions(camera), ...travel];
   const sent = direction.filter((addition) => !out.has(addition.id));
   const prompt = [parts.prompt, ...sent.map((addition) => addition.text)].filter(Boolean).join(' ');
   const additions = [...parts.additions, ...sent];
@@ -63,5 +106,5 @@ export function composeShotPrompt({ title, shot, text, worldStyle = '', characte
     const filename = sheetFile(character);
     if (filename && !references.some((reference) => reference.filename === filename)) references.push({ name: character.name, filename });
   }
-  return { prompt, additions, chips, referenceFiles: references.map((reference) => reference.filename), references };
+  return { prompt, additions, chips, referenceFiles: references.map((reference) => reference.filename), references, motion: false };
 }

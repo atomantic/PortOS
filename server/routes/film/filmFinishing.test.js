@@ -127,6 +127,37 @@ describe('Film finishing (film look + start/mid/end shot effects)', () => {
     expect((await bad({ shots: { b: { camera: { setupId: 'Observer' } } } })).status).toBe(400);
   });
 
+  it('saves a shot\'s motion text and Motion from still apart from its visual prompt, per draft version (#25114)', async () => {
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Cart', kind: 'screenplay' })).body;
+    const first = work.activeDraftVersionId;
+    const read = async () => (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
+    const active = (data) => data.drafts.find((draft) => draft.id === data.activeDraftVersionId);
+    const save = (draftId, payload) => request(app).put(`/api/writers-room/works/${work.id}/versions/${draftId}/finishing`).send(payload);
+
+    const saved = await save(first, { baseRevision: null, shots: { A1: { prompt: 'A cart on the pier.', motionMode: true, motionPrompt: 'The wheel stops.', screenTravel: 'right' } } });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.shots.A1).toEqual({ prompt: 'A cart on the pier.', motionMode: true, motionPrompt: 'The wheel stops.', screenTravel: 'right' });
+    expect(active(await read()).finishing).toEqual(saved.body);
+
+    // Reset motion clears only the motion text; turning the mode off keeps the text for later.
+    const reset = await save(first, { baseRevision: saved.body.revision, shots: { A1: { prompt: 'A cart on the pier.', motionMode: true, motionPrompt: null } } });
+    expect(reset.body.shots.A1).toEqual({ prompt: 'A cart on the pier.', motionMode: true });
+    const off = await save(first, { baseRevision: reset.body.revision, shots: { A1: { prompt: 'A cart on the pier.', motionMode: false, motionPrompt: 'The wheel stops.' } } });
+    expect(off.body.shots.A1).toEqual({ prompt: 'A cart on the pier.', motionPrompt: 'The wheel stops.' });
+
+    // A new version carries it; restoring the first version restores its own.
+    await request(app).post(`/api/writers-room/works/${work.id}/versions`).send({});
+    const second = (await read()).activeDraftVersionId;
+    expect(active(await read()).finishing.shots.A1).toEqual(off.body.shots.A1);
+    await save(second, { baseRevision: off.body.revision, shots: { A1: { motionMode: true, motionPrompt: 'The wheel spins on.' } } });
+    await request(app).patch(`/api/writers-room/works/${work.id}/versions/${first}`);
+    expect(active(await read()).finishing.shots.A1).toEqual(off.body.shots.A1);
+
+    const over = await save(first, { baseRevision: off.body.revision, shots: { A1: { motionPrompt: 'x'.repeat(4001) } } });
+    expect(over.status).toBe(400);
+    expect(JSON.stringify(over.body)).toContain('Shot prompt is 4001 characters; the limit is 4000.');
+  });
+
   it('rejects unknown film look keys, unsupported versions and invalid shot effects', async () => {
     const send = (body) => request(app)
       .put('/api/writers-room/works/wr-work-x/versions/wr-draft-x/finishing')

@@ -87,10 +87,10 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
       const glitches = Array.isArray(from.glitches) ? from.glitches : [];
       const later = glitches.filter((glitch) => glitch.atSec >= firstSec)
         .map((glitch) => ({ ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 }));
-      const { filmLook, clipVolume, prompt, transitionOut, wipeOut, clipStartSec, holdLastFrame, screenTravel, mirror, camera } = from;
+      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, clipStartSec, holdLastFrame, screenTravel, mirror, camera } = from;
       const shots = applyShotPatch(state.shots, fromId, { transitionOut: undefined, wipeOut: undefined, glitches: glitches.filter((glitch) => glitch.atSec < firstSec) });
       return { ...state, shots: applyShotPatch(shots, toId, {
-        filmLook, clipVolume, prompt, transitionOut, wipeOut, holdLastFrame, screenTravel, mirror, camera, glitches: later,
+        filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, holdLastFrame, screenTravel, mirror, camera, glitches: later,
         ...(video ? { clipStartSec: Math.round(((clipStartSec ?? 0) + firstSec) * 1000) / 1000 } : {}),
       }) };
     });

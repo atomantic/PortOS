@@ -70,6 +70,7 @@ export const SHARED_CODE_FILES = Object.freeze({
   'client/src/services/apiCore.js': 'Provides the request layer every client API module builds on.',
   'client/src/services/apiDownload.js': 'Reads binary export attachments for any feature page.',
   'client/src/services/apiNavNames.js': 'Loads sidebar sub-nav names and app navigation metadata across feature areas.',
+  'client/src/services/apiPlanCoverage.js': 'Calls the read-only Plan coverage API shared by the Film and Music Video editors.',
   'client/src/services/apiSystem.js': 'Groups system, usage, update and settings-slice calls consumed by several areas.',
   'client/src/services/appUrls.js': 'Computes candidate launch URLs for apps from page context.',
   'client/src/services/domIndex.js': 'Indexes interactable DOM elements for voice accessibility mode on every page.',

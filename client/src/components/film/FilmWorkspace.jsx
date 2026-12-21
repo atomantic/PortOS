@@ -20,6 +20,9 @@ import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet, splitFilmPrevizShot } from '../../../../server/lib/film/filmPreviz.js';
 import ShotTimeline from '../musicVideo/shot/ShotTimeline';
+import PlanCoveragePanel from '../musicVideo/PlanCoveragePanel.jsx';
+import { filmCoverageInput } from '../../../../server/lib/video/coveragePlanInputs.js';
+import { hashString } from '../../lib/hashString.js';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
 import FilmCameraPanel from './camera/FilmCameraPanel.jsx';
@@ -715,6 +718,8 @@ export default function FilmWorkspace({
             camera: shotCamera,
             onOpen: () => setPromptOpened(true),
             onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
+            savedMotion: finishing.shots[shot.sceneId] ?? null,
+            onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
           }}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}
@@ -787,6 +792,30 @@ export default function FilmWorkspace({
       icon: Music,
       badge: soundtrack.tracks.length || null,
       content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} shots={plan.scenes} shotId={shotId} speakers={speakers} scriptDirty={dirty} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
+    },
+    {
+      id: 'coverage',
+      title: 'Plan coverage',
+      icon: Camera,
+      content: ready ? (
+        <PlanCoveragePanel
+          ranges={[
+            ...(shot ? [{ label: 'Selected shot', startSec: shot.startSec, endSec: shot.endSec }] : []),
+            { label: 'Whole film', startSec: 0, endSec: plan.duration },
+          ]}
+          position={playback.position.t}
+          onJump={playback.preview}
+          disabled={disabled}
+          buildInput={({ window, marks, preferences, locks }) => filmCoverageInput(plan, window, {
+            // The plan is bound to this exact script text: any edit since makes it stale.
+            revision: `film:${activeDraftId || 'draft'}:${body.length}:${hashString(body)}`,
+            dialogue: { current: voiceStatus === 'current', lines: dialogue?.lines, offsetSec: dialogue?.offsetSec },
+            marks, preferences, locks,
+          })}
+        />
+      ) : (
+        <p className="text-xs text-port-text-muted">Write timed shots in Script to plan coverage.</p>
+      ),
     },
     {
       id: 'guide',
