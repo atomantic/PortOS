@@ -73,6 +73,8 @@ router.get('/ingredients', asyncHandler(async (req, res) => {
     scrapId: params.scrapId,
     limit: params.limit ?? 50,
     offset: params.offset ?? 0,
+    // Compact card payloads by default; `?ids=` batch hydration and `?view=full` keep the full payload.
+    summary: !params.ids?.length && params.view !== 'full',
   });
   if (params.ids?.length) {
     result.items = result.items.map((item) => {

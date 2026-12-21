@@ -216,6 +216,25 @@ describe.skipIf(!runDb)('catalogDB (Postgres CRUD round-trip)', () => {
     expect(full.embedding).toHaveLength(768);
   });
 
+  it('summary list projects locked, cover refs and bounded snippets for built-in and user types (#24921)', async () => {
+    if (!requireDb('summary list')) return;
+    setUserCatalogTypes([{ id: 'gadget24921', label: 'Gadget', primaryContentKey: 'blurb', fields: [{ key: 'blurb', kind: 'longtext', label: 'Blurb' }] }]);
+    try {
+      const prop = await catalogDB.createIngredient({ type: 'scene', name: 'Summary prop 24921', payload: { description: 'A short prop', locked: true, imageRefs: ['r1', 'r2'], lore: 'x'.repeat(4000), history: { a: 1 } } });
+      const gadget = await catalogDB.createIngredient({ type: 'gadget24921', name: 'Summary gadget 24921', payload: { blurb: 'b'.repeat(900), secret: 'nope' } });
+      createdIngredientIds.add(prop.id);
+      createdIngredientIds.add(gadget.id);
+      const { items } = await catalogDB.listIngredients({ ids: [prop.id, gadget.id], limit: 10, summary: true });
+      const byId = new Map(items.map((i) => [i.id, i]));
+      expect(byId.get(prop.id).payload).toEqual({ description: 'A short prop', locked: true, imageRefs: ['r1'] });
+      expect(byId.get(gadget.id).payload).toEqual({ blurb: 'b'.repeat(300) });
+      const full = await catalogDB.listIngredients({ ids: [prop.id], limit: 10 });
+      expect(full.items[0].payload.lore).toHaveLength(4000);
+    } finally {
+      setUserCatalogTypes([]);
+    }
+  });
+
   it('lists by ids (batch fetch), excludes soft-deleted, and ignores type/tag (#1761)', async () => {
     if (!requireDb('list by ids')) return;
     const a = await catalogDB.createIngredient({ type: 'character', name: 'Batch Alpha', tags: ['hero'] });
