@@ -38,7 +38,12 @@ describe('MusicVideo editor page', () => {
   it('opens a tapped clip in the editor, keeps the timeline, and closes back to the editor', async () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT]);
     renderAt('/music-video/mv-1/editor');
-    await screen.findByRole('heading', { level: 2, name: PROJECT.name });
+    const heading = await screen.findByRole('heading', { level: 2, name: PROJECT.name });
+    const header = within(heading.closest('header'));
+    expect(header.getByRole('combobox', { name: 'Project' })).toHaveValue(PROJECT.id);
+    expect(header.getByRole('link', { name: 'Export project bundle (preview)' })).toHaveAttribute('download');
+    expect(header.getByRole('button', { name: 'Project settings' })).toBeInTheDocument();
+    expect(await header.findByRole('button', { name: 'Editor layout' })).toBeInTheDocument();
     const timeline = await screen.findByRole('region', { name: 'Timeline' });
     const clips = within(within(timeline).getByRole('group', { name: 'Shots' })).getAllByRole('button');
     expect(clips.map((clip) => clip.getAttribute('data-scene-id'))).toEqual(['s1', 's2']);

@@ -13,8 +13,10 @@ const root = fileURLToPath(new URL('../../..', import.meta.url));
 const route = '/music-video/example/publish';
 const entry = '/music-video-focus-fixture.jsx';
 const layout = 'src/components/musicVideo/MusicVideoLayout.jsx';
+const editor = 'src/components/musicVideo/stages/EditorStage.jsx';
+const preview = 'src/components/musicVideo/PreviewDock.jsx';
 
-describe.skipIf(!chrome)('Music Video keyboard focus', () => {
+describe.skipIf(!chrome)('Music Video layout', () => {
   let fixture;
   beforeAll(async () => {
     fixture = await startBrowserFixture({
@@ -22,7 +24,7 @@ describe.skipIf(!chrome)('Music Video keyboard focus', () => {
       launchOptions: { executablePath: chrome },
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: [layout], include: ['react', 'react-dom/client', 'react/jsx-runtime'] },
+        optimizeDeps: { entries: [layout, editor, preview], include: ['react', 'react-dom/client', 'react/jsx-runtime'] },
         plugins: [react(), {
           name: 'music-video-focus-fixture',
           resolveId: id => id === entry ? '\0' + entry : undefined,
@@ -33,11 +35,32 @@ describe.skipIf(!chrome)('Music Video keyboard focus', () => {
               import { createRoot } from 'react-dom/client';
               import MusicVideoLayout, { MUSIC_VIDEO_PAGE_ID, MUSIC_VIDEO_SCROLL_ID } from '/${layout}';
               import { MUSIC_VIDEO_STAGES } from '/src/lib/musicVideoStages.js';
+              import EditorStage from '/${editor}';
+              import PreviewDock from '/${preview}';
+              import { MemoryRouter } from '/src/lib/router/index.js';
               import '/src/index.css';
 
               const stages = MUSIC_VIDEO_STAGES.map(stage => ({ ...stage, state: 'pending' }));
               const notes = Object.fromEntries(stages.map(({ id }) => [id, 'Example step note']));
               const h = React.createElement;
+              function Editor() {
+                const project = { id: 'p', trackId: 't', name: 'Example film', audioAnalysis: { durationSec: 10 },
+                  scenes: [{ sceneId: 's', startSec: 0, endSec: 10, order: 0, prompt: 'Opening' }] };
+                const previewDock = h(PreviewDock, {
+                  project, compact: true, controlsBeside: true, onEditShot() {},
+                  sources: [{ id: 'animatic', kind: 'animatic', label: 'Storyboard animatic' }, { id: 'other', kind: 'composite', label: 'Composite' }],
+                });
+                const [editorMenuEl, editorMenuRef] = useState(null);
+                const board = { project, previewDock, editorMenuEl, songClock: () => null, seekInSong() {}, replaceProject() {} };
+                return h(MemoryRouter, null,
+                  h('main', { className: 'h-dvh overflow-auto p-6' },
+                    h(MusicVideoLayout, {
+                      project, stage: 'editor', progress: { stages }, spend: {}, notes, editorMenuRef,
+                      editorControls: h('select', { className: 'w-56 h-8 min-w-0' }, h('option', null, project.name)),
+                      nextAction: { label: 'Build the publishing kit', kind: 'run' }, trackLabel: '—',
+                      onStageChange() {}, onOpenSettings() {}, onRename() {}, autopilot: { label: 'Autopilot' },
+                    }, h(EditorStage, { board }))));
+              }
               function Fixture() {
                 const [open, setOpen] = useState(true);
                 return h('main', { className: 'h-dvh overflow-hidden' },
@@ -53,7 +76,7 @@ describe.skipIf(!chrome)('Music Video keyboard focus', () => {
                         h('button', { type: 'button', className: 'block h-11', onClick: () => setOpen(false) }, 'Back to projects'))
                         : h('h2', null, 'Projects'))));
               }
-              createRoot(document.getElementById('root')).render(h(Fixture));
+              createRoot(document.getElementById('root')).render(h(location.search === '?editor' ? Editor : Fixture));
             `;
           },
           configureServer(vite) {
@@ -68,6 +91,54 @@ describe.skipIf(!chrome)('Music Video keyboard focus', () => {
     });
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
+
+  it('keeps the preview and play bar stable when Audio editing or a drag shortens the pane', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1300, height: 750 } });
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: [] }));
+      await page.goto(new URL(route + '?editor', fixture.origin).href);
+      const picture = page.locator('[data-preview-picture]');
+      await picture.waitFor();
+      const checkPreview = async () => {
+        const frames = await picture.evaluate(async image => {
+          const scrub = image.parentElement.querySelector('[data-preview-scrub]');
+          const pane = image.closest('.mv-editor-preview');
+          const sizes = [];
+          for (let i = 0; i < 18; i++) {
+            await new Promise(requestAnimationFrame);
+            if (i >= 6) {
+              const bottom = Math.max(image.getBoundingClientRect().bottom, scrub.getBoundingClientRect().bottom);
+              sizes.push([image.clientWidth, image.clientHeight, scrub.clientWidth, bottom <= pane.getBoundingClientRect().bottom]);
+            }
+          }
+          return sizes;
+        });
+        expect(frames).toEqual(frames.map(() => frames[0]));
+        expect(frames[0][0]).toBeGreaterThan(200);
+        expect(frames[0][2]).toBeGreaterThan(200);
+        expect(frames[0][3]).toBe(true);
+      };
+      const header = page.locator('header').first();
+      await header.getByRole('button', { name: 'Editor layout' }).click();
+      expect((await header.boundingBox()).height).toBeLessThan(56);
+      await page.getByText('Audio editing', { exact: true }).click();
+      await checkPreview();
+      const bar = page.getByRole('separator', { name: 'Resize stacked panes' });
+      const { x, y, width } = await bar.boundingBox();
+      await page.mouse.move(x + width / 2, y + 2);
+      await page.mouse.down();
+      await page.mouse.move(x + width / 2, y - 45, { steps: 5 });
+      await page.mouse.up();
+      expect((await bar.boundingBox()).y).toBeLessThan(y - 30);
+      await checkPreview();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole('tab', { name: 'Film Look' }).waitFor();
+      expect(await picture.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
+      expect(await header.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    } finally {
+      await page.close();
+    }
+  });
 
   it.each([900, 1200])('keeps every step reachable by Tab at 1440×%i', async height => {
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height } });
