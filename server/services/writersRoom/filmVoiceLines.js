@@ -121,7 +121,7 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
     cursor += rendered[index].durationSec;
     overBy.set(shot.sceneId, Math.max(overBy.get(shot.sceneId) ?? 0, cursor - shot.endSec));
   }
-  const overruns = [...overBy].filter(([, over]) => over > 0.05).map(([sceneId, over]) => ({ sceneId, overSec: Math.round(over * 10) / 10 }));
+  const overruns = [...overBy].filter(([, over]) => over > 0.05).map(([sceneId, over]) => ({ sceneId, overSec: Math.ceil(over * 10) / 10 }));
 
   const samples = Math.round(plan.duration * SAMPLE_RATE);
   const audible = placed.filter(line => line.offsetSec < plan.duration);
