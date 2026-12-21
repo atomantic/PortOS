@@ -6,7 +6,7 @@ import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { assertBundleSpace } from '../../lib/projectBundles/bundleSpace.js';
 import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
-import { assertInsideWithoutSymlinks, blenderRefusal } from './workspace.js';
+import { assertInsideWithoutSymlinks } from './workspace.js';
 
 const PUBLISH_CONCURRENCY = 16;
 
@@ -54,12 +54,6 @@ async function regularDirectory(path, conflict) {
   if (!info.isDirectory() || info.isSymbolicLink()) throw conflict('Film workspace path conflicts with an existing file');
 }
 
-/** Leaf check: the file itself must not be a symlink (ancestors are verified per parent directory). */
-async function assertNotSymlink(target) {
-  const info = await lstat(target).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
-  if (info?.isSymbolicLink()) throw blenderRefusal('Symbolic links are not followed inside the Blender workspace', 'MUSIC_VIDEO_BLENDER_PATH');
-}
-
 export async function publishWorkspace(root, workspace, sources, { conflict }) {
   if (!workspace.exists) return;
   const base = dirname(root);
@@ -81,13 +75,10 @@ export async function publishWorkspace(root, workspace, sources, { conflict }) {
     await assertInsideWithoutSymlinks(root, target);
     await regularDirectory(target, conflict);
   }
-  // Directories were verified above, so one ancestor walk per distinct parent covers every
-  // file inside it; each file's own leaf is still checked with lstat in the per-file step.
-  const parents = [...new Set(workspace.files.map(file => dirname(join(root, ...file.path.split('/')))))].filter(parent => parent !== root);
-  await mapWithConcurrency(parents, PUBLISH_CONCURRENCY, parent => assertInsideWithoutSymlinks(root, parent));
   const checked = await mapWithConcurrency(workspace.files, PUBLISH_CONCURRENCY, async file => {
     const target = join(root, ...file.path.split('/'));
-    await assertNotSymlink(target);
+    // Full ancestor walk per file: a parent swapped for a symlink must not make an outside file look present.
+    await assertInsideWithoutSymlinks(root, target);
     return await copyCheckedFile(target, file.sha256, file.size, undefined, { error: conflict }) ? null : { ...file, target };
   });
   const missing = checked.filter(Boolean);
