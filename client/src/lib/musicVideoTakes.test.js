@@ -15,7 +15,7 @@ describe('take thumbnail URLs', () => {
     expect(takeImageUrl(take)).toBeNull();
   });
 
-  it('keeps the original for a non-PNG image take', () => {
-    expect(takeThumbUrl({ kind: 'image', assetId: 'example.jpg' })).toBe('/data/images/example.jpg');
+  it('uses the WebP derivative for a JPEG image take', () => {
+    expect(takeThumbUrl({ kind: 'image', assetId: 'example.jpg' })).toBe('/data/image-thumbnails/example.webp');
   });
 });
