@@ -82,8 +82,8 @@ export function planTimelineFinish(segments, { fps, width, height }) {
     }
     dissolves.push({
       cutFrame: endFrame,
-      ...(blend.beforeFrames ? { before: { path: incoming.videoPath, startFrame: Math.round(incoming.inSec * fps) - blend.beforeFrames, frames: blend.beforeFrames } } : {}),
-      ...(blend.afterFrames ? { after: { path: outgoing.videoPath, startFrame: Math.round(outgoing.outSec * fps), frames: blend.afterFrames } } : {}),
+      ...(blend.beforeFrames ? { before: { path: incoming.videoPath, ...(incoming.mirror ? { mirror: true } : {}), startFrame: Math.round(incoming.inSec * fps) - blend.beforeFrames, frames: blend.beforeFrames } } : {}),
+      ...(blend.afterFrames ? { after: { path: outgoing.videoPath, ...(outgoing.mirror ? { mirror: true } : {}), startFrame: Math.round(outgoing.outSec * fps), frames: blend.afterFrames } } : {}),
     });
   }
   return { filters, dissolves, notes };

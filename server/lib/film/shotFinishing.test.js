@@ -59,3 +59,12 @@ describe('pruning finishing for removed shots (#24981)', () => {
     expect(pruneShotFinishing(undefined, ['a'])).toBeUndefined();
   });
 });
+
+describe('Mirror', () => {
+  it('is kept only when true', async () => {
+    const { cleanShotFinishing } = await import('./shotFinishing.js');
+    expect(cleanShotFinishing({ mirror: true })).toEqual({ mirror: true });
+    expect(cleanShotFinishing({ mirror: false })).toBeNull();
+    expect(cleanShotFinishing({ mirror: 'yes' })).toBeNull();
+  });
+});

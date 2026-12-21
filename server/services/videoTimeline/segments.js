@@ -57,7 +57,7 @@ export const TIMELINE_SCHEMA_VERSION = 2;
 // Wipes are not carried: they stay preview-only (Film shots keep them).
 const segmentFinish = (raw) => {
   const filmLook = normalizeFilmLook(raw?.filmLook);
-  return { ...(filmLook ? { filmLook } : {}), ...segmentEffects(raw) };
+  return { ...(filmLook ? { filmLook } : {}), ...(raw?.mirror === true ? { mirror: true } : {}), ...segmentEffects(raw) };
 };
 
 /** A segment's cut effect, cut glitches and in-shot glitches alone, valid ones only (the render's input). */

@@ -12,15 +12,15 @@ import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
-function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, screenTravel = null, onSavePrompt, onOpen, onGenerate, generateBlocked }) {
+function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, screenTravel = null, mirrored = false, onSavePrompt, onOpen, onGenerate, generateBlocked }) {
   const scriptPrompt = scriptShotPrompt(shot);
   // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
   const [typed, setTyped] = useState(null);
   const text = typed ?? savedPrompt ?? scriptPrompt;
   const [dropped, setDropped] = useState([]);
   const { prompt, chips, referenceFiles } = useMemo(
-    () => composeShotPrompt({ title, shot, text, worldStyle, characters: cast.characters, places: cast.places, dropped, screenTravel }),
-    [title, shot, text, worldStyle, cast.characters, cast.places, dropped, screenTravel],
+    () => composeShotPrompt({ title, shot, text, worldStyle, characters: cast.characters, places: cast.places, dropped, screenTravel, mirrored }),
+    [title, shot, text, worldStyle, cast.characters, cast.places, dropped, screenTravel, mirrored],
   );
   const over = text.length > FILM_SHOT_PROMPT_MAX;
   const saveText = () => {
@@ -112,6 +112,7 @@ function ClipFinishing({ shotId, saved, clipSec, shotSec, onPatch, onPreview, on
   const volume = saved?.clipVolume ?? 0;
   const start = saved?.clipStartSec ?? 0;
   const hold = saved?.holdLastFrame === true;
+  const mirror = saved?.mirror === true;
   const shortBy = clipSec != null ? roundSec(start + shotSec - clipSec) : 0;
   const [startText, setStartText] = useState(String(start));
   useEffect(() => { setStartText(String(start)); }, [shotId, start]);
@@ -150,6 +151,13 @@ function ClipFinishing({ shotId, saved, clipSec, shotSec, onPatch, onPreview, on
         />
         Hold last frame
       </label>
+      <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-clip-mirror">
+        <input
+          id="film-clip-mirror" type="checkbox" checked={mirror}
+          onChange={(event) => onPatch(shotId, { mirror: event.target.checked })}
+        />
+        Mirror
+      </label>
       {shortBy > 0.05 && (
         <p role="status" className={`basis-full text-[11px] ${hold ? 'text-port-text-muted' : 'text-port-warning'}`}>
           {hold
@@ -165,11 +173,12 @@ function ClipFinishing({ shotId, saved, clipSec, shotSec, onPatch, onPreview, on
 export const filmTakeTravelEntries = (choices) => (choices || []).filter((item) => item?.video && item.filename && !item.file)
   .map((item) => ({ key: item.filename, id: item.filename.replace(/\.[^.]+$/, '') }));
 
-// #25030: the in-draft take's screen-travel badge. Film has no Mirror, and a clip only starts later (Start clip at),
-// so the one fix offered is starting the clip where it turns the right way.
-function TakeTravel({ advice, onStartAt }) {
-  const startSec = advice?.trim?.startSec;
-  return <ClipTravelBadge advice={advice} onTrim={onStartAt && startSec != null ? () => onStartAt(startSec) : null} />;
+// #25030/#25097: the in-draft take's screen-travel badge. Mirror flips the shot's picture; a clip that turns part-way
+// starts later (Start clip at) when its right-way part is the end, and is cut short (a trimmed copy) when it is the start.
+function TakeTravel({ advice, onMirror, onStartAt, onTrim }) {
+  const { startSec = null, endSec = null } = advice?.trim ?? {};
+  const trim = startSec != null ? onStartAt && (() => onStartAt(startSec)) : endSec != null ? onTrim && (() => onTrim({ endSec })) : null;
+  return <ClipTravelBadge advice={advice} onMirror={onMirror} onTrim={trim} />;
 }
 
 // Director notes live in the script as `[[NOTE ...]]` lines and are never sent to the generators.
@@ -205,7 +214,7 @@ function ShotNotes({ shot, onAddNote, onDoneNote }) {
   );
 }
 
-export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake, moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null }) {
+export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake, moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null }) {
   return (
     <div className="space-y-2.5">
       <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
@@ -259,7 +268,9 @@ export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, 
         {take?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />}
         {take?.filename && (
           <TakeTravel advice={travel?.get(take.filename)}
-            onStartAt={onPatchFinishing ? (startSec) => onPatchFinishing(shot.sceneId, { clipStartSec: startSec }) : null} />
+            onMirror={onPatchFinishing ? () => onPatchFinishing(shot.sceneId, { mirror: savedFinishing?.mirror !== true }) : null}
+            onStartAt={onPatchFinishing ? (startSec) => onPatchFinishing(shot.sceneId, { clipStartSec: startSec }) : null}
+            onTrim={onTrimTake && !take.file ? (range) => onTrimTake(take, range) : null} />
         )}
         {take && !take.file && take.filename && onUseDefault && take.review !== 'rejected' && take.src !== filmDefaultTake(shot)?.src && (
           <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>

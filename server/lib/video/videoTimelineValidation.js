@@ -59,6 +59,8 @@ const segmentEffectFields = {
   transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),
   transitionOut: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),
   glitches: z.array(shotGlitchSchema).max(MUSIC_VIDEO_SHOT_GLITCH_LIMIT).optional(),
+  // The shot's picture is flipped left to right (Film's Mirror).
+  mirror: z.boolean().optional(),
 };
 
 const clipSchema = z.object(clipTrimFields).refine(...outAfterIn);

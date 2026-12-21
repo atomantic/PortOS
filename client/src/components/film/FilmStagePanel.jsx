@@ -41,7 +41,7 @@ export function FilmGuidePanel() {
 export function FilmStagePanel({
   shot, take, src, scenes, duration, posters, position, read, onOpenEditor,
   activeLook, lookEnabled, onToggleLook,
-  videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, onClipLength = null,
+  videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, mirrored = false, onClipLength = null,
 }) {
   const figureRef = useRef(null);
   const [videoReady, setVideoReady] = useState(false);
@@ -120,6 +120,7 @@ export function FilmStagePanel({
                     playsInline
                     muted={!(clipVolume > 0)}
                     className="h-full w-full object-contain"
+                    style={mirrored ? { transform: 'scaleX(-1)' } : undefined}
                     aria-label={take.name}
                     onLoadedMetadata={(e) => { e.currentTarget.volume = clipVolume; onClipLength?.(src, e.currentTarget.duration); sync(e.currentTarget, shot.startSec - clipStartSec); }}
                     onLoadedData={() => setVideoReady(true)}
@@ -134,6 +135,7 @@ export function FilmStagePanel({
                     src={src}
                     data-shown="true"
                     className="h-full w-full object-contain"
+                    style={mirrored ? { transform: 'scaleX(-1)' } : undefined}
                     alt={take.name}
                     onError={() => setError('This frame could not be opened.')}
                   />
