@@ -20,6 +20,9 @@ export function cleanShotFinishing(entry) {
   if (entry.cutEffect) cleaned.cutEffect = entry.cutEffect;
   if (SCREEN_TRAVEL_DIRECTIONS.includes(entry.screenTravel)) cleaned.screenTravel = entry.screenTravel;
   if (typeof entry.prompt === 'string' && entry.prompt.trim()) cleaned.prompt = entry.prompt;
+  // The motion text is kept while Motion from still is off, so turning it back on restores it (#25114).
+  if (entry.motionMode === true) cleaned.motionMode = true;
+  if (typeof entry.motionPrompt === 'string' && entry.motionPrompt.trim()) cleaned.motionPrompt = entry.motionPrompt;
   // Absent means 0 (or off) for these, so a zero or false is dropped rather than stored.
   if (Number.isFinite(entry.clipVolume) && entry.clipVolume > 0) cleaned.clipVolume = Math.min(1, entry.clipVolume);
   if (Number.isFinite(entry.clipStartSec) && entry.clipStartSec > 0) cleaned.clipStartSec = entry.clipStartSec;

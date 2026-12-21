@@ -715,6 +715,8 @@ export default function FilmWorkspace({
             camera: shotCamera,
             onOpen: () => setPromptOpened(true),
             onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
+            savedMotion: finishing.shots[shot.sceneId] ?? null,
+            onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
           }}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}

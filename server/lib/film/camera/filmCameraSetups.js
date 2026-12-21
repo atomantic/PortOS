@@ -13,7 +13,8 @@
  * Generation direction only: the previz rig, the finishing grade and the output frame are untouched.
  */
 
-import { CAMERA_FRAMINGS, CAMERA_MOVEMENTS, CAMERA_SPEEDS, getCameraMovement, shotCameraLabel, shotCameraPrompt } from '../../cameraMovements.js';
+import { CAMERA_FRAMINGS, CAMERA_MOVEMENTS, CAMERA_SPEEDS, getCameraMovement, shotCameraLabel } from '../../cameraMovements.js';
+import { cameraMoveAddition, shotCameraMoveContext } from '../../video/shotPromptViews.js';
 import { SHOT_ANGLES, SHOT_LENSES, SHOT_TYPES } from '../../shotGrammar.js';
 
 export const FILM_CAMERA_SETUP_LIMIT = 24;
@@ -221,18 +222,22 @@ const optionText = (key, value) => FIELD_BY_KEY.get(key)?.options?.find((option)
 
 /**
  * The labelled prompt parts an effective camera adds (`{ id, label, text }`): the opening composition and,
- * when it has one, its move with the end frame. Empty for a shot with no camera fields.
+ * when it has one, its move with the end frame. The move is worded by the shared camera-move cue
+ * (`shotPromptViews.js`), yielding its stock placement to the setup's shot size and viewpoint as Music Video does.
+ * `motion` is a clip made from a still (#25114): the still already shows the composition, so only how the camera
+ * is carried (its support) and its move are sent. Empty for a shot with no camera fields.
  */
-export function cameraPromptAdditions(camera) {
+export function cameraPromptAdditions(camera, { motion = false } = {}) {
   const fields = camera?.fields ?? {};
+  const composition = motion ? ['support'] : ['shotSize', 'distance', 'height', 'angle', 'lens', 'support'];
   const phrases = [
-    fields.viewpoint ? `seen from ${fields.viewpoint}` : '',
-    ...['shotSize', 'distance', 'height', 'angle', 'lens', 'support'].map((key) => optionText(key, fields[key])),
+    fields.viewpoint && !motion ? `seen from ${fields.viewpoint}` : '',
+    ...composition.map((key) => optionText(key, fields[key])),
   ].filter(Boolean);
-  const move = fields.motion ? shotCameraPrompt(fields.motion) : '';
+  const move = fields.motion ? cameraMoveAddition(fields.motion, shotCameraMoveContext({ framing: fields.shotSize, viewpoint: Boolean(fields.viewpoint) })) : null;
   return [
     phrases.length ? { id: 'camera-setup', label: 'Camera setup', text: `Camera: ${phrases.join('; ')}.` } : null,
-    move ? { id: 'camera-move', label: 'Camera move', text: move } : null,
+    move,
   ].filter(Boolean);
 }
 

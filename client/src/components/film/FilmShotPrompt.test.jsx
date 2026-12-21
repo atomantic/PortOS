@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { effectiveShotCamera, FILM_CAMERA_STARTERS } from '../../../../server/lib/film/camera/filmCameraSetups.js';
+import { composeShotPrompt, scriptShotPrompt, shotMotionText } from '../../lib/filmShotPrompt.js';
 
 const shot = { sceneId: 'door', startSec: 0, endSec: 4, estimated: false, direction: 'A door.', heading: 'door', action: 'It opens.', takes: [], dialogue: [], narration: [], notes: [{ text: 'redo the hands', start: 3, end: 22 }] };
 
@@ -144,5 +145,72 @@ describe('Poster on a still take (#25004)', () => {
   it('does not offer a poster on a clip', () => {
     panel({ onSetPoster: vi.fn(), take: { ...still, filename: 'clip.mp4', video: true } });
     expect(screen.queryByRole('button', { name: 'Use as poster' })).toBeNull();
+  });
+});
+
+describe('Motion from still (#25114)', () => {
+  const STYLE = 'cinematic film still, 2.39:1 widescreen composition';
+  const still = { name: 'Lamp', filename: 'lamp.png', src: '/data/images/lamp.png', video: false, review: 'approved' };
+  const pier = { ...shot, sceneId: 'A1', heading: 'EXT. PIER - DAY', direction: 'Close-up from ankle height', action: 'A wheel turns.', notes: [], takes: [still] };
+  const camera = effectiveShotCamera({ setups: [FILM_CAMERA_STARTERS[2]], defaultId: 'cam-detail' }, undefined);
+  const motionPanel = ({ target = pier, savedMotion = null, ...context } = {}) => {
+    const calls = { onGenerate: vi.fn(), onSaveMotion: vi.fn(), onSavePrompt: vi.fn() };
+    render(<FilmTakesPromptPanel workId="w" shot={target} take={null} choices={[]} shortfalls={new Map()}
+      changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={calls.onGenerate} generateBlocked={false}
+      promptContext={{ title: 'Example', worldStyle: STYLE, cast: { characters: [], places: [] }, savedPrompt: null, savedMotion, camera, screenTravel: 'right',
+        onSavePrompt: calls.onSavePrompt, onSaveMotion: calls.onSaveMotion, onOpen: vi.fn(), ...context }} />);
+    fireEvent.click(screen.getByText('Prepare a frame or clip'));
+    return calls;
+  };
+  const clipView = () => fireEvent.click(screen.getByRole('button', { name: 'Clip' }));
+  const count = (text, part) => text.split(part).length - 1;
+
+  it('offers Motion from still on a shot with a start still and saves the choice', () => {
+    const { onSaveMotion } = motionPanel();
+    clipView();
+    expect(screen.getByLabelText('Sent to Video Gen').value).toContain('film still');
+    fireEvent.click(screen.getByLabelText('Motion from still'));
+    expect(onSaveMotion).toHaveBeenCalledWith({ motionMode: true });
+  });
+
+  it('sends the motion text with the camera and screen travel once each, while the frame keeps its full style', () => {
+    const { onGenerate } = motionPanel({ savedMotion: { motionMode: true } });
+    expect(screen.getByLabelText('Sent to the generator').value).toContain('film still');
+    fireEvent.click(screen.getByRole('button', { name: 'Open Image Gen' }));
+    expect(onGenerate.mock.calls[0][1]).toContain('2.39:1');
+    clipView();
+    expect(screen.getByLabelText(/Motion from the still/).value).toBe('A wheel turns. Hold the final frame for one beat.');
+    const sent = screen.getByLabelText('Sent to Video Gen').value;
+    for (const repeated of ['film still', '2.39:1', 'Example', 'EXT. PIER', 'seen from']) expect(sent).not.toContain(repeated);
+    for (const once of ['A wheel turns', 'Camera movement: ', 'Direction of travel: ']) expect(count(sent, once)).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Video Gen' }));
+    expect(onGenerate).toHaveBeenLastCalledWith('video', sent, pier, []);
+    // The same composition the batch sends from the saved shot.
+    expect(sent).toBe(composeShotPrompt({ title: 'Example', shot: pier, text: scriptShotPrompt(pier), worldStyle: STYLE, camera, screenTravel: 'right', motion: shotMotionText(pier, { motionMode: true }) }).prompt);
+  });
+
+  it('saves and resets the motion text apart from the visual prompt, keeping an authored lighting change', () => {
+    const { onSaveMotion, onSavePrompt } = motionPanel({ savedMotion: { motionMode: true, motionPrompt: 'The wheel stops.' } });
+    clipView();
+    const box = screen.getByLabelText(/Motion from the still/);
+    fireEvent.change(box, { target: { value: 'The wheel stops as the light dims to dusk.' } });
+    expect(screen.getByLabelText('Sent to Video Gen').value.startsWith('The wheel stops as the light dims to dusk.')).toBe(true);
+    fireEvent.blur(box);
+    expect(onSaveMotion).toHaveBeenLastCalledWith({ motionPrompt: 'The wheel stops as the light dims to dusk.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset motion' }));
+    expect(onSaveMotion).toHaveBeenLastCalledWith({ motionPrompt: null });
+    expect(onSavePrompt).not.toHaveBeenCalled();
+  });
+
+  it('returns visibly to the full visual prompt when the start still goes away, keeping the motion text', () => {
+    const { onGenerate } = motionPanel({ target: { ...pier, takes: [] }, savedMotion: { motionMode: true, motionPrompt: 'The wheel stops.' } });
+    clipView();
+    expect(screen.getByRole('status')).toHaveTextContent('Your motion text is kept');
+    expect(screen.queryByLabelText('Motion from still')).toBeNull();
+    const sent = screen.getByLabelText('Sent to Video Gen').value;
+    expect(sent).toContain('film still');
+    expect(sent).not.toContain('The wheel stops.');
+    fireEvent.click(screen.getByRole('button', { name: 'Open Video Gen' }));
+    expect(onGenerate.mock.calls[0][1]).toBe(sent);
   });
 });
