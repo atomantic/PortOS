@@ -750,6 +750,18 @@ describe('stageChecklist', () => {
     ]);
   });
 
+  it('names each checklist shot button as its card is, with cold-open shots numbered apart', () => {
+    const cold = scene({ sceneId: 'c1', preMusic: { durationSec: 3 } });
+    const first = scene({ sceneId: 's1', startSec: 0, endSec: 2, label: 'Shot 1' });
+    const chorus = scene({ sceneId: 's2', startSec: 2, endSec: 4, label: 'Chorus' });
+    const readiness = { ...NOT_APPROVED, storyboard: { ...NOT_APPROVED.storyboard, lyricAnchors: [
+      { sceneId: 'c1', sung: ['la'], anchored: ['x'] },
+      { sceneId: 's2', sung: ['la'], anchored: ['y'] },
+    ] } };
+    const item = stageChecklist('board', castProject({ scenes: [cold, first, chorus] }), readiness).find((i) => i.id === 'board-anchors');
+    expect(item.shots.map((shot) => [shot.sceneId, shot.label])).toEqual([['c1', 'Cold open 1'], ['s2', 'Shot 2 · Chorus']]);
+  });
+
   it('counts shots missing their timing and shots missing only fields on one line', () => {
     const readiness = { ...NOT_APPROVED, storyboard: withProblems({ approved: false }, [
       problem('shot-timing', 'Complete timing, action, staging, camera and transition for Shot 1.', 's1'),

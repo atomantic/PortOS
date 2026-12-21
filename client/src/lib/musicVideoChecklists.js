@@ -11,7 +11,7 @@ import {
 } from './musicVideoStageProgress.js';
 import { supersededStillsCheckpoint } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
 import { FINISHED_OUTSIDE_RERENDER_NOTE, finishedOutside, finishedOutsideCovers } from '../../../server/lib/musicVideo/musicVideoFinishedOutside.js';
-import { coldOpenScenes, normalizePreMusic, songScenes } from '../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import { coldOpenScenes, normalizePreMusic, shotNumbers, songScenes } from '../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { shotCameraLabel } from '../../../server/lib/cameraMovements.js';
 import { shotSheetDoneProgress } from '../../../server/lib/musicVideo/musicVideoShotSheet.js';
 import { projectPreviz } from '../../../server/lib/musicVideo/musicVideoPreviz.js';
@@ -124,8 +124,9 @@ const STORYBOARD_PROBLEM_GROUPS = [
 
 /** One open checklist item per group of storyboard readiness problems, per-shot problems counted rather than listed. */
 function storyboardProblemItems(readiness, scenes = []) {
+  const label = checklistShotLabeler(scenes);
   // Shots whose lyric anchors differ from the singing get a row of their own that names each shot.
-  const anchors = lyricAnchorItem(readiness, scenes);
+  const anchors = lyricAnchorItem(readiness, label);
   const stale = staleRowsItem(readiness);
   const problems = summarizeStoryboardProblems(problemItemsOf(readiness?.storyboard).filter(planProblem)
     .filter((p) => (!anchors || p.code !== 'lyric-anchors') && (!stale || p.code !== 'stale-rows')));
@@ -133,7 +134,7 @@ function storyboardProblemItems(readiness, scenes = []) {
   return [...STORYBOARD_PROBLEM_GROUPS.flatMap((group) => {
     const mine = problems.filter((p) => group.codes ? group.codes.includes(p.code) : !STORYBOARD_PROBLEM_GROUPS.some((g) => g.codes?.includes(p.code)));
     if (!mine.length) return [];
-    return [namedShots({ id: `board-${group.id}`, label: group.label, done: false, details: mine.map((p) => p.message), action: group.action }, readiness, scenes, mine)];
+    return [namedShots({ id: `board-${group.id}`, label: group.label, done: false, details: mine.map((p) => p.message), action: group.action }, readiness, label, mine)];
   }), ...(stale ? [stale] : []), ...(anchors ? [anchors] : [])];
 }
 
@@ -157,11 +158,21 @@ export function sceneShotName(scene, { number = null, coldOpen = null } = {}) {
   return [place, scene.label || scene.sectionLabel].filter(Boolean).join(' · ') || `Scene ${(scene.order ?? 0) + 1}`;
 }
 
-/** A checklist row's short button to a shot's card, numbered as that card is. */
-function checklistShotLabel(scenes, sceneId) {
-  const at = scenes.findIndex((scene) => scene.sceneId === sceneId);
-  if (at < 0) return 'Shot';
-  return numberedLabel(scenes[at]) ? scenes[at].label : `Shot ${at + 1}`;
+/**
+ * A checklist row's button to a shot's card, named exactly as that card is:
+ * the song number and cold-open place come from the same helpers the card uses.
+ * Returns a lookup by scene id, built once per checklist.
+ */
+function checklistShotLabeler(scenes) {
+  const project = { scenes };
+  const numbers = shotNumbers(project);
+  const coldNumbers = new Map(coldOpenScenes(project).map((scene, i) => [scene.sceneId, i + 1]));
+  const byId = new Map(scenes.map((scene) => [scene.sceneId, scene]));
+  return (sceneId) => {
+    const scene = byId.get(sceneId);
+    if (!scene) return 'Shot';
+    return sceneShotName(scene, { number: numbers.get(sceneId) ?? null, coldOpen: coldNumbers.get(sceneId) ?? null });
+  };
 }
 
 /**
@@ -169,9 +180,8 @@ function checklistShotLabel(scenes, sceneId) {
  * button to its card) and say what is wrong with it, in place of the generic
  * sentence or count.
  */
-function namedShots(item, readiness, scenes, problems) {
+function namedShots(item, readiness, label, problems) {
   const detailsWithout = (kind) => problems.filter((p) => perShotKind(p.code) !== kind).map((p) => p.message);
-  const label = (sceneId) => checklistShotLabel(scenes, sceneId);
   const byShot = (entries, text) => [...entries.reduce((map, entry) => map.set(entry.sceneId,
     [...(map.get(entry.sceneId) || []), text(entry)]), new Map())].map(([sceneId, lines]) => ({ sceneId, label: label(sceneId), text: lines.join(' · ') }));
   const coverage = readiness?.storyboard?.coverage;
@@ -215,14 +225,14 @@ const quoted = (lines) => (lines.length ? lines.map((line) => `“${line}”`).j
  * what is sung over it and what it is anchored to, and one button that anchors
  * them all to the singing.
  */
-function lyricAnchorItem(readiness, scenes) {
+function lyricAnchorItem(readiness, label) {
   const flagged = readiness?.storyboard?.lyricAnchors;
   if (!flagged?.length || readiness?.storyboard?.approved) return null;
   return {
     id: 'board-anchors', label: 'Lyric anchors', done: false,
     detail: 'These shots are anchored to lyrics other than the ones sung over them.',
     shots: flagged.map(({ sceneId, sung, anchored }) => ({
-      sceneId, label: checklistShotLabel(scenes, sceneId),
+      sceneId, label: label(sceneId),
       text: `Sung: ${quoted(sung)} · anchored: ${quoted(anchored)}`,
     })),
     action: { label: 'Anchor to the sung lyrics', run: 'sync-lyric-anchors' },
