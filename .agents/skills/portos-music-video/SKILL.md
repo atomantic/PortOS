@@ -12,7 +12,7 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 1. **Plan.** `POST /api/music-video` creates the project, `POST /api/music-video/:id/analyze` reads the song, `POST /api/music-video/:id/plan` tiles it into timed shots.
    `POST /api/music-video/autonomous` runs the whole path from a brief, with checkpoints you resume at `POST /api/music-video/:id/autonomous/resume`.
 2. **Stills.** `POST /api/music-video/:id/scenes/:sceneId/frame` queues one shot's still. Edit prompts first with `PATCH /api/music-video/:id/scenes/:sceneId`.
-3. **Review.** `GET /api/music-video/:id/production-review/readiness` names what blocks approval. Record notes with `POST /api/music-video/:id/production-review/feedback`.
+3. **Review.** `GET /api/music-video/:id/production-review/readiness` names what blocks approval. Record notes with `POST /api/music-video/:id/production-review/feedback`. The archived review history is not in `GET /api/music-video/:id`; read it at `GET /api/music-video/:id/review-history`.
 4. **Cast & Sets.** `POST /api/music-video/:id/cast-and-sets` starts the check-in, `GET` reads it, `POST /api/music-video/:id/cast-and-sets/approve` accepts it.
 5. **Clips.** `POST /api/music-video/:id/scenes/:sceneId/clip` queues a shot's clip. Outside the board, `POST /api/video-gen` takes JSON with `sourceImageFile` (a gallery image name).
 6. **Draft excerpt.** `POST /api/music-video/:id/excerpt` renders a cheap song window to check timing and look before the full render.

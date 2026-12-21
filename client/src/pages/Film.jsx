@@ -17,7 +17,7 @@ import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
 import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../components/film/FilmChapters.jsx';
 import { hasUnsavedDefaultTake } from '../components/film/filmTakes.js';
-import FilmWorkspace from '../components/film/FilmBoard';
+import FilmWorkspace from '../components/film/FilmWorkspace';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
 import { STATUS_LABELS } from '../components/writers-room/labels.js';
 import FilmReleaseLink from '../components/film/FilmReleaseLink.jsx';
