@@ -1,6 +1,5 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { getMusicVideoReviewHistory } from '../../services/apiMusicVideoPlanning';
-import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { reviewButtonClass as buttonClass, reviewFieldClass as fieldClass } from './controlClasses.js';
 
 export default function ProductionFeedbackHistory({ ref, project, review, ready, stage, fieldId, blocked, openRequests }) {
@@ -13,18 +12,22 @@ export default function ProductionFeedbackHistory({ ref, project, review, ready,
   const [open, setOpen] = useState(false);
   const [archive, setArchive] = useState({ status: 'idle', revisions: null });
   const projectId = project.id;
+  // The archive changes only when feedback on this stage or an approval changes, so reload on that key, not on every project change.
+  const archiveKey = JSON.stringify([
+    [...new Set((items || []).filter(item => item.stage === stage).map(item => item.basis))].sort(),
+    Object.keys(project.productionReview?.approvals || {}).sort(),
+  ]);
   useEffect(() => {
     if (!open) return undefined;
+    // A reply only lands if its request is still the latest: the cleanup of an earlier key clears `active`.
     let active = true;
-    const load = () => getMusicVideoReviewHistory(projectId, { silent: true }).then(
+    setArchive((prev) => prev.status === 'ready' ? prev : { status: 'loading', revisions: prev.revisions });
+    void getMusicVideoReviewHistory(projectId, { silent: true }).then(
       (data) => { if (active) setArchive({ status: 'ready', revisions: data?.reviewedRevisions ?? {} }); },
       (err) => { if (active) setArchive((prev) => ({ status: 'error', revisions: prev.revisions, message: err?.message })); },
     );
-    setArchive((prev) => prev.status === 'ready' ? prev : { status: 'loading', revisions: prev.revisions });
-    void load();
-    const stop = subscribeSocketEvent('music-video:project:changed', (data) => { if (data?.id === projectId) void load(); });
-    return () => { active = false; stop(); };
-  }, [open, projectId]);
+    return () => { active = false; };
+  }, [open, projectId, archiveKey]);
   const revisions = archive.revisions;
   const history = useMemo(() => (items || []).filter(item => item.stage === stage).map(item => ({
     item, draftJson: revisions ? JSON.stringify(revisions[item.basis]?.draft, null, 2) : null,

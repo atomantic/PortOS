@@ -10,7 +10,8 @@
  * longer present). Client side: server/lib/musicVideo/musicVideoEditResult.js.
  */
 
-import { presentProjectRecord, readPresentationInputs, withoutReviewHistory } from './projects/projectPresentation.js';
+import { presentProjectRecord, readPresentationInputs } from './projects/projectPresentation.js';
+import { withoutReviewHistory } from './projects/withoutReviewHistory.js';
 
 // Reference equality first: avoid serializing large fields (review history).
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);

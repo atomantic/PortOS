@@ -13,6 +13,7 @@ import { layaMlxEvents } from '../layaMlxEvents.js';
 import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { musicVideoEvents } from '../musicVideo/events.js';
+import { withoutReviewHistory } from '../musicVideo/projects/withoutReviewHistory.js';
 import { nativeUsageEvents } from '../nativeUsageEvents.js';
 import { providerQuotaEvents } from '../provider/providerQuotaEvents.js';
 import { quotaBurnEvents } from '../provider/quotaBurnEvents.js';
@@ -25,6 +26,8 @@ import { fineTuningEvents } from '../voice/fineTuningEvents.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 
 const noPayload = () => ({});
+// These frames carry the stored project record; its archived review history (#24738) is read on demand, not pushed per step.
+const withoutProjectReviewHistory = (frame) => (frame?.project ? { ...frame, project: withoutReviewHistory(frame.project) } : frame);
 
 // 1:1 emitter → Socket.IO bridges. `payload` maps the event args to the frame;
 // omitted means forward the first argument unchanged.
@@ -93,20 +96,20 @@ export const SIMPLE_BRIDGES = [
   { emitter: musicVideoEvents, event: 'scene-failure', channel: 'music-video:scene-failure' },
   // Research and seed for a shot or cameo started, imported its photos, or found none (#14822).
   { emitter: musicVideoEvents, event: 'research-seed', channel: 'music-video:research-seed' },
-  { emitter: musicVideoEvents, event: 'auto-review', channel: 'music-video:auto-review' },
-  { emitter: musicVideoEvents, event: 'production', channel: 'music-video:production' },
+  { emitter: musicVideoEvents, event: 'auto-review', channel: 'music-video:auto-review', payload: withoutProjectReviewHistory },
+  { emitter: musicVideoEvents, event: 'production', channel: 'music-video:production', payload: withoutProjectReviewHistory },
   // A fully-autonomous run (prompt → lyrics → Suno song → video) advancing.
   { emitter: musicVideoEvents, event: 'autonomous', channel: 'music-video:autonomous' },
   { emitter: musicVideoEvents, event: 'song-revision', channel: 'music-video:song-revision' },
   // The Cast & Sets check-in advancing, and a development artifact changing.
-  { emitter: musicVideoEvents, event: 'cast-and-sets', channel: 'music-video:cast-and-sets' },
-  { emitter: musicVideoEvents, event: 'dev-artifact', channel: 'music-video:dev-artifact' },
+  { emitter: musicVideoEvents, event: 'cast-and-sets', channel: 'music-video:cast-and-sets', payload: withoutProjectReviewHistory },
+  { emitter: musicVideoEvents, event: 'dev-artifact', channel: 'music-video:dev-artifact', payload: withoutProjectReviewHistory },
   // A publish draft's tab was filled, closed by hand, or discarded.
   { emitter: musicVideoEvents, event: 'publish-draft', channel: 'music-video:publish-draft' },
   // A Making-Of X thread draft was queued, filled, closed, discarded, or posted.
   { emitter: musicVideoEvents, event: 'making-of-draft', channel: 'music-video:making-of-draft' },
   // The release cover art was composed, or its source image was queued or failed.
-  { emitter: musicVideoEvents, event: 'cover-art', channel: 'music-video:cover-art' },
+  { emitter: musicVideoEvents, event: 'cover-art', channel: 'music-video:cover-art', payload: withoutProjectReviewHistory },
   // A shot's cached render segment rendering, rendered, or failed (shotSegment*.js).
   { emitter: musicVideoEvents, event: 'render-cleanup', channel: 'music-video:render-cleanup' },
   // A paid render reached a project's spend ledger, or a spend adjustment changed (#16506).
