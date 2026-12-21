@@ -510,13 +510,20 @@ async function buildResumePlan(run, edits, autoApproveAuthorized) {
   const modelsChanged = toolsPatch !== null || (modelsPatch !== null && JSON.stringify(modelsPatch) !== JSON.stringify(run.brief.models || {}));
   // Approving the stills goes on to the clips, including in any new production run.
   const stillsApproved = run.status === 'awaiting-approval' && run.awaiting === 'stills';
-  const limitsPatch = edits.limits ? { ...run.brief.limits, ...edits.limits } : null;
+  // The video spend cap lives on the brief as `budgetUsd`, not among its generation/review limits.
+  const { spendCapUsd, ...countLimits } = edits.limits || {};
+  const limitsPatch = Object.keys(countLimits).length ? { ...run.brief.limits, ...countLimits } : null;
+  const budgetPatch = spendCapUsd ?? null;
   // A production run only takes raised limits; refuse a lower one before anything changes.
-  if (edits.limits && run.stage === 'produce' && Object.entries(edits.limits).some(([key, value]) => value != null && value < (run.brief.limits?.[key] ?? 0))) {
+  if (run.stage === 'produce' && Object.entries(countLimits).some(([key, value]) => value != null && value < (run.brief.limits?.[key] ?? 0))) {
     throw runError(400, 'VALIDATION_ERROR', 'Resuming production can only raise a limit');
   }
+  if (budgetPatch !== null) {
+    if (run.brief.budgetUsd == null) throw runError(400, 'VALIDATION_ERROR', 'This run has no spend cap to raise');
+    if (budgetPatch < run.brief.budgetUsd) throw runError(400, 'VALIDATION_ERROR', 'Resuming production can only raise the spend cap');
+  }
   return {
-    added, tools, toolsPatch, modelsPatch, grant, retake, swapTrack, adoptSong, directionPatch, limitsPatch,
+    added, tools, toolsPatch, modelsPatch, grant, retake, swapTrack, adoptSong, directionPatch, limitsPatch, budgetPatch,
     ...(reviewEdited ? { llmStages } : {}),
     continuation: { swapModels: modelsChanged, limits: edits.limits, stillsApproved, directionChanged,
       reviewer, reviewSpecified: reviewEdited || !!llmStages?.review },
@@ -524,14 +531,14 @@ async function buildResumePlan(run, edits, autoApproveAuthorized) {
 }
 
 function buildResumePatch(run, edits, plan) {
-  const { retake, swapTrack, adoptSong, directionPatch, toolsPatch, modelsPatch, limitsPatch, grant, continuation } = plan;
+  const { retake, swapTrack, adoptSong, directionPatch, toolsPatch, modelsPatch, limitsPatch, budgetPatch, grant, continuation } = plan;
   const { stillsApproved, directionChanged } = continuation;
   // Recheck the checkpoint inside the serialized write after waiting for an old attempt.
   assertResumable(run);
   assertCanUseSunoSong(run, edits.sunoSongId, plan);
   if (retake || swapTrack) assertAtSongCheckpoint(run);
   const stage = retake ? 'song' : swapTrack ? 'analyze' : run.stage;
-  const briefChanged = plan.llmStages !== undefined || edits.suno || edits.localMusic !== undefined || grant || modelsPatch || toolsPatch || limitsPatch || stillsApproved || directionChanged;
+  const briefChanged = plan.llmStages !== undefined || edits.suno || edits.localMusic !== undefined || grant || modelsPatch || toolsPatch || limitsPatch || budgetPatch !== null || stillsApproved || directionChanged;
   const swappedLyrics = swapTrack && typeof edits.lyrics !== 'string' && typeof swapTrack.lyrics === 'string' && swapTrack.lyrics.trim()
     ? swapTrack.lyrics : null;
   const stageUpdates = swapTrack
@@ -558,6 +565,7 @@ function buildResumePatch(run, edits, plan) {
       ...(stillsApproved ? { stopBeforeVideo: false } : {}),
       ...(modelsPatch ? { models: modelsPatch } : {}),
       ...(limitsPatch ? { limits: limitsPatch } : {}),
+      ...(budgetPatch !== null ? { budgetUsd: budgetPatch } : {}),
       // A generation limit the director sets replaces the sized default.
       ...(edits.limits?.maxGenerations != null ? { sizedGenerations: false } : {}),
       ...(edits.suno ? { suno: normalizeSunoOptions({ ...run.brief.suno, ...edits.suno }) } : {}),

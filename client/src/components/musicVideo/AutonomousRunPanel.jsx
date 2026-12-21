@@ -178,6 +178,10 @@ export default function AutonomousRunPanel({ project, auto, readiness, selectedS
   const videoTools = canRetry && !awaiting && run.stage === 'produce' ? VIDEO_TOOLS.filter((tool) => activeTools.includes(tool.id)) : [];
   // Without a video tool, the clips have no route after stills approval.
   const missingVideoTools = awaiting === 'stills' && !activeTools.some((id) => id.startsWith('video:')) ? VIDEO_TOOLS : [];
+  // A delegated production run parked on a limit: the director can raise it right here and resume.
+  const parkedProduction = run.stage === 'produce' && run.output?.productionRunId
+    ? project.productionRuns?.find((item) => item.id === run.output.productionRunId) : null;
+  const productionLimits = parkedProduction?.status === 'limit-reached' && parkedProduction.limits ? parkedProduction.limits : null;
   const orchestrator = isOrchestratedRun(run) ? run.brief.orchestrator : null;
   // A stale or hand-edited `?run-stage=` that names no finished, viewable stage opens nothing.
   const selectedRow = rows.find((row) => row.id === selectedStage && row.status === 'done' && AUTONOMOUS_VIEWABLE_STAGES.includes(row.id));
@@ -240,6 +244,7 @@ export default function AutonomousRunPanel({ project, auto, readiness, selectedS
         canRetry={canRetry}
         awaiting={awaiting}
         reopenable={reopenable}
+        productionLimits={productionLimits}
       />
     </section>
   );

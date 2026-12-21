@@ -288,6 +288,40 @@ describe('startAutonomousVideo', () => {
       expect(doubles.resumeProduction).toHaveBeenCalledWith('mv-auto', 'mvpr-1', { acceptBasis: true, directive: 'p\n\nNatural chestnut shag, no pencil.' });
     });
 
+    it('raises the video spend cap on resume: updates the brief budget and forwards it to production (#24914)', async () => {
+      await delegated({ budgetUsd: 5 });
+      store.get('mv-auto').productionRuns[0].status = 'limit-reached';
+      await service.__testing.onProductionEvent({ projectId: 'mv-auto', runId: 'mvpr-1', run: { status: 'limit-reached', stopReason: 'spend cap' } });
+      await expect(service.resumeAutonomousVideo('mv-auto', { limits: { spendCapUsd: 2 } })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(runOf().brief.budgetUsd).toBe(5);
+      await service.resumeAutonomousVideo('mv-auto', { limits: { spendCapUsd: 12 } });
+      expect(doubles.resumeProduction).toHaveBeenCalledWith('mv-auto', 'mvpr-1', { acceptBasis: true, limits: { spendCapUsd: 12 } });
+      expect(runOf().brief).toMatchObject({ budgetUsd: 12, limits: expect.objectContaining({ maxGenerations: 40 }) });
+    });
+
+    it('refuses a spend cap raise on a run with no cap', async () => {
+      await delegated();
+      store.get('mv-auto').productionRuns[0].status = 'limit-reached';
+      await service.__testing.onProductionEvent({ projectId: 'mv-auto', runId: 'mvpr-1', run: { status: 'limit-reached', stopReason: 'spend cap' } });
+      await expect(service.resumeAutonomousVideo('mv-auto', { limits: { spendCapUsd: 12 } })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    });
+
+    it('re-activates a run parked on production when the director resumes that production run by hand (#24914)', async () => {
+      await delegated();
+      store.get('mv-auto').productionRuns[0].status = 'limit-reached';
+      await service.__testing.onProductionEvent({ projectId: 'mv-auto', runId: 'mvpr-1', run: { status: 'limit-reached', stopReason: 'generation limit' } });
+      expect(runOf()).toMatchObject({ status: 'needs-human', errorCode: 'PRODUCTION_PARKED' });
+      // Another production run's event leaves it parked.
+      await service.__testing.onProductionEvent({ projectId: 'mv-auto', runId: 'someone-else', run: { status: 'running' } });
+      expect(runOf().status).toBe('needs-human');
+
+      await service.__testing.onProductionEvent({ projectId: 'mv-auto', runId: 'mvpr-1', run: { status: 'running' } });
+      expect(runOf()).toMatchObject({ status: 'running', error: null, errorCode: null });
+      // The next stop is reconciled again instead of ignored.
+      await service.__testing.onProductionEvent({ projectId: 'mv-auto', runId: 'mvpr-1', run: { status: 'blocked', stopReason: 'Reviewer unavailable' } });
+      expect(runOf()).toMatchObject({ status: 'needs-human', error: 'Reviewer unavailable' });
+    });
+
     it('resumes a parked run with raised limits, and a model swap continues that run with the new pool', async () => {
       await delegated();
       store.get('mv-auto').productionRuns[0].status = 'limit-reached';

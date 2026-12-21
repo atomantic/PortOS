@@ -152,6 +152,8 @@ export const musicVideoAutonomousStartSchema = z.object({
   limits: z.object({
     maxGenerations: z.number().int().min(AUTONOMOUS_LIMIT_BOUNDS.maxGenerations.min).max(AUTONOMOUS_LIMIT_BOUNDS.maxGenerations.max).optional(),
     maxReviewAttempts: z.number().int().min(AUTONOMOUS_LIMIT_BOUNDS.maxReviewAttempts.min).max(AUTONOMOUS_LIMIT_BOUNDS.maxReviewAttempts.max).optional(),
+    // Raises the video budget (the brief's `budgetUsd`); only a capped run has one to raise.
+    spendCapUsd: z.number().finite().min(0).max(100000).optional(),
   }).strict().optional(),
   checkpoints: z.array(z.enum(AUTONOMOUS_CHECKPOINT_IDS)).max(AUTONOMOUS_CHECKPOINT_IDS.length).optional(),
   // Reuse this existing mood board instead of generating one from the prompt.
@@ -219,6 +221,8 @@ export const musicVideoAutonomousResumeSchema = z.object({
   limits: z.object({
     maxGenerations: z.number().int().min(AUTONOMOUS_LIMIT_BOUNDS.maxGenerations.min).max(AUTONOMOUS_LIMIT_BOUNDS.maxGenerations.max).optional(),
     maxReviewAttempts: z.number().int().min(AUTONOMOUS_LIMIT_BOUNDS.maxReviewAttempts.min).max(AUTONOMOUS_LIMIT_BOUNDS.maxReviewAttempts.max).optional(),
+    // Raises the video budget (the brief's `budgetUsd`); only a capped run has one to raise.
+    spendCapUsd: z.number().finite().min(0).max(100000).optional(),
   }).strict().optional(),
   // Add tools to the brief (e.g. a video tool once the stills are approved); the production pool follows.
   addTools: z.array(z.enum(MUSIC_VIDEO_AUTOMATION_TOOL_IDS)).max(MUSIC_VIDEO_AUTOMATION_TOOL_IDS.length).optional(),

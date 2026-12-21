@@ -259,6 +259,34 @@ describe('AutonomousRunPanel', () => {
     await waitFor(() => expect(api.resumeAutonomousMusicVideo).toHaveBeenCalledWith('mv-1', { models: { 'video:local': 'example-ltx' } }, { silent: true }));
   });
 
+  it('raises the limits a parked production run hit and resumes with them (#24914)', async () => {
+    api.resumeAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-1', autonomousRun: baseRun() }, run: baseRun() });
+    render(<Harness
+      initial={baseRun({ status: 'needs-human', stage: 'produce', errorCode: 'PRODUCTION_PARKED', error: 'generation limit', brief: { origin: { kind: 'manual' } }, output: { productionRunId: 'prod-1' } })}
+      extra={{ productionRuns: [{ id: 'prod-1', status: 'limit-reached', limits: { maxGenerations: 40, maxReviewAttempts: 3, spendCapUsd: 5 }, usage: { generations: 40, spentUsd: 5 } }] }}
+    />);
+    const resume = screen.getByRole('button', { name: /resume/i });
+    const generations = screen.getByLabelText('Max generations');
+    // Below the current limit is refused before anything is sent.
+    fireEvent.change(generations, { target: { value: '10' } });
+    expect(resume.disabled).toBe(true);
+    fireEvent.change(generations, { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText('Spend cap (USD)'), { target: { value: '12.5' } });
+    expect(resume.disabled).toBe(false);
+    fireEvent.click(resume);
+    await waitFor(() => expect(api.resumeAutonomousMusicVideo).toHaveBeenCalledWith('mv-1', { limits: { maxGenerations: 80, spendCapUsd: 12.5 } }, { silent: true }));
+  });
+
+  it('offers no limit fields when the production run is not at a limit, and omits the spend cap when uncapped', () => {
+    const run = baseRun({ status: 'needs-human', stage: 'produce', brief: { origin: { kind: 'manual' } }, output: { productionRunId: 'prod-1' } });
+    const { unmount } = render(<Harness initial={run} extra={{ productionRuns: [{ id: 'prod-1', status: 'blocked', limits: { maxGenerations: 40, maxReviewAttempts: 3 } }] }} />);
+    expect(screen.queryByLabelText('Max generations')).toBeNull();
+    unmount();
+    render(<Harness initial={run} extra={{ productionRuns: [{ id: 'prod-1', status: 'limit-reached', limits: { maxGenerations: 40, maxReviewAttempts: 3, spendCapUsd: null } }] }} />);
+    expect(screen.getByLabelText('Max generations')).toBeTruthy();
+    expect(screen.queryByLabelText('Spend cap (USD)')).toBeNull();
+  });
+
   it('sends no models on Resume when the video model was not changed', async () => {
     api.resumeAutonomousMusicVideo.mockResolvedValue({ project: { id: 'mv-1', autonomousRun: baseRun() }, run: baseRun() });
     render(<Harness initial={baseRun({ status: 'needs-human', stage: 'produce', brief: { origin: { kind: 'manual' }, tools: ['video:local'] } })} />);

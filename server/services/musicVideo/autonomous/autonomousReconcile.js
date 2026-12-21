@@ -64,6 +64,8 @@ export function produceContinuation(run) {
 
 // ---- production completion -------------------------------------------------------
 
+// Parked-on-production codes a hand resume of the production run clears.
+const PRODUCTION_RESUMED_CODES = new Set(['PRODUCTION_PARKED', 'MUSIC_VIDEO_APPROVAL_REQUIRED']);
 const PRODUCTION_PARKED = new Set(['limit-reached', 'blocked', 'needs-replan', 'needs-human', 'stopped']);
 
 /**
@@ -96,11 +98,21 @@ async function raiseSizedLimit(projectId, runId, run, project, production) {
 export async function onProductionEvent({ projectId, runId, run: production }) {
   // Production emits on every step; only a terminal or parked state concerns us, and
   // the project is read only once one arrives.
-  if (!projectId || !(['completed', 'failed', 'canceled', 'awaiting-video'].includes(production?.status) || PRODUCTION_PARKED.has(production?.status))) return;
+  if (!projectId || !(['completed', 'failed', 'canceled', 'awaiting-video', 'running'].includes(production?.status) || PRODUCTION_PARKED.has(production?.status))) return;
   const project = await getProject(projectId).catch(() => null);
   const run = projectAutonomousRun(project);
   if (!run || run.stage !== 'produce' || run.output.productionRunId !== runId) return;
   if (!['running', 'needs-human'].includes(run.status)) return;
+  if (production.status === 'running') {
+    // The director resumed the delegated run by hand (Autopilot) while this run sat parked on it:
+    // pick reconciliation back up so its next stop or completion is not ignored.
+    if (run.status === 'needs-human' && PRODUCTION_RESUMED_CODES.has(run.errorCode)) {
+      await patchRun(projectId, (r) => (r.status === 'needs-human' && r.stage === 'produce' && r.output.productionRunId === runId
+        ? { status: 'running', error: null, errorCode: null, processId: PROCESS_ID } : {}));
+      console.log(`🎬 Autonomous music video ${short(run.id)} resumed with its production run ${short(runId)}`);
+    }
+    return;
+  }
   const reason = trimTo(production.stopReason || production.error || '', 500);
   if (production.status === 'completed') {
     // A repeated completion event must not start a second render.
