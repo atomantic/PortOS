@@ -186,6 +186,9 @@ export function filmDefaultTake(shot, { kind } = {}) {
 }
 
 /** True when a shot has a clip take that is not rejected: the clip the film uses, so no clip is missing. */
+// A clip is also a picture; rejected takes never satisfy still coverage.
+export const hasUsableFilmPicture = shot => (shot?.takes ?? []).some(take => take.review !== 'rejected');
+
 export const hasUsableFilmClip = shot => (shot?.takes ?? []).some(take => take.video && take.review !== 'rejected');
 
 // Film plays the first linked take. Move only the note contents, leaving

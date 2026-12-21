@@ -61,9 +61,13 @@ const SCRIPT = [
   '[[SHOT B1 6s | Boat in the fog]]', 'A hull slides past.',
 ].join('\n');
 
-async function screenplay({ frame } = {}) {
+async function screenplay({ frame, script = SCRIPT, imageStyle } = {}) {
   const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Light', kind: 'screenplay' })).body;
-  await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: SCRIPT });
+  if (imageStyle) {
+    const styled = await request(app).patch(`/api/writers-room/works/${work.id}`).send({ imageStyle });
+    expect(styled.status, JSON.stringify(styled.body)).toBe(200);
+  }
+  await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: script });
   await request(app).post(`/api/writers-room/works/${work.id}/characters`).send({ name: 'Mara', physicalDescription: 'weathered keeper in an oilskin coat' });
   let saved = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
   if (frame) {
@@ -93,6 +97,27 @@ const stillJob = (id, status, workId, snapshot, shotId, { params, onlyWithoutTak
 });
 
 describe('Film stills batch', () => {
+  it('queues and retries a replacement still for a shot with only a rejected take', async () => {
+    const script = SCRIPT.replace('[[TAKE lamp.png]]', '[[TAKE lamp.png | Original | rejected]]');
+    const negativePrompt = 'No neon reflections';
+    const { workId, snapshot } = await screenplay({ script, imageStyle: { prompt: 'Grainy film', negativePrompt } });
+    const base = `/api/writers-room/works/${workId}/film/stills`;
+    const preview = await request(app).post(`${base}/preview`).send(snapshot);
+    expect(preview.status).toBe(200);
+    expect(preview.body.shots.map(({ shotId }) => shotId)).toEqual(['A1', 'A2', 'A4', 'B1']);
+    expect(preview.body.shots[0]).toMatchObject({ hasTake: false, sentPrompt: expect.stringContaining(negativePrompt) });
+    const queued = await request(app).post(base).send(snapshot);
+    expect(queued.status).toBe(202);
+    expect(state.enqueue.mock.calls[0][0].params).toMatchObject({
+      negativePrompt, filmShot: { shotId: 'A1', onlyWithoutTake: true },
+    });
+    state.jobs = [stillJob('fail-A1', 'failed', workId, snapshot, 'A1', { onlyWithoutTake: true })];
+    state.enqueue.mockClear();
+    const retry = await request(app).post(`${base}/retry-failed`);
+    expect(retry.status).toBe(200);
+    expect(retry.body).toMatchObject({ retried: 1, skipped: 0 });
+  });
+
   it('previews the shots without a picture, then queues one tagged still per shot and returns their ids', async () => {
     const { workId, snapshot } = await screenplay();
 

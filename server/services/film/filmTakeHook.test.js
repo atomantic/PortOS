@@ -176,6 +176,15 @@ describe('filmTakeHook', () => {
     expect(body).toBe(SCRIPT.replace('[[SHOT cabin 2s]]', '[[SHOT cabin 2s]]\n[[TAKE batch-cabin.png | Still 1]]'));
   });
 
+  it('files a batch still when the only existing take is rejected', async () => {
+    const script = SCRIPT.replace('[[TAKE pier.png | Frame]]', '[[TAKE pier.png | Frame | rejected]]');
+    const { workId, draftId } = await filmWork(script);
+    await completed('image', { workId, draftId, shotId: 'pier', onlyWithoutTake: true }, { id: 'batch-pier' });
+    const body = await savedBody(workId);
+    expect(body).toContain('[[TAKE pier.png | Frame | rejected]]');
+    expect(body).toContain('[[TAKE batch-pier.png | Still 2]]');
+  });
+
   // #25120: a refinement is an alternate under its shot, wherever the shot moved; the original and default stay put.
   it('files a refined clip after the shot\'s takes, follows a moved shot and files nothing for a failed edit', async () => {
     const { workId, draftId } = await filmWork(SCRIPT.replace('[[TAKE pier.png | Frame]]', '[[TAKE pier.png | Frame]]\n[[TAKE source.mp4 | Clip 1]]'));

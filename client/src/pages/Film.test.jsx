@@ -682,6 +682,21 @@ describe('Film', () => {
     expect(landed.textContent.replace(/\s+/g, ' ').replace(/shotSec=[\d.]+/, 'shotSec=N')).toBe(`${path} • A Journey. EXT. HARBOUR - DAY Long lens. A boat drifts.`);
   });
 
+  it.each([['Open Image Gen', true], ['Open Video Gen', false]])('shows the film negative prompt and hands it only to Image Gen (%s)', async (button, image) => {
+    const negativePrompt = 'No neon reflections';
+    getWritersRoomWork.mockResolvedValue({ ...draft, imageStyle: { prompt: 'Grainy film', negativePrompt } });
+    open('/film/example/shot/pier');
+    fireEvent.click(await screen.findByText('Prepare a frame or clip'));
+    expect(screen.getByText(`Negative: ${negativePrompt}`)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    await screen.findByText(/^\/media\//);
+    if (image) {
+      expect(JSON.parse(screen.getByTestId('image-style-handoff').textContent)).toEqual({ prompt: '', negativePrompt, additionLabel: 'Film style' });
+    } else {
+      expect(screen.queryByTestId('image-style-handoff')).not.toBeInTheDocument();
+    }
+  });
+
   it.each([NaN, Infinity])('syncs a take whose duration is %s and keeps narration through an empty pick', async duration => {
     getWritersRoomWork.mockResolvedValue(draft);
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:narration', revokeObjectURL: () => {} }));

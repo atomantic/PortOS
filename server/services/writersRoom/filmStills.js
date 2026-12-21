@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
-import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
+import { filmScript, hasUsableFilmPicture, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { composeShotPrompt, scriptShotPrompt, shotMotionText } from '../../lib/film/filmShotPrompt.js';
 import { filmShotCamera } from '../../lib/film/camera/filmCameraSetups.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
@@ -73,7 +73,7 @@ export function composeFilmShot(work, active, shot, { characters, places, clip =
   });
   return {
     shotId: shot.sceneId, number: shot.number, heading: shot.heading, direction: shot.direction,
-    hasTake: shot.takes.length > 0, composed: visual.composed, motion, prompt, promptAdditions: additions, referenceFiles, references,
+    hasTake: hasUsableFilmPicture(shot), composed: visual.composed, motion, prompt, promptAdditions: additions, referenceFiles, references,
   };
 }
 
@@ -104,7 +104,7 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
       return false;
     });
   } else {
-    shots = plan.scenes.filter(shot => stable.has(shot.sceneId) && !shot.takes.length && !inFlight.has(shot.sceneId));
+    shots = plan.scenes.filter(shot => stable.has(shot.sceneId) && !hasUsableFilmPicture(shot) && !inFlight.has(shot.sceneId));
   }
   return {
     draftId: active.id,
@@ -253,7 +253,7 @@ export const cancelQueuedFilmStills = workId => cancelQueuedFilmShotJobs(workId,
 
 /** Re-queue each shot's newest failed still; a shot with any picture now is skipped (see `retryFailedFilmShotJobs`). */
 export const retryFailedFilmStills = (workId, options) => retryFailedFilmShotJobs(
-  workId, 'image', shot => shot.takes.length > 0,
+  workId, 'image', hasUsableFilmPicture,
   (shot, { work, active, characters, places }) => ({ promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places })) }),
   options,
 );

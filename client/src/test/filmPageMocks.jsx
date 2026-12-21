@@ -140,7 +140,9 @@ Come in.` };
 
 export function Destination() {
   const { state, pathname, search } = useLocation();
-  return <p>{pathname}{search} • {state.mediaPrompt}</p>;
+  return <><p>{pathname}{search} • {state.mediaPrompt}</p>
+    {state.imageStylePreset && <p data-testid="image-style-handoff">{JSON.stringify(state.imageStylePreset)}</p>}
+  </>;
 }
 
 export function open(path) {
