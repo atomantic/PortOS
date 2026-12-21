@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills, listFilmClips, previewFilmClips, queueFilmClips, cancelQueuedFilmClips, retryFailedFilmClips, listWritersRoomAnalyses, getWritersRoomAnalysis } from '../services/apiWritersRoom.js';
+import { deleteWritersRoomWork, getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills, listFilmClips, previewFilmClips, queueFilmClips, cancelQueuedFilmClips, retryFailedFilmClips, listWritersRoomAnalyses, getWritersRoomAnalysis } from '../services/apiWritersRoom.js';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { runMediaJobNext } from '../services/apiMediaJobs.js';
-import { uploadGalleryVideo } from '../services/apiImageVideo.js';
+import { listImageStylePresets, uploadGalleryVideo } from '../services/apiImageVideo.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 import { filmLookPreset } from '../lib/filmLook.js';
@@ -29,7 +29,7 @@ const pushWorkChanged = (payload) => act(() => { (socketListeners.get('writers-r
 vi.mock('../services/apiWritersRoom.js', () => ({
   getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), listFilmCuts: vi.fn(async () => []), importFilmBundle: vi.fn(),
   saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
-  saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
+  saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(), deleteWritersRoomWork: vi.fn(),
   listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
   cancelQueuedFilmStills: vi.fn(), retryFailedFilmStills: vi.fn(),
   listFilmClips: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmClips: vi.fn(), queueFilmClips: vi.fn(),
@@ -66,6 +66,8 @@ vi.mock('../services/apiImageVideo.js', async importOriginal => ({
   uploadGalleryVideo: vi.fn(), uploadGalleryImage: vi.fn(),
   // Saved takes look up their delivery shortfall (#24706); none of these fixtures was delivered short.
   getGalleryImages: vi.fn(async () => []), getVideoHistoryByIds: vi.fn(async () => []),
+  // The picture-style editor lists the curated presets; none is needed for these fixtures.
+  listImageStylePresets: vi.fn(async () => []),
 }));
 
 vi.mock('../services/apiSystem.js', () => ({
@@ -502,6 +504,35 @@ describe('Film', () => {
     fireEvent.change(screen.getByLabelText('Active version'), { target: { value: 'v1' } });
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'Screenplay' })).getByText('The first draft.')).toBeInTheDocument());
     expect(screen.getByLabelText('Active version')).toHaveValue('v1');
+  });
+
+  it('saves the picture style from Film Look apart from the grade', async () => {
+    const style = { presetId: 'noir', prompt: 'high contrast noir', negativePrompt: '' };
+    getWritersRoomWork.mockResolvedValue({ ...draft, status: 'drafting', activeDraftVersionId: 'v1', drafts: [{ id: 'v1', label: 'First' }] });
+    listImageStylePresets.mockResolvedValue([{ id: 'noir', label: 'Noir', category: 'Mood', ...style }]);
+    updateWritersRoomWork.mockResolvedValueOnce({ id: 'example', imageStyle: style, updatedAt: '2026-12-02T00:00:00.000Z' });
+    open('/film/example/script');
+    await screen.findByText('A boat drifts.');
+    fireEvent.click(screen.getByRole('tab', { name: /Film Look/ }));
+    const picture = within(screen.getByRole('region', { name: 'Picture style' }));
+    fireEvent.change(await picture.findByRole('combobox', { name: 'Preset' }), { target: { value: 'noir' } });
+    await waitFor(() => expect(updateWritersRoomWork).toHaveBeenCalledWith('example', { imageStyle: style }, { silent: true }));
+  });
+
+  it('deletes an archived film from the Project popover only', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...draft, status: 'drafting', activeDraftVersionId: 'v1', drafts: [{ id: 'v1', label: 'First' }] });
+    const { unmount } = render(<MemoryRouter initialEntries={['/film/example/script']}><Routes><Route path="/film/:workId/script" element={<Film script />} /></Routes></MemoryRouter>);
+    fireEvent.click(await screen.findByText('Project', { selector: 'summary' }));
+    expect(screen.queryByRole('button', { name: 'Delete film' })).toBeNull();
+    unmount();
+
+    getWritersRoomWork.mockResolvedValue({ ...draft, status: 'archived', activeDraftVersionId: 'v1', drafts: [{ id: 'v1', label: 'First' }] });
+    deleteWritersRoomWork.mockResolvedValueOnce({ ok: true });
+    open('/film/example/script');
+    fireEvent.click(await screen.findByText('Project', { selector: 'summary' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete film' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete film A Journey' }));
+    await waitFor(() => expect(deleteWritersRoomWork).toHaveBeenCalledWith('example', { silent: true }));
   });
 
   it('imports a Film bundle and offers an export with a reference mismatch notice', async () => {

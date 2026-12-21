@@ -124,7 +124,8 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
               <p className="text-xs font-semibold">Cuts of this film</p>
               <ul className="max-h-40 space-y-1 overflow-y-auto">
                 {cuts.map(item => {
-                  const stale = item.draftId !== revision?.id || item.contentHash !== revision?.contentHash
+                  // A new version copies the body and the soundtrack, finishing and previz revisions, so only the content and those revisions decide staleness; the draft id alone changes.
+                  const stale = item.contentHash !== revision?.contentHash
                     || (item.soundtrackRevision !== undefined && item.soundtrackRevision !== (revision?.soundtrack?.revision ?? null))
                     || (item.finishingRevision !== undefined && item.finishingRevision !== (revision?.finishing?.revision ?? null));
                   return (
