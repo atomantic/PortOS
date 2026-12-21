@@ -10,7 +10,7 @@ vi.mock('../../services/socket', () => ({
     emit: vi.fn(), connected: false,
   },
 }));
-vi.mock('../../services/apiWritersRoom', () => ({
+vi.mock('../../services/apiFilm', () => ({
   listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })),
   listFilmClips: vi.fn(async () => ({ jobs: [], failed: [] })),
 }));
