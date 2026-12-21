@@ -5,6 +5,7 @@ import { Plus, Image as ImageIcon, Film, Code2, Type, FlagTriangleRight, CheckCi
 import Drawer from '../../Drawer';
 import ContactSheetButton from '../ContactSheetButton.jsx';
 import PacingRecutPanel from '../PacingRecutPanel.jsx';
+import PlanCoverageDrawer from '../PlanCoverageDrawer.jsx';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 import { blenderShotPosters, shotNamer, useLinkedStoryboard } from '../shot/shotCardHelpers.js';
 import CatalogShotReferenceProblems from '../CatalogShotReferenceProblems.jsx';
@@ -182,6 +183,7 @@ export default function BoardStage({ board }) {
             </button>
           )}
           <PacingRecutPanel key={project.id} project={project} disabled={locked || videoSettings.saving} onApplied={board.replaceProject} />
+          <PlanCoverageDrawer key={`plan-coverage-${project.id}`} project={project} activeScene={activeScene} disabled={locked} onJump={board.seekToScene} />
           <ContactSheetButton onOpen={board.openContactSheet} />
           <button onClick={board.onAddScene} className="port-btn port-btn-primary flex min-h-[44px] gap-1 pointer-fine:sm:min-h-0">
             <Plus size={15} /> Add scene

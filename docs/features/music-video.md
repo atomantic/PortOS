@@ -155,6 +155,13 @@ fields (`POST .../scenes/:sceneId/start` and `/end`). **Re-cut to pacing** is
 likewise refused on such a video, because its new pieces would share one
 storyboard panel; split a shot from the shot editor instead.
 
+**Plan coverage** on the board suggests and checks camera cuts for a range of the
+song without changing it: authored cuts are kept, a sung line may carry across a
+cut on the fixed soundtrack, and a cut inside a word is a warning that names the
+nearest word gap. Each shot's take keeps its alignment to the master, so a
+performance never slides. It shares the read-only API and panel with Film; see
+the [portos-plan-coverage skill](../../.agents/skills/portos-plan-coverage/SKILL.md).
+
 Save the visual guide and art direction before approving the storyboard. Include
 the timed choreography and energy plan in motion language, then record action,
 staging, camera, transitions and lyric anchors on the corresponding shots. Bind
