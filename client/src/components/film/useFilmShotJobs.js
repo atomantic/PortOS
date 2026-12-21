@@ -6,7 +6,8 @@
 // A job counts only for the version it was requested on or a version made from it (#24684): that is
 // where the server files the take, so a spinner elsewhere would never resolve into one.
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { createOrphanTerminalBuffer } from '../../lib/orphanTerminalBuffer';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { listFilmClips, listFilmStills } from '../../services/apiFilm';
@@ -50,33 +51,47 @@ export default function useFilmShotJobs(workId, kind, drafts = NO_JOBS, activeDr
   );
   const jobs = data?.jobs || NO_JOBS;
   const failedJobs = data?.failed || NO_FAILED;
+  // A terminal event can beat the queue response that `add` receives (a still that fails at once), so each one is kept briefly for `add` to apply.
+  const [ended] = useState(createOrphanTerminalBuffer);
   const onCompleted = useCallback((payload) => {
+    ended.note(payload?.generationId, null);
     updateData((previous) => {
       const job = previous?.jobs?.find((item) => item.jobId === payload?.generationId);
       return job ? settleJob(previous, job.jobId) : previous;
     }, RECONCILE);
-  }, [updateData]);
+  }, [updateData, ended]);
   const onFailed = useCallback((payload) => {
-    updateData((previous) => settleJob(previous, payload?.generationId, { status: 'failed', error: payload?.error || payload?.message || null }), RECONCILE);
-  }, [updateData]);
+    const failure = { status: 'failed', error: payload?.error || payload?.message || null };
+    ended.note(payload?.generationId, failure);
+    updateData((previous) => settleJob(previous, payload?.generationId, failure), RECONCILE);
+  }, [updateData, ended]);
   const onCanceled = useCallback((payload) => {
-    updateData((previous) => settleJob(previous, payload?.generationId, { status: 'canceled', error: null }), RECONCILE);
-  }, [updateData]);
+    const failure = { status: 'canceled', error: null };
+    ended.note(payload?.generationId, failure);
+    updateData((previous) => settleJob(previous, payload?.generationId, failure), RECONCILE);
+  }, [updateData, ended]);
   useSocketEvent(`${event}:completed`, onCompleted);
   useSocketEvent(`${event}:failed`, onFailed);
   useSocketEvent(`${event}:canceled`, onCanceled);
   // A shot that is rendering again is no longer failed.
   const add = useCallback((queued) => {
+    // Jobs that already ended never show as rendering; a failed or canceled one lands in `failed`.
+    const earlyEnds = new Map(queued.filter((job) => ended.peek(job.jobId) !== undefined).map((job) => [job.jobId, ended.take(job.jobId)]));
     updateData((previous) => {
       const known = new Set((previous?.jobs || []).map((job) => job.jobId));
-      const added = queued.filter((job) => !known.has(job.jobId)).map((job) => ({ status: 'queued', draftId: activeDraftId, ...job }));
+      const added = queued
+        .filter((job) => !known.has(job.jobId) && !earlyEnds.has(job.jobId))
+        .map((job) => ({ status: 'queued', draftId: activeDraftId, ...job }));
       const requeued = new Set(queued.map((job) => job.shotId));
+      const endedFailures = queued
+        .filter((job) => earlyEnds.get(job.jobId))
+        .map((job) => ({ jobId: job.jobId, shotId: job.shotId, draftId: activeDraftId, ...earlyEnds.get(job.jobId) }));
       return {
         jobs: [...(previous?.jobs || []), ...added],
-        failed: (previous?.failed || NO_FAILED).filter((item) => !requeued.has(item.shotId)),
+        failed: [...(previous?.failed || NO_FAILED).filter((item) => !requeued.has(item.shotId)), ...endedFailures],
       };
     }, RECONCILE);
-  }, [updateData, activeDraftId]);
+  }, [updateData, activeDraftId, ended]);
   const lineage = useMemo(() => draftLineage(drafts, activeDraftId), [drafts, activeDraftId]);
   const inFlight = useMemo(() => jobs.filter((job) => lineage.includes(job.draftId)), [jobs, lineage]);
   const rendering = useMemo(() => new Set(inFlight.map((job) => job.shotId)), [inFlight]);

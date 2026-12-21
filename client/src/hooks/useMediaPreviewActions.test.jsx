@@ -147,6 +147,19 @@ describe('useMediaPreviewActions.handleRemix', () => {
   });
 });
 
+describe('useMediaPreviewActions.handleRemix filing (#25007)', () => {
+  beforeEach(() => navigate.mockReset());
+  const filmShot = { workId: 'w1', draftId: 'd1', shotId: 's1' };
+
+  it('carries the Film shot of a clip and of a still', () => {
+    const { result } = renderHook(() => useMediaPreviewActions());
+    result.current.handleRemix({ kind: 'video', id: 'vid-1', raw: { filmShot } });
+    expect(Object.fromEntries(parseNav().params)).toEqual({ remix: 'vid-1', film: 'w1', filmDraft: 'd1', filmShot: 's1' });
+    result.current.handleRemix({ kind: 'image', filename: 'a.png', raw: { filmShot } });
+    expect(Object.fromEntries(parseNav().params)).toEqual({ remix: 'a.png', film: 'w1', filmDraft: 'd1', filmShot: 's1' });
+  });
+});
+
 describe('useMediaPreviewActions.handleRemix for Runway Creative results', () => {
   beforeEach(() => navigate.mockReset());
 

@@ -19,10 +19,11 @@ vi.mock('../../hooks/useWritingLibrary', () => ({
 }));
 const resourceOptions = [];
 let openThreads = [];
+let featured = { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null };
 vi.mock('../../hooks/useSocketResource', () => ({
   useSocketResource: (_fetch, options) => (resourceOptions.push(options), options?.events?.includes('brain:threads:changed')
     ? { data: { threads: openThreads }, error: null, refetch: vi.fn() }
-    : { data: { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null }, error: null, refetch: vi.fn() }),
+    : { data: featured, error: null, refetch: vi.fn() }),
 }));
 vi.mock('../../lib/filmScript.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -49,6 +50,27 @@ function SearchProbe() {
 }
 const renderAt = (entry) => render(<MemoryRouter initialEntries={[entry]}><SearchProbe /><FilmLibrary /></MemoryRouter>);
 const lastQuery = () => libraryQueries.at(-1);
+
+describe('FilmLibrary chosen poster', () => {
+  it('leads the featured cover over the first shot, then falls back to the shot still when its file fails', () => {
+    featured = { ...featured, posterFile: 'hero.png' };
+    try {
+      render(<MemoryRouter><FilmLibrary /></MemoryRouter>);
+      const cover = document.querySelector('.film-cover');
+      expect(cover.getAttribute('src')).toBe('/data/image-covers/hero.webp');
+      fireEvent.error(cover);
+      fireEvent.error(cover);
+      expect(document.querySelector('.film-cover').getAttribute('src')).toBe('/data/image-covers/door.webp');
+    } finally { featured = { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null }; }
+  });
+
+  it('shows a row the cover the server resolved from the chosen poster', () => {
+    libraryItems = [{ ...harbor, posterFile: 'hero.png', film: { ...film, poster: 'hero.png' } }];
+    renderAt('/film?kind=all');
+    expect(screen.getByText('Harbor').closest('li').querySelector('img').getAttribute('src')).toBe('/data/image-thumbnails/hero.webp');
+    libraryItems = [harbor];
+  });
+});
 
 describe('FilmLibrary featured film', () => {
   it('re-reads when the film\'s own work changes and ignores other works', () => {

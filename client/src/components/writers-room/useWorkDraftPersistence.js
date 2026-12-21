@@ -250,7 +250,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   }, [onChange]);
 
   return {
-    rebase, body, setBody, title, setTitle, status, dirty, saving, switchingDraft, polishBusy, setPolishBusy,
+    rebase, body, savedBody, setBody, title, setTitle, status, dirty, saving, switchingDraft, polishBusy, setPolishBusy,
     bodyRef, savedBodyRef, titleRef, ownerKeyRef, mountedRef, savingRef, draftTransitionRef,
     handleSave, handleSnapshot, commitTitle, commitImageStyle, commitStatus, switchToDraft,
     publishMetadata, applyFormatText, reloadBodyFromServer, routeGuard, discardAndExit,

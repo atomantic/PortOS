@@ -7,6 +7,8 @@ import { request } from './apiCore.js';
 
 const enc = encodeURIComponent;
 
+export const getFilmSpend = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/spend`, options);
+
 export const createFilmChapterCut = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film-chapter-cut`, {
   ...options, method: 'POST', body: JSON.stringify(input),
 });
