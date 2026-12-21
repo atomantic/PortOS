@@ -1,4 +1,4 @@
-// `imageThumbnailSrc(src)` maps a gallery PNG (`/data/images/x.png`) or video poster
+// `imageThumbnailSrc(src)` maps a gallery image (`/data/images/x.png|jpg|jpeg|webp`) or video poster
 // or publish-kit frame (`/data/video-thumbnails/x.jpg|png`) to its on-demand 512px WebP, else null.
 //
 // `galleryTileSources(filenames)` orders each gallery filename's WebP derivative before its original
@@ -12,16 +12,16 @@
 // `src` is neither. Callers keep the original as the fallback.
 export function imageThumbnailSrc(src) {
   const value = typeof src === 'string' ? src : '';
-  const image = /^\/data\/images\/([^/?#]+)\.png$/i.exec(value);
+  const image = /^\/data\/images\/([^/?#]+)\.(?:png|jpe?g|webp)$/i.exec(value);
   if (image) return `/data/image-thumbnails/${image[1]}.webp`;
   const poster = /^\/data\/video-thumbnails\/([^/?#]+)\.(?:jpg|png)$/i.exec(value);
   return poster ? `/data/video-poster-thumbnails/${poster[1]}.webp` : null;
 }
 
-// `imageCoverSrc(src)` maps a gallery PNG to its on-demand 1920px WebP cover for full-bleed
+// `imageCoverSrc(src)` maps a gallery image to its on-demand 1920px WebP cover for full-bleed
 // display (`/data/images/x.png` → `/data/image-covers/x.webp`), else null. Callers keep the original as the fallback.
 export function imageCoverSrc(src) {
-  const image = /^\/data\/images\/([^/?#]+)\.png$/i.exec(typeof src === 'string' ? src : '');
+  const image = /^\/data\/images\/([^/?#]+)\.(?:png|jpe?g|webp)$/i.exec(typeof src === 'string' ? src : '');
   return image ? `/data/image-covers/${image[1]}.webp` : null;
 }
 

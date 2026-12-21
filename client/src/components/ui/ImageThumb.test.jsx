@@ -14,8 +14,10 @@ describe('ImageThumb', () => {
     expect(container.querySelector('svg')).not.toBeNull();
   });
 
-  it('loads a non-PNG gallery file directly', () => {
+  it('loads the WebP derivative for a JPEG gallery file, then the original', () => {
     const { container } = render(<ImageThumb imageRef="photo.jpg" FallbackIcon={Globe} />);
+    expect(container.querySelector('img').getAttribute('src')).toBe('/data/image-thumbnails/photo.webp');
+    fireEvent.error(container.querySelector('img'));
     expect(container.querySelector('img').getAttribute('src')).toBe('/data/images/photo.jpg');
   });
 });
