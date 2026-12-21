@@ -65269,6 +65269,606 @@
       "tokensPerSecond": null,
       "quota": null,
       "notes": "Published model-level evidence. Not a measurement of a PortOS runtime, local quantization, throughput, memory, or cost."
+    },
+    {
+      "id": "aa-web-v5.1-claude-sonnet-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "low",
+      "configuration": "Adaptive thinking; low effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 45.92,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis v5.1 nine-evaluation index for low effort with Default Fallback, as published in model-page chart data, rounded to two decimal places."
+        }
+      },
+      "costPerTask": {
+        "value": 0.56,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher v5.1 chart weighted mean USD per task from measured token counts at low effort; 1,057,439 input tokens (including cache), 24,620 output tokens (including 9,088 reasoning). Publisher cost breakdown USD: uncached input 0.000191, cache read 0.100845, cache write 0.208943, reasoning 0.090883, answer 0.155319; weighted total rounded to cents."
+        }
+      },
+      "inputPerMillion": {
+        "value": 2,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic direct Claude API uncached input USD per million tokens at standard rates (1M context), all efforts."
+        }
+      },
+      "outputPerMillion": {
+        "value": 10,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic direct Claude API output USD per million tokens, including thinking, all efforts."
+        }
+      },
+      "reasoningPerMillion": {
+        "value": 10,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic API bills generated thinking at the published output rate of $10 per million tokens; included in output, no separate surcharge."
+        }
+      },
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public Anthropic API evaluation with default fallback. API-reference rates and measured benchmark-task costs apply to the external workload. Methodology: https://artificialanalysis.ai/methodology/intelligence-benchmarking. No subscription allowance or local speed measurement is available.",
+      "inputTokens": {
+        "value": 1057439,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher chart weighted mean input tokens per v5.1 task (including cached tokens), low effort, rounded to whole tokens."
+        }
+      },
+      "outputTokens": {
+        "value": 24620,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher chart weighted mean output tokens per v5.1 task (reasoning and answer), low effort, rounded to whole tokens."
+        }
+      },
+      "tokenBasis": "measured"
+    },
+    {
+      "id": "aa-terminal-bench-4.1-claude-sonnet-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "low",
+      "configuration": "Adaptive thinking; low effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "Terminal-Bench 4.1",
+      "quality": {
+        "value": 45.96,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis mini-swe-agent harness, 66 tasks, 3 repeats, pass@1; updated 4.1 verifiers and 500-step limit. low effort, Default Fallback; score converted from publisher chart fraction to percent."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Independent model-level evaluation. Harness and grading: https://artificialanalysis.ai/methodology/intelligence-benchmarking. Separate from Anthropic-run launch evaluations and from the v5.1 aggregate task cost."
+    },
+    {
+      "id": "aa-frontiercode-aa-2.0-claude-sonnet-5-6-low-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "low",
+      "configuration": "Adaptive thinking; low effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "FrontierCode-AA 2.0",
+      "quality": {
+        "value": 44.59,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis FrontierCode-AA 2.0 intelligence evaluation, 132 repository tasks, 3 repeats, test and rubric scoring with blocking failures scored zero. low effort, Default Fallback; score converted from publisher chart fraction to percent."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Independent model-level evaluation. Harness and grading: https://artificialanalysis.ai/methodology/intelligence-benchmarking. Separate from Anthropic-run launch evaluations and from the v5.1 aggregate task cost."
+    },
+    {
+      "id": "aa-web-v5.1-claude-sonnet-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive thinking; medium effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 49.07,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis v5.1 nine-evaluation index for medium effort with Default Fallback, as published in model-page chart data, rounded to two decimal places."
+        }
+      },
+      "costPerTask": {
+        "value": 0.74,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher v5.1 chart weighted mean USD per task from measured token counts at medium effort; 1,598,960 input tokens (including cache), 32,059 output tokens (including 13,022 reasoning). Publisher cost breakdown USD: uncached input 0.000191, cache read 0.160151, cache write 0.260032, reasoning 0.130223, answer 0.190368; weighted total rounded to cents."
+        }
+      },
+      "inputPerMillion": {
+        "value": 2,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic direct Claude API uncached input USD per million tokens at standard rates (1M context), all efforts."
+        }
+      },
+      "outputPerMillion": {
+        "value": 10,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic direct Claude API output USD per million tokens, including thinking, all efforts."
+        }
+      },
+      "reasoningPerMillion": {
+        "value": 10,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic API bills generated thinking at the published output rate of $10 per million tokens; included in output, no separate surcharge."
+        }
+      },
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public Anthropic API evaluation with default fallback. API-reference rates and measured benchmark-task costs apply to the external workload. Methodology: https://artificialanalysis.ai/methodology/intelligence-benchmarking. No subscription allowance or local speed measurement is available.",
+      "inputTokens": {
+        "value": 1598960,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher chart weighted mean input tokens per v5.1 task (including cached tokens), medium effort, rounded to whole tokens."
+        }
+      },
+      "outputTokens": {
+        "value": 32059,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher chart weighted mean output tokens per v5.1 task (reasoning and answer), medium effort, rounded to whole tokens."
+        }
+      },
+      "tokenBasis": "measured"
+    },
+    {
+      "id": "aa-terminal-bench-4.1-claude-sonnet-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive thinking; medium effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "Terminal-Bench 4.1",
+      "quality": {
+        "value": 52.02,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis mini-swe-agent harness, 66 tasks, 3 repeats, pass@1; updated 4.1 verifiers and 500-step limit. medium effort, Default Fallback; score converted from publisher chart fraction to percent."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Independent model-level evaluation. Harness and grading: https://artificialanalysis.ai/methodology/intelligence-benchmarking. Separate from Anthropic-run launch evaluations and from the v5.1 aggregate task cost."
+    },
+    {
+      "id": "aa-frontiercode-aa-2.0-claude-sonnet-5-6-medium-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "medium",
+      "configuration": "Adaptive thinking; medium effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "FrontierCode-AA 2.0",
+      "quality": {
+        "value": 48.25,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis FrontierCode-AA 2.0 intelligence evaluation, 132 repository tasks, 3 repeats, test and rubric scoring with blocking failures scored zero. medium effort, Default Fallback; score converted from publisher chart fraction to percent."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Independent model-level evaluation. Harness and grading: https://artificialanalysis.ai/methodology/intelligence-benchmarking. Separate from Anthropic-run launch evaluations and from the v5.1 aggregate task cost."
+    },
+    {
+      "id": "aa-web-v5.1-claude-sonnet-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "high",
+      "configuration": "Adaptive thinking; high effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 54.25,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis v5.1 nine-evaluation index for high effort with Default Fallback, as published in model-page chart data, rounded to two decimal places."
+        }
+      },
+      "costPerTask": {
+        "value": 1.42,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher v5.1 chart weighted mean USD per task from measured token counts at high effort; 4,133,185 input tokens (including cache), 56,733 output tokens (including 27,594 reasoning). Publisher cost breakdown USD: uncached input 0.000191, cache read 0.415724, cache write 0.441326, reasoning 0.275938, answer 0.291387; weighted total rounded to cents."
+        }
+      },
+      "inputPerMillion": {
+        "value": 2,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic direct Claude API uncached input USD per million tokens at standard rates (1M context), all efforts."
+        }
+      },
+      "outputPerMillion": {
+        "value": 10,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic direct Claude API output USD per million tokens, including thinking, all efforts."
+        }
+      },
+      "reasoningPerMillion": {
+        "value": 10,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic API bills generated thinking at the published output rate of $10 per million tokens; included in output, no separate surcharge."
+        }
+      },
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public Anthropic API evaluation with default fallback. API-reference rates and measured benchmark-task costs apply to the external workload. Methodology: https://artificialanalysis.ai/methodology/intelligence-benchmarking. No subscription allowance or local speed measurement is available.",
+      "inputTokens": {
+        "value": 4133185,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher chart weighted mean input tokens per v5.1 task (including cached tokens), high effort, rounded to whole tokens."
+        }
+      },
+      "outputTokens": {
+        "value": 56733,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher chart weighted mean output tokens per v5.1 task (reasoning and answer), high effort, rounded to whole tokens."
+        }
+      },
+      "tokenBasis": "measured"
+    },
+    {
+      "id": "aa-terminal-bench-4.1-claude-sonnet-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "high",
+      "configuration": "Adaptive thinking; high effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "Terminal-Bench 4.1",
+      "quality": {
+        "value": 57.07,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis mini-swe-agent harness, 66 tasks, 3 repeats, pass@1; updated 4.1 verifiers and 500-step limit. high effort, Default Fallback; score converted from publisher chart fraction to percent."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Independent model-level evaluation. Harness and grading: https://artificialanalysis.ai/methodology/intelligence-benchmarking. Separate from Anthropic-run launch evaluations and from the v5.1 aggregate task cost."
+    },
+    {
+      "id": "aa-frontiercode-aa-2.0-claude-sonnet-5-6-high-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "high",
+      "configuration": "Adaptive thinking; high effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "FrontierCode-AA 2.0",
+      "quality": {
+        "value": 52.39,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis FrontierCode-AA 2.0 intelligence evaluation, 132 repository tasks, 3 repeats, test and rubric scoring with blocking failures scored zero. high effort, Default Fallback; score converted from publisher chart fraction to percent."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Independent model-level evaluation. Harness and grading: https://artificialanalysis.ai/methodology/intelligence-benchmarking. Separate from Anthropic-run launch evaluations and from the v5.1 aggregate task cost."
+    },
+    {
+      "id": "aa-web-v5.1-claude-sonnet-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive thinking; xhigh effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 57.4,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis v5.1 nine-evaluation index for xhigh effort with Default Fallback, as published in model-page chart data, rounded to two decimal places."
+        }
+      },
+      "costPerTask": {
+        "value": 2.83,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher v5.1 chart weighted mean USD per task from measured token counts at xhigh effort; 10,466,903 input tokens (including cache), 100,196 output tokens (including 56,202 reasoning). Publisher cost breakdown USD: uncached input 0.000189, cache read 1.049452, cache write 0.777419, reasoning 0.562017, answer 0.439941; weighted total rounded to cents."
+        }
+      },
+      "inputPerMillion": {
+        "value": 2,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic direct Claude API uncached input USD per million tokens at standard rates (1M context), all efforts."
+        }
+      },
+      "outputPerMillion": {
+        "value": 10,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic direct Claude API output USD per million tokens, including thinking, all efforts."
+        }
+      },
+      "reasoningPerMillion": {
+        "value": 10,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic API bills generated thinking at the published output rate of $10 per million tokens; included in output, no separate surcharge."
+        }
+      },
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public Anthropic API evaluation with default fallback. API-reference rates and measured benchmark-task costs apply to the external workload. Methodology: https://artificialanalysis.ai/methodology/intelligence-benchmarking. No subscription allowance or local speed measurement is available.",
+      "inputTokens": {
+        "value": 10466903,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher chart weighted mean input tokens per v5.1 task (including cached tokens), xhigh effort, rounded to whole tokens."
+        }
+      },
+      "outputTokens": {
+        "value": 100196,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher chart weighted mean output tokens per v5.1 task (reasoning and answer), xhigh effort, rounded to whole tokens."
+        }
+      },
+      "tokenBasis": "measured"
+    },
+    {
+      "id": "aa-terminal-bench-4.1-claude-sonnet-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive thinking; xhigh effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "Terminal-Bench 4.1",
+      "quality": {
+        "value": 61.62,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis mini-swe-agent harness, 66 tasks, 3 repeats, pass@1; updated 4.1 verifiers and 500-step limit. xhigh effort, Default Fallback; score converted from publisher chart fraction to percent."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Independent model-level evaluation. Harness and grading: https://artificialanalysis.ai/methodology/intelligence-benchmarking. Separate from Anthropic-run launch evaluations and from the v5.1 aggregate task cost."
+    },
+    {
+      "id": "aa-frontiercode-aa-2.0-claude-sonnet-5-6-xhigh-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "xhigh",
+      "configuration": "Adaptive thinking; xhigh effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "FrontierCode-AA 2.0",
+      "quality": {
+        "value": 51.13,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis FrontierCode-AA 2.0 intelligence evaluation, 132 repository tasks, 3 repeats, test and rubric scoring with blocking failures scored zero. xhigh effort, Default Fallback; score converted from publisher chart fraction to percent."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Independent model-level evaluation. Harness and grading: https://artificialanalysis.ai/methodology/intelligence-benchmarking. Separate from Anthropic-run launch evaluations and from the v5.1 aggregate task cost."
+    },
+    {
+      "id": "aa-web-v5.1-claude-sonnet-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "max",
+      "configuration": "Adaptive thinking; max effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 59.14,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis v5.1 nine-evaluation index for max effort with Default Fallback, as published in model-page chart data, rounded to two decimal places."
+        }
+      },
+      "costPerTask": {
+        "value": 7.89,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher v5.1 chart weighted mean USD per task from measured token counts at max effort; 37,185,247 input tokens (including cache), 221,098 output tokens (including 138,016 reasoning). Publisher cost breakdown USD: uncached input 0.000175, cache read 3.707601, cache write 1.967438, reasoning 1.380164, answer 0.830817; weighted total rounded to cents."
+        }
+      },
+      "inputPerMillion": {
+        "value": 2,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic direct Claude API uncached input USD per million tokens at standard rates (1M context), all efforts."
+        }
+      },
+      "outputPerMillion": {
+        "value": 10,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic direct Claude API output USD per million tokens, including thinking, all efforts."
+        }
+      },
+      "reasoningPerMillion": {
+        "value": 10,
+        "source": {
+          "url": "https://platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Anthropic API bills generated thinking at the published output rate of $10 per million tokens; included in output, no separate surcharge."
+        }
+      },
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Public Anthropic API evaluation with default fallback. API-reference rates and measured benchmark-task costs apply to the external workload. Methodology: https://artificialanalysis.ai/methodology/intelligence-benchmarking. No subscription allowance or local speed measurement is available.",
+      "inputTokens": {
+        "value": 37185247,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher chart weighted mean input tokens per v5.1 task (including cached tokens), max effort, rounded to whole tokens."
+        }
+      },
+      "outputTokens": {
+        "value": 221098,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Publisher chart weighted mean output tokens per v5.1 task (reasoning and answer), max effort, rounded to whole tokens."
+        }
+      },
+      "tokenBasis": "measured"
+    },
+    {
+      "id": "aa-terminal-bench-4.1-claude-sonnet-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "max",
+      "configuration": "Adaptive thinking; max effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "Terminal-Bench 4.1",
+      "quality": {
+        "value": 62.63,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis mini-swe-agent harness, 66 tasks, 3 repeats, pass@1; updated 4.1 verifiers and 500-step limit. max effort, Default Fallback; score converted from publisher chart fraction to percent."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Independent model-level evaluation. Harness and grading: https://artificialanalysis.ai/methodology/intelligence-benchmarking. Separate from Anthropic-run launch evaluations and from the v5.1 aggregate task cost."
+    },
+    {
+      "id": "aa-frontiercode-aa-2.0-claude-sonnet-5-6-max-default-fallback",
+      "provider": "Anthropic",
+      "model": "claude-sonnet-5-6",
+      "effort": "max",
+      "configuration": "Adaptive thinking; max effort; Default Fallback; Artificial Analysis API evaluation",
+      "billing": "api",
+      "benchmark": "FrontierCode-AA 2.0",
+      "quality": {
+        "value": 48.85,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+          "retrievedAt": "2026-12-21T23:03:38Z",
+          "methodology": "Independent Artificial Analysis FrontierCode-AA 2.0 intelligence evaluation, 132 repository tasks, 3 repeats, test and rubric scoring with blocking failures scored zero. max effort, Default Fallback; score converted from publisher chart fraction to percent."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Independent model-level evaluation. Harness and grading: https://artificialanalysis.ai/methodology/intelligence-benchmarking. Separate from Anthropic-run launch evaluations and from the v5.1 aggregate task cost."
     }
   ]
 }
