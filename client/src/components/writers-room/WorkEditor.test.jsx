@@ -696,6 +696,25 @@ describe('Writers Room live sync with Film (#24903)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('replays a Film take onto unsaved screenplay prose without a banner, and the next save keeps both (#24978)', async () => {
+    const shot = '[[SHOT pier 4s]]\nThe pier at dawn.';
+    const screenplay = { ...work, kind: 'screenplay', activeDraftBody: shot, drafts: [{ id: 'wr-draft-1', label: 'v1', contentHash: 'hash-before' }] };
+    getWritersRoomWork.mockResolvedValue(screenplay);
+    const router = createMemoryRouter([{ path: '/writers-room/works/:workId', element: <WritersRoom /> }], { initialEntries: ['/writers-room/works/wr-work-1'] });
+    const view = render(<RouterProvider router={router} />);
+    await act(async () => {});
+    const area = view.container.querySelector('textarea');
+    await act(async () => { fireEvent.change(area, { target: { value: `${shot}\nMy new line.` } }); });
+    getWritersRoomWork.mockResolvedValue({ ...screenplay, drafts: [{ id: 'wr-draft-1', label: 'v1', contentHash: 'hash-after' }], activeDraftBody: '[[SHOT pier 4s]]\n[[TAKE pier-1.png]]\nThe pier at dawn.' });
+    await announce();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(area.value).toContain('[[TAKE pier-1.png]]');
+    expect(area.value).toContain('My new line.');
+    saveWritersRoomDraft.mockResolvedValue({ ...screenplay, activeDraftBody: area.value });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Sav/ })); });
+    expect(saveWritersRoomDraft).toHaveBeenCalledWith('wr-work-1', area.value, { silent: true, baseDraft: { id: 'wr-draft-1', contentHash: 'hash-after' } });
+  });
+
   it('raises the conflict banner when a save is refused with DRAFT_CONFLICT and reloads on request', async () => {
     const { area } = await renderPage();
     await act(async () => { fireEvent.change(area, { target: { value: 'My unsaved prose.' } }); });
