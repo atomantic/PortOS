@@ -304,6 +304,19 @@ describe('CreativeInProgressWidget', () => {
       expect(within(dialog).getByText('Night Drive')).toBeTruthy();
     });
 
+    it('links the next step to its Brain thread', async () => {
+      api.listThreads.mockResolvedValue({ threads: [thread({ id: 't a/1', refs: [{ kind: 'music-video', id: 'mv-song' }] })] });
+      renderWidget();
+      await screen.findByText('Night Drive');
+      expect(within(asRow('Night Drive')).getByText('Cut the second verse').closest('a')).toHaveAttribute('href', '/brain/threads?thread=t%20a%2F1');
+    });
+
+    it('subscribes to the code-animation room so film changes refresh the widget', async () => {
+      renderWidget();
+      await screen.findByText('Night Drive');
+      expect(socket.emit).toHaveBeenCalledWith('code-animation:subscribe');
+    });
+
     it('refreshes next steps on the thread channel with no timer', async () => {
       renderWidget();
       await screen.findByText('Night Drive');

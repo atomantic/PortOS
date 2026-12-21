@@ -185,6 +185,7 @@ export async function createWork({ folderId = null, title, kind = 'short-story' 
     await atomicWrite(wrDraftPath(id, draftId), '');
     await saveManifest(id, manifest);
   });
+  announceWorkChanged(id, draftId, 'meta');
   // Auto-subscribe every writersRoomWorks-enabled peer so brand-new works (and
   // their later tombstones) propagate without waiting for a reconnect (#1565).
   autoSubscribeRecordToAllPeers(WRITERS_ROOM_WORK_KIND, id).catch(() => {});
@@ -206,7 +207,10 @@ export function createImportedFilmWork({ id, title, kind, status, releaseUrl, st
       await publishFilmWorkFiles({ id, drafts, bibles, timestamp: now });
       const { persistWorkTx } = await import('./db.js');
       await persistWorkTx(client, manifest, { insertOnly: true });
-      afterTransactionCommit(client, () => emitRecordUpdated(WRITERS_ROOM_WORK_KIND, id));
+      afterTransactionCommit(client, () => {
+        emitRecordUpdated(WRITERS_ROOM_WORK_KIND, id);
+        announceWorkChanged(id, activeDraftVersionId, 'meta');
+      });
     } else {
       await ensureDir(dirname(directory));
       try { await mkdir(directory); }
@@ -220,6 +224,7 @@ export function createImportedFilmWork({ id, title, kind, status, releaseUrl, st
         if (bibles[key].length) await atomicWrite(`${directory}/${filename}`, { [key]: bibles[key], updatedAt: now });
       }
       await saveManifest(id, manifest);
+      announceWorkChanged(id, activeDraftVersionId, 'meta');
     }
     return manifest;
   }));
@@ -444,6 +449,7 @@ export async function deleteWork(id) {
       // "delete a broken work to recover" path still works (the soft-delete store
       // call would otherwise no-op on the unreadable manifest and strand it).
       await withBackupAssetPublication(() => rmGuarded(wrWorkDir(id), { recursive: true, force: true }));
+      announceWorkChanged(id, null, 'meta');
       return { ok: true };
     }
     // Soft-delete tombstone (#1565) so the deletion federates and an out-of-date
@@ -454,6 +460,7 @@ export async function deleteWork(id) {
     await store().deleteWork(id);
     // Push the tombstone to subscribed peers immediately.
     emitRecordDeleted(WRITERS_ROOM_WORK_KIND, id);
+    announceWorkChanged(id, null, 'meta');
     return { ok: true };
   });
 }

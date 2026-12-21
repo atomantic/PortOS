@@ -86,7 +86,7 @@ function NextStep({ row, name, threadsReady, onAttached }) {
   const { suite, project, thread, overdue } = row;
   if (thread) {
     return (
-      <p className="min-w-0 text-xs text-gray-400" title={thread.title}>
+      <Link to={`/brain/threads?thread=${encodeURIComponent(thread.id)}`} className="block min-w-0 text-xs text-gray-400 hover:text-gray-200" title={thread.title}>
         <span className="text-gray-500">Next: </span>
         <span className="text-gray-300">{creativeNextStepText(thread)}</span>
         {thread.dueAt && (
@@ -94,7 +94,7 @@ function NextStep({ row, name, threadsReady, onAttached }) {
             {overdue ? 'overdue ' : 'due '}{formatDateShort(thread.dueAt)}
           </span>
         )}
-      </p>
+      </Link>
     );
   }
   if (!threadsReady) return null;
@@ -153,7 +153,7 @@ export default function CreativeInProgressWidget() {
     { suite: 'film', ...useSocketResource(fetchFilm, { events: FILM_EVENTS, coalesceMs: 2000 }) },
     { suite: 'creative-director', ...useSocketResource(fetchCreativeDirector, { events: CD_EVENTS }) },
     { suite: 'pipeline-issue', ...useSocketResource(fetchPipelineIssues, { events: ISSUE_EVENTS, coalesceMs: 2000 }) },
-    { suite: 'code-animation', ...useSocketResource(fetchCodeAnimation, { events: CODE_ANIMATION_EVENTS, coalesceMs: 2000 }) },
+    { suite: 'code-animation', ...useSocketResource(fetchCodeAnimation, { namespace: 'code-animation', events: CODE_ANIMATION_EVENTS, coalesceMs: 2000 }) },
     { suite: 'story-builder', ...useSocketResource(fetchStories, { events: STORY_EVENTS }) },
   ];
   const threads = useSocketResource(fetchThreads, { events: THREAD_EVENTS });
