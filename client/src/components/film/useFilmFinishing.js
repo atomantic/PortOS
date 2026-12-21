@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
-import { cleanShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
+import { cleanShotFinishing, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
 import { isDefaultFrame, normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
 import { saveWritersRoomFinishing } from '../../services/apiFilm';
 
@@ -79,6 +79,14 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     });
   }, [commit]);
 
+  // Drops the settings of shots no longer in the script; only ever called from an explicit click, so undoing a deletion keeps them.
+  const pruneShots = useCallback((liveIds) => {
+    commit((state) => {
+      const shots = pruneShotFinishing(state.shots, liveIds);
+      return shots === state.shots ? state : { ...state, shots };
+    });
+  }, [commit]);
+
   const activeLook = liveLook !== undefined ? liveLook : (pending ? pending.filmLook : serverLook);
   const shownShots = pending ? pending.shots : serverShots;
 
@@ -111,6 +119,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     saveFrame,
     patchShot,
     splitShot,
+    pruneShots,
     previewShot,
     settleShot,
   };
