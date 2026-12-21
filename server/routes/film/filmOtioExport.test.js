@@ -15,7 +15,7 @@ vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngr
 // Real ffprobe is not needed: every fixture file is a stub of a known length.
 vi.mock('../../lib/ffmpeg.js', async importOriginal => ({
   ...await importOriginal(),
-  probeVideoDuration: async path => (path.endsWith('.wav') ? 20 : 10),
+  probeVideoDuration: async path => (path.endsWith('short.wav') ? 3 : path.endsWith('brief.wav') ? 1 : path.endsWith('.wav') ? 20 : 10),
   hasAudioStream: async () => false,
 }));
 vi.mock('../../services/videoGen/history.js', async importOriginal => ({
@@ -116,4 +116,34 @@ it('exports one chapter and refuses a shot with no usable take with the Prepare 
   expect(stale.status).toBe(409);
   const ok = await download(base, { ...input, target: 'chapter', chapterId: 'one' });
   expect(ok.status).toBe(200);
+});
+
+it('clamps audio to its probed length and omits a track a later chapter starts past', async () => {
+  const { base, revision } = await setup('Short Audio Film', [['images', 'a.png'], ['videos', 'one.mp4'], ['videos', 'two.mp4'], ['music', 'short.wav'], ['music', 'brief.wav']]);
+  const soundtrack = await request(app).put(`${base}/versions/${revision.id}/soundtrack`).send({
+    baseRevision: null, tracks: [{ role: 'score', filename: 'short.wav', label: 'Sting', offsetSec: 0, gain: 1, muted: false },
+      { role: 'dialogue', filename: 'brief.wav', label: 'Blip', offsetSec: 0, gain: 1, muted: false }],
+  });
+  expect(soundtrack.status).toBe(200);
+  const input = { draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: soundtrack.body.revision ?? soundtrack.body.soundtrack?.revision };
+  const read = async (target, extra = {}) => {
+    const res = await download(base, { ...input, target, ...extra });
+    expect(res.status).toBe(200);
+    const archive = join(scratch, `${target}-short.zip`);
+    await writeFile(archive, res.body);
+    return withSeekableStoredZip64(archive, async reader => ({
+      names: reader.entries.map(entry => entry.name),
+      otio: JSON.parse((await reader.readSmall('timeline.otio', 1024 * 1024)).toString()),
+    }));
+  };
+  const film = await read('film');
+  const clip = film.otio.tracks.children[1].children[0];
+  expect(clip.source_range.duration.value).toBe(72);
+  expect(clip.media_reference.available_range.duration.value).toBe(72);
+  // Chapter two starts at 2s; the 3s track still has a second left there, so it is clamped rather than omitted.
+  const later = await read('chapter', { chapterId: 'two' });
+  expect(later.otio.tracks.children.map(track => track.name)).toEqual(['V1', 'Score']);
+  expect(later.otio.tracks.children[1].children[0].source_range.duration.value).toBe(24);
+  expect(later.names.filter(name => name.includes('audio-'))).toEqual(['media/audio-3.wav']);
+  expect(film.otio.tracks.children).toHaveLength(3);
 });
