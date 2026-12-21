@@ -159,7 +159,11 @@ storyboard panel; split a shot from the shot editor instead.
 song without changing it: authored cuts are kept, a sung line may carry across a
 cut on the fixed soundtrack, and a cut inside a word is a warning that names the
 nearest word gap. Each shot's take keeps its alignment to the master, so a
-performance never slides. It shares the read-only API and panel with Film; see
+performance never slides. A take's contact sheet places observed marks on the
+frame you pick. **Apply to timeline…** rechecks the plan against the board, lists
+its start-handle moves and splits, and runs them as ordinary undoable board edits
+when you confirm. A split's new shot starts without a clip, so choose its take on
+the shot card. It shares the API and panel with Film; see
 the [portos-plan-coverage skill](../../.agents/skills/portos-plan-coverage/SKILL.md).
 
 Save the visual guide and art direction before approving the storyboard. Include

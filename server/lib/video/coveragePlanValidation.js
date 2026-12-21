@@ -96,3 +96,16 @@ export const coveragePlanCheckSchema = z.object({
     segments: z.array(segmentSchema).max(LIMITS.segments),
   }),
 }).strict();
+
+// A gallery video a take plays (Film TAKE notes, a Music Video clip) and where its source 0 sits on the timeline.
+const coverageMediaSchema = {
+  filename: z.string().trim().min(1).max(255).regex(/^[\w.-]+$/, 'A gallery video filename'),
+  syncSec: z.number().finite().min(-36000).max(36000),
+};
+
+export const coverageTranscribeSchema = z.object({
+  ...coverageMediaSchema,
+  window: z.object({ startSec: sec, endSec: sec }).strict().refine((w) => w.endSec > w.startSec, { message: 'The range must end after it starts' }),
+}).strict();
+
+export const coverageContactSheetSchema = z.object(coverageMediaSchema).strict();

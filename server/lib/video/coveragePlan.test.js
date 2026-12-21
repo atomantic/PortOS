@@ -215,4 +215,21 @@ describe('Music Video and Film inputs', () => {
     expect(plan.segments.map((seg) => [seg.startTc, seg.takeId, seg.coverage])).toEqual([['00:00:00:00', 'ask:ask.mp4', 'available'], ['00:00:04:00', null, 'missing']]);
     expect(framingFromText('slow dolly in, over the shoulder')).toBe('over-the-shoulder');
   });
+
+  it('uses the draft camera setups (#25113), the shot clip start and opted-in transcript words', () => {
+    const script = filmScript('INT. ROOF - DAY\n\n[[SHOT look 4s | close-up]]\n[[TAKE look.mp4]]\n\nANNA\nThere.');
+    const finishing = {
+      cameras: { setups: [{ id: 'cam-low-pov', name: 'Low handheld POV', shotSize: 'pov', motion: { move: 'handheld' } }], defaultId: 'cam-low-pov' },
+      shots: { look: { clipStartSec: 1.5 } },
+    };
+    const transcript = [{ text: 'There.', startSec: 1.2, endSec: 1.6 }];
+    const input = filmCoverageInput(script, { startSec: 0, endSec: 4 }, { revision: 'r', finishing, clipStarts: { look: 1.5 }, transcript });
+    expect(input.cameras).toEqual([{ id: 'cam-low-pov', label: 'Low handheld POV' }]);
+    expect(input.takes[0]).toMatchObject({ cameraId: 'cam-low-pov', framing: 'pov', move: 'handheld', syncSec: -1.5, inSec: 0, outSec: 5.5 });
+    expect(input.cues.filter((cue) => cue.kind === 'word')).toEqual([{ kind: 'word', startSec: 1.2, endSec: 1.6, text: 'There.', source: 'observed' }]);
+    expect(planCoverage(input).segments[0]).toMatchObject({ cameraId: 'cam-low-pov', sourceInTc: '00:00:01:12' });
+    // A deleted setup is not a camera: the take stays usable rather than being blocked by a dangling id.
+    const dangling = filmCoverageInput(script, { startSec: 0, endSec: 4 }, { revision: 'r', finishing: { ...finishing, shots: { look: { camera: { setupId: 'cam-gone' } } } } });
+    expect(dangling.takes[0].cameraId).toBeNull();
+  });
 });
