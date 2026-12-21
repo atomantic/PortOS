@@ -5,5 +5,5 @@
  * validation cannot drift.
  */
 export {
-  X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS, X_SAVED_REPLY_LIKE_MODES, X_SAVED_SOURCES, X_SAVED_TRIAGE_MODES, replyLikesMode,
+  X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS, X_SAVED_REPLY_LIKE_MODES, X_SAVED_SOURCES, X_SAVED_TRIAGE_MODES, canStudyXSavedVideo, replyLikesMode, xSavedVideoSource,
 } from '../../../server/lib/xSavedPosts.js';
