@@ -195,6 +195,19 @@ describe('buildMusicVideoAssetManifest — master audio', () => {
     expect(manifest).toContainEqual({ filename: 'vocals.wav', kind: 'music', sha256: sha(stemBytes) });
   });
 
+  it('ships both the isolated stem and its original for an audio layer (#24991)', async () => {
+    const stemBytes = Buffer.from('isolated-voice-stem');
+    const originalBytes = Buffer.from('original-mix');
+    writeMusic('voice-stem.wav', stemBytes);
+    writeMusic('original-mix.mp3', originalBytes);
+    const manifest = await buildMusicVideoAssetManifest({
+      trackId: null, uploadedAudioFilename: null, scenes: [],
+      audioLayers: [{ id: 'l1', filename: 'voice-stem.wav', originalFilename: 'original-mix.mp3' }],
+    });
+    expect(manifest).toContainEqual({ filename: 'voice-stem.wav', kind: 'music', sha256: sha(stemBytes) });
+    expect(manifest).toContainEqual({ filename: 'original-mix.mp3', kind: 'music', sha256: sha(originalBytes) });
+  });
+
   it('dedups when the upload basename and the linked track point at the same file', async () => {
     const bytes = Buffer.from('shared');
     writeMusic('shared.mp3', bytes);
