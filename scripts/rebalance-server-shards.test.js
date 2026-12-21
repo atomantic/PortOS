@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { POSITION_INVARIANCE_FAILURE, shiftSourceText } from './lib/positionInvariance.js';
 import { buildManifestFromTimings, MANIFEST_RELATIVE_PATH } from './rebalance-server-shards.js';
 import {
-  DEFAULT_CO_LOCATED_GROUPS, formatShardPrediction, parseVitestLogTimings, rebalanceServerShards,
+  DEFAULT_CO_LOCATED_GROUPS, aggregateTimingRuns, formatShardPrediction, parseVitestLogTimings, rebalanceServerShards,
 } from './lib/serverShardRebalance.js';
 import { CLIENT_HEAVY_SHARD_OWNERS, loadServerHeavyShardOwners, SERVER_HEAVY_SHARD_OWNERS, vitestShardSlice } from './lib/testMemoSharding.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
@@ -106,7 +106,7 @@ describe('rebalanceServerShards', () => {
     expect(owners['server/captureA.test.js']).toBe(1);
     expect(owners['server/captureB.test.js']).toBe(2);
     expect(owners['server/captureC.test.js']).toBe(2);
-    expect(result.shardLoads[0]).toEqual({ captureMs: 16000, parallelMs: 16000, maxParallelMs: 8000 });
+    expect(result.shardLoads[0]).toEqual({ browserCount: 0, captureMs: 16000, parallelMs: 16000, maxParallelMs: 8000 });
     expect(result.predictedShardMs).toEqual([24000, 22000]);
     expect(formatShardPrediction(result)).toContain('parallel 16.0s work across 4 workers');
     expect(formatShardPrediction(result)).toContain('capture 16.0s');
@@ -218,6 +218,32 @@ describe('rebalanceServerShards', () => {
     expect(parseVitestLogTimings(sample, 'server')).toEqual([
       { file: 'scripts/ci-test-plan.test.js', ms: 14500 },
       { file: 'server/services/repoRepairCompletion.test.js', ms: 10228 },
+    ]);
+  });
+
+  it('parses .test.jsx/.tsx log lines and maps them to client paths', () => {
+    const sample = [
+      ' ✓ src/pages/Film.test.jsx (4 tests) 30780ms',
+      ' ✓ src/hooks/useX.test.tsx (1 test) 2.5s',
+      ' ✓ src/SceneCard.browser.test.js (2 tests) 65420ms',
+    ].join('\n');
+    expect(parseVitestLogTimings(sample, 'client')).toEqual([
+      { file: 'client/src/SceneCard.browser.test.js', ms: 65420 },
+      { file: 'client/src/hooks/useX.test.tsx', ms: 2500 },
+      { file: 'client/src/pages/Film.test.jsx', ms: 30780 },
+    ]);
+  });
+
+  it('aggregates partial (memoized) runs into one timing map using p75', () => {
+    const runs = [
+      [{ file: 'client/a.test.jsx', ms: 100 }],
+      [{ file: 'client/a.test.jsx', ms: 200 }, { file: 'client/b.test.jsx', ms: 50 }],
+      [{ file: 'client/a.test.jsx', ms: 300 }],
+      [{ file: 'client/a.test.jsx', ms: 400 }],
+    ];
+    expect(aggregateTimingRuns(runs)).toEqual([
+      { file: 'client/a.test.jsx', ms: 300 },
+      { file: 'client/b.test.jsx', ms: 50 },
     ]);
   });
 
