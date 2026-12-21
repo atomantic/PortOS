@@ -191,6 +191,22 @@ describe('composeSequenceTakePrompt', () => {
     const compose = (members) => composeSequenceTakePrompt({ project: project(members, { cameras }), members, modelId: SEEDANCE, references: [] });
     const lines = (prompt) => prompt.split('\nHard cut.\n').map((part) => part.slice(part.indexOf('Shot ')));
 
+    it('does not let a move\'s stock composition contradict the shot\'s camera or view (#25112)', () => {
+      const members = [
+        shot(1, 0, 3, { camera: { move: 'slow-dolly-in' }, shotSheet: { cameraId: 'floor' } }),
+        shot(2, 3, 6, { camera: { move: 'locked-off' }, shotSheet: { promptFromSheet: true, view: 'Close-up' } }),
+      ];
+      const { prompt, promptAdditions } = compose(members);
+      const [a, b] = lines(prompt);
+      expect(a).toContain('Stay at ankle height');
+      expect(a).not.toContain('eye level');
+      expect(b).toContain('Opens on a close-up.');
+      expect(b).toContain('Ends on a close-up.');
+      expect(b).not.toContain('medium shot');
+      expect(promptAdditions.map((x) => x.text).join('\n')).not.toContain('eye level');
+      expect(promptAdditions.filter((x) => x.id === 'shot-2-camera').map((x) => x.text).join('\n')).not.toContain('medium shot');
+    });
+
     for (const promptFromSheet of [false, true]) {
       it(`puts each rule once inside its own shot window (sheet prompting ${promptFromSheet ? 'on' : 'off'})`, () => {
         const { prompt, promptAdditions } = compose(run(['floor', 'balcony'], promptFromSheet));

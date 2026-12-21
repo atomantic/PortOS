@@ -19,6 +19,7 @@
 import { getFalVideoModel, FAL_VIDEO_MODELS, falReferenceImageName } from '../falVideoModels.js';
 import { authoredShotPrompt, castLockClauseForShots, shotCameraLine, styleAddition, visualDirection } from './musicVideoShotPrompt.js';
 import { shotCameraPrompt } from '../cameraMovements.js';
+import { shotCameraContext } from './musicVideoShotSheet.js';
 import { isPerformanceScene } from './musicVideoShotTiming.js';
 import { isContinuingScene } from './musicVideoSourceTake.js';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS } from './musicVideoLayers.js';
@@ -218,7 +219,7 @@ export function composeSequenceTakePrompt({ project, members, modelId, reference
   const shots = members.map((scene, i) => {
     const window = windows[i];
     const frame = frameIndex.has(sceneKey(scene)) ? `${nameOf(frameIndex.get(sceneKey(scene)))}. ` : '';
-    const camera = add(`shot-${i + 1}-camera`, `Shot ${i + 1} camera move`, shotCameraPrompt(scene.camera));
+    const camera = add(`shot-${i + 1}-camera`, `Shot ${i + 1} camera move`, shotCameraPrompt(scene.camera, shotCameraContext(project, scene)));
     // The shot's assigned camera rides inside its own window, so the viewpoint changes at the cut.
     const cameraLine = shotCameraLine(project, scene);
     const cameraRule = cameraLine && add(`shot-${i + 1}-camera-rule`, `Shot ${i + 1} camera`, cameraLine.text);

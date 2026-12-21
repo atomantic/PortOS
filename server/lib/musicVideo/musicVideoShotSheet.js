@@ -380,6 +380,20 @@ export function shotSheetFramingConflicts(scene, framing) {
   return viewScale != null && framed != null && viewScale !== framed;
 }
 
+const SCALE_FRAMING = { close: 'close', medium: 'medium', wide: 'wide' };
+
+/**
+ * The shot context for the shared camera-move formatter: the authored shot size
+ * (sheet view, then direction framing, then storyboard panel) and whether the
+ * shot already names a viewpoint (a camera's rule or a sheet view). null when
+ * neither is authored, so the move keeps its stock composition.
+ */
+export function shotCameraContext(project, scene, panel = null) {
+  const framing = SCALE_FRAMING[sceneFramingScale(scene, panel)] ?? null;
+  const viewpoint = !!shotCameraRuleText(project, scene) || !!sheetText(scene?.shotSheet?.view);
+  return framing || viewpoint ? { framing, viewpoint } : null;
+}
+
 const automaticLayerMedium = (scene) => (
   scene?.visualLayer === 'still' ? 'still'
     : scene?.visualLayer === 'card' || scene?.visualLayer === 'code' ? 'procedural'
