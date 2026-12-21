@@ -6,7 +6,7 @@ const film = vi.hoisted(() => ({
     { shotId: 's1', file: 'film-still.png', earlier: false },
     { shotId: 's1', file: 'clip-3.mp4', earlier: false },
     { shotId: 's2', file: 'old-still.png', earlier: true },
-  ] } }],
+  ], posterFile: 'poster-pick.png' } }],
 }));
 vi.mock('../lib/db.js', () => ({ query: db.query }));
 vi.mock('../lib/pgFileFacade.js', () => ({ isFileBackend: () => false }));
@@ -170,6 +170,14 @@ describe('Film takes', () => {
     expect(index['video:vid-3']).toEqual([
       { source: 'film', label: 'Film', id: 'wr-work-1', title: 'Example Film', role: 'Shot s1 take', href: '/film/wr-work-1/shot/s1' },
     ]);
+  });
+
+  it('counts the chosen poster as a use and refuses to delete it unless forced', async () => {
+    expect((await getMediaUsageIndex())['image:poster-pick.png']).toEqual([
+      { source: 'film', label: 'Film', id: 'wr-work-1', title: 'Example Film', role: 'Poster', href: '/film/wr-work-1' },
+    ]);
+    await expect(assertMediaDeletable('image:poster-pick.png')).rejects.toMatchObject({ status: 409, code: 'MEDIA_IN_USE' });
+    await expect(assertMediaDeletable('image:poster-pick.png', { force: true })).resolves.toBeUndefined();
   });
 
   it('marks a take that only an earlier version lists and links to the film', async () => {

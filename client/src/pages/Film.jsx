@@ -22,11 +22,14 @@ import FilmBundleMenu from '../components/film/shell/FilmBundleMenu.jsx';
 import FilmImportNotices from '../components/film/shell/FilmImportNotices.jsx';
 import FilmLibraryPage from '../components/film/shell/FilmLibraryPage.jsx';
 import '../components/film/film.css';
+import toast from '../components/ui/Toast';
+import useFilmBodyUndo from '../components/film/undo/useFilmBodyUndo.js';
+import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
+import useBoardUndoShortcut from '../hooks/useBoardUndoShortcut.js';
 import useDockLayout from '../hooks/useDockLayout.js';
 import useMounted from '../hooks/useMounted';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { getWritersRoomWork, updateWritersRoomWork } from '../services/apiWritersRoom';
-import toast from '../components/ui/Toast';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { filmScript } from '../lib/filmScript.js';
 import { copyToClipboard } from '../lib/clipboard.js';
@@ -113,7 +116,23 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     else onChange(updated);
   } });
   // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
-  const replaceBody = (body) => { draft.setBody(body); setScriptEditReset(value => value + 1); };
+  const replaceBodyRaw = (body) => { draft.setBody(body); setScriptEditReset(value => value + 1); };
+  const bodyUndo = useFilmBodyUndo({ bodyRef: draft.bodyRef, baseline: `${data.activeDraftVersionId}\n${draft.savedBody}`, restore: replaceBodyRaw });
+  const { record, undo } = bodyUndo;
+  const recordEdit = useCallback((label) => {
+    const id = record(label);
+    showBoardUndoToast(label, async () => {
+      if (undo(id)) return true;
+      toast('That edit can no longer be undone.', { icon: 'ℹ️' });
+      return false;
+    });
+  }, [record, undo]);
+  // A labelled edit is undoable; typing passes no label. Stable, because the script editor's keystrokes go through it.
+  const { setBody } = draft;
+  const editBody = useCallback((body, label) => { if (label) recordEdit(label); setBody(body); }, [recordEdit, setBody]);
+  const replaceBody = (body, label) => { if (label) recordEdit(label); else bodyUndo.record('Edit script'); replaceBodyRaw(body); };
+  const undoEdit = () => { bodyUndo.undo(); };
+  useBoardUndoShortcut({ locked: draft.switchingDraft || draft.saving, boardUndo: bodyUndo, undoing: false, onUndo: undoEdit });
   const copyMine = () => copyToClipboard(draft.bodyRef.current, 'Copied your script text');
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
@@ -126,6 +145,15 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const developmentCount = development.artifacts.length;
   const busy = draft.saving || draft.switchingDraft;
   const slotsBusy = draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy;
+  // The chosen poster saves at once and the response is applied locally; '' clears it.
+  const setPoster = async (filename) => {
+    const startOwner = draft.ownerKeyRef.current;
+    const updated = await updateWritersRoomWork(workId, { posterFile: filename }, { silent: true }).catch((err) => {
+      toast.error(`Poster save failed: ${err.message}`);
+      return null;
+    });
+    if (draft.publishMetadata(updated, ['posterFile'], startOwner)) toast.success(filename ? 'Poster set' : 'Poster cleared');
+  };
   // Reads of changes made elsewhere wait for every write in flight.
   // Only requests in flight make a read unsafe; a failed slot save waits for Retry without freezing incoming updates.
   const writing = busy || soundtrack.inFlight || finishing.inFlight || previz.inFlight;
@@ -300,6 +328,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
       <FilmWorkspace
         key={data.activeDraftVersionId}
         workId={workId}
+        posterFile={data.posterFile ?? ''}
+        onSetPoster={setPoster}
         scriptEditReset={scriptEditReset}
         takes={takes}
         setTakes={setTakes}
@@ -322,7 +352,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         saving={draft.saving}
         onSave={draft.handleSave}
         dirty={draft.dirty}
-        onChange={draft.setBody}
+        onChange={editBody}
         onReplaceBody={replaceBody}
         onView={onView}
         playingShotRef={playingShotRef}

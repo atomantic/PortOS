@@ -4,7 +4,8 @@
  * long enough to read, and the copy parser clips to each platform's limits.
  */
 import { describe, expect, it } from 'vitest';
-import { buildChapters, chaptersText, buildSrt, buildPublishCopyPrompt as buildCopyRequest, parsePublishCopy } from './publishKitText.js';
+import { chaptersText } from '../../lib/primitives/chapterTimes.js';
+import { buildChapters, buildSrt, buildPublishCopyPrompt as buildCopyRequest, parsePublishCopy } from './publishKitText.js';
 const buildPublishCopyPrompt = (...args) => buildCopyRequest(...args).prompt;
 
 const scene = (startSec, endSec, sectionLabel) => ({ sceneId: `s${startSec}`, startSec, endSec, sectionLabel });
