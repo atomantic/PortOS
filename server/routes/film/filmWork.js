@@ -15,6 +15,8 @@ import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema } from '../../l
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { filmChapterCutSchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
+import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../../lib/film/takeRepair/takeRepairPinValidation.js';
+import { compareTakeRepairPin, readTakeRepairPins, recordTakeRepairCheck, writeTakeRepairPin } from '../../services/musicVideo/shots/takeRepairPins.js';
 import { filmClipRefinementQuerySchema, filmClipRefinementSchema, filmShotIdParamSchema } from '../../lib/video/clipRefinementValidation.js';
 import { saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz } from '../../services/writersRoom/local.js';
 
@@ -215,6 +217,31 @@ router.put('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, re
 router.put('/works/:id/versions/:draftId/previz', asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomPrevizSchema, req.body ?? {});
   res.json(await saveDraftPreviz(req.params.id, req.params.draftId, data));
+}));
+
+// Repair pins (#25126), shared with Music Video (services/takeRepairPins.js). Pins are kept on the
+// work by shot ID, so they survive version switches; each records the version it was pinned from.
+router.get('/works/:id/film/take-repair-pins', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await readTakeRepairPins('film', req.params.id));
+}));
+
+router.put('/works/:id/film/shots/:shotId/take-repair-pin', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const body = validateRequest(takeRepairPinWriteSchema, req.body ?? {});
+  res.json(await writeTakeRepairPin('film', req.params.id, req.params.shotId, body));
+}));
+
+router.post('/works/:id/film/shots/:shotId/take-repair-pin/checks', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const body = validateRequest(takeRepairCheckSchema, req.body ?? {});
+  res.json(await recordTakeRepairCheck('film', req.params.id, req.params.shotId, body));
+}));
+
+router.post('/works/:id/film/shots/:shotId/take-repair-pin/compare', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const body = validateRequest(takeRepairCompareSchema, req.body ?? {});
+  res.json(await compareTakeRepairPin('film', req.params.id, req.params.shotId, body));
 }));
 
 export default router;

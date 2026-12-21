@@ -46,6 +46,10 @@ vi.mock('../services/apiFilm.js', () => ({
   listFilmClips: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmClips: vi.fn(), queueFilmClips: vi.fn(),
   cancelQueuedFilmClips: vi.fn(), retryFailedFilmClips: vi.fn(),
 }));
+// The shot editor reads its repair pins once it opens (#25126); pages under test start with none.
+vi.mock('../services/apiTakeRepairPins.js', () => ({
+  takeRepairPinApi: () => ({ read: async () => ({ pins: {} }), write: vi.fn(), check: vi.fn() }),
+}));
 vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));
 

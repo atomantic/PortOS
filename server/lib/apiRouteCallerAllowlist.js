@@ -67,6 +67,10 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/voice/public/voices',
   ]),
   'agent-facing': Object.freeze([
+    // .agents/skills/portos-music-video and portos-film: an agent compares its next request with a shot's repair pin before rerendering
+    // (#25126). The editors diff the same pin client-side with server/lib/film/takeRepair/takeRepairPin.js.
+    'POST /api/music-video/:id/scenes/:sceneId/take-repair-pin/compare',
+    'POST /api/writers-room/works/:id/film/shots/:shotId/take-repair-pin/compare',
     // .agents/skills/portos-film/SKILL.md step 5b: outside agents suggest, preview, queue and record a Film shot test until the Film editor panel ships.
     'GET /api/writers-room/works/:id/film/shot-tests',
     'POST /api/writers-room/works/:id/film/shot-tests',

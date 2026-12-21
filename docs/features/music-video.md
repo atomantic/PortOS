@@ -369,6 +369,53 @@ Press **Space** to play or pause, **←** or **→** to step one frame on the so
 timeline while paused, **A** or **B** (or **1** or **2**) to focus a take, and
 **Esc** to close. **Use this take** changes the shot's active take.
 
+### Repair baseline
+
+When one take has the performance you want but needs one fix, pin it with
+**Keep from this take** on its side of **Compare takes**. The pin is
+independent of the active take, approvals and which take is newest: later
+takes and prompt edits are compared with it until you change it. Film's shot
+editor uses the same pin, panel and service.
+
+- **Keep from this take** lists what must survive, one per line (up to 8), and
+  **The one fault to change**. A clip can also mark the usable part of the
+  take, in seconds from the start of the shot.
+- **Next request vs baseline** compares the pinned take's recorded request with
+  what the shot's next render would send: prompt sentences, prompt additions,
+  references (added, removed, role changed or reordered), model, camera and
+  other settings. A field the take never recorded shows **Unknown (not
+  recorded)**. A protected detail whose wording was removed or appears fewer
+  times is flagged. Wording is text evidence only and never approves a take.
+- **In edge**, **Middle** and **Out edge** move the song playhead to the same
+  moment of the shot in both takes. With **Handles** on, the previous and next
+  cuts' active clips play beside them; at the start or end of the video the
+  missing side says so.
+- **Check <take>** records, for the take compared with the pin, whether each
+  protected detail was kept or lost, and separately whether the fault was
+  fixed. A lost detail shows as a regression even when the fault is fixed. For a
+  still (Film), **Full image** records a new problem outside the corrected
+  region the same way.
+- **Make <take> the baseline** is the only way the baseline changes. The pin
+  then names the take it replaced, and the panel lists the takes checked
+  against it. **Clear pin** leaves the shot with no baseline. If the pinned
+  file stops being one of the shot's takes, the panel says so; no other take
+  stands in for it.
+- Pinning, checking and comparing start no render and change no take,
+  selection, approval, grade or script. The take note forwarded to the next
+  render is still the newest take's note.
+
+API: `GET /api/music-video/:id/take-repair-pins`,
+`PUT /api/music-video/:id/scenes/:sceneId/take-repair-pin` with
+`{ baseRevision, pin }` (`pin: null` clears),
+`POST .../take-repair-pin/checks` with `{ baseRevision, check }` and
+`POST .../take-repair-pin/compare` with `{ proposed, candidateId?, baselineSec?, candidateSec? }`
+(read-only: the request diff, check times, neighbors, whether the pinned media
+is still a take and the candidate's recorded check). `baseRevision` is the
+pin's own revision (null for a shot without one); a stale write answers 409
+`TAKE_REPAIR_PIN_CONFLICT`. Film uses the same bodies under
+`/api/writers-room/works/:id/film/take-repair-pins` and
+`/api/writers-room/works/:id/film/shots/:shotId/take-repair-pin`.
+
 ## People in frame
 
 Image-to-video models add people a shot never asked for. A clip prompt that
