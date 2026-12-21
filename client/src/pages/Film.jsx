@@ -33,7 +33,6 @@ import useMounted from '../hooks/useMounted';
 import useAsyncAction from '../hooks/useAsyncAction';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { createWritersRoomWork, getWritersRoomWork, importFilmBundle, updateWritersRoomWork } from '../services/apiWritersRoom';
-import toast from '../components/ui/Toast';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { filmScript } from '../lib/filmScript.js';
 import { copyToClipboard } from '../lib/clipboard.js';
