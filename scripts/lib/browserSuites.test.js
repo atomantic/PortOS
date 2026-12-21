@@ -6,7 +6,9 @@ import { EXCLUSIVE_CAPTURE_TESTS } from '../vitestCiPool.js';
 import { BROWSER_SUITES, browserShardSlice, browserSmokeMemoDonors, FULL_BROWSER_SHARD_COUNT } from './browserSuites.js';
 import { browserTestProfileFiles } from './browserTestProfiles.js';
 import { NEVER_MARKER, createDiskFs } from './testMemo.js';
+import { listRepositoryFiles } from './testMemoRunner.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
+import { createFactsCache } from './testMemo/factsCache.js';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -190,8 +192,12 @@ describe('browser suites and the test memo (#24828)', () => {
     // Greybox capture also probes the jail but, as every Vite suite, keys the whole client tree
     // (and fails closed on its size) until a recorded run narrows it to the files it served.
     const suite = 'server/services/musicVideo/devArtifactPdf.browser.test.js';
+    // Both probes read the same tree: share one file list and parsed-facts cache so the suite's AST closure is walked once.
+    const fs = createDiskFs(repoRoot, nodeFs, nodePath);
+    const tracked = listRepositoryFiles(repoRoot);
+    const factsCache = createFactsCache();
     const keyed = (osJail) => computeTestMemoKeys([suite], {
-      fs: createDiskFs(repoRoot, nodeFs, nodePath), workspace: 'server', env: {}, platform: 'linux', arch: 'x64', nodeVersion: '24.0.0',
+      fs, listFiles: () => tracked, factsCache, workspace: 'server', env: {}, platform: 'linux', arch: 'x64', nodeVersion: '24.0.0',
       toolVersion: (tool) => (tool === 'osJail' ? osJail : `${tool} 1.0.0`),
     }).get(suite).floor;
     const withJail = keyed('linux /usr/bin/bwrap');

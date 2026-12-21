@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -152,7 +152,7 @@ describe('catalog over a directory', () => {
 });
 
 it('prints `path — summary — exports` from the CLI and exits 1 on no match', () => {
-  const found = spawnSync(process.execPath, [SCRIPT, 'libCatalogCliProbe-no-such-term'], { encoding: 'utf8' });
+  const found = spawnSync(process.execPath, [SCRIPT, 'libCatalogCliProbe-no-such-term', '--dir', 'server/lib'], { encoding: 'utf8' });
   expect(found.status).toBe(1);
   expect(found.stdout).toBe('');
   const hit = spawnSync(process.execPath, [SCRIPT, 'abortTimeout', '--dir', 'server/lib'], { encoding: 'utf8' });
@@ -203,14 +203,17 @@ describe('repository discovery from the CLI', () => {
     expect((await run('--sockets', 'catalogCliMissingProbe')).status).toBe(1);
   });
 
+  // One default-tree walk shared by every opt-in tree case below.
+  let defaultAll;
+  beforeAll(async () => { defaultAll = await run('--all'); });
+
   it.each([['client/src/components/cos', 'client/src/components/cos/'], ['client/src/pages', 'client/src/pages/'], ['server/routes', 'server/routes/'], ['server/sockets', 'server/sockets/']])(
     'searches opt-in tree %s with --dir without changing default search',
     async (dir, prefix) => {
       const hit = await run('--dir', dir, '--all');
       expect(hit.status, hit.stderr).toBe(0);
       expect(hit.stdout).toContain(prefix);
-      const def = await run('--all');
-      expect(def.stdout).not.toMatch(new RegExp(`^${prefix}`, 'm'));
+      expect(defaultAll.stdout).not.toMatch(new RegExp(`^${prefix}`, 'm'));
     },
   );
 
