@@ -10,7 +10,7 @@ import { promptAddition, shortenedAddition } from '../../lib/modelInput.js';
 import { PUBLISH_COPY_CHAPTERS_MAX, PUBLISH_COPY_LESSONS_MAX, PUBLISH_COPY_LYRICS_MAX, PUBLISH_COPY_NOTES_MAX } from '../../lib/musicVideo/publishCopyLimits.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
-import { endingParts } from '../../lib/musicVideo/musicVideoEnding.js';
+import { ENDING_PART_LABELS, endingParts } from '../../lib/musicVideo/musicVideoEnding.js';
 
 const finite = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 
@@ -23,7 +23,6 @@ export const MIN_CHAPTER_SEC = 10;
 const MIN_CHAPTERS = 3;
 const MAX_LABEL = 45;
 const COLD_OPEN_LABEL = 'Cold open';
-const ENDING_LABELS = { floor: 'Cutting room floor', credits: 'Credits' };
 
 function timedLines(project) {
   return (project?.lyricCues || [])
@@ -94,7 +93,7 @@ export function buildChapters(project, { leadSec = 0, songSec = null } = {}) {
   const chapters = merged.map(({ startSec, label }) => ({ startSec: round3(startSec + lead), label }));
   if (coldOpen) chapters.unshift({ startSec: 0, label: COLD_OPEN_LABEL });
   else if (lead > 0) chapters[0].startSec = 0;
-  for (const part of ending) chapters.push({ startSec: round3(lead + song + part.startSec), label: ENDING_LABELS[part.kind] });
+  for (const part of ending) chapters.push({ startSec: round3(lead + song + part.startSec), label: ENDING_PART_LABELS[part.kind] });
   return chapters;
 }
 

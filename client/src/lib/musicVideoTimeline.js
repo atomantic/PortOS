@@ -6,7 +6,7 @@
  * with no time keep no place on the song's clock; `timelineShots` returns them apart, in board order.
  */
 import { coldOpenPlan, isPreMusicShot } from '../../../server/lib/musicVideo/musicVideoColdOpen.js';
-import { endingParts } from '../../../server/lib/musicVideo/musicVideoEnding.js';
+import { ENDING_PART_LABELS, endingParts } from '../../../server/lib/musicVideo/musicVideoEnding.js';
 import { round3 } from '../../../server/lib/primitives/roundNumber.js';
 
 /** The closest zoom: at the render's 24 fps a frame is 10 px wide, enough to place a cut on one. */
@@ -28,8 +28,6 @@ export function timelineShots(project) {
   return { shots, off: scenes.filter((scene) => !onClock(scene)) };
 }
 
-const ENDING_LABELS = { floor: 'Cutting room floor', credits: 'Credits' };
-
 /**
  * The video around the song, read-only: `lead` is one block per cold-open shot
  * (`{ scene, sceneId, startSec, endSec }` on the cold open's own clock, 0..`leadSec`)
@@ -39,7 +37,7 @@ const ENDING_LABELS = { floor: 'Cutting room floor', credits: 'Credits' };
  */
 export function timelineBands(project, songSec = timelineDurationSec(project)) {
   const lead = coldOpenPlan(project).map(({ scene, startSec, endSec }) => ({ scene, sceneId: scene.sceneId, startSec, endSec }));
-  const tail = endingParts(project).map((part) => ({ kind: part.kind, label: ENDING_LABELS[part.kind], startSec: part.startSec, endSec: round3(part.startSec + part.durationSec) }));
+  const tail = endingParts(project).map((part) => ({ kind: part.kind, label: ENDING_PART_LABELS[part.kind], startSec: part.startSec, endSec: round3(part.startSec + part.durationSec) }));
   const leadSec = lead.at(-1)?.endSec ?? 0;
   const endingSec = tail.at(-1)?.endSec ?? 0;
   return { lead, tail, leadSec, endingSec, totalSec: round3(leadSec + songSec + endingSec) };

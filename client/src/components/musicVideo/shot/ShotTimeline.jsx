@@ -350,7 +350,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
               <button key={block.sceneId} type="button" data-band="cold-open" onClick={() => onOpenShot?.(block.scene)}
                 aria-label={`Open ${shotName ? shotName(block.scene) : `cold open shot ${i + 1}`}, cold open ${formatTimecode(block.startSec)} to ${formatTimecode(block.endSec)}`}
                 title={`${shotName ? shotName(block.scene) : `Cold open ${i + 1}`} · before the song · ${(block.endSec - block.startSec).toFixed(2)}s`}
-                className={`absolute inset-y-1 overflow-hidden rounded-sm border border-dashed bg-port-card/60 px-1 text-left text-[10px] leading-4 text-port-text-muted ${block.sceneId === activeSceneId ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'}`}
+                className={`absolute inset-y-1 overflow-hidden rounded-sm border border-dashed bg-port-card/60 px-1 pointer-coarse:min-h-11 text-left text-[10px] leading-4 text-port-text-muted ${block.sceneId === activeSceneId ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'}`}
                 style={{ left: (block.startSec - leadSec) * pxPerSec, width: Math.max(2, (block.endSec - block.startSec) * pxPerSec) }}>
                 {(block.endSec - block.startSec) * pxPerSec >= NUMBER_MIN_PX ? `Cold open ${i + 1}` : null}
               </button>
