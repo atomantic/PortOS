@@ -211,7 +211,7 @@ export default function TakeRepairPanel({
             const outsideCut = seekLimits && (point.sec < seekLimits.start || point.sec >= seekLimits.end);
             return (
               <button key={point.id} type="button" className="port-btn port-btn-secondary" disabled={!onSeek} onClick={() => onSeek?.(point.sec)}
-                title={outsideCut ? 'Outside the edited cut; seeks to the nearest cut edge' : point.inCandidate === false ? 'The candidate ends before this point' : undefined}>
+                title={outsideCut ? 'Inspect the source frame outside the edited cut' : point.inCandidate === false ? 'The candidate ends before this point' : undefined}>
                 {point.label} {formatTimecode(point.sec)}{point.inCandidate === false ? ' · past candidate' : ''}{outsideCut ? ' · outside cut' : ''}
               </button>
             );

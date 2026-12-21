@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatTimecode } from '../../../lib/formatters.js';
 
 const clamp = (time, start, end) => Math.max(start, Math.min(end, time));
@@ -10,7 +10,13 @@ export function useFilmCompareClock(shot, previous, next) {
   const end = Math.min(next?.endSec ?? shot.endSec, shot.endSec + handles);
   const time = clamp(position.time, start, end);
   const playing = position.playing && time < end;
-  const anchor = useRef(null);
+  const blockers = useRef(new Set());
+  const [waiting, setWaiting] = useState(false);
+  const setMediaWaiting = useCallback((video, blocked) => {
+    if (blocked) blockers.current.add(video);
+    else blockers.current.delete(video);
+    setWaiting(blockers.current.size > 0);
+  }, []);
   useEffect(() => {
     const onVisibility = () => {
       if (document.hidden) setPosition(current => ({ ...current, playing: false }));
@@ -20,25 +26,29 @@ export function useFilmCompareClock(shot, previous, next) {
   }, []);
   useEffect(() => {
     if (!playing) return undefined;
-    const { origin, from } = anchor.current;
+    let last = performance.now();
     let frame;
     const tick = () => {
-      const at = Math.min(end, from + (performance.now() - origin) / 1000);
-      setPosition({ time: at, playing: at < end });
-      if (at < end) frame = requestAnimationFrame(tick);
+      const now = performance.now();
+      const elapsed = (now - last) / 1000;
+      last = now;
+      // A cut can contain two independently buffering decoders. Neither may advance
+      // the film clock until all active footage has a frame ready to play.
+      if (!blockers.current.size) setPosition(current => {
+        if (!current.playing) return current;
+        const at = clamp(current.time + elapsed, start, end);
+        return { time: at, playing: at < end };
+      });
+      frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-    // The origin belongs to this play gesture; advancing frames must not restart it.
   }, [playing, start, end]);
   return {
-    start, end, time, playing, handles,
+    start, end, time, playing, handles, waiting, setMediaWaiting, sourceTime: position.sourceTime ?? null,
     seek: (at) => setPosition({ time: clamp(at, start, end), playing: false }),
-    toggle: () => {
-      const from = time >= end ? start : time;
-      anchor.current = { origin: performance.now(), from };
-      setPosition({ time: from, playing: !playing });
-    },
+    inspectSource: (at, sourceTime) => setPosition({ time: clamp(at, start, end), playing: false, sourceTime }),
+    toggle: () => setPosition({ time: time >= end ? start : time, playing: !playing }),
     changeHandles: (value) => {
       setHandles(value);
       setPosition({ time: Math.max(previous?.startSec ?? shot.startSec, shot.startSec - value), playing: false });
@@ -50,6 +60,7 @@ export function FilmCompareTransport({ clock, sound, onSound }) {
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Compare playback">
       <button type="button" className="port-btn port-btn-secondary" onClick={clock.toggle}>{clock.playing ? 'Pause' : 'Play'}</button>
+      {clock.playing && clock.waiting && <span role="status" className="text-xs text-port-text-muted">Buffering clips…</span>}
       <label className="flex min-w-0 flex-1 items-center gap-2 text-xs">
         Film time
         <input type="range" min={clock.start} max={clock.end} step="any" aria-label="Film time" value={clock.time}
@@ -83,23 +94,26 @@ export function FilmCompareCutStatus({ shot, clock, message = cutMessage(shot, c
   return message && <div className="absolute inset-0 flex items-center justify-center bg-black p-2 text-center text-xs text-white">{message}</div>;
 }
 
-export function FilmCompareVideo({ shot, settings, clock, muted, onDuration, ...props }) {
+export function FilmCompareVideo({ shot, settings, clock, muted, onDuration, sourceTime = null, ...props }) {
   const ref = useRef(null);
   const [duration, setDuration] = useState(null);
   const [playFailed, setPlayFailed] = useState(false);
   const offset = settings?.clipStartSec ?? 0;
-  const outsideCut = cutMessage(shot, clock);
-  const local = offset + clamp(clock.time, shot.startSec, shot.endSec - 0.001) - shot.startSec;
+  const outsideCut = sourceTime === null ? cutMessage(shot, clock) : null;
+  const local = sourceTime ?? (offset + clamp(clock.time, shot.startSec, shot.endSec - 0.001) - shot.startSec);
   const exhausted = duration !== null && local >= duration;
-  const gap = duration !== null && (offset >= duration || exhausted && !settings?.holdLastFrame);
-  const running = clock.playing && !outsideCut && !exhausted && !playFailed && !document.hidden;
+  const gap = sourceTime === null ? duration !== null && (offset >= duration || exhausted && !settings?.holdLastFrame) : exhausted;
+  const wantsPlayback = clock.playing && !outsideCut && !exhausted && !playFailed && !document.hidden;
+  const { setMediaWaiting } = clock;
   const sync = () => {
     const video = ref.current;
-    if (!video || !video.readyState) return;
+    if (!video) return;
     // Seek inside the last frame, and never let an inactive pane run past its cut.
     const target = duration === null ? local : Math.min(local, Math.max(0, duration - 0.001));
-    if (Math.abs(video.currentTime - target) > (running && !video.paused ? 0.12 : 0.001)) video.currentTime = target;
-    if (!running) {
+    if (video.readyState >= 1 && Math.abs(video.currentTime - target) > (wantsPlayback && !video.paused ? 0.12 : 0.001)) video.currentTime = target;
+    const blocked = wantsPlayback && (video.readyState < 3 || video.seeking);
+    setMediaWaiting(video, blocked);
+    if (!wantsPlayback || blocked || clock.waiting) {
       if (!video.paused) video.pause();
     } else if (video.paused) {
       video.play().catch(error => {
@@ -120,8 +134,9 @@ export function FilmCompareVideo({ shot, settings, clock, muted, onDuration, ...
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       pause();
+      setMediaWaiting(video, false);
     };
-  }, []);
+  }, [setMediaWaiting]);
   const message = outsideCut || (gap ? 'Coverage gap · no source frame' : playFailed ? 'Playback failed · pause and retry' : null);
   const measure = event => {
     const sec = event.currentTarget.duration;
@@ -132,7 +147,8 @@ export function FilmCompareVideo({ shot, settings, clock, muted, onDuration, ...
   return (
     <>
       <video {...props} ref={ref} muted={muted} playsInline preload="auto"
-        onLoadedMetadata={measure} onDurationChange={measure} onLoadedData={sync}>
+        onLoadedMetadata={measure} onDurationChange={measure} onLoadedData={sync}
+        onCanPlay={sync} onWaiting={sync} onSeeking={sync} onSeeked={sync}>
         <track kind="captions" />
       </video>
       <FilmCompareCutStatus shot={shot} clock={clock} message={message} />

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatCount } from '../../lib/formatters.js';
+import { formatCount, formatTimecode } from '../../lib/formatters.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import Modal from '../ui/Modal.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
@@ -31,7 +31,7 @@ function Picture({ take, thumbnail = false, onDuration = null, playback = null }
   if (!take.video) return (
     <>
       <img {...props} loading="eager" alt={take.name} />
-      {playback && <FilmCompareCutStatus shot={playback.shot} clock={playback.clock} />}
+      {playback && playback.sourceTime == null && <FilmCompareCutStatus shot={playback.shot} clock={playback.clock} />}
     </>
   );
   if (playback) return <FilmCompareVideo key={src} {...props} {...playback} aria-label={take.name} onDuration={onDuration} />;
@@ -163,18 +163,26 @@ function FilmComparison({ shot, scenes, left, right, choices, shortfalls, travel
   return (
     <div className="space-y-2 p-3">
       <FilmCompareTransport clock={clock} sound={sound} onSound={setSound} />
+      {clock.sourceTime !== null && <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
+        Inspecting source time {formatTimecode(clock.sourceTime)} outside the edited cut.
+        <button type="button" className="port-btn port-btn-secondary" onClick={() => clock.seek(clock.time)}>Return to cut</button>
+      </div>}
       {clock.handles > 0 && <FilmAdjacentCuts previous={previous} next={next} clock={clock} finishing={finishingShots}
         frameAspect={frameAspect} sound={sound} />}
       <div className="grid min-w-0 gap-3 @lg:grid-cols-2">
         <ComparisonPane side="Left" take={left} other={right} choices={choices} onPick={onPickLeft}
-          frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} playback={{ shot, settings, clock, muted: sound !== 'Left' }} />
+          frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} playback={{ shot, settings, clock, sourceTime: clock.sourceTime, muted: sound !== 'Left' }} />
         <ComparisonPane side="Right" take={right} other={left} choices={choices} onPick={onPickRight}
-          frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} playback={{ shot, settings, clock, muted: sound !== 'Right' }} />
+          frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} playback={{ shot, settings, clock, sourceTime: clock.sourceTime, muted: sound !== 'Right' }} />
       </div>
       {repairOwner && (
         <FilmRepairPanel repair={repair} shot={shot} scenes={scenes} pair={[right, left]} owner={repairOwner}
           durations={durations} seekLimits={{ start: clipStart, end: clipEnd }}
-          onSeek={sec => clock.seek(shot.startSec + Math.max(0, Math.min(clipEnd - clipStart - 0.001, sec - clipStart)))} />
+          onSeek={sec => {
+            const at = shot.startSec + sec - clipStart;
+            if (sec < clipStart || sec >= clipEnd) clock.inspectSource(Math.max(shot.startSec, Math.min(shot.endSec - 0.001, at)), sec);
+            else clock.seek(at);
+          }} />
       )}
       <p className="text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
       <p className="whitespace-pre-line text-sm">{shot.action}</p>
