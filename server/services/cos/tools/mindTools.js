@@ -316,10 +316,11 @@ export const mindAdapterHandlers = {
   'maintenance.updates': async () => {
     const { getRuntimeUpdateReviewSnapshot } = await import('../../runtimeUpdateReview.js');
     const { items, incomplete } = getRuntimeUpdateReviewSnapshot();
-    return { incomplete, totalShown: items.length, items: items.slice(0, 5).map(row => ({
+    const shown = items.slice(0, 5).map(row => ({
       id: row.id, title: row.title, summary: String(row.summary || '').slice(0, 350),
       nextAction: row.nextAction || null, unverified: row.unverified === true, link: row.drillTo || null,
-    })) };
+    }));
+    return { incomplete, knownCount: items.length, shownCount: shown.length, items: shown };
   },
   'maintenance.task-status': async (_tool, args) => {
     const { taskId } = validateRequest(taskStatusInput, args);
