@@ -99,7 +99,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
   const { trackWrite, syncSlot, request } = sync;
-  const soundtrack = useFilmSoundtrack({ work: data, onChange: trackWrite, onConflict: () => syncSlot('soundtrack') });
+  const plan = useMemo(() => filmScript(draft.body), [draft.body]);
+  const soundtrack = useFilmSoundtrack({ work: data, plan, onChange: trackWrite, onConflict: () => syncSlot('soundtrack') });
   const finishing = useFilmFinishing({ work: data, onChange: trackWrite, onConflict: () => syncSlot('finishing') });
   const previz = useFilmPreviz({ work: data, onChange: trackWrite, onConflict: () => { syncSlot('previz'); request('body'); } });
   const development = useFilmDevelopment({ workId });
@@ -112,7 +113,6 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   sync.busyRef.current = writing;
   const { flush } = sync;
   useEffect(() => { if (!writing) flush(); }, [writing, flush]);
-  const plan = useMemo(() => filmScript(draft.body), [draft.body]);
   const revision = data.drafts?.find((item) => item.id === data.activeDraftVersionId);
   const { setPoster, saveStyle } = useFilmWorkSettings({ workId, draft, mounted, onChange });
   const switchVersion = async (draftId) => {

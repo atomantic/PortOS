@@ -35,7 +35,7 @@ import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { chooseFilmTake, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
+import { chooseFilmTake, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
@@ -170,8 +170,17 @@ export default function FilmWorkspace({
   const audioUrl = useFileObjectUrl(recording);
   const clipStarts = useMemo(() => Object.fromEntries(Object.entries(finishing.shots ?? {})
     .filter(([, entry]) => entry?.clipStartSec > 0).map(([id, entry]) => [id, entry.clipStartSec])), [finishing.shots]);
-  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, soundtrack.tracks, loopShot, clipStarts);
-  const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [track.role, !!playback.trackErrors[track.filename]]));
+  // Cues sit on the picture clock where their anchor shots are now, so retiming a shot carries its cues.
+  const placedTracks = useMemo(() => resolveSoundtrackCues(plan, soundtrack.tracks).map((track) => ({ ...track, offsetSec: track.startSec })), [plan, soundtrack.tracks]);
+  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, loopShot, clipStarts);
+  const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [soundtrackTrackKey(track), !!playback.trackErrors[track.filename]]));
+  // One Timeline row of cue markers, each from its start to where it stops (or a beat later when it plays to the end of its file).
+  const cueRow = useMemo(() => {
+    const cues = placedTracks.filter((track) => track.id).map((track) => ({
+      id: track.id, startSec: track.startSec, endSec: track.stopSec ?? Math.min(plan.duration, track.startSec + 1), text: track.label || track.filename,
+    }));
+    return cues.length ? [{ label: 'Cues', cues }] : [];
+  }, [placedTracks, plan.duration]);
   const rawShot = ready && !staleShot ? playback.shot : null;
   const shot = rawShot ? (filmProject.scenes.find((item) => item.sceneId === rawShot.sceneId) || rawShot) : null;
   const currentShotId = shot?.sceneId;
@@ -598,7 +607,7 @@ export default function FilmWorkspace({
             playheadPicture={playheadFrameSrc}
             sections={plan.sections}
             sectionLabel="Scenes"
-            cueTracks={plan.tracks}
+            cueTracks={cueRow.length ? [...plan.tracks, ...cueRow] : plan.tracks}
             fitLabel="Fit the whole film"
             activeSceneId={shot.sceneId}
             songClock={playback.read}
@@ -714,7 +723,7 @@ export default function FilmWorkspace({
       title: 'Soundtrack',
       icon: Music,
       badge: soundtrack.tracks.length || null,
-      content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} speakers={speakers} scriptDirty={dirty} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
+      content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} shots={plan.scenes} shotId={shotId} speakers={speakers} scriptDirty={dirty} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
     },
     {
       id: 'guide',
@@ -774,24 +783,24 @@ export default function FilmWorkspace({
       )}
       {soundtrack.tracks.map((track) => (
         <audio
-          key={`${track.role}:${track.filename}`}
-          data-soundtrack={track.role}
+          key={`${soundtrackTrackKey(track)}:${track.filename}`}
+          data-soundtrack={soundtrackTrackKey(track)}
           ref={(element) => {
             // React detaches before it reattaches in one commit, so a replacement
             // element re-registers right after this delete.
             if (!element) {
-              playback.trackMedia.current.delete(track.role);
+              playback.trackMedia.current.delete(soundtrackTrackKey(track));
               return;
             }
             element.volume = track.gain;
             element.muted = track.muted;
-            playback.trackMedia.current.set(track.role, element);
+            playback.trackMedia.current.set(soundtrackTrackKey(track), element);
           }}
           src={trackAudioUrl(track.filename)}
           preload="auto"
           onLoadedMetadata={(e) => {
             playback.clearTrackError(track.filename);
-            playback.syncTrack(e.currentTarget, track);
+            playback.syncTrack(e.currentTarget, placedTracks.find((placed) => soundtrackTrackKey(placed) === soundtrackTrackKey(track)) ?? track);
           }}
           onError={() => playback.failTrack(track.filename)}
         >
