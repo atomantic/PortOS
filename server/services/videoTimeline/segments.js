@@ -39,8 +39,8 @@ import { shotGlitchSchema } from '../../lib/film/shotEffectsValidation.js';
 import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
-import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC } from '../../lib/video/videoTimelineConstraints.js';
-export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC } from '../../lib/video/videoTimelineConstraints.js';
+import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC } from '../../lib/video/videoTimelineConstraints.js';
+export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC } from '../../lib/video/videoTimelineConstraints.js';
 
 export { fitFades } from '../../lib/video/videoTimelineFades.js';
 
@@ -264,7 +264,6 @@ export function validateAudio(raw) {
   if (typeof raw !== 'object' || Array.isArray(raw)) throw bad('audio must be an object');
   const rawTracks = raw.tracks == null ? [] : raw.tracks;
   if (!Array.isArray(rawTracks)) throw bad('audio.tracks must be an array');
-  if (rawTracks.length > MAX_AUDIO_TRACKS) throw bad(`audio.tracks: at most ${MAX_AUDIO_TRACKS} entries`);
   const tracks = rawTracks.map((entry, idx) => {
     const label = `Audio track ${idx}`;
     if (!entry || typeof entry !== 'object') throw bad(`${label}: must be an object`);

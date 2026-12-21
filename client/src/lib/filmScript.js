@@ -2,4 +2,4 @@
 export { chooseFilmTake, filmDefaultTake, filmScript, hasUsableFilmClip, hasUsableFilmPicture, filmTakeAdditions, filmSpeakers, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, moveFilmTakeFirst, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, reorderFilmShot, setFilmTakeReview, splitFilmShot, stableFilmShotIds } from '../../../server/lib/film/filmScript.js';
 export { filmSrt, filmVoiceLinesStatus, filmVoiceSource, lengthenFilmShot } from '../../../server/lib/film/filmVoiceLines.js';
 export { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../../server/lib/film/filmShotStatus.js';
-export { SOUNDTRACK_MAX_TRACKS, resolveSoundtrackCues, soundtrackTrackKey } from '../../../server/lib/film/soundtrack/cues.js';
+export { resolveSoundtrackCues, soundtrackTrackKey } from '../../../server/lib/film/soundtrack/cues.js';

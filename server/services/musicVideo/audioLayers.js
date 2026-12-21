@@ -35,14 +35,12 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 import { isSafeMusicFilename } from '../pipeline/musicLibrary.js';
 import {
-  MUSIC_VIDEO_AUDIO_LAYER_LIMIT as AUDIO_LAYER_LIMIT,
   MUSIC_VIDEO_AUDIO_LAYER_MAX_START_SEC as AUDIO_LAYER_MAX_START_SEC,
   MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME as AUDIO_LAYER_MAX_VOLUME,
 } from '../../lib/musicVideo/musicVideoLimits.js';
 import { AUDIO_LAYER_MIN_SPAN_SEC, audioLayerSpanSec, audioLayerTrim } from '../../lib/musicVideo/musicVideoAudioLayerTrim.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 
-export { AUDIO_LAYER_LIMIT };
 const LABEL_MAX = 120;
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -71,7 +69,7 @@ export function normalizeAudioLayer(raw) {
   };
 }
 
-/** The project's layers as stored: invalid entries and repeated ids dropped, at most AUDIO_LAYER_LIMIT. */
+/** The project's layers as stored: drop invalid entries and duplicate ids, never truncate a saved mix. */
 export function normalizeAudioLayers(list) {
   if (!Array.isArray(list)) return [];
   const seen = new Set();
@@ -81,7 +79,6 @@ export function normalizeAudioLayers(list) {
     if (!layer || seen.has(layer.id)) continue;
     seen.add(layer.id);
     out.push(layer);
-    if (out.length >= AUDIO_LAYER_LIMIT) break;
   }
   return out;
 }
@@ -131,12 +128,10 @@ export function appendAudioLayer(stored, { filename, originalName, durationSec, 
 
 const layerError = (message, status, code) => new ServerError(message, { status, code });
 
-// The layer `layerId` names and the room for one more, or the refusal the edit answers with.
-function layerForEdit(stored, layerId, { adds = false } = {}) {
+function layerForEdit(stored, layerId) {
   const layers = normalizeAudioLayers(stored);
   const index = layers.findIndex((layer) => layer.id === layerId);
   if (index < 0) throw layerError('Audio layer not found', 404, 'NOT_FOUND');
-  if (adds && layers.length >= AUDIO_LAYER_LIMIT) throw layerError(`A video holds at most ${AUDIO_LAYER_LIMIT} audio layers. Remove one first.`, 422, 'AUDIO_LAYER_LIMIT');
   return { layers, index, layer: layers[index] };
 }
 
@@ -149,7 +144,7 @@ const insertAfter = (layers, index, layer) => [...layers.slice(0, index + 1), la
  * must leave at least AUDIO_LAYER_MIN_SPAN_SEC on each side.
  */
 export function splitAudioLayer(stored, layerId, atSec) {
-  const { layers, index, layer } = layerForEdit(stored, layerId, { adds: true });
+  const { layers, index, layer } = layerForEdit(stored, layerId);
   const span = audioLayerSpanSec(layer);
   const cut = finite(atSec) ? round3(atSec - layer.startSec) : NaN;
   if (span == null || !(cut >= AUDIO_LAYER_MIN_SPAN_SEC && cut <= span - AUDIO_LAYER_MIN_SPAN_SEC)) {
@@ -164,7 +159,7 @@ export function splitAudioLayer(stored, layerId, atSec) {
 
 /** A second layer on the same file and trim, starting at song time `atSec` (for a line that repeats). */
 export function duplicateAudioLayer(stored, layerId, atSec) {
-  const { layers, index, layer } = layerForEdit(stored, layerId, { adds: true });
+  const { layers, index, layer } = layerForEdit(stored, layerId);
   const copy = normalizeAudioLayer({ ...layer, id: randomUUID(), startSec: finite(atSec) ? atSec : layer.startSec });
   return { layers: insertAfter(layers, index, copy), layer: copy, added: copy };
 }

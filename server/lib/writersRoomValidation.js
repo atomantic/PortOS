@@ -29,7 +29,6 @@ import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { filmCamerasSchema } from './film/camera/filmCameraValidation.js';
 import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
-import { SOUNDTRACK_MAX_TRACKS } from './film/soundtrack/cues.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
 import { FILM_CLIP_LANES } from './film/filmClipLanes.js';
 import { httpUrlSchema, nullishString } from './sharedSchemas.js';
@@ -228,7 +227,7 @@ export const writersRoomSoundtrackSchema = z.object({
   baseRevision: z.string().max(128).nullable(),
   // Absent keeps the saved speaker voices; an empty map clears them.
   voices: filmSoundtrackVoicesSchema.optional(),
-  tracks: z.array(soundtrackTrack).max(SOUNDTRACK_MAX_TRACKS).superRefine((tracks, ctx) => {
+  tracks: z.array(soundtrackTrack).superRefine((tracks, ctx) => {
     const roles = tracks.map((track) => track.role);
     // Each repeated cue has an id. Film-wide bindings use their role as key.
     const keys = tracks.map((track) => track.id ?? track.role);

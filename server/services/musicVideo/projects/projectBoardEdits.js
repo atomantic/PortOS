@@ -59,8 +59,12 @@ export async function updateProject(id, patch) {
  * undoable with the board's other edits under `label`. Answers `{ layer, added, edit }`.
  */
 export async function editProjectAudioLayers(id, label, change) {
-  const { outcome, edit } = await editWrite(id, (current) => {
+  const { outcome, edit } = await editWrite(id, async (current) => {
     const { layers, layer, added = null } = change(current.audioLayers);
+    if (added) {
+      const { checkAudioTrackGrowth } = await import('../../videoTimeline/audioTrackLimit.js');
+      await checkAudioTrackGrowth(layers.length - 1, layers.length, 'AUDIO_LAYER_LIMIT');
+    }
     return { project: { ...current, audioLayers: layers }, layer, added };
   }, { undoLabel: label, boardIndependent: true });
   const { edit: result } = await withEditResult({}, edit);

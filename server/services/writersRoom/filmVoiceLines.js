@@ -75,6 +75,12 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
       || (draft.soundtrack?.revision ?? null) !== baseRevision) {
     throw refuse('The script or soundtrack changed. Reload the film before rendering voice lines.', 'FILM_VOICE_LINES_STALE', 409);
   }
+  const tracks = draft.soundtrack?.tracks ?? [];
+  const prior = tracks.find(track => track.role === 'dialogue');
+  if (!prior) {
+    const { checkAudioTrackGrowth } = await import('../videoTimeline/audioTrackLimit.js');
+    await checkAudioTrackGrowth(tracks.length, tracks.length + 1);
+  }
   const plan = filmScript(body);
   if (plan.issues.length) throw refuse(plan.issues[0], 'FILM_VOICE_LINES_SCRIPT');
   const spoken = filmSpokenLines(plan.scenes);
@@ -142,8 +148,6 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
     }
   }
 
-  const tracks = draft.soundtrack?.tracks ?? [];
-  const prior = tracks.find(track => track.role === 'dialogue');
   const soundtrack = await saveDraftSoundtrack(workId, draftId, {
     baseRevision,
     tracks: [...tracks.filter(track => track.role !== 'dialogue'),

@@ -102,6 +102,7 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['federation', federationSettingsSchema],
   // Plain settings that had no validator while the PUT stored unknown keys unchecked.
   ['timezone', timezoneSettingSchema],
+  ['videoAudioTrackLimit', z.number().int().min(1).max(Number.MAX_SAFE_INTEGER)],
   ['theme', themeSettingSchema],
   ['themeMode', themeModeSettingSchema],
   ['themeEffects', themeEffectsSettingSchema],

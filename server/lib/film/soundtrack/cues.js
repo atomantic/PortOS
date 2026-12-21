@@ -2,9 +2,6 @@
 
 // Pure and shared by the prepared cut, the OTIO export and the rehearsal player, so each places a cue on the same film second.
 
-/** At most this many tracks per soundtrack, cues included. Video Timeline allows 20 audio tracks. */
-export const SOUNDTRACK_MAX_TRACKS = 16;
-
 /** A cue that stops before its file ends fades out over this long. */
 export const CUE_FADE_OUT_SEC = 0.5;
 

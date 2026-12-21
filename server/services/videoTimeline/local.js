@@ -15,6 +15,7 @@
  * Media History shows them alongside generated clips.
  */
 
+import { checkAudioTrackGrowth } from './audioTrackLimit.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { fileOwnedMediaBestEffort, videoItem } from '../mediaCollectionRules.js';
@@ -180,6 +181,7 @@ async function createProjectNow(name, { segments: input, audio, finishing: finis
     ...(validCanvas(canvas) ? { canvas: { width: canvas.width, height: canvas.height } } : {}),
     ...(source ? { source } : {}),
   };
+  await checkAudioTrackGrowth(0, project.audio.tracks.length);
   projects.unshift(project);
   await saveProjects(projects);
   announceFilmCuts(project);
@@ -246,7 +248,11 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
     project.segments = validateSegments(patch.clips.map((c) => ({ type: 'clip', ...(c && typeof c === 'object' ? c : {}) })));
   }
   if (patch.overlays != null) project.overlays = validateOverlays(patch.overlays);
-  if (patch.audio != null) project.audio = validateAudio(patch.audio);
+  if (patch.audio != null) {
+    const audio = validateAudio(patch.audio);
+    await checkAudioTrackGrowth(project.audio?.tracks?.length ?? 0, audio.tracks.length);
+    project.audio = audio;
+  }
   if (patch.finishing !== undefined) {
     const finishing = validateFinishing(patch.finishing);
     if (finishing) project.finishing = finishing;

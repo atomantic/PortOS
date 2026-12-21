@@ -66,11 +66,10 @@ describe('soundtrack schema with cues', () => {
     expect(parse([track(), track()]).success).toBe(false);
   });
 
-  it('refuses cue fields on other roles, duplicate ids and more than 16 tracks', () => {
+  it('refuses cue fields on other roles and duplicate ids while reading large soundtracks', () => {
     expect(parse([track({ role: 'dialogue', anchorShotId: 'a' })]).success).toBe(false);
     expect(parse([track({ id: 'a' }), track({ id: 'a' })]).success).toBe(false);
-    expect(parse(Array.from({ length: 17 }, (_, index) => track({ id: `c${index}` }))).success).toBe(false);
-    expect(parse(Array.from({ length: 16 }, (_, index) => track({ id: `c${index}` }))).success).toBe(true);
+    expect(parse(Array.from({ length: 301 }, (_, index) => track({ id: `c${index}` }))).success).toBe(true);
   });
 
   it('names a track by its id, else its role', () => {

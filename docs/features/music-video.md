@@ -300,8 +300,13 @@ Solo and the Song and Clip sound monitor buttons affect only live playback.
 To switch performances, mute the old layer and unmute the new one.
 Removing a layer asks for confirmation. An existing render has a fixed mix.
 
-The Editor timeline takes extra audio files (a spoken line, a sound effect) as
-layers over the song. Select a layer to move, trim, level, mute or remove it.
+Keep each spoken line on its own audio layer over the song to replace it
+independently. Select a layer to move, trim, level, mute or remove it.
+
+**Settings → General → Video editing → Audio track limit** defaults to 300
+per project on this instance. Film, Music Video and Video Timeline share the
+setting. Lowering it leaves existing tracks playable and editable. Raise it
+to add, split or duplicate tracks when the project is at the limit.
 
 - **Split at playhead** cuts a layer in two on the playhead. Both halves keep the
   same stored file with complementary in and out points, so they play back to

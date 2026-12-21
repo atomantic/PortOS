@@ -132,6 +132,8 @@ describe.skipIf(!chrome)('Music Video layout', () => {
       expect((await bar.boundingBox()).y).toBeLessThan(y - 30);
       await checkPreview();
       await page.setViewportSize({ width: 390, height: 844 });
+      // Film Look belongs to both layouts. Wait for the wide-only tab to leave on reflow.
+      await page.getByRole('tab', { name: 'Effects' }).waitFor({ state: 'detached' });
       await page.getByRole('tab', { name: 'Film Look' }).waitFor();
       expect(await picture.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
       expect(await header.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);

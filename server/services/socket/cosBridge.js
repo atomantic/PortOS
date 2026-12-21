@@ -111,7 +111,12 @@ export function setupCosBridge(subscribers) {
   }
 
   let memoryModels;
+  let audioTrackLimit;
   settingsEvents.on('settings:updated', (settings) => {
+    if (settings?.videoAudioTrackLimit !== audioTrackLimit) {
+      audioTrackLimit = settings?.videoAudioTrackLimit;
+      emitToOperators('video:audio-track-limit', {});
+    }
     const nextMemoryModels = JSON.stringify([
       settings?.memoryClassifier?.providerId, settings?.memoryClassifier?.model,
       settings?.embeddings?.provider, settings?.embeddings?.model,

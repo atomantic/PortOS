@@ -323,6 +323,16 @@ describe('Settings routes — actor presets round trip (#21719)', () => {
   });
 });
 
+it('stores a positive whole audio track limit and rejects invalid replacements', async () => {
+  store = {};
+  const app = buildApp();
+  expect((await request(app).put('/api/settings').send({ videoAudioTrackLimit: 450 })).status).toBe(200);
+  for (const invalid of [0, -1, 1.25, '400', null]) {
+    expect((await request(app).put('/api/settings').send({ videoAudioTrackLimit: invalid })).status).toBe(400);
+  }
+  expect((await request(app).get('/api/settings')).body.videoAudioTrackLimit).toBe(450);
+});
+
 describe('Settings routes — theme mode', () => {
   beforeEach(() => {
     store = { theme: 'kestrel-neon' };
