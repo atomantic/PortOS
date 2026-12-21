@@ -541,6 +541,16 @@ describe('previous final retention', () => {
     expect((await getRenderCleanup('example-project')).finals).toEqual([expect.objectContaining({ id: 'previous', previous: true })]);
   });
 
+  it('never offers a festival variant render as the previous master, so cleanup keeps the real one', async () => {
+    state.project = { id: 'example-project', renderHistoryId: 'current', festivalVariants: [{ id: 'variant-1', render: { historyId: 'festival' } }] };
+    await seed([entry('festival', { festivalVariantId: 'variant-1' }), entry('current'), entry('previous')]);
+    expect((await renderCleanup.getPreviousFinal('example-project')).id).toBe('previous');
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(0);
+    expect(await finalIds()).toEqual(['festival', 'current', 'previous']);
+    expect(onDisk('previous')).toBe(true);
+    expect(onDisk('festival')).toBe(true);
+  });
+
   it('names the previous final for the switch-back control, and none for a lone final', async () => {
     await seed([entry('current'), entry('previous', { createdAt: '2026-01-02T00:00:00Z' }), entry('oldest')]);
     expect(await renderCleanup.getPreviousFinal('example-project')).toEqual({ id: 'previous', createdAt: '2026-01-02T00:00:00Z' });
