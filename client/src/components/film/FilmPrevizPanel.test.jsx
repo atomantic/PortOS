@@ -51,3 +51,32 @@ describe('FilmPrevizPanel camera guard (#24898)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
+
+describe('FilmPrevizPanel keyframe strip (#24900)', () => {
+  const key = (at) => ({ at, position: [at, 0, 0], facingDegrees: 0, pose: 'stand' });
+  const cam = (at) => ({ at, position: [0, 1, 5], target: [0, 1, 0], focalLengthMm: 35 });
+  const previz = {
+    cast: [{ id: 'ann', name: 'Ann' }, { id: 'bob', name: 'Bob' }],
+    shots: { 'old-shot': retainedShot, door: { ...doorShot, blocking: [{ instanceId: 'ann', keys: [key(0), key(0.5), key(1)] }, { instanceId: 'bob', keys: [key(0)] }], camera: [cam(0), cam(0.25)] } },
+  };
+
+  it('seeks to a key and removes individual keys', () => {
+    const onSeek = vi.fn();
+    const commit = renderPanel(previz, { onSeek });
+    fireEvent.click(screen.getByRole('button', { name: 'Seek Ann to 100%' }));
+    expect(onSeek).toHaveBeenCalledWith(1);
+    expect(screen.getByRole('button', { name: 'Seek Ann to 50%' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Ann key at 50%' }));
+    expect(commit.mock.calls[0][0](previz).shots.door.blocking[0].keys.map((k) => k.at)).toEqual([0, 1]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Camera key at 25%' }));
+    expect(commit.mock.calls[1][0](previz).shots.door.camera.map((k) => k.at)).toEqual([0]);
+  });
+
+  it('offers no removal for a sole actor key', () => {
+    renderPanel(previz);
+    expect(screen.getByRole('button', { name: 'Seek Bob to 0%' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Remove Bob key/ })).toBeNull();
+  });
+});
