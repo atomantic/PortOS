@@ -25,6 +25,9 @@ import SceneVideoTakesSection from './SceneVideoTakesSection.jsx';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 import { DOWNLOAD_FIELDS, normalizeSceneCardProps } from './sceneCardProps.js';
 import { buildSceneRenderPlan } from './sceneCardRenderPlan.js';
+import { shotCardRequestProblem } from './SceneRenderInputs.jsx';
+import useModelInputPreview from '../../../hooks/useModelInputPreview.js';
+import { previewVideoPrompt } from '../../../services/apiImageVideo.js';
 
 // The settings groups are the card's heaviest half and sit beside the picture, so they ship as their own
 // chunk fetched with the card. The clip preview stays static: its <video> must be mounted with the card
@@ -222,23 +225,12 @@ export default function SceneCard({
   // The shot sheet's plan for this shot, edited here or on the sheet: one record, so both stay in sync.
   const fromSheet = shotSheetDrivesPrompt(scene);
 
-  const renderPlan = buildSceneRenderPlan({
+  const basePlan = buildSceneRenderPlan({
     scene, project, layer, position, composition, media, actions,
     renderPick, renderOptions, renderInputs, sourceNotice,
     greyboxSaving, subjectSaving, speakerDirty, speakerSaving, clipReferenceSaveState,
   });
 
-  const generateVideo = (tier = null) => {
-    if (renderPlan.renderBlocked) return;
-    actions.onGenerateVideo?.(scene, renderPlan.buildVideoPayload(tier));
-  };
-  const generateStoryboardClip = () => {
-    if (renderPlan.storyboardRefusal) return;
-    const model = renderPlan.renderOverrides?.modelId || renderPlan.renderOverrides?.falModelId || renderPlan.renderOverrides?.runwayModelId;
-    actions.onGenerateFrame?.(scene, withFrameTarget({
-      thenClip: { ...(renderPlan.renderLane ? { backend: renderPlan.renderLane } : {}), ...(model ? { model } : {}), ...renderPlan.songAudioField },
-    }));
-  };
   const retryFrame = () => {
     const options = withFrameTarget(null);
     if (options) actions.onGenerateFrame?.(scene, options);
@@ -270,7 +262,26 @@ export default function SceneCard({
   const [motionGuideOpen, setMotionGuideOpen] = useState(false);
   const hasMotionGuidePlace = project?.concept?.subjects?.some((subject) => subject.kind === 'place' && subject.ingredientId);
   const [continuityRevision, setContinuityRevision] = useState(0);
-  const [view, setView] = useState(() => (scene.videoHistoryId || scene.referenceImageId || stillPicture || renderPlan.storyboardDefault ? 'clip' : 'frames'));
+  const [view, setView] = useState(() => (scene.videoHistoryId || scene.referenceImageId || stillPicture || basePlan.storyboardDefault ? 'clip' : 'frames'));
+  // The provider counts what the server sends, so Render also stops on the previewed prompt's length (provider and
+  // clip-reference additions included). Background project updates re-check the preview without dropping its chips.
+  const clipPreview = useModelInputPreview(previewVideoPrompt, basePlan.clipPreviewBody, {
+    enabled: !!basePlan.clipPreviewBody && view === 'clip',
+    revision: JSON.stringify([project?.updatedAt, media.castMedia, continuityRevision]), retainOnContextChange: true,
+  });
+  const sentCapProblem = shotCardRequestProblem(basePlan.cardRequest, clipPreview.preview?.sentPrompt?.length);
+  const renderPlan = sentCapProblem && !basePlan.videoRefusal ? { ...basePlan, videoRefusal: sentCapProblem, renderBlocked: true } : basePlan;
+  const generateVideo = (tier = null) => {
+    if (renderPlan.renderBlocked) return;
+    actions.onGenerateVideo?.(scene, renderPlan.buildVideoPayload(tier));
+  };
+  const generateStoryboardClip = () => {
+    if (renderPlan.storyboardRefusal) return;
+    const model = renderPlan.renderOverrides?.modelId || renderPlan.renderOverrides?.falModelId || renderPlan.renderOverrides?.runwayModelId;
+    actions.onGenerateFrame?.(scene, withFrameTarget({
+      thenClip: { ...(renderPlan.renderLane ? { backend: renderPlan.renderLane } : {}), ...(model ? { model } : {}), ...renderPlan.songAudioField },
+    }));
+  };
   const viewIdPrefix = useId();
   const viewTabId = (id) => `${viewIdPrefix}-${id}`;
   const views = [{ id: viewTabId('frames'), label: endFrames ? 'Frames' : 'Still' },
@@ -365,8 +376,8 @@ export default function SceneCard({
                         <SceneVideoTakesSection
                           referenceTarget={shownReferenceLane === 'clip' ? referenceTarget : null}
                           scene={scene} project={project} layer={layer} stillPicture={stillPicture} photoFps={photoFps}
-                          view={view} fromSheet={fromSheet} locked={locked} sourceWindow={sourceWindow}
-                          clipPlayback={clipPlayback} renderPlan={renderPlan} continuityRevision={continuityRevision}
+                          fromSheet={fromSheet} locked={locked} sourceWindow={sourceWindow}
+                          clipPlayback={clipPlayback} renderPlan={renderPlan} clipPreview={clipPreview}
                           position={position} composition={composition} media={media} takes={takes} actions={actions} fieldId={fieldId}
                           renderPick={renderPick} setRenderPick={setRenderPick}
                           renderOptions={renderOptions} setRenderOptions={setRenderOptions} setRenderInputs={setRenderInputs}

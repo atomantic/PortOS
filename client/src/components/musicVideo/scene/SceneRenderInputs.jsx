@@ -11,8 +11,6 @@ import { localModelTakesSongAudio } from '../../../../../server/lib/musicVideo/m
 import { formatCount } from '../../../lib/formatters.js';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import ModelInputPreview from '../../media/ModelInputPreview';
-import useModelInputPreview from '../../../hooks/useModelInputPreview.js';
-import { previewVideoPrompt } from '../../../services/apiImageVideo.js';
 
 // The shot's provider+model cap: fal, Runway and Higgsfield publish one; Google and the rest do not.
 function hostedPromptMaxChars(settings, falModel, runwayModel) {
@@ -78,7 +76,7 @@ export function shotCardRenderRequest({
   const castLock = !authored.trim() && !audioReactive && castLockClause(contractProblem ? null : project, scene)
     ? { state: inputs.castLock === false ? 'off' : 'on', note: null } : null;
   const { prompt: composedPrompt, promptAdditions: composedAdditions } = musicVideoShotModelInput(contractProblem ? null : project, scene, {
-    greybox, authored, asTyped: true, hears, backend: settings.backend, audioReactive,
+    greybox, authored, asTyped: true, castLock: inputs.castLock !== false, hears, backend: settings.backend, audioReactive,
     takeNote: takeNote?.state === 'on' ? lastTakeNote : '',
     audioReferenceModelId: performance && falHearsAudioReference(falModel) ? falModel.id : null,
   });
@@ -128,14 +126,14 @@ function InputToggle({ id, label, input, onChange }) {
   );
 }
 
-/** The card's "Sent to the model" block: the exact prompt and the inputs going with it. `shown` false (the shot editor is on its frames view) holds the prompt preview request until the clip view shows. */
-export default function SceneRenderInputs({ id, request, onChange, previewBody = null, previewRevision = null, shown = true }) {
+const NO_PREVIEW = { preview: null, error: null };
+
+/**
+ * The card's "Sent to the model" block: the exact prompt and the inputs going with it. `preview` is the
+ * card's useModelInputPreview result for `previewBody`; the card owns it so Render can be blocked on the sent length.
+ */
+export default function SceneRenderInputs({ id, request, onChange, previewBody = null, preview = NO_PREVIEW }) {
   const { authored, prompt, promptAdditions, promptUsed, maxChars, endFrame, songAudio, wholeLine, takeNote, castLock } = request;
-  // Background project updates may affect the server composer. Recheck without
-  // pulling the chips out from under someone reading or scrolling the card.
-  const preview = useModelInputPreview(previewVideoPrompt, previewBody, {
-    enabled: !!previewBody && shown, revision: previewRevision, retainOnContextChange: true,
-  });
   // The provider counts what it receives: the server's sent prompt once the preview has it.
   const sentLength = preview.preview?.sentPrompt?.length ?? prompt.length;
   const over = maxChars != null && sentLength > maxChars;
@@ -171,5 +169,5 @@ export default function SceneRenderInputs({ id, request, onChange, previewBody =
 }
 
 /** Why the card's Render cannot send this request, or null. */
-export const shotCardRequestProblem = (request) => request.contractProblem || (request.promptUsed && request.maxChars != null && request.prompt.length > request.maxChars
-  ? `The prompt is ${formatCount(request.prompt.length)} characters; this model takes ${formatCount(request.maxChars)}` : null);
+export const shotCardRequestProblem = (request, sentLength = request.prompt.length) => request.contractProblem || (request.promptUsed && request.maxChars != null && sentLength > request.maxChars
+  ? `The prompt is ${formatCount(sentLength)} characters; this model takes ${formatCount(request.maxChars)}` : null);

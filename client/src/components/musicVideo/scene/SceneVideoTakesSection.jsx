@@ -114,7 +114,7 @@ function SceneClipMediaPreview({
 }
 
 function SceneClipRenderControls({
-  scene, project, layer, view, fromSheet, renderPlan, media, actions, fieldId, continuityRevision,
+  scene, project, layer, fromSheet, renderPlan, media, actions, fieldId, clipPreview,
   renderPick, setRenderPick, renderOptions, setRenderOptions, setRenderInputs,
   clipReferenceSaveState, setClipReferenceSaveState, referenceTarget,
   applyPatch, markDirty, clearDirty, saveIfDirty, saveShot,
@@ -197,13 +197,12 @@ function SceneClipRenderControls({
       )}
       {!isPreMusicShot(scene) && <SceneTimingPlan timing={timing} lipSyncBackend={renderLane} />}
       {layer === 'footage' && (
-        <SceneRenderInputs id={fieldId('inputs')} request={previewRequest} shown={view === 'clip'}
+        <SceneRenderInputs id={fieldId('inputs')} request={previewRequest}
           onChange={(patch) => setRenderInputs((prev) => ({
             ...prev, ...patch,
             ...(patch.songAudio === true || patch.endFrame === true ? { ltxReferences: false } : {}),
           }))}
-          previewBody={renderPlan.clipPreviewBody}
-          previewRevision={JSON.stringify([project?.updatedAt, media.castMedia, continuityRevision])} />
+          previewBody={renderPlan.clipPreviewBody} preview={clipPreview} />
       )}
       {layer === 'footage' && scene.coverage === 'sequence' && <SceneSequenceCoverage project={project} scene={scene} />}
       {layer === 'footage' && (
@@ -410,7 +409,7 @@ function SceneClipActionBar({
  * renderer & reference controls, clip prompt, timing plan, and render action buttons.
  */
 export default function SceneVideoTakesSection({
-  scene, project, layer, stillPicture, photoFps, view, fromSheet, locked, sourceWindow, continuityRevision,
+  scene, project, layer, stillPicture, photoFps, fromSheet, locked, sourceWindow, clipPreview,
   clipPlayback, renderPlan, position, composition, media, takes, actions, fieldId,
   renderPick, setRenderPick, renderOptions, setRenderOptions, setRenderInputs,
   clipReferenceSaveState, setClipReferenceSaveState, referenceTarget, setSpeakerDirty, setSpeakerSaving,
@@ -468,8 +467,8 @@ export default function SceneVideoTakesSection({
           <SceneSpeakerField scene={scene} performance={renderPlan.performance} fieldId={fieldId}
             onEditLocal={actions.onEditLocal} onSave={actions.onSave}
             setSpeakerDirty={setSpeakerDirty} setSpeakerSaving={setSpeakerSaving} />
-          <SceneClipRenderControls continuityRevision={continuityRevision}
-            scene={scene} project={project} layer={layer} view={view} fromSheet={fromSheet}
+          <SceneClipRenderControls clipPreview={clipPreview}
+            scene={scene} project={project} layer={layer} fromSheet={fromSheet}
             renderPlan={renderPlan} media={media} actions={actions} fieldId={fieldId}
             renderPick={renderPick} setRenderPick={setRenderPick}
             renderOptions={renderOptions} setRenderOptions={setRenderOptions} setRenderInputs={setRenderInputs}

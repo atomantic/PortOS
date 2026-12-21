@@ -2,8 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import SceneRenderInputs, { shotCardRenderRequest, shotCardRequestProblem } from './SceneRenderInputs.jsx';
 import { previewVideoPrompt } from '../../../services/apiImageVideo.js';
+import useModelInputPreview from '../../../hooks/useModelInputPreview.js';
 
 vi.mock('../../../services/apiImageVideo.js', () => ({ previewVideoPrompt: vi.fn() }));
+
+// The shot card owns the preview hook (it also gates Render on the sent length); this stands in for it.
+function Inputs(props) {
+  const preview = useModelInputPreview(previewVideoPrompt, props.previewBody, { enabled: !!props.previewBody });
+  return <SceneRenderInputs {...props} preview={preview} />;
+}
 
 const models = [
   { id: 'ltx25_example', name: 'LTX-2.5 Example', runtime: 'ltx25', supportedModes: ['text', 'image', 'fflf', 'a2v'] },
@@ -83,11 +90,19 @@ describe('music-driven shot on a reference model', () => {
   });
 });
 
+describe('shotCardRequestProblem', () => {
+  it('blocks Render on the server-sent length when provider additions push past the cap', () => {
+    const request = shotCardRenderRequest({ scene: scene(), settings: { backend: 'fal' } });
+    expect(shotCardRequestProblem(request)).toBeNull();
+    expect(shotCardRequestProblem(request, 2100)).toBe('The prompt is 2,100 characters; this model takes 2,000');
+  });
+});
+
 describe('SceneRenderInputs prompt cap', () => {
   it('counts a Higgsfield shot against its model cap, and shows nothing for Google', () => {
     const request = shotCardRenderRequest({ scene: scene({ prompt: 'x'.repeat(2600) }), settings: { backend: 'higgsfield', higgsfieldModelId: 'kling-video/v3.0/pro' } });
     expect(request.maxChars).toBe(2500);
-    render(<SceneRenderInputs id="card" request={request} onChange={vi.fn()} />);
+    render(<Inputs id="card" request={request} onChange={vi.fn()} />);
     expect(screen.getByText(/2,600/)).toBeTruthy();
     expect(shotCardRenderRequest({ scene: scene(), settings: { backend: 'google' } }).maxChars).toBeNull();
   });
@@ -97,7 +112,7 @@ describe('SceneRenderInputs', () => {
   it('shows the exact prompt and reports a toggle', () => {
     const onChange = vi.fn();
     const request = shotCardRenderRequest({ scene: scene(), settings: { backend: 'local', modelId: 'ltx25_example' }, models });
-    render(<SceneRenderInputs id="card" request={request} onChange={onChange} />);
+    render(<Inputs id="card" request={request} onChange={onChange} />);
     expect(screen.getByText('She shakes her head')).toBeTruthy();
     expect(screen.getByLabelText('Still').disabled).toBe(true);
     fireEvent.click(screen.getByLabelText('Song audio'));
@@ -118,7 +133,7 @@ describe('SceneRenderInputs', () => {
     expect(shotCardRenderRequest({ scene: scene(), settings, models }).takeNote).toBeNull();
 
     const onChange = vi.fn();
-    render(<SceneRenderInputs id="card" request={on} onChange={onChange} />);
+    render(<Inputs id="card" request={on} onChange={onChange} />);
     fireEvent.click(screen.getByLabelText('Note on the last take'));
     expect(onChange).toHaveBeenCalledWith({ takeNote: false });
   });
@@ -130,11 +145,21 @@ describe('SceneRenderInputs', () => {
     const on = shotCardRenderRequest({ scene: empty, settings, models });
     expect(on.castLock).toEqual({ state: 'on', note: null });
     expect(shotCardRenderRequest({ scene: empty, settings, models, inputs: { castLock: false } }).castLock.state).toBe('off');
+    // A shot-sheet-driven shot has no typed prompt, so the server keeps the chip and the preview drops the addition with it.
+    const sheet = scene({ prompt: '', shotSheet: { promptFromSheet: true, view: 'Wide', action: 'She leaps' } });
+    const project = { id: 'p1', scenes: [sheet] };
+    const driven = shotCardRenderRequest({ project, scene: sheet, settings });
+    expect(driven.castLock).toEqual({ state: 'on', note: null });
+    {
+      expect(driven.promptAdditions.map((a) => a.id)).toContain('cast-lock');
+      const off = shotCardRenderRequest({ project, scene: sheet, settings, inputs: { castLock: false } });
+      expect(off.promptAdditions.map((a) => a.id)).not.toContain('cast-lock');
+    }
     // A typed prompt is sent as written, so the server adds nothing and the chip is not offered.
     expect(shotCardRenderRequest({ scene: scene(), settings, models }).castLock).toBeNull();
 
     const onChange = vi.fn();
-    render(<SceneRenderInputs id="card" request={on} onChange={onChange} />);
+    render(<Inputs id="card" request={on} onChange={onChange} />);
     fireEvent.click(screen.getByLabelText('People in frame'));
     expect(onChange).toHaveBeenCalledWith({ castLock: false });
   });
@@ -148,7 +173,7 @@ describe('SceneRenderInputs', () => {
     const request = shotCardRenderRequest({ scene: scene({ prompt: 'A person waves' }), settings: { backend: 'grok' } });
     const previewBody = { backend: 'grok', prompt: request.authored, sourceImageFile: 'still.png',
       musicVideo: { projectId: 'mv-1', sceneId: 's1', compose: true, promptAsTyped: true } };
-    render(<SceneRenderInputs id="card" request={request} onChange={vi.fn()} previewBody={previewBody} />);
+    render(<Inputs id="card" request={request} onChange={vi.fn()} previewBody={previewBody} />);
     expect(await screen.findByRole('button', { name: '+ Grok video tool instructions' })).toBeTruthy();
     expect(previewVideoPrompt).toHaveBeenCalledWith(previewBody, { silent: true });
     fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
@@ -167,7 +192,7 @@ describe('SceneRenderInputs', () => {
     expect(request.promptAdditions.map((addition) => addition.id)).not.toContain('clip-references');
     const previewBody = { backend: 'fal', prompt: request.authored, sourceImageFile: 'still.png',
       musicVideo: { projectId: 'mv-1', sceneId: 's1', compose: true, promptAsTyped: true } };
-    render(<SceneRenderInputs id="card" request={request} onChange={vi.fn()} previewBody={previewBody} />);
+    render(<Inputs id="card" request={request} onChange={vi.fn()} previewBody={previewBody} />);
     expect(await screen.findByRole('button', { name: '+ Clip references' })).toBeTruthy();
     expect(screen.getByText('rider.png')).toBeTruthy();
     expect(screen.getByText('Rider')).toBeTruthy();
@@ -176,13 +201,13 @@ describe('SceneRenderInputs', () => {
   it('counts the cap against the prompt the server sends, provider additions included', async () => {
     previewVideoPrompt.mockResolvedValueOnce({ backend: 'fal', sentPrompt: 'x'.repeat(2100), promptAdditions: [] });
     const request = shotCardRenderRequest({ scene: scene(), settings: { backend: 'fal' } });
-    render(<SceneRenderInputs id="card" request={request} onChange={vi.fn()} previewBody={{ backend: 'fal', prompt: 'p' }} />);
+    render(<Inputs id="card" request={request} onChange={vi.fn()} previewBody={{ backend: 'fal', prompt: 'p' }} />);
     expect(await screen.findByText(/2,100 of 2,000 characters/)).toBeTruthy();
   });
 
   it('shows the typed prompt alone until the server preview is requested', () => {
     const request = shotCardRenderRequest({ scene: scene(), settings: { backend: 'runway', runwayModelId: 'seedance2_5' } });
-    render(<SceneRenderInputs id="card" request={request} onChange={vi.fn()} />);
+    render(<Inputs id="card" request={request} onChange={vi.fn()} />);
     expect(screen.getByText('She shakes her head')).toBeTruthy();
   });
 });
