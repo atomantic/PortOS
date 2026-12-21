@@ -762,6 +762,18 @@ describe('stageChecklist', () => {
     expect(item.shots.map((shot) => [shot.sceneId, shot.label])).toEqual([['c1', 'Cold open 1'], ['s2', 'Shot 2 · Chorus']]);
   });
 
+  it('names each cold-open shot a render style cannot play, on its own checklist row (#24987)', () => {
+    const cold = scene({ sceneId: 'c1', preMusic: { durationSec: 3 } });
+    const first = scene({ sceneId: 's1', startSec: 0, endSec: 2, label: 'Shot 1' });
+    const readiness = { ...NOT_APPROVED, storyboard: withProblems({ approved: false }, [
+      problem('pre-music-needs-footage', 'Cold open shot 1: a cold open before the song plays in a footage render.', 'c1'),
+    ]) };
+    const items = stageChecklist('board', castProject({ scenes: [cold, first] }), readiness);
+    const item = items.find((i) => i.id === 'board-pre-music');
+    expect(item.shots.map((shot) => [shot.sceneId, shot.label])).toEqual([['c1', 'Cold open 1']]);
+    expect(items.some((i) => i.id === 'board-shots')).toBe(false);
+  });
+
   it('counts shots missing their timing and shots missing only fields on one line', () => {
     const readiness = { ...NOT_APPROVED, storyboard: withProblems({ approved: false }, [
       problem('shot-timing', 'Complete timing, action, staging, camera and transition for Shot 1.', 's1'),

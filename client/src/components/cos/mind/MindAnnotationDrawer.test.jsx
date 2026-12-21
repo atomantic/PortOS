@@ -82,3 +82,14 @@ describe('MindAnnotationDrawer stale resolutions', () => {
     expect(props.loadHistory).not.toHaveBeenCalled();
   });
 });
+
+it('saves thumbs down and feedback on the specific wake without starting a turn', async () => {
+  api.addPersistentMindAnnotation.mockResolvedValue({ success: true });
+  const { props } = renderDrawer('a');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Feedback (optional)' }), { target: { value: 'Less repetition' } });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Thumbs down' })));
+  expect(api.addPersistentMindAnnotation).toHaveBeenCalledWith(expect.objectContaining({
+    targetEventId: 'a', rating: 'negative', text: 'Less repetition',
+  }), { silent: true });
+  expect(props.loadHistory).toHaveBeenCalled();
+});

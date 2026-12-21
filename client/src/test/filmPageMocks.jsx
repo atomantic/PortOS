@@ -24,17 +24,21 @@ vi.mock('../services/socket', () => ({
 export const pushWorkChanged = (payload) => act(() => { (socketListeners.get('writers-room:work-changed') || []).forEach((handler) => handler({ workId: 'example', draftId: null, ...payload })); });
 
 vi.mock('../services/apiWritersRoom.js', () => ({
-  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), listFilmCuts: vi.fn(async () => []), importFilmBundle: vi.fn(),
-  saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
-  saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
-  listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
-  cancelQueuedFilmStills: vi.fn(), retryFailedFilmStills: vi.fn(),
-  listFilmClips: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmClips: vi.fn(), queueFilmClips: vi.fn(),
-  cancelQueuedFilmClips: vi.fn(), retryFailedFilmClips: vi.fn(),
+  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), importFilmBundle: vi.fn(),
+  saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
   getWorkCast: vi.fn(async () => ({
     characters: [{ id: 'c-1', type: 'character', name: 'Captain', physicalDescription: 'A long white beard.' }], places: [],
   })),
   listWritersRoomAnalyses: vi.fn(), getWritersRoomAnalysis: vi.fn(),
+}));
+vi.mock('../services/apiFilm.js', () => ({
+  createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), listFilmCuts: vi.fn(async () => []),
+  saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
+  saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(),
+  listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
+  cancelQueuedFilmStills: vi.fn(), retryFailedFilmStills: vi.fn(),
+  listFilmClips: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmClips: vi.fn(), queueFilmClips: vi.fn(),
+  cancelQueuedFilmClips: vi.fn(), retryFailedFilmClips: vi.fn(),
 }));
 vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));

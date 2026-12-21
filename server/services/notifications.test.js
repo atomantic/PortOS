@@ -105,7 +105,10 @@ describe('notifications', () => {
     expect(atomicWrite).toHaveBeenCalledTimes(1);
     const action = adaptNotification(first);
     expect(action).toMatchObject({ id: 'media:video:asset', drillTo: notification.link, required: true,
-      operations: [{ id: 'complete', label: 'Mark reviewed' }] });
+      operations: [
+        { id: 'rate', label: 'Rate draft', input: { type: 'rating', required: true, options: ['positive', 'negative'] } },
+        { id: 'complete', label: 'Mark reviewed without rating' },
+      ] });
     await completeNotificationActions(n => n.id === first.id);
     expect(adaptNotification(await publish())).toBeNull();
     expect(atomicWrite).toHaveBeenCalledTimes(2);

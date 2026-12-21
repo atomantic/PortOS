@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Trash2 } from '../../icons';
 import { normalizeShotSheet, shotSheetPromptLines } from '../../../../../server/lib/musicVideo/musicVideoShotSheet.js';
 import { MUSIC_VIDEO_MEDIUM_LABELS } from '../../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
 import { clipSoundSummary } from '../../../../../server/lib/musicVideo/musicVideoClipSound.js';
-import { isPreMusicShot, normalizePreMusic, preMusicSoundSummary } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import { isPreMusicShot, modeRefusesColdOpen, normalizePreMusic, preMusicSoundSummary } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { MUSIC_VIDEO_VISUAL_LAYERS, clipReversed, composedDrawsLyrics, sceneHasAuthoredSpan } from '../../../lib/musicVideoLayers.js';
 import { plannedTransitions } from '../../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { shotEffectLabel, shotEffects } from '../../../lib/musicVideoShotEffects.js';
@@ -68,13 +68,16 @@ function SceneOrderActions({ index, isLast, manifestOwnsShots, shotOrderOwner, o
  * beat-aligned/loop checkboxes, split/merge controls, and shot order/delete actions.
  */
 export function SceneTimelineActions({
-  scene, layer, preMusic, loops, performance, timing, renderLane,
+  scene, layer, preMusic, loops, performance, timing, renderLane, project,
   position, composition, actions, fieldId, applyPatch, markDirty, saveIfDirty, moveStart, moveEnd,
 }) {
   const { index, isLast, nextEndSec } = position;
   const { songDurationSec, manifestOwnsShots, shotOrderOwner } = composition;
   const { onEditLocal, onSave, onSplit, onMergeNext, onMergePrevious, onMove, onDelete } = actions;
   const hasSpan = sceneHasAuthoredSpan(scene);
+  const renderMode = project?.composition?.mode;
+  const coldOpenReason = modeRefusesColdOpen(renderMode)
+    ? `A ${renderMode} render style has no footage to cut a cold open into. Switch the render style to composed or footage to play a shot before the song.` : '';
   const cutMoves = hasSpan ? { startSec: moveStart, endSec: moveEnd } : {};
   const timingSummary = [
     preMusic ? `before the song · ${normalizePreMusic(scene.preMusic).durationSec.toFixed(2)}s` : null,
@@ -87,7 +90,7 @@ export function SceneTimelineActions({
   return (
     <ShotEditorGroup title="Timing" summary={timingSummary} testId="shot-group-timing">
       {/* Whether the shot plays before the song (the cold open), with its own length. */}
-      <PreMusicTiming fieldId={fieldId} scene={scene} onChange={applyPatch} />
+      <PreMusicTiming fieldId={fieldId} scene={scene} onChange={applyPatch} disabledReason={coldOpenReason} />
       {/* Move the cut before this shot a frame at a time; the shot before ends where this one starts. */}
       {!preMusic && moveStart && hasSpan && (
         <SceneStartFrame id={fieldId('start-frame')} scene={scene} joinsPrevious={(scene.order ?? index) > 0} onMove={moveStart} />
@@ -281,7 +284,7 @@ export default function SceneSettingsGroups({
       )}
       <SceneTimelineActions
         scene={scene} layer={layer} preMusic={preMusic} loops={loops}
-        performance={renderPlan.performance} timing={renderPlan.timing} renderLane={renderPlan.renderLane}
+        performance={renderPlan.performance} timing={renderPlan.timing} renderLane={renderPlan.renderLane} project={project}
         position={position} composition={composition} actions={actions} fieldId={fieldId}
         applyPatch={applyPatch} markDirty={markDirty} saveIfDirty={saveIfDirty}
         moveStart={moveStart} moveEnd={moveEnd}

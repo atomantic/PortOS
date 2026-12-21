@@ -78,8 +78,10 @@ function LayerRow({ fieldId, index, layer, spanSec, tracks, onCommit, onRemove, 
  * shows PreMusicTiming in its Timing group and PreMusicSound in its Sound group.
  *
  * PreMusicTiming: whether the shot plays before the song, and its length when it does.
+ * `disabledReason` (a render style whose final refuses a cold open) stops a shot
+ * being switched on and says why; a shot already marked can still be switched off.
  */
-export function PreMusicTiming({ fieldId, scene, onChange, disabled = false }) {
+export function PreMusicTiming({ fieldId, scene, onChange, disabled = false, disabledReason = '' }) {
   const settings = normalizePreMusic(scene.preMusic);
   const on = !!settings;
   const [length, setLength] = useState(settings?.durationSec ?? '');
@@ -99,7 +101,7 @@ export function PreMusicTiming({ fieldId, scene, onChange, disabled = false }) {
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <button type="button" role="switch" aria-checked={on} disabled={disabled}
+      <button type="button" role="switch" aria-checked={on} disabled={disabled || (!!disabledReason && !on)}
         onClick={() => (on ? onChange({ preMusic: null }) : turnOn())}
         className={`inline-flex min-h-[44px] items-center gap-1 rounded border px-2 pointer-fine:sm:min-h-[28px] disabled:opacity-50 ${on ? 'border-port-accent text-port-accent' : 'border-port-border text-port-text-muted'}`}>
         Before the song
@@ -113,6 +115,7 @@ export function PreMusicTiming({ fieldId, scene, onChange, disabled = false }) {
           <span className="text-port-text-muted">s</span>
         </label>
       )}
+      {disabledReason && <p className="basis-full text-[11px] text-port-text-muted">{disabledReason}</p>}
     </div>
   );
 }

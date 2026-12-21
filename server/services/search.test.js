@@ -35,9 +35,10 @@ vi.mock('./musicVideo/projects/projects.js', () => ({
 const local = vi.hoisted(() => Object.fromEntries(
   ['works', 'universes', 'series', 'goals', 'people', 'notes', 'analysis', 'callProvider',
    'boards', 'storyboards', 'decks', 'sprites', 'rounds', 'collections', 'models', 'issues', 'tracks', 'directors', 'films', 'stories',
-   'boardRows', 'looms', 'timelines', 'blenders', 'lists', 'drafts'].map((key) => [key, vi.fn()])
+   'boardRows', 'looms', 'timelines', 'blenders', 'lists', 'drafts', 'draftBody'].map((key) => [key, vi.fn()])
 ));
 vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorkSummaries: local.works }) }));
+vi.mock('./writersRoom/workManifest.js', () => ({ readDraftFile: local.draftBody }));
 vi.mock('./writersRoom/analysisSnapshots.js', () => ({ loadWorkSearchLogline: local.analysis }));
 vi.mock('./universeBuilder/crud.js', () => ({ listUniverseSummaries: local.universes }));
 vi.mock('./moodBoard/db.js', () => ({ listBoardNames: local.boards, listBoardSearchRows: local.boardRows }));
@@ -670,6 +671,34 @@ describe('search service', () => {
       expect(sources.find(s => s.id === 'tracks').results).toMatchObject([
         { id: 't1', title: 'Harbor theme', snippet: 'The lanterns hum a quiet tune' }
       ])
+    })
+
+    it('finds a music-video by a lyric line stored on the project and shows that line', async () => {
+      listMusicVideoProjects.mockResolvedValue([
+        mvRow('mv-1', 'Uploaded song', { lyricsText: 'First verse\nThe lanterns hum a quiet tune\nLast line' }),
+        mvRow('mv-2', 'Other', { conceptPrompt: 'Mountains' })
+      ])
+
+      const { sources } = await fanOutSearch('lanterns')
+      expect(sources.find(s => s.id === 'musicVideo').results).toMatchObject([
+        { id: 'mv-1', url: '/music-video/mv-1', snippet: 'The lanterns hum a quiet tune' }
+      ])
+    })
+
+    it('finds a film by dialogue only in its script, opens /film/:id, and reads an unchanged draft once', async () => {
+      const film = { id: 'work-9', title: 'Quiet harbor', kind: 'screenplay', activeDraftVersionId: 'd-9', updatedAt: '2026-03-01T00:00:00.000Z' }
+      local.works.mockResolvedValue([film, { id: 'work-8', title: 'Essay', kind: 'essay', activeDraftVersionId: 'd-8', updatedAt: '2026-03-01T00:00:00.000Z' }])
+      local.analysis.mockResolvedValue(null)
+      local.draftBody.mockResolvedValue('INT. QUAY - DAWN\nMARA\nThe zeppelin never docks here.\n')
+
+      const first = await fanOutSearch('zeppelin')
+      expect(first.sources.find(s => s.id === 'writersRoom').results).toMatchObject([
+        { id: 'work-9', url: '/film/work-9', snippet: 'The zeppelin never docks here.' }
+      ])
+      await fanOutSearch('zeppelin')
+      // Only the screenplay's body is read, and only once while it is unchanged.
+      expect(local.draftBody.mock.calls.filter(([id]) => id === 'work-9')).toHaveLength(1)
+      expect(local.draftBody.mock.calls.some(([id]) => id === 'work-8')).toBe(false)
     })
 
     it('should cap music-video results at five', async () => {

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { draft, open } from '../test/filmPageMocks.jsx';
-import { getWritersRoomWork, saveWritersRoomFinishing } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork } from '../services/apiWritersRoom.js';
+import { saveWritersRoomFinishing } from '../services/apiFilm.js';
 import { filmLookPreset } from '../lib/filmLook.js';
 
 describe('Film shot prompt', () => {

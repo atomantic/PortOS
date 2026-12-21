@@ -18,7 +18,7 @@ vi.mock('./reconcile.js', () => ({
   reconcileListedRows: vi.fn(async (rows) => rows),
 }));
 
-import { listMindSavedPosts } from './triage.js';
+import { listMindSavedPosts, readMindSavedPost } from './triage.js';
 
 const makeRow = (remoteId, body) => ({
   account_id: 'acc-1',
@@ -66,5 +66,32 @@ describe('listMindSavedPosts body clipping', () => {
     expect(clippedPost.body).toHaveLength(600);
     expect(clippedPost.bodyChars).toBe(601);
     expect(clippedPost.bodyClipped).toBe(true);
+  });
+});
+
+describe('readMindSavedPost', () => {
+  const ref = { accountId: 'acc-1', remoteId: '601' };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    screenUntrustedContentMock.mockResolvedValue({ ok: true, safe: true });
+  });
+
+  it('screens the complete stored post before returning a bounded page and preserves the capture gap', async () => {
+    const body = 'a'.repeat(2400) + 'next';
+    const row = { ...makeRow(ref.remoteId, body), partial_text: true };
+    queryMock.mockResolvedValue({ rows: [row] });
+    expect(await readMindSavedPost(ref)).toMatchObject({ body: 'a'.repeat(2400), nextOffset: 2400, sourcePartial: true });
+    expect(await readMindSavedPost({ ...ref, offset: 2400 })).toMatchObject({ body: 'next', nextOffset: null, sourcePartial: true });
+    expect(queryMock).toHaveBeenCalledWith(expect.stringMatching(/triage[\s\S]*p.account_id = \$1 AND p.remote_id = \$2/), ['acc-1', '601']);
+    expect(JSON.parse(screenUntrustedContentMock.mock.calls[0][0].content).body).toBe(body);
+  });
+
+  it('does not read out-of-queue or screening-held rows', async () => {
+    queryMock.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [makeRow(ref.remoteId, 'never include this')] }).mockResolvedValueOnce({ rowCount: 1 });
+    await expect(readMindSavedPost(ref)).rejects.toMatchObject({ code: 'X_SAVED_NOT_IN_MIND_QUEUE' });
+    expect(screenUntrustedContentMock).not.toHaveBeenCalled();
+    screenUntrustedContentMock.mockResolvedValue({ ok: true, safe: false, screening: { ok: true } });
+    await expect(readMindSavedPost(ref)).rejects.toMatchObject({ code: 'X_SAVED_SCREENING_HELD' });
   });
 });
