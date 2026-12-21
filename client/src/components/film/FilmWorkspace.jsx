@@ -917,7 +917,7 @@ export default function FilmWorkspace({
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
           onSave={onSave} dirty={dirty} busy={saving || disabled}
           continuity={workId && activeDraftId ? { workId, draftId: activeDraftId, stable: stableIds.has(shot.sceneId) } : null}
-          repairOwner={repairOwner} />
+          repairOwner={repairOwner} finishingShots={finishing.shots} />
       )}
       {refining && workId && (
         <Suspense fallback={null}>
