@@ -84,6 +84,49 @@ describe('Film finishing (film look + start/mid/end shot effects)', () => {
     expect(active(await read()).finishing).toEqual(firstSave.body);
   });
 
+  it('saves camera setups and shot assignments per draft version beside the grade, frame and shot settings (#25113)', async () => {
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Ride', kind: 'screenplay' })).body;
+    const first = work.activeDraftVersionId;
+    const read = async () => (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
+    const active = (data) => data.drafts.find((draft) => draft.id === data.activeDraftVersionId);
+    const save = (draftId, payload) => request(app).put(`/api/writers-room/works/${work.id}/versions/${draftId}/finishing`).send(payload);
+    const look = filmLookPreset('kodak-vision3-500t');
+    const cameras = {
+      setups: [
+        { id: 'cam-pov', name: 'Low handheld POV', height: 'knee', angle: 'low', support: 'handheld', motion: { move: 'handheld' } },
+        { id: 'cam-observer', name: 'Observer', height: 'eye', shotSize: 'wide', motion: { move: 'tilt-up', endFraming: 'wide' } },
+      ],
+      defaultId: 'cam-pov',
+    };
+    const shots = {
+      b: { camera: { setupId: 'cam-observer', reason: 'show where the rider lands', overrides: { angle: 'high' } }, clipVolume: 0.4 },
+      c: { camera: { setupId: 'cam-removed' } },
+    };
+
+    const saved = await save(first, { baseRevision: null, filmLook: look, frame: { aspect: '2.39:1', height: 1080 }, shots, cameras });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.cameras).toEqual(cameras);
+    // An assignment to a setup that is gone is kept as written, so the editor can flag it rather than substitute another.
+    expect(saved.body.shots).toEqual(shots);
+    expect(saved.body.frame).toEqual({ aspect: '2.39:1', height: 1080 });
+    expect(active(await read()).finishing).toEqual(saved.body);
+
+    // A new version starts with the same setups; changing them there leaves the first version's alone.
+    await request(app).post(`/api/writers-room/works/${work.id}/versions`).send({});
+    const second = (await read()).activeDraftVersionId;
+    const changed = await save(second, { baseRevision: saved.body.revision, filmLook: look, frame: saved.body.frame, shots: { b: { clipVolume: 0.4 } } });
+    expect(changed.status).toBe(200);
+    expect(changed.body).not.toHaveProperty('cameras');
+    expect(changed.body.filmLook).toEqual(look);
+    await request(app).patch(`/api/writers-room/works/${work.id}/versions/${first}`);
+    expect(active(await read()).finishing).toEqual(saved.body);
+
+    const bad = (payload) => save(first, { baseRevision: saved.body.revision, ...payload });
+    expect((await bad({ cameras: { setups: [{ id: 'cam-x', name: 'X', height: 'rooftop' }] } })).status).toBe(400);
+    expect((await bad({ cameras: { setups: [{ id: 'cam-x', name: 'X', motion: { move: 'levitate' } }] } })).status).toBe(400);
+    expect((await bad({ shots: { b: { camera: { setupId: 'Observer' } } } })).status).toBe(400);
+  });
+
   it('rejects unknown film look keys, unsupported versions and invalid shot effects', async () => {
     const send = (body) => request(app)
       .put('/api/writers-room/works/wr-work-x/versions/wr-draft-x/finishing')

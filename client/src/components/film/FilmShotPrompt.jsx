@@ -12,15 +12,15 @@ import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
-function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, screenTravel = null, mirrored = false, onSavePrompt, onOpen, onGenerate, generateBlocked }) {
+function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, screenTravel = null, mirrored = false, camera = null, onSavePrompt, onOpen, onGenerate, generateBlocked }) {
   const scriptPrompt = scriptShotPrompt(shot);
   // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
   const [typed, setTyped] = useState(null);
   const text = typed ?? savedPrompt ?? scriptPrompt;
   const [dropped, setDropped] = useState([]);
   const { prompt, chips, referenceFiles } = useMemo(
-    () => composeShotPrompt({ title, shot, text, worldStyle, characters: cast.characters, places: cast.places, dropped, screenTravel, mirrored }),
-    [title, shot, text, worldStyle, cast.characters, cast.places, dropped, screenTravel, mirrored],
+    () => composeShotPrompt({ title, shot, text, worldStyle, characters: cast.characters, places: cast.places, dropped, screenTravel, mirrored, camera }),
+    [title, shot, text, worldStyle, cast.characters, cast.places, dropped, screenTravel, mirrored, camera],
   );
   const over = text.length > FILM_SHOT_PROMPT_MAX;
   const saveText = () => {

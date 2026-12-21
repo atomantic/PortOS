@@ -9,6 +9,7 @@ import {
 } from '../scenePrompt.js';
 import { listSheetPointers, LEGACY_SHEET_VARIANT_ID, readSheetPointer } from '../sheetPointers.js';
 import { screenTravelPromptText } from '../video/screenTravel.js';
+import { cameraPromptAdditions } from './camera/filmCameraSetups.js';
 
 /** What a shot's prompt starts as until the director edits it. */
 export const scriptShotPrompt = (shot) => [shot.heading, shot.direction, shot.action].filter(Boolean).join('\n');
@@ -23,10 +24,11 @@ const sheetFile = (character) => readSheetPointer(character, LEGACY_SHEET_VARIAN
 
 /**
  * `{ prompt, additions, chips, referenceFiles, references }` for one shot. `chips` lists every addition the cast, place,
- * style and the shot's `screenTravel` (#25030) could make (`{ id, label, text, dropped }`); an id in `dropped` is left out of `prompt` and
- * the references. `prompt` is exactly what is sent and `additions` the labelled parts of it.
+ * style, the shot's effective camera setup (`filmShotCamera`, #25113) and its `screenTravel` (#25030) could make
+ * (`{ id, label, text, dropped }`); an id in `dropped` is left out of `prompt` and the references. `prompt` is exactly
+ * what is sent and `additions` the labelled parts of it.
  */
-export function composeShotPrompt({ title, shot, text, worldStyle = '', characters = [], places = [], dropped = [], screenTravel = null, mirrored = false }) {
+export function composeShotPrompt({ title, shot, text, worldStyle = '', characters = [], places = [], dropped = [], screenTravel = null, mirrored = false, camera = null }) {
   const out = new Set(dropped);
   // Speakers first, then anyone the shot's action, direction or prompt names (silent characters), once each.
   const matchedCharacters = [...matchSceneCharacters(shotSpeakers(shot), buildCharByKey(characters))];
@@ -44,13 +46,13 @@ export function composeShotPrompt({ title, shot, text, worldStyle = '', characte
     out.has('scene-setting') ? null : matchedPlace,
   );
   const travelText = screenTravelPromptText(screenTravel, { mirrored });
-  const travel = travelText ? { id: 'screen-travel', label: 'Screen travel', text: travelText } : null;
-  const sendTravel = travel && !out.has(travel.id);
-  const prompt = sendTravel ? [parts.prompt, travel.text].filter(Boolean).join(' ') : parts.prompt;
-  const additions = sendTravel ? [...parts.additions, travel] : parts.additions;
+  const direction = [...cameraPromptAdditions(camera), ...(travelText ? [{ id: 'screen-travel', label: 'Screen travel', text: travelText }] : [])];
+  const sent = direction.filter((addition) => !out.has(addition.id));
+  const prompt = [parts.prompt, ...sent.map((addition) => addition.text)].filter(Boolean).join(' ');
+  const additions = [...parts.additions, ...sent];
   // The unfiltered parts give the chip text for an addition the director dropped, so it can be put back.
   const all = buildScenePromptParts(title, { visualPrompt: text }, [], worldStyle, matchedPlace).additions;
-  const chips = [...all, ...(travel ? [travel] : [])].map((addition) => ({ ...addition, dropped: out.has(addition.id) }));
+  const chips = [...all, ...direction].map((addition) => ({ ...addition, dropped: out.has(addition.id) }));
   for (const character of matchedCharacters) {
     const description = (character.physicalDescription || character.description || '').trim();
     chips.push({ id: `char:${character.id}`, label: 'Character', text: description ? `${character.name}: ${description}` : character.name, dropped: out.has(`char:${character.id}`) });

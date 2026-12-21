@@ -2,6 +2,7 @@
 
 import { normalizeFilmLook } from './filmLook.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
+import { cleanShotCamera } from './camera/filmCameraSetups.js';
 
 /** Keep only the finishing fields a shot may carry; null when none remain. */
 export function cleanShotFinishing(entry) {
@@ -25,6 +26,8 @@ export function cleanShotFinishing(entry) {
   if (entry.holdLastFrame === true) cleaned.holdLastFrame = true;
   if (entry.mirror === true) cleaned.mirror = true;
   if (Array.isArray(entry.glitches) && entry.glitches.length > 0) cleaned.glitches = entry.glitches;
+  const camera = cleanShotCamera(entry.camera);
+  if (camera) cleaned.camera = camera;
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
 
