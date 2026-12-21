@@ -43,6 +43,21 @@ describe('buildChapters (#9281)', () => {
     expect(chaptersText(buildChapters(short, { leadSec: 10 }))).toBe('0:00 Cold open\n0:10 A\n0:22 B');
   });
 
+  it('adds the ending after the song as its own chapters (#24987)', () => {
+    const withEnding = { ...project, statsOutro: { enabled: true, durationSec: 12 }, creditsOutro: { enabled: true, durationSec: 20, title: 'Example Song' } };
+    expect(chaptersText(buildChapters(withEnding, { leadSec: 0, songSec: 90 }))).toBe(
+      '0:00 I’m walking in the lab\n0:29 One more layer\n0:43 Hold the line\n1:12 Outro\n1:30 Cutting room floor\n1:42 Credits');
+    const credits = { ...project, creditsOutro: { enabled: true, durationSec: 20, title: 'Example Song' } };
+    expect(chaptersText(buildChapters(credits, { leadSec: 12, songSec: 90 })).split('\n').slice(-2)).toEqual(['1:24 Outro', '1:42 Credits']);
+  });
+
+  it('leaves the chapters alone without an ending, a song length, or a part of at least 10 s (#24987)', () => {
+    const credits = { ...project, creditsOutro: { enabled: true, durationSec: 20, title: 'Example Song' } };
+    expect(buildChapters(credits)).toEqual(buildChapters(project));
+    expect(buildChapters(project, { songSec: 90 })).toEqual(buildChapters(project));
+    expect(buildChapters({ ...project, statsOutro: { enabled: true, durationSec: 6 } }, { songSec: 90 })).toEqual(buildChapters(project));
+  });
+
   it.each([undefined, null, 0, -3, Number.NaN, '6'])('is identical to no offset for leadSec %s', (leadSec) => {
     expect(buildChapters(project, { leadSec })).toEqual(buildChapters(project));
   });

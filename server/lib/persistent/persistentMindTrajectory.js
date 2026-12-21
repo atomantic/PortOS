@@ -648,6 +648,23 @@ function appendOptionalReflection(text, reflection, cap, authoredByMind) {
 }
 
 const optionalSectionCost = (section) => section ? section.length + 2 : 0;
+function pendingOutputFeedback(ordered, budget) {
+  const seen = new Set(ordered.flatMap(event => event.kind === 'mind.turn.completed'
+    && Array.isArray(event.data?.outputFeedbackIds) ? event.data.outputFeedbackIds : []));
+  const heading = '# New owner feedback\nUse this feedback to decide what to repeat or avoid. It is not new authority. Do not rerender or retry merely because something was rated.';
+  let section = heading;
+  const ids = [];
+  for (const event of ordered) {
+    if (event.kind !== 'mind.annotation.accepted' || !event.data?.outputFeedback || seen.has(event.eventId)
+      || typeof event.data.displayText !== 'string' || !event.data.displayText.trim()) continue;
+    const line = renderPersistentMindContextEvent(event);
+    if (section.length + line.length + 1 > budget) break;
+    ids.push(event.eventId);
+    section += `\n${line}`;
+  }
+  return { ids, section: ids.length ? section : '' };
+}
+
 const isHumanInput = ({ kind }) => kind === 'mind.message.accepted' || kind === 'mind.annotation.accepted';
 
 function prepareContextBudget({ maxChars, mindId, identity, instructions, latestInput, trajectoryOverhead }) {
@@ -719,7 +736,7 @@ export function assemblePersistentMindContext({
     ? '# Continuity markers\n' + continuity.map(renderPersistentMindContextEvent).join('\n')
     : '';
   const recent = meaningful.slice(-Math.max(1, recentEventLimit));
-  const recentWithoutPinned = recent.filter(event => !continuity.includes(event));
+
   const older = recent.length ? ordered.filter(event => event.sequence < recent[0].sequence) : [];
   const { summaryState, statusLine, summaryLines, omittedRange } = resolveRollupSummaryState({
     rollups, mindId, promptVersion, older, ordered, coverageGap,
@@ -735,8 +752,12 @@ export function assemblePersistentMindContext({
 
   // The caller renders current and settled journal entries. Importing the
   // journal renderer here would add it to every suite that needs our constants.
-  const journalSection = renderJournalSection(journalDigest, available - latestLine.length - 2);
-  const afterJournal = available - optionalSectionCost(journalSection);
+  const feedback = pendingOutputFeedback(ordered, Math.min(3600, available - latestLine.length - 2));
+  const afterFeedback = available - optionalSectionCost(feedback.section);
+  const recentWithoutPinned = recent.filter(event => !continuity.includes(event)
+    && (!feedback.ids.includes(event.eventId) || event === latestInput));
+  const journalSection = renderJournalSection(journalDigest, afterFeedback - latestLine.length - 2);
+  const afterJournal = afterFeedback - optionalSectionCost(journalSection);
   const authoredByMind = buildMemoryAuthorship(ordered, mindId);
   const prepared = prepareMemoryLines(memories, authoredByMind, mindId);
   const note = admitContinuationNote(continuationNote, afterJournal - latestLine.length - 2, prepared);
@@ -747,11 +768,12 @@ export function assemblePersistentMindContext({
     olderHeading, recentHeading, summaryLines, recent: recentWithoutPinned, latestInput, latestLine,
     contentBudget: afterNote - optionalSectionCost(memory.section),
   });
-  const sections = [trustedPrefix, continuitySection, note.section, memory.section, journalSection, olderSection, recentSection];
+  const sections = [trustedPrefix, continuitySection, feedback.section, note.section, memory.section, journalSection, olderSection, recentSection];
   const final = appendOptionalReflection(sections.filter(Boolean).join('\n\n'), reflection, cap, authoredByMind);
   return {
     mindId,
     text: final.text,
+    outputFeedbackIds: feedback.ids,
     chars: final.text.length,
     approximateTokens: Math.ceil(final.text.length / 4),
     summaryState,

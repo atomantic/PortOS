@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatUsd, plural } from '../../lib/formatters.js';
 import { modeLabel } from '../../lib/imageGenBackends';
-import { cancelQueuedFilmStills, previewFilmStills, queueFilmStills, retryFailedFilmStills } from '../../services/apiWritersRoom';
+import { cancelQueuedFilmStills, previewFilmStills, queueFilmStills, retryFailedFilmStills } from '../../services/apiFilm';
 import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';

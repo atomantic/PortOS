@@ -3,10 +3,11 @@ import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { createFilmChapterCut, exportFilmOtio, listFilmCuts } from '../../services/apiWritersRoom.js';
+import { createFilmChapterCut, exportFilmOtio, listFilmCuts } from '../../services/apiFilm.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
+import { filmCutIsStale } from '../../lib/filmChecklist.js';
 import { formatDateShort, formatDurationSec } from '../../lib/formatters.js';
 
 const CUT_EVENTS = ['writers-room:film-cuts'];
@@ -124,9 +125,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
               <p className="text-xs font-semibold">Cuts of this film</p>
               <ul className="max-h-40 space-y-1 overflow-y-auto">
                 {cuts.map(item => {
-                  const stale = item.draftId !== revision?.id || item.contentHash !== revision?.contentHash
-                    || (item.soundtrackRevision !== undefined && item.soundtrackRevision !== (revision?.soundtrack?.revision ?? null))
-                    || (item.finishingRevision !== undefined && item.finishingRevision !== (revision?.finishing?.revision ?? null));
+                  const stale = filmCutIsStale(item, revision);
                   return (
                     <li key={item.projectId} className="flex flex-wrap items-center justify-between gap-1 text-xs">
                       <span className="min-w-0 break-words">

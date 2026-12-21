@@ -6,7 +6,7 @@ import { createDockPane } from '../../lib/dockLayout.js';
 const mocks = vi.hoisted(() => ({ handoff: vi.fn(), toastError: vi.fn(), toastSuccess: vi.fn() }));
 
 vi.mock('../ui/Toast', () => ({ default: { error: mocks.toastError, success: mocks.toastSuccess } }));
-vi.mock('../../services/apiWritersRoom.js', () => ({ createFilmHandoffFrame: mocks.handoff }));
+vi.mock('../../services/apiFilm.js', () => ({ createFilmHandoffFrame: mocks.handoff }));
 vi.mock('../ui/dock/DockWorkspace.jsx', () => ({
   default: ({ panels }) => <div>{panels.find((panel) => panel.id === 'takes').content}</div>,
 }));

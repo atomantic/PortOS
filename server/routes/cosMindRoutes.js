@@ -118,9 +118,9 @@ const requireSuccess = (result) => {
 
 const requireMindEvent = async (targetEventId) => {
   const events = await readPersistentMindHistory(PERSISTENT_MIND_ID);
-  if (!events.some((event) => event.eventId === targetEventId)) {
-    throw new ServerError('Persistent mind event not found', { status: 404, code: 'NOT_FOUND' });
-  }
+  const event = events.find((entry) => entry.eventId === targetEventId);
+  if (!event) throw new ServerError('Persistent mind event not found', { status: 404, code: 'NOT_FOUND' });
+  return event;
 };
 
 router.get('/mind', asyncHandler(async (req, res) => {
@@ -515,8 +515,15 @@ router.post('/mind/messages', asyncHandler(async (req, res) => {
 
 router.post('/mind/annotations', asyncHandler(async (req, res) => {
   const input = validateRequest(annotationSchema, req.body);
-  if (input.targetEventId) await requireMindEvent(input.targetEventId);
-  const result = await appendPersistentMindAnnotation(input);
+  const target = input.targetEventId ? await requireMindEvent(input.targetEventId) : null;
+  if (input.rating && !['mind.reply', 'mind.turn.completed'].includes(target?.kind)) {
+    throw new ServerError('Only a completed wake or Mind reply can be rated', { status: 400, code: 'MIND_OUTPUT_NOT_RATEABLE' });
+  }
+  const result = await appendPersistentMindAnnotation(input.rating ? {
+    ...input, turnId: target.turnId,
+    text: `Owner rated the wake ${input.rating === 'positive' ? 'thumbs up' : 'thumbs down'}: ${input.text}`,
+    outputFeedback: { kind: 'wake', rating: input.rating, target: target.eventId },
+  } : input);
   if (result.error) throw new ServerError(result.error, { status: 409, code: 'INVALID_STATE' });
   res.status(202).json({ success: true, duplicate: result.duplicate === true, annotationId: input.id });
 }));

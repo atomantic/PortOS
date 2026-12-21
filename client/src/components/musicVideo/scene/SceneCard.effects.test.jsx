@@ -386,3 +386,14 @@ it('lets a document shot opt out of the video look and return to inheritance', a
   await waitFor(() => expect(onSave).toHaveBeenLastCalledWith('s1', { filmLook: null }));
   expect(screen.queryByRole('button', { name: 'Render shot' })).toBeNull();
 });
+
+it('keeps a shot from moving before the song in a code render style, and says why (#24987)', () => {
+  const props = (mode, scene) => ({ scene, position: { index: 0 }, composition: { layered: true }, project: { id: 'mv-x', composition: { mode }, scenes: [scene] }, actions: { onEditLocal: () => {}, onSave: () => {} } });
+  const scene = { sceneId: 's1', startSec: 0, endSec: 5, visualLayer: 'code', takes: [] };
+  const { unmount } = render(<SceneCard {...props('code', scene)} />);
+  expect(screen.getByRole('switch', { name: 'Before the song' }).disabled).toBe(true);
+  expect(screen.getByText(/no footage to cut a cold open into/)).toBeTruthy();
+  unmount();
+  render(<SceneCard {...props('composed', scene)} />);
+  expect(screen.getByRole('switch', { name: 'Before the song' }).disabled).toBe(false);
+});

@@ -121,10 +121,18 @@ function shotSummary(project) {
   return `${count} ${document ? 'document shot' : 'scene'}${count === 1 ? '' : 's'}`;
 }
 
+export const LYRICS_SEARCH_MAX_CHARS = 20000;
+
+/** A project's own lyric cue text, one cue per line, bounded for ⌘K; non-array or non-string cues read as empty. */
+export function lyricsSearchText(lyricCues) {
+  if (!Array.isArray(lyricCues)) return '';
+  return lyricCues.map((cue) => (typeof cue?.text === 'string' ? cue.text.trim() : '')).filter(Boolean).join('\n').slice(0, LYRICS_SEARCH_MAX_CHARS);
+}
+
 /** Searchable text of a project for ⌘K; a legacy string concept reads as the prompt. */
-export function toProjectSearchRow({ id, name, conceptPrompt, conceptStyle, legacyConcept, description, updatedAt }) {
+export function toProjectSearchRow({ id, name, conceptPrompt, conceptStyle, legacyConcept, description, lyricsText, updatedAt }) {
   const text = (value) => (typeof value === 'string' ? value : '');
-  return { id, name: text(name), conceptPrompt: text(conceptPrompt) || text(legacyConcept), conceptStyle: text(conceptStyle), description: text(description), updatedAt };
+  return { id, name: text(name), conceptPrompt: text(conceptPrompt) || text(legacyConcept), conceptStyle: text(conceptStyle), description: text(description), lyricsText: text(lyricsText), updatedAt };
 }
 
 /** The identity and song fields shared by cards and the header-only pickers. */
