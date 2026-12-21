@@ -13,8 +13,8 @@ import {
   ENDPOINT_RUNS, applySoloReads, buildPagesReport, largestFields, planPages, rankEndpoints, slowWalkReads, timeSummary,
 } from './pageAuditCore.js';
 
-export const PAGES_USAGE = 'Usage: npm run audit:pages -- [--width 1280|390] [--only <regex over nav paths>] [--with-endpoints [--runs 1..10]] [--json]';
-export const ENDPOINTS_USAGE = 'Usage: npm run audit:endpoints -- [/api/path ...] [--width 1280] [--only <regex over nav paths>] [--runs 1..10] [--json]';
+export const PAGES_USAGE = 'Usage: npm run audit:pages -- [--width 1280|390] [--only <regex over nav paths>] [--area <feature area id>] [--with-endpoints [--runs 1..10]] [--json]';
+export const ENDPOINTS_USAGE = 'Usage: npm run audit:endpoints -- [/api/path ...] [--width 1280] [--only <regex over nav paths>] [--area <feature area id>] [--runs 1..10] [--json]';
 const READ_TIMEOUT_MS = 30000;
 // Endpoint discovery walks only collect GET URLs: short settle tail, warm static bundles.
 const DISCOVERY_WALK = Object.freeze({ collectDom: false, disableCache: false, tailMs: 250 });
@@ -51,7 +51,7 @@ export async function readSoloTimes({ endpoints, urlsByLabel, origin, token, req
 
 /** Run the walk; returns the report, or `{ unverified, nextStep }` when the install cannot be audited. */
 export async function runPagesAudit({ options, chromium, env = process.env, signal, commands = NAV_COMMANDS, request }) {
-  const { pages, skipped } = planPages(commands, { only: options.only });
+  const { pages, skipped } = planPages(commands, { only: options.only, area: options.area });
   const session = await openLiveSession({ env, chromium, ...(request && { request }) });
   if (session.unverified) return { unverified: session.unverified, nextStep: nextStepFor(session.unverified) };
   const { browser, origin, token } = session;
@@ -114,7 +114,7 @@ export async function runEndpointsAudit({ options, chromium, env = process.env, 
   let urls = options.endpoints;
   try {
     if (!explicit) {
-      const { pages } = planPages(commands, { only: options.only });
+      const { pages } = planPages(commands, { only: options.only, area: options.area });
       const walked = await walkPages({ browser, origin, token, pages, width: options.width, signal, request, ...DISCOVERY_WALK });
       if (walked.unverified) return { unverified: walked.unverified, nextStep: nextStepFor(walked.unverified) };
       urls = [...urlsByRouteLabel(walked.readUrls, createEndpointRedactor({ origin, pages: [] }), origin).values()];

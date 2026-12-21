@@ -106,7 +106,7 @@ describe('collectUnusedExports', () => {
       const text = formatUnusedExports(report);
       expect(text).toContain('server/lib/math.js:4 completelyUnused — dead — last changed 2026-06-01');
       expect(text).toContain('Total: 6 unused exports (');
-      expect(text).toContain('1 skipped within 7 days)');
+      expect(text).toContain('1 in 1 files skipped for changing within 7 days)');
     }));
 
   const HOOK_TREE = {

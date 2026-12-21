@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { FEATURE_AREAS, areasForFile } from '../../server/lib/featureAreas.js';
 import { indexStderrSources } from './logSources.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -155,9 +156,39 @@ describe('local audit CLI probes', () => {
     ].sort());
     for (const shape of result.shapes) expect(shape.candidates).toBeGreaterThan(0);
 
-    const markdown = cli('logs');
+    const markdown = cli('logs', '--all-processes');
     expect(markdown).toContain('2 other processes, 2 untimestamped lines skipped.');
     expect(markdown).not.toContain('<process');
+    // The default run never opens other apps' logs.
+    expect(cli('logs')).not.toContain('other processes');
+    expect(JSON.parse(cli('logs', '--json')).linesWithoutTimestamp).toBe(0);
+  });
+
+  it('skips logs last written before the window', () => {
+    const stamp = new Date(Date.now() - 60_000).toISOString();
+    write('logs/portos-server-error.log', `${stamp}: EADDRINUSE: port 1234`);
+    write('logs/portos-cos-error.log', `${stamp}: EADDRINUSE: port 5678`);
+    const stale = new Date(Date.now() - 30 * 86_400_000);
+    utimesSync(join(root, 'logs/portos-cos-error.log'), stale, stale);
+    expect(JSON.parse(cli('logs', '--json')).processes.map(({ process }) => process)).toEqual(['portos-server']);
+  });
+
+  it('limits attributed entries to one feature area with --area', () => {
+    const stamp = new Date(Date.now() - 60_000).toISOString();
+    write('logs/portos-server-error.log', [
+      `${stamp}: ❌ media-job queue change notification failed: boom`,
+      `${stamp}: EADDRINUSE: port 1234`,
+    ].join('\n'));
+    const all = JSON.parse(cli('logs', '--json'));
+    expect(all.attributed).toHaveLength(1);
+    const [{ locations: [location] }] = all.attributed;
+    const owner = areasForFile(location.replace(/:\d+$/, ''))[0];
+    expect(owner).toBeDefined();
+    const scoped = JSON.parse(cli('logs', '--json', '--area', owner.id));
+    expect(scoped).toMatchObject({ area: owner.id, shapes: [], mediaFailures: [] });
+    expect(scoped.attributed).toEqual(all.attributed);
+    const other = FEATURE_AREAS.find(({ id }) => id !== owner.id).id;
+    expect(JSON.parse(cli('logs', '--json', '--area', other)).attributed).toEqual([]);
   });
 
   it('indexes fixture sources: bare markers stay unattributed, specific statements stay attributed', () => {
@@ -199,7 +230,7 @@ describe('local audit CLI probes', () => {
     write('logs/portos-cos-error.log', `no timestamp ${privateText}\n    at Example.report (${homePath}:3:8)`);
     write('logs/example-owner-model-error.log', `no timestamp ${privateText}`);
 
-    const result = JSON.parse(cli('logs', '--json'));
+    const result = JSON.parse(cli('logs', '--json', '--all-processes'));
     expect(result).toMatchObject({ status: 'ok', linesWithoutTimestamp: 3, unreadableLogs: 0, entriesWithStack: 1, shapes: [] });
     expect(result.mediaFailures).toEqual([
       expect.objectContaining({ kind: 'video', renderer: 'local', count: 30, firstSeen: earlier, lastSeen: later, entriesWithStack: 1 }),
@@ -242,12 +273,36 @@ describe('local audit CLI probes', () => {
     git('merge', '--no-ff', '-m', 'fix: merge fixture', 'feature');
 
     expect(JSON.parse(cli('fixes', '--json', '--days', '10'))).toEqual({
-      days: 10, area: null, fixCommits: 3, featureCommits: 2, featuresTouchingRegistry: 1, registryShare: 0.5,
+      days: 10, area: null, fixCommits: 3, fixesAlsoTouchingUnowned: 0, featureCommits: 2, featuresTouchingRegistry: 1, registryShare: 0.5,
       areas: [{ area: 'client', count: 3 }, { area: 'server', count: 3 }],
       featureAreas: [{ area: '(unowned)', count: 3 }],
       files: [{ path: 'client/component.js', count: 3 }, { path: 'server/widget.jsx', count: 3 }],
       pairs: [{ paths: ['client/component.js', 'server/widget.jsx'], count: 3 }],
     });
     expect(cli('fixes')).toContain('1 of 2 feature commits touched a registry (50.0%)');
+  });
+
+  it('counts a fix touching owned and unowned files once, under the owned area', () => {
+    const git = (...args) => execFileSync('git', [
+      '-c', 'user.name=Example Author', '-c', 'user.email=example@example.com', '-c', 'commit.gpgSign=false',
+      '-c', 'core.hooksPath=.git/no-hooks', ...args,
+    ], { cwd: root, stdio: 'pipe' });
+    function commit(subject, ...paths) {
+      for (const file of paths) write(file, subject);
+      git('add', '--', ...paths);
+      git('commit', '-m', subject);
+    }
+    const owned = 'client/src/pages/DataDog.jsx';
+    const ownerId = areasForFile(owned)[0].id;
+    expect(areasForFile('tools/helper.js')).toEqual([]);
+    git('init', '-b', 'main');
+    commit('chore: seed', owned, 'tools/helper.js');
+    commit('fix: both kinds of file', owned, 'tools/helper.js');
+    commit('fix: only unowned', 'tools/helper.js');
+    const report = JSON.parse(cli('fixes', '--json', '--days', '10'));
+    expect(report.fixCommits).toBe(2);
+    expect(report.fixesAlsoTouchingUnowned).toBe(1);
+    expect(report.featureAreas).toEqual([{ area: '(unowned)', count: 1 }, { area: ownerId, count: 1 }]);
+    expect(cli('fixes')).toContain('Also touched shared or unowned files: 1');
   });
 });

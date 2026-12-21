@@ -8,6 +8,7 @@
  * text), never a src, alt, text or id.
  */
 import { parseArgs } from 'node:util';
+import { areaForNavPath, getFeatureArea } from '../../server/lib/featureAreas.js';
 
 /** Pages that start a host session or paid generation when merely opened. */
 const HOST_SESSION_PAGES = [
@@ -26,7 +27,7 @@ export const REQUEST_KINDS = Object.freeze(['script', 'stylesheet', 'font', 'ima
 export const ENDPOINT_RUNS = 4;
 export const MAX_ENDPOINT_RUNS = 10;
 export const LARGE_RESPONSE_BYTES = 512 * 1024;
-/** An image is oversized when its natural area is `areaRatio` times its drawn area and it transferred more than `bytes`. */
+/** An image is oversized when it transferred more than `bytes` and its natural area is `areaRatio` times its drawn area (or it is not drawn at all). */
 export const OVERSIZED_IMAGE = Object.freeze({ areaRatio: 4, bytes: 200 * 1024, top: 5, locatorChars: 80 });
 const CONTROL_ROLES = 'button|link|textbox|checkbox|radio|combobox|switch|slider|spinbutton|searchbox|tab|menuitem|option';
 const UNNAMED_CONTROL = new RegExp(`^\\s*- (?:${CONTROL_ROLES})(?=\\s*(?:\\[|:|$))`, 'gm');
@@ -57,13 +58,14 @@ const toCountMap = value => {
   return new Map();
 };
 
-/** `{ pages, skipped }`: static nav pages to visit, and host-session pages left out (both honor `only`). */
-export function planPages(commands, { only } = {}) {
+/** `{ pages, skipped }`: static nav pages to visit, and host-session pages left out (both honor `only` and the feature `area` that owns the nav path). */
+export function planPages(commands, { only, area } = {}) {
   const pages = [];
   const skipped = [];
   const seen = new Set();
   for (const { path } of commands) {
-    if (seen.has(path) || !isStaticPath(path) || (only && !only.test(path))) continue;
+    if (seen.has(path) || !isStaticPath(path) || (only && !only.test(path))
+      || (area && areaForNavPath(path)?.id !== area)) continue;
     seen.add(path);
     const hostSession = HOST_SESSION_PAGES.find(([pattern]) => pattern.test(path));
     if (hostSession) skipped.push({ path, reason: hostSession[1] });
@@ -131,7 +133,7 @@ export function createTimingTracker({ label }) {
         open.delete(id);
         if (name === 'loadingFailed') return;
         if (request.kind) kinds[request.kind].bytes += event.encodedDataLength || 0;
-        if (request.kind === 'image' || request.kind === 'media') assets.push({ endpoint: request.endpoint, bytes: event.encodedDataLength || 0 });
+        if (request.kind === 'image' || request.kind === 'media') assets.push({ endpoint: request.endpoint, bytes: event.encodedDataLength || 0, kind: request.kind });
         if (!request.endpoint.startsWith('/api/')) return;
         const entry = row(request.endpoint);
         entry.ms = Math.max(entry.ms, Math.round((event.timestamp - request.start) * 1000));
@@ -166,7 +168,7 @@ export function classLocator(chains) {
 }
 
 /**
- * Oversized images from in-page facts (`naturalWidth`, `naturalHeight`,
+ * Oversized images (including hidden ones that were still fetched) from in-page facts (`naturalWidth`, `naturalHeight`,
  * `renderedWidth`, `renderedHeight`, `bytes`, `classes`). Only those fields are
  * read, so a `src` or `alt` that rides along can never reach the report.
  */
@@ -179,12 +181,24 @@ export function summarizeOversizedImages(images = []) {
     const renderedHeight = dimension(image?.renderedHeight);
     const bytes = Number.isFinite(image?.bytes) ? image.bytes : 0;
     const drawn = renderedWidth * renderedHeight;
-    if (drawn === 0 || bytes <= OVERSIZED_IMAGE.bytes || naturalWidth * naturalHeight < OVERSIZED_IMAGE.areaRatio * drawn) continue;
+    // A hidden or collapsed image (drawn 0) was still fetched, so it counts by transfer size alone.
+    if (bytes <= OVERSIZED_IMAGE.bytes || naturalWidth * naturalHeight < OVERSIZED_IMAGE.areaRatio * drawn) continue;
     found.push({ naturalWidth, naturalHeight, renderedWidth, renderedHeight, bytes, locator: classLocator(image.classes) });
   }
   found.sort((a, b) => b.bytes - a.bytes || a.locator.localeCompare(b.locator));
   return { count: found.length, bytes: found.reduce((total, { bytes }) => total + bytes, 0), top: found.slice(0, OVERSIZED_IMAGE.top) };
 }
+/**
+ * Large image transfers (over the oversized-image byte floor) that no measured
+ * element accounts for, such as CSS backgrounds or images created in script.
+ * Elements sharing one URL make this a lower bound.
+ */
+function unmeasuredImageTransfers(assets, images) {
+  const transfers = assets.filter(({ kind, bytes }) => kind === 'image' && bytes > OVERSIZED_IMAGE.bytes).length;
+  const measured = images.filter(image => Number.isFinite(image?.bytes) && image.bytes > OVERSIZED_IMAGE.bytes).length;
+  return Math.max(0, transfers - measured);
+}
+
 const top = (rows, key, count = 3) => rows.filter(r => r[key] > 0).sort((a, b) => b[key] - a[key] || a.endpoint.localeCompare(b.endpoint))
   .slice(0, count).map(({ endpoint, [key]: value }) => ({ endpoint, [key === 'ms' ? 'ms' : 'bytes']: value }));
 
@@ -204,7 +218,9 @@ export function summarizePage({ path, status, settleMs, rows, timings, dom, cons
     requests: sum('requests'), bytes: sum('encodedBytes'),
     byKind,
     slowest: top(timings, 'ms'), largest: top(timings, 'bytes'),
-    largestAssets: [...assets].sort((a, b) => b.bytes - a.bytes || a.endpoint.localeCompare(b.endpoint)).slice(0, LARGEST_ASSETS),
+    largestAssets: [...assets].sort((a, b) => b.bytes - a.bytes || a.endpoint.localeCompare(b.endpoint)).slice(0, LARGEST_ASSETS)
+      .map(({ endpoint, bytes }) => ({ endpoint, bytes })),
+    unmeasuredImageTransfers: unmeasuredImageTransfers(assets, images),
     oversizedImages: summarizeOversizedImages(images),
     duplicates: counted('duplicates'), httpErrors: counted('httpErrors'),
     failedRequests: entries.reduce((total, [endpoint, row]) => total + Math.max(0, row.failed - row.canceled - (blockedCount.get(endpoint) || 0)), 0),
@@ -443,6 +459,11 @@ export function renderPagesReport(report) {
       `${image.naturalWidth}x${image.naturalHeight}`, `${image.renderedWidth}x${image.renderedHeight}`, kib(image.bytes), image.locator,
     ]));
   pushTable(lines, 'Oversized images', ['Page', 'Oversized', 'Total', 'Natural', 'Rendered', 'Size', 'Locator (class names)'], oversized);
+  const unmeasured = pages.filter(page => page.unmeasuredImageTransfers > 0);
+  if (unmeasured.length) {
+    const transfers = unmeasured.reduce((total, page) => total + page.unmeasuredImageTransfers, 0);
+    lines.push('', `${transfers} large image transfers (over ${kib(OVERSIZED_IMAGE.bytes)}) on ${unmeasured.length} pages had no measured image element (CSS backgrounds or script-created images); see --json.`);
+  }
 
   const overflow = pages.filter(page => page.overflowPx > 0)
     .sort((a, b) => b.overflowPx - a.overflowPx || a.path.localeCompare(b.path))
@@ -518,7 +539,7 @@ export function renderEndpointsReport(report) {
 }
 
 const COMMON_OPTIONS = {
-  width: { type: 'string', default: '1280' }, only: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' },
+  width: { type: 'string', default: '1280' }, only: { type: 'string' }, area: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' },
   runs: { type: 'string', default: String(ENDPOINT_RUNS) }, 'with-endpoints': { type: 'boolean' },
 };
 const API_READ = /^\/api(?:\/[A-Za-z0-9._~%:@-]+)+(?:\?[^\s#]*)?$/;
@@ -532,7 +553,8 @@ export function parseAuditCliArgs(argv, { positionals = false } = {}) {
   if (values.only !== undefined) {
     try { only = new RegExp(values.only); } catch { throw new Error('--only must be a valid regular expression'); }
   }
+  if (values.area !== undefined && !getFeatureArea(values.area)) throw new Error('--area must be a feature area id from server/lib/featureAreas.js');
   if (!/^\d+$/.test(values.runs) || Number(values.runs) < 1 || Number(values.runs) > MAX_ENDPOINT_RUNS) throw new Error(`--runs must be an integer from 1 to ${MAX_ENDPOINT_RUNS}`);
   for (const target of rest) if (!API_READ.test(target)) throw new Error('Endpoint arguments must be /api paths such as /api/system/health');
-  return { width, only, json: Boolean(values.json), help: Boolean(values.help), endpoints: rest, runs: Number(values.runs), withEndpoints: Boolean(values['with-endpoints']) };
+  return { width, only, area: values.area, json: Boolean(values.json), help: Boolean(values.help), endpoints: rest, runs: Number(values.runs), withEndpoints: Boolean(values['with-endpoints']) };
 }

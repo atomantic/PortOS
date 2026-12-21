@@ -1,10 +1,12 @@
 /** Stream PM2 stderr and attribute recent entries to source or redacted diagnostic shapes. */
 import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { compose } from 'node:stream';
 import { createGunzip } from 'node:zlib';
+import { areasForFile, getFeatureArea } from '../../server/lib/featureAreas.js';
 import { fingerprintEntry, parseLogLine } from '../../server/lib/errorLogFingerprint.js';
 import { indexStderrSources, publicPm2Names } from './logSources.js';
 import { readEntries, runAudit, table } from './report.js';
@@ -64,11 +66,26 @@ function countEntry(groups, key, details, timestamp) {
   return group;
 }
 
-async function collect({ since, now }) {
+const siteInArea = (location, area) => areasForFile(location.replace(/:\d+$/, '')).some(({ id }) => id === area);
+
+/** Error logs this run can use: PortOS processes only (unless `allProcesses`), and none last written before the window. */
+async function readableLogs(root, since, publicNames, allProcesses) {
+  const candidates = (await readEntries(root)).filter(file => file.isFile() && PM2_ERROR.test(file.name)
+    && (allProcesses || publicNames.has(PM2_ERROR.exec(file.name)[1])));
+  const recent = [];
+  for (const file of candidates) {
+    const modified = await stat(join(root, file.name)).then(({ mtimeMs }) => mtimeMs, () => null);
+    // An unreadable mtime keeps the file: the read below counts it as unreadable.
+    if (modified === null || modified >= since) recent.push(file);
+  }
+  return recent.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function collect({ since, now, area = null, 'all-processes': allProcesses = false }) {
+  if (area && !getFeatureArea(area)) throw new Error('Unknown feature area.');
   const root = join(process.env.PM2_HOME || join(homedir(), '.pm2'), 'logs');
-  const files = (await readEntries(root)).filter(file => file.isFile() && PM2_ERROR.test(file.name))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const publicNames = files.length ? publicPm2Names() : new Set();
+  const publicNames = publicPm2Names();
+  const files = await readableLogs(root, since, publicNames, allProcesses);
   const countsByProcess = new Map();
   const sourceGroups = new Map();
   const shapeGroups = new Map();
@@ -143,10 +160,12 @@ async function collect({ since, now }) {
       input.destroy();
     }
   }
+  // Only source-attributed entries carry a file, so an area filter drops the unattributed groups.
   const attributed = [...sourceGroups.values()]
+    .filter(group => !area || group.locations.some(location => siteInArea(location, area)))
     .sort((a, b) => b.count - a.count || a.head.localeCompare(b.head) || a.locations[0].localeCompare(b.locations[0]));
-  const shapes = [...shapeGroups.values()].sort((a, b) => b.count - a.count || a.shape.localeCompare(b.shape));
-  const mediaFailures = [...mediaGroups.values()].sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind)
+  const shapes = (area ? [] : [...shapeGroups.values()]).sort((a, b) => b.count - a.count || a.shape.localeCompare(b.shape));
+  const mediaFailures = (area ? [] : [...mediaGroups.values()]).sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind)
     || a.renderer.localeCompare(b.renderer) || a.reason.localeCompare(b.reason));
   const status = !files.length ? 'missing' : attributed.length || shapes.length || mediaFailures.length ? 'ok' : unreadableLogs ? 'unreadable' : 'no-matches';
   const message = {
@@ -155,8 +174,9 @@ async function collect({ since, now }) {
     'no-matches': 'No timestamped stderr entries in the window.',
   }[status];
   return {
-    status, ...(message && { message }), entriesWithStack, linesWithoutTimestamp, unreadableLogs,
-    attributed, shapes, mediaFailures, variableFirstCalls: findSource.variableFirst ?? [], processes: [...countsByProcess.values()],
+    status, ...(area && { area }), ...(message && { message }),
+    entriesWithStack: area ? attributed.reduce((sum, group) => sum + group.entriesWithStack, 0) : entriesWithStack, linesWithoutTimestamp, unreadableLogs,
+    attributed, shapes, mediaFailures, variableFirstCalls: (findSource.variableFirst ?? []).filter(site => !area || siteInArea(site, area)), processes: [...countsByProcess.values()],
   };
 }
 
@@ -189,4 +209,4 @@ function markdown(report) {
   ].filter(Boolean).join('\n\n');
 }
 
-await runAudit('PM2 stderr entries', 3, collect, markdown);
+await runAudit('PM2 stderr entries', 3, collect, markdown, { area: { type: 'string' }, 'all-processes': { type: 'boolean' } });
