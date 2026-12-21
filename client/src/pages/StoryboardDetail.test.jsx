@@ -79,6 +79,7 @@ vi.mock('../services/apiCatalog.js', () => ({
   listCatalogIngredientsByIds: vi.fn(() => Promise.resolve([])),
 }));
 const socketMock = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn() }));
+vi.mock('../services/apiBrainThreads.js', () => ({ listThreads: vi.fn().mockResolvedValue({ threads: [] }), attachToThread: vi.fn(), developIdea: vi.fn() }));
 vi.mock('../services/socket', () => ({ default: socketMock }));
 vi.mock('../components/imageGen/GalleryImagePicker', () => ({ default: () => null }));
 vi.mock('../components/IngredientPicker', () => ({ default: () => null }));
@@ -312,12 +313,13 @@ describe('StoryboardDetail', () => {
   });
 
   it.each([
-    ['Action', 'Doors open', ''],
-    ['Dialogue or lyric', 'Hello', ''],
-    ['Seconds (estimate)', '4', null],
-    ['Notes', 'Check framing', ''],
-  ])('keeps an uncommitted %s draft off the next panel', async (label, draft, saved) => {
+    ['Action', 'Doors open', '', { action: 'Doors open' }],
+    ['Dialogue or lyric', 'Hello', '', { dialogue: 'Hello' }],
+    ['Seconds (estimate)', '4', null, { seconds: 4 }],
+    ['Notes', 'Check framing', '', { notes: 'Check framing' }],
+  ])('saves an uncommitted %s draft to its own panel when stepping, not the next one', async (label, draft, saved, patch) => {
     api.getStoryboard.mockResolvedValue(boardWithPanels(panel('panel-1'), panel('panel-2')));
+    api.updateStoryboardPanel.mockResolvedValue(boardWithPanels(panel('panel-1'), panel('panel-2')));
     const tab = label === 'Notes' ? '?panelTab=notes' : '';
     // The Next button opens Shot. Use a saved Notes link to stay on that tab across panels.
     renderAt(`/storyboards/sb-1/panel/panel-1${tab}`, tab && `/storyboards/sb-1/panel/panel-2${tab}`);
@@ -330,7 +332,8 @@ describe('StoryboardDetail', () => {
     const field = within(second.getByRole('tabpanel')).getByLabelText(label);
     expect(field).toHaveValue(saved);
     fireEvent.blur(field);
-    expect(api.updateStoryboardPanel).not.toHaveBeenCalled();
+    expect(api.updateStoryboardPanel).toHaveBeenCalledTimes(1);
+    expect(api.updateStoryboardPanel).toHaveBeenCalledWith('sb-1', 'panel-1', patch);
   });
 
   it('closes the panel and take delete confirmations when stepping to another panel', async () => {
