@@ -370,10 +370,11 @@ const lineIndent = (body, at) => body.slice(body.lastIndexOf('\n', at - 1) + 1, 
  * `<id>-2` (next free suffix) that runs to the old end, so total runtime and later shots keep their times.
  * The new half gets a copy of the shot's default take note (label included, review mark and rejected takes
  * left behind) unless `carryTake` is false, so both halves show the same picture and the cut still prepares.
+ * `reserved` ids (see `insertFilmShotAfter`) are skipped like taken ones.
  * Returns `{ body, newId, firstSec, take }` (`take` is the carried take or null), or null when the shot is
  * provisional or not exactly one shot, or either half would leave 0.1..3600 s.
  */
-export function splitFilmShot(body, sceneId, atSec, { carryTake = true } = {}) {
+export function splitFilmShot(body, sceneId, atSec, { carryTake = true, reserved = [] } = {}) {
   const { scenes } = filmScript(body);
   const matches = scenes.filter(shot => shot.sceneId === sceneId);
   if (matches.length !== 1 || matches[0].estimated || !Number.isFinite(atSec)) return null;
@@ -381,7 +382,7 @@ export function splitFilmShot(body, sceneId, atSec, { carryTake = true } = {}) {
   const first = roundMs(atSec - shot.startSec);
   const second = roundMs(shot.endSec - atSec);
   if (!validFilmShotLength(first) || !validFilmShotLength(second)) return null;
-  const taken = new Set(scenes.map(item => item.sceneId));
+  const taken = new Set([...scenes.map(item => item.sceneId), ...reserved]);
   let suffix = 2;
   while (taken.has(`${sceneId}-${suffix}`)) suffix += 1;
   const newId = `${sceneId}-${suffix}`;
@@ -402,15 +403,16 @@ export function splitFilmShot(body, sceneId, atSec, { carryTake = true } = {}) {
 /**
  * Insert an explicit `[[SHOT <id> <seconds>s]]` after the end of shot `afterSceneId` (its note, takes, sound and
  * text), so it joins the same scene and chapter. With no `afterSceneId` it is appended to the end of the script.
- * `id` is a base name made unique by a numeric suffix. Returns `{ body, sceneId }`, or null when `afterSceneId`
+ * `id` is a base name made unique by a numeric suffix, also avoiding `reserved` ids (a removed shot's saved
+ * finishing, blocking or render jobs, which a reused id would inherit). Returns `{ body, sceneId }`, or null when `afterSceneId`
  * is not exactly one shot, the base id is not a valid shot ID, or `seconds` is outside 0.1..3600.
  */
-export function insertFilmShotAfter(body, afterSceneId, { id = 'shot', seconds = 5, direction = '' } = {}) {
+export function insertFilmShotAfter(body, afterSceneId, { id = 'shot', seconds = 5, direction = '', reserved = [] } = {}) {
   if (!FILM_SHOT_ID_PATTERN.test(id) || isProvisionalFilmShotId(id) || !validFilmShotLength(seconds)) return null;
   const { scenes } = filmScript(body);
   const matches = afterSceneId == null ? [] : scenes.filter(shot => shot.sceneId === afterSceneId);
   if (afterSceneId != null && matches.length !== 1) return null;
-  const taken = new Set(scenes.map(shot => shot.sceneId));
+  const taken = new Set([...scenes.map(shot => shot.sceneId), ...reserved]);
   let sceneId = id;
   for (let suffix = 2; taken.has(sceneId) || isProvisionalFilmShotId(sceneId); suffix += 1) sceneId = `${id}-${suffix}`;
   if (!FILM_SHOT_ID_PATTERN.test(sceneId)) return null;
