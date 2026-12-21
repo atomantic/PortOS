@@ -23,10 +23,11 @@ function hash(text) {
 
 /**
  * Signature of what the Dialogue stem depends on: each spoken line's speaker, text, voice,
- * shot and shot start, in order. TAKE notes and unspoken prose are not part of it.
+ * shot and shot span, in order. TAKE notes and unspoken prose are not part of it. The shot end
+ * is included so lengthening a spoken shot (even the last one) makes the stem stale.
  */
 export function filmVoiceSource(scenes, voices = {}) {
-  const spoken = filmSpokenLines(scenes).map(({ shot, speaker, text }) => [speaker, text, voices[speaker] ?? null, shot.sceneId, shot.startSec]);
+  const spoken = filmSpokenLines(scenes).map(({ shot, speaker, text }) => [speaker, text, voices[speaker] ?? null, shot.sceneId, shot.startSec, shot.endSec]);
   return hash(JSON.stringify(spoken));
 }
 
