@@ -32,6 +32,18 @@ const FLAT_LIMITS = {
     ceiling: 134,
     clusters: {},
   },
+  'client/src/components/film': {
+    ceiling: 35,
+    clusters: { film: 23, use: 11 },
+  },
+  'server/services/writersRoom': {
+    ceiling: 44,
+    clusters: { film: 21 },
+  },
+  'server/lib/film': {
+    ceiling: 20,
+    clusters: { film: 18 },
+  },
 };
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;

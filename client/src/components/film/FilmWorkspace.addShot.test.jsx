@@ -22,7 +22,7 @@ vi.mock('./useFilmPromptCast.js', () => ({ default: () => ({}) }));
 vi.mock('./useFilmPrevizCatalog.js', () => ({ default: () => ({}) }));
 vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: () => null }));
 
-const { default: FilmWorkspace } = await import('./FilmBoard.jsx');
+const { default: FilmWorkspace } = await import('./FilmWorkspace.jsx');
 
 const body = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE a.png]]\n\n[[SHOT b 6s]]\nTwo.';
 
