@@ -1,7 +1,7 @@
 // `evictOldest(map, max, onEvict?)` evicts oldest-first until a Map is within `max`, with an optional per-evicted-key teardown callback for a companion timer map.
 //
 // Also `ORPHAN_BUFFER_MAX` (64), the shared cap for the orphan-event race-buffers: the one home for the "stash an unmatched event in a `jobId → …` Map, evict the oldest on overflow" idiom used by
-// `useSceneRenderLifecycle` (orphan-terminal buffer), `useImageGenQueue` (orphan-event buffer plus a companion TTL map) and `clientErrorReporter` (error-dedup cache) (#1803). Callers wanting LRU refresh a touched entry by `delete()` + `set()` before writing.
+// `orphanTerminalBuffer` and `clientErrorReporter` (error-dedup cache) (#1803). Callers wanting LRU refresh a touched entry by `delete()` + `set()` before writing.
 
 // Shared cap for the orphan race-buffers: the max not-yet-correlated jobIds to buffer before evicting the oldest, so unrelated global media-job events can't grow the buffer unbounded (the error-dedup cache keeps its own `MAX_RECENT`).
 export const ORPHAN_BUFFER_MAX = 64;

@@ -61,6 +61,7 @@ const musicVideoRole = (path, data, id) => {
 };
 
 const filmTakeRole = (path, data, id) => {
+  if (path[0] === 'posterFile') return { role: 'Poster' };
   const shot = path[0] === 'shots' && path[2] === 'file' ? data.shots?.[path[1]] : null;
   if (typeof shot?.shotId !== 'string') return null;
   const role = `Shot ${shot.shotId} take${shot.earlier ? ' (earlier version)' : ''}`;

@@ -10,6 +10,7 @@
 
 import { frameSize } from '../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from './filmScript.js';
+import { musicVideoShotParamsOf, musicVideoShotOf, withoutMusicVideoShot } from './musicVideoFiling.js';
 
 export const FILM_FILING_PARAMS = Object.freeze({ workId: 'film', draftId: 'filmDraft', shotId: 'filmShot' });
 
@@ -24,6 +25,30 @@ export function filmShotParamsOf(item) {
   const tag = (item?.raw || item)?.filmShot;
   const entries = Object.entries(FILM_FILING_PARAMS).map(([key, param]) => [param, tag?.[key]]);
   return entries.every(([, value]) => typeof value === 'string' && value) ? Object.fromEntries(entries) : {};
+}
+
+/** A copy of the URL params with the Film shot dropped. */
+export function withoutFilmShot(searchParams) {
+  const next = new URLSearchParams(searchParams);
+  for (const param of Object.values(FILM_FILING_PARAMS)) next.delete(param);
+  return next;
+}
+
+/** The URL params that hand a record's Film shot and Music Video shot on to a generator form. */
+export function filingParamsOf(record, { keepSlot = false } = {}) {
+  return { ...filmShotParamsOf(record), ...musicVideoShotParamsOf(record, { keepSlot }) };
+}
+
+/**
+ * The URL params after a remix of `record`, so the render is filed where the record was made (#25007).
+ * `replace` drops whatever shot the page named first (an in-page remix); otherwise a shot already
+ * in the URL wins and is left alone (a handoff from a screen that read the full record).
+ */
+export function withRecordFiling(searchParams, record, { keepSlot = false, replace = false } = {}) {
+  if (!replace && (filmShotOf(searchParams) || musicVideoShotOf(searchParams))) return new URLSearchParams(searchParams);
+  const next = withoutMusicVideoShot(withoutFilmShot(searchParams));
+  for (const [param, value] of Object.entries(filingParamsOf(record, { keepSlot }))) next.set(param, value);
+  return next;
 }
 
 /** The request field that files a render onto the Film shot named in the URL. */

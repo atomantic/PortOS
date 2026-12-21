@@ -49,7 +49,7 @@ describe('Film timeline editing (#24805)', () => {
   it('rolls a dragged cut into the script as an unsaved edit', () => {
     const { onReplaceBody } = mount(body);
     timeline.props.onMoveCut('a', 'end', 5);
-    expect(onReplaceBody).toHaveBeenCalledWith(body.replace('a 4s', 'a 5s').replace('b 6s', 'b 5s'));
+    expect(onReplaceBody).toHaveBeenCalledWith(body.replace('a 4s', 'a 5s').replace('b 6s', 'b 5s'), 'Move cut');
   });
 
   it('splits the shot under the playhead', () => {
@@ -85,7 +85,7 @@ describe('Film timeline editing (#24805)', () => {
   it('reorders explicit shots within a scene as an unsaved edit and explains a refused move', () => {
     const { onReplaceBody } = mount(body);
     timeline.props.onReorder(0, 1);
-    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT b 6s]]\nTwo.\n\n[[SHOT a 4s]]\nOne.');
+    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT b 6s]]\nTwo.\n\n[[SHOT a 4s]]\nOne.', 'Reorder shot');
     const scenes = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n\nINT. HALL\n\n[[SHOT b 6s]]\nTwo.';
     const crossing = mount(scenes);
     timeline.props.onReorder(0, 1);
