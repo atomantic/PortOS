@@ -262,6 +262,22 @@ describe('Brain Threads routes', () => {
     expect(alone.status).toBe(400);
   });
 
+  it('adds resolvedRefs to a record-scoped list read only when resolve=links is asked for', async () => {
+    seedThreads([baseThread({ id: 'a', refs: [{ kind: 'work', id: 'W', label: 'Untitled' }] })]);
+    resolveThreadRefs.mockClear();
+    resolveThreadRefs.mockResolvedValue([{ kind: 'work', id: 'W', label: 'Renamed film', resolved: true }]);
+
+    const plain = await request(app).get('/api/brain/threads?refKind=work&refId=W');
+    expect(plain.body.threads[0]).not.toHaveProperty('resolvedRefs');
+    expect(resolveThreadRefs).not.toHaveBeenCalled();
+
+    const res = await request(app).get('/api/brain/threads?refKind=work&refId=W&resolve=links');
+    expect(res.body.threads[0].resolvedRefs[0].label).toBe('Renamed film');
+    expect(res.body.threads[0].refs[0].label).toBe('Untitled');
+
+    expect((await request(app).get('/api/brain/threads?resolve=links')).status).toBe(400);
+  });
+
   it('searches title, next action and notes with ?q=', async () => {
     seedThreads([
       baseThread({ id: 'a', title: 'Renew the domain', notes: '' }),

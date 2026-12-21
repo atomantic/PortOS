@@ -22,7 +22,7 @@ describe('DevelopedFromLinks', () => {
     ] }] });
     wrap(<DevelopedFromLinks kind="music-video" id="m1" />);
     expect(await screen.findByRole('link', { name: 'Lighthouse idea' })).toHaveAttribute('href', '/brain/ideas/ideas/idea-1');
-    expect(listThreads).toHaveBeenCalledWith({ refKind: 'music-video', refId: 'm1' }, { silent: true });
+    expect(listThreads).toHaveBeenCalledWith({ refKind: 'music-video', refId: 'm1', resolve: 'links' }, { silent: true });
   });
 
   it('links the Catalog idea a project was developed from', async () => {
@@ -60,5 +60,21 @@ describe('DevelopedFromLinks', () => {
     expect(listThreads).toHaveBeenCalled();
     expect(screen.queryByText(/Developed from/)).toBeNull();
     expect(container.textContent).toBe('');
+  });
+
+  it('shows the current idea name and drops an idea that was deleted', async () => {
+    listThreads.mockResolvedValue({ threads: [{ id: 't', refs: [
+      { kind: 'work', id: 'w1', label: 'Film' },
+      { kind: 'brain.idea', id: 'idea-1', label: 'Old name' },
+      { kind: 'brain.idea', id: 'idea-2', label: 'Gone idea' },
+    ], resolvedRefs: [
+      { kind: 'work', id: 'w1', label: 'Film', resolved: true },
+      { kind: 'brain.idea', id: 'idea-1', label: 'New name', resolved: true },
+      { kind: 'brain.idea', id: 'idea-2', label: 'Gone idea', resolved: false, reason: 'missing-target' },
+    ] }] });
+    wrap(<DevelopedFromLinks kind="work" id="w1" />);
+    expect(await screen.findByRole('link', { name: 'New name' })).toBeTruthy();
+    expect(screen.queryByText('Old name')).toBeNull();
+    expect(screen.queryByText('Gone idea')).toBeNull();
   });
 });

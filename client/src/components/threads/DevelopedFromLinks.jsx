@@ -5,6 +5,7 @@ import { Link } from '../../lib/router/index.js';
 import { listThreads } from '../../services/apiBrainThreads.js';
 import { listCatalogIngredientsByIds } from '../../services/apiCatalog.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
+import { liveThreadRefs } from '../../lib/threadRefLinks.js';
 import { threadRefUrl } from '../../lib/threadRefKinds.js';
 
 const THREAD_EVENTS = ['brain:threads:changed'];
@@ -12,8 +13,8 @@ const THREAD_EVENTS = ['brain:threads:changed'];
 export default function DevelopedFromLinks({ kind, id }) {
   // The thread list returns raw refs without the Catalog type, so one batched lookup keeps only `idea` ingredients (a character, place or object on the same thread is not a source idea).
   const fetchSources = useCallback(async () => {
-    const res = await listThreads({ refKind: kind, refId: String(id) }, { silent: true });
-    const threads = Array.isArray(res?.threads) ? res.threads : [];
+    const res = await listThreads({ refKind: kind, refId: String(id), resolve: 'links' }, { silent: true });
+    const threads = (Array.isArray(res?.threads) ? res.threads : []).map((thread) => ({ ...thread, refs: liveThreadRefs(thread) }));
     const ingredientIds = [...new Set(threads.flatMap((thread) => (thread.refs || [])
       .filter((ref) => ref.kind === 'catalog.ingredient').map((ref) => ref.id)))];
     const ideaIds = new Set();

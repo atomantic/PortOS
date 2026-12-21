@@ -148,6 +148,12 @@ router.post('/attach', asyncHandler(async (req, res) => {
 // THREAD CRUD
 // =============================================================================
 
+// The detail shape: the record plus `resolvedRefs`, hydrated for display only —
+// the stored `refs` array is untouched, so a target this build can't resolve
+// still round-trips through a later write. The ref writes return this same
+// shape so a client can swap the open record in place instead of re-reading.
+const withResolvedRefs = async (thread) => ({ ...thread, resolvedRefs: await resolveThreadRefs(thread.refs) });
+
 router.get('/', asyncHandler(async (req, res) => {
   const filters = validateRequest(threadQuerySchema, req.query);
   // The list rows (no `notes`) come from brainStorage's cache, so a warm list
@@ -173,18 +179,15 @@ router.get('/', asyncHandler(async (req, res) => {
     return true;
   }).sort(compareThreads);
 
+  // Display-only hydration (current labels, deleted targets) for record-scoped reads; stored refs stay untouched.
+  const hydrate = (rows) => (filters.resolve === 'links' ? Promise.all(rows.map(withResolvedRefs)) : rows);
+
   if (isPaginationRequested(req.query)) {
     const { items, total, limit, offset } = paginateArray(matching, req.query);
-    return res.json({ threads: items, total, limit, offset });
+    return res.json({ threads: await hydrate(items), total, limit, offset });
   }
-  return res.json({ threads: matching, total: matching.length });
+  return res.json({ threads: await hydrate(matching), total: matching.length });
 }));
-
-// The detail shape: the record plus `resolvedRefs`, hydrated for display only —
-// the stored `refs` array is untouched, so a target this build can't resolve
-// still round-trips through a later write. The ref writes return this same
-// shape so a client can swap the open record in place instead of re-reading.
-const withResolvedRefs = async (thread) => ({ ...thread, resolvedRefs: await resolveThreadRefs(thread.refs) });
 
 router.get('/:id', asyncHandler(async (req, res) => {
   const thread = requireThread(await brainStorage.getById('threads', req.params.id));
