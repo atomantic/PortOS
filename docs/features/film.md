@@ -54,6 +54,10 @@ The second hand sticks.
 
 The notes are a small screenplay convention. The reader supports plain text, scene headings, action, speaker blocks and these notes. Keep the same shot IDs across revisions for bookmarks. Reusing an ID or giving an invalid duration produces a warning. Cues occupy their shot's span. They are editorial suggestions until timed against recorded sound.
 
+## Plan coverage
+
+The **Plan coverage** panel suggests where the camera changes in a selected range and why: a pause between lines, a glance, a held reaction (silence is a valid hold) or a marked action. Each shot lists its record and source timecodes, take, framing, move, end pose, cue and reason, and the takes that could cover it. A span no take covers is missing coverage: it needs new media, never a crop. Dialogue is measured from a current Dialogue track and otherwise estimated from the script; marks you add are observed. Jump, nudge a cut by a frame, change a take, lock shots and recalculate, or mark a warning as intended. Export a CSV or JSON plan; export refuses a plan made before the script changed. Nothing is saved or generated: apply a plan with Split, the cut handles and Use as default. Agents use the same API through the [portos-plan-coverage skill](../../.agents/skills/portos-plan-coverage/SKILL.md).
+
 ## Review and generate
 
 Use **Filter shots** to find shots by status or with spoken lines. Each shot in the list carries one chip: **No picture**, **Still**, **Clip**, **Still approved** or **Clip approved**. A shot takes the best of its saved takes in that order, so an approved still outranks an unapproved clip. Rejected takes and local auditions never count as a picture. The filter shows how many shots hold each status.
