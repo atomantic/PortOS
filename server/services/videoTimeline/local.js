@@ -258,6 +258,7 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   project.updatedAt = new Date().toISOString();
   projects[idx] = project;
   await saveProjects(projects);
+  if (patch.name != null) announceFilmCuts(project);
   return project;
 }
 
@@ -795,6 +796,7 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
             // Serialized append through the single shared history tail so a concurrent
             // download/render/timeline write can't clobber this entry.
             await mutateVideoHistory((history) => { history.unshift(meta); return history; });
+            announceFilmCuts(project);
             await fileOwnedMediaBestEffort('timeline', project, [videoItem(jobId)]);
             return thumb;
           } catch (error) {

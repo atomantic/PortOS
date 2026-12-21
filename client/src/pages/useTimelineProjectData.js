@@ -501,7 +501,11 @@ export function useTimelineProjectData(projectId) {
   const flushForRender = () => {
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = null;
-    return saveTimeline(lanes);
+    // Read the ref, not the render-closure `lanes`: an inspector field's onBlur
+    // updates it synchronously, before React re-renders with the new lanes.
+    if (conflict !== null) return Promise.resolve(false);
+    if (!pendingLanesRef.current && !saveError) return Promise.resolve(true);
+    return saveTimeline(pendingLanesRef.current ?? lanes);
   };
 
   const selected = selection ? laneEntries(lanes, selection.lane)?.find((entry) => entry._key === selection.key) : null;

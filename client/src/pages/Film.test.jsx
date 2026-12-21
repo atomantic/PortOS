@@ -658,7 +658,7 @@ describe('Film', () => {
     open('/film/example/script');
     fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
     expect(await screen.findByRole('link', { name: 'Open Fresh cut' })).toHaveAttribute('href', '/media/timeline/fresh');
-    expect(screen.getByRole('link', { name: 'Open render of Fresh cut' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open render of Fresh cut' })).toHaveAttribute('href', '/media/history?preview=video%3Ah1');
     expect(screen.queryByRole('link', { name: 'Open render of Old cut' })).not.toBeInTheDocument();
     const stale = screen.getAllByText('Stale');
     expect(stale).toHaveLength(1);

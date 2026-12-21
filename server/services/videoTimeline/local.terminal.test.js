@@ -75,6 +75,7 @@ import { findFfmpeg } from '../../lib/ffmpeg.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { broadcastSse } from '../../lib/sseUtils.js';
 import { readJSONFile } from '../../lib/fileUtils.js';
+import { writersRoomEvents } from '../writersRoomEvents.js';
 import { loadHistory, mutateVideoHistory } from '../videoGen/history.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -155,6 +156,25 @@ describe('renderProject admission and cancellation', () => {
 });
 
 describe('renderProject terminal handling (#2386)', () => {
+  it('announces the finished render of a Film cut so its Open render link appears live', async () => {
+    const pid = 'timeline-film';
+    const source = { kind: 'film', workId: 'work-1', draftId: 'wr-draft-1', contentHash: 'a'.repeat(64), chapterId: null };
+    readJSONFile.mockResolvedValue([{ id: pid, name: 'P', clips: [{ clipId: 'c1', inSec: 0, outSec: 2 }], source }]);
+    loadHistory.mockResolvedValue([{ id: 'c1', filename: 'a.mp4', numFrames: 48, fps: 24, width: 768, height: 512 }]);
+    const seen = [];
+    const listener = (event) => seen.push(event);
+    writersRoomEvents.on('film-cuts', listener);
+    try {
+      const { jobId } = await renderProject(pid);
+      const proc = lastProc();
+      proc.emit('spawn');
+      proc.emit('close', 0, null);
+      await vi.waitFor(() => expect(getRenderJobStatus(jobId).status).toBe('complete'));
+      expect(seen).toEqual([{ workId: 'work-1' }]);
+    } finally {
+      writersRoomEvents.off('film-cuts', listener);
+    }
+  });
   it('keeps a finished encode pending through a long cut and records it after release', async () => {
     const pid = 'timeline-backup';
     prime(pid);
