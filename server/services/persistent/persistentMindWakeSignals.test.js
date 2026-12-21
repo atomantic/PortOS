@@ -40,7 +40,7 @@ describe('persistent mind wake signals', () => {
     const onSuggestedTools = vi.fn();
     xSaved.listMindSavedPosts.mockResolvedValue({ total: 1, posts: [{ ...post, allowMindRenders: true }] });
     const prompt = await readPersistentMindWakeSignalsPrompt(root(), { onSuggestedTools });
-    expect(onSuggestedTools).toHaveBeenCalledExactlyOnceWith(['x-saved.list', 'x-saved.act', 'x-saved.close', 'x-saved.render']);
+    expect(onSuggestedTools).toHaveBeenCalledExactlyOnceWith(['x-saved.list', 'x-saved.read', 'x-saved.act', 'x-saved.close', 'x-saved.render']);
     expect(prompt).toContain('backend=local');
     onSuggestedTools.mockClear();
     await readPersistentMindWakeSignalsPrompt(root({ persistentMindCapabilities: { readPortos: true } }), { onSuggestedTools });

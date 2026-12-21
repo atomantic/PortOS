@@ -303,6 +303,7 @@ export default function ProjectWorkspace({
     editProjectLocal,
     saveProjectFields,
     saveMediaMode: (mediaMode) => saveProjectFields({ mediaMode }),
+    saveProductionMedium: (productionMedium) => saveProjectFields({ productionMedium }),
     setPickerTarget,
     onAddReference: () => setPickerTarget({ type: 'reference' }),
     onAnalyze: () => onAnalyze(),

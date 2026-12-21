@@ -1,5 +1,7 @@
+// Presentational checklist of what a step still needs, shared by Music Video stages and the Film shots panel.
+
 import { ArrowRight, CheckCircle2, Circle } from '../icons';
-import StaleApprovalActions from './StaleApprovalActions.jsx';
+import StaleApprovalActions from '../musicVideo/StaleApprovalActions.jsx';
 
 /**
  * The top of every stage tab: what this stage needs before it counts as done
@@ -13,19 +15,19 @@ import StaleApprovalActions from './StaleApprovalActions.jsx';
  * whose approved value was kept (folded behind "See N changes" when there are several).
  * An `optional` item is listed but never counted toward the step being done.
  * A finished step shows nothing: the step tab already says it is done.
- * An item's `notes` (open change requests) each get a Mark resolved button,
+ * `title` renames the heading (Film's cut checklist). An item's `notes` (open change requests) each get a Mark resolved button,
  * which calls `onAction({ run: 'resolve-feedback', feedbackId })`. An item's `shots`
  * each get a button that calls `onAction({ editShot: sceneId })`.
  */
-export default function StageChecklist({ items, onAction, onRevert, headerAnchor = null, busy = false }) {
+export default function StageChecklist({ items, onAction, onRevert, headerAnchor = null, busy = false, title = 'What this step needs' }) {
   if (!items?.length) return null;
   const required = items.filter((item) => !item.optional);
   const done = required.filter((item) => item.done).length;
   if (done === required.length) return null;
   return (
-    <section aria-label="What this step needs" className="min-w-0 rounded-lg border border-port-border bg-port-card p-3">
+    <section aria-label={title} className="min-w-0 rounded-lg border border-port-border bg-port-card p-3">
       <div className="flex items-center gap-2">
-        <h4 className="text-sm font-medium">What this step needs</h4>
+        <h4 className="text-sm font-medium">{title}</h4>
         <span className="text-xs text-port-text-muted">{`${done} of ${required.length} done`}</span>
       </div>
       <ul className="mt-2 space-y-1.5">

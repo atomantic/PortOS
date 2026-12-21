@@ -119,6 +119,7 @@ const STORYBOARD_PROBLEM_GROUPS = [
   // The per-shot count lines ("3 shots missing timing, …") mention timing too; they belong to Shot details.
   { id: 'timing', label: 'Lyric timing', codes: ['alignment-unverified', 'word-timings', 'song-unanalyzed', 'anchor-word-untimed'], action: { label: 'Verify timing', stage: 'setup', anchor: 'mv-lyric-timing' } },
   { id: 'coverage', label: 'Shot coverage', codes: ['coverage', 'no-shots'], action: { label: 'Open the treatment', stage: 'produce', anchor: 'mv-board-treatment' } },
+  { id: 'pre-music', label: 'Before the song', codes: ['pre-music-needs-footage'], action: { label: 'Review the shots', anchor: APPROVAL_ANCHORS.storyboard } },
   { id: 'shots', label: 'Shot details', codes: null, action: { label: 'Edit the storyboard', anchor: APPROVAL_ANCHORS.storyboard } },
 ];
 
@@ -189,6 +190,10 @@ function namedShots(item, readiness, label, problems) {
     return { ...item, details: detailsWithout('coverage'),
       detail: 'Move these cuts so every moment of the song has exactly one shot.',
       shots: byShot(coverage, (c) => (COVERAGE_TEXT[c.issue] || (() => c.issue))(c)) };
+  }
+  if (item.id === 'board-pre-music') {
+    return { ...item, details: [], detail: 'This render style cannot play a cold open. Move each shot back onto the song, or switch the render style to composed or footage.',
+      shots: problems.filter((p) => p.sceneId).map((p) => ({ sceneId: p.sceneId, label: label(p.sceneId), text: 'Plays before the song' })) };
   }
   const incomplete = readiness?.storyboard?.incompleteShots;
   if (item.id === 'board-shots' && incomplete?.length) {

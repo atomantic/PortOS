@@ -336,6 +336,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/devArtifacts/**',
       'server/services/audioMidiTranscription*',
       'client/src/pages/MusicVideo*',
+      'client/src/pages/useOpenMusicVideoProject*',
       'client/src/routes/MusicVideoRoutes.jsx',
       'client/src/components/musicVideo/!(EidoverseVideoPanel*)',
       'client/src/components/musicVideo/*/**',
@@ -357,6 +358,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/lib/{filmClipLanes,filmLibrarySummary,filmShotPrompt}*',
       'server/services/film/filmTakeHook*',
       'client/src/services/apiFilmDevelopment.js',
+      'client/src/services/apiFilm.js',
     ],
   }),
   area({
@@ -401,6 +403,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/sockets/fableLoomHosted.js',
       'client/src/routes/{FableLoomRoutes,PipelineRoutes,RoundsRoutes,UniverseRouteRedirect,UniversesRoutes}.jsx',
       'server/services/writersRoom/!(film*)',
+      'server/services/writersRoom/search/**',
       'client/src/pages/{Pipeline,Rounds,RoundEditor,RoundsGuide,WritersRoom,StoryBuilder,Storyboard,Universe,Deck,Mood,FableLoom,Game,Importer,Authors,Sharing,StartStory}*',
       'client/src/components/{pipeline,writers-room,storyBuilder,universe,universeBuilder,storyboards,decks,moodBoard,fableloom,games,sharing}/**',
       'client/src/components/importer/**',

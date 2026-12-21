@@ -132,6 +132,14 @@ describe('FilmLibrary row summary', () => {
     expect(row.querySelectorAll('[data-testid="film-row-coverage"] > span')).toHaveLength(4);
   });
 
+  it('shows the matching script line under a row found by its script', () => {
+    libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay', scriptMatch: 'A beam from the lighthouse sweeps the water.' }];
+    renderAt('/film?kind=all&q=lighthouse');
+    expect(screen.getByText('Quay').closest('li')).toHaveTextContent('A beam from the lighthouse sweeps the water.');
+    expect(screen.getByText('Harbor').closest('li').querySelector('[data-testid="film-row-script-match"]')).toBeNull();
+    expect(screen.getByPlaceholderText('Search titles and scripts')).toBeInTheDocument();
+  });
+
   it('shows the open thread next step on the row of the film it references', () => {
     openThreads = [{ id: 'th-1', title: 'Final cut', status: 'open', nextAction: 'Lock the picture', refs: [{ kind: 'work', id: 'work-2' }] }];
     libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay' }];

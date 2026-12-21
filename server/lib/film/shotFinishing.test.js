@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanShotFinishing } from './shotFinishing.js';
+import { cleanShotFinishing, pruneShotFinishing, staleShotFinishingIds } from './shotFinishing.js';
 import { FILM_SHOT_PROMPT_MAX, shotFinishingSchema } from './shotEffectsValidation.js';
 import { writersRoomFinishingSchema } from '../writersRoomValidation.js';
 
@@ -35,5 +35,17 @@ describe('Film clip sound and start in finishing', () => {
     expect(shotFinishingSchema.safeParse({ clipVolume: 1, clipStartSec: 2 }).success).toBe(true);
     expect(shotFinishingSchema.safeParse({ clipVolume: 1.5 }).success).toBe(false);
     expect(shotFinishingSchema.safeParse({ clipStartSec: -1 }).success).toBe(false);
+  });
+});
+
+describe('pruning finishing for removed shots (#24981)', () => {
+  const shots = { a: { prompt: 'x' }, gone: { cutEffect: 'flash' } };
+  it('lists and drops only entries for shots not live', () => {
+    expect(staleShotFinishingIds(shots, ['a'])).toEqual(['gone']);
+    expect(pruneShotFinishing(shots, ['a'])).toEqual({ a: { prompt: 'x' } });
+  });
+  it('returns the same object when nothing is stale', () => {
+    expect(pruneShotFinishing(shots, ['a', 'gone'])).toBe(shots);
+    expect(pruneShotFinishing(undefined, ['a'])).toBeUndefined();
   });
 });

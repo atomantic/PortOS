@@ -142,6 +142,8 @@ const toolCallFingerprints = new Map();
 const CORE_TOOL_NAMES = Object.freeze(new Set(['tools.activate', 'tools.deactivate', 'user-actions.query']));
 const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'maintenance.refresh': 'mind',
+  'maintenance.updates': 'mind',
+  'maintenance.task-status': 'mind',
   'maintenance.repair-mkserve': 'mind',
   'cos.create-task': 'tasks',
   'sandbox.models': 'tasks',
@@ -165,6 +167,7 @@ const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'continuity.audit_shot': 'mind',
   'portos.decide': 'mind',
   'x-saved.list': 'tasks',
+  'x-saved.read': 'tasks',
   'x-saved.act': 'tasks',
   'x-saved.render': 'tasks',
   'media.render-draft': 'tasks',

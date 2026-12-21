@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getVideoHistoryItem } from '../services/apiImageVideo.js';
 import { finishTargetForRecord } from '../lib/videoFinish.js';
-import { musicVideoShotParamsOf } from '../lib/musicVideoFiling';
+import { withRecordFiling } from '../lib/filmFiling';
 import useMediaPreviewActions from './useMediaPreviewActions';
 
 /**
@@ -32,10 +32,9 @@ export function useVideoGenRemixHandoff({
     const raw = item?.raw || item;
     if (!raw) return;
     applyRemix(raw);
-    // A clip made for a music video keeps its remix in that video's collection, and for its shot
-    // the remix returns as a candidate take (#24722).
-    const filing = musicVideoShotParamsOf(raw);
-    if (filing.musicVideo) setSearchParams((prev) => { const n = new URLSearchParams(prev); for (const [param, value] of Object.entries(filing)) n.set(param, value); return n; }, { replace: true });
+    // The remix files where the clip was made: a music video's collection or candidate take (#24722),
+    // a Film shot's take. A clip with no shot clears the previous one so it is not filed there (#25007).
+    setSearchParams((prev) => withRecordFiling(prev, raw, { replace: true }), { replace: true });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [applyRemix, setSearchParams]);
 
@@ -72,9 +71,10 @@ export function useVideoGenRemixHandoff({
   // it) or reports a problem — which also covers the wait on a sibling fetch
   // below, with no second sentinel. Retry re-enters it by clearing the problem.
   const remixHandoffPending = !!remixHandoffId && !remixHandoffProblem;
-  const consumeRemixHandoff = useCallback(() => {
+  // `record` is the one just applied: its shot files the render unless the URL already names one (#25007).
+  const consumeRemixHandoff = useCallback((record) => {
     setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
+      const next = record ? withRecordFiling(prev, record) : new URLSearchParams(prev);
       next.delete('remix');
       return next;
     }, { replace: true });
@@ -91,7 +91,7 @@ export function useVideoGenRemixHandoff({
         if (!current()) return;
         applyRemix(older);
         setRemixHandoffProblem(null);
-        consumeRemixHandoff();
+        consumeRemixHandoff(older);
       })
       .catch((err) => {
         if (!current()) return;
@@ -125,7 +125,7 @@ export function useVideoGenRemixHandoff({
     if (record) {
       applyRemix(record);
       setRemixHandoffProblem(null);
-      consumeRemixHandoff();
+      consumeRemixHandoff(record);
       return;
     }
     hydrateOlderRemix(remixHandoffId);

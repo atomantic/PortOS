@@ -13,6 +13,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { writersRoomWorksQuerySchema } from '../../lib/pipeline/pipelineValidation.js';
 import { randomUUID } from 'crypto';
 import { mkdir } from 'fs/promises';
@@ -32,6 +33,7 @@ import { publishFilmWorkFiles } from './filmBundleWorkFiles.js';
 import { contentHash } from './textIndex.js';
 import { buildDraftMeta } from './drafts.js';
 import { getWork, saveManifest, announceWorkChanged } from './workManifest.js';
+import { readScriptText, matchingScriptLine } from './search/scriptText.js';
 
 // Extracted concerns are re-exported so existing importers keep working.
 export { countWords, contentHash, buildSegmentIndex, segmentEvidenceRefs, renderWorkCharacterEvolutions, renderWorkVoiceGuide } from './textIndex.js';
@@ -104,6 +106,34 @@ export async function listWorks() {
 const workSnapshots = new Map();
 const SNAPSHOT_TTL = 5 * 60 * 1000;
 const MAX_SNAPSHOTS = 32;
+// Shorter queries match titles only: a two-letter query would match nearly every script.
+const SCRIPT_SEARCH_MIN_CHARS = 3;
+
+const titleMatches = (work, lower) => work.title.toLowerCase().includes(lower);
+
+// Titles first, then works whose active draft body contains the query. `filters.q` is the
+// title-only match both backends already implement.
+async function listOrderedWorkIdsWithScripts(filters) {
+  const titleIds = await store().listOrderedWorkIds(filters);
+  if (!filters.q || filters.q.length < SCRIPT_SEARCH_MIN_CHARS) return titleIds;
+  const lower = filters.q.toLowerCase();
+  const titled = new Set(titleIds);
+  const others = (await store().listOrderedWorkIds({ ...filters, q: undefined })).filter(id => !titled.has(id));
+  const works = await store().listWorkSummaries(others);
+  const texts = await mapWithConcurrency(works, 4, work => readScriptText(work).catch(() => ''));
+  return [...titleIds, ...works.filter((_, i) => texts[i].toLowerCase().includes(lower)).map(work => work.id)];
+}
+
+// A row found by its script (not its title) carries the line that matched.
+async function withScriptMatches(items, q) {
+  if (!q || q.length < SCRIPT_SEARCH_MIN_CHARS) return items;
+  const lower = q.toLowerCase();
+  return mapWithConcurrency(items, 4, async (work) => {
+    if (titleMatches(work, lower)) return work;
+    const scriptMatch = matchingScriptLine(await readScriptText(work).catch(() => ''), lower);
+    return scriptMatch ? { ...work, scriptMatch } : work;
+  });
+}
 
 export async function listWorksPage(query = {}) {
   const { limit, offset, cursor, ...filters } = writersRoomWorksQuerySchema.parse(query);
@@ -122,12 +152,12 @@ export async function listWorksPage(query = {}) {
       throw new ServerError('Invalid library cursor', { status: 400, code: 'INVALID_CURSOR' });
     }
   } else {
-    snapshot = { id: randomUUID(), ids: await store().listOrderedWorkIds(filters), expires: now + SNAPSHOT_TTL };
+    snapshot = { id: randomUUID(), q: filters.q, ids: await listOrderedWorkIdsWithScripts(filters), expires: now + SNAPSHOT_TTL };
     while (workSnapshots.size >= MAX_SNAPSHOTS) workSnapshots.delete(workSnapshots.keys().next().value);
     workSnapshots.set(snapshot.id, snapshot);
   }
   const ids = snapshot.ids.slice(position, position + limit);
-  const items = await applyFilmPosters(await store().listWorkSummaries(ids));
+  const items = await withScriptMatches(await applyFilmPosters(await store().listWorkSummaries(ids)), snapshot.q);
   const next = position + ids.length;
   return { items, total: snapshot.ids.length, limit, offset: position,
     nextCursor: next < snapshot.ids.length ? `${snapshot.id}.${next}` : null };

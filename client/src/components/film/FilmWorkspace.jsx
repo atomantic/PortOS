@@ -8,6 +8,8 @@ import { findPaneForPanel, focusDockPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import { listFilmCuts } from '../../services/apiFilm.js';
 import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
 import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../icons';
@@ -33,6 +35,7 @@ import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
 import { chooseFilmTake, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
+import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -57,6 +60,7 @@ const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available:
 // The Film page owns the still jobs (#24684) so its version controls can see them.
 const NO_STILL_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
 const NO_CLIP_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
+const CUT_EVENTS = ['writers-room:film-cuts'];
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
 
 function cueSheet(plan) {
@@ -126,6 +130,9 @@ export default function FilmWorkspace({
     }),
   }), [workId, finishing.filmLook, finishing.shots, plan.scenes]);
 
+  const liveShotIds = useMemo(() => plan.scenes.map((scene) => scene.sceneId), [plan.scenes]);
+  const staleFinishingIds = useMemo(() => staleShotFinishingIds(finishing.shots, liveShotIds), [finishing.shots, liveShotIds]);
+
   const totalEffects = useMemo(
     () => filmProject.scenes.reduce((sum, scene) => sum + shotEffects(scene, FILM_EFFECT_OPTIONS).length, 0),
     [filmProject.scenes],
@@ -175,6 +182,13 @@ export default function FilmWorkspace({
   const choices = shot ? shotChoices(shot, takes) : [];
   const take = choices[0] ?? null;
   const shortfalls = useFilmTakeShortfalls(choices);
+  // The checklist's short-clip item needs every clip's delivery record, not only the open shot's.
+  const clipTakes = useMemo(() => filmProject.scenes.flatMap((item) => item.takes.filter((t) => t.video)), [filmProject.scenes]);
+  const clipShortfalls = useFilmTakeShortfalls(clipTakes);
+  const { data: cuts } = useSocketResource(
+    ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
+    { events: CUT_EVENTS, resourceKey: workId, matchesEvent: (event) => event?.workId === workId },
+  );
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
@@ -313,9 +327,14 @@ export default function FilmWorkspace({
     }
     onReplaceBody(next);
   };
+  // Ids a removed shot left behind (saved finishing, blocking, render jobs): a new shot reusing one would inherit them.
+  const reservedShotIds = () => [
+    ...Object.keys(finishing.shots ?? {}), ...Object.keys(previz.previz?.shots ?? {}),
+    ...stillJobs.rendering, ...(stillJobs.failed?.keys() ?? []), ...clipJobs.rendering, ...(clipJobs.failed?.keys() ?? []),
+  ];
   const splitShot = (sceneId, atSec) => {
     const before = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
-    const split = splitFilmShot(bodyRef.current, sceneId, atSec);
+    const split = splitFilmShot(bodyRef.current, sceneId, atSec, { reserved: reservedShotIds() });
     if (split === null) {
       toast.error(`Shot ${sceneId} needs an explicit [[SHOT]] note to split, and each half at least 0.1 seconds. Add one in Script.`);
       return;
@@ -339,7 +358,7 @@ export default function FilmWorkspace({
   };
   // A new explicit 5s shot follows the open one, then opens in Script for editing.
   const addShot = (afterSceneId) => {
-    const added = insertFilmShotAfter(bodyRef.current, afterSceneId, { id: `shot-${plan.scenes.length + 1}` });
+    const added = insertFilmShotAfter(bodyRef.current, afterSceneId, { id: `shot-${plan.scenes.length + 1}`, reserved: reservedShotIds() });
     if (added === null) {
       toast.error(`Could not add a shot after ${afterSceneId}. Check that the Script has one shot with that ID.`);
       return;
@@ -347,6 +366,7 @@ export default function FilmWorkspace({
     onReplaceBody(added.body);
     editShot(added.sceneId);
   };
+  const openPanel = (id) => onDockLayoutChange((prev) => focusDockPanel(prev, id));
   const openEffects = () => onDockLayoutChange((prev) => focusDockPanel(prev, 'effects'));
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
@@ -425,6 +445,7 @@ export default function FilmWorkspace({
           onAdd={disabled ? null : addShot}
           onOpenEditor={reviewShot}
           rendering={stillJobs.rendering}
+          checklist={{ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: openPanel }}
           stills={{
             workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, waiting: stillJobs.waiting, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
@@ -616,13 +637,21 @@ export default function FilmWorkspace({
       badge: totalEffects || null,
       padless: true,
       content: effectsVisible ? (
-        ready && !staleShot && shot ? (
-          <div ref={setEffectsEl} className="h-full overflow-y-auto" />
-        ) : (
-          <p className="p-3 text-xs text-port-text-muted">
-            Select a timed shot to add start/end transitions, wipes, fades, or mid-shot effects.
-          </p>
-        )
+        <div className="flex h-full flex-col">
+          {ready && staleFinishingIds.length > 0 && finishing.available && (
+            <p className="flex flex-wrap items-center gap-1.5 border-b border-port-border p-2 text-xs text-port-text-muted">
+              <span>Settings kept for {staleFinishingIds.length} removed {staleFinishingIds.length === 1 ? 'shot' : 'shots'}.</span>
+              <button type="button" className="port-studio-btn" onClick={() => finishing.pruneShots(liveShotIds)}>Remove them</button>
+            </p>
+          )}
+          {ready && !staleShot && shot ? (
+            <div ref={setEffectsEl} className="min-h-0 flex-1 overflow-y-auto" />
+          ) : (
+            <p className="p-3 text-xs text-port-text-muted">
+              Select a timed shot to add start/end transitions, wipes, fades, or mid-shot effects.
+            </p>
+          )}
+        </div>
       ) : null,
     },
     {

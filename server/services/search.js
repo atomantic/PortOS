@@ -287,7 +287,7 @@ function searchHealth(query) {
 }
 
 // Name matches rank first, then the searchable text fields in the order a creator remembers them.
-const MUSIC_VIDEO_TEXT_FIELDS = ['conceptPrompt', 'conceptStyle', 'description'];
+const MUSIC_VIDEO_TEXT_FIELDS = ['conceptPrompt', 'conceptStyle', 'description', 'lyricsText'];
 
 async function searchMusicVideo(query) {
   const q = query.toLowerCase();
@@ -299,7 +299,8 @@ async function searchMusicVideo(query) {
     if (has(row.name)) named.push({ row, text: row.conceptPrompt || row.conceptStyle || row.description || row.name });
     else {
       const field = MUSIC_VIDEO_TEXT_FIELDS.find((key) => has(row[key]));
-      if (field) described.push({ row, text: row[field] });
+      // Lyrics are one cue per line: show the cue that matched, not the first characters of the song.
+      if (field) described.push({ row, text: field === 'lyricsText' ? row[field].split('\n').find(has) : row[field] });
     }
   }
   const results = [...named, ...described]

@@ -6,7 +6,7 @@
 import { subscribeSocketEvent } from './useSocketEvent';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getMediaJob } from '../services/apiMediaJobs';
-import { evictOldest, ORPHAN_BUFFER_MAX } from '../lib/boundedMap';
+import { createOrphanTerminalBuffer } from '../lib/orphanTerminalBuffer';
 import { pluralize } from '../lib/textUtils';
 import toast from '../components/ui/Toast';
 
@@ -145,7 +145,7 @@ export default function useSceneRenderLifecycle({
   // jobId → outcome ('completed' | 'failed' | 'canceled') for terminal events that beat their kickoff's
   // trackJob registration. Capped so unrelated jobs across the app can't grow
   // it unbounded; the kickoff reconciles its own entry on arrival.
-  const orphanRef = useRef(new Map());
+  const [orphans] = useState(createOrphanTerminalBuffer);
   // Latest `apply` / `failMessage` without re-subscribing the socket every
   // render — the effect keys on the (static) event names and reads the mutable
   // callbacks through this ref, mirroring the original `[]`-deps effects.
@@ -209,9 +209,9 @@ export default function useSceneRenderLifecycle({
   // The orphan-reconcile helper used by the kickoff `.then`: if the terminal
   // event already raced ahead, settle it now; otherwise register the pending job.
   const trackJob = useCallback((jobId, sceneId, key = null) => {
-    if (orphanRef.current.has(jobId)) {
-      const { outcome, error } = orphanRef.current.get(jobId);
-      orphanRef.current.delete(jobId);
+    const orphan = orphans.take(jobId);
+    if (orphan) {
+      const { outcome, error } = orphan;
       if (key) clearScene(sceneId, key);
       else editJobs(sceneId, (list) => {
         const index = list.findIndex((entry) => !entry.jobId);
@@ -225,7 +225,7 @@ export default function useSceneRenderLifecycle({
     }
     pendingRef.current.set(jobId, sceneId);
     bindJob(sceneId, jobId, key);
-  }, [clearScene, editJobs, bindJob, markFailed, reportFailure]);
+  }, [orphans, clearScene, editJobs, bindJob, markFailed, reportFailure]);
 
   const restoreJobs = useCallback((entries) => {
     const list = (Array.isArray(entries) ? entries : []).filter((e) => e?.jobId && e?.sceneId);
@@ -264,10 +264,8 @@ export default function useSceneRenderLifecycle({
       if (!sceneId) {
         // Not yet correlated (the kickoff `trackJob` hasn't run, or it's an
         // unrelated job). Stash it so a slightly-late registration can
-        // reconcile; cap so other pages' renders can't grow this unbounded.
-        const orphans = orphanRef.current;
-        orphans.set(jobId, { outcome, error: data?.error });
-        evictOldest(orphans, ORPHAN_BUFFER_MAX);
+        // reconcile; the buffer expires and caps so other pages' renders can't grow it unbounded.
+        orphans.note(jobId, { outcome, error: data?.error });
         return;
       }
       pendingRef.current.delete(jobId);
@@ -315,7 +313,7 @@ export default function useSceneRenderLifecycle({
       stopCanceledEvent();
       settleRef.current = null;
     };
-  }, [attachEvent, completedEvent, failedEvent, canceledEvent, startedEvent, progressEvent, settleJob, editJobs, markFailed, reportFailure]);
+  }, [attachEvent, completedEvent, failedEvent, canceledEvent, startedEvent, progressEvent, settleJob, editJobs, markFailed, reportFailure, orphans]);
 
   return { genScenes, sceneProgress, sceneJobs, failedScenes, isSceneInFlight, startScene, clearScene, trackJob, restoreJobs, reconcileJobs };
 }
