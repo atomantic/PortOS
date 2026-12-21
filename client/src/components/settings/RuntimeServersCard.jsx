@@ -564,6 +564,7 @@ export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInPro
   const { id, label, copy: { requirement, download, model, provider } } = descriptor;
   const operation = status?.operation;
   const cancellable = ['install', 'upgrade', 'repair'].includes(operation?.action);
+  const canPrepareCompanion = id === 'splash-companion' && status?.canInstall && !operation;
   const splashModel = id === 'splash' ? splashModelById(status?.selectedModel) ?? splashModelById(SPLASH_MODEL) : null;
   const canPrepare = splashModel && status?.installed && status.selectedModelPrepared === false && !status.updateAvailable
     && ['stopped', 'error'].includes(status.state) && !operation;
@@ -575,6 +576,12 @@ export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInPro
         PortOS manages its own copy on this machine, binds it to loopback, and leaves the default backend unchanged.
         {' '}{provider} <Link className="text-port-accent hover:underline" to="/ai">Open AI Providers</Link>.
       </p>
+      {id === 'splash' && (
+        <p className="text-xs text-gray-400">
+          Want to keep Inkling loaded while trying Glimmer? Open the{' '}
+          <Link to="/models/llms-runtimes/splash-companion" className="text-port-accent hover:underline">Splash Glimmer companion</Link>.
+        </p>
+      )}
       {id === 'splash' && status?.supported && status.requestedContextWindow != null && (
         <SplashContextPicker status={status} busy={busy} onSave={onSaveContext} />
       )}
@@ -585,6 +592,11 @@ export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInPro
         {canPrepare && (
           <button type="button" onClick={() => onAction(id, 'install')} disabled={busy} className={accentBtn}>
             <Download size={12} />Prepare {splashModel.label}
+          </button>
+        )}
+        {canPrepareCompanion && (
+          <button type="button" onClick={() => onAction(id, 'install')} disabled={busy} className={accentBtn}>
+            <Download size={12} />Prepare Muse Glimmer
           </button>
         )}
         {cancellable && (

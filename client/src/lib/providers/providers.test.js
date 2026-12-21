@@ -1047,7 +1047,7 @@ describe('supportsModelRefresh', () => {
       'opencode-ollama',
       'opencode-ollama-tui', 'opencode-openrouter', 'opencode-openrouter-tui',
       'opencode-orcarouter', 'opencode-orcarouter-tui', 'opencode-qwen4-splash-tui',
-      'opencode-sglang', 'opencode-sglang-tui', 'opencode-splash', 'opencode-splash-tui',
+      'opencode-sglang', 'opencode-sglang-tui', 'opencode-splash', 'opencode-splash-glimmer-companion-tui', 'opencode-splash-tui',
       'opencode-vllm', 'opencode-vllm-tui',
       // The Zen API record is an ordinary OpenAI-compatible endpoint. Its CLI/TUI
       // wrappers are deliberately ABSENT: they carry no namespace marker, which
