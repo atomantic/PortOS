@@ -171,6 +171,7 @@ const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'x-saved.act': 'tasks',
   'x-saved.render': 'tasks',
   'media.render-draft': 'tasks',
+  'media.quiet-wake-image': 'tasks',
   'x-saved.close': 'tasks',
   'skills.view': 'mind',
   'skills.manage': 'mind',
