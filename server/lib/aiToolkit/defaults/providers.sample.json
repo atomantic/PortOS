@@ -633,6 +633,7 @@
         "muse-glimmer-1.5-30b"
       ],
       "harnessContext": {
+        "model": "muse-glimmer-1.5-30b",
         "tokens": 131072
       }
     },

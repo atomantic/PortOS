@@ -1,6 +1,6 @@
 /** Identify Splash coding presets that follow the managed runtime or retain an explicit context limit. */
 
-import { SPLASH_CONTEXT, SPLASH_ORIGIN, splashModelById } from '../splashRuntime.js';
+import { SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN, SPLASH_CONTEXT, SPLASH_ORIGIN, splashModelById } from '../splashRuntime.js';
 import { bareLocalModelId, getOpencodeLocalProviderNamespace, isClaudeCommand, isOpencodeCommand, parseOpencodeConfigContent } from './providerModels.js';
 
 export const CLAUDE_CONTEXT_ENV_KEY = 'CLAUDE_CODE_MAX_CONTEXT_TOKENS';
@@ -18,8 +18,10 @@ export function splashHarnessTarget(provider, model = provider?.defaultModel) {
   const config = parseOpencodeConfigContent(provider.envVars?.OPENCODE_CONFIG_CONTENT);
   const splash = config?.provider?.splash;
   const endpoint = splash?.options?.baseURL;
-  if (typeof endpoint !== 'string' || endpoint.replace(/\/+$/, '') !== `${SPLASH_ORIGIN}/v1`) return null;
-  return { kind: 'opencode', model: modelId, legacy: splash.models?.[modelId]?.limit?.context };
+  const baseURL = typeof endpoint === 'string' ? endpoint.replace(/\/+$/, '') : '';
+  const companion = baseURL === `${SPLASH_COMPANION_ORIGIN}/v1` && modelId === SPLASH_COMPANION_MODEL;
+  if (!companion && baseURL !== `${SPLASH_ORIGIN}/v1`) return null;
+  return { kind: 'opencode', model: modelId, legacy: splash.models?.[modelId]?.limit?.context, ...(companion && { companion: true }) };
 }
 
 export function followsSplashContext(provider, target) {

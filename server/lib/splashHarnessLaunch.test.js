@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildCliChildEnv, composeProviderEnv } from './cliChildEnv.js';
 import { splashHarnessTarget } from './provider/splashHarnessContext.js';
 import { resolveSplashHarnessContext } from './splashHarnessLaunch.js';
-import { SPLASH_ORIGIN } from './splashRuntime.js';
+import { SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN, SPLASH_ORIGIN } from './splashRuntime.js';
 
 const MODEL = 'inkling2-mini';
 const QWEN = 'qwen4-35b-a3b';
@@ -65,6 +66,26 @@ describe('Splash launch context', () => {
     const env = composeProviderEnv({ provider: claudeProvider, model: QWEN, splashClaudeMaxTokens: 2048 });
     expect(env[CONTEXT]).toBe('262144');
     expect(env.CLAUDE_CODE_MAX_OUTPUT_TOKENS).toBe('2048');
+  });
+
+  it('uses the companion origin for Glimmer and keeps an explicit pin without querying either port', async () => {
+    const { providers } = JSON.parse(readFileSync(new URL('../../data.reference/providers.json', import.meta.url), 'utf8'));
+    const pinned = providers['opencode-splash-glimmer-companion-tui'];
+    const provider = { ...pinned, harnessContext: { followRuntime: true } };
+    const fetch = vi.fn().mockResolvedValue(Response.json({ data: [
+      { id: SPLASH_COMPANION_MODEL, owned_by: 'splash', context_length: 65536 },
+    ] }));
+    vi.stubGlobal('fetch', fetch);
+    const env = await composeRuntimeProviderEnv({ provider: pinned });
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT).provider.splash;
+    expect(config.options.baseURL).toBe(`${SPLASH_COMPANION_ORIGIN}/v1`);
+    expect(config.models[SPLASH_COMPANION_MODEL].limit.context).toBe(131072);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await resolveSplashHarnessContext(provider, MODEL)).toBe(provider);
+    expect((await resolveSplashHarnessContext(provider)).harnessContext).toMatchObject({ tokens: 65536 });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(`${SPLASH_COMPANION_ORIGIN}/v1/models`, expect.objectContaining({ redirect: 'error' }));
+    fetch.mockRejectedValue(new Error('offline'));
+    expect((await resolveSplashHarnessContext(provider)).harnessContext).toMatchObject({ tokens: 131072 });
   });
 
   it('uses the fallback when Splash only reports a different model', async () => {

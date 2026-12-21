@@ -6,6 +6,7 @@ vi.mock('./runtimeEnv.js', () => ({
 }));
 
 import { probeSplashEndpoint } from './splashProbe.js';
+import { SPLASH_COMPANION_ORIGIN, SPLASH_ORIGIN } from './splashRuntime.js';
 
 describe('probeSplashEndpoint', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -21,5 +22,20 @@ describe('probeSplashEndpoint', () => {
     expect(first).toEqual({ state: 'external', model: 'inkling2-mini', vision: false });
     expect(second).toEqual(first);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('probes the same model independently when each port reports a different context', async () => {
+    const id = 'muse-glimmer-1.5-30b';
+    const fetch = vi.fn(async (url) => Response.json(url.endsWith('/ready') ? { status: 'ready' } : {
+      data: [{ id, owned_by: 'splash', max_model_len: url.startsWith(SPLASH_COMPANION_ORIGIN) ? 131072 : 262144 }],
+    }));
+    vi.stubGlobal('fetch', fetch);
+    const [primary, companion] = await Promise.all([probeSplashEndpoint(id), probeSplashEndpoint(id, { companion: true })]);
+    expect(primary).toMatchObject({ model: id, servedContextWindow: 262144 });
+    expect(companion).toMatchObject({ model: id, servedContextWindow: 131072 });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
+      `${SPLASH_ORIGIN}/ready`, `${SPLASH_COMPANION_ORIGIN}/ready`,
+      `${SPLASH_ORIGIN}/v1/models`, `${SPLASH_COMPANION_ORIGIN}/v1/models`,
+    ]));
   });
 });
