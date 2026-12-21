@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
+import { effectiveShotCamera, FILM_CAMERA_STARTERS } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 
 const shot = { sceneId: 'door', startSec: 0, endSec: 4, estimated: false, direction: 'A door.', heading: 'door', action: 'It opens.', takes: [], dialogue: [], narration: [], notes: [{ text: 'redo the hands', start: 3, end: 22 }] };
 
@@ -15,6 +16,21 @@ describe('Prompt additions and clip sound (#24926)', () => {
     renderPanel({ promptContext: { worldStyle: 'Long style words '.repeat(12) } });
     const chip = screen.getByLabelText('Prompt additions').querySelector('li');
     expect(chip).toHaveClass('min-w-0', 'max-w-full');
+  });
+
+  it('adds the shot\'s camera setup and move as chips that can be left out of the sent prompt (#25113)', () => {
+    const camera = effectiveShotCamera({ setups: [FILM_CAMERA_STARTERS[2]], defaultId: 'cam-detail' }, undefined);
+    renderPanel({ promptContext: { camera } });
+    fireEvent.click(screen.getByText('Prepare a frame or clip'));
+    const sent = () => screen.getByLabelText('Sent to the generator').value;
+    expect(sent()).toContain('Camera: seen from close beside the object that matters');
+    expect(sent()).toContain('Camera movement: Slow dolly in');
+    fireEvent.click(screen.getByRole('button', { name: /^Camera move:/ }));
+    expect(sent()).not.toContain('Camera movement');
+    expect(sent()).toContain('Camera: seen from');
+    // A film with no setups adds nothing.
+    renderPanel({ promptContext: { camera: null } });
+    expect(screen.getAllByLabelText('Sent to the generator').at(-1).value).not.toContain('Camera');
   });
 
   it('previews clip sound while dragging and commits once on release', () => {

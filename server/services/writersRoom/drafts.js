@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'fs/promises';
 import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
+import { cleanCameraSetups } from '../../lib/film/camera/filmCameraSetups.js';
 import { isDefaultFrame, normalizeFrame } from '../../lib/film/filmFrame.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { filmDraftSummary } from '../../lib/film/filmDraftSummary.js';
@@ -273,11 +274,12 @@ export function saveDraftSoundtrack(workId, draftId, { tracks, voices, baseRevis
 }
 
 /**
- * Replace one draft version's Film finishing state (project-wide film look plus per-shot
- * film looks, cut transitions, wipes, cut handovers and in-shot glitches). Carries its own
+ * Replace one draft version's Film finishing state (project-wide film look and frame, per-shot
+ * film looks, cut transitions, wipes, cut handovers, in-shot glitches and camera assignments,
+ * and the draft's camera setups). Carries its own
  * revision so finishing edits never conflict with prose or soundtrack saves.
  */
-export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = null, shots = {}, baseRevision }) {
+export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = null, shots = {}, cameras = null, baseRevision }) {
   return queueWorkWrite(workId, async () => {
     const manifest = await getWork(workId);
     const draft = manifest.drafts.find((d) => d.id === draftId);
@@ -294,11 +296,14 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = n
       const cleaned = cleanShotFinishing(entry);
       if (cleaned) cleanedShots[shotId] = cleaned;
     }
+    const cleanedCameras = cleanCameraSetups(cameras);
     // The default frame is stored as absent, so a draft that never chose one stays byte-identical.
     draft.finishing = {
       revision: randomUUID(), filmLook: cleanedLook,
       ...(frame && !isDefaultFrame(frame) ? { frame: normalizeFrame(frame) } : {}),
       shots: cleanedShots,
+      // Camera setups (#25113) are stored only once a draft has one, so drafts without them stay byte-identical.
+      ...(cleanedCameras ? { cameras: cleanedCameras } : {}),
     };
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);

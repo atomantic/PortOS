@@ -381,32 +381,62 @@ export const cameraMovementFromText = (text) => {
   return STATIC_TEXT.test(lower) ? 'locked-off' : '';
 };
 
+const framingIndex = (framing) => CAMERA_FRAMINGS.indexOf(framing);
+
+/**
+ * The first and last shot size of a move under a shot context. Authored framing
+ * replaces the catalog's opening size; a framing-preserving move (still, pan,
+ * orbit) then ends where it began, and a push or pull keeps its own destination
+ * unless that would run backwards from the authored size.
+ */
+function contextFraming(move, context, endOverride) {
+  const start = CAMERA_FRAMINGS.includes(context?.framing) ? context.framing : move.startFraming;
+  const explicitEnd = CAMERA_FRAMINGS.includes(endOverride) ? endOverride
+    : CAMERA_FRAMINGS.includes(context?.endFraming) ? context.endFraming : null;
+  if (explicitEnd) return { start, end: explicitEnd, explicitEnd: true };
+  if (!CAMERA_FRAMINGS.includes(context?.framing)) return { start, end: move.endFraming, explicitEnd: false };
+  const direction = Math.sign(framingIndex(move.endFraming) - framingIndex(move.startFraming));
+  const runsBackwards = direction * (framingIndex(move.endFraming) - framingIndex(start)) <= 0;
+  return { start, end: direction === 0 || runsBackwards ? start : move.endFraming, explicitEnd: false };
+}
+
 /**
  * Compose the four-part camera prompt (Movement / Speed / Framing / End) for a
  * catalog move, kept separate from the scene description so an i2v model reads
  * the camera as its own instruction. `overrides` may set `speed` (a
  * CAMERA_SPEEDS value), `endFraming` (a CAMERA_FRAMINGS value), `onBeat`
  * (land the move on the downbeat) and `reason` (why a still camera is right).
- * Returns '' for an id outside the catalog. Callers go through shotCameraPrompt.
+ * `context` is an optional shot context `{ framing, endFraming, viewpoint }`
+ * (resolved authored shot size, end size and whether a viewpoint is already
+ * authored): it keeps the move's motion and speed but yields composition, so the
+ * stock placement line is left out under an authored viewpoint or size and the
+ * stock destination is left out when the end size is not the move's own.
+ * Without a context the move keeps its stock framing. Returns '' for an id
+ * outside the catalog. Callers go through shotCameraPrompt.
  */
-function cameraMovementPrompt(id, overrides = {}) {
+function cameraMovementPrompt(id, overrides = {}, context = null) {
   const move = getCameraMovement(id);
   if (!move) return '';
   const speed = CAMERA_SPEEDS.includes(overrides.speed) ? overrides.speed : move.speed;
-  const endFraming = CAMERA_FRAMINGS.includes(overrides.endFraming) ? overrides.endFraming : move.endFraming;
   const reason = typeof overrides.reason === 'string' && overrides.reason.trim() ? ` Reason: ${overrides.reason.trim()}` : '';
   const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const { start, end, explicitEnd } = contextFraming(move, context, overrides.endFraming);
+  const authored = context != null && (context.viewpoint === true || CAMERA_FRAMINGS.includes(context.framing));
+  const stockEnd = context != null && !move.still && (end !== move.endFraming || explicitEnd) ? '' : `${move.end} `;
   return [
     `Camera movement: ${move.label} — ${move.movement}${reason}`,
     `Speed: ${capital(SPEED_TEXT[speed])}${overrides.onBeat ? '; land the move exactly on the downbeat' : ''}.`,
-    `Framing: Opens on ${FRAMING_TEXT[move.startFraming]}. ${move.framing}`,
-    `End: ${move.end} Ends on ${FRAMING_TEXT[endFraming]}.`,
+    `Framing: Opens on ${FRAMING_TEXT[start]}.${authored ? '' : ` ${move.framing}`}`,
+    `End: ${stockEnd}Ends on ${FRAMING_TEXT[end]}.`,
   ].join('\n');
 }
 
-/** The four-part camera prompt for a structured shot camera (`{ move, speed, endFraming, onBeat, reason }`), or ''. */
-export const shotCameraPrompt = (camera) => (camera && typeof camera === 'object'
-  ? cameraMovementPrompt(camera.move, camera) : '');
+/**
+ * The four-part camera prompt for a structured shot camera (`{ move, speed, endFraming, onBeat, reason }`), or ''.
+ * `context` (`{ framing, endFraming, viewpoint }`) carries the shot's authored size and viewpoint; see cameraMovementPrompt.
+ */
+export const shotCameraPrompt = (camera, context = null) => (camera && typeof camera === 'object'
+  ? cameraMovementPrompt(camera.move, camera, context && typeof context === 'object' ? context : null) : '');
 
 /** One line per move for an LLM prompt: id (label) [family, energy, snap]: direction. */
 export const cameraMovementCatalogForPrompt = ({ detail = false } = {}) => CAMERA_MOVEMENTS

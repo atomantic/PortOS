@@ -3,6 +3,7 @@
 import { z } from '../schema/index.js';
 import { filmLookSchema } from './filmLookValidation.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
+import { shotCameraSchema } from './camera/filmCameraValidation.js';
 import {
   MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC,
   MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS,
@@ -75,4 +76,6 @@ export const shotFinishingSchema = z.object({
   holdLastFrame: z.boolean().nullable().optional(),
   // Flip the shot's picture left to right in the cut and rehearsal (Music Video's Mirror); false/null clears it.
   mirror: z.boolean().nullable().optional(),
+  // The shot's camera setup, reason and field overrides (filmCameraSetups.js). Film-only; null resets it to inherited.
+  camera: shotCameraSchema.nullable().optional(),
 }).strict();

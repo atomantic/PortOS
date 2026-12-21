@@ -507,6 +507,12 @@ export const getClipTravel = (ids, options = {}) => request('/video-gen/history/
   body: JSON.stringify({ ids }),
   ...options,
 });
+// Read-only look comparison (#25118): `{ source, target, candidate? }` refs `{ kind, id, trim?, stage? }` -> measured samples and differences from the target.
+export const compareLook = (body, options = {}) => request('/video-gen/look-compare', {
+  method: 'POST',
+  body: JSON.stringify(body),
+  ...options,
+});
 // Re-shoot a clip with handheld camera motion `{ shake, steps, seed }` as a NEW gallery entry.
 export const handheldVideo = (id, { shake, steps, seed } = {}, options = {}) => request(`/video-gen/history/${encodeURIComponent(id)}/handheld`, {
   method: 'POST',

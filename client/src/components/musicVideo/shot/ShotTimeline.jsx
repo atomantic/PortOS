@@ -20,6 +20,15 @@ const TICK_LABEL_PX = 30;
 // A clip narrower than this has no room for its number, a cue for its words.
 const NUMBER_MIN_PX = 26;
 const CUE_TEXT_MIN_PX = 28;
+// A selectable cue's tone: a planned change, or a shot flagged for attention.
+const CUE_TONES = {
+  default: 'border-port-warning/40 bg-port-warning/15',
+  cut: 'border-port-accent/50 bg-port-accent/15',
+  warning: 'border-port-error/60 bg-port-error/15',
+};
+// A row of selectable cues grows to a touch height on a coarse pointer; a plain text row stays compact.
+const selectableRow = (row) => row.cues.some((cue) => cue.onSelect);
+const textRowHeight = (row) => (selectableRow(row) ? 'h-5 pointer-coarse:h-12' : 'h-5');
 // A cut's handle shows only where the shots on both sides stay tappable around it.
 const CUT_MIN_CLIP_PX = 56;
 // Every row is labeled in a column at the left; an effects row is tall enough to tap on a touch screen.
@@ -81,7 +90,9 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * preview player.
  *
  * Scripted projects supply their own sections and cue tracks on the same
- * seconds clock. Each track has a label and timed text cues.
+ * seconds clock. Each track has a label and timed text cues. A cue with
+ * `onSelect` is a button named by its `label` (its short `text` shows when it
+ * fits), so a narrow timeline still names it; `tone` is 'cut' or 'warning'.
  *
  * `songClock()` answers `{ t, playing } | null`, the player's time on the song;
  * it is read every frame and the playhead is moved without a render, so
@@ -271,7 +282,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   const effectRows = timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, selectedFx, selectEffects, selectEffect, onEditShot, snapPoints });
   const rowLabels = [
     ['Time', RULER_ROW_H], ...(sections.length ? [[sectionLabel, 'h-4']] : []), ['Shots', 'h-14'],
-    ...effectRows.map((row) => [row.label, FX_ROW_H]), ...textRows.map(row => [row.label, 'h-5']), ...(wave ? [['Song', 'h-8']] : []),
+    ...effectRows.map((row) => [row.label, FX_ROW_H]), ...textRows.map(row => [row.label, textRowHeight(row)]), ...(wave ? [['Song', 'h-8']] : []),
     ...audioLayers.map((layer) => [layer.label || 'Audio', AUDIO_LAYER_ROW_H, `audio:${layer.id}`]),
     ...(clipSoundRow.length ? [['Clip sound', AUDIO_LAYER_ROW_H]] : []),
   ];
@@ -415,9 +426,19 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
             <div key={row.id} role="group" aria-label={row.label} className={`${ROW_CLS} ${FX_ROW_H}`}>{row.content}</div>
           ))}
           {textRows.map((row) => (
-            <div key={row.label} className={`${ROW_CLS} h-5`} aria-hidden="true">
+            // A row whose cues can be selected is a labelled group of buttons; a plain text row stays hidden from assistive tech.
+            <div key={row.label} className={`${ROW_CLS} ${textRowHeight(row)}`} {...(selectableRow(row) ? { role: 'group', 'aria-label': row.label } : { 'aria-hidden': true })}>
               {row.cues.map((cue) => {
                 const width = Math.max(2, (cue.endSec - cue.startSec) * pxPerSec);
+                if (cue.onSelect) {
+                  return (
+                    <button key={cue.id} type="button" title={cue.label ?? cue.text} aria-label={cue.label ?? cue.text} onClick={cue.onSelect}
+                      className={`absolute inset-y-0.5 min-w-3 pointer-coarse:min-h-11 overflow-hidden truncate rounded-sm border px-1 text-left text-[10px] leading-4 text-port-text focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${CUE_TONES[cue.tone] ?? CUE_TONES.default}`}
+                      style={{ left: cue.startSec * pxPerSec, width }}>
+                      {width >= CUE_TEXT_MIN_PX ? cue.text : null}
+                    </button>
+                  );
+                }
                 return (
                   <span key={cue.id} title={cue.text}
                     className="absolute inset-y-0.5 overflow-hidden truncate rounded-sm border border-port-warning/40 bg-port-warning/15 px-1 text-[10px] leading-4 text-port-text"

@@ -20,6 +20,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/film/filmShotPrompt.js';
+import { filmShotCamera } from '../../lib/film/camera/filmCameraSetups.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
 import { isEditCapableMode, maxInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { fitLocalImageSize, localImageInputLimits } from '../../lib/localImageInputRules.js';
@@ -63,6 +64,8 @@ export function composeFilmShot(work, active, shot, { characters, places }) {
   const visual = shotVisual(shot, finishing?.prompt);
   const { prompt, additions, referenceFiles, references } = composeShotPrompt({
     title: work.title, shot, text: visual.text, worldStyle: work.imageStyle?.prompt || '', characters, places, screenTravel: finishing?.screenTravel ?? null,
+    // The panel's own inputs: Mirror asks for screen travel the other way, and the shot's effective camera setup.
+    mirrored: finishing?.mirror === true, camera: filmShotCamera(active.finishing, shot.sceneId),
   });
   return {
     shotId: shot.sceneId, number: shot.number, heading: shot.heading, direction: shot.direction,

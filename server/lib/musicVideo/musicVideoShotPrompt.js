@@ -24,7 +24,7 @@ import { activeMusicVideoSubjects, musicVideoReferenceSubjectIds } from './music
 import { musicVideoConditioningReferences } from './musicVideoConditioning.js';
 import { routeMapShotText } from './musicVideoRouteMaps.js';
 import { screenTravelPromptText } from '../video/screenTravel.js';
-import { sceneFramingScale, lyricOverlayOff, shotCameraRuleText, shotCameraStyle, shotSheetCharacterNames, shotSheetDrivesPrompt, shotSheetFocalSubject, shotSheetFramingConflicts, shotSheetPromptLines } from './musicVideoShotSheet.js';
+import { sceneFramingScale, lyricOverlayOff, shotCameraContext, shotCameraRuleText, shotCameraStyle, shotSheetCharacterNames, shotSheetDrivesPrompt, shotSheetFocalSubject, shotSheetFramingConflicts, shotSheetPromptLines } from './musicVideoShotSheet.js';
 import { shotFilmLook } from './musicVideoFilmLook.js';
 
 /**
@@ -249,7 +249,7 @@ function composeShotModelInput(project, scene, {
   ];
   // A take that hears no audio cannot land a move on the downbeat; the shot card's camera stays as shown.
   const cameraSpec = !hears && !asTyped && scene?.camera?.onBeat ? { ...scene.camera, onBeat: false } : scene?.camera;
-  const camera = addition('camera-move', 'Camera move', shotCameraPrompt(cameraSpec));
+  const camera = addition('camera-move', 'Camera move', shotCameraPrompt(cameraSpec, shotCameraContext(project, scene)));
   // Where the shot is on a route map, so neighbouring shots keep one direction of travel.
   const route = addition('route-map', 'Route', routeMapShotText(project, scene));
   // #25030: the shot's own Screen travel, asked the other way when Mirror flips the clip in the render.
