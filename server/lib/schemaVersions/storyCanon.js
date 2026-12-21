@@ -16,8 +16,8 @@ export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({
   authors: 1,
   // Story Builder sessions, synced only when `sync: true`.
   storyBuilder: 1,
-  // Writers Room works (manifest, draft-version metadata, bible siblings); draft prose rides its own body manifest; v2 = `posterFile`; v3 = `moodBoardId`/`universeId` links.
-  writersRoomWorks: 3,
+  // Writers Room works (manifest, draft-version metadata, bible siblings); draft prose rides its own body manifest; v2 = `posterFile`; v3 = `moodBoardId`/`universeId` links, v4 = voiceover cues.
+  writersRoomWorks: 4,
   // Writers Room folders (body-less, tombstoned).
   writersRoomFolders: 1,
   // Writers Room exercises (body-less).

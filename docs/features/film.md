@@ -98,13 +98,24 @@ Before a batch, one shot can be rendered as a test of a single observable condit
 
 ## Soundtrack
 
+In **Timeline**, cue the picture and choose **Record**. Allow microphone access
+over HTTPS. The picture runs silently while you speak. **Stop recording** returns
+to the starting point. Listen back, name the take and choose **Save as new track**
+or **Discard take** before leaving the editor. The file button beside Record
+also imports audio at the playhead. Each saved voiceover is a separate cue on
+the current draft, alongside a master or stems and any scripted dialogue.
+
+Drag a track to move it. Use **S** to listen to a single take and **M** to
+mute a saved track in the mix. Solo, scratch and clip monitoring affect only
+preview. Confirm **Remove** to detach a track. **Try narration** in Shots
+still auditions a temporary local file.
+
 The **Soundtrack** panel saves audio with the active draft version. Upload WAV, MP3, M4A, OGG or FLAC files up to 256 MB, or pick one already in the audio library. Bind one full-length **Master**, or independent **Score** and **Effects** tracks. A **Dialogue** track can accompany either. Each track has a start offset, level and mute.
 
-- **Cues** put music or an effect at a shot. In **Cues**, pick **Score** or **Effects**, then **Add cue at this shot** (upload, or pick from the audio library) to anchor it to the open shot. The cue's start counts from that shot's start, so retiming or reordering earlier shots moves it with its shot. Repeat for up to 16 tracks in all. **Length (s)** stops a cue before its file ends, with a 0.5 s fade out. Cues are listed by shot and get a marker on the Timeline. If an anchor shot is removed from the script, the cue stays at its last known time and shows **Anchor missing**. A master still replaces score and effects, and cues are not allowed beside it. Prepared cuts and the OTIO export carry each cue at its shot; a chapter cut holds only the cues that sound inside the chapter, trimmed to it. A draft saved without cues loads and saves unchanged. Sync raises the `writersRoomWorks` schema version, so a peer that has not updated waits for the update instead of dropping cues.
+- **Cues** put music or an effect at a shot. In **Cues**, pick **Score** or **Effects**, then **Add cue at this shot** (upload, or pick from the audio library) to anchor it to the open shot. The cue's start counts from that shot's start, so retiming or reordering earlier shots moves it with its shot. Repeat for up to 16 tracks in all. **Length (s)** stops a cue before its file ends, with a 0.5 s fade out. Cues are listed by shot and get a marker on the Timeline. If an anchor shot is removed from the script, the cue stays at its last known time and shows **Anchor missing**. A master still replaces score and effects, so score and effects cues cannot accompany it. Prepared cuts and the OTIO export carry each cue at its shot; a chapter cut holds only the cues that sound inside the chapter, trimmed to it. A draft saved without cues loads and saves unchanged. Sync raises the `writersRoomWorks` schema version, so a peer that has not updated waits for the update instead of dropping cues.
 - Tracks play on the picture clock. Shot durations never change. Audio stops at the end of the cut, and a short recording ends early without affecting the others.
 - Bindings save as you change them, apart from **Save script**. **New version** copies them, and switching versions in Writers Room restores that version's tracks. Drafts without a soundtrack are unchanged.
 - A file that is missing on this machine is reported on its track. Full-sync peers copy the audio library; other peers receive the bindings without the audio.
-- **Try narration** remains a temporary local audition.
 
 ### Voice lines
 

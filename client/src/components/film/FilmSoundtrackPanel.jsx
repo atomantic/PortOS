@@ -1,5 +1,6 @@
 // Attach, mix and remove the screenplay's saved soundtrack tracks.
 
+import { RemoveTrack } from '../videoEditor/VideoEditorWorkspace.jsx';
 import { useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import { Link } from '../../lib/router/index.js';
@@ -24,7 +25,7 @@ function blockedReason(role, bound) {
   return '';
 }
 
-// A cue (a score or effects track with an id) already has its file; it only mixes and places it.
+// A cue already has its file; it only mixes and places it.
 function TrackRow({ role, label, track, missing, blocked, soundtrack, library, loadLibrary, cue = null }) {
   const key = track ? soundtrackTrackKey(track) : role;
   // An edit during a voice render bumps the slot revision and fails the render with a conflict.
@@ -34,9 +35,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h4 className="text-xs font-semibold text-port-text">{label}</h4>
         {track && (
-          <button type="button" className="port-studio-btn" aria-label={`Remove ${label} track`} disabled={locked} onClick={() => soundtrack.remove(key)}>
-            Remove
-          </button>
+          <RemoveTrack key={track.filename} name={label + ' track'} disabled={locked} onRemove={() => soundtrack.remove(key)} />
         )}
       </div>
       {track ? (
@@ -180,7 +179,7 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary }) {
               <TrackRow
                 key={cue.id}
                 role={cue.role}
-                label={`${cue.role === 'effects' ? 'Effects' : 'Score'} cue ${cue.label || cue.filename}`.slice(0, 80)}
+                label={`${cue.role === 'voiceover' ? 'Voiceover' : cue.role === 'effects' ? 'Effects' : 'Score'} cue ${cue.label || cue.filename}`.slice(0, 80)}
                 track={soundtrack.tracks.find((track) => track.id === cue.id)}
                 missing={missing[cue.id]}
                 blocked=""

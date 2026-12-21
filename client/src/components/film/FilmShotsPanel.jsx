@@ -1,3 +1,4 @@
+import { RemoveTrack } from '../videoEditor/VideoEditorWorkspace.jsx';
 // Shots rail panel, split out of FilmWorkspace.jsx.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -197,14 +198,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
           Try narration
         </FilePickerButton>
         {recording && (
-          <button
-            className="port-studio-btn max-w-full truncate"
-            type="button"
-            title={`Remove ${recording.name}`}
-            onClick={() => { preview(read().t); setRecording(null); }}
-          >
-            Remove {recording.name}
-          </button>
+          <RemoveTrack key={recording.name} name={recording.name} onRemove={() => { preview(read().t); setRecording(null); }} />
         )}
       </div>
     </div>

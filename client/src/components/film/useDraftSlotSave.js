@@ -88,7 +88,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
     if (outcome === 'failed') return;
     desired.current = null;
     if (mounted.current) setPending(null);
-    latest.current.onSettled?.();
+    latest.current.onSettled?.(outcome);
     if (outcome === 'conflict') latest.current.onConflict?.();
   };
 

@@ -46,6 +46,14 @@ describe('Film soundtrack', () => {
     }, { silent: true }));
     expect(audio('score').muted).toBe(true);
     expect(audio('effects').muted).toBe(false);
+    const solo = timeline.getByRole('button', { name: 'Solo score.wav' });
+    fireEvent.click(solo);
+    expect(audio('score').muted).toBe(false);
+    expect(audio('effects').muted).toBe(true);
+    fireEvent.click(solo);
+    expect(audio('score').muted).toBe(true);
+    expect(audio('effects').muted).toBe(false);
+    expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(1);
 
     fireEvent.error(audio('effects'));
     expect(screen.getByRole('alert')).toHaveTextContent('Effects audio is missing');
@@ -123,7 +131,11 @@ describe('Film soundtrack', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
     const file = new File(['x'], 'theme.wav', { type: 'audio/wav' });
     fireEvent.change(screen.getByLabelText('Upload Master audio'), { target: { files: [file] } });
-    expect(await screen.findByText('theme.wav')).toBeInTheDocument();
+    const panel = within(screen.getByRole('tabpanel', { name: /Soundtrack/ }));
+    expect(await panel.findByText('theme.wav')).toBeInTheDocument();
+    const timeline = within(screen.getByRole('region', { name: 'Timeline' }));
+    expect(timeline.getByRole('group', { name: 'Audio layer: theme.wav' })).toBeInTheDocument();
+    expect(timeline.getByRole('button', { name: 'Solo theme.wav' })).toBeEnabled();
     expect(saveWritersRoomSoundtrack).toHaveBeenLastCalledWith('example', 'one', {
       tracks: [track('master', 'music-1.wav')].map(item => ({ ...item, label: 'theme.wav' })), baseRevision: null,
     }, { silent: true });

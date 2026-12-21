@@ -82,7 +82,7 @@ export default function useTimelinePlayheadLoop({
           if (x < 0 || x > scroller.clientWidth - FOLLOW_MARGIN_PX) scroller.scrollLeft = Math.max(0, t * px + origin - scroller.clientWidth * 0.1);
         }
         drawn = { t, px };
-        const loop = rangeLoop ? null : loopRef.current;
+        const loop = rangeLoop || live.current.recording ? null : loopRef.current;
         // One jump per pass: the player takes a few frames to land, and its clock still reads past the end meanwhile.
         if (loop && reading?.playing && t >= loop.end && performance.now() - loopJump.current > LOOP_SETTLE_MS) {
           loopJump.current = performance.now();

@@ -13,7 +13,9 @@ import { clipTimeAt } from './animaticTiming.js';
  * from its selected clip, with the shot's level, fades and song dip. A clip's
  * file is looked up from video history once per clip.
  */
-export default function usePreviewSounds(project) {
+export default function usePreviewSounds(project, monitor) {
+  const solo = monitor?.solo;
+  const skipClips = monitor?.quiet('clips');
   const shots = useMemo(() => clipSoundShots(project?.scenes), [project?.scenes]);
   // The distinct clips, as one key: the lookups rerun only when that set changes.
   const clipKey = [...new Set(shots.map((scene) => scene.videoHistoryId))].sort().join('\n');
@@ -30,7 +32,7 @@ export default function usePreviewSounds(project) {
 
   return useMemo(() => {
     const layers = (Array.isArray(project?.audioLayers) ? project.audioLayers : [])
-      .filter((layer) => layer?.filename && !layer.muted)
+      .filter((layer) => layer?.filename && (solo ? solo === 'layer:' + layer.id : !layer.muted))
       .map((layer) => {
         // A trimmed layer plays its file from inSec for its trimmed span.
         const { inSec } = audioLayerTrim(layer);
@@ -40,6 +42,7 @@ export default function usePreviewSounds(project) {
           ...(inSec > 0 ? { sourceAt: (t) => inSec + (t - layer.startSec) } : {}),
         };
       });
+    if (skipClips) return layers;
     const srcs = clipFiles.key === clipKey ? clipFiles.srcs : new Map();
     const clips = shots.flatMap((scene) => {
       const src = srcs.get(scene.videoHistoryId);
@@ -55,5 +58,5 @@ export default function usePreviewSounds(project) {
       }];
     });
     return [...layers, ...clips];
-  }, [project?.audioLayers, shots, clipFiles, clipKey]);
+  }, [project?.audioLayers, shots, clipFiles, clipKey, solo, skipClips]);
 }

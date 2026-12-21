@@ -26,6 +26,7 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) 
   // `{ lineCount, overruns }` after a render, `{ error, speakers }` after a refusal.
   const [voiceReport, setVoiceReport] = useState(null);
   const mounted = useMounted();
+  const waitingForTake = useRef(null);
   // A report belongs to the draft it was rendered for.
   const [reportDraftId, setReportDraftId] = useState(draftId);
   if (reportDraftId !== draftId) {
@@ -35,6 +36,12 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) 
   // A body carries `voices` only once they are edited, so a track edit leaves the saved voices alone.
   const { pending, inFlight, commit, retry, error } = useDraftSlotSave({
     work, draftId, slot: 'soundtrack', baseRevision: stored?.revision, label: 'Soundtrack', onChange, onConflict,
+    // A retriable failure keeps the take pending in the slot. Only release
+    // the review player once the binding has actually been saved.
+    onSettled: outcome => {
+      waitingForTake.current?.(outcome);
+      waitingForTake.current = null;
+    },
     save: ({ draftId: id, body, baseRevision }) => saveWritersRoomSoundtrack(work.id, id, {
       tracks: body.tracks, ...(body.voices ? { voices: body.voices } : {}), baseRevision,
     }, { silent: true }),
@@ -50,10 +57,10 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) 
   });
   const update = (change) => commit((body) => ({ ...body, tracks: stampAnchors(change(body.tracks)) }), { base });
 
-  // With `cue` ({ anchorShotId }) a score or effects file is added as one more cue; otherwise it replaces the role's film-wide track.
+  // With `cue` ({ anchorShotId }) a file is added as one more cue; otherwise it replaces the role's film-wide track.
   const bind = (role, filename, label, cue) => update((tracks) => (cue ? [
     ...tracks,
-    { role, id: `cue-${Math.random().toString(36).slice(2, 10)}`, filename, label: label.slice(0, 200), offsetSec: 0, gain: 1, muted: false,
+    { role, id: cue.id ?? `cue-${Math.random().toString(36).slice(2, 10)}`, filename, label: label.slice(0, 200), offsetSec: cue.offsetSec ?? 0, gain: 1, muted: false,
       ...(cue.anchorShotId ? { anchorShotId: cue.anchorShotId } : {}) },
   ] : [
     ...tracks.filter((track) => track.role !== role || track.id),
@@ -69,7 +76,7 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) 
 
   // A finished upload must bind through the latest render's `update`.
   const bindRef = useRef(bind);
-  bindRef.current = bind;
+  bindRef.current = { bind, draftId };
 
   const upload = async (role, file, cue) => {
     setUploading(true);
@@ -80,7 +87,16 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) 
     if (!mounted.current) return;
     setUploading(false);
     if (result) setLibraryEpoch((epoch) => epoch + 1);
-    if (result) bindRef.current(role, result.filename, file.name, cue);
+    if (!result || bindRef.current.draftId !== draftId) return;
+    if (role !== 'voiceover') {
+      bindRef.current.bind(role, result.filename, file.name, cue);
+      return;
+    }
+    const outcome = await new Promise(resolve => {
+      waitingForTake.current = resolve;
+      bindRef.current.bind(role, result.filename, file.name, cue);
+    });
+    if (outcome === 'saved') return { id: cue.id };
   };
 
   const renderVoices = useSingleFlight(async () => {
@@ -141,6 +157,12 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) 
     inFlight: uploading || rendering || inFlight,
     bind,
     upload,
+    canAddLayer: tracks.length < SOUNDTRACK_MAX_TRACKS,
+    addLayer: async (file, startSec) => {
+      const layer = await upload('voiceover', file, { id: `cue-${Math.random().toString(36).slice(2, 10)}`, offsetSec: startSec });
+      if (!layer) throw new Error('Could not attach audio to this draft. Check the soundtrack and try again.');
+      return layer;
+    },
     setVoice,
     renderVoices,
     clearOverrun,

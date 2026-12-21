@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import useFilmSoundtrack from './useFilmSoundtrack.js';
+import { uploadMusicLibraryFile } from '../../services/apiTracks';
 import { saveWritersRoomSoundtrack } from '../../services/apiFilm';
 
 vi.mock('../../services/apiFilm', () => ({
@@ -68,5 +69,42 @@ describe('useFilmSoundtrack conflicts and library epoch', () => {
     const before = result.current.libraryEpoch;
     await act(async () => { await result.current.upload('score', { name: 'new.wav' }); });
     expect(result.current.libraryEpoch).toBe(before + 1);
+  });
+});
+
+describe('Film timeline recordings', () => {
+  it('adds a cue at the playhead alongside a master, keeping its pending save on failure and retrying without another upload', async () => {
+    const work = workFor('a');
+    const master = { role: 'master', filename: 'mix.wav', offsetSec: 0, gain: 1 };
+    work.drafts[0].soundtrack.tracks = [master];
+    const { result } = renderHook(() => useFilmSoundtrack({ work, onChange: vi.fn() }));
+    uploadMusicLibraryFile.mockResolvedValueOnce({ filename: 'take.wav' });
+    saveWritersRoomSoundtrack.mockRejectedValueOnce(new Error('Save failed')).mockResolvedValueOnce({ revision: 2 });
+    let adding;
+    act(() => { adding = result.current.addLayer(new File(['test'], 'Narration.wav'), 4.125); });
+    await waitFor(() => expect(result.current.error).toBe('Save failed'));
+    const cue = result.current.tracks[1];
+    expect(cue).toMatchObject({ role: 'voiceover', filename: 'take.wav', offsetSec: 4.125, muted: false, gain: 1 });
+    await act(async () => {
+      result.current.retry();
+      await expect(adding).resolves.toEqual({ id: cue.id });
+    });
+    expect(uploadMusicLibraryFile).toHaveBeenCalledTimes(1);
+    expect(saveWritersRoomSoundtrack).toHaveBeenLastCalledWith('example', 'a', { tracks: [master, cue], baseRevision: 1 }, { silent: true });
+  });
+
+  it('never attaches an upload to a different draft', async () => {
+    const upload = Promise.withResolvers();
+    uploadMusicLibraryFile.mockReturnValueOnce(upload.promise);
+    const { result, rerender } = renderHook(({ work }) => useFilmSoundtrack({ work, onChange: vi.fn() }), { initialProps: { work: workFor('a') } });
+    const saves = saveWritersRoomSoundtrack.mock.calls.length;
+    let adding;
+    act(() => { adding = result.current.addLayer(new File(['test'], 'Take.wav'), 1); });
+    rerender({ work: workFor('b') });
+    await act(async () => {
+      upload.resolve({ filename: 'take.wav' });
+      await expect(adding).rejects.toThrow('Could not attach');
+    });
+    expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(saves);
   });
 });
