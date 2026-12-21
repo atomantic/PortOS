@@ -15,7 +15,7 @@ import {
   modeLabel,
 } from '../../lib/imageGenBackends';
 import { clampImageEdge } from '../../lib/imageGenResolutions';
-import { randomSeed } from '../../lib/genUtils';
+import { batchCopySeed, randomSeed } from '../../lib/genUtils';
 import { useImageGenForm } from './useImageGenForm';
 import { useImageGenGallery } from './useImageGenGallery';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -452,8 +452,9 @@ export function useImageGenPageRuntime() {
     return { prompt: fields.prompt, modelName: model.name, seed, variants };
   };
 
-  const submitGenerationPayload = async () => {
+  const submitGenerationPayload = async (seed) => {
     const { payload, initFields, referenceFields, hasInputImages } = buildGenerationPayload();
+    if (seed !== undefined) payload.seed = seed;
     if (hasInputImages) {
       const formData = buildFormData({ ...payload, ...initFields, ...referenceFields });
       const data = await generateImageMultipart(formData, { silent: true });
@@ -516,13 +517,15 @@ export function useImageGenPageRuntime() {
     })).finally(() => setCanCancel(false));
   };
 
-  const queueAdditional = async (count = 1) => {
+  // firstCopy numbers the batch copies so a seeded batch steps seed + copy.
+  const queueAdditional = async (count = 1, firstCopy = 0) => {
     if (count < 1 || queueingRef.current) return;
     queueingRef.current = true;
     setQueueing(true);
     try {
-      const submissions = Array.from({ length: count }, () => (
-        submitGenerationPayload().then(({ data }) => data).catch((generationError) => generationError)
+      const submissions = Array.from({ length: count }, (_, index) => (
+        submitGenerationPayload(batchCopySeed(fields.seed, firstCopy + index))
+          .then(({ data }) => data).catch((generationError) => generationError)
       ));
       const results = await Promise.all(submissions);
       const queued = results.filter((result) => result && !(result instanceof Error)).length;
@@ -562,7 +565,8 @@ export function useImageGenPageRuntime() {
 
     try {
       const primary = startGeneration();
-      const extras = batch > 1 ? queueAdditional(batch - 1) : Promise.resolve();
+      // The primary render is copy 0; the extras continue from copy 1.
+      const extras = batch > 1 ? queueAdditional(batch - 1, 1) : Promise.resolve();
       await Promise.all([primary, extras]);
       toast.success('Image generated');
       gallery.refreshRecent();
