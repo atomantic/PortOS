@@ -1,4 +1,4 @@
-// A render's terminal socket event can reach the page before the kickoff HTTP response that tells the card its job id (separate channels), so a job that fails at once would leave the card on "Rendering…".
+// A render's terminal socket event can reach the page before the kickoff HTTP response that tells the card its job id, so a job that fails at once would leave the card on "Rendering…".
 //
 // Listeners `note` an event whose job they do not know yet and `take` it when the kickoff supplies the id. Global `image-gen:*` / `video-gen:*` events fire for every render in the app, so the buffer is bounded: entries expire after `ttlMs` (checked lazily on read and write, no timers to tear down) and the oldest is dropped past `max`. An event for a job nobody registers just ages out and is never applied to another job.
 
