@@ -54,6 +54,7 @@ const SHIPPED_REFRESHABLE = [
   // listing — the `sglangBacked` marker selects that fetcher, not the command.
   'claude-sglang', 'claude-sglang-tui',
   'splash', 'opencode-splash', 'opencode-splash-tui', 'claude-splash',
+  'opencode-inkling-splash-tui', 'opencode-qwen4-splash-tui', 'opencode-glimmer-ollama-tui',
   'mkserve', 'opencode-mkserve', 'opencode-mkserve-tui',
   'llama-server',
 ];

@@ -64,6 +64,7 @@ import { DEFAULT_MANAGED_OLLAMA_BASE_URL, DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL
 import { CODEX_SHIPPED_MODELS } from '../server/lib/aiToolkit/internal/codexShippedModels.js';
 import { LOCAL_RUNTIME_MARKER_KEYS } from '../server/lib/aiToolkit/internal/localRuntimeMarkers.js';
 import { MKSERVE_MODEL, MKSERVE_ORIGIN } from '../server/lib/mkserveRuntime.js';
+import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from '../server/lib/localAgentBenchmarkTargets.js';
 import { SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN } from '../server/lib/splashRuntime.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -79,6 +80,14 @@ const SPLASH_SEED = {
   },
   overrides: { enabled: false, models: SPLASH_MODELS.map(({ id }) => id), defaultModel: SPLASH_MODEL, timeout: 600000 },
 };
+
+// These recipes are opt-in and do not start a runtime or change the active
+// provider. Keep the model pin on the preset, not the shared service catalog.
+const RECOMMENDED_CODING_PRESETS = [
+  { id: 'opencode-inkling-splash-tui', name: 'Coding · Inkling 2 Mini · OpenCode / Splash', target: 'splash', runtime: 'splash' },
+  { id: 'opencode-qwen4-splash-tui', name: 'Coding · Qwen4 35B · OpenCode / Splash', target: 'splash-qwen4', runtime: 'splash' },
+  { id: 'opencode-glimmer-ollama-tui', name: 'Coding · Muse Glimmer 1.5 · OpenCode / Ollama', target: 'ollama-muse-glimmer-1.5', runtime: 'ollama' },
+];
 
 const MKSERVE_SEED = {
   service: {
@@ -433,6 +442,21 @@ const TUPLES = [
       envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('splash', 'Splash (local)', `${SPLASH_ORIGIN}/v1`) },
     },
   },
+  ...RECOMMENDED_CODING_PRESETS.map(({ id, name, target, runtime }) => {
+    const model = LOCAL_TUI_AGENT_BENCHMARK_TARGETS[target].modelId;
+    const splash = runtime === 'splash';
+    const baseUrl = splash ? `${SPLASH_ORIGIN}/v1` : DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL;
+    return {
+      id, harnessId: 'opencode', method: 'tui',
+      service: splash ? SPLASH_SEED.service : { definitionId: 'ollama', transports: { openai: { baseUrl } } },
+      overrides: {
+        name, enabled: false, models: [model], defaultModel: model, catalogNarrowing: [model],
+        fallbackProvider: null,
+        ...(splash ? {} : { apiKey: OMIT, thinking: true }),
+        envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent(runtime, splash ? 'Splash (local)' : 'Ollama (local)', baseUrl) },
+      },
+    };
+  }),
   {
     id: 'opencode-mkserve', harnessId: 'opencode', method: 'cli', service: MKSERVE_SEED.service,
     overrides: {
@@ -846,7 +870,8 @@ export const PROVIDER_ORDER = [
   'opencode-mtplx', 'opencode-mtplx-tui', 'opencode-llama-tui',
   'opencode-vllm', 'opencode-vllm-tui', 'opencode-sglang', 'opencode-sglang-tui',
   'claude-sglang', 'claude-sglang-tui',
-  'opencode-splash', 'opencode-splash-tui', 'opencode-mkserve', 'opencode-mkserve-tui', 'claude-splash',
+  'opencode-splash', 'opencode-splash-tui', 'opencode-inkling-splash-tui', 'opencode-qwen4-splash-tui', 'opencode-glimmer-ollama-tui',
+  'opencode-mkserve', 'opencode-mkserve-tui', 'claude-splash',
   'orcarouter', 'opencode-orcarouter', 'openrouter', 'opencode-openrouter', 'opencode-openrouter-tui',
   'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'nodecode', 'opencode-nodecode', 'opencode-nodecode-tui', 'atlara', 'opencode-atlara', 'opencode-atlara-tui', 'opencode-orcarouter-tui',
   'opencode-zen', 'opencode-zen-cli', 'opencode-zen-tui',
