@@ -153,7 +153,14 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions } = {}
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
   const { markers, audioNames, generatedAudio, shotIds, held, ...lanes } = filmChapterCutPlan(manifest, body, input, await loadHistory());
-  const resolved = input.range ? await resolveTimeline(lanes, { pictureOnly: true }) : await resolveTimeline(lanes);
+  const resolved = input.range ? await resolveTimeline(lanes, { pictureOnly: true }).catch(error => {
+    if (error.code !== 'MISSING_CLIPS') throw error;
+    const missing = lanes.segments.flatMap((segment, index) => (
+      error.context?.missingClipIds?.includes(segment.clipId)
+      || error.context?.missingAssets?.includes(`${segment.assetKind}/${segment.assetFile}`) ? [shotIds[index]] : []
+    ));
+    throw invalid(`Missing picture media for shot${missing.length === 1 ? '' : 's'} ${missing.join(', ')}. Restore the take or choose another one.`, 404, error.context);
+  }) : await resolveTimeline(lanes);
   const sources = [...new Set(resolved.segments.filter(segment => segment.type === 'clip').map(segment => segment.videoPath))];
   const durations = new Map(await mapWithConcurrency(sources, 4, async path => [path, await (pictureInputOptions ? probeVideoDuration(path, { inputOptions: pictureInputOptions(path) }) : probeVideoDuration(path))]));
   const shorts = [];

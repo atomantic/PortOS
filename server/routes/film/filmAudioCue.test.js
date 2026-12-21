@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
@@ -75,6 +75,13 @@ it.skipIf(!ffmpeg || !ffprobe)('prepares only the trimmed silent range, submits 
   const tooShort = await film.preview({ endShotId: 'a' });
   expect(tooShort.status).toBe(422);
   expect(JSON.stringify(tooShort.body)).toContain('Extend');
+  const missingPath = join(ROOT(), 'videos', 'b.mp4');
+  await rename(missingPath, `${missingPath}.held`);
+  try {
+    const missing = await film.preview();
+    expect(missing.status).toBe(404);
+    expect(missing.body.error).toContain('Missing picture media for shot b');
+  } finally { await rename(`${missingPath}.held`, missingPath); }
   const preview = await film.preview();
   expect(preview.status, JSON.stringify(preview.body)).toBe(200);
   const { id, prompt, picture } = preview.body.candidate;
