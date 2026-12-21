@@ -16,7 +16,7 @@ export default function AnimaticTransportBar({ project, audioUrl, playback, capt
     lyricsOn, setLyricsOn, lookOn, toggleLook, lookAvailable,
     documentVariant, composite, film, fps,
     lyricsAvailable, cardOnly, cardOverWords, lyricLayer, cardLayer,
-    outro, cold, seekTo, stepFrame, editShot,
+    outro, cold, stepped, seekTo, stepFrame, editShot,
     shot, picture, timed, index, filmGap, filmClip, filmCutEffect, label,
   } = playback;
 
@@ -43,6 +43,9 @@ export default function AnimaticTransportBar({ project, audioUrl, playback, capt
                   <span>{`${MUSIC_VIDEO_CUT_EFFECT_LABELS[filmCutEffect.style]} (drawn in cuts)`}</span>
                 )}
               </div>
+            )}
+            {stepped && (
+              <p data-testid="animatic-stepped-note">Stepped: the final holds frames</p>
             )}
             {showFallbackLabel && (
               <p className="line-clamp-2 break-words">

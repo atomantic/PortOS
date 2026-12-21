@@ -8,9 +8,9 @@ vi.mock('./PlateReviewerSetting.jsx', () => ({ default: () => null }));
 vi.mock('../../services/apiMusicVideo.js', () => ({ setMusicVideoFinishedOutside: vi.fn(), setMusicVideoCompletion: vi.fn(), setMusicVideoLibraryArchive: vi.fn() }));
 import { setMusicVideoCompletion, setMusicVideoFinishedOutside, setMusicVideoLibraryArchive } from '../../services/apiMusicVideo.js';
 
-const open = (project = {}, onSavePolicy = vi.fn(async () => {}), onProjectUpdated = vi.fn()) => {
+const open = (project = {}, onSavePolicy = vi.fn(async () => {}), onProjectUpdated = vi.fn(), onProductionMedium = vi.fn()) => {
   render(<ProjectOptionsPanel project={{ id: 'mv1', ...project }} videoSettings={{ changeFramePin: vi.fn() }}
-    onMediaMode={vi.fn()} onRenderStyle={vi.fn()} onSaveAutomation={vi.fn()} onSavePolicy={onSavePolicy} onProjectUpdated={onProjectUpdated} />);
+    onMediaMode={vi.fn()} onRenderStyle={vi.fn()} onProductionMedium={onProductionMedium} onSaveAutomation={vi.fn()} onSavePolicy={onSavePolicy} onProjectUpdated={onProjectUpdated} />);
   return onSavePolicy;
 };
 
@@ -128,5 +128,17 @@ describe('ProjectOptionsPanel', () => {
     expect(screen.queryByLabelText('Where it was made (optional)')).toBeNull();
     fireEvent.click(screen.getByLabelText('Marked finished'));
     await waitFor(() => expect(setMusicVideoFinishedOutside).toHaveBeenLastCalledWith('mv1', { finished: false, note: undefined }));
+  });
+
+  it('sets, changes and clears the production medium', () => {
+    const onProductionMedium = vi.fn();
+    open({ productionMedium: 'stepped' }, undefined, undefined, onProductionMedium);
+    const select = screen.getByLabelText('Production medium');
+    expect(select).toHaveValue('stepped');
+    expect(screen.getByText(/Holds frames for a hand-animated/)).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: 'beat-graphic' } });
+    expect(onProductionMedium).toHaveBeenLastCalledWith('beat-graphic');
+    fireEvent.change(select, { target: { value: '' } });
+    expect(onProductionMedium).toHaveBeenLastCalledWith(null);
   });
 });
