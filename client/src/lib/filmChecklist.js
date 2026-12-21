@@ -1,4 +1,5 @@
 // One checklist of what a film still needs before a full cut, built from facts the board computes (#25001).
+//
 // Items feed the shared StageChecklist: `{ id, label, done, detail?, shots?: [{ sceneId, label, text }], action? }`.
 
 import { filmShotStatus, hasUsableFilmClip } from './filmScript.js';
