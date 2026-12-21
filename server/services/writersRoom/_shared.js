@@ -70,7 +70,7 @@ export const wrDraftPath = (workId, draftId) => {
 
 export const WORK_SUMMARY_FIELDS = [
   'id', 'folderId', 'title', 'kind', 'status', 'activeDraftVersionId',
-  'pipelineSeriesId', 'pipelineIssueId', 'createdAt', 'updatedAt',
+  'pipelineSeriesId', 'pipelineIssueId', 'moodBoardId', 'universeId', 'createdAt', 'updatedAt',
 ];
 
 // Manifest keys a summary row carries beyond WORK_SUMMARY_FIELDS, copied only when set.
@@ -88,6 +88,8 @@ export function summarizeWork(work, draftCount, wordCount, film) {
     wordCount: wordCount ?? drafts.find(draft => draft.id === work.activeDraftVersionId)?.wordCount ?? 0,
     ...(activeFilm ? { film: activeFilm } : {}),
     ...Object.fromEntries(WORK_SUMMARY_OPTIONAL_FIELDS.filter(key => work[key]).map(key => [key, work[key]])),
+    moodBoardId: work.moodBoardId || null,
+    universeId: work.universeId || null,
   };
 }
 

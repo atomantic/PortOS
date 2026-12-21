@@ -33,9 +33,9 @@ function BoardImages({ boardId, excluded, onPick }) {
   return <PickerImageGrid images={images} excluded={excluded} onPick={onPick} />;
 }
 
-export default function MoodBoardPickerPane({ excluded, onPick }) {
+export default function MoodBoardPickerPane({ excluded, onPick, initialBoardId = null }) {
   const { items: boards, state, error, retry } = useListResource(fetchBoardNames);
-  const [chosenId, setChosenId] = useState('');
+  const [chosenId, setChosenId] = useState(initialBoardId || '');
   if (state === 'loading') return <p className="text-sm text-gray-400">Loading mood boards…</p>;
   if (state === 'error') return <ListLoadError what="mood boards" error={error} onRetry={retry} />;
   if (boards.length === 0) return <p className="text-sm text-gray-400">No mood boards yet.</p>;

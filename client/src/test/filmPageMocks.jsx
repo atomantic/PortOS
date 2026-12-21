@@ -102,6 +102,10 @@ vi.mock('../services/apiTracks.js', () => ({
   trackAudioUrl: (filename) => `/data/music/${filename}`,
 }));
 
+// The Project popover's link selects read these name lists once the page opens.
+vi.mock('../services/apiMoodBoard.js', async importOriginal => ({ ...await importOriginal(), listMoodBoardNames: vi.fn(async () => [{ id: 'mb-1', name: 'Neon alley' }]) }));
+vi.mock('../services/apiNavNames.js', async importOriginal => ({ ...await importOriginal(), listUniverseNames: vi.fn(async () => [{ id: 'uni-1', name: 'Glass City' }]) }));
+
 vi.mock('../services/apiCatalog.js', async importOriginal => ({
   ...await importOriginal(),
   listCatalogIngredientsForRef: vi.fn(async () => [{

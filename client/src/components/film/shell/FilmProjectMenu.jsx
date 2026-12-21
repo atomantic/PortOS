@@ -1,9 +1,10 @@
-// The Film header's Project popover: rename, status, release link, the version switcher, and deleting an archived film.
+// The Film header's Project popover: rename, status, release link, Mood Board and universe links, the version switcher, and deleting an archived film.
 import { useState } from 'react';
 import RecordThreadsStrip from '../../threads/RecordThreadsStrip.jsx';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import toast from '../../ui/Toast';
 import FilmReleaseLink from '../FilmReleaseLink.jsx';
+import FilmLinks from '../links/FilmLinks.jsx';
 import FilmSpend from '../spend/FilmSpend.jsx';
 import useMounted from '../../../hooks/useMounted';
 import { useNavigate } from '../../../lib/router/index.js';
@@ -45,6 +46,7 @@ export default function FilmProjectMenu({ work, draft, renaming, setRenaming, bu
           </select>
         </label>
         <FilmReleaseLink work={work} busy={busy} draft={draft} />
+        <FilmLinks work={work} busy={busy} draft={draft} />
         <FilmSpend workId={work.id} />
         {revision && <label className="flex flex-col gap-1 text-xs">Active version
           <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={slotsBusy} onChange={event => {

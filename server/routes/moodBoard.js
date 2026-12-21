@@ -29,6 +29,7 @@ import {
   refineTasteSchema,
 } from '../lib/moodBoardValidation.js';
 import { moodBoardCombineSchema, moodBoardListQuerySchema, moodBoardPinsQuerySchema } from '../lib/moodBoardValidation.js';
+import { listMoodBoardUsages } from '../services/moodBoard/usages.js';
 import { synthesizeBoardStyle } from '../services/moodBoardStyleSynthesis.js';
 import { composeBoardPrompt } from '../services/moodBoardCompositeStyle.js';
 import { extractBoardTaste } from '../services/moodBoard/extractTaste.js';
@@ -91,6 +92,13 @@ router.get('/names', asyncHandler(async (_req, res) => {
 // Pin menu rows: `{ id, name, pinnedItemId }` per board for one asset (?mediaKey= or ?imageUrl=).
 router.get('/pins', asyncHandler(async (req, res) => {
   res.json(await listBoardPins(validateRequest(moodBoardPinsQuerySchema, req.query)));
+}));
+
+// One read of each suite's summaries, filtered to this board: Film, Music Video, Storyboard and Code Animation.
+router.get('/:id/usages', asyncHandler(async (req, res) => {
+  const board = await getBoard(req.params.id);
+  if (!board) throw new ServerError('Mood board not found', { status: 404, code: 'NOT_FOUND' });
+  res.json(await listMoodBoardUsages(board.id));
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {

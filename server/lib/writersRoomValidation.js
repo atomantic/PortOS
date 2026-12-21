@@ -108,6 +108,9 @@ export const writersRoomWorkUpdateSchema = z.object({
   // The gallery still Film shows as its cover instead of the first shot's. '' clears it.
   posterFile: z.union([z.string().refine(isFilmPosterFile, 'posterFile must be a gallery image filename'), z.literal('')]).optional(),
   folderId: wrIdNullable.optional(),
+  // Links to a Mood Board and a universe (#25023); null unlinks. Existence is not checked: a synced or imported id may name a record this install lacks.
+  moodBoardId: wrIdNullable.optional(),
+  universeId: wrIdNullable.optional(),
   imageStyle: writersRoomImageStyleSchema.optional(),
   // partialWithoutDefaults (not .partial()) so a single-knob PATCH doesn't inject
   // the other knobs' defaults and clobber their stored values (Zod 4 .partial()
@@ -571,6 +574,7 @@ export const writersRoomWorkSummarySchema = z.object({
     byStatus: z.record(z.string(), z.number()),
   }).optional(),
   pipelineSeriesId: z.string().nullable(), pipelineIssueId: z.string().nullable(),
+  moodBoardId: z.string().nullable().optional(), universeId: z.string().nullable().optional(),
   // Present on a library search row matched by its script rather than its title.
   scriptMatch: z.string().optional(),
   createdAt: z.string(), updatedAt: z.string(),

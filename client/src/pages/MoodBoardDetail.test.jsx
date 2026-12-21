@@ -33,6 +33,7 @@ vi.mock('../services/apiMoodBoard.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getMoodBoard: (...args) => mockGetMoodBoard(...args),
   getMoodBoardAnalyze: vi.fn(async () => null),
+  getMoodBoardUsages: vi.fn(async () => ({ films: [], musicVideos: [], storyboards: [], codeAnimations: [] })),
   updateMoodBoard: (...args) => mockUpdateMoodBoard(...args),
   addMoodBoardItem: (...args) => mockAddMoodBoardItem(...args),
   updateMoodBoardItem: (...args) => mockUpdateMoodBoardItem(...args),
