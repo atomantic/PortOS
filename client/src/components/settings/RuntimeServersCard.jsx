@@ -553,8 +553,8 @@ function SplashModelPicker({ status, busy, onSave }) {
         {selected.label}: about {Math.round(selected.downloadBytes / 1e9)} GB download with its DFlash drafter · {selected.license}.
         {selected.licenseNote ? ` ${selected.licenseNote}` : ''}
         {' '}{editable
-          ? 'Preparing another model keeps the others cached, so you can benchmark them side by side.'
-          : 'Stop Splash before choosing another model.'}
+          ? 'Choose a model, prepare it if needed, then start Splash. Previously prepared models stay cached.'
+          : 'Splash serves one model here at a time. Wait for running jobs, then stop Splash to switch.'}
       </p>
     </div>
   );

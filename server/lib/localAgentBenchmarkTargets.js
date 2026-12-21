@@ -39,6 +39,15 @@ export const LOCAL_TUI_AGENT_BENCHMARK_TARGETS = Object.freeze({
     runtime: 'splash',
     pinModel: true,
   }),
+  'splash-muse-glimmer-1.5': Object.freeze({
+    providerId: 'opencode-splash-tui',
+    label: 'OpenCode Splash TUI (Muse Glimmer 1.5 30B)',
+    command: 'opencode',
+    modelId: splashModelById('muse-glimmer-1.5-30b').id,
+    aliases: Object.freeze([]),
+    runtime: 'splash',
+    pinModel: true,
+  }),
   mkserve: Object.freeze({
     providerId: 'opencode-mkserve-tui',
     label: 'OpenCode mkserve TUI',
