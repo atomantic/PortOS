@@ -150,3 +150,23 @@ it('prepares a shot with no effects as a segment with none', () => {
   const cut = filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, history);
   for (const segment of cut.segments) for (const key of ['cutEffect', 'transitionIn', 'transitionOut', 'glitches']) expect(segment).not.toHaveProperty(key);
 });
+
+it('places anchored cues at their shots, stops a cue early with a fade, and keeps only the cues inside a chapter', () => {
+  const cueDraft = { ...draft, soundtrack: { revision: 'a', tracks: [
+    { role: 'score', id: 'c1', filename: 'one.wav', offsetSec: 0, gain: 1, anchorShotId: 'room' },
+    { role: 'score', id: 'c2', filename: 'two.wav', offsetSec: 0.5, gain: 0.5, anchorShotId: 'street', endSec: 1 },
+    { role: 'effects', id: 'c3', filename: 'boom.wav', offsetSec: 0, gain: 1, anchorShotId: 'street', muted: true },
+  ] } };
+  const cueWork = { ...work, drafts: [cueDraft] };
+  const film = filmChapterCutPlan(cueWork, body, { ...snapshot, target: 'film' }, history);
+  expect(film.audio.tracks).toMatchObject([
+    { assetFile: 'one.wav', offsetSec: 0, startSec: 0, durationSec: 5 },
+    { assetFile: 'two.wav', offsetSec: 0, startSec: 3.5, durationSec: 1, volume: 0.5, fadeOutSec: 0.5 },
+  ]);
+  expect(film.audioNames).toEqual(['Score', 'Score']);
+  const chapter = filmChapterCutPlan(cueWork, body, { ...snapshot, target: 'chapter', chapterId: 'travel' }, history);
+  expect(chapter.audio.tracks).toMatchObject([
+    { assetFile: 'one.wav', offsetSec: 3, startSec: 0, durationSec: 2 },
+    { assetFile: 'two.wav', offsetSec: 0, startSec: 0.5, durationSec: 1, fadeOutSec: 0.5 },
+  ]);
+});

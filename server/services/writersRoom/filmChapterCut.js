@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
+import { resolveSoundtrackCues, cueWindow } from '../../lib/film/soundtrack/cues.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
@@ -69,13 +70,16 @@ export function filmChapterCutPlan(work, body, input, history) {
   });
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
-  const tracks = (active.soundtrack?.tracks ?? []).flatMap(track => {
-    const from = Math.max(start, track.offsetSec);
-    return track.muted || track.gain === 0 || from >= end ? [] : [{
-      assetKind: 'music', assetFile: track.filename, offsetSec: rounded(from - track.offsetSec),
-      startSec: rounded(from - start), durationSec: rounded(end - from), volume: track.gain,
-    }];
+  // One audio track per soundtrack track or cue that sounds inside the cut, in lane order; `audioNames` names each the same way.
+  const placed = resolveSoundtrackCues(plan, active.soundtrack?.tracks).flatMap(track => {
+    const window = cueWindow(track, start, end);
+    return window ? [{ track, window }] : [];
   });
+  const tracks = placed.map(({ track, window }) => ({
+    assetKind: 'music', assetFile: track.filename, offsetSec: rounded(window.mediaOffsetSec),
+    startSec: rounded(window.startSec - start), durationSec: rounded(window.durationSec), volume: track.gain,
+    ...(window.fadeOutSec ? { fadeOutSec: rounded(window.fadeOutSec) } : {}),
+  }));
   // Timeline markers for the editable export: each chapter with shots, then each shot, by shot index.
   const markers = shots.flatMap((shot, shotIndex) => [
     ...(shotIndex === 0 || shot.chapterId !== shots[shotIndex - 1].chapterId
@@ -87,8 +91,7 @@ export function filmChapterCutPlan(work, body, input, history) {
   return {
     markers,
     // One name per soundtrack track that made the cut, in lane order.
-    audioNames: (active.soundtrack?.tracks ?? []).filter(track => !(track.muted || track.gain === 0 || Math.max(start, track.offsetSec) >= end))
-      .map(track => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music')),
+    audioNames: placed.map(({ track }) => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music')),
     name: `${work.title.slice(0, 200 - suffix.length)}${suffix}`, segments: validateSegments(segments), audio: validateAudio({ tracks }),
     ...(finishing ? { finishing } : {}),
     // The film's frame is the cut's canvas, so it never depends on which clip comes first.
