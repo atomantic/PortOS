@@ -24,7 +24,7 @@ export function useVideoGenSubmitGates({
 }) {
   const { lane, prompt: promptFields, model, sampler, frames, keyframes, extend, audio, ic, runway, higgsfield } = form;
   const { mode, hostedLane, isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle } = lane;
-  const { prompt, negativePrompt, stylePreset, selectedUniverse } = promptFields;
+  const { prompt, negativePrompt, stylePreset, selectedUniverse, videoCues } = promptFields;
   const { currentModel, selectedLoras } = model;
   const { sourceImageFile, sourceImageUpload, lastImageFile, lastImageUpload } = frames;
   const { runwayModel, runwaySpecial, runwayPerformance, runwayInputs } = runway;
@@ -113,10 +113,10 @@ export function useVideoGenSubmitGates({
   const promptCapLabel = isReactor ? 'Reactor' : hostedModel?.label ?? 'Runway';
   const submittedPromptLength = useMemo(() => {
     if (promptCap == null) return prompt.length;
-    const styled = styledVideoPrompt(prompt, { negativePrompt, stylePreset, selectedUniverse });
+    const styled = styledVideoPrompt(prompt, { negativePrompt, stylePreset, selectedUniverse, videoCues, mode });
     // Match the catalog's folded request text so the counter and server refusal agree.
     return (isFal ? falFoldedPrompt(falModel, styled.trim(), negativePrompt.trim()) : styled).length;
-  }, [promptCap, prompt, negativePrompt, stylePreset, selectedUniverse, isFal, falModel]);
+  }, [promptCap, prompt, negativePrompt, stylePreset, selectedUniverse, videoCues, mode, isFal, falModel]);
   const promptOverLimit = !runwayPerformance && promptCap != null && submittedPromptLength > promptCap;
 
   // Budget the AI enhancer writes inside. It's the backend cap MINUS the style

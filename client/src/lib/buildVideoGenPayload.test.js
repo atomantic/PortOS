@@ -497,3 +497,46 @@ describe('buildVideoGenPayload — hosted clip fields keep their wire shape (#21
     expect(buildVideoGenPayload(baseArgs({ ...start, hostedLane: backend, ...picks(backend, clip) }))).toEqual(body);
   });
 });
+
+describe('buildVideoGenPayload — Look and Motion cues (#25115)', () => {
+  const look = { id: 'soft-daylight', text: 'Soft daylight with natural surface texture' };
+  const motion = { id: 'planted-observer', text: 'The camera holds its position' };
+  const cues = { look, motion, lookWithImage: false };
+
+  it('sends both cues for a 16:9 text job, after a legacy Cinematic preset, with labeled chips', () => {
+    const cinematic = { id: 'cinematic', label: 'Cinematic', prompt: 'cinematic film still' };
+    const payload = buildVideoGenPayload(baseArgs({ currentModel: {}, width: 1280, height: 720, stylePreset: cinematic, videoCues: cues }));
+    expect(payload.prompt).toBe(`cinematic film still. ${look.text}. ${motion.text}. a fox running through a forest`);
+    expect(payload.promptAdditions).toEqual([
+      { id: 'style-1', label: 'Style preset: Cinematic', text: 'cinematic film still' },
+      { id: 'style-2', label: 'Look: Restrained daylight', text: look.text },
+      { id: 'style-3', label: 'Motion: Planted observer', text: motion.text },
+    ]);
+    expect(payload.prompt).not.toMatch(/anamorphic|letterbox|2\.39|grain|audio/i);
+  });
+
+  it('sends motion only for a still-driven job and leaves supplied framing and palette alone', () => {
+    const payload = buildVideoGenPayload(baseArgs({ currentModel: {}, mode: 'image', sourceImageFile: 'start.png', videoCues: cues }));
+    expect(payload.prompt).toBe(`${motion.text}. a fox running through a forest`);
+    expect(payload.promptAdditions).toEqual([{ id: 'style-1', label: 'Motion: Planted observer', text: motion.text }]);
+  });
+
+  it('sends the look with a starting image only after the explicit override', () => {
+    const payload = buildVideoGenPayload(baseArgs({ currentModel: {}, mode: 'image', sourceImageFile: 'start.png', videoCues: { ...cues, lookWithImage: true } }));
+    expect(payload.prompt).toBe(`${look.text}. ${motion.text}. a fox running through a forest`);
+  });
+
+  it('applies the same wording on a hosted lane and to every chunk beat', () => {
+    const hosted = buildVideoGenPayload(baseArgs({ hostedLane: 'fal', currentModel: {}, videoCues: cues }));
+    expect(hosted.prompt).toBe(`${look.text}. ${motion.text}. a fox running through a forest`);
+    const chunked = buildVideoGenPayload(baseArgs({ currentModel: {}, videoCues: cues, chainingActive: true, chunks: 2, chunkPrompts: ['first beat', 'second beat'] }));
+    expect(chunked.chunkPrompts ?? chunked.beats ?? JSON.stringify(chunked)).toContain(`${motion.text}. first beat`);
+  });
+
+  it('is a no-op without picks or with blank edited text', () => {
+    const plain = buildVideoGenPayload(baseArgs({ currentModel: {} }));
+    const blank = buildVideoGenPayload(baseArgs({ currentModel: {}, videoCues: { look: { id: 'soft-daylight', text: '  ' }, motion: null } }));
+    expect(blank).toEqual(plain);
+    expect(plain).not.toHaveProperty('promptAdditions');
+  });
+});

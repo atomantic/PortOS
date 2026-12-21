@@ -8,6 +8,7 @@
 
 import { useRef, useState } from 'react';
 import { DEFAULT_I2V_REFERENCE_MODE } from '../../lib/videoReferenceModes.js';
+import { NO_VIDEO_CUES } from '../../../../server/lib/video/videoPromptCues.js';
 import {
   DEFAULT_CONTEXT_FRAMES,
   DEFAULT_SPEED_PROFILE_ID,
@@ -31,6 +32,7 @@ export function useVideoGenFieldState({
   const [negativePrompt, setNegativePrompt] = useState(incomingNegativePrompt || '');
   const [stylePreset, setStylePreset] = useState(null);
   const [selectedUniverse, setSelectedUniverse] = useState(null);
+  const [videoCues, setVideoCues] = useState(NO_VIDEO_CUES);
   const [modelId, setModelId] = useState('');
   const [remixSourceModel, setRemixSourceModel] = useState(null);
   const [remixModelFallback, setRemixModelFallback] = useState(null);
@@ -92,6 +94,7 @@ export function useVideoGenFieldState({
       negativePrompt, setNegativePrompt,
       stylePreset, setStylePreset,
       selectedUniverse, setSelectedUniverse,
+      videoCues, setVideoCues,
     },
     model: {
       modelId, setModelId,
