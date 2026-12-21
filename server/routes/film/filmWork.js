@@ -15,6 +15,7 @@ import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema } from '../../l
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { filmChapterCutSchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
+import { filmClipRefinementQuerySchema, filmClipRefinementSchema, filmShotIdParamSchema } from '../../lib/video/clipRefinementValidation.js';
 import { saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz } from '../../services/writersRoom/local.js';
 
 const router = Router();
@@ -167,6 +168,30 @@ router.post('/works/:id/film/shots/:shotId/handoff-frame', asyncHandler(async (r
   validateRequest(emptyQuerySchema, req.query);
   const { createFilmHandoffFrame } = await import('../../services/writersRoom/film/handoff.js');
   res.json(await createFilmHandoffFrame(req.params.id, req.params.shotId));
+}));
+
+// Refine one saved clip take (#25120): options, a dry-run preview and the explicit submit share one body.
+router.get('/works/:id/film/shots/:shotId/refine', asyncHandler(async (req, res) => {
+  const query = validateRequest(filmClipRefinementQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const { getFilmClipRefinementOptions } = await import('../../services/writersRoom/film/clipRefinement.js');
+  res.json(await getFilmClipRefinementOptions(req.params.id, shotId, query));
+}));
+
+router.post('/works/:id/film/shots/:shotId/refine/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const input = validateRequest(filmClipRefinementSchema, req.body ?? {});
+  const { previewFilmClipRefinement } = await import('../../services/writersRoom/film/clipRefinement.js');
+  res.json(await previewFilmClipRefinement(req.params.id, shotId, input));
+}));
+
+router.post('/works/:id/film/shots/:shotId/refine', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const input = validateRequest(filmClipRefinementSchema, req.body ?? {});
+  const { queueFilmClipRefinement } = await import('../../services/writersRoom/film/clipRefinement.js');
+  res.status(202).json(await queueFilmClipRefinement(req.params.id, shotId, input));
 }));
 
 router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, res) => {

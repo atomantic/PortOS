@@ -28,7 +28,7 @@ import {
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { framesCoveringShot, fpsOptionsForModel, nearestOption } from '../../lib/video/videoFrameOptions.js';
 import { generateBodySchema } from '../../lib/video/videoGenValidation.js';
-import { checkedFilmScript, composeFilmShot } from './filmStills.js';
+import { checkedFilmScript, composeFilmShot, shotPromptHash } from './filmStills.js';
 import { cancelQueuedFilmShotJobs, inFlightFilmShots, listFilmShotJobs, retryFailedFilmShotJobs } from './filmShotJobs.js';
 
 const fail = (message, status = 422, code = 'FILM_CLIPS') => new ServerError(message, { status, code });
@@ -93,7 +93,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
     frame: frameSize(active.finishing?.frame),
     skipped,
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
-      ...omitReferences(composeFilmShot(work, active, shot, { characters, places })),
+      ...omitReferences(composeFilmShot(work, active, shot, { characters, places, clip: true })),
       seconds: span(shot),
       still: filmDefaultTake(shot, { kind: 'still' }).filename,
     })),
@@ -200,7 +200,7 @@ function clipRequest(plan, shot, target, workId) {
     prompt: shot.prompt, ...(shot.promptAdditions.length ? { promptAdditions: shot.promptAdditions } : {}),
     ...clipSize(plan.frame),
     ...take.fields,
-    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { seconds: shot.seconds, still: shot.still } },
+    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { seconds: shot.seconds, still: shot.still, promptHash: shotPromptHash(shot) } },
   };
   const parsed = generateBodySchema.safeParse(body);
   if (!parsed.success) failValidation(parsed);
@@ -273,7 +273,13 @@ export const listFilmClipJobs = workId => listFilmShotJobs(workId, 'video');
 
 export const cancelQueuedFilmClips = workId => cancelQueuedFilmShotJobs(workId, 'video');
 
-/** Re-queue each shot's newest failed clip; a shot that has a usable (not rejected) clip take now is skipped (see `retryFailedFilmShotJobs`). */
+/**
+ * Re-queue each shot's newest failed clip; a shot that has a usable (not rejected) clip take now is skipped (see `retryFailedFilmShotJobs`),
+ * as is one whose clip prompt changed since (an edited motion text or visual prompt, or Motion from still switched).
+ */
 export const retryFailedFilmClips = (workId, options) => retryFailedFilmShotJobs(
-  workId, 'video', hasUsableFilmClip, shot => ({ seconds: span(shot), still: filmDefaultTake(shot, { kind: 'still' })?.filename }), options,
+  workId, 'video', hasUsableFilmClip, (shot, { work, active, characters, places }) => ({
+    seconds: span(shot), still: filmDefaultTake(shot, { kind: 'still' })?.filename,
+    promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, clip: true })),
+  }), options,
 );
