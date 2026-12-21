@@ -160,3 +160,5 @@ Writers Room owns the text, versions and story links. Film derives a seconds-bas
 This view is a script rehearsal and take comparison workspace. The separate [Video Timeline](./video-generation.md) handles persistent clip assembly, overlays and audio beds. A production cut should reference the work, draft version, content hash and shot ID so editing a draft cannot silently replace the basis for an accepted take. Keep review decisions tied to the chosen assets. Public posting remains a separate action.
 
 Maintainers: the [Film implementation map](../internal/film-implementation.md) lists where a film's state, saves and cut handoff live.
+
+Agents driving Film through the API (create, save the script, queue stills and clips, prepare a cut) follow the [portos-film skill](../../.agents/skills/portos-film/SKILL.md).
