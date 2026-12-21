@@ -20,7 +20,7 @@ import { hasUnsavedDefaultTake } from '../components/film/filmTakes.js';
 import FilmWorkspace from '../components/film/FilmWorkspace';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
 import { STATUS_LABELS } from '../components/writers-room/labels.js';
-import FilmSpend from '../components/film/FilmSpend.jsx';
+import FilmSpend from '../components/film/spend/FilmSpend.jsx';
 import FilmReleaseLink from '../components/film/FilmReleaseLink.jsx';
 import FilmProjectLibrary from '../components/film/FilmLibrary.jsx';
 import '../components/film/film.css';

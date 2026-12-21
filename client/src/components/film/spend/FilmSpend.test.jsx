@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import FilmSpend from './FilmSpend.jsx';
 
 const socketListeners = vi.hoisted(() => new Map());
-vi.mock('../../services/socket', () => ({
+vi.mock('../../../services/socket', () => ({
   default: {
     on: (event, handler) => socketListeners.set(event, [...(socketListeners.get(event) || []), handler]),
     off: (event, handler) => socketListeners.set(event, (socketListeners.get(event) || []).filter((item) => item !== handler)),
@@ -11,7 +11,7 @@ vi.mock('../../services/socket', () => ({
   },
 }));
 const getFilmSpend = vi.hoisted(() => vi.fn());
-vi.mock('../../services/apiWritersRoom', () => ({ getFilmSpend }));
+vi.mock('../../../services/apiWritersRoom', () => ({ getFilmSpend }));
 
 const summary = (usd, unpriced = 0) => ({
   lanes: [{ lane: 'fal', usd, count: 2, unpriced, adjustmentUsd: 0, failedCount: 0, failedUsd: 0 }],

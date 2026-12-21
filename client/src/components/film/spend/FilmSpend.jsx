@@ -1,8 +1,8 @@
-import { useSocketResource } from '../../hooks/useSocketResource';
-import { getFilmSpend } from '../../services/apiWritersRoom';
-import { projectSpend } from '../../lib/musicVideoStages.js';
-import { formatUsd } from '../../lib/formatters';
-import ProjectSpendPanel from '../musicVideo/ProjectSpendPanel.jsx';
+import { useSocketResource } from '../../../hooks/useSocketResource';
+import { getFilmSpend } from '../../../services/apiWritersRoom';
+import { projectSpend } from '../../../lib/musicVideoStages.js';
+import { formatUsd } from '../../../lib/formatters';
+import ProjectSpendPanel from '../../musicVideo/ProjectSpendPanel.jsx';
 
 const EVENTS = ['writers-room:work-changed'];
 
