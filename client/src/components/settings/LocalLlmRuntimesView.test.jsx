@@ -283,6 +283,7 @@ describe('runtime selection workflow', () => {
     const picker = screen.getByRole('combobox', { name: 'Splash model' });
     expect(within(picker).getByRole('option', { name: 'Inkling 2 Mini (default) · prepared' })).toBeInTheDocument();
     expect(within(picker).getByRole('option', { name: 'Qwen4-35B-A3B' })).toBeInTheDocument();
+    expect(within(picker).getByRole('option', { name: 'Muse Glimmer 1.5 30B' })).toBeInTheDocument();
     expect(screen.getByText(/about 17 GB download with its DFlash drafter · Apache-2.0/)).toBeVisible();
     expect(screen.queryByRole('button', { name: /Prepare/ })).not.toBeInTheDocument();
 

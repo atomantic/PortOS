@@ -19,12 +19,12 @@ import { SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../lib/splashRunti
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 export { probeSplashEndpoint } from '../lib/splashProbe.js';
 
-export const SPLASH_VERSION = '1.7.8';
+export const SPLASH_VERSION = '1.9.0';
 const FILE = `splash-${SPLASH_VERSION}-arm64-macos26`;
 const ASSET_URL = `https://github.com/incoai/splash/releases/download/${SPLASH_VERSION}/${FILE}.tar.gz`;
 // The release's published SHA-256 for this exact asset (GitHub asset digest
 // and the release's own .sha256 file agree).
-const ASSET_SHA256 = '6d92a0fdf7b4347e19290519750496b11f365ee4033ed5fdb457a72dc63fa1c2';
+const ASSET_SHA256 = '96a41123b4618e9023dbea8360a407200884be4b99f16c18652344a395a8bfe3';
 
 // Only reviewed table entries reach Splash's argv; an unlisted id is refused
 // before any download or launch.
@@ -34,9 +34,11 @@ export function requireSplashModel(id) {
   return model;
 }
 
-// Splash 1.7.8 serves both reviewed models with their vision projectors
-// (`mmproj-BF16.gguf` is present in both pinned revisions).
-const modelArgs = ({ repo, revision }) => ['--model', repo, '--revision', revision];
+// The same target and draft revisions are used to prepare the cache and serve it.
+const modelArgs = ({ repo, revision, draftRevision }) => [
+  '--model', repo, '--revision', revision,
+  ...(draftRevision ? ['--draft-revision', draftRevision] : []),
+];
 
 // Registers with the orphaned-partial GC so a live archive pull is never reaped.
 const downloads = createDownloadSlot({ codePrefix: 'SPLASH' });

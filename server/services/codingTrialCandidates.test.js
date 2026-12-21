@@ -17,6 +17,7 @@ it('offers each reviewed Splash model the shipped TUI preset lists as its own co
   expect(splash.map(({ id, model }) => [id, model])).toEqual([
     ['splash', 'inkling2-mini'],
     ['splash-qwen4', 'qwen4-35b-a3b'],
+    ['splash-muse-glimmer-1.5', 'muse-glimmer-1.5-30b'],
   ]);
 });
 
