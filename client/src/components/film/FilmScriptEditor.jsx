@@ -154,7 +154,8 @@ function DurationField({ seconds, disabled, onCommit }) {
     if (validDuration(text)) onCommit(text);
   }
   return (
-    <label className="flex flex-col gap-1 text-xs">Duration in seconds
+    <div className="flex flex-col gap-1 text-xs">
+    <label className="flex flex-col gap-1">Duration in seconds
       <input
         type="number"
         min="0.1"
@@ -169,8 +170,9 @@ function DurationField({ seconds, disabled, onCommit }) {
         onBlur={() => setDraft(String(seconds))}
         onKeyDown={event => { if (event.key === 'Enter') setDraft(String(seconds)); }}
       />
-      {invalid && <span id="duration-hint" className="text-port-warning">Enter 0.1 to 3600 seconds, up to 3 decimals.</span>}
     </label>
+      {invalid && <span id="duration-hint" className="text-port-warning">Enter 0.1 to 3600 seconds, up to 3 decimals.</span>}
+    </div>
   );
 }
 
