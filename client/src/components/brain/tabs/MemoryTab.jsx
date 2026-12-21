@@ -125,7 +125,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     };
     const res = await adapterFor(activeType).list(options);
 
-    const items = Array.isArray(res) ? res : (res.items || res[activeType] || []);
+    const items = Array.isArray(res) ? res : (res.items || []);
     const unarchived = items.filter(r => !r.archived && !deletedIdsRef.current.has(r.id));
     return {
       items: unarchived,
