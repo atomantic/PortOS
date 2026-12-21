@@ -18,6 +18,16 @@ vi.mock('./clipCastReferences.js', () => ({
   musicVideoClipReferences: async ({ sceneId }) => castRefs[sceneId] || [],
 }));
 
+// Grok: settings, and the CLI version the unattended-clip preflight (#24727) reads (platform pinned to macOS).
+let grokSettings = { enabled: true, grokPath: '/opt/grok/bin/grok' };
+let grokVersion = '2.0.30';
+vi.mock('../settings.js', () => ({ getSettings: async () => ({ imageGen: { grok: grokSettings } }) }));
+vi.mock('../imageGen/grokCatalog.js', async (importOriginal) => ({ ...(await importOriginal()), detectGrokVersion: async () => grokVersion }));
+vi.mock('../imageGen/grokCapability.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, assertGrokUnattendedClipAllowed: (options) => real.assertGrokUnattendedClipAllowed({ ...options, platform: 'darwin' }) };
+});
+
 const { sequenceTake } = await import('./sequenceTakes.js');
 
 const H3 = 'minimax/h3-max/reference-to-video';
@@ -98,5 +108,81 @@ describe('sequenceTake', () => {
   it('refuses a prompt over the model\'s length, never shortening it', async () => {
     await expect(sequenceTake('p1', { sceneIds: ['a', 'b'], prompt: 'x'.repeat(2001), dryRun: true }))
       .rejects.toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringMatching(/2,001 characters/) });
+  });
+
+  describe('with Grok (#25028)', () => {
+    beforeEach(() => {
+      grokSettings = { enabled: true, grokPath: '/opt/grok/bin/grok' };
+      grokVersion = '2.0.30';
+      stored = project([shot('a', 0, 0, 3), shot('b', 1, 3, 6), shot('c', 2, 6, 8), shot('d', 3, 8, 24)], { backend: 'grok' });
+    });
+
+    it('defaults to Grok on a Grok project and plans the shortest fixed length that covers the run', async () => {
+      const plan = await sequenceTake('p1', { sceneIds: ['a', 'b', 'c'], dryRun: true });
+      expect(plan).toMatchObject({ dryRun: true, modelId: 'grok', modelLabel: 'Grok', runSec: 8, seconds: 10, allowedSeconds: [6, 10, 15], estimatedCostUsd: null, body: null, maxReferences: 8 });
+      expect(plan.prompt).toContain('Shot 1 (0-3.75s): The first frame. shot a');
+      expect(plan.prompt).toContain('The first frame, <IMAGE_1>, <IMAGE_2> are the opening frames');
+      expect(plan.prompt).toContain('<IMAGE_3> is Alice');
+      expect(JSON.stringify(plan)).not.toContain('/gallery/');
+      expect(enqueueJob).not.toHaveBeenCalled();
+    });
+
+    it('queues one grok job: shot 1 is the start image, the rest are references in order, tagged for the sequence-take hook', async () => {
+      const plan = await sequenceTake('p1', { sceneIds: ['a', 'b', 'c'], dryRun: true });
+      const queued = await sequenceTake('p1', { sceneIds: ['a', 'b', 'c'] });
+      expect(queued).toMatchObject({ dryRun: false, jobId: 'job-take-1', prompt: plan.prompt });
+      const [{ kind, params }] = enqueueJob.mock.calls[0];
+      expect(kind).toBe('video');
+      expect(params).toMatchObject({
+        mode: 'grok', prompt: plan.prompt, duration: 10, sourceImagePath: '/gallery/a.png', grokPath: '/opt/grok/bin/grok',
+        promptAdditions: plan.promptAdditions,
+        musicVideo: { projectId: 'p1', sequenceTake: { sceneIds: ['a', 'b', 'c'], windows: plan.windows } },
+      });
+      expect(params.castReferences).toEqual([
+        { path: '/gallery/b.png', label: 'B', role: 'frame' },
+        { path: '/gallery/c.png', label: 'C', role: 'frame' },
+        { path: '/refs/alice.png', label: 'Alice', role: 'character' },
+        { path: '/refs/diner.png', label: 'Diner', role: 'set' },
+        { path: '/refs/bob.png', label: 'Bob', role: 'character' },
+      ]);
+      expect(params).not.toHaveProperty('musicVideoCostUsd');
+      expect(params.musicVideo).not.toHaveProperty('sceneId');
+    });
+
+    it('names the allowed lengths when the run is longer than Grok renders, before queueing', async () => {
+      await expect(sequenceTake('p1', { sceneIds: ['c', 'd'] })).rejects.toMatchObject({
+        code: 'SEQUENCE_TAKE_TOO_LONG', message: expect.stringMatching(/Grok renders one take of 6, 10 or 15s/),
+      });
+      expect(enqueueJob).not.toHaveBeenCalled();
+    });
+
+    it('counts references past the limit as left out, keeping every frame', async () => {
+      castRefs.c = Array.from({ length: 8 }, (_, i) => ({ path: `/refs/extra-${i}.png`, label: `Extra ${i}` }));
+      try {
+        const plan = await sequenceTake('p1', { sceneIds: ['a', 'b', 'c'], dryRun: true });
+        expect(plan.references).toHaveLength(8);
+        expect(plan.omittedReferences).toBe(6);
+      } finally {
+        castRefs.c = [];
+      }
+    });
+
+    it('refuses a build that cannot save unattended clips, and a disabled Grok, without queueing', async () => {
+      grokVersion = '2.0.21';
+      await expect(sequenceTake('p1', { sceneIds: ['a', 'b'] })).rejects.toMatchObject({
+        code: 'GROK_UNATTENDED_CLIPS_UNAVAILABLE', message: expect.stringMatching(/cannot save clips for unattended runs.*2 shots/),
+      });
+      grokVersion = '2.0.30';
+      grokSettings = { enabled: false };
+      await expect(sequenceTake('p1', { sceneIds: ['a', 'b'] })).rejects.toMatchObject({ code: 'GROK_IMAGEGEN_DISABLED' });
+      expect(enqueueJob).not.toHaveBeenCalled();
+    });
+
+    it('still renders a fal take on request', async () => {
+      const plan = await sequenceTake('p1', { sceneIds: ['a', 'b'], modelId: H3, dryRun: true });
+      expect(plan).toMatchObject({ modelId: H3, seconds: 6 });
+      expect(plan).not.toHaveProperty('allowedSeconds');
+      expect(plan.prompt).toContain('Shot 1 (0-3s): Image 1.');
+    });
   });
 });

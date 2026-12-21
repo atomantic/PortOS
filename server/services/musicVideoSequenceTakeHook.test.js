@@ -118,4 +118,19 @@ describe('sequence-take hook (no ffmpeg needed)', () => {
     expect(items.map((i) => i.sequence.from)).toEqual(['start', 'planned', 'planned']);
     expect(items.map((i) => i.sequence.offsetFrames)).toEqual([0, 48, 96]);
   });
+
+  // A Grok take is filed on every shot with the same per-shot offsets and its own provider, unpriced.
+  it('files a Grok take on every shot with the planned offsets and no cost (#25028)', async () => {
+    const append = vi.fn(async (_id, items) => ({ project: { scenes: [] }, appended: items.map(() => null) }));
+    await __testing.fileSequenceTake({ projectId: 'p1', windows, videoHistoryId: CLIP_ID, job: { id: CLIP_ID, params: { ...params, mode: 'grok', musicVideoCostUsd: undefined, musicVideoCostModelId: undefined } } }, {
+      history: async () => ({ id: CLIP_ID, filename: `${CLIP_ID}.mp4` }),
+      probe: async () => 5,
+      detectCuts: async () => null,
+      append,
+    });
+    const [[, items]] = append.mock.calls;
+    expect(items.map((i) => i.provider)).toEqual(['grok', 'grok', 'grok']);
+    expect(items.map((i) => i.sequence.offsetFrames)).toEqual([0, 48, 96]);
+    expect(items.map((i) => i.costUsd)).toEqual([null, null, null]);
+  });
 });
