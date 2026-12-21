@@ -264,6 +264,8 @@ export function saveDraftSoundtrack(workId, draftId, { tracks, voices, baseRevis
         status: 409, code: 'SOUNDTRACK_CONFLICT',
       });
     }
+    const { checkAudioTrackGrowth } = await import('../videoTimeline/audioTrackLimit.js');
+    await checkAudioTrackGrowth(draft.soundtrack?.tracks?.length ?? 0, tracks.length);
     const bound = new Set((draft.soundtrack?.tracks ?? []).map((track) => track.filename));
     for (const { filename } of tracks) {
       if (!bound.has(filename) && !(await statMusicTrack(filename))) {

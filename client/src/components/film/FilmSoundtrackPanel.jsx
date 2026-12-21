@@ -225,7 +225,7 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary }) {
           {library?.map((item) => <option key={item.filename} value={item.filename}>{item.title || item.label}</option>)}
         </select>
       </div>
-      {!soundtrack.canAddCue && <p className="text-[11px] text-port-text-subtle">Cues need stems, not a master, and at most 16 tracks.</p>}
+      {!soundtrack.canAddCue && <p className="text-[11px] text-port-text-subtle">{soundtrack.limitReason || 'Use separate stems to add cues alongside the score.'}</p>}
     </section>
   );
 }
@@ -236,7 +236,8 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
   const unvoiced = speakers.filter((speaker) => !soundtrack.voices[speaker]);
   const blocked = scriptDirty ? 'Save the script to render its voice lines.'
     : !speakers.length ? 'Put a speaker in capitals above their lines to voice them.'
-      : unvoiced.length ? `Choose a voice for ${unvoiced.join(', ')}.` : '';
+      : unvoiced.length ? `Choose a voice for ${unvoiced.join(', ')}.`
+        : soundtrack.tracks.some(track => track.role === 'dialogue') ? '' : soundtrack.limitReason;
   return (
     <section aria-labelledby="film-voice-lines" className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
       <h4 id="film-voice-lines" className="text-xs font-semibold text-port-text">Voice lines</h4>
@@ -332,7 +333,7 @@ export default function FilmSoundtrackPanel({ soundtrack, missing, shots = [], s
             label={label}
             track={soundtrack.tracks.find((track) => track.role === role && !track.id)}
             missing={missing[role]}
-            blocked={bound.has(role) ? '' : blockedReason(role, roles)}
+            blocked={bound.has(role) ? '' : soundtrack.limitReason || blockedReason(role, roles)}
             soundtrack={soundtrack}
             library={library}
             loadLibrary={loadLibrary}

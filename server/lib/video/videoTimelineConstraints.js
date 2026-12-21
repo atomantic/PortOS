@@ -9,7 +9,15 @@ export const MAX_SEGMENTS = 200;
 
 export const MAX_OVERLAYS = 50;
 
-export const MAX_AUDIO_TRACKS = 20;
+export const DEFAULT_VIDEO_AUDIO_TRACK_LIMIT = 300;
+
+export function videoAudioTrackLimit(settings) {
+  const limit = settings?.videoAudioTrackLimit;
+  return Number.isSafeInteger(limit) && limit > 0 ? limit : DEFAULT_VIDEO_AUDIO_TRACK_LIMIT;
+}
+
+export const audioTrackLimitMessage = limit =>
+  `Audio track limit reached (${limit}). Raise it in Settings → General or remove a track.`;
 
 export const MAX_FADE_SEC = 30;
 

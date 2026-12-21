@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import useVideoAudioTrackLimit from '../hooks/useVideoAudioTrackLimit.js';
+import { audioTrackLimitMessage, MAX_SEGMENTS, MAX_OVERLAYS } from '../../../server/lib/video/videoTimelineConstraints.js';
 import toast from '../components/ui/Toast';
 import { getTimelineProject, getVideoHistoryByIds, getGalleryImages, updateTimelineProject } from '../services/apiImageVideo.js';
 import { listMusicLibrary } from '../services/apiTracks.js';
@@ -14,12 +16,9 @@ const EMPTY_LANES = { segments: [], overlays: [], audio: { clipVolume: 1, tracks
 const DEFAULT_STILL_SEC = 3;
 const DEFAULT_OVERLAY_SEC = 3;
 const DEFAULT_BED_SEC = 10;
-// Mirrors MAX_SEGMENTS / MAX_OVERLAYS / MAX_AUDIO_TRACKS in
-// server/services/videoTimeline/segments.js.
 const LANE_CAPS = {
-  segment: { max: 200, label: 'Video lane' },
-  overlay: { max: 50, label: 'Overlay lane' },
-  audio: { max: 20, label: 'Audio lane' },
+  segment: { max: MAX_SEGMENTS, label: 'Video lane' },
+  overlay: { max: MAX_OVERLAYS, label: 'Overlay lane' },
 };
 
 // One accessor per lane, so adding a lane doesn't mean a fourth branch in
@@ -40,6 +39,7 @@ const withLaneEntries = (lanes, lane, next) => {
 const MUSIC_LOAD_ERROR = "Couldn't load the shared music library.";
 
 export function useTimelineProjectData(projectId) {
+  const audioLimit = useVideoAudioTrackLimit();
   const [project, setProject] = useState(null);
   const [clipMetadata, setClipMetadata] = useState(() => new Map());
   const [checkedClipIds, setCheckedClipIds] = useState(() => new Set());
@@ -352,22 +352,19 @@ export function useTimelineProjectData(projectId) {
     ));
   }, [updateLanes]);
 
-  // Refuse the add at the cap rather than letting it through: the server's Zod
-  // gate 400s the whole PATCH, so one entry over the limit makes EVERY
-  // subsequent debounced save fail with a message that names no lane, and the
-  // user has to guess which one to trim.
-  //
+  // An over-limit addition would block every subsequent debounced save.
   // React may defer the state updater, so check the current lane before
   // scheduling the addition.
   const addToLane = useCallback((lane, entry) => {
-    if (laneEntries(lanes, lane).length >= LANE_CAPS[lane].max) {
-      toast.error(`${LANE_CAPS[lane].label} limit reached (${LANE_CAPS[lane].max}) — remove one first`);
+    const limit = lane === 'audio' ? audioLimit : LANE_CAPS[lane].max;
+    if (limit != null && laneEntries(lanes, lane).length >= limit) {
+      toast.error(lane === 'audio' ? audioTrackLimitMessage(limit) : `${LANE_CAPS[lane].label} limit reached (${limit}) — remove one first`);
       return false;
     }
     updateLanes((prev) => withLaneEntries(prev, lane, [...laneEntries(prev, lane), entry]));
     setSelection({ lane, key: entry._key });
     return true;
-  }, [lanes, updateLanes]);
+  }, [audioLimit, lanes, updateLanes]);
 
   const removeFromLane = useCallback((lane, key) => {
     const entries = laneEntries(lanes, lane);

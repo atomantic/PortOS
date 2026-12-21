@@ -14,6 +14,9 @@ vi.mock('../../lib/fileUtils.js', async () => {
   return makeProxy(actual);
 });
 
+vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+const { getSettings } = await import('../settings.js');
+
 const { createProject, getProject, listProjects, updateProject, deleteProject } = await import('./local.js');
 
 const PROJECTS_FILE = join(tempRoot, 'video-projects.json');
@@ -26,10 +29,21 @@ const seed = (projects) => {
 };
 const onDisk = () => JSON.parse(readFileSync(PROJECTS_FILE, 'utf8'));
 
-beforeEach(() => seed([]));
+beforeEach(() => { seed([]); getSettings.mockResolvedValue({}); });
 afterAll(() => cleanup());
 
 describe('createProject', () => {
+  it('uses the configured track count for new cuts and additions without blocking edits after a reduction', async () => {
+    const tracks = Array.from({ length: 25 }, (_, startSec) => ({ assetKind: 'music', assetFile: 'line.wav', startSec, durationSec: 1 }));
+    const project = await createProject('Example cut', { audio: { tracks } });
+    getSettings.mockResolvedValue({ videoAudioTrackLimit: 20 });
+    await expect(createProject('Extra cut', { audio: { tracks } })).rejects.toMatchObject({ code: 'AUDIO_TRACK_LIMIT' });
+    await expect(updateProject(project.id, { audio: { tracks: [...tracks, tracks[0]] } })).rejects.toMatchObject({ code: 'AUDIO_TRACK_LIMIT' });
+    const edited = await updateProject(project.id, { audio: { tracks, clipVolume: 0.7 } });
+    expect(edited.audio.tracks).toHaveLength(25);
+    expect(edited.audio.clipVolume).toBe(0.7);
+  });
+
   it('starts a new project at the current schema version with three empty lanes', async () => {
     const project = await createProject('Example Project');
     expect(project).toMatchObject({

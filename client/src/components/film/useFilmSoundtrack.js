@@ -4,7 +4,9 @@ import { useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
 import useMounted from '../../hooks/useMounted';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
-import { SOUNDTRACK_MAX_TRACKS, soundtrackTrackKey } from '../../lib/filmScript.js';
+import useVideoAudioTrackLimit from '../../hooks/useVideoAudioTrackLimit.js';
+import { audioTrackLimitMessage } from '../../../../server/lib/video/videoTimelineConstraints.js';
+import { soundtrackTrackKey } from '../../lib/filmScript.js';
 import { renderFilmVoiceLines, saveWritersRoomSoundtrack } from '../../services/apiFilm';
 import { uploadMusicLibraryFile } from '../../services/apiTracks';
 import toast from '../ui/Toast';
@@ -127,6 +129,8 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) 
     ? { ...report, overruns: report.overruns.filter((overrun) => overrun.sceneId !== sceneId) } : report));
 
   const tracks = pending?.tracks ?? serverTracks;
+  const audioLimit = useVideoAudioTrackLimit();
+  const limitReason = audioLimit != null && tracks.length >= audioLimit ? audioTrackLimitMessage(audioLimit) : '';
   const preview = (key, fields) => {
     const current = liveRef.current;
     const next = { key, fields: { ...(current?.key === key ? current.fields : {}), ...fields } };
@@ -157,7 +161,7 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) 
     inFlight: uploading || rendering || inFlight,
     bind,
     upload,
-    canAddLayer: tracks.length < SOUNDTRACK_MAX_TRACKS,
+    limitReason,
     addLayer: async (file, startSec) => {
       const layer = await upload('voiceover', file, { id: `cue-${Math.random().toString(36).slice(2, 10)}`, offsetSec: startSec });
       if (!layer) throw new Error('Could not attach audio to this draft. Check the soundtrack and try again.');
@@ -169,6 +173,6 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) 
     // `key` is a track's role, or a cue's id.
     patch: (key, fields) => update((tracks) => tracks.map((track) => (soundtrackTrackKey(track) === key ? { ...track, ...fields } : track))),
     remove: (key) => update((tracks) => tracks.filter((track) => soundtrackTrackKey(track) !== key)),
-    canAddCue: tracks.length < SOUNDTRACK_MAX_TRACKS && !tracks.some((track) => track.role === 'master'),
+    canAddCue: !limitReason && !tracks.some((track) => track.role === 'master'),
   };
 }

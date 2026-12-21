@@ -6,6 +6,7 @@ import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 import toast from '../components/ui/Toast';
 import { useTimelineProjectData } from './useTimelineProjectData';
 
+vi.mock('../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({ videoAudioTrackLimit: 20 })) }));
 vi.mock('../services/apiImageVideo.js', () => ({
   getGalleryImages: vi.fn(), getTimelineProject: vi.fn(), getVideoHistoryByIds: vi.fn(), updateTimelineProject: vi.fn(),
 }));
@@ -342,7 +343,7 @@ describe('useTimelineProjectData', () => {
     expect(toast.error.mock.calls.map(([message]) => message)).toEqual([
       expect.stringContaining('Video lane limit reached (200)'),
       expect.stringContaining('Overlay lane limit reached (50)'),
-      expect.stringContaining('Audio lane limit reached (20)'),
+      expect.stringContaining('Audio track limit reached (20)'),
     ]);
     expect(result.current.lanes.segments).toHaveLength(200);
     expect(result.current.lanes.overlays).toHaveLength(50);

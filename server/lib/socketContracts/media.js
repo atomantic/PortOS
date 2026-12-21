@@ -23,6 +23,11 @@ const genLifecycleContracts = Object.fromEntries(['image-gen', 'video-gen', 'aud
 
 export const MEDIA_SOCKET_CONTRACTS = {
   ...genLifecycleContracts,
+  'video:audio-track-limit': {
+    direction: 'server-to-client',
+    summary: 'Refresh the audio track limit for open video editors.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'continuity:report': {
     direction: 'server-to-client',
     summary: 'Continuity findings for a completed clip.',

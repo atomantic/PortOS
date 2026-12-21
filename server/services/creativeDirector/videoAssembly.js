@@ -137,8 +137,8 @@ async function buildSoundtrackTracks(soundtrack, segments) {
     throw fail('The soundtrack is not playable. Repair it in Music before resuming.');
   }
   const total = segments.reduce((sum, clip) => sum + clip.outSec - clip.inSec, 0);
-  const { MAX_AUDIO_TRACKS } = await import('../videoTimeline/segments.js');
-  if (Math.ceil(total / duration) > MAX_AUDIO_TRACKS) {
+  const { getVideoAudioTrackLimit } = await import('../videoTimeline/audioTrackLimit.js');
+  if (Math.ceil(total / duration) > await getVideoAudioTrackLimit()) {
     throw fail('The soundtrack is too short for this cut. Choose a longer track before resuming.');
   }
   const tracks = [];

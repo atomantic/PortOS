@@ -62,6 +62,19 @@ beforeEach(() => {
 });
 
 describe('GeneralTab unsaved changes', () => {
+  it('defaults to 300 audio tracks and saves just the configured whole number', async () => {
+    await renderTab();
+    const input = screen.getByRole('spinbutton', { name: 'Audio track limit' });
+    expect(input).toHaveValue(300);
+    const button = screen.getByRole('button', { name: 'Save track limit' });
+    fireEvent.change(input, { target: { value: '1.5' } });
+    expect(button).toBeDisabled();
+    fireEvent.change(input, { target: { value: '425' } });
+    await act(async () => { fireEvent.click(button); });
+    expect(updateSettings).toHaveBeenCalledWith({ videoAudioTrackLimit: 425 }, { silent: true });
+    expect(button).toBeDisabled();
+  });
+
   it('places save-backed settings before the instant theme picker', async () => {
     await renderTab();
 

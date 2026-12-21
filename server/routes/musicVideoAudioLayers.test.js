@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { getSettings } from '../services/settings.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots, sweepStrayTempRoots } from '../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('mv-audio-layer-route-test-');
@@ -70,6 +71,7 @@ if (!ffmpeg) cleanupTempDataRoots();
 
 let project;
 beforeEach(async () => {
+  getSettings.mockResolvedValue({});
   rmSync(join(ROOT(), 'music-video-projects.json'), { force: true });
   rmSync(MUSIC(), { recursive: true, force: true });
   mkdirSync(MUSIC(), { recursive: true });
@@ -82,6 +84,50 @@ afterAll(async () => {
 });
 
 describe.skipIf(!ffmpeg)('music-video audio layer routes', () => {
+  it('keeps individual voice lines and backing layers when recording and switching to a replacement take', async () => {
+    const path = `/api/music-video/${project.id}`;
+    const { layer } = (await uploadLayer(project.id, wav(1))).body;
+    const originals = Array.from({ length: 32 }, (_, i) => ({
+      ...layer, id: `clip-${i}`, label: `Clip ${i}`, startSec: i / 8,
+    }));
+    await projects.mutateProjectRecord(project.id, current => ({ project: { ...current, audioLayers: originals } }));
+    const take = await uploadLayer(project.id, wav(1), { name: 'New take.wav', startSec: originals[26].startSec });
+    expect(take.status).toBe(200);
+    expect(take.body.project.audioLayers).toEqual([...originals, take.body.layer]);
+
+    const audioLayers = take.body.project.audioLayers.map(({ id }, i) => ({ id, muted: i === 26 }));
+    expect((await request(app).patch(path).send({ audioLayers })).status).toBe(200);
+    const saved = await projects.getProject(project.id);
+    expect(saved.audioLayers).toEqual([...originals.map((item, i) => ({ ...item, muted: i === 26 })), take.body.layer]);
+    const { layers } = await resolveSoundBedPath(saved);
+    expect(layers.map(bed => bed.layerId)).toEqual(audioLayers.filter(item => !item.muted).map(item => item.id));
+
+    getSettings.mockResolvedValue({ videoAudioTrackLimit: 10 });
+    expect((await request(app).patch(path).send({ audioLayers })).status).toBe(200);
+    const overflow = await uploadLayer(project.id, wav(1));
+    expect([overflow.status, overflow.body.code]).toEqual([422, 'AUDIO_LAYER_LIMIT']);
+    expect((await projects.getProject(project.id)).audioLayers).toEqual(saved.audioLayers);
+  });
+
+  it('checks the default and configured limits on additions without truncating a large saved mix', async () => {
+    const { layer } = (await uploadLayer(project.id, wav(1))).body;
+    const full = Array.from({ length: 300 }, (_, i) => ({ ...layer, id: `clip-${i}` }));
+    await projects.mutateProjectRecord(project.id, current => ({ project: { ...current, audioLayers: full } }));
+    const url = `/api/music-video/${project.id}/audio-layers/${full[299].id}`;
+    for (const operation of ['split', 'duplicate']) {
+      const res = await request(app).post(`${url}/${operation}`).send({ atSec: 0.5 });
+      expect([res.status, res.body.code]).toEqual([422, 'AUDIO_LAYER_LIMIT']);
+    }
+    getSettings.mockResolvedValue({ videoAudioTrackLimit: 301 });
+    expect((await request(app).post(`${url}/split`).send({ atSec: 0.5 })).status).toBe(200);
+    const stored = (await projects.getProject(project.id)).audioLayers;
+    expect(stored).toHaveLength(301);
+    getSettings.mockResolvedValue({});
+    const patch = stored.map(({ id }) => ({ id, volume: 0.5 }));
+    expect((await request(app).patch(`/api/music-video/${project.id}`).send({ audioLayers: patch })).status).toBe(200);
+    expect((await projects.getProject(project.id)).audioLayers).toEqual(stored.map(item => ({ ...item, volume: 0.5 })));
+  });
+
   it('adds an uploaded file as a layer at the requested time, then moves, re-levels, mutes and removes it by PATCH', async () => {
     const res = await uploadLayer(project.id, wav(2, { tone: true }), { startSec: 1.5 });
     expect(res.status).toBe(200);

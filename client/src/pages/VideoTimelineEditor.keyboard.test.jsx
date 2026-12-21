@@ -27,6 +27,8 @@ vi.mock('../hooks/useSseProgress', () => ({
 
 const api = vi.hoisted(() => ({ project: null, saved: [] }));
 
+vi.mock('../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+
 vi.mock('../services/apiTracks.js', () => ({
   listMusicLibrary: async () => ({ tracks: [] }),
 }));

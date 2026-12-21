@@ -44,6 +44,7 @@ vi.mock('../components/ui/Toast', () => ({
   default: Object.assign(vi.fn(), { error: toastError, success: vi.fn() }),
 }));
 
+vi.mock('../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 vi.mock('../services/apiWritersRoom.js', () => ({ getWritersRoomWork: vi.fn(async () => ({ title: 'Example Film' })) }));
 
 const api = vi.hoisted(() => ({

@@ -29,7 +29,6 @@ import { festivalPacketSchema } from '../musicVideoFestivalPacket.js';
 import { makingOfStorySchema } from '../musicVideoMakingOfStory.js';
 import { MUSIC_VIDEO_CAMERA_FRAME_ASPECTS } from '../musicVideoFilmLook.js';
 import {
-  MUSIC_VIDEO_AUDIO_LAYER_LIMIT,
   MUSIC_VIDEO_AUDIO_LAYER_MAX_START_SEC,
   MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME,
   MUSIC_VIDEO_MAX_SUBJECTS,
@@ -683,7 +682,7 @@ export const musicVideoProjectUpdateSchema = z.object({
   composition: musicVideoCompositionSchema.nullable().optional(),
   voiceOverLines: voiceOverLinesSchema.optional(),
   soundBed: musicVideoSoundBedSchema.nullable().optional(),
-  audioLayers: z.array(musicVideoAudioLayerPatchSchema).max(MUSIC_VIDEO_AUDIO_LAYER_LIMIT).optional(),
+  audioLayers: z.array(musicVideoAudioLayerPatchSchema).optional(),
   // The finishing film look (lib/film/filmLook.js); null = none.
   filmLook: filmLookSchema.nullable().optional(),
   templateEffects: musicVideoTemplateEffectsSchema.nullable().optional(),

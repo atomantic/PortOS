@@ -4,6 +4,7 @@ import useFilmSoundtrack from './useFilmSoundtrack.js';
 import { uploadMusicLibraryFile } from '../../services/apiTracks';
 import { saveWritersRoomSoundtrack } from '../../services/apiFilm';
 
+vi.mock('../../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({ videoAudioTrackLimit: 2 })) }));
 vi.mock('../../services/apiFilm', () => ({
   saveWritersRoomSoundtrack: vi.fn(),
   renderFilmVoiceLines: vi.fn(async () => ({ soundtrack: { revision: 2, tracks: [] }, lineCount: 3, overruns: [{ sceneId: 's1' }] })),
@@ -14,6 +15,18 @@ vi.mock('../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn()
 const workFor = (activeDraftVersionId) => ({
   id: 'example', activeDraftVersionId,
   drafts: [{ id: 'a', contentHash: 'h', soundtrack: { revision: 1 } }, { id: 'b', contentHash: 'h2', soundtrack: { revision: 1 } }],
+});
+
+it('allows another film cue after removing a track at the configured limit', async () => {
+  const work = workFor('a');
+  const tracks = ['first', 'second'].map(id => ({ id, filename: 'line.wav', role: 'voiceover' }));
+  work.drafts[0].soundtrack.tracks = tracks;
+  const { result, rerender } = renderHook(({ work }) => useFilmSoundtrack({ work, onChange: vi.fn() }), { initialProps: { work } });
+  await waitFor(() => expect(result.current.limitReason).toContain('limit reached (2)'));
+  expect(result.current.canAddCue).toBe(false);
+  rerender({ work: workFor('a') });
+  expect(result.current.canAddCue).toBe(true);
+  expect(result.current.limitReason).toBe('');
 });
 
 describe('useFilmSoundtrack voiceReport', () => {

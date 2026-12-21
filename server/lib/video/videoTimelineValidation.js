@@ -6,7 +6,6 @@ import {
   AUDIO_ASSET_KINDS,
   MAX_SEGMENTS,
   MAX_OVERLAYS,
-  MAX_AUDIO_TRACKS,
   MAX_FADE_SEC,
   MAX_STILL_SEC,
   MAX_VOLUME,
@@ -112,7 +111,7 @@ const audioTrackSchema = z.object({
 
 const audioSchema = z.object({
   clipVolume: z.number().min(0).max(MAX_VOLUME).optional(),
-  tracks: z.array(audioTrackSchema).max(MAX_AUDIO_TRACKS).optional(),
+  tracks: z.array(audioTrackSchema).optional(),
 });
 
 // A Film cut's finishing (Writers Room → Prepare cut): the film's look plus the

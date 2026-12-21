@@ -195,7 +195,7 @@ export default function FilmWorkspace({
   const recordBlocked = !soundtrack.available || disabled || reading || !ready ? 'Open a saved draft in the editor to record.'
     : soundtrack.error ? 'Retry the failed save in Soundtrack.'
       : soundtrack.busy ? 'Waiting for the soundtrack to save…'
-        : !soundtrack.canAddLayer ? 'Remove a track before adding another.' : '';
+        : soundtrack.limitReason || '';
   const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, loopShot && !monitor.silent, clipStarts);
   const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [soundtrackTrackKey(track), !!playback.trackErrors[track.filename]]));
   // Keep the score/effects overview. Voiceovers have their own full-length rows.

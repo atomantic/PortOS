@@ -10,7 +10,8 @@ import { createDockPane, createDockSplit, findPaneForPanel } from '../../../lib/
 import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
 import VideoEditorWorkspace from '../../videoEditor/VideoEditorWorkspace.jsx';
 import { useEditorMonitor } from '../../../hooks/useEditorMonitor.js';
-import { MUSIC_VIDEO_AUDIO_LAYER_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoLimits.js';
+import useVideoAudioTrackLimit from '../../../hooks/useVideoAudioTrackLimit.js';
+import { audioTrackLimitMessage } from '../../../../../server/lib/video/videoTimelineConstraints.js';
 import ShotTimeline from '../shot/ShotTimeline.jsx';
 import EditorFilmLookPanel from './EditorFilmLookPanel.jsx';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
@@ -143,9 +144,10 @@ export default function EditorStage({ board }) {
   const lookActive = hasMusicVideoFilmLook(project);
   // Audio layers over the song: shown at once, saved in order with the board's other project saves.
   const [uploading, setUploading] = useState(false);
+  const audioLimit = useVideoAudioTrackLimit();
   const blocked = board.locked || uploading ? 'Waiting for project changes to save…'
     : !board.replaceProject || !board.seekInSong || !projectHasAudio(project) ? 'Attach a song to record audio.'
-      : project.audioLayers?.length >= MUSIC_VIDEO_AUDIO_LAYER_LIMIT ? 'Remove a layer before adding another track.' : '';
+      : audioLimit != null && project.audioLayers?.length >= audioLimit ? audioTrackLimitMessage(audioLimit) : '';
   const editAudioLayers = (audioLayers) => {
     board.editProjectLocal({ audioLayers });
     return board.saveProjectFields({ audioLayers: audioLayers.map(layerPatch) });
