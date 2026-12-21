@@ -228,6 +228,24 @@ describe('buildLocalManifest', () => {
   });
 });
 
+describe('buildLocalManifest single-flight', () => {
+  it('shares one pass between concurrent callers for a kind and rebuilds afterward', async () => {
+    let release;
+    vi.mocked(listAuthors).mockImplementation(() => new Promise((resolve) => { release = () => resolve([]); }));
+    const first = buildLocalManifest('author');
+    const second = buildLocalManifest('author');
+    expect(second).toBe(first);
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    release();
+    await first;
+    expect(listAuthors).toHaveBeenCalledTimes(1);
+
+    vi.mocked(listAuthors).mockResolvedValue([]);
+    await buildLocalManifest('author');
+    expect(listAuthors).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('getPeerIntegrity', () => {
   afterEach(() => vi.useRealTimers());
 
@@ -349,10 +367,34 @@ describe('getPeerIntegrity', () => {
     expect(await getPeerIntegrity({ peerId: 'peer-x', kind: 'author' })).toEqual({
       available: false, reason: 'peer-too-old', records: [],
     });
-    expect(listAuthors).not.toHaveBeenCalled();
     vi.mocked(peerFetch).mockResolvedValue({ ok: true, status: 200, json: async () => ({ manifestVersion: 1, records: [] }) });
     expect(await getPeerIntegrity({ peerId: 'peer-x', kind: 'author' })).toEqual({
       available: true, records: [{ id: 'author-1', name: 'author-1', status: INTEGRITY_STATUS.LOCAL_ONLY }],
+    });
+  });
+
+  it('builds the local manifest while the peer fetch is still in flight', async () => {
+    vi.mocked(getPeers).mockResolvedValue([makePeer()]);
+    vi.mocked(listUniverses).mockResolvedValue([{ id: 'u1', updatedAt: '2026-01-01' }]);
+    let finishFetch;
+    vi.mocked(peerFetch).mockImplementation(() => new Promise((resolve) => {
+      finishFetch = () => resolve({ ok: true, status: 200, json: async () => ({ records: [] }) });
+    }));
+    const pending = getPeerIntegrity({ peerId: 'peer-x', kind: 'universe' });
+    await vi.waitFor(() => expect(assetIntegrityForRecord).toHaveBeenCalledTimes(1));
+    expect(finishFetch).toBeTypeOf('function');
+    finishFetch();
+    expect(await pending).toEqual({
+      available: true, records: [{ id: 'u1', name: 'u1', status: INTEGRITY_STATUS.LOCAL_ONLY }],
+    });
+  });
+
+  it('ignores a failing local build when the peer is unreachable', async () => {
+    vi.mocked(getPeers).mockResolvedValue([makePeer()]);
+    vi.mocked(listUniverses).mockRejectedValue(new Error('disk gone'));
+    vi.mocked(peerFetch).mockRejectedValue(new Error('offline'));
+    expect(await getPeerIntegrity({ peerId: 'peer-x', kind: 'universe' })).toEqual({
+      available: false, reason: 'peer-unreachable', records: [],
     });
   });
 
@@ -388,7 +430,6 @@ describe('getPeerIntegrity', () => {
     if (failure === 'stalled') await vi.advanceTimersByTimeAsync(15000);
     expect(await pending).toEqual({ available: false, reason: 'fetch-failed', records: [] });
     expect(cancel).toHaveBeenCalled();
-    expect(listCollections).not.toHaveBeenCalled();
     const [, options] = vi.mocked(peerFetch).mock.calls.at(-1);
     expect(options.maxBytes).toBe(16 * 1024 * 1024);
     expect(options.signal).toBeInstanceOf(AbortSignal);
@@ -533,7 +574,6 @@ describe('getPeerIntegrity', () => {
 
     const result = await getPeerIntegrity({ peerId: 'peer-x', kind: 'mediaCollection' });
     expect(result).toEqual({ available: false, reason: 'fetch-failed', records: [] });
-    expect(listCollections).not.toHaveBeenCalled();
   });
 
   it('returns unavailable when peer json parsing fails', async () => {
