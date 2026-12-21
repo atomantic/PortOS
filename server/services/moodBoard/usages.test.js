@@ -9,9 +9,10 @@ vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: vi.fn(
   { id: 'mv-1', name: 'Linked video', moodBoardId: 'board-1' },
   { id: 'mv-2', name: 'Other video', moodBoardId: null },
 ]) }));
-vi.mock('../storyboards/index.js', () => ({ listStoryboards: vi.fn(async () => [
+vi.mock('../storyboards/store.js', () => ({ listRaw: vi.fn(async () => [
   { id: 'sb-1', name: 'Linked board', moodBoardId: 'board-1' },
   { id: 'sb-2', name: 'Other board', moodBoardId: 'board-2' },
+  { id: 'sb-3', name: 'Deleted board', moodBoardId: 'board-1', deleted: true },
 ]) }));
 vi.mock('../codeAnimation/jobStore.js', () => ({ listCodeAnimationJobsByMoodBoard: vi.fn(async () => [{ id: 'ca-1', title: 'Linked animation' }]) }));
 
