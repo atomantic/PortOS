@@ -555,14 +555,15 @@ describe('projectsFile backend search rows', () => {
     await file.deleteProject(gone.id);
     const stored = JSON.parse(readFileSync(join(TEST_DATA_ROOT, 'music-video-projects.json'), 'utf8'));
     stored.find(p => p.id === a.id).description = 'Fictional';
+    stored.find(p => p.id === a.id).lyricCues = [{ text: ' First line ' }, { text: 7 }, { text: '' }, { text: 'Second line' }];
     stored.find(p => p.id === b.id).concept = 'Old treatment text';
     writeFileSync(join(TEST_DATA_ROOT, 'music-video-projects.json'), JSON.stringify(stored));
 
     const rows = await file.listProjectSearchRows();
     expect(rows.map(r => r.id)).toEqual([a.id, b.id]);
-    expect(rows[0]).toMatchObject({ name: 'Rink', conceptPrompt: 'Roller rink at night', conceptStyle: 'Neon', description: 'Fictional' });
-    expect(rows[1]).toMatchObject({ name: 'Legacy', conceptPrompt: 'Old treatment text', conceptStyle: '' });
-    expect(Object.keys(rows[0]).sort()).toEqual(['conceptPrompt', 'conceptStyle', 'description', 'id', 'name', 'updatedAt']);
+    expect(rows[0]).toMatchObject({ name: 'Rink', conceptPrompt: 'Roller rink at night', conceptStyle: 'Neon', description: 'Fictional', lyricsText: 'First line\nSecond line' });
+    expect(rows[1]).toMatchObject({ name: 'Legacy', conceptPrompt: 'Old treatment text', conceptStyle: '', lyricsText: '' });
+    expect(Object.keys(rows[0]).sort()).toEqual(['conceptPrompt', 'conceptStyle', 'description', 'id', 'lyricsText', 'name', 'updatedAt']);
   });
 });
 

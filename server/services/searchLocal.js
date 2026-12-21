@@ -1,5 +1,6 @@
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { threadRefUrl } from '../lib/threadRefKinds.js';
+import { readScriptText } from './writersRoom/scriptText.js';
 
 const RESULT_LIMIT = 5;
 // The workbench keeps a version chain per idea; bound the scan to the newest drafts.
@@ -13,7 +14,9 @@ async function loadWorks() {
   // Work manifests have a format (kind). Loglines live in saved evaluations.
   return mapWithConcurrency(works, 4, async (work) => ({
     ...work,
-    logline: await loadWorkSearchLogline(work.id).catch(() => null)
+    logline: await loadWorkSearchLogline(work.id).catch(() => null),
+    // Screenplays are found by their script (dialogue, headings, shot prompts); an unreadable draft stays title-searchable.
+    bodyText: work.kind === 'screenplay' ? await readScriptText(work).catch(() => '') : ''
   }));
 }
 
@@ -44,7 +47,9 @@ const SOURCES = [
     id: 'writersRoom', label: 'Writers Room', icon: 'PenLine', type: 'work',
     load: async () => ({ records: await loadWorks() }),
     title: (r) => r.title,
-    fields: (r) => [r.logline, r.kind?.replaceAll('-', ' ')],
+    fields: (r) => [r.logline, r.kind?.replaceAll('-', ' '), r.bodyText],
+    // A script is long: show the line that matched, not its first characters.
+    focus: matchingLine,
     // Screenplays are authored and filmed in Film; every other kind lives in the Writers Room.
     url: (r) => r.kind === 'screenplay'
       ? `/film/${encodeURIComponent(r.id)}`

@@ -18,7 +18,7 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { createProjectDbStore } from '../../projectDbStore.js';
 import * as logic from './projectsLogic.js';
 import { projectionFor } from './projectFieldProjections.js';
-import { compareMusicVideoProjectsNewestFirst, projectPickerHeader, toProjectSearchRow } from '../../../lib/musicVideo/musicVideoSummary.js';
+import { compareMusicVideoProjectsNewestFirst, LYRICS_SEARCH_MAX_CHARS, projectPickerHeader, toProjectSearchRow } from '../../../lib/musicVideo/musicVideoSummary.js';
 
 const store = createProjectDbStore({
   table: 'music_video_projects',
@@ -50,8 +50,12 @@ export async function listProjectSearchRows() {
   const { rows } = await query(`
     SELECT id, name, data#>>'{concept,prompt}' AS "conceptPrompt", data#>>'{concept,style}' AS "conceptStyle",
            CASE WHEN jsonb_typeof(data->'concept') = 'string' THEN data->>'concept' END AS "legacyConcept",
-           data->>'description' AS description, page_updated_at AS "updatedAt"
-      FROM music_video_projects WHERE deleted = FALSE ORDER BY created_at ASC`);
+           data->>'description' AS description,
+           left((SELECT string_agg(btrim(cue->>'text'), E'\n') FROM jsonb_array_elements(
+                   CASE WHEN jsonb_typeof(data->'lyricCues') = 'array' THEN data->'lyricCues' ELSE '[]'::jsonb END) AS cue
+                 WHERE jsonb_typeof(cue->'text') = 'string' AND btrim(cue->>'text') <> ''), $1) AS "lyricsText",
+           page_updated_at AS "updatedAt"
+      FROM music_video_projects WHERE deleted = FALSE ORDER BY created_at ASC`, [LYRICS_SEARCH_MAX_CHARS]);
   return rows.map(toProjectSearchRow);
 }
 
