@@ -123,7 +123,7 @@ describe('Brain collection pagination (synthetic thousands-record fixtures)', ()
       const res = await request(app).get('/api/brain/inbox');
       expect(res.status).toBe(200);
       expect(res.body.items).toHaveLength(50);
-      expect(res.body.entries).toHaveLength(50);
+      expect(res.body.entries).toBeUndefined();
       expect(res.body.total).toBe(TOTAL_INBOX);
       expect(res.body.nextCursor).toBeTruthy();
       expect(res.body.counts).toMatchObject({
@@ -299,6 +299,7 @@ describe('Brain collection pagination (synthetic thousands-record fixtures)', ()
       expect(first.body.total).toBe(total);
       expect(first.body.nextCursor).toBeTruthy();
       expect(first.body.offset).toBeUndefined();
+      expect(first.body[type]).toBeUndefined();
 
       let seen = first.body.items.map(item => item.id);
       let cursor = first.body.nextCursor;

@@ -29,7 +29,7 @@ const renderTab = async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.getBrainInbox.mockResolvedValue({ entries: [], counts: COUNTS });
+  api.getBrainInbox.mockResolvedValue({ items: [], counts: COUNTS });
   api.getBrainSettings.mockResolvedValue({
     confidenceThreshold: 0.6,
     dailyDigestTime: '09:00',

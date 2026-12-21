@@ -123,7 +123,7 @@ export default function InboxTab({ onRefresh, settings }) {
     if (data.counts) {
       setServerCounts(data.counts);
     }
-    const items = data.items || data.entries || [];
+    const items = data.items || [];
     return {
       items,
       total: data.total ?? items.length,

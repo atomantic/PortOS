@@ -68,7 +68,7 @@ function LocationProbe() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getBrainInbox.mockResolvedValue({ entries: [], counts: {} });
+  getBrainInbox.mockResolvedValue({ items: [], counts: {} });
   captureBrainThought.mockResolvedValue({
     inboxLog: {
       id: 'inbox-url-1',
@@ -107,7 +107,7 @@ describe('Brain inbox source links', () => {
   it('keeps a confirmed Inbox mutation when an earlier source-link read resolves', async () => {
     const entry = { id: 'older', status: 'filed', capturedText: 'An older capture', capturedAt: '2026-10-10T00:00:00Z' };
     const read = Promise.withResolvers();
-    getBrainInbox.mockResolvedValue({ entries: [entry], counts: {} });
+    getBrainInbox.mockResolvedValue({ items: [entry], counts: {} });
     getBrainInboxEntry.mockReturnValueOnce(read.promise);
     markBrainInboxDone.mockResolvedValueOnce({ ...entry, status: 'done' });
     render(<MemoryRouter initialEntries={['/brain/inbox?item=older']}><InboxTab /></MemoryRouter>);
@@ -147,7 +147,7 @@ describe('Brain inbox capture', () => {
     expect(screen.getByText('Loading inbox history')).toBeInTheDocument();
     expect(captureBrainThought.mock.calls[0].slice(1, 3)).toEqual([undefined, undefined]);
 
-    await act(async () => { resolveHistory({ entries: historyIncludesCapture ? [accepted] : [], counts: { filed: historyIncludesCapture ? 1 : 0 } }); });
+    await act(async () => { resolveHistory({ items: historyIncludesCapture ? [accepted] : [], counts: { filed: historyIncludesCapture ? 1 : 0 } }); });
     await waitFor(() => expect(screen.queryByText('Loading inbox history')).toBeNull());
     expect(screen.getAllByText(accepted.capturedText)).toHaveLength(1);
   });
@@ -170,7 +170,7 @@ describe('Brain inbox capture', () => {
     }
 
     getBrainInbox.mockResolvedValue({
-      entries: [{ ...accepted, status: 'filed', filed: { destination: 'ideas', destinationId: 'example-idea' } }],
+      items: [{ ...accepted, status: 'filed', filed: { destination: 'ideas', destinationId: 'example-idea' } }],
       counts: { filed: 1 },
     });
     const classified = socket.on.mock.calls.find(([event]) => event === 'brain:classified')[1];
@@ -197,7 +197,7 @@ describe('Brain inbox capture', () => {
     const route = await screen.findByTitle('Route to Ideas');
 
     const filed = { ...accepted, status: 'filed', filed: { destination: 'ideas', destinationId: 'example-idea' } };
-    getBrainInbox.mockResolvedValue({ entries: [filed], counts: { filed: 1 } });
+    getBrainInbox.mockResolvedValue({ items: [filed], counts: { filed: 1 } });
     resolveBrainReview.mockResolvedValue({ inboxLog: filed });
     fireEvent.click(route);
 
@@ -244,7 +244,7 @@ describe('Brain inbox capture', () => {
 
   it('carries the Brain provider and model into the creative Catalog handoff', async () => {
     getBrainInbox.mockResolvedValue({
-      entries: [{
+      items: [{
         id: 'inbox-creative-1',
         capturedText: 'A captured story fragment.',
         creative: true,
@@ -281,7 +281,7 @@ describe('Brain inbox capture', () => {
     ['ideas', 'View in Ideas', '/brain/ideas/ideas/a%2Fb'],
   ])('View on a filed %s entry opens the record route', async (destination, title, path) => {
     getBrainInbox.mockResolvedValue({
-      entries: [{ id: 'e1', capturedText: 'Filed row', status: 'filed', capturedAt: '2026-01-01T00:00:00.000Z', filed: { destination, destinationId: 'a/b' } }],
+      items: [{ id: 'e1', capturedText: 'Filed row', status: 'filed', capturedAt: '2026-01-01T00:00:00.000Z', filed: { destination, destinationId: 'a/b' } }],
       counts: {},
     });
     render(<MemoryRouter><InboxTab /><LocationProbe /></MemoryRouter>);
@@ -431,7 +431,7 @@ describe('Brain inbox loaded history updates', () => {
 
   it('provides 44px coarse pointer minimum targets on Filed and Done toggles', async () => {
     getBrainInbox.mockResolvedValue({
-      entries: [
+      items: [
         {
           id: 'inbox-filed-1',
           capturedText: 'A filed note.',
@@ -493,7 +493,7 @@ describe('Brain inbox row actions', () => {
 
   it('sends one mutation for a double-clicked row action', async () => {
     const pending = Promise.withResolvers();
-    getBrainInbox.mockResolvedValue({ entries: [filedA], counts: { filed: 1 } });
+    getBrainInbox.mockResolvedValue({ items: [filedA], counts: { filed: 1 } });
     markBrainInboxDone.mockReturnValue(pending.promise);
     render(<MemoryRouter><InboxTab /></MemoryRouter>);
     const done = await screen.findByTitle('Mark as done');
@@ -507,7 +507,7 @@ describe('Brain inbox row actions', () => {
   });
 
   it('does not submit another row\'s destination after switching Fix rows', async () => {
-    getBrainInbox.mockResolvedValue({ entries: [filedA, filedB], counts: { filed: 2 } });
+    getBrainInbox.mockResolvedValue({ items: [filedA, filedB], counts: { filed: 2 } });
     render(<MemoryRouter><InboxTab /></MemoryRouter>);
     await screen.findByText('Row A');
     fireEvent.click(within(rowOf('Row A')).getByTitle('Fix/move to different destination'));
@@ -523,7 +523,7 @@ describe('Brain inbox row actions', () => {
 
   it('shows server totals in the Filed and Done headers once history is paginated', async () => {
     getBrainInbox.mockResolvedValue({
-      entries: [filedA, { ...filedB, status: 'done' }],
+      items: [filedA, { ...filedB, status: 'done' }],
       counts: { filed: 51, corrected: 1, done: 7 },
     });
     render(<MemoryRouter><InboxTab /></MemoryRouter>);
@@ -533,7 +533,7 @@ describe('Brain inbox row actions', () => {
 
   it('keeps 44px touch targets on Error Retry and Done View', async () => {
     getBrainInbox.mockResolvedValue({
-      entries: [
+      items: [
         { ...base, id: 'err', capturedText: 'Broken', status: 'error', error: { message: 'boom' } },
         { ...filedB, status: 'done' },
       ],
