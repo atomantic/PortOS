@@ -41,3 +41,37 @@ it('covers a paused wake followed by a completed wake', async () => {
     wakes: [{ turnId: 'a', state: 'mind.paused' }, { turnId: 'b', state: 'mind.turn.completed' }],
   });
 });
+
+it('audits at most ten wakes by default and resumes with the oldest unreviewed wake', async () => {
+  const events = Array.from({ length: 12 }, (_, i) => [
+    event(2 + i * 2, 'mind.wake', `wake-${i}`),
+    event(3 + i * 2, 'mind.turn.completed', `wake-${i}`),
+  ]).flat();
+  const getPage = async (cursor) => ({ events: events.filter(row => row.sequence > Number(cursor.split(':')[0])) });
+  const first = await collectMindWakeAudit(getPage, { cursor: '1:event-1' });
+  expect(first).toMatchObject({ coverage: 'partial-progress', batchLimitReached: true, checkpoint: '21:event-21',
+    lastReviewedWake: { turnId: 'wake-9', endedAt: new Date(21000).toISOString() } });
+  expect(first.wakes).toHaveLength(10);
+  const second = await collectMindWakeAudit(getPage, { cursor: first.checkpoint, maxWakes: 1 });
+  expect(second).toMatchObject({ coverage: 'partial-progress', checkpoint: '23:event-23', wakes: [{ turnId: 'wake-10' }] });
+  const third = await collectMindWakeAudit(getPage, { cursor: second.checkpoint, maxWakes: 1 });
+  expect(third).toMatchObject({ coverage: 'complete', batchLimitReached: false, wakes: [{ turnId: 'wake-11' }] });
+});
+
+it('does not advance across a counted wake whose final receipt is still missing', async () => {
+  const events = [event(2, 'mind.wake', 'a'), event(3, 'mind.turn.completed', 'a'),
+    event(4, 'mind.wake', 'b'), event(5, 'mind.capability.result', 'b', { success: true })];
+  const result = await collectMindWakeAudit(async () => ({ events }), { cursor: '1:event-1', maxWakes: 2 });
+  expect(result).toMatchObject({ checkpoint: '3:event-3', lastReviewedWake: { turnId: 'a' },
+    wakes: [{ turnId: 'a' }], deferredOpenWake: 'b', batchLimitReached: false });
+});
+
+it('holds a checkpoint when receipts cross the boundary rather than losing either wake', async () => {
+  const events = [event(2, 'mind.wake', 'a'), event(3, 'mind.wake', 'b'),
+    event(4, 'mind.turn.completed', 'a'), event(5, 'mind.turn.completed', 'b')];
+  const getPage = async () => ({ events });
+  await expect(collectMindWakeAudit(getPage, { cursor: '1:event-1', maxWakes: 1 }))
+    .resolves.toMatchObject({ checkpoint: '1:event-1', wakes: [], batchLimitReached: true });
+  await expect(collectMindWakeAudit(getPage, { cursor: '1:event-1', maxWakes: 2 }))
+    .resolves.toMatchObject({ checkpoint: '5:event-5', wakes: [{ turnId: 'a' }, { turnId: 'b' }] });
+});
