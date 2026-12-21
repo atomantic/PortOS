@@ -8,6 +8,8 @@ import { findPaneForPanel, focusDockPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import { listFilmCuts } from '../../services/apiFilm.js';
 import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
 import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../icons';
@@ -58,6 +60,7 @@ const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available:
 // The Film page owns the still jobs (#24684) so its version controls can see them.
 const NO_STILL_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
 const NO_CLIP_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
+const CUT_EVENTS = ['writers-room:film-cuts'];
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
 
 function cueSheet(plan) {
@@ -179,6 +182,13 @@ export default function FilmWorkspace({
   const choices = shot ? shotChoices(shot, takes) : [];
   const take = choices[0] ?? null;
   const shortfalls = useFilmTakeShortfalls(choices);
+  // The checklist's short-clip item needs every clip's delivery record, not only the open shot's.
+  const clipTakes = useMemo(() => filmProject.scenes.flatMap((item) => item.takes.filter((t) => t.video)), [filmProject.scenes]);
+  const clipShortfalls = useFilmTakeShortfalls(clipTakes);
+  const { data: cuts } = useSocketResource(
+    ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
+    { events: CUT_EVENTS, resourceKey: workId, matchesEvent: (event) => event?.workId === workId },
+  );
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
@@ -356,6 +366,7 @@ export default function FilmWorkspace({
     onReplaceBody(added.body);
     editShot(added.sceneId);
   };
+  const openPanel = (id) => onDockLayoutChange((prev) => focusDockPanel(prev, id));
   const openEffects = () => onDockLayoutChange((prev) => focusDockPanel(prev, 'effects'));
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
@@ -434,6 +445,7 @@ export default function FilmWorkspace({
           onAdd={disabled ? null : addShot}
           onOpenEditor={reviewShot}
           rendering={stillJobs.rendering}
+          checklist={{ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: openPanel }}
           stills={{
             workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, waiting: stillJobs.waiting, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,

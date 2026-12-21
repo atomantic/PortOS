@@ -5,6 +5,7 @@ import { createDockPane } from '../../lib/dockLayout.js';
 
 const toastError = vi.hoisted(() => vi.fn());
 
+vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null }) }));
 vi.mock('../ui/Toast', () => ({ default: { error: toastError, success: vi.fn() } }));
 vi.mock('../ui/dock/DockWorkspace.jsx', () => ({
   default: ({ panels, layout }) => <div>{panels.find((panel) => panel.id === (layout?.activeTab ?? 'shots')).content}</div>,
