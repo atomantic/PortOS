@@ -123,7 +123,7 @@ export async function withLocalImageOrigin(meta) {
  * known local creation; an existing nonlocal or unknown origin is never taken over.
  * Call inside the writer's backup lease.
  */
-export async function writeLocalImageSidecarIfMissing(filename, { replace = false, preserveMetadata = false } = {}) {
+export async function writeLocalImageSidecarIfMissing(filename, { replace = false, preserveMetadata = false, fields = {} } = {}) {
   if (!isGalleryName(filename)) return false;
   return sidecarEditQueue(filename, async () => {
     const paths = sidecarPaths(filename);
@@ -135,7 +135,7 @@ export async function writeLocalImageSidecarIfMissing(filename, { replace = fals
       const id = await localInstanceId();
       if (!id || metadata.originInstanceId !== id) return false;
       next = { ...metadata, originInstanceId: id, createdAt: new Date().toISOString() };
-    } else next = await withLocalImageOrigin({});
+    } else next = await withLocalImageOrigin(fields);
     await atomicWrite(existing[0] || paths[0], next);
     return true;
   });
