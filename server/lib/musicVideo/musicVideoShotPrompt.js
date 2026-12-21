@@ -47,6 +47,18 @@ export function visualDirection(spec) {
 export const storyboardShotDirection = (scene) => (scene?.panelId ? scene?.visualIntent?.trim() || '' : '');
 
 /**
+ * The one camera line a shot's prompt carries: the sheet's Camera line (who holds it, and the rule)
+ * when the sheet drives the prompt, else the camera's rule block. `{ id, label, text }`, or null when
+ * the shot names no camera. Mirrors the clip prompt's choice (sheet line, else rule chip) for the sequence take.
+ */
+export function shotCameraLine(project, scene) {
+  const sheetLine = shotSheetPromptLines(project, scene).find((item) => item.id === 'shot-sheet-camera');
+  if (sheetLine) return sheetLine;
+  const text = shotCameraRuleText(project, scene);
+  return text ? { id: 'camera-rule', label: 'Camera', text } : null;
+}
+
+/**
  * The director's text for a shot's clip: its own shot prompt, else its
  * storyboard panel's direction (read live, so it follows panel edits), else
  * its frame prompt.
