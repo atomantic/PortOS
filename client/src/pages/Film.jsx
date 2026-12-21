@@ -24,7 +24,7 @@ import FilmReleaseLink from '../components/film/FilmReleaseLink.jsx';
 import FilmProjectLibrary from '../components/film/FilmLibrary.jsx';
 import '../components/film/film.css';
 import toast from '../components/ui/Toast';
-import useFilmBodyUndo from '../components/film/useFilmBodyUndo.js';
+import useFilmBodyUndo from '../components/film/undo/useFilmBodyUndo.js';
 import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../hooks/useBoardUndoShortcut.js';
 import useDockLayout from '../hooks/useDockLayout.js';

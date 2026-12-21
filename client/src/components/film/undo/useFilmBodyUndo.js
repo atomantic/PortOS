@@ -1,3 +1,4 @@
+// Undo stack for the unsaved Film script: the body before each timeline or take edit, cleared whenever the saved baseline moves.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export const FILM_UNDO_LIMIT = 30;
