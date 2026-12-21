@@ -12,6 +12,7 @@ import { COOL_EXTERIOR_PALETTE, WARM_INTERIOR_PALETTE } from '../../../../server
 vi.mock('../../services/apiFilmStyles.js', () => ({ previewLookDevelopment: vi.fn() }));
 vi.mock('./FilmLookControls.jsx', () => ({ default: () => null }));
 vi.mock('./FilmLookPreview.jsx', () => ({ default: () => null }));
+vi.mock('./LookComparePanel.jsx', () => ({ default: () => null }));
 vi.mock('../musicVideo/shot/ShotFilmLook.jsx', () => ({ default: () => null }));
 vi.mock('../musicVideo/TemplateEffectsControls.jsx', () => ({ default: () => null }));
 vi.mock('../musicVideo/PreviewFilmLook.jsx', () => ({ usePreviewFilmLook: () => [false, vi.fn()] }));

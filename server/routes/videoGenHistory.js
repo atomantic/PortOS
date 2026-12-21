@@ -13,6 +13,8 @@ import { deleteVideoHostedCopy } from '../services/hostedRenderRemoteDelete.js';
 import { loadHistory, getHistoryItem, setHistoryItemHidden, updateHistoryItemPrompt, extractLastFrame } from '../services/videoGen/local.js';
 import { readHistorySnapshot } from '../services/videoGen/history.js';
 import { clipTravelByIds } from '../services/videoGen/clipTravel.js';
+import { compareLook } from '../services/film/lookCompare.js';
+import { lookCompareBodySchema } from '../lib/film/lookCompare/lookCompareValidation.js';
 import { cleanupMultipartTemp } from '../services/videoGen/prepareParams.js';
 import { saveUploadedGalleryVideo, saveUploadedGalleryVideoFile } from '../services/videoUpload.js';
 import { deleteMediaAnywhere, cancelPendingDelete } from '../services/mediaRemoteDelete.js';
@@ -38,6 +40,13 @@ router.post('/history/travel', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { ids } = validateRequest(clipTravelBodySchema, req.body ?? {});
   res.json({ travel: await clipTravelByIds(ids) });
+}));
+
+// Read-only look comparison of a take against a target still or take (#25118). A POST because the body names
+// media and trim windows; nothing is written and no provider is called.
+router.post('/look-compare', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await compareLook(validateRequest(lookCompareBodySchema, req.body ?? {})));
 }));
 
 // One history entry by id (#4165) — see videoHistoryRead.js.

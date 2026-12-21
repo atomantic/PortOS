@@ -63,7 +63,7 @@ Paste `guidance` and `relight` into shot prompts or notes only when asked. Adopt
 
 ## 3. Check the result
 
-Read the work or project again. Confirm that the saved look carries the adopted values and that the other controls and the shot's camera direction are unchanged. A timed take-versus-reference comparison in Film Look Studio is tracked in #25118 and is not available yet. Until it lands, compare in the studio's before/after split.
+Read the work or project again. Confirm that the saved look carries the adopted values and that the other controls and the shot's camera direction are unchanged. To compare the take with the reference over time, run `POST /api/video-gen/look-compare` with `{"source":{"kind":"video","id":"<take>","trim":{"startSec":0,"endSec":4}},"target":{"kind":"image","id":"<reference>.png"}}`, adding `"candidate"` for a re-rendered take. It is read-only (#25118) and the studio's **Compare look** panel shows the same measurement.
 
 ## Known traps
 

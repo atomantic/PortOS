@@ -532,3 +532,5 @@ offset and picture gaps. SPArk imports the strips and gaps. Consult
 `export-report.json` for marker details. Resolve, Premiere Pro and Final Cut Pro
 are unverified. See the [SPArk Sequencer extension](https://extensions.blender.org/add-ons/spa-sequencer/)
 and the [OTIO specification](https://opentimelineio.readthedocs.io/en/v0.18.1/).
+
+The Film Look panel in the full editor also has **Compare look**, which measures a shot's clip or frame against a target still or take (see [Film](./film.md#compare-look)).
