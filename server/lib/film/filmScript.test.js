@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmTake, reorderFilmShot, splitFilmShot } from './filmScript.js';
+import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmTake, renameFilmChapter, reorderFilmShot, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -217,5 +217,31 @@ describe('removeFilmTake', () => {
     const prefix = '[[SHOT pier 4s]]\nRain.\n';
     const script = prefix + '  [[TAKE pier.png]]';
     expect(removeFilmTake(script, filmScript(script).scenes[0].takes[0])).toBe(prefix);
+  });
+});
+
+describe('film chapter markers', () => {
+  const script = ['[[CHAPTER one | First]]', '', 'EXT. PIER', '[[SHOT pier 4s]]', 'Rain.', '', '[[CHAPTER empty | Empty]]', '', '[[CHAPTER two | Second]]', '', '[[SHOT cabin 2s]]', 'A door.'].join('\n');
+
+  it('renames only the marker line and keeps the chapter id, for populated and empty chapters', () => {
+    expect(renameFilmChapter(script, 'one', ' Prologue ')).toBe(script.replace('[[CHAPTER one | First]]', '[[CHAPTER one | Prologue]]'));
+    expect(renameFilmChapter(script, 'empty', 'Quiet')).toBe(script.replace('| Empty]]', '| Quiet]]'));
+    const crlf = script.replace(/\n/g, '\r\n');
+    expect(renameFilmChapter(crlf, 'two', 'Later')).toBe(crlf.replace('| Second]]', '| Later]]'));
+    expect(filmScript(renameFilmChapter(script, 'one', 'Prologue')).chapters.map(c => c.id)).toEqual(['one', 'empty', 'two']);
+  });
+
+  it('rejects empty, bracketed, multi-line, over-long titles and unknown chapters', () => {
+    for (const title of ['', '   ', 'a [b]', 'a ]', 'a\nb', 'x'.repeat(121), undefined]) expect(renameFilmChapter(script, 'one', title)).toBeNull();
+    expect(renameFilmChapter(script, 'gone', 'Fine')).toBeNull();
+    expect(removeFilmChapter(script, 'gone')).toBeNull();
+  });
+
+  it('removes only the marker and its blank separator, keeping every shot', () => {
+    const next = removeFilmChapter(script, 'two');
+    expect(next).toBe(script.replace('[[CHAPTER two | Second]]\n\n', ''));
+    expect(filmScript(next).scenes.map(shot => shot.sceneId)).toEqual(['pier', 'cabin']);
+    expect(removeFilmChapter(script, 'empty')).toBe(script.replace('[[CHAPTER empty | Empty]]\n\n', ''));
+    expect(removeFilmChapter('[[CHAPTER only | Only]]', 'only')).toBe('');
   });
 });
