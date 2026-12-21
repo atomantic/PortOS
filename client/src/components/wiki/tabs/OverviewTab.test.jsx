@@ -64,7 +64,7 @@ describe('OverviewTab Health Report', () => {
   it('renders the lint report as Markdown and keeps the whole body past 2,000 characters', async () => {
     const tail = 'FINAL-FINDING-AFTER-2000-CHARS';
     const body = '# Wiki Lint Report\n\n**Zero structural issues**\n\n' + 'filler line.\n'.repeat(300) + tail;
-    getNote.mockResolvedValue({ body, modifiedAt: '2026-05-10T00:00:00.000Z' });
+    getNote.mockResolvedValue({ content: body, modifiedAt: '2026-05-10T00:00:00.000Z' });
     const { container } = renderTab(LINT_NOTE);
     expect(await screen.findByRole('heading', { name: 'Wiki Lint Report' })).toBeTruthy();
     expect(container.querySelector('strong').textContent).toBe('Zero structural issues');
@@ -74,7 +74,7 @@ describe('OverviewTab Health Report', () => {
   });
 
   it('opens the full report in the Browse tab', async () => {
-    getNote.mockResolvedValue({ body: '# Report', modifiedAt: '2026-05-10T00:00:00.000Z' });
+    getNote.mockResolvedValue({ content: '# Report', modifiedAt: '2026-05-10T00:00:00.000Z' });
     render(
       <MemoryRouter initialEntries={['/wiki/overview']}>
         <OverviewTab vaultId="v1" stats={stats} notes={[]} allNotes={LINT_NOTE} onRefresh={() => {}} />
@@ -87,7 +87,7 @@ describe('OverviewTab Health Report', () => {
 
   it('shows a retry state when the read fails, and retry reloads the report', async () => {
     getNote.mockRejectedValueOnce(new Error('boom'));
-    getNote.mockResolvedValueOnce({ body: '# Recovered', modifiedAt: '2026-05-10T00:00:00.000Z' });
+    getNote.mockResolvedValueOnce({ content: '# Recovered', modifiedAt: '2026-05-10T00:00:00.000Z' });
     renderTab(LINT_NOTE);
     expect(await screen.findByText("Couldn't load the health report")).toBeTruthy();
     expect(screen.queryByText('No lint report yet')).toBeNull();
@@ -99,7 +99,7 @@ describe('OverviewTab Health Report', () => {
     let resolveFirst;
     getNote
       .mockImplementationOnce(() => new Promise(r => { resolveFirst = r; }))
-      .mockResolvedValueOnce({ body: '# Vault B report', modifiedAt: '2026-05-10T00:00:00.000Z' });
+      .mockResolvedValueOnce({ content: '# Vault B report', modifiedAt: '2026-05-10T00:00:00.000Z' });
     const tree = (vaultId) => (
       <MemoryRouter>
         <OverviewTab vaultId={vaultId} stats={stats} notes={[]} allNotes={LINT_NOTE} onRefresh={() => {}} />
@@ -109,7 +109,7 @@ describe('OverviewTab Health Report', () => {
     await waitFor(() => expect(getNote).toHaveBeenCalledTimes(1));
     rerender(tree('v2'));
     expect(await screen.findByRole('heading', { name: 'Vault B report' })).toBeTruthy();
-    resolveFirst({ body: '# Vault A report', modifiedAt: '2026-05-10T00:00:00.000Z' });
+    resolveFirst({ content: '# Vault A report', modifiedAt: '2026-05-10T00:00:00.000Z' });
     await new Promise(r => setTimeout(r, 0));
     expect(screen.queryByRole('heading', { name: 'Vault A report' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Vault B report' })).toBeTruthy();

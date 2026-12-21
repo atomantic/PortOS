@@ -4,6 +4,7 @@ import BrailleSpinner from '../BrailleSpinner.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import ForceSaveNoteRow from '../ForceSaveNoteRow.jsx';
 import { timeAgo, formatBytes } from '../../lib/formatters.js';
+import { stripNoteFrontmatter } from '../../lib/noteFrontmatter.js';
 
 export default function NoteDetailPane({
   selectedNote, loading, error, onRetry, onBack, backLabel = 'Back', headerBackLabel = backLabel,
@@ -149,7 +150,7 @@ export default function NoteDetailPane({
                   />
                 ) : (
                   <div className="p-4">
-                    {renderPreview(selectedNote.body || selectedNote.content)}
+                    {renderPreview(stripNoteFrontmatter(selectedNote.content))}
                   </div>
                 )}
               </div>

@@ -119,6 +119,14 @@ describe('obsidian note CRUD extension enforcement (#9007)', () => {
     expect(existsSync(join(tempRoot, 'newdir'))).toBe(false);
   });
 
+  it('getNote returns the markdown once as content, not duplicated as body', async () => {
+    writeFileSync(join(VAULT_DIR, 'fm.md'), '---\ntitle: T\n---\n\nhello');
+    const note = await getNote(vaultId, 'fm.md');
+    expect(note.content).toBe('---\ntitle: T\n---\n\nhello');
+    expect(note.frontmatter).toEqual({ title: 'T' });
+    expect(note).not.toHaveProperty('body');
+  });
+
   it('getNote/updateNote/deleteNote refuse a non-.md path even when the file exists', async () => {
     writeFileSync(join(VAULT_DIR, 'secret.env'), 'API_KEY=x');
 
