@@ -3,7 +3,7 @@ import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { createFilmChapterCut, exportFilmOtio, listFilmCuts } from '../../services/apiWritersRoom.js';
+import { createFilmChapterCut, exportFilmOtio, listFilmCuts } from '../../services/apiFilm.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';

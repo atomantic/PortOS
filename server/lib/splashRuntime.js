@@ -2,6 +2,11 @@
 
 import { PORTS } from './ports.js';
 
+export const SPLASH_COMPANION_ORIGIN = `http://127.0.0.1:${PORTS.SPLASH_COMPANION}`;
+export const SPLASH_COMPANION_MODEL = 'muse-glimmer-1.5-30b';
+export const SPLASH_COMPANION_CONTEXT = 131072;
+export const SPLASH_COMPANION_MEMORY_GIB = 44;
+export const SPLASH_COMPANION_MIN_HOST_GIB = 96;
 export const SPLASH_ORIGIN = `http://127.0.0.1:${PORTS.SPLASH}`;
 export const SPLASH_MODEL = 'inkling2-mini';
 export const SPLASH_INKLING_ALIAS = 'unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M';
@@ -35,7 +40,7 @@ export const SPLASH_MODELS = Object.freeze([
     license: 'Apache-2.0',
   }),
   Object.freeze({
-    id: 'muse-glimmer-1.5-30b',
+    id: SPLASH_COMPANION_MODEL,
     label: 'Muse Glimmer 1.5 30B',
     repo: 'meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K',
     revision: '916bf4e6737f6e99751310a7d4c569f21da516aa',

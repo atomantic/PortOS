@@ -403,6 +403,9 @@ export const generateBodySchema = z.object({
       // The shot card's Render: `prompt` is exactly what the director sees and
       // sends, so the shot-intent lines and the silent-model rewrite are skipped.
       promptAsTyped: z.boolean().optional(),
+      // A candidate take sent from Image Gen / Video Gen (Remix, Continue, Send to Video): free-form,
+      // so the shot's action-contract and source-clip-length checks are skipped.
+      candidate: z.boolean().optional(),
       // `prompt` is the director's own text and the server composes the rest as
       // labeled additions (lib/musicVideo/musicVideoShotPrompt.js, #11317); `audioReactive`
       // names an audio-reactive LoRA take, which gets its guard clause.

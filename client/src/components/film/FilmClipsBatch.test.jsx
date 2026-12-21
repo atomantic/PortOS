@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import FilmClipsBatch from './FilmClipsBatch.jsx';
-import { previewFilmClips } from '../../services/apiWritersRoom';
+import { previewFilmClips } from '../../services/apiFilm';
 
-vi.mock('../../services/apiWritersRoom', () => ({
+vi.mock('../../services/apiFilm', () => ({
   previewFilmClips: vi.fn(),
   queueFilmClips: vi.fn(),
   cancelQueuedFilmClips: vi.fn(),

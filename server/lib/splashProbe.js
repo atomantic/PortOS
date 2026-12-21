@@ -2,7 +2,7 @@
 
 import { isLocalInstanceHost } from './localEndpoint.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from './runtimeEnv.js';
-import { SPLASH_MODEL, SPLASH_ORIGIN } from './splashRuntime.js';
+import { SPLASH_COMPANION_ORIGIN, SPLASH_MODEL, SPLASH_ORIGIN } from './splashRuntime.js';
 import { createSingleFlight } from './singleFlight.js';
 
 const splashProbeFlight = createSingleFlight();
@@ -20,9 +20,9 @@ function modelVisionCapability(model) {
   return undefined;
 }
 
-async function probeSplashEndpointOnce(expectedModel) {
+async function probeSplashEndpointOnce(expectedModel, origin) {
   if (!usesInstallSidecars()) return { state: 'unavailable', reason: ISOLATED_SIDECARS_REASON };
-  const probe = (path) => fetch(`${SPLASH_ORIGIN}${path}`, {
+  const probe = (path) => fetch(`${origin}${path}`, {
     redirect: 'error',
     signal: AbortSignal.timeout(1500),
   }).catch(() => null);
@@ -55,6 +55,7 @@ async function probeSplashEndpointOnce(expectedModel) {
   return { state: 'missing' };
 }
 
-export function probeSplashEndpoint(expectedModel = SPLASH_MODEL) {
-  return splashProbeFlight.run(expectedModel, () => probeSplashEndpointOnce(expectedModel));
+export function probeSplashEndpoint(expectedModel = SPLASH_MODEL, { companion = false } = {}) {
+  const origin = companion ? SPLASH_COMPANION_ORIGIN : SPLASH_ORIGIN;
+  return splashProbeFlight.run(`${origin}/${expectedModel}`, () => probeSplashEndpointOnce(expectedModel, origin));
 }

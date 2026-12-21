@@ -652,7 +652,7 @@ export const threadAttachSchema = z.object({
   title: z.string().trim().min(1).max(200).optional()
 }).strict();
 
-// POST /api/brain/develop — turn an idea into a screenplay or Music Video (#24598).
+// POST /api/brain/develop — turn an idea into a screenplay, Music Video, Storyboard or Story Builder story, or link it to an existing one (#24598).
 // A `brain.workbench-draft` source id is a Workbench draft id; its thread attaches to the draft's parent idea (#24711).
 const developSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.enum(['brain.idea', 'catalog.ingredient']), id: z.string().trim().min(1).max(128) }).strict(),
@@ -660,7 +660,9 @@ const developSourceSchema = z.discriminatedUnion('kind', [
 ]);
 export const developIdeaSchema = z.object({
   source: developSourceSchema,
-  target: z.enum(['screenplay', 'music-video', 'storyboard']),
+  target: z.enum(['screenplay', 'music-video', 'storyboard', 'story-builder']),
+  // Link the source to this existing project of the `target` kind instead of creating one.
+  targetId: z.string().trim().min(1).max(128).optional(),
 }).strict();
 
 // =============================================================================

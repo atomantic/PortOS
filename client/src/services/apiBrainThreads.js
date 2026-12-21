@@ -47,7 +47,7 @@ export const syncGithubThreads = (body, options) =>
   request('/brain/threads/sync', { method: 'POST', body: JSON.stringify(body), ...options });
 
 // Develop an idea into a screenplay or Music Video (#24598): `source` is { kind: 'brain.idea' | 'catalog.ingredient', id },
-// `target` is 'screenplay' | 'music-video'. Resolves `{ thread, created, target: { id, label, openPath } }`; the server
+// `target` is 'screenplay' | 'music-video' | 'storyboard' | 'story-builder'; `options.targetId` links an existing project of that kind instead of creating one. Resolves `{ thread, created, target: { id, label, openPath } }`; the server
 // records the idea → project link on a Brain thread and never changes the idea.
-export const developIdea = (source, target, options) =>
-  request('/brain/develop', { method: 'POST', body: JSON.stringify({ source, target }), ...options });
+export const developIdea = (source, target, { targetId, ...options } = {}) =>
+  request('/brain/develop', { method: 'POST', body: JSON.stringify({ source, target, ...(targetId ? { targetId } : {}) }), ...options });
