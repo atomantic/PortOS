@@ -16,6 +16,9 @@
 import { drawStatsOutro, normalizeStatsOutro, statsOutroRows, statsOutroSeconds } from './musicVideoStatsOutro.js';
 import { CREDITS_OUTRO_FACE_LOADS, CREDITS_OUTRO_FONTS, creditsOutroSeconds, drawCreditsOutro, normalizeCreditsOutro } from './musicVideoCreditsOutro.js';
 
+/** What each ending part is called where the video is described (chapters, timeline). */
+export const ENDING_PART_LABELS = Object.freeze({ floor: 'Cutting room floor', credits: 'Credits' });
+
 /**
  * The ending's parts in play order, `{ kind: 'floor'|'credits', startSec,
  * durationSec, outro?|credits? }` (the normalized record each draws from);

@@ -59,6 +59,24 @@ describe('fixtures', () => {
   });
 });
 
+describe('cold open in a render style that cannot play it (#24987)', () => {
+  const withColdOpen = (mode) => ({ ...base(), composition: { mode }, scenes: [{ sceneId: 'c1', label: 'Cold', order: 0, preMusic: { durationSec: 3 }, visualIntent: 'a', framePrompt: 'b' }, ...base().scenes] });
+
+  it.each(['code', 'document', 'eidoverse'])('names the shot as a technical problem in %s', (mode) => {
+    const { storyboard, renderable } = productionReadiness(withColdOpen(mode));
+    expect(storyboard.problemItems).toContainEqual(expect.objectContaining({ code: 'pre-music-needs-footage', sceneId: 'c1' }));
+    expect(storyboard.technicalProblems.join(' ')).toContain('Cold open shot 1');
+    expect(renderable).toBe(false);
+  });
+
+  it('leaves footage, composed and Blender projects to their own gates', () => {
+    for (const mode of ['concat', 'composed', 'blender']) {
+      expect(productionReadiness(withColdOpen(mode)).storyboard.problemItems.some((i) => i.code === 'pre-music-needs-footage')).toBe(false);
+    }
+    expect(productionReadiness(base()).storyboard.problemItems.some((i) => i.code === 'pre-music-needs-footage')).toBe(false);
+  });
+});
+
 describe('assertProductionApproval', () => {
   it('lets only a director-started call past revoked approvals', () => {
     expect(() => assertProductionApproval(revoked(), 'storyboard')).toThrow(expect.objectContaining(APPROVAL));
