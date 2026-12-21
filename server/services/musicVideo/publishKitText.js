@@ -10,6 +10,7 @@ import { promptAddition, shortenedAddition } from '../../lib/modelInput.js';
 import { PUBLISH_COPY_CHAPTERS_MAX, PUBLISH_COPY_LESSONS_MAX, PUBLISH_COPY_LYRICS_MAX, PUBLISH_COPY_NOTES_MAX } from '../../lib/musicVideo/publishCopyLimits.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
+import { ENDING_PART_LABELS, endingParts } from '../../lib/musicVideo/musicVideoEnding.js';
 
 const finite = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 
@@ -61,9 +62,12 @@ function sectionRuns(project) {
  * the one before (a short opener folds forward), the first forced to 0:00.
  * `leadSec` is the final's cold open: times shift by it, and a lead of at
  * least 10 s is its own first chapter (a shorter one joins the first song
- * chapter). Empty when the video can't make the three chapters YouTube requires.
+ * chapter). With the final's `songSec`, each ending part of at least 10 s (the
+ * cutting room floor, the credits) is its own chapter at the song's end plus its
+ * start, so the last song chapter does not cover it. Empty when the video can't
+ * make the three chapters YouTube requires.
  */
-export function buildChapters(project, { leadSec = 0 } = {}) {
+export function buildChapters(project, { leadSec = 0, songSec = null } = {}) {
   const lead = leadOffset(leadSec);
   const lines = timedLines(project);
   const runs = sectionRuns(project).map((run, i) => {
@@ -82,11 +86,14 @@ export function buildChapters(project, { leadSec = 0 } = {}) {
     merged.shift();
   }
   const coldOpen = lead >= MIN_CHAPTER_SEC;
-  if (merged.length + (coldOpen ? 1 : 0) < MIN_CHAPTERS) return [];
+  const song = finite(songSec) > 0 ? songSec : null;
+  const ending = song == null ? [] : endingParts(project).filter((part) => part.durationSec >= MIN_CHAPTER_SEC);
+  if (merged.length + (coldOpen ? 1 : 0) + ending.length < MIN_CHAPTERS) return [];
   merged[0].startSec = 0;
   const chapters = merged.map(({ startSec, label }) => ({ startSec: round3(startSec + lead), label }));
   if (coldOpen) chapters.unshift({ startSec: 0, label: COLD_OPEN_LABEL });
   else if (lead > 0) chapters[0].startSec = 0;
+  for (const part of ending) chapters.push({ startSec: round3(lead + song + part.startSec), label: ENDING_PART_LABELS[part.kind] });
   return chapters;
 }
 
@@ -214,11 +221,11 @@ function stripHashtags(text) {
  * the director posts (#9287); `lessons` are their own ratings of earlier
  * posts (`{ platform, reception, notes }`).
  */
-export function buildPublishCopyPrompt(project, { notes = '', spentUsd = null, links = {}, platforms = PUBLISH_PLATFORMS, lessons = [], include, length, leadSec = 0 } = {}) {
+export function buildPublishCopyPrompt(project, { notes = '', spentUsd = null, links = {}, platforms = PUBLISH_PLATFORMS, lessons = [], include, length, leadSec = 0, songSec = null } = {}) {
   const options = normalizeCopyOptions({ include, length });
   const { include: inc } = options;
   const lyrics = inc.lyrics ? timedLines(project).map((l) => l.text).join('\n') : '';
-  const chapters = inc.chapters ? chaptersText(buildChapters(project, { leadSec })) : '';
+  const chapters = inc.chapters ? chaptersText(buildChapters(project, { leadSec, songSec })) : '';
   const spend = inc.spend && spentUsd != null ? `Video generation spend: $${Number(spentUsd).toFixed(2)}` : '';
   const linkLines = [
     links.youtube ? `Full video URL: ${links.youtube}` : null,

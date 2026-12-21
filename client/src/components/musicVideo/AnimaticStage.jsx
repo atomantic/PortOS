@@ -45,8 +45,10 @@ function clipPreload(offset, touched) {
  * A shot's selected video clip, muted under the master song and kept in step
  * with it while its shot is `current`.
  */
-function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given = null }) {
+function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given = null, stepped = null }) {
   const videoRef = useRef(null);
+  const held = !!stepped?.holds(scene.sceneId);
+  const stepping = held || clipReversed(scene);
   const [ready, setReady] = useState(false);
   const [reload, setReload] = useState(0);
   // -Infinity: no seek or restart yet, so the first one is never held back.
@@ -58,11 +60,12 @@ function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given
     const audio = audioRef.current;
     if (!video || !audio || video.readyState < 1) return;
     const duration = Number.isFinite(video.duration) ? video.duration : null;
-    const target = clipTimeAt(scene, current ? audio.currentTime || 0 : scene.startSec || 0, duration);
-    // A browser cannot play a clip backwards, so a reversed clip stays paused and is stepped to each frame.
-    const reversed = clipReversed(scene);
-    const tolerance = current && (audio.paused || reversed) ? CLIP_PAUSED_DRIFT_SEC : CLIP_DRIFT_SEC;
-    const fetching = current && !audio.paused && !reversed && video.readyState < 3
+    const songTime = current ? audio.currentTime || 0 : scene.startSec || 0;
+    const target = clipTimeAt(scene, held ? stepped.timeAt(songTime) : songTime, duration);
+    // A browser cannot play a clip backwards, and a held clip shows each frame twice, so both stay
+    // paused and are stepped to each frame.
+    const tolerance = current && (audio.paused || stepping) ? CLIP_PAUSED_DRIFT_SEC : CLIP_DRIFT_SEC;
+    const fetching = current && !audio.paused && !stepping && video.readyState < 3
       && performance.now() - recovery.current.lastSeekAt < CLIP_RESEEK_WAIT_MS;
     const settling = video.seeking || fetching;
     if (Math.abs((video.currentTime || 0) - target) > tolerance && !settling) {
@@ -72,9 +75,9 @@ function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given
     // The shot's hand-set speed; a negative offset's lead holds the first frame.
     video.playbackRate = clipSpeedRate(scene);
     const leading = (scene.startSec || 0) - clipOffsetSec(scene) - (selectedPerformanceInstruction(scene)?.edit?.inSec ?? 0) > (audio.currentTime || 0);
-    if (!current || audio.paused || leading || reversed) video.pause?.();
+    if (!current || audio.paused || leading || stepping) video.pause?.();
     else if (video.paused) video.play?.()?.catch?.(() => {});
-  }, [scene, audioRef, current]);
+  }, [scene, audioRef, current, stepped, held, stepping]);
   const markReady = useCallback(() => {
     const video = videoRef.current;
     if (video && video.readyState >= 2 && !video.seeking) setReady(true);
@@ -100,14 +103,13 @@ function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given
     state.lastReloadAt = performance.now();
     video.load?.();
   };
-  const reversed = clipReversed(scene);
   useEffect(() => {
-    if (!current || !reversed) return undefined;
+    if (!current || !stepping) return undefined;
     let handle = 0;
     const tick = () => { sync(); handle = requestAnimationFrame(tick); };
     handle = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(handle);
-  }, [current, reversed, sync]);
+  }, [current, stepping, sync]);
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return undefined;
@@ -285,7 +287,7 @@ function AnimaticPictures({ project, playback }) {
   const {
     film, shot, filmGap, filmClip, picture, stillShot, clock, stillFps, beats, shotEffect,
     documentCamera, lyricLayer, label, clipShots, cold, nearToggles, nearFades, scenes, allScenes,
-    audioRef, time, layered, touched,
+    audioRef, time, layered, touched, stepped,
   } = playback;
   const preloadFor = (offset) => clipPreload(offset, touched);
   const cardInFrame = !lyricLayer.overlay;
@@ -306,11 +308,11 @@ function AnimaticPictures({ project, playback }) {
           {documentCamera ? (
             <DocumentFootageMove scene={scene} camera={documentCamera} audioRef={clock.ref} time={clock.time}>
               <ShotClip scene={scene} audioRef={clock.ref} time={clock.time} current={scene.sceneId === shot?.sceneId}
-                preload={preloadFor(offset)} />
+                preload={preloadFor(offset)} stepped={cold.active ? null : stepped} />
             </DocumentFootageMove>
           ) : (
             <ShotClip scene={scene} audioRef={clock.ref} time={clock.time} current={scene.sceneId === shot?.sceneId}
-              preload={preloadFor(offset)} />
+              preload={preloadFor(offset)} stepped={cold.active ? null : stepped} />
           )}
         </ShotColorMatchFrame>
       )))}

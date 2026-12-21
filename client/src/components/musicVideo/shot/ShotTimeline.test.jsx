@@ -318,3 +318,37 @@ describe('ShotTimeline', () => {
     expect(onUndoBoardEdit).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ShotTimeline cold open and ending bands (#24987)', () => {
+  const withBands = {
+    ...project,
+    creditsOutro: { enabled: true, durationSec: 15, title: 'Example Song' },
+    scenes: [{ sceneId: 'c1', order: 3, preMusic: { durationSec: 6 } }, ...project.scenes],
+  };
+  const group = () => screen.getByRole('group', { name: 'Shots' });
+
+  it('draws the cold open left of 0:00 and the ending after the song, to scale, with the full length at the end', () => {
+    const onOpenShot = vi.fn();
+    render(<ShotTimeline project={withBands} shotName={shotName} onOpenShot={onOpenShot} onSeek={() => {}} />);
+    // 6 + 20 + 15 s fit the 400 px view: 400 / 41 px a second.
+    const px = 400 / 41;
+    const lead = group().querySelector('[data-band="cold-open"]');
+    const ending = group().querySelector('[data-band="ending"]');
+    expect(widthOf(lead)).toBeCloseTo(6 * px, 1);
+    expect(parseFloat(lead.style.left)).toBeCloseTo(-6 * px, 1);
+    expect(widthOf(ending)).toBeCloseTo(15 * px, 1);
+    expect(parseFloat(ending.style.left)).toBeCloseTo(20 * px, 1);
+    expect(screen.getByTestId('shot-timeline-total').textContent).toBe('Total 0:41');
+    // The song's own clips keep their song-clock places.
+    expect(parseFloat(screen.getByRole('button', { name: /^Open Shot s1/ }).style.left)).toBe(0);
+    fireEvent.click(lead);
+    expect(onOpenShot).toHaveBeenCalledWith(expect.objectContaining({ sceneId: 'c1' }));
+  });
+
+  it('looks as it did for a project with neither', () => {
+    render(<ShotTimeline project={project} shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} />);
+    expect(group().querySelector('[data-band]')).toBeNull();
+    expect(screen.queryByTestId('shot-timeline-total')).toBeNull();
+    expect(widthOf(screen.getByRole('button', { name: /^Open Shot s1/ }))).toBeCloseTo(80, 1);
+  });
+});

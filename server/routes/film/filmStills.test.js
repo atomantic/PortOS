@@ -1,36 +1,36 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rm } from 'fs/promises';
-import { makePathsProxy, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';
-import express from '../lib/http/index.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
-import { request } from '../lib/testHelper.js';
-import { composeShotPrompt, scriptShotPrompt } from '../lib/film/filmShotPrompt.js';
-import { filmScript } from '../lib/film/filmScript.js';
-import { listCharacters } from '../services/writersRoom/characters.js';
-import { listPlaces } from '../services/writersRoom/places.js';
-import { PATHS } from '../lib/fileUtils.js';
+import { makePathsProxy, lazyTempDataRoot } from '../../lib/mockPathsDataRoot.js';
+import express from '../../lib/http/index.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
+import { request } from '../../lib/testHelper.js';
+import { composeShotPrompt, scriptShotPrompt } from '../../lib/film/filmShotPrompt.js';
+import { filmScript } from '../../lib/film/filmScript.js';
+import { listCharacters } from '../../services/writersRoom/characters.js';
+import { listPlaces } from '../../services/writersRoom/places.js';
+import { PATHS } from '../../lib/fileUtils.js';
 import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
 
 const CODEX = { imageGen: { mode: 'codex', codex: { enabled: true } } };
 const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [], settings: null, sheets: {}, linked: [] }));
 // Both modules: the gallery resolver reads `paths.js`, the stores read `fileUtils.js`.
-vi.mock('../lib/paths.js', async (importOriginal) =>
+vi.mock('../../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-stills-') }));
-vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-stills-') }));
-vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
+vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
 // The Film Cast tab's links live in Postgres; a test names them directly.
-vi.mock('../services/catalog/catalogDB.js', async (original) => ({
+vi.mock('../../services/catalog/catalogDB.js', async (original) => ({
   ...await original(), listIngredientsForRef: async () => state.linked,
 }));
-vi.mock('../services/settings.js', () => ({ getSettings: async () => state.settings }));
+vi.mock('../../services/settings.js', () => ({ getSettings: async () => state.settings }));
 // Character sheets are rendered into the store by the sheet pipeline; the test names them directly.
-vi.mock('../services/writersRoom/characters.js', async (original) => {
+vi.mock('../../services/writersRoom/characters.js', async (original) => {
   const real = await original();
   return { ...real, listCharacters: async (workId) => (await real.listCharacters(workId)).map(character => ({ ...character, ...state.sheets[character.name] })) };
 });
-vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
+vi.mock('../../services/mediaJobQueue/index.js', async (original) => ({
   ...await original(), enqueueJob: state.enqueue, assertMediaQueueRoom: state.room, listJobs: () => state.jobs,
   // The queue's own contract: cancel the waiting jobs that pass the kind/match filter.
   cancelQueuedJobs: async ({ kind, match }) => {
@@ -40,7 +40,7 @@ vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
   },
 }));
 
-const { default: writersRoomRoutes } = await import('./writersRoom.js');
+const { default: writersRoomRoutes } = await import('../writersRoom.js');
 
 const app = express();
 app.use(express.json());

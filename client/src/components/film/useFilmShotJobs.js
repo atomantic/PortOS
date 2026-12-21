@@ -10,7 +10,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { createOrphanTerminalBuffer } from '../../lib/orphanTerminalBuffer';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { listFilmClips, listFilmStills } from '../../services/apiWritersRoom';
+import { listFilmClips, listFilmStills } from '../../services/apiFilm';
 
 const QUEUE_EVENTS = ['media-jobs:changed'];
 // A local update supersedes a read in flight, so the read runs again.

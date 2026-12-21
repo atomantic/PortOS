@@ -213,6 +213,16 @@ or selected assets change. Fork before revisions that need an independently
 editable original. A footage adaptation retains the song, timing, storyboard and
 lineage while starting fresh footage conditioning and production.
 
+**Production medium.** Project settings → Project → Production medium picks an
+optional handmade surface: None, Stepped or Beat graphic (`productionMedium`).
+Stepped asks for no smooth motion or generated lettering in shot prompts and
+makes the final render play every other frame twice, except lip-sync shots; the
+animatic holds the same frames on the same shots and notes it ("Stepped: the
+final holds frames"). Beat graphic keeps lettering for the compositor and cuts
+every section on the two-beat loud tier. The shot prompt preview lists the
+medium's addition as a "Production medium" chip. Changing it makes the final
+render out of date.
+
 Under **Generate & revise → Marks**, upload static SVG artwork or choose the
 code provider and model, name a new mark, describe it and select **Author
 original mark**. Each project holds up to 24 marks of 64 KiB each. Use paths,
@@ -328,6 +338,16 @@ Some Grok builds on macOS (2.0.21 and 2.0.25 for image-to-video) refuse a restri
 - The draft clip backend picker marks Grok "board renders only on this Mac". It stays selectable, because a render you start from the board runs through the operator runner.
 - A job that was refused this way shows "Render from the board" and "Choose another route" in place of Retry, and the retry endpoint answers 409.
 - The in-job refusal is logged as a handled skip, not an error.
+- A Grok sequence take (below) is refused the same way when this build cannot save `reference_to_video` clips unattended.
+
+## Render shots as one take with Grok
+
+**Render shots as one take** on the board renders 2 to 6 consecutive shots as one clip and files it on every shot with its own in-point. Besides the fal.ai reference-to-video models it offers **Grok**, and a project whose clip backend is Grok defaults to it.
+
+- Grok renders fixed clips of 6, 10 or 15 seconds. The take asks for the shortest one that covers the shots, and a run longer than 15 seconds is refused before queueing with those lengths named; the plan shows the allowed lengths.
+- The first shot's frame is the start image. The other shots' frames, then the cast, set and prop sheets, follow as reference images in shot order, up to Grok's 7 references. Any sheets past the limit are counted as left out in the plan; shot frames are never dropped.
+- The camera, style and **People in frame** additions come from the same composer as fal takes and appear under **Sent to the model**. Grok gives no price estimate, so the plan shows none.
+- Unattended runs follow the preflight above. The take is never sent through the operator runner, and it needs Grok enabled in Media Gen Settings.
 
 ## Compare takes
 

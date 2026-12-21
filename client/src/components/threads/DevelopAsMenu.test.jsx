@@ -7,6 +7,10 @@ import toast from '../ui/Toast';
 import { developIdea, listThreads } from '../../services/apiBrainThreads.js';
 
 vi.mock('../../services/apiBrainThreads.js', () => ({ developIdea: vi.fn(), listThreads: vi.fn() }));
+vi.mock('../../services/apiWritersRoom.js', () => ({ listWritersRoomWorks: vi.fn(async () => ({ items: [{ id: 'w1', title: 'Lighthouse Film' }] })) }));
+vi.mock('../../services/apiMusicVideoProjects.js', () => ({ listMusicVideoProjectPicker: vi.fn(async () => ({ items: [{ id: 'm1', name: 'Lighthouse MV' }] })) }));
+vi.mock('../../services/apiStoryboards.js', () => ({ listStoryboards: vi.fn(async () => { throw new Error('down'); }) }));
+vi.mock('../../services/apiStoryBuilder.js', () => ({ listStorySessionsPage: vi.fn(async () => ({ items: [{ id: 's1', title: 'Lighthouse Story' }] })) }));
 const { socketMock } = vi.hoisted(() => ({ socketMock: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('../../services/socket', () => ({ default: socketMock }));
 const navigate = vi.hoisted(() => vi.fn());
@@ -34,6 +38,29 @@ describe('DevelopAsMenu', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /Storyboard/ }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/storyboards/sb-1'));
     expect(developIdea).toHaveBeenCalledWith({ kind: 'brain.idea', id: 'idea-1' }, 'storyboard');
+  });
+
+  it('offers Story Builder and opens the new story', async () => {
+    developIdea.mockResolvedValue({ target: { openPath: '/story-builder/s9/idea' } });
+    wrap(<DevelopAsMenu source={{ kind: 'brain.idea', id: 'idea-1' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Develop as/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Story Builder story/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/story-builder/s9/idea'));
+    expect(developIdea).toHaveBeenCalledWith({ kind: 'brain.idea', id: 'idea-1' }, 'story-builder');
+  });
+
+  it('links an existing project from any suite without navigating, tolerating one failed list', async () => {
+    developIdea.mockResolvedValue({ target: { openPath: '/film/w1' } });
+    wrap(<DevelopAsMenu source={{ kind: 'brain.idea', id: 'idea-1' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Develop as/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Link to an existing project/ }));
+    fireEvent.focus(await screen.findByRole('combobox'));
+    expect(await screen.findByText('Lighthouse MV')).toBeInTheDocument();
+    expect(screen.getByText(/1 project list failed to load/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Lighthouse Film'));
+    await waitFor(() => expect(developIdea).toHaveBeenCalledWith({ kind: 'brain.idea', id: 'idea-1' }, 'screenplay', { targetId: 'w1' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Linked to Lighthouse Film'));
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('uses a caller label and reports when the seed text was cut', async () => {

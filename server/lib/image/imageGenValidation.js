@@ -175,6 +175,9 @@ export const generateSchema = z.object({
     // prompt and lists each block it adds. `fromFrame` reworks the first reference
     // image (a picked frame); `refine` makes the prompt an edit instruction for it.
     compose: z.boolean().optional(),
+    // A candidate take sent from Image Gen (twin of the video route's flag); sent as typed.
+    candidate: z.boolean().optional(),
+    promptAsTyped: z.boolean().optional(),
     fromFrame: z.boolean().optional(),
     refine: z.boolean().optional(),
     includeReferences: z.boolean().optional(),

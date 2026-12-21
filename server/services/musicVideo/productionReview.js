@@ -12,7 +12,7 @@ import { overlayTextReport } from './overlayText.js';
 import { hasPlayableLyricWordTimings } from './timedText.js';
 import { cuesSungWithin, lyricAnchorOnset } from '../../lib/musicVideo/musicVideoLyricAnchors.js';
 import { isLayeredComposition, sceneTakeProblems, sceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
-import { coldOpenScenes, songScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
+import { coldOpenScenes, coldOpenWithoutFootage, modeRefusesColdOpen, songScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { CHARACTER_REFERENCE_CHANGED, musicVideoSceneCharacterReferenceTakes } from '../../lib/musicVideo/musicVideoCharacterReferenceAge.js';
 
 import {
@@ -410,7 +410,7 @@ const problemFields = items => {
  * review) is approval state, which the director sees as advice and unattended runs still wait on.
  */
 const TECHNICAL_PROBLEM_CODES = new Set(['song-unanalyzed', 'lyrics-missing', 'word-timings', 'manifest-stale',
-  'document-shot-ids', 'shot-unbound', 'stale-rows', 'shot-duplicate-scene', 'no-shots', 'coverage', 'shot-timing', 'anchor-word-untimed']);
+  'document-shot-ids', 'shot-unbound', 'stale-rows', 'shot-duplicate-scene', 'no-shots', 'coverage', 'shot-timing', 'anchor-word-untimed', 'pre-music-needs-footage']);
 const feedbackProblems = (review, stage) => unresolvedFeedback(review, stage).map(f => problem('feedback', `Resolve ${stage} feedback for ${f.target}: ${f.text}`));
 
 /**
@@ -600,6 +600,12 @@ export function productionReadiness(project) {
   if (coverage.length) boardProblems.push(problem('coverage', 'Storyboard shots must cover the master without unintended gaps or overlaps.'));
   const shots = shotProblems(project, draft, scenes, { documentShots, cues, duration });
   boardProblems.push(...shots.problems);
+  // The final refuses a cold open in these render styles (PRE_MUSIC_NEEDS_FOOTAGE); say so before Render is pressed.
+  if (modeRefusesColdOpen(project.composition?.mode)) {
+    for (const scene of coldOpenWithoutFootage(project)) {
+      boardProblems.push(problem('pre-music-needs-footage', `${nameShots(project, [scene.sceneId])}: a cold open before the song plays in a footage render. Switch the render style to composed or footage, or move the shot back onto the song.`, scene.sceneId));
+    }
+  }
   // Once any shot has been locked, the board is approved exactly when every shot is.
   const locks = shotLocks(project);
   const byShot = !!locks && Object.keys(review.shotApprovals || {}).length > 0;

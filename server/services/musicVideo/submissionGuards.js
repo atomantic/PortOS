@@ -263,10 +263,11 @@ export async function applyMusicVideoSubmissionGuards({ body, params, prepared, 
   const composedAdditions = await composeShotPrompt({ body, params, project, scene, prepared, performance, backend, greybox });
   if (referencePromptPrefix) params.prompt = referencePromptPrefix + params.prompt;
   assertShotTiming({ params, scene, performance, prepared });
-  applyActionContract({ params, scene, performance });
+  // A candidate take from Image Gen / Video Gen is a free-form render, not the shot's planned clip.
+  if (!musicVideo.candidate) applyActionContract({ params, scene, performance });
   await assertSourceAudioCurrent({ project, prepared });
   captureDependencies({ body, params, scene, prepared, project });
-  assertClipLength({ body, scene, backend, project });
+  if (!musicVideo.candidate) assertClipLength({ body, scene, backend, project });
   stampSceneTakeCost({ body, params, scene, project, performance, backend });
   if (scene?.imageTreatments?.length) {
     const { applyVideoImageTreatments } = await import('./imageTreatments.js');
