@@ -273,6 +273,8 @@ describe('removing single keyframes (#24900)', () => {
     expect(removeFilmBlockingKey(one, 'ann', 0)).toBe(one);
     expect(removeFilmBlockingKey(shot, 'ann', 0.25)).toBe(shot);
     expect(removeFilmBlockingKey(shot, 'bob', 0)).toBe(shot);
+    const close = { blocking: [track([0, 0.5, 0.501])] };
+    expect(removeFilmBlockingKey(close, 'ann', 0.5).blocking[0].keys.map((key) => key.at)).toEqual([0, 0.501]);
   });
 
   it('removes one camera key and clears the track when none remain', () => {
