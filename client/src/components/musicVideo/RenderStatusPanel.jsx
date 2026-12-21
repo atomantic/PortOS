@@ -6,6 +6,7 @@ import { STALE_RENDER_MESSAGE } from '../../lib/musicVideoStages.js';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { formatDateTime } from '../../lib/formatters.js';
 import { shotNamer } from './shot/shotCardHelpers.js';
+import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
 
 // The final-render surface: a progress bar while the assemble job runs, and the
 // finished MP4 (inline player + download + Media History deep link) once the
@@ -50,6 +51,8 @@ export default function RenderStatusPanel({
               <Download size={13} /> Download MP4
             </a>
           )}
+          <ExportReviewButton historyId={renderHistoryId} title="Final music video"
+            className="min-h-[44px] pointer-fine:sm:min-h-0 bg-port-bg border border-port-border rounded px-2 py-1 hover:bg-port-border/40" />
           <a href={`/media/history?preview=${encodeURIComponent(`video:${renderHistoryId}`)}`}
             className="text-port-accent">Open in Media History →</a>
         </div>

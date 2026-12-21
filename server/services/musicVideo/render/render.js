@@ -63,7 +63,8 @@ import { applyFrameHold, projectFrameHold } from '../frameHold.js';
 import { isProjectRenderActive, projectRenders } from './renderActivityState.js';
 import { resolveMasterAudioPath } from '../masterAudioPath.js';
 import { planMusicVideoRender } from './renderPlan.js';
-import { buildMusicVideoFfmpegArgs } from './renderFfmpegArgs.js';
+import { buildMusicVideoFfmpegArgs, planMusicVideoSections } from './renderFfmpegArgs.js';
+import { musicVideoEditMap } from '../../../lib/video/exportReviewMap.js';
 import { posterTimeFor, renderCanceled, runFinalRenderJob } from './finalRenderJob.js';
 
 export { buildMusicVideoFfmpegArgs, isLocalRenderMark, isProjectRenderActive, resolveMasterAudioPath };
@@ -126,6 +127,20 @@ async function seekedPipeline(projectId, project, renderer, { jobId, outputPath 
   };
 }
 
+// Where each clip of a footage cut plays in the finished file, recorded with the render for an export
+// review. A review aid only: a plan it cannot map leaves the final without one (reviewed by manual timing).
+function footageEditMap(project, clips, fps, leadSec) {
+  if (!Array.isArray(clips) || !clips.length) return undefined;
+  try {
+    return musicVideoEditMap(planMusicVideoSections(clips, { fps }), {
+      leadSec, sceneTakes: new Map((project.scenes || []).filter((scene) => scene.videoHistoryId).map((scene) => [scene.sceneId, scene.videoHistoryId])),
+    });
+  } catch (err) {
+    console.log(`⏭️ Music-video render: no edit map recorded (${err.message})`);
+    return undefined;
+  }
+}
+
 // A composed footage render (shotSegment*.js): each shot section, its film
 // look and the outro come from the segment cache, rendering only what is
 // missing, then join by stream copy with the song laid under them once.
@@ -157,6 +172,7 @@ async function composedPipeline(project, options, { jobId, outputPath }) {
       return {
         width: plan.width, height: plan.height, fps: plan.fps, durationSec, songSec, leadSec,
         posterAtSec: posterTimeFor(project, { songSec, leadSec }),
+        editMap: footageEditMap(project, plan.clips, plan.fps, leadSec),
       };
     },
     // Older takes of each shot are dropped once the new cut is published.
@@ -253,6 +269,7 @@ async function footagePipeline(project, { jobId, outputPath }) {
         width: canonW, height: canonH, fps: fps || 24, durationSec: leadSec + totalDuration + outroSec,
         songSec: totalDuration, leadSec,
         posterAtSec: posterTimeFor(project, { songSec: totalDuration, leadSec }),
+        editMap: footageEditMap(project, clips, fps || 24, leadSec),
       };
     },
   };

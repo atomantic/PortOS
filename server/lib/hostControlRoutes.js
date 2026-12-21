@@ -116,6 +116,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/eidoverse/travel': 'operator',
   '/api/eidoverse/world': 'open',
   '/api/explorer': 'open',
+  // Reviews of the user's own rendered exports; starting one and the contact sheet are writes.
+  '/api/export-reviews': 'open',
   '/api/fableloom': 'open',
   // Agent persona prompts, goals, constraints, branch names and run history (#24003).
   '/api/feature-agents': 'operator',

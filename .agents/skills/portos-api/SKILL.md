@@ -22,6 +22,7 @@ node scripts/portos-api.js get /api/api-docs/catalog.json   # discover endpoints
 - For a Film (screenplay with shots, stills, clips, soundtrack and a cut), follow [portos-film](../portos-film/SKILL.md).
 - To turn a reference frame into a lighting and color plan for a Film or Music Video shot, follow [portos-look-development](../portos-look-development/SKILL.md).
 - To suggest or check camera cuts for a range of a Film or Music Video without changing it, follow [portos-plan-coverage](../portos-plan-coverage/SKILL.md).
+- To review a rendered Film cut or Music Video final against its required events, follow [portos-review-cut](../portos-review-cut/SKILL.md).
 - When the user has to do something by hand later (post, reply, upload, sign), schedule it with `POST /api/human-actions/plans` instead of only saying so in chat: each step gets a due time with a UTC offset, explicit `instructions`, and the exact text to paste in `content`. It lands in Review Hub › Actions and notifies them when due. Reuse the same `planKey` to replace a plan. Shape: the `/api/human-actions` operations in the API Explorer (`/api-reference/catalog`) or `GET /api/api-docs/catalog.json`.
 
 - URL order: `PORTOS_URL`, then the agent key file’s URL, then the configured local HTTP listener. With a usable TLS certificate, the fallback uses the loopback HTTP mirror and honors `PORTOS_HTTP_PORT` (exported value, then `.env`, then the shared default). Explicit URLs are never retried against a different listener.

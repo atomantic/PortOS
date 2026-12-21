@@ -177,6 +177,19 @@ curl -sS -H "Authorization: Bearer $PORTOS_API_TOKEN" \
 
 A file from another work, an invalid ID or path and a file whose bytes are missing return `404`; an unsupported type or a malformed field returns `400`; a draft that is not part of the work returns `422`.
 
+## Review an exported cut
+
+**Chapters → Cuts of this film → Review export** opens a review of that cut's latest render. Music Video finals open the same review from the final render panel. A review is director-invoked and judges one exact file: it is bound to the render's bytes, the edit recorded with it (which take plays, from which second, at what speed and with which holds) and the shot intent it was started on.
+
+- Each shot's direction is an action and its dialogue, narration and sound notes are cues, placed through the recorded edit. An event whose source seconds were trimmed away shows **Trimmed out of the export** and cannot pass from its take; set its timing by hand if it plays elsewhere. Without a recorded edit (renders made before reviews), every event needs manual timing.
+- The list runs in export order with the cuts on both sides of each event. **Play window** loops that stretch with the exported picture and sound. **Contact sheet** helps navigation only.
+- Held frames are measured for how long the picture stays still, and a join where the same take seconds play on both sides is flagged until kept as deliberate. Stretches with no soundtrack or clip sound planned are listed as intended quiet.
+- Audio levels are measurements, not verdicts: a cue is observed only by listening, an action only by watching. An export with no audio stream is reported as such, which is not the same as a quiet section.
+- Record **Observed**, **Missing** or **Unverified** with a note and the seconds it rests on. Open items stay in the cut list count and in the correction handoff, with links to the shot, take and edit. Nothing selects media, changes the script or take decisions, spends credits or publishes.
+- Re-rendering under the same filename makes the review read-only history; start a new review for the new file.
+
+Agents follow the [portos-review-cut skill](../../.agents/skills/portos-review-cut/SKILL.md).
+
 ## Shared editing boundaries
 
 Writers Room owns the text, versions and story links. Film derives a seconds-based shot list without writing a second script. The Music Video shot timeline, ruler, zoom, transport and text tracks accept that projection. Music Video continues to own beats, lyrics and master-track analysis. Neither path needs to pretend a timed screenplay is a song.

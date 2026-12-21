@@ -25,6 +25,7 @@ vi.mock('../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await
 // The project index reads open Brain threads for each card's next step.
 vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...await importOriginal(), listThreads: async () => ({ threads: [] }) }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...await importOriginal(), listQueueMediaJobs: vi.fn(async () => []), listMediaHolds: vi.fn(async () => []) }));
+vi.mock('../services/apiExportReview.js', async (importOriginal) => ({ ...await importOriginal(), listExportReviews: vi.fn(async () => []) }));
 vi.mock('../services/apiMusicVideoStories.js', async (importOriginal) => ({ ...await importOriginal(), getMusicVideoResearchRuns: vi.fn(async () => ({ runs: [] })) }));
 
 const PROJECT_WITH_CLIP = {
