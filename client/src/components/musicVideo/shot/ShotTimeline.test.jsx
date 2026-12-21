@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import ShotTimeline from './ShotTimeline.jsx';
 
 // The effect tiles paint with the render's canvas painter, which needs a real 2D canvas.
@@ -350,5 +351,26 @@ describe('ShotTimeline cold open and ending bands (#24987)', () => {
     expect(group().querySelector('[data-band]')).toBeNull();
     expect(screen.queryByTestId('shot-timeline-total')).toBeNull();
     expect(widthOf(screen.getByRole('button', { name: /^Open Shot s1/ }))).toBeCloseTo(80, 1);
+  });
+
+  // #25113: a selectable cue row is a labelled group of buttons that keep their full name when too narrow for their text.
+  it('names selectable cues for assistive tech and the keyboard, even when the timeline is too narrow for their text', async () => {
+    const onSelect = vi.fn();
+    const cueTracks = [{ label: 'Camera', cues: [
+      { id: 'm1', startSec: 0, endSec: 4, text: 'Low POV', label: 'Shot s1 opens on Low POV', tone: 'cut', onSelect },
+      { id: 'm2', startSec: 4, endSec: 4.5, text: 'No setup', label: 'Shot s2 has no camera setup', tone: 'warning', onSelect },
+    ] }];
+    render(<ShotTimeline project={{ ...project, lyricCues: [] }} activeSceneId="s2" shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} cueTracks={cueTracks} />);
+    const row = screen.getByRole('group', { name: 'Camera' });
+    const [open, missing] = within(row).getAllByRole('button');
+    expect(open).toHaveAccessibleName('Shot s1 opens on Low POV');
+    expect(open).toHaveTextContent('Low POV');
+    // Half a second is 10 px here: too narrow for its words, still named.
+    expect(missing).toHaveAccessibleName('Shot s2 has no camera setup');
+    expect(missing).toHaveTextContent('');
+    expect(missing.className).toContain('border-port-error');
+    missing.focus();
+    await userEvent.setup().keyboard('{Enter}');
+    expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });

@@ -27,6 +27,7 @@ import {
 import { characterEvolutionSchema } from './characterEvolutionValidation.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
+import { filmCamerasSchema } from './film/camera/filmCameraValidation.js';
 import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
 import { SOUNDTRACK_MAX_TRACKS } from './film/soundtrack/cues.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
@@ -266,6 +267,8 @@ export const writersRoomFinishingSchema = z.object({
     .refine((shots) => Object.keys(shots).length <= 500, 'At most 500 shots')
     .optional()
     .default({}),
+  // Named camera setups and the default its shots inherit (#25113); absent or null means none.
+  cameras: filmCamerasSchema.nullable().optional(),
 }).strict();
 
 // Film stills batch (#24606): the saved draft the confirm panel read, the shots to render
