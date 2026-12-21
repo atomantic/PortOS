@@ -7,7 +7,7 @@ import OvernightRendersPanel from '../OvernightRendersPanel.jsx';
 import StageSection from '../StageSection.jsx';
 import { GenerationActions } from '../ProjectActionGroups.jsx';
 import ShotStatusStrip from '../shot/ShotStatusStrip.jsx';
-import MusicVideoShotTests from '../MusicVideoShotTests.jsx';
+import MusicVideoShotTests from '../shot/MusicVideoShotTests.jsx';
 import CompositionPanel from '../CompositionPanel.jsx';
 import { isLayeredComposition } from '../../../lib/musicVideoLayers.js';
 import { FOOTAGE_OPTIONAL_MODES } from '../../../lib/musicVideoStages.js';

@@ -11,17 +11,17 @@
  */
 import { randomUUID } from 'crypto';
 import { join } from 'path';
-import { ServerError } from '../../lib/errorHandler.js';
-import { atomicWrite, PATHS, readJSONFile } from '../../lib/fileUtils.js';
-import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
+import { ServerError } from '../../../lib/errorHandler.js';
+import { atomicWrite, PATHS, readJSONFile } from '../../../lib/fileUtils.js';
+import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import {
   buildShotTestSpec, currentShotTestResult, evaluateShotTest, planShotTestRoute, shotTestBasis, shotTestEvidenceFor, staleShotTests, suggestShotTest,
-} from '../../lib/shotTest/shotTest.js';
-import { requireProject } from './requireProject.js';
-import { listInFlightSceneJobs } from './sceneJobs.js';
-import { projectProductionRuns } from './production/productionRun.js';
-import { currentPilotPass, presentProductionPilot } from './production/productionPilot.js';
-import { stepPriceUsd } from './production/productionPool.js';
+} from '../../../lib/shotTest/shotTest.js';
+import { requireProject } from '../requireProject.js';
+import { listInFlightSceneJobs } from '../sceneJobs.js';
+import { projectProductionRuns } from '../production/productionRun.js';
+import { currentPilotPass, presentProductionPilot } from '../production/productionPilot.js';
+import { stepPriceUsd } from '../production/productionPool.js';
 
 const PROJECT_ID_RE = /^[\w-]{1,128}$/;
 const fail = (message, status = 422, code = 'MUSIC_VIDEO_SHOT_TEST') => new ServerError(message, { status, code });
@@ -166,7 +166,7 @@ export async function submitMusicVideoShotTest(projectId, input) {
   if (listInFlightSceneJobs(projectId).some((job) => job.sceneId === ctx.scene.sceneId && job.lane === LANE[ctx.route])) {
     throw fail('A render for this shot is already queued or running.', 409, 'MUSIC_VIDEO_SHOT_TEST_RENDERING');
   }
-  const { renderSceneClips, renderSceneFrames } = await import('./sceneCardRender.js');
+  const { renderSceneClips, renderSceneFrames } = await import('../sceneCardRender.js');
   const queued = ctx.route === 'clip'
     ? await renderSceneClips(ctx.project, { sceneId: ctx.scene.sceneId, ...(input.tier ? { tier: input.tier } : {}) })
     : await renderSceneFrames(ctx.project, { sceneId: ctx.scene.sceneId, takeNote: true });

@@ -2,10 +2,10 @@
 // renderer pickers sit beside the shot; a layout test renders a still and ignores them.
 
 import { useEffect, useMemo, useState } from 'react';
-import { filmClipLaneOptions, filmClipModelOptions } from '../../lib/filmClipLanes.js';
-import { listVideoModels } from '../../services/apiImageVideo';
-import { listFilmShotTests, previewFilmShotTest, recordFilmShotTest, submitFilmShotTest, suggestFilmShotTest } from '../../services/apiFilm';
-import ShotTestPanel from '../shotTest/ShotTestPanel.jsx';
+import { filmClipLaneOptions, filmClipModelOptions } from '../../../lib/filmClipLanes.js';
+import { listVideoModels } from '../../../services/apiImageVideo';
+import { listFilmShotTests, previewFilmShotTest, recordFilmShotTest, submitFilmShotTest, suggestFilmShotTest } from '../../../services/apiFilm';
+import ShotTestPanel from '../../shotTest/ShotTestPanel.jsx';
 
 const FIELD = 'min-w-0 max-w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text pointer-coarse:min-h-11';
 const LANES = filmClipLaneOptions();

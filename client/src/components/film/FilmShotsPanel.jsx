@@ -10,7 +10,7 @@ import ShotStepper from '../musicVideo/shot/ShotStepper';
 import FilePickerButton from '../ui/FilePickerButton';
 import { failedClipShots, failedStillShots } from './filmTakes.js';
 import FilmClipsBatch from './FilmClipsBatch.jsx';
-import FilmShotTests from './FilmShotTests.jsx';
+import FilmShotTests from './shotTest/FilmShotTests.jsx';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import FilmChecklist from './checklist/FilmChecklist.jsx';
 import { filmChecklist } from '../../lib/filmChecklist.js';

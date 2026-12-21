@@ -4,8 +4,8 @@
 import { useMemo } from 'react';
 import {
   listMusicVideoShotTests, previewMusicVideoShotTest, recordMusicVideoShotTest, submitMusicVideoShotTest, suggestMusicVideoShotTest,
-} from '../../services/apiMusicVideoScenes';
-import ShotTestPanel from '../shotTest/ShotTestPanel.jsx';
+} from '../../../services/apiMusicVideoScenes';
+import ShotTestPanel from '../../shotTest/ShotTestPanel.jsx';
 
 const NO_BASE = Object.freeze({});
 

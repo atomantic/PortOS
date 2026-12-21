@@ -246,35 +246,35 @@ router.post('/:id/scenes/:sceneId/merge-previous', asyncHandler(async (req, res)
 // "Test this shot first" (#25125): preview the one test, queue only it, record what the director saw.
 router.get('/:id/shot-tests', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
-  const { listMusicVideoShotTests } = await import('../services/musicVideo/shotTests.js');
+  const { listMusicVideoShotTests } = await import('../services/musicVideo/shots/shotTests.js');
   res.json(await listMusicVideoShotTests(req.params.id));
 }));
 
 router.post('/:id/shot-tests/suggest', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(musicVideoShotTestSuggestSchema, req.body ?? {});
-  const { suggestMusicVideoShotTest } = await import('../services/musicVideo/shotTests.js');
+  const { suggestMusicVideoShotTest } = await import('../services/musicVideo/shots/shotTests.js');
   res.json(await suggestMusicVideoShotTest(req.params.id, input));
 }));
 
 router.post('/:id/shot-tests/preview', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(musicVideoShotTestSchema, req.body ?? {});
-  const { previewMusicVideoShotTest } = await import('../services/musicVideo/shotTests.js');
+  const { previewMusicVideoShotTest } = await import('../services/musicVideo/shots/shotTests.js');
   res.json(await previewMusicVideoShotTest(req.params.id, input));
 }));
 
 router.post('/:id/shot-tests', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(musicVideoShotTestSchema, req.body ?? {});
-  const { submitMusicVideoShotTest } = await import('../services/musicVideo/shotTests.js');
+  const { submitMusicVideoShotTest } = await import('../services/musicVideo/shots/shotTests.js');
   res.status(202).json(await submitMusicVideoShotTest(req.params.id, input));
 }));
 
 router.post('/:id/shot-tests/:testId/record', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(shotTestRecordSchema, req.body ?? {});
-  const { recordMusicVideoShotTest } = await import('../services/musicVideo/shotTests.js');
+  const { recordMusicVideoShotTest } = await import('../services/musicVideo/shots/shotTests.js');
   res.json(await recordMusicVideoShotTest(req.params.id, req.params.testId, input));
 }));
 
