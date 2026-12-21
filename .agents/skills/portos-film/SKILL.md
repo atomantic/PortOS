@@ -37,6 +37,7 @@ Any other `[[...]]` note, a repeated id or a bad review word is a note issue, an
 
 - `DRAFT_CONFLICT` (409) on `PUT .../draft`; `FILM_STILLS_STALE` (409) on a batch whose `expectedContentHash` no longer matches the saved script. Re-read, then retry with the new hash.
 - Soundtrack, finishing and previz saves send `baseRevision` (`null` when the draft has none) and answer 409 when it is stale. Adopt the revision that won, then re-apply your edit. Previz also sends `baseContentHash` and uses `PREVIZ_CONFLICT`, `PREVIZ_DRAFT_CONFLICT` and `PREVIZ_SHOT_ID_REQUIRED`.
+- A shot may carry a repair pin. Before rerendering it, `POST /api/writers-room/works/:id/film/shots/:shotId/take-repair-pin/compare` with `{ proposed }` and read `diff.flagged` and `mediaStatus`; record checks at `.../take-repair-pin/checks`. Never move the pin to the newest take yourself.
 - A render for a shot that left the script, or whose draft is not in the active draft's lineage, is not filed; it stays in Media History. `retry-failed` lists such shots as `changed`; queue them again from the batch.
 - Paid renderers (fal, Runway, Higgsfield, Google, Grok) need the operator's choice of provider and model. Do not pick one for them, and do not queue a batch that was not asked for.
 - Grok clips are 6, 10 or 15 s. A shot longer than 15 s cannot be covered by one Grok clip and is skipped; split the shot.

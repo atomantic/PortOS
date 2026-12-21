@@ -26,6 +26,7 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 - **Grok clips share one quota.** Queue the batch and watch `GET /api/media-jobs`; the queue waits out a rate limit and retries a busy provider.
 - **Regenerate keeps edited and chosen images** (`POST /api/music-video/:id/cast-and-sets/regenerate`). With no `keys` it skips pinned (edited or chosen) images; naming a slot in `keys` re-renders it. To fix one image from a note, use `.../cast-and-sets/feedback` and `.../feedback/render`.
 - **`POST /api/video-gen` accepts JSON** with `sourceImageFile`; do not upload a file for a still already in the gallery.
+- **Repairing one take, keep the pinned baseline.** Before rerendering a shot whose take has a repair pin, `POST /api/music-video/:id/scenes/:sceneId/take-repair-pin/compare` with `{ proposed }` (the request you will send) and read `diff.flagged` and `mediaStatus`. Record what you saw with `.../take-repair-pin/checks` (`baseRevision` is the pin's revision). Never move the pin to the newest take; only the director promotes it.
 - A `422 MUSIC_VIDEO_MEDIA_POLICY` means the project's media mode forbids that asset kind. Change the mode on purpose, not to get past the error.
 - `productionMedium` (`stepped`, `beat-graphic`, or `null` to clear) is set with `PATCH /api/music-video/:id`; a stepped project's final holds frame pairs (not lip-sync shots) and the animatic previews the same. Changing it stales the final.
 
