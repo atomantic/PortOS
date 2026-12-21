@@ -10,7 +10,7 @@ The endpoints are in the [media operation contract](../internal/MEDIA_OPERATION_
 
 ## Reordering the Render Queue
 
-**Run next** on a queued Render Queue row, or on a queued clip in a Music Video shot's status line, moves that render to the front of its own lane, behind whatever is running. It starts nothing early: lane limits, holds, schedules and GPU quiet hours still apply, so a held lane stays held and the moved render is first when the hold lifts. Every open page shows the new order without a reload. A render that continues from the previous shot is part of an ordered sequence and is refused with the reason. **Run now** keeps its meaning for cloud image renders. The endpoint is `POST /api/media-jobs/:id/run-next`.
+**Run next** on a queued Render Queue row, on a queued clip in a Music Video shot's status line, or on a waiting still or clip in Film's Shots panel, moves that render to the front of its own lane, behind whatever is running. It starts nothing early: lane limits, holds, schedules and GPU quiet hours still apply, so a held lane stays held and the moved render is first when the hold lifts. Every open page shows the new order without a reload. A render that continues from the previous shot is part of an ordered sequence and is refused with the reason. **Run now** keeps its meaning for cloud image renders. The endpoint is `POST /api/media-jobs/:id/run-next`.
 
 ## GPU quiet hours
 

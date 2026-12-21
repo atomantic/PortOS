@@ -10,11 +10,12 @@ import { cancelQueuedFilmStills, previewFilmStills, queueFilmStills, retryFailed
 import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
-import { BatchQueueStrip, useBatchQueueActions } from './FilmBatchQueue.jsx';
+import { BatchQueueStrip, BatchWaitingList, useBatchQueueActions } from './FilmBatchQueue.jsx';
 import { failedStillShots } from './filmTakes.js';
 
 const NO_RENDERING = new Set();
 const NO_FAILED = new Map();
+const NO_WAITING = [];
 
 const NO_PIN = { imageMode: null, imageModelId: null };
 const SKIPPED_WHY = { missing: 'the file is not in the gallery', unsupported: 'this renderer takes no more reference images' };
@@ -52,10 +53,10 @@ function StillRow({ shot, onOpenShot }) {
  * `scenes` are the plan's shots, `stableIds` the ones with their own SHOT note (a take can only be
  * filed under those), `revision` the saved draft `{ id, contentHash }`. `blocked` names why the batch
  * is unavailable (unsaved text). `onQueued(jobs)` receives `[{ jobId, shotId }]`; `onOpenShot(shot)` selects a shot.
- * `rendering` is the set of shots with a queued or running still, `failed` the failed stills by shot id
+ * `rendering` is the set of shots with a queued or running still, `waiting` the `{ jobId, shotId }` still queued, `failed` the failed stills by shot id
  * (from `useFilmShotJobs`) and `loadError` why that list could not be read.
  */
-export default function FilmStillsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, failed = NO_FAILED, loadError = null }) {
+export default function FilmStillsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, waiting = NO_WAITING, failed = NO_FAILED, loadError = null }) {
   const [open, setOpen] = useState(null);
   const [picked, setPicked] = useState(() => new Set());
   const [pin, setPin] = useState(NO_PIN);
@@ -132,6 +133,7 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
       </div>
       {loadError && <p role="alert" className="mt-1 text-[11px] text-port-error">Could not read the stills in the render queue: {loadError}</p>}
       <BatchQueueStrip noun="still" rendering={rendering} failedCount={failedShots.size} queue={queue} />
+      <BatchWaitingList noun="still" waiting={waiting} scenes={scenes} />
       {blocked && <p className="mt-1 text-[11px] text-port-text-muted">{blocked}</p>}
       {open && !blocked && (
         <section aria-label="Render stills" className="mt-1.5 space-y-2 rounded border border-port-border bg-port-bg/40 p-2">
