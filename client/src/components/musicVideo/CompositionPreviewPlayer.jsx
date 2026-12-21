@@ -35,7 +35,7 @@ export const playbackFallbackSummary = (fallback) => {
   return `Playing frame by frame, so motion is choppy: ${why}${fallback.file ? ` (${fallback.file})` : ''}.`;
 };
 
-const EFFECT_LABELS = { transition: 'glitch transitions', glitch: 'in-shot glitches', end: 'end-frame effects' };
+const EFFECT_LABELS = { transition: 'glitch transitions', glitch: 'in-shot glitches', end: 'end-frame effects', wipe: 'wipes' };
 const SHOTS_SHOWN = 6;
 
 /** "glitch transitions (shots 3, 7), end-frame effects (shot 12)" from the preview's unsupported list. */

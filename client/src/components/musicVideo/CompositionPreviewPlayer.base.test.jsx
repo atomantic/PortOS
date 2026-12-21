@@ -410,6 +410,18 @@ describe('CompositionPreviewPlayer', () => {
     expect(api.upgradeMusicVideoCompositionEngine).toHaveBeenCalledWith('mv-1', DOCUMENT.directory, { silent: true });
   });
 
+  it('names wipes when they are the only effect an older engine cannot draw', async () => {
+    socket.emit.mockImplementation((event, payload) => {
+      if (event !== 'generated-preview:open') return;
+      socket.reply(event, payload);
+      for (const fn of socket.__handlers.get('generated-preview:opened') || []) fn({ requestId: payload.requestId,
+        sessionId: '00000000-0000-4000-8000-0000000000ac', durationSec: 10, fps: 24, width: 1920, height: 1080, audio: 'none',
+        unsupportedEffects: [{ sceneId: 'a', effects: ['wipe'] }] });
+    });
+    render(<CompositionPreviewPlayer project={{ ...project, scenes: [{ sceneId: 'a', startSec: 0, endSec: 2 }] }} audioUrl="/data/music/song.mp3" />);
+    expect(await screen.findByText("Playing without effects this engine can't draw: wipes (shot 1).")).toBeInTheDocument();
+  });
+
   // Uniquely catches an older shipped engine silently falling back to choppy per-frame playback with no way out.
   it('names frame-by-frame playback and offers the engine update when only the engine is older', async () => {
     socket.emit.mockImplementation((event, payload) => {
