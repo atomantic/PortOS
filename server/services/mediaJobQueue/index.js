@@ -69,6 +69,7 @@ export {
   MEDIA_QUEUE_FLUSH_TIMEOUT_MS, flushMediaJobQueue,
 } from './persistence.js';
 export { attachSseClient } from './sse.js';
+export { moveJobToFront } from './queueOrder.js';
 
 export { JOB_KINDS, JOB_STATUSES } from '../../lib/mediaRecoveryActivity.js';
 export { getMediaJobEmitter, recordVideoExecution, recordVideoExecutionDiagnostics } from './execution.js';

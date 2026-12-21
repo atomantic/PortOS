@@ -6,14 +6,21 @@ import ProgressBar from '../../ui/ProgressBar.jsx';
  * while no render is in flight for the scene. `retry` (from the lane) replaces
  * the bar while a busy provider's lane waits to resend. `onCancel` adds a small
  * Cancel beside the status (a render with a queue job), so a busy provider's
- * resend loop can be stopped from the shot.
+ * resend loop can be stopped from the shot. `onRunNext` (a job still waiting
+ * in the queue) adds "Run next", which moves it to the front of its lane.
  */
-export default function SceneRenderProgress({ kind, generating, progress, retry = null, onCancel = null, canceling = false }) {
+export default function SceneRenderProgress({ kind, generating, progress, retry = null, onCancel = null, canceling = false, onRunNext = null, movingNext = false }) {
   if (!generating) return null;
   const cancel = onCancel && (
     <button type="button" onClick={onCancel} disabled={canceling} aria-label={`Cancel ${kind.toLowerCase()} render`}
       className="min-h-[44px] rounded border border-port-border px-2 text-[11px] text-port-text hover:bg-port-border disabled:opacity-40 pointer-fine:sm:min-h-[24px]">
       {canceling ? 'Canceling…' : 'Cancel'}
+    </button>
+  );
+  const runNext = onRunNext && !progress && (
+    <button type="button" onClick={onRunNext} disabled={movingNext} aria-label={`Run ${kind.toLowerCase()} render next`}
+      className="min-h-[44px] rounded border border-port-border px-2 text-[11px] text-port-text hover:bg-port-border disabled:opacity-40 pointer-fine:sm:min-h-[24px]">
+      {movingNext ? 'Moving…' : 'Run next'}
     </button>
   );
   if (retry) {
@@ -42,6 +49,7 @@ export default function SceneRenderProgress({ kind, generating, progress, retry 
           className="min-w-12 max-w-12"
         />
       )}
+      {runNext}
       {cancel}
     </span>
   );

@@ -6,7 +6,7 @@ import { sceneShotName } from '../../../lib/musicVideoStages.js';
 import ScenePoster from './ScenePoster.jsx';
 import SceneRenderProgress from './SceneRenderProgress.jsx';
 import { frameSpan } from './sceneCardProps.js';
-import { cancelMediaJob } from '../../../services/apiMediaJobs.js';
+import { cancelMediaJob, runMediaJobNext } from '../../../services/apiMediaJobs.js';
 import toast from '../../ui/Toast';
 
 /**
@@ -32,6 +32,14 @@ export default function SceneHeaderControls({
       setCanceling((ids) => { const next = new Set(ids); next.delete(jobId); return next; });
       toast.error(err.message || 'Cancel failed');
     });
+  };
+  const [movingNext, setMovingNext] = useState(() => new Set());
+  const runClipNext = (jobId) => {
+    setMovingNext((ids) => new Set(ids).add(jobId));
+    runMediaJobNext(jobId, { silent: true })
+      .then((result) => toast.success(result.moved ? 'Moved to the front of its lane' : 'Already next in its lane'))
+      .catch((err) => toast.error(err.message || 'Could not move this render to the front'))
+      .finally(() => setMovingNext((ids) => { const next = new Set(ids); next.delete(jobId); return next; }));
   };
   const showProgress = generatingLane || generatingFrame || generatingVideo || upscaleJobs.length > 0;
 
@@ -111,7 +119,8 @@ export default function SceneHeaderControls({
           {clipJobs.map((job) => (
             <SceneRenderProgress key={job.key} kind={job.label ? `Video (${job.label})` : 'Video'} generating
               progress={job.running ? { progress: job.progress } : null} retry={job.retry}
-              onCancel={job.jobId ? () => cancelClip(job.jobId) : null} canceling={canceling.has(job.jobId)} />
+              onCancel={job.jobId ? () => cancelClip(job.jobId) : null} canceling={canceling.has(job.jobId)}
+              onRunNext={job.jobId && !job.running ? () => runClipNext(job.jobId) : null} movingNext={movingNext.has(job.jobId)} />
           ))}
         </span>
       )}
