@@ -11,6 +11,8 @@ PortOS requires PostgreSQL on every install and peer. The filesystem holds exter
 | `asset-file-db-indexed` | File bytes, database metadata | Large media and model assets. Reference them by stable asset key and store integrity metadata. |
 | `ephemeral-file` | Filesystem | Regenerable caches, uploads and transient staging. A durable job record can reference its ephemeral staging. |
 
+Image derivatives are `ephemeral-file` and excluded from backups: `data/image-thumbnails`, `data/image-covers`, `data/video-poster-thumbnails` and `data/dev-artifact-previews` (`<artifactId>.v<N>.webp|jpg`, pruned when a version file is gone). Every builder resizes through the single gate in `server/lib/image/imageThumbnail.js`, so at most four run at once. Deleting a gallery original removes its `<stem>.webp` thumbnail and cover whatever its extension.
+
 Keep durable writes atomic and serialize overlapping writers. Record what is backed up, restored and federated at the owning boundary. Keep federation opt-in and allowlisted. Preserve machine-local secrets and authority across restores. Describe compatibility and migration for existing installs. See [Backup & Restore](BACKUP.md) and [the PostgreSQL ADR](decisions/2026-06-07-postgres-as-primary-datastore.md).
 
 ## PostgreSQL is required

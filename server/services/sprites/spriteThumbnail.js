@@ -9,13 +9,13 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
-import { atomicWrite, PATHS } from '../../lib/fileUtils.js';
+import { buildWebpDerivative } from '../../lib/image/imageThumbnail.js';
+import { PATHS } from '../../lib/fileUtils.js';
 import { resolveSpriteAssetPath } from './paths.js';
 
 const pending = new Map();
-// Same cap as the gallery thumbnails: a cold catalog must not flood libvips threads and RAM.
-const transcodeGate = createConcurrencyGate(4);
+// Sprite tiles keep alpha and bound the longest side (`inside`), unlike the gallery's short-side tiles.
+const SPRITE_SIZE = { edge: 512, fit: 'inside', quality: 80 };
 
 // Only still formats: a GIF would flatten to its first frame, so it keeps its original in the tile.
 const THUMBNAILABLE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
@@ -44,13 +44,7 @@ export async function ensureSpriteThumbnail(recordId, relPath) {
     const target = join(PATHS.imageThumbnails, `sprite-${key}.webp`);
     const targetStat = await optionalStat(target);
     if (!targetStat?.isFile() || targetStat.mtimeMs < sourceStat.mtimeMs) {
-      await transcodeGate.run(async () => {
-        const { default: sharp } = await import('sharp');
-        const bytes = await sharp(source).rotate()
-          .resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: 80 }).toBuffer();
-        await atomicWrite(target, bytes);
-      });
+      await buildWebpDerivative(source, target, SPRITE_SIZE);
     }
     return target;
   })().catch((error) => {
