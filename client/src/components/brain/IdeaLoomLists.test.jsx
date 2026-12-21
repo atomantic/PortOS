@@ -281,4 +281,68 @@ describe('IdeaLoomLists', () => {
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe(''));
     expect(await screen.findByText('No IdeaLoom lists yet.')).toBeTruthy();
   });
+  describe('unsaved edits', () => {
+    const two = () => [storedList(), storedList({ id: 'list-2', title: 'Other list' })];
+
+    it('asks before switching lists and keeps the edit when the user cancels', async () => {
+      getIdeaLoomLists.mockResolvedValue(two());
+      renderPanel('/brain/ideas?list=list-1');
+      fireEvent.change(await screen.findByLabelText(/Title/), { target: { value: 'Edited title' } });
+
+      fireEvent.click(screen.getByRole('button', { name: /Other list/ }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+      expect(screen.getByTestId('location').textContent).toBe('?list=list-1');
+      expect(screen.getByDisplayValue('Edited title')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Other list/ }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('?list=list-2'));
+      expect(await screen.findByDisplayValue('Other list')).toBeInTheDocument();
+    });
+
+    it('does not prompt when a clean list is switched', async () => {
+      getIdeaLoomLists.mockResolvedValue(two());
+      renderPanel('/brain/ideas?list=list-1');
+      await screen.findByDisplayValue('Launch ideas');
+      fireEvent.click(screen.getByRole('button', { name: /Other list/ }));
+      await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('?list=list-2'));
+      expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    });
+
+    it('asks before the + button replaces a dirty selected list with a blank one', async () => {
+      getIdeaLoomLists.mockResolvedValue(two());
+      renderPanel('/brain/ideas?list=list-1');
+      fireEvent.change(await screen.findByLabelText(/Title/), { target: { value: 'Edited title' } });
+
+      fireEvent.click(screen.getByLabelText('Create IdeaLoom list'));
+      expect(screen.getByDisplayValue('Edited title')).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(screen.getByText('New list')).toBeInTheDocument());
+      expect(screen.getByLabelText(/Title/)).toHaveValue('');
+    });
+
+    it('asks before + discards a dirty new-list draft', async () => {
+      renderPanel();
+      fireEvent.click(await screen.findByLabelText('Create IdeaLoom list'));
+      fireEvent.change(screen.getByLabelText(/Title/), { target: { value: 'Half typed' } });
+
+      fireEvent.click(screen.getByLabelText('Create IdeaLoom list'));
+      expect(screen.getByLabelText(/Title/)).toHaveValue('Half typed');
+      fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(screen.getByLabelText(/Title/)).toHaveValue(''));
+    });
+
+    it('keeps a dirty draft when an Obsidian exchange refreshes the lists', async () => {
+      getIdeaLoomSettings.mockResolvedValue({ enabled: true, obsidianVaultId: 'vault-1', autoSync: false });
+      getIdeaLoomLists.mockResolvedValueOnce([storedList()]).mockResolvedValueOnce([storedList({ updatedAt: '2026-02-01T00:00:00.000Z' })]);
+      syncIdeaLoomToObsidian.mockResolvedValue({ counts: { exported: 1 } });
+      renderPanel('/brain/ideas?list=list-1');
+      fireEvent.change(await screen.findByLabelText(/Title/), { target: { value: 'Edited title' } });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Export to Obsidian' }));
+      await waitFor(() => expect(getIdeaLoomLists).toHaveBeenCalledTimes(2));
+      await screen.findByText(/Last exchange/);
+      expect(screen.getByLabelText(/Title/)).toHaveValue('Edited title');
+    });
+  });
 });
