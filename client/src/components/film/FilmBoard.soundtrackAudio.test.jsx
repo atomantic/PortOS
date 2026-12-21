@@ -5,6 +5,7 @@ import { createDockPane } from '../../lib/dockLayout.js';
 
 const playback = vi.hoisted(() => ({ current: null }));
 
+vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null }) }));
 vi.mock('../ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('../ui/dock/DockWorkspace.jsx', () => ({ default: () => null }));
 vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => new Map() }));

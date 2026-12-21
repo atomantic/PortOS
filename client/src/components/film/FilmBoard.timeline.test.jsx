@@ -6,6 +6,7 @@ import { createDockPane, createDockSplit } from '../../lib/dockLayout.js';
 const timeline = vi.hoisted(() => ({ props: null }));
 const toastError = vi.hoisted(() => vi.fn());
 
+vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null }) }));
 vi.mock('../ui/Toast', () => ({ default: { error: toastError, success: vi.fn() } }));
 vi.mock('../musicVideo/shot/ShotTimeline', () => ({ default: (props) => { timeline.props = props; return null; } }));
 vi.mock('../ui/dock/DockWorkspace.jsx', () => ({

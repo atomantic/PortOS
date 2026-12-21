@@ -1,4 +1,4 @@
-import StageChecklist from './StageChecklist.jsx';
+import StageChecklist from '../ui/StageChecklist.jsx';
 import { stageChecklist } from '../../lib/musicVideoStages.js';
 
 export default function WorkspaceStageChecklist({
