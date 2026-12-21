@@ -66,6 +66,7 @@ export const SHARED_CODE_FILES = Object.freeze({
   'client/src/services/apiAppShell.js': 'Serves the always-mounted application shell reads and actions.',
   'client/src/services/apiBatch.js': 'Batch-fetches records by id through list routes for any client service.',
   'client/src/services/apiBlenderFilm.js': 'Builds the Blender film API shared by Music Video and Code Animation.',
+  'client/src/services/apiTakeRepairPins.js': 'Reads and writes the take repair pins shared by Film and Music Video shots.',
   'client/src/services/apiCommands.js': 'Dispatches CLI commands for developer and system views.',
   'client/src/services/apiCore.js': 'Provides the request layer every client API module builds on.',
   'client/src/services/apiDownload.js': 'Reads binary export attachments for any feature page.',

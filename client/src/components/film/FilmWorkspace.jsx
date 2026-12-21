@@ -32,6 +32,7 @@ import FilmPrevizPanel from './FilmPrevizPanel.jsx';
 import FilmDevelopmentPanel from './FilmDevelopmentPanel.jsx';
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import useFilmPromptCast from './useFilmPromptCast.js';
+import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
 import useFilmTakeShortfalls from './useFilmTakeShortfalls.js';
 import useClipTravelAdvice from '../../hooks/useClipTravelAdvice.js';
@@ -472,7 +473,28 @@ export default function FilmWorkspace({
   const [promptOpened, setPromptOpened] = useState(false);
   const [castRevision, setCastRevision] = useState(0);
   const bumpCastRevision = useCallback(() => setCastRevision((n) => n + 1), []);
-  const promptCast = useFilmPromptCast(workId, ready && promptOpened, castRevision);
+  // The shot editor reads it too, so its repair pin can compare the request the shot's next render would send.
+  const promptCast = useFilmPromptCast(workId, ready && (promptOpened || reviewing), castRevision);
+  const repairOwner = useMemo(() => {
+    if (!shot || !reviewing) return null;
+    // The same composer as the shot's prompt panel and both batches. Until the cast is read the
+    // character chips and their sheets are unknown, so those fields stay unknown rather than empty.
+    const castReady = promptCast.status === 'ready';
+    const composed = composeShotPrompt({
+      title, shot, text: finishing.shots?.[shot.sceneId]?.prompt ?? scriptShotPrompt(shot), worldStyle,
+      characters: promptCast.characters, places: promptCast.places, screenTravel, mirrored, camera: shotCamera,
+    });
+    const camera = composed.additions.filter((addition) => addition.label?.startsWith('Camera')).map((addition) => addition.text).join(' ');
+    return {
+      workId, version: activeDraftId,
+      proposed: {
+        prompt: castReady ? composed.prompt : null,
+        promptAdditions: castReady ? composed.additions.map((addition) => addition.label) : null,
+        references: castReady ? composed.referenceFiles.map((id) => ({ id, role: 'character' })) : null,
+        camera: camera || null,
+      },
+    };
+  }, [shot, reviewing, promptCast, title, finishing.shots, worldStyle, screenTravel, mirrored, shotCamera, workId, activeDraftId]);
   const catalog = useFilmPrevizCatalog(workId, ready && (stage3d || blockingVisible), castRevision);
   const previzScenes = ready ? plan.scenes : NO_SCENES;
   const previzModel = useMemo(() => filmPrevizProject(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
@@ -831,7 +853,7 @@ export default function FilmWorkspace({
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
-          onSave={onSave} dirty={dirty} busy={saving || disabled} />
+          onSave={onSave} dirty={dirty} busy={saving || disabled} repairOwner={repairOwner} />
       )}
       {audioUrl && (
         <audio

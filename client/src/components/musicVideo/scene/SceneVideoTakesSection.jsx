@@ -443,7 +443,7 @@ export default function SceneVideoTakesSection({
       {canCompare && <button type="button" className={SECONDARY_BUTTON} onClick={() => setComparing(true)}>Compare takes</button>}
       {canCompare && comparing && (
         <SceneTakeCompareModal key={JSON.stringify([project?.id, scene.sceneId, songUrl, project?.audioRevision])}
-          scene={scene} videoTakes={videoTakes} songUrl={songUrl} preMusic={preMusic} aspect={composition.aspect} onClose={() => setComparing(false)}
+          project={project} scene={scene} videoTakes={videoTakes} songUrl={songUrl} preMusic={preMusic} aspect={composition.aspect} onClose={() => setComparing(false)}
           onSelect={!locked && actions.onSelectTake ? (take) => actions.onSelectTake(scene, take) : null}
           busy={takes.busy || takes.pending?.size > 0 || shotSaves > 0 || shotMoves > 0} />
       )}
