@@ -48,7 +48,7 @@ import { CodePanelTransport, TakeLengthField } from './CodePanelTransport';
 import { CodePanelWriter, useCodeWriter } from './CodePanelWriter';
 import useCodeTake from './useCodeTake';
 import useCodeSongLibrary from './useCodeSongLibrary';
-import { showBoardUndoToast } from '../musicVideo/BoardUndoToast';
+import { showBoardUndoToast } from '../ui/BoardUndoToast';
 
 export { supportsCodeLanguage };
 

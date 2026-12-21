@@ -305,6 +305,19 @@ describe('Film', () => {
       expect(await savedBody()).toBe(typed(draft.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]\n', '')));
     });
 
+    it('undoes a take removal with the shortcut outside a text field, and leaves typing to the field', async () => {
+      await openShotEditor();
+      fireEvent.change(screen.getByLabelText('Take'), { target: { value: '1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Remove from shot' }));
+      expect(screen.getByLabelText('Take')).not.toHaveTextContent('Motion');
+      const undoKey = (target) => fireEvent.keyDown(target, { key: 'z', metaKey: true });
+      undoKey(screen.getByLabelText('Shot pier text'));
+      expect(screen.getByLabelText('Shot pier text').value).not.toContain('test.mp4');
+      undoKey(document.body);
+      await waitFor(() => expect(screen.getByLabelText('Take')).toHaveTextContent('Motion'));
+      expect(screen.getByRole('button', { name: 'Save script' })).toBeDisabled();
+    });
+
     it('keeps "Keep this take" when the next keystroke lands in the open editor', async () => {
       const field = await openShotEditor();
       const clip = new File(['x'], 'rehearsal.mp4', { type: 'video/mp4' });
