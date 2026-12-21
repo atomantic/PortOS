@@ -11,6 +11,7 @@ import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 import { filmLookPreset } from '../lib/filmLook.js';
 import { filmScript, filmVoiceSource } from '../lib/filmScript.js';
 import toast from '../components/ui/Toast';
+vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
 
 // A stand-in for the server's push channel: tests emit the events the real socket would deliver.
 const socketListeners = vi.hoisted(() => new Map());

@@ -22,6 +22,8 @@ vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: () => 
 vi.mock('../services/apiCatalog.js', async (importOriginal) => ({ ...await importOriginal(), listCatalogIngredientsMedia: vi.fn(async ids => Object.fromEntries(ids.map(id => [id, []]))) }));
 vi.mock('../hooks/usePrevizJobs.js', () => ({ default: () => ({ running: [], finished: null, drafted: 0, setCount: 0, step: null }) }));
 vi.mock('../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));
+// The project index reads open Brain threads for each card's next step.
+vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...await importOriginal(), listThreads: async () => ({ threads: [] }) }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...await importOriginal(), listQueueMediaJobs: vi.fn(async () => []), listMediaHolds: vi.fn(async () => []) }));
 vi.mock('../services/apiMusicVideoStories.js', async (importOriginal) => ({ ...await importOriginal(), getMusicVideoResearchRuns: vi.fn(async () => ({ runs: [] })) }));
 
