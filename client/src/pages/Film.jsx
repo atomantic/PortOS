@@ -21,6 +21,7 @@ import FilmWorkspace from '../components/film/FilmWorkspace';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
 import { STATUS_LABELS } from '../components/writers-room/labels.js';
 import FilmReleaseLink from '../components/film/FilmReleaseLink.jsx';
+import FilmLinks from '../components/film/links/FilmLinks.jsx';
 import FilmProjectLibrary from '../components/film/FilmLibrary.jsx';
 import '../components/film/film.css';
 import useDockLayout from '../hooks/useDockLayout.js';
@@ -300,6 +301,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
                     </select>
                   </label>
                   <FilmReleaseLink work={data} busy={busy} draft={draft} />
+                  <FilmLinks work={data} busy={busy} draft={draft} />
                   {revision && <label className="flex flex-col gap-1 text-xs">Active version
                     <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy} onChange={event => {
                       const target = event.target.value;
@@ -462,6 +464,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         clipJobs={clipJobs}
         plan={plan}
         title={data.title}
+        moodBoardId={data.moodBoardId || null}
+        universeId={data.universeId || null}
         body={draft.body}
         shotId={shotId}
         reading={script}

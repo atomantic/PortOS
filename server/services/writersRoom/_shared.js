@@ -69,7 +69,7 @@ export const wrDraftPath = (workId, draftId) => {
 
 export const WORK_SUMMARY_FIELDS = [
   'id', 'folderId', 'title', 'kind', 'status', 'activeDraftVersionId',
-  'pipelineSeriesId', 'pipelineIssueId', 'createdAt', 'updatedAt',
+  'pipelineSeriesId', 'pipelineIssueId', 'moodBoardId', 'universeId', 'createdAt', 'updatedAt',
 ];
 
 // `film` is the active screenplay draft's progress summary; absent until that draft is next saved.
@@ -84,6 +84,8 @@ export function summarizeWork(work, draftCount, wordCount, film) {
     wordCount: wordCount ?? drafts.find(draft => draft.id === work.activeDraftVersionId)?.wordCount ?? 0,
     ...(activeFilm ? { film: activeFilm } : {}),
     ...(work.releaseUrl ? { releaseUrl: work.releaseUrl } : {}),
+    moodBoardId: work.moodBoardId || null,
+    universeId: work.universeId || null,
   };
 }
 

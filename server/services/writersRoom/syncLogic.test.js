@@ -336,6 +336,17 @@ describe('exported kind constants', () => {
   });
 });
 
+describe('Mood Board and universe links on a synced work (#25023)', () => {
+  it('keeps well-formed ids verbatim and drops anything else without rejecting the work', () => {
+    const kept = sanitizeWorkForSync(work({ moodBoardId: 'board-1', universeId: 'universe-1' }));
+    expect(kept).toMatchObject({ moodBoardId: 'board-1', universeId: 'universe-1' });
+    const bad = sanitizeWorkForSync(work({ moodBoardId: { id: 'x' }, universeId: '  ' }));
+    expect(bad).not.toBeNull();
+    expect('moodBoardId' in bad || 'universeId' in bad).toBe(false);
+    expect('universeId' in sanitizeWorkForSync(work({ universeId: 'u'.repeat(101) }))).toBe(false);
+  });
+});
+
 describe('releaseUrl on a synced work', () => {
   it('keeps an http(s) link verbatim and drops an unsafe one without rejecting the work', () => {
     expect(sanitizeWorkForSync(work({ releaseUrl: 'https://example.com/film' })).releaseUrl).toBe('https://example.com/film');

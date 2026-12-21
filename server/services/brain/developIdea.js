@@ -97,7 +97,7 @@ async function createTarget(target, { title, text, universeId, ingredient }) {
     };
   }
   if (target === 'screenplay') {
-    const work = await createWork({ title: clip(title, 300) || 'Untitled idea', kind: 'screenplay' });
+    const work = await createWork({ title: clip(title, 300) || 'Untitled idea', kind: 'screenplay', ...(universeId ? { universeId } : {}) });
     // The body is an action paragraph; no screenplay element syntax is invented.
     if (body) await saveDraftBody(work.id, body);
     return { id: work.id, label: work.title, openPath: `/film/${encodeURIComponent(work.id)}`, truncated: null };

@@ -50,6 +50,7 @@ async function openBoard(fixture, viewport, containerWidth, items = [], boardOve
       return route.fulfill({ json: item });
     }
     if (/^\/mood-boards\/[ab]\/analyze$/.test(path)) return route.fulfill({ json: null });
+    if (/^\/mood-boards\/[ab]\/usages$/.test(path)) return route.fulfill({ json: { films: [], musicVideos: [], storyboards: [], codeAnimations: [] } });
     const match = path.match(/^\/mood-boards\/([ab])(?:\/(items))?$/);
     if (!match) { state.errors.push(`Unexpected API: ${path}`); return route.abort(); }
     const board = boards[match[1]];

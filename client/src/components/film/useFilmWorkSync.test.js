@@ -93,6 +93,18 @@ describe('useFilmWorkSync metadata merge', () => {
     expect(next.imageStyle).toBeUndefined();
   });
 
+  it('adopts a link set on another machine and clears one removed there (#25023)', async () => {
+    const { getWritersRoomWork } = await import('../../services/apiWritersRoom');
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'example', activeDraftVersionId: 'one', moodBoardId: 'mb-2' });
+    const onChange = vi.fn();
+    renderHook(() => useFilmWorkSync({ work, onChange, draft, renaming: false, onTextApplied: vi.fn() }));
+    push({ part: 'meta' });
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const next = onChange.mock.calls.reduce((state, [updater]) => updater(state), { id: 'example', moodBoardId: 'mb-1', universeId: 'uni-1' });
+    expect(next.moodBoardId).toBe('mb-2');
+    expect(next.universeId).toBeUndefined();
+  });
+
   it('adopts a newly set releaseUrl', async () => {
     const { getWritersRoomWork } = await import('../../services/apiWritersRoom');
     getWritersRoomWork.mockResolvedValueOnce({ id: 'example', activeDraftVersionId: 'one', releaseUrl: 'https://example.com/out' });

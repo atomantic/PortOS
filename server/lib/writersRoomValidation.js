@@ -102,6 +102,9 @@ export const writersRoomWorkUpdateSchema = z.object({
   // Where a finished film was released; http(s) only because it renders as a link. '' clears it.
   releaseUrl: z.union([httpUrlSchema.max(500), z.literal('')]).optional(),
   folderId: wrIdNullable.optional(),
+  // Links to a Mood Board and a universe (#25023); null unlinks. Existence is not checked: a synced or imported id may name a record this install lacks.
+  moodBoardId: wrIdNullable.optional(),
+  universeId: wrIdNullable.optional(),
   imageStyle: writersRoomImageStyleSchema.optional(),
   // partialWithoutDefaults (not .partial()) so a single-knob PATCH doesn't inject
   // the other knobs' defaults and clobber their stored values (Zod 4 .partial()
@@ -550,6 +553,7 @@ export const writersRoomWorkSummarySchema = z.object({
     byStatus: z.record(z.string(), z.number()),
   }).optional(),
   pipelineSeriesId: z.string().nullable(), pipelineIssueId: z.string().nullable(),
+  moodBoardId: z.string().nullable().optional(), universeId: z.string().nullable().optional(),
   createdAt: z.string(), updatedAt: z.string(),
 });
 export const writersRoomWorksResponseSchema = z.union([

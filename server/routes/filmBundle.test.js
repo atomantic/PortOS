@@ -24,6 +24,8 @@ vi.mock('../services/catalogDB/facets.js', () => ({ exportSliceForRef: vi.fn(asy
 vi.mock('../services/writersRoom/filmBundleCatalogCommit.js', () => ({ linkFilmBundleCatalog: vi.fn(async (_workId, items) => items.map(item => ({
   sourceId: item.id, targetId: 'cat-chr-canonical', action: 'reuse', metadataMismatch: true, referenceMismatch: true,
 }))) }));
+vi.mock('../services/moodBoard/index.js', () => ({ getBoard: vi.fn(async id => (id === 'mb-present' ? { id } : null)) }));
+vi.mock('../services/universeBuilder/crud.js', () => ({ getUniverse: vi.fn(async id => { if (id === 'uni-present') return { id }; throw new Error('Universe not found'); }) }));
 const { PATHS } = await import('../lib/fileUtils.js');
 const { sanitizeCharacter } = await import('../lib/story/storyBible.js');
 const { createWork, updateWork, ensureWorkMediaCollection, saveDraftBody, snapshotDraft, saveDraftSoundtrack } = await import('../services/writersRoom/local.js');
@@ -263,5 +265,36 @@ it('refuses a javascript: release link and carries a valid one through export an
     expect(imported.work.releaseUrl).toBe('https://example.com/watch');
     const cleared = await patch({ releaseUrl: '' });
     expect('releaseUrl' in await cleared.json()).toBe(false);
+  } finally { await closeLoopbackServer(server); }
+});
+
+it('carries Mood Board and universe links through export and import, dropping and naming an absent one', async () => {
+  await mkdir(PATHS.images, { recursive: true });
+  await writeFile(join(PATHS.images, 'reference.png'), 'fictional reference');
+  const work = await createWork({ title: 'Fictional linked film', kind: 'screenplay' });
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const patch = body => fetch(`${base}/api/writers-room/works/${work.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const roundTrip = async () => {
+    const exported = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+    const form = new FormData();
+    form.append('file', new Blob([await exported.arrayBuffer()]), 'film.zip');
+    return (await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form })).json();
+  };
+  try {
+    const linked = await patch({ moodBoardId: 'mb-present', universeId: 'uni-present' });
+    expect(linked.status).toBe(200);
+    expect(await linked.json()).toMatchObject({ moodBoardId: 'mb-present', universeId: 'uni-present' });
+    const kept = await roundTrip();
+    expect(kept.work).toMatchObject({ moodBoardId: 'mb-present', universeId: 'uni-present' });
+
+    await patch({ moodBoardId: 'mb-gone' });
+    const dropped = await roundTrip();
+    expect(dropped.work.universeId).toBe('uni-present');
+    expect('moodBoardId' in dropped.work).toBe(false);
+    expect(dropped.report.metadataRetained.join(' ')).toContain('Mood Board (mb-gone)');
+
+    const cleared = await (await patch({ moodBoardId: null, universeId: null })).json();
+    expect('moodBoardId' in cleared || 'universeId' in cleared).toBe(false);
   } finally { await closeLoopbackServer(server); }
 });

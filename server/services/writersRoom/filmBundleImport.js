@@ -18,6 +18,7 @@ import { createImportedFilmWork } from './local.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { publishFilmCollection } from './filmBundleCollection.js';
 import { publishFilmBundleVideoHistory } from './filmBundleVideoHistory.js';
+import { resolveFilmBundleLinks } from './filmBundle/links.js';
 
 const fail = message => new ServerError(message, { status: 422, code: 'FILM_BUNDLE_UNSUPPORTED' });
 const bibleKinds = [['characters', 'character', 'wr-char-'], ['places', 'place', 'wr-place-'], ['objects', 'object', 'wr-object-']];
@@ -105,6 +106,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
   const { project, catalog, items, assets, bytesByHash } = plan;
   const sourceWork = project.work;
   const { style, mediaBySource } = validateFilmBundleForRestore(plan);
+  const { links, notes: linkNotes } = await resolveFilmBundleLinks(sourceWork);
   const fileBackend = isFileBackend();
   if (fileBackend && project.videoHistory?.length) throw fail('Film collection video import requires PostgreSQL');
   const instanceId = fileBackend ? null : await getInstanceId();
@@ -169,11 +171,11 @@ export async function importFilmBundlePlan(plan, archiveHash) {
       const provenance = { version: 1, sourceWork, sourceDrafts: project.drafts, sourceBibles: project.bibles, sourceCatalog: catalog, sourceCollection: project.collection ?? null,
         sourceVideoHistory: project.videoHistory ?? [], media, catalogReport: linked, voiceBindings, sourcePortability: plan.portability ?? null,
         ...(!fileBackend ? { archiveSha256: archiveHash, importInstanceId: instanceId } : {}),
-        notes: ['External project links, live-mode settings and pending sheet requests are retained as source metadata and are not activated.',
+        notes: [...linkNotes, 'External project links, live-mode settings and pending sheet requests are retained as source metadata and are not activated.',
           ...(project.collection ? ['Source collection ownership, machine and removal history are retained as metadata and are not linked to destination records.'] : []),
           ...(videos.size ? ['Source video history is retained as metadata; playback entries are reconstructed with new local identities.'] : []),
           ...(voiceBindings.length ? ['Imported voice bindings are unverified on this installation; review them before generating speech.'] : [])] };
-      const work = await createImportedFilmWork({ id: workId, title: sourceWork.title, kind: sourceWork.kind, status: sourceWork.status, releaseUrl: sourceWork.releaseUrl, style,
+      const work = await createImportedFilmWork({ id: workId, title: sourceWork.title, kind: sourceWork.kind, status: sourceWork.status, releaseUrl: sourceWork.releaseUrl, ...links, style,
         drafts, activeDraftVersionId: draftIds.get(sourceWork.activeDraftVersionId), bibles, provenance, mediaCollectionId: collectionId, client, ...(client ? { timestamp } : {}) });
       return { work, report: { catalog: linked, metadataRetained: provenance.notes, preflightChanged: !isDeepStrictEqual(initial, linked) } };
     };

@@ -86,6 +86,19 @@ describe('GalleryImagePicker source tabs', () => {
     expect(screen.getByText('Upload to gallery')).toBeTruthy();
   });
 
+  it('opens on the Mood Boards tab with the linked board selected, and reopens there', async () => {
+    const { rerender } = render(<GalleryImagePicker open moodBoardId="mb-2" onSelect={vi.fn()} onClose={vi.fn()} />);
+    expect(await screen.findByText('This mood board has no gallery images.')).toBeTruthy();
+    expect(tab('Mood Boards').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByLabelText('Mood board').value).toBe('mb-2');
+    expect(listImageGalleryPage).not.toHaveBeenCalled();
+    fireEvent.click(tab('Gallery'));
+    await screen.findByAltText('a neon sunset');
+    rerender(<GalleryImagePicker open={false} moodBoardId="mb-2" onSelect={vi.fn()} onClose={vi.fn()} />);
+    rerender(<GalleryImagePicker open moodBoardId="mb-2" onSelect={vi.fn()} onClose={vi.fn()} />);
+    expect(await screen.findByText('This mood board has no gallery images.')).toBeTruthy();
+  });
+
   it('reopens on the gallery after closing from another source', async () => {
     const { rerender } = render(<GalleryImagePicker open onSelect={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(tab('Catalog'));

@@ -341,6 +341,7 @@ export function summarizeStoryboard(board) {
     runtimeSec: storyboardRuntime(board),
     cover: cover ? { image: cover.image, sketchKey: cover.sketchKey } : null,
     source: board.source,
+    moodBoardId: board.moodBoardId || null,
     updatedAt: board.updatedAt,
   };
 }

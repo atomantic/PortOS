@@ -17,6 +17,11 @@ export const PROJECTIONS = {
     sql: `jsonb_build_object('id', id, 'name', name, 'publishKit', jsonb_build_object('posts', data#>'{publishKit,posts}'))`,
     pick: ({ id, name, publishKit }) => ({ id, name: name ?? null, publishKit: { posts: publishKit?.posts ?? null } }),
   },
+  // The Mood Board a project links to, for the board's "Used by" row.
+  moodBoard: {
+    sql: `jsonb_build_object('id', id, 'name', name, 'moodBoardId', data#>'{visualSpec,moodBoardId}')`,
+    pick: ({ id, name, visualSpec }) => ({ id, name: name ?? null, moodBoardId: visualSpec?.moodBoardId ?? null }),
+  },
   // What the catalog cast importer reads: subjects, the Cast & Sets image keys
   // and status, the universe pointer and the pulled look references.
   castCandidates: {

@@ -39,6 +39,17 @@ export async function listCodeAnimationJobRecords() {
   return rows;
 }
 
+/** Newest-first `{ id, title }` of the jobs that drew on one Mood Board (the board's "Used by" row). */
+export async function listCodeAnimationJobsByMoodBoard(moodBoardId, { limit = 50 } = {}) {
+  const { rows } = await query(
+    `SELECT id, COALESCE(NULLIF(title, ''), LEFT(concept, 120)) AS title
+       FROM code_animation_jobs WHERE data->>'moodBoardId' = $1
+      ORDER BY created_at DESC, id DESC LIMIT $2`,
+    [moodBoardId, limit],
+  );
+  return rows;
+}
+
 export async function listRunningCodeAnimationJobIds() {
   const { rows } = await query("SELECT id FROM code_animation_jobs WHERE status = 'running'");
   return rows.map(({ id }) => id);

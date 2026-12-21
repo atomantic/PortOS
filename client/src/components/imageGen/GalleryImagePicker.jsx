@@ -67,10 +67,12 @@ const byLabel = (a, b) => a.label.localeCompare(b.label);
 // bad value drops the option rather than throwing during render.
 const asText = (value) => (typeof value === 'string' && value.trim() ? value : null);
 
+// `moodBoardId` opens the picker on the Mood Boards tab with that board selected (a record linked to a board starts there).
 export default function GalleryImagePicker({
-  open, onClose, onSelect, allowUpload = false, maxBytes = Infinity, excluded = [],
+  open, onClose, onSelect, allowUpload = false, maxBytes = Infinity, excluded = [], moodBoardId = null,
 }) {
-  const [source, setSource] = useState('gallery');
+  const startSource = moodBoardId ? 'mood-boards' : 'gallery';
+  const [source, setSource] = useState(startSource);
   const [facets, setFacets] = useState({ universes: [], categories: [], kinds: [], collections: [] });
   const [uploading, setUploading] = useState(false);
   const [query, setQuery] = useState('');
@@ -99,13 +101,13 @@ export default function GalleryImagePicker({
   }, { enabled: open && source === 'gallery' });
   const items = useMemo(() => page.items.map(normalizeImage), [page.items]);
   useEffect(() => {
-    if (!open) { setSource('gallery'); setQuery(''); setScope(''); setType(''); setFacets({ universes: [], categories: [], kinds: [], collections: [] }); setUniverses([]); return; }
+    if (!open) { setSource(startSource); setQuery(''); setScope(''); setType(''); setFacets({ universes: [], categories: [], kinds: [], collections: [] }); setUniverses([]); return; }
     let cancelled = false;
     listImageGalleryFacets({ silent: true }).then(value => { if (!cancelled) setFacets(value); })
       .catch(() => { if (!cancelled) toast.error('Could not load gallery filters'); });
     listUniverseNames({ silent: true }).then(value => { if (!cancelled) setUniverses(value); }).catch(() => {});
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, startSource]);
   const universeOptions = useMemo(() => facets.universes.map(u => ({ value: `${UNI_PREFIX}${u.id}`,
     label: asText(universes.find(v => v.id === u.id)?.name) || u.name || u.id })).sort(byLabel), [facets, universes]);
   const collectionOptions = useMemo(() => facets.collections.map(c => ({ value: `${COL_PREFIX}${c.id}`, label: asText(c.name) || c.id })).sort(byLabel), [facets]);
@@ -202,7 +204,7 @@ export default function GalleryImagePicker({
       sourceTabs={<TabPills tabs={SOURCE_TABS} activeTab={source} onChange={setSource} size="sm" ariaLabel="Image source" controlsIdPrefix={SOURCE_TAB_PREFIX} />}
       panelProps={{ role: 'tabpanel', id: tabPanelId(SOURCE_TAB_PREFIX, source), 'aria-labelledby': tabButtonId(SOURCE_TAB_PREFIX, source) }}
       body={source === 'catalog' ? <CatalogPickerPane excluded={excluded} onPick={handleSourcePick} />
-        : source === 'mood-boards' ? <MoodBoardPickerPane excluded={excluded} onPick={handleSourcePick} /> : null}
+        : source === 'mood-boards' ? <MoodBoardPickerPane excluded={excluded} onPick={handleSourcePick} initialBoardId={moodBoardId} /> : null}
       searchId="gallery-picker-search"
       searchLabel="Search gallery"
       searchPlaceholder="Search prompt, model, seed, LoRA…"

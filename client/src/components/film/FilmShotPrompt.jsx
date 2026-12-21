@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { plural } from '../../lib/formatters.js';
 import FilePickerButton from '../ui/FilePickerButton';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
+import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
@@ -171,7 +172,7 @@ function ShotNotes({ shot, onAddNote, onDoneNote }) {
   );
 }
 
-export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, onUseDefault, onKeep, onStoryboardTake, onAddNote = null, onDoneNote = null }) {
+export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, onUseDefault, onKeep, onStoryboardTake, moodBoardId = null, onAddNote = null, onDoneNote = null }) {
   return (
     <div className="space-y-2.5">
       <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
@@ -198,6 +199,7 @@ export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, 
           )}
         </div>
         {onStoryboardTake && <FilmStoryboardPicks workId={workId} shotId={shot.sceneId} onPick={onStoryboardTake} />}
+        {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
         {choices.length > 1 && (
           <div className="flex flex-wrap gap-1">
             {choices.map((item, i) => (
