@@ -464,7 +464,7 @@ const TUPLES = [
       name: 'OpenCode · Splash Glimmer companion',
       enabled: false, models: [SPLASH_COMPANION_MODEL], defaultModel: SPLASH_COMPANION_MODEL,
       catalogNarrowing: [SPLASH_COMPANION_MODEL], fallbackProvider: null,
-      harnessContext: { tokens: SPLASH_COMPANION_CONTEXT },
+      harnessContext: { model: SPLASH_COMPANION_MODEL, tokens: SPLASH_COMPANION_CONTEXT },
       envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('splash', 'Splash Glimmer companion', `${SPLASH_COMPANION_ORIGIN}/v1`) },
     },
   },
