@@ -5,7 +5,7 @@
  * recorded per-file Vitest timings of the most recent green full `main` CI run.
  *
  * Usage:
- *   node scripts/rebalance-server-shards.js [--scope server|client] [--run <id>] [--input <path>] [--from-logs] [--threshold-ms <ms>] [--dry-run]
+ *   node scripts/rebalance-server-shards.js [--scope server|client] [--run <id>] [--input <path>] [--from-logs] [--window <n>] [--threshold-ms <ms>] [--dry-run]
  */
 
 import { execFileSync } from 'node:child_process';
@@ -17,7 +17,7 @@ import { parseArgs } from 'node:util';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { FULL_SUITE_SHARDS } from './lib/ciPlanOutput.js';
 import {
-  DEFAULT_CO_LOCATED_GROUPS, DEFAULT_THRESHOLD_MS, formatShardPrediction,
+  DEFAULT_CO_LOCATED_GROUPS, DEFAULT_THRESHOLD_MS, aggregateTimingRuns, formatShardPrediction,
   normalizeTimingEntries, parseVitestLogTimings, readTimingFilesFromDir, rebalanceServerShards,
 } from './lib/serverShardRebalance.js';
 import { listWorkspaceTests, toRepoPath } from './lib/workspaceTests.js';
@@ -30,7 +30,7 @@ export const MANIFEST_RELATIVE_PATH = MANIFEST_RELATIVE_PATHS.server;
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const timingArtifactPrefix = (scope) => `${scope}-test-timings-`;
 const JOB_NAME_LABELS = { server: 'Server', client: 'Client' };
-const USAGE = 'Usage: node scripts/rebalance-server-shards.js [--scope server|client] [--run <id>] [--input <path>] [--from-logs] [--threshold-ms <ms>] [--dry-run]';
+const USAGE = 'Usage: node scripts/rebalance-server-shards.js [--scope server|client] [--run <id>] [--input <path>] [--from-logs] [--window <n>] [--threshold-ms <ms>] [--dry-run]';
 
 function ghJson(args) {
   const stdout = execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -41,22 +41,27 @@ function ghText(args) {
   return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-function findLatestGreenMainRunWithArtifacts(scope, shardCount) {
+const DEFAULT_WINDOW = 20;
+
+function findGreenMainRunsWithArtifacts(scope, limit) {
   const { workflow_runs: runs = [] } = ghJson([
-    'api', 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=50',
+    'api', 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100',
   ]);
+  const found = [];
   for (const run of runs) {
+    if (found.length >= limit) break;
     if (run.conclusion !== 'success') continue;
     if (!['push', 'schedule', 'workflow_dispatch'].includes(run.event)) continue;
     const { artifacts = [] } = ghJson([
       'api', `repos/{owner}/{repo}/actions/runs/${run.id}/artifacts?per_page=100`,
     ]);
     const timingArtifacts = artifacts.filter((artifact) => !artifact.expired && artifact.name.startsWith(timingArtifactPrefix(scope)));
-    if (timingArtifacts.length >= shardCount) {
-      return { runId: run.id, artifactCount: timingArtifacts.length };
+    // Fully memoized shards upload nothing; partial runs still carry valid samples.
+    if (timingArtifacts.length >= 1) {
+      found.push({ runId: run.id, artifactCount: timingArtifacts.length });
     }
   }
-  return null;
+  return found;
 }
 
 function downloadRunTimings(scope, runId) {
@@ -113,6 +118,7 @@ function main() {
         run: { type: 'string' },
         input: { type: 'string' },
         'from-logs': { type: 'boolean', default: false },
+        window: { type: 'string', default: String(DEFAULT_WINDOW) },
         'threshold-ms': { type: 'string', default: String(DEFAULT_THRESHOLD_MS) },
         'dry-run': { type: 'boolean', default: false },
         help: { type: 'boolean', default: false },
@@ -142,6 +148,13 @@ function main() {
     return;
   }
 
+  const windowSize = Number(values.window);
+  if (!Number.isInteger(windowSize) || windowSize < 1) {
+    console.error(`❌ rebalance-server-shards: --window must be a positive integer.\n${USAGE}`);
+    process.exitCode = 1;
+    return;
+  }
+
   let timings;
   let sourceLabel;
   if (values.input) {
@@ -156,18 +169,17 @@ function main() {
     timings = fetchTimingsFromRunLogs(scope, values.run);
     sourceLabel = `CI run ${values.run} logs (${timings.length} files)`;
   } else {
-    let runId = values.run;
-    if (!runId) {
-      const found = findLatestGreenMainRunWithArtifacts(scope, FULL_SUITE_SHARDS[scope]);
-      if (!found) {
+    let runIds = values.run ? [values.run] : [];
+    if (runIds.length === 0) {
+      runIds = findGreenMainRunsWithArtifacts(scope, windowSize).map(found => String(found.runId));
+      if (runIds.length === 0) {
         console.error(`❌ rebalance-server-shards: no green full main CI run with ${scope}-test-timings-* artifacts found. Pass --run <id> --from-logs to bootstrap from job logs, or wait for a full main run after timing uploads land.`);
         process.exitCode = 2;
         return;
       }
-      runId = String(found.runId);
     }
-    timings = downloadRunTimings(scope, runId);
-    sourceLabel = `CI run ${runId} timing artifacts (${timings.length} files)`;
+    timings = aggregateTimingRuns(runIds.map(id => downloadRunTimings(scope, id)));
+    sourceLabel = `${runIds.length} CI run(s) timing artifacts (${timings.length} files)`;
   }
 
   if (timings.length === 0) {
