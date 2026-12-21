@@ -438,7 +438,7 @@ describe('Film', () => {
     open('/film/example/shot/auto-1');
     fireEvent.click(await screen.findByRole('button', { name: 'Edit shot', exact: true }));
     fireEvent.change(await screen.findByLabelText('Duration in seconds'), { target: { value: '0' } });
-    expect(screen.getByRole('button', { name: 'Done editing' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Done editing' })).not.toBeDisabled();
     fireEvent.change(screen.getByLabelText('Duration in seconds'), { target: { value: '5.125' } });
     fireEvent.change(screen.getByLabelText('Camera direction'), { target: { value: 'Pan left' } });
     expect(screen.getByLabelText('Shot shot-1-2 text')).toHaveValue('A boat drifts.');

@@ -135,6 +135,47 @@ function ScriptImport({ onChange }) {
   );
 }
 
+// Duration is typed as text. Only a complete, in-range value reaches the body:
+// an empty field or a partial entry such as "0" must not write a broken marker.
+const DURATION_PATTERN = /^\d+(\.\d{1,3})?$/;
+const validDuration = (text) => DURATION_PATTERN.test(text) && Number(text) >= 0.1 && Number(text) <= 3600;
+
+function DurationField({ seconds, disabled, onCommit }) {
+  const [draft, setDraft] = useState(String(seconds));
+  const [seen, setSeen] = useState(seconds);
+  // An outside change to the committed duration replaces the draft unless the draft already holds it.
+  if (seen !== seconds) {
+    setSeen(seconds);
+    if (!validDuration(draft) || Number(draft) !== Number(seconds)) setDraft(String(seconds));
+  }
+  const invalid = draft !== String(seconds) && !validDuration(draft);
+  function change(text) {
+    setDraft(text);
+    if (validDuration(text)) onCommit(text);
+  }
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+    <label className="flex flex-col gap-1">Duration in seconds
+      <input
+        type="number"
+        min="0.1"
+        max="3600"
+        step="0.001"
+        value={draft}
+        readOnly={disabled}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? 'duration-hint' : undefined}
+        className="w-28 rounded border border-port-border bg-port-bg p-2"
+        onChange={event => change(event.target.value)}
+        onBlur={() => setDraft(String(seconds))}
+        onKeyDown={event => { if (event.key === 'Enter') setDraft(String(seconds)); }}
+      />
+    </label>
+      {invalid && <span id="duration-hint" className="text-port-warning">Enter 0.1 to 3600 seconds, up to 3 decimals.</span>}
+    </div>
+  );
+}
+
 export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave, onSelect, onRehearse, disabled, dirty, saving, editShotId }) {
   const [editing, setEditing] = useState(() => {
     if (!plan.scenes.length || plan.issues.length) return {};
@@ -233,12 +274,9 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
             )}
           </div>
           {shot && <div className="flex flex-wrap gap-2">
-            <label className="flex flex-col gap-1 text-xs">Duration in seconds
-              <input type="number" min="0.1" max="3600" step="0.001" value={editing.seconds} readOnly={disabled}
-                className="w-28 rounded border border-port-border bg-port-bg p-2" onChange={event => revise({ seconds: event.target.value })} />
-            </label>
+            <DurationField key={shot.sceneId} seconds={editing.seconds} disabled={disabled} onCommit={seconds => revise({ seconds })} />
             <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs">Camera direction
-              <input value={editing.direction} readOnly={disabled} className="w-full rounded border border-port-border bg-port-bg p-2" onChange={event => revise({ direction: event.target.value.replace(/[\r\n]+/g, ' ') })} />
+              <input value={editing.direction} readOnly={disabled} className="w-full rounded border border-port-border bg-port-bg p-2" onChange={event => revise({ direction: event.target.value.replace(/[[\]\r\n]+/g, ' ') })} />
             </label>
           </div>}
           <textarea
