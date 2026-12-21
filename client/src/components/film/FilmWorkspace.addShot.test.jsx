@@ -8,7 +8,7 @@ const toastError = vi.hoisted(() => vi.fn());
 vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null }) }));
 vi.mock('../ui/Toast', () => ({ default: { error: toastError, success: vi.fn() } }));
 vi.mock('../ui/dock/DockWorkspace.jsx', () => ({
-  default: ({ panels }) => <div>{panels.find((panel) => panel.id === 'shots').content}</div>,
+  default: ({ panels, layout }) => <div>{panels.find((panel) => panel.id === (layout?.activeTab ?? 'shots')).content}</div>,
 }));
 vi.mock('./FilmStillsBatch.jsx', () => ({ default: () => null }));
 vi.mock('./FilmClipsBatch.jsx', () => ({ default: () => null }));
@@ -52,5 +52,34 @@ describe('Film Add shot (#24807)', () => {
   it('is withheld while the script is disabled', () => {
     mount(body, { disabled: true });
     expect(screen.queryByRole('button', { name: 'Add shot' })).toBeNull();
+  });
+});
+
+describe('Film Add shot and Split reuse no removed shot id (#24981)', () => {
+  const two = 'INT. LAB\n\n[[SHOT shot-1 4s]]\nOne.\n[[TAKE a.png]]\n\n[[SHOT shot-2 6s]]\nTwo.';
+
+  it('skips ids that a removed shot left in finishing, blocking or render jobs', () => {
+    const finishing = { shots: { 'shot-3': { prompt: 'old', transitionIn: 'fade' } }, available: true, filmLook: null, frame: undefined };
+    const { onReplaceBody } = mount(two, {
+      shotId: 'shot-1', finishing, previz: { previz: { cast: [], shots: { 'shot-3-2': {} } }, available: true, busy: false, commit: vi.fn() },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add shot' }));
+    expect(onReplaceBody.mock.calls[0][0]).toContain('[[SHOT shot-3-3 5s]]');
+  });
+
+  it('skips the id of a removed shot whose render failed', () => {
+    const stillJobs = { rendering: new Set(), failed: new Map([['shot-3', { shotId: 'shot-3' }]]), add: vi.fn() };
+    const { onReplaceBody } = mount(two, { shotId: 'shot-1', stillJobs });
+    fireEvent.click(screen.getByRole('button', { name: 'Add shot' }));
+    expect(onReplaceBody.mock.calls[0][0]).toContain('[[SHOT shot-3-2 5s]]');
+  });
+
+  it('offers to remove settings kept for removed shots', () => {
+    const pruneShots = vi.fn();
+    const finishing = { shots: { gone: { prompt: 'old' }, 'shot-1': { prompt: 'x' } }, available: true, filmLook: null, pruneShots };
+    mount(two, { shotId: 'shot-1', finishing, dockLayout: createDockPane('main', ['effects']) });
+    expect(screen.getByText('Settings kept for 1 removed shot.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove them' }));
+    expect(pruneShots).toHaveBeenCalledWith(['shot-1', 'shot-2']);
   });
 });
