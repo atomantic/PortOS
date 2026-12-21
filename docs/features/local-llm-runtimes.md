@@ -209,6 +209,12 @@ The runtime card shows live model preparation progress. Choose **Cancel** to
 stop an install or update, or **View server logs** to see recent output from
 the PortOS-managed Splash process. Measure Splash on **Models → Performance**.
 
+### Keep Inkling and Glimmer loaded separately
+
+On supported Macs with at least 96 GiB of unified memory, use **Models → Runtimes → Splash Glimmer companion** after installing the current managed Splash release. Prepare Glimmer, start the companion, and enable **OpenCode · Splash Glimmer companion** under Providers. It runs Glimmer on a second loopback port at 128K context with a 44 GiB Metal memory cap and Neural Engine off so it does not contend for the primary's Neural Engine split. It does not start at boot, modify the primary preset, or take over an occupied port. Stop the companion before updating or uninstalling the shared Splash bundle.
+
+The two processes still share memory and GPU bandwidth. Try one writer and a bounded second-pass reviewer before running two coding jobs at once. The companion's cap is not a host-wide memory reservation.
+
 ### Removing the runtime
 
 In **Models → Runtimes**, stop Splash and choose **Uninstall** to remove the

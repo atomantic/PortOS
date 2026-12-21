@@ -272,6 +272,28 @@ export const LOCAL_RUNTIME_DESCRIPTORS = {
     },
     toRow: bundleRow,
   },
+  'splash-companion': {
+    id: 'splash-companion',
+    label: 'Splash Glimmer companion',
+    icon: Zap,
+    kind: 'bundle',
+    api: bundleApi('splash-companion'),
+    capabilities: { ...BUNDLE_CAPABILITIES, confirmInstall: false },
+    copy: {
+      requirement: 'An optional second Splash process for Apple Silicon Macs with 96 GiB or more.',
+      download: 'Prepare about 23 GB of Glimmer weights and its DFlash2 assistant using the primary Splash installation.',
+      provider: 'Enable the OpenCode Splash Glimmer companion preset after it starts. The primary server and its presets stay unchanged.',
+    },
+    toRow(status, action) {
+      const row = bundleRow.call(this, status, action);
+      return { ...row,
+        onInstall: null,
+        onStart: status?.canStart && !status.operation ? action('start') : null,
+        startBlockedReason: status?.installed && !status?.prepared && status?.state === 'stopped'
+          ? 'Prepare Muse Glimmer before starting the companion.' : row.startBlockedReason,
+      };
+    },
+  },
   mkserve: {
     id: 'mkserve',
     label: LOCAL_RUNTIME_LABELS.mkserve,

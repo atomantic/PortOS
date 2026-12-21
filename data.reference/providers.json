@@ -608,6 +608,34 @@
       "secretEnvVars": [],
       "tuiPromptDelayMs": 2500
     },
+    "opencode-splash-glimmer-companion-tui": {
+      "id": "opencode-splash-glimmer-companion-tui",
+      "name": "OpenCode · Splash Glimmer companion",
+      "type": "tui",
+      "command": "opencode",
+      "args": [],
+      "endpoint": "http://127.0.0.1:8004/v1",
+      "apiKey": "",
+      "splashBacked": true,
+      "models": [
+        "muse-glimmer-1.5-30b"
+      ],
+      "defaultModel": "muse-glimmer-1.5-30b",
+      "fallbackProvider": null,
+      "timeout": 900000,
+      "enabled": false,
+      "envVars": {
+        "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"splash\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Splash Glimmer companion\",\"options\":{\"baseURL\":\"http://127.0.0.1:8004/v1\"}}}}"
+      },
+      "secretEnvVars": [],
+      "tuiPromptDelayMs": 2500,
+      "catalogNarrowing": [
+        "muse-glimmer-1.5-30b"
+      ],
+      "harnessContext": {
+        "tokens": 131072
+      }
+    },
     "opencode-inkling-splash-tui": {
       "id": "opencode-inkling-splash-tui",
       "name": "Coding · Inkling 2 Mini · OpenCode / Splash",

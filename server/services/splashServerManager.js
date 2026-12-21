@@ -2,8 +2,9 @@
 
 import os from 'node:os';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
-import { isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN, splashModelById } from '../lib/splashRuntime.js';
-import { MANAGED_RUNTIME_APPS } from '../lib/managedRuntimeApps.js';
+import { isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN, splashModelById,
+  SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MEMORY_GIB, SPLASH_COMPANION_MIN_HOST_GIB, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN } from '../lib/splashRuntime.js';
+import { MANAGED_RUNTIME_APPS, SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { createBundleDaemon } from '../lib/managedDaemon.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { setTimeout as sleep } from 'timers/promises';
@@ -17,6 +18,7 @@ import {
 
 export const SPLASH_APP = MANAGED_RUNTIME_APPS.splash.app;
 const PORT = Number(new URL(SPLASH_ORIGIN).port);
+const COMPANION_PORT = Number(new URL(SPLASH_COMPANION_ORIGIN).port);
 let startTimedOut = false;
 const fail = (message, status = 409, code = 'SPLASH_CONFLICT') => new ServerError(message, { status, code });
 const settingsService = () => import('./settings.js');
@@ -46,19 +48,35 @@ function matchesLaunch(processInfo, version) {
   return prefix.every((arg, index) => processInfo.args[index] === arg);
 }
 
-const daemon = createBundleDaemon({
-  appName: SPLASH_APP,
-  port: PORT,
+const bundleDaemon = (appName, port) => createBundleDaemon({
+  appName,
+  port,
   busy: () => fail('Another Splash operation is in progress.'),
-  matchesLaunch,
+  matchesLaunch: (processInfo, version) => {
+    if (!matchesLaunch(processInfo, version)) return false;
+    if (port === PORT) return true; // Older primary launches keep their existing ownership contract.
+    const index = processInfo.args.lastIndexOf('--port');
+    return index >= 0 && processInfo.args[index + 1] === String(port);
+  },
   pm2Unavailable: () => fail('Could not verify the PortOS PM2 process state. Retry once PM2 is available.', 503, 'SPLASH_PM2_UNAVAILABLE'),
-  nameInUse: () => fail('A PM2 app named portos-splash is not owned by this PortOS installation.'),
-  portInUse: () => fail(`Port ${PORT} is in use. PortOS will not replace an external server.`, 409, 'SPLASH_PORT_IN_USE'),
-  unsupportedStop: () => fail('There is no PortOS-managed Splash process to stop. PortOS will not stop an external process.'),
+  nameInUse: () => fail(`A PM2 app named ${appName} is not owned by this PortOS installation.`),
+  portInUse: () => fail(`Port ${port} is in use. PortOS will not replace an external server.`, 409, 'SPLASH_PORT_IN_USE'),
+  unsupportedStop: () => fail('There is no matching PortOS-managed Splash process to stop. PortOS will not stop an external process.'),
   getAppStatusStrict, clearJlistCache, execPm2, isPortInUse, sleep,
   timeoutMs: 120_000,
   pollMs: 750,
 });
+const daemon = bundleDaemon(SPLASH_APP, PORT);
+const companionDaemon = bundleDaemon(SPLASH_COMPANION_APP, COMPANION_PORT);
+
+async function assertCompanionStoppedForBundleChange(version) {
+  const companion = await companionDaemon.requireStatus(version);
+  if (companion.active || await companionDaemon.hasListener()) {
+    throw fail('Stop the Splash Glimmer companion before changing the shared Splash installation.');
+  }
+  if (companion.owned) await companionDaemon.remove(companion);
+}
+
 
 export const getSplashOperation = () => daemon.operation();
 
@@ -119,6 +137,7 @@ export function installSplashRuntime({ onProgress = () => {}, signal, expectedMo
       const status = await daemon.requireStatus(version);
       signal?.throwIfAborted();
       if (status.owned && status.active) throw fail('Stop the PortOS-managed Splash server before updating it.');
+      await assertCompanionStoppedForBundleChange(version);
       if (status.owned) await daemon.remove(status);
     }
     await installPinnedSplash({ previousVersion: version, modelId: model.id, emit: guardedProgress(onProgress), signal });
@@ -197,6 +216,9 @@ export function startSplashServer({ onProgress = () => {}, expectedModel } = {})
     const version = await readInstalledSplashVersion();
     if (!version) throw fail('Install Splash and a model before starting.', 400, 'SPLASH_NOT_INSTALLED');
     const model = await selectedSplashModelForSetup(expectedModel);
+    if (model.id === SPLASH_COMPANION_MODEL && (await companionDaemon.requireStatus(version)).active) {
+      throw fail('The companion already serves Glimmer. Stop it before starting Glimmer in primary Splash.');
+    }
     if (!(await readPreparedSplashModels(version)).includes(model.id)) {
       throw fail(`Prepare ${model.label} before starting Splash with it.`, 400, 'SPLASH_MODEL_NOT_PREPARED');
     }
@@ -244,6 +266,7 @@ export function uninstallSplashRuntime() {
     if ((!stoppedOwned && status.app.status !== 'not_found') || await daemon.hasListener()) {
       throw fail('Stop Splash and free its port before uninstalling. PortOS will not alter an external server.');
     }
+    await assertCompanionStoppedForBundleChange(version);
     if (stoppedOwned) await daemon.remove(status);
     await removeSplashRelease(version);
     startTimedOut = false;
@@ -256,5 +279,86 @@ export function stopSplashServer() {
     const version = await readInstalledSplashVersion();
     await daemon.remove(await daemon.requireStatus(version));
     return { success: true, message: 'PortOS-managed Splash stopped.' };
+  });
+}
+
+/** The opt-in second slot does not change the primary's model, lifecycle or preset. */
+export async function getSplashCompanionStatus({ includeLogs = false } = {}) {
+  const supported = usesInstallSidecars() && await supportsManagedSplash() && os.totalmem() / 2 ** 30 >= SPLASH_COMPANION_MIN_HOST_GIB;
+  if (!supported) return { supported, state: 'unsupported' };
+  const version = await readInstalledSplashVersion();
+  const installed = version === SPLASH_VERSION;
+  if (!installed) return {
+    supported, installed, version, state: 'stopped', canStart: false, canInstall: false,
+    reason: `Install or update the primary Splash runtime to ${SPLASH_VERSION} first.`,
+  };
+  const [pm2, models, probe] = await Promise.all([
+    companionDaemon.read(version), readPreparedSplashModels(version),
+    probeSplashEndpoint(SPLASH_COMPANION_MODEL, { companion: true }),
+  ]);
+  const prepared = models.includes(SPLASH_COMPANION_MODEL);
+  const managed = pm2.owned && pm2.active;
+  const answer = probe.state !== 'missing' && probe.state !== 'unavailable';
+  return {
+    supported, installed, version, managed, prepared, model: SPLASH_COMPANION_MODEL,
+    state: managed ? (probe.state === 'external' ? 'running' : 'starting') : answer ? 'external' : 'stopped',
+    endpoint: `${SPLASH_COMPANION_ORIGIN}/v1`,
+    canStart: prepared && !managed && !answer && !daemon.operation(),
+    canInstall: !prepared && !managed && !answer && !daemon.operation(),
+    recentLogs: includeLogs ? await companionDaemon.recentLogs(pm2) : [],
+  };
+}
+
+async function requireCompanionVersion() {
+  if (os.totalmem() / 2 ** 30 < SPLASH_COMPANION_MIN_HOST_GIB) throw fail(
+    `The second Splash process requires at least ${SPLASH_COMPANION_MIN_HOST_GIB} GiB of unified memory.`);
+  const version = await readInstalledSplashVersion();
+  if (version !== SPLASH_VERSION) throw fail('Install or update the primary Splash runtime before using the Glimmer companion.');
+  return version;
+}
+
+export function prepareSplashCompanion({ onProgress = () => {}, signal } = {}) {
+  return withSplashOperation('companion-prepare', async () => {
+    const version = await requireCompanionVersion();
+    const status = await companionDaemon.requireStatus(version);
+    if (status.active) throw fail('Stop the Splash companion before preparing its model.');
+    await companionDaemon.assertPortFree();
+    // Same version: no binary update, and no change to the primary model.
+    await installPinnedSplash({ previousVersion: version, modelId: SPLASH_COMPANION_MODEL, emit: guardedProgress(onProgress), signal });
+  });
+}
+
+export function startSplashCompanion() {
+  return withSplashOperation('companion-start', async () => {
+    const version = await requireCompanionVersion();
+    if (!(await readPreparedSplashModels(version)).includes(SPLASH_COMPANION_MODEL)) throw fail('Prepare Muse Glimmer before starting the companion.');
+    const status = await companionDaemon.requireStatus(version);
+    companionDaemon.assertNameAvailable(status);
+    if (status.active) throw fail('The Splash companion already runs.');
+    await companionDaemon.assertPortFree();
+    const primary = await probeSplashEndpoint(SPLASH_COMPANION_MODEL);
+    if (primary.model === SPLASH_COMPANION_MODEL) throw fail('Primary Splash already serves Glimmer. Select another model there before using both slots.');
+    if (status.owned) await companionDaemon.remove(status);
+    await companionDaemon.launch([
+      ...splashLaunchArgs(version, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_CONTEXT, COMPANION_PORT),
+      // Keep the companion on Metal; it must not contend for the primary's ANE split on startup.
+      '--max-memory', `${SPLASH_COMPANION_MEMORY_GIB}G`, '--disable-ane',
+    ], { killTimeoutMs: 10_000, force: true });
+    await companionDaemon.waitUntilReady({
+      identity: version,
+      probe: async () => {
+        const result = await probeSplashEndpoint(SPLASH_COMPANION_MODEL, { companion: true });
+        return result.state === 'external' && result.model === SPLASH_COMPANION_MODEL;
+      },
+      exited: () => fail('The Splash Glimmer companion exited. Check its logs.', 502, 'SPLASH_COMPANION_START_FAILED'),
+      timedOut: () => fail('The Splash companion did not become ready. Check its logs or stop it.', 504, 'SPLASH_COMPANION_TIMEOUT'),
+    });
+  });
+}
+
+export function stopSplashCompanion() {
+  return withSplashOperation('companion-stop', async () => {
+    const version = await readInstalledSplashVersion();
+    await companionDaemon.remove(await companionDaemon.requireStatus(version));
   });
 }

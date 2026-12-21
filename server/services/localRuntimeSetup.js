@@ -25,7 +25,7 @@
 import { LOCAL_RUNTIMES, isInstallSidecarRuntime, localEndpointPort } from '../lib/localProviderRuntime.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { ACTION_CAPABILITIES, PULL_START_LABEL, actionCovers, weightsBlockStart } from '../lib/provider/localRuntimeActions.js';
-import { SPLASH_MODEL, splashModelById } from '../lib/splashRuntime.js';
+import { SPLASH_COMPANION_ORIGIN, SPLASH_MODEL, splashModelById } from '../lib/splashRuntime.js';
 import { expandPageToken } from '../lib/navManifest.js';
 import { describeMtplxCache, listMtplxCachedModels } from '../lib/mtplxModels.js';
 import { describeMtplxRuntime, resolveMtplxBinary } from '../lib/mtplxRuntime.js';
@@ -420,6 +420,9 @@ export async function runtimeSetupBlockedReason(runtime) {
   const row = SETUP_ROWS[runtime.kind];
   if (!row?.hostBlock) return null;
   const endpoint = runtime.endpoint.replace('http://localhost:', 'http://127.0.0.1:');
+  if (runtime.kind === 'splash' && endpoint === `${SPLASH_COMPANION_ORIGIN}/v1`) {
+    return expandPageToken('Start the Splash Glimmer companion in {page}. This preset does not start or switch primary Splash.', runtime);
+  }
   if (endpoint !== runtime.defaultBaseUrl) {
     return `The managed ${runtime.label} server listens at ${runtime.defaultBaseUrl}. Use that endpoint to start it here.`;
   }

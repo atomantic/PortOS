@@ -65,7 +65,7 @@ import { CODEX_SHIPPED_MODELS } from '../server/lib/aiToolkit/internal/codexShip
 import { LOCAL_RUNTIME_MARKER_KEYS } from '../server/lib/aiToolkit/internal/localRuntimeMarkers.js';
 import { MKSERVE_MODEL, MKSERVE_ORIGIN } from '../server/lib/mkserveRuntime.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from '../server/lib/localAgentBenchmarkTargets.js';
-import { SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN } from '../server/lib/splashRuntime.js';
+import { SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN, SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN } from '../server/lib/splashRuntime.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, '..');
@@ -457,6 +457,17 @@ const TUPLES = [
       },
     };
   }),
+  {
+    id: 'opencode-splash-glimmer-companion-tui', harnessId: 'opencode', method: 'tui',
+    service: { definitionId: 'splash', transports: { openai: { baseUrl: `${SPLASH_COMPANION_ORIGIN}/v1` } } },
+    overrides: {
+      name: 'OpenCode · Splash Glimmer companion',
+      enabled: false, models: [SPLASH_COMPANION_MODEL], defaultModel: SPLASH_COMPANION_MODEL,
+      catalogNarrowing: [SPLASH_COMPANION_MODEL], fallbackProvider: null,
+      harnessContext: { tokens: SPLASH_COMPANION_CONTEXT },
+      envVars: { OPENCODE_CONFIG_CONTENT: opencodeConfigContent('splash', 'Splash Glimmer companion', `${SPLASH_COMPANION_ORIGIN}/v1`) },
+    },
+  },
   {
     id: 'opencode-mkserve', harnessId: 'opencode', method: 'cli', service: MKSERVE_SEED.service,
     overrides: {
@@ -870,7 +881,7 @@ export const PROVIDER_ORDER = [
   'opencode-mtplx', 'opencode-mtplx-tui', 'opencode-llama-tui',
   'opencode-vllm', 'opencode-vllm-tui', 'opencode-sglang', 'opencode-sglang-tui',
   'claude-sglang', 'claude-sglang-tui',
-  'opencode-splash', 'opencode-splash-tui', 'opencode-inkling-splash-tui', 'opencode-qwen4-splash-tui', 'opencode-glimmer-ollama-tui',
+  'opencode-splash', 'opencode-splash-tui', 'opencode-splash-glimmer-companion-tui', 'opencode-inkling-splash-tui', 'opencode-qwen4-splash-tui', 'opencode-glimmer-ollama-tui',
   'opencode-mkserve', 'opencode-mkserve-tui', 'claude-splash',
   'orcarouter', 'opencode-orcarouter', 'openrouter', 'opencode-openrouter', 'opencode-openrouter-tui',
   'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'nodecode', 'opencode-nodecode', 'opencode-nodecode-tui', 'atlara', 'opencode-atlara', 'opencode-atlara-tui', 'opencode-orcarouter-tui',

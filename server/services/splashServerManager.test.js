@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   data: '',
   pm2: null,
+  companion: null,
   download: vi.fn(),
   preflight: vi.fn(),
   command: vi.fn(),
@@ -50,7 +51,8 @@ vi.mock('./splashManagedRuntime.js', async (original) => ({
   probeSplashEndpoint: mocks.probe,
 }));
 
-import { getSplashManagedState, installSplashRuntime, saveSplashContextWindow, saveSplashModel, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
+import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, getSplashManagedState, installSplashRuntime, saveSplashContextWindow, saveSplashModel, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
+import { SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { SPLASH_VERSION, splashRoot } from './splashManagedRuntime.js';
 import { getSplashRuntimeStatus } from './splashRuntimeStatus.js';
 
@@ -70,15 +72,23 @@ beforeEach(async () => {
   vi.resetAllMocks();
   mocks.data = await mkdtemp(join(tmpdir(), 'splash-manager-'));
   mocks.pm2 = mockedApp();
+  mocks.companion = mockedApp({ name: SPLASH_COMPANION_APP });
   mocks.settings = { localLlm: { backend: 'ollama' }, theme: 'dark' };
   mocks.saveSettings.mockImplementation(async (mutate) => { mocks.settings = mutate(mocks.settings); });
   mocks.portUsed.mockResolvedValue(false);
   mocks.readProvider.mockResolvedValue(null);
   mocks.probe.mockResolvedValue({ state: 'external', model: 'inkling2-mini' });
-  mocks.pm2Status.mockImplementation(async () => mocks.pm2);
+  mocks.pm2Status.mockImplementation(async (name) => name === SPLASH_COMPANION_APP ? mocks.companion : mocks.pm2);
   mocks.pm2Command.mockImplementation(async (args) => {
-    if (args[0] === 'start') mocks.pm2 = mockedApp({ status: 'online', pm_id: 42, args: args.slice(args.indexOf('--') + 1) });
-    if (args[0] === 'delete') mocks.pm2 = mockedApp();
+    if (args[0] === 'start') {
+      const name = args[args.indexOf('--name') + 1];
+      const companion = name === SPLASH_COMPANION_APP;
+      mocks[companion ? 'companion' : 'pm2'] = mockedApp({ name, status: 'online', pm_id: companion ? 43 : 42, args: args.slice(args.indexOf('--') + 1) });
+    }
+    if (args[0] === 'delete') {
+      if (args[1] === '43') mocks.companion = mockedApp({ name: SPLASH_COMPANION_APP });
+      else mocks.pm2 = mockedApp();
+    }
     if (args[0] === 'logs') return { stdout: Array.from({ length: 110 }, (_, index) => `fixture line ${index}`).join('\n') };
   });
   mocks.download.mockResolvedValue({});
@@ -414,4 +424,36 @@ it('marks a pre-vision release as needing re-preparation before starting with vi
   await expect(getSplashManagedState()).resolves.toMatchObject({
     version: old, updateAvailable: true, preparedModels: [], selectedModelPrepared: false,
   });
+});
+
+it('prepares and starts a capped companion without touching primary; stops only its own PM2 app', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await installSplashRuntime();
+  await startSplashServer();
+  const primary = mocks.pm2;
+  await prepareSplashCompanion();
+  mocks.probe.mockImplementation(async (_model, options) => ({
+    state: 'external', model: options?.companion ? 'muse-glimmer-1.5-30b' : 'inkling2-mini',
+  }));
+  await startSplashCompanion();
+  expect(mocks.pm2).toBe(primary);
+  expect(mocks.companion.args).toEqual(expect.arrayContaining([
+    '--port', '8004', '--max-context', '131072', '--max-memory', '44G', '--disable-ane', '--served-model-name', 'muse-glimmer-1.5-30b',
+  ]));
+  expect(await getSplashCompanionStatus()).toMatchObject({ managed: true, state: 'running', prepared: true });
+  await stopSplashServer();
+  await expect(uninstallSplashRuntime()).rejects.toThrow('Stop the Splash Glimmer companion');
+  await stopSplashCompanion();
+  expect(mocks.pm2Command).toHaveBeenCalledWith(['delete', '43']);
+});
+
+it('rejects a busy companion port and refuses to stop an external process', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await installSplashRuntime();
+  await prepareSplashCompanion();
+  mocks.portUsed.mockImplementation(async (port) => port === 8004);
+  const calls = mocks.pm2Command.mock.calls.length;
+  await expect(startSplashCompanion()).rejects.toMatchObject({ code: 'SPLASH_PORT_IN_USE' });
+  await expect(stopSplashCompanion()).rejects.toThrow('will not stop an external process');
+  expect(mocks.pm2Command.mock.calls).toHaveLength(calls);
 });
