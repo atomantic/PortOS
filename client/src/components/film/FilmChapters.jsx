@@ -7,6 +7,8 @@ import { createFilmChapterCut, exportFilmOtio, listFilmCuts } from '../../servic
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
+import { copyToClipboard } from '../../lib/clipboard.js';
+import { filmChapterText } from '../../../../server/lib/primitives/filmChapterText.js';
 import { filmCutIsStale } from '../../lib/filmChecklist.js';
 import { formatDateShort, formatDurationSec, plural } from '../../lib/formatters.js';
 
@@ -80,6 +82,10 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
     (retry.action === 'export' ? exportTimeline : prepareCut)(retry.chapter, true);
   // exportTimeline/prepareCut are recreated every render and read only state this effect already tracks.
   }, [retry, cutDisabled, revision?.finishing?.revision]);
+
+  // The times come from the saved-or-edited script's plan, so a script with timing issues has none to copy.
+  const chapterCopy = plan.issues.length ? { text: '', reason: 'Fix the timing notes in the script first.' } : filmChapterText(plan.chapters);
+
   // One chapter at a time is being renamed ({ id, value }) or confirmed for removal (id).
   const [renaming, setRenaming] = useState(null);
   const [removing, setRemoving] = useState(null);
@@ -165,6 +171,11 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
               </ul>
             </div>
           )}
+        </div>
+        <div className="space-y-1">
+          <button type="button" className="port-studio-btn" disabled={!chapterCopy.text} aria-describedby={chapterCopy.reason ? `${formId}-copy-reason` : undefined}
+            onClick={() => copyToClipboard(chapterCopy.text, 'Chapter times copied')}>Copy chapter times</button>
+          {chapterCopy.reason && <p id={`${formId}-copy-reason`} className="text-xs text-port-text-muted">{chapterCopy.reason}</p>}
         </div>
         {plan.chapters.length > 0 && (
           <ol className="max-h-52 space-y-2 overflow-y-auto">

@@ -128,6 +128,9 @@ export async function readPersistentMindWakeSignalsPrompt(root, { onSuggestedToo
   const { mediaPolicy } = normalizePersistentMindWakeSignals(root?.config?.persistentMindWakeSignals);
   const rows = describeMindMediaBackends().map(row => ({ ...row, rule: mindMediaRule(mediaPolicy, row.kind, row.backend) }));
   const describe = choices => choices.map(({ backend, kind }) => `${backend} (${kind})`).join(', ') || 'none';
+  const quiet = mediaPolicy.quietWakeImage === true
+    && rows.some(row => row.kind === 'image' && row.backend === 'local' && row.rule === 'allow');
+  if (quiet) onSuggestedTools?.(['media.quiet-wake-image']);
   const hosted = rows.filter(({ backend, available, rule }) => available && backend !== 'local' && rule === 'allow');
   const review = rows.filter(({ rule }) => rule === 'review');
   const off = rows.filter(({ rule }) => rule === 'off');
@@ -135,7 +138,8 @@ export async function readPersistentMindWakeSignalsPrompt(root, { onSuggestedToo
     ? `# Research drafts
 Standalone drafts: ${mediaPolicy.standalone ? 'enabled' : 'off'}. Operator-approved hosted routes: ${describe(hosted)}. Review-first routes: ${describe(review)}. Disabled routes: ${describe(off)}. Use review=true for an explicit proposal on a non-disabled route without spending credits or quota. A saved X post must use x-saved.render and its account must also allow unattended hosted drafts before spending. Use original prompts, not private source material. Never assume approval for a different backend.`
     : '';
-  return [buildPersistentMindWakeSignalsPrompt(signals), media, usage].filter(Boolean).join('\n\n');
+  const fallback = quiet ? '# Optional quiet-wake image\nPrioritize owner feedback, live actions and verified fixes. If none need work, queue a single original local still with media.quiet-wake-image only when there is a specific creative reason for the owner. Otherwise stay quiet. A skipped receipt is final for this wake.' : '';
+  return [buildPersistentMindWakeSignalsPrompt(signals), media, usage, fallback].filter(Boolean).join('\n\n');
 }
 
 // Only this instance's existing observations. Never invoke a provider or include

@@ -42,7 +42,7 @@ import {
   WRITERS_ROOM_FOLDER_KIND, mergeFolderRecord,
   WRITERS_ROOM_EXERCISE_KIND, mergeExerciseRecord,
 } from './syncLogic.js';
-import { announceSyncedWorks, queueWorkWrite, queueFolderWrite, queueExerciseWrite, summarizeWork, WORK_SUMMARY_FIELDS } from './_shared.js';
+import { announceSyncedWorks, queueWorkWrite, queueFolderWrite, queueExerciseWrite, summarizeWork, WORK_SUMMARY_FIELDS, WORK_SUMMARY_OPTIONAL_FIELDS } from './_shared.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { parseWorkStatusFilter } from '../../lib/writersRoomPresets.js';
 import { toPgJson } from '../../lib/pgJson.js';
@@ -334,6 +334,8 @@ export async function listOrderedWorkIds({ kind, q, sort, status } = {}) {
   return rows.map(row => row.id);
 }
 
+const SUMMARY_KEYS = [...WORK_SUMMARY_FIELDS, ...WORK_SUMMARY_OPTIONAL_FIELDS];
+
 /** Live summaries only. A supplied page keeps its snapshot order. */
 export async function listWorkSummaries(ids) {
   if (ids?.length === 0) return [];
@@ -348,7 +350,7 @@ export async function listWorkSummaries(ids) {
      LEFT JOIN writers_room_draft_versions active ON active.id = w.active_draft_version_id AND active.work_id = w.id
      WHERE w.deleted = FALSE
      ${ids ? 'AND w.id = ANY($2::text[]) ORDER BY array_position($2::text[], w.id) LIMIT cardinality($2::text[])' : ''}`,
-    ids ? [WORK_SUMMARY_FIELDS, ids] : [WORK_SUMMARY_FIELDS],
+    ids ? [SUMMARY_KEYS, ids] : [SUMMARY_KEYS],
   );
   return rows.map(row => summarizeWork(row.summary ?? {}, row.draft_count, row.word_count, row.film ?? null));
 }
