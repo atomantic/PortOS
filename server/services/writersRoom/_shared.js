@@ -8,7 +8,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue, createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
-import { emitRecordUpdated } from '../sharing/recordEvents.js';
+import { emitRecordUpdated, emitRecordInvalidated } from '../sharing/recordEvents.js';
 
 // The one set of write queues for Writers Room records, shared by the local
 // mutators (local.js), the sync merges (both store backends) and tombstone
@@ -108,4 +108,9 @@ export async function restoreBodylessRecord(id, patch, { queue, read, write, kin
     emitRecordUpdated(kind, id);
     return next;
   });
+}
+
+/** Tell open pages about works a peer sync actually changed (a tombstone drops the row), once the merge has persisted. */
+export function announceSyncedWorks(works) {
+  for (const work of works) emitRecordInvalidated('writersRoomWork', work.id, { deleted: work.deleted === true });
 }

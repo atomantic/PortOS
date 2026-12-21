@@ -260,3 +260,25 @@ describe('lyric placement matching tolerances', () => {
     expect(result.uncheckedCues).toEqual([{ cueId: 'c2', text: 'red apple tree' }]);
   });
 });
+
+describe('hand-set word times in the placement check', () => {
+  const manual = (w, startSec, endSec) => ({ w, startSec, endSec, conf: 'manual' });
+  const heardLate = words => words.map(word => ({ text: word.w, startSec: word.startSec + 2, endSec: word.endSec + 2 }));
+
+  it('never reports a line whose words are all hand-set', () => {
+    const line = { id: 'hand', text: 'red apple', words: [manual('red', 1, 1.4), manual('apple', 1.5, 1.9)] };
+    const result = compareLyricPlacement([line], heardLate(line.words));
+    expect(result.misplacedCues).toEqual([]);
+    expect(result.checkedCues[0].isMisplaced).toBe(false);
+  });
+
+  it('judges a partly hand-set line on its other words', () => {
+    const words = [{ w: 'red', startSec: 1, endSec: 1.4 }, manual('apple', 1.5, 1.9), { w: 'tree', startSec: 2, endSec: 2.4 }];
+    const line = { id: 'part', text: 'red apple tree', words };
+    // Only the hand-set word is off from what was heard: the line stays placed.
+    const heard = words.map((word, index) => ({ text: word.w, startSec: word.startSec + (index === 1 ? 2 : 0), endSec: word.endSec + (index === 1 ? 2 : 0) }));
+    expect(compareLyricPlacement([line], heard).misplacedCues).toEqual([]);
+    // The other words are off too: the line is reported.
+    expect(compareLyricPlacement([line], heardLate(words)).misplacedCues).toHaveLength(1);
+  });
+});

@@ -44,6 +44,12 @@ export const MIGRATION_OWNED_PATHS = new Set([
   'signal-blocklist.json',
   // Migration 496 recomputes story counts in this install's own Time Capsule snapshots.
   'digital-twin/snapshots',
+  // Migration 503 sweeps orphaned derivative previews; they are regenerable and never seeded.
+  'dev-artifact-previews',
+  'image-thumbnails',
+  'image-covers',
+  'video-poster-thumbnails',
+  'video-thumbnails',
 ]);
 
 /**

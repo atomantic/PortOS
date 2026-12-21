@@ -48,6 +48,10 @@ const COLLECTION_EVENTS = [
   'peerSync:asset-arrived',
 ];
 
+// Completion events fire once per finished render; only one filed into a
+// collection this page lists changes a card that the other events don't cover.
+const COMPLETION_EVENTS = new Set(['image-gen:completed', 'video-gen:completed']);
+
 async function readCollections({ signal }) {
   // Wait for both legs even if one fails, so a queued refresh can't overlap
   // the other request. Keep the previous snapshot on a partial failure.
@@ -70,9 +74,13 @@ export default function MediaCollections() {
   const nameInputRef = useRef(null);
   const navigate = useNavigate();
   const [searchParams, updateParams] = useUrlParams();
+  const listedIdsRef = useRef(new Set());
   const { data, error, loading, refetch: refresh, updateData } = useSocketResource(readCollections, {
     events: COLLECTION_EVENTS,
+    matchesEvent: (payload, event) => !COMPLETION_EVENTS.has(event)
+      || (typeof payload?.collectionId === 'string' && listedIdsRef.current.has(payload.collectionId)),
   });
+  listedIdsRef.current = new Set(data?.collections?.map((c) => c.id));
   const { collections, summaries } = data ?? {};
   const collectionsError = error && (error.message || 'The collections list could not be loaded.');
   const [creating, setCreating] = useState(false);

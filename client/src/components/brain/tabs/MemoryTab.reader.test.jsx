@@ -86,7 +86,7 @@ describe('Brain memory reader', () => {
     mount('/brain/ideas', 'ideas');
     expect(await screen.findByRole('link', { name: 'Lighthouse' })).toHaveAttribute('href', '/film/w1');
     expect(listThreads).toHaveBeenCalledTimes(1);
-    expect(listThreads).toHaveBeenCalledWith({ refKind: 'brain.idea' }, { silent: true });
+    expect(listThreads).toHaveBeenCalledWith({ refKind: 'brain.idea', resolve: 'links' }, { silent: true });
     listThreads.mockResolvedValue({ threads: [{ id: 't1', refs: [
       { kind: 'brain.idea', id: 'idea-2', label: 'Idea 2' }, { kind: 'work', id: 'w2', label: 'Harbor' },
     ] }] });

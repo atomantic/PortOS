@@ -35,10 +35,10 @@ export const AAC_ENCODE_ARGS = Object.freeze(['-c:a', 'aac', '-b:a', '192k']);
 // Returns the basename on success, null when ffmpeg is missing or fails —
 // callers should treat null as "no thumbnail" rather than aborting the
 // parent operation.
-export const generateThumbnail = async (videoPath, jobId, { atSec } = {}) => {
-  await ensureDir(PATHS.videoThumbnails);
+export const generateThumbnail = async (videoPath, jobId, { atSec, outDir = PATHS.videoThumbnails } = {}) => {
+  await ensureDir(outDir);
   const thumbFilename = `${jobId}.jpg`;
-  const thumbPath = join(PATHS.videoThumbnails, thumbFilename);
+  const thumbPath = join(outDir, thumbFilename);
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) return null;
   const duration = await probeVideoDuration(videoPath);

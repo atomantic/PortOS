@@ -270,8 +270,12 @@ it('keeps summary and picker query counts constant for the synthetic 2400-image/
     expect(summaries).toHaveLength(count + 1);
     expect(state.query).toHaveBeenCalledTimes(1);
     const [sql, params] = state.query.mock.calls[0];
-    const projected = JSON.parse(params[1]);
-    expect(projected).toHaveLength(1200);
+    // Only collection members cross the boundary (none here); unsorted videos are
+    // reduced to the newest-timestamp cover candidates plus a count.
+    const projected = [...JSON.parse(params[1]), ...JSON.parse(params[2])];
+    expect(JSON.parse(params[1])).toHaveLength(0);
+    expect(JSON.parse(params[2]).length).toBeLessThan(5);
+    expect(params[3]).toBe(1200);
     expect(projected.every(video => !('prompt' in video) && !('metadata' in video))).toBe(true);
     const plan = (await client.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'][0].Plan;
     if (process.env.PORTOS_COLLECTION_BENCHMARK === '1') process.stdout.write(JSON.stringify({ collections: count, queries: 1, videoBytes: Buffer.byteLength(params[1]),

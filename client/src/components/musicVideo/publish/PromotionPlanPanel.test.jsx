@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDefaultModel.js', async (importOriginal) => ({
@@ -9,10 +9,14 @@ vi.mock('../../../services/apiDefaultModel.js', async (importOriginal) => ({
 vi.mock('../../../services/apiMusicVideo.js', () => ({
   getMusicVideoPromotionPlan: vi.fn(),
   planMusicVideoPromotion: vi.fn(),
+  previewMusicVideoPromotionPlan: vi.fn(async (_id, body) => ({
+    prompt: `Example plan prompt for ${body.days} days`,
+    promptAdditions: [{ id: 'promo-ready-files', label: 'Ready files', text: '- Teaser 25s' }],
+  })),
 }));
 
 import { getActiveProvider } from '../../../services/apiDefaultModel.js';
-import { getMusicVideoPromotionPlan, planMusicVideoPromotion } from '../../../services/apiMusicVideo.js';
+import { getMusicVideoPromotionPlan, planMusicVideoPromotion, previewMusicVideoPromotionPlan } from '../../../services/apiMusicVideo.js';
 import PromotionPlanPanel from './PromotionPlanPanel.jsx';
 
 const renderPanel = () => render(<MemoryRouter><PromotionPlanPanel project={{ id: 'mv-1' }} /></MemoryRouter>);
@@ -23,6 +27,18 @@ describe('PromotionPlanPanel', () => {
     vi.clearAllMocks();
     localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'api-1', name: 'Example API' });
+  });
+
+  it('shows the exact plan prompt and its labeled additions before planning, refreshed when the inputs change', async () => {
+    getMusicVideoPromotionPlan.mockResolvedValue({ steps: [] });
+    renderPanel();
+    fireEvent.click(await screen.findByText('What Plan promotion will send'));
+    expect(await screen.findByRole('button', { name: '+ Ready files' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Over'), { target: { value: '14' } });
+    await waitFor(() => expect(previewMusicVideoPromotionPlan).toHaveBeenLastCalledWith('mv-1', { days: 14 }, { silent: true }));
+    expect(planMusicVideoPromotion).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
+    expect(screen.getByText('Example plan prompt for 14 days')).toBeTruthy();
   });
 
   it('plans with no provider in Auto mode and sends the fixed default model when pinned', async () => {

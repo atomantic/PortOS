@@ -10,7 +10,25 @@ import { atomicWrite, PATHS } from '../fileUtils.js';
 const pending = new Map();
 // Cap simultaneous sharp decodes/encodes so a cold gallery scroll doesn't flood
 // libvips threads and RAM at once.
+// Every derivative builder (gallery, sprites, development files) runs under this one gate.
 const transcodeGate = createConcurrencyGate(4);
+
+/** Run any CPU-heavy derivative job (sharp or ffmpeg) under the shared 4-job gate. */
+export const runInTranscodeGate = (job) => transcodeGate.run(job);
+
+/**
+ * Resize `source` into a WebP at `target`, under the shared concurrency gate. `size` is
+ * `{ edge, fit, quality }`; the result is never enlarged and honours EXIF rotation.
+ */
+export async function buildWebpDerivative(source, target, size) {
+  await transcodeGate.run(async () => {
+    const { default: sharp } = await import('sharp');
+    const bytes = await sharp(source).rotate()
+      .resize({ width: size.edge, height: size.edge, fit: size.fit, withoutEnlargement: true })
+      .webp({ quality: size.quality }).toBuffer();
+    await atomicWrite(target, bytes);
+  });
+}
 
 const optionalStat = async (path) => lstat(path).catch((error) => {
   if (error.code === 'ENOENT') return null;
@@ -18,7 +36,7 @@ const optionalStat = async (path) => lstat(path).catch((error) => {
 });
 
 // `outside` keeps the short side at 512 px for tiles; `inside` bounds a cover's longest side.
-const THUMBNAIL_SIZE = { edge: 512, fit: 'outside', quality: 78 };
+export const THUMBNAIL_SIZE = { edge: 512, fit: 'outside', quality: 78 };
 const COVER_SIZE = { edge: 1920, fit: 'inside', quality: 82 };
 
 const WEBP_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.webp$/i;
@@ -46,13 +64,7 @@ async function ensureWebpThumbnail(filename, { sourceDir, exts, targetDir, size 
     const target = join(targetDir, filename);
     const targetStat = await optionalStat(target);
     if (!targetStat?.isFile() || targetStat.mtimeMs < sourceStat.mtimeMs) {
-      await transcodeGate.run(async () => {
-        const { default: sharp } = await import('sharp');
-        const bytes = await sharp(source).rotate()
-          .resize({ width: size.edge, height: size.edge, fit: size.fit, withoutEnlargement: true })
-          .webp({ quality: size.quality }).toBuffer();
-        await atomicWrite(target, bytes);
-      });
+      await buildWebpDerivative(source, target, size);
     }
     return true;
   })();

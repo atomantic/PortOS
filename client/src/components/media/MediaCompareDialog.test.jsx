@@ -1,0 +1,63 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+vi.mock('./mediaDetail.js', () => ({ hydrateMediaItem: async (item) => item }));
+const { default: MediaCompareDialog } = await import('./MediaCompareDialog.jsx');
+
+const video = (id, extra = {}) => ({ kind: 'video', key: `video:${id}`, id, downloadUrl: `/data/videos/${id}.mp4`, previewUrl: null,
+  prompt: `Clip ${id}`, width: 1280, height: 720, raw: {}, ...extra });
+const image = (name, extra = {}) => ({ kind: 'image', key: `image:${name}`, filename: name, previewUrl: `/data/images/${name}`,
+  prompt: `Picture ${name}`, width: 512, height: 512, raw: {}, ...extra });
+
+const handlers = () => ({ annotations: {}, onToggleStar: vi.fn(), onRemix: vi.fn(), onOpen: vi.fn(), onClose: vi.fn() });
+
+let played;
+beforeEach(() => {
+  played = [];
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function play() { played.push(this.src); return Promise.resolve(); });
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('MediaCompareDialog', () => {
+  it('drives both videos from one transport and keeps only the first audible', async () => {
+    render(<MediaCompareDialog items={[video('a'), video('b')]} {...handlers()} />);
+    const [a, b] = await screen.findAllByLabelText(/video$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy());
+    expect(played).toHaveLength(2);
+    Object.defineProperty(a, 'duration', { value: 10, configurable: true });
+    fireEvent.loadedMetadata(a);
+    fireEvent.change(screen.getByLabelText('Scrub'), { target: { value: '4' } });
+    expect(a.currentTime).toBe(4);
+    expect(b.currentTime).toBe(4);
+    expect(a.muted).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
+    expect(a.muted).toBe(false);
+    expect(b.muted).toBe(true);
+  });
+
+  it('applies one zoom to both images and offers the swipe divider', async () => {
+    render(<MediaCompareDialog items={[image('a.png'), image('b.png')]} {...handlers()} />);
+    const [a, b] = await screen.findAllByRole('img');
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(a.style.transform).toContain('scale(1.5)');
+    expect(b.style.transform).toBe(a.style.transform);
+    fireEvent.click(screen.getByRole('button', { name: 'Swipe divider' }));
+    expect(screen.getByLabelText('Divider')).toBeTruthy();
+    expect(screen.getAllByRole('img')[1].style.clipPath).toContain('inset(0 0 0 50%)');
+  });
+
+  it('offers Favorite, Remix and Open per side, never Delete', async () => {
+    const props = handlers();
+    render(<MediaCompareDialog items={[image('a.png'), image('b.png')]} {...props} />);
+    const sideB = within(await screen.findByRole('region', { name: 'Item B' }));
+    fireEvent.click(sideB.getByRole('button', { name: 'Favorite' }));
+    fireEvent.click(sideB.getByRole('button', { name: 'Remix' }));
+    fireEvent.click(sideB.getByRole('button', { name: 'Open' }));
+    expect(props.onToggleStar).toHaveBeenCalledWith(expect.objectContaining({ key: 'image:b.png' }));
+    expect(props.onRemix).toHaveBeenCalledWith(expect.objectContaining({ key: 'image:b.png' }));
+    expect(props.onOpen).toHaveBeenCalledWith(expect.objectContaining({ key: 'image:b.png' }));
+    expect(screen.queryByRole('button', { name: /delete/i })).toBeNull();
+  });
+});

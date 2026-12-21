@@ -5,6 +5,7 @@ import { compareLyricPlacement, detectVocalPhrases, extendVoicedWordEnds, findSi
 import { resolveVocalStemPath, vocalStemMasterChanged } from '../vocalStem.js';
 import { resolveMasterAudioPath } from '../masterAudioPath.js';
 import { lyricTokens } from '../timedText.js';
+import { isHandTimedLine } from '../../../lib/musicVideo/musicVideoManualWords.js';
 
 const validWords = cue => (cue.words || []).filter(word => Number.isFinite(word.startSec) && Number.isFinite(word.endSec) && word.endSec > word.startSec);
 
@@ -177,7 +178,9 @@ export async function verifyLyricSheet(project, stemPath, { onProgress = () => {
     await transcriber.release?.();
   }
   checkCancel();
-  return { extraPhrases, unsungCues, misplacedCues, uncheckedCues,
+  // Lines the creator timed entirely by hand are never reported as misplaced; the report names them so the creator sees why.
+  const handTimedCues = cues.filter(isHandTimedLine).map(cue => ({ cueId: cue.id, text: cue.text }));
+  return { extraPhrases, unsungCues, misplacedCues, uncheckedCues, handTimedCues,
     passed: !extraPhrases.length && !unsungCues.length && !misplacedCues.length && !uncheckedCues.length,
     stemMasterFilename: project.vocalStemMasterFilename };
 }

@@ -4,6 +4,7 @@ vi.mock('../../lib/pgFileFacade.js', () => ({ isFileBackend: () => false }));
 
 import { createHash } from 'crypto';
 
+import { PROJECTIONS } from './projects/projectFieldProjections.js';
 const { syncCheckinImageToCatalog, saveCheckinCastToCatalog, previewCatalogCastImport, commitCatalogCastImport, saveVideoSubjectToCatalog } = await import('./catalogCast.js');
 const { resolveCatalogCheckin } = await import('./catalogCheckin.js');
 
@@ -55,7 +56,8 @@ function makeDeps({ projects, universes = {}, rows = [], universeLinks = {} }) {
     catalogDB,
     getUniverse: vi.fn(async (id) => { if (!universes[id]) throw Object.assign(new Error('Universe not found'), { code: 'NOT_FOUND' }); return universes[id]; }),
     getProject: vi.fn(async (id) => projects.find((p) => p.id === id) || null),
-    listProjects: vi.fn(async () => projects.filter((p) => !p.deleted)),
+    listProjects: vi.fn(async () => { throw new Error('the importer must not read whole project records'); }),
+    listProjectFields: vi.fn(async (name) => projects.filter((p) => !p.deleted).map(PROJECTIONS[name].pick)),
     mutateProjectRecord: vi.fn(async (id, transform) => {
       const i = projects.findIndex((p) => p.id === id);
       const { project } = transform(projects[i]);
@@ -113,6 +115,8 @@ describe('which subjects are offered', () => {
       ['mvc-1', 'guitar.png'],
       ['mvc-2', null],
     ]);
+    expect(deps.listProjectFields).toHaveBeenCalledWith('castCandidates');
+    expect(deps.listProjects).not.toHaveBeenCalled();
     await saveCheckinCastToCatalog('mv-1', deps);
     expect(projects[0].concept.subjects.filter((s) => s.ingredientId && s.id !== 'mvc-3').map((s) => s.id)).toEqual(['cs-protagonist', 'cs-cast-bo', 'cs-set-diner']);
   });

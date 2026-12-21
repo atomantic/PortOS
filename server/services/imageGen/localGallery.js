@@ -1,6 +1,6 @@
 import { open, rename } from 'fs/promises';
 import { existsSync } from 'fs';
-import { join } from 'path';
+import { extname, join } from 'path';
 import { randomUUID } from 'crypto';
 import { trashFiles } from '../../lib/trashFiles.js';
 import { atomicWrite, assertSafeFilename, ensureDir, listDirectoryByExtension, PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
@@ -140,6 +140,13 @@ export async function listGallery() {
   return items.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
+// A gallery original's thumbnail and cover are `<stem>.webp` whatever the original's extension.
+const galleryDerivativePaths = (filename) => {
+  if (!GALLERY_IMAGE_EXTENSIONS.includes(extname(filename).toLowerCase())) return [];
+  const webpName = `${filename.slice(0, -extname(filename).length)}.webp`;
+  return [PATHS.imageThumbnails, PATHS.imageCovers].map((dir) => join(dir, webpName));
+};
+
 // `fromRemoteTombstone`: the owner's tombstone, already merged, deleted it, so
 // it is neither re-recorded (that would restamp deletedAt) nor re-announced.
 export async function deleteImage(filename, { fromRemoteTombstone = false } = {}) {
@@ -158,7 +165,7 @@ export async function deleteImage(filename, { fromRemoteTombstone = false } = {}
         join(PATHS.images, filename),
         sidecarPathForImage(filename),
         join(PATHS.images, `${filename}.metadata.json`),
-        ...(/\.png$/i.test(filename) ? [PATHS.imageThumbnails, PATHS.imageCovers].map((dir) => join(dir, filename.replace(/\.png$/i, '.webp'))) : []),
+        ...galleryDerivativePaths(filename),
       ]);
     } catch (err) {
       if (tombstone) await clearMediaTombstone('image', filename, { deletedAt: tombstone.deletedAt });

@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { previewMusicVideoCoverArt } from '../../../services/apiMusicVideo.js';
+import { previewMusicVideoCoverArt, previewMusicVideoCoverDesign } from '../../../services/apiMusicVideo.js';
 import CoverArtPanel, { coverArtSources } from './CoverArtPanel.jsx';
 
 // Lettering data (fonts, artist styles) loads from the server; this suite is about the cover's source and lettering switch.
@@ -17,6 +17,10 @@ vi.mock('../../imageGen/GalleryImagePicker', () => ({
 
 vi.mock('../../../services/apiMusicVideo.js', async (importOriginal) => ({
   ...await importOriginal(),
+  previewMusicVideoCoverDesign: vi.fn(async (_id, body) => ({
+    prompt: `Example design prompt${body.direction ? ` + ${body.direction}` : ''}`,
+    promptAdditions: [{ id: 'cover-design-facts', label: 'Song facts', text: 'Song title: Example Song' }],
+  })),
   previewMusicVideoCoverArt: vi.fn(async (_id, body) => ({
     prompt: `Example cover prompt${body.notes ? ` + ${body.notes}` : ''}`,
     promptAdditions: [{ id: 'cover-art-brief', label: 'Cover photo brief', text: 'Example brief' }],
@@ -100,5 +104,15 @@ describe('CoverArtPanel', () => {
     fireEvent.click(screen.getByLabelText('Start from the current image'));
     await waitFor(() => expect(previewMusicVideoCoverArt).toHaveBeenLastCalledWith('mv-1', { notes: 'Warmer light', reference: { kind: 'image', filename: 'current.png' } }, { silent: true }));
     await waitFor(() => expect(screen.getByText(/Reference image sent: The current cover image/)).toBeTruthy());
+  });
+
+  it('shows the exact Restyle prompt with its labeled additions, refreshed as the direction changes', async () => {
+    render(<CoverArtPanel project={project({ design: { layout: 'top-center' } })} publishKit={kit()} />);
+    fireEvent.click(screen.getByText('What "Restyle the lettering" will send'));
+    expect(await screen.findByRole('button', { name: '+ Song facts' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Adjust the style or the image/), { target: { value: 'Bigger title' } });
+    await waitFor(() => expect(previewMusicVideoCoverDesign).toHaveBeenLastCalledWith('mv-1', { direction: 'Bigger title' }, { silent: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
+    expect(screen.getByText('Example design prompt + Bigger title')).toBeTruthy();
   });
 });

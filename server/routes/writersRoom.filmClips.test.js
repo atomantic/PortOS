@@ -274,4 +274,32 @@ describe('Film clips batch', () => {
     expect(res.body).toMatchObject({ retried: 1, skipped: 0, failed: 0 });
     expect(res.body.jobs).toEqual([{ jobId: 'retry-job', shotId: 'D1', retriedFrom: 'fail' }]);
   });
+  describe('Retry failed after the shot changed (#24979)', () => {
+    const expectedJob = (id, workId, snapshot, shotId, expected, draftId = snapshot.draftVersionId) => {
+      const job = videoJob(id, 'failed', workId, snapshot, shotId);
+      job.params.modelId = LOCAL;
+      job.params.filmShot = { workId, draftId, shotId, ...(expected ? { expected } : {}) };
+      return job;
+    };
+
+    it('queues the planned length and start still, and retries only the failures that still match', async () => {
+      const { workId, snapshot } = await screenplay();
+      const queued = await request(app).post(url(workId)).send(snapshot);
+      expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+      const tagged = state.submit.mock.calls.map(([body]) => body.filmShot);
+      expect(tagged.find(tag => tag.shotId === 'A1').expected).toEqual({ seconds: 4, still: 'lamp.png' });
+
+      state.jobs = [
+        expectedJob('same', workId, snapshot, 'A1', { seconds: 4, still: 'lamp.png' }),
+        expectedJob('retimed', workId, snapshot, 'A2', { seconds: 5, still: 'keeper.png' }),
+        expectedJob('restilled', workId, snapshot, 'A5', { seconds: 6, still: 'old.png' }),
+        expectedJob('legacy', workId, snapshot, 'B1'),
+        expectedJob('sibling', workId, snapshot, 'A4', { seconds: 5, still: 'rain.png' }, 'draft-of-a-sibling-version'),
+      ];
+      const res = await request(app).post(url(workId, '/retry-failed'));
+      expect(res.body).toMatchObject({ retried: 2, skipped: 3, failed: 0 });
+      expect(res.body.changed.sort()).toEqual(['A2', 'A5']);
+      expect(res.body.jobs.map(job => job.retriedFrom).sort()).toEqual(['legacy', 'same']);
+    });
+  });
 });

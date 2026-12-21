@@ -69,6 +69,9 @@ export function composeFilmShot(work, active, shot, { characters, places }) {
   };
 }
 
+/** A still's identity for "Retry failed": the prompt and labelled additions a batch composes for the shot. */
+const stillPromptHash = ({ prompt, promptAdditions }) => createHash('sha256').update(JSON.stringify([prompt, promptAdditions])).digest('hex');
+
 /**
  * The shots a batch renders, each with the prompt the shot panel composes (`composeShotPrompt`),
  * its labelled additions (world style, title, place and cast) and the cast's reference sheets,
@@ -213,7 +216,7 @@ export async function queueFilmStills(workId, input) {
   assertMediaQueueRoom(plan.shots.length);
   const jobs = [];
   for (const shot of plan.shots) {
-    const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
+    const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { promptHash: stillPromptHash(shot) }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
     try {
       const job = await enqueueTaggedImage(stillBody(plan, shot, target), { settings, local: target.local, cloud: target.cloud, tags: { filmShot } });
       jobs.push({ jobId: job.jobId, shotId: shot.shotId });
@@ -236,4 +239,8 @@ export const listFilmStillJobs = workId => listFilmShotJobs(workId, 'image');
 export const cancelQueuedFilmStills = workId => cancelQueuedFilmShotJobs(workId, 'image');
 
 /** Re-queue each shot's newest failed still; a shot with any picture now is skipped (see `retryFailedFilmShotJobs`). */
-export const retryFailedFilmStills = (workId, options) => retryFailedFilmShotJobs(workId, 'image', shot => shot.takes.length > 0, options);
+export const retryFailedFilmStills = (workId, options) => retryFailedFilmShotJobs(
+  workId, 'image', shot => shot.takes.length > 0,
+  (shot, { work, active, characters, places }) => ({ promptHash: stillPromptHash(composeFilmShot(work, active, shot, { characters, places })) }),
+  options,
+);

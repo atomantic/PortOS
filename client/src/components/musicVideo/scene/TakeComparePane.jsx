@@ -7,6 +7,7 @@ import { selectedPerformanceInstruction } from '../../../lib/musicVideoShotTimin
 import { takeClipUrl } from '../../../lib/musicVideoTakes.js';
 import { isLowResVideo } from '../../../lib/videoResolution.js';
 import { clipTimeAt, releaseVideo, useSongFrames } from '../animaticTiming.js';
+import MediaComparePane from '../../media/MediaComparePane.jsx';
 import { sceneFrameFit, sceneMirrorStyle } from './SceneFrameFit.jsx';
 import { SECONDARY_BUTTON } from './sceneCardProps.js';
 
@@ -70,7 +71,8 @@ export default function TakeComparePane({ scene, take, label, aspect, audioRef, 
   const gap = size && clipTimeAt(virtual, time, size.duration, { showGaps: true }) == null;
   const message = failed ? 'Take media is missing or unreadable' : !size ? 'Loading take…'
     : gap ? (time < scene.startSec ? 'Before cut' : time >= scene.endSec ? 'After cut' : 'Coverage gap · no source frame') : null;
-  const [width, height] = aspect.split(':').map(Number);
+  const [ratioW, ratioH] = aspect.split(':').map(Number);
+  const ratio = ratioW / ratioH;
   const retry = () => {
     setSize(null);
     setFailed(false);
@@ -78,38 +80,32 @@ export default function TakeComparePane({ scene, take, label, aspect, audioRef, 
   };
 
   return (
-    <section aria-label={`Take ${label}`} aria-hidden={hidden || undefined} inert={hidden || undefined}
-      className={`min-w-0 rounded-lg border bg-port-bg p-2 ${focused ? 'border-port-accent' : 'border-port-border'} ${matched ? 'col-start-1 row-start-1' : ''} ${hidden ? 'invisible' : ''}`}>
-      <div className="relative mx-auto overflow-hidden rounded bg-black" style={{ aspectRatio: `${width} / ${height}`, maxWidth: `${48 * width / height}dvh` }}>
-        {src && !failed && (
-          <TakeFrames key={src} scene={virtual} src={src} fps={file.fps}
-            label={label} audioRef={audioRef} time={time} onMeasure={setSize} onError={() => setFailed(true)} />
-        )}
-        {message && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black p-2 text-center text-xs text-white">{message}</div>
-        )}
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-        <strong>{label}{selected ? ' · Active take' : ''}</strong>
-        {[take.tier, take.provider, model, decoder && `Decoder · ${decoder}`].filter(Boolean).map((badge, index) => (
-          <span key={index} className="max-w-full break-words rounded border border-port-border px-1.5 py-0.5 text-port-text-muted">{badge}</span>
-        ))}
-      </div>
-      <div className="mt-1 space-y-1 text-xs text-port-warning">
-        {take.dependencyState?.status === 'stale' && <p>Stale take · made for an earlier version of the shot</p>}
-        {!file.resolving && !file.src && !failed && <p>Video History entry unavailable</p>}
-        {needsFootage && <p>Take needs more footage to cover this cut</p>}
-        {size?.width > 0 && size.height > 0 && !matchesMusicVideoAspect(size.width, size.height, aspect) && (
-          <p>Aspect mismatch · {size.width}×{size.height} for {aspect}</p>
-        )}
-        {size && isLowResVideo(size) && <p>Low resolution · under 720p</p>}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {failed && <button type="button" className={SECONDARY_BUTTON} onClick={retry}>Retry media</button>}
-        {!selected && take.takeId && onSelect && (
-          <button type="button" className={SECONDARY_BUTTON} disabled={busy || failed || !size} onClick={() => onSelect(take)}>Use this take</button>
-        )}
-      </div>
-    </section>
+    <MediaComparePane ariaLabel={`Take ${label}`} title={`${label}${selected ? ' · Active take' : ''}`}
+      badges={[take.tier, take.provider, model, decoder && `Decoder · ${decoder}`]}
+      ratio={ratio} message={message} hidden={hidden} matched={matched} focused={focused}
+      notes={(
+        <>
+          {take.dependencyState?.status === 'stale' && <p>Stale take · made for an earlier version of the shot</p>}
+          {!file.resolving && !file.src && !failed && <p>Video History entry unavailable</p>}
+          {needsFootage && <p>Take needs more footage to cover this cut</p>}
+          {size?.width > 0 && size.height > 0 && !matchesMusicVideoAspect(size.width, size.height, aspect) && (
+            <p>Aspect mismatch · {size.width}×{size.height} for {aspect}</p>
+          )}
+          {size && isLowResVideo(size) && <p>Low resolution · under 720p</p>}
+        </>
+      )}
+      actions={(failed || (!selected && take.takeId && onSelect)) && (
+        <>
+          {failed && <button type="button" className={SECONDARY_BUTTON} onClick={retry}>Retry media</button>}
+          {!selected && take.takeId && onSelect && (
+            <button type="button" className={SECONDARY_BUTTON} disabled={busy || failed || !size} onClick={() => onSelect(take)}>Use this take</button>
+          )}
+        </>
+      )}>
+      {src && !failed && (
+        <TakeFrames key={src} scene={virtual} src={src} fps={file.fps}
+          label={label} audioRef={audioRef} time={time} onMeasure={setSize} onError={() => setFailed(true)} />
+      )}
+    </MediaComparePane>
   );
 }

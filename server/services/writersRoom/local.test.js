@@ -1015,6 +1015,26 @@ describe('local mutations against peer sync', () => {
     ...extra,
   });
 
+  it('announces each work a peer sync changed or removed, and none it left alone', async () => {
+    const { recordEvents } = await import('../sharing/recordEvents.js');
+    const seen = [];
+    const listener = (event) => seen.push(event);
+    recordEvents.on('invalidated', listener);
+    try {
+      const work = await createWork({ title: 'Announced work' });
+      const stale = { ...work, title: 'Stale', updatedAt: '2000-01-01T00:00:00.000Z' };
+      await sync.mergeWorksFromSync([stale]);
+      expect(seen).toEqual([]);
+      await sync.mergeWorksFromSync([{ ...work, title: 'Newer', updatedAt: future(1) }]);
+      expect(seen).toEqual([{ recordKind: 'writersRoomWork', recordId: work.id }]);
+      seen.length = 0;
+      await sync.mergeWorksFromSync([{ ...work, deleted: true, deletedAt: future(2), updatedAt: future(2) }]);
+      expect(seen).toEqual([{ recordKind: 'writersRoomWork', recordId: work.id, deleted: true }]);
+    } finally {
+      recordEvents.off('invalidated', listener);
+    }
+  });
+
   it('keeps a newer peer draft version and journals the local save it replaced', async () => {
     const work = await createWork({ title: 'Shared work' });
     await sync.mergeWorksFromSync([{ ...work, title: 'Synced work', updatedAt: future(1) }]);

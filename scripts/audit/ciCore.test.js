@@ -3,18 +3,46 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCiAudit } from './ci.js';
 import {
-  buildCiAuditReport, GH_UNAVAILABLE_NEXT_STEP, jobFamily,
+  buildCiAuditReport, GH_UNAVAILABLE_NEXT_STEP, jobFamily, limitRunsSince,
   parseCiAuditArgs, percentile, renderCiAuditMarkdown,
 } from './ciCore.js';
 
 describe('audit:ci core', () => {
   it('parses CLI flags and rejects invalid --runs values', () => {
-    expect(parseCiAuditArgs([])).toEqual({ runs: 30, json: false, help: false });
-    expect(parseCiAuditArgs(['--runs', '50', '--json'])).toEqual({ runs: 50, json: true, help: false });
-    expect(parseCiAuditArgs(['--help'])).toEqual({ runs: 30, json: false, help: true });
+    expect(parseCiAuditArgs([])).toEqual({ runs: 30, since: null, json: false, help: false });
+    expect(parseCiAuditArgs(['--runs', '50', '--json'])).toEqual({ runs: 50, since: null, json: true, help: false });
+    expect(parseCiAuditArgs(['--help'])).toEqual({ runs: 30, since: null, json: false, help: true });
     expect(() => parseCiAuditArgs(['--runs', '0'])).toThrow();
     expect(() => parseCiAuditArgs(['--runs', '999'])).toThrow();
     expect(() => parseCiAuditArgs(['--runs', 'abc'])).toThrow();
+  });
+
+  it('parses --since as an ISO date or a SHA and rejects anything else', () => {
+    expect(parseCiAuditArgs(['--since', '2026-12-20']).since).toEqual({ ms: Date.parse('2026-12-20') });
+    expect(parseCiAuditArgs(['--since', 'ABCDEF1']).since).toEqual({ sha: 'abcdef1' });
+    expect(() => parseCiAuditArgs(['--since', 'yesterday'])).toThrow('--since');
+    expect(() => parseCiAuditArgs(['--since', 'abc12'])).toThrow('--since');
+  });
+
+  it('limits newest-first runs to a date or through a SHA and names the window in the report', () => {
+    const runs = [
+      { id: 3, head_sha: 'cccccccc1111', created_at: '2026-12-20T12:00:00Z', event: 'push', conclusion: 'success' },
+      { id: 2, head_sha: 'bbbbbbbb2222', created_at: '2026-12-20T06:00:00Z', event: 'push', conclusion: 'success' },
+      { id: 1, head_sha: 'aaaaaaaa3333', created_at: '2026-12-19T06:00:00Z', event: 'push', conclusion: 'success' },
+    ];
+    expect(limitRunsSince(runs, { ms: Date.parse('2026-12-20') }).runs.map((run) => run.id)).toEqual([3, 2]);
+    expect(limitRunsSince(runs, { sha: 'bbbbbbb' })).toEqual({ runs: runs.slice(0, 2), matched: true });
+    expect(limitRunsSince(runs, { sha: 'ddddddd' })).toEqual({ runs, matched: false });
+    expect(limitRunsSince(runs, null).runs).toBe(runs);
+
+    const report = buildCiAuditReport({ runs: runs.slice(0, 2) });
+    expect(report.window).toEqual({
+      oldest: { at: '2026-12-20T06:00:00.000Z', sha: 'bbbbbbb' },
+      newest: { at: '2026-12-20T12:00:00.000Z', sha: 'ccccccc' },
+      sinceMatched: true,
+    });
+    expect(renderCiAuditMarkdown(report)).toContain('Window: oldest 2026-12-20 06:00 UTC bbbbbbb, newest 2026-12-20 12:00 UTC ccccccc.');
+    expect(renderCiAuditMarkdown(buildCiAuditReport({ runs, sinceMatched: false }))).toContain('raise --runs');
   });
 
   it('normalizes job families and computes linear-interpolated percentiles', () => {

@@ -1634,6 +1634,20 @@ describe('Film changes made elsewhere', () => {
     expect(within(row('cabin')).queryByText('Still failed')).toBeNull();
   });
 
+  it('names how many failed stills changed since they failed, so the director queues them again from the batch', async () => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    listFilmStills.mockResolvedValueOnce({ jobs: [], failed: [{ jobId: 'cabin-job', shotId: 'cabin', draftId: saved.id, status: 'failed', error: 'Refused' }] });
+    const toastInfo = vi.spyOn(toast, 'info').mockImplementation(() => 'toast');
+    open('/film/example/shot/pier');
+    const strip = within(await screen.findByRole('status', { name: 'Stills in the queue' }));
+    retryFailedFilmStills.mockResolvedValueOnce({ retried: 0, skipped: 1, failed: 0, jobs: [], changed: ['cabin'] });
+    fireEvent.click(strip.getByRole('button', { name: 'Retry failed' }));
+    await waitFor(() => expect(retryFailedFilmStills).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(toastInfo).toHaveBeenCalledWith('1 shot changed since they failed. Queue them again from the batch.'));
+    toastInfo.mockRestore();
+  });
+
   it('shows a spinner for every still a partly admitted batch queued, with the queue refusal', async () => {
     const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
     getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });

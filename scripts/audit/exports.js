@@ -238,12 +238,14 @@ export function collectUnusedExports({
   const batchedDates = needsGit ? buildLastChangedMap(root, candidateFiles, dates ? null : cutoffMs) : new Map();
   const findings = [];
   let skippedRecent = 0;
+  const skippedFiles = new Set();
 
   for (const candidate of candidates) {
     const iso = getLastChanged ? getLastChanged(candidate.file) : (batchedDates.get(candidate.file) ?? null);
     const ms = iso ? Date.parse(iso) : Number.NaN;
     if (skipDays > 0 && Number.isFinite(ms) && ms >= cutoffMs) {
       skippedRecent += 1;
+      skippedFiles.add(candidate.file);
       continue;
     }
     findings.push({
@@ -261,6 +263,7 @@ export function collectUnusedExports({
     total: findings.length,
     counts,
     skippedRecent,
+    skippedRecentFiles: skippedFiles.size,
     findings,
   };
 }
@@ -271,7 +274,7 @@ export function formatUnusedExports(report) {
     return `${file}:${line} ${name} — ${reason}${suffix}`;
   });
   const breakdown = Object.entries(report.counts).map(([reason, count]) => `${count} ${reason}`).join(', ');
-  lines.push(`Total: ${report.total} unused exports (${breakdown || 'none'}; ${report.skippedRecent} skipped within ${report.skipDays} days)`);
+  lines.push(`Total: ${report.total} unused exports (${breakdown || 'none'}; ${report.skippedRecent} in ${report.skippedRecentFiles} files skipped for changing within ${report.skipDays} days)`);
   return lines.join('\n');
 }
 
