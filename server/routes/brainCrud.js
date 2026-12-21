@@ -31,7 +31,6 @@ async function handleEntityList(req, res, { type, fetchLegacy, fallbackKey }) {
     const query = validateRequest(entityQuerySchema, req.query);
     const result = await brainStorage.getEntityPage(type, query);
     return res.json({
-      [fallbackKey]: result.items,
       items: result.items,
       total: result.total,
       nextCursor: result.nextCursor

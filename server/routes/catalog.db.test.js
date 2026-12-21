@@ -109,6 +109,34 @@ afterAll(async () => {
   await close();
 });
 
+describe.skipIf(!runDb)('GET /api/catalog/ingredients summary payloads (#24921)', () => {
+  it('projects compact payloads by default and keeps full payloads for ?view=full, ?ids= and detail', async () => {
+    const bulky = { lore: 'w'.repeat(5000), history: { x: 'y'.repeat(5000) }, notes: 'n'.repeat(5000) };
+    const ing = await catalogDB.createIngredient({
+      type: 'scene', name: `Summary probe ${NONCE}`,
+      payload: { ...bulky, description: `  Spacious   hall ${'d'.repeat(2000)}`, locked: false, primaryImageRef: 'img-1', imageRefs: ['img-1', 'img-2'] },
+    });
+    createdIngredientIds.add(ing.id);
+    const app = makeApp();
+    const find = (res) => res.body.items.find((i) => i.id === ing.id);
+
+    const summary = find(await request(app).get(`/api/catalog/ingredients?type=scene&q=${encodeURIComponent(`Summary probe ${NONCE}`)}`));
+    expect(summary.payload).toMatchObject({ locked: false, primaryImageRef: 'img-1', imageRefs: ['img-1'] });
+    expect(summary.payload.description).toHaveLength(1000);
+    expect(summary.payload.notes).toHaveLength(300);
+    for (const key of ['lore', 'history']) expect(summary.payload).not.toHaveProperty(key);
+
+    const full = find(await request(app).get(`/api/catalog/ingredients?type=scene&view=full&q=${encodeURIComponent(`Summary probe ${NONCE}`)}`));
+    expect(full.payload.lore).toHaveLength(5000);
+    const byId = (await request(app).get(`/api/catalog/ingredients?ids=${ing.id}`)).body.items[0];
+    expect(byId.payload.history.x).toHaveLength(5000);
+    const detail = await request(app).get(`/api/catalog/ingredients/${ing.id}`);
+    expect(detail.body.payload.lore).toHaveLength(5000);
+
+    expect((await request(app).get('/api/catalog/ingredients?view=bogus')).status).toBe(400);
+  });
+});
+
 describe.skipIf(!runDb)('music-video description limit on catalog edits', () => {
   it('rejects a new overlong linked description while allowing unrelated legacy edits and a shorter repair', async () => {
     const long = 'x'.repeat(1001);

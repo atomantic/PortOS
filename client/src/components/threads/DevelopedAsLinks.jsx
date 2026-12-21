@@ -1,4 +1,4 @@
-/** DevelopedAsLinks — "Developed as" links to the screenplays and Music Videos that open threads reference for an idea (#24598). */
+/** DevelopedAsLinks — "Developed as" links to the screenplays, Music Videos and Storyboards that open threads reference for an idea (#24598). */
 
 import { useCallback } from 'react';
 import { Link } from '../../lib/router/index.js';
@@ -9,6 +9,7 @@ import useListResource from '../../hooks/useListResource';
 const TARGET_PATH = {
   work: (id) => `/film/${encodeURIComponent(id)}`,
   'music-video': (id) => `/music-video/${encodeURIComponent(id)}/setup`,
+  storyboard: (id) => `/storyboards/${encodeURIComponent(id)}`,
 };
 
 export default function DevelopedAsLinks({ kind, id }) {

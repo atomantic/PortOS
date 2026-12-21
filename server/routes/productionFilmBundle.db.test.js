@@ -6,8 +6,6 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { afterAll, expect, it, vi } from 'vitest';
-import { chromium } from 'playwright-core';
-import { resolveTestChrome } from '../../scripts/lib/testChrome.js';
 import express from '../lib/http/index.js';
 import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -316,30 +314,15 @@ it.skipIf(!ready)('streams a Production Film archive larger than 64 MiB through 
   app.get('/fixture', (_req, res) => res.type('html').send(`<a id="download" href="/api/code-animation/films/${source.id}/bundle-stream" download="film.zip">Export</a><input id="bundle" type="file">`));
   app.use(errorMiddleware);
   const server = await startLoopbackServer(app), origin = `http://127.0.0.1:${server.address().port}`, base = `${origin}/api/code-animation/films`;
-  let browser;
   try {
-    const zipPath = join(sourceRoot, 'large.zip'), chrome = resolveTestChrome();
-    let page;
-    if (chrome) {
-      browser = await chromium.launch({ executablePath: chrome, headless: true, chromiumSandbox: true });
-      page = await browser.newPage({ acceptDownloads: true });
-      await page.goto(`${origin}/fixture`);
-      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download')]);
-      await download.saveAs(zipPath);
-    } else {
-      const exported = await fetch(`${base}/${source.id}/bundle-stream`);
-      expect(exported.status).toBe(200);
-      await pipeline(Readable.fromWeb(exported.body), createWriteStream(zipPath));
-    }
+    // Node's streaming fetch exercises the same HTTP streaming contract without booting Chromium in the serial DB job.
+    const zipPath = join(sourceRoot, 'large.zip');
+    const exported = await fetch(`${base}/${source.id}/bundle-stream`);
+    expect(exported.status).toBe(200);
+    await pipeline(Readable.fromWeb(exported.body), createWriteStream(zipPath));
     expect((await stat(zipPath)).size).toBeGreaterThan(size);
     fixture.root = targetRoot;
-    if (page) await page.setInputFiles('#bundle', zipPath);
     const upload = async () => {
-      if (page) return page.evaluate(async () => {
-        const form = new FormData(); form.append('file', document.querySelector('#bundle').files[0]);
-        const response = await fetch('/api/code-animation/films/import-bundle', { method: 'POST', body: form });
-        return { status: response.status, body: await response.json() };
-      });
       const form = new FormData(); form.append('file', await openAsBlob(zipPath), 'large.zip');
       const response = await fetch(`${base}/import-bundle`, { method: 'POST', body: form });
       return { status: response.status, body: await response.json() };
@@ -350,7 +333,7 @@ it.skipIf(!ready)('streams a Production Film archive larger than 64 MiB through 
     expect((await stat(restored)).size).toBe(size);
     const retry = (await upload()).body;
     expect(retry.project.id).toBe(result.project.id); expect(retry.report.reusedImport).toBe(true);
-  } finally { await browser?.close(); await closeLoopbackServer(server); }
+  } finally { await closeLoopbackServer(server); }
 }, 180000);
 
 it.skipIf(!ready)('round trips a frame-heavy Production workspace beyond 4095 distinct entries', async () => {
@@ -378,7 +361,10 @@ it.skipIf(!ready)('round trips a frame-heavy Production workspace beyond 4095 di
     expect(response.status, JSON.stringify(body)).toBe(201); projectIds.push(body.project.id);
     const restored = join(PATHS.data, 'code-animation', 'films', body.project.id, 'renders', 's010', 'frames');
     expect((await readdir(restored)).sort()).toEqual(Array.from({ length: count }, (_, index) => name(index)));
-    for (let index = 0; index < count; index++) expect(await readFile(join(restored, name(index)))).toEqual(contents(index));
+    for (let at = 0; at < count; at += 64) {
+      const batch = await Promise.all(Array.from({ length: Math.min(64, count - at) }, (_, offset) => readFile(join(restored, name(at + offset)))));
+      batch.forEach((bytes, offset) => expect(bytes).toEqual(contents(at + offset)));
+    }
     expect(body.project.film.importedCodeInert).toBe(true);
     expect((await fetch(`${base}/${body.project.id}/blender`)).status).toBe(200);
     process.stdout.write(`Frame-heavy fixture: ${count} unique files, ${zip.length} archive bytes, ${Math.round(performance.now() - start)} ms\n`);

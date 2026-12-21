@@ -57,11 +57,31 @@ export function readTimingFilesFromDir(dir) {
   return normalizeTimingEntries(entries);
 }
 
+const BROWSER_SUITE_RE = /\.browser\.test\.[cm]?[jt]sx?$/;
+
+/**
+ * Merge timings from several runs into one map. Memoized runs only record the
+ * un-memoized subset, so each file takes the p75 of the runs that measured it.
+ */
+export function aggregateTimingRuns(runs) {
+  const samples = new Map();
+  for (const run of runs) {
+    for (const { file, ms } of normalizeTimingEntries(run)) {
+      if (!samples.has(file)) samples.set(file, []);
+      samples.get(file).push(ms);
+    }
+  }
+  return [...samples.entries()].sort(([a], [b]) => asciiSort(a, b)).map(([file, list]) => {
+    list.sort((a, b) => a - b);
+    return { file, ms: list[Math.min(list.length - 1, Math.ceil(list.length * 0.75) - 1)] };
+  });
+}
+
 // Matches Vitest's per-file completion line in CI logs:
 //   ✓ parallel lib/foo.test.js (12 tests) 3456ms
 //   ✓ capture ../scripts/bar.test.js (3 tests | 1 skipped) 12345ms
 //   ✓ lib/baz.test.js (1 test) 42ms
-const VITEST_FILE_LINE_RE = /✓\s+(?:(?:parallel|capture)\s+)?((?:\.\.\/)?[\w./-]+\.test\.[cm]?js)\s+\(\d+\s+tests?[^)]*\)\s+(\d+(?:\.\d+)?)(ms|s)\b/;
+const VITEST_FILE_LINE_RE = /✓\s+(?:(?:parallel|capture)\s+)?((?:\.\.\/)?[\w./-]+\.test\.[cm]?[jt]sx?)\s+\(\d+\s+tests?[^)]*\)\s+(\d+(?:\.\d+)?)(ms|s)\b/;
 // `gh run view --log` escapes ESC (\x1b) as literal `^[` when piped.
 const CARET_ANSI_RE = /\^\[\[[0-9;]*[A-Za-z]/g;
 
@@ -154,8 +174,9 @@ export function rebalanceServerShards({
 
   const inventory = [...inventorySet].sort(asciiSort);
   const summarizeFiles = (files) => {
-    const load = { parallelMs: 0, maxParallelMs: 0, captureMs: 0 };
+    const load = { parallelMs: 0, maxParallelMs: 0, captureMs: 0, browserCount: 0 };
     for (const file of files) {
+      if (BROWSER_SUITE_RE.test(file)) load.browserCount += 1;
       const ms = timingMap.get(file) ?? 0;
       if (exclusiveSet.has(file)) {
         load.captureMs += ms;
@@ -170,9 +191,16 @@ export function rebalanceServerShards({
     parallelMs: a.parallelMs + b.parallelMs,
     maxParallelMs: Math.max(a.maxParallelMs, b.maxParallelMs),
     captureMs: a.captureMs + b.captureMs,
+    browserCount: a.browserCount + b.browserCount,
   });
   const wallTime = load => Math.max(load.maxParallelMs, load.parallelMs / workerCount) + load.captureMs;
   const totalWork = load => load.parallelMs + load.captureMs;
+  // A single long outlier pins wallTime flat (Math.max masking), so wallTime alone
+  // would pile further suites onto the masked shard. The client matrix therefore
+  // balances wallTime and total work together, then browser-suite count.
+  const placementScore = scope === 'client'
+    ? load => wallTime(load) + totalWork(load) / workerCount
+    : wallTime;
   const units = [];
   for (const group of activeGroups) {
     units.push({ files: group.files, ...summarizeFiles(group.files) });
@@ -203,11 +231,13 @@ export function rebalanceServerShards({
   for (const unit of units) {
     let target = 0;
     for (let i = 1; i < shardCount; i++) {
-      const candidate = wallTime(combine(shardLoads[i], unit));
-      const incumbent = wallTime(combine(shardLoads[target], unit));
+      const candidate = placementScore(combine(shardLoads[i], unit));
+      const incumbent = placementScore(combine(shardLoads[target], unit));
       // An existing long parallel file may mask additional work; prefer the
-      // less-loaded shard when both assignments predict the same wall time.
-      if (candidate < incumbent || (candidate === incumbent && totalWork(shardLoads[i]) < totalWork(shardLoads[target]))) {
+      // less-loaded shard when both assignments predict the same score.
+      if (candidate < incumbent
+        || (candidate === incumbent && (totalWork(shardLoads[i]) < totalWork(shardLoads[target])
+          || (totalWork(shardLoads[i]) === totalWork(shardLoads[target]) && shardLoads[i].browserCount < shardLoads[target].browserCount)))) {
         target = i;
       }
     }

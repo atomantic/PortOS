@@ -1099,7 +1099,7 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     }
   });
 
-  it('stores immediate reply-parent context while keeping video eligibility scoped to the saved reply', async () => {
+  it('downloads and studies the reply parent video through the saved post when the reply has none', async () => {
     net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({
       id_str: '402',
       text: 'Incredible animation',
@@ -1129,8 +1129,55 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       },
     });
     expect(saved.suggestions.map((s) => s.action)).toEqual(['just-liked']);
-    await expect(xSaved.runSavedPostAction(accountId, '402', { action: 'download-video' })).rejects.toThrow('This post has no video');
-    expect(downloads.startVideoDownload).not.toHaveBeenCalled();
+    downloads.startVideoDownload.mockResolvedValue({ jobId: 'job-parent' });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/x', xRoutes);
+    app.use(errorMiddleware);
+    const act = (action) => request(app).post(`/api/x/accounts/${accountId}/saved/402/actions`)
+      .set('X-PortOS-Saved-Agent', '1').send({ action });
+
+    // The parent's text is part of the screened preview, so a hold on it stops both actions.
+    screenUntrustedContent.mockImplementation(async ({ content }) => (content.includes('Original animation clip')
+      ? { ok: false, safe: false, code: 'example-hold', screening: { ok: true, safe: false } } : { ok: true, safe: true }));
+    try {
+      expect((await act('download-video')).status).toBe(409);
+      expect((await act('study-video-style')).status).toBe(409);
+      expect(downloads.startVideoDownload).not.toHaveBeenCalled();
+      expect(cos.addTask).not.toHaveBeenCalled();
+    } finally {
+      screenUntrustedContent.mockImplementation(async () => ({ ok: true, safe: true }));
+    }
+
+    const study = await act('study-video-style');
+    expect(study.status).toBe(200);
+    expect(study.body.result.status).toBe('pending');
+    expect(cos.addTask.mock.calls[0][0].description).toContain('The video is on the post it replies to');
+
+    const download = await act('download-video');
+    expect(download.status).toBe(200);
+    expect(download.body.result).toMatchObject({ status: 'pending', ref: { videoId: 'job-parent' } });
+    expect(downloads.startVideoDownload).toHaveBeenCalledWith('https://x.com/i/status/401', { onSettled: expect.any(Function) });
+  });
+
+  it('refuses a style study up front when neither the saved post nor its reply parent has a video', async () => {
+    net.fetchPublicText.mockResolvedValueOnce(JSON.stringify({
+      id_str: '404', text: 'Agreed', user: { screen_name: 'reply_author' },
+      in_reply_to_status_id_str: '403', parent: { id_str: '403', text: 'Text only' }, entities: { urls: [] },
+    }));
+    await xSaved.addSavedPost(accountId, 'https://x.com/reply_author/status/404');
+    const app = express();
+    app.use(express.json());
+    app.use('/api/x', xRoutes);
+    app.use(errorMiddleware);
+    const base = `/api/x/accounts/${accountId}/saved`;
+    const study = await request(app).post(`${base}/404/actions`).send({ action: 'study-video-style' });
+    expect(study.status).toBe(400);
+    expect(study.body.code).toBe('NO_VIDEO');
+    expect(cos.addTask).not.toHaveBeenCalled();
+    expect((await xSaved.listSavedPosts(accountId, { remoteId: '404' }))[0].actions).toEqual([]);
+    // Leave the shared account's bounded Mind queue as it was for later tests.
+    await xSaved.updateSavedPost(accountId, '404', { state: 'done' });
   });
 
   it('stores quotedPost context, keeps video eligibility on the saved post, and passes quoted repo provenance to research', async () => {

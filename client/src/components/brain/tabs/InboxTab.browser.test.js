@@ -156,7 +156,7 @@ describe.skipIf(!chrome)('Brain inbox capture geometry', () => {
         expect(await page.evaluate(() => window.captures[0][3].creative)).toBe(true);
         await page.waitForFunction(() => typeof window.resolveInboxHistory === 'function');
         await page.evaluate(() => window.resolveInboxHistory({
-          entries: [{ id: 'example-thought', status: 'filed', capturedText: 'An example thought', creative: true }],
+          items: [{ id: 'example-thought', status: 'filed', capturedText: 'An example thought', creative: true }],
           counts: { filed: 1 },
         }));
         await page.getByText('Loading inbox history').waitFor({ state: 'hidden' });
@@ -202,7 +202,7 @@ describe.skipIf(!chrome)('Brain inbox capture geometry', () => {
         await page.waitForFunction(() => typeof window.resolveInboxHistory === 'function');
         await page.evaluate(data => {
           window.inboxEntries = data;
-          window.resolveInboxHistory({ entries: data, total: data.length, counts: { filed: 3, needs_review: 2 } });
+          window.resolveInboxHistory({ items: data, total: data.length, counts: { filed: 3, needs_review: 2 } });
         }, entries);
         await page.getByText('Filed done row', { exact: true }).waitFor();
 

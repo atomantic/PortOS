@@ -10,8 +10,7 @@ const sampleNote = {
   path: 'wiki/sources/example.md',
   name: 'Example Source',
   folder: 'wiki/sources',
-  content: '# Example Source\n\nBody text.',
-  body: 'Body text.',
+  content: '---\ntitle: Example Source\n---\n\nBody text.',
   size: 42,
   modifiedAt: new Date().toISOString(),
   frontmatter: {},
@@ -20,7 +19,7 @@ const sampleNote = {
   backlinks: [],
 };
 
-const linkedNote = { ...sampleNote, path: 'wiki/concepts/linked.md', name: 'linked', folder: 'wiki/concepts', body: 'Linked page body' };
+const linkedNote = { ...sampleNote, path: 'wiki/concepts/linked.md', name: 'linked', folder: 'wiki/concepts', content: 'Linked page body' };
 const notes = [sampleNote, linkedNote];
 
 function LocationProbe() {
@@ -276,7 +275,7 @@ describe('BrowseTab workbench', () => {
     vi.resetAllMocks();
     getNote.mockImplementation(async (_vault, path) => path === linkedNote.path ? linkedNote : {
       ...sampleNote,
-      body: '## Background\n\n**Evidence**: [[wiki/concepts/linked|Related concept]] and #research.\n\n`#code`',
+      content: '## Background\n\n**Evidence**: [[wiki/concepts/linked|Related concept]] and #research.\n\n`#code`',
     });
     getNotesVaultTags.mockImplementation(async (_vault, { tag }) => tag
       ? { paths: [sampleNote.path] }

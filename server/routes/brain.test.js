@@ -388,7 +388,7 @@ describe('Brain Routes', () => {
       const response = await request(app).get('/api/brain/inbox');
 
       expect(response.status).toBe(200);
-      expect(response.body.entries).toHaveLength(2);
+      expect(response.body.items).toHaveLength(2);
       expect(response.body.counts.total).toBe(2);
     });
 

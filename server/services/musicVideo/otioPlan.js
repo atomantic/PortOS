@@ -26,6 +26,7 @@ export const OTIO_INPUT_OPTIONS = Object.freeze([
 ]);
 const RASTER_IMAGES = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tiff', '.tif']);
 const NATIVE_CONTAINERS = new Set(['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi']);
+const NON_FOOTAGE_MODES = new Set(['blender', 'code', 'eidoverse']);
 const STEREO_PCM_BYTES_PER_SEC = 48000 * 2 * 3;
 const MEZZANINE_BYTES_PER_SEC = 2_500_000;
 
@@ -199,6 +200,13 @@ export async function inspectOtioPlan(project) {
   const blocking = [];
   if (!ffmpeg || !ffprobe) blocking.push('Install FFmpeg and ffprobe to export an editable cut.');
   if (!plan.audioFrames) blocking.push('Add a readable local song master before exporting.');
+  // These modes keep rendered output outside scene.videoHistoryId, so the
+  // rough cut sees only gaps; refuse rather than package a silent-picture ZIP.
+  if (NON_FOOTAGE_MODES.has(project.composition?.mode) && !plan.segments.some(segment => segment.target)) {
+    blocking.push(project.composition.mode === 'blender'
+      ? 'Editable cut export packages footage and still board cuts, and this Blender film has none. Use Shots \u203a Blender film \u203a Cut to export the film.'
+      : `Editable cut export packages footage and still board cuts, and this ${project.composition.mode} project has none to package.`);
+  }
   const hasExtraAudio = project.soundBed || project.audioLayers?.length || project.scenes?.some(scene => scene.clipSound || scene.preMusic);
   const report = {
     fps: plan.fps,

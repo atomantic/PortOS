@@ -424,6 +424,13 @@ describe('XSavedPanel', () => {
     expect(parentLinks[0]).toHaveAttribute('href', 'https://x.com/i/status/9001');
     expect(parentLinks[1]).toHaveAttribute('href', 'https://x.com/i/status/9002');
     expect(screen.getByText('Standalone older row')).toBeInTheDocument();
+
+    const card = (body) => within(screen.getByText(body).closest('article'));
+    const study = { name: 'Study the style and test an original video' };
+    expect(card('Wait until the ending').getByRole('button', study)).toBeEnabled();
+    expect(card('Wait until the ending').getByText(/use the video from the post this replies to/)).toBeInTheDocument();
+    expect(card('Standalone older row').getByRole('button', study)).toBeDisabled();
+    expect(card('Standalone older row').getByText(/No video to download on this post/)).toBeInTheDocument();
   });
 
   it('renders quoted-post software and media context, older boolean-only rows, and ignores invalid quote URLs', async () => {

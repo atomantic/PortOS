@@ -60,6 +60,8 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   const ownerKeyRef = useRef(ownerKey);
   ownerKeyRef.current = ownerKey;
 
+  const titleRef = useRef(title);
+  titleRef.current = title;
   const mountedRef = useMounted();
 
   // savingRef gates parallel saves synchronously — `saving` state lags React
@@ -249,7 +251,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
 
   return {
     rebase, body, setBody, title, setTitle, status, dirty, saving, switchingDraft, polishBusy, setPolishBusy,
-    bodyRef, savedBodyRef, ownerKeyRef, mountedRef, savingRef, draftTransitionRef,
+    bodyRef, savedBodyRef, titleRef, ownerKeyRef, mountedRef, savingRef, draftTransitionRef,
     handleSave, handleSnapshot, commitTitle, commitImageStyle, commitStatus, switchToDraft,
     publishMetadata, applyFormatText, reloadBodyFromServer, routeGuard, discardAndExit,
   };

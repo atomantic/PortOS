@@ -16,6 +16,7 @@ import { invalidateProjectCards } from '../musicVideo/projects/projectCardCache.
 import { reciprocalRankFusion } from '../../lib/rrfRanking.js';
 import {
   getActiveCatalogType,
+  getActiveCatalogTypes,
   currentPayloadSchemaVersion,
   defaultTagsForType,
 } from '../../lib/catalog/catalogTypes.js';
@@ -463,6 +464,29 @@ export async function reviveDeletedIngredient(id, { type, name, payload = {}, ta
 // directly instead of fetching-then-JS-filtering.
 export const INGREDIENT_LIGHT_COLS = 'id, type, name, payload, tags, embedding_model, origin_instance_id, created_at, updated_at, deleted, deleted_at, sync_sequence';
 
+// Compact list/card payload projection (#24921). Keeps `locked`, cover image
+// refs and bounded snippet text for every built-in and active user-type
+// snippet key, so `payloadSnippet()` renders the same text as on the full
+// payload while greybox/world/identityPack/long prose stay out of list pages.
+// Keys are interpolated as SQL literals, so only identifier-shaped keys pass.
+const SUMMARY_LONG_KEYS = new Set(['physicalDescription', 'description']);
+const SUMMARY_KEY_RE = /^[A-Za-z0-9_]{1,64}$/;
+const CARD_SNIPPET_KEYS = ['role', 'physicalDescription', 'description'];
+function activeSnippetKeys() {
+  const keys = new Set(['role']);
+  for (const t of getActiveCatalogTypes()) for (const k of t.snippetFallbackKeys) keys.add(k);
+  return keys;
+}
+// `keys` defaults to every active type's snippet chain (list pages); cards pass
+// the narrower CARD_SNIPPET_KEYS set.
+function summaryPayloadSql(alias, keys = activeSnippetKeys()) {
+  const snippets = [...keys].filter((k) => SUMMARY_KEY_RE.test(k)).map((k) =>
+    `'${k}', CASE WHEN jsonb_typeof(${alias}.payload->'${k}') = 'string' THEN NULLIF(left(${alias}.payload->>'${k}', ${SUMMARY_LONG_KEYS.has(k) ? 1000 : 300}), '') END`);
+  return `jsonb_strip_nulls(jsonb_build_object(${snippets.join(', ')}, 'locked', ${alias}.payload->'locked',
+    'primaryImageRef', ${alias}.payload->'primaryImageRef', 'imageRefs', CASE WHEN ${alias}.payload->'imageRefs'->0 IS NOT NULL THEN jsonb_build_array(${alias}.payload->'imageRefs'->0) END)) AS payload`;
+}
+const lightColumns = (alias, payloadSql) => INGREDIENT_LIGHT_COLS.split(', ').map((c) => (c === 'payload' ? payloadSql : alias ? `${alias}.${c}` : c)).join(', ');
+
 // Card decorations for one already-limited page, in one grouped pass over each
 // identity read view (#12989 — a per-row correlated subquery re-evaluated the
 // whole view for every row). Light list path only (see listIngredients).
@@ -524,7 +548,7 @@ async function decorateIngredientPage(ids) {
   return new Map(result.rows.map((row) => [row.id, row]));
 }
 
-export async function listIngredients({ ids, type, tag, query: q, refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false } = {}) {
+export async function listIngredients({ ids, type, tag, query: q, refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false, summary = false } = {}) {
   const conditions = ['deleted = false', survivingIngredientPredicate('catalog_ingredients')];
   const params = [];
   let idx = 1;
@@ -625,7 +649,7 @@ export async function listIngredients({ ids, type, tag, query: q, refKind = null
   // (re-embed/backfill) don't render cards. They ride ALONGSIDE
   // rowToIngredient's shape, so the sync/revision payloads that share
   // rowToIngredient stay untouched.
-  const cols = includeEmbedding ? '*' : INGREDIENT_LIGHT_COLS;
+  const cols = includeEmbedding ? '*' : summary ? lightColumns('', summaryPayloadSql('catalog_ingredients')) : INGREDIENT_LIGHT_COLS;
   const withClause = needsRefs ? `WITH ${CANONICAL_REFS_CTE} ` : '';
   const result = await query(
     `${withClause}SELECT ${cols} FROM catalog_ingredients ${where} ${orderBy} LIMIT $${idx++} OFFSET $${idx}`,
@@ -649,10 +673,7 @@ export async function listIngredients({ ids, type, tag, query: q, refKind = null
 // entire visible card collection in bounded queries, without media/history.
 export async function getIngredientCards(ids) {
   if (!ids.length) return [];
-  const columns = INGREDIENT_LIGHT_COLS.split(', ').map(column => column === 'payload'
-    ? `jsonb_strip_nulls(jsonb_build_object('role', left(i.payload->>'role', 300), 'physicalDescription', left(i.payload->>'physicalDescription', 1000),
-        'description', left(i.payload->>'description', 1000), 'locked', i.payload->'locked', 'primaryImageRef', i.payload->'primaryImageRef',
-        'imageRefs', jsonb_build_array(i.payload->'imageRefs'->0))) AS payload` : `i.${column}`).join(', ');
+  const columns = lightColumns('i', summaryPayloadSql('i', CARD_SNIPPET_KEYS));
   const { rows } = await query(`SELECT requested.id AS requested_key, ${columns}
     FROM unnest($1::text[]) WITH ORDINALITY requested(id, position)
     JOIN catalog_ingredients i ON i.id = catalog_canonical_ingredient_id(requested.id) AND i.deleted = false

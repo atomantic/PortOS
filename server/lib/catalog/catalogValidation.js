@@ -336,6 +336,9 @@ export const catalogIngredientQuerySchema = z.object({
   scrapId: z.string().trim().min(1).max(120).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
   offset: z.coerce.number().int().min(0).optional(),
+  // Absent = compact summary payloads (locked, cover refs, bounded snippets);
+  // `full` opts into whole payloads. `?ids=` always returns full payloads.
+  view: z.enum(['summary', 'full']).optional(),
 }).strict()
   // refKind/refId are a pair — one without the other is a malformed query.
   .refine((v) => (v.refKind == null) === (v.refId == null), {

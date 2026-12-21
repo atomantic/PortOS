@@ -9,7 +9,7 @@ import { getNote } from '../../../services/apiNotes.js';
 import LogTab from './LogTab.jsx';
 
 const LOG_NOTES = [{ path: 'wiki/log.md' }];
-const logNote = (title) => ({ body: `## [2026-01-01] ingest | ${title}\n` });
+const logNote = (title) => ({ content: `## [2026-01-01] ingest | ${title}\n` });
 
 describe('LogTab', () => {
   it('keeps the current vault log when the previous vault answers late', async () => {

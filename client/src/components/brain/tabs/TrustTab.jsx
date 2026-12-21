@@ -45,7 +45,7 @@ export default function TrustTab() {
 
     setInboxError(inboxResult.error || null);
     if (inboxResult.data) {
-      setEntries(inboxResult.data.entries || []);
+      setEntries(inboxResult.data.items || []);
       setCounts(inboxResult.data.counts || {});
     }
     setSettingsError(settingsResult.error || null);

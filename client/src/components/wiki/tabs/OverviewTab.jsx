@@ -4,6 +4,7 @@ import { getCosJobs, triggerCosJob } from '../../../services/apiAgents.js';
 import { getNote } from '../../../services/apiNotes.js';
 import { FolderOpen, RefreshCw, AlertTriangle } from '../../icons';
 import { timeAgo, formatDateTime } from '../../../lib/formatters';
+import { stripNoteFrontmatter } from '../../../lib/noteFrontmatter.js';
 import { WIKI_CATEGORIES, PageTypeIcon } from '../constants.jsx';
 import MarkdownOutput from '../../cos/MarkdownOutput';
 import useAsyncAction from '../../../hooks/useAsyncAction.js';
@@ -212,7 +213,7 @@ export default function OverviewTab({ vaultId, stats, notes, allNotes, onRefresh
               </div>
             ) : lintReport ? (
               <div className="text-sm text-gray-300 max-h-64 overflow-auto">
-                {lintReport.body?.trim() ? <MarkdownOutput content={lintReport.body} baseLevel={3} /> : <p className="text-gray-500">Report empty</p>}
+                {lintReport.content?.trim() ? <MarkdownOutput content={stripNoteFrontmatter(lintReport.content)} baseLevel={3} /> : <p className="text-gray-500">Report empty</p>}
               </div>
             ) : scanReady && (
               <div className="text-center py-6">

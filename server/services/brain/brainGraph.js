@@ -73,9 +73,19 @@ const entityLabel = (record) => record.name || record.title || '(untitled)';
 // load. `description` is inert here (no entity store carries it — goals set
 // their summary directly below) but stays in the list so the two can't drift.
 const SUMMARY_FIELDS = ['description', 'context', 'oneLiner', 'artist', 'notes', 'content'];
+// Full text is fetched on node selection, so the overview only ships a short
+// gist (records can carry ~20k chars; uncapped this dominated the payload).
+const MAX_SUMMARY_CHARS = 200;
+const boundSummary = (text) => {
+  const collapsed = text.replace(/\s+/g, ' ').trim();
+  if (collapsed.length <= MAX_SUMMARY_CHARS) return collapsed;
+  // Array.from keeps surrogate pairs intact; the slice is a copy so a long
+  // source string is not retained by the cached node.
+  return `${Array.from(collapsed).slice(0, MAX_SUMMARY_CHARS - 1).join('').trimEnd()}…`;
+};
 const entitySummary = (record) => {
   for (const field of SUMMARY_FIELDS) {
-    if (typeof record[field] === 'string' && record[field]) return record[field];
+    if (typeof record[field] === 'string' && record[field]) return boundSummary(record[field]);
   }
   return '';
 };
@@ -125,7 +135,7 @@ async function loadNodes() {
       id: goal.id,
       brainType: 'goals',
       label: goalLabel(goal),
-      summary: goal.description || '',
+      summary: typeof goal.description === 'string' ? boundSummary(goal.description) : '',
       tags: goal.tags || [],
       importance: goal.status === 'active' ? 0.75 : 0.5,
       status: goal.status,

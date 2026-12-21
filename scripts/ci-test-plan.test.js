@@ -32,6 +32,7 @@ import { BROWSER_SUITES, browserShardSlice } from './lib/browserSuites.js';
 import { browserTestProfileFiles, BROWSER_FIDELITY_ONLY_FILES } from './lib/browserTestProfiles.js';
 import { browserShardsRemaining, pruneBrowserShardsFromEnv, selectBrowserShards } from './lib/browserShardPrune.js';
 import { writeMemoEntry } from './lib/testMemoStore.js';
+import { createFactsCache } from './lib/testMemo/factsCache.js';
 
 // Capture the planner's stderr so a spawn adds nothing to the run's output; a
 // failing spawn still reports it on the thrown error.
@@ -1525,6 +1526,7 @@ describe('browser shard pre-filter (#24522)', () => {
     const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
     const FILM_LOOK = 'server/lib/film/filmLook.browser.test.js';
     const GREYBOX = 'server/routes/catalogGreyboxViewer.browser.test.js';
+    const SECOND_SHARD_SUITE = 'server/services/musicVideo/composition/documentFilmLook.browser.test.js';
     const tools = (versions) => (tool) => versions[tool] ?? null;
     const input = (extra) => ({
       shards: [1, 2], shardCount: 2, browserFiles: [FILM_LOOK, GREYBOX], profile: 'full', repoRoot, env: { CI: 'true' },
@@ -1574,7 +1576,10 @@ describe('browser shard pre-filter (#24522)', () => {
     it('prunes the shard whose suite has a recorded green verdict and keeps the one that does not', () => {
       const memoDir = scratchDir('portos-prune-hit-');
       writeMemoEntry(memoDir, 'b'.repeat(64), { test: 'unrelated.test.js', workspace: 'server', source: 'ci', commit: null });
-      const miss = browserShardsRemaining(input({ memoDir }));
+      // A non-Vite suite on the other shard keeps the real-repo hashing cheap; one facts cache is shared by every call.
+      const factsCache = createFactsCache();
+      const files = { browserFiles: [FILM_LOOK, SECOND_SHARD_SUITE], factsCache };
+      const miss = browserShardsRemaining(input({ memoDir, ...files }));
       expect([...miss]).toEqual([[1, 1], [2, 1]]);
 
       // Record a verdict under the key the planner computes for the first suite, then ask again.
@@ -1582,12 +1587,12 @@ describe('browser shard pre-filter (#24522)', () => {
         scope: 'server', mode: 'files', repoFiles: [FILM_LOOK], repoRoot, memoDir, env: { CI: 'true' },
         toolVersion: tools({ ffmpeg: 'ffmpeg version 9', chrome: 'Chrome 9', osJail: 'none' }), requireToolVersions: true,
         planBeforeClientSetup: true, planBeforeServerSetup: true, caseFilter: ['--testNamePattern=^(?!.*\\[local-performance\\]).*$'],
-        shard: { index: 1, count: 2 }, shardSlice: (files, slice) => browserShardSlice(files, slice, 'full'),
+        shard: { index: 1, count: 2 }, shardSlice: (files, slice) => browserShardSlice(files, slice, 'full'), factsCache,
       });
       const verdict = planned.verdicts.get(FILM_LOOK).floor;
       expect(verdict.memoizable).toBe(true);
       writeMemoEntry(memoDir, verdict.key, { test: FILM_LOOK, workspace: 'server', source: 'ci', commit: null });
-      const hit = browserShardsRemaining(input({ memoDir }));
+      const hit = browserShardsRemaining(input({ memoDir, ...files }));
       expect([...hit]).toEqual([[1, 0], [2, 1]]);
     }, 60_000);
   });

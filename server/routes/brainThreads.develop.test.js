@@ -33,6 +33,11 @@ vi.mock('../services/musicVideo/projects/projects.js', async (importOriginal) =>
   createProject: vi.fn(async (input) => ({ id: 'mv-1', ...input })),
 }));
 
+vi.mock('../services/catalogDB/refs.js', async (importOriginal) => ({ ...(await importOriginal()), linkIngredientToRef: vi.fn(async () => {}) }));
+vi.mock('../services/storyboards/index.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  createStoryboard: vi.fn(async (input) => ({ id: 'sb-1', ...input })),
+}));
 vi.mock('../services/brain/ideaWorkbenchStore.js', async (importOriginal) => ({ ...(await importOriginal()), readDraft: vi.fn() }));
 vi.mock('../services/auth.js', async (importOriginal) => ({ ...(await importOriginal()), verifyRequestSessionIdentity: vi.fn() }));
 
@@ -41,6 +46,8 @@ import { readDraft } from '../services/brain/ideaWorkbenchStore.js';
 import { verifyRequestSessionIdentity } from '../services/auth.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { createWork, saveDraftBody } from '../services/writersRoom/local.js';
+import { linkIngredientToRef } from '../services/catalogDB/refs.js';
+import { createStoryboard } from '../services/storyboards/index.js';
 import { createProject } from '../services/musicVideo/projects/projects.js';
 import developRoutes from './brain.js';
 
@@ -94,6 +101,30 @@ describe('POST /api/brain/develop', () => {
     expect(first.body.thread.refs[0]).toEqual({ kind: 'catalog.ingredient', id: INGREDIENT.id, label: 'Glass City' });
     await develop(source, 'music-video');
     expect(createProject).toHaveBeenCalledWith({ name: 'Glass City', concept: { prompt: 'A city made of glass.\n\nLight bends.' } });
+  });
+
+  it('carries a Catalog idea\'s owning universe, tags and usage link to every target', async () => {
+    const owned = { ...INGREDIENT, tags: ['noir', ' noir ', ''], owningUniverse: { id: 'uni-1', name: 'U' } };
+    getIngredient.mockImplementation(async (id) => (id === owned.id ? owned : null));
+    const source = { kind: 'catalog.ingredient', id: owned.id };
+    const mv = await develop(source, 'music-video');
+    expect(createProject).toHaveBeenCalledWith({ name: 'Glass City', concept: { prompt: 'A city made of glass.\n\nLight bends.', universeId: 'uni-1' } });
+    expect(linkIngredientToRef).toHaveBeenCalledWith(owned.id, 'music-video', 'mv-1', expect.any(String));
+    expect(mv.body.thread.tags).toEqual(['noir']);
+    const sb = await develop(source, 'storyboard');
+    expect(sb.status).toBe(201);
+    expect(createStoryboard).toHaveBeenCalledWith({ name: 'Glass City', plot: 'A city made of glass.\n\nLight bends.', universeId: 'uni-1' });
+    expect(linkIngredientToRef).toHaveBeenCalledWith(owned.id, 'storyboard', 'sb-1', expect.any(String));
+    expect(sb.body.target.openPath).toBe('/storyboards/sb-1');
+  });
+
+  it('develops a Brain idea as a storyboard, keeping its tags and linking no Catalog ingredient', async () => {
+    brainStorage.getById.mockImplementation(async (type, id) => (type === 'ideas' && id === IDEA.id ? { ...IDEA, tags: ['sea'] } : null));
+    const res = await develop({ kind: 'brain.idea', id: IDEA.id }, 'storyboard');
+    expect(createStoryboard).toHaveBeenCalledWith({ name: IDEA.title, plot: EXACT });
+    expect(res.body.thread.tags).toEqual(['sea']);
+    expect(res.body.thread.refs.map((r) => r.kind)).toEqual(['brain.idea', 'storyboard']);
+    expect(linkIngredientToRef).not.toHaveBeenCalled();
   });
 
   it('adds both refs to the one open thread when developed twice', async () => {

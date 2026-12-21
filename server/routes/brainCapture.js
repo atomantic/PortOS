@@ -62,7 +62,6 @@ router.get('/inbox', asyncHandler(async (req, res) => {
   const total = result?.total ?? entries.length;
   const nextCursor = result?.nextCursor ?? null;
   res.json({
-    entries,
     items: entries,
     counts,
     total,

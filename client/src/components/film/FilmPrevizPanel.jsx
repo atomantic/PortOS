@@ -8,7 +8,7 @@ import { FILM_PREVIZ_LIMITS, FILM_PREVIZ_POSES, FILM_PREVIZ_SETS } from '../../.
 import FilmSaveError from './FilmSaveError.jsx';
 import {
   FILM_PREVIZ_BUILTIN_SETS, buildFilmPreviz, defaultFilmPrevizShot, filmPrevizInstanceNames, filmPrevizSet, keyFilmBlocking, keyFilmCamera,
-  newFilmPrevizInstanceId, pruneFilmPrevizShots, relinkFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera,
+  KEY_EPSILON, newFilmPrevizInstanceId, pruneFilmPrevizShots, relinkFilmPrevizShot, removeFilmBlockingKey, removeFilmCameraKey, sampleFilmBlocking, sampleFilmCamera,
 } from '../../../../server/lib/film/filmPreviz.js';
 
 const field = 'min-h-7 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11';
@@ -197,7 +197,25 @@ const vectorFields = (prefix, vector, onCommit) => ['x', 'y', 'z'].map((axis, i)
     onCommit={(value) => onCommit(vector.map((v, j) => (j === i ? value : fixed(v))))} />
 ));
 
-function PersonEditor({ instance, name, track, at, shot, patchShot }) {
+function KeyStrip({ keys, at, label: subject, onSeek, onRemove }) {
+  if (!keys.length) return null;
+  return (
+    <ul aria-label={`${subject} keyframes`} className="flex flex-wrap items-center gap-1">
+      {keys.map((key) => {
+        const percent = `${Math.round(key.at * 100)}%`;
+        const active = Math.abs(key.at - at) < KEY_EPSILON;
+        return (
+          <li key={key.at} className={`inline-flex items-center overflow-hidden rounded border text-[11px] ${active ? 'border-port-accent text-port-accent' : 'border-port-border'}`}>
+            <button type="button" className="px-1.5 py-0.5" aria-pressed={active} aria-label={`Seek ${subject} to ${percent}`} onClick={() => onSeek?.(key.at)}>{percent}</button>
+            {onRemove && <button type="button" className="px-1 py-0.5" aria-label={`Remove ${subject} key at ${percent}`} onClick={() => onRemove(key.at)}>×</button>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function PersonEditor({ instance, name, track, at, shot, patchShot, onSeek }) {
   const sample = sampleFilmBlocking(track, at);
   const id = `film-person-${instance.id}`;
   const key = (change) => patchShot((current) => keyFilmBlocking(current, instance.id, at, change));
@@ -224,6 +242,8 @@ function PersonEditor({ instance, name, track, at, shot, patchShot }) {
           {`Leave ${name} out`}
         </button>
       </div>
+      <KeyStrip keys={track.keys} at={at} label={name} onSeek={onSeek}
+        onRemove={track.keys.length > 1 ? (when) => patchShot((current) => removeFilmBlockingKey(current, instance.id, when)) : null} />
       <div className="flex flex-wrap items-center gap-1.5">{vectorFields(`${id}-pos`, sample.position, (position) => key({ position }))}</div>
       <div className="flex flex-wrap items-center gap-1.5">
         <NumberField id={`${id}-facing`} text="Body facing°" value={fixed(sample.facingDegrees, 1)} min={-720} max={720} step={5} onCommit={(facingDegrees) => key({ facingDegrees })} />
@@ -246,7 +266,7 @@ function PersonEditor({ instance, name, track, at, shot, patchShot }) {
 // keeps that edit local and says why instead of sending a request that is sure to fail.
 const samePoint = (a, b) => a.every((value, i) => Math.round(value * 1000) === Math.round(b[i] * 1000));
 
-function CameraEditor({ shot, at, frameCamera, patchShot }) {
+function CameraEditor({ shot, at, frameCamera, patchShot, onSeek }) {
   const [warning, setWarning] = useState('');
   const keyed = sampleFilmCamera(shot, at);
   const camera = keyed || frameCamera || { position: [0, 1.6, 6], target: [0, 1.2, 0], focalLengthMm: 35 };
@@ -266,6 +286,7 @@ function CameraEditor({ shot, at, frameCamera, patchShot }) {
         <button type="button" className="port-studio-btn" disabled={Boolean(shot.holderId)} onClick={() => key({})}>Key camera here</button>
         {keyed && <button type="button" className="port-studio-btn" onClick={() => patchShot((current) => ({ ...current, camera: [] }))}>Clear camera keys</button>}
       </div>
+      {keyed && <KeyStrip keys={shot.camera} at={at} label="Camera" onSeek={onSeek} onRemove={(when) => patchShot((current) => removeFilmCameraKey(current, when))} />}
       {shot.holderId ? <p className={label}>A point-of-view rides its holder’s eyes.</p> : (
         <>
           <div className="flex flex-wrap items-center gap-1.5"><span className={label}>Position</span>{vectorFields('film-camera-pos', camera.position, (position) => key({ position }))}</div>
@@ -280,7 +301,7 @@ function CameraEditor({ shot, at, frameCamera, patchShot }) {
   );
 }
 
-function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, commit }) {
+function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, commit, onSeek }) {
   const patchShot = (transform) => commit((current) => {
     const existing = current.shots[scene.sceneId];
     return existing ? { ...current, shots: { ...current.shots, [scene.sceneId]: transform(existing) } } : current;
@@ -324,11 +345,11 @@ function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, comm
         {pick('film-previz-holder', 'holderId', 'Point of view')}
         {pick('film-previz-aim', 'aimId', 'Keep in frame')}
       </div>
-      <CameraEditor shot={shot} at={at} frameCamera={frameCamera} patchShot={patchShot} />
+      <CameraEditor shot={shot} at={at} frameCamera={frameCamera} patchShot={patchShot} onSeek={onSeek} />
       <section aria-label="People in this shot" className="space-y-1">
         <h5 className="text-[11px] font-semibold text-port-text">People (keyed at the playhead)</h5>
         <ul className="space-y-1.5">
-          {blocked.map((track) => <PersonEditor key={track.instanceId} instance={byId.get(track.instanceId)} name={names[track.instanceId]} track={track} at={at} shot={shot} patchShot={patchShot} />)}
+          {blocked.map((track) => <PersonEditor key={track.instanceId} instance={byId.get(track.instanceId)} name={names[track.instanceId]} track={track} at={at} shot={shot} patchShot={patchShot} onSeek={onSeek} />)}
         </ul>
         {absent.length > 0 && (
           <div className="flex flex-wrap gap-1">
@@ -364,7 +385,7 @@ function RelinkBlocking({ ids, onRelink }) {
   );
 }
 
-export default function FilmPrevizPanel({ scenes, stableIds, scene, previz, catalog, problems, at, frameCamera, commit, available, busy, error, onRetry, loop, onToggleLoop }) {
+export default function FilmPrevizPanel({ scenes, stableIds, scene, previz, catalog, problems, at, frameCamera, commit, available, busy, error, onRetry, loop, onToggleLoop, onSeek }) {
   if (!available) return <p className="text-xs text-port-text-muted">Save the screenplay to block its shots in 3D.</p>;
   const blockedCount = [...stableIds].filter((id) => Object.hasOwn(previz.shots, id)).length;
   const names = filmPrevizInstanceNames(previz.cast);
@@ -400,7 +421,7 @@ export default function FilmPrevizPanel({ scenes, stableIds, scene, previz, cata
             <RelinkBlocking key={scene.sceneId} ids={problems.unresolvedShotIds}
               onRelink={(from) => commit((current) => relinkFilmPrevizShot(current, scenes, from, scene.sceneId))} />
           )}
-          {shot && <ShotEditor scene={scene} shot={shot} previz={previz} names={names} catalog={catalog} at={at} frameCamera={frameCamera} commit={commit} />}
+          {shot && <ShotEditor scene={scene} shot={shot} previz={previz} names={names} catalog={catalog} at={at} frameCamera={frameCamera} commit={commit} onSeek={onSeek} />}
         </div>
       )}
     </div>

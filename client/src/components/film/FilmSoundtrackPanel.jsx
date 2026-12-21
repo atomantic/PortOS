@@ -1,6 +1,6 @@
 // Attach, mix and remove the screenplay's saved soundtrack tracks.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import { Link } from '../../lib/router/index.js';
 import { listMusicLibrary } from '../../services/apiTracks';
@@ -24,12 +24,14 @@ function blockedReason(role, bound) {
 }
 
 function TrackRow({ role, label, track, missing, blocked, soundtrack, library, loadLibrary }) {
+  // An edit during a voice render bumps the slot revision and fails the render with a conflict.
+  const locked = soundtrack.rendering;
   return (
     <li className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h4 className="text-xs font-semibold text-port-text">{label}</h4>
         {track && (
-          <button type="button" className="port-studio-btn" aria-label={`Remove ${label} track`} onClick={() => soundtrack.remove(role)}>
+          <button type="button" className="port-studio-btn" aria-label={`Remove ${label} track`} disabled={locked} onClick={() => soundtrack.remove(role)}>
             Remove
           </button>
         )}
@@ -51,6 +53,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
                     type="number"
                     step="0.1"
                     aria-label={`${label} start in seconds`}
+                    disabled={locked}
                     className="min-h-7 w-20 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
                     {...field}
                   />
@@ -65,6 +68,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
                 max="1"
                 step="0.05"
                 aria-label={`${label} level`}
+                disabled={locked}
                 className="min-w-0 flex-1"
                 value={track.gain}
                 onChange={(event) => soundtrack.preview(role, { gain: Number(event.target.value) })}
@@ -78,6 +82,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
               <input
                 type="checkbox"
                 aria-label={`Mute ${label}`}
+                disabled={locked}
                 checked={track.muted}
                 onChange={(event) => soundtrack.patch(role, { muted: event.target.checked })}
               />
@@ -94,7 +99,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
             className="port-studio-btn"
             accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac"
             ariaLabel={`Upload ${label} audio`}
-            disabled={soundtrack.uploading}
+            disabled={soundtrack.uploading || locked}
             onChange={(event) => {
               const file = event.target.files[0];
               return file ? soundtrack.upload(role, file) : undefined;
@@ -106,6 +111,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
             aria-label={`${label} from audio library`}
             className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11"
             value=""
+            disabled={locked}
             onFocus={loadLibrary}
             onPointerDown={loadLibrary}
             onChange={(event) => {
@@ -183,16 +189,26 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
 export default function FilmSoundtrackPanel({ soundtrack, missing, speakers = [], scriptDirty = false, voiceStale = false, onLengthenShot }) {
   const [library, setLibrary] = useState(null);
   const mounted = useMounted();
+  // An upload or render may add files; refetch on the next open. A fetch begun
+  // for an older epoch must not repopulate the list.
+  const [seenEpoch, setSeenEpoch] = useState(soundtrack.libraryEpoch);
+  const epochRef = useRef(soundtrack.libraryEpoch);
+  epochRef.current = soundtrack.libraryEpoch;
+  if (seenEpoch !== soundtrack.libraryEpoch) {
+    setSeenEpoch(soundtrack.libraryEpoch);
+    setLibrary(null);
+  }
   if (!soundtrack.available) {
     return <p className="text-xs text-port-text-muted">Save this draft to attach a soundtrack.</p>;
   }
   const loadLibrary = async () => {
     if (library) return;
+    const epoch = epochRef.current;
     const result = await listMusicLibrary({ silent: true }).catch((err) => {
       toast.error(`Audio library unavailable: ${err.message}`);
       return null;
     });
-    if (result && mounted.current) setLibrary(result.tracks);
+    if (result && mounted.current && epoch === epochRef.current) setLibrary(result.tracks);
   };
   const bound = new Set(soundtrack.tracks.map((track) => track.role));
   return (

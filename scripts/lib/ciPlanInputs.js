@@ -195,7 +195,53 @@ function collectClientDependencies(graph) {
 // Project DB and browser consumers without importing test code or Vitest (the
 // planner runs before npm installation). Deferred literals participate; unreadable,
 // unresolved and computed imports retain conservative prerequisite coverage.
-const collectTestDependencies = (graph, entries) => graph.closure(entries, graph.testDependencies);
+/**
+ * Per-test shared-client-dependency closure, equal to filtering
+ * graph.closure([test], graph.testDependencies) for each test but traversing every
+ * node once: discover the forward graph, then walk reverse edges from each
+ * shared file and from each inconclusive/throwing node (a test reaching one is null).
+ */
+const collectSharedDependenciesPerTest = (graph, tests, isShared) => {
+  const reverse = new Map();
+  const bad = [];
+  const seen = new Set();
+  const pending = [...tests];
+  for (let i = 0; i < pending.length; i++) {
+    const file = pending[i];
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (!MODULE_SOURCE_RE.test(file)) continue;
+    let edges;
+    try {
+      edges = graph.testDependencies(file);
+    } catch {
+      bad.push(file);
+      continue;
+    }
+    if (edges.inconclusive) bad.push(file);
+    for (const dep of edges.dependencies) {
+      if (!reverse.has(dep)) reverse.set(dep, []);
+      reverse.get(dep).push(file);
+      pending.push(dep);
+    }
+  }
+  const reachersOf = (starts) => {
+    const reached = new Set(starts);
+    const queue = [...starts];
+    for (let i = 0; i < queue.length; i++) {
+      for (const parent of reverse.get(queue[i]) ?? []) {
+        if (!reached.has(parent)) { reached.add(parent); queue.push(parent); }
+      }
+    }
+    return reached;
+  };
+  const inconclusive = reachersOf(bad);
+  const sharedFor = new Map(tests.map((test) => [test, []]));
+  for (const shared of [...seen].filter(isShared).sort()) {
+    for (const node of reachersOf([shared])) sharedFor.get(node)?.push(shared);
+  }
+  return Object.fromEntries(tests.map((test) => [test, inconclusive.has(test) ? null : sharedFor.get(test)]));
+};
 
 // Union of the suites' own closures, each pruned at what that suite mocks out
 // (#17896); null when any one of them is uncertain.
@@ -352,7 +398,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
     // A basename several tracked sources share (42 `index.js`) is narrowed by
     // narrowSharedBasenameHits (#11870).
     const changedSources = collectedChangedFiles.filter((path) => isExecutable(path) && !isTestFile(path));
-    pathContractTests = collectPathContractTests(changedSources, presentFiles, { cwd, useGitGrep: !hasChangedFilesOverride });
+    pathContractTests = collectPathContractTests(changedSources, presentFiles, { cwd, useGitGrep: true });
 
     const graph = getGraph();
     clientDependencies = collectedChangedFiles.some((path) => path.startsWith('server/lib/')
@@ -365,9 +411,8 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
     // retains its consumer without widening every resolved test.
     clientTestDependencies = collectedChangedFiles.some((path) => isSharedClientDependency(path)
       && isExecutable(path) && !isTestFile(path))
-      ? Object.fromEntries(dependencyFiles.filter((path) => path.startsWith('client/src/')
-        && isTestFile(path)).map((test) => [test,
-        collectTestDependencies(graph, [test])?.filter(isSharedClientDependency) ?? null]))
+      ? collectSharedDependenciesPerTest(graph, dependencyFiles.filter((path) => path.startsWith('client/src/')
+        && isTestFile(path)), isSharedClientDependency)
       : {};
 
     const relatedServerSources = collectedChangedFiles.filter((path) => isServerRunnerFile(path)

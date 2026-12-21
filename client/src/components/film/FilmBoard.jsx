@@ -478,6 +478,8 @@ export default function FilmWorkspace({
             onRetry={previz.retry}
             loop={loopShot}
             onToggleLoop={() => setLoopShot((on) => !on)}
+            // Stop just inside the shot: its end instant belongs to the next shot.
+            onSeek={(fraction) => playback.preview(Math.min(shot.startSec + fraction * (shot.endSec - shot.startSec), shot.endSec - 0.001))}
           />
         ) : (
           <p className="text-xs text-port-text-muted">Add timed shots in Script to block them in 3D.</p>
@@ -683,14 +685,22 @@ export default function FilmWorkspace({
           key={`${track.role}:${track.filename}`}
           data-soundtrack={track.role}
           ref={(element) => {
-            if (!element) return;
+            // React detaches before it reattaches in one commit, so a replacement
+            // element re-registers right after this delete.
+            if (!element) {
+              playback.trackMedia.current.delete(track.role);
+              return;
+            }
             element.volume = track.gain;
             element.muted = track.muted;
             playback.trackMedia.current.set(track.role, element);
           }}
           src={trackAudioUrl(track.filename)}
           preload="auto"
-          onLoadedMetadata={(e) => playback.syncTrack(e.currentTarget, track)}
+          onLoadedMetadata={(e) => {
+            playback.clearTrackError(track.filename);
+            playback.syncTrack(e.currentTarget, track);
+          }}
           onError={() => playback.failTrack(track.filename)}
         >
           <track kind="captions" />

@@ -17,6 +17,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import PageLoader from '../components/PageLoader';
 import { lazyWithReload } from '../lib/lazyWithReload';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const WorkEditor = lazyWithReload(() => import('../components/writers-room/WorkEditor'));
@@ -80,6 +81,17 @@ export default function WritersRoom() {
     draftMutationRef.current = null;
     if (mountedRef.current) setDraftMutation(null);
   }, [mountedRef]);
+
+  // Film, another tab or an agent can change any work; one coalesced re-read of the first library page covers a burst.
+  const libraryTimer = useRef(null);
+  const scheduleLibraryRefresh = useCallback(() => {
+    clearTimeout(libraryTimer.current);
+    libraryTimer.current = setTimeout(() => { if (mountedRef.current) refreshWorks(); }, 300);
+  }, [refreshWorks, mountedRef]);
+  useEffect(() => () => clearTimeout(libraryTimer.current), []);
+  useSocketEvent('writers-room:work-changed', (payload) => {
+    if (payload?.part !== 'take-skipped') scheduleLibraryRefresh();
+  }, { reconcile: scheduleLibraryRefresh });
 
   const refreshLibrary = useCallback(() => foldersResource.retry(), [foldersResource.retry]);
 

@@ -41,3 +41,32 @@ describe('useFilmSoundtrack level drag (#24926)', () => {
     expect(vi.mocked(saveWritersRoomSoundtrack).mock.calls[0][2].tracks[0].gain).toBe(0.3);
   });
 });
+
+describe('useFilmSoundtrack conflicts and library epoch', () => {
+  it.each(['FILM_VOICE_LINES_STALE', 'SOUNDTRACK_CONFLICT'])('resyncs the slot when a render fails with %s', async (code) => {
+    const { renderFilmVoiceLines } = await import('../../services/apiWritersRoom');
+    renderFilmVoiceLines.mockRejectedValueOnce(Object.assign(new Error('stale'), { code }));
+    const onConflict = vi.fn();
+    const { result } = renderHook(() => useFilmSoundtrack({ work: workFor('a'), onChange: vi.fn(), onConflict }));
+    await act(async () => { await result.current.renderVoices(); });
+    expect(onConflict).toHaveBeenCalledTimes(1);
+  });
+
+  it('bumps the library epoch after a successful voice render', async () => {
+    const { result } = renderHook(() => useFilmSoundtrack({ work: workFor('a'), onChange: vi.fn() }));
+    const before = result.current.libraryEpoch;
+    await act(async () => { await result.current.renderVoices(); });
+    expect(result.current.libraryEpoch).toBe(before + 1);
+  });
+
+  it('bumps the library epoch after an upload', async () => {
+    const { uploadMusicLibraryFile } = await import('../../services/apiTracks');
+    const { saveWritersRoomSoundtrack } = await import('../../services/apiWritersRoom');
+    saveWritersRoomSoundtrack.mockResolvedValue({ soundtrack: { revision: 2, tracks: [] } });
+    uploadMusicLibraryFile.mockResolvedValueOnce({ filename: 'new.wav' });
+    const { result } = renderHook(() => useFilmSoundtrack({ work: workFor('a'), onChange: vi.fn() }));
+    const before = result.current.libraryEpoch;
+    await act(async () => { await result.current.upload('score', { name: 'new.wav' }); });
+    expect(result.current.libraryEpoch).toBe(before + 1);
+  });
+});

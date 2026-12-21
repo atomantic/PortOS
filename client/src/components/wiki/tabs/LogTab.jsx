@@ -5,6 +5,7 @@ import { RefreshCw, Clock } from '../../icons';
 import { formatCount, timeAgo } from '../../../lib/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
+import { stripNoteFrontmatter } from '../../../lib/noteFrontmatter.js';
 
 export default function LogTab({ vaultId, allNotes }) {
   const [log, setLog] = useState(null);
@@ -43,7 +44,7 @@ export default function LogTab({ vaultId, allNotes }) {
   const entries = useMemo(() => {
     if (!log) return [];
     const result = [];
-    const lines = (log.body || log.content || '').split('\n');
+    const lines = stripNoteFrontmatter(log.content).split('\n');
     let currentEntry = null;
 
     for (const line of lines) {

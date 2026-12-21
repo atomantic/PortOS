@@ -19,6 +19,8 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
   const serverVoices = stored?.voices ?? NO_VOICES;
   const [uploading, setUploading] = useState(false);
   const [rendering, setRendering] = useState(false);
+  // Bumps whenever the audio library may have gained a file.
+  const [libraryEpoch, setLibraryEpoch] = useState(0);
   // `{ lineCount, overruns }` after a render, `{ error, speakers }` after a refusal.
   const [voiceReport, setVoiceReport] = useState(null);
   const mounted = useMounted();
@@ -66,6 +68,7 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     });
     if (!mounted.current) return;
     setUploading(false);
+    if (result) setLibraryEpoch((epoch) => epoch + 1);
     if (result) bindRef.current(role, result.filename, file.name);
   };
 
@@ -80,10 +83,11 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     setRendering(false);
     if (outcome.err) {
       setVoiceReport({ error: outcome.err.message, speakers: outcome.err.context?.speakers ?? EMPTY });
-      if (outcome.err.code === 'FILM_VOICE_LINES_STALE') onConflict?.();
+      if (outcome.err.code === 'FILM_VOICE_LINES_STALE' || outcome.err.code === 'SOUNDTRACK_CONFLICT') onConflict?.();
       return;
     }
     const { soundtrack, lineCount, overruns } = outcome.result;
+    setLibraryEpoch((epoch) => epoch + 1);
     onChange((current) => ({
       ...current,
       drafts: current.drafts.map((item) => (item.id === draftId ? { ...item, soundtrack } : item)),
@@ -118,6 +122,7 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     available: Boolean(draftId),
     uploading,
     rendering,
+    libraryEpoch,
     voiceReport,
     error,
     retry,

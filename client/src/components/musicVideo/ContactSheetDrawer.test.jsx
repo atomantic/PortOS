@@ -29,3 +29,18 @@ it('regenerates a scene frame and moves focus with the arrow keys', () => {
   fireEvent.keyDown(thumbs[2], { key: 'ArrowUp' });
   expect(document.activeElement).toBe(thumbs[0]);
 });
+
+it('renders end-frame take strips and forwards asset marks to the take menu', () => {
+  const onMarkTake = vi.fn();
+  const endScene = { sceneId: 's3', order: 2, label: 'Ends', endImageId: 'e.png', takes: [take('e.png', 'endImage'), take('f.png', 'endImage')] };
+  const project = { name: 'Example', scenes: [endScene], assetMarks: { 'image:f.png': 'bad' } };
+  render(<ContactSheetDrawer {...props} project={project} pendingOnly onMarkTake={onMarkTake} />);
+  expect(screen.getByText(/End frame takes/)).toBeInTheDocument();
+  expect(screen.queryByText('No takes yet.')).not.toBeInTheDocument();
+  const menus = screen.getAllByRole('button', { name: 'More take actions' });
+  fireEvent.click(menus[1]);
+  const toggle = screen.getByRole('menuitemcheckbox', { name: 'Bad' });
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(toggle);
+  expect(onMarkTake).toHaveBeenCalledWith(endScene.takes[1], null);
+});
