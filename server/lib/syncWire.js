@@ -487,7 +487,7 @@ export function sanitizeRecordForWire(kind, record, { includeIssueRunHistory = f
       // byte-stable across peers regardless of counter state (mirrors the
       // styleImageRefs strip for universes). The user-editable live-mode knobs
       // (enabled/debounceMs/dailyCallBudget/dailyRenderBudget) still sync.
-      const { deleted: _d, deletedAt: _da, ...rest } = record;
+      const { deleted: _d, deletedAt: _da, ...rest } = stripLocalFilmAudioCandidates(record);
       if (rest.liveMode && typeof rest.liveMode === 'object' && !Array.isArray(rest.liveMode)) {
         const { usage: _u, renderUsage: _ru, ...liveModeKnobs } = rest.liveMode;
         rest.liveMode = liveModeKnobs;
@@ -579,4 +579,14 @@ export function sanitizeStateForWire(kind, state) {
     default:
       return { kind, data: null };
   }
+}
+
+/** Pending Film audio provider work stays on the install that submitted it. Bound cues travel normally. */
+export function stripLocalFilmAudioCandidates(work) {
+  if (!Array.isArray(work?.drafts)) return work;
+  return { ...work, drafts: work.drafts.map(draft => {
+    if (!draft || !Object.hasOwn(draft, 'audioCue')) return draft;
+    const { audioCue: _candidate, ...rest } = draft;
+    return rest;
+  }) };
 }

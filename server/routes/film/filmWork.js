@@ -13,6 +13,7 @@ import { requestHasOperatorHostControl } from '../../lib/requestOrigin.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
 import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
+import { filmCuePreviewSchema, filmCueActionSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
 import { filmChapterCutSchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../../lib/film/takeRepair/takeRepairPinValidation.js';
@@ -199,6 +200,20 @@ router.post('/works/:id/film/shots/:shotId/refine', asyncHandler(async (req, res
 router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomSoundtrackSchema, req.body ?? {});
   res.json(await saveDraftSoundtrack(req.params.id, req.params.draftId, data));
+}));
+
+router.post('/works/:id/versions/:draftId/soundtrack/audio-cue/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmCuePreviewSchema, req.body);
+  const { previewFilmCue } = await import('../../services/writersRoom/filmCueGeneration.js');
+  res.json(await previewFilmCue(req.params.id, req.params.draftId, input));
+}));
+
+router.post('/works/:id/versions/:draftId/soundtrack/audio-cue/action', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmCueActionSchema, req.body);
+  const { actOnFilmCue } = await import('../../services/writersRoom/filmCueGeneration.js');
+  res.json(await actOnFilmCue(req.params.id, req.params.draftId, input));
 }));
 
 // Speak the saved draft's lines with local voices and bind one stem as its Dialogue track.

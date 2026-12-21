@@ -8,7 +8,7 @@ const NO_TRACKS = [];
 const NO_STARTS = {};
 
 // With `loopShot`, playback reaching the current shot's cut starts that shot again.
-export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false, clipStarts = NO_STARTS) {
+export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false, clipStarts = NO_STARTS, stopAt = null) {
   const { scenes, duration } = plan;
   const start = scenes.find(scene => scene.sceneId === shotId)?.startSec ?? 0;
   const [position, setPosition] = useState({ t: start, playing: false });
@@ -47,7 +47,8 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     let frame;
     const tick = () => {
       const next = read();
-      if (loopShot && shot && next.t >= shot.endSec - 1e-3) preview(shot.startSec, true);
+      if (stopAt !== null && next.t >= stopAt) preview(stopAt);
+      else if (loopShot && shot && next.t >= shot.endSec - 1e-3) preview(shot.startSec, true);
       else if (!next.playing || !shot) preview(duration);
       else if (next.t >= shot.endSec || Math.floor(next.t) !== Math.floor(position.t)
         // A track starting or stopping between whole seconds must do so on time.
@@ -57,7 +58,7 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [position, read, preview, duration, shot, soundtrack, loopShot]);
+  }, [position, read, preview, duration, shot, soundtrack, loopShot, stopAt]);
 
   const sync = useCallback((media, offset, onFail, stopAt = null) => {
     if (!media?.readyState) return;

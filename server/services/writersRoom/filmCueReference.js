@@ -1,0 +1,42 @@
+/** Build a local, silent MP4 of only a saved Film shot interval using the cut resolver. */
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { frameSize, normalizeFrame } from '../../lib/film/filmFrame.js';
+import { RUNWAY_VIDEO_REFERENCE_MAX_BYTES } from '../../lib/runwayCreativeValidation.js';
+import { sha256File } from '../../lib/fileUtils.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { resolveFilmCut } from './filmChapterCut.js';
+
+// Restrict the local decoder to actual gallery picture formats. In particular, a MOV data reference or
+// a playlist masquerading as a video must not read material outside the selected take.
+function pictureInputOptions(path) {
+  const ext = extname(path).toLowerCase();
+  if (['.mp4', '.mov', '.m4v'].includes(ext)) return ['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0'];
+  if (ext === '.webm') return ['-protocol_whitelist', 'file', '-f', 'matroska'];
+  return ['-protocol_whitelist', 'file', '-format_whitelist', 'image2,png_pipe,jpeg_pipe,webp_pipe'];
+}
+
+export async function withFilmCueReference(workId, snapshot, range, frame, expectedDuration, useReference) {
+  const { resolved } = await resolveFilmCut(workId, { ...snapshot, range }, { pictureInputOptions });
+  const bin = await findFfmpeg();
+  if (!bin) throw new ServerError('Install FFmpeg before preparing a Film audio reference.', { status: 422 });
+  const dir = await mkdtemp(join(tmpdir(), 'portos-film-cue-'));
+  try {
+    const path = join(dir, 'reference.mp4');
+    const { width, height } = frameSize({ ...normalizeFrame(frame), height: 720 });
+    const { buildFfmpegArgs } = await import('../videoTimeline/local.js');
+    const { args } = buildFfmpegArgs({ ...resolved, canonW: width, canonH: height }, path, { pictureOnly: true, inputOptions: pictureInputOptions });
+    const render = await runFfmpegProcess({ bin, args, timeoutMs: 600_000 });
+    if (!render.ok) throw new ServerError('Could not prepare the silent reference. Check the selected takes and trims.', { status: 422 });
+    const [{ size }, durationSeconds] = await Promise.all([stat(path), probeVideoDuration(path)]);
+    if (!size || size > RUNWAY_VIDEO_REFERENCE_MAX_BYTES) throw new ServerError('The reference exceeds the 128 MiB upload limit. Shorten the range.', { status: 422 });
+    if (!durationSeconds || Math.abs(durationSeconds - expectedDuration) > 1 / resolved.fps + 0.001) {
+      throw new ServerError('The selected cuts do not encode to their requested duration. Adjust the shot lengths or trims.', { status: 422 });
+    }
+    return await useReference({ path, size, durationSeconds, sha256: await sha256File(path) });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

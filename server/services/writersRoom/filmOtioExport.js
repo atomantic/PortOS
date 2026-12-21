@@ -1,8 +1,11 @@
 /** Export a saved Film (or one chapter) as an editable OpenTimelineIO package: timeline.otio plus each referenced file once under media/. */
-import { extname } from 'node:path';
+import { extname, join } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { ServerError } from '../../lib/errorHandler.js';
 import { pipeline } from 'node:stream/promises';
 import { buildOtioTimeline } from '../../lib/video/otioExport.js';
-import { probeVideoDuration } from '../../lib/ffmpeg.js';
+import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { streamStoredZip } from '../../lib/streamingZip.js';
 import { resolveFilmCut } from './filmChapterCut.js';
@@ -17,7 +20,7 @@ function frameBoundaries(durations, fps) {
  * The timeline, plus the local files it references. Pure: the caller supplies the probed length of each audio file.
  * Looks, fades and effects are not exported; OTIO has no portable form for them. A held last frame is a gap after its clip with a marker.
  */
-export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames }, audioDurations = new Map()) {
+export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, generatedAudio = [] }, audioDurations = new Map(), gainAdjusted = new Map()) {
   const { fps, segments } = resolved;
   const files = new Map();
   const stage = (path, prefix) => {
@@ -56,7 +59,8 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames }
     return [{
       name: audioNames[index] ?? `A${index + 1}`,
       clips: [{
-        label: audioNames[index] ?? `Audio ${index + 1}`, target: stage(track.assetPath, 'audio'), sourceStart, frames,
+        label: audioNames[index] ?? `Audio ${index + 1}`, target: stage(gainAdjusted.get(index) ?? track.assetPath, 'audio'), sourceStart, frames,
+        ...(generatedAudio[index] ? { metadata: { portos: { bakedGain: track.volume } } } : {}),
         availableFrames: probed ? available : sourceStart + frames, startFrame: Math.round(track.startSec * fps),
       }],
     }];
@@ -73,11 +77,32 @@ export async function streamFilmOtioExport(workId, input, res, { signal } = {}) 
   const cut = await resolveFilmCut(workId, input);
   const paths = [...new Set(cut.resolved.audioTracks.map(track => track.assetPath))];
   const audioDurations = new Map(await mapWithConcurrency(paths, 4, async path => [path, await probeVideoDuration(path)]));
-  const { timeline, files } = filmOtioPlan(cut, audioDurations);
-  async function* entries() {
-    yield { name: 'timeline.otio', data: JSON.stringify(timeline, null, 2) };
-    for (const [path, target] of files) yield { name: target, path };
+  // OTIO has no portable volume control. Bake the generated cue's level into an export-only
+  // copy of its audio; preserve the source range and leave the library file untouched.
+  const adjusted = new Map();
+  const gainTracks = cut.resolved.audioTracks.map((track, index) => ({ track, index }))
+    .filter(({ track, index }) => cut.generatedAudio[index] && track.volume !== 1);
+  const dir = gainTracks.length ? await mkdtemp(join(tmpdir(), 'portos-film-otio-gain-')) : null;
+  try {
+    if (dir) {
+      const bin = await findFfmpeg();
+      if (!bin) throw new ServerError('Install FFmpeg to export the generated cue at its saved level.', { status: 422 });
+      for (const { track, index } of gainTracks) {
+        const path = join(dir, `cue-${index}.wav`);
+        const encoded = await runFfmpegProcess({ bin, args: ['-nostdin', '-v', 'error', '-i', track.assetPath,
+          '-map', '0:a:0', '-af', `volume=${track.volume}`, '-c:a', 'pcm_s24le', '-y', path], signal, timeoutMs: 120_000 });
+        if (!encoded.ok) throw new ServerError('Could not export a generated cue at its saved level.', { status: 422 });
+        adjusted.set(index, path);
+      }
+    }
+    const { timeline, files } = filmOtioPlan(cut, audioDurations, adjusted);
+    async function* entries() {
+      yield { name: 'timeline.otio', data: JSON.stringify(timeline, null, 2) };
+      for (const [path, target] of files) yield { name: target, path };
+    }
+    res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="film-timeline.zip"' });
+    await pipeline(streamStoredZip(entries(), { signal }), res, { signal });
+  } finally {
+    if (dir) await rm(dir, { recursive: true, force: true });
   }
-  res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="film-timeline.zip"' });
-  await pipeline(streamStoredZip(entries(), { signal }), res, { signal });
 }

@@ -117,6 +117,14 @@ The **Soundtrack** panel saves audio with the active draft version. Upload WAV, 
 - Bindings save as you change them, apart from **Save script**. **New version** copies them, and switching versions in Writers Room restores that version's tracks. Drafts without a soundtrack are unchanged.
 - A file that is missing on this machine is reported on its track. Full-sync peers copy the audio library; other peers receive the bindings without the audio.
 
+### Generate audio for shot range
+
+In **Soundtrack**, open **Generate audio for shot range**. Choose the first and last shot, Score or Effects, and an available video-reference model from your connected Runway Creative workspace. Write a prompt and optionally include the selected shots’ sound notes. Effects requests ask for isolated sounds, but the model can still return music or speech.
+
+**Preview reference and prompt** prepares a silent 720p-height MP4 on this machine using the selected takes, source trims, shot durations, last-frame holds and mirrors. Other picture finishing is omitted. It checks the model’s discovered duration and upload limits, shows the reference's contents and size, and exposes the exact prompt and additions. Model discovery is free and sends no picture or prompt; workspace-credit cost is shown as unknown. Extend a range that is too short. Only **Generate with Runway credits** uploads the reference and starts the paid task. The saved candidate is consumed before submission. If the response is lost, check Runway’s task history before starting another candidate.
+
+Refresh the task when ready, pick an audio output, and import it to the audio library. **Audition with picture and mix** plays the candidate over the existing tracks on the Film clock. Set its name and level, then **Attach cue** to add it at the first shot, subject to the saved draft revision, master conflict and track limit. Or keep it in the library only. A changed take, duration or trim inside the range flags the candidate and any bound cue as stale. Retiming earlier shots carries the cue with its anchor. Pending candidates are machine-local, persist across reloads and are excluded from Film bundles and federation. Bound cues retain their source picture and prompt in the draft and travel with it. The OTIO export bakes a generated cue's saved level into an export-only audio copy with the original placement.
+
 ### Voice lines
 
 **Voice lines** in the Soundtrack panel speaks the screenplay with local voices. It lists each speaker once, without parentheticals such as `(V.O.)` or `(CONT'D)`. Choose a voice for each speaker from Settings → Voice. The choices save with the draft version, **New version** copies them, and Film bundles carry them.

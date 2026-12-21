@@ -1,0 +1,198 @@
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import express from '../../lib/http/index.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
+import { request, startLoopbackServer, closeLoopbackServer } from '../../lib/testHelper.js';
+import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
+import { filmScript } from '../../lib/film/filmScript.js';
+import { filmCuePictureStale } from '../../lib/film/soundtrack/cuePicture.js';
+import { resolveSoundtrackCues } from '../../lib/film/soundtrack/cues.js';
+
+const ROOT = () => lazyTempDataRoot('portos-film-audio-cue-');
+const isolated = { dataRoot: ROOT };
+vi.mock('../../lib/paths.js', async original => makePathsProxy(await original(), isolated));
+vi.mock('../../lib/fileUtils.js', async original => makePathsProxy(await original(), isolated));
+vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
+vi.mock('../../services/instanceIdentity.js', async original => ({ ...await original(), ensureInstanceId: async () => 'fixture-install' }));
+vi.mock('../../services/videoGen/history.js', async original => ({ ...await original(), loadHistory: async () =>
+  ['a', 'b', 'c'].map(name => ({ id: `upload-${name.repeat(8)}`, filename: `${name}.mp4`, numFrames: 96, fps: 24, width: 160, height: 90 })) }));
+const limit = vi.hoisted(() => ({ value: 300 }));
+vi.mock('../../services/settings.js', async original => ({ ...await original(), getSettings: async () => ({ videoAudioTrackLimit: limit.value }) }));
+const provider = vi.hoisted(() => ({ inspectRunwayCreative: vi.fn(), submitRunwayCreative: vi.fn(), getRunwayCreativeTask: vi.fn(), importRunwayCreativeTask: vi.fn() }));
+vi.mock('../../services/runwayCreative/media.js', () => provider);
+const { findFfmpeg, findFfprobe, hasAudioStream, probeVideoDuration, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
+const { withSeekableStoredZip64 } = await import('../../lib/projectBundles/seekableStoredZip64.js');
+const { default: router } = await import('../writersRoom.js');
+const app = express();
+app.use(express.json());
+app.use('/api/writers-room', router);
+app.use(errorMiddleware);
+const ffmpeg = await findFfmpeg();
+const ffprobe = await findFfprobe();
+const script = ['[[SHOT pre 1s]]', '[[TAKE a.mp4]]', 'Before.', '[[SHOT a 2s]]', '[[TAKE a.mp4]]', '[[SOUND Door closes]]', 'One.',
+  '[[SHOT b 2s]]', '[[TAKE b.mp4]]', 'Two.', '[[SHOT c 2s]]', '[[TAKE c.mp4]]', 'Three.'].join('\n');
+const snapshot = draft => ({ contentHash: draft.contentHash, soundtrackRevision: draft.soundtrack?.revision ?? null, finishingRevision: draft.finishing?.revision ?? null });
+
+afterAll(cleanupTempDataRoots);
+beforeAll(async () => {
+  if (!ffmpeg || !ffprobe) return;
+  await mkdir(join(ROOT(), 'videos'), { recursive: true });
+  await mkdir(join(ROOT(), 'music'), { recursive: true });
+  for (const [name, color] of [['a', 'red'], ['b', 'lime'], ['c', 'blue']]) {
+    const result = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=160x90:r=24:d=4',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-vf', `drawbox=color=${color}:t=fill:enable='gte(t,1)*lt(t,3)'`,
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(ROOT(), 'videos', `${name}.mp4`)] });
+    expect(result.ok, result.reason).toBe(true);
+  }
+  for (const name of ['score', 'candidate', 'other']) {
+    const result = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=9', join(ROOT(), 'music', `${name}.wav`)] });
+    expect(result.ok, result.reason).toBe(true);
+  }
+}, 60_000);
+
+async function setup() {
+  const created = await request(app).post('/api/writers-room/works').send({ title: 'Cue film', kind: 'screenplay' });
+  const base = `/api/writers-room/works/${created.body.id}`;
+  const save = async body => (await request(app).put(`${base}/draft`).send({ body })).body;
+  const work = await save(script);
+  const slot = `${base}/versions/${work.activeDraftVersionId}/soundtrack`;
+  const finishing = await request(app).put(`${base}/versions/${work.activeDraftVersionId}/finishing`).send({ baseRevision: null,
+    shots: Object.fromEntries(['a', 'b', 'c'].map(id => [id, { clipStartSec: 1, clipVolume: 1 }])) });
+  expect(finishing.status).toBe(200);
+  const bound = await request(app).put(slot).send({ baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', gain: 0.4 }] });
+  expect(bound.status).toBe(200);
+  const read = async () => (await request(app).get(base)).body.drafts.find(draft => draft.id === work.activeDraftVersionId);
+  const preview = async (overrides = {}) => request(app).post(`${slot}/audio-cue/preview`).send({ ...snapshot(await read()), startShotId: 'a', endShotId: 'c',
+    role: 'effects', model: 'seed-audio-1.5', prompt: 'Footsteps', includeSoundNotes: true, ...overrides });
+  const act = (id, action, fields = {}) => request(app).post(`${slot}/audio-cue/action`).send({ id, action, ...fields });
+  return { base, save, read, preview, act, slot };
+}
+
+it.skipIf(!ffmpeg || !ffprobe)('prepares only the trimmed silent range, submits once, retries import, checks staleness and binds without replacing the mix', async () => {
+  provider.inspectRunwayCreative.mockResolvedValue({ models: { audio: [{ id: 'seed-audio-1.5', promptLimit: 8000, videoReference: { localUpload: true, min: 4, max: 360, maxBytes: 128 * 1024 ** 2 } }] } });
+  const film = await setup();
+  const tooShort = await film.preview({ endShotId: 'a' });
+  expect(tooShort.status).toBe(422);
+  expect(JSON.stringify(tooShort.body)).toContain('Extend');
+  const preview = await film.preview();
+  expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+  const { id, prompt, picture } = preview.body.candidate;
+  expect(picture.map(shot => [shot.shotId, shot.clipStartSec, shot.durationSec])).toEqual([['a', 1, 2], ['b', 1, 2], ['c', 1, 2]]);
+  expect(preview.body.candidate).toMatchObject({ durationSec: 6, referenceDuration: 6, credits: null });
+  expect(prompt).toContain('Shot a: Door closes');
+  expect(provider.submitRunwayCreative).not.toHaveBeenCalled();
+  // Hold the actual paid boundary while a duplicate HTTP request and an unrelated draft edit arrive.
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  provider.submitRunwayCreative.mockImplementationOnce(async input => {
+    started.resolve();
+    expect(input).toMatchObject({ model: 'seed-audio-1.5', prompt, uploadedReference: true });
+    expect(await probeVideoDuration(input.referenceFile.path)).toBe(6);
+    expect(await hasAudioStream(input.referenceFile.path)).toBe(false);
+    for (const [time, channel] of [[0.5, 0], [2.5, 1], [4.5, 2]]) {
+      const chunks = [];
+      const result = await runFfmpegProcess({ bin: ffmpeg, args: ['-v', 'error', '-ss', String(time), '-i', input.referenceFile.path,
+        '-vf', 'scale=1:1', '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], onStdout: chunk => chunks.push(chunk) });
+      expect(result.ok, result.reason).toBe(true);
+      const pixel = Buffer.concat(chunks);
+      expect(pixel[channel]).toBeGreaterThan(200);
+      expect(pixel[(channel + 1) % 3]).toBeLessThan(20);
+      expect(pixel[(channel + 2) % 3]).toBeLessThan(20);
+    }
+    await release.promise;
+    return { id: 'runway-task-1', kind: 'audio' };
+  });
+  const first = film.act(id, 'generate');
+  const pending = first.then(result => result);
+  await Promise.race([started.promise, pending.then(result => { throw new Error(`Generation ended early: ${JSON.stringify(result.body)}`); })]);
+  const duplicate = film.act(id, 'generate').then(result => result);
+  try {
+    const changed = script.replace('[[SHOT b 2s]]', '[[SHOT b 2.5s]]');
+    await film.save(changed);
+    expect((await film.read()).audioCue.status).toBe('submitting');
+    expect(filmCuePictureStale(preview.body.candidate, filmScript(changed).scenes, (await film.read()).finishing)).toBe(true);
+  } finally { release.resolve(); }
+  expect((await pending).body.candidate.taskId).toBe('runway-task-1');
+  expect((await duplicate).body.candidate.taskId).toBe('runway-task-1');
+  expect(provider.submitRunwayCreative).toHaveBeenCalledTimes(1);
+  provider.getRunwayCreativeTask.mockResolvedValueOnce({ status: 'ready', outputs: [{ index: 0, label: 'Audio 1' }] });
+  expect((await film.act(id, 'refresh')).body.candidate.status).toBe('ready');
+  provider.importRunwayCreativeTask.mockRejectedValueOnce(Object.assign(new Error('Import failed'), { status: 422 })).mockResolvedValueOnce({ trackId: 'test-track', filename: 'candidate.wav' });
+  expect((await film.act(id, 'import', { outputIndex: 0 })).status).toBeGreaterThanOrEqual(400);
+  expect((await film.read()).audioCue.status).toBe('ready');
+  expect((await film.act(id, 'import', { outputIndex: 0 })).body.candidate.filename).toBe('candidate.wav');
+  const attach = async () => film.act(id, 'attach', { ...snapshot(await film.read()), label: 'Door and steps', gain: 0.6 });
+  expect((await attach()).status).toBe(409);
+  // Retiming a shot before the range leaves the candidate current and moves its anchor.
+  const retimed = script.replace('[[SHOT pre 1s]]', '[[SHOT pre 1.5s]]');
+  await film.save(retimed);
+  const stale = snapshot(await film.read());
+  await request(app).put(film.slot).send({ baseRevision: stale.soundtrackRevision, tracks: [{ role: 'score', filename: 'score.wav', gain: 0.3 }] });
+  expect((await film.act(id, 'attach', { ...stale, label: 'Door and steps', gain: 0.6 })).status).toBe(409);
+  const soundtrack = await film.read();
+  await request(app).put(film.slot).send({ baseRevision: soundtrack.soundtrack.revision, tracks: [{ role: 'master', filename: 'other.wav' }] });
+  expect((await attach()).status).toBe(422);
+  const master = await film.read();
+  await request(app).put(film.slot).send({ baseRevision: master.soundtrack.revision, tracks: [{ role: 'score', filename: 'score.wav', gain: 0.3 }] });
+  limit.value = 1;
+  try { expect((await attach()).status).toBe(422); } finally { limit.value = 300; }
+  expect((await film.read()).audioCue.status).toBe('imported');
+  const bound = await attach();
+  expect(bound.status, JSON.stringify(bound.body)).toBe(200);
+  expect(bound.body.soundtrack.tracks).toMatchObject([{ filename: 'score.wav', gain: 0.3 }, { filename: 'candidate.wav', role: 'effects', gain: 0.6, endSec: 6, anchorShotId: 'a', anchorAtSec: 1.5, runwayCue: { picture, prompt, taskId: 'runway-task-1' } }]);
+  const current = await film.read();
+  expect(current.audioCue).toBeNull();
+  const placed = resolveSoundtrackCues(filmScript(retimed), current.soundtrack.tracks).at(-1);
+  expect(placed).toMatchObject({ startSec: 1.5, stopSec: 7.5, gain: 0.6 });
+  const cutInput = { ...snapshot(current), target: 'film', draftId: current.id };
+  const cut = await request(app).post(`${film.base}/film-chapter-cut`).send(cutInput);
+  expect(cut.status).toBe(201);
+  expect(cut.body.audio.tracks.at(-1)).toMatchObject({ assetFile: 'candidate.wav', startSec: 1.5, durationSec: 6, volume: 0.6 });
+  const listener = await startLoopbackServer(app);
+  try {
+    const response = await fetch(`http://127.0.0.1:${listener.address().port}${film.base}/film-otio-export`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cutInput) });
+    expect(response.status).toBe(200);
+    const path = join(ROOT(), 'cut.zip');
+    await writeFile(path, Buffer.from(await response.arrayBuffer()));
+    await withSeekableStoredZip64(path, async reader => {
+      const otio = JSON.parse((await reader.readSmall('timeline.otio', 1024 * 1024)).toString());
+      const effects = otio.tracks.children.at(-1);
+      expect(effects.name).toBe('Effects');
+      expect(effects.children[0].source_range.duration.value).toBe(36);
+      expect(effects.children[1].source_range.duration.value).toBe(144);
+      const cue = effects.children[1];
+      expect(cue.metadata.portos.bakedGain).toBe(0.6);
+      const gainedPath = join(ROOT(), 'exported-cue.wav');
+      await writeFile(gainedPath, await reader.readSmall(cue.media_reference.target_url, 4 * 1024 * 1024));
+      async function peak(path) {
+        const chunks = [];
+        const result = await runFfmpegProcess({ bin: ffmpeg, args: ['-v', 'error', '-i', path, '-t', '0.2', '-f', 's16le', 'pipe:1'], onStdout: chunk => chunks.push(chunk) });
+        expect(result.ok).toBe(true);
+        const pcm = Buffer.concat(chunks);
+        let max = 0;
+        for (let offset = 0; offset < pcm.length; offset += 2) max = Math.max(max, Math.abs(pcm.readInt16LE(offset)));
+        return max;
+      }
+      expect(await peak(gainedPath) / await peak(join(ROOT(), 'music', 'candidate.wav'))).toBeCloseTo(0.6, 2);
+    });
+  } finally { await closeLoopbackServer(listener); }
+  // A changed take/duration flags the bound cue through the same picture signature.
+  expect(filmCuePictureStale(placed.runwayCue, filmScript(retimed.replace('[[SHOT c 2s]]', '[[SHOT c 3s]]')).scenes, current.finishing)).toBe(true);
+}, 120_000);
+
+it.skipIf(!ffmpeg || !ffprobe)('never replays an ambiguous paid submission, even after reloading its persisted candidate', async () => {
+  provider.inspectRunwayCreative.mockResolvedValue({ models: { audio: [{ id: 'seed-audio-1.5', promptLimit: 8000, videoReference: { localUpload: true, min: 4, max: 360, maxBytes: 128 * 1024 ** 2 } }] } });
+  provider.submitRunwayCreative.mockClear().mockRejectedValueOnce(new Error('Connection dropped'));
+  const film = await setup();
+  const preview = await film.preview();
+  expect(preview.status).toBe(200);
+  const { id } = preview.body.candidate;
+  expect((await film.act(id, 'generate')).body.candidate.status).toBe('unknown');
+  expect((await film.read()).audioCue.status).toBe('unknown');
+  expect((await film.act(id, 'generate')).body.candidate.status).toBe('unknown');
+  expect(provider.submitRunwayCreative).toHaveBeenCalledTimes(1);
+  expect((await film.act(id, 'discard')).body.candidate).toBeNull();
+  expect((await film.act(id, 'generate')).status).toBe(409);
+  expect(provider.submitRunwayCreative).toHaveBeenCalledTimes(1);
+}, 60_000);

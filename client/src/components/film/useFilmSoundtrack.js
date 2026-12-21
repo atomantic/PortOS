@@ -151,6 +151,14 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) 
     settle,
     voices: pending?.voices ?? serverVoices,
     available: Boolean(draftId),
+    revision: stored?.revision ?? null,
+    audioCue: draft?.audioCue ?? null,
+    applyAudioCue: ({ candidate, soundtrack }) => {
+      if (!mounted.current) return;
+      if (candidate?.status === 'imported') setLibraryEpoch(epoch => epoch + 1);
+      onChange(current => ({ ...current, drafts: current.drafts.map(item => item.id === draftId
+        ? { ...item, audioCue: candidate, ...(soundtrack ? { soundtrack } : {}) } : item) }));
+    },
     uploading,
     rendering,
     libraryEpoch,

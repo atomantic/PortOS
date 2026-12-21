@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
+import { filmShotRange } from '../../lib/film/soundtrack/cuePicture.js';
 import { resolveSoundtrackCues, cueWindow } from '../../lib/film/soundtrack/cues.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
@@ -72,7 +73,8 @@ export function filmChapterCutPlan(work, body, input, history) {
   if (plan.issues.length) throw invalid(plan.issues[0]);
   const chapter = input.target === 'chapter' ? plan.chapters.find(part => part.id === input.chapterId) : null;
   if (input.target === 'chapter' && !chapter) throw invalid('This chapter is no longer in the saved screenplay.', 404);
-  const shots = chapter ? plan.scenes.filter(shot => shot.chapterId === chapter.id) : plan.scenes;
+  const shots = input.range ? filmShotRange(plan.scenes, input.range.startShotId, input.range.endShotId)
+    : chapter ? plan.scenes.filter(shot => shot.chapterId === chapter.id) : plan.scenes;
   if (!shots.length) throw invalid('Add timed shots before preparing this cut.');
   const byFilename = new Map(history.filter(entry => entry?.id && entry.filename).map(entry => [entry.filename, entry]));
   // Shots whose take is shorter than the shot and that do not hold their last frame; refused together after the walk.
@@ -83,9 +85,10 @@ export function filmChapterCutPlan(work, body, input, history) {
     if (!shot.takes.length) throw invalid(`Shot ${shot.sceneId} has no saved take.`);
     const take = filmDefaultTake(shot);
     if (!take) throw invalid(`Shot ${shot.sceneId} has only rejected takes. Approve one or add a take.`);
+    const finish = input.range ? (active.finishing?.shots?.[shot.sceneId]?.mirror ? { mirror: true } : {}) : shotFinish(active.finishing, shot);
     const filename = take.src.split('/').at(-1);
     const durationSec = rounded(shot.endSec - shot.startSec);
-    if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...shotFinish(active.finishing, shot) };
+    if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...finish };
     const entry = byFilename.get(filename);
     if (!entry) throw invalid(`Shot ${shot.sceneId} needs its first video take in Media History.`);
     const { clipStartSec: inSec = 0, clipVolume: volume = 0, holdLastFrame = false } = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
@@ -106,13 +109,13 @@ export function filmChapterCutPlan(work, body, input, history) {
         clip.holdSec = rounded(shortSec);
       }
     }
-    return { ...clip, ...shotFinish(active.finishing, shot) };
+    return { ...clip, ...finish };
   });
   if (shorts.length) throw shortClipRefusal(shorts);
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
   // One audio track per soundtrack track or cue that sounds inside the cut, in lane order; `audioNames` names each the same way.
-  const placed = resolveSoundtrackCues(plan, active.soundtrack?.tracks).flatMap(track => {
+  const placed = resolveSoundtrackCues(plan, input.range ? [] : active.soundtrack?.tracks).flatMap(track => {
     const window = cueWindow(track, start, end);
     return window ? [{ track, window }] : [];
   });
@@ -128,12 +131,13 @@ export function filmChapterCutPlan(work, body, input, history) {
     { label: shot.sceneId, shotIndex },
   ]);
   const suffix = chapter ? ` · ${chapter.title}` : ' · Full film';
-  const finishing = cutFinishing(active.finishing);
+  const finishing = input.range ? null : cutFinishing(active.finishing);
   return {
     markers,
     // The shot id behind each segment (refusals name shots, never segment indexes) and the segments that hold their last frame.
     shotIds: shots.map(shot => shot.sceneId), held,
     // One name per soundtrack track that made the cut, in lane order.
+    generatedAudio: placed.map(({ track }) => !!track.runwayCue),
     audioNames: placed.map(({ track }) => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music')),
     name: `${work.title.slice(0, 200 - suffix.length)}${suffix}`, segments: validateSegments(segments), audio: validateAudio({ tracks }),
     ...(finishing ? { finishing } : {}),
@@ -143,15 +147,15 @@ export function filmChapterCutPlan(work, body, input, history) {
 }
 
 /** Check the saved cut against the library and the takes' real lengths; both exports refuse with the same messages. */
-export async function resolveFilmCut(workId, input) {
+export async function resolveFilmCut(workId, input, { pictureInputOptions } = {}) {
   const [{ getWorkWithBody }, { loadHistory }, { resolveTimeline }] = await Promise.all([
     import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
-  const { markers, audioNames, shotIds, held, ...lanes } = filmChapterCutPlan(manifest, body, input, await loadHistory());
-  const resolved = await resolveTimeline(lanes);
+  const { markers, audioNames, generatedAudio, shotIds, held, ...lanes } = filmChapterCutPlan(manifest, body, input, await loadHistory());
+  const resolved = input.range ? await resolveTimeline(lanes, { pictureOnly: true }) : await resolveTimeline(lanes);
   const sources = [...new Set(resolved.segments.filter(segment => segment.type === 'clip').map(segment => segment.videoPath))];
-  const durations = new Map(await mapWithConcurrency(sources, 4, async path => [path, await probeVideoDuration(path)]));
+  const durations = new Map(await mapWithConcurrency(sources, 4, async path => [path, await (pictureInputOptions ? probeVideoDuration(path, { inputOptions: pictureInputOptions(path) }) : probeVideoDuration(path))]));
   const shorts = [];
   for (const segment of resolved.segments) {
     if (segment.type !== 'clip') continue;
@@ -172,7 +176,7 @@ export async function resolveFilmCut(workId, input) {
     }
   }
   if (shorts.length) throw shortClipRefusal(shorts);
-  return { lanes, resolved, durations, markers, audioNames };
+  return { lanes, resolved, durations, markers, audioNames, generatedAudio };
 }
 
 const filmCutSource = (workId, input) => ({

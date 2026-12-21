@@ -25,6 +25,7 @@ import {
   PSYCHOLOGY_DRIVE_AXES,
 } from './characterFramework.js';
 import { characterEvolutionSchema } from './characterEvolutionValidation.js';
+import { filmCueSourceSchema } from './film/soundtrack/cueGenerationValidation.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { filmCamerasSchema } from './film/camera/filmCameraValidation.js';
@@ -216,6 +217,7 @@ const soundtrackTrack = z.object({
   anchorShotId: z.string().regex(FILM_SHOT_ID_PATTERN).optional(),
   anchorAtSec: z.number().min(0).max(36_000).optional(),
   endSec: z.number().gt(0).max(36_000).optional(),
+  runwayCue: filmCueSourceSchema.optional(),
 }).strict();
 
 // Speaker (parentheticals stripped) → catalog voice for the rendered Dialogue stem.
@@ -240,6 +242,9 @@ export const writersRoomSoundtrackSchema = z.object({
     }
     if (tracks.some((track) => (track.id || track.anchorShotId || track.endSec !== undefined) && track.role !== 'score' && track.role !== 'effects' && track.role !== 'voiceover')) {
       ctx.addIssue({ code: 'custom', message: 'Only score, effects and voiceover tracks can be cues' });
+    }
+    if (tracks.some(track => track.runwayCue && (!track.id || !track.anchorShotId || !['score', 'effects'].includes(track.role)))) {
+      ctx.addIssue({ code: 'custom', message: 'Generated audio must be a shot-anchored score or effects cue' });
     }
     if (roles.includes('master') && (roles.includes('score') || roles.includes('effects'))) {
       ctx.addIssue({ code: 'custom', message: 'A master track replaces the score and effects tracks' });

@@ -14,7 +14,7 @@
  */
 
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
-import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
+import { sanitizeSoftDeleteFields, stripLocalFilmAudioCandidates } from '../../lib/syncWire.js';
 import { WORK_ID_RE, DRAFT_ID_RE, FOLDER_ID_RE, EXERCISE_ID_RE } from './_shared.js';
 import { isStr } from '../../lib/textUtils.js';
 import { isSafeHref } from '../../lib/isSafeHref.js';
@@ -77,7 +77,7 @@ export function sanitizeWorkForSync(raw) {
  * overwrite (no field-union), hashed in full by `contentHashForRecord`.
  */
 export function mergeWorkRecord(local, remoteRaw) {
-  const remote = sanitizeWorkForSync(remoteRaw);
+  const remote = sanitizeWorkForSync(stripLocalFilmAudioCandidates(remoteRaw));
   if (!remote) return { next: null, inserted: false, remoteWins: false, changed: false };
   if (!local) return { next: remote, inserted: true, remoteWins: true, changed: true };
   const remoteWins = compareNewerWins(remote.updatedAt, local.updatedAt);
@@ -85,6 +85,11 @@ export function mergeWorkRecord(local, remoteRaw) {
   // daily budgets, see sanitizeRecordForWire). When the remote wins, carry the
   // RECEIVER's counters onto it so a peer's edit doesn't reset this machine's budget.
   const next = remoteWins ? preserveLocalLiveCounters(remote, local) : local;
+  if (remoteWins) {
+    // A peer edit must never restore a consumed preview or clear a running local task.
+    const candidates = new Map((local.drafts ?? []).filter(draft => draft.audioCue).map(draft => [draft.id, draft.audioCue]));
+    next.drafts = next.drafts.map(draft => candidates.has(draft.id) ? { ...draft, audioCue: candidates.get(draft.id) } : draft);
+  }
   const changed = JSON.stringify(next) !== JSON.stringify(local);
   return { next, inserted: false, remoteWins, changed };
 }
