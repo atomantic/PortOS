@@ -4,11 +4,12 @@ import { Link } from '../../../lib/router/index.js';
 import { CalendarClock, Sparkles } from '../../icons';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
-import { getMusicVideoPromotionPlan, planMusicVideoPromotion } from '../../../services/apiMusicVideo.js';
+import { getMusicVideoPromotionPlan, planMusicVideoPromotion, previewMusicVideoPromotionPlan } from '../../../services/apiMusicVideo.js';
 import { formatWeekdayTime } from '../../../lib/formatters.js';
 import useListResource from '../../../hooks/useListResource.js';
 import ListLoadError from '../../ui/ListLoadError.jsx';
 import PublishCard from './PublishCard.jsx';
+import PromptPreview from './PromptPreview.jsx';
 
 const DAY_CHOICES = [3, 7, 14];
 
@@ -34,15 +35,19 @@ function PromotionPlanBody({ project }) {
   );
   const { items: steps, state, error, retry, setItems: setSteps } = useListResource(fetchSteps, { enabled: !!projectId });
 
+  // The preview route takes the plan's own body, minus the provider choice.
+  const planInput = {
+    ...(goal.trim() ? { goal: goal.trim() } : {}),
+    ...(audience.trim() ? { audience: audience.trim() } : {}),
+    days,
+  };
   const plan = () => {
     if (planning || !projectId || state !== 'ready') return;
     setPlanning(true);
     planMusicVideoPromotion(projectId, {
       ...(selection.providerId ? { providerId: selection.providerId } : {}),
       ...(selection.model ? { model: selection.model } : {}),
-      ...(goal.trim() ? { goal: goal.trim() } : {}),
-      ...(audience.trim() ? { audience: audience.trim() } : {}),
-      days,
+      ...planInput,
     })
       .then((res) => { if (res?.created) setSteps(res.created); })
       .catch(() => {})
@@ -65,6 +70,8 @@ function PromotionPlanBody({ project }) {
             placeholder="People into AI consciousness" className={inputCls} />
         </label>
       </div>
+      <PromptPreview summary="What Plan promotion will send" inputKey={JSON.stringify(planInput)} disabled={!projectId}
+        load={(options) => previewMusicVideoPromotionPlan(projectId, planInput, options)} />
       <div className="flex flex-wrap items-end gap-2">
         <label htmlFor={idFor('days')} className="space-y-1">
           <span className="block text-port-text-muted">Over</span>

@@ -5,7 +5,9 @@
  * Pure: project in, text out, so the kit build and the copy draft share one tested shape.
  */
 import { extractJson } from '../../lib/jsonExtract.js';
-import { fenceBlock } from '../../lib/promptFencing.js';
+import { fenceBlock, fenceBlockReport } from '../../lib/promptFencing.js';
+import { promptAddition, shortenedAddition } from '../../lib/modelInput.js';
+import { PUBLISH_COPY_CHAPTERS_MAX, PUBLISH_COPY_LESSONS_MAX, PUBLISH_COPY_LYRICS_MAX, PUBLISH_COPY_NOTES_MAX } from '../../lib/musicVideo/publishCopyLimits.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 
@@ -200,43 +202,61 @@ function stripHashtags(text) {
 }
 
 /**
- * The copy prompt. `notes` is the director's own making-of story; the song
- * title, lyrics, chapters and `spentUsd` (generation spend) reach the writer
- * only when `include` ticks them, and hashtags/tags only when it ticks
- * `hashtags`. Those are the only facts the copy may claim. `platforms` limits the
- * draft to where the director posts (#9287); `lessons` are their own ratings
- * of earlier posts (`{ platform, reception, notes }`), so the copy leans
- * toward what landed and away from what didn't.
+ * The copy prompt and the labeled blocks PortOS adds around the artist's notes:
+ * `{ prompt, promptAdditions }`, one builder for the draft and its preview.
+ * `notes` is the director's own making-of story and reaches the writer whole
+ * (the request schema caps it at PUBLISH_COPY_NOTES_MAX); the song title,
+ * lyrics, chapters and `spentUsd` (generation spend) reach the writer only
+ * when `include` ticks them, and hashtags/tags only when it ticks `hashtags`.
+ * Those are the only facts the copy may claim. Derived blocks the director
+ * cannot edit here (lyrics, chapters, ratings) are cut at their caps with a
+ * "shortened" addition naming the cut. `platforms` limits the draft to where
+ * the director posts (#9287); `lessons` are their own ratings of earlier
+ * posts (`{ platform, reception, notes }`).
  */
 export function buildPublishCopyPrompt(project, { notes = '', spentUsd = null, links = {}, platforms = PUBLISH_PLATFORMS, lessons = [], include, length, leadSec = 0 } = {}) {
   const options = normalizeCopyOptions({ include, length });
   const { include: inc } = options;
   const lyrics = inc.lyrics ? timedLines(project).map((l) => l.text).join('\n') : '';
   const chapters = inc.chapters ? chaptersText(buildChapters(project, { leadSec })) : '';
-  const facts = [
-    inc.title && project?.name ? `Song title: ${project.name}` : null,
-    inc.spend && spentUsd != null ? `Video generation spend: $${Number(spentUsd).toFixed(2)}` : null,
+  const spend = inc.spend && spentUsd != null ? `Video generation spend: $${Number(spentUsd).toFixed(2)}` : '';
+  const linkLines = [
     links.youtube ? `Full video URL: ${links.youtube}` : null,
     links.song ? `Song URL: ${links.song}` : null,
   ].filter(Boolean).join('\n');
+  const facts = [inc.title && project?.name ? `Song title: ${project.name}` : null, spend || null, linkLines || null].filter(Boolean).join('\n');
   const wanted = PUBLISH_PLATFORMS.filter((p) => platforms.includes(p));
   const lessonText = lessons
     .filter((l) => wanted.includes(l.platform) && (l.reception || l.notes))
     .map((l) => `- ${l.platform}${l.reception ? ` (${l.reception})` : ''}: ${l.notes || 'no notes'}`)
     .join('\n');
   const specs = copySpecs(options);
-  return [
+  const lyricsBlock = fenceBlockReport('Lyrics', lyrics, PUBLISH_COPY_LYRICS_MAX);
+  const chaptersBlock = fenceBlockReport('Chapters', chapters, PUBLISH_COPY_CHAPTERS_MAX);
+  const lessonsBlock = fenceBlockReport('How the artist rated earlier posts (lean toward what landed, avoid what did not)', lessonText, PUBLISH_COPY_LESSONS_MAX);
+  const prompt = [
     `You write release copy for a music video the user made. Write in the first person as the artist: plain, specific, no hype words, no emoji, ${inc.hashtags ? 'no hashtags except where a field asks for them' : 'no hashtags anywhere'}.`,
     options.length === 'short' ? 'Keep every post to a sentence or two. Leave out anything not needed.' : '',
     'Use ONLY facts given below. Never invent costs, tools, durations, lyrics, song titles or events, and do not mention anything the artist did not give you.',
     facts,
-    fenceBlock('Making-of notes from the artist', notes || '(none)', 6000),
-    lyrics ? fenceBlock('Lyrics', lyrics, 4000) : '',
-    chapters ? fenceBlock('Chapters', chapters, 1200) : '',
-    lessonText ? fenceBlock('How the artist rated earlier posts (lean toward what landed, avoid what did not)', lessonText, 3000) : '',
+    fenceBlock('Making-of notes from the artist', notes || '(none)', PUBLISH_COPY_NOTES_MAX),
+    lyricsBlock.block,
+    chaptersBlock.block,
+    lessonsBlock.block,
     'Return ONLY a JSON object with exactly these keys:',
     `{${wanted.map((p) => specs[p]).join(',\n ')}}`,
   ].filter(Boolean).join('\n\n');
+  const promptAdditions = [
+    promptAddition('publish-lyrics', 'Lyrics', lyricsBlock.block),
+    lyricsBlock.shortened ? shortenedAddition('publish-lyrics', 'Lyrics', PUBLISH_COPY_LYRICS_MAX) : null,
+    promptAddition('publish-chapters', 'Chapters', chaptersBlock.block),
+    chaptersBlock.shortened ? shortenedAddition('publish-chapters', 'Chapters', PUBLISH_COPY_CHAPTERS_MAX) : null,
+    promptAddition('publish-spend', 'Spend', spend),
+    promptAddition('publish-links', 'Links', linkLines),
+    promptAddition('publish-ratings', 'Earlier post ratings', lessonsBlock.block),
+    lessonsBlock.shortened ? shortenedAddition('publish-ratings', 'Earlier post ratings', PUBLISH_COPY_LESSONS_MAX) : null,
+  ].filter(Boolean);
+  return { prompt, promptAdditions };
 }
 
 /**

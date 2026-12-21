@@ -21,6 +21,13 @@ export const cancelMusicVideoPublishKit = (jobId, options = {}) =>
   request(`/music-video/publish-kit/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', ...options });
 export const draftMusicVideoPublishCopy = (id, body, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/publish-kit/copy`, { method: 'POST', body: JSON.stringify(body || {}), ...options });
+// What each model call would send (read-only, same builder as the run route): { prompt, promptAdditions }.
+export const previewMusicVideoPublishCopy = (id, body, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/publish-kit/copy/preview`, { method: 'POST', body: JSON.stringify(body || {}), ...options });
+export const previewMusicVideoPromotionPlan = (id, body, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/publish/promotion-plan/preview`, { method: 'POST', body: JSON.stringify(body || {}), ...options });
+export const previewMusicVideoCoverDesign = (id, body, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/publish-kit/cover-art/design/preview`, { method: 'POST', body: JSON.stringify(body || {}), ...options });
 export const getMusicVideoPromotionPlan = (id, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/publish/promotion-plan`, options);
 export const planMusicVideoPromotion = (id, body, options = {}) =>

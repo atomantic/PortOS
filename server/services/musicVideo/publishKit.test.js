@@ -857,6 +857,25 @@ describe('publishing kit copy (#9281)', () => {
     expect(deps.runner.runPromptThroughProvider.mock.calls[0][0].prompt).toContain('0:00 Cold open\n0:12 first verse line\n0:24 the chorus line\n0:36 last words');
   });
 
+  it('previews exactly the prompt the draft sends, with labeled additions, and sends 8000 characters of notes whole', async () => {
+    const { id } = await projects.createProject({ name: 'Example Song' });
+    await saveHistory([{ id: 'render-lead', filename: 'lead.mp4', songStartSec: 12 }]);
+    await projects.mutateProjectRecord(id, (current) => ({ project: {
+      ...current, renderHistoryId: 'render-lead',
+      scenes: [scene(0, 12, 'Verse 1'), scene(12, 24, 'Chorus 1'), scene(24, 36, 'Outro')],
+      lyricCues: Array.from({ length: 400 }, (_, i) => cue(`example sung line number ${i}`, 1 + (i % 10), 2 + (i % 10))),
+    } }));
+    const deps = { platforms: ALL_ON, history: {}, runner: runner(JSON.stringify({ youtube: { title: 'T' } })) };
+    const input = { notes: 'n'.repeat(8000), links: { youtube: 'https://example.com/v' }, include: { lyrics: true, chapters: true } };
+    const preview = await kit.previewPublishKitCopy(id, input, deps);
+    expect(deps.runner.runPromptThroughProvider).not.toHaveBeenCalled();
+    expect(preview.prompt).toContain('n'.repeat(8000));
+    expect(preview.promptAdditions.map((a) => a.label)).toEqual(expect.arrayContaining(['Lyrics', 'Lyrics shortened to 4000 characters', 'Chapters', 'Links']));
+    await kit.draftPublishKitCopy(id, input, deps);
+    expect(deps.runner.runPromptThroughProvider.mock.calls[0][0].prompt).toBe(preview.prompt);
+    await expect(kit.previewPublishKitCopy(id, { notes: 'n'.repeat(8001) }, deps)).rejects.toMatchObject({ status: 422 });
+  });
+
   it('keeps notes and a cleared link saved during drafting and applies the unchanged link and posts', async () => {
     const { id } = await projects.createProject({ name: 'Example Song' });
     await kit.updatePublishKitCopy(id, { links: { youtube: 'https://example.com/old' } });

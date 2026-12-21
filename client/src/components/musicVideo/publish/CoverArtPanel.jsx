@@ -9,7 +9,8 @@ import PublishCard from './PublishCard.jsx';
 import { groupSources } from './sourceGroups.js';
 import MediaImage from '../../MediaImage';
 import SentPromptPanel from '../../media/SentPromptPanel';
-import { previewMusicVideoCoverArt } from '../../../services/apiMusicVideo.js';
+import PromptPreview from './PromptPreview.jsx';
+import { previewMusicVideoCoverArt, previewMusicVideoCoverDesign } from '../../../services/apiMusicVideo.js';
 
 const DIRECTION_LIMIT = 1500;
 
@@ -90,7 +91,8 @@ export default function CoverArtPanel({ project, publishKit }) {
       .catch(() => { if (active) setPreview(null); });
     return () => { active = false; };
   }, [previewOpen, project?.id, sentNotes, referenceFilename, designKey, art.imagePrompt]);
-  const restyle = () => publishKit.designCover(notes.trim() ? { direction: notes.trim() } : {});
+  const designInput = notes.trim() ? { direction: notes.trim() } : {};
+  const restyle = () => publishKit.designCover(designInput);
 
   return (
     <PublishCard projectId={project?.id} cardId="cover" label="Cover art" icon={ImageIcon}
@@ -207,6 +209,9 @@ export default function CoverArtPanel({ project, publishKit }) {
             </div>
           )}
         </details>
+        <PromptPreview summary={`What "${art.design ? 'Restyle the lettering' : 'Design the cover'}" will send`} inputKey={JSON.stringify([designInput, art.design ?? null, art.imagePrompt ?? null])}
+          disabled={!project?.id || isTextOverLimit(notes, DIRECTION_LIMIT)}
+          load={(options) => previewMusicVideoCoverDesign(project.id, designInput, options)} />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={restyle} disabled={busy || isTextOverLimit(notes, DIRECTION_LIMIT)}
             className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
