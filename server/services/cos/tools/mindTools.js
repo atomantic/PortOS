@@ -1,6 +1,9 @@
 /** Defines and runs Persistent Mind tools for tasks, issues, memory, maintenance, and thinking. */
 
 import { processAuditNextSchema, processAuditReadSchema, processAuditOutcomeSchema, processAuditFixSchema } from '../../../lib/persistent/persistentMindProcessAudit.js';
+import { validateRequest } from '../../../lib/validateRequest.js';
+import { normalizePersistentMindCapabilities } from '../../../lib/persistent/persistentMindCapabilities.js';
+import { normalizePersistentMindMaintainer } from '../../../lib/persistent/persistentMindMaintainer.js';
 import { z } from '../../../lib/schema/index.js';
 import { zodToOpenApiSchema } from '../../../lib/apiContractSchemas.js';
 import {
@@ -200,7 +203,19 @@ const localContextTools = (() => {
   ];
 })();
 
+const taskStatusInput = z.object({ taskId: z.string().trim().min(1).max(150) }).strict();
+const maintenanceEvidenceTools = [
+  ['maintenance.updates', z.object({}).strict(), 'Read cached local software update evidence, including pending restarts and inspection links. Does not refresh, install, restart or dismiss anything. An incomplete check is not an empty check.'],
+  ['maintenance.task-status', taskStatusInput, 'Check an exact internal task id for an authorized maintainer app. Returns status and blocker classification, never prompt or log text. Missing can mean out of scope. Does not retry or modify the task.'],
+].map(([name, schema, description]) => ({
+  type: 'portos_tool', name, version: COS_TOOL_SCHEMA_VERSION, providerName: providerToolName(name), aliases: [],
+  description, input_schema: zodToOpenApiSchema(schema), output_schema: objectOutputSchema,
+  policy: { scopes: ['mind'], requiredCapabilities: ['readPortos'], sideEffect: 'read', idempotent: true, async: false, confirmation: 'none' },
+  adapter: { kind: name },
+}));
+
 export const mindTools = [
+  ...maintenanceEvidenceTools,
   managedMkserveRepairTool,
   ...thinkingTools,
   ...localContextTools,
@@ -298,6 +313,31 @@ export const mindAdapterHandlers = {
   'persistent-mind-memory-protection': protectMindMemory,
   'persistent-mind-maintenance': runMindMaintenance,
   'development-maintenance': readDevelopmentMaintenance,
+  'maintenance.updates': async () => {
+    const { getRuntimeUpdateReviewSnapshot } = await import('../../runtimeUpdateReview.js');
+    const { items, incomplete } = getRuntimeUpdateReviewSnapshot();
+    const shown = items.slice(0, 5).map(row => ({
+      id: row.id, title: row.title, summary: String(row.summary || '').slice(0, 350),
+      nextAction: row.nextAction || null, unverified: row.unverified === true, link: row.drillTo || null,
+    }));
+    return { incomplete, knownCount: items.length, shownCount: shown.length, items: shown };
+  },
+  'maintenance.task-status': async (_tool, args) => {
+    const { taskId } = validateRequest(taskStatusInput, args);
+    const [{ findTaskWithSource }, { loadState }] = await Promise.all([
+      import('../cosTaskViews.js'), import('../cosState.js'),
+    ]);
+    const [found, root] = await Promise.all([findTaskWithSource(taskId), loadState()]);
+    const role = normalizePersistentMindMaintainer(root.config?.persistentMindMaintainer);
+    const capabilities = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
+    const task = found?.task;
+    if (!role.enabled || !capabilities.readPortos || found?.source !== 'internal'
+      || !role.appIds.includes(task?.appId) || (capabilities.allowedAppIds && !capabilities.allowedAppIds.includes(task?.appId))) {
+      return { state: 'not-found-or-out-of-scope' };
+    }
+    return { taskId, state: task.status, blockedCategory: task.metadata?.blockedCategory || null,
+      link: `/cos/tasks?taskId=${encodeURIComponent(taskId)}` };
+  },
   'managed-mkserve-repair': async (_tool, _args, context) => {
     const { executeMindManagedMkserveRepair } = await import('../../persistent/persistentMindManagedRepair.js');
     return executeMindManagedMkserveRepair(context);

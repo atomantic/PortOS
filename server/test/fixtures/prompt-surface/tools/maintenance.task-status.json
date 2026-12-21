@@ -1,0 +1,19 @@
+{
+  "name": "maintenance.task-status",
+  "description": "Check an exact internal task id for an authorized maintainer app. Returns status and blocker classification, never prompt or log text. Missing can mean out of scope. Does not retry or modify the task.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "taskId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 150
+      }
+    },
+    "required": [
+      "taskId"
+    ],
+    "additionalProperties": false
+  },
+  "sideEffect": "read"
+}

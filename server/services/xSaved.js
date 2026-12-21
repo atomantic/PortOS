@@ -24,7 +24,7 @@ export {
   addSavedPost, checkDueSavedWatches, checkSavedPosts, refreshSavedPost,
 } from './xSaved/polling.js';
 export {
-  listMindSavedPosts, listSavedPosts, listSavedPostPage, requireScreenedSavedPost,
+  listMindSavedPosts, readMindSavedPost, listSavedPosts, listSavedPostPage, requireScreenedSavedPost,
 } from './xSaved/triage.js';
 export {
   queueSavedPostRender, reportStyleStudyResult, runSavedPostAction, settleXSavedTaskChange, updateSavedPost,
