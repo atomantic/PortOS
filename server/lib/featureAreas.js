@@ -352,6 +352,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/filmBundle*',
       'server/lib/film/**',
       'server/services/writersRoom/film*',
+      'server/services/writersRoom/filmBundle/**',
       'client/src/pages/Film*',
       'client/src/components/film/**',
       'client/src/lib/filmScript*',
