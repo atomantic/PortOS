@@ -45,13 +45,16 @@ describe.skipIf(!chrome)('Music Video layout', () => {
               const h = React.createElement;
               function Editor() {
                 const project = { id: 'p', trackId: 't', name: 'Example film', audioAnalysis: { durationSec: 10 },
+                  audioLayers: Array.from({ length: 32 }, (_, i) => ({
+                    id: 'line-' + i, label: 'Line ' + (i + 1), startSec: 1, durationSec: 2, volume: 1,
+                  })),
                   scenes: [{ sceneId: 's', startSec: 0, endSec: 10, order: 0, prompt: 'Opening' }] };
                 const previewDock = h(PreviewDock, {
                   project, compact: true, controlsBeside: true, onEditShot() {},
                   sources: [{ id: 'animatic', kind: 'animatic', label: 'Storyboard animatic' }, { id: 'other', kind: 'composite', label: 'Composite' }],
                 });
                 const [editorMenuEl, editorMenuRef] = useState(null);
-                const board = { project, previewDock, editorMenuEl, songClock: () => null, seekInSong() {}, replaceProject() {} };
+                const board = { project, previewDock, editorMenuEl, songClock: () => null, seekInSong() {}, replaceProject() {}, setEditorRange() {} };
                 return h(MemoryRouter, null,
                   h('main', { className: 'h-dvh overflow-auto p-6' },
                     h(MusicVideoLayout, {
@@ -91,6 +94,40 @@ describe.skipIf(!chrome)('Music Video layout', () => {
     });
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
+
+  it('scrolls track names and clips together below the transport and range controls', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1200, height: 760 } });
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: [] }));
+      await page.goto(new URL(route + '?editor', fixture.origin).href);
+      const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
+      const last = timeline.getByRole('group', { name: 'Audio layer: Line 32' });
+      await last.waitFor();
+      const controls = ['Play', 'Record', 'Set In', 'Set Out'].map(name => timeline.getByRole('button', { name, exact: true }));
+      const positions = () => Promise.all(controls.map(async button => (await button.boundingBox()).y));
+      const before = await positions();
+      await last.scrollIntoViewIfNeeded();
+      expect(await positions()).toEqual(before);
+      const tracks = timeline.getByRole('group', { name: 'Timeline tracks' });
+      expect(await tracks.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      const viewport = await tracks.boundingBox();
+      const range = await timeline.getByRole('group', { name: 'In/out range' }).boundingBox();
+      expect(viewport.y).toBeGreaterThanOrEqual(range.y + range.height);
+      const label = timeline.getByRole('button', { name: 'Solo Line 32' });
+      const row = await last.boundingBox();
+      const button = await label.boundingBox();
+      expect(row.y).toBeGreaterThanOrEqual(viewport.y);
+      expect(row.y + row.height).toBeLessThanOrEqual(viewport.y + viewport.height + 1);
+      expect(button.y).toBeGreaterThanOrEqual(row.y);
+      expect(button.y + button.height).toBeLessThanOrEqual(row.y + row.height);
+      await timeline.getByRole('button', { name: 'Zoom in' }).click();
+      const scroller = timeline.getByTestId('shot-timeline-scroller');
+      expect(await scroller.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+      expect(await tracks.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    } finally {
+      await page.close();
+    }
+  });
 
   it('keeps the preview and play bar stable when Audio editing or a drag shortens the pane', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1300, height: 750 } });
@@ -135,6 +172,9 @@ describe.skipIf(!chrome)('Music Video layout', () => {
       // Film Look belongs to both layouts. Wait for the wide-only tab to leave on reflow.
       await page.getByRole('tab', { name: 'Effects' }).waitFor({ state: 'detached' });
       await page.getByRole('tab', { name: 'Film Look' }).waitFor();
+      const tracks = page.getByRole('group', { name: 'Timeline tracks' });
+      expect(await tracks.evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(44);
+      expect(await tracks.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       expect(await picture.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
       expect(await header.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     } finally {

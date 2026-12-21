@@ -589,7 +589,8 @@ describe('Film', () => {
   });
 
   it('renames and removes chapter markers, including an empty chapter, without touching shots', async () => {
-    open('/film/example/script');
+    // The chapter summary mounts before the draft's other resources resolve.
+    await act(async () => { open('/film/example/script'); });
     fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
     for (const [name, position] of [['Inside', '2'], ['Placeholder', '']]) {
       fireEvent.change(screen.getByLabelText('Chapter title'), { target: { value: name } });
