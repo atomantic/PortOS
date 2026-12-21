@@ -4,7 +4,10 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 
 | Modules | Scope |
 | --- | --- |
-| `FilmLibrary.jsx`, `FilmWorkspace.jsx`, `filmDockLayout.js` | Work library and editor workspace. |
+| `FilmLibrary.jsx`, `FilmWorkspace.jsx`, `filmDockLayout.js` | The film list and the editor workspace. |
+| `shell/FilmLibraryPage.jsx`, `shell/FilmImportNotices.jsx` | New-screenplay and import shell; import notices. |
+| `shell/FilmDraftActions.jsx`, `shell/FilmProjectMenu.jsx`, `shell/FilmBundleMenu.jsx` | Header actions and layout menu; the Project popover (rename, status, versions, delete once archived); bundle export. |
+| `shell/useFilmWorkSettings.js`, `undo/useFilmBodyEdits.js` | Poster and picture-style saves; labelled script edits with undo. |
 | `FilmScriptEditor.jsx`, `FilmChapters.jsx` | Screenplay and chapter editing and cut export. |
 | `FilmShotsPanel.jsx`, `FilmShotEditor.jsx`, `FilmShotPrompt.jsx`, `FilmStagePanel.jsx` | Shot list, takes, prompts and stage preview. |
 | `FilmStillsBatch.jsx`, `FilmClipsBatch.jsx`, `FilmBatchQueue.jsx`, `FilmStoryboardPicks.jsx` | Batch shot generation and storyboard take selection. |

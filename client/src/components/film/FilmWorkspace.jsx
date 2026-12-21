@@ -15,6 +15,7 @@ import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
 import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
+import { createFilmHandoffFrame } from '../../services/apiFilm.js';
 import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet, splitFilmPrevizShot } from '../../../../server/lib/film/filmPreviz.js';
@@ -34,7 +35,7 @@ import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { chooseFilmTake, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
+import { chooseFilmTake, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
@@ -89,7 +90,7 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 // onReplaceBody is for a rewrite it cannot follow and remounts the editor.
 // Both take the edit's undo label as a second argument; the script editor's typing passes none and is not undoable here.
 export default function FilmWorkspace({
-  workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '',
+  workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
@@ -98,6 +99,7 @@ export default function FilmWorkspace({
   useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
   const [reviewing, setReviewing] = useState(false);
   const [keeping, setKeeping] = useState(false);
+  const [handingOff, setHandingOff] = useState(false);
   const mounted = useMounted();
   const bodyRef = useRef(body);
   bodyRef.current = body;
@@ -265,6 +267,27 @@ export default function FilmWorkspace({
     onChange(next, 'Add storyboard take');
     toast.success('Take added to the script. Save script to keep it.');
   };
+  // The previous shot's last frame, extracted by the server from its saved clip, becomes a still take of the open shot (an unsaved script edit).
+  const startFromPrevious = async () => {
+    if (!shot || handingOff || disabled) return;
+    const { sceneId } = shot;
+    setHandingOff(true);
+    const frame = await createFilmHandoffFrame(workId, sceneId, { silent: true })
+      .catch((err) => { if (mounted.current) toast.error(`Could not start ${sceneId} from the previous shot: ${err.message}`); return null; });
+    if (!mounted.current) return;
+    setHandingOff(false);
+    if (!frame) return;
+    const added = insertFilmTake(bodyRef.current, sceneId, frame.filename, 'From previous shot');
+    const current = filmScript(added).scenes.find((scene) => scene.sceneId === sceneId);
+    if (!current?.takes.some((t) => t.filename === frame.filename)) {
+      toast.error(`The frame is in the gallery, but shot ${sceneId} changed. Add a TAKE note for ${frame.filename} in Script.`);
+      return;
+    }
+    // A shot with no clip yet shows this still, so make it the one its clip starts from; a shot with a clip keeps showing that clip.
+    const next = hasUsableFilmClip(current) ? added : moveFilmTakeFirst(added, sceneId, frame.filename);
+    if (next !== bodyRef.current) onChange(next);
+    toast.success('Frame added to the script. Save script to keep it.');
+  };
   const reviewTake = (saved, review) => {
     const next = setFilmTakeReview(body, saved, review);
     if (next !== null && next !== body) onChange(next, { approved: 'Approve take', rejected: 'Reject take' }[review] ?? 'Clear take review');
@@ -403,6 +426,13 @@ export default function FilmWorkspace({
   const previzModel = useMemo(() => filmPrevizProject(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
   const previzProblems = useMemo(() => filmPrevizProblems(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
   const stableIds = useMemo(() => stableFilmShotIds(previzScenes), [previzScenes]);
+  const startFromPreviousBlock = useMemo(() => {
+    const at = filmProject.scenes.findIndex((scene) => scene.sceneId === shot?.sceneId);
+    if (at < 1) return 'This is the first shot: there is no previous clip to start from.';
+    const previous = filmProject.scenes[at - 1];
+    if (!hasUsableFilmClip(previous)) return `Shot ${previous.sceneId} has no clip yet. Render or keep its clip first.`;
+    return dirty ? 'Save the script first: the frame comes from the saved previous clip.' : null;
+  }, [filmProject.scenes, shot?.sceneId, dirty]);
   const blockedShots = useMemo(() => new Set([...stableIds].filter((id) => Object.hasOwn(previz.previz.shots, id))), [previz.previz, stableIds]);
   const setNotes = useMemo(() => Object.fromEntries([...blockedShots].map((id) => [id, filmPrevizSet(previz.previz.shots[id], catalog)])), [previz.previz, blockedShots, catalog]);
   const shotFraction = shot ? Math.min(1, Math.max(0, (playback.position.t - shot.startSec) / (shot.endSec - shot.startSec))) : 0;
@@ -615,6 +645,7 @@ export default function FilmWorkspace({
           onKeep={disabled || keeping ? null : keepTake}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
           moodBoardId={moodBoardId}
+          startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
           onGenerate={onGenerate}
           generateBlocked={generateBlocked}
           onAddNote={disabled ? null : addNote}
@@ -668,6 +699,8 @@ export default function FilmWorkspace({
           posters={posters}
           playheadFrameSrc={playheadFrameSrc}
           finishing={finishing}
+          imageStyle={imageStyle}
+          onStyleChange={onStyleChange}
         />
       ) : null,
     },

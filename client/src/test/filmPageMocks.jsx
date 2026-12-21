@@ -25,14 +25,14 @@ export const pushWorkChanged = (payload) => act(() => { (socketListeners.get('wr
 
 vi.mock('../services/apiWritersRoom.js', () => ({
   getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), importFilmBundle: vi.fn(),
-  saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
+  saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(), deleteWritersRoomWork: vi.fn(),
   getWorkCast: vi.fn(async () => ({
     characters: [{ id: 'c-1', type: 'character', name: 'Captain', physicalDescription: 'A long white beard.' }], places: [],
   })),
   listWritersRoomAnalyses: vi.fn(), getWritersRoomAnalysis: vi.fn(),
 }));
 vi.mock('../services/apiFilm.js', () => ({
-  createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), listFilmCuts: vi.fn(async () => []),
+  createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), listFilmCuts: vi.fn(async () => []), updateFilmCut: vi.fn(),
   saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
   saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(),
   listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
@@ -68,6 +68,8 @@ vi.mock('../services/apiImageVideo.js', async importOriginal => ({
   uploadGalleryVideo: vi.fn(), uploadGalleryImage: vi.fn(),
   // Saved takes look up their delivery shortfall (#24706); none of these fixtures was delivered short.
   getGalleryImages: vi.fn(async () => []), getVideoHistoryByIds: vi.fn(async () => []),
+  // The picture-style editor lists the curated presets; none is needed for these fixtures.
+  listImageStylePresets: vi.fn(async () => []),
 }));
 
 vi.mock('../services/apiSystem.js', () => ({
