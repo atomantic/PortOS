@@ -27,6 +27,7 @@ function ClipRow({ shot, onOpenShot }) {
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <strong className="font-semibold">{shot.shotId}</strong>
         <span className="min-w-0 flex-1 truncate text-port-text-muted" title={shot.heading}>{shot.direction || shot.heading}</span>
+        {shot.motion && <span className="rounded bg-port-accent/15 px-1 text-[10px] text-port-accent">Motion from still</span>}
         <span className="shrink-0 text-[10px] text-port-text-muted">
           {shot.clipSec} s clip · {shot.costUsd === null ? 'price unknown' : formatUsd(shot.costUsd)}
         </span>
