@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildFilmPreviz, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, keyFilmBlocking, keyFilmCamera, removeFilmBlockingKey, removeFilmCameraKey,
-  pruneFilmPrevizShots, relinkFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera,
+  pruneFilmPrevizShots, relinkFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera, splitFilmPrevizShot,
 } from './filmPreviz.js';
 import { filmScript } from './filmScript.js';
 import { filmPrevizStoredSchema, writersRoomPrevizSchema } from './filmPrevizValidation.js';
@@ -284,5 +284,30 @@ describe('removing single keyframes (#24900)', () => {
     expect(shot.camera.map((key) => key.at)).toEqual([0]);
     expect(removeFilmCameraKey(shot, 0).camera).toEqual([]);
     expect(removeFilmCameraKey(shot, 0.7)).toBe(shot);
+  });
+});
+
+describe('splitFilmPrevizShot (#24977)', () => {
+  const key = (at, x) => ({ at, position: [x, 0, 0], facingDegrees: 0, pose: 'stand' });
+  const previz = { cast: [], shots: { a: {
+    set: { kind: 'builtin', id: 'floor' }, viewShotId: null, holderId: null, visibleIds: null, aimId: null,
+    blocking: [{ instanceId: 'i-ana', keys: [key(0, 0), key(0.25, 2), key(1, 10)] }],
+    camera: [{ at: 0, position: [0, 1, 5], target: [0, 1, 0], focalLengthMm: 30 }, { at: 1, position: [0, 1, 9], target: [0, 1, 0], focalLengthMm: 50 }],
+  } } };
+  it('keeps every key at its film time across the two halves', () => {
+    const next = splitFilmPrevizShot(previz, 'a', 'a-2', 0.5);
+    const xAt = (id, film) => sampleFilmBlocking(next.shots[id].blocking[0], film)?.position[0];
+    // The shot runs 8 s from 0: the first half is 0..4 s, the second 4..8 s.
+    expect(xAt('a', 0.25 / 0.5)).toBeCloseTo(2, 2);
+    expect(xAt('a', 1)).toBeCloseTo(sampleFilmBlocking(previz.shots.a.blocking[0], 0.5).position[0], 2);
+    expect(xAt('a-2', 0)).toBeCloseTo(xAt('a', 1), 2);
+    expect(xAt('a-2', 1)).toBeCloseTo(10, 2);
+    expect(next.shots['a-2'].camera[0].focalLengthMm).toBeCloseTo(40, 2);
+    expect(next.shots['a-2'].set).toEqual(previz.shots.a.set);
+  });
+  it('leaves previz alone for an unblocked shot, a used id or a bad fraction', () => {
+    expect(splitFilmPrevizShot(previz, 'zz', 'zz-2', 0.5)).toBe(previz);
+    expect(splitFilmPrevizShot(previz, 'a', 'a', 0.5)).toBe(previz);
+    expect(splitFilmPrevizShot(previz, 'a', 'a-2', 1)).toBe(previz);
   });
 });

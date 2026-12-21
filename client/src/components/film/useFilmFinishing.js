@@ -62,6 +62,23 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     commit((state) => ({ ...state, shots: applyShotPatch(state.shots, sceneId, patch) }));
   }, [commit]);
 
+  // Splitting a shot at `firstSec` moves what belonged to its end onto `toId` and copies what belonged to the whole shot.
+  const splitShot = useCallback((fromId, toId, firstSec, { video = false } = {}) => {
+    commit((state) => {
+      const from = state.shots[fromId];
+      if (!from) return state;
+      const glitches = Array.isArray(from.glitches) ? from.glitches : [];
+      const later = glitches.filter((glitch) => glitch.atSec >= firstSec)
+        .map((glitch) => ({ ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 }));
+      const { filmLook, clipVolume, prompt, transitionOut, wipeOut, clipStartSec } = from;
+      const shots = applyShotPatch(state.shots, fromId, { transitionOut: undefined, wipeOut: undefined, glitches: glitches.filter((glitch) => glitch.atSec < firstSec) });
+      return { ...state, shots: applyShotPatch(shots, toId, {
+        filmLook, clipVolume, prompt, transitionOut, wipeOut, glitches: later,
+        ...(video ? { clipStartSec: Math.round(((clipStartSec ?? 0) + firstSec) * 1000) / 1000 } : {}),
+      }) };
+    });
+  }, [commit]);
+
   const activeLook = liveLook !== undefined ? liveLook : (pending ? pending.filmLook : serverLook);
   const shownShots = pending ? pending.shots : serverShots;
 
@@ -93,6 +110,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     saveFilmLook,
     saveFrame,
     patchShot,
+    splitShot,
     previewShot,
     settleShot,
   };

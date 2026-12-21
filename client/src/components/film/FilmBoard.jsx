@@ -15,7 +15,7 @@ import { trackAudioUrl } from '../../services/apiTracks.js';
 import { uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
 import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
-import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet } from '../../../../server/lib/film/filmPreviz.js';
+import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet, splitFilmPrevizShot } from '../../../../server/lib/film/filmPreviz.js';
 import ShotTimeline from '../musicVideo/shot/ShotTimeline';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
@@ -296,12 +296,19 @@ export default function FilmWorkspace({
     onReplaceBody(next);
   };
   const splitShot = (sceneId, atSec) => {
-    const next = splitFilmShot(bodyRef.current, sceneId, atSec);
-    if (next === null) {
+    const before = filmScript(bodyRef.current).scenes.find((item) => item.sceneId === sceneId);
+    const split = splitFilmShot(bodyRef.current, sceneId, atSec);
+    if (split === null) {
       toast.error(`Shot ${sceneId} needs an explicit [[SHOT]] note to split, and each half at least 0.1 seconds. Add one in Script.`);
       return;
     }
-    onReplaceBody(next);
+    onReplaceBody(split.body);
+    // The picture is carried by the script; what belonged to the whole shot or its end moves with the split.
+    if (finishing.available) finishing.splitShot(sceneId, split.newId, split.firstSec, { video: Boolean(split.take?.video) });
+    if (previz.available && Object.hasOwn(previz.previz.shots, sceneId)) {
+      const fraction = split.firstSec / (before.endSec - before.startSec);
+      previz.commit((current) => splitFilmPrevizShot(current, sceneId, split.newId, fraction));
+    }
   };
   // Reordering moves a whole explicit shot block inside one scene; the open shot keeps its ID, so it stays selected.
   const reorderShot = (fromIndex, toIndex) => {

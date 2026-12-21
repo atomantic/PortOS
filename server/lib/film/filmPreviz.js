@@ -323,3 +323,34 @@ export function removeFilmCameraKey(shot, at) {
   const kept = keys.filter((key) => key.at !== at);
   return kept.length === keys.length ? shot : { ...shot, camera: kept };
 }
+
+// One half of a keyed track cut at fraction `f`: the keys on that side rescaled onto 0..1, plus a key holding the value at the cut.
+function splitKeys(keys, f, sampleAt, side, limit) {
+  const held = { ...sampleAt(f), at: side === 'first' ? 1 : 0 };
+  const kept = keys.filter((key) => (side === 'first' ? key.at < f - KEY_EPSILON : key.at > f + KEY_EPSILON))
+    .map((key) => ({ ...key, at: round(side === 'first' ? key.at / f : (key.at - f) / (1 - f)) }));
+  // A half with no key of its own just holds the value at the cut.
+  if (side === 'first' && !kept.length) return [{ ...held, at: 0 }];
+  // Over the key limit the held key replaces the outermost key rather than growing the list.
+  return side === 'first' ? [...kept.slice(0, limit - 1), held] : [held, ...kept.slice(0, limit - 1)];
+}
+
+/**
+ * Split shot `fromId`'s blocking at shot fraction `fraction` into itself and `toId`, so every key keeps its film
+ * time: keys before the cut are rescaled onto the first half, keys after it onto the second, and each half
+ * gets a key holding the value at the cut. The new shot keeps the same set, view, holder and visibility.
+ * Returns `previz` unchanged when `fromId` has no blocking, `toId` already has some, or `fraction` is not inside 0..1.
+ */
+export function splitFilmPrevizShot(previz, fromId, toId, fraction) {
+  const shot = previz?.shots?.[fromId];
+  if (!shot || Object.hasOwn(previz.shots, toId) || !(fraction > 0 && fraction < 1)) return previz;
+  const cut = (side) => {
+    const half = { ...shot };
+    if (shot.blocking) {
+      half.blocking = shot.blocking.map((track) => ({ ...track, keys: splitKeys(track.keys, fraction, (f) => sampleFilmBlocking(track, f), side, FILM_PREVIZ_LIMITS.keys) }));
+    }
+    if (shot.camera?.length) half.camera = splitKeys(shot.camera, fraction, (f) => sampleFilmCamera(shot, f), side, FILM_PREVIZ_LIMITS.cameraKeys);
+    return half;
+  };
+  return { ...previz, shots: { ...previz.shots, [fromId]: cut('first'), [toId]: cut('second') } };
+}
