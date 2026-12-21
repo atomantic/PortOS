@@ -1,8 +1,9 @@
 // The queue strip both Film batches share (#24606, #24730): how many shots are rendering or failed, with
-// **Retry failed** and a confirmed **Cancel queued**. `noun` is `'still'` or `'clip'`; `done` names what a
-// retry skips ("a picture" for a still, "a clip" for a clip).
+// **Retry failed** and a confirmed **Cancel queued**, and the waiting shots with **Run next** (#25069).
+// `noun` is `'still'` or `'clip'`; `done` names what a retry skips ("a picture" for a still, "a clip" for a clip).
 
 import { useState } from 'react';
+import useRunMediaJobNext from '../../hooks/useRunMediaJobNext.js';
 import { formatCount, plural } from '../../lib/formatters.js';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import toast from '../ui/Toast';
@@ -57,5 +58,31 @@ export function BatchQueueStrip({ noun, rendering, failedCount, queue }) {
         <button type="button" className="port-studio-btn text-port-warning" disabled={busy !== null} onClick={() => setConfirmCancel(true)}>Cancel queued</button>
       )}
     </div>
+  );
+}
+
+/** `waiting` is the batch's queued jobs, front of the queue first. A running job is not listed: it cannot be moved. */
+export function BatchWaitingList({ noun, waiting, scenes }) {
+  const { movingNext, runNext } = useRunMediaJobNext();
+  if (waiting.length === 0) return null;
+  return (
+    <details className="mt-1 text-xs text-port-text-muted">
+      <summary className="cursor-pointer">{plural(waiting.length, noun)} waiting</summary>
+      <ol aria-label={`Waiting ${noun}s`} className="mt-1 max-h-40 divide-y divide-port-border/50 overflow-y-auto rounded border border-port-border/60">
+        {waiting.map(({ jobId, shotId }) => {
+          const shot = scenes.find((item) => item.sceneId === shotId);
+          return (
+            <li key={jobId} className="flex min-w-0 items-center gap-1.5 px-2 py-1">
+              <strong className="font-semibold text-port-text">{shotId}</strong>
+              <span className="min-w-0 flex-1 truncate" title={shot?.heading}>{shot?.direction || shot?.heading}</span>
+              <button type="button" className="port-studio-btn shrink-0" disabled={movingNext.has(jobId)} aria-label={`Run next: ${noun} for shot ${shotId}`}
+                title="Move to the front of its lane, behind whatever is running. Holds and quiet hours still apply." onClick={() => runNext(jobId)}>
+                {movingNext.has(jobId) ? 'Moving…' : 'Run next'}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </details>
   );
 }

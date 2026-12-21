@@ -1,7 +1,8 @@
 // The Film shots whose stills or clips are queued, rendering or failed (#24606, #24683, #24730). The list
-// is read once from the media queue by the work's `filmShot` tag (so a reload shows them again) and on
-// reconnect; a queue response adds jobs and the generation's terminal events settle them: completed and
-// canceled drop the spinner, failed keeps the shot in `failed` with its error. No timer.
+// is read from the media queue by the work's `filmShot` tag (so a reload shows them again), again whenever
+// the queue changes (a job started, went back to waiting or moved, #25069) and on reconnect. In between, a
+// queue response adds jobs and the generation's terminal events settle them: completed and canceled drop
+// the spinner, failed keeps the shot in `failed` with its error. No timer.
 // A job counts only for the version it was requested on or a version made from it (#24684): that is
 // where the server files the take, so a spinner elsewhere would never resolve into one.
 
@@ -10,7 +11,9 @@ import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { listFilmClips, listFilmStills } from '../../services/apiWritersRoom';
 
-const NO_EVENTS = [];
+const QUEUE_EVENTS = ['media-jobs:changed'];
+// A local update supersedes a read in flight, so the read runs again.
+const RECONCILE = { reconcilePending: true };
 const NO_JOBS = [];
 const NO_FAILED = [];
 
@@ -43,7 +46,7 @@ export default function useFilmShotJobs(workId, kind, drafts = NO_JOBS, activeDr
   const { list, event } = KINDS[kind];
   const { data, error, updateData } = useSocketResource(
     ({ signal }) => list(workId, { signal, silent: true }),
-    { events: NO_EVENTS, resourceKey: workId },
+    { events: QUEUE_EVENTS, resourceKey: workId },
   );
   const jobs = data?.jobs || NO_JOBS;
   const failedJobs = data?.failed || NO_FAILED;
@@ -51,13 +54,13 @@ export default function useFilmShotJobs(workId, kind, drafts = NO_JOBS, activeDr
     updateData((previous) => {
       const job = previous?.jobs?.find((item) => item.jobId === payload?.generationId);
       return job ? settleJob(previous, job.jobId) : previous;
-    });
+    }, RECONCILE);
   }, [updateData]);
   const onFailed = useCallback((payload) => {
-    updateData((previous) => settleJob(previous, payload?.generationId, { status: 'failed', error: payload?.error || payload?.message || null }));
+    updateData((previous) => settleJob(previous, payload?.generationId, { status: 'failed', error: payload?.error || payload?.message || null }), RECONCILE);
   }, [updateData]);
   const onCanceled = useCallback((payload) => {
-    updateData((previous) => settleJob(previous, payload?.generationId, { status: 'canceled', error: null }));
+    updateData((previous) => settleJob(previous, payload?.generationId, { status: 'canceled', error: null }), RECONCILE);
   }, [updateData]);
   useSocketEvent(`${event}:completed`, onCompleted);
   useSocketEvent(`${event}:failed`, onFailed);
@@ -72,13 +75,13 @@ export default function useFilmShotJobs(workId, kind, drafts = NO_JOBS, activeDr
         jobs: [...(previous?.jobs || []), ...added],
         failed: (previous?.failed || NO_FAILED).filter((item) => !requeued.has(item.shotId)),
       };
-    });
+    }, RECONCILE);
   }, [updateData, activeDraftId]);
   const lineage = useMemo(() => draftLineage(drafts, activeDraftId), [drafts, activeDraftId]);
-  const rendering = useMemo(
-    () => new Set(jobs.filter((job) => lineage.includes(job.draftId)).map((job) => job.shotId)),
-    [jobs, lineage],
-  );
+  const inFlight = useMemo(() => jobs.filter((job) => lineage.includes(job.draftId)), [jobs, lineage]);
+  const rendering = useMemo(() => new Set(inFlight.map((job) => job.shotId)), [inFlight]);
+  /** The jobs still waiting, front of the queue first. */
+  const waiting = useMemo(() => inFlight.filter((job) => job.status === 'queued'), [inFlight]);
   const failed = useMemo(
     () => new Map(failedJobs.filter((job) => lineage.includes(job.draftId)).map((job) => [job.shotId, job])),
     [failedJobs, lineage],
@@ -90,5 +93,5 @@ export default function useFilmShotJobs(workId, kind, drafts = NO_JOBS, activeDr
     const target = draftLineage(drafts, draftId);
     return jobs.filter((job) => !target.includes(job.draftId)).length;
   }, [jobs, drafts]);
-  return { rendering, failed, loadError, add, strandedBy };
+  return { rendering, waiting, failed, loadError, add, strandedBy };
 }
