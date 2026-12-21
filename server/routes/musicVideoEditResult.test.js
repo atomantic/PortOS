@@ -444,7 +444,8 @@ describe('board edit undo restores prior shots and keeps reload parity', () => {
     expect(takeCount(board, 'c')).toBe(takeCount(withTake, 'c'));
     expect(board.boardUndo).toBeUndefined();
   });
-  it('split shot A, a take lands on the new half, undo is refused naming that shot and keeps the entry', async () => {
+  it('split shot A, a take lands on the new half, undo is refused naming that shot and drops the entry so older steps stay reachable', async () => {
+    await request(app).delete(`${base()}/scenes/c`);
     const split = await request(app).post(`${base()}/scenes/a/split`).send({ atSec: 2.5 });
     const half = split.body.scenes[1].sceneId;
     await request(app).post(`${base()}/scenes/${half}/takes`).send({ kind: 'image', assetId: 'spare.png', source: 'imported' });
@@ -453,9 +454,13 @@ describe('board edit undo restores prior shots and keeps reload parity', () => {
     const refused = await request(app).post(`${base()}/scenes/undo`).send();
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe('BOARD_CHANGED_SINCE_EDIT');
-    expect(refused.body.error).toContain('Shot 2 has new work since this edit');
+    expect(refused.body.error).toContain('and was removed from Undo');
+    expect(refused.body.context.boardUndo).toEqual({ count: 1, label: 'delete shot' });
     const board = await read();
     expect(board.scenes.map((s) => s.sceneId)).toEqual(withHalf.scenes.map((s) => s.sceneId));
-    expect(board.boardUndo).toEqual({ count: 1, label: 'split shot' });
+    expect(board.boardUndo).toEqual({ count: 1, label: 'delete shot' });
+    const older = await request(app).post(`${base()}/scenes/undo`).send();
+    expect([older.status, older.body.error]).toEqual([200, undefined]);
+    expect((await read()).scenes.map((s) => s.sceneId)).toContain('c');
   });
 });

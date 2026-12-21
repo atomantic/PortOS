@@ -283,6 +283,18 @@ describe('MusicVideo editor page', () => {
       await waitFor(() => expect(within(screen.getByRole('region', { name: 'Timeline' })).queryByRole('button', { name: /^Undo/ })).toBeNull());
     });
 
+    // Uniquely catches the button staying stuck on a step the server dropped as refused.
+    it('moves the Undo button to the next step when the server drops a refused one', async () => {
+      listMusicVideoProjects.mockResolvedValue([{ ...withUndo, boardUndo: { count: 2, label: 'split audio layer' } }]);
+      undoMusicVideoBoardEdit.mockRejectedValue(Object.assign(new Error('The audio layers changed since this edit, so it was not undone and was removed from Undo.'), {
+        code: 'BOARD_CHANGED_SINCE_EDIT', context: { boardUndo: { count: 1, label: 'delete shot' } },
+      }));
+      renderAt('/music-video/mv-1/editor');
+      const timeline = await screen.findByRole('region', { name: 'Timeline' });
+      await act(async () => { fireEvent.click(within(timeline).getByRole('button', { name: 'Undo split audio layer' })); });
+      await waitFor(() => expect(within(screen.getByRole('region', { name: 'Timeline' })).getByRole('button', { name: 'Undo delete shot' })).toBeInTheDocument());
+    });
+
     it('binds Cmd/Ctrl+Z to Board Undo, leaving typing targets alone', async () => {
       listMusicVideoProjects.mockResolvedValue([withUndo]);
       undoMusicVideoBoardEdit.mockResolvedValue({ undone: 'split audio layer', edit: editResult(withUndo.scenes, [], { project: { boardUndo: UNDO } }) });

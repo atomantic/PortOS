@@ -180,6 +180,8 @@ export default function useProduceStageWiring({
         return true;
       })
       .catch((err) => {
+        // The refused step was dropped server-side; move the button to the next step (or hide it).
+        if (err?.code === 'BOARD_CHANGED_SINCE_EDIT') patchProject(selected.id, () => ({ boardUndo: err.context?.boardUndo ?? null }));
         toast.error(err?.message || 'Nothing to undo');
         return false;
       })

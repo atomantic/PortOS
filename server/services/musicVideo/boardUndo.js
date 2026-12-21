@@ -73,6 +73,9 @@ export function popBoardUndo(projectId) {
   return entry;
 }
 
+/** True when the entry changed only timeline audio layers (shots untouched), so it is independent of a storyboard the shots follow. */
+export const isLayerOnlyUndoEntry = (entry) => Boolean(entry?.afterScenes) && isDeepStrictEqual(entry.scenes, entry.afterScenes);
+
 /** Put a popped entry back on top (used when restoring fails so the snapshot is not lost). */
 export function restoreBoardUndoEntry(projectId, entry) {
   if (!projectId || !entry) return;
@@ -106,7 +109,7 @@ function undoScenes(currentScenes, entry) {
   const now = byShotId(currentScenes);
   currentScenes.forEach((scene, index) => {
     if (before.has(scene.sceneId) || !after.has(scene.sceneId) || isDeepStrictEqual(scene, after.get(scene.sceneId))) return;
-    throw new ServerError(`Shot ${index + 1} has new work since this edit, so it was not undone.`, { status: 409, code: 'BOARD_CHANGED_SINCE_EDIT' });
+    throw new ServerError(`Shot ${index + 1} has new work since this edit, so it was not undone and was removed from Undo.`, { status: 409, code: 'BOARD_CHANGED_SINCE_EDIT' });
   });
   const restored = [];
   for (const scene of entry.scenes) {
@@ -149,7 +152,7 @@ const editChanged = (entry, field, afterField) => !isDeepStrictEqual(entry[field
 // trim would be lost by the restore, so that refuses before anything is written.
 function undoAudioLayers(current, entry) {
   if (!isDeepStrictEqual(current.audioLayers ?? [], entry.afterAudioLayers ?? [])) {
-    throw new ServerError('The audio layers changed since this edit, so it was not undone.', { status: 409, code: 'BOARD_CHANGED_SINCE_EDIT' });
+    throw new ServerError('The audio layers changed since this edit, so it was not undone and was removed from Undo.', { status: 409, code: 'BOARD_CHANGED_SINCE_EDIT' });
   }
   return structuredClone(entry.audioLayers);
 }

@@ -211,6 +211,32 @@ describe.skipIf(!ffmpeg)('music-video audio layer edits', () => {
     expect(undo.status).toBe(409);
     expect(undo.body.code).toBe('BOARD_CHANGED_SINCE_EDIT');
     expect(await layersOf()).toHaveLength(2);
+    expect(undo.body.error).toContain('removed from Undo');
+    expect(undo.body.context.boardUndo).toBeNull();
+    expect((await request(app).post(`${base()}/scenes/undo`)).body.code).toBe('NOTHING_TO_UNDO');
+  });
+
+  it('a refused layer step is dropped so the step before it is reachable', async () => {
+    const layer = (await uploadLayer(wav(8))).body.layer;
+    await split(layer.id, 2);
+    await split(layer.id, 1);
+    const ids = (await layersOf()).map(({ id }) => id);
+    await request(app).patch(base()).send({ audioLayers: ids.map((id, i) => ({ id, volume: i ? 0.5 : 1 })) });
+    const refused = await request(app).post(`${base()}/scenes/undo`);
+    expect([refused.status, refused.body.code]).toEqual([409, 'BOARD_CHANGED_SINCE_EDIT']);
+    expect(refused.body.context.boardUndo).toMatchObject({ count: 1 });
+    // The dropped step is gone; the older step refuses on its own merits instead of being stuck behind it.
+    expect((await request(app).post(`${base()}/scenes/undo`)).body.code).toBe('BOARD_CHANGED_SINCE_EDIT');
+    expect((await request(app).post(`${base()}/scenes/undo`)).body.code).toBe('NOTHING_TO_UNDO');
+  });
+
+  it('records and undoes a layer split on a storyboard-following video', async () => {
+    const layer = (await uploadLayer(wav(6))).body.layer;
+    await projects.mutateProjectRecord(project.id, (current) => ({ project: { ...current, storyboardId: 'board-example', storyboardSync: true } }));
+    expect((await split(layer.id, 3)).status).toBe(200);
+    expect(await layersOf()).toHaveLength(2);
+    expect((await request(app).post(`${base()}/scenes/undo`)).status).toBe(200);
+    expect(await layersOf()).toHaveLength(1);
   });
 
   it('refuses the new routes without a session and runs them with one', async () => {
