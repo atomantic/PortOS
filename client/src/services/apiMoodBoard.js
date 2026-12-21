@@ -221,3 +221,7 @@ export const pinImportedMedia = (boardId, { kind, data }, options) => addMoodBoa
   prompt: data.prompt || null,
   caption: data.prompt?.slice(0, 2000) || null,
 }, options);
+
+// `{ films, musicVideos, storyboards, codeAnimations }`, each `[{ id, name }]`: what links this board (#25023).
+export const getMoodBoardUsages = (id, options) =>
+  request(`/mood-boards/${encodeURIComponent(id)}/usages`, options);

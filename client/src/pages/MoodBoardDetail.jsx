@@ -16,6 +16,7 @@ import MoodBoardImportPanel from '../components/moodBoard/MoodBoardImportPanel';
 import MoodBoardItemCard from '../components/moodBoard/MoodBoardItemCard';
 import SavedAnalysisCard from '../components/moodBoard/SavedAnalysisCard';
 import MoodBoardGeneratePanel from '../components/moodBoard/MoodBoardGeneratePanel';
+import MoodBoardUsedBy from '../components/moodBoard/MoodBoardUsedBy';
 import MoodBoardStylePanel from '../components/moodBoard/MoodBoardStylePanel';
 import { MoodBoardDesignDemo } from '../components/moodBoard/MoodBoardTaste';
 import MoodBoardCollagePanel from '../components/moodBoard/MoodBoardCollagePanel';
@@ -313,6 +314,8 @@ function MoodBoardEditor({ id }) {
           </button>
         ) : null}
       </header>
+
+      <MoodBoardUsedBy boardId={id} />
 
       <UnsavedChangesConfirm
         guard={guard}

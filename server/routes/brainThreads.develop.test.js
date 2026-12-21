@@ -123,6 +123,9 @@ describe('POST /api/brain/develop', () => {
     expect(createProject).toHaveBeenCalledWith({ name: 'Glass City', concept: { prompt: 'A city made of glass.\n\nLight bends.', universeId: 'uni-1' } });
     expect(linkIngredientToRef).toHaveBeenCalledWith(owned.id, 'music-video', 'mv-1', expect.any(String));
     expect(mv.body.thread.tags).toEqual(['noir']);
+    const film = await develop(source, 'screenplay');
+    expect(film.status).toBe(201);
+    expect(createWork).toHaveBeenCalledWith({ title: 'Glass City', kind: 'screenplay', universeId: 'uni-1' });
     const sb = await develop(source, 'storyboard');
     expect(sb.status).toBe(201);
     expect(createStoryboard).toHaveBeenCalledWith({ name: 'Glass City', plot: 'A city made of glass.\n\nLight bends.', universeId: 'uni-1' });

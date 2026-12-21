@@ -14,6 +14,7 @@
  *   type         — optional `'character' | 'place' | ...` to scope the search.
  *   multi        — checkbox-mode toggle; defaults to single-click select.
  *   excludeIds   — ids to hide from the result list (already-attached set).
+ *   preferUniverseId — optional; that universe's Catalog entries are listed first (a film's linked universe).
  *   refKind/refId — currently unused by this component, but accepted so
  *                   callers can wire up an "Already attached" section without
  *                   the API surface changing later.
@@ -24,7 +25,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from '../lib/router/index.js';
 import { Search, Plus, Loader2, X, Sparkles } from './icons';
 import Modal from './ui/Modal';
-import { listCatalogIngredients } from '../services/apiCatalog';
+import { listCatalogIngredients, listCatalogIngredientsForRef } from '../services/apiCatalog';
 import { CATALOG_BADGE_BY_ID, payloadSnippet } from '../lib/catalogTypes';
 import { ingredientPath, usageSummary } from '../lib/creativeLibraries';
 import ListLoadError from './ui/ListLoadError';
@@ -42,6 +43,7 @@ export default function IngredientPicker({
   type,
   multi = false,
   excludeIds = [],
+  preferUniverseId = null,
 }) {
   const checkboxIdPrefix = useId();
   const [searchInput, setSearchInput] = useState('');
@@ -74,10 +76,29 @@ export default function IngredientPicker({
 
   // Exclusion set lookup — Set is O(1), array .includes is O(n) per row.
   const excludeSet = useMemo(() => new Set(excludeIds || []), [excludeIds]);
-  const filtered = useMemo(
-    () => items.filter((it) => !excludeSet.has(it.id)),
-    [items, excludeSet],
-  );
+  // The preferred universe's own entries are read once per open, so they lead the list even when the paged search has not reached them.
+  const [universeEntries, setUniverseEntries] = useState([]);
+  useEffect(() => {
+    setUniverseEntries([]);
+    if (!open || !preferUniverseId) return undefined;
+    let current = true;
+    listCatalogIngredientsForRef('universe', preferUniverseId, { silent: true })
+      .then((rows) => { if (current && Array.isArray(rows)) setUniverseEntries(rows.map((row) => row.ingredient).filter(Boolean)); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [open, preferUniverseId]);
+  // Display order: the preferred universe's entries, then the rest, each alphabetical. `leadingCount` marks the boundary.
+  const { filtered, leadingCount } = useMemo(() => {
+    const byName = (list) => sortByLabel(list, (it) => it.name || '(untitled)');
+    const visible = items.filter((it) => !excludeSet.has(it.id));
+    if (!preferUniverseId) return { filtered: byName(visible), leadingCount: 0 };
+    const needle = q.toLowerCase();
+    const leading = new Map(universeEntries
+      .filter((it) => !excludeSet.has(it.id) && (!type || it.type === type) && (!needle || String(it.name || '').toLowerCase().includes(needle)))
+      .map((it) => [it.id, it]));
+    for (const it of visible) if (it.owningUniverse?.id === preferUniverseId) leading.set(it.id, it);
+    return { filtered: [...byName([...leading.values()]), ...byName(visible.filter((it) => !leading.has(it.id)))], leadingCount: leading.size };
+  }, [items, excludeSet, preferUniverseId, universeEntries, q, type]);
 
   const toggleSelected = (id) => {
     setSelectedIds((prev) => {
@@ -168,7 +189,7 @@ export default function IngredientPicker({
           </div>
         ) : (
           <ul className="space-y-2">
-            {sortByLabel(filtered, (it) => it.name || '(untitled)').map((it) => {
+            {filtered.map((it, index) => {
               const badge = CATALOG_BADGE_BY_ID[it.type] || 'bg-gray-500/20 text-gray-300 border-gray-500/40';
               const checkboxId = `${checkboxIdPrefix}-${it.id}`;
               const checked = selectedIds.has(it.id);
@@ -215,6 +236,7 @@ export default function IngredientPicker({
               );
               return (
                 <li key={it.id}>
+                  {index < leadingCount && <span className="mb-1 block text-[10px] uppercase tracking-wider text-port-accent">In the linked universe</span>}
                   {multi ? (
                     <label htmlFor={checkboxId} className={`${rowClass} block cursor-pointer`}>
                       {inner}

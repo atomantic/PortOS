@@ -218,6 +218,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         clipJobs={clipJobs}
         plan={plan}
         title={data.title}
+        moodBoardId={data.moodBoardId || null}
+        universeId={data.universeId || null}
         body={draft.body}
         shotId={shotId}
         reading={script}

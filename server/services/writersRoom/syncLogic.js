@@ -54,6 +54,10 @@ export function sanitizeWorkForSync(raw) {
   out.drafts = draftsArray.filter((d) => d && typeof d === 'object' && isStr(d.id) && DRAFT_ID_RE.test(d.id));
   // releaseUrl renders as a link and is additive (an older peer keeps it as an unread field), so a peer value that is not http(s) is dropped, not rejected.
   if ('releaseUrl' in out && (!isSafeHref(out.releaseUrl) || out.releaseUrl.length > 500)) delete out.releaseUrl;
+  // The Mood Board / universe links are bare ids (#25023): keep a well-formed string, drop anything else so a peer cannot ship an object or a blob.
+  for (const key of ['moodBoardId', 'universeId']) {
+    if (key in out && (!isStr(out[key]) || !out[key].trim() || out[key].length > 100)) delete out[key];
+  }
   // posterFile names a gallery file the image routes serve, so a peer value that is not a plain image filename is dropped.
   if ('posterFile' in out && !isFilmPosterFile(out.posterFile)) delete out.posterFile;
   const ids = new Set(out.drafts.map((d) => d.id));

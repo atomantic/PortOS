@@ -71,7 +71,7 @@ function cueSheet(plan) {
 }
 
 
-function FilmCastPane({ workId, title, loaded, onLoad, onChange }) {
+function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
   if (!loaded) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center">
@@ -82,7 +82,7 @@ function FilmCastPane({ workId, title, loaded, onLoad, onChange }) {
   }
   return (
     <Suspense fallback={<p role="status" className="text-xs text-port-text-muted">Opening cast…</p>}>
-      <CatalogCastPanel refKind="work" refId={workId} refLabel={title} onChange={onChange} />
+      <CatalogCastPanel refKind="work" refId={workId} refLabel={title} preferUniverseId={universeId} onChange={onChange} />
     </Suspense>
   );
 }
@@ -91,7 +91,7 @@ function FilmCastPane({ workId, title, loaded, onLoad, onChange }) {
 // onReplaceBody is for a rewrite it cannot follow and remounts the editor.
 // Both take the edit's undo label as a second argument; the script editor's typing passes none and is not undoable here.
 export default function FilmWorkspace({
-  workId, posterFile = '', onSetPoster = null, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
+  workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
@@ -271,9 +271,9 @@ export default function FilmWorkspace({
     toast.success('Take added to the script. Save script to keep it.');
   };
   // A storyboard picture becomes a take of the open shot, an unsaved script edit like Keep this take.
-  const addStoryboardTake = (filename) => {
+  const addStoryboardTake = (filename, label = 'Storyboard') => {
     if (!shot) return;
-    const next = insertFilmTake(bodyRef.current, shot.sceneId, filename, 'Storyboard');
+    const next = insertFilmTake(bodyRef.current, shot.sceneId, filename, label);
     if (next === bodyRef.current) {
       toast.error(`Shot ${shot.sceneId} already lists ${filename}, or has no SHOT note to file it under.`);
       return;
@@ -661,6 +661,7 @@ export default function FilmWorkspace({
           onUseDefault={disabled ? null : setDefaultTake}
           onKeep={disabled || keeping ? null : keepTake}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
+          moodBoardId={moodBoardId}
           startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
           onGenerate={onGenerate}
           generateBlocked={generateBlocked}
@@ -725,7 +726,7 @@ export default function FilmWorkspace({
       id: 'cast',
       title: 'Cast',
       icon: Users,
-      content: <FilmCastPane workId={workId} title={title} loaded={castLoaded} onLoad={onLoadCast} onChange={bumpCastRevision} />,
+      content: <FilmCastPane workId={workId} title={title} universeId={universeId} loaded={castLoaded} onLoad={onLoadCast} onChange={bumpCastRevision} />,
     },
     {
       id: 'soundtrack',

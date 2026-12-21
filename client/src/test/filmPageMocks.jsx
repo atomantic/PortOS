@@ -6,8 +6,8 @@
  * Film suite imports it before any mocked module (services, Toast) so its own bindings
  * are the mocked ones.
  */
-import { vi } from 'vitest';
-import { act, render } from '@testing-library/react';
+import { expect, vi } from 'vitest';
+import { act, render, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from '../pages/Film.jsx';
 
@@ -21,7 +21,13 @@ vi.mock('../services/socket', () => ({
     emit: vi.fn(), connected: false,
   },
 }));
-export const pushWorkChanged = (payload) => act(() => { (socketListeners.get('writers-room:work-changed') || []).forEach((handler) => handler({ workId: 'example', draftId: null, ...payload })); });
+// A query can find the page's text before React runs the passive effects that subscribe, and an event
+// emitted then reaches nobody. Wait for a subscriber, so a push is never silently dropped.
+export const pushSocket = async (event, payload) => {
+  await waitFor(() => expect(socketListeners.get(event) ?? [], `no ${event} subscriber`).not.toHaveLength(0));
+  act(() => { socketListeners.get(event).forEach((handler) => handler(payload)); });
+};
+export const pushWorkChanged = (payload) => pushSocket('writers-room:work-changed', { workId: 'example', draftId: null, ...payload });
 
 vi.mock('../services/apiWritersRoom.js', () => ({
   getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), importFilmBundle: vi.fn(),
@@ -42,7 +48,6 @@ vi.mock('../services/apiFilm.js', () => ({
 }));
 vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));
-export const pushSocket = (event, payload) => act(() => { (socketListeners.get(event) || []).forEach((handler) => handler(payload)); });
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
 vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({
@@ -96,6 +101,10 @@ vi.mock('../services/apiTracks.js', () => ({
   uploadMusicLibraryFile: vi.fn(), listMusicLibrary: vi.fn(),
   trackAudioUrl: (filename) => `/data/music/${filename}`,
 }));
+
+// The Project popover's link selects read these name lists once the page opens.
+vi.mock('../services/apiMoodBoard.js', async importOriginal => ({ ...await importOriginal(), listMoodBoardNames: vi.fn(async () => [{ id: 'mb-1', name: 'Neon alley' }]) }));
+vi.mock('../services/apiNavNames.js', async importOriginal => ({ ...await importOriginal(), listUniverseNames: vi.fn(async () => [{ id: 'uni-1', name: 'Glass City' }]) }));
 
 vi.mock('../services/apiCatalog.js', async importOriginal => ({
   ...await importOriginal(),

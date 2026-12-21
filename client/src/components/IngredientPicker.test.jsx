@@ -5,10 +5,11 @@ import { MemoryRouter } from '../lib/router/index.js';
 
 vi.mock('../services/apiCatalog', () => ({
   listCatalogIngredients: vi.fn(),
+  listCatalogIngredientsForRef: vi.fn(),
 }));
 
 import IngredientPicker from './IngredientPicker';
-import { listCatalogIngredients } from '../services/apiCatalog';
+import { listCatalogIngredients, listCatalogIngredientsForRef } from '../services/apiCatalog';
 
 const sample = [
   { id: 'i-1', name: 'Ada Lovelace', type: 'character', payload: { description: 'Mathematician, programmer, dreamer.' }, tags: ['historical'] },
@@ -55,6 +56,25 @@ describe('IngredientPicker', () => {
       expect.objectContaining({ type: 'character' }),
     );
     expect(screen.getByText('(character)')).toBeTruthy();
+  });
+
+  it('lists the preferred universe first, including entries the search page has not reached', async () => {
+    const inUniverse = { id: 'i-9', name: 'Zed in the Glass City', type: 'character', payload: {} };
+    listCatalogIngredientsForRef.mockResolvedValue([{ ingredient: inUniverse, role: 'owner' }]);
+    listCatalogIngredients.mockResolvedValue({ items: [...sample, { id: 'i-3', name: 'Cora', type: 'character', payload: {}, owningUniverse: { id: 'uni-1', name: 'Glass City' } }] });
+    renderPicker({ preferUniverseId: 'uni-1' });
+    await waitFor(() => expect(screen.getByText('Zed in the Glass City')).toBeTruthy());
+    expect(listCatalogIngredientsForRef).toHaveBeenCalledWith('universe', 'uni-1', { silent: true });
+    const names = screen.getAllByRole('listitem').map((row) => row.querySelector('.truncate')?.textContent);
+    expect(names).toEqual(['Cora', 'Zed in the Glass City', 'Ada Lovelace', 'Babbage Hall']);
+    expect(screen.getAllByText('In the linked universe')).toHaveLength(2);
+  });
+
+  it('keeps plain alphabetical order and reads no universe without a preference', async () => {
+    renderPicker();
+    await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeTruthy());
+    expect(listCatalogIngredientsForRef).not.toHaveBeenCalled();
+    expect(screen.queryByText('In the linked universe')).toBeNull();
   });
 
   it('hides ingredients listed in excludeIds', async () => {

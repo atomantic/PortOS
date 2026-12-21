@@ -398,7 +398,7 @@ export const RESTORABLE_FIELDS = Object.freeze({
   [WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND]: ['body'],
   // Restored via `updateWork`. Excluded: structural fields, draft-version structure
   // (lineage-managed) and bridge links set by their own helpers.
-  writersRoomWork: ['title', 'kind', 'status', 'folderId', 'imageStyle', 'liveMode', 'voiceExemplars', 'voiceAntiExemplars'],
+  writersRoomWork: ['title', 'kind', 'status', 'folderId', 'moodBoardId', 'universeId', 'imageStyle', 'liveMode', 'voiceExemplars', 'voiceAntiExemplars'],
   // Restored via `restoreFolder`.
   writersRoomFolder: ['name', 'parentId', 'sortOrder'],
   // One taste reaction: rating + note/tags; `commissionId`/`runId` are structural keys.

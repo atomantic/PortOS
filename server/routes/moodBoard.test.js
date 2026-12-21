@@ -47,6 +47,9 @@ import { previewBoardTasteRefine, refineBoardTaste } from '../services/moodBoard
 vi.mock('../services/moodBoard/generateMore.js', () => ({ startGenerateJob: vi.fn(), getGenerateJob: vi.fn() }));
 import { startGenerateJob, getGenerateJob } from '../services/moodBoard/generateMore.js';
 
+vi.mock('../services/moodBoard/usages.js', () => ({ listMoodBoardUsages: vi.fn() }));
+import { listMoodBoardUsages } from '../services/moodBoard/usages.js';
+
 import * as svc from '../services/moodBoard/index.js';
 import { synthesizeBoardStyle } from '../services/moodBoardStyleSynthesis.js';
 import { composeBoardPrompt } from '../services/moodBoardCompositeStyle.js';
@@ -70,6 +73,17 @@ describe('mood-board routes', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual([{ id: 'mb-1', name: 'A' }]);
     expect(svc.getBoard).not.toHaveBeenCalled();
+  });
+
+  it('GET /:id/usages reads the suites for an existing board and 404s a missing one', async () => {
+    svc.getBoard.mockResolvedValueOnce({ id: 'mb-1' });
+    listMoodBoardUsages.mockResolvedValueOnce({ films: [{ id: 'wr-work-1', name: 'Film' }], musicVideos: [], storyboards: [], codeAnimations: [] });
+    const found = await request(makeApp()).get('/api/mood-boards/mb-1/usages');
+    expect(found.status).toBe(200);
+    expect(found.body.films).toEqual([{ id: 'wr-work-1', name: 'Film' }]);
+    expect(listMoodBoardUsages).toHaveBeenCalledWith('mb-1');
+    svc.getBoard.mockResolvedValueOnce(null);
+    expect((await request(makeApp()).get('/api/mood-boards/gone/usages')).status).toBe(404);
   });
 
   it('creates a composite from exactly two distinct boards with validated input', async () => {

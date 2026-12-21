@@ -11,6 +11,7 @@
  *   refId    — the host record id.
  *   refLabel — optional human label of the host record, used in the picker
  *              header and empty-state copy (e.g. "this issue").
+ *   preferUniverseId — optional; the picker lists this universe's Catalog entries first.
  *   onChange — optional; called after this panel links or unlinks an ingredient, so a host
  *              composing from the cast refreshes at once.
  */
@@ -35,7 +36,7 @@ function snippet(payload) {
   return `${text.slice(0, 157)}…`;
 }
 
-export default function CatalogCastPanel({ refKind, refId, refLabel, onChange }) {
+export default function CatalogCastPanel({ refKind, refId, refLabel, preferUniverseId = null, onChange }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -198,6 +199,7 @@ export default function CatalogCastPanel({ refKind, refId, refLabel, onChange })
         excludeIds={excludeIds}
         refKind={refKind}
         refId={refId}
+        preferUniverseId={preferUniverseId}
       />
     </section>
   );

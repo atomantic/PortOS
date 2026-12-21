@@ -217,6 +217,22 @@ describe('work CRUD', () => {
     expect(cleared.voiceAntiExemplars).toHaveLength(1); // untouched
   });
 
+  it('updateWork links and unlinks a Mood Board and universe, surfacing both in summaries (#25023)', async () => {
+    const work = await createWork({ title: 'Linked', kind: 'screenplay' });
+    expect((await listWorks()).find((item) => item.id === work.id)).toMatchObject({ moodBoardId: null, universeId: null });
+    const linked = await updateWork(work.id, { moodBoardId: 'board-1', universeId: 'universe-1' });
+    expect(linked).toMatchObject({ moodBoardId: 'board-1', universeId: 'universe-1' });
+    expect((await listWorks()).find((item) => item.id === work.id)).toMatchObject({ moodBoardId: 'board-1', universeId: 'universe-1' });
+    const cleared = await updateWork(work.id, { moodBoardId: null });
+    expect('moodBoardId' in cleared).toBe(false);
+    expect(cleared.universeId).toBe('universe-1');
+  });
+
+  it('createWork seeds a universe link', async () => {
+    const work = await createWork({ title: 'Seeded', kind: 'screenplay', universeId: 'universe-9' });
+    expect(work.universeId).toBe('universe-9');
+  });
+
   it('updateWork rejects unknown folderId and accepts null', async () => {
     const work = await createWork({ title: 'Filed' });
     await expect(updateWork(work.id, { folderId: 'wr-folder-does-not-exist' }))

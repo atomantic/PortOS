@@ -43,7 +43,7 @@ describe('Film changes made elsewhere', () => {
     open('/film/example');
     await screen.findByText('A boat drifts.');
     getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: edited });
-    pushWorkChanged({ draftId: 'one', part: 'body' });
+    await pushWorkChanged({ draftId: 'one', part: 'body' });
     expect(await screen.findByText('A boat sinks.')).toBeInTheDocument();
     expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
   });
@@ -53,7 +53,7 @@ describe('Film changes made elsewhere', () => {
     open('/film/example');
     await screen.findByText('A boat drifts.');
     const reads = getWritersRoomWork.mock.calls.length;
-    pushWorkChanged({ workId: 'other', draftId: 'one', part: 'body' });
+    await pushWorkChanged({ workId: 'other', draftId: 'one', part: 'body' });
     await act(async () => {});
     expect(getWritersRoomWork).toHaveBeenCalledTimes(reads);
   });
@@ -64,7 +64,7 @@ describe('Film changes made elsewhere', () => {
     await screen.findByRole('button', { name: 'Edit shot pier' });
     typeInShot('A boat sails.');
     getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: edited });
-    pushWorkChanged({ draftId: 'one', part: 'body' });
+    await pushWorkChanged({ draftId: 'one', part: 'body' });
     expect(await screen.findByText('Saved text changed elsewhere')).toBeInTheDocument();
     expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sails.');
 
@@ -72,7 +72,7 @@ describe('Film changes made elsewhere', () => {
     expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sails.');
 
-    pushWorkChanged({ draftId: 'one', part: 'body' });
+    await pushWorkChanged({ draftId: 'one', part: 'body' });
     fireEvent.click(await screen.findByRole('button', { name: 'Reload (discard mine)' }));
     await waitFor(() => expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument());
     expect(screen.getByText(/Saved in Writers Room/)).toBeInTheDocument();
@@ -90,7 +90,7 @@ describe('Film changes made elsewhere', () => {
     const filed = draft.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE pier-2.png | Render]]');
     const hash = 'c'.repeat(64);
     getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: filed, drafts: [{ ...base.drafts[0], contentHash: hash }] });
-    pushWorkChanged({ draftId: 'one', part: 'body' });
+    await pushWorkChanged({ draftId: 'one', part: 'body' });
     await waitFor(() => expect(getWritersRoomWork.mock.calls.length).toBeGreaterThan(1));
     await act(async () => {});
     expect(screen.getByLabelText('Shot pier text').value).toContain('A boat sails.');
@@ -111,7 +111,7 @@ describe('Film changes made elsewhere', () => {
     await screen.findByRole('button', { name: 'Edit shot pier' });
     typeInShot('A boat sails.');
     getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: edited });
-    pushWorkChanged({ draftId: 'one', part: 'body' });
+    await pushWorkChanged({ draftId: 'one', part: 'body' });
     await screen.findByText('Saved text changed elsewhere');
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing (cannot save until reloaded)' }));
     expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
@@ -130,7 +130,7 @@ describe('Film changes made elsewhere', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
     expect(screen.getByLabelText('Mute Score')).not.toBeChecked();
     getWritersRoomWork.mockResolvedValue(withTrack('r2', true));
-    pushWorkChanged({ draftId: 'one', part: 'soundtrack' });
+    await pushWorkChanged({ draftId: 'one', part: 'soundtrack' });
     await waitFor(() => expect(screen.getByLabelText('Mute Score')).toBeChecked());
     expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /Shots/ }));
@@ -148,7 +148,7 @@ describe('Film changes made elsewhere', () => {
     const row = (id) => within(list).getByRole('button', { name: new RegExp(`${id} ·`) }).closest('li');
     await waitFor(() => expect(within(row('pier')).getByLabelText('Rendering a still')).toBeInTheDocument());
     expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
-    pushSocket('image-gen:completed', { generationId: 'old-job' });
+    await pushSocket('image-gen:completed', { generationId: 'old-job' });
     expect(within(row('pier')).queryByLabelText('Rendering a still')).toBeNull();
 
     const input = { draftVersionId: saved.id, expectedContentHash: saved.contentHash };
@@ -171,7 +171,7 @@ describe('Film changes made elsewhere', () => {
     await waitFor(() => expect(queueFilmStills).toHaveBeenCalledWith('example', input, { silent: true }));
     await waitFor(() => expect(within(row('cabin')).getByLabelText('Rendering a still')).toBeInTheDocument());
     expect(screen.queryByRole('region', { name: 'Render stills' })).toBeNull();
-    pushSocket('image-gen:failed', { generationId: 'new-job' });
+    await pushSocket('image-gen:failed', { generationId: 'new-job' });
     expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
   });
 
@@ -187,7 +187,7 @@ describe('Film changes made elsewhere', () => {
     const strip = within(screen.getByRole('status', { name: 'Stills in the queue' }));
     expect(strip.getByText('1 rendering')).toBeInTheDocument();
 
-    pushSocket('image-gen:failed', { generationId: 'cabin-job', error: 'Provider said no' });
+    await pushSocket('image-gen:failed', { generationId: 'cabin-job', error: 'Provider said no' });
     expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
     expect(within(row('cabin')).getByText('Still failed')).toHaveAttribute('title', 'Provider said no');
     expect(strip.getByText('1 failed')).toBeInTheDocument();
@@ -204,7 +204,7 @@ describe('Film changes made elsewhere', () => {
     fireEvent.click(strip.getByRole('button', { name: 'Cancel queued' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel queued' }));
     await waitFor(() => expect(cancelQueuedFilmStills).toHaveBeenCalledWith('example'));
-    pushSocket('image-gen:canceled', { generationId: 'retry-job' });
+    await pushSocket('image-gen:canceled', { generationId: 'retry-job' });
     expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
     expect(within(row('cabin')).queryByText('Still failed')).toBeNull();
   });
@@ -229,14 +229,14 @@ describe('Film changes made elsewhere', () => {
     expect(runMediaJobNext).toHaveBeenCalledWith('cabin-job', { silent: true });
     expect(button).toBeDisabled();
     queueReads([job('cabin', 'queued'), job('pier', 'queued')]);
-    pushSocket('media-jobs:changed', {});
+    await pushSocket('media-jobs:changed', {});
     await waitFor(() => expect(waitingShots()).toEqual(['cabin', 'pier']));
     await act(async () => settle({ moved: true, position: 1 }));
     expect(screen.getByRole('button', { name: `Run next: ${noun} for shot cabin`, hidden: true })).toBeEnabled();
 
     // A started job can no longer be moved, but its shot is still rendering.
     queueReads([job('cabin', 'running'), job('pier', 'queued')]);
-    pushSocket('media-jobs:changed', {});
+    await pushSocket('media-jobs:changed', {});
     await waitFor(() => expect(waitingShots()).toEqual(['pier']));
     expect(within(screen.getByRole('status', { name: `${noun === 'still' ? 'Stills' : 'Clips'} in the queue` })).getByText('2 rendering')).toBeInTheDocument();
   });
@@ -323,7 +323,7 @@ describe('Film changes made elsewhere', () => {
     const strip = within(screen.getByRole('status', { name: 'Clips in the queue' }));
     expect(strip.getByText('1 rendering')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Queue clips' })).toBeNull();
-    pushSocket('video-gen:completed', { generationId: 'clip-job' });
+    await pushSocket('video-gen:completed', { generationId: 'clip-job' });
     expect(within(row('cabin')).queryByLabelText('Rendering a clip')).toBeNull();
   });
 
@@ -335,7 +335,7 @@ describe('Film changes made elsewhere', () => {
     const list = await screen.findByRole('list', { name: 'Shot list' });
     const row = (id) => within(list).getByRole('button', { name: new RegExp(`${id} ·`) }).closest('li');
     await waitFor(() => expect(within(row('cabin')).getByLabelText('Rendering a clip')).toBeInTheDocument());
-    pushSocket('video-gen:failed', { generationId: 'cabin-clip', error: 'Provider said no' });
+    await pushSocket('video-gen:failed', { generationId: 'cabin-clip', error: 'Provider said no' });
     const strip = within(screen.getByRole('status', { name: 'Clips in the queue' }));
     expect(strip.getByText('1 failed')).toBeInTheDocument();
     retryFailedFilmClips.mockResolvedValueOnce({ retried: 1, skipped: 0, failed: 0, jobs: [{ jobId: 'retry-clip', shotId: 'cabin', retriedFrom: 'cabin-clip' }] });
