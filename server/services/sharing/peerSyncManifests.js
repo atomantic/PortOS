@@ -498,8 +498,11 @@ export async function referenceMusicVideoAssetManifest(project, { linkedTrack } 
   // under PATHS.music beside the master, so it rides the same entries.
   if (isStr(project?.vocalStemFilename)) audioNames.push(project.vocalStemFilename);
   // Timeline audio layers (musicVideo/audioLayers.js) are uploads under PATHS.music too.
+  // An isolated layer plays the stem in `filename` but keeps the upload in
+  // `originalFilename` for "Use original", so both must ride the manifest (#24991).
   for (const layer of Array.isArray(project?.audioLayers) ? project.audioLayers : []) {
     if (isStr(layer?.filename)) audioNames.push(layer.filename);
+    if (isStr(layer?.originalFilename)) audioNames.push(layer.originalFilename);
   }
   for (const revision of project?.audioTimingRevisions || []) {
     if (isStr(revision.before?.audioFilename)) audioNames.push(revision.before.audioFilename);
