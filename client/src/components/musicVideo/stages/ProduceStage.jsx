@@ -7,6 +7,7 @@ import OvernightRendersPanel from '../OvernightRendersPanel.jsx';
 import StageSection from '../StageSection.jsx';
 import { GenerationActions } from '../ProjectActionGroups.jsx';
 import ShotStatusStrip from '../shot/ShotStatusStrip.jsx';
+import MusicVideoShotTests from '../shot/MusicVideoShotTests.jsx';
 import CompositionPanel from '../CompositionPanel.jsx';
 import { isLayeredComposition } from '../../../lib/musicVideoLayers.js';
 import { FOOTAGE_OPTIONAL_MODES } from '../../../lib/musicVideoStages.js';
@@ -59,6 +60,7 @@ export default function ProduceStage({ board }) {
                 videoSettings: videoSettings.settings,
               }} />
             )}
+            {hasScenes && <MusicVideoShotTests projectId={project.id} scenes={project.scenes} />}
             <div className="flex justify-end"><ContactSheetButton onOpen={board.openContactSheet} /></div>
             <GenerationActions project={project} videoSettings={videoSettings} sceneMedia={sceneMedia} onEditServices={() => board.openSettings('project')} />
             {hasScenes && <OvernightRendersPanel project={project} models={videoSettings.models || []} />}

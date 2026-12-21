@@ -92,3 +92,11 @@ export const previewFilmClipRefinement = (id, shotId, body, options = {}) => req
 export const queueFilmClipRefinement = (id, shotId, body, options = {}) => request(refinePath(id, shotId), {
   ...options, method: 'POST', body: JSON.stringify(body),
 });
+// Film "Test this shot first" (#25125): suggest the riskiest shot, preview one test (queues nothing), queue only it, record what was seen.
+const filmShotTestsPath = (id) => `/writers-room/works/${enc(id)}/film/shot-tests`;
+export const listFilmShotTests = (id, { draftVersionId, expectedContentHash }, options = {}) =>
+  request(`${filmShotTestsPath(id)}?draftVersionId=${enc(draftVersionId)}&expectedContentHash=${enc(expectedContentHash)}`, options);
+export const suggestFilmShotTest = (id, input, options = {}) => request(`${filmShotTestsPath(id)}/suggest`, { ...options, method: 'POST', body: JSON.stringify(input) });
+export const previewFilmShotTest = (id, input, options = {}) => request(`${filmShotTestsPath(id)}/preview`, { ...options, method: 'POST', body: JSON.stringify(input) });
+export const submitFilmShotTest = (id, input, options = {}) => request(filmShotTestsPath(id), { ...options, method: 'POST', body: JSON.stringify(input) });
+export const recordFilmShotTest = (id, testId, input, options = {}) => request(`${filmShotTestsPath(id)}/${enc(testId)}/record`, { ...options, method: 'POST', body: JSON.stringify(input) });

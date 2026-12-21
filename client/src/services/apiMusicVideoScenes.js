@@ -218,3 +218,11 @@ export const repairMusicVideoPerformance = (id, sceneId, input, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/performance-repair`, {
     method: 'POST', body: JSON.stringify(input), ...options,
   });
+
+// "Test this shot first" (#25125): suggest the riskiest shot, preview one test (queues nothing), queue only it, record what was seen.
+const shotTestsPath = (id) => `/music-video/${encodeURIComponent(id)}/shot-tests`;
+export const listMusicVideoShotTests = (id, options = {}) => request(shotTestsPath(id), options);
+export const suggestMusicVideoShotTest = (id, input, options = {}) => request(`${shotTestsPath(id)}/suggest`, { ...options, method: 'POST', body: JSON.stringify(input) });
+export const previewMusicVideoShotTest = (id, input, options = {}) => request(`${shotTestsPath(id)}/preview`, { ...options, method: 'POST', body: JSON.stringify(input) });
+export const submitMusicVideoShotTest = (id, input, options = {}) => request(shotTestsPath(id), { ...options, method: 'POST', body: JSON.stringify(input) });
+export const recordMusicVideoShotTest = (id, testId, input, options = {}) => request(`${shotTestsPath(id)}/${encodeURIComponent(testId)}/record`, { ...options, method: 'POST', body: JSON.stringify(input) });
