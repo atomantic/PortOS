@@ -1,6 +1,6 @@
 /**
  * Develop a Brain idea, Catalog idea ingredient or kept Idea Workbench draft into a
- * screenplay or Music Video (#24598, #24711).
+ * screenplay, Music Video or Storyboard (#24598, #24711, #24905).
  *
  * No model call: the target is created from the source's own text, carried over
  * exactly, and a Brain thread records the link both ways (`refs: [source, target]`).
@@ -14,6 +14,9 @@ import { isTerminalThreadStatus } from '../../lib/brainThreads.js';
 import { canonicalThreadRefKind } from '../../lib/threadRefKinds.js';
 import * as brainStorage from './brainStorage.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
+import { linkIngredientToRef } from '../catalogDB/refs.js';
+import { catalogReferenceRole } from '../../lib/catalog/catalogTypes.js';
+import { createStoryboard } from '../storyboards/index.js';
 import { createWork, saveDraftBody } from '../writersRoom/local.js';
 import { createProject } from '../musicVideo/projects/projects.js';
 import { readDraft } from './ideaWorkbenchStore.js';
@@ -21,7 +24,13 @@ import { readDraft } from './ideaWorkbenchStore.js';
 const TARGETS = {
   screenplay: { refKind: 'work', nextAction: 'Write the opening scene' },
   'music-video': { refKind: 'music-video', nextAction: 'Choose the song' },
+  storyboard: { refKind: 'storyboard', nextAction: 'Sketch the first beats' },
 };
+const THREAD_TAGS_MAX = 50;
+const THREAD_TAG_MAX_CHARS = 50;
+// Thread-schema-safe copy of a source's tags: trimmed, de-duplicated strings within the thread limits.
+const cleanTags = (tags) => [...new Set((Array.isArray(tags) ? tags : [])
+  .filter((tag) => typeof tag === 'string').map((tag) => tag.trim().slice(0, THREAD_TAG_MAX_CHARS)).filter(Boolean))].slice(0, THREAD_TAGS_MAX);
 
 const clip = (text, max) => String(text ?? '').trim().slice(0, max);
 // Music Video `concept.prompt` limit; a longer seed is cut and the cut is reported to the caller.
@@ -43,15 +52,21 @@ async function loadSource({ kind, id }) {
   if (kind === 'brain.idea') {
     const idea = await brainStorage.getById('ideas', id);
     if (!idea) throw notFound();
-    return { title: idea.title, text: [idea.oneLiner, idea.notes] };
+    return { title: idea.title, text: [idea.oneLiner, idea.notes], tags: cleanTags(idea.tags) };
   }
   const ingredient = await getIngredient(id);
   if (!ingredient || ingredient.type !== 'idea') throw notFound();
   const payload = ingredient.payload || {};
-  return { title: ingredient.name, text: [payload.summary ?? payload.description, payload.notes] };
+  return {
+    title: ingredient.name,
+    text: [payload.summary ?? payload.description, payload.notes],
+    tags: cleanTags(ingredient.tags),
+    universeId: ingredient.owningUniverse?.id || null,
+    ingredient: { id: ingredient.id, type: ingredient.type },
+  };
 }
 
-async function createTarget(target, { title, text }) {
+async function createTarget(target, { title, text, universeId }) {
   const body = text.filter((part) => typeof part === 'string' && part.trim()).join('\n\n');
   if (target === 'screenplay') {
     const work = await createWork({ title: clip(title, 300) || 'Untitled idea', kind: 'screenplay' });
@@ -59,10 +74,19 @@ async function createTarget(target, { title, text }) {
     if (body) await saveDraftBody(work.id, body);
     return { id: work.id, label: work.title, openPath: `/film/${encodeURIComponent(work.id)}`, truncated: null };
   }
+  if (target === 'storyboard') {
+    const board = await createStoryboard({
+      name: clip(title, 200) || 'Untitled idea',
+      ...(body ? { plot: body } : {}),
+      ...(universeId ? { universeId } : {}),
+    });
+    return { id: board.id, label: board.name, openPath: `/storyboards/${encodeURIComponent(board.id)}`, truncated: null };
+  }
   const full = body.trim();
   const project = await createProject({
     name: clip(title, 200) || 'Untitled idea',
-    ...(full ? { concept: { prompt: clip(full, CONCEPT_PROMPT_LIMIT) } } : {}),
+    ...(full ? { concept: { prompt: clip(full, CONCEPT_PROMPT_LIMIT), ...(universeId ? { universeId } : {}) } }
+      : universeId ? { concept: { universeId } } : {}),
   });
   return {
     id: project.id,
@@ -77,6 +101,10 @@ const sameRef = (a, b) => canonicalThreadRefKind(a?.kind) === canonicalThreadRef
 export async function developIdea({ source, target }) {
   const loaded = await loadSource(source);
   const created = await createTarget(target, loaded);
+  // Record the development on the Catalog idea so its usage and "Used in" reflect it.
+  if (loaded.ingredient) {
+    await linkIngredientToRef(loaded.ingredient.id, TARGETS[target].refKind, created.id, catalogReferenceRole(loaded.ingredient.type, TARGETS[target].refKind));
+  }
   const { kind: refKind, id: refId } = loaded.threadRef ?? source;
   const sourceRef = { kind: refKind, id: refId, label: clip(loaded.title, 200) || refId };
   const targetRef = { kind: TARGETS[target].refKind, id: created.id, label: clip(created.label, 200) || created.id };
@@ -104,7 +132,7 @@ export async function developIdea({ source, target }) {
     notes: '',
     waitingOn: '',
     dueAt: null,
-    tags: [],
+    tags: loaded.tags ?? [],
     pinned: false,
     refs: [sourceRef, targetRef],
     source: null,

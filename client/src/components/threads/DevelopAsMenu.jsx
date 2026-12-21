@@ -5,7 +5,7 @@
 
 import { useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
-import { Clapperboard, Film } from '../icons';
+import { Clapperboard, Film, LayoutGrid } from '../icons';
 import OverflowMenu from '../ui/OverflowMenu';
 import toast from '../ui/Toast';
 import { formatCount } from '../../lib/formatters';
@@ -35,6 +35,7 @@ export default function DevelopAsMenu({ source, label = 'Develop as…', classNa
       items={[
         { id: 'screenplay', label: 'Screenplay', icon: Film, disabled: busy, onSelect: () => develop('screenplay') },
         { id: 'music-video', label: 'Music Video', icon: Clapperboard, disabled: busy, onSelect: () => develop('music-video') },
+        { id: 'storyboard', label: 'Storyboard', icon: LayoutGrid, disabled: busy, onSelect: () => develop('storyboard') },
       ]}
     />
   );

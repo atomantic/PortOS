@@ -25,6 +25,15 @@ describe('DevelopAsMenu', () => {
     expect(developIdea).toHaveBeenCalledWith({ kind: 'brain.idea', id: 'idea-1' }, 'music-video');
   });
 
+  it('offers Storyboard and opens the new board', async () => {
+    developIdea.mockResolvedValue({ target: { openPath: '/storyboards/sb-1' } });
+    wrap(<DevelopAsMenu source={{ kind: 'brain.idea', id: 'idea-1' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Develop as/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Storyboard/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/storyboards/sb-1'));
+    expect(developIdea).toHaveBeenCalledWith({ kind: 'brain.idea', id: 'idea-1' }, 'storyboard');
+  });
+
   it('uses a caller label and reports when the seed text was cut', async () => {
     developIdea.mockResolvedValue({ target: { openPath: '/music-video/mv-1/setup' }, truncated: { field: 'concept.prompt', limit: 8000, length: 9500 } });
     wrap(<DevelopAsMenu source={{ kind: 'brain.workbench-draft', id: 'draft-1' }} label="Develop this draft as…" />);
@@ -50,10 +59,12 @@ describe('DevelopedAsLinks', () => {
       { kind: 'brain.idea', id: 'idea-1', label: 'Idea' },
       { kind: 'work', id: 'w1', label: 'Lighthouse' },
       { kind: 'music-video', id: 'm1', label: 'Lighthouse MV' },
+      { kind: 'storyboard', id: 's1', label: 'Lighthouse Board' },
     ] }] });
     wrap(<DevelopedAsLinks kind="brain.idea" id="idea-1" />);
     expect(await screen.findByRole('link', { name: 'Lighthouse' })).toHaveAttribute('href', '/film/w1');
     expect(screen.getByRole('link', { name: 'Lighthouse MV' })).toHaveAttribute('href', '/music-video/m1/setup');
+    expect(screen.getByRole('link', { name: 'Lighthouse Board' })).toHaveAttribute('href', '/storyboards/s1');
     expect(listThreads).toHaveBeenCalledWith(expect.objectContaining({ refKind: 'brain.idea', refId: 'idea-1' }), { silent: true });
   });
 

@@ -654,7 +654,7 @@ const developSourceSchema = z.discriminatedUnion('kind', [
 ]);
 export const developIdeaSchema = z.object({
   source: developSourceSchema,
-  target: z.enum(['screenplay', 'music-video']),
+  target: z.enum(['screenplay', 'music-video', 'storyboard']),
 }).strict();
 
 // =============================================================================
