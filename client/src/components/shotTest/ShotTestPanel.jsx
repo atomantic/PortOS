@@ -5,7 +5,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatUsd } from '../../lib/formatters.js';
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import toast from '../ui/Toast';
+
+const CONDITION_LIMIT = 400;
 
 const FIELD = 'min-w-0 max-w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text pointer-coarse:min-h-11';
 const COVERAGE = [['clip', 'Watched the whole clip'], ['still', 'Looked at a still'], ['final-pose', 'Saw only the final pose']];
@@ -89,7 +92,7 @@ export default function ShotTestPanel({ shots, api, shotField, base, blocked = n
   // Read once, when the director first opens the panel; mutations below apply their own responses.
   useEffect(() => { if (open && !blocked) load(); }, [open, blocked, load]);
 
-  const body = useMemo(() => (shotId && condition.trim() ? {
+  const body = useMemo(() => (shotId && condition.trim() && condition.trim().length <= CONDITION_LIMIT ? {
     ...base, [shotField]: shotId, condition: condition.trim(), ...(batchIds?.length ? { [batchField]: batchIds } : {}),
   } : null), [base, shotField, shotId, condition, batchField, batchIds]);
   const edit = (setter) => (value) => { setter(value); setPreview(null); setAccepted(false); setError(null); };
@@ -144,7 +147,7 @@ export default function ShotTestPanel({ shots, api, shotField, base, blocked = n
         </div>
         {why && <p className="text-port-text-muted">Suggested for: {why.join(', ')}.{alternatives.length ? ` Also risky: ${alternatives.map((item) => item.shotId).join(', ')}.` : ''} Choose another shot or skip the test.</p>}
         <label className="block">What must be visible or audible
-          <textarea className={`${FIELD} mt-0.5 block w-full`} rows={2} maxLength={400} value={condition} disabled={Boolean(blocked)}
+          <LimitedTextarea className={`${FIELD} mt-0.5 block w-full`} rows={2} limit={CONDITION_LIMIT} value={condition} disabled={Boolean(blocked)}
             onChange={(event) => edit(setCondition)(event.target.value)} />
         </label>
         <div>

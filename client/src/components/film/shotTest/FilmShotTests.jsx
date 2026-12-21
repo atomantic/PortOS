@@ -14,14 +14,17 @@ const LANES = filmClipLaneOptions();
 export default function FilmShotTests({ workId, revision, scenes, blocked }) {
   const [lane, setLane] = useState('');
   const [model, setModel] = useState('');
-  const [localModels, setLocalModels] = useState([]);
+  const [local, setLocal] = useState({ status: 'idle', models: [] });
   useEffect(() => {
-    if (lane !== 'local') return undefined;
+    if (lane !== 'local' || local.status !== 'idle') return undefined;
     let current = true;
-    listVideoModels({ silent: true }).then((models) => { if (current) setLocalModels(models); }).catch(() => { if (current) setLocalModels([]); });
+    setLocal({ status: 'loading', models: [] });
+    listVideoModels({ silent: true })
+      .then((models) => { if (current) setLocal({ status: 'ready', models }); })
+      .catch(() => { if (current) setLocal({ status: 'error', models: [] }); });
     return () => { current = false; };
-  }, [lane]);
-  const modelOptions = useMemo(() => filmClipModelOptions(lane, localModels), [lane, localModels]);
+  }, [lane, local.status]);
+  const modelOptions = useMemo(() => filmClipModelOptions(lane, local.models), [lane, local.models]);
   const base = useMemo(() => (revision?.id && revision.contentHash ? {
     draftVersionId: revision.id, expectedContentHash: revision.contentHash,
     ...(lane ? { lane } : {}), ...(lane && modelOptions && model ? { model } : {}),
@@ -45,6 +48,7 @@ export default function FilmShotTests({ workId, revision, scenes, blocked }) {
           {LANES.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
         </select>
       </label>
+      {lane === 'local' && local.status === 'error' && <span role="alert" className="text-port-error">Could not read the local models.</span>}
       {modelOptions && (
         <label className="flex items-center gap-1">Model
           <select className={FIELD} value={model} onChange={(event) => setModel(event.target.value)}>
