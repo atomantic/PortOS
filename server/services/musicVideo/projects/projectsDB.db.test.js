@@ -587,6 +587,29 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
     expect(await db.listProjectNames()).toEqual([{ id: live.id, name: 'Example Video' }]);
   });
 
+  it('projects named summary fields in PostgreSQL with file-adapter parity', async () => {
+    const file = await import('./projectsFile.js');
+    const records = [
+      { id: `${PRUNE_PREFIX}f-posted`, name: 'Posted', concept: { universeId: 'u-1', subjects: [{ id: 's1', kind: 'object', name: 'Guitar' }] },
+        publishKit: { posts: { x: { reception: 'good' } }, drafts: 'x'.repeat(64 * 1024) },
+        castAndSets: { status: 'approved', images: { character: { status: 'done', imageId: 'a.png' } }, direction: { cast: [{ id: 'bo' }], sets: [] }, prompts: 'x'.repeat(64 * 1024) },
+        visualSpec: { references: [{ imageId: 'g.png', role: 'prop', label: 'Guitar' }] } },
+      { id: `${PRUNE_PREFIX}f-bare`, name: 'Bare' },
+      { id: `${PRUNE_PREFIX}f-gone`, name: 'Gone', deleted: true },
+    ];
+    await writeFile(join(testState.dataRoot, 'music-video-projects.json'), toPgJson(records));
+    for (const [i, { id, ...record }] of records.entries()) {
+      await query(`INSERT INTO music_video_projects (id, status, data, created_at, deleted)
+        VALUES ($1, 'draft', $2::jsonb, $3, $4)`, [id, toPgJson(record), `2026-01-0${i + 1}`, record.deleted ?? false]);
+    }
+    for (const name of ['publishPosts', 'castCandidates']) {
+      const projected = await db.listProjectFields(name);
+      expect(projected.map((p) => p.id)).toEqual([records[0].id, records[1].id]);
+      expect(await file.listProjectFields(name)).toStrictEqual(projected);
+    }
+    expect(JSON.stringify(await db.listProjectFields('publishPosts'))).not.toContain('xxxx');
+  });
+
   it('rejects persistence when the project id is missing', async () => {
     await expect(db.persist(query, { name: 'Missing id' })).rejects.toMatchObject({ code: 'PROJECT_ID_MISSING' });
   });

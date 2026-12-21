@@ -565,3 +565,23 @@ describe('projectsFile backend search rows', () => {
     expect(Object.keys(rows[0]).sort()).toEqual(['conceptPrompt', 'conceptStyle', 'description', 'id', 'name', 'updatedAt']);
   });
 });
+
+describe('projectsFile backend field projections', () => {
+  it('returns only the named fields of live projects, absent ones as null', async () => {
+    const a = await file.createProject({ name: 'Posted', concept: { universeId: 'u-1', subjects: [{ id: 's1' }] }, scenes: [{ sceneId: 'a' }] });
+    const gone = await file.createProject({ name: 'Gone' });
+    await file.deleteProject(gone.id);
+    const stored = JSON.parse(readFileSync(join(TEST_DATA_ROOT, 'music-video-projects.json'), 'utf8'));
+    stored.find(p => p.id === a.id).publishKit = { posts: { x: { reception: 'good' } }, other: 'drop' };
+    writeFileSync(join(TEST_DATA_ROOT, 'music-video-projects.json'), JSON.stringify(stored));
+    const posts = await file.listProjectFields('publishPosts');
+    expect(posts.find(p => p.id === gone.id)).toBeUndefined();
+    expect(posts.find(p => p.id === a.id)).toEqual({ id: a.id, name: 'Posted', publishKit: { posts: { x: { reception: 'good' } } } });
+    const cast = (await file.listProjectFields('castCandidates')).find(p => p.id === a.id);
+    expect(cast).toEqual({
+      id: a.id, name: 'Posted', concept: { universeId: 'u-1', subjects: [{ id: 's1' }] },
+      castAndSets: { status: null, images: null, direction: { cast: null, sets: null } }, visualSpec: { references: null },
+    });
+    await expect(file.listProjectFields('everything')).rejects.toThrow('Unknown Music Video project projection');
+  });
+});
