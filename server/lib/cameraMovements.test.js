@@ -80,6 +80,54 @@ describe('shotCameraPrompt', () => {
   });
 });
 
+describe('shotCameraPrompt with a shot context (#25112)', () => {
+  const lines = (camera, context) => shotCameraPrompt(camera, context).split('\n');
+
+  it('keeps stock composition without a context', () => {
+    expect(shotCameraPrompt({ move: 'slow-dolly-in' }, null)).toBe(shotCameraPrompt({ move: 'slow-dolly-in' }));
+    expect(shotCameraPrompt({ move: 'slow-dolly-in' })).toContain('Subject centered, eye level.');
+  });
+
+  it('drops the stock placement under an authored viewpoint but keeps motion and speed', () => {
+    const [movement, speed, framing] = lines({ move: 'slow-dolly-in' }, { viewpoint: true });
+    expect(movement).toContain('travels straight toward the subject');
+    expect(speed).toMatch(/^Speed: Slow and steady/);
+    expect(framing).toBe('Framing: Opens on a medium shot.');
+  });
+
+  it('holds a locked close-up on one size from start to end', () => {
+    const out = lines({ move: 'locked-off' }, { framing: 'close', viewpoint: true });
+    expect(out[0]).toContain('stays completely still');
+    expect(out[2]).toBe('Framing: Opens on a close-up.');
+    expect(out[3]).toBe('End: Same frame as it began. Ends on a close-up.');
+    expect(out.join('\n')).not.toMatch(/medium shot/);
+  });
+
+  it('keeps a deliberate push from wide to close with its speed', () => {
+    const out = lines({ move: 'slow-dolly-in', endFraming: 'close' }, { framing: 'wide' });
+    expect(out[0]).toContain('travels straight toward the subject');
+    expect(out[1]).toMatch(/^Speed: Slow/);
+    expect(out[2]).toBe('Framing: Opens on a wide shot.');
+    expect(out[3]).toBe('End: Ends on a close-up.');
+  });
+
+  it('ends a framing-preserving move on its authored size', () => {
+    expect(lines({ move: 'pan-left' }, { framing: 'close' })[3]).toMatch(/Ends on a close-up\.$/);
+  });
+
+  it('does not run a push backwards from an authored size', () => {
+    const out = lines({ move: 'slow-dolly-in' }, { framing: 'extreme-close' });
+    expect(out[2]).toBe('Framing: Opens on an extreme close-up.');
+    expect(out[3]).toMatch(/Ends on an extreme close-up\.$/);
+  });
+
+  it('honors a custom end framing without the stock destination', () => {
+    const out = lines({ move: 'slow-dolly-in', endFraming: 'extreme-close' }, { framing: 'wide' });
+    expect(out[3]).toBe('End: Ends on an extreme close-up.');
+    expect(lines({ move: 'slow-dolly-in' }, { endFraming: 'wide' })[3]).toBe('End: Ends on a wide shot.');
+  });
+});
+
 describe('labels, prompt catalog and composed still moves', () => {
   it('labels a shot camera for the storyboard', () => {
     expect(shotCameraLabel({ move: 'whip-pan', onBeat: true })).toBe('Whip pan, on the downbeat');
