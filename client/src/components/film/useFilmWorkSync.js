@@ -42,6 +42,12 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
   const latest = useRef({});
   latest.current = { work, onChange, draft, renaming, onTextApplied };
 
+  // A render the server filed on a shot the unsaved text no longer has one of: the file stays in Media History only.
+  const noteUnfiled = (dropped) => {
+    const detail = dropped.map((item) => `${item.filename} finished for shot ${item.shotId}`).join('; ');
+    toast(`${detail}, which your unsaved edit renamed or removed. It is in Media History; add [[TAKE <file>]] in Script to keep it.`, { icon: 'ℹ️' });
+  };
+
   const apply = (fresh, { part, draftId }) => {
     const { work: current, onChange: change, draft: editor, renaming: renamingNow, onTextApplied: textApplied } = latest.current;
     const target = part === 'all' ? null : (draftId ?? current.activeDraftVersionId);
@@ -58,7 +64,7 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
       setElsewhere(false);
     } else if (editor.bodyRef.current !== editor.savedBodyRef.current) {
       // A render filed as a TAKE note is replayed onto the unsaved text so the save baseline moves with it.
-      const rebased = rebaseFilmTakeAdditions(editor, renamingNow ? { ...fresh, title: current.title } : fresh, current);
+      const rebased = rebaseFilmTakeAdditions(editor, renamingNow ? { ...fresh, title: current.title } : fresh, current, noteUnfiled);
       setElsewhere(!rebased);
     } else {
       setElsewhere(false);
@@ -95,23 +101,31 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     flush();
   }, [flush]);
 
-  const skipped = useRef({ count: 0, timer: null });
+  const skipped = useRef({ reasons: new Map(), timer: null });
   useEffect(() => () => clearTimeout(skipped.current.timer), []);
-  const noteSkipped = () => {
+  const noteSkipped = ({ reason, shotId }) => {
     const pending = skipped.current;
-    pending.count += 1;
+    const key = reason === 'shot-gone' ? 'shot-gone' : 'inactive';
+    const entry = pending.reasons.get(key) ?? { count: 0, shots: new Set() };
+    entry.count += 1;
+    if (shotId) entry.shots.add(shotId);
+    pending.reasons.set(key, entry);
     if (pending.timer) return;
     pending.timer = setTimeout(() => {
-      const { count } = pending;
-      pending.count = 0;
+      const batches = [...pending.reasons];
+      pending.reasons.clear();
       pending.timer = null;
-      toast(`${plural(count, 'render')} finished for an earlier version and stayed in Media History.`, { icon: 'ℹ️' });
+      for (const [key, { count, shots }] of batches) {
+        toast(key === 'shot-gone'
+          ? `${plural(count, 'render')} for ${shots.size ? `shots ${[...shots].join(', ')}` : 'shots'} finished after the shot left the script and stayed in Media History.`
+          : `${plural(count, 'render')} finished for an earlier version and stayed in Media History.`, { icon: 'ℹ️' });
+      }
     }, SKIP_TOAST_MS);
   };
 
   useSocketEvent(EVENT, (payload) => {
     if (payload?.workId === latest.current.work.id && payload.part === 'take-skipped') {
-      noteSkipped();
+      noteSkipped(payload);
       return;
     }
     if (payload?.workId === latest.current.work.id && PARTS.has(payload.part)) request(payload.part, payload.draftId ?? null);

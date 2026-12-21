@@ -42,6 +42,39 @@ describe('useFilmWorkSync take-skipped', () => {
   });
 });
 
+describe('useFilmWorkSync shot-gone and unfiled takes', () => {
+  afterEach(() => { vi.useRealTimers(); socketListeners.clear(); });
+
+  it('names the shot when a render finished after it left the script', async () => {
+    vi.useFakeTimers();
+    toast.mockClear();
+    renderHook(() => useFilmWorkSync({ work, onChange: vi.fn(), draft, renaming: false, onTextApplied: vi.fn() }));
+    push({ part: 'take-skipped', shotId: 'pier', reason: 'shot-gone' });
+    push({ part: 'take-skipped', shotId: 'cabin', reason: 'shot-gone' });
+    push({ part: 'take-skipped', shotId: 'dock', reason: 'inactive' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    const messages = toast.mock.calls.map(([text]) => text);
+    expect(messages).toContain('2 renders for shots pier, cabin finished after the shot left the script and stayed in Media History.');
+    expect(messages).toContain('1 render finished for an earlier version and stayed in Media History.');
+  });
+
+  it('toasts instead of dropping a take whose shot the unsaved edit renamed', async () => {
+    toast.mockClear();
+    const { getWritersRoomWork } = await import('../../services/apiWritersRoom');
+    const shot = (id, take = '') => `[[SHOT ${id} 5s]]\n${take}Pier at dusk.\n`;
+    const saved = shot('pier');
+    const fresh = { id: 'example', activeDraftVersionId: 'one', activeDraftBody: shot('pier', '[[TAKE render-1.mp4]]\n') };
+    getWritersRoomWork.mockResolvedValueOnce(fresh);
+    const rebase = vi.fn();
+    const editor = { ...draft, savedBodyRef: { current: saved }, bodyRef: { current: shot('harbor') }, rebase };
+    renderHook(() => useFilmWorkSync({ work, onChange: vi.fn(), draft: editor, renaming: false, onTextApplied: vi.fn() }));
+    push({ part: 'body' });
+    await waitFor(() => expect(rebase).toHaveBeenCalled());
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast.mock.calls[0][0]).toContain('render-1.mp4 finished for shot pier');
+  });
+});
+
 describe('useFilmWorkSync metadata merge', () => {
   afterEach(() => socketListeners.clear());
 
