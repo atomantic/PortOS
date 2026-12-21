@@ -1,5 +1,5 @@
 // The Film header's Export bundle popover: a preview download of the Writers Room film bundle.
-import { plural } from '../../lib/formatters';
+import { plural } from '../../../lib/formatters';
 
 export default function FilmBundleMenu({ workId, developmentCount, disabled }) {
   return (

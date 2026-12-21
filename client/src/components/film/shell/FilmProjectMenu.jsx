@@ -1,14 +1,14 @@
 // The Film header's Project popover: rename, status, release link, the version switcher, and deleting an archived film.
 import { useState } from 'react';
-import RecordThreadsStrip from '../threads/RecordThreadsStrip.jsx';
-import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
-import toast from '../ui/Toast';
-import FilmReleaseLink from './FilmReleaseLink.jsx';
-import useMounted from '../../hooks/useMounted';
-import { useNavigate } from '../../lib/router/index.js';
-import { STATUS_LABELS } from '../writers-room/labels.js';
-import { deleteWritersRoomWork } from '../../services/apiWritersRoom';
-import { plural } from '../../lib/formatters';
+import RecordThreadsStrip from '../../threads/RecordThreadsStrip.jsx';
+import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
+import toast from '../../ui/Toast';
+import FilmReleaseLink from '../FilmReleaseLink.jsx';
+import useMounted from '../../../hooks/useMounted';
+import { useNavigate } from '../../../lib/router/index.js';
+import { STATUS_LABELS } from '../../writers-room/labels.js';
+import { deleteWritersRoomWork } from '../../../services/apiWritersRoom';
+import { plural } from '../../../lib/formatters';
 
 export default function FilmProjectMenu({ work, draft, renaming, setRenaming, busy, slotsBusy, revision, stillJobs, clipJobs, onSwitchVersion }) {
   const navigate = useNavigate();
