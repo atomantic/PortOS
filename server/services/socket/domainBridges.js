@@ -65,6 +65,8 @@ export const RECORD_KIND_CHANNELS = {
   album: 'album:changed',
   artist: 'artist:changed',
   author: 'author:changed',
+  // Mapped onto the work-changed payload below, so every Film and Writers Room listener follows a synced work.
+  writersRoomWork: 'writers-room:work-changed',
 };
 
 const FABLELOOM_RUN_CHANNELS = [
@@ -143,9 +145,13 @@ function setupReviewBridge() {
 
 function setupRecordBridge() {
   // Bounded invalidations only: records remain behind their existing HTTP gates.
-  const forward = ({ recordKind, recordId, origin }) => {
+  const forward = ({ recordKind, recordId, origin, deleted }) => {
     const channel = RECORD_KIND_CHANNELS[recordKind];
     if (!channel) return;
+    if (recordKind === 'writersRoomWork') {
+      emitToOperators(channel, { workId: recordId, draftId: null, part: deleted ? 'deleted' : 'all' });
+      return;
+    }
     // `origin`: the socket whose own write this was; that tab already applied the reply.
     const withOrigin = recordKind === 'musicVideoProject' && origin;
     emitToOperators(channel, { id: recordId, ...(withOrigin ? { origin } : {}) });

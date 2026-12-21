@@ -15,7 +15,7 @@ import toast from '../ui/Toast';
 
 const EVENT = 'writers-room:work-changed';
 const SLOTS = ['soundtrack', 'finishing', 'previz'];
-const PARTS = new Set(['body', 'meta', ...SLOTS]);
+const PARTS = new Set(['body', 'meta', 'all', 'deleted', ...SLOTS]);
 // Renders skipped by one batch arrive as separate events; one toast covers those within this window.
 const SKIP_TOAST_MS = 400;
 const META_FIELDS = ['title', 'status', 'kind', 'folderId', 'imageStyle', 'releaseUrl'];
