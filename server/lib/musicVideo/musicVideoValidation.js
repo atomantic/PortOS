@@ -826,6 +826,8 @@ export const musicVideoProductionDraftSchema = z.object({
   cast: z.string().max(12000), environments: z.string().max(12000),
   visualLanguage: z.string().max(12000), motionLanguage: z.string().max(12000),
   implementationPlan: z.string().max(16000).optional(),
+  // How restrained the planned camera is: absent/'match-song' follows the song's energy (#25027).
+  cameraEnergy: z.enum(['match-song', 'restrained']).optional(),
   guideArtifactId: z.string().max(64).nullable(),
   sourceArtifactId: z.string().max(64).nullable().optional(),
   lyricsMode: z.enum(['vocal', 'instrumental']), timingStatus: z.enum(['provisional', 'verified']),

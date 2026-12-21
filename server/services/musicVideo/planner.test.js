@@ -981,6 +981,62 @@ describe('shot camera planning (#10589)', () => {
     expect(drop.camera.onBeat).toBe(true);
   });
 
+  describe('Restrained camera energy (#25027)', () => {
+    const restrained = () => makeProject({ productionReview: { draft: { cameraEnergy: 'restrained' } } });
+
+    it('swaps the camera rules for restrained ones and leaves the default prompt alone', () => {
+      const { shots } = planShots(SECTIONS, { beats: BEATS, downbeats: DOWNBEATS });
+      const quiet = buildScenePlanPrompt(restrained(), shots);
+      expect(quiet).toContain('RESTRAINED video');
+      expect(quiet).not.toContain('use high-energy moves');
+      expect(quiet).not.toContain('take a snap move');
+      const normal = buildScenePlanPrompt(makeProject(), shots);
+      expect(normal).toContain('take a snap move');
+      expect(normal).not.toContain('RESTRAINED');
+    });
+
+    it('plans no snap or high-energy move without a provider, and the review lists no missing-snap notes', async () => {
+      getProject.mockResolvedValue(restrained());
+      addProjectScenes.mockResolvedValue(freshProjectResult());
+      await planProject('mv-1', { seedPrompts: false });
+      const inputs = addProjectScenes.mock.calls[0][1];
+      const { getCameraMovement } = await import('../../lib/cameraMovements.js');
+      for (const input of inputs) {
+        const move = getCameraMovement(input.camera.move);
+        expect(move.snap || move.energy === 'high' || input.camera.speed === 'snap').toBe(false);
+      }
+      const drop = inputs.find((input) => input.sectionLabel === 'Drop');
+      expect(drop.camera.onBeat).toBe(true);
+      const { cameraVarietyReport } = await import('./shots/shotCamera.js');
+      const report = cameraVarietyReport(inputs.map((i) => ({ label: i.label, move: i.camera.move, sectionLabel: i.sectionLabel, sectionKey: i.sectionIndex })), { cameraEnergy: 'restrained' });
+      expect(report.notes.some((note) => /no snap move/.test(note))).toBe(false);
+    });
+
+    it('replaces a model snap move and notes it on the shot', async () => {
+      getProject.mockResolvedValue(restrained());
+      addProjectScenes.mockResolvedValue(freshProjectResult());
+      llm([{ index: 0, framePrompt: 'a', prompt: 'b', camera: { move: 'crash-zoom', speed: 'snap', onBeat: true } },
+        { index: 1, framePrompt: 'c', prompt: 'd', camera: { move: 'pedestal-up', speed: 'slow' } }]);
+      await planProject('mv-1');
+      const inputs = addProjectScenes.mock.calls[0][1];
+      expect(inputs[0].camera.move).not.toBe('crash-zoom');
+      expect(inputs[0].camera.reason).toBe('softened by the Restrained camera setting');
+      expect(inputs[1].camera).toEqual({ move: 'pedestal-up', speed: 'slow' });
+    });
+
+    it('softens a revised snap camera but keeps shots the model left alone', async () => {
+      const scenes = [{ sceneId: 'scene-drop', label: 'Drop', startSec: 10, endSec: 18, framePrompt: 'rooftop', prompt: 'figure walks', camera: { move: 'truck-left' } }];
+      const requests = [{ id: 'fb', stage: 'storyboard', target: 'Drop', text: 'Hit the drop harder', decision: 'request-changes', basis: 'b' }];
+      llm([{ index: 0, framePrompt: 'rooftop', prompt: 'figure leaps', camera: { move: 'crash zoom', speed: 'snap', onBeat: true } }]);
+      const project = makeProject({ scenes, productionReview: { feedback: requests, draft: { cameraEnergy: 'restrained' } } });
+      const updates = await proposeShotRevisions(project, requests);
+      const camera = updates.get('scene-drop').camera;
+      expect(camera.move).not.toBe('crash-zoom');
+      expect(camera.speed).toBeUndefined();
+      expect(camera.reason).toContain('Restrained');
+    });
+  });
+
   it('shows the current camera when revising and returns a valid revised camera', async () => {
     const scenes = [{ sceneId: 'scene-drop', label: 'Drop', startSec: 10, endSec: 18, framePrompt: 'rooftop', prompt: 'figure walks', camera: { move: 'truck-left' } }];
     const requests = [{ id: 'fb', stage: 'storyboard', target: 'Drop', text: 'Hit the drop harder', decision: 'request-changes', basis: 'b' }];

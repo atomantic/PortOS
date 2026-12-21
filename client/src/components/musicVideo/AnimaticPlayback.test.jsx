@@ -44,7 +44,7 @@ it('follows the song clock across beats and the cut, and updates the picture on 
   // No native timeupdate occurs at this cut. The animation frame moves the actual shot.
   frameAt(4);
   expect(picture()).not.toHaveTextContent('Intro');
-  expect(picture().querySelector('img')).toHaveAttribute('src', '/data/images/chorus.png');
+  expect(picture().querySelector('img')).toHaveAttribute('src', '/data/image-covers/chorus.webp');
   expect(within(picture()).queryByTestId('beat-toggle-clip')).toBeNull();
   expect(screen.getByText('Shot 2 / 2')).toBeInTheDocument();
 

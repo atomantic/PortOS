@@ -1,4 +1,4 @@
-// Per-shot prompt editor and the Takes & Prompt panel, split out of FilmBoard.jsx.
+// Per-shot prompt editor and the Takes & Prompt panel, split out of FilmWorkspace.jsx.
 
 import { useEffect, useMemo, useState } from 'react';
 import { plural } from '../../lib/formatters.js';

@@ -128,7 +128,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 |---|---|---|---|
 | Autonomous or production runs for Film | 2026-12-20: Music Video has unattended runs; Film has stills and clips batches with previews, estimates, retry and cancel | The batches cover "render everything"; an unattended run adds a consent and spend-limit design that Film does not have yet | The owner asks for unattended Film runs |
 | Look-alike cast check, camera picture styles, social cuts and Making Of for Film | 2026-12-20: compared with Music Video capability by capability | Film's cast is Writers Room and Catalog characters with sheets, it has no camera model, a second prepared cut covers other aspect ratios, and the Development panel holds planning files | A filmmaker hits a look-alike failure, or asks for one of them |
-| Split `FilmBoard.jsx` further | 2026-12-20: 722 lines after #24720 (was 1,074); remaining weight is the panel list and take handlers | Done enough; the file is being renamed, not split (see the Film maintainer map issue) | It passes 900 lines again |
+| Split the old FilmBoard file further | 2026-12-20: 722 lines after #24720 (was 1,074); remaining weight is the panel list and take handlers | Done enough; the file was renamed to `FilmWorkspace.jsx` (#25034), not split | It passes 900 lines again |
 | A parity test between client and server Film script helpers | 2026-12-20: `client/src/lib/filmScript.js` is a named re-export of `server/lib/film/filmScript.js` with no logic | Nothing is mirrored by hand | A client copy of a helper appears |
 
 ## Media

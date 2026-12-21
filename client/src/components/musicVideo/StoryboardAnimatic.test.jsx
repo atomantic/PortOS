@@ -26,7 +26,7 @@ describe('StoryboardAnimatic', () => {
     const audio = screen.getByLabelText('Song for the storyboard animatic');
     Object.defineProperty(audio, 'currentTime', { value: 12, configurable: true });
     fireEvent.timeUpdate(audio);
-    expect(container.querySelector('img').getAttribute('src')).toBe('/data/images/frame-b.png');
+    expect(container.querySelector('img').getAttribute('src')).toBe('/data/image-covers/frame-b.webp');
     expect(screen.getByText('Shot 2 / 2')).toBeTruthy();
   });
 
@@ -37,12 +37,12 @@ describe('StoryboardAnimatic', () => {
     try {
       const shots = Array.from({ length: 5 }, (_, i) => ({ sceneId: `s${i}`, order: i, startSec: i * 2, endSec: (i + 1) * 2, referenceImageId: `still-${i}.png` }));
       render(<StoryboardAnimatic project={{ id: 'p', scenes: shots }} audioUrl="/song.mp3" />);
-      expect(requested).toEqual(expect.arrayContaining(['/data/images/still-1.png', '/data/images/still-2.png']));
-      expect(requested).not.toContain('/data/images/still-3.png');
+      expect(requested).toEqual(expect.arrayContaining(['/data/image-covers/still-1.webp', '/data/image-covers/still-2.webp']));
+      expect(requested).not.toContain('/data/image-covers/still-3.webp');
       const audio = screen.getByLabelText('Song for the storyboard animatic');
       Object.defineProperty(audio, 'currentTime', { value: 2.5, configurable: true });
       fireEvent.timeUpdate(audio);
-      expect(requested).toContain('/data/images/still-3.png');
+      expect(requested).toContain('/data/image-covers/still-3.webp');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -65,7 +65,7 @@ describe('StoryboardAnimatic', () => {
       const shown = container.querySelector('img').getAttribute('src');
       expect(shown).toContain('/api/music-video/p/scenes/b/image-treatment?');
       expect(beforeCut).toContain(shown);
-      expect(beforeCut).not.toContain('/data/images/snapshot.png');
+      expect(beforeCut).not.toContain('/data/image-covers/snapshot.webp');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -95,19 +95,19 @@ describe('StoryboardAnimatic', () => {
       fireEvent.play(audio);
       for (let i = 0; i < shots.length; i++) {
         at(i * 2);
-        expect(screen.getByTestId('animatic-still').querySelector('img').getAttribute('src')).toBe(`/data/images/still-${i}.png`);
+        expect(screen.getByTestId('animatic-still').querySelector('img').getAttribute('src')).toBe(`/data/image-covers/still-${i}.webp`);
         expect(screen.getByTestId('animatic-still').style.transform).toBe('scale(1)');
         at(i * 2 + 1);
-        expect(screen.getByTestId('animatic-still').querySelector('img').getAttribute('src')).toBe(`/data/images/still-${i}.png`);
+        expect(screen.getByTestId('animatic-still').querySelector('img').getAttribute('src')).toBe(`/data/image-covers/still-${i}.webp`);
       }
       audio.currentTime = 5;
       fireEvent.seeked(audio);
-      expect(screen.getByTestId('animatic-still').querySelector('img').getAttribute('src')).toBe('/data/images/still-2.png');
+      expect(screen.getByTestId('animatic-still').querySelector('img').getAttribute('src')).toBe('/data/image-covers/still-2.webp');
       at(6);
-      expect(screen.getByTestId('animatic-still').querySelector('img').getAttribute('src')).toBe('/data/images/still-3.png');
+      expect(screen.getByTestId('animatic-still').querySelector('img').getAttribute('src')).toBe('/data/image-covers/still-3.webp');
       fireEvent.pause(audio);
       at(20);
-      expect(screen.getByTestId('animatic-still').querySelector('img').getAttribute('src')).toBe('/data/images/still-3.png');
+      expect(screen.getByTestId('animatic-still').querySelector('img').getAttribute('src')).toBe('/data/image-covers/still-3.webp');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -393,7 +393,7 @@ describe('StoryboardAnimatic clips', () => {
     await waitFor(() => expect(clip.getAttribute('src')).toBe('/data/videos/clip-a.mov'));
     expect(clip.muted).toBe(true);
     // The still stays underneath, and the clip stays transparent until it has a frame.
-    expect(container.querySelector('img').getAttribute('src')).toBe('/data/images/frame-a.png');
+    expect(container.querySelector('img').getAttribute('src')).toBe('/data/image-covers/frame-a.webp');
     expect(clip.parentElement.className).toContain('opacity-0');
     Object.defineProperty(clip, 'readyState', { value: 4, configurable: true });
     fireEvent.loadedData(clip);
@@ -404,7 +404,7 @@ describe('StoryboardAnimatic clips', () => {
     expect(screen.queryByLabelText('Clip for Opening')).toBeNull();
     // The cut lets go of the clip's download, so a phone does not run out of decoders.
     expect(clip.getAttribute('src')).toBeNull();
-    expect(container.querySelector('img').getAttribute('src')).toBe('/data/images/frame-b.png');
+    expect(container.querySelector('img').getAttribute('src')).toBe('/data/image-covers/frame-b.webp');
   });
 
   // Uniquely catches a mirrored shot previewing the wrong way round, or a plain shot being flipped.
@@ -720,7 +720,7 @@ describe('StoryboardAnimatic film look', () => {
     fireEvent.timeUpdate(audio);
     // The picture sits inside the filtered box, and the grain tile shifts on the new song frame.
     const after = container.querySelector('figure [data-film-look="motion"]');
-    expect(after.querySelector('img').getAttribute('src')).toBe('/data/images/frame-b.png');
+    expect(after.querySelector('img').getAttribute('src')).toBe('/data/image-covers/frame-b.webp');
     expect(after.querySelector('[data-film-look-layer="grain"]').style.transform).not.toBe(shiftBefore);
     fireEvent.pause(audio);
     expect(container.querySelector('figure [data-film-look="exact"]')).toBeTruthy();
