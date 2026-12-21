@@ -17,13 +17,18 @@ const POSE_LABELS = { stand: 'Standing', walk: 'Walking', run: 'Running', crouch
 const fixed = (value, digits = 2) => (Number.isFinite(value) ? Number(value.toFixed(digits)) : 0);
 
 // A shot without one instance: their blocking and every pick that named them (point of view, aim, in frame).
-const withoutInstance = (shot, id) => ({
+// A shot that never named the instance comes back as the same object: the server's retained-shot check
+// compares shapes, so adding null keys to an unrelated shot would reject the save.
+const namesInstance = (shot, id) => shot.holderId === id || shot.aimId === id
+  || (Array.isArray(shot.visibleIds) && shot.visibleIds.includes(id))
+  || (shot.blocking || []).some((track) => track.instanceId === id);
+const withoutInstance = (shot, id) => (namesInstance(shot, id) ? {
   ...shot,
   holderId: shot.holderId === id ? null : shot.holderId ?? null,
   aimId: shot.aimId === id ? null : shot.aimId ?? null,
   visibleIds: Array.isArray(shot.visibleIds) ? shot.visibleIds.filter((item) => item !== id) : shot.visibleIds ?? null,
   blocking: (shot.blocking || []).filter((track) => track.instanceId !== id),
-});
+} : shot);
 
 /** A labeled number that commits on blur or Enter, so typing never saves half a value. */
 function NumberField({ id, text: name, value, onCommit, min, max, step = 0.1 }) {
@@ -237,10 +242,23 @@ function PersonEditor({ instance, name, track, at, shot, patchShot }) {
   );
 }
 
+// The server rejects a camera whose position and aim are the same point (filmPrevizValidation), so the editor
+// keeps that edit local and says why instead of sending a request that is sure to fail.
+const samePoint = (a, b) => a.every((value, i) => Math.round(value * 1000) === Math.round(b[i] * 1000));
+
 function CameraEditor({ shot, at, frameCamera, patchShot }) {
+  const [warning, setWarning] = useState('');
   const keyed = sampleFilmCamera(shot, at);
   const camera = keyed || frameCamera || { position: [0, 1.6, 6], target: [0, 1.2, 0], focalLengthMm: 35 };
-  const key = (change) => patchShot((current) => keyFilmCamera(current, at, { ...camera, ...change }));
+  const key = (change) => {
+    const next = { ...camera, ...change };
+    if (samePoint(next.position, next.target)) {
+      setWarning('Camera position and aim must be different points.');
+      return;
+    }
+    setWarning('');
+    patchShot((current) => keyFilmCamera(current, at, next));
+  };
   return (
     <section aria-label="Shot camera" className="space-y-1">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -252,6 +270,7 @@ function CameraEditor({ shot, at, frameCamera, patchShot }) {
         <>
           <div className="flex flex-wrap items-center gap-1.5"><span className={label}>Position</span>{vectorFields('film-camera-pos', camera.position, (position) => key({ position }))}</div>
           <div className="flex flex-wrap items-center gap-1.5"><span className={label}>Aim</span>{vectorFields('film-camera-aim', camera.target, (target) => key({ target }))}</div>
+          {warning && <p role="alert" className="text-[11px] text-port-warning">{warning}</p>}
           <div className="flex items-center gap-1.5">
             <NumberField id="film-camera-lens" text="Focal length mm" value={fixed(camera.focalLengthMm, 0)} step={1} min={FILM_PREVIZ_LIMITS.focalLengthMm.min} max={FILM_PREVIZ_LIMITS.focalLengthMm.max} onCommit={(focalLengthMm) => key({ focalLengthMm })} />
           </div>
