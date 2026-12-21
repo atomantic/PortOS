@@ -301,7 +301,7 @@ export function resolveLiveMode(manifest) {
 export async function updateWork(id, patch) {
   return queueWorkWrite(id, async () => {
     const manifest = await getWork(id);
-    const allowed = ['title', 'folderId', 'kind', 'status', 'imageStyle', 'releaseUrl', 'posterFile'];
+    const allowed = ['title', 'folderId', 'kind', 'status', 'imageStyle', 'releaseUrl', 'posterFile', 'moodBoardId', 'universeId'];
     const next = { ...manifest, updatedAt: nowIso() };
     for (const key of allowed) {
       if (patch[key] === undefined) continue;
@@ -319,6 +319,8 @@ export async function updateWork(id, patch) {
         else throw badRequest('posterFile must be a gallery image filename');
         continue;
       }
+      // A null link is removed rather than stored, so unlinked works carry no key (summaries and sync stay unchanged).
+      if ((key === 'moodBoardId' || key === 'universeId') && patch[key] === null) { delete next[key]; continue; }
       next[key] = patch[key];
     }
     // liveMode is a partial merge (the UI PATCHes one knob at a time) onto the
