@@ -13,20 +13,10 @@ import ErrorBoundary from '../ErrorBoundary';
 import { GREYBOX_SKY_COLOR } from '../../../../server/lib/greybox/greyboxVocabulary.js';
 import { worldSkyAt, worldSunDirection } from '../../../../server/lib/worldMap.js';
 import { aspectRatio, fovFromFocalLength, partColor } from '../../lib/greybox';
+import { previzArms, previzPoseBody } from '../../../../server/lib/musicVideo/previzFigure.js';
 
-const FIGURE_HEIGHT = 1.7;
 const rad = (deg) => (deg * Math.PI) / 180;
 const noop = () => {};
-
-// Body height and ground lift of each pose; a rider sits on the vehicle frame, a sitter on a seat block, a crouch is a short capsule.
-const POSE_BODY = {
-  stand: { body: FIGURE_HEIGHT, lift: 0 },
-  walk: { body: FIGURE_HEIGHT, lift: 0 },
-  run: { body: FIGURE_HEIGHT, lift: 0, lean: 0.35 },
-  crouch: { body: 1.0, lift: 0 },
-  sit: { body: 1.1, lift: 0.45 },
-  ride: { body: 1.1, lift: 0.55 },
-};
 
 const paint = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
 
@@ -87,20 +77,54 @@ function Figure({ body, color, position, rotation, head, gaze = false }) {
   return <SceneParent object={figure}><Head color={color} height={body - HEAD_RADIUS} head={head} gaze={gaze} /></SceneParent>;
 }
 
+const LIMB_RADIUS = 0.045;
+const HAND_RADIUS = 0.07;
+
+// A thin bar from one point to another (actor frame), re-aimed whenever the arm moves.
+function Limb({ from, to, color }) {
+  const limb = useSceneObject(() => createMesh(new THREE.CylinderGeometry(LIMB_RADIUS, LIMB_RADIUS, 1, 8), paint(color)), [color]);
+  useEffect(() => {
+    const [a, b] = [new THREE.Vector3(...from), new THREE.Vector3(...to)];
+    const span = a.distanceTo(b);
+    limb.position.copy(a).add(b).multiplyScalar(0.5);
+    limb.scale.set(1, Math.max(span, 1e-3), 1);
+    limb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  }, [limb, from, to]);
+  return null;
+}
+
+function Hand({ at, color }) {
+  const hand = useSceneObject(() => createMesh(new THREE.SphereGeometry(HAND_RADIUS, 12, 8), paint(color)), [color]);
+  useObjectProps(hand, { position: at });
+  return null;
+}
+
+// Upper arm, forearm and hand for each side the key raises; the solver (previzFigure.js) keeps the bones their length and the elbow on one side.
+function Arms({ pose, hands, color }) {
+  return previzArms(pose, hands).map(({ side, shoulder, elbow, wrist }) => (
+    <SceneGroup key={side}>
+      <Limb from={shoulder} to={elbow} color={color} />
+      <Limb from={elbow} to={wrist} color={color} />
+      <Hand at={wrist} color={color} />
+    </SceneGroup>
+  ));
+}
+
 // A person at their mark in their pawn color, at their figure scale; the shoulders show which way the body faces and the nose where the head turns. Riding a vehicle, a two-wheeled frame in the vehicle's pawn color sits under a seated figure; a sitter has a seat block, a runner leans forward.
 function ActorProxy({ actor, labelPortal }) {
   const riding = actor.pose === 'ride';
   const sitting = actor.pose === 'sit';
-  const { body, lift, lean = 0 } = POSE_BODY[actor.pose] || POSE_BODY.stand;
+  const { body, lift, lean = 0, tilt = 0 } = previzPoseBody(actor.pose);
   const scale = actor.scale || 1;
   return (
     <SceneGroup position={actor.position} rotation={[0, rad(actor.facingDegrees), 0]}>
       <SceneGroup scale={scale}>
         {riding && <Vehicle color={actor.vehicleColor || actor.color} />}
         {sitting && <Seat height={lift} />}
-        <Figure body={body} color={actor.color} position={[0, lift, riding ? -0.1 : 0]} rotation={[lean, 0, 0]} head={actor.head} gaze={!!actor.gaze} />
+        <Figure body={body} color={actor.color} position={[0, lift, riding ? -0.1 : 0]} rotation={[lean, 0, tilt]} head={actor.head} gaze={!!actor.gaze} />
+        {actor.hands && <Arms pose={actor.pose} hands={actor.hands} color={actor.color} />}
       </SceneGroup>
-      <SceneLabel portal={labelPortal} position={[0, (lift + body) * scale + 0.25, 0]} text={actor.name} />
+      <SceneLabel portal={labelPortal} position={[0, (tilt ? lift + 0.5 : lift + body) * scale + 0.25, 0]} text={actor.name} />
     </SceneGroup>
   );
 }

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { plural } from '../../lib/formatters.js';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { PREVIZ_PAWN_COLORS } from '../../../../server/lib/musicVideo/musicVideoPrevizLimits.js';
-import { FILM_PREVIZ_LIMITS, FILM_PREVIZ_POSES, FILM_PREVIZ_SETS } from '../../../../server/lib/film/filmPrevizVocabulary.js';
+import { FILM_PREVIZ_HAND_SIDES, FILM_PREVIZ_LIMITS, FILM_PREVIZ_POSES, FILM_PREVIZ_SETS } from '../../../../server/lib/film/filmPrevizVocabulary.js';
 import FilmSaveError from './FilmSaveError.jsx';
 import {
   FILM_PREVIZ_BUILTIN_SETS, buildFilmPreviz, defaultFilmPrevizShot, filmPrevizInstanceNames, filmPrevizSet, keyFilmBlocking, keyFilmCamera,
@@ -13,7 +13,7 @@ import {
 
 const field = 'min-h-7 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11';
 const label = 'text-[11px] text-port-text-muted';
-const POSE_LABELS = { stand: 'Standing', walk: 'Walking', run: 'Running', crouch: 'Crouching', sit: 'Seated' };
+const POSE_LABELS = { stand: 'Standing', walk: 'Walking', run: 'Running', crouch: 'Crouching', sit: 'Seated', 'lie-left': 'Lying on left side', 'lie-right': 'Lying on right side' };
 const fixed = (value, digits = 2) => (Number.isFinite(value) ? Number(value.toFixed(digits)) : 0);
 
 // A shot without one instance: their blocking and every pick that named them (point of view, aim, in frame).
@@ -192,8 +192,8 @@ function CastList({ cast, names, catalog, commit, retainedCastIds }) {
   );
 }
 
-const vectorFields = (prefix, vector, onCommit) => ['x', 'y', 'z'].map((axis, i) => (
-  <NumberField key={axis} id={`${prefix}-${axis}`} text={axis} value={fixed(vector[i])} min={-FILM_PREVIZ_LIMITS.coordinate} max={FILM_PREVIZ_LIMITS.coordinate}
+const vectorFields = (prefix, vector, onCommit, limit = FILM_PREVIZ_LIMITS.coordinate) => ['x', 'y', 'z'].map((axis, i) => (
+  <NumberField key={axis} id={`${prefix}-${axis}`} text={axis} value={fixed(vector[i])} min={-limit} max={limit}
     onCommit={(value) => onCommit(vector.map((v, j) => (j === i ? value : fixed(v))))} />
 ));
 
@@ -212,6 +212,34 @@ function KeyStrip({ keys, at, label: subject, onSeek, onRemove }) {
         );
       })}
     </ul>
+  );
+}
+
+const HAND_RAISED = [0.25, 1.2, 0.35];
+
+// One hand per side: Rest, or a wrist target in the actor's frame (x toward their left, y up, z ahead; meters). The arm clamps it to its reach.
+function HandsEditor({ id, hands, name, onKey }) {
+  return (
+    <div className="space-y-1">
+      {FILM_PREVIZ_HAND_SIDES.map((side) => {
+        const target = hands[side];
+        // Dropping a side (null) rests that hand; the other side keeps its target.
+        const change = (next) => {
+          const { [side]: _dropped, ...others } = hands;
+          onKey({ hands: next ? { ...others, [side]: next } : others });
+        };
+        return (
+          <div key={side} className="flex flex-wrap items-center gap-1.5">
+            <label className="inline-flex items-center gap-1 text-[11px]">
+              <input type="checkbox" checked={!!target} aria-label={`${name} ${side} hand raised`}
+                onChange={(event) => change(event.target.checked ? HAND_RAISED.map((v, i) => (side === 'right' && i === 0 ? -v : v)) : null)} />
+              {`${side === 'left' ? 'Left' : 'Right'} hand`}
+            </label>
+            {target && vectorFields(`${id}-hand-${side}`, target, change, FILM_PREVIZ_LIMITS.handCoordinate)}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -258,6 +286,7 @@ function PersonEditor({ instance, name, track, at, shot, patchShot, onSeek }) {
             onCommit={(value) => key({ head: { ...head, [axis]: value } })} />
         ))}
       </div>
+      <HandsEditor id={id} name={name} hands={sample.hands || {}} onKey={key} />
     </li>
   );
 }

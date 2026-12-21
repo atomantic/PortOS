@@ -13,6 +13,8 @@ import {
 const L = FILM_PREVIZ_LIMITS;
 const coord = z.number().finite().min(-L.coordinate).max(L.coordinate);
 const point = z.tuple([coord, coord, coord]);
+const handCoord = z.number().finite().min(-L.handCoordinate).max(L.handCoordinate);
+const handTarget = z.tuple([handCoord, handCoord, handCoord]);
 // Shot-relative time: 0 is the shot's first frame, 1 its cut, so retiming a shot carries its movement.
 const at = z.number().finite().min(0).max(1);
 const instanceId = z.string().regex(FILM_PREVIZ_INSTANCE_ID_PATTERN);
@@ -44,6 +46,8 @@ const blockingKey = z.object({
     pitch: angle(L.head.pitch),
     roll: angle(L.head.roll),
   }).strict().optional(),
+  // Actor-local wrist targets; a side left out rests. Saved drafts without it play unchanged.
+  hands: z.object({ left: handTarget.optional(), right: handTarget.optional() }).strict().optional(),
 }).strict();
 
 const cameraKey = z.object({

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import FilmPrevizPanel from './FilmPrevizPanel.jsx';
 
 const scene = { sceneId: 'door', heading: 'door' };
@@ -78,5 +78,32 @@ describe('FilmPrevizPanel keyframe strip (#24900)', () => {
     renderPanel(previz);
     expect(screen.getByRole('button', { name: 'Seek Bob to 0%' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Remove Bob key/ })).toBeNull();
+  });
+});
+
+describe('FilmPrevizPanel side-lying poses and hands', () => {
+  const key = (at, extra = {}) => ({ at, position: [0, 0, 0], facingDegrees: 0, pose: 'lie-left', ...extra });
+  const previz = { cast: [{ id: 'ann', name: 'Ann' }], shots: { 'old-shot': retainedShot, door: { ...doorShot, blocking: [{ instanceId: 'ann', keys: [key(0)] }] } } };
+
+  it('offers both side-lying poses', () => {
+    renderPanel(previz);
+    const pose = screen.getByLabelText('Pose');
+    expect(pose).toHaveValue('lie-left');
+    expect([...pose.options].map((o) => o.value)).toEqual(expect.arrayContaining(['lie-left', 'lie-right']));
+  });
+
+  it('keys a raised hand without touching the head or pose, and rests it again', () => {
+    const commit = renderPanel(previz);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ann right hand raised' }));
+    const raised = commit.mock.calls[0][0](previz).shots.door.blocking[0].keys.find((k) => k.at === 0.5);
+    expect(raised.pose).toBe('lie-left');
+    expect(raised.hands.right).toHaveLength(3);
+    expect(raised.hands.left).toBeUndefined();
+
+    const withHand = { ...previz, shots: { ...previz.shots, door: { ...previz.shots.door, blocking: [{ instanceId: 'ann', keys: [key(0, { hands: { left: [0, 1, 0.2], right: [0, 1, 0.3] } })] }] } } };
+    cleanup();
+    const next = renderPanel(withHand);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ann left hand raised' }));
+    expect(next.mock.calls[0][0](withHand).shots.door.blocking[0].keys.find((k) => k.at === 0.5).hands).toEqual({ right: [0, 1, 0.3] });
   });
 });
