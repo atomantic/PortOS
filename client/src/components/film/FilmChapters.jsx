@@ -5,6 +5,8 @@ import useMounted from '../../hooks/useMounted';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { createFilmChapterCut, exportFilmOtio, listFilmCuts } from '../../services/apiWritersRoom.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
+import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
+import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
 import { formatDateShort, formatDurationSec } from '../../lib/formatters.js';
 
 const CUT_EVENTS = ['writers-room:film-cuts'];
@@ -59,6 +61,29 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
       if (mounted.current) setCut({ error: error.message || 'Could not export this timeline.' });
     }
   }
+  // One chapter at a time is being renamed ({ id, value }) or confirmed for removal (id).
+  const [renaming, setRenaming] = useState(null);
+  const [removing, setRemoving] = useState(null);
+  const editBlocked = disabled || !!plan.issues.length;
+  const renameTitle = renaming?.value.trim() ?? '';
+  const validRename = !!renameTitle && renameTitle.length <= 120 && !/[[\]]/.test(renameTitle);
+
+  function saveRename(event) {
+    event.preventDefault();
+    if (editBlocked || !validRename) return;
+    const next = renameFilmChapter(body, renaming.id, renameTitle);
+    if (next === null) return;
+    onChange(next);
+    setRenaming(null);
+  }
+  function confirmRemove(id) {
+    if (editBlocked) return;
+    const next = removeFilmChapter(body, id);
+    if (next === null) return;
+    onChange(next);
+    setRemoving(null);
+  }
+
   const [title, setTitle] = useState('');
   const [before, setBefore] = useState('');
   const chapterTitle = title.trim();
@@ -137,6 +162,30 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                       <button type="button" className="port-studio-btn" disabled={cutBlocked} onClick={() => exportTimeline(chapter)}>Export timeline (.otio)</button>
                     </div>
                   )}
+                  {chapter.id !== null && renaming?.id === chapter.id && (
+                    <form className="flex w-full flex-wrap items-center gap-1" onSubmit={saveRename}>
+                      <label htmlFor={`${formId}-rename`} className="sr-only">New title for {chapter.title}</label>
+                      <input id={`${formId}-rename`} maxLength={120} autoFocus value={renaming.value}
+                        onChange={(event) => setRenaming({ id: chapter.id, value: event.target.value })}
+                        className="min-w-0 flex-1 rounded border border-port-border bg-port-bg p-1 text-xs" />
+                      <button type="submit" className="port-studio-btn" disabled={editBlocked || !validRename}>Save</button>
+                      <button type="button" className="port-studio-btn" onClick={() => setRenaming(null)}>Cancel</button>
+                    </form>
+                  )}
+                  {chapter.id !== null && renaming?.id !== chapter.id && removing !== chapter.id && (
+                    <div className="flex w-full flex-wrap gap-1">
+                      <button type="button" className="port-studio-btn" disabled={editBlocked} aria-label={`Rename ${chapter.title}`}
+                        onClick={() => { setRemoving(null); setRenaming({ id: chapter.id, value: chapter.title }); }}>Rename</button>
+                      <button type="button" className="port-studio-btn" disabled={editBlocked} aria-label={`Remove ${chapter.title}`}
+                        onClick={() => { setRenaming(null); setRemoving(chapter.id); }}>Remove</button>
+                    </div>
+                  )}
+                  {chapter.id !== null && removing === chapter.id && (
+                    <InlineConfirmRow className="w-full" autoFocus dismissOnEscape aria-label={`Remove chapter ${chapter.title}`}
+                      question={`Remove chapter “${chapter.title}”?`}
+                      description="Only the chapter marker is removed. Its scenes and shots are kept."
+                      confirmText="Remove" onConfirm={() => confirmRemove(chapter.id)} onCancel={() => setRemoving(null)} />
+                  )}
                 </li>
               );
             })}
@@ -153,7 +202,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
             {plan.sections.map(section => <option key={section.number} value={section.number}>Before scene {section.number}: {section.label}</option>)}
           </select>
           <button type="submit" className="port-studio-btn" disabled={disabled || !validTitle || !!plan.issues.length}>Add chapter</button>
-          <p className="text-xs text-port-text-muted">Save script to keep changes. Rename or move chapter notes in the full screenplay.</p>
+          <p className="text-xs text-port-text-muted">Save script to keep changes. Rename or remove a chapter above; move chapter notes in the full screenplay.</p>
         </form>
       </div>
     </details>

@@ -1,4 +1,4 @@
 /** Expose the shared Film screenplay parser to the editor. */
-export { chooseFilmTake, filmDefaultTake, filmScript, filmTakeAdditions, filmSpeakers, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, moveFilmTakeFirst, removeFilmTake, reorderFilmShot, setFilmTakeReview, splitFilmShot, stableFilmShotIds } from '../../../server/lib/film/filmScript.js';
+export { chooseFilmTake, filmDefaultTake, filmScript, filmTakeAdditions, filmSpeakers, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, moveFilmTakeFirst, removeFilmChapter, removeFilmTake, renameFilmChapter, reorderFilmShot, setFilmTakeReview, splitFilmShot, stableFilmShotIds } from '../../../server/lib/film/filmScript.js';
 export { filmSrt, filmVoiceLinesStatus, filmVoiceSource, lengthenFilmShot } from '../../../server/lib/film/filmVoiceLines.js';
 export { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../../server/lib/film/filmShotStatus.js';
