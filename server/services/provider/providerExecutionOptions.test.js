@@ -185,7 +185,7 @@ describe('execution options at dispatch', () => {
     probeCodexModelsViaAppServer.mockResolvedValue({ accountType: 'chatgpt', config: {}, models: [{ id: model }] });
     await expect(prepareExecutionOptions(provider, model, { serviceTier: 'fast' }, 'selection')).rejects.toThrow('did not advertise');
     probeCodexModelsViaAppServer.mockResolvedValue({ accountType: 'chatgpt', config: {}, models: [{ id: model, serviceTiers: [] }] });
-    const prepared = await prepareExecutionOptions(provider, model, { serviceTier: 'fast' });
+    const prepared = await prepareExecutionOptions(provider, model, { serviceTier: 'fast' }, 'task');
     expect(prepared.provider.executionOptions).toEqual({});
     expect(buildCliArgs(prepared.provider)).not.toContain('service_tier="fast"');
     const capabilities = await getExecutionOptionCapabilities(provider, model);
@@ -211,7 +211,7 @@ describe('grok execution speed', () => {
     const capabilities = await getExecutionOptionCapabilities(grokProvider, grokModel, { fresh: true });
     expect(capabilities.options[0].values).toEqual(['standard', 'fast']);
     await expect(prepareExecutionOptions(grokProvider, grokModel, executionOptions, 'selection')).rejects.toThrow('unsupported');
-    const { provider: prepared } = await prepareExecutionOptions(grokProvider, grokModel, executionOptions);
+    const { provider: prepared } = await prepareExecutionOptions(grokProvider, grokModel, executionOptions, 'task');
     expect(prepared.executionOptions).toEqual({});
     expect(buildCliArgs(prepared)).not.toContain('grok-4.7-build-fast');
     expect(() => buildCliArgs({ ...grokProvider, executionOptions })).toThrow('Unsupported Grok execution speed');

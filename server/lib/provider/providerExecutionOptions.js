@@ -145,7 +145,7 @@ export async function prepareExecutionOptions(provider, model, options, source =
     if (Object.keys(attribution.requested).length === 0) return { provider, attribution };
   }
   const unsupported = Object.entries(attribution.requested).find(([key, value]) => !supportsOption(key, value));
-  if (unsupported && source !== 'selection' && capabilities.mayIgnoreUnsupported) {
+  if (unsupported && source !== 'selection' && attribution.provenance[unsupported[0]] !== 'run' && capabilities.mayIgnoreUnsupported) {
     // Legacy saved values may outlive a route or model change. Do not pass the
     // old tier to argv, change the selected model, or rewrite the saved preset.
     attribution = resolveExecutionOptions();

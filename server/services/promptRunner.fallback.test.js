@@ -132,6 +132,18 @@ describe('promptRunner — retry-with-fallback', () => {
     expect(autoFixer.escalateProviderFailure).not.toHaveBeenCalled();
   });
 
+  it('uses the pinned API provider when its saved speed is stale', async () => {
+    const status = mockToolkitWithFallback();
+    runner.executeApiRun.mockImplementation(async ({ onComplete }) => onComplete({ success: true }));
+    const provider = { ...primaryApi, executionOptions: { serviceTier: 'fast' } };
+    await runPromptThroughProvider({ provider, prompt: 'p', source: 'test', allowFallback: false });
+    expect(runner.executeApiRun).toHaveBeenCalledWith(expect.objectContaining({
+      provider: expect.objectContaining({ id: provider.id, executionOptions: {} }),
+    }));
+    expect(provider.executionOptions).toEqual({ serviceTier: 'fast' });
+    expect(status.getFallbackProvider).not.toHaveBeenCalled();
+  });
+
   it('stops an initial policy refusal without selecting a provider or scheduling recovery', async () => {
     const status = mockToolkitWithFallback();
     runner.executeApiRun.mockImplementation(async ({ onComplete }) => onComplete({
