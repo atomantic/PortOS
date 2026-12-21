@@ -28,7 +28,7 @@ vi.mock('../lib/mediaModels.js', async (original) => ({
   ...await original(), getVideoModels: () => [{ id: 'ltx23_unified', name: 'Example local model', supportedModes: ['text', 'image'] }],
 }));
 vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
-  ...await original(), assertMediaQueueRoom: state.room, listJobs: ({ kind } = {}) => state.jobs.filter(job => !kind || job.kind === kind),
+  ...await original(), assertMediaQueueRoom: state.room, enqueueJob: async () => ({ jobId: 'retry-job' }), listJobs: ({ kind } = {}) => state.jobs.filter(job => !kind || job.kind === kind),
   cancelQueuedJobs: async ({ kind, match }) => {
     const waiting = state.jobs.filter(job => job.status === 'queued' && (!kind || job.kind === kind) && (!match || match(job)));
     waiting.forEach((job) => { job.status = 'canceled'; });
@@ -261,5 +261,17 @@ describe('Film clips batch', () => {
     state.jobs = [videoJob('fail', 'failed', workId, snapshot, 'A3')];
     const res = await request(app).post(url(workId, '/retry-failed'));
     expect(res.body).toMatchObject({ retried: 0, skipped: 1, failed: 0 });
+  });
+
+  it('retries a failed clip for a shot whose only clip take is rejected, since it has no usable clip', async () => {
+    const script = [
+      'INT. DOCK - DAY', '[[SHOT D1 3s]]', '[[TAKE dock.png | Image Gen still | approved]]',
+      '[[TAKE dock.mp4 | Video Gen clip | rejected]]', 'Waves.',
+    ].join('\n');
+    const { workId, snapshot } = await screenplay({ script });
+    state.jobs = [videoJob('fail', 'failed', workId, snapshot, 'D1', { params: { ...videoJob('x', 'failed', workId, snapshot, 'D1').params, modelId: LOCAL } })];
+    const res = await request(app).post(url(workId, '/retry-failed'));
+    expect(res.body).toMatchObject({ retried: 1, skipped: 0, failed: 0 });
+    expect(res.body.jobs).toEqual([{ jobId: 'retry-job', shotId: 'D1', retriedFrom: 'fail' }]);
   });
 });

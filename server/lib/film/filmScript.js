@@ -165,6 +165,9 @@ export function filmDefaultTake(shot, { kind } = {}) {
   return (shot?.takes ?? []).find(item => item.review !== 'rejected' && (kind !== 'still' || !item.video)) ?? null;
 }
 
+/** True when a shot has a clip take that is not rejected: the clip the film uses, so no clip is missing. */
+export const hasUsableFilmClip = shot => (shot?.takes ?? []).some(take => take.video && take.review !== 'rejected');
+
 // Film plays the first linked take. Move only the note contents, leaving
 // cues, indentation and line endings in place even with interleaved action.
 export function chooseFilmTake(body, shot, src) {

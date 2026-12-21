@@ -11,7 +11,7 @@ import { cancelQueuedFilmClips, previewFilmClips, queueFilmClips, retryFailedFil
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 import { BatchQueueStrip, useBatchQueueActions } from './FilmBatchQueue.jsx';
-import { filmDefaultTake } from '../../lib/filmScript.js';
+import { filmDefaultTake, hasUsableFilmClip } from '../../lib/filmScript.js';
 import { failedClipShots } from './filmTakes.js';
 
 const NO_RENDERING = new Set();
@@ -19,8 +19,6 @@ const NO_FAILED = new Map();
 const NO_LOCAL_MODELS = Object.freeze({ status: 'idle', models: [] });
 const FIELD = 'min-w-0 max-w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text pointer-coarse:min-h-11';
 const LANES = filmClipLaneOptions();
-
-const hasClip = (shot) => shot.takes.some((take) => take.video && take.review !== 'rejected');
 
 function ClipRow({ shot, onOpenShot }) {
   return (
@@ -69,7 +67,7 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
     const still = filmDefaultTake(shot, { kind: 'still' });
     return Boolean(still) && (!onlyApproved || still.review === 'approved');
   };
-  const waitingCount = eligible.filter((shot) => stillReady(shot) && !hasClip(shot) && !rendering.has(shot.sceneId)).length;
+  const waitingCount = eligible.filter((shot) => stillReady(shot) && !hasUsableFilmClip(shot) && !rendering.has(shot.sceneId)).length;
   const order = useMemo(() => eligible.map((shot) => shot.sceneId), [eligible]);
   // The To shot choices start at the From shot, so an inverted range cannot be picked.
   const toOptions = useMemo(() => eligible.slice(Math.max(0, order.indexOf(fromShot))), [eligible, order, fromShot]);

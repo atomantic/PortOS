@@ -1,4 +1,4 @@
-import { filmDefaultTake } from '../../lib/filmScript.js';
+import { filmDefaultTake, hasUsableFilmClip } from '../../lib/filmScript.js';
 
 // A shot's takes on screen: this visit's auditions first, then the saved TAKE notes in script order.
 // Rejected saved takes come last, so the first choice is the take the cut uses.
@@ -47,4 +47,4 @@ export function failedShotRenders(scenes, rendering, failed, hasPicture) {
 }
 
 export const failedStillShots = (scenes, rendering, failed) => failedShotRenders(scenes, rendering, failed, (shot) => shot.takes.length > 0);
-export const failedClipShots = (scenes, rendering, failed) => failedShotRenders(scenes, rendering, failed, (shot) => shot.takes.some((take) => take.video));
+export const failedClipShots = (scenes, rendering, failed) => failedShotRenders(scenes, rendering, failed, hasUsableFilmClip);
