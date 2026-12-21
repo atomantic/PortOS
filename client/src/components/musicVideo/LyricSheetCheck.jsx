@@ -3,6 +3,7 @@ import useSseJobSlot from '../../hooks/useSseJobSlot.js';
 import { verifyMusicVideoLyrics, musicVideoLyricVerifyEventsUrl, cancelMusicVideoLyricVerify } from '../../services/apiMusicVideo.js';
 import { formatTimecode } from '../../lib/formatters.js';
 import { playPreviewTrackAudio } from '../../lib/previewTrackAudio.js';
+import { isHandTimedLine, mergeManualWords } from '../../../../server/lib/musicVideo/musicVideoManualWords.js';
 
 const sheetSignature = (project, cues = project.lyricCues || []) => JSON.stringify([project.id, project.trackId,
   project.uploadedAudioFilename, project.vocalStemFilename, project.vocalStemMasterFilename,
@@ -70,10 +71,14 @@ export default function LyricSheetCheck({ project, audioFilename, aligning, onEd
     insertionPending.current = true;
     setInserting(true);
     setError('');
-    const replacements = new Map(reports.map(report => [report.cueId, report.words]));
+    const byId = new Map(cues.map(cue => [cue.id, cue]));
+    // A line the creator timed entirely by hand keeps its times; a partly hand-timed line keeps those words only.
+    const handTimed = new Set(reports.filter(report => isHandTimedLine(byId.get(report.cueId))).map(report => report.cueId));
+    const replacements = new Map(reports.filter(report => !handTimed.has(report.cueId)).map(report => [report.cueId, report.words]));
     const next = cues.map(cue => {
-      const words = replacements.get(cue.id);
-      if (!words?.length) return cue;
+      const checked = replacements.get(cue.id);
+      if (!checked?.length) return cue;
+      const words = mergeManualWords(cue.words, checked);
       const { silentWords: _silent, ...rest } = cue;
       return { ...rest, words, startSec: words[0].startSec, endSec: words.at(-1).endSec, suspect: false, matched: 1 };
     });
@@ -83,7 +88,7 @@ export default function LyricSheetCheck({ project, audioFilename, aligning, onEd
     try {
       if (await onSave({ lyricCues: next }) === false) throw new Error('Could not save the checked times.');
       setResult(report => checked.current === acceptedSignature && report
-        ? { ...report, passed: false, accepted: true, misplacedCues: (report.misplacedCues || []).filter(cue => !replacements.has(cue.cueId)) } : report);
+        ? { ...report, passed: false, accepted: true, keptHandTimed: handTimed.size, misplacedCues: (report.misplacedCues || []).filter(cue => !replacements.has(cue.cueId)) } : report);
     } catch (err) {
       if (current.current === acceptedSignature || current.current === signature) {
         checked.current = signature;
@@ -102,7 +107,8 @@ export default function LyricSheetCheck({ project, audioFilename, aligning, onEd
     {error && <p role="alert" className="text-port-error">{error}</p>}
     {result && <div className="space-y-2">
       {!result.extraPhrases.length && !result.unsungCues.length && !result.misplacedCues?.length && !result.uncheckedCues?.length && !result.accepted && <p>No differences found among the timed lines.</p>}
-      {result.accepted && <p>Checked times saved. Run the check again to verify the updated sheet.</p>}
+      {result.accepted && <p>Checked times saved{result.keptHandTimed > 0 ? `; ${result.keptHandTimed} hand-timed ${result.keptHandTimed === 1 ? 'line' : 'lines'} kept` : ''}. Run the check again to verify the updated sheet.</p>}
+      {!result.accepted && result.handTimedCues?.length > 0 && <p>{result.handTimedCues.length} hand-timed {result.handTimedCues.length === 1 ? 'line is' : 'lines are'} not checked, so your timing stays: {result.handTimedCues.map(cue => cue.text).join('; ')}.</p>}
       {result.misplacedCues?.length > 0 && <div className="space-y-2">
         <h4>Word placement needs attention</h4>
         {result.misplacedCues.length > 1 && <button type="button" className={actionClass} disabled={inserting || aligning} onClick={() => void acceptTimes(result.misplacedCues)}>Use all checked times</button>}

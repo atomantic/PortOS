@@ -29,6 +29,14 @@ describe('placement verification persistence', () => {
     expect(state.project.lyricCues[0].suspect).toBe(true);
     expect(state.project.productionReview).toMatchObject({ draft: { timingStatus: 'provisional', timingNotes: 'Listened' }, alignmentBasis: null });
   });
+  it('never flags a hand-timed line or resets verified timing for it', async () => {
+    state.project.lyricCues = [{ id: 'c', text: 'bright morning', words: [{ w: 'bright', startSec: 1, endSec: 2, conf: 'manual' }, { w: 'morning', startSec: 2, endSec: 3, conf: 'manual' }] }];
+    verifyLyricSheet.mockResolvedValue({ passed: false, misplacedCues: [{ cueId: 'c', offsetSec: 0.6 }], uncheckedCues: [] });
+    await startLyricVerify('p');
+    await vi.waitFor(() => expect(broadcastSse).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: 'complete' })));
+    expect(state.project.lyricCues[0].suspect).toBeUndefined();
+    expect(state.project.productionReview.draft.timingStatus).toBe('verified');
+  });
   it('marks unchecked lines unconfirmed without resetting verified timing, and a later check that confirms one clears it', async () => {
     state.project.lyricCues = [{ id: 'a', text: 'one' }, { id: 'b', text: 'two' }];
     verifyLyricSheet.mockResolvedValue({ passed: false, misplacedCues: [], uncheckedCues: [{ cueId: 'a', text: 'one' }, { cueId: 'b', text: 'two' }] });
