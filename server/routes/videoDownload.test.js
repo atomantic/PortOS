@@ -99,7 +99,13 @@ describe('video download routes (#1946)', () => {
     const r = await request(app).delete('/api/devtools/video-download/downloads/dl-1');
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ ok: true });
-    expect(svc.deleteDownload).toHaveBeenCalledWith('dl-1');
+    expect(svc.deleteDownload).toHaveBeenCalledWith('dl-1', { force: false });
+  });
+
+  it('DELETE /downloads/:id?force=1 passes the Delete anyway override', async () => {
+    const r = await request(app).delete('/api/devtools/video-download/downloads/dl-1?force=1');
+    expect(r.status).toBe(200);
+    expect(svc.deleteDownload).toHaveBeenLastCalledWith('dl-1', { force: true });
   });
 
   it('POST /downloads/:id/analysis analyzes a downloaded video by ID', async () => {

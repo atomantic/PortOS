@@ -331,12 +331,14 @@ export async function getMediaUsages(key) {
 const describe = (u) => [u.title ? `${u.label} "${u.title}"` : u.label, u.role].filter(Boolean).join(' ');
 
 /**
- * Refuse to delete a file something still uses, unless the caller overrides.
- * 409 `MEDIA_IN_USE` carries the usages so the UI can list them.
+ * Refuse to delete files something still uses, unless the caller overrides.
+ * 409 `MEDIA_IN_USE` carries the usages so the UI can list them. `ignoreSources`
+ * skips users the caller already vets itself (the asset manager checks music videos).
  */
-export async function assertMediaDeletable(key, { force = false } = {}) {
+export async function assertMediaKeysDeletable(keys, { force = false, ignoreSources = [] } = {}) {
   if (force) return;
-  const usages = await getMediaUsages(key);
+  const index = await getMediaUsageIndex();
+  const usages = [...new Set(keys)].flatMap((key) => index[key] || []).filter((u) => !ignoreSources.includes(u.source));
   if (!usages.length) return;
   const named = usages.slice(0, 3).map(describe).join(', ');
   const more = usages.length > 3 ? ` and ${usages.length - 3} more` : '';
@@ -344,3 +346,5 @@ export async function assertMediaDeletable(key, { force = false } = {}) {
     status: 409, code: 'MEDIA_IN_USE', context: { usages },
   });
 }
+
+export const assertMediaDeletable = (key, options) => assertMediaKeysDeletable([key], options);

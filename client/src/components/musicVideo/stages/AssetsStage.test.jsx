@@ -170,6 +170,22 @@ describe('Music video Assets page', () => {
   });
 
   // Uniquely catches the import offering this video as its own source, or the page not showing what it filed.
+  // Uniquely catches a refused delete (other records pin the still) offering no way to override, or an override that never reaches the server.
+  it('names what uses a still and deletes it only after Delete anyway', async () => {
+    api.deleteMusicVideoPoolAssets
+      .mockRejectedValueOnce(Object.assign(new Error('In use by Mood board "Moods". Swap it out there first, or use Delete anyway.'), { code: 'MEDIA_IN_USE' }))
+      .mockResolvedValueOnce({ deleted: 1, items: [{ kind: 'image', assetId: 'floor.png', status: 'deleted' }] });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Spare frame/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+    expect(await screen.findByText(/In use by Mood board "Moods"/)).toBeVisible();
+    expect(api.deleteMusicVideoPoolAssets).toHaveBeenLastCalledWith('mv-1', [{ kind: 'image', assetId: 'floor.png' }], { silent: true, force: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete anyway' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Spare frame/ })).toBeNull());
+    expect(api.deleteMusicVideoPoolAssets).toHaveBeenLastCalledWith('mv-1', [{ kind: 'image', assetId: 'floor.png' }], { silent: true, force: true });
+  });
+
   it('adds an earlier draft\'s media from a picker of the other videos', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Add media from another video' }));

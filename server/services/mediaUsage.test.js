@@ -18,7 +18,7 @@ vi.mock('./videoTimeline/local.js', () => ({
   listProjects: async () => [{ id: 'tl-1', name: 'Cut A', segments: [{ videoId: 'vid-2' }] }],
 }));
 
-const { getMediaUsageIndex, assertMediaDeletable, invalidateMediaUsageCache } = await import('./mediaUsage.js');
+const { getMediaUsageIndex, assertMediaDeletable, assertMediaKeysDeletable, invalidateMediaUsageCache } = await import('./mediaUsage.js');
 
 const tables = {
   music_video_projects: [{
@@ -147,6 +147,17 @@ describe('assertMediaDeletable', () => {
     expect(err.message).toContain('Music video "Example Song" Shot 1');
     await expect(assertMediaDeletable('image:still-a.png', { force: true })).resolves.toBeUndefined();
     await expect(assertMediaDeletable('image:unused.png')).resolves.toBeUndefined();
+  });
+});
+
+describe('assertMediaKeysDeletable', () => {
+  it('refuses a batch if any file is used, and skips the sources the caller vets itself', async () => {
+    const keys = ['image:unused.png', 'image:still-a.png'];
+    await expect(assertMediaKeysDeletable(keys)).rejects.toMatchObject({ code: 'MEDIA_IN_USE' });
+    await expect(assertMediaKeysDeletable(keys, { force: true })).resolves.toBeUndefined();
+    // Still used by a storyboard and a mood board besides the music video.
+    await expect(assertMediaKeysDeletable(keys, { ignoreSources: ['music-video'] })).rejects.toMatchObject({ code: 'MEDIA_IN_USE' });
+    await expect(assertMediaKeysDeletable(['video:vid-1'], { ignoreSources: ['music-video'] })).resolves.toBeUndefined();
   });
 });
 

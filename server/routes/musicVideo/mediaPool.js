@@ -9,6 +9,7 @@ import { basename } from 'path';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { voiceOverPreviewSchema } from '../../lib/projectVoiceOver.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
+import { mediaDeleteQuerySchema } from '../../lib/mediaGenerationValidation.js';
 import { assertCancelResult } from '../../lib/cancelResponse.js';
 import {
   musicVideoColdOpenAudioSchema,
@@ -182,7 +183,8 @@ router.post('/:id/media-pool/add', asyncHandler(async (req, res) => {
 router.post('/:id/media-pool/delete', asyncHandler(async (req, res) => {
   const { items } = validateRequest(musicVideoPoolDeleteSchema, req.body);
   const project = await requireProject(req.params.id);
-  res.json(await deleteMusicVideoPoolAssets(project, items));
+  const { force } = validateRequest(mediaDeleteQuerySchema, req.query ?? {});
+  res.json(await deleteMusicVideoPoolAssets(project, items, { force: force === '1' }));
 }));
 
 // Shot color match: measure takes or pick a group's reference.

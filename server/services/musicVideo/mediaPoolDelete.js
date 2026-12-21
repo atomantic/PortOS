@@ -8,6 +8,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { assertMediaKeysDeletable } from '../mediaUsage.js';
 import { forgetPoolAssets, getMusicVideoMediaPool } from './mediaPool.js';
 import { KIND_OF_SLOT, isPoolDeletionReserved, reservePoolDeletion, usedKeys } from './mediaPoolWriteGuard.js';
 import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects/projects.js';
@@ -53,10 +54,12 @@ const refuseUsed = count => {
  * manager's "Delete"): only assets in the video's pool, so a shot's still or
  * clip and media this video never made are refused. Each delete goes to the
  * machine that owns the asset (deleteMediaAnywhere), then the batch is forgotten
- * on every music video (forgetDeletedMusicVideoAssets). Resolves `{ deleted, items }`,
+ * on every music video (forgetDeletedMusicVideoAssets). Other records using one
+ * (Film, Storyboards, Mood Boards, Catalog, ...) refuse the batch with 409
+ * MEDIA_IN_USE unless `force`. Resolves `{ deleted, items }`,
  * one result per item with its delete status.
  */
-export async function deleteMusicVideoPoolAssets(project, items) {
+export async function deleteMusicVideoPoolAssets(project, items, { force = false } = {}) {
   const { withBackupAssetPublication } = await import('../../lib/backupSnapshotBoundary.js');
   // Backup admission precedes the project boundary, matching gallery/history
   // deletion; one lease covers physical deletion and project cleanup.
@@ -68,6 +71,8 @@ export async function deleteMusicVideoPoolAssets(project, items) {
       const usedAnywhere = new Set((await listProjects({ stored: true })).flatMap(other => [...usedKeys(other)]));
       const refused = keys.filter(key => !pool.has(key) || usedAnywhere.has(key) || isPoolDeletionReserved(key));
       if (refused.length) refuseUsed(refused.length);
+      // Music-video uses are the usedKeys check above; every other record is the cross-app index.
+      await assertMediaKeysDeletable(keys, { force, ignoreSources: ['music-video'] });
       // Reserve the entire batch before releasing the write queue for physical deletion.
       return [...new Set(keys)].map(reservePoolDeletion);
     });

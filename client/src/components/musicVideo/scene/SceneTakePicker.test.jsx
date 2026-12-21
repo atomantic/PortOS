@@ -71,7 +71,7 @@ describe('Swap from unused', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete 1 bad' }));
     expect(api.deleteMusicVideoPoolAssets).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
-    await waitFor(() => expect(api.deleteMusicVideoPoolAssets).toHaveBeenCalledWith('mv-1', [{ kind: 'image', assetId: 'blurry.png' }], { silent: true }));
+    await waitFor(() => expect(api.deleteMusicVideoPoolAssets).toHaveBeenCalledWith('mv-1', [{ kind: 'image', assetId: 'blurry.png' }], { silent: true, force: false }));
     expect(await screen.findByRole('button', { name: '✕ Bad 0' })).toBeTruthy();
   });
 
