@@ -26,13 +26,13 @@ export function useShotStillUrl() {
 }
 
 // A preview still: the derivative, falling back to the original if it fails to load.
-export default function PreviewStill({ projectId, scene, imageId, ...rest }) {
+export default function PreviewStill({ projectId, scene, imageId, alt = '', ...rest }) {
   const urlFor = useShotStillUrl();
   const src = urlFor(projectId, scene, imageId);
   const original = shotImageUrl(projectId, scene, imageId);
   const [failed, setFailed] = useState(null);
   const useOriginal = failed === src;
   return (
-    <img {...rest} src={useOriginal ? original : src} onError={useOriginal || src === original ? undefined : () => setFailed(src)} />
+    <img {...rest} alt={alt} src={useOriginal ? original : src} onError={useOriginal || src === original ? undefined : () => setFailed(src)} />
   );
 }
