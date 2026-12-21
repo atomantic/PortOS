@@ -16,6 +16,8 @@ export default function useWorkExternalSync({ work, onChange, persistence }) {
   const [elsewhere, setElsewhere] = useState(false);
   const pending = useRef(false);
   const inFlight = useRef(false);
+  // Counts saves and draft transitions settling, which outrank any read that began before them.
+  const writeGen = useRef(0);
   const latest = useRef({});
   latest.current = { work, onChange, persistence };
 
@@ -30,13 +32,19 @@ export default function useWorkExternalSync({ work, onChange, persistence }) {
     pending.current = false;
     inFlight.current = true;
     const startOwner = latest.current.persistence.ownerKeyRef.current;
+    const startGen = writeGen.current;
+    const startBody = latest.current.work.activeDraftBody;
     const fresh = await getWritersRoomWork(latest.current.work.id, { silent: true }).catch(() => null);
     inFlight.current = false;
     const { persistence: editor, work: current, onChange: change } = latest.current;
-    // A failed read is covered by the next event, reconnect or tab show.
-    if (!editor.mountedRef.current || !fresh || fresh.id !== current.id) return;
-    // An older read must not land over a save that began while it was in flight.
-    if (writing() || editor.ownerKeyRef.current !== startOwner) {
+    if (!editor.mountedRef.current) return;
+    if (!fresh || fresh.id !== current.id) {
+      // A failed read is covered by the next event, reconnect or tab show; drain any event that arrived meanwhile.
+      flush();
+      return;
+    }
+    // An older read must not land over a save or draft switch that ran while it was in flight.
+    if (writing() || writeGen.current !== startGen || editor.ownerKeyRef.current !== startOwner || current.activeDraftBody !== startBody) {
       pending.current = true;
       flush();
       return;
@@ -50,7 +58,8 @@ export default function useWorkExternalSync({ work, onChange, persistence }) {
       setElsewhere(!sameText);
     } else {
       setElsewhere(false);
-      change(fresh);
+      // An unsaved title edit survives an external body change.
+      change(editor.titleRef.current !== current.title ? { ...fresh, title: current.title } : fresh);
     }
     flush();
   }, []);
@@ -62,7 +71,10 @@ export default function useWorkExternalSync({ work, onChange, persistence }) {
 
   // Saves settling release any read that waited behind them.
   const busy = persistence.saving || persistence.switchingDraft;
-  useEffect(() => { if (!busy) flush(); }, [busy, flush]);
+  useEffect(() => {
+    writeGen.current += 1;
+    if (!busy) flush();
+  }, [busy, flush]);
 
   useSocketEvent(EVENT, (payload) => {
     if (payload?.workId === latest.current.work.id && payload.part !== 'take-skipped') request();
@@ -70,11 +82,22 @@ export default function useWorkExternalSync({ work, onChange, persistence }) {
 
   const reload = useCallback(async () => {
     const { work: current, persistence: editor } = latest.current;
+    if (writing()) {
+      toast('Wait for the save to finish, then reload.', { icon: '⚠️' });
+      return;
+    }
+    const startOwner = editor.ownerKeyRef.current;
+    const startGen = writeGen.current;
     const fresh = await getWritersRoomWork(current.id, { silent: true }).catch((err) => {
       if (editor.mountedRef.current) toast.error(`Could not load the latest saved text: ${err.message}`);
       return null;
     });
     if (!editor.mountedRef.current || !fresh || fresh.id !== latest.current.work.id) return;
+    // A save or draft switch that ran during the read makes it stale; the banner stays so the writer can retry.
+    if (writing() || writeGen.current !== startGen || editor.ownerKeyRef.current !== startOwner) {
+      toast('The work changed while reloading. Try Reload latest again.', { icon: '⚠️' });
+      return;
+    }
     editor.rebase(fresh, fresh.activeDraftBody || '');
     setElsewhere(false);
   }, []);
