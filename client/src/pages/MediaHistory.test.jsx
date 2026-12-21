@@ -12,7 +12,7 @@ vi.mock('../services/apiMedia', () => ({
 }));
 const batchApi = vi.hoisted(() => ({ importGalleryFile: vi.fn(), assignImportedMedia: vi.fn() }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 
 const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, uploadGalleryImage, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), uploadGalleryImage: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
@@ -721,5 +721,52 @@ describe('gallery route and view', () => {
     fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() => expect(uploadGalleryImage).toHaveBeenCalledWith(file, { silent: true }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Uploaded image to gallery'));
+  });
+});
+
+describe('compare two generations', () => {
+  const pick = name => fireEvent.click(screen.getByRole('button', { name: `Pick ${name}` }));
+
+  it('offers Compare only for exactly two items of one kind', async () => {
+    rows = [
+      { kind: 'image', data: { filename: 'a.png', prompt: 'Picture a', createdAt: '2026-01-01' } },
+      { kind: 'image', data: { filename: 'b.png', prompt: 'Picture b', createdAt: '2026-01-01' } },
+      { kind: 'image', data: { filename: 'c.png', prompt: 'Picture c', createdAt: '2026-01-01' } },
+      { kind: 'video', data: { id: 'v1', filename: 'v1.mp4', prompt: 'Clip v1', createdAt: '2026-01-01' } },
+    ];
+    open();
+    await screen.findByText('Picture a');
+    fireEvent.click(screen.getByRole('button', { name: 'Select to compare' }));
+    pick('a.png');
+    expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
+    pick('b.png');
+    expect(screen.getByRole('button', { name: 'Compare' })).toBeTruthy();
+    pick('c.png');
+    expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
+    pick('c.png');
+    pick('b.png');
+    pick('v1.mp4');
+    expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
+  });
+
+  it('compares two images with only the differing settings, then shows all', async () => {
+    rows = [
+      { kind: 'image', data: { filename: 'a.png', prompt: 'a red fox', seed: 1, steps: 20, modelId: 'flux', createdAt: '2026-01-01' } },
+      { kind: 'image', data: { filename: 'b.png', prompt: 'a blue fox', seed: 2, steps: 20, modelId: 'flux', createdAt: '2026-01-01' } },
+    ];
+    open();
+    await screen.findByText('a red fox');
+    fireEvent.click(screen.getByRole('button', { name: 'Select to compare' }));
+    pick('a.png');
+    pick('b.png');
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    const diff = await screen.findByRole('region', { name: 'Settings diff' });
+    expect(diff.textContent).toContain('Seed');
+    expect(diff.textContent).not.toContain('Steps');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(diff.textContent).toContain('Steps');
+    expect(diff.textContent).toContain('Model');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Item A' })).getByRole('button', { name: 'Favorite' }));
+    await waitFor(() => expect(saveAnnotation).toHaveBeenCalledWith('image:a.png', { starred: true }));
   });
 });
