@@ -8,6 +8,10 @@ Use the active run ID when canceling a run you already inspected. Cancellation r
 
 The endpoints are in the [media operation contract](../internal/MEDIA_OPERATION_CONTRACT.md).
 
+## Reordering the Render Queue
+
+**Run next** on a queued Render Queue row, or on a queued clip in a Music Video shot's status line, moves that render to the front of its own lane, behind whatever is running. It starts nothing early: lane limits, holds, schedules and GPU quiet hours still apply, so a held lane stays held and the moved render is first when the hold lifts. Every open page shows the new order without a reload. A render that continues from the previous shot is part of an ordered sequence and is refused with the reason. **Run now** keeps its meaning for cloud image renders. The endpoint is `POST /api/media-jobs/:id/run-next`.
+
 ## GPU quiet hours
 
 In **System Resources → Overview → Media capacity**, reserve the local GPU through a chosen time or set a repeating window. Recurring windows use the rendering machine's timezone. Select the days on which a window starts. An overnight window keeps its start day's selection after midnight.

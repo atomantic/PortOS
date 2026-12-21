@@ -4,7 +4,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
-import { bypassMediaJobGpuQuietHours, listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, getMediaJob, retryMediaJob, runMediaJobNow, listMediaHolds, resumeMediaHold } from '../../services/apiMediaJobs.js';
+import { bypassMediaJobGpuQuietHours, listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, getMediaJob, retryMediaJob, runMediaJobNow, runMediaJobNext, listMediaHolds, resumeMediaHold } from '../../services/apiMediaJobs.js';
 import { Link, useInRouterContext, useSearchParams } from '../../lib/router/index.js';
 import { useGpuQuietHours } from '../../hooks/useGpuQuietHours.js';
 import { formatCount, formatDateTime } from '../../lib/formatters';
@@ -178,6 +178,13 @@ function MediaJobsQueueBody({ kind, recentLimit = 10, className = '', hideWhenEm
       fetchJobs();
     })
     .catch((err) => toast.error(err?.message || 'Run-now failed'));
+
+  const handleRunNext = (id) => runMediaJobNext(id, { silent: true })
+    .then((result) => {
+      toast.success(result.moved ? 'Moved to the front of its lane' : 'Already next in its lane');
+      // The server's queue-changed event refreshes every open page, this one included.
+    })
+    .catch((err) => toast.error(err?.message || 'Could not move this render to the front'));
 
   const handleResume = (id) => {
     setResumingHold(id);
@@ -418,14 +425,14 @@ function MediaJobsQueueBody({ kind, recentLimit = 10, className = '', hideWhenEm
                     <span className="text-[11px] text-port-text-muted">{formatLaneCounts(lane.jobs)}</span>
                   </div>
                   {lane.jobs.map((j) => (
-                    <JobRow key={j.id} job={j} snapshotRequestedAt={data?.snapshotRequestedAt} onCancel={handleCancel} onRetry={handleRetry} onRunNow={handleRunNow}
+                    <JobRow key={j.id} job={j} snapshotRequestedAt={data?.snapshotRequestedAt} onCancel={handleCancel} onRetry={handleRetry} onRunNow={handleRunNow} onRunNext={handleRunNext}
                       onBypassGpu={reservation?.reserved && mediaJobLane(j) === 'gpu' ? handleBypass : undefined} />
                   ))}
                 </section>
               ))}
             </div>
           ) : (
-            live.map((j) => <JobRow key={j.id} job={j} snapshotRequestedAt={data?.snapshotRequestedAt} onCancel={handleCancel} onRetry={handleRetry} onRunNow={handleRunNow}
+            live.map((j) => <JobRow key={j.id} job={j} snapshotRequestedAt={data?.snapshotRequestedAt} onCancel={handleCancel} onRetry={handleRetry} onRunNow={handleRunNow} onRunNext={handleRunNext}
                       onBypassGpu={reservation?.reserved && mediaJobLane(j) === 'gpu' ? handleBypass : undefined} />)
           )}
 

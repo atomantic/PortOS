@@ -1,7 +1,7 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useEffect } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil } from '../icons';
+import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil, ChevronsUp } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { isCloudCliMode, IMAGE_GEN_MODE, CODEX_IMAGEGEN_DEFAULT_EFFORT, modeLabel, isCloudVideoMode } from '../../lib/imageGenBackends';
 import { mediaJobLane } from '../../lib/imageGenModes';
@@ -232,7 +232,7 @@ function TopazJobSection({ job, canCancel }) {
   );
 }
 
-export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, onRunNow, onDelete, onBypassGpu }) {
+export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, onRunNow, onRunNext, onDelete, onBypassGpu }) {
   const Icon = KIND_ICON[job.kind] || Film;
   const isTopaz = job.kind === 'video-upscale' && job.params?.mode === 'topaz';
   const canCancel = job.status === 'queued' || job.status === 'running';
@@ -247,6 +247,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
   const isQueuedCloud = job.status === 'queued' && job.kind === 'image' && isCloudCliMode(job.params?.mode)
     && mediaJobLane(job) === 'cloud';
   const canRunNow = isQueuedCloud && typeof onRunNow === 'function';
+  const canRunNext = job.status === 'queued' && typeof onRunNext === 'function';
   // Inline edit form for retry-with-overrides.
   const [editing, setEditing] = useState(false);
   const [bypassingGpu, setBypassingGpu] = useState(false);
@@ -323,6 +324,18 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
             >
               <Zap className="w-3 h-3" />
               <span>Run now</span>
+            </button>
+          )}
+          {canRunNext && (
+            <button
+              type="button"
+              onClick={() => runJobAction(onRunNext)}
+              disabled={acting}
+              className="pointer-coarse:min-h-11 pointer-coarse:px-3 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-accent hover:border-port-accent/50 disabled:opacity-50"
+              title="Run next — move to the front of this lane, behind whatever is running. Holds and quiet hours still apply."
+            >
+              <ChevronsUp className="w-3 h-3" />
+              <span>Run next</span>
             </button>
           )}
           {canCancel && !job.cancelRequested && (
