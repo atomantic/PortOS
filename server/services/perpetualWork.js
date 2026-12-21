@@ -32,6 +32,7 @@ import { parsePlanItems, extractAllIds, findInProgressIds, pickFirstAvailable } 
 import { getOriginInfo, readOriginRemoteUrl } from '../lib/gitRemote.js';
 import { withGlabJson } from '../lib/glabArgs.js';
 import { githubApiHost, githubRepoSpec, hostFromOriginUrl } from '../lib/workTracker.js';
+import { GITHUB_ACTIONS_ISSUE_LOGIN, isPortosActionsClaimRepo, matchesGithubActionsIssueLogin } from '../lib/cos/githubActionsIssueAuthor.js';
 import { listedTrustedIssueLogins } from '../lib/prReviewerAuthors.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
@@ -379,6 +380,7 @@ const normalizeIssues = (raw, numberKey, authorKey) => raw.map((r) => ({
   labels: r.labels,
   assignees: r.assignees,
   authorLogin: (r.author?.[authorKey] || '').toLowerCase(),
+  ...(r.author?.is_bot === true ? { authorIsBot: true } : {}),
   createdAt: r.createdAt || r.created_at || null
 }));
 
@@ -638,14 +640,16 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
   // `authorApplied` is still set, so an empty merged list gets the same
   // `no-authored-issues` treatment that tells the user to widen the filter.
   let trustedLogins = null;
+  let includePortosActions = false;
   if (issueAuthorFilter === 'any') {
     // no --author filter
   } else if (issueAuthorFilter === 'collaborators') {
     const { logins, error, remedy, detail } = await resolveTrustedLogins(cfg, repoPath, resolvedEnv);
     if (error) return transient(error, remedy, detail);
-    if (cfg.cli === 'gh' && app?.trustedIssueAuthorPolicy) {
+    if (cfg.cli === 'gh') {
       const origin = await getOriginInfo(repoPath).catch(() => null);
       const host = githubApiHost(origin?.host);
+      includePortosActions = isPortosActionsClaimRepo(host, origin?.fullName);
       for (const login of listedTrustedIssueLogins(app, host, origin?.fullName)) logins.add(login);
     }
     trustedLogins = logins;
@@ -702,12 +706,22 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
       console.warn(`⚠️ Collaborators author filter capped at ${queried.length} of ${logins.length} trusted logins — issues filed by the other ${logins.length - queried.length} are not listed this pass`);
     }
     const merged = new Map();
+    if (includePortosActions) {
+      // GitHub's search qualifier takes the REST login, but gh serializes
+      // author.login as app/github-actions. Verify the bot flag on each row.
+      const out = await listIssues(['--author', GITHUB_ACTIONS_ISSUE_LOGIN]);
+      if (out.error) return transient(out.error, null, out.detail);
+      for (const issue of out.issues) {
+        if (issue.authorIsBot && matchesGithubActionsIssueLogin(issue.authorLogin)) merged.set(issue.number, issue);
+      }
+    }
     for (const login of queried) {
       const out = await listIssues(['--author', login]);
       if (out.error) return transient(out.error, null, out.detail);
       for (const issue of out.issues) merged.set(issue.number, issue);
     }
     issues = [...merged.values()];
+    if (includePortosActions) issues.sort((a, b) => a.number - b.number);
   } else {
     const out = await listIssues();
     if (out.error) return transient(out.error, null, out.detail);
@@ -718,7 +732,8 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
   // keep only issues whose author is in the trusted set. An unresolvable author
   // (missing/blank login) is DROPPED, never kept — the gate is a security
   // boundary, so "can't tell who filed it" resolves to "not trusted".
-  if (trustedLogins) issues = issues.filter((i) => trustedLogins.has(i.authorLogin));
+  if (trustedLogins) issues = issues.filter(i => trustedLogins.has(i.authorLogin)
+    || (includePortosActions && i.authorIsBot && matchesGithubActionsIssueLogin(i.authorLogin)));
 
   return {
     issues,

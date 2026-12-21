@@ -700,7 +700,7 @@ describe('GitHub picker queue completion', () => {
         return JSON.stringify({ data: { repository } });
       }
       const endpoint = args.at(-1);
-      if (endpoint === 'repos/example/project') return JSON.stringify({ full_name: 'example/project', owner });
+      if (['repos/example/project', 'repos/atomantic/PortOS'].includes(endpoint)) return JSON.stringify({ full_name: endpoint.slice(6), owner });
       if (endpoint === 'user') return JSON.stringify({ login: 'configured-account' });
       if (endpoint.includes('/issues?')) return JSON.stringify(pages);
       if (endpoint.includes('/branches?')) return JSON.stringify(branches);
@@ -779,6 +779,20 @@ describe('GitHub picker queue completion', () => {
     pages = [[issue(42, { user: { login: author } })]];
     expect(await verifyPicker({ task: { ...pickerTask, metadata: { ...pickerTask.metadata, issueAuthorFilter } } }))
       .toMatchObject({ status: 'unverified', reason: 'claim-queue-actionable' });
+  });
+
+  it.each([
+    ['github.com', 'atomantic/PortOS', 'collaborators', 'Bot', true],
+    ['github.example.test', 'atomantic/PortOS', 'collaborators', 'Bot', false],
+    ['github.com', 'example/project', 'collaborators', 'Bot', false],
+    ['github.com', 'atomantic/PortOS', 'self', 'Bot', false],
+    ['github.com', 'atomantic/PortOS', 'collaborators', 'User', false],
+  ])('checks Actions issue eligibility in the queue proof (%s/%s, %s, %s)', async (apiHost, fullName, issueAuthorFilter, type, eligible) => {
+    const { readGithubClaimQueue } = await import('./claimGithubQueue.js');
+    pages = [[issue(42, { user: { login: 'github-actions[bot]', type } })]];
+    const queue = await readGithubClaimQueue({ target: { ...target, apiHost, fullName },
+      source: '/example/project', run: execGh, metadata: { issueAuthorFilter } });
+    expect(queue.hasEligibleIssue()).toBe(eligible);
   });
 
   it('requires complete issue, PR, local ref and ownership reads', async () => {

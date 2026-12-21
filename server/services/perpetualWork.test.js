@@ -988,8 +988,9 @@ describe('perpetualWork', () => {
     describe('collaborators filter', () => {
       // gh api probes: `.login` (self) then the paginated collaborator logins.
       // `issuesByAuthor` maps a lowercased login to the issues that author filed.
-      const routeCollaborators = ({ me = 'alice', collaborators = 'bob\ncarol\n', collabCode = 0, issuesByAuthor = {} } = {}) => {
+      const routeCollaborators = ({ me = 'alice', collaborators = 'bob\ncarol\n', collabCode = 0, issuesByAuthor = {}, remote = '' } = {}) => {
         spawn.mockImplementation((cmd, args = []) => {
+          if (cmd === 'git' && args[0] === 'remote') return fakeChild(remote);
           if (cmd === 'gh' && args[0] === 'api' && args.includes('user')) return fakeChild(`${me}\n`);
           if (cmd === 'gh' && args[0] === 'api' && args.includes('graphql')) return fakePrChild([]);
           if (cmd === 'gh' && args[0] === 'api') return fakeChild(collabCode === 0 ? collaborators : '', collabCode);
@@ -1049,6 +1050,24 @@ describe('perpetualWork', () => {
         expect(resolveForgeTokenEnv).not.toHaveBeenCalled();
         expect(authorListCalls()).toEqual(['alice', 'bob', 'carol']);
       });
+
+      it.each(['github.com:atomantic/PortOS', 'github.com:example/PortOS', 'github.example.test:atomantic/PortOS'])(
+        'includes only the real Actions bot and only for upstream PortOS (%s)',
+        async (repo) => {
+          routeCollaborators({ remote: `git@${repo}.git\n`, issuesByAuthor: {
+            alice: [{ number: 1, title: 'mine', assignees: [], labels: [], author: { login: 'alice' } }],
+            'github-actions[bot]': [
+              { number: 2, title: 'main is red', assignees: [], labels: [], author: { login: 'app/github-actions', is_bot: true } },
+              { number: 3, title: 'unverified bot', assignees: [], labels: [], author: { login: 'app/github-actions' } },
+              { number: 4, title: 'other bot', assignees: [], labels: [], author: { login: 'app/other', is_bot: true } },
+            ],
+          } });
+          const out = await detectGithubIssues(app, { issueAuthorFilter: 'collaborators' });
+          const upstream = repo === 'github.com:atomantic/PortOS';
+          expect(out.sample).toEqual(upstream ? [1, 2] : [1]);
+          expect(authorListCalls().includes('github-actions[bot]')).toBe(upstream);
+        },
+      );
 
       it('does not preload a partial trusted set when collaborator lookup fails', async () => {
         routeCollaborators({ collabCode: 1 });
