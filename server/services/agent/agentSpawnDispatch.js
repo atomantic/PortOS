@@ -242,7 +242,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     requestedProvider.executionOptionSupport = prepared.provider.executionOptionSupport;
     requestedProvider.executionOptionAttribution = prepared.attribution;
     executionAttribution = prepared.attribution;
-    selectedModel = prepared.provider.defaultModel || selectedModel;
+    selectedModel = prepared.attribution.model || selectedModel;
   }
   if (notificationAuth.env) {
     // This copy exists only for this launch. The stored provider and agent/run

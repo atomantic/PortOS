@@ -22,7 +22,7 @@ async function inspectExecutionOptionCapabilities(provider, model, context = {})
       || provider.codexAuthMode === 'api' || codexOssLocalProvider(provider)
       || provider.gatewayBacked || provider.credentialBootstrap || provider.credentialBootstrapId
       || (provider.args || []).some((arg) => /forced_login_method|model_provider|service_tier|features\.(?:fast_mode|ultrafast_mode)|^--?(?:profile|p|cd|C|oss|local-provider)(?:=|$)/.test(arg))) {
-    return { ...descriptor, reason: 'Speed requires a Codex CLI or TUI route explicitly authenticated with ChatGPT.' };
+    return { ...descriptor, mayIgnoreUnsupported: true, reason: 'Speed requires a Codex CLI or TUI route explicitly authenticated with ChatGPT.' };
   }
   const bakedModel = extractBakedModel(provider.args);
   if (bakedModel && model && model !== 'codex-configured-default' && bakedModel !== model) return { ...descriptor, reason: 'The selected model conflicts with provider args; remove the baked model pin before selecting speed.' };
@@ -57,13 +57,13 @@ async function inspectExecutionOptionCapabilities(provider, model, context = {})
     || details.models.find((item) => item.isDefault)?.id;
   const entry = details.models.find((item) => item.id === actualModel || item.model === actualModel);
   const tiers = entry?.serviceTiers;
-  if (!Array.isArray(tiers)) return { ...descriptor, reason: 'This runtime did not advertise model speed capabilities.' };
+  if (!Array.isArray(tiers)) return { ...descriptor, mayIgnoreUnsupported: true, reason: 'This runtime did not advertise model speed capabilities.' };
   const values = EXECUTION_OPTION_DEFINITIONS.serviceTier.values.filter((tier) => {
     const speed = CODEX_SPEED_SETTINGS[tier];
     return codexAdvertisesSpeed(tiers, speed)
       && (!speed.feature || details.requirements?.featureRequirements?.[speed.feature] !== false);
   });
-  return { ...descriptor, model: entry.id || entry.model, authMode: 'chatgpt', options: [{ ...EXECUTION_OPTION_DEFINITIONS.serviceTier,
+  return { ...descriptor, model: entry.id || entry.model, authMode: 'chatgpt', mayIgnoreUnsupported: true, options: [{ ...EXECUTION_OPTION_DEFINITIONS.serviceTier,
     values }] };
 }
 
@@ -83,7 +83,7 @@ async function inspectGrokExecutionOptionCapabilities(provider, model, context =
     return { ...descriptor, reason: provider.unavailableReason || 'This provider is disabled.' };
   }
   if (!cliRoute || provider.gatewayBacked || provider.credentialBootstrap || provider.credentialBootstrapId) {
-    return { ...descriptor, reason: 'Speed requires a Grok Build CLI or TUI route.' };
+    return { ...descriptor, mayIgnoreUnsupported: true, reason: 'Speed requires a Grok Build CLI or TUI route.' };
   }
   if (grokSpeedArgsConflict(provider.args)) {
     return { ...descriptor, reason: 'Speed conflicts with provider args; remove the baked model pin before selecting an override.' };
@@ -94,12 +94,13 @@ async function inspectGrokExecutionOptionCapabilities(provider, model, context =
     return { ...descriptor, reason: 'This runtime could not verify speed capabilities. Refresh capabilities or update Grok.' };
   }
   const target = grokSpeedTarget(model, details.ids, details.defaultModel);
-  if (!target.values.length) return { ...descriptor, model: target.model, reason: target.reason };
+  if (!target.values.length) return { ...descriptor, model: target.model, mayIgnoreUnsupported: true, reason: target.reason };
   return {
     ...descriptor,
     model: target.model,
     modelBase: target.modelBase,
     authMode: 'grok',
+    mayIgnoreUnsupported: true,
     options: [{ ...EXECUTION_OPTION_DEFINITIONS.serviceTier, values: target.values }],
   };
 }
@@ -143,10 +144,18 @@ export async function prepareExecutionOptions(provider, model, options, source =
     ));
     if (Object.keys(attribution.requested).length === 0) return { provider, attribution };
   }
-  for (const [key, value] of Object.entries(attribution.requested)) {
-    if (!supportsOption(key, value)) {
-      throw executionOptionsError(capabilities.reason || `Execution option ${key}=${value} is unsupported by this route and model`, capabilities.probeFailure, capabilities.probeStage);
-    }
+  const unsupported = Object.entries(attribution.requested).find(([key, value]) => !supportsOption(key, value));
+  if (unsupported && source !== 'selection' && attribution.provenance[unsupported[0]] !== 'run' && capabilities.mayIgnoreUnsupported) {
+    // Legacy saved values may outlive a route or model change. Do not pass the
+    // old tier to argv, change the selected model, or rewrite the saved preset.
+    attribution = resolveExecutionOptions();
+    const copy = { ...provider, executionOptions: {}, executionOptionSupport: undefined, executionOptionAttribution: attribution };
+    if (provider.apiKey) Object.defineProperty(copy, 'apiKey', { value: provider.apiKey, enumerable: false });
+    return { provider: copy, attribution };
+  }
+  if (unsupported) {
+    const [key, value] = unsupported;
+    throw executionOptionsError(capabilities.reason || `Execution option ${key}=${value} is unsupported by this route and model`, capabilities.probeFailure, capabilities.probeStage);
   }
   attribution.model = capabilities.model;
   const copy = { ...provider, ...(capabilities.model ? { defaultModel: capabilities.model } : {}), executionOptions: attribution.requested,
