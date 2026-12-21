@@ -12,7 +12,7 @@ import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
 import { playthroughVersion } from './CompositionPreviewPlayer.jsx';
 import { usePreviewFilmLook } from './PreviewFilmLook.jsx';
 import { lyricFrameCaptureBridge } from '../../lib/musicVideoFrameCapture.js';
-import { shotImageUrl } from './scene/sceneImageTreatmentUrls.js';
+import { shotImageUrl, shotPreviewImageUrl } from './scene/sceneImageTreatmentUrls.js';
 import { useDocumentCamera } from './document/DocumentTemplateLayers.jsx';
 import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { sceneImageEffect } from '../../../../server/lib/musicVideo/musicVideoImageEffects.js';
@@ -280,7 +280,7 @@ function computeFilmCutEffect({ film, picture, filmGap, planned, index, timed, s
  * Playback, timeline sync, lyric/title-card overlays, cold open, outro,
  * and preloaded shot/clip resolution for StoryboardAnimatic.
  */
-export default function useAnimaticPlayback({ project, seekRequest, onEditShot, variant, nativeData, blender }) {
+export default function useAnimaticPlayback({ project, seekRequest, onEditShot, variant, nativeData, blender, fullSizeStills = false }) {
   const audioRef = useRef(null);
   const applied = useRef(null);
   const [time, setTime] = useState(0);
@@ -397,7 +397,8 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
   // Their stills too: the base picture and the cut's glitch draw from the still the moment the shot starts.
   useImagePreload(film ? [] : loadedShots.flatMap((scene) => {
     const shown = playedScene(scene, allScenes);
-    return shotStillIds(shown).map((id) => shotImageUrl(project.id, shown, id));
+    const urlFor = fullSizeStills ? shotImageUrl : shotPreviewImageUrl;
+    return shotStillIds(shown).map((id) => urlFor(project.id, shown, id));
   }));
   const clipShots = film
     ? loadedShots.map((scene, offset) => ({ scene: filmScene(scene), offset, clip: filmClips.get(scene.sceneId) })).filter((item) => item.clip)

@@ -14,9 +14,11 @@ import { shotImageTreatment } from '../../lib/musicVideo/musicVideoImageTreatmen
 
 import { basename } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { buildFalVideoRequest, coerceFalVideoSeconds, getFalVideoModel } from '../../lib/falVideoModels.js';
+import { buildFalVideoRequest, coerceFalVideoSeconds } from '../../lib/falVideoModels.js';
+import { nearestGrokDuration } from '../../lib/grokVideoClip.js';
 import {
-  composeSequenceTakePrompt, defaultSequenceTakeModelId, sequenceTakeModelProblem, sequenceTakeRun, unionSequenceTakeReferences,
+  composeSequenceTakePrompt, defaultSequenceTakeModelId, getSequenceTakeModel, sequenceTakeModelProblem, sequenceTakeRun, sequenceTakeTooLongMessage,
+  unionSequenceTakeReferences,
 } from '../../lib/musicVideo/musicVideoSequenceTake.js';
 import { SEQUENCE_PROMPT_EXPANSION } from '../../lib/musicVideo/musicVideoSequenceCoverage.js';
 import { MUSIC_VIDEO_MAX_REFERENCE_CHOICES } from '../../lib/musicVideo/musicVideoConditioning.js';
@@ -44,6 +46,19 @@ async function gatherReferences(project, members, model) {
   return unionSequenceTakeReferences({ frames, extras, max: model.referenceImages.max });
 }
 
+/** Grok's settings for an unattended take; refuses a disabled Grok or a build that cannot save unattended clips (#24727). */
+async function grokReady(shots) {
+  const [{ getSettings }, { assertGrokUnattendedClipAllowed }] = await Promise.all([
+    import('../settings.js'), import('../imageGen/grokCapability.js'),
+  ]);
+  const grok = (await getSettings()).imageGen?.grok || {};
+  if (!grok.enabled) refuse(409, 'GROK_IMAGEGEN_DISABLED', 'Grok Imagegen is disabled — enable it in Media Gen Settings first');
+  const grokPath = typeof grok.grokPath === 'string' && grok.grokPath.trim() ? grok.grokPath : null;
+  // A sequence take is automated work on reference_to_video; the operator runner is not widened.
+  await assertGrokUnattendedClipAllowed({ bin: grokPath, hasSourceImage: true, tool: 'referenceToVideo', shots });
+  return { grokPath };
+}
+
 /**
  * Plan (and with `dryRun: false`, queue) one sequence take.
  * Body: `{ sceneIds, modelId?, resolution?, prompt?, dryRun? }`. A `prompt` is
@@ -59,16 +74,18 @@ export async function sequenceTake(projectId, { sceneIds, modelId: requestedMode
   const modelId = requestedModelId || defaultSequenceTakeModelId(project);
   const modelProblem = sequenceTakeModelProblem(modelId);
   if (modelProblem) refuse(400, 'SEQUENCE_TAKE_MODEL', modelProblem);
-  const model = getFalVideoModel(modelId);
+  const model = getSequenceTakeModel(modelId);
+  const grok = model.backend === 'grok';
   const run = sequenceTakeRun(project, sceneIds);
   if (!run.ok) refuse(run.code === 'SEQUENCE_TAKE_SCENE_MISSING' ? 404 : 400, run.code, run.reason);
   if (run.durationSec > model.duration.max + 1e-6) {
-    refuse(400, 'SEQUENCE_TAKE_TOO_LONG', `These shots run ${run.durationSec}s; ${model.label} renders at most ${model.duration.max}s in one take. Pick fewer shots.`);
+    refuse(400, 'SEQUENCE_TAKE_TOO_LONG', sequenceTakeTooLongMessage(model, run.durationSec));
   }
   const { members } = run;
   const { references, omitted, overCap } = await gatherReferences(project, members, model);
   if (overCap) refuse(400, 'SEQUENCE_TAKE_TOO_MANY_FRAMES', `${model.label} takes at most ${model.referenceImages.max} reference images, fewer than these shots' frames.`);
-  const seconds = coerceFalVideoSeconds(model, run.durationSec);
+  // Grok's clips come in fixed lengths: the shortest that covers the run.
+  const seconds = grok ? nearestGrokDuration(run.durationSec) : coerceFalVideoSeconds(model, run.durationSec);
   const composed = composeSequenceTakePrompt({ project, members, modelId, references, seconds });
   const typed = typeof override === 'string' && override.trim() ? override : null;
   const prompt = typed ?? composed.prompt;
@@ -83,12 +100,13 @@ export async function sequenceTake(projectId, { sceneIds, modelId: requestedMode
     }
   };
   // Placeholders: the preview shows the body's shape, never local file paths.
-  const preview = build(references.map((_, i) => `pending:reference-${i + 1}`));
+  const preview = grok ? { seconds, resolution: null, estimatedCostUsd: null, body: null } : build(references.map((_, i) => `pending:reference-${i + 1}`));
   const plan = {
     modelId,
     modelLabel: model.label,
     sceneIds: members.map((scene) => scene.sceneId),
     runSec: run.durationSec,
+    ...(model.allowedSeconds ? { allowedSeconds: model.allowedSeconds } : {}),
     seconds: preview.seconds,
     resolution: preview.resolution,
     estimatedCostUsd: preview.estimatedCostUsd,
@@ -109,32 +127,50 @@ export async function sequenceTake(projectId, { sceneIds, modelId: requestedMode
     import('../../lib/musicVideo/musicVideoAspect.js'), import('../mediaJobQueue/index.js'),
   ]);
   members.forEach((scene) => assertShotActionContract(scene));
+  const grokSettings = grok ? await grokReady(members.length) : null;
   const referencePaths = await Promise.all(references.map(async (ref) => {
     const scene = members.find(item => item.sceneId === ref.sceneId);
     if (!scene?.imageTreatments?.length) return ref.key;
     const { resolveTreatedShotImage } = await import('./imageTreatments.js');
     return resolveTreatedShotImage(scene, ref.imageId, ref.key, musicVideoAspect(project));
   }));
-  const built = build(referencePaths);
   const aspect = musicVideoAspect(project);
   const dependencies = Object.fromEntries(members.map((scene) => [scene.sceneId, captureTakeDependencies(scene, basename(scene.referenceImageId))]));
-  const params = {
-    mode: 'fal',
-    videoMode: 'text',
-    modelId,
+  const common = {
     prompt,
-    negativePrompt: '',
-    duration: built.seconds,
-    ...(built.resolution ? { resolution: built.resolution } : {}),
-    ...(aspect ? { aspectRatio: aspect, frameAspect: aspect } : {}),
-    referenceImagePaths: referencePaths,
+    ...(aspect ? { aspectRatio: aspect } : {}),
     ...(promptAdditions.length ? { promptAdditions } : {}),
     // No sceneId: the per-scene hooks ignore this job; the sequence-take hook files it on every shot.
     musicVideo: { projectId, sequenceTake: { sceneIds: plan.sceneIds, windows: composed.windows } },
     musicVideoSequenceDependencies: dependencies,
-    ...(Number.isFinite(built.estimatedCostUsd) ? { musicVideoCostUsd: built.estimatedCostUsd, musicVideoCostModelId: modelId } : {}),
   };
+  let params;
+  if (grok) {
+    // Grok pins shot 1's frame as the start image and sends every other reference in order (#25028).
+    params = {
+      ...common,
+      mode: 'grok',
+      duration: seconds,
+      sourceImagePath: referencePaths[0],
+      castReferences: references.slice(1).map((ref, i) => ({ path: referencePaths[i + 1], label: ref.label, role: ref.kind === 'frame' ? 'frame' : ref.role || 'character' })),
+      ...(grokSettings.grokPath ? { grokPath: grokSettings.grokPath } : {}),
+    };
+  } else {
+    const built = build(referencePaths);
+    params = {
+      ...common,
+      mode: 'fal',
+      videoMode: 'text',
+      modelId,
+      negativePrompt: '',
+      duration: built.seconds,
+      ...(built.resolution ? { resolution: built.resolution } : {}),
+      ...(aspect ? { frameAspect: aspect } : {}),
+      referenceImagePaths: referencePaths,
+      ...(Number.isFinite(built.estimatedCostUsd) ? { musicVideoCostUsd: built.estimatedCostUsd, musicVideoCostModelId: modelId } : {}),
+    };
+  }
   const { jobId } = await enqueueJob({ kind: 'video', owner: `music-video-sequence-take:${projectId}`, params });
-  console.log(`🎞️ music-video sequence take ${projectId.slice(0, 8)} [${plan.sceneIds.join(', ')}] → one ${built.seconds}s fal request ${jobId.slice(0, 8)}`);
+  console.log(`🎞️ music-video sequence take ${projectId.slice(0, 8)} [${plan.sceneIds.join(', ')}] → one ${params.duration}s ${grok ? 'grok' : 'fal'} request ${jobId.slice(0, 8)}`);
   return { dryRun: false, jobId, ...plan };
 }

@@ -605,6 +605,9 @@ describe('Film', () => {
     fireEvent.change(narration, { target: { files: [new File(['a'], 'voice.webm', { type: 'audio/webm' })] } });
     fireEvent.change(narration, { target: { files: [] } });
     expect(screen.getByRole('button', { name: 'Remove voice.webm' })).toBeInTheDocument();
+    // The playhead hook captures a frame on a settle timer and animation frame after the media events above;
+    // let them land inside act so their state updates are not reported as out-of-act on a slow host.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)); });
     vi.unstubAllGlobals();
   });
 

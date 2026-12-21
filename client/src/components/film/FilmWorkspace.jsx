@@ -426,11 +426,11 @@ export default function FilmWorkspace({
           onOpenEditor={reviewShot}
           rendering={stillJobs.rendering}
           stills={{
-            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, failed: stillJobs.failed, loadError: stillJobs.loadError,
+            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, waiting: stillJobs.waiting, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
           }}
           clips={{
-            workId, revision: stillsRevision, stableIds, onQueued: clipJobs.add, rendering: clipJobs.rendering, failed: clipJobs.failed, loadError: clipJobs.loadError,
+            workId, revision: stillsRevision, stableIds, onQueued: clipJobs.add, rendering: clipJobs.rendering, waiting: clipJobs.waiting, failed: clipJobs.failed, loadError: clipJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before queueing clips.' : null,
           }}
         />

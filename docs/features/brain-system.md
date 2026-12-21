@@ -47,10 +47,14 @@ keep the result, queue a revision with feedback, or park it. Previous versions
 stay in **Ideas → Workbench**. Feedback is specific to that revision; it does
 not automatically change Brain memories, other projects, or future ideas.
 
-A ready or kept draft has **Develop this draft as…** (Screenplay or Music Video). It
+A ready or kept draft has **Develop this draft as…** (Screenplay, Music Video, Storyboard or Story Builder story). It
 copies the draft's title and text into the new project, with no model call, and
 links it to the parent idea's thread, so the idea and the draft both show
 "Developed as". **Develop as…** on the idea card starts from the original one-liner
 and notes instead. A Music Video concept holds 8,000 characters: a longer draft is
 cut and the toast reports the kept and full counts; a screenplay keeps the whole
-draft. The idea stores stay separate; this is a promotion path only.
+draft; a Story Builder story seeds 4,000. The thread carries the parent idea's tags.
+**Link to an existing project…** attaches the idea to a Film, Music Video, Storyboard
+or Story Builder story already in progress, with no new project: the project shows
+"Developed from" the idea and the idea shows "Developed as" the project. The idea
+stores stay separate; this is a promotion path only.

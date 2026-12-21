@@ -36,6 +36,8 @@ vi.mock('../services/apiWritersRoom.js', () => ({
   })),
   listWritersRoomAnalyses: vi.fn(), getWritersRoomAnalysis: vi.fn(),
 }));
+vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
+vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));
 export const pushSocket = (event, payload) => act(() => { (socketListeners.get(event) || []).forEach((handler) => handler(payload)); });
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.

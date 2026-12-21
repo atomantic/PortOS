@@ -6,7 +6,7 @@ const search = (qs) => new URLSearchParams(qs);
 describe('musicVideoFilingFields', () => {
   it('names the shot when the URL has both, so the render returns as a candidate take', () => {
     const fields = musicVideoFilingFields(search('musicVideo=mv-a&musicVideoShot=shot-1'));
-    expect(fields).toEqual({ musicVideo: { projectId: 'mv-a', sceneId: 'shot-1' } });
+    expect(fields).toEqual({ musicVideo: { projectId: 'mv-a', sceneId: 'shot-1', promptAsTyped: true, candidate: true } });
     expect(fields.musicVideo).not.toHaveProperty('replaceSelection');
   });
 
@@ -18,8 +18,8 @@ describe('musicVideoFilingFields', () => {
   it('carries the end-frame slot on an image request only', () => {
     const qs = 'musicVideo=mv-a&musicVideoShot=shot-1&musicVideoSlot=end';
     expect(musicVideoFilingFields(search(qs), { kind: 'image' }).musicVideo.slot).toBe('end');
-    expect(musicVideoFilingFields(search(qs)).musicVideo).toEqual({ projectId: 'mv-a', sceneId: 'shot-1' });
-    expect(musicVideoFilingFields(search('musicVideo=mv-a&musicVideoShot=shot-1&musicVideoSlot=start'), { kind: 'image' }).musicVideo).toEqual({ projectId: 'mv-a', sceneId: 'shot-1' });
+    expect(musicVideoFilingFields(search(qs)).musicVideo).toEqual({ projectId: 'mv-a', sceneId: 'shot-1', promptAsTyped: true, candidate: true });
+    expect(musicVideoFilingFields(search('musicVideo=mv-a&musicVideoShot=shot-1&musicVideoSlot=start'), { kind: 'image' }).musicVideo).toEqual({ projectId: 'mv-a', sceneId: 'shot-1', promptAsTyped: true, candidate: true });
   });
 });
 

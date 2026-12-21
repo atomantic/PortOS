@@ -209,6 +209,13 @@ const managedRuntimeRequests = {
     upgrade: (options) => request('/local-llm/splash/upgrade', { ...options, method: 'POST' }),
     cancel: (options) => request('/local-llm/splash/cancel', { ...options, method: 'POST' }),
   },
+  'splash-companion': {
+    status: (options) => request('/local-llm/splash-companion/status', options),
+    install: (options) => request('/local-llm/splash-companion/install', { ...options, method: 'POST' }),
+    start: (options) => request('/local-llm/splash-companion/start', { ...options, method: 'POST' }),
+    stop: (options) => request('/local-llm/splash-companion/stop', { ...options, method: 'POST' }),
+    cancel: (options) => request('/local-llm/splash-companion/cancel', { ...options, method: 'POST' }),
+  },
   omlx: {
     status: (options) => request('/local-llm/omlx/status', options),
     install: (options) => request('/local-llm/omlx/install', { ...options, method: 'POST' }),

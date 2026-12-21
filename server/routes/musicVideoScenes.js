@@ -137,14 +137,18 @@ router.post('/:id/scenes/:sceneId/performance-repair', asyncHandler(async (req, 
 
 // The same deterministic processor feeds the draft preview and the final still.
 router.get('/:id/scenes/:sceneId/image-treatment', asyncHandler(async (req, res) => {
-  const { treatment } = validateRequest(musicVideoImageTreatmentQuerySchema, req.query);
+  const { treatment, size } = validateRequest(musicVideoImageTreatmentQuerySchema, req.query);
   const project = await getStoredProjectRecord(req.params.id);
   const scene = project?.scenes?.find(shot => shot.sceneId === req.params.sceneId);
   const original = shotTreatmentImages(scene).some(image => image.id === treatment.imageId) ? resolveGalleryImage(treatment.imageId) : null;
   if (!original) throw new ServerError('This shot image is unavailable on this machine', { status: 404, code: 'NOT_FOUND' });
   const { renderImageTreatment } = await import('../services/musicVideo/imageTreatments.js');
-  const preview = await renderImageTreatment(await readFile(original), treatment, { maxEdge: 1280, aspect: shotImageTreatmentAspect(project, scene, treatment.imageId) });
-  res.set('Cache-Control', 'private, max-age=300').type('png').send(preview);
+  const cover = size === 'cover';
+  const preview = await renderImageTreatment(await readFile(original), treatment, { maxEdge: cover ? 1920 : 1280, aspect: shotImageTreatmentAspect(project, scene, treatment.imageId) });
+  if (!cover) return res.set('Cache-Control', 'private, max-age=300').type('png').send(preview);
+  const { default: sharp } = await import('sharp');
+  const webp = await sharp(preview).webp({ quality: 82 }).toBuffer();
+  res.set('Cache-Control', 'private, max-age=300').type('webp').send(webp);
 }));
 
 // --- Director scene board ---

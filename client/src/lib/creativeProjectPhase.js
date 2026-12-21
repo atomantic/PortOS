@@ -19,6 +19,7 @@ export const CREATIVE_SUITES = Object.freeze({
   'pipeline-issue': 'Pipeline issue',
   'code-animation': 'Code Animation',
   'story-builder': 'Story Builder',
+  storyboard: 'Storyboard',
 });
 
 /** What each source's list holds, for "Could not load ..." copy. */
@@ -29,6 +30,7 @@ export const CREATIVE_SOURCE_LISTS = Object.freeze({
   'pipeline-issue': 'Pipeline issues',
   'code-animation': 'Code Animation films',
   'story-builder': 'Story Builder stories',
+  storyboard: 'Storyboards',
 });
 
 /** The Brain thread ref kind each source's records are attached under (`server/lib/threadRefKinds.js`). */
@@ -39,6 +41,7 @@ export const CREATIVE_THREAD_KINDS = Object.freeze({
   'pipeline-issue': 'issue',
   'code-animation': 'code-animation-film',
   'story-builder': 'story-builder',
+  storyboard: 'storyboard',
 });
 
 // Pipeline issue status (`ISSUE_STATUSES` on the server): a draft or running issue is being worked, a needs-review one waits on the user.
@@ -50,14 +53,20 @@ const STATUS_LABELS = Object.freeze({
   complete: 'Complete', archived: 'Archived',
 });
 
+// The accept write stamps updatedAt a moment after acceptedAt; an edit later than this settle window is what brings a finished film back.
+const ACCEPT_SETTLE_MS = 10_000;
+const editedSinceFinish = (project) => Date.parse(project.updatedAt) - Date.parse(project.finishedAt) > ACCEPT_SETTLE_MS;
+
 /** Phase of one project summary from `suite` (a `CREATIVE_SUITES` key). */
 export function creativeProjectPhase(suite, project) {
   if (suite === 'pipeline-issue') {
     if (project?.status === 'shipped') return 'done';
     return project?.status === 'needs-review' ? 'waiting-on-you' : 'active';
   }
-  // A film has no status of its own: it is in flight until the user removes it.
-  if (suite === 'code-animation') return 'active';
+  // A storyboard has no status: it is in flight until the user removes it.
+  if (suite === 'storyboard') return 'active';
+  // A film has no status of its own: it is in flight until the user removes it, or until its accepted final is edited away from.
+  if (suite === 'code-animation') return project?.finished === true && !editedSinceFinish(project) ? 'done' : 'active';
   if (suite === 'story-builder') {
     if (isStorySessionComplete(project)) return 'done';
     // A step that was generated or imported waits for the user to review and lock it.
@@ -95,6 +104,7 @@ export function creativeProjectPath(suite, project) {
   if (suite === 'pipeline-issue') return threadRefUrl('issue', project.id);
   if (suite === 'code-animation') return threadRefUrl('code-animation-film', project.id);
   if (suite === 'story-builder') return threadRefUrl('story-builder', project.id);
+  if (suite === 'storyboard') return threadRefUrl('storyboard', project.id);
   if (suite === 'film') return `/film/${id}`;
   if (suite === 'creative-director') return `/creative-director/${id}/overview`;
   const stage = MUSIC_VIDEO_STAGES.some((s) => s.id === project.stage) ? `/${project.stage}` : '';
@@ -127,9 +137,11 @@ export const threadForProject = (index, suite, project) => index?.get(threadKey(
 /** The "Next: ..." text of a thread: its next action or blocker, else the thread's own title. */
 export const creativeNextStepText = (thread) => threadNextLine(thread) || thread?.title || '';
 
+const pinned = (row) => (row.thread?.pinned === true ? 1 : 0);
+
 /**
  * Rows for the dashboard: done and parked projects dropped, then rows that need the user first (an overdue
- * thread, then a phase waiting on them), then newest update first. `threads` is the `indexThreadsByRecord` index.
+ * thread, then a phase waiting on them), then pinned threads, then newest update first. `threads` is the `indexThreadsByRecord` index.
  */
 export function buildCreativeRows(sources, threads = null, now = Date.now()) {
   const rows = [];
@@ -142,7 +154,7 @@ export function buildCreativeRows(sources, threads = null, now = Date.now()) {
       rows.push({ suite, project, phase, thread, overdue, waiting: overdue || phase === 'waiting-on-you' });
     }
   }
-  return rows.sort((a, b) => b.waiting - a.waiting || b.overdue - a.overdue || timeOf(b.project) - timeOf(a.project));
+  return rows.sort((a, b) => b.waiting - a.waiting || b.overdue - a.overdue || pinned(b) - pinned(a) || timeOf(b.project) - timeOf(a.project));
 }
 
 /** A Film row's poster and progress line from its saved summary; null for a work without one. */

@@ -601,3 +601,14 @@ describe('LocalLlmTab backend disable state', () => {
     await waitFor(() => expect(screen.getByText('Disabled')).toBeInTheDocument());
   });
 });
+
+it('offers companion preparation without suggesting a primary Splash restart', async () => {
+  getManagedInklingRuntimeStatus.mockImplementation(async (id) => id === 'splash-companion' ? {
+    supported: true, installed: true, state: 'stopped', prepared: false, canStart: false, canInstall: true,
+  } : { supported: false, state: 'unsupported' });
+  controlManagedInklingRuntime.mockResolvedValue({ operation: { action: 'install', message: 'Preparing Glimmer' } });
+  await renderRuntimes('splash-companion');
+  fireEvent.click(await screen.findByRole('button', { name: 'Prepare Muse Glimmer' }));
+  await waitFor(() => expect(controlManagedInklingRuntime).toHaveBeenCalledWith('splash-companion', 'install'));
+  expect(controlManagedInklingRuntime).not.toHaveBeenCalledWith('splash', expect.anything());
+});

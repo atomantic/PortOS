@@ -29,4 +29,12 @@ describe('grok restricted video capability', () => {
     detectGrokVersion.mockResolvedValue('2.9.0');
     await expect(assertGrokUnattendedClipAllowed({ hasSourceImage: true, platform: 'darwin' })).resolves.toBeUndefined();
   });
+
+  it('checks the tool the render uses: 2.0.25 refuses image_to_video but not reference_to_video (#25028)', async () => {
+    detectGrokVersion.mockResolvedValue('2.0.25');
+    await expect(assertGrokUnattendedClipAllowed({ hasSourceImage: true, platform: 'darwin', tool: 'referenceToVideo', shots: 3 })).resolves.toBeUndefined();
+    detectGrokVersion.mockResolvedValue('2.0.21');
+    await expect(assertGrokUnattendedClipAllowed({ hasSourceImage: true, platform: 'darwin', tool: 'referenceToVideo', shots: 3 }))
+      .rejects.toMatchObject({ code: 'GROK_UNATTENDED_CLIPS_UNAVAILABLE', message: expect.stringContaining('3 shots') });
+  });
 });

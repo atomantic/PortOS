@@ -6,6 +6,7 @@ import ScenePreview from '../creative-director/ScenePreview.jsx';
 import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import AddToThreadButton from '../threads/AddToThreadButton.jsx';
+import ThreadNextStepLine from '../threads/ThreadNextStepLine.jsx';
 import { Link } from '../../lib/router/index.js';
 import { threadRefUrl } from '../../lib/threadRefKinds.js';
 import { isHttpUrl } from '../../lib/urlNormalize.js';
@@ -47,6 +48,7 @@ export default function MusicVideoProjectCard({
   versionIndex = 0,
   onVersionStep,
   onRename,
+  thread = null,
 }) {
   // The index loads bounded summaries (#10169) that carry these derived values; a
   // full record (just created or forked) still derives them from its own fields.
@@ -75,6 +77,7 @@ export default function MusicVideoProjectCard({
           >
             {project.name}
           </h3>
+          {thread && <div className="basis-full min-w-0"><ThreadNextStepLine thread={thread} /></div>}
           <div className="flex items-center gap-1 shrink-0">
             {onRename && (
               <button

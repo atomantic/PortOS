@@ -114,6 +114,20 @@ describe.skipIf(!ready)('Production persisted public boundary', () => {
     expect((await get(`/projects/${project.id}/history`)).body.items.some(run => run.status === 'interrupted' && run.data.executed === false)).toBe(true);
   });
 
+  it('summarizes a finished film from its accepted output without loading the film body', async () => {
+    const doneId = randomUUID();
+    const openId = randomUUID();
+    await query(`INSERT INTO code_animation_projects (id, title, data, updated_at) VALUES
+      ($1, 'summary-done', '{"kind":"film","acceptedOutput":{"acceptedAt":"2001-01-03T00:00:00.000Z"}}', '2001-01-03T00:00:05Z'),
+      ($2, 'summary-open', '{"kind":"film"}', '2001-01-02T00:00:00Z')`, [doneId, openId]);
+    ids.push(doneId, openId);
+    const { body } = await get('/projects?kind=film&sort=updated&limit=100');
+    const done = body.items.find(item => item.id === doneId);
+    expect(done).toMatchObject({ finished: true, finishedAt: '2001-01-03T00:00:00.000Z' });
+    expect(done).not.toHaveProperty('data');
+    expect(body.items.find(item => item.id === openId)).toMatchObject({ finished: false, finishedAt: null });
+  });
+
   it('lists films only, most recently edited first, with the filtered total and no cursor', async () => {
     const filmIds = [randomUUID(), randomUUID()];
     const packageId = randomUUID();
