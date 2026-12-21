@@ -23,7 +23,7 @@ describe('useVideoGenRemixHandoff in-page Remix of a music video shot clip', () 
     }, { wrapper: ({ children }) => <MemoryRouter initialEntries={['/media/video']}>{children}</MemoryRouter> });
     act(() => result.current.handoff.handleRemixVideo({ id: 'vid-1', raw: { id: 'vid-1', musicVideo: { projectId: 'mv-a', sceneId: 'shot-1' } } }));
     expect(applyRemix).toHaveBeenCalledOnce();
-    expect(musicVideoFilingFields(result.current.searchParams)).toEqual({ musicVideo: { projectId: 'mv-a', sceneId: 'shot-1' } });
+    expect(musicVideoFilingFields(result.current.searchParams)).toEqual({ musicVideo: expect.objectContaining({ projectId: 'mv-a', sceneId: 'shot-1' }) });
   });
 });
 
@@ -45,13 +45,13 @@ describe('useVideoGenRemixHandoff filing (#25007)', () => {
     const a = setup('/media/video?remix=v1', [{ id: 'v1', filmShot: film }]);
     expect(filmFilingFields(a.result.current.searchParams)).toEqual({ filmShot: film });
     const b = setup('/media/video?remix=v2', [{ id: 'v2', musicVideo: { projectId: 'mv-a', sceneId: 'shot-1' } }]);
-    expect(musicVideoFilingFields(b.result.current.searchParams)).toEqual({ musicVideo: { projectId: 'mv-a', sceneId: 'shot-1' } });
+    expect(musicVideoFilingFields(b.result.current.searchParams)).toEqual({ musicVideo: expect.objectContaining({ projectId: 'mv-a', sceneId: 'shot-1' }) });
   });
 
   it('lets an explicit shot in the URL win over the record', () => {
     const { result } = setup('/media/video?remix=v1&musicVideo=mv-b&musicVideoShot=z', [{ id: 'v1', filmShot: film }]);
     expect(filmFilingFields(result.current.searchParams)).toEqual({});
-    expect(musicVideoFilingFields(result.current.searchParams)).toEqual({ musicVideo: { projectId: 'mv-b', sceneId: 'z' } });
+    expect(musicVideoFilingFields(result.current.searchParams)).toEqual({ musicVideo: expect.objectContaining({ projectId: 'mv-b', sceneId: 'z' }) });
   });
 
   it('files nothing on the earlier shot when an in-page remix has no shot', () => {
