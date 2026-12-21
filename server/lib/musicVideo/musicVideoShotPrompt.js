@@ -12,7 +12,6 @@
  */
 import { AUDIO_REACTIVE_PERFORMANCE_GUARD, CAST_LOCK_CLAUSE, CAST_LOCK_EMPTY_CLAUSE, CONTINUATION_HOLD_BREAK_CLAUSE, MULTI_PERFORMER_INDIVIDUALITY_CLAUSE, NON_VOCAL_MOUTH_LOCK_CLAUSE, isContinuationHandoffScene, MOTION_CONTINUITY_CLAUSE } from './musicVideoMotion.js';
 import { musicVideoCreativeContext, musicVideoDirectorLook } from './musicVideoCreativeContext.js';
-import { shotCameraPrompt } from '../cameraMovements.js';
 import { shotActionPrompt } from './musicVideoActionContract.js';
 import { approximateMotionCues } from './musicVideoShotTiming.js';
 import { productionMediumAddition } from './musicVideoProductionMedium.js';
@@ -24,7 +23,8 @@ import { activeMusicVideoSubjects, musicVideoReferenceSubjectIds } from './music
 import { musicVideoConditioningReferences } from './musicVideoConditioning.js';
 import { routeMapShotText } from './musicVideoRouteMaps.js';
 import { screenTravelPromptText } from '../video/screenTravel.js';
-import { sceneFramingScale, lyricOverlayOff, shotCameraRuleText, shotCameraStyle, shotSheetCharacterNames, shotSheetDrivesPrompt, shotSheetFocalSubject, shotSheetFramingConflicts, shotSheetPromptLines } from './musicVideoShotSheet.js';
+import { cameraMoveAddition, shotViewText } from '../video/shotPromptViews.js';
+import { sceneFramingScale, lyricOverlayOff, shotCameraContext, shotCameraRuleText, shotCameraStyle, shotSheetCharacterNames, shotSheetDrivesPrompt, shotSheetFocalSubject, shotSheetFramingConflicts, shotSheetPromptLines } from './musicVideoShotSheet.js';
 import { shotFilmLook } from './musicVideoFilmLook.js';
 
 /**
@@ -63,9 +63,11 @@ export function shotCameraLine(project, scene) {
  * storyboard panel's direction (read live, so it follows panel edits), else
  * its frame prompt.
  */
-export const authoredShotPrompt = (scene) => scene?.prompt?.trim() || storyboardShotDirection(scene)
+export const authoredShotPrompt = (scene) => shotViewText('clip', {
+  motion: scene?.prompt?.trim() || storyboardShotDirection(scene),
   // A detail-built shot's frame prompt is the still's general prompt, so its clip never borrows it.
-  || (shotSheetDrivesPrompt(scene) ? '' : scene?.framePrompt?.trim()) || '';
+  frame: shotSheetDrivesPrompt(scene) ? '' : scene?.framePrompt,
+});
 
 /**
  * How every AI writer of a shot's prompts words them (planner, treatment, shot
@@ -249,7 +251,7 @@ function composeShotModelInput(project, scene, {
   ];
   // A take that hears no audio cannot land a move on the downbeat; the shot card's camera stays as shown.
   const cameraSpec = !hears && !asTyped && scene?.camera?.onBeat ? { ...scene.camera, onBeat: false } : scene?.camera;
-  const camera = addition('camera-move', 'Camera move', shotCameraPrompt(cameraSpec));
+  const camera = cameraMoveAddition(cameraSpec, shotCameraContext(project, scene));
   // Where the shot is on a route map, so neighbouring shots keep one direction of travel.
   const route = addition('route-map', 'Route', routeMapShotText(project, scene));
   // #25030: the shot's own Screen travel, asked the other way when Mirror flips the clip in the render.
@@ -293,7 +295,7 @@ export const MUSIC_VIDEO_OTHER_REFERENCES_NOTE = 'The other reference images sho
  */
 export const authoredFramePromptText = (scene, slot = 'start') => (slot === 'end'
   ? scene?.endFramePrompt?.trim() || ''
-  : scene?.framePrompt?.trim() || (shotSheetDrivesPrompt(scene) ? '' : scene?.prompt?.trim() || ''));
+  : shotViewText('frame', { frame: scene?.framePrompt, motion: shotSheetDrivesPrompt(scene) ? '' : scene?.prompt }));
 
 // Which panel id list names a subject of each kind.
 const PANEL_SUBJECT_IDS = { character: 'castIds', place: 'environmentIds', object: 'objectIds' };

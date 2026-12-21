@@ -16,6 +16,7 @@ import { activeMusicVideoSubjects, omittedShotSubjectNames } from './musicVideoC
  * Otherwise the sheet is the director's plan beside the prompts and reaches no model.
  */
 import { sungLyricTextWithin } from './musicVideoLyricAnchors.js';
+import { shotCameraMoveContext } from '../video/shotPromptViews.js';
 
 export const SHOT_CAMERA_KINDS = ['in-world', 'observer'];
 export const SHOT_CAMERA_MAX = 12;
@@ -378,6 +379,21 @@ export function shotSheetFramingConflicts(scene, framing) {
   const viewScale = framingScale(scene?.shotSheet?.view);
   const framed = framingScale(framing);
   return viewScale != null && framed != null && viewScale !== framed;
+}
+
+const SCALE_FRAMING = { close: 'close', medium: 'medium', wide: 'wide' };
+
+/**
+ * The shot context for the shared camera-move formatter: the authored shot size
+ * (sheet view, then direction framing, then storyboard panel) and whether the
+ * shot already names a viewpoint (a camera's rule or a sheet view). null when
+ * neither is authored, so the move keeps its stock composition.
+ */
+export function shotCameraContext(project, scene, panel = null) {
+  return shotCameraMoveContext({
+    framing: SCALE_FRAMING[sceneFramingScale(scene, panel)] ?? null,
+    viewpoint: !!shotCameraRuleText(project, scene) || !!sheetText(scene?.shotSheet?.view),
+  });
 }
 
 const automaticLayerMedium = (scene) => (

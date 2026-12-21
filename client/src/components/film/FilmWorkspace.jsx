@@ -1,4 +1,4 @@
-// Dockable Film Editor workspace composing Stage, Timeline, Shots, Takes & Prompt, Effects, Film Look, Script, Cast, and Guide panes.
+// Dockable Film Editor workspace composing Stage, Timeline, Shots, Takes & Prompt, Camera, Effects, Film Look, Script, Cast, and Guide panes.
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
@@ -12,7 +12,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { listFilmCuts } from '../../services/apiFilm.js';
 import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
-import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../icons';
+import { Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { trimVideo, uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
 import { createFilmHandoffFrame } from '../../services/apiFilm.js';
@@ -20,8 +20,14 @@ import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet, splitFilmPrevizShot } from '../../../../server/lib/film/filmPreviz.js';
 import ShotTimeline from '../musicVideo/shot/ShotTimeline';
+import PlanCoveragePanel from '../musicVideo/PlanCoveragePanel.jsx';
+import { filmCoverageInput } from '../../../../server/lib/video/coveragePlanInputs.js';
+import { hashString } from '../../lib/hashString.js';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
+import FilmCameraPanel from './camera/FilmCameraPanel.jsx';
+import { filmCameraMarkers, filmCameraRows } from '../../../../server/lib/film/camera/filmCameraCuts.js';
+import { filmShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import FilmScriptEditor from './FilmScriptEditor';
 import useFilmPlayback from './useFilmPlayback';
 import FilmSoundtrackPanel from './FilmSoundtrackPanel';
@@ -49,12 +55,14 @@ const EMPTY_FINISHING = Object.freeze({
   filmLook: null,
   frame: { aspect: '16:9', height: 1080 },
   shots: {},
+  cameras: null,
   available: false,
   busy: false,
   setFilmLookLocal: () => {},
   saveFilmLook: () => {},
   saveFrame: () => {},
   patchShot: () => {},
+  editCameras: () => {},
   previewShot: () => {},
   settleShot: () => {},
 });
@@ -187,6 +195,9 @@ export default function FilmWorkspace({
     }));
     return cues.length ? [{ label: 'Cues', cues }] : [];
   }, [placedTracks, plan.duration]);
+  // #25113: one Camera row marking where the declared setup changes and which shots have none; each marker selects its shot.
+  const cameraRows = useMemo(() => filmCameraRows(plan.scenes, finishing.cameras, finishing.shots), [plan.scenes, finishing.cameras, finishing.shots]);
+  const cameraMarkers = useMemo(() => filmCameraMarkers(cameraRows), [cameraRows]);
   const rawShot = ready && !staleShot ? playback.shot : null;
   const shot = rawShot ? (filmProject.scenes.find((item) => item.sceneId === rawShot.sceneId) || rawShot) : null;
   const currentShotId = shot?.sceneId;
@@ -225,6 +236,14 @@ export default function FilmWorkspace({
     playback.preview(next.startSec);
     open(next.sceneId);
   };
+  const cameraCueRow = cameraMarkers.length ? [{
+    label: 'Camera',
+    cues: cameraMarkers.map((marker) => ({ ...marker, onSelect: () => select(plan.scenes.find((item) => item.sceneId === marker.sceneId)) })),
+  }] : [];
+  const shotCamera = useMemo(
+    () => (currentShotId ? filmShotCamera({ cameras: finishing.cameras, shots: finishing.shots }, currentShotId) : null),
+    [finishing.cameras, finishing.shots, currentShotId],
+  );
   const reviewShot = (item) => {
     select(item);
     setReviewing(true);
@@ -639,7 +658,7 @@ export default function FilmWorkspace({
             playheadPicture={playheadFrameSrc}
             sections={plan.sections}
             sectionLabel="Scenes"
-            cueTracks={cueRow.length ? [...plan.tracks, ...cueRow] : plan.tracks}
+            cueTracks={[...plan.tracks, ...cueRow, ...cameraCueRow]}
             fitLabel="Fit the whole film"
             activeSceneId={shot.sceneId}
             songClock={playback.read}
@@ -699,14 +718,28 @@ export default function FilmWorkspace({
             savedPrompt: finishing.shots[shot.sceneId]?.prompt,
             screenTravel,
             mirrored,
+            camera: shotCamera,
             onOpen: () => setPromptOpened(true),
             onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
+            savedMotion: finishing.shots[shot.sceneId] ?? null,
+            onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
           }}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}
         />
       ) : (
         <p className="text-xs text-port-text-muted">Select a shot to audition takes or craft a visual prompt.</p>
+      ),
+    },
+    {
+      id: 'camera',
+      title: 'Camera',
+      icon: Camera,
+      badge: finishing.cameras?.setups?.length || null,
+      content: ready && !staleShot ? (
+        <FilmCameraPanel scenes={plan.scenes} shot={shot} finishing={finishing} />
+      ) : (
+        <p className="text-xs text-port-text-muted">Add timed shots in Script to plan their camera setups.</p>
       ),
     },
     {
@@ -762,6 +795,30 @@ export default function FilmWorkspace({
       icon: Music,
       badge: soundtrack.tracks.length || null,
       content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} shots={plan.scenes} shotId={shotId} speakers={speakers} scriptDirty={dirty} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
+    },
+    {
+      id: 'coverage',
+      title: 'Plan coverage',
+      icon: Camera,
+      content: ready ? (
+        <PlanCoveragePanel
+          ranges={[
+            ...(shot ? [{ label: 'Selected shot', startSec: shot.startSec, endSec: shot.endSec }] : []),
+            { label: 'Whole film', startSec: 0, endSec: plan.duration },
+          ]}
+          position={playback.position.t}
+          onJump={playback.preview}
+          disabled={disabled}
+          buildInput={({ window, marks, preferences, locks }) => filmCoverageInput(plan, window, {
+            // The plan is bound to this exact script text: any edit since makes it stale.
+            revision: `film:${activeDraftId || 'draft'}:${body.length}:${hashString(body)}`,
+            dialogue: { current: voiceStatus === 'current', lines: dialogue?.lines, offsetSec: dialogue?.offsetSec },
+            marks, preferences, locks,
+          })}
+        />
+      ) : (
+        <p className="text-xs text-port-text-muted">Write timed shots in Script to plan coverage.</p>
+      ),
     },
     {
       id: 'guide',

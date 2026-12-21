@@ -3,6 +3,7 @@
 import { z } from '../schema/index.js';
 import { filmLookSchema } from './filmLookValidation.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
+import { shotCameraSchema } from './camera/filmCameraValidation.js';
 import {
   MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC,
   MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS,
@@ -68,6 +69,10 @@ export const shotFinishingSchema = z.object({
   ...shotFinishingFields,
   // null clears it (Reset to script).
   prompt: filmShotPromptSchema.nullable().optional(),
+  // A clip made from the shot's still sends the motion text in place of the full visual prompt (#25114); false/null turns it off.
+  motionMode: z.boolean().nullable().optional(),
+  // The director's motion text for that clip, saved and reset apart from `prompt`; null clears it (Reset motion).
+  motionPrompt: filmShotPromptSchema.nullable().optional(),
   // The default video take's own sound (0 to 1) and where the clip starts, in seconds. Film-only; null clears.
   clipVolume: z.number().min(0).max(1).nullable().optional(),
   clipStartSec: z.number().min(0).max(3600).nullable().optional(),
@@ -75,4 +80,6 @@ export const shotFinishingSchema = z.object({
   holdLastFrame: z.boolean().nullable().optional(),
   // Flip the shot's picture left to right in the cut and rehearsal (Music Video's Mirror); false/null clears it.
   mirror: z.boolean().nullable().optional(),
+  // The shot's camera setup, reason and field overrides (filmCameraSetups.js). Film-only; null resets it to inherited.
+  camera: shotCameraSchema.nullable().optional(),
 }).strict();

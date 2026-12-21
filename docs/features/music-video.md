@@ -155,6 +155,13 @@ fields (`POST .../scenes/:sceneId/start` and `/end`). **Re-cut to pacing** is
 likewise refused on such a video, because its new pieces would share one
 storyboard panel; split a shot from the shot editor instead.
 
+**Plan coverage** on the board suggests and checks camera cuts for a range of the
+song without changing it: authored cuts are kept, a sung line may carry across a
+cut on the fixed soundtrack, and a cut inside a word is a warning that names the
+nearest word gap. Each shot's take keeps its alignment to the master, so a
+performance never slides. It shares the read-only API and panel with Film; see
+the [portos-plan-coverage skill](../../.agents/skills/portos-plan-coverage/SKILL.md).
+
 Save the visual guide and art direction before approving the storyboard. Include
 the timed choreography and energy plan in motion language, then record action,
 staging, camera, transitions and lyric anchors on the corresponding shots. Bind
@@ -552,3 +559,5 @@ offset and picture gaps. SPArk imports the strips and gaps. Consult
 `export-report.json` for marker details. Resolve, Premiere Pro and Final Cut Pro
 are unverified. See the [SPArk Sequencer extension](https://extensions.blender.org/add-ons/spa-sequencer/)
 and the [OTIO specification](https://opentimelineio.readthedocs.io/en/v0.18.1/).
+
+The Film Look panel in the full editor also has **Compare look**, which measures a shot's clip or frame against a target still or take (see [Film](./film.md#compare-look)).

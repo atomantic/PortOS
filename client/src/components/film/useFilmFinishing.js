@@ -1,4 +1,4 @@
-// Persist the active draft version's film look and per-shot finishing effects, one save at a time.
+// Persist the active draft version's film look, frame, per-shot finishing effects and camera setups, one save at a time.
 
 import { useCallback, useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
@@ -23,6 +23,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   const serverLook = stored?.filmLook ?? null;
   const serverFrame = normalizeFrame(stored?.frame);
   const serverShots = stored?.shots && typeof stored.shots === 'object' ? stored.shots : EMPTY_SHOTS;
+  const serverCameras = stored?.cameras ?? null;
 
   // `liveLook` updates on every slider drag; `pending` holds the latest committed payload in flight.
   const [liveLook, setLiveLook] = useState(undefined);
@@ -33,13 +34,13 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     work, draftId, slot: 'finishing', baseRevision: stored?.revision, label: 'Finishing', onChange, onConflict,
     onSettled: () => setLiveLook(undefined),
     save: ({ draftId: id, body, baseRevision }) => saveWritersRoomFinishing(
-      work.id, id, { filmLook: body.filmLook, frame: isDefaultFrame(body.frame) ? undefined : body.frame, shots: body.shots, baseRevision }, { silent: true },
+      work.id, id, { filmLook: body.filmLook, frame: isDefaultFrame(body.frame) ? undefined : body.frame, shots: body.shots, cameras: body.cameras ?? undefined, baseRevision }, { silent: true },
     ),
   });
 
   const commit = (transform) => {
     setLiveLook(undefined);
-    commitSlot(transform, { base: { filmLook: serverLook, frame: serverFrame, shots: serverShots } });
+    commitSlot(transform, { base: { filmLook: serverLook, frame: serverFrame, shots: serverShots, cameras: serverCameras } });
   };
 
   const setFilmLookLocal = useCallback((nextLook) => {
@@ -62,6 +63,14 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     commit((state) => ({ ...state, shots: applyShotPatch(state.shots, sceneId, patch) }));
   }, [commit]);
 
+  // One camera edit (filmCameraEdits.js) on `{ cameras, shots }`, saved with the rest of the slot so grade, frame and other shot settings stay as they are.
+  const editCameras = useCallback((edit) => {
+    commit((state) => {
+      const next = edit(state);
+      return next.cameras === state.cameras && next.shots === state.shots ? state : { ...state, cameras: next.cameras, shots: next.shots };
+    });
+  }, [commit]);
+
   // Ticks Hold last frame on every shot in `ids` in one save. False when they all hold already, so nothing was saved.
   const holdShots = useCallback((ids) => {
     const current = pending ? pending.shots : serverShots;
@@ -78,10 +87,10 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
       const glitches = Array.isArray(from.glitches) ? from.glitches : [];
       const later = glitches.filter((glitch) => glitch.atSec >= firstSec)
         .map((glitch) => ({ ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 }));
-      const { filmLook, clipVolume, prompt, transitionOut, wipeOut, clipStartSec, holdLastFrame, screenTravel, mirror } = from;
+      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, clipStartSec, holdLastFrame, screenTravel, mirror, camera } = from;
       const shots = applyShotPatch(state.shots, fromId, { transitionOut: undefined, wipeOut: undefined, glitches: glitches.filter((glitch) => glitch.atSec < firstSec) });
       return { ...state, shots: applyShotPatch(shots, toId, {
-        filmLook, clipVolume, prompt, transitionOut, wipeOut, holdLastFrame, screenTravel, mirror, glitches: later,
+        filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, holdLastFrame, screenTravel, mirror, camera, glitches: later,
         ...(video ? { clipStartSec: Math.round(((clipStartSec ?? 0) + firstSec) * 1000) / 1000 } : {}),
       }) };
     });
@@ -116,6 +125,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   return {
     filmLook: activeLook,
     shots: liveShots ?? shownShots,
+    cameras: pending ? pending.cameras : serverCameras,
     frame: normalizeFrame(pending ? pending.frame : serverFrame),
     available: Boolean(draftId),
     busy: pending !== null,
@@ -126,6 +136,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     saveFilmLook,
     saveFrame,
     patchShot,
+    editCameras,
     holdShots,
     splitShot,
     pruneShots,

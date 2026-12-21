@@ -61,3 +61,19 @@ describe('FilmClipsBatch ranges and Open shot', () => {
     expect(onOpenShot).toHaveBeenCalledWith(scenes[1]);
   });
 });
+
+describe('FilmClipsBatch Motion from still (#25114)', () => {
+  it('marks a shot whose clip sends its motion text in the preview', async () => {
+    previewFilmClips.mockResolvedValueOnce({
+      count: 2, estimateUsd: null, unpriced: 2, lane: 'grok', model: '', maxBatch: 40, skipped: [],
+      shots: [
+        { shotId: 'A', heading: 'A', direction: '', motion: true, prompt: 'A wheel turns.', sentPrompt: 'A wheel turns.', promptAdditions: [], clipSec: 3, costUsd: null },
+        { shotId: 'C', heading: 'C', direction: '', motion: false, prompt: 'p', sentPrompt: 'p', promptAdditions: [], clipSec: 3, costUsd: null },
+      ],
+    });
+    renderBatch();
+    fireEvent.click(screen.getByRole('button', { name: /Clips for shots with a still/ }));
+    fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+    expect(await screen.findAllByText('Motion from still')).toHaveLength(1);
+  });
+});

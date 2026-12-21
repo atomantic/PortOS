@@ -98,6 +98,27 @@ describe('Film timeline editing (#24805)', () => {
     expect(toastError).toHaveBeenCalledTimes(2);
   });
 
+  it('marks the planned camera cuts of A, B, back to A in one Camera row whose markers select their shot (#25113)', () => {
+    const three = `${body}\n\n[[SHOT c 5s]]\nThree.`;
+    const cameras = {
+      setups: [{ id: 'cam-pov', name: 'Low handheld POV', height: 'knee' }, { id: 'cam-observer', name: 'Observer', height: 'eye' }],
+      defaultId: 'cam-pov',
+    };
+    const onView = vi.fn();
+    mount(three, { onView, finishing: { available: true, cameras, shots: { b: { camera: { setupId: 'cam-observer', reason: 'show where the rider lands' } } } } });
+    const row = timeline.props.cueTracks.find((track) => track.label === 'Camera');
+    expect(row.cues.map((cue) => [cue.sceneId, cue.tone, cue.label])).toEqual([
+      ['a', 'cut', 'Shot a opens on Low handheld POV'],
+      ['b', 'cut', 'Cut to Observer at shot b: show where the rider lands'],
+      ['c', 'cut', 'Cut to Low handheld POV at shot c'],
+    ]);
+    row.cues[2].onSelect();
+    expect(onView).toHaveBeenLastCalledWith('c', false);
+    // A draft without setups gets no Camera row and no new prompt text.
+    mount(three);
+    expect(timeline.props.cueTracks.some((track) => track.label === 'Camera')).toBe(false);
+  });
+
   it('focuses the docked Effects tab and withholds editing while disabled', () => {
     const { onDockLayoutChange, layout } = mount(body);
     timeline.props.onOpenEffects();

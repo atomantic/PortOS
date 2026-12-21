@@ -5,98 +5,172 @@ import { plural } from '../../lib/formatters.js';
 import FilePickerButton from '../ui/FilePickerButton';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
-import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
+import { composeShotPrompt, scriptShotPrompt, shotMotionText, shotStartImage, suggestedMotionPrompt } from '../../lib/filmShotPrompt.js';
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
-function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, screenTravel = null, mirrored = false, onSavePrompt, onOpen, onGenerate, generateBlocked }) {
-  const scriptPrompt = scriptShotPrompt(shot);
-  // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
-  const [typed, setTyped] = useState(null);
-  const text = typed ?? savedPrompt ?? scriptPrompt;
-  const [dropped, setDropped] = useState([]);
-  const { prompt, chips, referenceFiles } = useMemo(
-    () => composeShotPrompt({ title, shot, text, worldStyle, characters: cast.characters, places: cast.places, dropped, screenTravel, mirrored }),
-    [title, shot, text, worldStyle, cast.characters, cast.places, dropped, screenTravel, mirrored],
+// The chips PortOS adds to one view's prompt; clicking one leaves it out of that view's sent text.
+function PromptChips({ chips, note, onToggle }) {
+  if (chips.length === 0) return null;
+  return (
+    <div className="mb-1.5 space-y-1">
+      <p className="text-[11px] text-port-text-muted">{note}</p>
+      <ul className="flex flex-wrap gap-1" aria-label="Prompt additions">
+        {chips.map((chip) => (
+          <li key={chip.id} className="min-w-0 max-w-full">
+            <button
+              type="button"
+              aria-pressed={!chip.dropped}
+              title={chip.text}
+              className={`port-studio-btn max-w-full truncate text-[11px] ${chip.dropped ? 'opacity-60 line-through' : ''}`}
+              onClick={() => onToggle(chip.id)}
+            >
+              {chip.label}: {chip.text.length > 40 ? `${chip.text.slice(0, 40)}…` : chip.text}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
+}
+
+// A director's text box that saves on blur: null when blank or back at `fallback`, never over the limit.
+function useSavedText(saved, fallback, onSave) {
+  const [typed, setTyped] = useState(null);
+  const text = typed ?? saved ?? fallback;
   const over = text.length > FILM_SHOT_PROMPT_MAX;
-  const saveText = () => {
-    if (over || typed == null || text === (savedPrompt ?? scriptPrompt)) { if (!over) setTyped(null); return; }
-    onSavePrompt(!text.trim() || text === scriptPrompt ? null : text);
-    // Drop the typed draft so the saved or script prompt shows again, including after a blank save.
+  const commit = () => {
+    if (over || typed == null || text === (saved ?? fallback)) { if (!over) setTyped(null); return; }
+    onSave(!text.trim() || text === fallback ? null : text);
+    // Drop the typed draft so the saved or starting text shows again, including after a blank save.
     setTyped(null);
   };
-  const toggleChip = (id) => setDropped((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
-  const open = (kind) => onGenerate(kind, prompt, shot, kind === 'image' ? referenceFiles : []);
+  const reset = () => { setTyped(null); onSave(null); };
+  return { text, over, setTyped, commit, reset };
+}
+
+const OverLimit = ({ length }) => (
+  <p role="alert" className="text-[11px] text-port-error">
+    This prompt is {length} characters; the limit is {FILM_SHOT_PROMPT_MAX}. It is not saved until it is shorter.
+  </p>
+);
+
+const toggled = (list, id) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
+
+// #25114: Frame is the still's full visual prompt; Clip is what Video Gen gets, the motion text alone when a clip starts from the shot's still.
+function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, savedMotion = null, screenTravel = null, mirrored = false, camera = null, onSavePrompt, onSaveMotion = null, onOpen, onGenerate, generateBlocked }) {
+  const [view, setView] = useState('frame');
+  const scriptPrompt = scriptShotPrompt(shot);
+  // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
+  const frame = useSavedText(savedPrompt, scriptPrompt, onSavePrompt);
+  const suggestion = suggestedMotionPrompt(shot);
+  const motion = useSavedText(savedMotion?.motionPrompt, suggestion, (value) => onSaveMotion?.({ motionPrompt: value }));
+  const [dropped, setDropped] = useState([]);
+  const [droppedMotion, setDroppedMotion] = useState([]);
+  const startImage = shotStartImage(shot);
+  const motionOn = savedMotion?.motionMode === true;
+  // The typed motion text counts at once, so the sent box follows the editor before the blur saves it.
+  const motionText = startImage && motionOn ? shotMotionText(shot, { motionMode: true, motionPrompt: motion.text }, { startImage }) : null;
+  const compose = (more) => composeShotPrompt({ title, shot, text: frame.text, worldStyle, characters: cast.characters, places: cast.places, screenTravel, mirrored, camera, ...more });
+  const still = useMemo(() => compose({ dropped }), [title, shot, frame.text, worldStyle, cast.characters, cast.places, dropped, screenTravel, mirrored, camera]);
+  const moving = useMemo(
+    () => (motionText == null ? null : compose({ dropped: droppedMotion, motion: motionText })),
+    [title, shot, frame.text, worldStyle, cast.characters, cast.places, droppedMotion, screenTravel, mirrored, camera, motionText],
+  );
+  const clip = moving ?? still;
+  const open = (kind) => (kind === 'image' ? onGenerate('image', still.prompt, shot, still.referenceFiles) : onGenerate('video', clip.prompt, shot, []));
+  const tab = (id, label) => (
+    <button type="button" aria-pressed={view === id} className={`port-studio-btn text-[11px] ${view === id ? 'port-studio-btn-primary' : ''}`} onClick={() => setView(id)}>{label}</button>
+  );
   return (
     <details className="rounded border border-port-border/80 bg-port-bg/40 p-2" onToggle={(event) => { if (event.currentTarget.open) onOpen(); }}>
       <summary className="cursor-pointer text-xs font-medium text-port-text">Prepare a frame or clip</summary>
-      <label className="mt-2 block text-[11px] text-port-text-muted" htmlFor="film-prompt">Visual prompt for this shot</label>
-      <textarea
-        className="my-1.5 w-full rounded border border-port-border bg-port-bg p-2 text-xs leading-relaxed"
-        rows={4}
-        id="film-prompt"
-        value={text}
-        aria-invalid={over}
-        onChange={(event) => setTyped(event.target.value)}
-        onBlur={saveText}
-      />
-      {over && (
-        <p role="alert" className="text-[11px] text-port-error">
-          This prompt is {text.length} characters; the limit is {FILM_SHOT_PROMPT_MAX}. It is not saved until it is shorter.
-        </p>
-      )}
-      {chips.length > 0 && (
-        <div className="mb-1.5 space-y-1">
-          <p className="text-[11px] text-port-text-muted">Added to the prompt from your work. Click to leave one out.</p>
-          <ul className="flex flex-wrap gap-1" aria-label="Prompt additions">
-            {chips.map((chip) => (
-              <li key={chip.id} className="min-w-0 max-w-full">
-                <button
-                  type="button"
-                  aria-pressed={!chip.dropped}
-                  title={chip.text}
-                  className={`port-studio-btn max-w-full truncate text-[11px] ${chip.dropped ? 'opacity-60 line-through' : ''}`}
-                  onClick={() => toggleChip(chip.id)}
-                >
-                  {chip.label}: {chip.text.length > 40 ? `${chip.text.slice(0, 40)}…` : chip.text}
-                </button>
-              </li>
-            ))}
-          </ul>
+      <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Prompt view">
+        {tab('frame', 'Frame')}
+        {tab('clip', 'Clip')}
+      </div>
+      {view === 'frame' ? (
+        <>
+          <label className="mt-2 block text-[11px] text-port-text-muted" htmlFor="film-prompt">Visual prompt for this shot</label>
+          <textarea
+            className="my-1.5 w-full rounded border border-port-border bg-port-bg p-2 text-xs leading-relaxed"
+            rows={4}
+            id="film-prompt"
+            value={frame.text}
+            aria-invalid={frame.over}
+            onChange={(event) => frame.setTyped(event.target.value)}
+            onBlur={frame.commit}
+          />
+          {frame.over && <OverLimit length={frame.text.length} />}
+          <PromptChips chips={still.chips} note="Added to the prompt from your work. Click to leave one out." onToggle={(id) => setDropped((current) => toggled(current, id))} />
+          <label className="block text-[11px] text-port-text-muted" htmlFor="film-prompt-sent">Sent to the generator</label>
+          <textarea id="film-prompt-sent" readOnly rows={3} value={still.prompt}
+            className="my-1.5 w-full rounded border border-port-border bg-port-bg/60 p-2 text-xs leading-relaxed text-port-text-muted" />
+          {moving && <p className="mb-1.5 text-[11px] text-port-text-muted">Video Gen gets the Clip view&apos;s motion text, starting from the shot&apos;s still.</p>}
+          {still.referenceFiles.length > 0 && (
+            <p className="mb-1.5 text-[11px] text-port-text-muted">
+              Image Gen opens with {plural(still.referenceFiles.length, 'reference sheet')} loaded.
+            </p>
+          )}
+        </>
+      ) : (
+        <div className="mt-2 space-y-1.5">
+          {startImage && onSaveMotion && (
+            <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-motion-mode">
+              <input id="film-motion-mode" type="checkbox" checked={motionOn} onChange={(event) => onSaveMotion({ motionMode: event.target.checked })} />
+              Motion from still
+            </label>
+          )}
+          {motionOn && !startImage && (
+            <p role="status" className="text-[11px] text-port-warning">
+              This shot has no start still now, so the clip uses the full visual prompt. Your motion text is kept for when a still is back.
+            </p>
+          )}
+          {moving ? (
+            <>
+              <label className="block text-[11px] text-port-text-muted" htmlFor="film-motion">Motion from the still ({startImage})</label>
+              <textarea
+                className="w-full rounded border border-port-border bg-port-bg p-2 text-xs leading-relaxed"
+                rows={3}
+                id="film-motion"
+                value={motion.text}
+                aria-invalid={motion.over}
+                onChange={(event) => motion.setTyped(event.target.value)}
+                onBlur={motion.commit}
+              />
+              {motion.over && <OverLimit length={motion.text.length} />}
+              <p className="text-[11px] text-port-text-muted">The still already shows the title&apos;s look, the place, the cast and the framing, so they are not repeated. Write any change you want, such as the light dimming.</p>
+              <PromptChips chips={moving.chips} note="Added to the clip from the shot's camera and screen travel. Click to leave one out." onToggle={(id) => setDroppedMotion((current) => toggled(current, id))} />
+            </>
+          ) : (
+            <p className="text-[11px] text-port-text-muted">The clip sends the full visual prompt from the Frame view{startImage ? ', starting from the shot\u2019s still' : ''}.</p>
+          )}
+          <label className="block text-[11px] text-port-text-muted" htmlFor="film-clip-sent">Sent to Video Gen</label>
+          <textarea id="film-clip-sent" readOnly rows={3} value={clip.prompt}
+            className="w-full rounded border border-port-border bg-port-bg/60 p-2 text-xs leading-relaxed text-port-text-muted" />
         </div>
       )}
-      <label className="block text-[11px] text-port-text-muted" htmlFor="film-prompt-sent">Sent to the generator</label>
-      <textarea
-        id="film-prompt-sent"
-        readOnly
-        className="my-1.5 w-full rounded border border-port-border bg-port-bg/60 p-2 text-xs leading-relaxed text-port-text-muted"
-        rows={3}
-        value={prompt}
-      />
-      {referenceFiles.length > 0 && (
-        <p className="mb-1.5 text-[11px] text-port-text-muted">
-          Image Gen opens with {plural(referenceFiles.length, 'reference sheet')} loaded.
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" disabled={generateBlocked || !prompt.trim()} className="port-studio-btn" onClick={() => open('image')}>
-          Open Image Gen
-        </button>
-        <button type="button" disabled={generateBlocked || !prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => open('video')}>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        {view === 'frame' && (
+          <button type="button" disabled={generateBlocked || !still.prompt.trim()} className="port-studio-btn" onClick={() => open('image')}>
+            Open Image Gen
+          </button>
+        )}
+        <button type="button" disabled={generateBlocked || !clip.prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => open('video')}>
           Open Video Gen
         </button>
-        <button
-          type="button"
-          className="port-studio-btn"
-          disabled={savedPrompt == null && text === scriptPrompt}
-          onClick={() => { setTyped(null); onSavePrompt(null); }}
-        >
-          Reset to script
-        </button>
+        {view === 'frame' ? (
+          <button type="button" className="port-studio-btn" disabled={savedPrompt == null && frame.text === scriptPrompt} onClick={frame.reset}>
+            Reset to script
+          </button>
+        ) : moving && (
+          <button type="button" className="port-studio-btn" disabled={savedMotion?.motionPrompt == null && motion.text === suggestion} onClick={motion.reset}>
+            Reset motion
+          </button>
+        )}
         {generateBlocked && <span className="text-[11px] text-port-text-subtle">Save the script first to open a generator.</span>}
       </div>
     </details>

@@ -11,6 +11,7 @@ import { listImageStylePresets } from '../../services/apiImageVideo';
 import { EMPTY_IMAGE_STYLE } from '../../lib/wrImageDefaults';
 import { FRAME_ASPECTS, FRAME_HEIGHTS, frameSize } from '../../../../server/lib/film/filmFrame.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
+import { filmCompareMedia } from '../../lib/lookCompareMedia.js';
 
 const fetchStylePresets = () => listImageStylePresets({ silent: true });
 
@@ -34,6 +35,7 @@ export default function FilmLookStudioPanel({ project, shot, posters, playheadFr
       .filter(({ src }) => Boolean(src)),
     [project.scenes, posters],
   );
+  const compareMedia = useMemo(() => filmCompareMedia(project.scenes || []), [project.scenes]);
   const activeShotPoster = shot ? posters?.get(shot.sceneId) || null : null;
   const on = !isFilmLookNeutral(finishing.filmLook);
 
@@ -86,6 +88,7 @@ export default function FilmLookStudioPanel({ project, shot, posters, playheadFr
         playheadLabel={shot ? `Shot ${shot.sceneId}` : null}
         look={finishing.filmLook}
         presets={saved}
+        compareMedia={compareMedia}
         onChange={finishing.setFilmLookLocal}
         onCommit={finishing.available ? finishing.saveFilmLook : finishing.setFilmLookLocal}
       >

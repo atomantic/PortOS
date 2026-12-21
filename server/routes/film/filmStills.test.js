@@ -6,6 +6,7 @@ import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/film/filmShotPrompt.js';
 import { filmScript } from '../../lib/film/filmScript.js';
+import { FILM_CAMERA_STARTERS, filmShotCamera } from '../../lib/film/camera/filmCameraSetups.js';
 import { listCharacters } from '../../services/writersRoom/characters.js';
 import { listPlaces } from '../../services/writersRoom/places.js';
 import { PATHS } from '../../lib/fileUtils.js';
@@ -156,6 +157,35 @@ describe('Film stills batch', () => {
     expect(preview.shots[2].prompt).toContain('weathered planks over dark water');
     // The default is the panel's: heading, direction, then action.
     expect(preview.shots[0].prompt).toContain('INT. LIGHTHOUSE - NIGHT\nClose on the keeper');
+  });
+
+  it('sends each shot\'s effective camera setup exactly as the shot panel composes it (#25113)', async () => {
+    const { workId, snapshot } = await screenplay();
+    const finishing = {
+      cameras: { setups: [FILM_CAMERA_STARTERS[0], FILM_CAMERA_STARTERS[1]], defaultId: FILM_CAMERA_STARTERS[0].id },
+      // Default A, observer B on A4, back to A on B1; A2 is mirrored with screen travel.
+      shots: { A2: { screenTravel: 'right', mirror: true }, A4: { camera: { setupId: 'cam-observer', reason: 'show where the keeper stands' } } },
+    };
+    const put = await request(app).put(`/api/writers-room/works/${workId}/versions/${snapshot.draftVersionId}/finishing`).send({ baseRevision: null, ...finishing });
+    expect(put.status, JSON.stringify(put.body)).toBe(200);
+    const preview = (await request(app).post(`/api/writers-room/works/${workId}/film/stills/preview`).send(snapshot)).body;
+    const [characters, places] = await Promise.all([listCharacters(workId), listPlaces(workId)]);
+    const scenes = new Map(filmScript(SCRIPT).scenes.map(shot => [shot.sceneId, shot]));
+    for (const shot of preview.shots) {
+      const scene = scenes.get(shot.shotId);
+      const own = put.body.shots[shot.shotId];
+      const panel = composeShotPrompt({
+        title: 'Example Light', shot: scene, text: scriptShotPrompt(scene), worldStyle: '', characters, places,
+        screenTravel: own?.screenTravel ?? null, mirrored: own?.mirror === true, camera: filmShotCamera(put.body, shot.shotId),
+      });
+      expect(shot.prompt).toBe(panel.prompt);
+    }
+    const [keeper, rain, boat] = preview.shots;
+    expect(keeper.promptAdditions.map((addition) => addition.id)).toEqual(expect.arrayContaining(['camera-setup', 'camera-move', 'screen-travel']));
+    expect(rain.prompt).toContain('seen from a bystander watching from the side');
+    expect(boat.prompt).toContain("seen from the lead character's own eyes");
+    // The return to A adds A's composition once, not the observer's too.
+    expect(boat.prompt.match(/Camera: /g)).toHaveLength(1);
   });
 
   it('composes a shot from the Catalog cast linked in the Cast tab exactly as Takes & Prompt does, with its reference sheet', async () => {

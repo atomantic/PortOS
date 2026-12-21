@@ -65,6 +65,33 @@ export function falClipReferenceAddition(model, references = [], { hasImage = tr
   return lines.length ? { id: 'clip-references', label: 'Clip references', text: lines.join(' ') } : null;
 }
 
+/**
+ * Explicit `@ImageN` references in `prompt` that name no image the request sends, for a model that
+ * names its images that way. `inputs` is the ordered image list actually planned, as
+ * `{ label, role }` entries (start frame, panel, references). Plain "Image 8" prose, emails and other conventions are left alone.
+ */
+export function falReferenceTokenFindings(model, prompt, inputs = []) {
+  const slotCount = inputs.length;
+  const name = model?.referenceImages?.promptName;
+  if (!name?.startsWith('@') || !/1$/.test(name) || typeof prompt !== 'string') return [];
+  const stem = name.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const seen = new Set();
+  const findings = [];
+  // A word boundary before the "@" keeps an email address such as a@Image8.com out of it.
+  for (const match of prompt.matchAll(new RegExp(`(?<!\\w)${stem}(\\d+)(?!\\d)`, 'g'))) {
+    const index = Number(match[1]);
+    if ((index >= 1 && index <= slotCount) || seen.has(match[0])) continue;
+    seen.add(match[0]);
+    findings.push({
+      code: 'REFERENCE_SLOT_MISSING', token: match[0], index, slotCount,
+      inputs: inputs.map(({ label, role }, i) => ({ name: falReferenceImageName(model, i), label, role })),
+      message: `${match[0]} names an image this request does not send. It sends ${slotCount} image${slotCount === 1 ? '' : 's'}`
+        + `${slotCount ? ` (${inputs.map(({ label }, i) => `${falReferenceImageName(model, i)}: ${label}`).join('; ')})` : ''}.`,
+    });
+  }
+  return findings;
+}
+
 /** Why `model` cannot render from a storyboard panel, or null when it can. */
 export function falStoryboardGuidanceProblem(model) {
   if (!model?.referenceImages) return `${model?.label || 'This fal.ai model'} takes no reference images. Pick a reference model such as Seedance 2.5 (reference) to render from a storyboard panel.`;

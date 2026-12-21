@@ -64,11 +64,12 @@ export const renderFilmVoiceLines = (id, draftId, { contentHash, baseRevision },
     ...options,
   });
 
-// Film finishing (film look + per-shot looks & shot effects) of one draft version → `{ revision, filmLook, shots }`.
-export const saveWritersRoomFinishing = (id, draftId, { filmLook, shots, baseRevision }, options = {}) =>
+// Film finishing (film look, frame, per-shot looks & shot effects, camera setups) of one draft version → `{ revision, filmLook, frame, shots, cameras }`.
+// The save replaces the whole slot, so every part is sent: an omitted frame or camera setups would be cleared.
+export const saveWritersRoomFinishing = (id, draftId, { filmLook, frame, shots, cameras, baseRevision }, options = {}) =>
   request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/finishing`, {
     method: 'PUT',
-    body: JSON.stringify({ filmLook, shots, baseRevision }),
+    body: JSON.stringify({ filmLook, frame, shots, cameras, baseRevision }),
     ...options,
   });
 

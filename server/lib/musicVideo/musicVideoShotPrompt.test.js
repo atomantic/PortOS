@@ -102,6 +102,34 @@ describe('shot camera rule', () => {
   });
 });
 
+describe('camera move yields to authored composition (#25112)', () => {
+  const floor = { cameras: [{ id: 'floor', name: 'Floor', kind: 'observer', rule: 'Stay at ankle height.' }] };
+  const wheel = (extra) => ({ sceneId: 's5', startSec: 0, endSec: 4, prompt: 'A wheel spins', ...extra });
+  const camLine = (input) => input.promptAdditions.find((item) => item.id === 'camera-move')?.text || '';
+
+  it('leaves out the stock eye-level placement when a camera rule is assigned', () => {
+    const input = musicVideoShotModelInput(floor, wheel({ camera: { move: 'slow-dolly-in' }, shotSheet: { cameraId: 'floor' } }), { asTyped: true });
+    expect(input.prompt).toContain('Stay at ankle height');
+    expect(input.prompt).not.toContain('eye level');
+    expect(camLine(input)).not.toContain('eye level');
+    expect(camLine(input)).toContain('travels straight toward the subject');
+  });
+
+  it('keeps a Close-up sheet view from the move\'s stock medium shot', () => {
+    const input = musicVideoShotModelInput(floor, wheel({ camera: { move: 'locked-off' }, shotSheet: { promptFromSheet: true, view: 'Close-up' } }), { asTyped: true });
+    expect(input.prompt).toContain('View: Close-up.');
+    expect(input.prompt).toContain('Opens on a close-up.');
+    expect(input.prompt).toContain('Ends on a close-up.');
+    expect(input.prompt).not.toContain('medium shot');
+    expect(camLine(input)).not.toContain('medium shot');
+  });
+
+  it('keeps stock composition for a shot with no authored framing or camera', () => {
+    const input = musicVideoShotModelInput({}, wheel({ camera: { move: 'slow-dolly-in' } }), { asTyped: true });
+    expect(camLine(input)).toContain('Subject centered, eye level.');
+  });
+});
+
 describe('stale and contradictory direction clauses', () => {
   const clause = 'focal subject: Red umbrella; framing: close-up; keep the lower third of the frame clean, low-detail negative space for a separately composited title; subject left third';
 

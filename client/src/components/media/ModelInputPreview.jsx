@@ -26,6 +26,19 @@ export default function ModelInputPreview({ preview, prompt, onOpenPreview, onTo
           </ul>
         </section>
       )}
+      {!!sent.inputFindings?.length && (
+        <section aria-label="Prompt references" role="alert" className="space-y-1 text-port-warning">
+          {sent.inputFindings.map((finding) => (
+            <div key={finding.token}>
+              <p className="font-semibold">{finding.token} names an image this request does not send.</p>
+              <ol className="list-decimal pl-5 text-port-text-muted">
+                {finding.inputs.map((input) => <li key={input.name}>{input.name} · {input.role} · {input.label}</li>)}
+              </ol>
+              {!finding.inputs.length && <p className="text-port-text-muted">No images are sent with this request.</p>}
+            </div>
+          ))}
+        </section>
+      )}
       <SentPromptPanel
         prompt={prompt}
         sentPrompt={sent.sentPrompt}
