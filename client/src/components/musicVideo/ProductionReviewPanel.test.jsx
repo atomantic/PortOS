@@ -477,7 +477,7 @@ describe('Approval problems with unsaved edits', () => {
     const onNavigate = vi.fn();
     render(<ProductionReviewPanel project={board} review={review} onOpenArtifact={vi.fn()} stage="storyboard" onNavigate={onNavigate} />);
     expect(screen.getByText('Finish these 2 items on the Storyboard step first:')).toBeTruthy();
-    expect(screen.getByRole('list', { name: 'Open Storyboard items' }).textContent).toBe('Shot coverage (shot 2)Shot details (shot 2)');
+    expect(screen.getByRole('list', { name: 'Open Storyboard items' }).textContent).toBe('Shot coverage (shot 2 · Chorus)Shot details (shot 2 · Chorus)');
     expect(screen.queryByText(/without unintended gaps/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open the Storyboard step' }));
     expect(onNavigate).toHaveBeenCalledWith('board');
