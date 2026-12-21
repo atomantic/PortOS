@@ -14,6 +14,7 @@ import { loraCompatKey, loraCompatKeysMatch, loraFamilyOf } from '../../lib/runn
 import { IMAGE_GEN_MODE, imageGenReadiness } from '../../lib/imageGenBackends';
 import { isHardwareCompatible } from '../../lib/systemCapabilities';
 import { getGalleryImages, getImageGenStatus } from '../../services/apiImageVideo.js';
+import { withRecordFiling } from '../../lib/filmFiling';
 
 const IMAGE_GEN_RESTORE_PARAM_KEYS = ['prompt', 'negativePrompt', 'modelId', 'width', 'height', 'seed', 'steps', 'guidance', 'quantize'];
 const IMAGE_GEN_HANDOFF_PARAM_KEYS = ['remix', ...IMAGE_GEN_RESTORE_PARAM_KEYS, 'initImageFile'];
@@ -184,9 +185,10 @@ export function useImageGenHandoffs({
     if (Array.isArray(handoffReferenceFiles) && handoffReferenceFiles.length > 0) restoreReferenceImages(handoffReferenceFiles);
   }, []);
 
-  const consumeRemixHandoff = useCallback(() => {
+  // `record` is the one just applied: its shot files the render unless the URL already names one (#25007).
+  const consumeRemixHandoff = useCallback((record) => {
     setSearchParams((previous) => {
-      const next = new URLSearchParams(previous);
+      const next = record ? withRecordFiling(previous, record, { keepSlot: true }) : new URLSearchParams(previous);
       IMAGE_GEN_HANDOFF_PARAM_KEYS.forEach((key) => next.delete(key));
       return next;
     }, { replace: true });
@@ -230,7 +232,7 @@ export function useImageGenHandoffs({
     if (!modelsLoaded || !lorasLoaded) return;
     handleRemix(remixHandoff.record);
     setRemixHandoff(null);
-    consumeRemixHandoff();
+    consumeRemixHandoff(remixHandoff.record);
   }, [remixHandoff, modelsLoaded, lorasLoaded, modelsLoadFailed, lorasLoadFailed, handleRemix, consumeRemixHandoff]);
 
   useEffect(() => {
