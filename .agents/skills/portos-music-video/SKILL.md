@@ -27,5 +27,6 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 - **Regenerate keeps edited and chosen images** (`POST /api/music-video/:id/cast-and-sets/regenerate`). With no `keys` it skips pinned (edited or chosen) images; naming a slot in `keys` re-renders it. To fix one image from a note, use `.../cast-and-sets/feedback` and `.../feedback/render`.
 - **`POST /api/video-gen` accepts JSON** with `sourceImageFile`; do not upload a file for a still already in the gallery.
 - A `422 MUSIC_VIDEO_MEDIA_POLICY` means the project's media mode forbids that asset kind. Change the mode on purpose, not to get past the error.
+- `productionMedium` (`stepped`, `beat-graphic`, or `null` to clear) is set with `PATCH /api/music-video/:id`; a stepped project's final holds frame pairs (not lip-sync shots) and the animatic previews the same. Changing it stales the final.
 
 Details: [Music Video guide](../../../docs/features/music-video.md) and [implementation notes](../../../docs/internal/music-video-implementation.md).

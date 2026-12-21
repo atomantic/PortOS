@@ -1,18 +1,18 @@
 import { describe, expect, it, vi, afterAll } from 'vitest';
 import { rm } from 'fs/promises';
 import { join } from 'path';
-import { makePathsProxy, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';
-import express from '../lib/http/index.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
-import { request } from '../lib/testHelper.js';
+import { makePathsProxy, lazyTempDataRoot } from '../../lib/mockPathsDataRoot.js';
+import express from '../../lib/http/index.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
+import { request } from '../../lib/testHelper.js';
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-soundtrack-') }));
-vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
+vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
 
-const { default: writersRoomRoutes } = await import('./writersRoom.js');
-const { default: tracksRoutes } = await import('./tracks.js');
-const { PATHS } = await import('../lib/fileUtils.js');
+const { default: writersRoomRoutes } = await import('../writersRoom.js');
+const { default: tracksRoutes } = await import('../tracks.js');
+const { PATHS } = await import('../../lib/fileUtils.js');
 
 const app = express();
 app.use(express.json());
@@ -82,6 +82,6 @@ describe('Film soundtrack bindings', () => {
       .put('/api/writers-room/works/wr-work-x/versions/wr-draft-x/soundtrack')
       .send({ tracks, baseRevision: null });
     expect((await send([{ role: 'master', filename: 'a.wav' }, { role: 'score', filename: 'b.wav' }])).status).toBe(400);
-    expect((await send([{ role: 'master', filename: '../a.wav' }])).status).toBe(400);
+    expect((await send([{ role: 'master', filename: '../../a.wav' }])).status).toBe(400);
   });
 });

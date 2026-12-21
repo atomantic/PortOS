@@ -5,6 +5,7 @@ import { getMusicVideoLyricOverlayPreview, mixMusicVideoColdOpenAudio, musicVide
 import { coldOpenPlan, songScenes } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { normalizeTitleCard, titleCardSteady, titleCardSteadySupported, titleCardVisible, titleCardWindows } from '../../../../server/lib/musicVideo/musicVideoTitleCard.js';
 import { endingParts } from '../../../../server/lib/musicVideo/musicVideoEnding.js';
+import { steppedClock } from '../../../../server/lib/musicVideo/musicVideoProductionMedium.js';
 import { scenePlayableClipId } from '../../../../server/lib/musicVideo/musicVideoSourceTake.js';
 import toast from '../ui/Toast';
 import useMusicVideoStatsOutro from '../../hooks/useMusicVideoStatsOutro.js';
@@ -383,6 +384,8 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
   const nearToggles = cold.active ? [] : cutEffects.filter((t) => t.incoming && time >= t.windowStartSec - 3 && time < t.cutSec);
   const nearFades = cold.active ? [] : cutEffects.filter((t) => t.style === 'fade-black' && time >= t.outStartSec - 1 && time < t.inEndSec + 1);
   // While the cold open plays, its shots follow its own sound instead of the song.
+  // A stepped project's final holds frames on its song shots; the cold open and a film play as drawn.
+  const stepped = useMemo(() => (film ? null : steppedClock(project, scenes, { fps: stillFps })), [film, project, scenes, stillFps]);
   const clock = cold.active ? { ref: cold.audioRef, time: cold.time, scenes: cold.scenes } : { ref: audioRef, time, scenes };
   const shot = shotAt(clock.scenes, clock.time);
   const picture = playedScene(shot, allScenes);
@@ -422,7 +425,7 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
     lyricsAvailable, cardOnly, cardOverWords, lyricLayer, cardLayer, lyricLayerSteady,
     endingPlan, outro, songEndSec, cold,
     seekTo, stepFrame, songFrameAt, editShot,
-    nearToggles, nearFades, clock, shot, picture, timed, index,
+    stepped, nearToggles, nearFades, clock, shot, picture, timed, index,
     shotEffect, stillShot, clipShots, filmGap, filmClip, filmCutEffect, filmEndSec, label,
   };
 }

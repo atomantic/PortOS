@@ -360,7 +360,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
           thumbnails,
           thumbnail: thumbnails.includes(kit.thumbnail) ? kit.thumbnail : (thumbnails[0] || null),
           captionsFilename,
-          chapters: buildChapters(current, { leadSec: entry.songStartSec }),
+          chapters: buildChapters(current, { leadSec: entry.songStartSec, songSec: finalSongSec(entry) }),
         } } };
       });
       if (signal.aborted) return;
@@ -605,8 +605,8 @@ async function composePublishCopyRequest(project, basis, { notes = '', links = {
   const lessons = Object.entries(history).flatMap(([platform, h]) => (h?.notes || []).map((n) => ({ platform, ...n })));
   const options = normalizeCopyOptions({ include, length });
   // Chapters in the prompt are timed to the final the posts will sit beside.
-  const leadSec = options.include.chapters && project.renderHistoryId ? (await getHistoryItem(project.renderHistoryId).catch(() => null))?.songStartSec : 0;
-  const built = buildPublishCopyPrompt(project, { notes, spentUsd: spentUsd(project), links, platforms, lessons, leadSec, ...options });
+  const finalEntry = options.include.chapters && project.renderHistoryId ? await getHistoryItem(project.renderHistoryId).catch(() => null) : null;
+  const built = buildPublishCopyPrompt(project, { notes, spentUsd: spentUsd(project), links, platforms, lessons, leadSec: finalEntry?.songStartSec ?? 0, songSec: finalSongSec(finalEntry), ...options });
   return { ...built, platforms, options };
 }
 

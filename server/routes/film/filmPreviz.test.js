@@ -1,15 +1,15 @@
 import { describe, expect, it, vi, afterAll } from 'vitest';
 import { rm } from 'fs/promises';
-import { makePathsProxy, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';
-import express from '../lib/http/index.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
-import { request } from '../lib/testHelper.js';
+import { makePathsProxy, lazyTempDataRoot } from '../../lib/mockPathsDataRoot.js';
+import express from '../../lib/http/index.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
+import { request } from '../../lib/testHelper.js';
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-previz-') }));
-vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
+vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
 
-const { default: writersRoomRoutes } = await import('./writersRoom.js');
+const { default: writersRoomRoutes } = await import('../writersRoom.js');
 
 const app = express();
 app.use(express.json());

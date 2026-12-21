@@ -45,6 +45,7 @@ export default function ProjectSettingsDrawer({ open, tab, onTabChange, onClose,
           generatingVideos={Object.keys(board.sceneMedia?.genVideoScenes || {}).length > 0}
           onMediaMode={board.saveMediaMode}
           onRenderStyle={board.onRenderStyle}
+          onProductionMedium={board.saveProductionMedium}
           onSaveAutomation={board.saveAutomation}
           onSavePolicy={(productionPolicy) => board.saveCreativeSetup({ productionPolicy })}
           onProjectUpdated={board.replaceProject}

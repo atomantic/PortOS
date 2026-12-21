@@ -43,7 +43,7 @@ import { safeChildProcessOptions } from '../../../lib/processEnv.js';
 import { attachFfmpegProgress } from '../../../lib/ffmpegRenderGuard.js';
 import { assertSongAudioCurrent } from '../../../lib/musicVideo/musicVideoSongAudio.js';
 import { endingSeconds } from '../../../lib/musicVideo/musicVideoEnding.js';
-import { coldOpenScenes } from '../../../lib/musicVideo/musicVideoColdOpen.js';
+import { coldOpenScenes, coldOpenWithoutFootage } from '../../../lib/musicVideo/musicVideoColdOpen.js';
 import { normalizeBlenderRecord } from '../../../lib/musicVideo/musicVideoBlender.js';
 import { loadHistory } from '../../videoGen/history.js';
 import { ensureInstanceId } from '../../instanceIdentity.js';
@@ -261,8 +261,7 @@ async function footagePipeline(project, { jobId, outputPath }) {
 // A seeked mode has no footage timeline to cut a cold open into; only a Blender
 // film's own lead-in shots may play before the song.
 async function assertColdOpenRenderable(project, seeked) {
-  const cold = coldOpenScenes(project);
-  if (!seeked || !cold.length) return;
+  if (!seeked || !coldOpenScenes(project).length) return;
   let allowed = new Set();
   if (project.composition?.mode === 'blender') {
     const { readBlenderManifest } = await import('../blender/manifest.js');
@@ -270,7 +269,7 @@ async function assertColdOpenRenderable(project, seeked) {
     const sceneMap = normalizeBlenderRecord(project.blender).sceneMap || {};
     allowed = new Set((manifest?.shots || []).filter((shot) => shot.start < 0).map((shot) => sceneMap[shot.id]).filter(Boolean));
   }
-  const stray = cold.filter((scene) => !allowed.has(scene.sceneId));
+  const stray = coldOpenWithoutFootage(project, allowed);
   if (stray.length) {
     throw new ServerError(`${nameShots(project, stray.map((scene) => scene.sceneId))}: a cold open before the song plays in a footage render. Switch the render style to composed or footage, or move ${stray.length === 1 ? 'the shot' : 'the shots'} back onto the song`,
       { status: 422, code: 'PRE_MUSIC_NEEDS_FOOTAGE', context: { sceneIds: stray.map((scene) => scene.sceneId) } });

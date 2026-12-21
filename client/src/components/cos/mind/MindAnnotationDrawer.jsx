@@ -10,6 +10,7 @@ import { overMindLimit } from '../MindInputCount.jsx';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { Check, StickyNote, Upload } from '../../icons';
 import Drawer from '../../Drawer';
+import MindOutputRating from '../../review/MindOutputRating.jsx';
 import { formatDateTime } from '../../../lib/formatters';
 import { ActionButton, eventLabel, eventText, MessageImages, safeMessageImages } from '../tabs/MindPanelParts.jsx';
 
@@ -134,6 +135,15 @@ export default function MindAnnotationDrawer({
             )}
           </div>
 
+          {['mind.reply', 'mind.turn.completed'].includes(selectedEvent.kind) && (
+            <MindOutputRating key={selectedEvent.eventId} onRate={async (rating, comment) => {
+              await addPersistentMindAnnotation({
+                id: `rating-${uuidv4()}`, targetEventId: selectedEvent.eventId, rating,
+                text: comment || 'No written feedback.',
+              }, { silent: true });
+              await loadHistory();
+            }} />
+          )}
           <form onSubmit={submitAnnotation} className="space-y-3 border-t border-port-border pt-4">
             <div>
               <label htmlFor="mind-annotation-text" className="flex items-center gap-2 text-sm font-medium text-port-text"><StickyNote size={15} aria-hidden="true" /> Add a note</label>
