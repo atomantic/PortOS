@@ -179,3 +179,50 @@ describe('SceneCard failed re-render keeps the earlier picture', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 });
+
+// #25012: a render that fails at once can emit image-gen:failed before the
+// kickoff response hands the card its job id.
+describe('terminal event that beats the kickoff response', () => {
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => { resolve = r; });
+    return { promise, resolve };
+  };
+
+  it('SceneCard shows the failure of a job that failed before its id was known', async () => {
+    const kickoff = deferred();
+    generateImage.mockReturnValueOnce(kickoff.promise);
+    const scene = { id: 's1', heading: 'Kitchen', visualPrompt: 'a kitchen at dawn' };
+    render(<SceneCard scene={scene} workId="w1" analysisId="a1" workTitle="Example Work" />);
+    const button = screen.getByTitle("Queue an image render using this scene's visual prompt");
+    await act(async () => { fireEvent.click(button); });
+    act(() => handlers.get('image-gen:failed')({ generationId: 'job-1', error: 'provider refused' }));
+    act(() => handlers.get('image-gen:failed')({ generationId: 'other', error: 'someone else' }));
+    await act(async () => { kickoff.resolve({ jobId: 'job-1', status: 'queued' }); });
+    expect(screen.getByRole('alert')).toHaveTextContent('provider refused');
+    expect(screen.queryByText('someone else')).toBeNull();
+    expect(button).not.toBeDisabled();
+  });
+
+  it('LiveRenderPanel leaves Rendering… for a job that failed before its id was known', async () => {
+    const kickoff = deferred();
+    generateImage.mockReturnValueOnce(kickoff.promise);
+    render(
+      <LiveRenderPanel
+        workId="w1"
+        liveMode={{ enabled: true, dailyRenderBudget: 5 }}
+        getCursorOffset={() => 3}
+        body={'## Kitchen\nShe pours coffee.'}
+        renderContext={{ analysisId: 'a1', scenes: [{ id: 's1', heading: 'Kitchen', visualPrompt: 'a kitchen at dawn' }] }}
+        registerQueue={() => {}}
+        onSceneImageAttached={vi.fn()}
+        workTitle="Example Work"
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Render scene/ }));
+    await screen.findByRole('button', { name: /Rendering…/ });
+    act(() => handlers.get('image-gen:failed')({ generationId: 'job-1', error: 'provider refused' }));
+    await act(async () => { kickoff.resolve({ jobId: 'job-1', status: 'queued' }); });
+    expect(await screen.findByRole('button', { name: /Render scene/ })).not.toBeDisabled();
+  });
+});
