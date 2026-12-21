@@ -2,7 +2,7 @@
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import {
   RUNWAY_CREATIVE_UPLOAD_FILENAMES, RUNWAY_IMAGE_REFERENCE_MAX_COUNT, RUNWAY_IMAGE_REFERENCE_MIME_TYPES, RUNWAY_SEED_AUDIO_MODELS,
-  RUNWAY_VIDEO_AUDIO_SECONDS, runwayCreativeModelIdSchema, runwayCreativeRatioSchema,
+  RUNWAY_VIDEO_AUDIO_SECONDS, RUNWAY_VIDEO_REFERENCE_MAX_BYTES, runwayCreativeModelIdSchema, runwayCreativeRatioSchema,
 } from '../../lib/runwayCreativeValidation.js';
 import { z } from '../../lib/schema/index.js';
 import { CREATIVE_ESTIMATE_TOOLS, creativeError } from './client.js';
@@ -152,16 +152,16 @@ function referenceLimits(speechTool) {
 const uploadReference = { url: 'https://media.runwayml.com/reference.mp4', durationSeconds: RUNWAY_VIDEO_AUDIO_SECONDS.min };
 // Stands in for a provider asset URL until the operator's still is uploaded; never sent to a paid tool.
 const imagePlaceholder = 'https://media.runwayml.com/reference.png';
-function canUploadFile(tools, mimeType) {
+function canUploadFile(tools, mimeType, fileSize = 1) {
   const find = name => tools.find(tool => tool.name === name);
   const filename = RUNWAY_CREATIVE_UPLOAD_FILENAMES[mimeType];
-  return supportsCall(find('init_upload'), { filename, fileSize: 1, mimeType, rationale })
+  return supportsCall(find('init_upload'), { filename, fileSize, mimeType, rationale })
     && supportsCall(find('complete_upload'), {
       uploadId: 'discovery-only', filename, mimeType, rationale, parts: [{ partNumber: 1, etag: 'discovery-only' }],
     });
 }
-const canUpload = (tools, speech, row) => supportsCall(speech, generationArgs('audio', row.id, 'PortOS model discovery', uploadReference))
-  && canUploadFile(tools, 'video/mp4');
+const canUpload = (tools, speech, row, limits, fileSize) => supportsCall(speech, generationArgs('audio', row.id, 'PortOS model discovery', { ...uploadReference, durationSeconds: limits.min }))
+  && canUploadFile(tools, 'video/mp4', fileSize);
 
 /** The advertised reference item key: the tool takes `referenceImages: [{ uri }]` or `[{ url }]`, nothing else. */
 function referenceKey(tool) {
@@ -297,8 +297,9 @@ export async function discoverCreativeModels(client) {
       const speech = tools.find(tool => tool.name === row.tool);
       const limits = row.modality === 'audio' && acceptsVideoReference(detail) ? referenceLimits(speech) : null;
       const taskReference = limits && supportsCall(speech, generationArgs('audio', row.id, 'PortOS model discovery', { taskId: 'discovery-only' }));
-      const localUpload = limits && canUpload(tools, speech, row);
-      const videoReference = taskReference || localUpload ? { ...limits, ...(localUpload ? { localUpload: true } : {}),
+      const localUpload = limits && canUpload(tools, speech, row, limits);
+      const maxBytes = Math.min(RUNWAY_VIDEO_REFERENCE_MAX_BYTES, tools.find(item => item.name === 'init_upload')?.inputSchema?.properties?.fileSize?.maximum ?? Infinity);
+      const videoReference = taskReference || localUpload ? { ...limits, ...(localUpload ? { localUpload: true, maxBytes } : {}),
         ...(!taskReference ? { taskUnavailable: true } : {}) } : null;
       const still = row.modality === 'image' ? stillControls(tools, tools.find(tool => tool.name === row.tool), detail) : {};
       const clip = row.modality === 'video' ? videoControls(tools, speech, detail) : {};
@@ -310,7 +311,7 @@ export async function discoverCreativeModels(client) {
         ...(clip.audio ? { audio: true } : {}),
         ...(still.references ? { references: { min: still.references.min, max: still.references.max, mimeTypes: still.references.mimeTypes } } : {}),
         ...(row.modality === 'audio' ? {
-        promptLimit: Math.min(row.id === 'seed-audio-1.0' ? 2048 : 8000, detail.settings.text?.maxLength ?? Infinity),
+        promptLimit: Math.min(row.id === 'seed-audio-1.0' ? 2048 : 8000, detail.settings.text?.maxLength ?? Infinity, speech?.inputSchema?.properties?.text?.maxLength ?? Infinity),
         ...(videoReference ? { videoReference } : {}),
       } : {}) });
     }
@@ -344,7 +345,7 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt, re
   const clip = kind === 'video' && (duration !== undefined || resolution || audio || startFrame || ratio);
   const args = {
     ...generationArgs(kind, model, prompt, wantsUpload && videoReference
-      ? { ...uploadReference, durationSeconds: videoReference.min }
+      ? { ...uploadReference, durationSeconds: referenceFile?.durationSeconds ?? videoReference.min }
       : referenceTaskId ? { taskId: referenceTaskId } : null),
     ...(ratio ? { ratio } : {}),
     ...(duration !== undefined ? { duration } : {}),
@@ -355,8 +356,15 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt, re
     ...(key ? { referenceImages: referenceArgs(key, referenceImages.map(() => imagePlaceholder)) } : {}),
   };
   const stills = kind === 'image' && (ratio || referenceImages.length);
+  if (referenceFile?.durationSeconds !== undefined && videoReference
+    && (referenceFile.durationSeconds < videoReference.min || referenceFile.durationSeconds > videoReference.max)) {
+    throw incompatible(`Choose a reference of ${videoReference.min}–${videoReference.max} seconds. Extend or shorten the shot range.`);
+  }
+  if (referenceFile?.size && !canUploadFile(tools, 'video/mp4', referenceFile.size)) {
+    throw incompatible('Runway cannot upload a reference of this size. Shorten the shot range.');
+  }
   if (!row || !eligible(row, kind) || (kind !== 'image' && referenceImages.length) || (kind === 'audio' && ratio)
-    || (wantsVideo && !videoReference) || (wantsUpload && !canUpload(tools, tool, row))
+    || (wantsVideo && !videoReference) || (wantsUpload && !canUpload(tools, tool, row, videoReference, referenceFile?.size))
     || (audio && !audioName) || (startFrame && frames.start === undefined) || (endFrame && frames?.end === undefined)) throw incompatible();
   if (!supportsCall(tool, args)) {
     throw stills ? incompatible(STILL_MISMATCH) : clip ? incompatible(CLIP_MISMATCH) : incompatible();

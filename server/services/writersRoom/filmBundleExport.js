@@ -1,4 +1,5 @@
 /** Snapshot a Writers Room Film work, its draft versions, Catalog slice and referenced media. */
+import { stripLocalFilmAudioCandidates } from '../../lib/syncWire.js';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
@@ -52,7 +53,7 @@ async function readFileSnapshot(path, limit, { optional = false } = {}) {
 /** Snapshot work state and obtain each media file from the selected staging strategy. */
 async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
   return queueWorkWrite(workId, async () => {
-    const work = await getWork(workId);
+    const work = stripLocalFilmAudioCandidates(await getWork(workId));
     if (!Array.isArray(work.drafts) || !work.drafts.length || work.drafts.length > 200) throw fail('Film needs between 1 and 200 draft versions');
     const collections = work.mediaCollectionId ? await import('../mediaCollections.js') : null;
     const collection = collections ? await collections.getCollection(work.mediaCollectionId).catch(error => {

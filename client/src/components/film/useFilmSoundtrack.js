@@ -15,10 +15,12 @@ const EMPTY = [];
 const NO_VOICES = {};
 
 // `plan` is the script's parsed shots: it stamps each anchored cue with its shot's film second, kept if the shot later leaves the script.
-export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) {
+export default function useFilmSoundtrack({ work, plan, onChange, onConflict, onCueConflict }) {
   const draftId = work.activeDraftVersionId;
   const draft = work.drafts?.find((item) => item.id === draftId);
   const stored = draft?.soundtrack;
+  const latestWork = useRef(work);
+  latestWork.current = work;
   const serverTracks = Array.isArray(stored?.tracks) ? stored.tracks : EMPTY;
   const serverVoices = stored?.voices ?? NO_VOICES;
   const [uploading, setUploading] = useState(false);
@@ -151,6 +153,25 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict }) 
     settle,
     voices: pending?.voices ?? serverVoices,
     available: Boolean(draftId),
+    revision: stored?.revision ?? null,
+    audioCue: draft?.audioCue?.candidate ?? null,
+    applyAudioCue: ({ candidate, candidateRevision, previousCandidateRevision, soundtrack }) => {
+      if (!mounted.current) return;
+      if (candidate?.status === 'imported') setLibraryEpoch(epoch => epoch + 1);
+      const applies = item => {
+        const cueRevision = item?.audioCue?.revision ?? null;
+        const trackRevision = item?.soundtrack?.revision ?? null;
+        return item && [draft?.audioCue?.revision ?? null, candidateRevision, previousCandidateRevision].includes(cueRevision)
+          && (!soundtrack || [stored?.revision ?? null, soundtrack.revision].includes(trackRevision));
+      };
+      // Socket events can overtake the HTTP response. Each slot has its own revision, including a cleared candidate.
+      if (!applies(latestWork.current.drafts?.find(item => item.id === draftId))) {
+        onCueConflict?.(draftId);
+        return;
+      }
+      onChange(current => ({ ...current, drafts: current.drafts.map(item => item.id === draftId && applies(item)
+        ? { ...item, audioCue: { revision: candidateRevision, candidate }, ...(soundtrack ? { soundtrack } : {}) } : item) }));
+    },
     uploading,
     rendering,
     libraryEpoch,

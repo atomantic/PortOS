@@ -1,0 +1,30 @@
+/** Identify the selected picture interval independently of its position on the Film clock. */
+import { filmDefaultTake } from '../filmScript.js';
+
+export function filmShotRange(scenes, startShotId, endShotId) {
+  const start = scenes.findIndex(shot => shot.sceneId === startShotId);
+  const end = scenes.findIndex(shot => shot.sceneId === endShotId);
+  return start >= 0 && end >= start ? scenes.slice(start, end + 1) : [];
+}
+
+export function filmCuePicture(scenes, finishing, startShotId, endShotId) {
+  return filmShotRange(scenes, startShotId, endShotId).map(shot => {
+    const take = filmDefaultTake(shot);
+    const settings = finishing?.shots?.[shot.sceneId];
+    return {
+      shotId: shot.sceneId, take: take?.src ?? null,
+      durationSec: Math.round((shot.endSec - shot.startSec) * 1000) / 1000,
+      clipStartSec: take?.video ? settings?.clipStartSec ?? 0 : 0,
+      holdLastFrame: !!(take?.video && settings?.holdLastFrame), mirror: !!settings?.mirror,
+    };
+  });
+}
+
+export function filmCuePictureStale(source, scenes, finishing) {
+  if (!Array.isArray(source?.picture) || !source.picture.length) return true;
+  const first = source.picture[0]?.shotId;
+  const last = source.picture.at(-1)?.shotId;
+  const current = filmCuePicture(scenes, finishing, first, last);
+  return current.length !== source.picture.length || current.some((shot, index) =>
+    Object.entries(shot).some(([key, value]) => source.picture[index]?.[key] !== value));
+}

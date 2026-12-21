@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { filmCuePicture } from '../../../../server/lib/film/soundtrack/cuePicture.js';
 import { filmScript } from '../../lib/filmScript.js';
 import { createDockPane } from '../../lib/dockLayout.js';
 
-const playback = vi.hoisted(() => ({ current: null }));
+const playback = vi.hoisted(() => ({ current: null, showSoundtrack: false }));
 
 vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null }) }));
 vi.mock('../ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
-vi.mock('../ui/dock/DockWorkspace.jsx', () => ({ default: () => null }));
+vi.mock('../ui/dock/DockWorkspace.jsx', () => ({ default: ({ panels }) => playback.showSoundtrack ? panels.find(panel => panel.id === 'soundtrack')?.content : null }));
+vi.mock('../../lib/router/index.js', async original => ({ ...await original(), Link: ({ children }) => <a>{children}</a> }));
 vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => new Map() }));
 vi.mock('./useFilmPromptCast.js', () => ({ default: () => ({}) }));
 vi.mock('./useFilmPrevizCatalog.js', () => ({ default: () => ({}) }));
@@ -59,3 +61,28 @@ describe('Film soundtrack <audio> lifecycle (#24896)', () => {
     expect(playback.current.trackMedia.current.get('score')).toBe(audio);
   });
 });
+
+  it('auditions a generated cue through the real picture-clock player alongside the saved mix', () => {
+    const body = '[[SHOT pre 2s]]\nBefore.\n[[SHOT a 4s]]\n[[TAKE a.mp4]]\nOne.';
+    const plan = filmScript(body);
+    const candidate = { id: 'generated', status: 'imported', role: 'effects', model: 'seed-audio-1.5', filename: 'cue.wav',
+      picture: filmCuePicture(plan.scenes, {}, 'a', 'a'), prompt: 'sound', additions: [], durationSec: 4, size: 1024, credits: null };
+    const soundtrack = { available: true, tracks: [track], voices: {}, audioCue: candidate, canAddCue: true, clearOverrun: vi.fn() };
+    playback.showSoundtrack = true;
+    try {
+      const { container } = render(<FilmWorkspace workId="w1" activeDraftId="draft" drafts={[{ id: 'draft', contentHash: 'hash' }]}
+        title="T" body={body} plan={plan} shotId="a" reading={false} onReplaceBody={vi.fn()} onChange={vi.fn()} onSave={vi.fn()} onView={vi.fn()}
+        dockLayout={createDockPane('main', ['soundtrack'])} onDockLayoutChange={vi.fn()} takes={{}} setTakes={vi.fn()} soundtrack={soundtrack} />);
+      const section = within(screen.getByRole('region', { name: 'Generate audio for shot range' }));
+      fireEvent.change(section.getByLabelText('Cue level'), { target: { value: '0.6' } });
+      fireEvent.click(section.getByRole('button', { name: 'Audition with picture and mix' }));
+      expect(playback.current.position).toEqual({ t: 2, playing: true });
+      const audio = container.querySelector('audio[data-soundtrack="audition-generated"]');
+      expect(audio.volume).toBe(0.6);
+      expect(container.querySelector('audio[data-soundtrack="score"]')).toBeTruthy();
+      expect(soundtrack.tracks).toEqual([track]);
+      fireEvent.click(section.getByRole('button', { name: 'Stop audition' }));
+      expect(container.querySelector('audio[data-soundtrack="audition-generated"]')).toBeNull();
+      expect(playback.current.position.playing).toBe(false);
+    } finally { playback.showSoundtrack = false; }
+  });

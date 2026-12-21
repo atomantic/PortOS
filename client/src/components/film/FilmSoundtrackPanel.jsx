@@ -9,6 +9,8 @@ import { resolveSoundtrackCues, soundtrackTrackKey } from '../../lib/filmScript.
 import DraftNumber from '../ui/DraftNumber';
 import FilePickerButton from '../ui/FilePickerButton';
 import toast from '../ui/Toast';
+import FilmAudioCueGeneration from './soundtrack/FilmAudioCueGeneration.jsx';
+import { filmCuePictureStale } from '../../../../server/lib/film/soundtrack/cuePicture.js';
 import VoicePicker from '../voice/VoicePicker';
 
 export const SOUNDTRACK_ROLES = [
@@ -46,6 +48,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
               Anchor missing: shot {track.anchorShotId} is no longer in the script. This cue stays at its last known time.
             </p>
           )}
+          {cue?.pictureStale && <p role="status" className="text-[11px] text-port-warning">The picture range changed since Runway generated this cue.</p>}
           {missing && (
             <p role="alert" className="text-[11px] text-port-error">
               {label} audio is missing or unreadable on this machine. Replace or remove it.
@@ -118,7 +121,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
       ) : blocked ? (
         <p className="text-[11px] text-port-text-subtle">{blocked}</p>
       ) : null}
-      {!blocked && (
+      {!blocked && !cue && (
         <div className="flex flex-wrap items-center gap-1.5">
           <FilePickerButton
             className="port-studio-btn"
@@ -156,7 +159,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
 const CUE_ROLES = [{ role: 'score', label: 'Score' }, { role: 'effects', label: 'Effects' }];
 
 // Score and effects cues placed at a shot: they follow it when the script is retimed.
-function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary }) {
+function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary, finishing }) {
   const [role, setRole] = useState('score');
   const placed = resolveSoundtrackCues({ scenes: shots }, soundtrack.tracks.filter((track) => track.id))
     .sort((left, right) => left.startSec - right.startSec);
@@ -186,7 +189,7 @@ function Cues({ soundtrack, shots, shotId, missing, library, loadLibrary }) {
                 soundtrack={soundtrack}
                 library={library}
                 loadLibrary={loadLibrary}
-                cue={{ anchorLabel: group, anchorMissing: cue.anchorMissing }}
+                cue={{ anchorLabel: group, anchorMissing: cue.anchorMissing, pictureStale: cue.runwayCue && filmCuePictureStale(cue.runwayCue, shots, finishing) }}
               />
             ))}
           </ul>
@@ -289,7 +292,7 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
   );
 }
 
-export default function FilmSoundtrackPanel({ soundtrack, missing, shots = [], shotId = null, speakers = [], scriptDirty = false, voiceStale = false, onLengthenShot }) {
+export default function FilmSoundtrackPanel({ soundtrack, missing, shots = [], shotId = null, speakers = [], scriptDirty = false, voiceStale = false, onLengthenShot, generationShotId = shotId, cueScriptDirty = scriptDirty, workId, draft, finishing, auditioning, auditionError, onAudition, onStopAudition }) {
   const [library, setLibrary] = useState(null);
   const mounted = useMounted();
   // An upload or render may add files; refetch on the next open. A fetch begun
@@ -340,7 +343,8 @@ export default function FilmSoundtrackPanel({ soundtrack, missing, shots = [], s
           />
         ))}
       </ul>
-      <Cues soundtrack={soundtrack} shots={shots} shotId={shotId} missing={missing} library={library} loadLibrary={loadLibrary} />
+      <Cues soundtrack={soundtrack} shots={shots} shotId={shotId} missing={missing} library={library} loadLibrary={loadLibrary} finishing={finishing} />
+      {workId && draft && finishing && <FilmAudioCueGeneration workId={workId} draft={draft} shots={shots} shotId={generationShotId} soundtrack={soundtrack} finishing={finishing} scriptDirty={cueScriptDirty} auditioning={auditioning} auditionError={auditionError} onAudition={onAudition} onStopAudition={onStopAudition} />}
       <VoiceLines soundtrack={soundtrack} speakers={speakers} scriptDirty={scriptDirty} voiceStale={voiceStale} onLengthenShot={onLengthenShot} />
     </div>
   );

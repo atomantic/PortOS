@@ -100,3 +100,9 @@ export const suggestFilmShotTest = (id, input, options = {}) => request(`${filmS
 export const previewFilmShotTest = (id, input, options = {}) => request(`${filmShotTestsPath(id)}/preview`, { ...options, method: 'POST', body: JSON.stringify(input) });
 export const submitFilmShotTest = (id, input, options = {}) => request(filmShotTestsPath(id), { ...options, method: 'POST', body: JSON.stringify(input) });
 export const recordFilmShotTest = (id, testId, input, options = {}) => request(`${filmShotTestsPath(id)}/${enc(testId)}/record`, { ...options, method: 'POST', body: JSON.stringify(input) });
+
+// Runway audio candidates belong to one saved Film draft; preview prepares picture locally.
+export const previewFilmAudioCue = (id, draftId, data, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack/audio-cue/preview`, { method: 'POST', body: JSON.stringify(data), ...options });
+export const actOnFilmAudioCue = (id, draftId, data, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack/audio-cue/action`, { method: 'POST', body: JSON.stringify(data), ...options });

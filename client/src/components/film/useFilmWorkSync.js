@@ -14,7 +14,7 @@ import { plural } from '../../lib/formatters';
 import toast from '../ui/Toast';
 
 const EVENT = 'writers-room:work-changed';
-const SLOTS = ['soundtrack', 'finishing', 'previz'];
+const SLOTS = ['soundtrack', 'finishing', 'previz', 'audioCue'];
 const PARTS = new Set(['body', 'meta', 'all', 'deleted', ...SLOTS]);
 // Renders skipped by one batch arrive as separate events; one toast covers those within this window.
 const SKIP_TOAST_MS = 400;

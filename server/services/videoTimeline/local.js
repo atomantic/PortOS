@@ -305,7 +305,7 @@ const probeByPath = async (paths, probe) => {
 // audio-presence. Throws ServerError(404) listing every missing clip AND every
 // missing asset so the editor can highlight them all in one pass instead of
 // surfacing one broken reference per failed render.
-export async function resolveTimeline(rawProject) {
+export async function resolveTimeline(rawProject, { pictureOnly = false } = {}) {
   // getProject already normalized — only a caller handing us a raw record pays
   // for a second full rebuild.
   const project = rawProject?.schemaVersion === TIMELINE_SCHEMA_VERSION ? rawProject : normalizeProject(rawProject);
@@ -382,7 +382,7 @@ export async function resolveTimeline(rawProject) {
   // wall clock — each stays capped at PROBE_CONCURRENCY on its own.
   const clipEntries = prepared.filter((p) => p.kind === 'clip');
   const [audioFlagByPath, durationByPath] = await Promise.all([
-    probeByPath(clipEntries.map((p) => p.videoPath), path => hasAudioStream(path, { timeoutMs: 15_000 })),
+    pictureOnly ? new Map() : probeByPath(clipEntries.map((p) => p.videoPath), path => hasAudioStream(path, { timeoutMs: 15_000 })),
     probeByPath(audioTracks.map((tr) => tr.assetPath), probeVideoDuration),
   ]);
 
@@ -474,12 +474,12 @@ const fadeChain = (prefix, { fadeInSec = 0, fadeOutSec = 0 }, duration, lead = [
 // carries its on-disk path, its project-time `duration`, and (for a clip) its
 // probed `hasAudio`. Geometry comes off the timeline rather than being
 // re-derived here, so exactly one place decides the canvas.
-export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } = {}) {
+export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, pictureOnly = false, inputOptions = () => [], pictureFrameCounts = [] } = {}) {
   const t = timeline || {};
   const segments = t.segments || [];
   if (segments.length === 0) throw new Error('buildFfmpegArgs: empty clips');
   const overlays = t.overlays || [];
-  const audioTracks = t.audioTracks || [];
+  const audioTracks = pictureOnly ? [] : t.audioTracks || [];
   const clipVolume = t.clipVolume == null ? 1 : t.clipVolume;
 
   const canonW = t.canonW || DEFAULT_CANVAS.width;
@@ -506,9 +506,9 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
     if (isStill) {
       // -loop 1 turns a single image into an endless stream; -t bounds it to
       // the segment's held duration so concat receives a finite input.
-      inputs.push('-loop', '1', '-t', fmt(duration), '-i', seg.assetPath);
+      inputs.push('-loop', '1', '-t', fmt(duration), ...inputOptions(seg.assetPath), '-i', seg.assetPath);
     } else {
-      inputs.push('-i', seg.videoPath);
+      inputs.push(...inputOptions(seg.videoPath), '-i', seg.videoPath);
     }
 
     // fps=<canon> resamples each source to the timeline's canonical frame rate;
@@ -521,9 +521,16 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
     const trim = isStill
       ? `trim=start=0:end=${fmt(duration)}`
       : `trim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)}`;
+    // The silent Film reference uses cumulative editorial frame counts. Bound rounding padding to two frames.
+    const frameFit = pictureOnly && pictureFrameCounts[i] ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${pictureFrameCounts[i]}` : '';
     filters.push(
-      `[${vIdx}:v]${seg.mirror ? 'hflip,' : ''}${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${holdVideo}${fadeChain('fade', seg, duration)}[v${i}]`
+      `[${vIdx}:v]${seg.mirror ? 'hflip,' : ''}${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${holdVideo}${frameFit}${fadeChain('fade', seg, duration)}[v${i}]`
     );
+
+    if (pictureOnly) {
+      concatStreams.push(`[v${i}]`);
+      continue;
+    }
 
     // The silent stub must share the real-audio branches' sample format and
     // layout — concat=v=1:a=1 fails fast with "Input link parameters do not
@@ -557,7 +564,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
   const vFinishedOut = overlays.length > 0 ? '[cv]' : videoOut;
   const vConcatOut = finished ? '[cat]' : vFinishedOut;
   const aConcatOut = audioTracks.length > 0 ? '[ca]' : '[outa]';
-  filters.push(`${concatStreams.join('')}concat=n=${segments.length}:v=1:a=1${vConcatOut}${aConcatOut}`);
+  filters.push(`${concatStreams.join('')}concat=n=${segments.length}:v=1:a=${pictureOnly ? 0 : 1}${vConcatOut}${pictureOnly ? '' : aConcatOut}`);
 
   // Cut effects over the joined picture, before the overlay lane so a logo is never faded or glitched.
   // A dissolve blends spare footage over the picture: the incoming clip's footage before its in
@@ -632,13 +639,12 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
     ...inputs,
     '-filter_complex', filters.join(';'),
     '-map', '[outv]',
-    '-map', '[outa]',
+    ...(pictureOnly ? ['-an'] : ['-map', '[outa]']),
     '-c:v', 'libx264',
     '-preset', 'veryfast',
     '-crf', '18',
     '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac',
-    '-b:a', '192k',
+    ...(pictureOnly ? [] : ['-c:a', 'aac', '-b:a', '192k']),
     // Untagged H.264 decodes washed-out or over-saturated depending on the
     // player; stills and overlays re-encoded here must match the tagged stitch
     // path or one output file carries two colour interpretations.

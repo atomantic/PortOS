@@ -25,11 +25,12 @@ const track = (name, kind, children, markers = []) => ({
 });
 const gap = (name, frames, fps) => item('Gap.1', name, range(0, frames, fps));
 
-function clip({ label, target, sourceStart = 0, frames, availableFrames, mediaFps = null }, fps) {
+function clip({ label, target, sourceStart = 0, frames, availableFrames, mediaFps = null, metadata }, fps) {
   if (!/^media\/[\w-]+\.[a-z0-9]+$/.test(target)) throw new Error('Invalid OTIO media reference');
   // Clip.1 opens in both newer OTIO releases and NLEs with older adapters.
   return {
     ...item('Clip.1', label, range(sourceStart, frames, fps)),
+    ...(metadata ? { metadata } : {}),
     media_reference: {
       ...named('ExternalReference.1', target.slice('media/'.length)),
       target_url: target,

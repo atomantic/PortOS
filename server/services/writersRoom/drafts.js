@@ -259,27 +259,32 @@ export function saveDraftSoundtrack(workId, draftId, { tracks, voices, baseRevis
     const manifest = await getWork(workId);
     const draft = manifest.drafts.find((d) => d.id === draftId);
     if (!draft) throw notFound('Draft version');
-    if ((draft.soundtrack?.revision ?? null) !== baseRevision) {
-      throw new ServerError('This soundtrack changed elsewhere. Reload the draft to get the latest tracks.', {
-        status: 409, code: 'SOUNDTRACK_CONFLICT',
-      });
-    }
-    const { checkAudioTrackGrowth } = await import('../videoTimeline/audioTrackLimit.js');
-    await checkAudioTrackGrowth(draft.soundtrack?.tracks?.length ?? 0, tracks.length);
-    const bound = new Set((draft.soundtrack?.tracks ?? []).map((track) => track.filename));
-    for (const { filename } of tracks) {
-      if (!bound.has(filename) && !(await statMusicTrack(filename))) {
-        throw new ServerError('Audio file not found in the music library', { status: 404, code: 'SOUNDTRACK_AUDIO_NOT_FOUND' });
-      }
-    }
-    // Absent `voices` keeps the saved speaker voices; an empty map clears them.
-    const kept = voices ?? draft.soundtrack?.voices;
-    draft.soundtrack = { revision: randomUUID(), tracks, ...(kept && Object.keys(kept).length ? { voices: kept } : {}) };
-    manifest.updatedAt = nowIso();
-    await saveManifest(workId, manifest);
-    announceWorkChanged(workId, draftId, 'soundtrack');
-    return draft.soundtrack;
+    return saveDraftSoundtrackNow(manifest, draft, { tracks, voices, baseRevision });
   });
+}
+
+// Caller holds queueWorkWrite; a generated cue and its candidate transition share the same manifest write.
+export async function saveDraftSoundtrackNow(manifest, draft, { tracks, voices, baseRevision }) {
+  if ((draft.soundtrack?.revision ?? null) !== baseRevision) {
+    throw new ServerError('This soundtrack changed elsewhere. Reload the draft to get the latest tracks.', {
+      status: 409, code: 'SOUNDTRACK_CONFLICT',
+    });
+  }
+  const { checkAudioTrackGrowth } = await import('../videoTimeline/audioTrackLimit.js');
+  await checkAudioTrackGrowth(draft.soundtrack?.tracks?.length ?? 0, tracks.length);
+  const bound = new Set((draft.soundtrack?.tracks ?? []).map((track) => track.filename));
+  for (const { filename } of tracks) {
+    if (!bound.has(filename) && !(await statMusicTrack(filename))) {
+      throw new ServerError('Audio file not found in the music library', { status: 404, code: 'SOUNDTRACK_AUDIO_NOT_FOUND' });
+    }
+  }
+  // Absent `voices` keeps the saved speaker voices; an empty map clears them.
+  const kept = voices ?? draft.soundtrack?.voices;
+  draft.soundtrack = { revision: randomUUID(), tracks, ...(kept && Object.keys(kept).length ? { voices: kept } : {}) };
+  manifest.updatedAt = nowIso();
+  await saveManifest(manifest.id, manifest);
+  announceWorkChanged(manifest.id, draft.id, 'soundtrack');
+  return draft.soundtrack;
 }
 
 /**
