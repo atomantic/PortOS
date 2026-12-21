@@ -235,6 +235,17 @@ describe('release cover art', () => {
     await expect(cover.designCoverArt(id)).rejects.toMatchObject({ status: 502, code: 'COVER_DESIGN_UNPARSEABLE' });
   });
 
+  it('previews exactly the design prompt with labeled additions, calling no provider, and refuses an over-long direction', async () => {
+    const { id } = await projectWithThumbnail();
+    cover.__setCoverArtDepsForTests({ ...depsFor(), artistStyle: async () => ({ key: 'example artist', name: 'Example Artist', design: { layout: 'bottom-center' } }) });
+    const preview = await cover.previewCoverDesignRequest(id, { direction: 'warmer' });
+    expect(runPrompt).not.toHaveBeenCalled();
+    expect(preview.promptAdditions.map((a) => a.label)).toEqual(['Artist style', 'Song facts']);
+    await cover.designCoverArt(id, { direction: 'warmer' });
+    expect(runPrompt.mock.calls[0][0].prompt).toBe(preview.prompt);
+    await expect(cover.previewCoverDesignRequest(id, { direction: 'x'.repeat(1501) })).rejects.toMatchObject({ status: 422 });
+  });
+
   it.each([false, true])('keeps lettering saved during a draft with onlyIfMissing=%s and skips its compose', async (onlyIfMissing) => {
     const { id, thumb } = await projectWithThumbnail();
     await cover.composeProjectCoverArt(id, { source: { kind: 'thumbnail', filename: thumb } });

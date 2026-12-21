@@ -5,6 +5,7 @@ import { activeLyricVerify as active, getActiveLyricVerifyJobId, getReservedLyri
 import { createProjectJobRunner } from '../projects/projectJobRunner.js';
 import { mutateProjectRecord } from '../projects/projects.js';
 import { musicVideoEvents } from '../events.js';
+import { isHandTimedLine } from '../../../lib/musicVideo/musicVideoManualWords.js';
 import { verifyLyricSheet, verifyPrerequisites } from './lyricVerify.js';
 
 const fingerprint = project => JSON.stringify([project.trackId, project.uploadedAudioFilename, project.vocalStemFilename, project.vocalStemMasterFilename, project.lyricCues]);
@@ -34,7 +35,9 @@ export async function startLyricVerify(projectId) {
     if (signal.aborted) throw canceled();
     // Past the last cancel check: a cancel is refused while the cues are saved.
     job.committing = true;
-    const misplaced = new Set((result.misplacedCues || []).map(cue => cue.cueId));
+    // A line the creator timed entirely by hand is never suspect, whatever the report says.
+    const handTimed = new Set((fresh.lyricCues || []).filter(isHandTimedLine).map(cue => cue.id));
+    const misplaced = new Set((result.misplacedCues || []).map(cue => cue.cueId).filter(id => !handTimed.has(id)));
     const unconfirmed = new Set((result.uncheckedCues || []).map(cue => cue.cueId));
     // Lines the check could not hear stay on the director's listen list until confirmed by a later check or by hand.
     const changes = cue => misplaced.has(cue.id) || unconfirmed.has(cue.id) || cue.unconfirmed === true;

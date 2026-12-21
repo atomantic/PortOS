@@ -8,6 +8,7 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { STT_TIMEOUT_MS } from '../../voice/stt.js';
 import { lyricKey, lyricTokens } from '../timedText.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
+import { isManualWord } from '../../../lib/musicVideo/musicVideoManualWords.js';
 
 const LYRIC_ALIGN_SAMPLE_RATE = 16000;
 const LYRIC_ALIGN_CHUNK_SEC = 20;
@@ -878,9 +879,11 @@ export function compareLyricPlacement(cues, recognized, { timeBound, usedOccurre
       continue;
     }
 
-    const matchedOffsets = matchedIndices.map(i => heard[i].startSec - cue.words[i].startSec).sort((a, b) => a - b);
+    // A hand-set word is the creator's call, so the line is judged on its other words.
+    const judgedIndices = matchedIndices.filter(i => !isManualWord(cue.words[i]));
+    const matchedOffsets = judgedIndices.map(i => heard[i].startSec - cue.words[i].startSec).sort((a, b) => a - b);
 
-    if (hasAllButOne) {
+    if (hasAllButOne && matchedOffsets.length) {
       const spread = matchedOffsets.at(-1) - matchedOffsets[0];
       if (spread > 0.15 + 1e-9) {
         uncheckedCues.push({ cueId: cue.id, text: cue.text });
@@ -889,7 +892,7 @@ export function compareLyricPlacement(cues, recognized, { timeBound, usedOccurre
     }
 
     const middle = Math.floor(matchedOffsets.length / 2);
-    const offsetSec = matchedOffsets.length % 2 ? matchedOffsets[middle] : (matchedOffsets[middle - 1] + matchedOffsets[middle]) / 2;
+    const offsetSec = !matchedOffsets.length ? 0 : matchedOffsets.length % 2 ? matchedOffsets[middle] : (matchedOffsets[middle - 1] + matchedOffsets[middle]) / 2;
     const largestOffsetSec = matchedOffsets.reduce((largest, offset) => Math.abs(offset) > Math.abs(largest) ? offset : largest, 0);
     const isMisplaced = Math.abs(largestOffsetSec) > 0.3 + 1e-9;
     const reportedOffsetSec = round3(isMisplaced ? largestOffsetSec : offsetSec);

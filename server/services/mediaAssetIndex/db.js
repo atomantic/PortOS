@@ -404,44 +404,75 @@ export async function listMixedGalleryPage({
 /** Batch cover selection: membership ordinals retain stable added-at ordering.
  * Only addressing fields cross the video-history boundary; prompts never enter SQL.
  * Hidden assets remain eligible here, just as on the collection grid.
+ *
+ * Image rows are matched through the indexed `media_key`/`kind`/`ref` columns
+ * (an image's ref IS its filename) and the stored JSON is read only for the one
+ * winning row per collection. Only videos that belong to some collection reach
+ * SQL; the unsorted video count and its cover candidates are resolved here.
  */
 export async function collectionCovers(collections, videos) {
-  const videoRows = videos.map(({ id, filename, createdAt, hidden, thumbnail }) => ({
-    id, filename, hidden, thumbnail,
-    createdAt: Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toISOString() : new Date(0).toISOString(),
-  }));
+  const isoTime = (createdAt) => (Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt).toISOString() : new Date(0).toISOString());
+  const memberKeys = new Set(collections.flatMap(collection => collection.keys));
+  const memberVideos = [];
+  let unsortedVideoCount = 0;
+  let newestMs = -Infinity;
+  let unsortedCandidates = [];
+  for (const { id, filename, createdAt, hidden, thumbnail } of videos) {
+    const row = { id, filename, hidden, thumbnail, createdAt: isoTime(createdAt) };
+    if (memberKeys.has(`video:${id}`)) { memberVideos.push(row); continue; }
+    unsortedVideoCount++;
+    if (!thumbnail) continue;
+    const ms = Date.parse(row.createdAt);
+    if (ms > newestMs) { newestMs = ms; unsortedCandidates = [row]; } else if (ms === newestMs) unsortedCandidates.push(row);
+  }
   const result = await query(`WITH collections AS MATERIALIZED (
       SELECT * FROM jsonb_to_recordset($1::jsonb) AS c(id text, "coverKey" text, keys jsonb)
     ), memberships AS MATERIALIZED (
       SELECT c.id, c."coverKey", k.key, k.ordinal
       FROM collections c CROSS JOIN LATERAL jsonb_array_elements_text(c.keys) WITH ORDINALITY AS k(key, ordinal)
-    ), assets AS MATERIALIZED (
-      SELECT media_key, kind, ref, data->>'filename' AS filename, created_at,
-        COALESCE(NULLIF(data->>'path', ''), '/data/images/' || (data->>'filename')) AS cover
-      FROM media_assets WHERE kind = 'image'
-      UNION ALL
-      SELECT 'video:' || v.id, 'video', v.id, v.filename, v."createdAt"::timestamptz,
-        '/data/video-thumbnails/' || NULLIF(v.thumbnail, '')
+    ), member_videos AS MATERIALIZED (
+      SELECT 'video:' || v.id AS media_key, v.id AS ref, v.filename,
+        '/data/video-thumbnails/' || NULLIF(v.thumbnail, '') AS cover
       FROM jsonb_to_recordset($2::jsonb) AS v(id text, filename text, "createdAt" text, thumbnail text)
+    ), candidates AS (
+      SELECT m.id, m."coverKey", m.ordinal, a.media_key, a.kind, a.ref, a.ref AS filename, NULL::text AS cover
+      FROM memberships m JOIN media_assets a ON a.media_key = m.key AND a.kind = 'image'
+      UNION ALL
+      SELECT m.id, m."coverKey", m.ordinal, v.media_key, 'video', v.ref, v.filename, v.cover
+      FROM memberships m JOIN member_videos v ON v.media_key = m.key
+      WHERE v.cover IS NOT NULL
+    ), winners AS (
+      SELECT DISTINCT ON (c.id) c.*
+      FROM candidates c
+      ORDER BY c.id,
+        (CASE WHEN c.kind = CASE WHEN c."coverKey" LIKE 'image:%' THEN 'image' ELSE 'video' END
+          AND (c.ref = substring(c."coverKey" FROM length(c.kind) + 2)
+            OR c.filename = substring(c."coverKey" FROM length(c.kind) + 2)) THEN 0 ELSE 1 END),
+        c.ordinal, c.media_key
     ), covers AS (
-      SELECT DISTINCT ON (m.id) m.id, a.cover
-      FROM memberships m JOIN assets a ON a.media_key = m.key
-      WHERE a.kind = 'image' OR a.cover IS NOT NULL
-      ORDER BY m.id,
-        (CASE WHEN a.kind = CASE WHEN m."coverKey" LIKE 'image:%' THEN 'image' ELSE 'video' END
-          AND (a.ref = substring(m."coverKey" FROM length(a.kind) + 2)
-            OR a.filename = substring(m."coverKey" FROM length(a.kind) + 2)) THEN 0 ELSE 1 END),
-        m.ordinal, a.media_key
-    ), unsorted AS MATERIALIZED (
-      SELECT a.* FROM assets a WHERE NOT EXISTS (SELECT 1 FROM memberships m WHERE m.key = a.media_key)
+      SELECT w.id, CASE WHEN w.kind = 'image'
+          THEN COALESCE(NULLIF(a.data->>'path', ''), '/data/images/' || w.ref) ELSE w.cover END AS cover
+      FROM winners w LEFT JOIN media_assets a ON a.media_key = w.media_key AND w.kind = 'image'
+    ), unsorted_images AS MATERIALIZED (
+      SELECT media_key, created_at FROM media_assets a
+      WHERE a.kind = 'image' AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.key = a.media_key)
+    ), unsorted_top AS (
+      SELECT * FROM (
+        SELECT media_key, 'image' AS kind, created_at, NULL::text AS cover FROM unsorted_images
+        UNION ALL
+        SELECT 'video:' || v.id, 'video', v."createdAt"::timestamptz, '/data/video-thumbnails/' || NULLIF(v.thumbnail, '')
+        FROM jsonb_to_recordset($3::jsonb) AS v(id text, "createdAt" text, thumbnail text)
+      ) u ORDER BY created_at DESC, media_key ASC LIMIT 1
     )
     SELECT c.id, covers.cover, NULL::bigint AS image, NULL::bigint AS video
     FROM collections c LEFT JOIN covers ON covers.id = c.id
     UNION ALL
     SELECT 'unsorted',
-      (SELECT cover FROM unsorted WHERE kind = 'image' OR cover IS NOT NULL ORDER BY created_at DESC, media_key ASC LIMIT 1),
-      COUNT(*) FILTER (WHERE kind = 'image'), COUNT(*) FILTER (WHERE kind = 'video')
-    FROM unsorted`, [toPgJson(collections), toPgJson(videoRows)]);
+      (SELECT CASE WHEN t.kind = 'image'
+          THEN COALESCE(NULLIF(a.data->>'path', ''), '/data/images/' || a.ref) ELSE t.cover END
+        FROM unsorted_top t LEFT JOIN media_assets a ON a.media_key = t.media_key AND t.kind = 'image'),
+      (SELECT COUNT(*) FROM unsorted_images), $4::bigint`,
+  [toPgJson(collections), toPgJson(memberVideos), toPgJson(unsortedCandidates), unsortedVideoCount]);
   return result.rows;
 }
 

@@ -11,6 +11,12 @@ export const filmShotTagSchema = z.object({
   workId: z.string().min(1).max(200),
   draftId: z.string().min(1).max(200),
   shotId: z.string().regex(FILM_SHOT_ID_PATTERN),
+  // What the job was queued for: a still's `promptHash`, a clip's planned `seconds` and start `still`. "Retry failed" skips a job whose shot no longer matches.
+  expected: z.object({
+    promptHash: z.string().max(100).optional(),
+    seconds: z.number().positive().optional(),
+    still: z.string().max(500).optional(),
+  }).optional(),
 });
 
 /** The optional request field; a multipart form sends the tag as one JSON string. */

@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { listThreads } from '../../services/apiBrainThreads.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
+import { liveThreadRefs } from '../../lib/threadRefLinks.js';
 
 const THREAD_EVENTS = ['brain:threads:changed'];
 
@@ -19,7 +20,7 @@ export default function DevelopedAsLinks({ kind, id, threads }) {
   const supplied = Array.isArray(threads);
   // Every status: a finished thread still records the development. The refId filter keeps this to threads mentioning this one idea.
   const fetchThreads = useCallback(
-    () => listThreads({ refKind: kind, refId: id }, { silent: true })
+    () => listThreads({ refKind: kind, refId: id, resolve: 'links' }, { silent: true })
       .then((res) => (Array.isArray(res?.threads) ? res.threads : [])),
     [kind, id],
   );
@@ -29,7 +30,7 @@ export default function DevelopedAsLinks({ kind, id, threads }) {
   const links = [];
   const seen = new Set();
   for (const thread of items) {
-    for (const ref of thread.refs || []) {
+    for (const ref of liveThreadRefs(thread)) {
       const path = TARGET_PATH[ref.kind]?.(ref.id);
       if (!path || seen.has(path)) continue;
       seen.add(path);

@@ -48,6 +48,16 @@ export function fenceBlock(label, text, maxChars) {
   return `${label}:\n\`\`\`text\n${body}\n\`\`\``;
 }
 
+/**
+ * `fenceBlock` plus whether the cap cut the text, so a caller can tell the creator
+ * (a labeled addition) instead of cutting silently.
+ */
+export function fenceBlockReport(label, text, maxChars) {
+  const block = fenceBlock(label, text, maxChars);
+  const shortened = typeof text === 'string' && Number.isFinite(maxChars) && neutralizeFences(text).trim().length > maxChars;
+  return { block, shortened };
+}
+
 // Use only with content whose authorship the caller verified. The supplied
 // guidance gives each source its own role and scope in the prompt.
 export function frameAuthoritativeContext(guidance, fencedBlock) {

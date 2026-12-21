@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { planMusicVideoPromotion } from './promotionPlan.js';
-import { buildPromotionPlanPrompt, parsePromotionPlan, promotionPlanKey } from './promotionPlanText.js';
+import { planMusicVideoPromotion, previewMusicVideoPromotion } from './promotionPlan.js';
+import { buildPromotionPlanPrompt as buildPromotionPlanRequest, parsePromotionPlan, promotionPlanKey } from './promotionPlanText.js';
+const buildPromotionPlanPrompt = (...args) => buildPromotionPlanRequest(...args).prompt;
 
 // 2026-10-06 11:00 in Los Angeles.
 const NOW = Date.parse('2026-10-06T18:00:00.000Z');
@@ -37,6 +38,45 @@ const deps = () => ({
     runPromptThroughProvider: vi.fn(async () => ({ text: reply })),
   },
   humanActions: { scheduleHumanActionPlan: vi.fn(async (plan) => ({ planKey: plan.planKey, created: plan.steps, replaced: 0 })) },
+});
+
+describe('promotion plan prompt on the rendered video clock', () => {
+  const withKit = {
+    ...project,
+    renderHistoryId: 'render-lead',
+    lyricCues: [{ text: 'This voice is not a person', startSec: 12 }, ...Array.from({ length: 400 }, (_, i) => ({ text: `example lyric line ${i}`, startSec: 13 + i }))],
+    publishKit: {
+      ...project.publishKit,
+      master: { filename: 'final.mp4', renderHistoryId: 'render-lead' },
+      exports: [
+        { kind: 'x-1080p', label: 'X / social up to 1080p', filename: 'a.mp4' },
+        { kind: 'teaser', label: 'Teaser 25s', filename: 'b.mp4', startSec: 40, endSec: 65 },
+        { kind: 'vertical-9x16', label: 'Vertical 9:16 25s', filename: 'c.mp4', startSec: 40, endSec: 65 },
+      ],
+    },
+  };
+  const lead = (extra = {}) => ({ ...deps(), getProject: vi.fn(async () => withKit), getHistoryItem: vi.fn(async () => ({ songStartSec: 8 })), ...extra });
+
+  it('shifts lyric times by the cold open, lists the kit cuts and flags shortened lyrics, matching what the plan sends', async () => {
+    const d = lead();
+    const preview = await previewMusicVideoPromotion(withKit.id, { days: 7 }, d);
+    expect(d.runner.runPromptThroughProvider).not.toHaveBeenCalled();
+    // Song-clock 0:12 is 0:20 in the video with an 8 s cold open.
+    expect(preview.prompt).toContain('0:20 This voice is not a person');
+    expect(preview.prompt).not.toContain('0:12 This voice is not a person');
+    expect(preview.prompt).toContain('- Teaser 25s (0:40–1:05)');
+    expect(preview.prompt).toContain('point at that file by its label');
+    expect(preview.promptAdditions.map((a) => a.label)).toEqual(expect.arrayContaining(['Ready files', 'Lyrics', 'Lyrics shortened to 4000 characters', 'Platform copy']));
+    await planMusicVideoPromotion(withKit.id, { days: 7 }, d);
+    expect(d.runner.runPromptThroughProvider.mock.calls[0][0].prompt).toBe(preview.prompt);
+  });
+
+  it('lists no ready files for a kit built from another final', async () => {
+    const stale = { ...withKit, publishKit: { ...withKit.publishKit, master: { filename: 'old.mp4', renderHistoryId: 'render-old' } } };
+    const preview = await previewMusicVideoPromotion(stale.id, {}, lead({ getProject: vi.fn(async () => stale) }));
+    expect(preview.promptAdditions.map((a) => a.label)).not.toContain('Ready files');
+    expect(preview.prompt).not.toContain('Teaser 25s');
+  });
 });
 
 describe('planMusicVideoPromotion', () => {

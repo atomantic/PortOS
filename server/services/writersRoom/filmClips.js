@@ -200,7 +200,7 @@ function clipRequest(plan, shot, target, workId) {
     prompt: shot.prompt, ...(shot.promptAdditions.length ? { promptAdditions: shot.promptAdditions } : {}),
     ...clipSize(plan.frame),
     ...take.fields,
-    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId },
+    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { seconds: shot.seconds, still: shot.still } },
   };
   const parsed = generateBodySchema.safeParse(body);
   if (!parsed.success) failValidation(parsed);
@@ -274,4 +274,6 @@ export const listFilmClipJobs = workId => listFilmShotJobs(workId, 'video');
 export const cancelQueuedFilmClips = workId => cancelQueuedFilmShotJobs(workId, 'video');
 
 /** Re-queue each shot's newest failed clip; a shot that has a usable (not rejected) clip take now is skipped (see `retryFailedFilmShotJobs`). */
-export const retryFailedFilmClips = (workId, options) => retryFailedFilmShotJobs(workId, 'video', hasUsableFilmClip, options);
+export const retryFailedFilmClips = (workId, options) => retryFailedFilmShotJobs(
+  workId, 'video', hasUsableFilmClip, shot => ({ seconds: span(shot), still: filmDefaultTake(shot, { kind: 'still' })?.filename }), options,
+);

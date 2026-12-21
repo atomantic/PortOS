@@ -16,6 +16,14 @@ vi.mock('../../../services/apiDefaultModel.js', async (importOriginal) => ({
   getActiveProvider,
 }));
 
+vi.mock('../../../services/apiMusicVideo.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  previewMusicVideoPublishCopy: vi.fn(async (_id, body) => ({
+    prompt: `Example copy prompt: ${body.notes}`,
+    promptAdditions: [{ id: 'publish-lyrics', label: 'Lyrics', text: 'Example lyrics' }, { id: 'publish-lyrics-shortened', label: 'Lyrics shortened to 4000 characters', text: 'Cut.' }],
+  })),
+}));
+
 const PROJECT = { id: 'mv-1', name: 'Test Song', publishKit: {} };
 
 describe('PublishCopyCard', () => {
@@ -24,6 +32,19 @@ describe('PublishCopyCard', () => {
     vi.clearAllMocks();
     localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+  });
+
+  it('shows the notes count and the exact prompt with its labeled additions before Draft', async () => {
+    const { previewMusicVideoPublishCopy } = await import('../../../services/apiMusicVideo.js');
+    const publishKit = { drafting: false, saving: false, draftCopy: vi.fn(), saveCopy: vi.fn(async () => true) };
+    render(<PublishCopyCard project={{ ...PROJECT, publishKit: { notes: 'My story' } }} publishKit={publishKit} enabledTargets={['youtube']} />);
+    expect(screen.getByText(/8 \/ 8,000 characters/)).toBeTruthy();
+    fireEvent.click(screen.getByText('What Draft copy will send'));
+    expect(await screen.findByRole('button', { name: '+ Lyrics shortened to 4000 characters' })).toBeTruthy();
+    expect(previewMusicVideoPublishCopy).toHaveBeenCalledWith('mv-1', expect.objectContaining({ notes: 'My story' }), { silent: true });
+    expect(publishKit.draftCopy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
+    expect(screen.getByText('Example copy prompt: My story')).toBeTruthy();
   });
 
   it('shows the default-model chip, sends fixed selection when pinned, and omits provider in Auto mode', async () => {

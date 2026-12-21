@@ -6,6 +6,8 @@ import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaul
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import { copyToClipboard } from '../../../lib/clipboard.js';
 import PublishCard from './PublishCard.jsx';
+import PromptPreview from './PromptPreview.jsx';
+import { previewMusicVideoPublishCopy } from '../../../services/apiMusicVideo.js';
 import { formatCount, formatUsd } from '../../../lib/formatters.js';
 
 const COPY_NOTE_LIMIT = 8000;
@@ -172,12 +174,16 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
     ...(/^https?:\/\//.test(songUrl.trim()) ? { song: songUrl.trim() } : {}),
   };
   const showReplaceConfirmation = () => setConfirmReplace(true);
-  const draft = (replaceEdited = false) => publishKit.draftCopy({
-    ...(selection.providerId ? { providerId: selection.providerId } : {}),
-    ...(selection.model ? { model: selection.model } : {}),
+  // What the draft sends, minus the provider choice and the replace confirmation; the preview route takes the same body.
+  const draftInput = {
     notes, links,
     include: Object.fromEntries(includeRows.map(({ key, available }) => [key, available && fields.value(key)])),
     length,
+  };
+  const draft = (replaceEdited = false) => publishKit.draftCopy({
+    ...(selection.providerId ? { providerId: selection.providerId } : {}),
+    ...(selection.model ? { model: selection.model } : {}),
+    ...draftInput,
     ...(replaceEdited ? { replaceEdited: true } : {}),
   }, showReplaceConfirmation);
   const [notesMessage, setNotesMessage] = useState('');
@@ -203,6 +209,9 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
         <LimitedTextarea id={idFor('notes')} value={notes} limit={COPY_NOTE_LIMIT} rows={4} onChange={(e) => fields.update('notes', e.target.value)}
           onBlur={() => fields.commit('notes', value => save({ notes: value }))}
           className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs" />
+        <p className={`text-[11px] font-mono ${isTextOverLimit(notes, COPY_NOTE_LIMIT) ? 'text-port-error' : 'text-port-text-muted'}`}>
+          {formatCount(notes.length)} / {formatCount(COPY_NOTE_LIMIT)} characters, all sent to the writer
+        </p>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={useNotesAsPosts} disabled={!notes.trim() || publishKit.saving || platformsUnknown || noPlatforms || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
             className="bg-port-card border border-port-border disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">Use my notes as the posts</button>
@@ -246,6 +255,9 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
           </label>
         ))}
       </fieldset>
+      <PromptPreview summary="What Draft copy will send" inputKey={JSON.stringify(draftInput)}
+        disabled={!project?.id || platformsUnknown || noPlatforms || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
+        load={(options) => previewMusicVideoPublishCopy(project.id, draftInput, options)} />
       <div className="flex flex-wrap items-end gap-2">
         <DefaultModelRunsOn />
         <button type="button" onClick={onDraft} disabled={publishKit.drafting || publishKit.saving || platformsUnknown || noPlatforms || confirmReplace || isTextOverLimit(notes, COPY_NOTE_LIMIT)}

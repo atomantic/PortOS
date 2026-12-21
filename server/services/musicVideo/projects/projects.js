@@ -100,6 +100,11 @@ export async function listProjectSearchRows() {
   return (await selectBackend()).listProjectSearchRows();
 }
 
+/** A named field projection of every live project, for summary reads that must not load whole records. */
+export async function listProjectFields(name) {
+  return (await selectBackend()).listProjectFields(name);
+}
+
 export async function listProjectVersionPage(rootId, options) {
   return (await selectBackend()).listProjectVersionPage(rootId, options);
 }

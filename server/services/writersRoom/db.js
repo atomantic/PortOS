@@ -42,7 +42,7 @@ import {
   WRITERS_ROOM_FOLDER_KIND, mergeFolderRecord,
   WRITERS_ROOM_EXERCISE_KIND, mergeExerciseRecord,
 } from './syncLogic.js';
-import { queueWorkWrite, queueFolderWrite, queueExerciseWrite, summarizeWork, WORK_SUMMARY_FIELDS } from './_shared.js';
+import { announceSyncedWorks, queueWorkWrite, queueFolderWrite, queueExerciseWrite, summarizeWork, WORK_SUMMARY_FIELDS } from './_shared.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { parseWorkStatusFilter } from '../../lib/writersRoomPresets.js';
 import { toPgJson } from '../../lib/pgJson.js';
@@ -551,7 +551,7 @@ export async function deleteWork(id) {
  */
 export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', peerId: null } } = {}) {
   if (!Array.isArray(remoteWorks)) return { applied: false, count: 0 };
-  let changed = 0;
+  const changedWorks = [];
   for (const remote of remoteWorks) {
     const applied = await queueWorkWrite(remote?.id, () => withTransaction(async (client) => {
       // Lock the work row, then rebuild the local manifest (row data + its draft
@@ -576,13 +576,14 @@ export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', 
       await maybeJournalBeforeOverwrite({ kind: WRITERS_ROOM_WORK_KIND, id: next.id, local, remote: next, source });
       await persistWorkTx(client, next);
       await setSyncBaseHash(WRITERS_ROOM_WORK_KIND, next.id, contentHashForRecord(WRITERS_ROOM_WORK_KIND, next));
-      return true;
+      return next;
     }));
-    if (applied) changed += 1;
+    if (applied) changedWorks.push(applied);
   }
   await flushBaseHashes();
-  if (changed === 0) return { applied: false, count: 0 };
-  return { applied: true, count: changed };
+  announceSyncedWorks(changedWorks);
+  if (changedWorks.length === 0) return { applied: false, count: 0 };
+  return { applied: true, count: changedWorks.length };
 }
 
 /** Ids of works whose tombstone is older than the cutoff (GC candidates). */

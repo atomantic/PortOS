@@ -25,6 +25,7 @@ import {
 } from '../musicVideo/lyrics/lyricAlignCore.js';
 import { spreadVocableCues } from '../musicVideo/lyrics/lyricVocables.js';
 import { lyricTokens } from '../musicVideo/timedText.js';
+import { mergeManualWords } from '../../lib/musicVideo/musicVideoManualWords.js';
 
 export async function decodeSourceToWav(sourcePath) {
   const ffmpeg = await findFfmpeg();
@@ -198,15 +199,7 @@ function keepManualWords(old, fresh) {
   if (kept.length !== tokens.length || kept.some((word, index) => word.w !== tokens[index].w)) return fresh;
   if (kept.every((word) => word.conf === 'manual')) return { ...fresh, ...old };
   if (!fresh.words || fresh.words.length !== kept.length) return fresh;
-  const words = fresh.words.map((word, index) => (kept[index].conf === 'manual' ? kept[index] : { ...word }));
-  // Neighbours of a hand-set word give way to it: no overlap, never inverted.
-  for (let i = 1; i < words.length; i++) {
-    if (words[i].conf !== 'manual') words[i].startSec = Math.max(words[i].startSec, words[i - 1].endSec);
-  }
-  for (let i = words.length - 2; i >= 0; i--) {
-    if (words[i].conf !== 'manual') words[i].endSec = Math.min(words[i].endSec, words[i + 1].startSec);
-  }
-  for (const word of words) if (word.conf !== 'manual') word.endSec = Math.max(word.endSec, word.startSec);
+  const words = mergeManualWords(kept, fresh.words);
   return { ...fresh, words, matched: words.filter(trusted).length / words.length,
     suspect: compressedWords(words) || words.some((word) => !trusted(word)) };
 }

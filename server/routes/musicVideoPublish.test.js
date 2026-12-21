@@ -28,6 +28,9 @@ const sinks = vi.hoisted(() => ({
   draftPublishKitCopy: vi.fn(async () => ({ project: { drafted: true } })),
   updatePublishKitCopy: vi.fn(async () => ({ project: { patched: true } })),
   buildThumbnailPaintPrompt: vi.fn(() => ({ prompt: 'synthetic prompt' })),
+  previewPublishKitCopy: vi.fn(async () => ({ prompt: 'synthetic copy prompt', promptAdditions: [] })),
+  previewMusicVideoPromotion: vi.fn(async () => ({ prompt: 'synthetic plan prompt', promptAdditions: [] })),
+  previewCoverDesignRequest: vi.fn(async () => ({ prompt: 'synthetic design prompt', promptAdditions: [] })),
   previewCoverArtRequest: vi.fn(async () => ({ prompt: 'synthetic cover prompt', promptAdditions: [], referenceImage: null, needsInitialDesign: false })),
   addYoutubeThumbnailTest: vi.fn(async () => ({ project: { added: true } })),
   removeYoutubeThumbnailTest: vi.fn(async () => ({ project: { removed: true } })),
@@ -36,11 +39,12 @@ vi.mock('../services/musicVideo/publish/index.js', async original => ({ ...await
   previewPublishPost: sinks.previewPublishPost, prepareCrossLinkEdit: sinks.prepareCrossLinkEdit }));
 vi.mock('../services/musicVideo/publishKit.js', async original => ({ ...await original(),
   getPublishKitCropPreview: sinks.getPublishKitCropPreview, startPublishKitBuild: sinks.startPublishKitBuild,
-  capturePublishKitFrame: sinks.capturePublishKitFrame, draftPublishKitCopy: sinks.draftPublishKitCopy, updatePublishKitCopy: sinks.updatePublishKitCopy }));
+  capturePublishKitFrame: sinks.capturePublishKitFrame, draftPublishKitCopy: sinks.draftPublishKitCopy, previewPublishKitCopy: sinks.previewPublishKitCopy, updatePublishKitCopy: sinks.updatePublishKitCopy }));
 vi.mock('../services/musicVideo/youtubeThumbnail.js', async original => ({ ...await original(),
   buildThumbnailPaintPrompt: sinks.buildThumbnailPaintPrompt, addYoutubeThumbnailTest: sinks.addYoutubeThumbnailTest, removeYoutubeThumbnailTest: sinks.removeYoutubeThumbnailTest }));
 
-vi.mock('../services/musicVideo/coverArt.js', async original => ({ ...await original(), previewCoverArtRequest: sinks.previewCoverArtRequest }));
+vi.mock('../services/musicVideo/coverArt.js', async original => ({ ...await original(), previewCoverArtRequest: sinks.previewCoverArtRequest, previewCoverDesignRequest: sinks.previewCoverDesignRequest }));
+vi.mock('../services/musicVideo/promotionPlan.js', async original => ({ ...await original(), previewMusicVideoPromotion: sinks.previewMusicVideoPromotion }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects/projects.js');
@@ -186,6 +190,22 @@ describe('publish kit routes', () => {
     expect(patch.status).toBe(200);
     expect(sinks.updatePublishKitCopy).toHaveBeenCalledWith(projectId, { youtube: { title: 'Example title' } });
     expect((await request(app).patch(`${base}/publish-kit/copy`).send({ youtube: { bogus: 'x' } })).status).toBe(400);
+  });
+
+  it('previews the copy, promotion plan and cover design prompts with the run routes bodies, calling no provider', async () => {
+    const copy = await request(app).post(`${base}/publish-kit/copy/preview`).send({ notes: 'n'.repeat(8000), length: 'short' });
+    expect(copy.body.prompt).toBe('synthetic copy prompt');
+    expect(sinks.previewPublishKitCopy).toHaveBeenCalledWith(projectId, expect.objectContaining({ length: 'short' }));
+    expect((await request(app).post(`${base}/publish-kit/copy/preview`).send({ notes: 'n'.repeat(8001) })).status).toBe(400);
+    const plan = await request(app).post(`${base}/publish/promotion-plan/preview`).send({ goal: 'More listeners', days: 3 });
+    expect(plan.body.prompt).toBe('synthetic plan prompt');
+    expect(sinks.previewMusicVideoPromotion).toHaveBeenCalledWith(projectId, { goal: 'More listeners', days: 3 });
+    expect((await request(app).post(`${base}/publish/promotion-plan/preview`).send({ bogus: 1 })).status).toBe(400);
+    const design = await request(app).post(`${base}/publish-kit/cover-art/design/preview`).send({ direction: 'Warmer' });
+    expect(design.body.prompt).toBe('synthetic design prompt');
+    expect(sinks.previewCoverDesignRequest).toHaveBeenCalledWith(projectId, { direction: 'Warmer' });
+    expect((await request(app).post(`${base}/publish-kit/cover-art/design/preview`).send({ direction: 'x'.repeat(1501) })).status).toBe(400);
+    expect(sinks.draftPublishKitCopy).not.toHaveBeenCalled();
   });
 
   it('previews the thumbnail paint prompt and refuses an empty title', async () => {

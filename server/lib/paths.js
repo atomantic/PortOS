@@ -74,6 +74,8 @@ export const PATHS = {
   imageCovers: join(INSTALL_ROOT, 'data/image-covers'),
   // Regenerable 512px WebP versions of video-thumbnails posters, built on first request.
   videoPosterThumbnails: join(INSTALL_ROOT, 'data/video-poster-thumbnails'),
+  // Regenerable `?size=thumb` previews of development-artifact versions (`<artifactId>.v<N>.webp|jpg`), pruned when a version file is gone.
+  devArtifactPreviews: join(INSTALL_ROOT, 'data/dev-artifact-previews'),
   // Sprite Manager (#2895): per-record asset trees (sprites/<id>/{reference,walk,runs,runtime,atlas}/...); records live in Postgres (sprite_records).
   sprites: join(INSTALL_ROOT, 'data/sprites'),
   // Image-to-3D (#2952): per-record GLB meshes (image-to-3d/<id>/model.glb); records live in Postgres (image_to_3d_models).

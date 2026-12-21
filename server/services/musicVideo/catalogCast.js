@@ -342,7 +342,7 @@ async function defaultDeps() {
     import('./catalogLinks.js'),
     import('../catalog/catalogPrimitives.js'),
   ]);
-  return { catalogDB, getUniverse, createOwnedPrimitive, getProject: projects.getProject, getStoredProject: projects.getStoredProject, listProjects: projects.listProjects, mutateProjectRecord: projects.mutateProjectRecord,
+  return { catalogDB, getUniverse, createOwnedPrimitive, getProject: projects.getProject, getStoredProject: projects.getStoredProject, listProjectFields: projects.listProjectFields, mutateProjectRecord: projects.mutateProjectRecord,
     queueProjectCatalogLinkSync: (projectId) => queueProjectCatalogLinkSync(projectId, { getProject: projects.getProject }) };
 }
 
@@ -423,7 +423,7 @@ export async function syncCheckinImageToCatalog(projectId, key, deps = null) {
 /** The importer's dry run: every live video's uncatalogued subjects, decided. */
 export async function previewCatalogCastImport(deps = null) {
   const d = deps || await defaultDeps();
-  const projects = (await d.listProjects()).filter((p) => p && !p.deleted);
+  const projects = (await d.listProjectFields('castCandidates')).filter((p) => p && !p.deleted);
   const index = await buildNameIndex(projects, d);
   const claimed = new Map();
   const out = [];

@@ -127,8 +127,6 @@ describe('MediaCollections', () => {
     'media-collection:changed',
     'media:history:changed',
     'media:collection-primary:changed',
-    'image-gen:completed',
-    'video-gen:completed',
     'peerSync:asset-arrived',
     'connect',
   ])('refreshes counts and covers on %s', async (event) => {
@@ -147,6 +145,19 @@ describe('MediaCollections', () => {
     expect(listGalleryCollectionSummaries).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['image-gen:completed', 'video-gen:completed'])('refreshes on %s only for a render filed into a listed collection', async (event) => {
+    const { listGalleryCollectionSummaries } = await import('../services/apiImageVideo.js');
+    renderPage();
+    await screen.findByText('Alpha');
+
+    await act(async () => { socket.emit(event, { filename: 'loose.png' }); });
+    await act(async () => { socket.emit(event, { collectionId: 'not-listed' }); });
+    expect(listGalleryCollectionSummaries).toHaveBeenCalledTimes(1);
+
+    await act(async () => { socket.emit(event, { collectionId: 'col-1' }); });
+    expect(listGalleryCollectionSummaries).toHaveBeenCalledTimes(2);
+  });
+
   it('coalesces events into one trailing refresh and discards the superseded snapshot', async () => {
     const { listMediaCollectionSummaries, listGalleryCollectionSummaries } = await import('../services/apiImageVideo.js');
     const stale = Promise.withResolvers();
@@ -156,7 +167,7 @@ describe('MediaCollections', () => {
     listMediaCollectionSummaries.mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise);
 
     await act(async () => {
-      socket.emit('image-gen:completed');
+      socket.emit('image-gen:completed', { collectionId: 'col-1' });
       socket.emit('media:history:changed');
     });
     expect(listMediaCollectionSummaries).toHaveBeenCalledTimes(2);

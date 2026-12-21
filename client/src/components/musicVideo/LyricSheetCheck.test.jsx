@@ -144,3 +144,37 @@ it('offers Play on each line the check could not verify', () => {
   expect(play).toHaveBeenCalledWith(9);
   play.mockRestore();
 });
+
+describe('hand-timed lines', () => {
+  const manual = (startSec, endSec) => ({ w: 'first', startSec, endSec, conf: 'manual' });
+  const sheet = { ...placedProject, lyricCues: [
+    { ...cue, id: 'a', words: [manual(1, 2)] },
+    { id: 'b', text: 'two words', startSec: 4, endSec: 6, words: [{ w: 'two', startSec: 4, endSec: 5 }, manual(5, 6)] },
+  ] };
+  const report = { ...placementReport, misplacedCues: [
+    { cueId: 'a', text: 'first', offsetSec: 0.6, words: [{ w: 'first', startSec: 1.6, endSec: 2.6, conf: 'matched' }] },
+    { cueId: 'b', text: 'two words', offsetSec: 0.6, words: [{ w: 'two', startSec: 4.6, endSec: 5.6, conf: 'matched' }, { w: 'words', startSec: 5.6, endSec: 6.6, conf: 'matched' }] },
+  ] };
+
+  it('keeps hand-set words when accepting all checked times and says how many lines it kept', async () => {
+    const save = vi.fn(async () => true);
+    render(<LyricSheetCheck project={sheet} audioFilename="song.wav" onEditLocal={vi.fn()} onSave={save} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Check sheet against vocal' }));
+    act(() => options.onComplete({ result: report }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use all checked times' }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const [first, second] = save.mock.calls[0][0].lyricCues;
+    expect(first.words).toEqual(sheet.lyricCues[0].words);
+    expect(second.words[1]).toEqual(manual(5, 6));
+    expect(second.words[0]).toMatchObject({ w: 'two', startSec: 4.6, conf: 'matched' });
+    expect(second.words[0].endSec).toBeLessThanOrEqual(5);
+    expect(await screen.findByText(/1 hand-timed line kept/)).toBeTruthy();
+  });
+
+  it('names hand-timed lines the check left alone', () => {
+    render(<LyricSheetCheck project={sheet} audioFilename="song.wav" onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Check sheet against vocal' }));
+    act(() => options.onComplete({ result: { ...placementReport, misplacedCues: [], handTimedCues: [{ cueId: 'a', text: 'first' }] } }));
+    expect(screen.getByText(/1 hand-timed line is not checked/)).toBeTruthy();
+  });
+});

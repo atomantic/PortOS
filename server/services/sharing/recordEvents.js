@@ -35,10 +35,10 @@ export function emitRecordUpdated(recordKind, recordId) {
 }
 
 /** UI-only invalidation after persistence; does not enqueue a federation push. */
-export function emitRecordInvalidated(recordKind, recordId) {
+export function emitRecordInvalidated(recordKind, recordId, { deleted = false } = {}) {
   if (!recordKind || !recordId) return;
   assertKnownKind(recordKind);
-  recordEvents.emit('invalidated', { recordKind, recordId });
+  recordEvents.emit('invalidated', { recordKind, recordId, ...(deleted ? { deleted: true } : {}) });
 }
 
 /** Local deletion of a subscribed record auto-unsubscribes via the listener. */

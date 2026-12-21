@@ -28,7 +28,7 @@ const MemoryEditModal = lazyWithReload(() => import('../../cos/tabs/MemoryEditMo
 
 const THREAD_EVENTS = ['brain:threads:changed'];
 // One read of every idea-referencing thread, indexed by idea id, replaces a per-card request.
-const fetchIdeaThreads = () => listThreads({ refKind: 'brain.idea' }, { silent: true }).then((res) => {
+const fetchIdeaThreads = () => listThreads({ refKind: 'brain.idea', resolve: 'links' }, { silent: true }).then((res) => {
   const byIdea = new Map();
   for (const thread of Array.isArray(res?.threads) ? res.threads : []) {
     for (const ref of thread.refs || []) {
