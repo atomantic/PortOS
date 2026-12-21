@@ -6,6 +6,7 @@
  * Pure apart from reading the frames; `sharp` is loaded lazily.
  */
 import { normalizeTitleCard, titleCardWindows } from '../../lib/musicVideo/musicVideoTitleCard.js';
+import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 
 const MAX_THUMBNAILS = 6;
 // Frames looked at to find those six: two per shot, spread across the song.
@@ -30,15 +31,23 @@ function longestLyricFreeStretch(from, to, cues) {
  * a moment with no lyric on screen, inside that moment (a render can draw the
  * lyrics over the picture). Without shots, even steps across the song. Each
  * candidate names its shot, so the pick can keep to one frame per shot.
+ * Shot, cue and title-card times are on the song's clock; `leadSec` (the
+ * final's cold open) moves them onto the master's, and the cold open itself
+ * is one more candidate shot when it is at least a second long.
  */
-export function thumbnailCandidates(project, durationSec, max = THUMBNAIL_CANDIDATES) {
-  const cards = titleCardWindows(normalizeTitleCard(project.titleCard));
-  const cues = (project.lyricCues || []).filter((c) => Number.isFinite(c?.startSec) && Number.isFinite(c?.endSec) && c.endSec > c.startSec);
-  const shots = (project.scenes || [])
-    .filter((s) => Number.isFinite(s?.startSec) && Number.isFinite(s?.endSec) && s.endSec > s.startSec && s.startSec < durationSec)
-    .map((s, i) => ({ key: s.sceneId || `shot-${i}`, from: s.startSec, to: Math.min(s.endSec, durationSec), performance: s.shotMode === 'performance' }));
+export function thumbnailCandidates(project, durationSec, { max = THUMBNAIL_CANDIDATES, leadSec = 0 } = {}) {
+  const lead = Number.isFinite(leadSec) && leadSec > 0 ? leadSec : 0;
+  const cards = titleCardWindows(normalizeTitleCard(project.titleCard)).map((w) => ({ ...w, startSec: w.startSec + lead, endSec: w.endSec + lead }));
+  const cues = (project.lyricCues || [])
+    .filter((c) => Number.isFinite(c?.startSec) && Number.isFinite(c?.endSec) && c.endSec > c.startSec)
+    .map((c) => (lead ? { ...c, startSec: c.startSec + lead, endSec: c.endSec + lead } : c));
+  const shots = timedSongScenes(project)
+    .filter((s) => s.endSec > s.startSec && s.startSec + lead < durationSec)
+    .map((s, i) => ({ key: s.sceneId || `shot-${i}`, from: s.startSec + lead, to: Math.min(s.endSec + lead, durationSec), performance: s.shotMode === 'performance' }));
   const steps = Math.max(1, Math.ceil(max / 2));
-  const pool = shots.length ? shots : Array.from({ length: steps }, (_, i) => ({ key: `step-${i}`, from: (i / steps) * durationSec, to: ((i + 1) / steps) * durationSec, performance: false }));
+  const songSpan = durationSec - lead;
+  const songPool = shots.length ? shots : Array.from({ length: steps }, (_, i) => ({ key: `step-${i}`, from: lead + (i / steps) * songSpan, to: lead + ((i + 1) / steps) * songSpan, performance: false }));
+  const pool = lead >= 1 ? [{ key: 'cold-open', from: 0, to: Math.min(lead, durationSec), performance: false }, ...songPool] : songPool;
   const round = (t) => Math.round(t * 1000) / 1000;
   const all = pool.flatMap((shot) => {
     const len = shot.to - shot.from;

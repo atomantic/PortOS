@@ -126,3 +126,10 @@ describe('publish copy prompt + parser (#9281)', () => {
     expect(parsePublishCopy('{"youtube":{}}')).toBeNull();
   });
 });
+
+describe('buildChapters with a shot moved before the song', () => {
+  it('contributes nothing from its leftover song span', () => {
+    const moved = { ...project, scenes: [...project.scenes, { ...scene(95, 120, 'Bridge'), preMusic: { durationSec: 4 } }] };
+    expect(buildChapters(moved)).toEqual(buildChapters(project));
+  });
+});

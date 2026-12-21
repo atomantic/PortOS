@@ -9,6 +9,7 @@
  */
 
 import { round3 } from '../../lib/primitives/roundNumber.js';
+import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 
 // Use the same VBV cap for fitted and natively rendered social exports.
 export const SOCIAL_VIDEO_ARGS = Object.freeze([
@@ -24,7 +25,7 @@ const WEIGHTS = Object.freeze({ performance: 0.35, lyric: 0.2, energy: 0.2, hook
 
 function songLength(project) {
   const ends = [finite(project?.audioAnalysis?.durationSec)];
-  for (const s of project?.scenes || []) ends.push(finite(s?.endSec));
+  for (const s of timedSongScenes(project)) ends.push(s.endSec);
   for (const c of project?.lyricCues || []) ends.push(finite(c?.endSec));
   return ends.reduce((max, v) => (v != null && v > max ? v : max), 0);
 }
@@ -96,7 +97,8 @@ export function suggestSocialCuts(project, { count = 3, minSec = 15, maxSec = 30
   const lo = Math.min(minSec, maxSec);
   const hi = Math.max(minSec, maxSec);
   if (duration <= lo) return [{ startSec: 0, endSec: round3(duration), score: 1, label: null, reasons: ['whole song'] }];
-  const scenes = (project?.scenes || []).filter((s) => finite(s?.startSec) != null && finite(s?.endSec) != null && s.endSec > s.startSec);
+  // Song shots only: a shot moved before the song keeps a stale span that must not shape hook scoring.
+  const scenes = timedSongScenes(project).filter((s) => s.endSec > s.startSec);
   const ctx = {
     lines: lyricLines(project),
     performance: scenes.filter((s) => s.shotMode === 'performance'),

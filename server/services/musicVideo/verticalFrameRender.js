@@ -38,6 +38,7 @@ export async function renderVerticalFramedVideo({
   outputPath,
   startSec = 0,
   endSec,
+  leadSec = 0,
   frameOptions = {},
   lyrics = [],
   beats = [],
@@ -49,6 +50,7 @@ export async function renderVerticalFramedVideo({
 }) {
   const sharp = await loadSharp();
   const spanSec = Math.max(0.1, endSec - startSec);
+  const lead = Number.isFinite(leadSec) && leadSec > 0 ? leadSec : 0;
   const theme = resolveVerticalFrameTheme(frameOptions.theme);
   const { x, y, width, height } = theme.videoRect;
   const staticPngPath = `${outputPath}.chrome.png`;
@@ -174,12 +176,13 @@ export async function renderVerticalFramedVideo({
       const feedFrames = async () => {
         for (let i = 0; i < totalFrames; i++) {
           if (settled || signal?.aborted) break;
-          const timeSec = startSec + i / FOOTER_FPS;
+          // startSec/endSec are master times; lyrics and beats are on the song's clock, `leadSec` behind the master.
+          const timeSec = startSec + i / FOOTER_FPS - lead;
           const svg = verticalFrameDynamicSvg({
             theme: theme.id,
             timeSec,
-            startSec,
-            endSec,
+            startSec: startSec - lead,
+            endSec: endSec - lead,
             lyrics,
             beats,
             showLyrics: Boolean(frameOptions.showLyrics),

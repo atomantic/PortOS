@@ -25,6 +25,7 @@ import { safeUnder, edgeFadeFilter, findFfmpeg, runFfmpegProcess, probeVideoDura
 import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects/projects.js';
 import { createProjectJobRunner } from './projects/projectJobRunner.js';
 import { requireProject } from './requireProject.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 import { kitCutWindows, SOCIAL_VIDEO_ARGS } from './socialCuts.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 import { publishCropRect } from '../../lib/musicVideo/musicVideoPublishCrop.js';
@@ -81,14 +82,22 @@ export async function finalRenderFile(project) {
 
 const staleCropPreview = () => kitError(409, 'PUBLISH_CROP_PREVIEW_STALE', 'The master or hook window changed. Refresh the crop preview before building.');
 const readPublishPlatforms = async () => (await import('./publish/platforms.js')).getPublishPlatforms().catch(() => null);
-const publishWindows = (project, platforms) => kitCutWindows(project, { sunoHook: platforms?.sunoHook?.enabled === true });
+// The final's cold open (`songStartSec`) and song length, as its history entry recorded them.
+const finalLeadSec = (entry) => (Number.isFinite(entry?.songStartSec) && entry.songStartSec > 0 ? entry.songStartSec : 0);
+const finalSongSec = (entry) => (Number.isFinite(entry?.songDurationSec) && entry.songDurationSec > 0 ? entry.songDurationSec : null);
+// Hook windows are chosen on the song's clock; the master plays `leadSec` of cold open first.
+const shiftWindow = (window, leadSec) => (window && leadSec ? { ...window, startSec: round3(window.startSec + leadSec), endSec: round3(window.endSec + leadSec) } : window);
+const publishWindows = (project, platforms, leadSec = 0) => {
+  const { teaser, vertical } = kitCutWindows(project, { sunoHook: platforms?.sunoHook?.enabled === true });
+  return { teaser: shiftWindow(teaser, leadSec), vertical: shiftWindow(vertical, leadSec) };
+};
 
 async function resolveCropPreview(project, { entry, path }, expected) {
   const [{ width, height }, durationSec] = await Promise.all([probeVideoStreamInfo(path), probeVideoDuration(path)]);
   // Resolve the current master and hook inputs after probing, just before kickoff.
   const [current, platforms] = await Promise.all([requireProject(project.id), readPublishPlatforms()]);
   if (current.renderHistoryId !== project.renderHistoryId) throw staleCropPreview();
-  const windows = publishWindows(current, platforms);
+  const windows = publishWindows(current, platforms, finalLeadSec(entry));
   const { vertical } = windows;
   const endSec = Math.min(vertical?.endSec ?? 0, durationSec ?? 0);
   if (musicVideoAspect(current) !== '16:9' || !vertical || endSec <= vertical.startSec || width <= height || !publishCropRect(width, height, 0.5)) {
@@ -201,18 +210,21 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
   const run = async ({ signal, job, broadcast }) => {
     await ensureDir(PATHS.videos);
     await ensureDir(PATHS.videoThumbnails);
+    const lead = finalLeadSec(entry);
+    const songSec = finalSongSec(entry);
     const durationSec = Number(entry.durationSec) > 0 ? Number(entry.durationSec) : await probeVideoDuration(masterPath);
     const stem = `music-video-${projectId.slice(3, 11)}-${Date.now()}-${tag}`;
     // The vertical cut follows the teaser's hook unless the director posts Suno Hooks and that hook opens too late for one.
-    const { teaser, vertical: hookVertical } = cropPlan?.windows ?? publishWindows(project, await readPublishPlatforms());
+    const { teaser, vertical: hookVertical } = cropPlan?.windows ?? publishWindows(project, await readPublishPlatforms(), lead);
     const songOnly = verticalOptions?.span === 'song';
     const fullVertical = verticalOptions?.span === 'full' && durationSec > 0;
     const fromStart = songOnly || fullVertical;
     const framedVertical = verticalOptions?.mode === 'framed' && musicVideoAspect(project) === '16:9';
-    const endSec = songOnly ? verticalSongSeconds(project, durationSec) : durationSec;
-    if (songOnly && !(endSec > 0)) throw new Error('Cannot determine the song length for the vertical export.');
-    const vertical = fromStart ? { startSec: 0, endSec } : hookVertical;
-    const verticalFade = !fromStart || (songOnly && endSec === VERTICAL_SONG_LIMIT_SEC && durationSec > endSec);
+    // Song only runs from the song's first note (after the cold open) for the song's length, at most 3:00.
+    const songSeconds = songOnly ? verticalSongSeconds(project, durationSec, { songSec, leadSec: lead }) : 0;
+    if (songOnly && !(songSeconds > 0)) throw new Error('Cannot determine the song length for the vertical export.');
+    const vertical = songOnly ? { startSec: lead, endSec: lead + songSeconds } : fullVertical ? { startSec: 0, endSec: durationSec } : hookVertical;
+    const verticalFade = !fromStart || (songOnly && songSeconds === VERTICAL_SONG_LIMIT_SEC && durationSec > vertical.endSec);
     const verticalLabel = vertical
       ? (fullVertical ? `Vertical 9:16 full (${Math.round(vertical.endSec - vertical.startSec)}s)` : `Vertical 9:16 ${songOnly ? 'song ' : ''}${Math.round(vertical.endSec - vertical.startSec)}s`)
       : '';
@@ -234,7 +246,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
           const defaults = defaultVerticalFrameOptions(project);
           await renderVerticalFramedVideo({
             ffmpeg, masterPath, outputPath,
-            startSec: vertical.startSec, endSec: vertical.endSec,
+            startSec: vertical.startSec, endSec: vertical.endSec, leadSec: lead,
             frameOptions: { ...defaults, ...verticalOptions },
             lyrics: projectTimedLyricLines(project),
             beats: project?.audioAnalysis?.beats || [],
@@ -248,13 +260,13 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
         args: [
           ...(vertical.startSec > 0 ? ['-ss', String(vertical.startSec)] : []),
           '-t', String(vertical.endSec - vertical.startSec), '-i', masterPath,
-          ...(songOnly ? ['-t', String(endSec)] : []),
+          ...(songOnly ? ['-t', String(songSeconds)] : []),
           '-vf', rect ? `crop=${rect.width}:${rect.height}:${rect.x}:${rect.y}:exact=1,scale=1080:1920,setsar=1` : VERTICAL_FIT_FILTER, ...SOCIAL_VIDEO_ARGS,
           '-af', `asetpts=PTS-STARTPTS${verticalFade ? edgeFadeFilter(vertical.endSec - vertical.startSec) : ''}`, ...AUDIO_ARGS,
         ],
       }] : []),
     ];
-    const candidates = thumbnailCandidates(project, durationSec);
+    const candidates = thumbnailCandidates(project, durationSec, { leadSec: lead });
     const total = encodes.length + candidates.length;
     let done = 0;
     const step = () => broadcast({ type: 'progress', progress: Math.min(0.99, ++done / total) });

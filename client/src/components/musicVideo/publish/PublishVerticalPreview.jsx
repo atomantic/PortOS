@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../../icons';
+import { useVideoFileSrc } from '../../../hooks/useVideoFileSrc.js';
 import {
   VERTICAL_FOOTER_HEIGHT,
   VERTICAL_FOOTER_Y,
@@ -50,7 +51,12 @@ export default function PublishVerticalPreview({
   const lyrics = useMemo(() => projectTimedLyricLines(project), [project]);
   const beats = useMemo(() => (Array.isArray(project?.audioAnalysis?.beats) ? project.audioAnalysis.beats : []), [project?.audioAnalysis?.beats]);
   const masterHasLyrics = masterBurnsOverlayLyrics(project);
-  const totalSec = Math.max(1, span === 'song' ? verticalSongSeconds(project, durationSec) : durationSec || Number(project?.audioAnalysis?.durationSec) || 1);
+  // The final may open with a cold open: the song (lyrics, beats) starts `leadSec` into the master, and Song only starts there too.
+  const { songStartSec, songDurationSec } = useVideoFileSrc(project?.renderHistoryId);
+  const leadSec = songStartSec ?? 0;
+  const windowStart = span === 'song' ? leadSec : 0;
+  const totalSec = Math.max(1, span === 'song' ? verticalSongSeconds(project, durationSec, { songSec: songDurationSec, leadSec }) : durationSec || Number(project?.audioAnalysis?.durationSec) || 1);
+  const shownSec = Math.max(0, timeSec - windowStart);
 
   const staticUri = useMemo(
     () => toSvgDataUri(verticalFrameStaticSvg({ theme: theme.id, title: frame.title, subtitle: frame.subtitle })),
@@ -62,16 +68,16 @@ export default function PublishVerticalPreview({
   const dynamicUri = useMemo(
     () => toSvgDataUri(verticalFrameDynamicSvg({
       theme: theme.id,
-      timeSec: quantizedTime,
-      startSec: 0,
-      endSec: totalSec,
+      timeSec: quantizedTime - leadSec,
+      startSec: windowStart - leadSec,
+      endSec: windowStart + totalSec - leadSec,
       lyrics,
       beats,
       showLyrics: Boolean(frame.showLyrics) && lyrics.length > 0,
       showWaveform: frame.showWaveform !== false,
       footerNote: frame.footerNote,
     })),
-    [theme.id, quantizedTime, totalSec, lyrics, beats, frame.showLyrics, frame.showWaveform, frame.footerNote],
+    [theme.id, quantizedTime, totalSec, leadSec, windowStart, lyrics, beats, frame.showLyrics, frame.showWaveform, frame.footerNote],
   );
 
   // Paint a soft ambient cover backdrop from the single foreground video onto a tiny canvas.
@@ -95,9 +101,9 @@ export default function PublishVerticalPreview({
     const tick = () => {
       const video = videoRef.current;
       if (video) {
-        if (span === 'song' && video.currentTime >= totalSec) {
+        if (span === 'song' && video.currentTime >= windowStart + totalSec) {
           video.pause();
-          video.currentTime = 0;
+          video.currentTime = windowStart;
         }
         setTimeSec(video.currentTime || 0);
         paintBackdrop();
@@ -106,7 +112,7 @@ export default function PublishVerticalPreview({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, span, totalSec]);
+  }, [playing, span, totalSec, windowStart]);
 
   const togglePlay = () => {
     const video = videoRef.current;
@@ -127,7 +133,7 @@ export default function PublishVerticalPreview({
   };
 
   const scrub = (event) => {
-    const next = Number(event.target.value);
+    const next = windowStart + Number(event.target.value);
     setTimeSec(next);
     const video = videoRef.current;
     if (video) video.currentTime = next;
@@ -199,9 +205,9 @@ export default function PublishVerticalPreview({
               {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
             </button>
             <label htmlFor={`${id}-scrub`} className="sr-only">Vertical preview time</label>
-            <input id={`${id}-scrub`} type="range" min={0} max={totalSec} step={0.1} value={Math.min(timeSec, totalSec)}
+            <input id={`${id}-scrub`} type="range" min={0} max={totalSec} step={0.1} value={Math.min(shownSec, totalSec)}
               onChange={scrub} className="min-w-0 flex-1 accent-port-accent min-h-[44px] pointer-fine:sm:min-h-0" />
-            <span className="shrink-0 tabular-nums text-port-text-muted">{fmtTime(timeSec)} / {fmtTime(totalSec)}</span>
+            <span className="shrink-0 tabular-nums text-port-text-muted">{fmtTime(shownSec)} / {fmtTime(totalSec)}</span>
           </div>
         </div>
 
@@ -212,8 +218,9 @@ export default function PublishVerticalPreview({
               <select id={`${id}-span`} value={span} disabled={disabled}
                 onChange={(event) => {
                   const video = videoRef.current;
-                  if (video) { video.pause(); video.currentTime = 0; }
-                  setTimeSec(0);
+                  const start = event.target.value === 'song' ? leadSec : 0;
+                  if (video) { video.pause(); video.currentTime = start; }
+                  setTimeSec(start);
                   onSpanChange(event.target.value);
                 }}
                 className="rounded border border-port-border bg-port-bg px-2 py-1 min-h-11 pointer-fine:sm:min-h-0 disabled:opacity-50">

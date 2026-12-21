@@ -7,6 +7,7 @@
 import { extractJson } from '../../lib/jsonExtract.js';
 import { fenceBlock } from '../../lib/promptFencing.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
+import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 
 const finite = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 
@@ -37,9 +38,8 @@ function chapterLabel(text) {
 
 /** Song sections as the board names them (consecutive scenes sharing a section label), else the analysis sections. */
 function sectionRuns(project) {
-  const scenes = (project?.scenes || [])
-    .filter((s) => finite(s?.startSec) != null && finite(s?.endSec) != null && s.endSec > s.startSec)
-    .sort((a, b) => a.startSec - b.startSec);
+  // Song shots only: a shot moved before the song keeps a stale span that is not on the song's clock.
+  const scenes = timedSongScenes(project).filter((s) => s.endSec > s.startSec);
   const runs = [];
   for (const scene of scenes) {
     const section = typeof scene.sectionLabel === 'string' && scene.sectionLabel.trim() ? scene.sectionLabel.trim() : null;
