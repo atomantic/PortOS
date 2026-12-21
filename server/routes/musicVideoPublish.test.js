@@ -28,6 +28,7 @@ const sinks = vi.hoisted(() => ({
   draftPublishKitCopy: vi.fn(async () => ({ project: { drafted: true } })),
   updatePublishKitCopy: vi.fn(async () => ({ project: { patched: true } })),
   buildThumbnailPaintPrompt: vi.fn(() => ({ prompt: 'synthetic prompt' })),
+  previewCoverArtRequest: vi.fn(async () => ({ prompt: 'synthetic cover prompt', promptAdditions: [], referenceImage: null, needsInitialDesign: false })),
   addYoutubeThumbnailTest: vi.fn(async () => ({ project: { added: true } })),
   removeYoutubeThumbnailTest: vi.fn(async () => ({ project: { removed: true } })),
 }));
@@ -38,6 +39,8 @@ vi.mock('../services/musicVideo/publishKit.js', async original => ({ ...await or
   capturePublishKitFrame: sinks.capturePublishKitFrame, draftPublishKitCopy: sinks.draftPublishKitCopy, updatePublishKitCopy: sinks.updatePublishKitCopy }));
 vi.mock('../services/musicVideo/youtubeThumbnail.js', async original => ({ ...await original(),
   buildThumbnailPaintPrompt: sinks.buildThumbnailPaintPrompt, addYoutubeThumbnailTest: sinks.addYoutubeThumbnailTest, removeYoutubeThumbnailTest: sinks.removeYoutubeThumbnailTest }));
+
+vi.mock('../services/musicVideo/coverArt.js', async original => ({ ...await original(), previewCoverArtRequest: sinks.previewCoverArtRequest }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects/projects.js');
@@ -191,6 +194,14 @@ describe('publish kit routes', () => {
     expect(ok.body).toEqual({ prompt: 'synthetic prompt' });
     expect(sinks.buildThumbnailPaintPrompt).toHaveBeenCalledWith({ title: 'Example' });
     expect((await request(app).post(`${base}/publish-kit/youtube-thumbnail/paint/preview`).send({ title: '  ' })).status).toBe(400);
+  });
+
+  it('previews the cover image request through the service and refuses unknown fields', async () => {
+    const ok = await request(app).post(`${base}/publish-kit/cover-art/preview`).send({ notes: 'Warmer light', reference: { kind: 'image', filename: 'example.png' } });
+    expect(ok.status).toBe(200);
+    expect(ok.body.prompt).toBe('synthetic cover prompt');
+    expect(sinks.previewCoverArtRequest).toHaveBeenCalledWith(projectId, { notes: 'Warmer light', reference: { kind: 'image', filename: 'example.png' } });
+    expect((await request(app).post(`${base}/publish-kit/cover-art/preview`).send({ bogus: 1 })).status).toBe(400);
   });
 
   it('adds and removes Test & Compare thumbnail variants', async () => {

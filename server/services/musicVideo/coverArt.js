@@ -27,6 +27,7 @@ import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { trimTo } from '../../lib/textUtils.js';
+import { promptAddition } from '../../lib/modelInput.js';
 import { composeCoverArt, normalizeCoverDesign } from './coverArtCompose.js';
 import { listCoverFonts, registerCoverFonts } from './coverFonts.js';
 import { buildCoverDesignPrompt, parseCoverDesign } from './coverArtDesign.js';
@@ -203,20 +204,69 @@ const QUIET_AREA = {
   'top-center': 'the top', center: 'the middle', 'vertical-left': 'the left edge',
 };
 
-/** The image prompt for a cover photo: the design's own photo when drafted, adjusted by `notes`. */
-function buildCoverArtPrompt(project, art, { notes = '' } = {}) {
+/**
+ * The one builder behind both the cover-image request and its preview: the
+ * exact prompt, the labeled blocks PortOS adds around the director's notes,
+ * and the reference image that rides along. `notes` are the director's own
+ * words and stay out of the additions.
+ */
+function composeCoverArtRequest(project, art, { notes = '', reference = null } = {}) {
   const direction = project?.castAndSets?.direction || {};
   const p = direction.protagonist || {};
   const subject = trimTo([p.face, p.hair, p.signature].filter(Boolean).join('; '), 600);
   const look = trimTo(direction.look || project?.concept?.style, 600);
   const layout = normalizeCoverDesign(art.design).layout;
-  return [
+  const brief = [
     `Square single cover photograph for the song "${trimTo(project?.name || 'Untitled', 120)}".`,
     art.imagePrompt || [`A close-up portrait of the lead singer${subject ? `: ${subject}` : ''}.`, look ? `Look: ${look}.` : ''].filter(Boolean).join(' '),
-    notes ? `Adjustment from the artist: ${trimTo(notes, 1500)}` : '',
+  ].filter(Boolean).join(' ');
+  const framing = [
     `Keep ${QUIET_AREA[layout]} of the frame calm, since the title is set there later.`,
     'No text, letters, logos, or watermark anywhere in the image.',
-  ].filter(Boolean).join(' ');
+  ].join(' ');
+  const adjustment = String(notes || '').trim() ? `Adjustment from the artist: ${trimTo(notes, 1500)}` : '';
+  const chosen = reference?.filename || null;
+  const refName = chosen || project.castAndSets?.images?.character?.imageId || null;
+  const referencePath = refName ? resolveGalleryImage(refName) : null;
+  if (chosen && !referencePath) throw coverError(422, 'PUBLISH_ASSET_MISSING', `The reference image is missing (${basename(chosen)})`);
+  return {
+    prompt: [brief, adjustment, framing].filter(Boolean).join(' '),
+    promptAdditions: [
+      promptAddition('cover-art-brief', 'Cover photo brief', brief),
+      promptAddition('cover-art-framing', 'Title framing', framing),
+    ].filter(Boolean),
+    referencePath,
+    referenceImage: referencePath ? {
+      filename: basename(refName),
+      source: chosen ? 'chosen' : 'cast-and-sets',
+      label: chosen ? 'The current cover image' : 'The Cast & Sets character sheet',
+    } : null,
+    needsInitialDesign: !art.design,
+  };
+}
+
+/**
+ * What "Make a new image" would send, read-only: the same builder and style
+ * additions the request applies, on the default route. With no design yet the
+ * request drafts one first and its photo prompt replaces the plain portrait
+ * line, so the preview shows the plain look and flags `needsInitialDesign`.
+ */
+export async function previewCoverArtRequest(projectId, { notes = '', reference = null } = {}) {
+  const project = await requireProject(projectId);
+  const built = composeCoverArtRequest(project, projectCoverArt(project), { notes, reference });
+  // Notes steer the design draft, not the photo prompt, while a design is still to be made.
+  const sent = built.needsInitialDesign ? composeCoverArtRequest(project, projectCoverArt(project), { reference }) : built;
+  let params = { prompt: sent.prompt, promptAdditions: sent.promptAdditions, ...(sent.referencePath ? { referenceImagePaths: [sent.referencePath] } : {}) };
+  const settings = await deps.getSettings();
+  const styleImages = deps.styleReferencePaths ? (await deps.styleReferencePaths(project)).length : 0;
+  const route = await deps.defaultRoute(settings, { needsInputImages: Boolean(sent.referencePath) || styleImages > 0 }).catch(() => null);
+  if (route && deps.withStyle) params = await deps.withStyle(project, params, route.mode, route.model, settings);
+  return {
+    prompt: params.prompt,
+    promptAdditions: params.promptAdditions || [],
+    referenceImage: sent.referenceImage,
+    needsInitialDesign: built.needsInitialDesign,
+  };
 }
 
 /**
@@ -240,14 +290,13 @@ export async function generateCoverArtSource(projectId, { notes = '', reference 
     }
   }
   return imageRequest.request(project, previous, () => {
-    const refName = reference?.filename || project.castAndSets?.images?.character?.imageId || null;
-    const refPath = refName ? resolveGalleryImage(refName) : null;
-    if (reference?.filename && !refPath) throw coverError(422, 'PUBLISH_ASSET_MISSING', `The reference image is missing (${basename(reference.filename)})`);
+    const { prompt, promptAdditions, referencePath } = composeCoverArtRequest(project, projectCoverArt(project), { notes, reference });
     return { common: {
-      prompt: buildCoverArtPrompt(project, projectCoverArt(project), { notes }),
+      prompt,
+      promptAdditions,
       width: SOURCE_PX,
       height: SOURCE_PX,
-      ...(refPath ? { referenceImagePaths: [refPath], referenceImageStrengths: [1] } : {}),
+      ...(referencePath ? { referenceImagePaths: [referencePath], referenceImageStrengths: [1] } : {}),
     } };
   });
 }

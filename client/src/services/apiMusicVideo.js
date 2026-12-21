@@ -200,6 +200,7 @@ export {
   removeMusicVideoThumbnailTest,
   composeMusicVideoCoverArt,
   designMusicVideoCoverArt,
+  previewMusicVideoCoverArt,
   generateMusicVideoCoverArt,
   saveMusicVideoCoverDesign,
   getMusicVideoArtistStyles,

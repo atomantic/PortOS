@@ -8,6 +8,8 @@ import CoverLetteringPanel from '../CoverLetteringPanel.jsx';
 import PublishCard from './PublishCard.jsx';
 import { groupSources } from './sourceGroups.js';
 import MediaImage from '../../MediaImage';
+import SentPromptPanel from '../../media/SentPromptPanel';
+import { previewMusicVideoCoverArt } from '../../../services/apiMusicVideo.js';
 
 const DIRECTION_LIMIT = 1500;
 
@@ -71,6 +73,23 @@ export default function CoverArtPanel({ project, publishKit }) {
     ...(notes.trim() ? { notes: notes.trim() } : {}),
     ...(adjustImage && art.source?.kind === 'image' ? { reference: { kind: 'image', filename: art.source.filename } } : {}),
   });
+  const referenceFilename = adjustImage && art.source?.kind === 'image' ? art.source.filename : null;
+  // The exact request the button would send, from the server's own builder, refreshed as the committed notes, the reference or the design change.
+  const [sentNotes, setSentNotes] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const designKey = JSON.stringify(art.design ?? null);
+  useEffect(() => {
+    if (!previewOpen || !project?.id) return undefined;
+    let active = true;
+    previewMusicVideoCoverArt(project.id, {
+      ...(sentNotes ? { notes: sentNotes } : {}),
+      ...(referenceFilename ? { reference: { kind: 'image', filename: referenceFilename } } : {}),
+    }, { silent: true })
+      .then((res) => { if (active) setPreview(res || null); })
+      .catch(() => { if (active) setPreview(null); });
+    return () => { active = false; };
+  }, [previewOpen, project?.id, sentNotes, referenceFilename, designKey, art.imagePrompt]);
   const restyle = () => publishKit.designCover(notes.trim() ? { direction: notes.trim() } : {});
 
   return (
@@ -166,8 +185,28 @@ export default function CoverArtPanel({ project, publishKit }) {
           {art.design ? 'Adjust the style or the image (optional)' : 'Style direction for this song (optional)'}
         </label>
         <LimitedTextarea id={idFor('notes')} value={notes} limit={DIRECTION_LIMIT} rows={2} onChange={(e) => setNotes(e.target.value)}
+          onBlur={() => setSentNotes(notes.trim())}
           placeholder={art.design ? 'Bigger title, warmer light, less contrast' : 'Grainy black and white, tiny lowercase type'}
           className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs" />
+        <details open={previewOpen} onToggle={(e) => setPreviewOpen(e.currentTarget.open)} className="space-y-1">
+          <summary className="cursor-pointer min-h-[44px] pointer-fine:sm:min-h-0 flex items-center">What "Make a new image" will send</summary>
+          {preview && (
+            <div className="space-y-1">
+              <p className="text-[11px] text-port-text-muted">
+                Reference image sent: {preview.referenceImage ? preview.referenceImage.label : 'none'}
+                {preview.referenceImage ? ` (${preview.referenceImage.filename})` : ''}
+              </p>
+              {preview.referenceImage && (
+                <MediaImage thumbnail src={`/data/images/${encodeURIComponent(preview.referenceImage.filename)}`} alt={`Reference image: ${preview.referenceImage.filename}`}
+                  className="h-16 rounded border border-port-border object-contain" />
+              )}
+              {preview.needsInitialDesign && (
+                <p className="text-[11px] text-port-text-muted">A cover design is drafted first, steered by your notes. Its photo prompt then replaces the portrait line below.</p>
+              )}
+              <SentPromptPanel prompt={preview.needsInitialDesign ? '' : sentNotes} sentPrompt={preview.prompt} additions={preview.promptAdditions || []} />
+            </div>
+          )}
+        </details>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={restyle} disabled={busy || isTextOverLimit(notes, DIRECTION_LIMIT)}
             className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
