@@ -554,7 +554,7 @@ describe('MoodBoardDetail private Pinterest import', () => {
 
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith('Added 1 of 1 Pinterest pin'));
     expect(mockImportMoodBoardPinterest).toHaveBeenCalledWith('a', boardUrl, { silent: true });
-    expect(screen.getByAltText('Example pin')).toHaveAttribute('src', '/data/images/pinterest-example.jpg');
+    expect(screen.getByAltText('Example pin')).toHaveAttribute('src', '/data/image-thumbnails/pinterest-example.webp');
   });
 });
 
@@ -572,7 +572,7 @@ describe('MoodBoardDetail external media re-hosting', () => {
     renderPage();
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith('Imported 1 external image into the gallery'));
     expect(mockLocalizeMoodBoardMedia).toHaveBeenCalledWith('a', { silent: true });
-    expect(document.querySelector('img[src="/data/images/board-1.jpg"]')).not.toBeNull();
+    expect(document.querySelector('img[src="/data/image-thumbnails/board-1.webp"]')).not.toBeNull();
   });
 
   it('does not call the importer when every pin is already local', async () => {
