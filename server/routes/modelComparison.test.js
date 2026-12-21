@@ -90,6 +90,27 @@ it('merges newer installed evidence with shipped evidence and includes only sele
   expect((await request(app).get('/comparison')).body.observations.some(row => row.id === imported.id)).toBe(true);
 });
 
+it('serves a lean chart view at least 3x smaller than the summary, with evidence references loaded separately', async () => {
+  const summary = await request(app).get(summaryPath);
+  const chart = await request(app).get('/comparison?view=chart');
+  const evidence = await request(app).get('/comparison?view=evidence');
+  expect([chart.status, evidence.status]).toEqual([200, 200]);
+  expect(chart.body).not.toHaveProperty('inventory');
+  expect(chart.body.composite).not.toHaveProperty('sources');
+  expect(chart.body.providers).toEqual({ 'example-provider': 'Example provider' });
+  expect(chart.body.composite.rows).toHaveLength(summary.body.composite.rows.length);
+  const [lean] = chart.body.composite.rows;
+  const [full] = summary.body.composite.rows;
+  expect(lean).toMatchObject({ providerId: full.providerId, model: full.model, effort: full.effort });
+  for (const field of ['id', 'modelKey', 'provider', 'blendedPerMillion', 'needsResearch']) expect(lean).not.toHaveProperty(field);
+  expect(JSON.stringify(chart.body)).not.toContain('sourceIds');
+  expect(JSON.stringify(summary.body).length).toBeGreaterThanOrEqual(JSON.stringify(chart.body).length * 3);
+  // Every cited reference is reachable through the evidence view by row id.
+  const cited = full.quality?.sourceIds || [];
+  expect(evidence.body.rows[full.id]?.quality || []).toEqual(cited);
+  expect(evidence.body.sources).toEqual(summary.body.composite.sources);
+});
+
 it('serves one summary anchor with a current fallback and preserves the full response', async () => {
   const summary = await request(app).get(summaryPath);
   const unknown = await request(app).get(summaryPath + '&anchor=obsolete');

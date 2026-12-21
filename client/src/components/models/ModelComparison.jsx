@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { CartesianGrid, LabelList, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from '../ui/charts';
-import { getModelComparison } from '../../services/apiProviders';
+import { getModelComparison, getModelComparisonEvidence } from '../../services/apiProviders';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage';
 import { formatCount, formatUsd, formatPercent, timeAgo } from '../../lib/formatters';
 import ComparisonResearch from './ComparisonResearch';
@@ -96,6 +96,9 @@ function AxisEvidence({ row, axis }) {
   return <MetricEvidence metric={metric} />;
 }
 
+// Mirrors the server's blended-price explanation for API rows (server/lib/modelComparisonComposite.js).
+const BLENDED_METHOD = '3:1 uncached input/output token mix; USD per 1M total tokens. API reference, not subscription or local operating cost.';
+
 function GenerationDelta({ rows, axis }) {
   const priceId = axis.id;
   const models = [...new Set(rows.map(row => row.model))].sort();
@@ -152,12 +155,12 @@ function ModelPicker({ models, selectedModels, modelProvider, providerColorMap, 
   </>;
 }
 
-function SelectedEvidence({ selected, axis }) {
+function SelectedEvidence({ selected, axis, onOpen }) {
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [evidenceLimit, setEvidenceLimit] = useState(100);
   const axisTitle = AXIS_TITLE[axis.kind];
 
-  return <details open={evidenceOpen} onToggle={event => setEvidenceOpen(event.currentTarget.open)} className="rounded-xl border border-port-border bg-port-card p-4">
+  return <details open={evidenceOpen} onToggle={event => { setEvidenceOpen(event.currentTarget.open); if (event.currentTarget.open) onOpen(); }} className="rounded-xl border border-port-border bg-port-card p-4">
     <summary className="cursor-pointer font-medium">Selected configurations and evidence ({formatCount(selected.length)})</summary>
     {evidenceOpen && <>
       <div className="mt-3 overflow-x-auto">
@@ -224,18 +227,43 @@ export default function ModelComparison() {
   }, [settings.anchor, attempt]);
   const composite = catalog?.composite;
   const anchors = catalog?.anchors || [];
+  // The lean chart view omits evidence references; they load once, when the evidence table first opens.
+  const [evidence, setEvidence] = useState(null);
+  const [evidenceRequested, setEvidenceRequested] = useState(false);
+  const lean = composite?.view === 'chart';
+  const evidenceAnchor = composite?.anchor;
+  useEffect(() => { setEvidence(null); setEvidenceRequested(false); }, [evidenceAnchor]);
+  useEffect(() => {
+    if (!lean || !evidenceRequested) return undefined;
+    let active = true;
+    getModelComparisonEvidence(evidenceAnchor, { silent: true }).then(data => { if (active) setEvidence(data); }).catch(() => {});
+    return () => { active = false; };
+  }, [lean, evidenceRequested, evidenceAnchor]);
   const rows = useMemo(() => (composite?.rows || []).map(row => {
-    const result = { ...row, endpointModel: row.model, model: row.comparisonModel || row.model };
-    for (const field of ['quality', 'inputPerMillion', 'outputPerMillion', 'blendedPerMillion', 'costPerTask', 'tokensPerSecond', 'prefillTokensPerSecond', 'ttftMs']) {
-      const metric = row[field];
-      if (metric) result[field] = {
-        ...metric,
-        method: composite.methods?.[metric.methodId] ?? metric.method,
-        sources: metric.sources || (metric.sourceIds || []).map(id => composite.sources[id]).filter(Boolean),
-      };
+    const id = row.id ?? `${row.providerId}:${row.model}:${row.effort}`;
+    const result = { ...row, id, modelKey: row.modelKey ?? `${row.providerId}:${row.model}`,
+      provider: row.provider ?? catalog.providers?.[row.providerId] ?? row.providerId,
+      endpointModel: row.model, model: row.comparisonModel || row.model };
+    const sourcesFor = (metric, field) => {
+      if (metric.sources) return metric.sources;
+      const table = evidence?.sources || composite.sources || [];
+      return (metric.sourceIds || evidence?.rows?.[id]?.[field] || []).map(sourceId => table[sourceId]).filter(Boolean);
+    };
+    const hydrate = (metric, field) => ({ ...metric, method: composite.methods?.[metric.methodId] ?? metric.method, sources: sourcesFor(metric, field) });
+    for (const field of ['quality', 'inputPerMillion', 'outputPerMillion', 'costPerTask', 'tokensPerSecond', 'prefillTokensPerSecond', 'ttftMs']) {
+      if (row[field]) result[field] = hydrate(row[field], field);
     }
+    // Lean rows omit the blended price; it is the 3:1 input/output mix, or the input method for local rows.
+    const { inputPerMillion: input, outputPerMillion: output } = result;
+    if (row.blendedPerMillion) result.blendedPerMillion = hydrate(row.blendedPerMillion, 'blendedPerMillion');
+    else if (input && output) result.blendedPerMillion = {
+      value: (3 * input.value + output.value) / 4, estimated: Boolean(input.estimated || output.estimated),
+      method: row.localInference ? input.method : BLENDED_METHOD,
+      sources: [...new Map([...input.sources, ...output.sources].map(source => [source.url + source.retrievedAt, source])).values()],
+    };
+    result.needsResearch = row.needsResearch ?? (!result.quality || Boolean(result.quality.estimated) || !input || !output || Boolean(input.estimated || output.estimated));
     return result;
-  }), [composite]);
+  }), [composite, catalog, evidence]);
   const providers = useMemo(() => [...new Map(rows.map(row => [row.providerId, row.provider])).entries()], [rows]);
   const providerColorMap = useMemo(() => {
     const map = new Map();
@@ -414,6 +442,6 @@ export default function ModelComparison() {
     }} />
     <GenerationDelta rows={selected} axis={axis} />
     <details className="rounded-xl border border-port-border bg-port-card p-4"><summary className="cursor-pointer font-medium">Methodology and confidence</summary><p className="mt-2 text-sm text-port-text-muted">PortOS index v1 uses {composite?.anchor || 'the versioned reference index'} as its scale. Exact results take priority. Other evaluations are calibrated using at least three shared model/effort configurations, then combined by their median. Uncalibrated benchmark scores are never mixed directly. Missing effort levels use interpolation or a low-confidence nearest-effort estimate for the same model. Unknown members of a recognized family receive a low-confidence median family baseline with source range. No improvement is assumed for a new generation without evidence. Each estimate retains its method and source dates below; missing models stay in the coverage list for research.</p></details>
-    <SelectedEvidence selected={selected} axis={axis} />
+    <SelectedEvidence selected={selected} axis={axis} onOpen={() => setEvidenceRequested(true)} />
   </div>;
 }

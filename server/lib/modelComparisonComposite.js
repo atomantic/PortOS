@@ -153,6 +153,39 @@ export function expandModelComparisonMethods({ methods, rows, ...composite }) {
   }) };
 }
 
+
+/**
+ * Lean projection for the scatter chart. Drops evidence references, null/false defaults and fields
+ * the client derives (`id`, `modelKey`, `blendedPerMillion`, `needsResearch`, repeated provider names).
+ * Never mutates the cached composite.
+ */
+export function buildModelComparisonChart({ rows, sources, ...composite }) {
+  return { ...composite, view: 'chart', rows: rows.map(row => {
+    const lean = { providerId: row.providerId, model: row.model, effort: row.effort };
+    if (row.comparisonModel !== row.model) lean.comparisonModel = row.comparisonModel;
+    if (row.incomparableReason) lean.incomparableReason = row.incomparableReason;
+    if (row.localInference) lean.localInference = true;
+    if (row.runtime) lean.runtime = row.runtime;
+    for (const field of METRIC_FIELDS) {
+      if (!row[field] || field === 'blendedPerMillion') continue;
+      const { sourceIds, estimated, ...metric } = row[field];
+      lean[field] = estimated ? { ...metric, estimated } : metric;
+    }
+    return lean;
+  }) };
+}
+
+/** Per-row evidence references for the lazily loaded evidence table, keyed by row id. */
+export function buildModelComparisonEvidence({ anchor, sources, rows }) {
+  const byRow = {};
+  for (const row of rows) {
+    const fields = {};
+    for (const field of METRIC_FIELDS) if (row[field]?.sourceIds?.length) fields[field] = row[field].sourceIds;
+    if (Object.keys(fields).length) byRow[row.id] = fields;
+  }
+  return { anchor, sources, rows: byRow };
+}
+
 /** This machine's measurement of one axis for a local runtime row, or null (never zero). */
 function localMeasured(provider, entry, localPerformance, field) {
   const measured = provider.runtime ? localPerformance?.get(`${provider.runtime}:${entry.model}`)?.[field] : null;
@@ -224,7 +257,7 @@ export function buildModelComparisonComposite(observations, inventory, anchor = 
       if (!values.length) return null;
       const metrics = values.map(row => evidenceMetric(row, field, anchor));
       return derived(median(metrics.map(metric => metric.value)), metrics,
-        `Low-confidence family baseline, not a measurement of ${entry.model}: median of ${values.length} ${family} reference configurations (${[...new Set(values.map(row => row.model))].slice(0, 3).join(', ') + (values.length > 3 ? ', …; full evidence below' : '')}). No generational improvement or endpoint price is known; research required. Reference range ${Math.min(...metrics.map(metric => metric.value)).toFixed(2)}–${Math.max(...metrics.map(metric => metric.value)).toFixed(2)}.`);
+        `Low-confidence family baseline, not a measurement of this model: median of ${values.length} ${family} reference configurations (${[...new Set(values.map(row => row.model))].slice(0, 3).join(', ') + (values.length > 3 ? ', …; full evidence below' : '')}). No generational improvement or endpoint price is known; research required. Reference range ${Math.min(...metrics.map(metric => metric.value)).toFixed(2)}–${Math.max(...metrics.map(metric => metric.value)).toFixed(2)}.`);
     };
     const localCost = () => ({ value: 0, estimated: false, sources: [],
       method: 'Local inference: $0 API charges. Hardware, electricity and runtime opportunity costs are excluded; throughput is not a dollar price.',

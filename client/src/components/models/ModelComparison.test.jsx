@@ -6,7 +6,7 @@ import { ScatterChart } from '../ui/charts';
 import MetricEvidence from './ComparisonMetricEvidence';
 import * as api from '../../services/apiProviders';
 import { triggerCosOnDemandTask } from '../../services/apiAgents';
-vi.mock('../../services/apiProviders', () => ({ getModelComparison: vi.fn() }));
+vi.mock('../../services/apiProviders', () => ({ getModelComparison: vi.fn(), getModelComparisonEvidence: vi.fn() }));
 vi.mock('../../services/apiAgents', () => ({ triggerCosOnDemandTask: vi.fn() }));
 vi.mock('./ComparisonResearch', () => ({ default: () => <div>Research configuration</div> }));
 vi.mock('./ComparisonMetricEvidence', async importOriginal => {
@@ -401,4 +401,20 @@ it('offers the matching workload for missing Astra costs and plots the returned 
   expect(await screen.findByTestId('scatter-example:gpt-6.3-astra')).toHaveAttribute('data-values', '[[6.13,64]]');
   expect(api.getModelComparison).toHaveBeenLastCalledWith(anchor, { silent: true });
   expect(screen.queryByText(/Show GPT-6.3 Astra task costs/)).toBeNull();
+});
+
+it('derives lean chart rows and loads evidence references only when the evidence table opens', async () => {
+  const source = { url: 'https://example.com/lean', retrievedAt: '2026-09-01T00:00:00Z', methodology: 'Published' };
+  const lean = { providerId: 'example', model: 'lean-model', effort: 'high',
+    quality: { value: 40, methodId: 0 }, inputPerMillion: { value: 1, methodId: 0 }, outputPerMillion: { value: 5, estimated: true, methodId: 0 }, costPerTask: { value: 2, methodId: 0 } };
+  api.getModelComparison.mockResolvedValue({ providers: { example: 'Example' }, composite: { view: 'chart', anchor: 'Reference v1', methods: ['Lean method'], rows: [lean] } });
+  api.getModelComparisonEvidence.mockResolvedValue({ anchor: 'Reference v1', sources: [source], rows: { 'example:lean-model:high': { quality: [0], inputPerMillion: [0], outputPerMillion: [0] } } });
+  render(<ModelComparison />);
+  await screen.findByTestId('scatter-example:lean-model');
+  expect(api.getModelComparisonEvidence).not.toHaveBeenCalled();
+  const evidence = await toggleDetails(evidenceSummary());
+  await waitFor(() => expect(api.getModelComparisonEvidence).toHaveBeenCalledWith('Reference v1', { silent: true }));
+  expect(within(evidence).getByText('Example')).toBeTruthy();
+  await waitFor(() => expect(MetricEvidence.mock.calls.some(([props]) => props.metric?.sources?.[0]?.url === source.url)).toBe(true));
+  expect(MetricEvidence.mock.calls.some(([props]) => props.metric?.method === 'Lean method')).toBe(true);
 });

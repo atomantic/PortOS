@@ -250,8 +250,11 @@ export const updateMoaPreset = (id, data, options = {}) => request(`/moa-presets
 export const deleteMoaPreset = (id, options = {}) => request(`/moa-presets/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 
 // Selectable inventory and PortOS model comparisons.
-export const getModelComparison = (anchor, options) => {
-  const query = new URLSearchParams({ view: 'summary' });
+const getModelComparisonView = (view, anchor, options) => {
+  const query = new URLSearchParams({ view });
   if (anchor) query.set('anchor', anchor);
   return request(`/providers/comparison?${query}`, options);
 };
+export const getModelComparison = (anchor, options) => getModelComparisonView('chart', anchor, options);
+// Source references for the evidence table, loaded only once it is opened.
+export const getModelComparisonEvidence = (anchor, options) => getModelComparisonView('evidence', anchor, options);
