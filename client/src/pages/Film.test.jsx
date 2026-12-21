@@ -590,6 +590,28 @@ describe('Film', () => {
     expect(screen.getAllByText('Stale')).toHaveLength(2);
   });
 
+  it('offers to hold the last frame on the shots a cut names, then prepares the cut again from the saved finishing', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'wr-draft-1', drafts: [{ id: 'wr-draft-1', contentHash: 'hash-1', finishing: { revision: 'f1' } }] });
+    saveWritersRoomFinishing.mockImplementation(async (_id, _draftId, { shots }) => ({ revision: 'f2', shots }));
+    const refusal = Object.assign(new Error("Shot a's clip is 2 s short (starts at 0 s, take is 4 s, shot is 6 s). Tick Hold last frame, move Start clip at earlier, shorten the shot or choose a longer take. 1 more shot has the same problem."),
+      { context: { shortShotIds: ['a', 'b'] } });
+    createFilmChapterCut.mockRejectedValueOnce(refusal).mockResolvedValueOnce({
+      id: 'timeline-3', name: 'Journey · Full film', createdAt: '2026-01-03T00:00:00.000Z',
+      source: { kind: 'film', workId: 'example', draftId: 'wr-draft-1', contentHash: 'hash-1', chapterId: null, finishingRevision: 'f2' },
+    });
+    open('/film/example/script');
+    fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare full-film cut' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("Shot a's clip is 2 s short");
+    fireEvent.click(screen.getByRole('button', { name: 'Hold the last frame on these 2 shots' }));
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledWith('example', 'wr-draft-1',
+      expect.objectContaining({ shots: { a: { holdLastFrame: true }, b: { holdLastFrame: true } }, baseRevision: 'f1' }), { silent: true }));
+    // The retry carries the finishing revision the hold produced, so the cut is not refused as stale.
+    await waitFor(() => expect(createFilmChapterCut).toHaveBeenLastCalledWith('example', expect.objectContaining({ target: 'film', finishingRevision: 'f2' }), { silent: true }));
+    expect(await screen.findByRole('link', { name: 'Open Journey · Full film' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Hold the last frame/ })).not.toBeInTheDocument();
+  });
+
   it('disables Prepare cut and Export timeline while a finishing save is in flight', async () => {
     getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: 'hash-1' }] });
     saveWritersRoomFinishing.mockReturnValue(new Promise(() => {}));

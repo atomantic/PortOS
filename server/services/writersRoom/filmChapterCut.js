@@ -8,10 +8,32 @@ import { frameSize } from '../../lib/film/filmFrame.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
-import { validateSegments, validateAudio } from '../videoTimeline/segments.js';
+import { validateSegments, validateAudio, MAX_HOLD_SEC } from '../videoTimeline/segments.js';
 
-const invalid = (message, status = 422) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT' });
+const invalid = (message, status = 422, context) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT', ...(context ? { context } : {}) });
 const rounded = value => Math.round(value * 1e3) / 1e3;
+const seconds = value => String(Math.round(value * 100) / 100);
+
+/**
+ * The refusal for shots whose clip runs out before the shot does. Names each shot by its id (never a segment
+ * index) and carries every such id in `context.shortShotIds`, so the client can offer to tick Hold last frame on all of them at once.
+ */
+function shortClipRefusal(shorts) {
+  const [{ sceneId, shortSec, startSec, takeSec, shotSec }] = shorts;
+  const more = shorts.length > 1 ? ` ${shorts.length - 1} more ${shorts.length === 2 ? 'shot has' : 'shots have'} the same problem.` : '';
+  return invalid(
+    `Shot ${sceneId}'s clip is ${seconds(shortSec)} s short (starts at ${seconds(startSec)} s, take is ${seconds(takeSec)} s, shot is ${seconds(shotSec)} s). Tick Hold last frame, move Start clip at earlier, shorten the shot or choose a longer take.${more}`,
+    422, { shortShotIds: shorts.map(short => short.sceneId) },
+  );
+}
+
+const startPastTake = (sceneId, startSec, takeSec) => invalid(
+  `Shot ${sceneId}'s clip starts at ${seconds(startSec)} s but its take is only ${seconds(takeSec)} s, so there is nothing to hold. Move Start clip at earlier or choose a longer take.`,
+);
+
+const holdTooLong = (sceneId, shortSec) => invalid(
+  `Shot ${sceneId}'s clip is ${seconds(shortSec)} s short, more than the ${MAX_HOLD_SEC} s a hold can cover. Move Start clip at earlier, shorten the shot or choose a longer take.`,
+);
 
 /**
  * The film-wide Film Look as the cut's finishing, or null when it changes no
@@ -51,7 +73,11 @@ export function filmChapterCutPlan(work, body, input, history) {
   const shots = chapter ? plan.scenes.filter(shot => shot.chapterId === chapter.id) : plan.scenes;
   if (!shots.length) throw invalid('Add timed shots before preparing this cut.');
   const byFilename = new Map(history.filter(entry => entry?.id && entry.filename).map(entry => [entry.filename, entry]));
-  const segments = shots.map(shot => {
+  // Shots whose take is shorter than the shot and that do not hold their last frame; refused together after the walk.
+  const shorts = [];
+  // Segment indexes that hold their last frame, so the probe pass below can hold instead of refusing.
+  const held = [];
+  const segments = shots.map((shot, shotIndex) => {
     if (!shot.takes.length) throw invalid(`Shot ${shot.sceneId} has no saved take.`);
     const take = filmDefaultTake(shot);
     if (!take) throw invalid(`Shot ${shot.sceneId} has only rejected takes. Approve one or add a take.`);
@@ -60,13 +86,27 @@ export function filmChapterCutPlan(work, body, input, history) {
     if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...shotFinish(active.finishing, shot) };
     const entry = byFilename.get(filename);
     if (!entry) throw invalid(`Shot ${shot.sceneId} needs its first video take in Media History.`);
-    const { clipStartSec: inSec = 0, clipVolume: volume = 0 } = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
+    const { clipStartSec: inSec = 0, clipVolume: volume = 0, holdLastFrame = false } = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
     const available = historySourceDuration(entry);
+    const clip = { type: 'clip', clipId: entry.id, inSec: rounded(inSec), outSec: rounded(inSec + durationSec), volume };
+    if (holdLastFrame) held.push(shotIndex);
     if (available !== null && available + 0.001 < inSec + durationSec) {
-      throw invalid(`Shot ${shot.sceneId} is longer than its video take. Shorten the shot or choose a longer saved take first.`);
+      const shortSec = inSec + durationSec - available;
+      if (!holdLastFrame) {
+        shorts.push({ sceneId: shot.sceneId, shortSec, startSec: inSec, takeSec: available, shotSec: durationSec });
+      } else if (available - inSec < 0.05) {
+        throw startPastTake(shot.sceneId, inSec, available);
+      } else if (shortSec > MAX_HOLD_SEC) {
+        throw holdTooLong(shot.sceneId, shortSec);
+      } else {
+        // Play the take to its end, then hold its last frame for the shortfall.
+        clip.outSec = rounded(available);
+        clip.holdSec = rounded(shortSec);
+      }
     }
-    return { type: 'clip', clipId: entry.id, inSec: rounded(inSec), outSec: rounded(inSec + durationSec), volume, ...shotFinish(active.finishing, shot) };
+    return { ...clip, ...shotFinish(active.finishing, shot) };
   });
+  if (shorts.length) throw shortClipRefusal(shorts);
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
   const tracks = (active.soundtrack?.tracks ?? []).flatMap(track => {
@@ -86,6 +126,8 @@ export function filmChapterCutPlan(work, body, input, history) {
   const finishing = cutFinishing(active.finishing);
   return {
     markers,
+    // The shot id behind each segment (refusals name shots, never segment indexes) and the segments that hold their last frame.
+    shotIds: shots.map(shot => shot.sceneId), held,
     // One name per soundtrack track that made the cut, in lane order.
     audioNames: (active.soundtrack?.tracks ?? []).filter(track => !(track.muted || track.gain === 0 || Math.max(start, track.offsetSec) >= end))
       .map(track => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music')),
@@ -102,16 +144,30 @@ export async function resolveFilmCut(workId, input) {
     import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
-  const { markers, audioNames, ...lanes } = filmChapterCutPlan(manifest, body, input, await loadHistory());
+  const { markers, audioNames, shotIds, held, ...lanes } = filmChapterCutPlan(manifest, body, input, await loadHistory());
   const resolved = await resolveTimeline(lanes);
   const sources = [...new Set(resolved.segments.filter(segment => segment.type === 'clip').map(segment => segment.videoPath))];
   const durations = new Map(await mapWithConcurrency(sources, 4, async path => [path, await probeVideoDuration(path)]));
+  const shorts = [];
   for (const segment of resolved.segments) {
     if (segment.type !== 'clip') continue;
+    const sceneId = shotIds[segment.index];
     const duration = durations.get(segment.videoPath);
-    if (duration == null) throw invalid(`Could not read the length of video take ${segment.index + 1} in this cut.`);
-    if (duration + 0.05 < segment.outSec) throw invalid(`Video take ${segment.index + 1} is shorter than its shot. Adjust the shot or take before preparing this cut.`);
+    if (duration == null) throw invalid(`Could not read the length of the video take for shot ${sceneId} in this cut.`);
+    if (duration + 0.05 >= segment.outSec) continue;
+    if (!held.includes(segment.index)) {
+      shorts.push({ sceneId, shortSec: segment.outSec - duration, startSec: segment.inSec, takeSec: duration, shotSec: segment.outSec - segment.inSec });
+    } else if (duration - segment.inSec < 0.05) {
+      throw startPastTake(sceneId, segment.inSec, duration);
+    } else {
+      // The file is shorter than Media History said: the hold covers the difference, in the preview lanes and the saved cut alike.
+      const holdSec = rounded((segment.holdSec ?? 0) + segment.outSec - duration);
+      if (holdSec > MAX_HOLD_SEC) throw holdTooLong(sceneId, holdSec);
+      Object.assign(lanes.segments[segment.index], { outSec: rounded(duration), holdSec });
+      Object.assign(segment, { outSec: duration, holdSec });
+    }
   }
+  if (shorts.length) throw shortClipRefusal(shorts);
   return { lanes, resolved, durations, markers, audioNames };
 }
 

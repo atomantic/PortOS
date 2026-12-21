@@ -372,7 +372,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
               </button>
               <FilmChapters key={revision?.id} workId={workId} workTitle={data.title} body={draft.body} plan={plan} disabled={busy}
                 revision={revision} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
-                onChange={replaceBody} onJump={(id) => onView(id, script)} />
+                onChange={replaceBody} onJump={(id) => onView(id, script)} onHoldShots={finishing.available ? finishing.holdShots : null} />
               <details className="relative">
                 <summary className="port-studio-btn cursor-pointer">Export bundle</summary>
                 <div className="absolute right-0 z-30 mt-1 w-64 max-w-[calc(100vw-1rem)] rounded border border-port-border bg-port-card p-3 shadow-lg">

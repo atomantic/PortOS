@@ -16,3 +16,6 @@ export const MAX_FADE_SEC = 30;
 export const MAX_STILL_SEC = 600;
 
 export const MAX_VOLUME = 4;
+
+// Longest freeze of a clip's last frame appended to its trim (a segment's `holdSec`).
+export const MAX_HOLD_SEC = 30;

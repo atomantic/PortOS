@@ -39,7 +39,7 @@ it('fails closed on stale snapshots, unknown chapters and missing or too-short t
   expect(() => filmChapterCutPlan(work, body, { ...snapshot, soundtrackRevision: 'older', target: 'film' }, history)).toThrow(/changed/);
   expect(() => filmChapterCutPlan(work, body, { ...snapshot, target: 'chapter', chapterId: 'absent' }, history)).toThrow(/no longer/);
   expect(() => filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, [])).toThrow(/Media History/);
-  expect(() => filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, [{ ...history[0], numFrames: 24 }])).toThrow(/longer/);
+  expect(() => filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, [{ ...history[0], numFrames: 24 }])).toThrow(/Shot street's clip is 1 s short/);
 });
 
 it('refuses a cut prepared from a finishing revision that is no longer the saved one, and checks it only when supplied', () => {
@@ -123,7 +123,41 @@ it('cuts clips silent from their first frame by default and follows per-shot cli
   const cut = filmChapterCutPlan(set({ clipVolume: 0.5, clipStartSec: 1.5 }), body, { ...snapshot, target: 'film' }, long);
   expect(cut.segments[1]).toMatchObject({ inSec: 1.5, outSec: 3.5, volume: 0.5 });
   // 72 frames at 24 fps is 3 s: a 2 s shot fits from 0 but not from 1.5.
-  expect(() => filmChapterCutPlan(set({ clipStartSec: 1.5 }), body, { ...snapshot, target: 'film' }, history)).toThrow(/longer than its video take/);
+  expect(() => filmChapterCutPlan(set({ clipStartSec: 1.5 }), body, { ...snapshot, target: 'film' }, history)).toThrow(/Shot street's clip is 0\.5 s short \(starts at 1\.5 s, take is 3 s, shot is 2 s\)\. Tick Hold last frame, move Start clip at earlier, shorten the shot or choose a longer take\./);
+});
+
+const heldWork = (shot) => ({ ...work, drafts: [{ ...draft, finishing: { revision: 'f5', shots: { street: shot } } }] });
+
+it('refuses every short shot together by shot id, listing the ids the one-click hold offer needs', () => {
+  const two = [
+    '[[SHOT one 2s]]', '[[TAKE walk.mp4]]', 'A.', '[[SHOT two 2s]]', '[[TAKE walk.mp4]]', 'B.',
+  ].join('\n');
+  const hash = createHash('sha256').update(two).digest('hex');
+  const short = [{ ...history[0], numFrames: 24 }];
+  const run = () => filmChapterCutPlan({ ...work, drafts: [{ ...draft, contentHash: hash }] }, two, { ...snapshot, contentHash: hash, target: 'film' }, short);
+  expect(run).toThrow(/Shot one's clip is 1 s short .* 1 more shot has the same problem/);
+  try { run(); } catch (error) { expect(error.context).toEqual({ shortShotIds: ['one', 'two'] }); }
+});
+
+it('holds the last frame of a short take for the shortfall instead of refusing, and only for that shot', () => {
+  const cut = filmChapterCutPlan(heldWork({ holdLastFrame: true, clipStartSec: 1.5 }), body, { ...snapshot, target: 'film' }, history);
+  // The take is 3 s, the clip starts at 1.5 s and the shot is 2 s: play to the take's end, hold the last 0.5 s.
+  expect(cut.segments[1]).toMatchObject({ type: 'clip', inSec: 1.5, outSec: 3, holdSec: 0.5 });
+  expect(cut.held).toEqual([1]);
+  expect(cut.shotIds).toEqual(['room', 'street']);
+  // A take that is long enough plays plainly even with the flag on.
+  const long = filmChapterCutPlan(heldWork({ holdLastFrame: true }), body, { ...snapshot, target: 'film' }, history);
+  expect(long.segments[1]).toMatchObject({ inSec: 0, outSec: 2 });
+  expect(long.segments[1]).not.toHaveProperty('holdSec');
+});
+
+it('refuses a held shot whose clip start leaves nothing of the take or whose shortfall exceeds a hold', () => {
+  expect(() => filmChapterCutPlan(heldWork({ holdLastFrame: true, clipStartSec: 3 }), body, { ...snapshot, target: 'film' }, history))
+    .toThrow(/Shot street's clip starts at 3 s but its take is only 3 s/);
+  const slow = '[[SHOT street 45s]]\n[[TAKE walk.mp4]]\nWalking.';
+  const hash = createHash('sha256').update(slow).digest('hex');
+  expect(() => filmChapterCutPlan({ ...heldWork({ holdLastFrame: true }), drafts: [{ ...heldWork({ holdLastFrame: true }).drafts[0], contentHash: hash }] }, slow, { ...snapshot, contentHash: hash, target: 'film' }, history))
+    .toThrow(/more than the 30 s a hold can cover/);
 });
 
 it('carries a shot\'s cut effect, cut glitches and glitches onto its segment, so a moved shot moves its glitch frame', () => {

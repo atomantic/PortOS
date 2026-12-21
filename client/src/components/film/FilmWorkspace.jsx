@@ -93,6 +93,8 @@ export default function FilmWorkspace({
   const [editRequest, setEditRequest] = useState(null);
   useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
   const [reviewing, setReviewing] = useState(false);
+  // The default clip's own length, read from the stage player once its metadata loads; null until then (or when it reports none).
+  const [loadedClip, setLoadedClip] = useState(null);
   const [keeping, setKeeping] = useState(false);
   const mounted = useMounted();
   const bodyRef = useRef(body);
@@ -480,6 +482,7 @@ export default function FilmWorkspace({
           videoRef={playback.video}
           clipVolume={finishing.shots[shot.sceneId]?.clipVolume ?? 0}
           clipStartSec={finishing.shots[shot.sceneId]?.clipStartSec ?? 0}
+          onClipLength={(loadedSrc, sec) => setLoadedClip(Number.isFinite(sec) && sec > 0 ? { src: loadedSrc, sec } : null)}
           stageMediaRef={stageMediaRef}
           sync={playback.sync}
           error={playback.error}
@@ -591,6 +594,7 @@ export default function FilmWorkspace({
           choices={choices}
           shortfalls={shortfalls}
           savedFinishing={finishing.shots[shot.sceneId]}
+          clipSec={loadedClip && loadedClip.src === src ? loadedClip.sec : null}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}
           onPreviewFinishing={finishing.available ? finishing.previewShot : null}
           onSettleFinishing={finishing.settleShot}

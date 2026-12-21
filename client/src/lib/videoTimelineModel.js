@@ -48,7 +48,7 @@ export const assetUrl = (assetKind, assetFile) => {
 export const segmentDuration = (segment) => {
   if (!segment) return 0;
   if (segment.type === 'still') return Math.max(0, segment.durationSec || 0);
-  return Math.max(0, (segment.outSec || 0) - (segment.inSec || 0));
+  return Math.max(0, (segment.outSec || 0) - (segment.inSec || 0)) + Math.max(0, segment.holdSec || 0);
 };
 
 export const timelineDuration = (segments) => (segments || []).reduce((sum, s) => sum + segmentDuration(s), 0);
@@ -260,7 +260,7 @@ export function clampTrim(segment, patch, sourceDur, fps) {
   let outSec = patch.outSec != null ? patch.outSec : segment.outSec;
   inSec = Math.max(0, Math.min(inSec, limit - minDur));
   outSec = Math.max(inSec + minDur, Math.min(outSec, limit));
-  return fitFadePatch(segment, { inSec, outSec }, outSec - inSec);
+  return fitFadePatch(segment, { inSec, outSec }, outSec - inSec + Math.max(0, segment.holdSec || 0));
 }
 
 /**

@@ -68,4 +68,6 @@ export const shotFinishingSchema = z.object({
   // The default video take's own sound (0 to 1) and where the clip starts, in seconds. Film-only; null clears.
   clipVolume: z.number().min(0).max(1).nullable().optional(),
   clipStartSec: z.number().min(0).max(3600).nullable().optional(),
+  // A take shorter than its shot holds its last frame for the rest of it (Prepare cut and the OTIO export); false/null clears it.
+  holdLastFrame: z.boolean().nullable().optional(),
 }).strict();

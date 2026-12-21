@@ -39,8 +39,8 @@ import { shotGlitchSchema } from '../../lib/film/shotEffectsValidation.js';
 import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
-import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/video/videoTimelineConstraints.js';
-export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/video/videoTimelineConstraints.js';
+import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC } from '../../lib/video/videoTimelineConstraints.js';
+export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC } from '../../lib/video/videoTimelineConstraints.js';
 
 export { fitFades } from '../../lib/video/videoTimelineFades.js';
 
@@ -117,6 +117,13 @@ export function resolveAsset(assetKind, assetFile, { allowedKinds = null, requir
   return full;
 }
 
+// A clip segment's hold: seconds of its last frame appended after the trim; omitted when none, so a
+// project without holds persists exactly what it always did.
+const holdFields = (raw) => {
+  const holdSec = clamp(num(raw?.holdSec, 0), 0, MAX_HOLD_SEC);
+  return holdSec > 0 ? { holdSec } : {};
+};
+
 const num = (value, fallback = 0) => {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
@@ -177,12 +184,14 @@ const validateClipSegment = (raw, label) => {
   if (!Number.isFinite(inSec) || !Number.isFinite(outSec) || inSec < 0 || outSec <= inSec) {
     throw bad(`${label}: inSec/outSec invalid (need 0 ≤ inSec < outSec)`);
   }
-  const { fadeInSec, fadeOutSec } = clampFades(raw.fadeInSec, raw.fadeOutSec, outSec - inSec, label);
+  const hold = holdFields(raw);
+  const { fadeInSec, fadeOutSec } = clampFades(raw.fadeInSec, raw.fadeOutSec, outSec - inSec + (hold.holdSec ?? 0), label);
   return {
     type: 'clip',
     clipId,
     inSec,
     outSec,
+    ...hold,
     fadeInSec,
     fadeOutSec,
     volume: clamp(num(raw.volume, 1), 0, MAX_VOLUME),
@@ -320,7 +329,7 @@ const reconcileLegacyMirror = (segments, storedClips) => {
   const effectsById = new Map();
   for (const s of segments) {
     if (!effectsById.has(s.clipId)) effectsById.set(s.clipId, []);
-    effectsById.get(s.clipId).push({ fadeInSec: s.fadeInSec, fadeOutSec: s.fadeOutSec, volume: s.volume, ...segmentFinish(s) });
+    effectsById.get(s.clipId).push({ fadeInSec: s.fadeInSec, fadeOutSec: s.fadeOutSec, volume: s.volume, ...holdFields(s), ...segmentFinish(s) });
   }
   return mirror.map((c) => {
     const effects = effectsById.get(c.clipId)?.shift();
@@ -328,8 +337,8 @@ const reconcileLegacyMirror = (segments, storedClips) => {
     // old trim would then be longer than the segment, which validateSegments
     // refuses — leaving the layered editor unable to save until the user
     // repaired it by hand.
-    const fades = fitFades(effects?.fadeInSec, effects?.fadeOutSec, c.outSec - c.inSec);
-    return { type: 'clip', ...c, volume: effects?.volume ?? 1, ...fades, ...segmentFinish(effects) };
+    const fades = fitFades(effects?.fadeInSec, effects?.fadeOutSec, c.outSec - c.inSec + (effects?.holdSec ?? 0));
+    return { type: 'clip', ...c, ...holdFields(effects), volume: effects?.volume ?? 1, ...fades, ...segmentFinish(effects) };
   });
 };
 
@@ -362,6 +371,7 @@ export function normalizeProject(project) {
         clipId: String(entry.clipId || ''),
         inSec,
         outSec,
+        ...holdFields(entry),
         fadeInSec: clamp(num(entry.fadeInSec, 0), 0, MAX_FADE_SEC),
         fadeOutSec: clamp(num(entry.fadeOutSec, 0), 0, MAX_FADE_SEC),
         volume: clamp(num(entry.volume, 1), 0, MAX_VOLUME),
@@ -438,7 +448,7 @@ export function normalizeProject(project) {
 /** Project-time duration of the video lane. */
 export const segmentDuration = (segment) => (segment.type === 'still'
   ? segment.durationSec
-  : Math.max(0, segment.outSec - segment.inSec));
+  : Math.max(0, segment.outSec - segment.inSec) + (segment.holdSec || 0));
 
 /**
  * The `{ filmLook, scenes }` shape the film-look pass reads, built from the

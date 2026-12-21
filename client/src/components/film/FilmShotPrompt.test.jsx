@@ -34,6 +34,48 @@ describe('Prompt additions and clip sound (#24926)', () => {
   });
 });
 
+describe('Hold last frame and the clip length (#24995)', () => {
+  const clipPanel = (props = {}) => {
+    const onPatchFinishing = vi.fn();
+    render(<FilmTakesPromptPanel workId="w" shot={shot} take={{ name: 'Take 1', video: 'v.mp4', filename: 'v.mp4' }} choices={[]} shortfalls={new Map()}
+      changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false}
+      onPatchFinishing={onPatchFinishing} onPreviewFinishing={vi.fn()} onSettleFinishing={vi.fn()} {...props} />);
+    return onPatchFinishing;
+  };
+
+  it('saves the checkbox as holdLastFrame on the shot', () => {
+    const onPatch = clipPanel({ savedFinishing: { holdLastFrame: true } });
+    const box = screen.getByLabelText('Hold last frame');
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(onPatch).toHaveBeenCalledWith('door', { holdLastFrame: false });
+  });
+
+  it('shows the clip length and warns before Prepare cut when the start leaves too little of it', () => {
+    // The shot is 4 s: starting 2.5 s into a 5 s clip leaves 2.5 s, so it runs out 1.5 s early.
+    clipPanel({ clipSec: 5, savedFinishing: { clipStartSec: 2.5 } });
+    expect(screen.getByText('of 5 s')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Starting at 2.5 s, the clip runs out 1.5 s before the shot ends (clip 5 s, shot 4 s).');
+    expect(screen.getByRole('status')).toHaveTextContent('tick Hold last frame');
+  });
+
+  it('says the last frame holds instead of warning once Hold last frame is ticked, and stays quiet when the clip is long enough', () => {
+    const { unmount } = render(<FilmTakesPromptPanel workId="w" shot={shot} take={{ name: 'Take 1', video: 'v.mp4', filename: 'v.mp4' }} choices={[]} shortfalls={new Map()}
+      changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} clipSec={3.5} savedFinishing={{ holdLastFrame: true }}
+      onPatchFinishing={vi.fn()} onPreviewFinishing={vi.fn()} onSettleFinishing={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('The clip ends 0.5 s before the shot does; its last frame holds for 0.5 s.');
+    unmount();
+    clipPanel({ clipSec: 8, savedFinishing: { clipStartSec: 1 } });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('shows no length or warning while the clip length is unknown', () => {
+    clipPanel({ clipSec: null, savedFinishing: { clipStartSec: 100 } });
+    expect(screen.queryByText(/^of /)).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});
+
 describe('ShotPrompt typed draft (#24803)', () => {
   it('reverts a whitespace-only entry to the script prompt on blur', () => {
     const onSavePrompt = vi.fn();
