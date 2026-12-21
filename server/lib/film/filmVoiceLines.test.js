@@ -29,6 +29,13 @@ describe('filmVoiceSource', () => {
     expect(source(script().replace('Dust falls.', 'Smoke rises.').replace('First', 'Second'))).toBe(base);
   });
 
+  it('changes when the last spoken shot is lengthened, but not when an unspoken shot after it changes', () => {
+    const base = source(script());
+    expect(source(script().replace('[[SHOT A2 6.5s]]', '[[SHOT A2 7.5s]]'))).not.toBe(base);
+    const withTail = `${script()}\n[[SHOT A3 3s]]\nThe credits roll.\n`;
+    expect(source(withTail.replace('[[SHOT A3 3s]]', '[[SHOT A3 5s]]'))).toBe(source(withTail));
+  });
+
   it('reports a track without a signature as unknown, never stale', () => {
     const current = source(script());
     expect(filmVoiceLinesStatus({ role: 'dialogue' }, current)).toBe('unknown');

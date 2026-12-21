@@ -49,6 +49,14 @@ describe('renderFilmVoiceLines', () => {
     ]);
   });
 
+  it('rounds an overrun up to a tenth so lengthening by the suggestion covers it', async () => {
+    const { renderProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+    // Shot A1 is 4 s; the second line starts at 1.75 s and ends at 4.24 s, a 0.24 s overrun.
+    renderProjectVoices.mockImplementationOnce(async (lines) => lines.map((line) => ({ filename: `${line.id}.wav`, durationSec: line.id === 'line-2' ? 2.49 : 1.5 })));
+    const result = await renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' });
+    expect(result.overruns).toEqual([{ sceneId: 'A1', overSec: 0.3 }]);
+  });
+
   it('binds an unmuted track when none was bound before', async () => {
     draft.value.soundtrack.tracks = [];
     await renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' });

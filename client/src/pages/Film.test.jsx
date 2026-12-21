@@ -621,6 +621,31 @@ describe('Film', () => {
     expect(exportFilmOtio).toHaveBeenLastCalledWith('example', expect.objectContaining({ target: 'chapter', chapterId: 'inside' }), { silent: true });
   });
 
+  it('renames and removes chapter markers, including an empty chapter, without touching shots', async () => {
+    open('/film/example/script');
+    fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
+    for (const [name, position] of [['Inside', '2'], ['Placeholder', '']]) {
+      fireEvent.change(screen.getByLabelText('Chapter title'), { target: { value: name } });
+      fireEvent.change(screen.getByLabelText('Position'), { target: { value: position } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add chapter' }));
+    }
+    const row = (title) => screen.getByText(title, { selector: 'p' }).closest('li');
+    expect(within(row('Placeholder')).getByText('No shots yet')).toBeInTheDocument();
+    fireEvent.click(within(row('Placeholder')).getByRole('button', { name: 'Rename Placeholder' }));
+    const input = screen.getByLabelText('New title for Placeholder');
+    fireEvent.change(input, { target: { value: 'bad [title]' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'Epilogue' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(within(row('Epilogue')).getByRole('button', { name: 'Remove Epilogue' })).toBeInTheDocument();
+    fireEvent.click(within(row('Inside')).getByRole('button', { name: 'Remove Inside' }));
+    expect(screen.getByText('Only the chapter marker is removed. Its scenes and shots are kept.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.queryByText('Inside', { selector: 'p' })).not.toBeInTheDocument();
+    expect(screen.getByText('Epilogue', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save script' })).toBeEnabled();
+  });
+
   it('lists the cuts already prepared from the film after a reload and flags one the script has moved past', async () => {
     getWritersRoomWork.mockResolvedValueOnce({
       ...draft, activeDraftVersionId: 'wr-draft-2', drafts: [{ id: 'wr-draft-2', contentHash: 'hash-now' }],
