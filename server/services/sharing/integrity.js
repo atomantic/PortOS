@@ -85,7 +85,22 @@ async function recordsForKind(kind) {
  * @param {string} kind a subscribable record kind
  * @returns {Promise<Array>}
  */
-export async function buildLocalManifest(kind) {
+export function buildLocalManifest(kind) {
+  // Single-flight: concurrent callers for one kind share the in-progress pass.
+  // The entry is dropped on settle, so a later call always rebuilds (no stale TTL);
+  // unchanged files are still cheap via the stat-keyed hash caches.
+  const inFlight = manifestInFlight.get(kind);
+  if (inFlight) return inFlight;
+  const pass = buildLocalManifestPass(kind).finally(() => {
+    if (manifestInFlight.get(kind) === pass) manifestInFlight.delete(kind);
+  });
+  manifestInFlight.set(kind, pass);
+  return pass;
+}
+
+const manifestInFlight = new Map();
+
+async function buildLocalManifestPass(kind) {
   const records = await recordsForKind(kind);
   const hostedEntries = kind === 'mediaCollection' ? await listHostedEntries() : null;
   // Hash records SEQUENTIALLY (for...of, not Promise.all(map)) so a large
@@ -223,6 +238,12 @@ export async function getPeerIntegrity({ peerId, kind, recordId }) {
     query.set('collectionIntegrity', '1');
   }
   const path = collectionDetail ? '/api/peer-sync/record' : '/api/peer-sync/manifest';
+  // Category path: hash the local library while the peer builds its own manifest
+  // so the two passes overlap. The result is discarded when the peer is
+  // unavailable, so its rejection is swallowed here and re-surfaced only where
+  // it is awaited below.
+  const localManifest = collectionDetail ? null : buildLocalManifest(kind);
+  localManifest?.catch(() => {});
   const res = await peerFetch(
     `${peerBaseUrl(peer)}${path}?${query}`,
     { signal: AbortSignal.timeout(PEER_INTEGRITY_TIMEOUT_MS), maxBytes: PEER_INTEGRITY_MAX_BYTES },
@@ -270,7 +291,7 @@ export async function getPeerIntegrity({ peerId, kind, recordId }) {
     (r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id,
   );
 
-  const local = await buildLocalManifest(kind);
+  const local = await localManifest;
   const selfId = await getInstanceId().catch(() => null);
   return { available: true, records: computeRecordIntegrity(local, remote, { selfId, peerId }) };
 }
