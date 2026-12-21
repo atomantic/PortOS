@@ -8,13 +8,8 @@ import PublishCropPreview from './PublishCropPreview.jsx';
 import PublishVerticalPreview from './PublishVerticalPreview.jsx';
 import VideoUpscaleDrawer from '../../media/VideoUpscaleDrawer.jsx';
 import MediaJobsQueue from '../../media/MediaJobsQueue.jsx';
+import { chaptersText, formatChapterTime as fmtTime } from '../../../../../server/lib/primitives/chapterTimes.js';
 import { formatLoudness } from '../../../lib/formatters.js';
-
-const fmtTime = (sec) => {
-  const s = Math.max(0, Math.floor(sec));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-const chaptersText = (chapters) => chapters.map((c) => `${fmtTime(c.startSec)} ${c.label}`).join('\n');
 
 function KitDownloads({ kit }) {
   return (

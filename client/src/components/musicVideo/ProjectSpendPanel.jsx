@@ -14,9 +14,13 @@ const renders = (n) => `${formatCount(n, { fallback: '0' })} render${n === 1 ? '
  * unpriced renders counted rather than read as $0, and a true-up that states a lane's real spend
  * from the provider's balance. The ledger is this machine's: renders another machine ran stay in
  * that machine's spend.
+ *
+ * A Film passes its own `spend` (a `projectSpend` result) and `since` (first entry date, #24999): the
+ * panel is then a read-only list with no true-up, since the adjustment routes belong to a music video.
  */
-export default function ProjectSpendPanel({ project, onProjectUpdated }) {
-  const spend = projectSpend(project);
+export default function ProjectSpendPanel({ project, onProjectUpdated, spend: spendProp = null, since = null }) {
+  const readOnly = spendProp !== null;
+  const spend = spendProp ?? projectSpend(project);
   const failedLabel = failedBilledLabel(spend.failedBilled, formatUsd);
   const [lane, setLane] = useState(SPEND_ADJUSTMENT_LANES[0]);
   const [actual, setActual] = useState('');
@@ -32,7 +36,7 @@ export default function ProjectSpendPanel({ project, onProjectUpdated }) {
     apply((await deleteMusicVideoSpendAdjustment(project.id, id, { silent: true })).renderSpend);
   }, { errorMessage: 'Could not remove the spend adjustment' });
   const actualValid = actual.trim() !== '' && Number.isFinite(Number(actual)) && Number(actual) >= 0;
-  const adjustments = project.renderSpend?.adjustments || [];
+  const adjustments = readOnly ? [] : project.renderSpend?.adjustments || [];
   const currentLane = spend.lanes.find((row) => row.lane === lane);
 
   return (
@@ -42,7 +46,8 @@ export default function ProjectSpendPanel({ project, onProjectUpdated }) {
           Spend {formatUsd(spend.spentUsd)}{spend.capUsd != null ? ` of ${formatUsd(spend.capUsd)} cap` : ''}
         </h3>
         <p className="text-xs text-port-text-muted">
-          Estimated from each paid render&apos;s list price on this machine, kept or not. Your provider&apos;s balance is the final word: true a lane up below.
+          Estimated from each paid render&apos;s list price on this machine, kept or not.
+          {readOnly ? (since ? ` Counted since ${formatDateTime(since)}; earlier renders are not included.` : '') : " Your provider's balance is the final word: true a lane up below."}
         </p>
         {failedLabel && (
           <p role="status" className="text-xs text-port-warning">
@@ -70,14 +75,14 @@ export default function ProjectSpendPanel({ project, onProjectUpdated }) {
           ))}
         </ul>
       ) : (
-        <p className="text-xs text-port-text-muted">No paid renders recorded for this video on this machine yet.</p>
+        <p className="text-xs text-port-text-muted">No paid renders recorded for this {readOnly ? 'film' : 'video'} on this machine yet.</p>
       )}
-      <p className="text-xs text-port-text-muted">
+      {!readOnly && <p className="text-xs text-port-text-muted">
         Autopilot {formatUsd(spend.autopilot)} · shot takes and tests {formatUsd(spend.manual)} · auto-review {formatUsd(spend.autoReview)}
         {spend.adjustmentsUsd !== 0 ? ` · adjustments ${formatUsd(spend.adjustmentsUsd, { signed: true })}` : ''}
-      </p>
+      </p>}
 
-      <form
+      {!readOnly && <form
         className="grid min-w-0 grid-cols-1 gap-2 rounded border border-port-border p-3 sm:grid-cols-[minmax(0,10rem)_minmax(0,8rem)_minmax(0,1fr)_auto] sm:items-end"
         onSubmit={(e) => { e.preventDefault(); if (actualValid && !saving) save(); }}
       >
@@ -99,7 +104,7 @@ export default function ProjectSpendPanel({ project, onProjectUpdated }) {
           <input id="mv-spend-note" type="text" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="From the provider's billing page" className={inputClass} />
         </div>
         <button type="submit" disabled={!actualValid || saving} className={buttonClass}>{saving ? 'Saving…' : 'Save'}</button>
-      </form>
+      </form>}
 
       {adjustments.length > 0 && (
         <ul aria-label="Spend adjustments" className="space-y-1 text-xs">

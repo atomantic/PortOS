@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LANGUAGES, supportsCodeLanguage } from './codePanelLanguages';
 import { currentCodeLanguage as currentLanguage } from './studio/savedCodeSong.js';
 import { SONG_SYNTH_TEMPLATE } from '../../../../server/lib/songSynth/songSynthDemo.js';
-import { showBoardUndoToast } from '../musicVideo/BoardUndoToast';
+import { showBoardUndoToast } from '../ui/BoardUndoToast';
 
 export default function useCodeSongLibrary({ code, language, initialLanguage, replaceCode, busy,
   take, lengthTypedRef, setLengthInput, loadDemo, onDemoLoaded, initialStored, remixSong, onRemixLoaded, onSongLoaded }) {

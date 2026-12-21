@@ -57,6 +57,17 @@ describe('listFilmTakeUsageRows', () => {
     expect(await listFilmTakeUsageRows()).toEqual([]);
   });
 
+  it('lists the chosen poster, with or without take notes', async () => {
+    await seed({ [active]: script('[[TAKE still-a.png]]') });
+    store.works[0].posterFile = 'poster-pick.png';
+    expect((await listFilmTakeUsageRows())[0].data).toEqual({ shots: [{ shotId: 's1', file: 'still-a.png', earlier: false }], posterFile: 'poster-pick.png' });
+    await seed({ [active]: script() });
+    store.works[0].posterFile = 'poster-pick.png';
+    expect(await listFilmTakeUsageRows()).toEqual([{ id: workId, title: 'Example Film', data: { shots: [], posterFile: 'poster-pick.png' } }]);
+    store.works[0].posterFile = '../escape.png';
+    expect(await listFilmTakeUsageRows()).toEqual([]);
+  });
+
   it('reads a story that Film opened as well as a screenplay', async () => {
     await seed({ [active]: script('[[TAKE still-a.png]]') }, { kind: 'short-story' });
     expect((await listFilmTakeUsageRows())[0].data.shots).toHaveLength(1);
