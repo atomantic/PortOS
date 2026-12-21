@@ -105,7 +105,7 @@ const mediaTerminalHooks = [
   [tag('musicVideo'), () => import('./musicVideoCastSetsImageHook.js'), m => m.initMusicVideoCastSetsImageHook()],
   [tag('musicVideo'), () => import('./musicVideoCoverArtImageHook.js'), m => m.initMusicVideoCoverArtImageHook()],
   [musicProject, () => import('./musicVideoCollectionHook.js'), m => m.initMusicVideoCollectionHook()],
-  [musicProject, () => import('./musicVideoRenderSpendHook.js'), m => m.initMusicVideoRenderSpendHook()],
+  [job => musicProject(job) || job.params?.filmShot, () => import('./musicVideoRenderSpendHook.js'), m => m.initMusicVideoRenderSpendHook()],
   [job => job.params?.collectionName || job.params?.mindResearch === true, () => import('./requestedCollectionHook.js'), m => m.initRequestedCollectionHook()],
   [tag('creativeDirectorMusicBed'), () => import('./creativeDirectorMusicBedHook.js'), m => m.initCreativeDirectorMusicBedHook()],
   [job => job.kind === 'audio' && job.params?.pipelineAudio, () => import('./pipeline/audioMusicHook.js'), m => m.initPipelineAudioMusicHook()],

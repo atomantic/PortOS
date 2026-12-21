@@ -65,14 +65,27 @@ export function mediaJobProjectId(job) {
   return typeof id === 'string' && id ? id : null;
 }
 
+export const FILM_SPEND_PREFIX = 'film:';
+
+/** The ledger owner key for a Film work (`film:<workId>`); the store treats owners as opaque strings. */
+export const filmSpendOwner = (workId) => `${FILM_SPEND_PREFIX}${workId}`;
+
+/** The ledger owner a media job's spend belongs to: its music video project id, else `film:<workId>` for a Film shot render. */
+export function mediaJobSpendOwner(job) {
+  const projectId = mediaJobProjectId(job);
+  if (projectId) return projectId;
+  const workId = job?.params?.filmShot?.workId;
+  return typeof workId === 'string' && workId ? filmSpendOwner(workId) : null;
+}
+
 /**
  * The ledger entry for one completed media job, or null when it was not rendered for a music
- * video or ran on an unmetered lane. `estimatedUsd` is the price the render recorded (its video
+ * video or film or ran on an unmetered lane. `estimatedUsd` is the price the render recorded (its video
  * history entry or image sidecar); null means the lane has no price for it and the entry counts
  * as an unpriced render.
  */
 export function renderSpendEntry({ job, estimatedUsd = null, modelId = null, assetId = null, outcome = null, at }) {
-  const projectId = mediaJobProjectId(job);
+  const projectId = mediaJobSpendOwner(job);
   const lane = job?.params?.mode;
   if (!projectId || !METERED_RENDER_LANES.includes(lane) || (job.kind !== 'image' && job.kind !== 'video' && job.kind !== 'video-upscale' && job.kind !== 'video-erase')) return null;
   const tag = job.params.musicVideo || {};
