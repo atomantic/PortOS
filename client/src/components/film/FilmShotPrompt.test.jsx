@@ -61,3 +61,30 @@ describe('Shot notes (#24996)', () => {
     expect(onAddNote).toHaveBeenCalledWith('warmer light');
   });
 });
+
+describe('Poster on a still take (#25004)', () => {
+  const still = { name: 'Take 1', filename: 'door.png', src: '/data/images/door.png', video: false };
+  const panel = (props) => render(<FilmTakesPromptPanel workId="w" shot={shot} take={still} choices={[still]} shortfalls={new Map()}
+    changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} {...props} />);
+
+  it('offers Use as poster on a saved still and saves its filename', () => {
+    const onSetPoster = vi.fn();
+    panel({ onSetPoster });
+    fireEvent.click(screen.getByRole('button', { name: 'Use as poster' }));
+    expect(onSetPoster).toHaveBeenCalledWith('door.png');
+  });
+
+  it('badges the chosen take and clears the poster from it', () => {
+    const onSetPoster = vi.fn();
+    panel({ onSetPoster, posterFile: 'door.png' });
+    expect(screen.queryByRole('button', { name: 'Use as poster' })).toBeNull();
+    expect(screen.getByText('Poster')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear poster' }));
+    expect(onSetPoster).toHaveBeenCalledWith('');
+  });
+
+  it('does not offer a poster on a clip', () => {
+    panel({ onSetPoster: vi.fn(), take: { ...still, filename: 'clip.mp4', video: true } });
+    expect(screen.queryByRole('button', { name: 'Use as poster' })).toBeNull();
+  });
+});

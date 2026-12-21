@@ -6,6 +6,7 @@ import { isUtf8 } from 'node:buffer';
 import { extname, join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { isFilmPosterFile } from '../../lib/film/filmPosterFile.js';
 import { getWork } from './local.js';
 import { queueWorkWrite, wrDraftPath } from './_shared.js';
 import { listCharacters } from './characters.js';
@@ -72,6 +73,10 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
     const bibles = { characters: await listCharacters(workId), places: await listPlaces(workId), objects: await listObjects(workId) };
     const drafts = [];
     const references = [];
+    // A poster whose file is gone is left out of the bundle rather than failing the export.
+    const { posterFile, ...workWithoutPoster } = work;
+    const poster = isFilmPosterFile(posterFile) && await lstat(join(PATHS.images, posterFile)).then(info => info.isFile(), () => false);
+    if (poster) references.push({ area: 'images', filename: posterFile });
     for (const item of collection?.items ?? []) if (item.kind === 'image') references.push({ area: 'images', filename: item.ref });
     for (const row of videoHistory) {
       references.push({ area: 'videos', filename: row.filename });
@@ -128,7 +133,7 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
       assets.push(asset);
       contents.set(sha256, staged.value);
     }
-    return { manifest: { format: 'portos.film.bundle', version: 5, portability: filmPortability(), project: { work, drafts, bibles, ...(collection ? { collection } : {}), ...(videoHistory.length ? { videoHistory } : {}) }, catalog, assets }, contents };
+    return { manifest: { format: 'portos.film.bundle', version: 5, portability: filmPortability(), project: { work: poster ? work : workWithoutPoster, drafts, bibles, ...(collection ? { collection } : {}), ...(videoHistory.length ? { videoHistory } : {}) }, catalog, assets }, contents };
   });
 }
 

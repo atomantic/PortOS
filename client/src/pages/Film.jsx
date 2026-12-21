@@ -18,6 +18,7 @@ import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../components/film/FilmChapters.jsx';
 import { hasUnsavedDefaultTake } from '../components/film/filmTakes.js';
 import FilmWorkspace from '../components/film/FilmWorkspace';
+import useFilmPoster from '../components/film/useFilmPoster.js';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
 import { STATUS_LABELS } from '../components/writers-room/labels.js';
 import FilmReleaseLink from '../components/film/FilmReleaseLink.jsx';
@@ -204,6 +205,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const development = useFilmDevelopment({ workId });
   const developmentCount = development.artifacts.length;
   const busy = draft.saving || draft.switchingDraft;
+  const setPoster = useFilmPoster({ workId, draft });
   // Reads of changes made elsewhere wait for every write in flight.
   // Only requests in flight make a read unsafe; a failed slot save waits for Retry without freezing incoming updates.
   const writing = busy || soundtrack.inFlight || finishing.inFlight || previz.inFlight;
@@ -447,6 +449,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
       <FilmWorkspace
         key={data.activeDraftVersionId}
         workId={workId}
+        posterFile={data.posterFile ?? ''}
+        onSetPoster={setPoster}
         scriptEditReset={scriptEditReset}
         takes={takes}
         setTakes={setTakes}

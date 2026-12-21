@@ -18,6 +18,7 @@ import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import { WORK_ID_RE, DRAFT_ID_RE, FOLDER_ID_RE, EXERCISE_ID_RE } from './_shared.js';
 import { isStr } from '../../lib/textUtils.js';
 import { isSafeHref } from '../../lib/isSafeHref.js';
+import { isFilmPosterFile } from '../../lib/film/filmPosterFile.js';
 
 // The peer-sync record kind + the asset kind its draft bodies ride. Exported so
 // peerSync.js / sync.js reference one source of truth instead of bare strings.
@@ -53,6 +54,8 @@ export function sanitizeWorkForSync(raw) {
   out.drafts = draftsArray.filter((d) => d && typeof d === 'object' && isStr(d.id) && DRAFT_ID_RE.test(d.id));
   // releaseUrl renders as a link and is additive (an older peer keeps it as an unread field), so a peer value that is not http(s) is dropped, not rejected.
   if ('releaseUrl' in out && (!isSafeHref(out.releaseUrl) || out.releaseUrl.length > 500)) delete out.releaseUrl;
+  // posterFile names a gallery file the image routes serve, so a peer value that is not a plain image filename is dropped.
+  if ('posterFile' in out && !isFilmPosterFile(out.posterFile)) delete out.posterFile;
   const ids = new Set(out.drafts.map((d) => d.id));
   out.activeDraftVersionId = isStr(raw.activeDraftVersionId) && ids.has(raw.activeDraftVersionId)
     ? raw.activeDraftVersionId

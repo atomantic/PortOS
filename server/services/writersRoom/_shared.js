@@ -72,6 +72,9 @@ export const WORK_SUMMARY_FIELDS = [
   'pipelineSeriesId', 'pipelineIssueId', 'createdAt', 'updatedAt',
 ];
 
+// Manifest keys a summary row carries beyond WORK_SUMMARY_FIELDS, copied only when set.
+export const WORK_SUMMARY_OPTIONAL_FIELDS = ['releaseUrl', 'posterFile'];
+
 // `film` is the active screenplay draft's progress summary; absent until that draft is next saved.
 export function summarizeWork(work, draftCount, wordCount, film) {
   const drafts = work.drafts || [];
@@ -83,7 +86,7 @@ export function summarizeWork(work, draftCount, wordCount, film) {
     draftCount: draftCount ?? drafts.length,
     wordCount: wordCount ?? drafts.find(draft => draft.id === work.activeDraftVersionId)?.wordCount ?? 0,
     ...(activeFilm ? { film: activeFilm } : {}),
-    ...(work.releaseUrl ? { releaseUrl: work.releaseUrl } : {}),
+    ...Object.fromEntries(WORK_SUMMARY_OPTIONAL_FIELDS.filter(key => work[key]).map(key => [key, work[key]])),
   };
 }
 

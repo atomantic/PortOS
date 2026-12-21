@@ -3,6 +3,7 @@
 import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { isSafeMusicFilename } from './musicFilename.js';
+import { isFilmPosterFile } from './film/filmPosterFile.js';
 import { FRAME_ASPECTS, FRAME_HEIGHTS } from './film/filmFrame.js';
 import { voiceOverLineSchema } from './projectVoiceOver.js';
 import { WORK_KINDS, WORK_STATUSES, ANALYSIS_KINDS, parseWorkStatusFilter } from './writersRoomPresets.js';
@@ -101,6 +102,8 @@ export const writersRoomWorkUpdateSchema = z.object({
   status: writersRoomWorkStatusSchema.optional(),
   // Where a finished film was released; http(s) only because it renders as a link. '' clears it.
   releaseUrl: z.union([httpUrlSchema.max(500), z.literal('')]).optional(),
+  // The gallery still Film shows as its cover instead of the first shot's. '' clears it.
+  posterFile: z.union([z.string().refine(isFilmPosterFile, 'posterFile must be a gallery image filename'), z.literal('')]).optional(),
   folderId: wrIdNullable.optional(),
   imageStyle: writersRoomImageStyleSchema.optional(),
   // partialWithoutDefaults (not .partial()) so a single-knob PATCH doesn't inject

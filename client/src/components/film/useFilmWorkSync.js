@@ -18,9 +18,9 @@ const SLOTS = ['soundtrack', 'finishing', 'previz'];
 const PARTS = new Set(['body', 'meta', 'all', 'deleted', ...SLOTS]);
 // Renders skipped by one batch arrive as separate events; one toast covers those within this window.
 const SKIP_TOAST_MS = 400;
-const META_FIELDS = ['title', 'status', 'kind', 'folderId', 'imageStyle', 'releaseUrl'];
+const META_FIELDS = ['title', 'status', 'kind', 'folderId', 'imageStyle', 'releaseUrl', 'posterFile'];
 // Absent on a fresh copy means cleared (the server deletes them); the rest always arrive.
-const CLEARABLE_FIELDS = new Set(['folderId', 'imageStyle', 'releaseUrl']);
+const CLEARABLE_FIELDS = new Set(['folderId', 'imageStyle', 'releaseUrl', 'posterFile']);
 
 /** Replace the named slots of the matching draft(s) with the fresh copy; a null draftId means every draft. */
 const mergeSlots = (current, fresh, slots, draftId) => ({

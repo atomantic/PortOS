@@ -56,12 +56,16 @@ function FeaturedFilm({ work, resume, search }) {
     return still ? [{ ...still, id: item.sceneId }] : [];
   });
   const poster = posters.find(item => item.id === cover) || posters.find(item => item.id === resumeShot?.sceneId) || posters[0];
+  // The director's chosen poster leads until a strip tile is picked or its file fails to load; the shot link and strip stay on shot stills.
+  const chosen = data ? data.posterFile : work.posterFile;
+  const chosenSrc = !cover && chosen ? `/data/images/${encodeURIComponent(chosen)}` : null;
+  const coverSrc = chosenSrc && !failed.includes(chosenSrc) ? chosenSrc : poster?.src;
   const path = filmPath(work);
   const suffix = resumeShot ? '/' + encodeURIComponent(resumeShot.sceneId) : '';
   const script = path + '/script' + suffix;
   const version = data?.drafts?.find(item => item.id === data.activeDraftVersionId);
   return <section className="film-feature" aria-label="Featured film">
-    {poster && <MediaImage cover className="film-cover" key={poster.src} alt="" src={poster.src} onError={() => setFailed(prev => [...prev, poster.src])} />}
+    {coverSrc && <MediaImage cover className="film-cover" key={coverSrc} alt="" src={coverSrc} onError={() => setFailed(prev => [...prev, coverSrc])} />}
     <div className="film-feature-copy">
       <div className="film-eyebrow flex flex-wrap items-center gap-2"><Clapperboard size={16} />{resumeShot ? 'Continue working' : 'Recently updated'}
         {version && <span className="film-edition">{version.label}</span>}
