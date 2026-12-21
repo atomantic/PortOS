@@ -45,7 +45,7 @@ const matches = (item, group) => group === 'all' || item.video === (group === 'c
 const repairTake = (take, version) => (take && !take.file && take.filename
   ? { kind: take.video ? 'clip' : 'still', id: take.filename, label: take.name, request: {}, version } : null);
 
-function TakeActions({ take, current, first, busy, onChoose, onReview, onKeep, onRemove, repair = null, version = null }) {
+function TakeActions({ take, current, first, busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair = null, version = null }) {
   const selected = take && !take.file && take.src === current?.src;
   // A rejected saved take is skipped by filmDefaultTake until its rejection is cleared.
   const rejected = Boolean(take && !take.file && take.review === 'rejected');
@@ -77,6 +77,11 @@ function TakeActions({ take, current, first, busy, onChoose, onReview, onKeep, o
       {take && !take.file && onRemove && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy}
           onClick={() => onRemove(take)}>Remove from shot</button>
+      )}
+      {take?.video && !take.file && take.filename && onRefine && (
+        // The edit is checked against the saved script, so unsaved take edits must be saved first.
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
+          title={dirty ? 'Save the draft before refining a clip.' : undefined} onClick={() => onRefine(take)}>Refine clip</button>
       )}
     </>
   );
@@ -127,7 +132,7 @@ function FilmRepairPanel({ repair, shot, scenes, pair, owner, durations, compare
 }
 
 export default function FilmShotEditor({
-  shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
+  shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onRefine = null, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
   repairOwner = null,
 }) {
   const [group, setGroup] = useState('all');
@@ -147,7 +152,7 @@ export default function FilmShotEditor({
   const [durations, setDurations] = useState({});
   const compareRef = useRef(null);
   const onDuration = (src, sec) => { if (Number.isFinite(sec) && sec > 0) setDurations((current) => ({ ...current, [src]: sec })); };
-  const actions = { current, first: choices[0], busy, onChoose, onReview, onKeep, onRemove, repair: repairOwner ? repair : null, version };
+  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair: repairOwner ? repair : null, version };
   const toggleCompare = () => {
     if (!comparing) {
       setCandidate(left ? keyOf(left) : null);

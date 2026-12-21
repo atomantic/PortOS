@@ -8,6 +8,10 @@ export const getClipRefinementOptions = (id, sceneId, sourceId, options = {}) =>
 export const refineMusicVideoClip = (id, sceneId, sourceId, body, options = {}) => request(clipRefinementPath(id, sceneId, sourceId), {
   method: 'POST', body: JSON.stringify(body), ...options,
 });
+// Dry run of refineMusicVideoClip with the same body (#25120): nothing is uploaded or queued.
+export const previewMusicVideoClipRefinement = (id, sceneId, sourceId, body, options = {}) => request(`${clipRefinementPath(id, sceneId, sourceId)}/preview`, {
+  method: 'POST', body: JSON.stringify(body), ...options,
+});
 
 const greyboxMotionPath = (id, sceneId) =>
   `/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/greybox-motion`;
