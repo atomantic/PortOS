@@ -14,6 +14,7 @@ import {
 import { previewMusicCode, renderSuperCollider, writeMusicCode } from '../../../services/apiMusic.js';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
+import { newCodeLane } from './dawLaneStarters.js';
 
 vi.mock('../../../services/apiDaw.js', () => ({
   listDawSessions: vi.fn(async () => []),
@@ -502,6 +503,34 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-tone'));
     const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
     expect(within(codePanel).getByLabelText('Tone.js code')).toHaveValue('// tone');
+  });
+
+  it('reopens the untouched code sketch of a language instead of creating another on every visit', async () => {
+    const sketchSummary = {
+      id: 'daw-sketch', title: 'Strudel sketch', bpm: 120, laneCount: 1, kinds: ['strudel'],
+      createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z',
+    };
+    listDawSessions.mockResolvedValue([sketchSummary]);
+    getDawSession.mockResolvedValue({ ...session(), id: 'daw-sketch', lanes: [newCodeLane('strudel', 120)] });
+    renderAt('/music/daw/code/strudel');
+
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-sketch'));
+    expect(createDawSession).not.toHaveBeenCalled();
+  });
+
+  it('creates a fresh code sketch once the newest one of that language has been edited', async () => {
+    listDawSessions.mockResolvedValue([{
+      id: 'daw-edited', title: 'Strudel sketch', bpm: 120, laneCount: 1, kinds: ['strudel'],
+      createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-21T00:00:00.000Z',
+    }]);
+    createDawSession.mockResolvedValue({ ...session(), id: 'daw-fresh' });
+    getDawSession.mockResolvedValue({ ...session(), id: 'daw-fresh' });
+    renderAt('/music/daw/code/strudel');
+
+    await waitFor(() => expect(createDawSession).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Strudel sketch', lanes: [expect.objectContaining({ kind: 'strudel' })],
+    }), { silent: true }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-fresh'));
   });
 
   it('adds a Synth lane, plays its browser compile live and bounces that compiled score', async () => {
