@@ -337,6 +337,17 @@ describe('dispatchAgentRun with a server-provisioned claim checkout (#15517)', (
     expect(spawnDirectly.mock.invocationCallOrder[0]).toBeLessThan(groupCodexIssueClaim.mock.invocationCallOrder[0]);
   });
 
+  it('logs one line and keeps the claim when Codex rejects the grouping request', async () => {
+    f.prep = { ...f.prep, resolvedAppName: 'Example App' };
+    groupCodexIssueClaim.mockRejectedValueOnce(new Error('app-server busy'));
+    const context = newContext();
+    expect(await dispatchAgentRun(context)).toBe(context.agentId);
+    await vi.dynamicImportSettled();
+    await vi.waitFor(() => expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('app-server busy'), expect.anything()));
+    expect(spawnDirectly).toHaveBeenCalledWith(expect.objectContaining({ workspacePath: claimCheckout.worktreePath }));
+    expect(context.blockAndBail).not.toHaveBeenCalled();
+  });
+
   it('blocks without launching when the run cannot bind its checkout', async () => {
     updateClaimOwnership.mockResolvedValueOnce({ bound: false, reason: 'owner-active' });
     const context = newContext();

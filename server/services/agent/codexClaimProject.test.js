@@ -25,7 +25,7 @@ describe('Codex claim project assignment', () => {
       'thread/metadata/update': { thread: { ...rootThread, projectId: 'matching-root' } },
     })[method]);
     expect(await run(request)).toEqual({ status: 'grouped' });
-    expect(request).toHaveBeenCalledWith('thread/list', { cwd: workspacePath, sourceKinds: ['cli'], limit: 30 });
+    expect(request).toHaveBeenCalledWith('thread/list', { cwd: workspacePath, sourceKinds: ['cli'], limit: 30, useStateDbOnly: true });
     expect(request).toHaveBeenCalledWith('thread/metadata/update', { threadId: rootThread.id, projectId: 'matching-root' });
     expect(request.mock.calls.some(([method]) => method === 'project/create')).toBe(false);
   });

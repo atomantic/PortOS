@@ -568,7 +568,7 @@ async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask)
       .then(({ groupCodexIssueClaim }) => groupCodexIssueClaim({
         ...claimProject, startedAt, sourceKind: spawnHeadless ? 'exec' : 'cli',
       }))
-      .catch(() => {});
+      .catch(error => emitLog('info', `Codex claim grouping skipped for ${agentId}: ${error.message}`, { agentId, taskId: dispatchedTask.id }));
   }
   return launched;
 }

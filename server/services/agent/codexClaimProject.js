@@ -50,7 +50,7 @@ export async function groupCodexClaimProject({
     if (wait) await sleep(wait);
     // Codex does not publish a brand-new empty thread until its first turn.
     // Match only a new root in the actual claim checkout, never by prompt title.
-    const result = await request('thread/list', { cwd: checkout, sourceKinds: [sourceKind], limit: 30 });
+    const result = await request('thread/list', { cwd: checkout, sourceKinds: [sourceKind], limit: 30, useStateDbOnly: true });
     if (!Array.isArray(result?.data)) return { status: 'unsupported' };
     const possible = result.data.filter(t => UUID.test(t?.id) && !t.parentThreadId && !t.forkedFromId
       && t.createdAt >= Math.floor(startedAt / 1000) && t.createdAt <= Math.ceil(now() / 1000));
