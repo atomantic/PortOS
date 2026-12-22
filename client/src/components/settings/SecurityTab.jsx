@@ -371,8 +371,9 @@ export function SecurityTab() {
             sign you out of the browser.
           </p>
           <p className="text-sm text-gray-400">
-            PortOS creates one shared session each time the server starts, and older ones stay
-            valid until they expire because an agent started earlier may still be using them.
+            PortOS shares one session between agents and creates another after a server restart, or
+            when that one is revoked or about to expire. Older ones stay valid until they expire
+            because an agent started earlier may still be using them.
           </p>
           <ul className={`space-y-2 ${showAllSessions ? 'max-h-72 overflow-y-auto' : ''}`} aria-label="Agent sessions">
             {(showAllSessions ? agentSessions : collapseSessions(agentSessions)).map((session) => (
