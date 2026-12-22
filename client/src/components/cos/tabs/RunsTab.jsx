@@ -25,6 +25,7 @@ import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import ListLoadError from '../../ui/ListLoadError';
 import ProcessLogModal from '../../ui/ProcessLogModal';
 import { copyToClipboard } from '../../../lib/clipboard';
+import { taskTopicLabel } from '../../../lib/agentTaskLabel';
 
 const RUN_EVENTS = ['system:activity'];
 const RUN_PAGE_SIZE = 100;
@@ -288,6 +289,7 @@ export default function RunsTab() {
     const detailsId = `run-details-${run.id}`;
     const runLabel = [run.providerName, run.model, `(${run.id})`].filter(Boolean).join(' ');
     const stopLabel = stoppingIds.has(run.id) ? 'Stopping run' : 'Stop run';
+    const topic = taskTopicLabel(run.prompt);
 
     return <div key={run.id}>
       <div
@@ -324,7 +326,7 @@ export default function RunsTab() {
               )}
             </span>
             <span className="block text-xs text-gray-500 font-mono truncate mt-1">
-              {run.prompt?.substring(0, 100)}{run.prompt?.length > 100 ? '...' : ''}
+              {topic.substring(0, 100)}{topic.length > 100 ? '...' : ''}
             </span>
           </span>
         </button>

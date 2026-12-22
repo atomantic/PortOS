@@ -16,6 +16,7 @@ import { readArchivedAgentMetadata, selectArchivedCompletions } from './cosAgent
 import { projectArchivedAgent } from '../../lib/cos/cosAgentCompletionOrder.js';
 import { formatDuration } from '../../lib/fileUtils.js';
 import { isAgentHandoff } from '../../lib/agent/agentOutcome.js';
+import { taskResultLine, taskTopicLabel } from '../../lib/agent/agentTaskLabel.js';
 import { localDayWindowUtc, todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 
@@ -204,7 +205,7 @@ export async function getTodayActivity() {
     .map(a => ({
       id: a.id,
       taskId: a.taskId,
-      description: a.metadata?.taskDescription?.substring(0, 100) || a.taskId,
+      description: taskTopicLabel(a.metadata?.taskDescription).substring(0, 100) || a.taskId,
       taskType: a.metadata?.analysisType || a.metadata?.taskType || 'task',
       duration: projectionDurationMs(projectArchivedAgent(a)),
       completedAt: a.completedAt
@@ -250,7 +251,8 @@ async function summarizeAwayActivity(entries, sinceIso, timeZone) {
     return {
       id: a.id,
       taskId: a.taskId,
-      description: a.metadata?.taskDescription?.substring(0, 120) || a.taskId,
+      description: taskTopicLabel(a.metadata?.taskDescription).substring(0, 120) || a.taskId,
+      resultLine: taskResultLine(a.metadata?.taskSummary),
       taskType: a.metadata?.analysisType || a.metadata?.taskType || 'task',
       app: a.metadata?.app || null,
       success: a.result?.success || false,
@@ -346,7 +348,7 @@ export async function getRecentTasks(limit = 10) {
   const tasks = completedAgents.map(a => ({
     id: a.id,
     taskId: a.taskId,
-    description: a.metadata?.taskDescription?.substring(0, 120) || a.taskId,
+    description: taskTopicLabel(a.metadata?.taskDescription).substring(0, 120) || a.taskId,
     taskType: a.metadata?.analysisType || a.metadata?.taskType || 'task',
     app: a.metadata?.app || null,
     success: a.result?.success || false,
