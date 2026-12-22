@@ -318,7 +318,7 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     const destinationRoot = createTempDataRoot('portos-film-tx-target-');
     roots.push(sourceRoot, destinationRoot);
     fixture.root = sourceRoot;
-    const source = await createWork({ title: 'Transactional fictional film', kind: 'screenplay' });
+    const source = await createWork({ title: `Transactional fictional film ${randomUUID()}`, kind: 'screenplay' });
     workIds.push(source.id);
     await mkdir(PATHS.images, { recursive: true });
     await writeFile(join(PATHS.images, 'collection.png'), 'fictional collection image');
