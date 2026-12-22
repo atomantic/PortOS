@@ -821,16 +821,20 @@ describe('spawnTuiAgent runtime', () => {
     });
   });
 
-  it('does not double-fire a PR owned by a slashdo-capable Claude TUI', async () => {
-    // finalize asked the forge and got an answer for a real branch — the only
-    // shape that lets cleanup skip its own query (see `prClaimWasVerified`).
+  it.each([
+    ['managed inline', undefined, 'agent-inline', false],
+    ['historical slashdo', 'agent-slashdo', 'agent-slashdo', true],
+  ])('preserves %s Claude TUI PR ownership without double-fire', async (_label, persistedOwner, owner, claimExpected) => {
+    // Only historical slashdo runs require finalize's pre-cleanup PR claim
+    // verification. Current inline runs retain their cleanup backstop.
     vi.mocked(agentLifecycle.finalizeAgent).mockResolvedValueOnce({
       success: true,
-      prClaimVerified: true,
+      prClaimVerified: claimExpected,
       branchProvenEmpty: false,
       cleanupEvidence: { ok: true, branch: 'cos/task-1/agent-1' },
     });
     const spawnPromise = runSpawn({
+      prOpenedBy: persistedOwner,
       provider: { id: 'claude-code-tui', name: 'Claude TUI', type: 'tui', command: 'claude', envVars: {} },
       task: {
         id: 'task-1',
@@ -843,13 +847,13 @@ describe('spawnTuiAgent runtime', () => {
     await sessionCallbacks.onExit({ exitCode: 0, killed: false });
     await spawnPromise;
 
-    // finalize ran `verifyPrClaim` for a slashdo-capable session and the verdict
-    // reaches the dispatch as verified, so it never queries the forge again.
+    // The persisted historical owner, not the harness name, decides whether
+    // the dispatch receives an already-verified PR claim.
     expect(runSpawnerCompletionCleanup).toHaveBeenCalledWith(expect.objectContaining({
-      prOwnership: { taskOpenPR: true, prOpenedBy: 'agent-slashdo', agentOpensOwnPr: true, prClaimExpected: true },
-      prClaimVerified: true,
+      prOwnership: { taskOpenPR: true, prOpenedBy: owner, agentOpensOwnPr: true, prClaimExpected: claimExpected },
+      prClaimVerified: claimExpected,
     }));
-    expect(agentLifecycle.finalizeAgent).toHaveBeenCalledWith(expect.objectContaining({ prExpected: true }));
+    expect(agentLifecycle.finalizeAgent).toHaveBeenCalledWith(expect.objectContaining({ prExpected: claimExpected }));
   });
 
   // The dispatch releases the retry hold with this verdict (#3368 — its ordering
