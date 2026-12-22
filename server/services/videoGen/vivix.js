@@ -29,7 +29,7 @@ import { getSettings } from '../settings.js';
 import { frameDataUriAtAspect } from './falFrameAspect.js';
 import {
   abandonVivixJob, awaitVivixAvatarJob, awaitVivixVideoJob, createVivixJobEntry, resolveVivixApiKey, submitVivixAvatarJob, submitVivixVideoJob,
-  uploadVivixFile, uploadVivixImage,
+  uploadVivixAudio, uploadVivixImage,
 } from './vivixApi.js';
 import { assertVivixCatalogModel } from './vivixModelCatalog.js';
 import { carriedPromptAdditions, promptAddition, sentPromptRecord } from '../../lib/modelInput.js';
@@ -192,7 +192,7 @@ async function runVivixVideo(job, jobId, {
     const referenceImageUrls = [];
     for (const path of referenceImagePaths) referenceImageUrls.push(await uploadVivixImage({ apiKey, path, signal }));
     const audioUrls = audioFilePath
-      ? [await uploadVivixFile({ apiKey, kind: 'audios', bytes: await readFile(audioFilePath), contentType: 'audio/wav', filename: 'song-window.wav', signal })]
+      ? [await uploadVivixAudio({ apiKey, bytes: await readFile(audioFilePath), name: 'song-window', signal })]
       : [];
     if (entry.aborted) return finishFailure('Canceled');
     const request = buildVivixVideoRequest({ ...spec, imageUrl: start?.url ?? null, endImageUrl: end?.url ?? null, referenceImageUrls, audioUrls });
@@ -290,7 +290,7 @@ async function runVivixAvatar(job, jobId, { apiKey, spec, sourceImagePath, audio
     if (entry.aborted) return finishFailure('Canceled');
     const start = await uploadFrame({ apiKey, path: sourceImagePath, aspect: frameAspect, signal });
     if (start.conformed) meta.frameConformed = { aspect: frameAspect, start: start.conformed };
-    const audioUrl = await uploadVivixFile({ apiKey, kind: 'audios', bytes: await readFile(audioFilePath), contentType: 'audio/wav', filename: 'voice.wav', signal });
+    const audioUrl = await uploadVivixAudio({ apiKey, bytes: await readFile(audioFilePath), name: 'voice', signal });
     if (entry.aborted) return finishFailure('Canceled');
     const request = buildVivixAvatarRequest({ ...spec, imageUrl: start.url, audioUrl });
     meta.sentRequest = { endpoint: '/v1/videos/generations', body: structuredClone(request.body) };

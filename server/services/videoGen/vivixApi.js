@@ -107,6 +107,20 @@ export async function uploadVivixImage({ apiKey, path = null, bytes = null, sign
   return uploadVivixFile({ apiKey, kind: 'images', bytes: data, contentType, filename: `reference.${IMAGE_EXT[contentType]}`, signal });
 }
 
+// Audio formats by their leading bytes: an upload's temp path carries no extension.
+const AUDIO_SIGNATURES = Object.freeze([
+  { test: (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WAVE', contentType: 'audio/wav', ext: 'wav' },
+  { test: (b) => b.subarray(0, 3).toString('latin1') === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0), contentType: 'audio/mpeg', ext: 'mp3' },
+  { test: (b) => b.subarray(4, 8).toString('latin1') === 'ftyp', contentType: 'audio/mp4', ext: 'm4a' },
+]);
+
+/** Upload WAV, MP3 or M4A bytes as a workspace audio file and return its public URL. */
+export async function uploadVivixAudio({ apiKey, bytes, name = 'audio', signal }) {
+  const kind = AUDIO_SIGNATURES.find(({ test }) => bytes.length >= 12 && test(bytes));
+  if (!kind) throw new ServerError('Vivix accepts WAV, MP3 or M4A audio', { status: 400, code: 'VIVIX_INPUT_INVALID' });
+  return uploadVivixFile({ apiKey, kind: 'audios', bytes, contentType: kind.contentType, filename: `${name}.${kind.ext}`, signal });
+}
+
 export const createVivixJobEntry = (apiKey) => createRemoteJobEntry({ apiKey, requestId: null });
 
 /** No remote cancel exists: abandoning only records that the paid job may still finish. */

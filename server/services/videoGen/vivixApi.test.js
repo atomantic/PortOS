@@ -4,7 +4,7 @@ vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn() }));
 vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn() } }));
 const { fetchWithTimeout } = await import('../../lib/fetchWithTimeout.js');
 const { maintenance } = await import('../../lib/maintenanceAdmission.js');
-const { resolveVivixApiKey, submitVivixAvatarJob, submitVivixVideoJob, uploadVivixFile, vivixGet } = await import('./vivixApi.js');
+const { resolveVivixApiKey, submitVivixAvatarJob, submitVivixVideoJob, uploadVivixAudio, uploadVivixFile, vivixGet } = await import('./vivixApi.js');
 
 const json = (status, payload) => ({ ok: status >= 200 && status < 300, status, json: async () => payload });
 
@@ -67,5 +67,16 @@ describe('uploadVivixFile', () => {
   it('accepts only an https url back', async () => {
     fetchWithTimeout.mockResolvedValueOnce(json(200, { code: 0, data: { url: 'http://insecure' } }));
     await expect(uploadVivixFile({ apiKey: 'k', kind: 'images', bytes: Buffer.from('x'), contentType: 'image/png', filename: 'r.png' })).rejects.toThrow(/upload failed/);
+  });
+});
+
+describe('uploadVivixAudio', () => {
+  it('names the upload by its bytes, not its temp path, and refuses other formats', async () => {
+    fetchWithTimeout.mockResolvedValue(json(200, { code: 0, data: { url: 'https://cdn.example/a' } }));
+    const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(20)]);
+    await expect(uploadVivixAudio({ apiKey: 'k', bytes: mp3, name: 'voice' })).resolves.toBe('https://cdn.example/a');
+    expect(fetchWithTimeout.mock.calls[0][1].body.get('file').type).toBe('audio/mpeg');
+    expect(fetchWithTimeout.mock.calls[0][1].body.get('file').name).toBe('voice.mp3');
+    await expect(uploadVivixAudio({ apiKey: 'k', bytes: Buffer.from('OggS0000000000000000') })).rejects.toThrow(/WAV, MP3 or M4A/);
   });
 });
