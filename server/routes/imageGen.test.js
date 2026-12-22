@@ -456,21 +456,21 @@ describe('Image Gen Routes', () => {
       imageGen.checkConnection.mockResolvedValue({ connected: true, mode: 'codex' });
       const response = await request(app).get('/api/image-gen/status?mode=codex');
       expect(response.status).toBe(200);
-      expect(imageGen.checkConnection).toHaveBeenCalledWith({ mode: 'codex' });
+      expect(imageGen.checkConnection).toHaveBeenCalledWith({ mode: 'codex', reuseProbe: false });
     });
 
     it('forwards a bounded local model selection into checkConnection', async () => {
       imageGen.checkConnection.mockResolvedValue({ connected: true, mode: 'local', modelId: 'flux2-klein-4b' });
       const response = await request(app).get('/api/image-gen/status?mode=local&modelId=flux2-klein-4b');
       expect(response.status).toBe(200);
-      expect(imageGen.checkConnection).toHaveBeenCalledWith({ mode: 'local', modelId: 'flux2-klein-4b' });
+      expect(imageGen.checkConnection).toHaveBeenCalledWith({ mode: 'local', modelId: 'flux2-klein-4b', reuseProbe: false });
     });
 
     it('ignores an invalid ?mode= query and uses the saved default', async () => {
       imageGen.checkConnection.mockResolvedValue({ connected: true, mode: 'external' });
       const response = await request(app).get('/api/image-gen/status?mode=bogus');
       expect(response.status).toBe(200);
-      expect(imageGen.checkConnection).toHaveBeenCalledWith({ mode: undefined });
+      expect(imageGen.checkConnection).toHaveBeenCalledWith({ mode: undefined, reuseProbe: false });
     });
 
     // Express turns ?mode=a&mode=b into an array — without the
@@ -481,7 +481,7 @@ describe('Image Gen Routes', () => {
       imageGen.checkConnection.mockResolvedValue({ connected: true, mode: 'external' });
       const response = await request(app).get('/api/image-gen/status?mode=local&mode=codex');
       expect(response.status).toBe(200);
-      expect(imageGen.checkConnection).toHaveBeenCalledWith({ mode: undefined });
+      expect(imageGen.checkConnection).toHaveBeenCalledWith({ mode: undefined, reuseProbe: false });
     });
   });
 

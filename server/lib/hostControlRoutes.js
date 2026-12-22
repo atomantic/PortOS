@@ -28,9 +28,11 @@
  * except the HOST_CONTROL_GET_ROUTES entries under it. Gate a read that streams
  * live capture, reveals sealed records, exports private archives or host listings,
  * exposes private communications or search results, steers or reads the signed-in
- * managed browser, or runs a process per request. A GET that only needs host
- * control for part of its answer checks `requestHasHostControl` in
- * its handler instead (GET /api/browser strips page and download listings).
+ * managed browser, spends a stored key, or runs a process per request. One that peers or remote
+ * status views must keep reading reuses its last probe for them instead;
+ * server/routes/openGetRouteProbes.test.js fails an open GET that does neither. A GET that only needs
+ * host control for part of its answer checks `requestHasHostControl` in its handler instead
+ * (GET /api/browser strips page and download listings).
  * The socket twin is HOST_CONTROL_SOCKET_EVENTS in lib/socketAccessPolicy.js; voice and
  * palette tools that reach these operations without HTTP carry `hostControl: true`.
  *
@@ -465,6 +467,11 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Both run nvidia-smi on every request on CUDA hosts.
   'GET /api/system/gpu-telemetry',
   'GET /api/system/processing',
+  // Each call spends a stored key or spawns a CLI, and only operator pages use them (#25250):
+  // the paid ElevenLabs account listing, `agy models`, and an API provider's `/models`.
+  'GET /api/writers-room/works/:id/film/elevenlabs',
+  'GET /api/image-gen/agy/models',
+  'GET /api/providers/:id/vision-health',
 ]);
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

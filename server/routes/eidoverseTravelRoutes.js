@@ -2,6 +2,7 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { buildEidoverseGuestCookie } from '../lib/eidoverse/eidoverseGuestCookie.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { eidoverseTravelVisitSchema, eidoverseGuestAdmissionSchema, eidoverseGuestChatSchema, eidoverseGuestLeaveSchema } from '../lib/eidoverse/eidoverseValidation.js';
 import { getEidoverseTravelCapabilities, listEidoverseDestinations, visitEidoversePeer, authorizeEidoverseFederationPeer, receiveEidoverseVisit, receiveEidoverseChat, receiveEidoverseLeave, getEidoverseGuestDescriptor } from '../services/eidoverse/eidoverseTravel.js';
 
@@ -26,8 +27,8 @@ router.get('/guest', asyncHandler(async (req, res) => {
   }));
   res.json(descriptor);
 }));
-router.get('/federation/capabilities', asyncHandler(async (_req, res) => {
-  res.json(await getEidoverseTravelCapabilities());
+router.get('/federation/capabilities', asyncHandler(async (req, res) => {
+  res.json(await getEidoverseTravelCapabilities({ reuseProbe: !requestHasHostControl(req) }));
 }));
 router.post('/federation/visit', asyncHandler(async (req, res) => {
   res.json(await receiveEidoverseVisit(await authorizeEidoverseFederationPeer(req), validateRequest(eidoverseGuestAdmissionSchema, req.body)));

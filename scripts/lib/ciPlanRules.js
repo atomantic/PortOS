@@ -391,6 +391,10 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   if (changedApiSources) {
     add('scripts/generate-prompt-stage-call-sites.test.js');
   }
+  // The open-GET probe suite loads every mounted router from disk, so no import edge selects it (#25250).
+  if (changedFiles.some((path) => /^server\/.*\.js$/.test(path))) {
+    add('server/routes/openGetRouteProbes.test.js');
+  }
   // The socket inventory scans server and client source without importing it.
   if (changedFiles.some((path) => /^(?:server|client\/src)\/.*\.jsx?$/.test(path))) {
     add('server/lib/socketEventInventory.test.js');

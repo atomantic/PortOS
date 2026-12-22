@@ -1,6 +1,9 @@
 /**
  * `createForgeListCache({ ttlMs, shouldCache })` — a short per-key result cache with single-flight
- * loading, for the cross-app forge list reads (`GET /api/apps/pull-requests|issues`).
+ * loading, for forge list reads (`GET /api/apps/pull-requests|issues`) and host probe reads.
+ *
+ * Open GET routes that probe the host pass `refresh: !reuseProbe`, so a caller without host control
+ * cannot start one probe per request while the operator still reads fresh (#25250).
  *
  * A fresh entry answers without spawning `git`/`gh`/`glab`; concurrent misses share one load; a
  * result `shouldCache` rejects (a transient forge failure) is never stored, so the next call
@@ -16,6 +19,9 @@ import { createSingleFlight } from '../singleFlight.js';
 
 export const FORGE_LIST_CACHE_TTL_MS = 30_000;
 
+// How long an open GET answers a caller without host control from the last host probe (#25250).
+export const PROBE_REUSE_MS = 60_000;
+
 // A forge page reopened within this long after its TTL lapses paints the stale list immediately.
 export const FORGE_LIST_CACHE_SWR_MS = 5 * 60_000;
 
@@ -23,7 +29,7 @@ export function createForgeListCache({
   ttlMs = FORGE_LIST_CACHE_TTL_MS,
   staleWhileRevalidateMs = 0,
   shouldCache = () => true,
-  now = Date.now,
+  now = () => Date.now(),
 } = {}) {
   const entries = new Map(); // key -> { value, expiresAt }
   const flights = createSingleFlight();

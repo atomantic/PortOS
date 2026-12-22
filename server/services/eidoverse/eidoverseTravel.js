@@ -4,6 +4,7 @@ import { parseCookie } from '../../../lib/portosAuthCore.js';
 import { EIDOVERSE_GUEST_COOKIE_NAME } from '../../lib/eidoverse/eidoverseGuestCookie.js';
 import { scrubSecretTokens } from '../../lib/secretText.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { createForgeListCache, PROBE_REUSE_MS } from '../../lib/github/forgeListCache.js';
 import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
 import { isPairedPeer } from '../../lib/peer/peerPairing.js';
@@ -43,11 +44,19 @@ const remember = (sessions, key, session) => {
   return session;
 };
 
-export async function getEidoverseTravelCapabilities() {
-  const { features } = await getInstanceFeatures();
-  if (!features.some((feature) => feature.id === 'eidoverse' && feature.enabled)) return { version: VERSION, available: false };
+const capabilityProbes = createForgeListCache({ ttlMs: PROBE_REUSE_MS });
+
+async function probeCapabilities() {
   const { setup, cos } = await getEidoverseWorldStatus({ compact: true });
   return { version: VERSION, visitorNames: 1, available: cos.enabled === true && setup.installed === true && setup.runtimeStatus === 'online' && setup.worldDataReady === true && await supportsEidoverseGuestEntry() };
+}
+
+// `reuseProbe` answers from a runtime probe made within the last minute; turning the feature off still applies at once.
+export async function getEidoverseTravelCapabilities({ reuseProbe = false } = {}) {
+  // Only the enabled flag is needed: setup status would run git on the host for every request.
+  const { features } = await getInstanceFeatures({ includeSetup: false });
+  if (!features.some((feature) => feature.id === 'eidoverse' && feature.enabled)) return { version: VERSION, available: false };
+  return capabilityProbes.get('capabilities', probeCapabilities, { refresh: !reuseProbe });
 }
 
 async function requireAvailable() {

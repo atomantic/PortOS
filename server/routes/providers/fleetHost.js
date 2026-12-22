@@ -12,10 +12,12 @@ export function createFleetHostRoutes(runtimeSetup) {
 
   router.get('/fleet-host', asyncHandler(async (req, res) => {
     const refresh = validateRequest(freshQuerySchema, req.query).fresh === '1';
-    // A forced refresh spawns host probes; peers only read the cached status.
+    // A forced refresh needs host control. A caller without it, a peer included,
+    // reuses the last host probe for a minute rather than starting one per request.
     if (refresh) assertHostControl(req);
+    const reuseProbe = !requestHasHostControl(req);
     const { readFleetHostStatus } = await import('../../services/fleetHostNotify.js');
-    res.set('Cache-Control', 'no-store').json(await readFleetHostStatus({ refresh }));
+    res.set('Cache-Control', 'no-store').json(await readFleetHostStatus({ refresh, reuseProbe }));
   }));
   // Who has been using this machine's GPU. Never cached: the point of the
   // report is what is happening right now.

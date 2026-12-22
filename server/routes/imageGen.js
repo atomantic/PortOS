@@ -1,5 +1,5 @@
 import { assertCancelResult } from '../lib/cancelResponse.js';
-import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
+import { requestHasHostControl, requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import { getRunwayModelCatalog } from '../services/runwayModelCatalog.js';
 import { getFalImageModelCatalog } from '../services/falImageModelCatalog.js';
 /**
@@ -135,7 +135,8 @@ router.get('/status', asyncHandler(async (req, res) => {
   const mode = typeof rawMode === 'string' && IMAGE_GEN_MODES.includes(rawMode) ? rawMode : undefined;
   const rawModelId = query.modelId;
   const modelId = rawModelId || undefined;
-  res.json(await imageGen.checkConnection({ mode, ...(modelId ? { modelId } : {}) }));
+  const reuseProbe = !requestHasHostControl(req);
+  res.json(await imageGen.checkConnection({ mode, ...(modelId ? { modelId } : {}), reuseProbe }));
 }));
 
 router.get('/active', asyncHandler(async (_req, res) => {
