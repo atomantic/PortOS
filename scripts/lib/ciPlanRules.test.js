@@ -1455,10 +1455,13 @@ describe('needsSlashdoSubmodule', () => {
     })).toBe(true);
   });
 
-  it('initializes slashdo when the audit catalog scope-coverage contract is selected', () => {
+  it.each([
+    'server/lib/auditCatalog.test.js',
+    'server/services/github/githubExternalRepositoryPrompt.test.js',
+  ])('initializes slashdo when %s needs the bundled workflow', (file) => {
     expect(needsSlashdoSubmodule({
       ...basePlan,
-      server: { files: ['server/lib/auditCatalog.test.js'], sources: [] },
+      server: { files: [file], sources: [] },
     })).toBe(true);
   });
 

@@ -202,11 +202,14 @@ describe('CI plan shard selection', () => {
 
       const broad = buildCiTestPlan([source], { trackedFiles, serverReach: reach(1069) });
       expect(broad.server.mode).toBe('related');
+      expect(broad.slashdo).toBe(true);
+      expect(buildCiTestPlan([source], { trackedFiles, serverRelatedCount: MAX_TARGETED_TEST_FILES + 1 }).slashdo).toBe(true);
       expect(broad.shards).toEqual({ server: SERVER_FANOUT, client: [1], browser: [1] });
       expect(broad.suiteReasons.server).toMatch(/related import reach of 1069 suites exceeds the 125-file cap, sharded 4 ways/);
 
       const narrow = buildCiTestPlan([source], { trackedFiles, serverReach: reach(50) });
       expect(narrow.shards.server).toEqual([1]);
+      expect(narrow.slashdo).toBe(false);
       expect(narrow.suiteReasons.server).not.toMatch(/sharded/);
 
       // Reach only partitions a related walk: an exact-file plan stays put.
