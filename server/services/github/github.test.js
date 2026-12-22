@@ -45,6 +45,7 @@ import {
   syncRepos,
   syncSecretToRepos,
   updateRepoFlags,
+  removeMissingRepo,
   withLiveRestore,
 } from './github.js';
 
@@ -1305,6 +1306,55 @@ describe('GitHub repository sync account selection', () => {
     expect(result.repos['example-user/private-unconfigured']).toBeUndefined();
     const persisted = persistedRepos();
     expect(persisted.repos['example-user/private-configured'].missingFromRemote).toEqual(expect.any(String));
+  });
+
+  const cachedRepo = (name, extra) => ({ name, fullName: `example-user/${name}`, flags: {}, managedSecrets: [], ...extra });
+  const seedOwned = (...repos) => seedRepos({
+    repos: Object.fromEntries(repos.map(r => [r.fullName, r])), secrets: {}, lastRepoSync: null, githubUser: 'example-user',
+  });
+  const listingIs = (listed) => mock.spawn.mockImplementation((_command, args) => (
+    args[0] === 'api' ? childReturning('example-user') : childReturning(JSON.stringify(listed))
+  ));
+
+  it('drops a missing repo whose settings are all off, keeps one with a setting on, and clears the mark when found again', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedOwned(cachedRepo('all-off', { flags: { npmProject: false } }), cachedRepo('repo-0', { flags: { deploy: true } }));
+    listingIs([]);
+
+    const gone = await syncRepos();
+    expect(gone.repos['example-user/all-off']).toBeUndefined();
+    expect(gone.repos['example-user/repo-0'].missingFromRemote).toEqual(expect.any(String));
+
+    listingIs(listedRepos(1));
+    const found = await syncRepos();
+    expect(found.repos['example-user/repo-0'].missingFromRemote).toBeUndefined();
+    expect(persistedRepos().repos['example-user/repo-0'].missingFromRemote).toBeUndefined();
+  });
+
+  it('skips missing repos during a secret sync and names them', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-example-token');
+    seedOwned(
+      cachedRepo('here', { managedSecrets: ['EXAMPLE_SECRET'] }),
+      cachedRepo('gone', { managedSecrets: ['EXAMPLE_SECRET'], missingFromRemote: '2026-01-01T00:00:00.000Z' }),
+    );
+    mock.spawn.mockImplementation(() => childReturning('example-user'));
+
+    await expect(syncSecretToRepos('EXAMPLE_SECRET')).resolves.toEqual({
+      synced: 1, failed: 0, errors: [], skipped: ['example-user/gone'],
+    });
+    const pushed = mock.spawn.mock.calls.filter(([, args]) => args[0] === 'secret').map(([, args]) => args.at(-1));
+    expect(pushed).toEqual(['example-user/here']);
+  });
+
+  it('removes only a repo marked missing, without calling GitHub', async () => {
+    seedOwned(cachedRepo('here'), cachedRepo('gone', { missingFromRemote: '2026-01-01T00:00:00.000Z' }));
+
+    await expect(removeMissingRepo('example-user/here')).rejects.toMatchObject({ status: 409, code: 'REPO_NOT_MISSING' });
+    await expect(removeMissingRepo('example-user/unknown')).rejects.toMatchObject({ status: 404 });
+    await expect(removeMissingRepo('example-user/gone')).resolves.toEqual({ fullName: 'example-user/gone' });
+
+    expect(Object.keys(persistedRepos().repos)).toEqual(['example-user/here']);
+    expect(mock.spawn).not.toHaveBeenCalled();
   });
 
   it('rejects an unparseable repository listing instead of throwing a bare SyntaxError', async () => {

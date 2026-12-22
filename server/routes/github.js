@@ -52,6 +52,13 @@ router.put('/repos/:fullName', asyncHandler(async (req, res) => {
 }));
 
 /**
+ * DELETE /api/github/repos/:fullName — drop a repo GitHub no longer lists from the local cache
+ */
+router.delete('/repos/:fullName', asyncHandler(async (req, res) => {
+  res.json(await githubService.removeMissingRepo(req.params.fullName));
+}));
+
+/**
  * POST /api/github/repos/:fullName/archive — archive a repo
  */
 router.post('/repos/:fullName/archive', asyncHandler(async (req, res) => {

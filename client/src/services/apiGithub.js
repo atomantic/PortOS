@@ -12,6 +12,8 @@ export const getGitHubStatus = (options = {}) => request('/github/status', optio
 export const syncGitHubRepos = (options = {}) => request('/github/repos/sync', { method: 'POST', ...options });
 export const updateGitHubRepo = (fullName, data, options = {}) =>
   request(`/github/repos/${encodeURIComponent(fullName)}`, { method: 'PUT', body: JSON.stringify(data), ...options });
+export const removeGitHubRepo = (fullName, options = {}) =>
+  request(`/github/repos/${encodeURIComponent(fullName)}`, { method: 'DELETE', ...options });
 export const archiveGitHubRepo = (fullName, options = {}) =>
   request(`/github/repos/${encodeURIComponent(fullName)}/archive`, { method: 'POST', ...options });
 export const unarchiveGitHubRepo = (fullName, options = {}) =>

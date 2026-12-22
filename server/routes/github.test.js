@@ -16,6 +16,7 @@ vi.mock('../services/github/github.js', () => ({
   getRepos: vi.fn(),
   syncRepos: vi.fn(),
   updateRepoFlags: vi.fn(),
+  removeMissingRepo: vi.fn(),
   setRepoArchived: vi.fn(),
   getSecrets: vi.fn(),
   setSecret: vi.fn(),
@@ -89,6 +90,7 @@ describe('GitHub routes', () => {
       input: { flags: repo.flags, managedSecrets: repo.managedSecrets },
       args: [fullName, { flags: repo.flags, managedSecrets: repo.managedSecrets }], result: repo,
     },
+    { method: 'delete', path: repoPath, service: github.removeMissingRepo, args: [fullName], result: { fullName } },
     {
       method: 'post', path: `${repoPath}/archive`, service: github.setRepoArchived,
       args: [fullName, true], result: { ...repo, archived: true },
