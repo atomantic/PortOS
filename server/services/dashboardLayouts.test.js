@@ -41,6 +41,42 @@ describe('dashboardLayouts service', () => {
     rmSync(scratch.dir, { recursive: true, force: true });
   });
 
+  it('defaults fresh installs to the 6-widget Daily Focus preset while retaining all built-in presets', async () => {
+    const state = await svc.getState();
+    expect(state.activeLayoutId).toBe('daily-focus');
+    const dailyFocus = state.layouts.find((l) => l.id === 'daily-focus');
+    expect(dailyFocus).toMatchObject({
+      id: 'daily-focus',
+      name: 'Daily Focus',
+      builtIn: true,
+      widgets: ['actions', 'quick-brain', 'upcoming-tasks', 'quick-task', 'cos', 'system-health'],
+    });
+    const widthsById = Object.fromEntries(dailyFocus.grid.map((item) => [item.id, item.w]));
+    expect(widthsById).toEqual({
+      actions: 12,
+      'quick-brain': 6,
+      'upcoming-tasks': 6,
+      'quick-task': 6,
+      cos: 6,
+      'system-health': 12,
+    });
+    const names = state.layouts.map((l) => l.name);
+    expect(names).toEqual(expect.arrayContaining([
+      'Daily Focus', 'Everything', 'Focus', 'Morning Review', 'Ops', 'Deep Work', 'Health', 'Agent Watch', 'Studio',
+    ]));
+  });
+
+  it('preserves activeLayoutId from an existing persisted dashboard-layouts.json without resetting', async () => {
+    writeJson(STATE_FILE, {
+      activeLayoutId: 'default',
+      layouts: [
+        { id: 'default', name: 'Everything', builtIn: true, widgets: ['cos'], grid: [] },
+      ],
+    });
+    const state = await svc.getState();
+    expect(state.activeLayoutId).toBe('default');
+  });
+
   it('ships the creative in progress widget in Everything and a built-in Studio layout', async () => {
     const { layouts } = await svc.getState();
     const everything = layouts.find(layout => layout.id === 'default');

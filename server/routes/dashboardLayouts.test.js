@@ -35,10 +35,11 @@ beforeEach(async () => {
 });
 
 describe('GET /api/dashboard/layouts', () => {
-  it('seeds the built-in layouts with the default active and the shared limits', async () => {
+  it('seeds the built-in layouts with daily-focus active and the shared limits', async () => {
     const res = await request(app).get(BASE);
     expect(res.status).toBe(200);
-    expect(res.body.activeLayoutId).toBe('default');
+    expect(res.body.activeLayoutId).toBe('daily-focus');
+    expect(findLayout(res.body, 'daily-focus')).toMatchObject({ name: 'Daily Focus', builtIn: true });
     expect(findLayout(res.body, 'default')).toMatchObject({ name: 'Everything', builtIn: true });
     expect(res.body.limits).toMatchObject({ gridCols: 12, widgetsMax: 50 });
   });
@@ -54,7 +55,7 @@ describe('PUT /api/dashboard/layouts/active', () => {
 
   it('404s on an unknown layout and leaves the active layout alone', async () => {
     expect((await request(app).put(`${BASE}/active`).send({ id: 'nope' })).status).toBe(404);
-    expect((await getState()).activeLayoutId).toBe('default');
+    expect((await getState()).activeLayoutId).toBe('daily-focus');
   });
 
   it('rejects non-kebab ids with 400 (not 404)', async () => {
@@ -196,7 +197,7 @@ describe('DELETE /api/dashboard/layouts/:id', () => {
     expect(res.status).toBe(200);
     const state = await getState();
     expect(findLayout(state, 'my-custom')).toBeUndefined();
-    expect(state.activeLayoutId).toBe('default');
+    expect(state.activeLayoutId).toBe('daily-focus');
   });
 
   it('400s when trying to delete a built-in layout and keeps it', async () => {

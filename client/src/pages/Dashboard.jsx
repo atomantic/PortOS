@@ -1,6 +1,6 @@
 import { memo, useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
-import { Link } from '../lib/router/index.js';
 import BrailleSpinner from '../components/BrailleSpinner';
+import DashboardViewMenu from '../components/dashboard/DashboardViewMenu';
 import LayoutPicker from '../components/dashboard/LayoutPicker';
 import DashboardGrid, { readingOrderIds, reconcileGrid, synthesizeGrid } from '../components/dashboard/DashboardGrid.jsx';
 import { lazyWithReload } from '../lib/lazyWithReload';
@@ -16,7 +16,7 @@ import FirstRunCard from '../components/onboarding/FirstRunCard.jsx';
 import { DASHBOARD_LAYOUT_CHANGED } from '../constants/events.js';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
-import { ChevronsDownUp, Columns3, GripHorizontal, LayoutGrid, Monitor, Move, Save, X } from '../components/icons';
+import { ChevronsDownUp, GripHorizontal, Move, Save, X } from '../components/icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { getApps } from '../services/apiApps.js';
 import { getBrainOnThisDay } from '../services/apiBrain.js';
@@ -447,18 +447,6 @@ export default function Dashboard() {
                   onEdit={() => setEditorOpen(true)}
                 />
               )}
-              {canDock && layoutsConfirmed && !editingGrid && visibleWidgets.length > 0 && (
-                <button
-                  type="button"
-                  onClick={toggleViewMode}
-                  aria-pressed={viewMode === 'dock'}
-                  className="port-studio-btn"
-                  title={viewMode === 'dock' ? 'Switch to classic 12-column grid' : 'Switch to dockable split-pane workspace'}
-                >
-                  {viewMode === 'dock' ? <LayoutGrid size={13} aria-hidden="true" /> : <Columns3 size={13} aria-hidden="true" />}
-                  <span className="max-sm:sr-only">{viewMode === 'dock' ? 'Grid view' : 'Dock view'}</span>
-                </button>
-              )}
               {showDock && visibleWidgets.length > 0 && <div ref={setDockMenuHost} />}
               {layoutsConfirmed && !editingGrid && !showDock && activeLayout && visibleWidgets.length > 0 && (
                 <button
@@ -493,14 +481,11 @@ export default function Dashboard() {
                   </button>
                 </>
               )}
-              <Link
-                to="/ambient"
-                className="port-studio-btn"
-                title="Ambient display mode"
-              >
-                <Monitor size={13} aria-hidden="true" />
-                <span className="max-sm:sr-only">Ambient</span>
-              </Link>
+              <DashboardViewMenu
+                canToggleDock={canDock && layoutsConfirmed && !editingGrid && visibleWidgets.length > 0}
+                viewMode={viewMode}
+                onToggleViewMode={toggleViewMode}
+              />
             </>
           )}
         />

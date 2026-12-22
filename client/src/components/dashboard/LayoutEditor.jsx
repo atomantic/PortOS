@@ -249,7 +249,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
     setMode('idle');
   };
 
-  const available = WIDGETS.filter((w) => !widgets.includes(w.id));
+  const available = WIDGETS.filter((w) => !w.hidden && !widgets.includes(w.id));
 
   return (
     <Modal
