@@ -18,6 +18,9 @@ import { RapidReaderTrigger } from '../../RapidReader';
 import MarkdownOutput from '../MarkdownOutput';
 import BrailleSpinner from '../../BrailleSpinner';
 import { formatWeekdayDate } from '../../../lib/formatters';
+import { todayKeyInTimezone } from '../../../lib/timezone';
+import useUserTimezone from '../../../hooks/useUserTimezone';
+import Banner from '../../ui/Banner';
 import EmptyState from '../../EmptyState';
 import LoadFailedState from '../../ui/LoadFailedState';
 import ListLoadError from '../../ui/ListLoadError';
@@ -112,6 +115,10 @@ export default function BriefingTab() {
   const [generation, setGeneration] = useState('idle');
   const generationPending = generation === 'pending';
   const generationInFlightRef = useRef(false);
+  const userTimezone = useUserTimezone();
+  const todayKey = todayKeyInTimezone(userTimezone);
+  const todayKeyRef = useRef(todayKey);
+  todayKeyRef.current = todayKey;
 
   const [generateBriefing, generatingBriefing] = useAsyncAction(async () => {
     if (generationPending || generationInFlightRef.current) return;
@@ -172,12 +179,15 @@ export default function BriefingTab() {
     const check = completionCheckRef.current;
     if (!check || !data || data === check.seen) return;
     completionCheckRef.current = null;
-    if (!data.briefing) setGeneration('failed');
+    // An older briefing that is still the newest one means the run saved nothing.
+    const newest = data.briefing?.date;
+    if (!newest || (newest === check.seen?.briefing?.date && newest !== todayKeyRef.current)) setGeneration('failed');
   }, [data]);
 
   useEffect(() => {
     if (!currentBriefing) return;
-    if (!selectedDate) setGeneration('idle');
+    // Only today's briefing settles a run; an older one may just be the previous read.
+    if (!selectedDate && currentBriefing.date === todayKeyRef.current) setGeneration('idle');
     const parsed = parseBriefingMarkdown(currentBriefing.content);
     setExpandedSections(Object.fromEntries(parsed.sections.map((_section, i) => [i, true])));
   }, [currentBriefing, selectedDate]);
@@ -196,7 +206,12 @@ export default function BriefingTab() {
 
   const parsed = currentBriefing ? parseBriefingMarkdown(currentBriefing.content) : null;
 
-  const generationFailed = generation === 'failed' && !parsed && !error;
+  // Only the newest briefing is judged: a date chosen in the URL is a deliberate history read.
+  const staleBriefing = !selectedDate && !!currentBriefing?.date && currentBriefing.date !== todayKey;
+  const generationFailed = generation === 'failed' && !error && (!parsed || staleBriefing);
+  const generateLabel = generationPending || generatingBriefing
+    ? 'Generating today’s briefing…'
+    : generationFailed ? 'Retry' : 'Generate today’s briefing';
 
   return (
     <div className="space-y-6">
@@ -239,7 +254,36 @@ export default function BriefingTab() {
         </div>
       </div>
 
-      {generationFailed && (
+      {staleBriefing && (
+        <Banner
+          tone={generationFailed ? 'error' : 'warning'}
+          size="md"
+          align="center"
+          actions={(
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              <Link to="/cos/jobs" className="text-sm text-port-accent hover:underline">
+                Open Daily Briefing job
+              </Link>
+              <button
+                type="button"
+                onClick={handleGenerateBriefing}
+                disabled={generationPending || generatingBriefing}
+                className="port-btn port-btn-primary"
+              >
+                {generateLabel}
+              </button>
+            </div>
+          )}
+        >
+          <p>
+            Latest briefing is from {formatWeekdayDate(currentBriefing.date, { weekday: 'short', year: true })}. There is no briefing for today yet.
+          </p>
+          {generationFailed && <p>The Daily Briefing job ended without producing a briefing.</p>}
+          {generationPending && <p>Briefing generation is still in progress.</p>}
+        </Banner>
+      )}
+
+      {generationFailed && !staleBriefing && (
         <p role="alert" className="rounded-lg border border-port-error/40 bg-port-card p-3 text-sm text-port-error">
           The Daily Briefing job ended without producing a briefing.
         </p>
@@ -261,9 +305,7 @@ export default function BriefingTab() {
             message={generationPending
               ? 'Your briefing is still being generated. You can open the Daily Briefing job to check its status.'
               : 'Generate today’s briefing now, or open the Daily Briefing job to change its schedule.'}
-            actionLabel={generationPending || generatingBriefing
-              ? 'Generating today’s briefing…'
-              : generationFailed ? 'Retry' : 'Generate today’s briefing'}
+            actionLabel={generateLabel}
             actionDisabled={generationPending || generatingBriefing}
             onAction={handleGenerateBriefing}
           />
