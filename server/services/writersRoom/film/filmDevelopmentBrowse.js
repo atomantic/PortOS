@@ -1,6 +1,6 @@
 // Film Development totals, scene study references and searchable pages over a work's local library.
-import { decodeKeysetCursor, encodeKeysetCursor, isIsoTimestamp } from '../../lib/http/keysetCursor.js';
-import { FILM_DEVELOPMENT_ID_PATTERN } from '../../lib/film/filmDevelopmentValidation.js';
+import { decodeKeysetCursor, encodeKeysetCursor, isIsoTimestamp } from '../../../lib/http/keysetCursor.js';
+import { FILM_DEVELOPMENT_ID_PATTERN } from '../../../lib/film/filmDevelopmentValidation.js';
 
 const PAGE_SIZE = 32;
 const versionBytes = (artifact) => artifact.versions.reduce((sum, v) => sum + (v.bytes ?? 0), 0);

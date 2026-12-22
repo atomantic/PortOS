@@ -22,7 +22,7 @@ import { extname } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalDevArtifactExt } from '../../lib/devArtifacts/devArtifactModel.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { libraryPage, librarySummary } from './filmDevelopmentBrowse.js';
+import { libraryPage, librarySummary } from './film/filmDevelopmentBrowse.js';
 import { unlinkGuarded } from '../../lib/fileCore.js';
 import { commitDevArtifactVersion } from '../devArtifacts/commitDevArtifactVersion.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';

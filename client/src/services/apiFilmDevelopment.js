@@ -15,7 +15,7 @@ const fileRoot = (workId, artifactId) => `${root(workId)}/${enc(artifactId)}`;
 export const getFilmDevelopment = (workId, { query, ...options } = {}) => {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query || {})) if (value) params.set(key, value);
-  return request(root(workId) + (params.size ? '?' + params : ''), options);
+  return request(`${root(workId)}${params.size ? `?${params}` : ''}`, options);
 };
 
 // The served file (sandboxed HTML, image-only SVG, Markdown as text, media). `version` null = current.
@@ -27,8 +27,6 @@ export const filmDevelopmentFileUrl = (workId, artifactId, version = null, { dow
   return `/api${fileRoot(workId, artifactId)}/file${params.size ? `?${params}` : ''}`;
 };
 
-const mutate = (path, options) => request(path + '?view=summary', options);
-
 // `fields`: { kind, title?, draftId?, shotIds? } for a new file, or { artifactId } for a new version.
 export const uploadFilmDevelopmentFile = (workId, file, fields = {}, options = {}) => {
   const body = new FormData();
@@ -37,26 +35,26 @@ export const uploadFilmDevelopmentFile = (workId, file, fields = {}, options = {
     body.append(key, Array.isArray(value) ? JSON.stringify(value) : value);
   }
   body.append('file', file, file.name || 'development');
-  return mutate(root(workId), { method: 'POST', body, ...options });
+  return request(`${root(workId)}?view=summary`, { method: 'POST', body, ...options });
 };
 
 // Body: { title?, draftId? (null clears), shotIds? ([] clears) }.
 export const updateFilmDevelopmentFile = (workId, artifactId, body, options = {}) =>
-  mutate(fileRoot(workId, artifactId), { method: 'PATCH', body: JSON.stringify(body), ...options });
+  request(`${fileRoot(workId, artifactId)}?view=summary`, { method: 'PATCH', body: JSON.stringify(body), ...options });
 
 export const restoreFilmDevelopmentVersion = (workId, artifactId, version, options = {}) =>
-  mutate(`${fileRoot(workId, artifactId)}/restore`, { method: 'POST', body: JSON.stringify({ version }), ...options });
+  request(`${fileRoot(workId, artifactId)}/restore?view=summary`, { method: 'POST', body: JSON.stringify({ version }), ...options });
 
 // Body: { text, target?, version? }.
 export const addFilmDevelopmentNote = (workId, artifactId, body, options = {}) =>
-  mutate(`${fileRoot(workId, artifactId)}/notes`, { method: 'POST', body: JSON.stringify(body), ...options });
+  request(`${fileRoot(workId, artifactId)}/notes?view=summary`, { method: 'POST', body: JSON.stringify(body), ...options });
 
 export const resolveFilmDevelopmentNote = (workId, artifactId, noteId, resolved, options = {}) =>
-  mutate(`${fileRoot(workId, artifactId)}/notes/${enc(noteId)}`, { method: 'PATCH', body: JSON.stringify({ resolved }), ...options });
+  request(`${fileRoot(workId, artifactId)}/notes/${enc(noteId)}?view=summary`, { method: 'PATCH', body: JSON.stringify({ resolved }), ...options });
 
 // Body: { status: 'approved' | 'changes-requested' | 'pending', note?, version? }.
 export const reviewFilmDevelopmentFile = (workId, artifactId, body, options = {}) =>
-  mutate(`${fileRoot(workId, artifactId)}/review`, { method: 'POST', body: JSON.stringify(body), ...options });
+  request(`${fileRoot(workId, artifactId)}/review?view=summary`, { method: 'POST', body: JSON.stringify(body), ...options });
 
 export const deleteFilmDevelopmentFile = (workId, artifactId, options = {}) =>
-  mutate(fileRoot(workId, artifactId), { method: 'DELETE', ...options });
+  request(`${fileRoot(workId, artifactId)}?view=summary`, { method: 'DELETE', ...options });

@@ -83,7 +83,6 @@ export default function DevArtifactsPanel({
   if (total == null) artifacts.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
   const idPrefix = `${owner.idPrefix}-${project.id}`;
 
-
   return (
     <section id={id} tabIndex={id ? -1 : undefined} style={id ? { scrollMarginTop: 'calc(var(--mv-header-h, 9rem) + 1rem)' } : undefined}
       className="bg-port-card border border-port-border rounded-lg p-3 space-y-2 min-w-0" aria-labelledby={`${idPrefix}-title`}>

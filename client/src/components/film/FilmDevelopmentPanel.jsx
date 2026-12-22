@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
-import FilmArtifactBrowser from './FilmArtifactBrowser.jsx';
+import FilmArtifactBrowser from './development/FilmArtifactBrowser.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
 import DevArtifactDrawer from '../musicVideo/DevArtifactDrawer.jsx';
 import Pill from '../ui/Pill.jsx';
