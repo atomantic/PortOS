@@ -91,3 +91,48 @@ describe('TasksTab read failure', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+describe('TasksTab outcomes', () => {
+  beforeEach(() => {
+    getProviders.mockResolvedValue({ providers: [] });
+    getApps.mockResolvedValue([]);
+  });
+
+  it('labels failed and handed-off runs, shows the server counts, and links each row to its agent', async () => {
+    const bad = { ...AGENT, id: 'agent bad', result: { success: false }, metadata: { taskDescription: 'Bad run' } };
+    const swap = { ...AGENT, id: 'agent-swap', result: { success: false, resumed: true }, metadata: { taskDescription: 'Swapped run' } };
+    getAppAgents.mockResolvedValue({
+      agents: [bad, swap, AGENT],
+      summary: { total: 3, running: 0, succeeded: 1, failed: 1 },
+    });
+    renderTab();
+
+    await screen.findByRole('table');
+    expect(screen.getByText('Failed', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('Handed off')).toBeInTheDocument();
+    expect(screen.getByText('50%')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Bad run' })).toHaveAttribute('href', '/cos/agents/agent%20bad');
+  });
+
+  it('shows a dash for the success rate when nothing has finished', async () => {
+    getAppAgents.mockResolvedValue({ agents: [], summary: { total: 0, running: 0, succeeded: 0, failed: 0 } });
+    renderTab();
+    await screen.findByText(/No agent tasks found/);
+    expect(screen.getByText('Success Rate').previousSibling).toHaveTextContent('-');
+  });
+});
+
+describe('TasksTab run labels', () => {
+  it('names each run by its topic and saved result', async () => {
+    getProviders.mockResolvedValue({ providers: [] });
+    getApps.mockResolvedValue([]);
+    const run = (id, taskSummary) => ({
+      ...AGENT, id, metadata: { taskDescription: '# ⚡ SWARM MODE — claim issues\n\nBody', taskSummary },
+    });
+    getAppAgents.mockResolvedValue({ agents: [run('agent-a', '## Summary\nShipped the export'), run('agent-b')] });
+    renderTab();
+
+    expect(await screen.findAllByRole('link', { name: 'claim issues' })).toHaveLength(2);
+    expect(screen.getByText('Shipped the export')).toBeInTheDocument();
+  });
+});

@@ -88,6 +88,12 @@ export default function SyncCategoriesPanel({ peer, onRefresh }) {
     onRefresh();
   };
 
+  const runsPeerTasks = peer.runsPeerTasks === true;
+  const toggleRunsPeerTasks = async () => {
+    await updatePeer(peer.id, { runsPeerTasks: !runsPeerTasks }).catch(() => null);
+    onRefresh();
+  };
+
   const toggleAll = async (enable) => {
     const updated = {};
     for (const { key } of SYNC_CATEGORY_META) {
@@ -149,6 +155,8 @@ export default function SyncCategoriesPanel({ peer, onRefresh }) {
               <p className="text-[10px] text-gray-600 leading-snug">
                 Mirror everything to {peer.name || 'this peer'} — every category, all existing
                 records, and any new category added in a future version. Reciprocated automatically.
+                Turning it on here also lets this peer's Chief of Staff tasks run on this machine. If the
+                peer turns it on, only records are mirrored until you allow its tasks.
               </p>
               {fullSync && (
                 <div className="mt-1">
@@ -157,6 +165,23 @@ export default function SyncCategoriesPanel({ peer, onRefresh }) {
               )}
             </div>
           </button>
+          {/* Full mirror can be turned on by the peer, so running its tasks is a separate,
+              machine-local choice. */}
+          {fullSync && (
+            <label htmlFor={`runs-peer-tasks-${peer.id}`} className="flex items-start gap-2 mb-2 cursor-pointer">
+              <input
+                id={`runs-peer-tasks-${peer.id}`}
+                type="checkbox"
+                checked={runsPeerTasks}
+                onChange={toggleRunsPeerTasks}
+                className="mt-0.5 min-h-[16px] min-w-[16px]"
+              />
+              <span className="text-xs text-gray-300">
+                Run this peer's Chief of Staff tasks on this machine
+                <span className="block text-[10px] text-gray-600">When off, its tasks are not copied here. Tasks both machines already hold still run on only one of them.</span>
+              </span>
+            </label>
+          )}
           <p className="text-[10px] text-gray-600 mb-1.5 leading-snug">
             {fullSync
               ? 'Categories are locked on while full mirror is enabled. Turn it off to choose categories individually.'

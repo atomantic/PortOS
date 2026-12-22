@@ -1,6 +1,7 @@
 /** Image Gen connection probes, provider snapshots and avatar prompt defaults. */
 
 import { getSettings } from '../settings.js';
+import { createForgeListCache, PROBE_REUSE_MS } from '../../lib/github/forgeListCache.js';
 import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
 import * as external from './external.js';
 import * as local from './local.js';
@@ -81,9 +82,23 @@ export async function getMode() {
   return resolveDefaultImageMode(s);
 }
 
-export async function checkConnection({ mode: modeOverride, modelId: modelIdOverride } = {}) {
+// An unknown local model is answered from the registry alone, so it is not kept: that keeps a
+// caller's made-up model ids from growing the cache.
+const statusProbes = createForgeListCache({
+  ttlMs: PROBE_REUSE_MS,
+  shouldCache: (status) => status.runner !== null,
+});
+
+/** `reuseProbe` answers from a probe of the same mode and local model made within the last minute. */
+export async function checkConnection({ mode: modeOverride, modelId, reuseProbe = false } = {}) {
   const s = await getSettings();
   const mode = modeOverride || resolveDefaultImageMode(s);
+  // Only local mode reads the model id; keying other modes by it would let it force a new probe.
+  const key = mode === IMAGE_GEN_MODE.LOCAL ? `${mode}:${modelId || ''}` : mode;
+  return statusProbes.get(key, () => probeConnection(s, mode, modelId), { refresh: !reuseProbe });
+}
+
+async function probeConnection(s, mode, modelIdOverride) {
   if (mode === IMAGE_GEN_MODE.LOCAL) {
     return checkLocalConnection(s, modelIdOverride);
   }

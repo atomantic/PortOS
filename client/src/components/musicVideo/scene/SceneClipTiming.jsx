@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Crosshair, Minus, Plus } from '../../icons';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipMirrored, clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 import { pluralize } from '../../../lib/textUtils.js';
+import { CutWindowScrubber } from '../../shotStudio/ShotClipTimingBar.jsx';
 
 function Stepper({ id, label, value, range, disabled, onSet, readout, less, more, children = null }) {
   const [draft, setDraft] = useState(null);
@@ -42,14 +43,33 @@ function Stepper({ id, label, value, range, disabled, onSet, readout, less, more
  * `playheadOffset()`, when given, returns the offset that opens the shot on the frame the clip
  * player shows (or null), for the Offset row's "At playhead" button.
  */
-export default function SceneClipTiming({ fieldId, scene, disabled = false, disabledReason = null, mirrorAvailable = true, playheadOffset = null, onChange }) {
+export default function SceneClipTiming({
+  fieldId, scene, clipSec = null, shotSec = null, disabled = false, disabledReason = null,
+  mirrorAvailable = true, playheadOffset = null, onPreviewOffsetSec = null, onChange,
+}) {
   const speed = Number.isInteger(scene.speedFps) ? scene.speedFps : 0;
   const offset = Number.isInteger(scene.offsetFrames) ? scene.offsetFrames : 0;
   const rate = clipSpeedRate(scene);
   const offsetText = offset > 0 ? `starts ${pluralize(offset, 'frame')} into the clip`
     : offset < 0 ? `clip starts ${pluralize(-offset, 'frame')} later` : 'on the cut';
   return (
-    <div className="space-y-1" title={disabledReason || undefined}>
+    <div className="space-y-1.5" title={disabledReason || undefined}>
+      {clipSec != null && clipSec > 0 && shotSec != null && shotSec > 0 && (
+        <CutWindowScrubber
+          clipSec={clipSec}
+          shotSec={shotSec}
+          startSec={Math.max(0, offset / CLIP_TIMING_FPS)}
+          rate={rate}
+          fps={CLIP_TIMING_FPS}
+          playheadSec={null}
+          disabled={disabled}
+          onPreviewStartSec={onPreviewOffsetSec}
+          onChangeStartSec={(nextSec) => {
+            const nextFrames = Math.min(CLIP_OFFSET_FRAMES_RANGE.max, Math.max(0, Math.round(nextSec * CLIP_TIMING_FPS)));
+            if (nextFrames !== offset) onChange({ offsetFrames: nextFrames || null });
+          }}
+        />
+      )}
       <Stepper id={fieldId('speed')} label="Speed" value={speed} range={CLIP_SPEED_FPS_RANGE} disabled={disabled}
         less="Play the clip one fps slower" more="Play the clip one fps faster"
         onSet={(next) => onChange({ speedFps: next || null })}

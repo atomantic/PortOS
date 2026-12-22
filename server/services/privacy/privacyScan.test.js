@@ -43,7 +43,7 @@ describe('buildSearchVectors — excludes non-scan types', () => {
       { type: 'passport', value: 'P123' },
       { type: 'financial_account', value: 'acct-9' },
     ]);
-    expect(v.names).toEqual([{ full: 'Jane Q Doe', firstName: 'Jane', lastName: 'Doe' }]);
+    expect(v.names).toEqual([{ full: 'Jane Q Doe', firstName: 'Jane', middle: ['Q'], lastName: 'Doe', suffix: '' }]);
     expect(v.emails).toEqual(['jane@example.com']);
     expect(v.phones).toEqual(['+1 503 555 0100']);
     expect(v.locations).toEqual([
@@ -197,6 +197,84 @@ describe('classifyScanResult — echoed queries and location matching (#25197)',
   });
 });
 
+describe('classifyScanResult — name spellings (#25307)', () => {
+  const location = { city: 'Sampletown', state: 'CA' };
+  const classify = (name, body) => classifyScanResult({
+    status: 200,
+    vectors: buildSearchVectors([
+      { type: 'legal_name', value: name },
+      { type: 'address', value: `${location.city}, ${location.state}` },
+    ]),
+    html: `<body><h1>2 results found</h1>${body}<p>${'Footer copy. '.repeat(60)}</p></body>`,
+  });
+  const card = (listed) => `<div><h3>${listed}</h3><p>Sampletown, CA</p></div>`;
+
+  it.each([
+    ['Jane Quill Placeholder', card('Jane Placeholder')],
+    ['Jane Quill Placeholder', card('Jane Q Placeholder')],
+    ['Jane Quill Placeholder', card('Jane Q. Placeholder')],
+    ['Jane Placeholder', card('Jane Q Placeholder')],
+    ['Jane Placeholder', card('Placeholder, Jane')],
+    ['Jane Quill Placeholder', card('Placeholder, Jane Q.')],
+    ['Jane Placeholder', card('Placeholder, Jane Quill')],
+    ['Jane Placeholder', '<div>Placeholder, Jane Age 41 Sampletown, CA</div>'],
+    ['Placeholder, Jane', card('Jane Placeholder')],
+    ['Maria Del Carmen Sol Placeholder', card('Maria Del Carmen Sol Placeholder')],
+    ['Jane Placeholder', '<div><span>1 result found</span> <span>Jane Placeholder</span> <span>Sampletown, CA</span></div>'],
+    ['Jane Placeholder', '<div>1 result found for Jane Placeholder Jane Placeholder, Sampletown, CA</div>'],
+    ['Jane Placeholder', '<div>Jane Placeholder, Sampletown, CA Criminal: no records</div>'],
+    ['Jane Placeholder', '<nav>About Privacy</nav><h3>Placeholder, Jane</h3><p>Sampletown, CA</p>'],
+    ['Jane Placeholder', '<table><tr><td>Jane</td><td>Placeholder</td><td>Sampletown, CA</td></tr></table>'],
+    ['Jane Quill Placeholder', '<table><tr><td>Jane</td><td>Quill</td><td>Placeholder</td><td>Sampletown, CA</td></tr></table>'],
+    ['Jane Placeholder', '<table><tr><td>Jane Placeholder</td><td>no results</td><td>Sampletown, CA</td></tr></table>'],
+    ['Jane Placeholder', '<table><tr><td>Jane Placeholder</td><td>Sampletown, CA</td><td>no records</td></tr></table>'],
+  ])('%s is found in %s', (name, body) => {
+    expect(classify(name, body)).toMatchObject({ verdict: 'found', evidence: { matched_name: name } });
+  });
+
+  it.each([
+    ['Jane Quill Placeholder', card('Jane R Placeholder')],
+    ['Jane Quill Placeholder', card('Placeholder, Jane R')],
+    ['Jane Quill Placeholder', card('Jane Rose Placeholder')],
+    ['John Placeholder Jr.', card('John Placeholder Sr.')],
+    ['John Placeholder Jr.', card('Placeholder, John Sr.')],
+    ['Jane Placeholder', card('Jane Sample, Alex Placeholder')],
+    ['Jane Placeholder', card('Alex Placeholder, Jane Sample')],
+    ['Jane Placeholder', card('Jane and John Placeholder')],
+    ['Jane Placeholder', '<div>Jane</div><div>Sample</div><div>Placeholder</div>'],
+    ['Jane Placeholder', '<div>Jane Placeholder: 2 results found</div>'],
+    ['Jane Placeholder', '<div>3 results for "Jane Q Placeholder" in Sampletown, California</div>'],
+    ['Jane Placeholder', '<div>No records found for Jane Placeholder</div>'],
+    ['Jane Placeholder', '<table><tr><td>Jane Sample</td><td>Alex Placeholder</td><td>Sampletown, CA</td></tr></table>'],
+    ['Jane Quill Placeholder', '<table><tr><td>Placeholder, Jane Rose</td><td>Sampletown, CA</td></tr></table>'],
+    ['Jane Placeholder', '<table><tr><td>3 results found for</td><td>Jane Placeholder</td></tr></table>'],
+  ])('%s is not listed by %s', (name, body) => {
+    expect(classify(name, body)).toMatchObject({ verdict: 'not_found' });
+  });
+
+  it('a stripped query location does not stand in for a namesake\'s', () => {
+    const body = `<div>2 results found in Sampletown, CA</div>${'<div>Other listing copy.</div>'.repeat(20)}<div>Jane Placeholder, Boise, Idaho</div>`;
+    expect(classify('Jane Placeholder', body).verdict).toBe('indirect_exposure');
+  });
+
+  it('keeps table cells apart in browser-rendered text', async () => {
+    const vectors = buildSearchVectors([{ type: 'legal_name', value: 'Jane Placeholder' }]);
+    const probed = await probeBroker({ id: 'b', urls: { search: 'https://b.example/{firstName}-{lastName}' } }, vectors, {
+      fetchImpl: async () => ({ status: 403, text: async () => '' }),
+      browserFetch: async () => ({ status: 200, text: '2 results found\nJane Sample\tAlex Placeholder\tSampletown, CA' }),
+      urlSafe: async () => true,
+    });
+    expect(probed.verdict).toBe('not_found');
+  });
+
+  it('searches the surname, not the suffix', async () => {
+    const vectors = buildSearchVectors([{ type: 'legal_name', value: 'John Placeholder Jr.' }]);
+    const fetchImpl = vi.fn(async () => ({ status: 404, text: async () => '' }));
+    await probeBroker({ id: 'b', urls: { search: 'https://b.example/{firstName}-{lastName}' } }, vectors, { fetchImpl, urlSafe: async () => true });
+    expect(fetchImpl).toHaveBeenCalledWith('https://b.example/John-Placeholder', expect.anything());
+  });
+});
+
 describe('scanBroker — classify → record wiring', () => {
   const vectors = { names: [{ full: 'Jane Q Doe', firstName: 'Jane', lastName: 'Doe' }], locations: [{ city: 'Portland', state: 'OR' }] };
   const broker = { id: 'spokeo', urls: { search: 'https://b.example/{firstName}-{lastName}/{state}' } };
@@ -318,6 +396,82 @@ describe('scanBroker — classify → record wiring', () => {
     expect(res.skipped).toBe(true);
     expect(browserFetch).not.toHaveBeenCalled();
     expect(brokers.recordScanVerdict).not.toHaveBeenCalled();
+  });
+});
+
+describe('probeBroker — several legal names (#25348)', () => {
+  const broker = { id: 'b', urls: { search: 'https://b.example/{firstName}-{lastName}' } };
+  const FIRST = 'https://b.example/Jane-Former';
+  const SECOND = 'https://b.example/Jane-Current';
+  const vectorsFor = (...names) => buildSearchVectors(names.map((value) => ({ type: 'legal_name', value })));
+  const filler = 'Search tips and site copy. '.repeat(30);
+  const pages = {
+    empty: { status: 200, html: `<h1>0 results found</h1><p>${filler}</p>` },
+    listed: { status: 200, html: `<h1>1 result found</h1><h3>Jane Current</h3><p>${filler}</p>` },
+    walled: { status: 403, html: 'Access denied' },
+    limited: { status: 429, html: '' },
+    missing: { status: 404, html: '' },
+  };
+  const probe = async (byUrl, vectors = vectorsFor('Jane Former', 'Jane Current')) => {
+    const fetchImpl = vi.fn(async (url) => {
+      const page = pages[byUrl[url]];
+      if (!page) throw new Error('network down');
+      return { status: page.status, text: async () => page.html };
+    });
+    const probed = await probeBroker(broker, vectors, { fetchImpl, browserFetch: async () => null, urlSafe: async () => true });
+    return { probed, requested: fetchImpl.mock.calls.map(([url]) => url) };
+  };
+
+  it('finds a listing filed under the second name and cites that search', async () => {
+    const { probed, requested } = await probe({ [FIRST]: 'empty', [SECOND]: 'listed' });
+    expect(requested).toEqual([FIRST, SECOND]);
+    expect(probed).toMatchObject({ verdict: 'indirect_exposure', url: SECOND, evidence: { search_url: SECOND } });
+  });
+
+  it('reports found, with the producing URL as the listing', async () => {
+    const vectors = buildSearchVectors([
+      { type: 'legal_name', value: 'Jane Former' },
+      { type: 'legal_name', value: 'Jane Current' },
+      { type: 'address', value: '1 Oak Ave, Sampletown, CA 90000' },
+    ]);
+    const listed = { status: 200, text: async () => '<h1>1 result found</h1><p>Jane Current, Sampletown, CA</p>' };
+    const empty = { status: 200, text: async () => pages.empty.html };
+    const probed = await probeBroker(broker, vectors, { fetchImpl: async (url) => (url === SECOND ? listed : empty), urlSafe: async () => true });
+    expect(probed).toMatchObject({ verdict: 'found', evidence: { search_url: SECOND, listing_urls: [SECOND] } });
+  });
+
+  it('reports not_found only when every search came back empty', async () => {
+    expect((await probe({ [FIRST]: 'empty', [SECOND]: 'empty' })).probed.verdict).toBe('not_found');
+  });
+
+  it.each([
+    ['walled', 'blocked'],
+    ['missing', null],
+    ['dropped', undefined],
+  ])('does not report not_found when the other search is %s', async (second, verdict) => {
+    const { probed } = await probe({ [FIRST]: 'empty', [SECOND]: second });
+    expect(probed.verdict).toBe(verdict);
+  });
+
+  it.each(['walled', 'limited'])('stops searching a broker that answers %s', async (first) => {
+    const { probed, requested } = await probe({ [FIRST]: first, [SECOND]: 'listed' });
+    expect(requested).toEqual([FIRST]);
+    expect(probed).toMatchObject({ verdict: 'blocked', evidence: { search_url: FIRST } });
+  });
+
+  it.each([['dropped', 'missing'], ['missing', 'dropped']])('keeps the fetched response when one search is %s and the other %s', async (first, second) => {
+    const { probed } = await probe({ [FIRST]: first, [SECOND]: second });
+    expect(probed).toMatchObject({ skipped: true, reason: 'http_404' });
+  });
+
+  it('does not report not_found when one name cannot be searched', async () => {
+    const { probed } = await probe({ [FIRST]: 'empty' }, vectorsFor('Jane Former', ','));
+    expect(probed).toEqual({ skipped: true, reason: 'unsafe_or_unfillable_url' });
+  });
+
+  it('shares one search between records with the same first and last name', async () => {
+    const { requested } = await probe({}, vectorsFor('Jane Former', 'Jane Q Former', 'jane former Jr.', 'Former, Jane'));
+    expect(requested).toEqual([FIRST]);
   });
 });
 

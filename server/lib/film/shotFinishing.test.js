@@ -68,3 +68,15 @@ describe('Mirror', () => {
     expect(cleanShotFinishing({ mirror: 'yes' })).toBeNull();
   });
 });
+
+describe('Speed and Reverse', () => {
+  it('keeps non-zero integer speedFps and true reverse, clamping bounds and dropping defaults', () => {
+    expect(cleanShotFinishing({ speedFps: 12, reverse: true })).toEqual({ speedFps: 12, reverse: true });
+    expect(cleanShotFinishing({ speedFps: 999 })).toEqual({ speedFps: 48 });
+    expect(cleanShotFinishing({ speedFps: -999 })).toEqual({ speedFps: -18 });
+    expect(cleanShotFinishing({ speedFps: 0, reverse: false })).toBeNull();
+    expect(shotFinishingSchema.safeParse({ speedFps: -12, reverse: true }).success).toBe(true);
+    expect(shotFinishingSchema.safeParse({ speedFps: 100 }).success).toBe(false);
+    expect(shotFinishingSchema.safeParse({ speedFps: 1.5 }).success).toBe(false);
+  });
+});

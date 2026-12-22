@@ -195,6 +195,14 @@ describe('scheduled reference-watch prompt assembly (#3140)', () => {
     expect(readOriginRemoteUrl).not.toHaveBeenCalled();
   });
 
+  it('records what the run was handed so completion can advance each ref', async () => {
+    checkReferenceRepoMock.mockResolvedValue({ ...SNAPSHOT, sinceSha: 'c'.repeat(40) });
+    const task = await generate(makeApp());
+    expect(task.metadata.referenceWatchPins).toEqual([{
+      refId: 'ref-1', repoUrl: 'https://example.com/x/y.git', branch: 'main', sinceSha: 'c'.repeat(40), head: SNAPSHOT.head,
+    }]);
+  });
+
   it('still skips dispatch when no ref produced reviewable commits', async () => {
     checkReferenceRepoMock.mockResolvedValue({ ...SNAPSHOT, commitCount: 0, commits: [] });
     expect(await generate(makeApp())).toBeNull();

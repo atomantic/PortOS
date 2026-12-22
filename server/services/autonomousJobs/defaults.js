@@ -413,7 +413,11 @@ Focus on actionable findings. The goal is to keep the wiki healthy as it grows.`
  */
 const RETIRED_JOB_PROMPT_SHA256 = {
   // Before agentless tracks, non-Git apps, and accepted no-change plans were clarified.
-  'job-automation-optimizer': ['36ea7729b048288eb768201cb542f88485d45182332a35bfbfb8845378536424'],
+  'job-automation-optimizer': [
+    '36ea7729b048288eb768201cb542f88485d45182332a35bfbfb8845378536424',
+    // Before self-starting tasks were called out as needing a cron inside the run window.
+    '3af3e4f325ad8f7cdefbac96393382dc0e7acb3cdede15986d205bfa5139697f'
+  ],
   'job-daily-briefing': [
     'b2ae5d3b7ad6de4a7d2b1e1b20f700b164f5f3b18344488a4d562093989908c3',
     // Ended "Save it as a CoS report." with no path or API, so the briefing was never saved.

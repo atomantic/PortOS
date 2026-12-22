@@ -17,10 +17,11 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { renderOrPrependSection } from '../../lib/promptSectionRenderer.js';
 import { TASK_READINESS_REASON } from '../../lib/taskReadinessReasons.js';
 import { onDemandRequestMetadata } from '../../lib/quota/quotaBurnOrigin.js';
+import { holdBlockedSlots, settleCheckedSlots } from './cosHeldScheduleSlots.js';
 import { pendingCosGlobalReservations } from './cosAdmissionReservations.js';
 import { isImprovementEnabled, loadState } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
-import { addTask, getTaskById, getTaskView } from './cosTaskStore.js';
+import { addTask, getCosTasks, getTaskById, getTaskView } from './cosTaskStore.js';
 import { PRIORITY_VALUES } from '../../lib/taskParser.js';
 import { markAppReviewCooldown, bindAppReviewAgent, getNextAppForReview, loadAppActivity, isAppActivityOnCooldown } from '../appActivity.js';
 import { getActiveApps, getAppTaskTypeOverrides, isTaskTypeEnabledForApp } from '../apps.js';
@@ -37,7 +38,7 @@ import { listProviders } from '../provider/providers.js';
 import { recordDeferredPerpetualDispatch } from './cosPerpetualDrain.js';
 import { resolveTaskInputHook, prepareManagedAppImprovementTask } from './cosManagedAppPreparation.js';
 import { resolveConfidenceApproval, applyOnDemandConsent, stampApprovalReason } from './cosImprovementPolicy.js';
-import { improvementQueuePauseUntil, improvementTaskType } from './cosImprovementQueuePolicy.js';
+import { createActiveTypeCheck, improvementQueuePauseUntil, improvementTaskType, isActiveTaskStatus } from './cosImprovementQueuePolicy.js';
 import { settleClosedBlockedClaims, settleClosedWithheldReviews, settleDueBlockedCoordinators } from './cosBlockedImprovementTasks.js';
 
 export { shouldParkUnchangedPerpetualWork, recordDeferredPerpetualDispatch, PERPETUAL_TRANSIENT_ESCALATION_THRESHOLD } from './cosPerpetualDrain.js';
@@ -117,7 +118,7 @@ export function buildImprovementDedupSets(existingTasks, { ignoreTaskId = null, 
 
   for (const task of existingTasks) {
     if (task.id === ignoreTaskId || cleanupOnlyIds.has(task.id)) continue;
-    const isActive = task.status === 'pending' || task.status === 'in_progress';
+    const isActive = isActiveTaskStatus(task.status);
     const isBlocked = task.status === 'blocked';
     const analysisType = improvementTaskType(task);
     const appId = task.metadata?.app;
@@ -146,6 +147,7 @@ export async function queueDueInstallWideImprovementTasks({
   blockedTaskTypes,
   ignoreTaskId = null,
   wakeAfterRecord = true,
+  onSkip = null,
   generateTask = generateSelfImprovementTaskForType,
   persistTask = addTask,
   wake = () => cosEvents.emit('cos:dequeue-requested')
@@ -191,7 +193,10 @@ export async function queueDueInstallWideImprovementTasks({
     // Hooks such as user-action-review's empty-ledger check deliberately
     // advance their cadence while returning no task, so do not record a second
     // execution here when the generator declines to dispatch.
-    if (!task) continue;
+    if (!task) {
+      onSkip?.(taskType);
+      continue;
+    }
 
     task.priority = 'LOW';
     task.priorityValue = PRIORITY_VALUES.LOW;
@@ -357,17 +362,33 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   const settledReviews = continuationSourceAgentId
     ? new Set()
     : await settleClosedWithheldReviews(settlementCandidates, appsById, tickNow);
-  const installDueTasks = continuationSourceAgentId ? [] : await getDueTasks(null, { now: tickNow });
+  // A dependency that is still running keeps its dependents waiting.
+  const hasActiveTask = createActiveTypeCheck(existingTasks, { ignoreTaskId, cleanupOnlyIds, continuation: perpetualContinuation });
+  const blockedSlots = [];
+  const onBlockedSlot = slot => { if (!continuationSourceAgentId) blockedSlots.push(slot); };
+  const installDueTasks = continuationSourceAgentId ? [] : await getDueTasks(null, {
+    now: tickNow, hasActiveTask,
+    // An app-scoped type never dispatches from the global scope.
+    onBlockedSlot: slot => {
+      if (taskSchedule.INSTALL_WIDE_TASK_TYPES.has(slot.taskType) || taskSchedule.isProgrammaticScheduledTaskType(slot.taskType)) onBlockedSlot(slot);
+    },
+  });
   // Snapshot every app's due set against tickNow, before preparation's I/O.
   const appDueSnapshots = [];
   for (const app of apps) {
     const continuingTaskType = perpetualContinuation?.appId === app.id ? perpetualContinuation.taskType : null;
-    const dueTasks = await getDueTasks(app.id, { continuingTaskType, now: tickNow });
+    const dueTasks = await getDueTasks(app.id, { continuingTaskType, now: tickNow, hasActiveTask, onBlockedSlot });
     appDueSnapshots.push({
       app, continuingTaskType,
       dueTasks: continuationSourceAgentId ? dueTasks.filter(row => row.taskType === continuingTaskType) : dueTasks
     });
   }
+  // Store the refused slots before any dispatch: they stop being due after this minute.
+  const newlyBlocked = blockedSlots.filter(slot => !slot.heldSlotAt);
+  if (newlyBlocked.length > 0) await holdBlockedSlots(newlyBlocked, { now: tickNow, hasActiveTask });
+  const releasedSlots = [{ app: null, dueTasks: installDueTasks }, ...appDueSnapshots].flatMap(({ app, dueTasks }) =>
+    dueTasks.filter(row => row.heldSlotAt).map(({ taskType, heldSlotAt }) => ({ taskType, appId: app?.id ?? null, heldSlotAt })));
+  const skippedSlots = [];
   const dueTypesByApp = new Map([
     [null, new Set(installDueTasks.filter(({ taskType }) => taskSchedule.INSTALL_WIDE_TASK_TYPES.has(taskType)).map(row => row.taskType))],
     ...appDueSnapshots.map(({ app, dueTasks }) => [app.id, new Set(dueTasks.map(row => row.taskType))]),
@@ -392,7 +413,8 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   // and ensuring one pending/blocked task suppresses only its own duplicate.
   if (!continuationSourceAgentId) queued += await queueDueInstallWideImprovementTasks({
     dueTasks: installDueTasks, now: tickNow, state, taskSchedule, existingTaskTypes,
-    blockedTaskTypes, ignoreTaskId, wakeAfterRecord
+    blockedTaskTypes, ignoreTaskId, wakeAfterRecord,
+    onSkip: taskType => skippedSlots.push({ taskType, appId: null })
   });
 
   // Load the activity snapshot ONCE before the per-app loop. The cooldown gate
@@ -485,7 +507,10 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
       // returns null on plan-gate / precondition skip; we silently continue.
       // Regression-pinned in cos.test.js.
       const prepared = await prepareTask(nextType, app, state, { ignoreTaskId });
-      if (!prepared.task) continue;
+      if (!prepared.task) {
+        if (cronTasks.length > 0) skippedSlots.push({ taskType: nextType, appId: app.id });
+        continue;
+      }
       const { task, pendingPerpetualDispatch } = prepared;
 
       // Queue-path invariants override the generator's direct-spawn defaults
@@ -527,6 +552,21 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
     emitLog('info', `Queued ${queued} improvement task(s) to system tasks`);
   }
   if (continuationSourceAgentId) return { queued, continuationSatisfied };
+
+  if (releasedSlots.length > 0 || skippedSlots.length > 0) {
+    await settleCheckedSlots({ released: releasedSlots, skipped: skippedSlots }, tickNow);
+  }
+  // A dependency can finish during this pass: its dispatch found nothing to run,
+  // or its task completed after `cosTaskData` was read. No later event would
+  // start its dependents, so queue them now.
+  if (blockedSlots.length === 0) return;
+  const latest = await getCosTasks();
+  const stillActive = createActiveTypeCheck(latest.tasks || [], { ignoreTaskId, cleanupOnlyIds });
+  for (const { taskType, appId } of blockedSlots) {
+    if (!(await taskSchedule.shouldRunTask(taskType, appId, { hasActiveTask: stillActive })).shouldRun) continue;
+    await queueEligibleImprovementTasks(state, latest, { ignoreTaskId, wakeAfterRecord, prepareTask, persistTask });
+    return;
+  }
 }
 
 /**
@@ -758,7 +798,10 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
       emitLog('info', `Processing on-demand app task request: ${nextType} for ${app.name}`, { requestId: request.id });
     } else {
       // Use the schedule service to determine the next task type
-      const nextTypeResult = await taskSchedule.getNextTaskType(app.id);
+      const { tasks } = await getCosTasks();
+      const nextTypeResult = await taskSchedule.getNextTaskType(app.id, {
+        hasActiveTask: createActiveTypeCheck(tasks || [], { ignoreTaskId })
+      });
 
       if (!nextTypeResult) {
         emitLog('info', `No app improvement tasks are eligible for ${app.name} based on schedule`);

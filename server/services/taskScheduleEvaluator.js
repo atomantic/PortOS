@@ -9,8 +9,9 @@ import {
   getAppTaskTypeIntervalMs
 } from './apps.js';
 import { getLocalParts } from '../lib/timezone.js';
+import { cronWeekdayHours } from '../lib/cronFields.js';
 import { getUserTimezone } from './userTimezone.js';
-import { parseCronToNextRun } from './eventScheduler.js';
+import { parseCronToNextRun, parseCronToPrevRun } from './eventScheduler.js';
 import { INTERVAL_TYPES, isCronExpression, resolveAppOverrideCadence } from './taskScheduleConstants.js';
 import { TASK_INPUT_PATHS, requiresInstallWideTarget } from './taskScheduleRegistry.js';
 import { loadSchedule, resolveExecutionRecord } from './taskScheduleStore.js';
@@ -40,26 +41,52 @@ export async function inputsUnchangedForTask(taskType, appId, schedule) {
   return inputsUnchangedSince({ repoPath: app?.repoPath, lastCleanHead, inputPaths });
 }
 
+const isWeekend = (instant, timezone) => {
+  const { dayOfWeek } = getLocalParts(new Date(instant), timezone);
+  return dayOfWeek === 0 || dayOfWeek === 6;
+};
+
+// Whether the instant falls in a weekday and hour the expression fires in. The
+// date fields are wildcarded first: a date restriction would otherwise make
+// `cronWeekdayHours` report every weekday. Our cron walker ANDs day-of-month with
+// weekday (not Vixie cron's OR), so a weekday the field bars never fires.
+const isCoveredHour = (cronExpr, instant, timezone) => {
+  if (!isCronExpression(cronExpr)) return false;
+  const [minute, hour, , , weekday] = cronExpr.trim().split(/\s+/);
+  const covered = cronWeekdayHours([minute, hour, '*', '*', weekday].join(' '));
+  const local = getLocalParts(new Date(instant), timezone);
+  return Boolean(covered?.days.includes(local.dayOfWeek) && covered.hours.includes(local.hour));
+};
+
 /**
- * Check if all runAfter dependencies have completed since this task's last run.
- * Returns { satisfied, pending } where pending lists unfinished dependency task types.
- *
- * Dependencies that are disabled — either globally (missing from the schedule or
- * `enabled: false`) — or use an on-demand interval are skipped, since they will
- * not run automatically and would otherwise block the dependent task indefinitely.
- * A scheduled per-app override keeps its dependency gate active.
+ * The cadence a task runs on for one app, or globally without an app. The app's
+ * own override outranks the task's global cadence. `resolveAppOverrideCadence`
+ * owns the decode (a raw cron expression, a retired named cadence written by an
+ * older install, or the numeric `intervalMs` handler-backed tasks use for
+ * sub-daily slots), so every surface that has to PREDICT an app's cadence
+ * resolves it exactly the way this dispatch gate does.
  */
-async function checkRunAfterDeps(schedule, taskType, appId = null, featureEnabled = createFeatureGate()) {
-  const interval = schedule.tasks[taskType];
-  const deps = interval?.runAfter;
-  if (!deps || deps.length === 0) return { satisfied: true, pending: [] };
+async function resolveEffectiveCadence(taskType, appId, interval) {
+  if (!appId) return resolveAppOverrideCadence(null, interval);
+  const [appInterval, intervalMs] = await Promise.all([
+    getAppTaskTypeInterval(appId, taskType), getAppTaskTypeIntervalMs(appId, taskType)
+  ]);
+  return resolveAppOverrideCadence({ interval: appInterval, intervalMs }, interval);
+}
 
-  const key = `task:${taskType}`;
-  const execution = schedule.executions[key] || { lastRun: null, perApp: {} };
-  const ownLastRun = safeDate(appId ? execution.perApp[appId]?.lastRun : execution.lastRun);
-
+/**
+ * List the runAfter dependencies that are not finished for their latest slot.
+ *
+ * A dependency is finished once its turn at that slot is over (it ran, its
+ * dispatch found nothing to run, its drain is parked, or its inputs did not
+ * change) and no run of it is still in flight.
+ *
+ * Dependencies that are disabled or on-demand are skipped, since they will not
+ * run automatically and would otherwise block the dependent task indefinitely.
+ */
+async function pendingRunAfterDeps(schedule, runAfter, appId, { featureEnabled, hasActiveTask, timezone, now }) {
   const pending = [];
-  for (const dep of deps) {
+  for (const dep of runAfter) {
     const depConfig = schedule.tasks[dep];
     if (!depConfig || !depConfig.enabled) continue;
     if (!(await featureEnabled(depConfig))) continue;
@@ -67,25 +94,29 @@ async function checkRunAfterDeps(schedule, taskType, appId = null, featureEnable
     // Same resolver the readiness check uses, so a dependency an app pins to
     // its own cadence is judged on THAT cadence — an app-level cron on a
     // globally on-demand dep is a real gate, not a skippable manual task.
-    const depInterval = appId ? await getAppTaskTypeInterval(appId, dep) : null;
-    if (resolveAppOverrideCadence({ interval: depInterval }, depConfig).type === INTERVAL_TYPES.ON_DEMAND) continue;
+    const { type, cronExpression } = await resolveEffectiveCadence(dep, appId, depConfig);
+    if (type !== INTERVAL_TYPES.CRON || !isCronExpression(cronExpression)) continue;
 
-    const depKey = `task:${dep}`;
-    const depExec = schedule.executions[depKey] || { lastRun: null, perApp: {} };
-    const depLastRun = safeDate(appId ? depExec.perApp[appId]?.lastRun : depExec.lastRun);
-
-    // Dependency must have run after this task's last run (i.e., within the current cycle)
-    if (depLastRun <= ownLastRun) {
+    if (hasActiveTask(dep, appId)) {
       pending.push(dep);
+      continue;
     }
-  }
 
-  return { satisfied: pending.length === 0, pending };
+    const slot = parseCronToPrevRun(cronExpression, new Date(now), timezone,
+      depConfig.weekdaysOnly ? instant => !isWeekend(instant, timezone) : undefined);
+    if (!slot) continue;
+    const record = resolveExecutionRecord(schedule, dep, appId);
+    if (Math.max(safeDate(record?.lastRun), safeDate(record?.lastSkipAt)) >= slot.getTime()) continue;
+    if (parkedUntilMs(record) > now) continue;
+    if (await inputsUnchangedForTask(dep, appId, schedule)) continue;
+    pending.push(dep);
+  }
+  return pending;
 }
 
 // `now` pins the clock for one scheduler tick so every app is judged against the
 // same instant, however long earlier apps took to prepare (#11755).
-async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain, schedule: injected = null, now = Date.now() }) {
+async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain, hasActiveTask = () => false, schedule: injected = null, now = Date.now() }) {
   if (appId && requiresInstallWideTarget(taskType)) {
     return { shouldRun: false, reason: TASK_READINESS_REASON.REQUIRES_INSTALL_WIDE_TARGET };
   }
@@ -111,11 +142,8 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   const timezone = await getUserTimezone();
 
   // Weekday-only tasks skip weekends (timezone-aware)
-  if (interval.weekdaysOnly) {
-    const { dayOfWeek } = getLocalParts(new Date(now), timezone);
-    if (dayOfWeek === 0 || dayOfWeek === 6) {
-      return { shouldRun: false, reason: TASK_READINESS_REASON.WEEKDAY_ONLY };
-    }
+  if (interval.weekdaysOnly && isWeekend(now, timezone)) {
+    return { shouldRun: false, reason: TASK_READINESS_REASON.WEEKDAY_ONLY };
   }
 
   if (appId) {
@@ -125,21 +153,7 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
     }
   }
 
-  // Determine the effective cadence: the app's own override outranks the task's
-  // global one. `resolveAppOverrideCadence` owns the decode (a raw cron
-  // expression, a retired named cadence written by an older install, or the
-  // numeric `intervalMs` handler-backed tasks like layered-intelligence use for
-  // sub-daily slots), so every surface that has to PREDICT an app's cadence —
-  // getScheduleStatus, the Schedule Timeline — resolves it exactly the way this
-  // dispatch gate does.
-  const [appInterval, appIntervalMs] = appId
-    ? await Promise.all([getAppTaskTypeInterval(appId, taskType), getAppTaskTypeIntervalMs(appId, taskType)])
-    : [null, null];
-  const appCadence = appId
-    ? resolveAppOverrideCadence({ interval: appInterval, intervalMs: appIntervalMs }, interval)
-    : null;
-  const effectiveType = appCadence ? appCadence.type : interval.type;
-  const effectiveCron = appCadence ? appCadence.cronExpression : (interval.cronExpression || null);
+  const { type: effectiveType, cronExpression: effectiveCron, inherited } = await resolveEffectiveCadence(taskType, appId, interval);
   // `perpetual` is a task-level global property — per-app rows override the
   // cadence only (see the issue's Out of Scope), so the global flag always wins.
   const isPerpetual = interval.perpetual === true;
@@ -169,6 +183,8 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   const lastRun = appExecution.lastRun ? new Date(appExecution.lastRun).getTime() : 0;
 
   let result;
+  // The clock slot this verdict would spend, so a dependency can hold it.
+  let dueSlotAt = null;
 
   // A perpetual task's park record is the drain's brake: the work-detector at
   // DISPATCH time writes `parkedUntil` when nothing is actionable, and this only
@@ -190,23 +206,29 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   };
 
   switch (effectiveType) {
-    case INTERVAL_TYPES.ON_DEMAND:
+    case INTERVAL_TYPES.ON_DEMAND: {
       // Drain-until-done when perpetual; otherwise a manual trigger is the only
       // way this ever runs.
       // Missing autoStart preserves existing automatic drains across upgrades.
+      // An app that states On Demand itself is manual whatever autoStart says.
       // Manual drains only refill after their own successful completion.
-      result = isPerpetual && (interval.autoStart !== false || continuingPerpetualDrain)
+      const startsItself = interval.autoStart !== false && inherited;
+      result = isPerpetual && (startsItself || continuingPerpetualDrain)
         ? (perpetualParkResult() || { shouldRun: true, reason: TASK_READINESS_REASON.PERPETUAL_DRAIN })
         : { shouldRun: false, reason: TASK_READINESS_REASON.ON_DEMAND_ONLY };
       break;
+    }
 
     case INTERVAL_TYPES.CRON: {
-      // A parked perpetual drain is gated by its park, not by the cron slot —
-      // and once the park elapses it is due immediately (computePerpetualRecheckAt
-      // already derived that instant from this very expression).
+      // A parked perpetual drain is gated by its park, not by the cron slot. Once
+      // the park elapses it is due in any weekday and hour the expression covers.
+      // An overdue recheck (server off, CoS paused) waits for one: it falls
+      // through to the cron evaluation and the park record stays.
       if (isPerpetual) {
         const parked = perpetualParkResult();
-        if (parked) { result = parked; break; }
+        const overdueOutsideHours = parked?.shouldRun && !continuingPerpetualDrain
+          && !isCoveredHour(effectiveCron, now, timezone);
+        if (parked && !overdueOutsideHours) { result = parked; break; }
         if (continuingPerpetualDrain) {
           result = { shouldRun: true, reason: TASK_READINESS_REASON.PERPETUAL_DRAIN };
           break;
@@ -233,8 +255,17 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
         result = { shouldRun: false, reason: TASK_READINESS_REASON.INVALID_CRON, cronExpression: cronExpr };
         break;
       }
+      // A slot that a dependency blocked stays due until the next slot replaces
+      // it. Matching it to the current cadence also drops a slot that a schedule
+      // or timezone edit moved.
+      const heldSlotAt = safeDate(appExecution.heldSlotAt);
       if (now >= nextRun.getTime()) {
-        result = { shouldRun: true, reason: TASK_READINESS_REASON.CRON_DUE, cronExpression: cronExpr, nextRunAt: nextRun.toISOString() };
+        dueSlotAt = nextRun.toISOString();
+        result = { shouldRun: true, reason: TASK_READINESS_REASON.CRON_DUE, cronExpression: cronExpr, nextRunAt: dueSlotAt };
+      } else if (heldSlotAt && parseCronToPrevRun(cronExpr, new Date(now), timezone)?.getTime() === heldSlotAt) {
+        dueSlotAt = appExecution.heldSlotAt;
+        result = { shouldRun: true, reason: TASK_READINESS_REASON.CRON_DUE, cronExpression: cronExpr,
+          nextRunAt: nextRun.toISOString(), heldSlotAt: dueSlotAt };
       } else {
         result = { shouldRun: false, reason: TASK_READINESS_REASON.CRON_COOLDOWN, cronExpression: cronExpr,
           nextRunAt: nextRun.toISOString() };
@@ -272,12 +303,17 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
     }
   }
 
-  // If the task would run, check runAfter dependencies — blocked until all enabled deps have run since our last run.
-  // Disabled deps (globally or for this app) are skipped, since they'll never run.
   if (result.shouldRun && interval.runAfter?.length > 0) {
-    const depCheck = await checkRunAfterDeps(schedule, taskType, appId, featureEnabled);
-    if (!depCheck.satisfied) {
-      return { shouldRun: false, reason: TASK_READINESS_REASON.WAITING_ON_DEPENDENCIES, pendingDeps: depCheck.pending };
+    const pendingDeps = await pendingRunAfterDeps(schedule, interval.runAfter, appId, { featureEnabled, hasActiveTask, timezone, now });
+    if (pendingDeps.length > 0) {
+      return {
+        shouldRun: false, reason: TASK_READINESS_REASON.WAITING_ON_DEPENDENCIES, pendingDeps,
+        // Report the next slot too, so the improvement check still wakes for it.
+        ...(dueSlotAt && {
+          blockedSlotAt: dueSlotAt, heldSlotAt: result.heldSlotAt ?? null,
+          nextRunAt: parseCronToNextRun(effectiveCron, new Date(now), timezone)?.toISOString() ?? null
+        })
+      };
     }
   }
 
@@ -290,23 +326,28 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
 
 /**
  * Check whether a task should initiate a scheduled run for an app or globally.
+ *
+ * `hasActiveTask(taskType, appId)` tells whether a run of that type is pending
+ * or in progress. Queueing code passes it so a dependent waits for its
+ * dependency to finish; without it a queued dependency counts as finished.
  */
-export async function shouldRunTask(taskType, appId = null, { featureEnabled = createFeatureGate(), schedule = null, now = Date.now() } = {}) {
-  return evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain: false, schedule, now });
+export async function shouldRunTask(taskType, appId = null, { featureEnabled = createFeatureGate(), hasActiveTask, schedule = null, now = Date.now() } = {}) {
+  return evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain: false, hasActiveTask, schedule, now });
 }
 
 /**
  * Check whether an already-started perpetual drain should take another hop.
  * If asked to continue a non-perpetual type, its normal cadence remains in force.
  */
-export async function shouldContinuePerpetualDrain(taskType, appId = null, { featureEnabled = createFeatureGate(), now = Date.now() } = {}) {
-  return evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain: true, now });
+export async function shouldContinuePerpetualDrain(taskType, appId = null, { featureEnabled = createFeatureGate(), hasActiveTask, now = Date.now() } = {}) {
+  return evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain: true, hasActiveTask, now });
 }
 
 /**
- * Get all enabled task types that are due to run (optionally for a specific app)
+ * Get all enabled task types that are due to run (optionally for a specific app).
+ * `onBlockedSlot` receives each clock slot that a dependency refused.
  */
-export async function getDueTasks(appId = null, { continuingTaskType = null, now = Date.now() } = {}) {
+export async function getDueTasks(appId = null, { continuingTaskType = null, hasActiveTask, onBlockedSlot = null, now = Date.now() } = {}) {
   const schedule = await loadSchedule();
   const due = [];
   const featureEnabled = createFeatureGate();
@@ -317,9 +358,11 @@ export async function getDueTasks(appId = null, { continuingTaskType = null, now
     const checkTask = taskType === continuingTaskType
       ? shouldContinuePerpetualDrain
       : shouldRunTask;
-    const check = await checkTask(taskType, appId, { featureEnabled, now });
+    const check = await checkTask(taskType, appId, { featureEnabled, hasActiveTask, now });
     if (check.shouldRun) {
-      due.push({ taskType, reason: check.reason, interval });
+      due.push({ taskType, reason: check.reason, interval, ...(check.heldSlotAt && { heldSlotAt: check.heldSlotAt }) });
+    } else if (check.blockedSlotAt) {
+      onBlockedSlot?.({ taskType, appId, heldSlotAt: check.heldSlotAt });
     }
   }
 
@@ -331,8 +374,8 @@ export async function getDueTasks(appId = null, { continuingTaskType = null, now
  * When `perpetualOnly` is true, return a due perpetual drain or null; never a
  * cron type that would mask it.
  */
-export async function getNextTaskType(appId = null, { perpetualOnly = false, continuingTaskType = null, dueTasks = null } = {}) {
-  dueTasks ??= await getDueTasks(appId, { continuingTaskType });
+export async function getNextTaskType(appId = null, { perpetualOnly = false, continuingTaskType = null, hasActiveTask, dueTasks = null } = {}) {
+  dueTasks ??= await getDueTasks(appId, { continuingTaskType, hasActiveTask });
 
   const perpetualDue = dueTasks.filter(t => t.interval.perpetual === true);
   if (perpetualOnly) {
@@ -344,7 +387,9 @@ export async function getNextTaskType(appId = null, { perpetualOnly = false, con
   // A user-pinned wall-clock schedule outranks a drain: a 9 AM cron must fire at
   // 9 AM even while a perpetual task is mid-backlog. A cron+perpetual task is
   // already gated by its own park, so it can sit in either bucket safely.
-  const cronDue = dueTasks.filter(t => t.interval.type === INTERVAL_TYPES.CRON);
+  // Read the readiness reason, not the global cadence: an app's own cron can
+  // drive a globally on-demand task, and a draining cron task is not cron-due.
+  const cronDue = dueTasks.filter(t => t.reason === TASK_READINESS_REASON.CRON_DUE);
   if (cronDue.length > 0) {
     return { taskType: cronDue[0].taskType, reason: 'cron-due' };
   }

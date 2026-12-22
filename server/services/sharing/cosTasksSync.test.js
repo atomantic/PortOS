@@ -67,7 +67,7 @@ function payloadRes(obj) {
   return { ok: true, headers: { get: () => null }, json: async () => obj };
 }
 
-const PEER = { instanceId: 'peer-1', name: 'P1', address: '10.0.0.2', port: 5555, fullSync: true, enabled: true };
+const PEER = { instanceId: 'peer-1', name: 'P1', address: '10.0.0.2', port: 5555, fullSync: true, runsPeerTasks: true, enabled: true };
 
 function task(id, status = 'pending', overrides = {}) {
   return { id, status, priority: 'MEDIUM', priorityValue: 2, description: `d ${id}`, metadata: {}, ...overrides };
@@ -187,9 +187,9 @@ describe('syncCosTasksFromPeer', () => {
     const internalCall = calls.find(([type]) => type === 'internal');
     expect(userCall[1].map((t) => t.id)).toEqual(['task-a']);
     expect(internalCall[1].map((t) => t.id)).toEqual(['sys-b']);
-    // The store merge takes no per-version option: an older payload merges like any other.
-    expect(userCall).toHaveLength(2);
-    expect(internalCall).toHaveLength(2);
+    // The only option is the task grant: an older payload merges like any other.
+    expect(userCall.slice(2)).toEqual([{ claimsOnly: false }]);
+    expect(internalCall.slice(2)).toEqual([{ claimsOnly: false }]);
   });
 
   // The spawn-budget proof was retired at v13 (#16807). A peer still on v12 holds
@@ -205,7 +205,7 @@ describe('syncCosTasksFromPeer', () => {
     vi.mocked(mergePeerTasks).mockResolvedValue({ changed: true, count: 1 });
 
     expect(await syncCosTasksFromPeer({ ...PEER, instanceId: 'proof-era-peer' })).toEqual({ merged: 2 });
-    expect(vi.mocked(mergePeerTasks).mock.calls.find(([type]) => type === 'user')).toEqual(['user', tasks]);
+    expect(vi.mocked(mergePeerTasks).mock.calls.find(([type]) => type === 'user')).toEqual(['user', tasks, { claimsOnly: false }]);
   });
 
   it.each(['user', 'internal'])('retries the identical payload immediately after the %s file merge fails', async (failedType) => {
@@ -246,6 +246,19 @@ describe('syncCosTasksFromPeer', () => {
     expect(await syncCosTasksFromPeer(peer)).toEqual({ merged: 0 });
     expect(mergePeerTasks).toHaveBeenCalledTimes(2);
     expect(await syncCosTasksFromPeer(peer)).toEqual({ merged: 0, skipped: 'unchanged' });
+  });
+
+  it('merges claims only for a full-mirror peer without the task grant, then re-merges the same list once granted', async () => {
+    const peer = { ...PEER, instanceId: 'ungranted-peer', runsPeerTasks: false };
+    const tasks = [{ id: 'task-a', taskType: 'user', status: 'pending', priority: 'MEDIUM', description: 'd', metadata: {} }];
+    vi.mocked(peerFetch).mockResolvedValue(payloadRes({ schemaVersion: 1, listHash: sha('ungranted'), tasks }));
+    await syncCosTasksFromPeer(peer);
+    expect(vi.mocked(mergePeerTasks).mock.calls.map((call) => call[2])).toEqual([{ claimsOnly: true }, { claimsOnly: true }]);
+    expect(await syncCosTasksFromPeer(peer)).toEqual({ merged: 0, skipped: 'unchanged' });
+
+    vi.mocked(mergePeerTasks).mockClear();
+    await syncCosTasksFromPeer({ ...peer, runsPeerTasks: true });
+    expect(vi.mocked(mergePeerTasks).mock.calls.map((call) => call[2])).toEqual([{ claimsOnly: false }, { claimsOnly: false }]);
   });
 
   it('short-circuits an unchanged backlog on the second identical sweep', async () => {

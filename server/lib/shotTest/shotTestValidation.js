@@ -2,6 +2,7 @@
 import { z } from '../schema/index.js';
 import { FILM_CLIP_LANES } from '../film/filmClipLanes.js';
 import { IMAGE_GEN_MODES } from '../generationModes.js';
+import { shotTestReferenceSchema } from '../film/reference/referenceTakeValidation.js';
 import { FILM_SHOT_ID_PATTERN } from '../film/filmPrevizVocabulary.js';
 import { MUSIC_VIDEO_RENDER_TIERS } from '../musicVideo/musicVideoRenderTier.js';
 import { COVERAGE, OBSERVATION_RESULTS, REQUIREMENT_KINDS, ROUTES, SHOT_TEST_LIMITS } from './shotTest.js';
@@ -33,7 +34,9 @@ export const filmShotTestSchema = z.object({
   batchShotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).max(500).optional(),
   acceptUnpriced: z.boolean().default(false),
   rerun: z.boolean().default(false),
-}).strict();
+  // A rehearsal's motion plus identity stills through Runway Creative, in place of a batch lane.
+  reference: shotTestReferenceSchema.optional(),
+}).strict().refine((body) => !body.reference || (!body.lane && !body.model && !body.mode && body.route !== 'still'), 'A motion reference names its own renderer and always makes a clip');
 
 export const filmShotTestSuggestSchema = z.object({
   draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),

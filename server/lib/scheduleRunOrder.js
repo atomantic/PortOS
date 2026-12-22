@@ -1,10 +1,12 @@
 /**
- * Advisory run order for scheduled tasks: storage rules for a task's `suggestedAfter` list (which OTHER scheduled tasks to run first).
+ * Run order for scheduled tasks: storage rules for the advisory `suggestedAfter` list, and the loop check for the enforced `runAfter` gate.
  *
  * `normalizeSuggestedAfter` drops blanks, duplicates and self-references and caps at `SUGGESTED_AFTER_MAX`; the shipped default is `auditCatalog.AUDIT_SUGGESTED_AFTER`, layered at read time in `getScheduleStatus`. Pure.
  *
  * Advisory only: nothing gates dispatch (the ENFORCED field is `runAfter`, `taskSchedule.js` `checkRunAfterDeps`; a user wanting a hard gate promotes the entry there; `suggestedAfter` only orders the page and labels cards). The 1-based STEP is derived where rendered (client/src/components/cos/tabs/schedule/scheduleConstants.js): a property of the whole visible graph, so a per-task wire field would go stale when another task is edited.
  */
+
+import { auditDomainFor } from './auditDomains.js';
 
 /** The only cap on the list, so a hand-edited schedule file can't grow it unbounded. */
 export const SUGGESTED_AFTER_MAX = 20;
@@ -27,3 +29,38 @@ export function normalizeSuggestedAfter(value, taskType = null) {
   }
   return out;
 }
+
+/**
+ * Find the `runAfter` loop that newly added dependencies of `taskType` would close.
+ * Returns `[taskType, …, taskType]` (each id waits for the next), or `null`.
+ * Only dependencies absent from the stored list are walked, so a cycle already on
+ * disk never blocks an unrelated edit or the removal that breaks it.
+ *
+ * @param {Object<string, {runAfter?: string[]}>} tasks - stored task configs by id
+ * @param {string} taskType
+ * @param {string[]|null|undefined} runAfter - the list about to be stored
+ * @returns {string[]|null}
+ */
+export function findRunAfterLoop(tasks, taskType, runAfter) {
+  const depsOf = (id) => (Object.hasOwn(tasks, id) && Array.isArray(tasks[id]?.runAfter) ? tasks[id].runAfter : []);
+  const stored = new Set(depsOf(taskType).map(auditDomainFor));
+  const added = (Array.isArray(runAfter) ? runAfter : []).map(auditDomainFor)
+    .filter(dep => dep !== taskType && !stored.has(dep));
+  const visited = new Set();
+  const pathBack = (id) => {
+    if (id === taskType) return [id];
+    if (visited.has(id)) return null;
+    visited.add(id);
+    for (const next of depsOf(id)) {
+      const rest = pathBack(auditDomainFor(next));
+      if (rest) return [id, ...rest];
+    }
+    return null;
+  };
+  for (const dep of added) {
+    const path = pathBack(dep);
+    if (path) return [taskType, ...path];
+  }
+  return null;
+}
+

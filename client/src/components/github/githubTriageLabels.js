@@ -1,4 +1,4 @@
-import { PULL_REQUEST_ACTION_LABELS, PULL_REQUEST_RULE_KINDS } from '../../../../server/lib/github/pullRequestActions.js';
+import { PULL_REQUEST_ACTION_LABELS, PULL_REQUEST_ATTEMPT_CODES as CODE, PULL_REQUEST_RULE_KINDS } from '../../../../server/lib/github/pullRequestActions.js';
 
 // Display labels for the GitHub inbox's triage (server/lib/githubNotificationTriage.js).
 // `needs-you` has no chip: it is the inbox's default state.
@@ -87,14 +87,14 @@ export const LANE_VIEW = {
 export const AGENT_RULE_KINDS = [
   { value: 'review-request', label: 'Review requests', hint: 'A review request starts a review-only Do:Review run that publishes an inline review. An outside pull request in one of your apps goes to Untrusted:Review instead.' },
   { value: 'security-alert', label: 'Security alerts', hint: 'A security alert starts a run that updates the vulnerable dependencies, opens a pull request and merges it when checks pass. A rule never marks one done or mutes it.' },
-  { value: 'issue-activity', label: 'Issue activity', hint: 'Outside activity on an issue in one of your apps goes to its issue watcher.' },
+  { value: 'issue-activity', label: 'Issue activity', hint: 'Outside activity on an issue in one of your apps goes to its issue watcher. This includes mentions on an issue.' },
   { value: 'ci-activity', label: 'CI activity', hint: 'A workflow run or check suite notice. By default Autopilot and Assist mark these done. An agent looks into a failure only in a repo of yours.' },
   { value: 'own-pr', label: 'Your pull requests', hint: 'Activity on a pull request you opened. An agent takes it only when everyone in the thread is you or trusted.' },
   { value: 'dependabot-pr', label: 'Dependabot pull requests', hint: 'Verified Dependabot pull requests. Merge when checks pass rechecks the current head, CI and review requirements every scheduled run, then merges directly without an AI call.' },
   { value: 'pull-request', label: 'Other pull requests', hint: 'Subscribed pull-request activity. Run Do:Review or the screened Untrusted:Review task used by your apps.' },
-  { value: 'mention', label: 'Mentions', hint: 'You or your team were mentioned. An agent takes it only when everyone in the thread is you or trusted.' },
-  { value: 'release', label: 'Releases', hint: 'A new release in a repo you watch.' },
-  { value: 'other', label: 'Everything else', hint: 'Any notification no other kind names: discussions, commits and the like. An agent takes it only when everyone in the thread is you or trusted.' },
+  { value: 'mention', label: 'Mentions', hint: 'You or your team were mentioned outside an issue; a mention on an issue follows the Issue activity rule. An agent takes it only when everyone in the thread is you or trusted.' },
+  { value: 'release', label: 'Releases', hint: 'A new release in a repo you watch. Release notes are outside text, so a rule cannot start an agent.' },
+  { value: 'other', label: 'Everything else', hint: 'Any notification no other kind names: discussions, commits and the like. GitHub names no trusted author for these, so a rule cannot start an agent.' },
   // By GitHub's own reason, on any issue, pull request or discussion. They only
   // mark done, mute or leave, and a matching one wins over the kinds above.
   { value: 'reason-comment', label: 'Comments on threads you follow', hint: 'GitHub reason "comment": someone commented on a thread you follow. Wins over Issue activity and Other pull requests for these threads, and never starts an agent.' },
@@ -116,11 +116,16 @@ export const RULE_ACTIONS = [
   { value: 'leave', label: 'Leave in the inbox' },
 ];
 
+// Kinds the server always refuses an agent as outside content (genericRefusal).
+// A rule saved with one still loads; it is shown as never running.
+export const agentNeverRuns = kind => kind === 'release' || kind === 'other';
+
 // Security alerts are never marked done or muted by a rule.
 export const actionsForKind = kind => RULE_ACTIONS.filter(({ value }) => {
   if (kind === 'security-alert') return value === 'agent' || value === 'leave';
   if (REASON_RULE_KIND_VALUES.includes(kind)) return value === 'done' || value === 'mute' || value === 'leave';
   if (value === 'merge') return kind === 'dependabot-pr';
+  if (value === 'agent' && agentNeverRuns(kind)) return false;
   return !['do-review', 'untrusted-review'].includes(value) || PULL_REQUEST_RULE_KINDS.includes(kind);
 });
 
@@ -142,12 +147,44 @@ export const AGENT_REFUSED_LABELS = {
   suspect: 'Suspect threads never go to an agent',
 };
 
+// Why an automatic pull-request run left the PR alone, keyed by the stored code
+// (PULL_REQUEST_ATTEMPT_CODES). A wait is muted; a refusal the user can change is a warning.
+export const PULL_REQUEST_ATTEMPT_LABELS = {
+  [CODE.NOT_READY]: { tone: 'muted', text: 'Auto-merge is waiting for passing checks and merge readiness.' },
+  [CODE.NOT_DEPENDABOT]: { tone: 'warning', text: 'Auto-merge only takes verified Dependabot pull requests in your repositories.' },
+  [CODE.CANNOT_MERGE]: { tone: 'warning', text: 'This account cannot merge in this repository. Change its access on GitHub.' },
+  [CODE.UNTRUSTED_AUTHOR]: { tone: 'warning', text: 'Merge needs a pull request from a trusted author.' },
+  [CODE.MERGE_FAILED]: { tone: 'warning', text: 'GitHub refused the merge. Check the pull request for conflicts or branch rules.' },
+  [CODE.MERGE_UNCONFIRMED]: { tone: 'warning', text: 'GitHub did not confirm the merge, so the notification stays open.' },
+  [CODE.NOT_OPEN]: { tone: 'warning', text: 'The pull request is closed, so the rule did not run.' },
+  [CODE.REVIEW_NOT_ALLOWED]: { tone: 'warning', text: 'This account or pull request does not allow this review.' },
+  [CODE.OUTSIDE_DISCUSSION]: { tone: 'warning', text: 'The review needs trusted discussion participants. Read the outside comments on GitHub first.' },
+  [CODE.REVIEW_NOT_QUEUED]: { tone: 'warning', text: 'The review could not be queued.' },
+  [CODE.NO_MANAGED_APP]: { tone: 'warning', text: 'Untrusted:Review needs this repo added as a PortOS app.' },
+  [CODE.NO_TARGET]: { tone: 'warning', text: 'This notification does not name a pull request.' },
+  [CODE.TARGET_CHANGED]: { tone: 'warning', text: 'The notification now points at a different pull request.' },
+  [CODE.NOT_ACTIONABLE]: { tone: 'warning', text: 'This notification is no longer a pull request you can act on.' },
+  [CODE.RULE_CHANGED]: { tone: 'warning', text: 'The automation rule changed, so it did not run on this pull request.' },
+  [CODE.UNAVAILABLE]: { tone: 'warning', text: 'The current pull request could not be read from GitHub.' },
+  [CODE.ACTION_REFUSED]: { tone: 'warning', text: 'The automatic action was refused. Open the pull request on GitHub to check it.' },
+  [CODE.ACTION_FAILED]: { tone: 'warning', text: 'The automatic action failed. It will be tried again on a later run.' },
+};
+
+// The attempt's view for the card: an unknown or older code gets the general sentence.
+export const pullRequestAttemptView = attempt => attempt && (PULL_REQUEST_ATTEMPT_LABELS[attempt.reason]
+  || PULL_REQUEST_ATTEMPT_LABELS[CODE.ACTION_REFUSED]);
+
 // Why Autopilot left a thread with you instead of handing it off.
 export const HANDOFF_SKIP_LABELS = {
   'private-account': 'Agents are not allowed on this Private account (Accounts)',
   'no-managed-app': 'No PortOS app manages this repo',
   'lane-unavailable': 'The lane would not take it',
 };
+
+// A learned Mark done or Mute applies only once seen this often
+// (LEARN_QUIET_AFTER on the server); Show me applies at once.
+const LEARN_QUIET_AFTER = 2;
+export const learnedRulePending = rule => rule.decision !== 'surface' && !(rule.hits >= LEARN_QUIET_AFTER);
 
 export const LEARNED_DECISION_LABELS = {
   surface: 'Show me',

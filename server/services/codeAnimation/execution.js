@@ -19,6 +19,7 @@ import {
   codeAnimationWorkerEnv, codeAnimationWorkerLimitsSchema,
 } from '../../lib/codeAnimation/containment.js';
 import { currentContainmentMechanism, runContainedWorker, runTrustedLocalWorker } from './containedWorker.js';
+import { createForgeListCache, PROBE_REUSE_MS } from '../../lib/github/forgeListCache.js';
 import { probeBlenderRender } from './blenderProbe.js';
 import { blenderSeries } from '../../lib/blenderVersion.js';
 
@@ -117,8 +118,13 @@ function blenderLane(mechanism, blender) {
   return { ready: true, reason: null };
 }
 
+// Status reads reuse the sandbox probe (bubblewrap on Linux), which open GET routes would otherwise
+// start once per request. The explicit check probes afresh, and so does each worker launch (#25250).
+const mechanismProbes = createForgeListCache({ ttlMs: PROBE_REUSE_MS });
+const containmentMechanism = ({ refresh = false } = {}) => mechanismProbes.get('containment', currentContainmentMechanism, { refresh });
+
 async function readExecution() {
-  const mechanism = await currentContainmentMechanism();
+  const mechanism = await containmentMechanism();
   const blender = await inspectConfiguredBlender();
   return {
     platform: process.platform, mechanism, probe: lastProbe, executionMode: blender.executionMode,
@@ -284,7 +290,7 @@ async function runProbe(generation, expectedConfiguration) {
   const worker = trustedLocal ? runTrustedLocalWorker : runContainedWorker;
   // Fail closed while checking, and if the check itself errors.
   lastProbe = null;
-  const mechanism = await currentContainmentMechanism();
+  const mechanism = await containmentMechanism({ refresh: true });
   if (generation !== configurationGeneration) return null;
   if (!trustedLocal && !mechanism.supported) {
     lastProbe = { probedAt: new Date().toISOString(), mechanism: null, passed: false, refused: mechanism.reason, checks: [], tools: {}, browser: null, durationMs: 0 };

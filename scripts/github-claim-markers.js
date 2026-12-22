@@ -42,29 +42,64 @@ async function markClaim(host, repo, issueNumber) {
   const me = (await gh('api', '--hostname', host, 'user', '--jq', '.login')).toLowerCase();
   if (!/^[\w-]+$/.test(me)) return 'forge-account-unavailable';
 
+  // Branch-scoped, so it disappears with the branch: proof that this checkout wrote the markers.
+  const markedKey = `branch.${branch}.portosClaimMarked`;
+  const soleOwner = state => state.assignees.length === 1 && state.assignees[0] === me;
+
   const before = await readIssue();
-  // An existing assignment by the same login may belong to another install.
-  if (parked(before) || before.assignees.length || before.labels.has(IN_PROGRESS_LABEL)) return 'preexisting-claim-or-ineligible';
-  try {
-    await edit('--add-assignee', '@me', '--add-label', IN_PROGRESS_LABEL);
-  } catch {
-    return 'claim-marker-write-failed';
+  const ownMarkers = !parked(before) && before.labels.has(IN_PROGRESS_LABEL) && soleOwner(before) &&
+    await git('config', '--get', markedKey).catch(() => '') === 'true';
+  if (!ownMarkers) {
+    // An existing assignment by the same login may belong to another install.
+    if (parked(before) || before.assignees.length || before.labels.has(IN_PROGRESS_LABEL)) return 'preexisting-claim-or-ineligible';
+    try {
+      await edit('--add-assignee', '@me', '--add-label', IN_PROGRESS_LABEL);
+    } catch {
+      return 'claim-marker-write-failed';
+    }
+    await git('config', markedKey, 'true').catch(() => null);
   }
 
-  const [local, remote, prs] = await Promise.all([
-    git('for-each-ref', '--format=%(refname:short)', 'refs/heads'),
-    git('ls-remote', '--heads', 'origin', branch, `next/issue-${issueNumber}`, `cos/*/issue-${issueNumber}/*`),
-    readGithubClaimIssueNumbers(host, repo),
-  ]);
-  if (!prs) return 'open-pr-evidence-unavailable';
-  if (prs.has(issue)) return 'competing-open-pr';
-  if (remote || local.split('\n').some(ref => ref !== branch && claimIssueNumber(ref) === issue)) {
-    return 'competing-claim-ref';
-  }
+  // Competing work or a readback mismatch means another worker is involved: leave the tracker alone (#23543).
+  const verify = async () => {
+    // Settle every source first: confirmed competition outranks an unreadable one, so it never triggers a release.
+    const [local, remote, prs] = await Promise.allSettled([
+      git('for-each-ref', '--format=%(refname:short)', 'refs/heads'),
+      git('ls-remote', '--heads', 'origin', branch, `next/issue-${issueNumber}`, `cos/*/issue-${issueNumber}/*`),
+      readGithubClaimIssueNumbers(host, repo),
+    ]);
+    if (prs.value?.has(issue)) return { reason: 'competing-open-pr' };
+    if (remote.value || local.value?.split('\n').some(ref => ref !== branch && claimIssueNumber(ref) === issue)) {
+      return { reason: 'competing-claim-ref' };
+    }
+    const failed = [local, remote, prs].find(source => source.status === 'rejected');
+    if (failed) throw failed.reason;
+    if (!prs.value) return { reason: 'open-pr-evidence-unavailable', unread: true };
+    const after = await readIssue();
+    if (parked(after) || !after.labels.has(IN_PROGRESS_LABEL) || !soleOwner(after)) {
+      return { reason: 'claim-marker-readback-mismatch' };
+    }
+    return { after };
+  };
+  const forget = () => git('config', '--unset', markedKey).catch(() => null);
+  // Undo our own write, but only while a fresh read still shows this account alone.
+  const release = async () => {
+    if (!soleOwner(await readIssue())) return false;
+    await edit('--remove-assignee', '@me', '--remove-label', IN_PROGRESS_LABEL);
+    await forget();
+    return true;
+  };
 
-  const after = await readIssue();
-  if (parked(after) || !after.labels.has(IN_PROGRESS_LABEL) ||
-    after.assignees.length !== 1 || after.assignees[0] !== me) return 'claim-marker-readback-mismatch';
+  const { after, reason, unread } = await verify()
+    .catch(() => ({ reason: 'claim-evidence-unavailable', unread: true }));
+  if (unread && !await release().catch(() => false)) {
+    return `${reason}; claim markers left in place, release unconfirmed`;
+  }
+  if (reason) {
+    // Another worker is involved: a later run must not treat their markers as ours.
+    if (!unread) await forget();
+    return reason;
+  }
 
   // Invitations are independent of ownership and are retired only after verification.
   for (const label of CONTRIBUTOR_LABELS) {
@@ -75,10 +110,12 @@ async function markClaim(host, repo, issueNumber) {
 
 if (isDirectlyInvoked(import.meta.url)) {
   const [host, repo, issueNumber] = process.argv.slice(2);
-  const reason = await markClaim(host, repo, issueNumber).catch(() => 'claim-evidence-unavailable');
-  if (reason) {
-    const target = /^[1-9]\d*$/.test(issueNumber || '') ? ` #${issueNumber}` : '';
-    console.log(`yielded candidate${target} (${reason})`);
+  const result = await markClaim(host, repo, issueNumber).catch(() => 'claim-evidence-unavailable');
+  const target = /^[1-9]\d*$/.test(issueNumber || '') ? ` #${issueNumber}` : '';
+  if (result) {
+    console.log(`yielded candidate${target} (${result})`);
     process.exitCode = 1;
+  } else {
+    console.log(`claimed${target}`);
   }
 }

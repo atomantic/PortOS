@@ -105,12 +105,14 @@ export function cronFitsRunWindow(cronExpression, settings) {
  * Validate one submitted change against scope, task catalog and preferences.
  *
  * @param {{ appId: string, taskType: string, enabled?: boolean, interval?: string|null }} change
- * @param {{ scope: Map<string, {included: boolean, reason: string}>, taskTypes: Set<string>, settings: object, effectiveInterval?: (appId: string, taskType: string) => string|null }} context
- *   `effectiveInterval` names the cadence an app would inherit, so enabling an automation without
- *   restating its cadence is still held to the run window.
+ * @param {{ scope: Map<string, {included: boolean, reason: string}>, taskTypes: Set<string>, settings: object, appInterval?: (appId: string, taskType: string) => string|null, globalInterval?: (taskType: string) => string|null, selfStarting?: (taskType: string) => boolean }} context
+ *   `appInterval` names the app's own override (null when it inherits), so enabling an automation
+ *   without restating its cadence is still held to the run window. `globalInterval` names the task's
+ *   global cadence, which a `null` interval (inherit) switches the app to even when it has an
+ *   override. `selfStarting` is true when inheriting the global cadence launches at any hour.
  * @returns {{ ok: boolean, reason: string|null, patch: { enabled?: boolean, interval?: string|null }|null }}
  */
-export function validatePlanChange(change, { scope, taskTypes, settings, effectiveInterval = () => null }) {
+export function validatePlanChange(change, { scope, taskTypes, settings, appInterval = () => null, globalInterval = () => null, selfStarting = () => false }) {
   const app = scope.get(change.appId);
   if (!app) return { ok: false, reason: 'unknown or archived app', patch: null };
   if (!app.included) {
@@ -135,8 +137,24 @@ export function validatePlanChange(change, { scope, taskTypes, settings, effecti
       return { ok: false, reason: "interval must be a 5-field cron expression, 'on-demand' or null (inherit)", patch: null };
     }
   }
+  // An inherited self-starting cadence has no hours to check, so a window or weekdays-only refuses it.
+  // An app's own `on-demand` is manual and stays allowed.
+  const inherits = change.interval === null
+    || (patch.enabled === true && patch.interval === undefined && !appInterval(change.appId, change.taskType));
+  if (inherits && patch.enabled !== false && (settings.runWindow || settings.weekdaysOnly) && selfStarting(change.taskType)) {
+    return { ok: false, reason: 'this automation starts itself at any hour; set a cron interval inside the window', patch: null };
+  }
+  // `null` makes the app inherit the global cadence, so that cadence must fit too unless the change
+  // leaves the automation disabled.
+  if (change.interval === null && patch.enabled !== false) {
+    const inheritedGlobal = globalInterval(change.taskType);
+    if (isCronShaped(inheritedGlobal)) {
+      const fit = cronFitsRunWindow(inheritedGlobal, settings);
+      if (!fit.ok) return { ok: false, reason: `inheriting the global cadence ${inheritedGlobal} ${fit.reason}; set an interval that fits with the change`, patch: null };
+    }
+  }
   if (patch.enabled === true && patch.interval === undefined) {
-    const inherited = effectiveInterval(change.appId, change.taskType);
+    const inherited = appInterval(change.appId, change.taskType) || globalInterval(change.taskType);
     if (isCronShaped(inherited)) {
       const fit = cronFitsRunWindow(inherited, settings);
       if (!fit.ok) return { ok: false, reason: `its current cadence ${inherited} ${fit.reason}; set an interval with the change`, patch: null };

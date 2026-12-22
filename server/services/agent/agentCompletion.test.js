@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { existsSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 // Mock dependencies before importing the module under test
 vi.mock('../cos/cosAgentLifecycle.js', () => ({
@@ -29,11 +32,13 @@ vi.mock('../malwareScanReports.js', () => ({
 }));
 
 import { processAgentCompletion } from './agentCompletion.js';
+import { privateSecurityScratchCwd } from '../../lib/privateSecuritySandbox.js';
 import * as appActivity from '../appActivity.js';
 import { updateAgent } from '../cos/cosAgentLifecycle.js';
 import { getAgentRecord } from '../cos/cosAgentRecord.js';
 import { getConfig } from '../cos/cosState.js';
 import { extractAndStoreMemories } from '../memory/memoryExtractor.js';
+import { finalizeMalwareScan } from '../malwareScanReports.js';
 
 describe('processAgentCompletion - memory extraction', () => {
   const agentId = 'agent-memory-test';
@@ -106,6 +111,12 @@ describe('processAgentCompletion - memory extraction', () => {
     expect(appActivity.startAppCooldown).toHaveBeenCalledWith('example-app', 1800000);
   });
 
+  it('finalizes a malware scan run with its agent, task and outcome', async () => {
+    const scanTask = { ...task, metadata: { malwareScan: { linkId: 'link-1', reportId: '11111111-1111-4111-8111-111111111111' } } };
+    await processAgentCompletion(agentId, scanTask, true, output);
+    expect(finalizeMalwareScan).toHaveBeenCalledExactlyOnceWith({ agentId, task: scanTask, success: true });
+  });
+
   it('does not extract memories from a failed run with long output', async () => {
     await processAgentCompletion(agentId, task, false, 'x'.repeat(200));
     expect(extractAndStoreMemories).not.toHaveBeenCalled();
@@ -130,6 +141,19 @@ describe('processAgentCompletion - cooldown handling for recovery tasks', () => 
     expect(appActivity.startAppCooldown).not.toHaveBeenCalled();
   });
 
+  it('deletes the private source copy when the assessment ends', async () => {
+    const agentId = `agent-private-scratch-${process.pid}`;
+    const scratch = privateSecurityScratchCwd(agentId);
+    await mkdir(scratch, { recursive: true });
+    try {
+      await writeFile(join(scratch, 'sample.js'), '// synthetic source');
+      await processAgentCompletion(agentId, { metadata: { analysisType: 'private-security-assessment' } }, true, 'output');
+      expect(existsSync(scratch)).toBe(false);
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
   it('bumps cooldown for normal app improvement tasks', async () => {
     const task = {
       id: 'sys-abc',
@@ -152,6 +176,14 @@ describe('processAgentCompletion - cooldown handling for recovery tasks', () => 
     await processAgentCompletion('agent-zero', task, true, 'output');
 
     expect(appActivity.startAppCooldown).toHaveBeenCalledWith('example-app', 0);
+  });
+
+  it('clears the active agent without a cooldown for a perpetual drain task', async () => {
+    const task = { id: 'sys-drain', description: 'Drain the sample queue', metadata: { app: 'example-app', perpetual: true } };
+    await processAgentCompletion('agent-drain', task, true, 'output');
+
+    expect(appActivity.updateAppActivity).toHaveBeenCalledWith('example-app', { activeAgentId: null });
+    expect(appActivity.startAppCooldown).not.toHaveBeenCalled();
   });
 
   it('does NOT bump cooldown when task.metadata.isRecovery is true', async () => {

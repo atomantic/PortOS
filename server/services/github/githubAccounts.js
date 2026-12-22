@@ -13,7 +13,8 @@
  * Small configuration with no relations or search, and no credentials. No file
  * means one implicit github.com account (no seed or migration); a stored empty
  * list is authoritative. v1; a malformed or other-version file is refused (503)
- * and left untouched. Rsync backups include it.
+ * and left untouched. Rsync backups include it. Removing an account also
+ * deletes its rows in the notification tables.
  */
 import { join } from 'path';
 import { z } from '../../lib/schema/index.js';
@@ -23,6 +24,7 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { execGh } from './ghCli.js';
 import { classifyGhError, ghRemedy } from './ghHealth.js';
+import { purgeNotificationRowsExcept, removeAccountAuditNotice } from './githubNotificationPurge.js';
 import {
   GITHUB_ACCOUNT_HOST_RE as HOST_RE,
   GITHUB_ACCOUNT_LOGIN_RE as LOGIN_RE,
@@ -199,7 +201,27 @@ export function deleteAccount(id) {
     const remaining = accounts.filter((account) => account.id !== id);
     if (remaining.length === accounts.length) throw notFound(id);
     await saveStore(remaining);
-    return { id };
+    // The account is already gone, so a failed cleanup is reported, not thrown:
+    // the next removal (or this account's in-flight sync) purges what is left.
+    const cleanupFailed = await Promise.all([
+      purgeNotificationRowsExcept(remaining.map((account) => account.id)),
+      removeAccountAuditNotice(id),
+    ]).then(() => false, (error) => {
+      console.error(`❌ Removed GitHub account, but its stored notifications were not deleted: ${error.message}`);
+      return true;
+    });
+    return { id, cleanupFailed };
+  });
+}
+
+/**
+ * Called when a sync ends: one that outlived its account's removal may have
+ * written rows back. Queued with account writes so the list cannot change.
+ */
+export function purgeIfAccountRemoved(id) {
+  return queueWrite(async () => {
+    const ids = currentAccounts(await loadStore()).map((account) => account.id);
+    if (!ids.includes(id)) await purgeNotificationRowsExcept(ids);
   });
 }
 

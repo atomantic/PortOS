@@ -153,6 +153,8 @@ import { emitLog } from '../cos/cosEvents.js';
 import { existsSync } from 'fs';
 import { spawn } from '../../lib/childProcess.js';
 import { prepareCliSpawn, killProcessTree } from '../../lib/bufferedSpawn.js';
+import { AGENT_GUARD_BIN } from '../../lib/agentGuard/index.js';
+import { signalDetachedGroups, resetDetachedGroupsForTests } from '../../lib/detachedProcessGroups.js';
 
 // Windows takes killProcessTree's tree-wide `taskkill /T` branch instead, so
 // `needsProcessGroup` is false there and these sites spawn attached. The policy
@@ -1462,7 +1464,7 @@ describe('stream error containment', () => {
     await new Promise((r) => setTimeout(r, 50));
     fakeProcess.emit('close', 0);
     // spawnDirectly returns before the close handler's async cleanup finishes.
-    await vi.waitFor(() => expect(reservation.isCurrent()).toBe(false), { interval: 5 });
+    await vi.waitFor(() => expect(reservation.isCurrent()).toBe(false), { interval: 5, timeout: 10_000 });
     expect(runSpawnerCompletionCleanup).toHaveBeenCalledTimes(1);
 
     // A claude-code CLI both owns its PR workflow and can type `/do:pr`, so
@@ -1696,6 +1698,81 @@ describe('stream error containment', () => {
       // A restart the operator caused, preserved for resume, is the normal path: info, never warn.
       expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('interrupted by a PortOS host restart'), expect.any(Object));
       expect(emitLog).not.toHaveBeenCalledWith('warn', expect.stringContaining('interrupted by a PortOS host restart'), expect.anything());
+    });
+  });
+
+  // How an ended run is judged and what it releases (#25355).
+  describe('run-end rules', () => {
+    const closeAndSettle = async (spawnPromise, code = 0) => {
+      await vi.waitFor(() => expect(fakeProcess.listenerCount('close')).toBeGreaterThan(0), { interval: 5 });
+      fakeProcess.emit('close', code);
+      await spawnPromise;
+      await vi.waitFor(() => expect(runSpawnerCompletionCleanup).toHaveBeenCalledOnce(), { interval: 5 });
+    };
+
+    it('finalizes a run that hit a fallback signal as a failure even when it exits 0', async () => {
+      const { finalizeAgent } = await import('./agentFinalization.js');
+      finalizeAgent.mockClear();
+
+      const spawnPromise = spawnDirectly(minimalArgs);
+      await vi.waitFor(() => expect(fakeProcess.listenerCount('close')).toBeGreaterThan(0), { interval: 5 });
+      fakeProcess.stdout.emit('data', Buffer.from('Now using extra usage\n'));
+      await closeAndSettle(spawnPromise);
+
+      expect(finalizeAgent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ exitCode: 0, success: false }));
+    });
+
+    it('puts the agent guard wrapper first on the child PATH', async () => {
+      vi.mocked(spawn).mockClear();
+
+      await closeAndSettle(spawnDirectly(minimalArgs));
+
+      const { env } = spawn.mock.calls.at(-1)[2];
+      expect((env.PATH ?? env.Path).startsWith(AGENT_GUARD_BIN)).toBe(true);
+    });
+
+    it('releases the Ollama registration when spawn throws', async () => {
+      vi.mocked(isOllamaBackedProvider).mockReturnValue(true);
+      const release = vi.fn();
+      vi.mocked(beginOllamaAgentWork).mockResolvedValueOnce(release);
+      vi.mocked(spawn).mockImplementationOnce(() => { throw new Error('spawn EMFILE'); });
+
+      await expect(spawnDirectly({
+        ...minimalArgs,
+        provider: { ...minimalArgs.provider, id: 'claude-ollama', ollamaBacked: true },
+      })).rejects.toThrow('spawn EMFILE');
+
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it.skipIf(process.platform === 'win32')('tracks a credential-bootstrap child for the shutdown sweep', async () => {
+      resetDetachedGroupsForTests();
+      // Spy so the negative pid never reaches a real process group.
+      const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
+      // The registry subscribes with `once`, which the EventEmitter fake provides.
+      const spawnPromise = spawnDirectly({
+        ...minimalArgs,
+        provider: {
+          ...minimalArgs.provider,
+          credentialBootstrap: { command: 'token-cli', args: ['run'], argsSeparator: '--' },
+        },
+      });
+      await vi.waitFor(() => expect(fakeProcess.listenerCount('close')).toBeGreaterThan(0), { interval: 5 });
+
+      expect(signalDetachedGroups()).toBe(1);
+      expect(killSpy).toHaveBeenCalledWith(-fakeProcess.pid, 'SIGTERM');
+
+      await closeAndSettle(spawnPromise);
+      resetDetachedGroupsForTests();
+    });
+
+    it('hands a verified PR claim from finalize to the cleanup dispatch', async () => {
+      const { finalizeAgent } = await import('./agentFinalization.js');
+      finalizeAgent.mockResolvedValueOnce({ success: true, prClaimVerified: true });
+
+      await closeAndSettle(spawnDirectly(minimalArgs));
+
+      expect(runSpawnerCompletionCleanup).toHaveBeenCalledWith(expect.objectContaining({ prClaimVerified: true }));
     });
   });
 

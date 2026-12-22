@@ -44,6 +44,9 @@ export const updatePeerSchema = z.object({
   // Full-sync ("mirror everything") mode: implies every current + future sync
   // category and back-subscribes all subscribable records to this peer.
   fullSync: z.boolean().optional(),
+  // Standing grant: this full-mirror peer's CoS tasks may run on this machine.
+  // Operator-only: absent from every peer-facing schema below.
+  runsPeerTasks: z.boolean().optional(),
   syncCategories: syncCategoriesSchema,
   // How Media Collection bytes arrive from this peer (mirrors MEDIA_SYNC_MODES
   // in services/instances.js): copied locally or hosted

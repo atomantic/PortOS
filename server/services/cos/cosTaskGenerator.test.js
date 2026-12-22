@@ -19,6 +19,7 @@ import { resolveTaskDataInputs } from '../taskDataInputs.js';
 import * as taskSchedule from '../taskSchedule.js';
 import { runScheduledHandler } from '../scheduledHandlers/index.js';
 
+vi.mock('./cosHeldScheduleSlots.js', () => ({ holdBlockedSlots: vi.fn(async () => {}), settleCheckedSlots: vi.fn(async () => {}) }));
 vi.mock('../scheduledHandlers/index.js', () => ({ runScheduledHandler: vi.fn() }));
 
 

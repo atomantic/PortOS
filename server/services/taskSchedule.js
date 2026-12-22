@@ -7,6 +7,7 @@
  * Cadence model (two variants + one orthogonal flag):
  * - type 'on-demand': never auto-queued; only a manual trigger runs it.
  * - type 'cron': clock-scheduled from `cronExpression` (5-field), without replaying missed slots.
+ *   A slot that a `runAfter` dependency blocks is held (`cos/cosHeldScheduleSlots.js`), not missed.
  * - `perpetual: true` (independent of type): drain actionable work back-to-back
  *   (re-queue on completion) until a programmatic work-detector reports nothing
  *   actionable, then PARK on a recheck cadence. An on-demand+perpetual task
@@ -21,10 +22,12 @@
 
 import { ownRecord, POLLUTING_KEYS } from '../lib/objects.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
+import { findRunAfterLoop } from '../lib/scheduleRunOrder.js';
 import { usesParallelClaimBatches } from '../lib/cos/scheduledClaimBatches.js';
 import { taskExecutionKey } from '../lib/scheduledTaskTypes.js';
 import { scheduleExecutionFieldsSchema } from '../lib/scheduleExecutionFieldsValidation.js';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../lib/errorHandler.js';
 import { TASK_READINESS_REASON } from '../lib/taskReadinessReasons.js';
 import { cosEvents, emitLog } from './cos/cosEvents.js';
@@ -39,7 +42,7 @@ import {
   enforceBranchReconcileBatch,
   enforceManagedAgentOptions
 } from './taskScheduleRegistry.js';
-import { ensureExecutionRecord, loadSchedule, resolveExecutionRecord, updateSchedule } from './taskScheduleStore.js';
+import { dropHeldSlots, ensureExecutionRecord, loadSchedule, resolveExecutionRecord, updateSchedule } from './taskScheduleStore.js';
 
 // Declared in the store so apps.js resets a cooldown without importing this
 // module, which imports apps.js (#17499).
@@ -48,7 +51,7 @@ import { recordUserAction } from './userActions.js';
 import { isManualOnDemandRequest, normalizeQuotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
 import { enabledAppIdsByTaskType, evaluateOnDemandEligibility } from '../lib/quota/quotaBurnTaskRef.js';
 import { clearFailureLedgerFields, publishTaskTypeFailureUnpark } from './taskScheduleBackoff.js';
-import { boundParkedUntil, computePerpetualRecheckAt, parkedUntilMs } from './taskSchedulePerpetual.js';
+import { boundParkedUntil, computePerpetualRecheckAt, intervalForApp, parkedUntilMs } from './taskSchedulePerpetual.js';
 import { createFeatureGate, getAvailableOnDemandRequests, inputsUnchangedForTask, shouldRunTask } from './taskScheduleEvaluator.js';
 
 export { PROMPT_VERSIONS, REFERENCE_WATCH_AUDITED_VERSION } from './taskPromptDefaults.js';
@@ -76,11 +79,13 @@ export {
   getDueTasks,
   getNextTaskType
 } from './taskScheduleEvaluator.js';
-export { getScheduleStatus, getTaskPromptDetail, getUpcomingTasks } from './taskScheduleStatus.js';
+export { getScheduleStatus, getTaskPromptDetail, getUpcomingTasks, loadActiveTypeCheck } from './taskScheduleStatus.js';
 
 // Settings whose edit is not an "I've addressed the cause" signal, so saving
 // one leaves a failure-parked task parked (see the unpark block below).
 const PRESENTATION_ONLY_SETTINGS = new Set(['labels', 'suggestedAfter']);
+// Settings that decide when a task runs. Changing one drops a held clock slot.
+const TIMING_SETTINGS = ['enabled', 'type', 'cronExpression', 'perpetual', 'weekdaysOnly', 'runAfter'];
 
 export async function getTaskInterval(taskType) {
   taskType = auditDomainFor(taskType);
@@ -108,7 +113,7 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
   const { task, unparkedScopes } = await updateSchedule(async (schedule) => {
     if (!ownRecord(schedule.tasks, taskType)) {
       if (existingOnly) throw new ServerError('Task type not found', { status: 404, code: 'NOT_FOUND' });
-      schedule.tasks[taskType] = { type: INTERVAL_TYPES.ON_DEMAND, perpetual: false, enabled: false, providerId: null, model: null, createdAt: new Date().toISOString() };
+      schedule.tasks[taskType] = { type: INTERVAL_TYPES.ON_DEMAND, perpetual: false, enabled: false, providerId: null, model: null };
     }
 
     // The description is display-only schedule metadata. Keep it separate from
@@ -122,10 +127,17 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
       Object.assign(settings, stampPromptWrite(settings.prompt, taskType));
     }
 
-    schedule.tasks[taskType] = {
-      ...schedule.tasks[taskType],
-      ...settings
-    };
+    // Tasks that wait on each other never run (#25291).
+    const loop = findRunAfterLoop(schedule.tasks, taskType, settings.runAfter);
+    if (loop) {
+      throw new ServerError(`Run-after dependencies would form a loop: ${loop.join(' waits for ')}`, { status: 400, code: 'VALIDATION_ERROR' });
+    }
+
+    const previous = schedule.tasks[taskType];
+    schedule.tasks[taskType] = { ...previous, ...settings };
+    if (TIMING_SETTINGS.some(key => !isDeepStrictEqual(previous[key] ?? null, schedule.tasks[taskType][key] ?? null))) {
+      dropHeldSlots(schedule, taskType);
+    }
 
     // Re-assert agent-managed taskMetadata fields after the merge so a PUT that
     // tries to flip them (UI bypass, hand-edited TASKS.md, direct API call)
@@ -167,7 +179,9 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
     // from the new cadence — otherwise an already-parked task keeps waiting out
     // its old timestamp and the cadence control appears to do nothing until then.
     // Only recompute existing parks (never create one), and compute from now so a
-    // shortened cadence takes effect on the next slot. A park whose timestamp has
+    // shortened cadence takes effect on the next slot. An app stating its own
+    // cadence is restamped on that one, so a global edit cannot move it.
+    // A park whose timestamp has
     // ALREADY elapsed is left alone (#3590): an elapsed park is not cleared when it
     // expires — shouldRunTask reports `perpetual-recheck` and the dispatch gate
     // clears it — so it is a record that is DUE RIGHT NOW. Restamping it from a
@@ -177,10 +191,11 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
       const exec = schedule.executions[`task:${taskType}`];
       if (exec) {
         const nowMs = Date.now();
-        const records = [exec, ...Object.values(exec.perApp || {})];
-        for (const rec of records) {
+        const records = [[null, exec], ...Object.entries(exec.perApp || {})];
+        for (const [appId, rec] of records) {
           if (parkedUntilMs(rec) > nowMs) {
-            rec.parkedUntil = boundParkedUntil(await computePerpetualRecheckAt(merged), rec.parkNotLaterThan);
+            const interval = await intervalForApp(merged, taskType, appId);
+            rec.parkedUntil = boundParkedUntil(await computePerpetualRecheckAt(interval), rec.parkNotLaterThan);
           }
         }
       }
@@ -245,6 +260,7 @@ export async function recordExecution(taskType, appId = null) {
       schedule.executions[key].perApp[appId].lastRun = new Date().toISOString();
       schedule.executions[key].perApp[appId].count++;
     }
+    delete ensureExecutionRecord(schedule, taskType, appId).heldSlotAt;
 
     return { result: schedule.executions[key], changed: true };
   });
@@ -261,6 +277,7 @@ export async function claimProgrammaticCron(taskType, now) {
     const record = ensureExecutionRecord(schedule, taskType, null);
     record.lastRun = new Date(now).toISOString();
     record.count = (record.count || 0) + 1;
+    delete record.heldSlotAt;
     return { result: schedule.tasks[taskType], changed: true };
   });
 }
@@ -278,6 +295,7 @@ export async function claimIssueBatchCron(appId, now) {
       const record = ensureExecutionRecord(schedule, taskType, scope);
       record.lastRun = new Date(now).toISOString();
       record.count = (record.count || 0) + 1;
+      delete record.heldSlotAt;
     }
     return { result: true, changed: true };
   });

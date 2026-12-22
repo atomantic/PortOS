@@ -29,7 +29,7 @@ import {
   workflowRunHtmlUrl,
 } from '../../lib/githubNotificationParse.js';
 import { execGh } from './ghCli.js';
-import { getAccount, listAccounts, resolveGitHubAccountEnv } from './githubAccounts.js';
+import { getAccount, listAccounts, purgeIfAccountRemoved, resolveGitHubAccountEnv } from './githubAccounts.js';
 import { githubNotificationEvents } from './githubNotificationEvents.js';
 import { createManagedAppsLoader, refreshOpenPullRequestStatus, triageAccountNotifications } from './githubNotificationTriage.js';
 import { assistAccountNotifications, learnSortReversal, presentNotificationEvidence } from './githubNotificationAssist.js';
@@ -318,7 +318,9 @@ export async function syncAccountNotifications(accountId, { automate = true } = 
   return syncFlightFor(account.id).run(automate, () => syncAccountNow(account, automate).catch(async (error) => {
     await recordSyncError(account.id, error.message).catch(() => {});
     throw error;
-  }));
+  }).finally(() => purgeIfAccountRemoved(account.id).catch((error) => {
+    console.error(`❌ Could not check for a removed GitHub account after its sync: ${error.message}`);
+  })));
 }
 
 /** Sync every enabled account; one account's failure never hides another's result. */

@@ -1,0 +1,327 @@
+// Unified shot preview player with Cut-window vs Full-source playback, live offset preview, mirror/speed/reverse, and audition banner.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { formatTimecode } from '../../lib/formatters.js';
+import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
+import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import { ChevronLeft, ChevronRight, Film, Pause, Play, Repeat, SkipBack, Video } from '../icons';
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+/**
+ * Interactive preview stage for a single shot take inside the Shot Studio Drawer.
+ * Defaults to Cut-window mode (playing the exact timed offset/speed/reverse/mirror range)
+ * and lets the editor switch to Full-source mode to scrub the entire clip and click "Set In here".
+ */
+export default function ShotPreviewPlayer({
+  take,
+  aspect = 16 / 9,
+  shotSec = 0,
+  startSec = 0,
+  speedFps = 0,
+  reverse = false,
+  mirror = false,
+  clipVolume = 0,
+  fps = CLIP_TIMING_FPS,
+  videoRef: externalVideoRef = null,
+  onDuration = null,
+  onPlayheadChange = null,
+  audition = null,
+  emptyMessage = 'No takes linked to this shot.',
+}) {
+  const internalRef = useRef(null);
+  const videoRef = externalVideoRef ?? internalRef;
+  const localUrl = useFileObjectUrl(take?.file);
+  const src = take?.src || localUrl;
+  const [failedSrc, setFailedSrc] = useState(null);
+  const [mode, setMode] = useState('cut'); // 'cut' | 'source'
+  const [loop, setLoop] = useState(true);
+  const [playing, setPlaying] = useState(false);
+  const [duration, setDuration] = useState(null);
+  const [currentTime, setCurrentTime] = useState(startSec);
+
+  const rate = clipSpeedRate({ speedFps });
+  const sourceSpan = Math.max(0.05, shotSec * rate);
+  const cutIn = Math.max(0, startSec);
+  const cutOut = duration != null ? Math.min(duration, cutIn + sourceSpan) : cutIn + sourceSpan;
+
+  const reportPlayhead = useCallback((sec) => {
+    setCurrentTime(sec);
+    onPlayheadChange?.(sec);
+  }, [onPlayheadChange]);
+
+  // Reset playback state when switching takes or changing preview mode.
+  useEffect(() => {
+    setPlaying(false);
+    setDuration(null);
+    setCurrentTime(cutIn);
+  }, [src]);
+
+  // Keep video synced to the In frame whenever the offset or reverse changes while paused in Cut mode.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!take?.video || !video || playing) return;
+    const anchor = mode === 'cut'
+      ? (reverse && duration != null ? Math.max(cutIn, Math.min(duration - 0.001, cutOut)) : cutIn)
+      : video.currentTime;
+    if (video.readyState >= 1 && Number.isFinite(anchor)) {
+      const clamped = duration != null ? clamp(anchor, 0, Math.max(0, duration - 0.001)) : Math.max(0, anchor);
+      if (Math.abs(video.currentTime - clamped) > 0.002) video.currentTime = clamped;
+      reportPlayhead(clamped);
+    }
+  }, [take?.video, mode, cutIn, cutOut, reverse, duration, playing, videoRef, reportPlayhead]);
+
+  // Apply playbackRate and volume whenever they change.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !take?.video) return;
+    if (Number.isFinite(rate) && video.playbackRate !== rate) video.playbackRate = rate;
+    const vol = clamp(clipVolume ?? 0, 0, 1);
+    video.volume = vol;
+    video.muted = vol <= 0;
+  }, [take?.video, rate, clipVolume, videoRef, src]);
+
+  // Drive Cut-window playback (including reverse stepping via rAF).
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!take?.video || !video || mode !== 'cut' || !playing) return undefined;
+    let raf = 0;
+    let lastTs = performance.now();
+    const stopPoint = Math.max(cutIn, duration != null ? Math.min(duration - 0.001, cutOut) : cutOut);
+
+    if (reverse) {
+      video.pause();
+      if (video.currentTime <= cutIn + 0.002 || video.currentTime > stopPoint + 0.01) {
+        video.currentTime = stopPoint;
+      }
+      const tickReverse = (now) => {
+        const dt = Math.min(0.1, (now - lastTs) / 1000);
+        lastTs = now;
+        const next = video.currentTime - dt * rate;
+        if (next <= cutIn) {
+          if (loop) {
+            video.currentTime = stopPoint;
+            reportPlayhead(stopPoint);
+          } else {
+            video.currentTime = cutIn;
+            reportPlayhead(cutIn);
+            setPlaying(false);
+            return;
+          }
+        } else {
+          video.currentTime = next;
+          reportPlayhead(next);
+        }
+        raf = requestAnimationFrame(tickReverse);
+      };
+      raf = requestAnimationFrame(tickReverse);
+      return () => cancelAnimationFrame(raf);
+    }
+
+    if (video.currentTime < cutIn - 0.01 || video.currentTime >= stopPoint - 0.005) {
+      video.currentTime = cutIn;
+    }
+    video.playbackRate = rate;
+    video.play?.().catch(() => { setPlaying(false); });
+    const tickForward = () => {
+      const nowTime = video.currentTime;
+      reportPlayhead(nowTime);
+      if (nowTime >= stopPoint - 0.005) {
+        if (loop) {
+          video.currentTime = cutIn;
+        } else {
+          video.pause();
+          setPlaying(false);
+          return;
+        }
+      }
+      raf = requestAnimationFrame(tickForward);
+    };
+    raf = requestAnimationFrame(tickForward);
+    return () => {
+      cancelAnimationFrame(raf);
+      video.pause?.();
+    };
+  }, [take?.video, mode, playing, reverse, loop, cutIn, cutOut, duration, rate, videoRef, reportPlayhead]);
+
+  const togglePlay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (mode === 'source') {
+      if (video.paused) video.play?.().catch(() => {});
+      else video.pause?.();
+      return;
+    }
+    setPlaying((was) => !was);
+  };
+
+  const stepFrame = (delta) => {
+    const video = videoRef.current;
+    if (!video) return;
+    setPlaying(false);
+    video.pause?.();
+    const maxSec = duration != null ? Math.max(0, duration - 0.001) : Infinity;
+    const next = clamp(video.currentTime + delta / fps, 0, maxSec);
+    video.currentTime = next;
+    reportPlayhead(next);
+  };
+
+  const jumpToIn = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    setPlaying(false);
+    video.pause?.();
+    const target = reverse && duration != null ? Math.max(cutIn, Math.min(duration - 0.001, cutOut)) : cutIn;
+    video.currentTime = target;
+    reportPlayhead(target);
+  };
+
+  const switchMode = (nextMode) => {
+    setPlaying(false);
+    videoRef.current?.pause?.();
+    setMode(nextMode);
+  };
+
+  return (
+    <div className="min-w-0 space-y-2">
+      {take?.video && (
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div role="group" aria-label="Preview mode" className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              aria-pressed={mode === 'cut'}
+              className={`port-studio-btn ${mode === 'cut' ? 'port-studio-btn-primary' : ''}`}
+              onClick={() => switchMode('cut')}
+            >
+              <Film size={12} aria-hidden="true" /> Cut window
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode === 'source'}
+              className={`port-studio-btn ${mode === 'source' ? 'port-studio-btn-primary' : ''}`}
+              onClick={() => switchMode('source')}
+            >
+              <Video size={12} aria-hidden="true" /> Full source
+            </button>
+          </div>
+          {mode === 'cut' && (
+            <div className="flex flex-wrap items-center gap-1">
+              <button type="button" className="port-studio-btn" onClick={togglePlay}>
+                {playing ? <Pause size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
+                {playing ? 'Pause' : 'Play cut'}
+              </button>
+              <button type="button" className="port-studio-btn px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Previous preview frame" onClick={() => stepFrame(-1)}>
+                <ChevronLeft size={13} aria-hidden="true" />
+              </button>
+              <button type="button" className="port-studio-btn px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Next preview frame" onClick={() => stepFrame(1)}>
+                <ChevronRight size={13} aria-hidden="true" />
+              </button>
+              <button type="button" className="port-studio-btn px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Go to clip start" title="Jump to clip start" onClick={jumpToIn}>
+                <SkipBack size={12} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-pressed={loop}
+                className={`port-studio-btn px-1.5 ${loop ? 'port-studio-btn-primary' : ''}`}
+                title="Loop cut window"
+                onClick={() => setLoop((on) => !on)}
+              >
+                <Repeat size={12} aria-hidden="true" /> Loop
+              </button>
+              <span className="ml-1 font-mono text-[11px] tabular-nums text-port-text-muted">
+                {formatTimecode(currentTime)}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div
+        style={{ aspectRatio: aspect }}
+        className="relative grid max-h-[58vh] min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black text-port-text-muted"
+      >
+        {!take || !src ? (
+          <p className="p-2 text-sm text-white">{emptyMessage}</p>
+        ) : failedSrc === src ? (
+          <span role="status" className="text-xs text-port-warning">Media unavailable</span>
+        ) : !take.video ? (
+          <img
+            src={src}
+            alt={take.name}
+            loading="eager"
+            style={mirror ? { transform: 'scaleX(-1)' } : undefined}
+            className="h-full w-full object-contain"
+            onError={() => setFailedSrc(src)}
+          />
+        ) : (
+          <video
+            key={src}
+            ref={videoRef}
+            src={src}
+            controls={mode === 'source'}
+            playsInline
+            preload="metadata"
+            aria-label={take.name}
+            style={mirror ? { transform: 'scaleX(-1)' } : undefined}
+            className="h-full w-full object-contain"
+            onLoadedMetadata={(event) => {
+              const sec = event.currentTarget.duration;
+              const finite = Number.isFinite(sec) && sec > 0 ? sec : null;
+              setDuration(finite);
+              if (finite != null) onDuration?.(src, finite);
+              if (mode === 'cut' && cutIn > 0 && finite != null) {
+                const start = Math.min(cutIn, Math.max(0, finite - 0.001));
+                event.currentTarget.currentTime = start;
+                reportPlayhead(start);
+              }
+            }}
+            onTimeUpdate={(event) => {
+              if (mode === 'source') reportPlayhead(event.currentTarget.currentTime);
+            }}
+            onSeeked={(event) => {
+              reportPlayhead(event.currentTarget.currentTime);
+            }}
+            onError={() => setFailedSrc(src)}
+          >
+            <track kind="captions" />
+          </video>
+        )}
+        {take?.video && reverse && (
+          <span className="port-media-overlay-strong pointer-events-none absolute left-2 top-2 rounded px-1.5 py-0.5 text-[10px]">
+            Reversed
+          </span>
+        )}
+      </div>
+
+      {audition && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-port-accent/40 bg-port-accent/10 px-2.5 py-1.5 text-xs"
+        >
+          <span className="min-w-0 truncate">
+            Previewing <strong>{audition.previewName}</strong>
+            {audition.activeName ? ` · Active in cut: ${audition.activeName}` : ''}
+          </span>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            {audition.onUse && (
+              <button
+                type="button"
+                className="port-studio-btn port-studio-btn-primary"
+                disabled={audition.useDisabled}
+                title={audition.useTitle}
+                onClick={audition.onUse}
+              >
+                Use in cut
+              </button>
+            )}
+            {audition.onBackToActive && (
+              <button type="button" className="port-studio-btn" onClick={audition.onBackToActive}>
+                Back to active
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

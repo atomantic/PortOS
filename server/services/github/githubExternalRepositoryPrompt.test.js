@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { existsSync } from 'fs';
+import { join } from 'path';
+import { fileURLToPath } from 'url';
 
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
@@ -21,6 +24,10 @@ import { buildQueuedTask } from '../cos/cosTaskIntake.js';
 import { queueSecurityFixTask } from './githubSecurityFixTask.js';
 import { queueNotificationResolveTask } from './githubNotificationResolveTask.js';
 import { buildAgentPrompt, buildLightContextPrompt } from '../agent/agentPromptBuilder.js';
+
+// The Do:Review procedure is bundled from the lib/slashdo submodule, which a linked claim
+// worktree does not have until `git submodule update --init lib/slashdo`.
+const hasSlashdoReview = existsSync(join(fileURLToPath(new URL('../../../lib/slashdo/src', import.meta.url)), 'transformer.js'));
 
 const account = { id: 'example-account', host: 'github.com', login: 'example-owner' };
 const repo = 'example-owner/example-tool';
@@ -57,7 +64,7 @@ beforeEach(() => vi.mocked(addTask).mockReset().mockResolvedValue({ id: 'task-ex
 
 for (const [path, render] of Object.entries(compose)) {
   describe(`${path} external repository completion`, () => {
-    it('carries a managed Do:Review write gate through final prompt composition without a second completion owner', async () => {
+    it.skipIf(!hasSlashdoReview)('carries a managed Do:Review write gate through final prompt composition without a second completion owner', async () => {
       const headSha = 'b'.repeat(40);
       const task = await queued(() => spawnPrDoReviewTask({
         app: { id: 'example-app', name: 'Example' },

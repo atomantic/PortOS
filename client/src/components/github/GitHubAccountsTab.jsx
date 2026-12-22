@@ -252,6 +252,7 @@ export default function GitHubAccountsTab() {
     const removed = await deleteGitHubAccount(id).catch(() => null);
     setConfirmingDelete(null);
     if (!removed) return;
+    if (removed.cleanupFailed) toast.warning('Account removed, but its stored notifications could not be deleted. The next account removal retries.');
     setAccounts((prev) => prev.filter((account) => account.id !== id));
   };
 
@@ -306,7 +307,7 @@ export default function GitHubAccountsTab() {
                 <AccountStatus status={statuses[account.id]} onRecheck={() => checkStatus(account.id)} />
                 {confirmingDelete === account.id ? (
                   <InlineConfirmRow
-                    question={`Remove ${account.label}? gh keeps its sign-in.`}
+                    question={`Remove ${account.label}? Its stored notifications and history are deleted. gh keeps its sign-in.`}
                     confirmText="Remove"
                     onConfirm={() => handleDelete(account.id)}
                     onCancel={() => setConfirmingDelete(null)}

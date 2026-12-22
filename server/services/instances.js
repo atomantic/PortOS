@@ -8,7 +8,8 @@
  * Data persists to data/instances.json.
  *
  * Storage: `file-primary` — machine-local peer registry. Per-peer `mediaDeleteAllowed`
- * (default true; only an explicit false refuses, via `peerMayDeleteMedia`) is machine-local.
+ * (default true; only an explicit false refuses, via `peerMayDeleteMedia`) and `runsPeerTasks`
+ * (off unless an operator here grants it, via `peerTasksMayRunHere`) are machine-local.
  */
 
 export { DEFAULT_SYNC_CATEGORIES, resolveEffectiveCategories } from '../lib/instanceSyncCategories.js';

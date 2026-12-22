@@ -387,6 +387,16 @@ describe('projectWorkflowTimeline', () => {
     expect(timeline.occurrences[0]).toMatchObject({ nodeId: 'task:drain', kind: 'recheck' });
   });
 
+  it('projects no drain or recheck when every enabled app is manual', () => {
+    const timeline = projectWorkflowTimeline([{
+      id: 'task:drain', kind: 'task', enabled: true, shouldRun: true,
+      perpetualStatus: { manualOnly: true, trackedAppCount: 1, parkedAppCount: 0 },
+      schedule: { type: 'on-demand', perpetual: true, recheckCron: '0 9 * * *' }
+    }], range);
+    expect(timeline.windows).toEqual([]);
+    expect(timeline.occurrences).toEqual([]);
+  });
+
   // Nothing enforces a minimum recheck cadence, so a sub-hourly one would stack
   // 200 overlapping bars — the endless band this change exists to remove.
   it('skips a recurrence whose bar the preceding one already covers', () => {
@@ -459,14 +469,13 @@ describe('projectWorkflowTimeline', () => {
       // state a node-level dueNow flag would have gotten wrong.
       shouldRun: false, runReason: null,
       schedule: { type: 'on-demand' },
-      appSchedules: [{ appId: 'acme', cronExpression: '30 9 * * *', shouldRun: true, reason: 'cron-catch-up', missedSlot: '2026-07-08T16:30:00.000Z' }]
+      appSchedules: [{ appId: 'acme', cronExpression: '30 9 * * *', shouldRun: true, reason: 'cron-due' }]
     }], range);
 
     expect(timeline.occurrences[0]).toMatchObject({
       at: '2026-07-09T00:00:00.000Z',
       dueNow: true,
-      reason: 'cron-catch-up',
-      missedSlot: '2026-07-08T16:30:00.000Z',
+      reason: 'cron-due',
       apps: ['acme']
     });
   });
@@ -511,20 +520,6 @@ describe('projectWorkflowTimeline', () => {
     expect(timeline.occurrences).toEqual([
       expect.objectContaining({ nodeId: 'task:weekly', at: range.start.toISOString(), dueNow: true, reason: 'cron-due' })
     ]);
-  });
-
-  it('tags a cron catch-up launch as due-now with the missed slot', () => {
-    const timeline = projectWorkflowTimeline([{
-      id: 'task:sunday', kind: 'task', enabled: true, shouldRun: true,
-      runReason: 'cron-catch-up', missedSlot: '2026-07-05T14:00:00.000Z',
-      lastRun: '2026-07-05T00:57:50.000Z',
-      schedule: { type: 'cron', cronExpression: '0 7 * * 0' }
-    }], range);
-
-    expect(timeline.occurrences[0]).toMatchObject({
-      nodeId: 'task:sunday', at: range.start.toISOString(), dueNow: true,
-      reason: 'cron-catch-up', missedSlot: '2026-07-05T14:00:00.000Z'
-    });
   });
 
   it('omits weekend slots for weekday-only cron tasks', () => {

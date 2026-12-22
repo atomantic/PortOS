@@ -49,6 +49,7 @@ import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
 import { chooseFilmTake, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
+import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const FilmSceneStudy = lazyWithReload(() => import('./study/FilmSceneStudy.jsx'));
@@ -219,7 +220,7 @@ export default function FilmWorkspace({
   const recordBlocked = retakeBlocked || soundtrack.limitReason || '';
   const auditionEnd = activeAudition ? placedTracks.find(track => soundtrackTrackKey(track) === soundtrackTrackKey(activeAudition.track))?.stopSec : null;
   const looping = !activeAudition && loopShot && !monitor.silent;
-  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, looping, clipStarts, auditionEnd);
+  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, looping, clipStarts, auditionEnd, finishing.shots);
   const stopAudition = () => {
     if (!audition) return;
     setAudition(null);
@@ -702,6 +703,8 @@ export default function FilmWorkspace({
           videoRef={playback.video}
           clipVolume={monitor.quiet('clips') ? 0 : finishing.shots[shot.sceneId]?.clipVolume ?? 0}
           clipStartSec={finishing.shots[shot.sceneId]?.clipStartSec ?? 0}
+          speedFps={finishing.shots[shot.sceneId]?.speedFps ?? 0}
+          reversed={finishing.shots[shot.sceneId]?.reverse === true}
           mirrored={mirrored}
           onClipLength={reportClipLength}
           stageMediaRef={stageMediaRef}
@@ -819,7 +822,9 @@ export default function FilmWorkspace({
           shortfalls={shortfalls}
           travel={travel}
           savedFinishing={finishing.shots[shot.sceneId]}
+          frameAspect={finishing.frame?.aspect}
           clipSec={loadedClip && loadedClip.src === src ? loadedClip.sec : null}
+          onOpenEditor={reviewShot}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}
           onPreviewFinishing={finishing.available ? finishing.previewShot : null}
           onSettleFinishing={finishing.settleShot}
@@ -990,7 +995,7 @@ export default function FilmWorkspace({
           onClose={() => setStudying(false)} blocked={dirty || saving || disabled} />
       </Suspense>}
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
+        <FilmShotEditor key={shot.sceneId} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
           onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
           onReview={disabled ? null : reviewTake}
@@ -999,12 +1004,36 @@ export default function FilmWorkspace({
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
           onSave={onSave} dirty={dirty} busy={saving || disabled}
           continuity={workId && activeDraftId ? { workId, draftId: activeDraftId, stable: stableIds.has(shot.sceneId) } : null}
-          repairOwner={repairOwner} finishingShots={finishing.shots} />
+          repairOwner={repairOwner} finishingShots={finishing.shots}
+          onPatchFinishing={finishing.available ? finishing.patchShot : null}
+          onPreviewFinishing={finishing.available ? finishing.previewShot : null}
+          onSettleFinishing={finishing.settleShot}
+          onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
+          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
+          moodBoardId={moodBoardId}
+          startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
+          posterFile={posterFile}
+          onGenerate={onGenerate}
+          generateBlocked={generateBlocked}
+          promptContext={{
+            title, worldStyle, negativePrompt: imageStyle?.negativePrompt, cast: promptCast,
+            savedPrompt: finishing.shots[shot.sceneId]?.prompt,
+            screenTravel,
+            mirrored,
+            camera: shotCamera,
+            onOpen: () => setPromptOpened(true),
+            onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
+            savedMotion: finishing.shots[shot.sceneId] ?? null,
+            onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
+          }}
+          onAddNote={disabled ? null : addNote}
+          onDoneNote={disabled ? null : doneNote} />
       )}
       {refining && workId && (
         <Suspense fallback={null}>
           <FilmClipRefinement key={JSON.stringify([workId, refining.shotId, refining.source])} workId={workId}
-            shotId={refining.shotId} source={refining.source} onClose={() => setRefining(null)} />
+            shotId={refining.shotId} source={refining.source} onClose={() => setRefining(null)}
+            cut={{ shotId: refining.shotId, ...takeRepairNeighbors(filmProject.scenes, refining.shotId), settings: finishing.shots ?? {} }} />
         </Suspense>
       )}
       {audioUrl && (

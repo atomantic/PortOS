@@ -48,6 +48,7 @@ import { resolveModelFetcher } from '../lib/aiToolkit/internal/modelFetchers.js'
 import { hasLocalRuntimeMarker } from '../lib/aiToolkit/internal/localRuntimeMarkers.js'
 import { isOllamaBackedProvider, ollamaBaseFromProvider } from '../lib/aiToolkit/internal/ollamaBacked.js'
 import { createSingleFlight } from '../lib/singleFlight.js'
+import { createForgeListCache, PROBE_REUSE_MS } from '../lib/github/forgeListCache.js'
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js'
 import { getSettings } from './settings.js'
 import { canAutoInstall, canAutoUpgrade, DOWNLOAD_URL, ollamaUpgradeJobs, resolveLatestOllamaVersion } from './localLlmBackendInstall.js'
@@ -266,10 +267,17 @@ export async function listManagedBackendModels(backend, forceRefresh = false) {
   return { models, error: error || null }
 }
 
+const statusProbes = createForgeListCache({ ttlMs: PROBE_REUSE_MS });
+
 /**
  * Combined status for both backends plus the active marker.
+ * `reuseProbe` answers from a status read within the last minute instead of probing the host again.
  */
-export async function getStatus() {
+export function getStatus({ reuseProbe = false } = {}) {
+  return statusProbes.get('status', probeStatus, { refresh: !reuseProbe });
+}
+
+async function probeStatus() {
   // Adopt `~/.lmstudio/bin` onto PATH if LM Studio / `llmster` installed `lms`
   // after PortOS started, so both the probe and later CLI spawns see it.
   lmStudioManager.resolveLmsBinary?.()

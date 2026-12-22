@@ -89,7 +89,8 @@ vi.mock('./userTimezone.js', () => ({
 }))
 
 vi.mock('./eventScheduler.js', () => ({
-  parseCronToNextRun: vi.fn()
+  parseCronToNextRun: vi.fn(),
+  parseCronToPrevRun: vi.fn(() => new Date(Math.floor(Date.now() / 60_000) * 60_000))
 }))
 
 // Failure-park auto-notification (#2616): recordTaskTypeFailure lazy-imports
@@ -105,6 +106,8 @@ vi.mock('./notifications.js', () => ({
 
 // Use the real isImprovementEnabled implementation; only stub loadState.
 // Mocking the helper would let regressions in production logic slip through.
+vi.mock('./cos/cosTaskStore.js', () => ({ getCosTasks: vi.fn(async () => ({ tasks: [] })) }));
+
 vi.mock('./cos/cosState.js', async () => {
   const actual = await vi.importActual('./cos/cosState.js')
   return {

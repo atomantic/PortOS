@@ -10,6 +10,7 @@ import { startQuotaBurnScheduler } from '../quotaBurnRunner.js';
 import { startMaintenanceRunScheduler } from '../maintenanceRun.js';
 import { startNotificationResolveListener } from '../github/githubNotificationResolveTask.js';
 import { startProjectReviewListener } from '../projectReview/projectReviewService.js';
+import { startReferenceWatchCompletionListener } from '../cos/referenceWatchCompletion.js';
 import { startSeriesAutopilotScheduler } from '../seriesAutopilotScheduler.js';
 import { startCommissionScheduler } from '../creativeCommissions/scheduler.js';
 import { startEidoverseControllerSupervisor } from '../eidoverse/eidoverseControllerRuntime.js';
@@ -100,6 +101,7 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // Film and Music Video Request review: settles a review run whose agent finished
   // or failed without reporting. Starts no agent itself.
   startProjectReviewListener().catch(err => logBootstrapFailure('❌ Director review listener init failed', err));
+  startReferenceWatchCompletionListener();
   // Initialize Series Autopilot scheduler — OFF by default; registers a cron per
   // series only when the user configured + enabled one via Settings → Series
   // Autopilot. Each scheduled run still passes through the cos autonomy gate +

@@ -37,12 +37,51 @@ describe('validatePlanChange', () => {
   });
 
   it('holds an enable without a cadence to the cadence it inherits', () => {
-    const verdict = validatePlanChange({ appId: 'app', taskType: 'pr-reviewer', enabled: true }, context({ effectiveInterval: () => '0 3 * * *' }));
+    const verdict = validatePlanChange({ appId: 'app', taskType: 'pr-reviewer', enabled: true }, context({ appInterval: () => '0 3 * * *' }));
     expect(verdict).toMatchObject({ ok: false, reason: expect.stringContaining('set an interval') });
+  });
+
+  it('holds a null interval (inherit) to the global cadence, even when the app has a compliant override', () => {
+    const inherit = (change, globalCron) => validatePlanChange(
+      { appId: 'app', taskType: 'pr-reviewer', ...change },
+      context({ appInterval: () => '0 9 * * *', globalInterval: () => globalCron }),
+    );
+    expect(inherit({ enabled: true, interval: null }, '0 3 * * 0')).toMatchObject({ ok: false, reason: expect.stringContaining('global cadence 0 3 * * 0') });
+    expect(inherit({ interval: null }, '0 3 * * 0')).toMatchObject({ ok: false, reason: expect.stringContaining('inherit') });
+    expect(inherit({ enabled: true, interval: null }, '0 9 * * *').ok).toBe(true);
+    expect(inherit({ enabled: true, interval: null }, 'on-demand').ok).toBe(true);
+  });
+
+  it('accepts a disabled automation whose inherited cadence is outside the window', () => {
+    const verdict = validatePlanChange({ appId: 'app', taskType: 'pr-reviewer', enabled: false, interval: null }, context({ globalInterval: () => '0 3 * * 0' }));
+    expect(verdict).toMatchObject({ ok: true, patch: { enabled: false, interval: null } });
   });
 
   it('refuses invalid cron and empty changes', () => {
     expect(validatePlanChange({ appId: 'app', taskType: 'pr-reviewer', interval: '61 * * * *' }, context()).reason).toMatch(/invalid cron/);
     expect(validatePlanChange({ appId: 'app', taskType: 'pr-reviewer' }, context()).reason).toMatch(/neither/);
+  });
+
+  it.each([
+    ['run window', { runWindow: { startHour: 8, endHour: 18 } }],
+    ['weekdays only', { weekdaysOnly: true }],
+  ])('refuses to leave a self-starting automation enabled and inheriting under a %s', (_label, preference) => {
+    const verdict = (change, patch = {}) => validatePlanChange(
+      { appId: 'app', taskType: 'pr-reviewer', ...change },
+      context({ settings: settings(preference), globalInterval: () => 'on-demand', selfStarting: () => true, ...patch }),
+    );
+    const refused = { ok: false, reason: 'this automation starts itself at any hour; set a cron interval inside the window' };
+    expect(verdict({ enabled: true })).toMatchObject(refused);
+    expect(verdict({ enabled: true, interval: null }, { appInterval: () => '0 9 * * 1-5' })).toMatchObject(refused);
+    expect(verdict({ interval: null })).toMatchObject(refused);
+    expect(verdict({ enabled: true, interval: '0 9 * * 1-5' }).ok).toBe(true);
+    expect(verdict({ enabled: true, interval: 'on-demand' }).ok).toBe(true);
+    expect(verdict({ enabled: true }, { appInterval: () => 'on-demand' }).ok).toBe(true);
+    expect(verdict({ enabled: false, interval: null }).ok).toBe(true);
+  });
+
+  it('lets a self-starting automation inherit when no window or weekday limit is set', () => {
+    const open = context({ settings: settings(), globalInterval: () => 'on-demand', selfStarting: () => true });
+    expect(validatePlanChange({ appId: 'app', taskType: 'pr-reviewer', enabled: true, interval: null }, open).ok).toBe(true);
   });
 });

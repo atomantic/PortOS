@@ -328,7 +328,7 @@ export function describeNextRun(config) {
     // Prefer the per-app park aggregate — claim-issue/claim-work park per-app, so
     // the global status.reason reads 'perpetual-drain' even when all apps are parked.
     const p = config.perpetualStatus;
-    if (p && (p.trackedAppCount > 0 || p.globalParked)) {
+    if (p && (p.manualOnly || p.trackedAppCount > 0 || p.globalParked)) {
       // "Parked" only when there's nothing left draining: a global park, or every
       // tracked app parked. A partial park (some apps still have work) is draining.
       const allParked = p.globalParked || (p.trackedAppCount > 0 && p.parkedAppCount === p.trackedAppCount);
@@ -343,6 +343,7 @@ export function describeNextRun(config) {
           title: p.parkReason ? `Parked: ${p.parkReason}${skipSuffix}` : skipSummary ? `Parked: ${skipSummary}` : undefined,
         };
       }
+      if (p.manualOnly) return { text: 'Manual trigger only', tone: 'text-gray-400' };
       return { text: 'draining — runs back-to-back until done', tone: 'text-port-success' };
     }
     // Global (non-app) perpetual task: the global status.reason is accurate.

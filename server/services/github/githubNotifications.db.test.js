@@ -45,12 +45,13 @@ const { triggerOnDemandTask } = await import('../taskSchedule.js');
 const { replaceByMetadata, removeByMetadata } = await import('../notifications.js');
 const { addTask } = await import('../cos/cosTaskStore.js');
 const { runUntrustedContentAnalysis } = await import('../untrustedContent.js');
-const { createAccount, listAccounts, updateAccount } = await import('./githubAccounts.js');
+const { createAccount, deleteAccount, listAccounts, updateAccount } = await import('./githubAccounts.js');
 const { __testing: { listAutopilotCandidates, candidateFilter } } = await import('./githubNotificationAutopilot.js');
 const {
   syncAccountNotifications, syncAllNotifications, listNotifications, listActionableNotifications, applyNotificationAction, clearFinishedNotifications, getNotification, runScheduledNotificationCheck, describeScheduledCheck,
   setNotificationMute, listAutomationActivity, undoAutomationAction, listLearnedRules, resolveWithAgent, actOnPullRequest, getAutomationsOverview, setNotificationCadence,
 } = await import('./githubNotifications.js');
+const { ACCOUNT_KEYED_TABLES } = await import('./githubNotificationPurge.js');
 const { getDeploymentReview, reviewDeployment } = await import('./githubNotificationDeployment.js');
 const { refreshOpenPullRequestStatus, retriageOpenThreads } = await import('./githubNotificationTriage.js');
 const { githubNotificationEvents } = await import('./githubNotificationEvents.js');
@@ -353,6 +354,10 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     await syncAccountNotifications(account.id);
     expect(merges).toEqual([]);
     expect(await getNotification(account.id, '2011')).toMatchObject({ state: 'open' });
+    // Only the code is stored, and it names the refusal the user can act on.
+    const refused = (await getNotification(account.id, '2011')).evidence.pullRequestAttempt;
+    expect(refused).toMatchObject({ action: 'merge', reason: 'GITHUB_PR_NOT_DEPENDABOT' });
+    expect(Object.keys(refused).sort()).toEqual(['action', 'at', 'reason']);
     verifiedBot = true;
     await lapseCooldown();
     await syncAccountNotifications(account.id);
@@ -1989,4 +1994,50 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
   });
 
 
+
+  it("erases a removed account's rows, including those of a sync still running and of earlier removals", async () => {
+    const other = await createAccount({ host: 'github.com', login: 'other-erase-test' });
+    accountIds.push(other.id);
+    const seed = async (id) => {
+      for (const [sql, params = []] of [
+        ["INSERT INTO github_notifications (account_id, thread_id, repo_full_name, gh_updated_at) VALUES ($1, '1', 'octocat/hello', NOW())"],
+        ['INSERT INTO github_notification_sync (account_id) VALUES ($1)'],
+        ["INSERT INTO github_notification_events (account_id, thread_id, actor, kind) VALUES ($1, '1', 'operator', 'read')"],
+        ["INSERT INTO github_notification_rules (account_id, repo_full_name, reason, decision) VALUES ($1, 'octocat/hello', 'author', 'surface')"],
+        ["INSERT INTO github_notification_mutes (account_id, repo_full_name, reason) VALUES ($1, 'octocat/hello', 'author')"],
+        ["INSERT INTO github_notification_audit_changes (account_id, kind, repo_full_name) VALUES ($1, 'unwatch', 'octocat/hello')"],
+        ['INSERT INTO github_notification_audit_reports (account_id, last_sent_at) VALUES ($1, NOW())'],
+      ]) await query(sql, [id, ...params]);
+    };
+    const tablesHolding = async (id) => {
+      const held = [];
+      for (const table of ACCOUNT_KEYED_TABLES) {
+        if ((await query(`SELECT 1 FROM ${table} WHERE account_id = $1 LIMIT 1`, [id])).rows.length) held.push(table);
+      }
+      return held;
+    };
+    const earlier = 'example-removed-earlier';
+    accountIds.push(earlier);
+    for (const id of [account.id, other.id, earlier]) await seed(id);
+
+    // Hold the listing so the account is removed while its sync is mid-fetch.
+    const listingStarted = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    mockGh(async (args) => {
+      listingStarted.resolve();
+      await release.promise;
+      return githubListing(args, [thread('9901')]);
+    });
+    const syncing = syncAccountNotifications(account.id, { automate: false });
+    await listingStarted.promise;
+
+    expect(await deleteAccount(account.id)).toEqual({ id: account.id, cleanupFailed: false });
+    expect(await tablesHolding(account.id)).toEqual([]);
+    expect(await tablesHolding(earlier)).toEqual([]);
+
+    release.resolve();
+    await syncing;
+    expect(await tablesHolding(account.id)).toEqual([]);
+    expect(await tablesHolding(other.id)).toEqual([...ACCOUNT_KEYED_TABLES]);
+  });
 });

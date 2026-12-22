@@ -34,6 +34,8 @@ vi.mock('../services/taskScheduleStore.js', () => ({
       'pr-reviewer': { type: 'on-demand', enabled: true },
       'issue-watcher': { type: 'cron', cronExpression: '0 3 * * *', enabled: true },
       'feature-ideas': { type: 'on-demand', enabled: true },
+      'issue-reconcile': { type: 'on-demand', perpetual: true, enabled: true },
+      'branch-reconcile': { type: 'on-demand', perpetual: true, autoStart: false, enabled: true },
     },
     executions: { 'task:pr-reviewer': { lastRun: null, count: 4, perApp: { 'app-busy': { lastRun: '2026-12-01T10:00:00.000Z', count: 4 } } } },
   }),
@@ -166,6 +168,22 @@ describe('automation optimizer routes', () => {
     expect(response.body.run.changes[0]).toMatchObject({ before: { enabled: true, interval: '0 * * * *' }, after: { enabled: true, interval: '0 10 * * 1' } });
     expect(fixture.overrides['app-quiet']['pr-reviewer'].interval).toBe('0 10 * * 1');
     expect(fixture.overrides['app-busy']['pr-reviewer'].interval).toBe('0 9 * * *');
+  });
+
+  it('refuses to start a self-starting automation on inherit inside a run window, and marks it in the inventory', async () => {
+    await request(app).put('/api/cos/automation-optimizer/settings').send({ runWindow: { startHour: 8, endHour: 18 } });
+    const inventory = (await request(app).get('/api/cos/automation-optimizer/inventory')).body;
+    const flags = Object.fromEntries(inventory.taskTypes.map(task => [task.taskType, task.selfStarting]));
+    expect(flags).toMatchObject({ 'issue-reconcile': true, 'branch-reconcile': false, 'pr-reviewer': false });
+
+    const { run } = (await request(app).post('/api/cos/automation-optimizer/plan').send(plan([
+      { appId: 'app-quiet', taskType: 'issue-reconcile', enabled: true, reason: 'Zombie issues' },
+      { appId: 'app-busy', taskType: 'issue-reconcile', enabled: true, interval: '0 9 * * *', reason: 'Zombie issues' },
+      { appId: 'app-quiet', taskType: 'branch-reconcile', enabled: true, reason: 'Manual only' },
+    ]))).body;
+    expect(run.changes.map(change => change.status)).toEqual(['rejected', 'applied', 'applied']);
+    expect(run.changes[0].rejection).toBe('this automation starts itself at any hour; set a cron interval inside the window');
+    expect(fixture.overrides['app-quiet']['issue-reconcile']).toBeUndefined();
   });
 
   it('holds plans for review, then applies on the owner’s tap', async () => {

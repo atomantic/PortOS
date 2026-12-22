@@ -326,14 +326,6 @@ async function readSchedule({ ensureDirectory = true } = {}) {
     // un-migrated schedule file — or one written by an older peer — is valid in
     // memory and rewritten on the next save.
     if (normalizeIntervalConfig(config)) needsSave = true;
-    // Stamp a creation timestamp the first time we see a task so the cron
-    // catch-up bound (shouldRunTask) never replays a slot that predates the
-    // task. Backfilling to "now" is conservative: it only suppresses catch-up
-    // for slots already in the past — future slots fire on their real cadence.
-    if (!config.createdAt) {
-      config.createdAt = new Date().toISOString();
-      needsSave = true;
-    }
     const { changed, ...promptFields } = reconcileStoredPrompt(config, taskType);
     if (changed) {
       if (config.prompt && config.prompt !== promptFields.prompt) {
@@ -447,6 +439,26 @@ export function resolveExecutionRecord(schedule, taskType, appId = null) {
   const top = schedule.executions[executionKey(taskType)];
   if (!top) return null;
   return (appId ? top.perApp?.[appId] : top) || null;
+}
+
+/** Drop the blocked clock slots of a task type, in every scope, inside a schedule write. */
+export function dropHeldSlots(schedule, taskType) {
+  const top = schedule.executions[executionKey(taskType)];
+  for (const record of top ? [top, ...Object.values(top.perApp || {})] : []) delete record.heldSlotAt;
+}
+
+/** Drop the blocked clock slots of `{ taskType, appId }` scopes whose app-level schedule was edited. */
+export async function clearHeldSlots(scopes) {
+  return updateSchedule(async (schedule) => {
+    let changed = false;
+    for (const { taskType, appId } of scopes) {
+      const record = resolveExecutionRecord(schedule, taskType, appId);
+      if (!record?.heldSlotAt) continue;
+      delete record.heldSlotAt;
+      changed = true;
+    }
+    return { result: changed, changed };
+  });
 }
 
 async function saveScheduleNow(schedule) {

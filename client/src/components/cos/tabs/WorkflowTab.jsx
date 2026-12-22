@@ -91,19 +91,12 @@ function relativeTime(iso) {
 }
 
 // A launch tagged `dueNow` fires because the scheduler already considers the
-// task due — a catch-up, first run, or elapsed interval — not because a cadence
+// task due — a first run or elapsed interval — not because a cadence
 // slot lands now. Explain why, so a NOW marker beside "Sun at 07:00" doesn't
 // read as a bug. Returns null for ordinary on-cadence launches.
-function dueNowMeta(occurrence, node, timezone) {
+function dueNowMeta(occurrence, node) {
   if (!occurrence?.dueNow) return null;
-  const reason = occurrence.reason || '';
-  if (reason.startsWith('cron-catch-up')) {
-    const slot = occurrence.missedSlot
-      ? formatWeekdayTime(occurrence.missedSlot, { timeZone: timezone })
-      : null;
-    return { badge: 'catch-up', detail: slot ? `Catch-up for the missed ${slot} slot` : 'Catch-up for a missed slot' };
-  }
-  if (reason === 'once-first-run' || !node?.lastRun) {
+  if (!node?.lastRun) {
     return { badge: 'first run', detail: 'First run — has never run before' };
   }
   return { badge: 'overdue', detail: 'Overdue — the interval elapsed since the last run' };
@@ -191,7 +184,7 @@ function TimelineRow({ node, occurrences, windows, timeline, hours, timezone, se
   const descriptionId = useId();
   const dependencyCount = node.pendingDeps?.length ?? 0;
   const markers = occurrences.map(occurrence => {
-    const meta = dueNowMeta(occurrence, node, timezone);
+    const meta = dueNowMeta(occurrence, node);
     const scopedApps = occurrenceAppNames(occurrence, appNames);
     const kind = occurrence.kind === 'recheck' ? 'Reset/recheck' : 'Launch';
     const label = [
@@ -289,7 +282,7 @@ function TimelineRow({ node, occurrences, windows, timeline, hours, timezone, se
               // visual channel that leaves the collision ring and the due-now
               // fill intact, so a marker can show all three states at once.
               // Due-now is an amber FILL, collision a warning RING — kept on separate
-              // channels so a launch that is BOTH (the common catch-up scenario, where
+              // channels so a launch that is BOTH (the common case, where
               // several tasks are due at Now and therefore also collide) shows both
               // states at once. A shared ring channel would let collision mask due-now.
               const fill = occurrence.kind === 'recheck' ? 'rotate-45 bg-amber-300' : meta ? 'bg-amber-400' : palette.marker;
@@ -338,7 +331,7 @@ function NextUp({ occurrences, nodeMap, hours, timezone, onSelect }) {
         {next.map((occurrence, index) => {
           const node = nodeMap.get(occurrence.nodeId);
           if (!node) return null;
-          const meta = dueNowMeta(occurrence, node, timezone);
+          const meta = dueNowMeta(occurrence, node);
           const scopedApps = occurrenceAppNames(occurrence, appNameLookup(node));
           const chipTitle = [scopedApps && `Launches for ${scopedApps}`, meta?.detail].filter(Boolean).join(' · ') || undefined;
           return (
@@ -563,7 +556,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
   const legend = (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-gray-600">
       <span><AlertTriangle className="mr-1 inline h-3 w-3 text-port-warning" />A ring means another launch is within 15 minutes; actual overlap depends on runtime.</span>
-      <span><Clock3 className="mr-1 inline h-3 w-3 text-amber-300" />An amber marker at Now means the task is already due (catch-up, first run, or overdue) — it launches on the next check rather than waiting for its next cadence slot.</span>
+      <span><Clock3 className="mr-1 inline h-3 w-3 text-amber-300" />An amber marker at Now means the task is already due (first run or overdue) — it launches on the next check rather than waiting for its next cadence slot.</span>
       <span><CalendarDays className="mr-1 inline h-3 w-3" />A round marker launches only for the apps that pin their own cron for this task — the task&apos;s global row may still read &ldquo;on demand&rdquo;. Hover the cadence under the task name to see which app runs when.</span>
       <span><TimerReset className="mr-1 inline h-3 w-3" />A perpetual task gets one bar per recurrence showing a nominal hour of runtime — the drain keeps going while backlog remains, so a run can outlast its bar. A filled bar at Now means it is draining already.</span>
     </div>
@@ -605,7 +598,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
                   <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-cyan-400" /> interval job</span>
                   <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-sky-400" /> system automation</span>
                   <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rotate-45 rounded-sm bg-amber-300" /> reset/recheck</span>
-                  <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-400" /> due now (catch-up)</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-400" /> due now</span>
                   <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /> round = per-app schedule</span>
                   <span className="inline-flex items-center gap-1"><span className="h-2.5 w-4 rounded-sm border border-dashed border-amber-400/50 bg-amber-500/15" /> perpetual drain (~1h)</span>
                 </div>

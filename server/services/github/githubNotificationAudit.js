@@ -15,7 +15,8 @@ import { getAccount, listAccounts, resolveGitHubAccountEnv } from './githubAccou
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { githubNotificationEvents } from './githubNotificationEvents.js';
 import { applyNotificationAction, BULK_GH_CONCURRENCY } from './githubNotifications.js';
-import { replaceByMetadata, removeByMetadata, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
+import { replaceByMetadata, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
+import { removeAccountAuditNotice } from './githubNotificationPurge.js';
 
 const GH_TIMEOUT_MS = 30_000;
 const REPORT_EVERY_MS = AUDIT_WINDOW_DAYS * 24 * 60 * 60 * 1000;
@@ -141,7 +142,7 @@ export async function applyAuditSuggestion(accountId, suggestionId) {
   suggestion.applied = true;
   const refreshedAudit = withApplied(lastAudits.get(account.id), await openChanges(account.id));
   if (!refreshedAudit.suggestions.some((entry) => !entry.applied)) {
-    await removeByMetadata('accountId', account.id, (notification) => notification.type === NOTIFICATION_TYPES.GITHUB_AUDIT);
+    await removeAccountAuditNotice(account.id);
   }
   const { rows } = await query(
     'INSERT INTO github_notification_audit_changes (account_id, kind, repo_full_name, detail) VALUES ($1, $2, $3, $4::jsonb) RETURNING id',
@@ -233,7 +234,7 @@ export async function sendDueAuditReports({ now = Date.now() } = {}) {
         metadata: { accountId: account.id },
       });
     } else {
-      await removeByMetadata('accountId', account.id, (notification) => notification.type === NOTIFICATION_TYPES.GITHUB_AUDIT);
+      await removeAccountAuditNotice(account.id);
     }
     await query(
       `INSERT INTO github_notification_audit_reports (account_id, last_sent_at) VALUES ($1, $2)

@@ -33,6 +33,38 @@ async function planWithoutSeqScan(sql, params) {
 const indexTail = (def) => def.slice(def.indexOf(' USING '));
 const planNodes = (node) => [node, ...(node.Plans ?? []).flatMap(planNodes)];
 
+// Maps the temp copy's index names back to the shipped names they were cloned from.
+async function shippedIndexAliases(client) {
+  const { rows: shipped } = await client.query(
+    `SELECT indexname, indexdef FROM pg_indexes
+     WHERE schemaname = 'public' AND tablename = 'github_notifications'`,
+  );
+  const { rows: copies } = await client.query(
+    `SELECT indexname, indexdef FROM pg_indexes
+     WHERE schemaname = (SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema())
+       AND tablename = 'github_notifications'`,
+  );
+  return Object.fromEntries(shipped.flatMap((s) => {
+    const copy = copies.find((c) => indexTail(c.indexdef) === indexTail(s.indexdef));
+    return copy ? [[copy.indexname, s.indexname]] : [];
+  }));
+}
+
+// Shadows the shared table in pg_temp with the shipped indexes and the rows `seed`
+// inserts, so planner stats are deterministic. The temp table and its ANALYZE stats are
+// dropped at commit (ON COMMIT DROP), so no rows or statistics reach portos_test.
+// Seq scans are off so the chosen index is the one the query's WHERE clause makes usable.
+async function withSeededNotifications(seed, run) {
+  return withTransaction(async (client) => {
+    await client.query('SET LOCAL search_path = pg_temp, public');
+    await client.query('CREATE TEMP TABLE github_notifications (LIKE public.github_notifications INCLUDING ALL) ON COMMIT DROP');
+    await seed(client);
+    await client.query('ANALYZE github_notifications');
+    await client.query('SET LOCAL enable_seqscan = off');
+    return run(client, await shippedIndexAliases(client));
+  });
+}
+
 describe.skipIf(!runDb)('github notification partial indexes (#17278)', () => {
   afterAll(async () => { await close(); });
 
@@ -41,12 +73,7 @@ describe.skipIf(!runDb)('github notification partial indexes (#17278)', () => {
     const lookupSql = `SELECT account_id, thread_id FROM github_notifications
       WHERE state = 'open' AND evidence->'handoff'->>'lane' = 'notification-resolve' AND evidence->'handoff'->>'taskId' = $1`;
 
-    const { nodes, aliases, rows } = await withTransaction(async (client) => {
-      // Shadow the shared table in pg_temp with the shipped indexes and a controlled
-      // row distribution so planner stats are deterministic and cannot leak.
-      await client.query('SET LOCAL search_path = pg_temp, public');
-      await client.query('CREATE TEMP TABLE github_notifications (LIKE public.github_notifications INCLUDING ALL) ON COMMIT DROP');
-
+    const { nodes, aliases, rows } = await withSeededNotifications(async (client) => {
       // Representative open notifications without a resolve handoff (would otherwise
       // make idx_github_notifications_open_updated compete with the handoff index).
       await client.query(
@@ -74,26 +101,9 @@ describe.skipIf(!runDb)('github notification partial indexes (#17278)', () => {
             jsonb_build_object('handoff', jsonb_build_object('lane', 'notification-resolve', 'taskId', $1::text)))`,
         [targetTaskId],
       );
-      await client.query('ANALYZE github_notifications');
-      await client.query('SET LOCAL enable_seqscan = off');
-
+    }, async (client, indexAliases) => {
       const { rows: [{ 'QUERY PLAN': [{ Plan }] }] } = await client.query(`EXPLAIN (FORMAT JSON) ${lookupSql}`, [targetTaskId]);
       const { rows: matchedRows } = await client.query(`${lookupSql} ORDER BY account_id, thread_id`, [targetTaskId]);
-
-      const { rows: shipped } = await client.query(
-        `SELECT indexname, indexdef FROM pg_indexes
-         WHERE schemaname = 'public' AND tablename = 'github_notifications'`,
-      );
-      const { rows: copies } = await client.query(
-        `SELECT indexname, indexdef FROM pg_indexes
-         WHERE schemaname = (SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema())
-           AND tablename = 'github_notifications'`,
-      );
-      const indexAliases = Object.fromEntries(shipped.flatMap((s) => {
-        const copy = copies.find((c) => indexTail(c.indexdef) === indexTail(s.indexdef));
-        return copy ? [[copy.indexname, s.indexname]] : [];
-      }));
-
       return { nodes: planNodes(Plan), aliases: indexAliases, rows: matchedRows };
     });
 
@@ -118,12 +128,31 @@ describe.skipIf(!runDb)('github notification partial indexes (#17278)', () => {
   });
 
   it('open-lane reads use the open partial index', async () => {
-    const plan = await planWithoutSeqScan(
-      `SELECT * FROM github_notifications WHERE account_id = ANY($1::text[]) AND state = 'open' AND unread
-       ORDER BY gh_updated_at DESC LIMIT 100`,
-      [['acct-1']],
-    );
-    expect(plan).toContain('idx_github_notifications_open_updated');
+    // Many closed rows and few open ones make the partial index the cheap path against
+    // idx_github_notifications_account_updated, which also covers acct-1 without a predicate.
+    const indexes = await withSeededNotifications(async (client) => {
+      await client.query(
+        `INSERT INTO github_notifications (account_id, thread_id, repo_full_name, gh_updated_at, state, unread, evidence)
+         SELECT 'acct-' || ((g % 2) + 1), 'closed-' || g, 'octocat/repo-' || (g % 5),
+                TIMESTAMPTZ '2026-10-01T00:00:00Z' + g * INTERVAL '1 minute', 'done', FALSE, '{}'::jsonb
+         FROM generate_series(1, 800) g`,
+      );
+      await client.query(
+        `INSERT INTO github_notifications (account_id, thread_id, repo_full_name, gh_updated_at, state, unread, evidence)
+         SELECT 'acct-1', 'open-' || g, 'octocat/repo-' || (g % 5),
+                TIMESTAMPTZ '2026-11-01T00:00:00Z' + g * INTERVAL '1 minute', 'open', TRUE, '{}'::jsonb
+         FROM generate_series(1, 20) g`,
+      );
+    }, async (client, aliases) => {
+      const { rows: [{ 'QUERY PLAN': [{ Plan }] }] } = await client.query(
+        `EXPLAIN (FORMAT JSON) SELECT * FROM github_notifications WHERE account_id = ANY($1::text[]) AND state = 'open' AND unread
+         ORDER BY gh_updated_at DESC LIMIT 100`,
+        [['acct-1']],
+      );
+      return planNodes(Plan).map((n) => aliases[n['Index Name']] || n['Index Name']).filter(Boolean);
+    });
+    expect(indexes).toContain('idx_github_notifications_open_updated');
+    expect(indexes).not.toContain('idx_github_notifications_account_updated');
   });
 
   it('per-repo thread counts use the account+repo index', async () => {

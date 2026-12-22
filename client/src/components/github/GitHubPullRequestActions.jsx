@@ -5,6 +5,8 @@ import GitHubAgentPinForm from './GitHubAgentPinForm';
 import { actOnGitHubNotificationPullRequest } from '../../services/apiGithub.js';
 import toast from '../ui/Toast';
 import { useCosTaskUpdates } from '../../hooks/useCosTaskUpdates';
+import { timeAgo } from '../../lib/formatters';
+import { pullRequestAttemptView } from './githubTriageLabels';
 
 export default function GitHubPullRequestActions({ notification, onUpdated, busy: disabled = false, runMutation }) {
   const id = useId();
@@ -18,6 +20,13 @@ export default function GitHubPullRequestActions({ notification, onUpdated, busy
   const run = notification.pullRequestAction;
   const [progress, setProgress] = useState(null);
   const current = progress && progress.at === run?.at ? progress : run;
+  // A refusal stays on the card only until a later action succeeds or the PR closes.
+  const attemptTime = Date.parse(notification.pullRequestAttempt?.at);
+  const succeededSince = run && Date.parse(run.at) >= attemptTime;
+  const closed = notification.subjectStatus?.state === 'closed' || notification.subjectStatus?.state === 'merged';
+  const attempt = notification.pullRequestAttempt && !succeededSince && !closed
+    ? pullRequestAttemptView(notification.pullRequestAttempt)
+    : null;
   useCosTaskUpdates(task => {
     if (!run || run.merged) return;
     const matches = current?.taskId === task.id || (!current?.taskId && run.appId
@@ -60,7 +69,7 @@ export default function GitHubPullRequestActions({ notification, onUpdated, busy
       {reviewAction && <GitHubAgentPinForm pin={notification.agent?.pin} label="PR review provider" submitLabel="Start review"
         busy={Boolean(busy)} onSubmit={pin => execute(reviewAction, pin)} onCancel={() => setReviewAction(null)} />}
       {error && <p role="alert" className="w-full break-words text-xs text-port-error">{error}</p>}
-      {!error && notification.pullRequestAttempt?.reason === 'GITHUB_PR_NOT_READY' && <p className="w-full text-xs text-gray-400">Auto-merge is waiting for passing checks and merge readiness.</p>}
+      {!error && attempt && <p className={`w-full text-xs ${attempt.tone === 'muted' ? 'text-gray-400' : 'text-port-warning'}`}>{attempt.text} <span className="text-gray-500">{timeAgo(notification.pullRequestAttempt.at)}</span></p>}
     </fieldset>
   );
 }

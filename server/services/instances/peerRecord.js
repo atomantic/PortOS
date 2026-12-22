@@ -6,12 +6,12 @@ export const PROBE_TIMEOUT_MS = 5000;
 // Strip the locally-stored proxy credential before a peer record crosses the
 // wire (e.g. the announce response echoes the matched local peer back to the
 // announcing instance). The password is OUR secret for reaching THEM and must
-// never leak to the peer itself. Consumer routing policy and cached capacity
-// are local-only too, so peers cannot discover or influence our assignments.
+// never leak to the peer itself. Consumer routing policy, cached capacity and the
+// standing grants are local-only too, so peers cannot discover or influence them.
 export function redactPeerForWire(peer) {
   if (!peer || typeof peer !== 'object') return peer;
   if (!('auth' in peer) && !('mediaProvider' in peer) && !('mediaDeleteAllowed' in peer) && !('mediaProviderStatus' in peer)
-    && !('tcAddress' in peer) && !('syncSecret' in peer)) {
+    && !('tcAddress' in peer) && !('syncSecret' in peer) && !('runsPeerTasks' in peer)) {
     return peer;
   }
   const {
@@ -21,6 +21,7 @@ export function redactPeerForWire(peer) {
     mediaDeleteAllowed: _mediaDeleteAllowed,
     mediaProviderStatus: _mediaProviderStatus,
     tcAddress: _tcAddress,
+    runsPeerTasks: _runsPeerTasks,
     ...rest
   } = peer;
   return rest;
@@ -106,3 +107,9 @@ export const peerMediaSyncMode = (peer) => (MEDIA_SYNC_MODES.includes(peer?.medi
 // announcement alone grants nothing, and the delete route separately requires a
 // pair-authenticated caller. Machine-local — set per peer in Instances.
 export const peerMayDeleteMedia = (peer) => peer?.mediaDeleteAllowed !== false;
+
+// Standing capability: may this peer's Chief of Staff tasks run on THIS machine?
+// Full mirror alone only copies records, because the peer can turn it on through
+// the reciprocal callback. The grant is machine-local, set only by a local operator
+// action, and OFF unless explicitly true.
+export const peerTasksMayRunHere = (peer) => peer?.fullSync === true && peer?.runsPeerTasks === true;

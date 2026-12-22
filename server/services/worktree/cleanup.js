@@ -10,7 +10,7 @@ import { worktreeAgentId, worktreeOwnershipReason } from '../../lib/worktreeOwne
 import { MERGED_OWNERSHIP_HOLDS, claimIssueOfBranch, decideExternalWorktreeCleanup, decideExternalWorktreeRemoval, decideMergedWorktreeRemoval, decideMergedWorktreeReap, decideWith } from '../branchRetirementDecision.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { WORKTREES_DIR, pathsEqual } from './paths.js';
-import { deleteCompletedLocalBranch, forceRemoveWorktreeDir, resolveMergeTarget, removeWorktreeNow } from './remove.js';
+import { deleteCompletedLocalBranch, forceRemoveWorktreeDir, missingGitPointerTarget, resolveMergeTarget, removeWorktreeNow } from './remove.js';
 import { classifyWorktreeDirt, readCheckoutPresence, readWorktreeStatus, listWorktrees } from './status.js';
 
 export { listWorktrees } from './status.js';
@@ -246,6 +246,14 @@ export async function reapMergedWorktrees(sourceWorkspace, {
   return { reaped, skipped, defaultBranch, target };
 }
 
+// A held checkout whose .git file points at a vanished admin directory (a failed
+// `git worktree remove` dropped the registration) is kept for review, never swept:
+// a stale pointer alone does not prove an admitted removal.
+async function reportStaleGitPointer(worktreePath) {
+  const adminDir = await missingGitPointerTarget(join(worktreePath, '.git'));
+  if (adminDir) console.log(`⏭️ Kept external worktree ${worktreePath}: .git points at missing admin directory ${adminDir}; sweep leaves it for review`);
+}
+
 /**
  * Clean up worktree directories that belong to external repos (managed apps).
  * These are created when agents work on apps outside PortOS but use the shared
@@ -291,7 +299,10 @@ async function cleanupExternalRepoWorktrees(readActiveIds, alreadyHandled, readO
         return hasBranchMergeEvidence(repo, branch, target).catch(() => false);
       },
     });
-    if (scan.hold) continue;
+    if (scan.hold) {
+      if (scan.hold.reason === 'git-common-dir-unreadable') await reportStaleGitPointer(worktreePath);
+      continue;
+    }
     const { tree: wt, repoPath: parentRepo, branch: branchName, disposable: externalDisposable } = scan.admit;
 
     // Non-force removal is a final Git guard against newly dirty or locked

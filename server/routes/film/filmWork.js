@@ -20,6 +20,9 @@ import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js'
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../../lib/film/takeRepair/takeRepairPinValidation.js';
 import { compareTakeRepairPin, readTakeRepairPins, recordTakeRepairCheck, writeTakeRepairPin } from '../../services/musicVideo/shots/takeRepairPins.js';
 import { filmClipRefinementQuerySchema, filmClipRefinementSchema, filmShotIdParamSchema } from '../../lib/video/clipRefinementValidation.js';
+import {
+  filmReferenceRunActionSchema, filmReferenceRunIdSchema, filmReferenceTakePreviewSchema, filmReferenceTakeQuerySchema, filmReferenceTakeSchema,
+} from '../../lib/film/reference/referenceTakeValidation.js';
 import { saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz } from '../../services/writersRoom/local.js';
 
 const router = Router();
@@ -196,6 +199,46 @@ router.post('/works/:id/film/shots/:shotId/refine', asyncHandler(async (req, res
   const input = validateRequest(filmClipRefinementSchema, req.body ?? {});
   const { queueFilmClipRefinement } = await import('../../services/writersRoom/film/clipRefinement.js');
   res.status(202).json(await queueFilmClipRefinement(req.params.id, shotId, input));
+}));
+
+// Borrow a rehearsal's motion with identity stills through Runway Creative: local choices, live models, a dry run, one paid submit, then its run.
+router.get('/works/:id/film/shots/:shotId/refine/reference', asyncHandler(async (req, res) => {
+  const query = validateRequest(filmReferenceTakeQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const { getFilmReferenceOptions } = await import('../../services/writersRoom/film/referenceTake.js');
+  res.json(await getFilmReferenceOptions(req.params.id, shotId, query));
+}));
+
+router.post('/works/:id/film/shots/:shotId/refine/reference/models', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const { inspectFilmReferenceModels } = await import('../../services/writersRoom/film/referenceTake.js');
+  res.json(await inspectFilmReferenceModels());
+}));
+
+router.post('/works/:id/film/shots/:shotId/refine/reference/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const input = validateRequest(filmReferenceTakePreviewSchema, req.body ?? {});
+  const { previewFilmReferenceTake } = await import('../../services/writersRoom/film/referenceTake.js');
+  res.json(await previewFilmReferenceTake(req.params.id, shotId, input));
+}));
+
+router.post('/works/:id/film/shots/:shotId/refine/reference', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const input = validateRequest(filmReferenceTakeSchema, req.body ?? {});
+  const { submitFilmReferenceTake } = await import('../../services/writersRoom/film/referenceTake.js');
+  res.status(202).json(await submitFilmReferenceTake(req.params.id, shotId, input));
+}));
+
+router.post('/works/:id/film/shots/:shotId/refine/reference/runs/:runId', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const runId = validateRequest(filmReferenceRunIdSchema, req.params.runId);
+  const input = validateRequest(filmReferenceRunActionSchema, req.body ?? {});
+  const { actOnFilmReferenceRun } = await import('../../services/writersRoom/film/referenceTake.js');
+  res.json(await actOnFilmReferenceRun(req.params.id, shotId, runId, input));
 }));
 
 router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, res) => {

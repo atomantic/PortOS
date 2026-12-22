@@ -27,15 +27,18 @@
  */
 
 import { existsSync, statSync } from 'fs';
-import { join } from 'path';
+import { readdir, rm } from 'fs/promises';
+import { join, relative, resolve, sep } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { ensureDir, expandHome, PATHS } from '../lib/fileUtils.js';
+import { UUID_RE } from '../lib/fileCore.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { applyAppPlaceholders } from '../lib/appPromptPlaceholders.js';
 import { execGit } from '../lib/execGit.js';
 import { isSafeGitRef } from '../lib/gitArgs.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import {
+  getAllApps,
   getAppById,
   updateApp,
 } from './apps.js';
@@ -246,7 +249,7 @@ const fetchHead = async (ref) => {
   if (!SHA_RE.test(head)) {
     throw new ServerError(`git rev-parse returned non-SHA for ${headRef}: "${head}"`, { status: 500, code: 'REFERENCE_REPO_GIT_FAILED' });
   }
-  return { cwd, head, headRef };
+  return { cwd, head };
 };
 
 /**
@@ -254,12 +257,9 @@ const fetchHead = async (ref) => {
  * ref tip. Returned shape is JSON-friendly so the UI / agent prompt can
  * render it directly.
  */
-// Hard cap on commits returned per check. Without this, a ref left
-// unreviewed for a long time (a year of upstream activity, e.g. ~3000
-// commits) generates an oversized agent prompt, a huge UI payload, and
-// a slow git log. 200 is plenty for the agent to prioritize commits
-// against the user's notes; the user can pin lastReviewedSha forward
-// to drop older items if needed.
+// Hard cap on commits listed per check. Without this, a ref left unreviewed for
+// a long time generates an oversized agent prompt, a huge UI payload, and a slow
+// git log. A longer backlog is handed over oldest first, one batch per run.
 const COMMIT_LIST_CAP = 200;
 const LAST_KNOWN_GOOD_SNAPSHOT_VERSION = 1;
 const SNAPSHOT_AUTHOR_MAX_LENGTH = 200;
@@ -278,6 +278,7 @@ const persistableSnapshot = (snapshot, fetchedAt) => ({
   fetchedAt,
   head: snapshot.head,
   headShort: snapshot.headShort,
+  reviewHead: snapshot.reviewHead,
   sinceSha: snapshot.sinceSha,
   sinceShort: snapshot.sinceShort,
   branch: snapshot.branch,
@@ -307,27 +308,51 @@ const lastKnownGoodSnapshot = (ref) => {
 
 const staleAgeMs = (fetchedAt) => Math.max(0, Date.now() - Date.parse(fetchedAt));
 
-// Returns { commits, truncated, totalCommitCount } where:
+const countCommits = async (cwd, range) => Number(await runGit(cwd, ['rev-list', '--count', range])) || 0;
+
+// The newest first-parent commit of `head` whose range from `sinceSha` fits one
+// batch, or the oldest one when even that is a merge too large to fit. The range
+// count only grows along the first-parent chain, so a binary search finds it.
+const findBatchHead = async (cwd, sinceSha, head) => {
+  const chain = (await runGit(cwd, ['rev-list', '--first-parent', '--reverse', `${sinceSha}..${head}`])).split('\n').filter(Boolean);
+  let low = 0;
+  let high = chain.length - 1;
+  let best = 0;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    if (await countCommits(cwd, `${sinceSha}..${chain[mid]}`) <= COMMIT_LIST_CAP) {
+      best = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return chain[best];
+};
+
+// Returns { commits, reviewHead, truncated, totalCommitCount, unlistedCommitCount }:
 //   - commits.length <= COMMIT_LIST_CAP
+//   - reviewHead is the commit a review of this list may pin to
 //   - truncated is true when totalCommitCount > COMMIT_LIST_CAP
 //   - totalCommitCount is null when truncation isn't possible (no sinceSha)
-const listCommits = async (cwd, sinceSha, headRef) => {
+//   - unlistedCommitCount counts commits reachable from reviewHead but not listed
+//     (only a single merge larger than the cap)
+const listCommits = async (cwd, sinceSha, head) => {
+  const format = '--pretty=format:%H%x09%an%x09%ae%x09%aI%x09%s';
   if (!sinceSha) {
     // No prior review — surface only the most recent 25 commits to keep
     // the first-scan prompt bounded. The UI tells the user they can pin
     // a SHA manually if they want to start from a specific point.
-    const out = await runGit(cwd, ['log', '-n', '25', '--pretty=format:%H%x09%an%x09%ae%x09%aI%x09%s', headRef]);
-    return { commits: parseCommitLog(out), truncated: false, totalCommitCount: null };
+    const out = await runGit(cwd, ['log', '-n', '25', format, head]);
+    return { commits: parseCommitLog(out), reviewHead: head, truncated: false, totalCommitCount: null, unlistedCommitCount: 0 };
   }
-  // For incremental scans we DO know the total — check it cheaply with
-  // `rev-list --count` so the UI can show "showing 200 of N" honestly,
-  // then fetch only the most recent COMMIT_LIST_CAP entries.
-  const range = `${sinceSha}..${headRef}`;
-  const totalRaw = await runGit(cwd, ['rev-list', '--count', range]);
-  const totalCommitCount = Number(totalRaw) || 0;
-  const out = await runGit(cwd, ['log', '-n', String(COMMIT_LIST_CAP), '--pretty=format:%H%x09%an%x09%ae%x09%aI%x09%s', range]);
-  const commits = parseCommitLog(out);
-  return { commits, truncated: totalCommitCount > COMMIT_LIST_CAP, totalCommitCount };
+  const totalCommitCount = await countCommits(cwd, `${sinceSha}..${head}`);
+  const truncated = totalCommitCount > COMMIT_LIST_CAP;
+  const reviewHead = truncated ? await findBatchHead(cwd, sinceSha, head) : head;
+  const range = `${sinceSha}..${reviewHead}`;
+  const unlistedCommitCount = truncated ? Math.max(0, await countCommits(cwd, range) - COMMIT_LIST_CAP) : 0;
+  const out = await runGit(cwd, ['log', '-n', String(COMMIT_LIST_CAP), format, range]);
+  return { commits: parseCommitLog(out), reviewHead, truncated, totalCommitCount, unlistedCommitCount };
 };
 
 const parseCommitLog = (raw) => {
@@ -385,12 +410,38 @@ export async function addReferenceRepo(appId, { name, repoUrl, branch, notes }) 
   return ref;
 }
 
-export async function updateReferenceRepo(appId, refId, patch) {
+/** What an analysis run was handed, recorded on its task so completion can advance the pin. */
+export function referenceReviewPin(ref, snapshot) {
+  return {
+    refId: ref.id,
+    repoUrl: redactUrlCreds(ref.repoUrl),
+    branch: snapshot.branch,
+    sinceSha: snapshot.sinceSha ?? null,
+    // The newest listed commit: a pin past it would skip commits no run was shown.
+    head: snapshot.reviewHead ?? snapshot.head,
+  };
+}
+
+const matchesReviewPin = (ref, pin) => (
+  redactUrlCreds(ref.repoUrl) === pin.repoUrl
+  && (ref.branch || 'main') === pin.branch
+  && (ref.lastReviewedSha ?? null) === pin.sinceSha
+);
+
+// `expected` (a referenceReviewPin) makes the write conditional: it returns null,
+// changing nothing, when the ref was retargeted or re-pinned since dispatch.
+export async function updateReferenceRepo(appId, refId, patch, { expected = null } = {}) {
+  let skipped = false;
   const next = await mutateReferenceRepos(appId, async (refs) => {
-    const updated = await buildReferenceRepoUpdate(findReferenceRepo(refs, refId), patch);
+    const current = findReferenceRepo(refs, refId);
+    if (expected && !matchesReviewPin(current, expected)) {
+      skipped = true;
+      return refs;
+    }
+    const updated = await buildReferenceRepoUpdate(current, patch);
     return refs.map((ref) => ref.id === refId ? updated : ref);
   });
-  return findReferenceRepo(next, refId);
+  return skipped ? null : findReferenceRepo(next, refId);
 }
 
 async function buildReferenceRepoUpdate(ref, patch) {
@@ -485,12 +536,26 @@ async function buildReferenceRepoUpdate(ref, patch) {
   }
   const TRIMMED_KEYS = new Set(['name', 'repoUrl', 'branch', 'notes']);
   const updated = { ...ref };
+  // A saved snapshot describes the old target; offering it for review would pin the wrong history.
+  if (repoUrlChanging || (typeof patch.branch === 'string' && patch.branch.trim() !== ref.branch)) {
+    updated.lastKnownGoodSnapshot = null;
+  }
   for (const key of ['name', 'repoUrl', 'branch', 'notes', 'lastReviewedSha']) {
     if (patch[key] !== undefined) {
       updated[key] = (TRIMMED_KEYS.has(key) && typeof patch[key] === 'string')
         ? patch[key].trim()
         : patch[key];
     }
+  }
+  // Results saved for the old URL or branch say nothing about the new one.
+  const branchChanging = (updated.branch || 'main') !== (ref.branch || 'main');
+  if (repoUrlChanging || branchChanging) {
+    updated.status = 'needs-clone';
+    updated.lastError = null;
+    updated.lastKnownGoodSnapshot = null;
+    // A SHA pinned in another repository would fail every later `git log`.
+    // A branch change keeps it: the commit is still in the same clone.
+    if (repoUrlChanging && patch.lastReviewedSha === undefined) updated.lastReviewedSha = null;
   }
   // Manual SHA pin counts as a review — record the time so "last reviewed"
   // doesn't silently lie. Skip the bump when the SHA is being CLEARED
@@ -503,14 +568,47 @@ async function buildReferenceRepoUpdate(ref, patch) {
 }
 
 export async function deleteReferenceRepo(appId, refId) {
+  let removed;
   await mutateReferenceRepos(appId, (refs) => {
-    findReferenceRepo(refs, refId);
+    removed = findReferenceRepo(refs, refId);
     return refs.filter((r) => r.id !== refId);
   });
-  // Clone is best-effort to leave on disk — user might re-add the ref by
-  // URL and we'd save them the re-clone. UI offers a "purge clones" action
-  // separately if disk pressure becomes a thing.
+  await removeUnusedClones(removed).catch((err) => {
+    console.log(`⚠️ Reference clone cleanup skipped: ${err.message}`);
+  });
   return { ok: true };
+}
+
+/**
+ * Delete the removed ref's managed clone, plus UUID-named clone folders left by
+ * earlier removals and deleted apps. Only ever deletes direct children of
+ * REFERENCE_REPOS_ROOT that no app's ref owns by id or points into by local
+ * path. A failed app read throws before anything is deleted.
+ */
+async function removeUnusedClones(removed) {
+  const entries = await readdir(REFERENCE_REPOS_ROOT, { withFileTypes: true }).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
+  // Apps are read AFTER the listing: a ref is saved before its first clone, so
+  // every listed folder that is in use already has its record.
+  const refs = (await getAllApps({ fresh: true })).flatMap((app) => app.referenceRepos || []);
+  const owned = new Set(refs.map((ref) => ref.id));
+  // A user-supplied local path is never deleted, even one inside the managed root.
+  for (const ref of [...refs, removed]) {
+    if (ref.repoUrl && isLocalPath(ref.repoUrl)) {
+      owned.add(relative(REFERENCE_REPOS_ROOT, resolve(expandHome(ref.repoUrl))).split(sep)[0]);
+    }
+  }
+  const stale = entries
+    .filter((entry) => entry.isDirectory() && !owned.has(entry.name))
+    .map((entry) => entry.name)
+    .filter((name) => name === removed.id || UUID_RE.test(name));
+  for (const name of stale) {
+    await rm(cloneDir(name), { recursive: true, force: true })
+      .then(() => console.log(`🗑️ Removed reference clone ${name}`))
+      .catch((err) => console.log(`⚠️ Failed to remove reference clone ${name}: ${err.message}`));
+  }
 }
 
 /**
@@ -527,11 +625,13 @@ export async function checkReferenceRepo(appId, refId) {
   let nextError = null;
   let originalError = null;
   try {
-    const { cwd, head, headRef } = await fetchHead(ref);
-    const { commits, truncated, totalCommitCount } = await listCommits(cwd, ref.lastReviewedSha, headRef);
+    const { cwd, head } = await fetchHead(ref);
+    const { commits, reviewHead, truncated, totalCommitCount, unlistedCommitCount } = await listCommits(cwd, ref.lastReviewedSha, head);
     snapshot = {
       head,
       headShort: SHORT_SHA(head),
+      // Equals `head` unless the backlog is longer than one batch.
+      reviewHead,
       sinceSha: ref.lastReviewedSha,
       sinceShort: SHORT_SHA(ref.lastReviewedSha),
       // Visible-on-this-page count, capped by COMMIT_LIST_CAP.
@@ -539,6 +639,7 @@ export async function checkReferenceRepo(appId, refId) {
       // True when more commits exist upstream than we returned. UI shows
       // "X of Y new" when this is set.
       truncated,
+      unlistedCommitCount,
       // The full count (only available for incremental scans). null on
       // first scan since we don't pay for an extra rev-list there.
       totalCommitCount,
@@ -600,18 +701,18 @@ export async function checkReferenceRepo(appId, refId) {
 }
 
 /**
- * Mark a ref as reviewed up to the given SHA — called after a CoS
- * sub-agent finishes recording proposals (PLAN.md items / GitHub|GitLab
- * issues / JIRA tickets) for the new commits, or by
+ * Mark a ref as reviewed up to the given SHA — called when a reference-watch
+ * run delivers (referenceWatchCompletion.js, which passes `expected`) or by
  * the UI's "mark as reviewed" button. SHA must match a real commit visible from
  * the ref's working tree (verified via `git cat-file -e <sha>^{commit}`
  * against the managed clone or the user-supplied local path).
  */
-export async function markReferenceRepoReviewed(appId, refId, sha) {
+export async function markReferenceRepoReviewed(appId, refId, sha, { expected = null } = {}) {
   if (!SHA_RE.test(sha || '')) {
     throw new ServerError(`Invalid SHA: ${sha}`, { status: 400, code: 'REFERENCE_REPO_BAD_SHA' });
   }
   const ref = findReferenceRepo(await listReferenceRepos(appId), refId);
+  if (expected && !matchesReviewPin(ref, expected)) return null;
   // Make sure the clone exists, then verify the SHA resolves to a real
   // commit object. `cat-file -e <sha>^{commit}` exits non-zero (and our
   // execGit wrapper rejects) if the object is missing or not a commit.
@@ -624,7 +725,7 @@ export async function markReferenceRepoReviewed(appId, refId, sha) {
       { status: 400, code: 'REFERENCE_REPO_SHA_NOT_FOUND' },
     );
   }
-  return updateReferenceRepo(appId, refId, { lastReviewedSha: sha });
+  return updateReferenceRepo(appId, refId, { lastReviewedSha: sha }, { expected });
 }
 
 /**
@@ -633,9 +734,10 @@ export async function markReferenceRepoReviewed(appId, refId, sha) {
  * (not in the prompt template) so we can iterate the format without
  * touching cos.js.
  */
-// Generous cap: COMMIT_LIST_CAP subjects at typical length fit; a crafted flood cannot dominate the prompt.
-const COMMIT_LIST_FENCE_CHARS = 20000;
 const COMMIT_SUBJECT_CHARS = 200;
+// Every listed commit must reach the agent: a delivered run pins past all of them.
+// 360 covers one line with both clamped fields at their maximum.
+const COMMIT_LIST_FENCE_CHARS = COMMIT_LIST_CAP * 360;
 
 export function formatReferenceForPrompt(ref, snapshot) {
   const lines = [];
@@ -646,13 +748,13 @@ export function formatReferenceForPrompt(ref, snapshot) {
   lines.push(`- Repo: ${redactUrlCreds(ref.repoUrl)}`);
   lines.push(`- Branch: ${ref.branch || 'main'}`);
   lines.push(`- Last reviewed: ${SHORT_SHA(ref.lastReviewedSha) || '(none — first scan)'}`);
-  // When truncated, surface "showing X of Y" so the agent knows it's
-  // looking at a head-end slice (most recent COMMIT_LIST_CAP commits).
-  // Older commits are still in the upstream; user can pin a SHA forward
-  // to drop them or run another check after reviewing this batch.
-  const countLabel = snapshot.truncated
-    ? `${snapshot.commitCount} of ${snapshot.totalCommitCount} new commits — older ones omitted; review these first then pin SHA forward`
-    : `${snapshot.commitCount} new commits`;
+  let countLabel = `${snapshot.commitCount} new commits`;
+  if (snapshot.truncated) {
+    countLabel = `${snapshot.commitCount} of ${snapshot.totalCommitCount} new commits — this is the oldest batch, ending at ${SHORT_SHA(snapshot.reviewHead)}; later runs continue from there`;
+    if (snapshot.unlistedCommitCount > 0) {
+      countLabel += `. The batch ends at a merge too large to list: ${snapshot.unlistedCommitCount} commits of that merge are not listed and will not be offered again (\`git log ${ref.lastReviewedSha}..${snapshot.reviewHead}\` shows them all)`;
+    }
+  }
   lines.push(`- Current head: ${snapshot.headShort} (${countLabel})`);
   if (ref.notes) {
     lines.push('');
@@ -737,6 +839,7 @@ export async function triggerReferenceAnalysis(app, ref, snapshot) {
       appName: app.name,
       repoPath: app.repoPath,
       analysisType: 'reference-watch',
+      referenceWatchPins: [referenceReviewPin(ref, snapshot)],
       autoGenerated: true,
       // Resolved work tracker the prompt told the agent to file proposals into
       // (PLAN.md / GitHub / GitLab / JIRA) — recorded for traceability.

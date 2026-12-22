@@ -281,9 +281,11 @@ export const runnerForTest = (path) => {
 };
 
 // Server-owned JSON seeds under `data.reference/` (provider catalog, prompt
-// defaults, shipped hashes, starter configs). Neither client production code nor
-// native Windows contracts consume them, so updates stay scoped to server
-// contract tests + boot smoke rather than forcing a full matrix (#18220).
+// defaults, shipped hashes, starter configs). Client production code and native
+// Windows contracts do not consume them, so updates stay scoped to server contract
+// tests + boot smoke rather than forcing a full matrix (#18220). Client test suites
+// do read some seeds directly; they are selected by path reference
+// (collectPathContractTests), so each must import the seed by its path, not a helper.
 const SERVER_SEED_RE = /^data\.reference\/.+\.json$/i;
 export const isServerSeed = (path) => SERVER_SEED_RE.test(path);
 
@@ -388,6 +390,10 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   }
   if (changedApiSources) {
     add('scripts/generate-prompt-stage-call-sites.test.js');
+  }
+  // The open-GET probe suite loads every mounted router from disk, so no import edge selects it (#25250).
+  if (changedFiles.some((path) => /^server\/.*\.js$/.test(path))) {
+    add('server/routes/openGetRouteProbes.test.js');
   }
   // The socket inventory scans server and client source without importing it.
   if (changedFiles.some((path) => /^(?:server|client\/src)\/.*\.jsx?$/.test(path))) {

@@ -7,13 +7,19 @@ import { MOTION_SKILL_PACKS, detectMotionSkills, installMotionSkillPack } from '
 import { enqueueJob, attachSseClient, cancelJob, getJob } from '../services/mediaJobQueue/index.js';
 
 import { htmlCompositionRenderSchema } from '../lib/htmlCompositionValidation.js';
+import { createForgeListCache, PROBE_REUSE_MS } from '../lib/github/forgeListCache.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 const router = Router();
+
+// With ffmpeg in no known path, finding it runs `which`, so callers without host control reuse the answer (#25250).
+const ffmpegProbes = createForgeListCache({ ttlMs: PROBE_REUSE_MS });
 
 // What the optional motion toolkit (`npm run setup:motion`) has installed, so
 // the launch-video form can offer only components that are actually present.
 router.get('/toolkit', asyncHandler(async (req, res) => {
   const { findFfmpeg } = await import('../lib/ffmpeg.js');
-  res.set('Cache-Control', 'no-store').json({ ffmpeg: Boolean(await findFfmpeg()), skillPacks: detectMotionSkills(), skillInstall: skillInstall ? { runId: skillInstall } : null });
+  const ffmpeg = await ffmpegProbes.get('ffmpeg', findFfmpeg, { refresh: requestHasHostControl(req) });
+  res.set('Cache-Control', 'no-store').json({ ffmpeg: Boolean(ffmpeg), skillPacks: detectMotionSkills(), skillInstall: skillInstall ? { runId: skillInstall } : null });
 }));
 
 // One-click equivalent of `npm run setup:motion -- --skills`: installs every

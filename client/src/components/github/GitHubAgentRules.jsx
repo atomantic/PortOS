@@ -3,7 +3,7 @@ import { Bot, Pencil, Plus, X } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useRunWithPicker from '../../hooks/useRunWithPicker';
 import { formatCount } from '../../lib/formatters';
-import { AGENT_RULE_KINDS, REASON_RULE_KIND_VALUES, RULE_ACTIONS, actionsForKind, ruleActionOf } from './githubTriageLabels';
+import { AGENT_RULE_KINDS, REASON_RULE_KIND_VALUES, RULE_ACTIONS, actionsForKind, agentNeverRuns, ruleActionOf } from './githubTriageLabels';
 import { describeAgentPin } from './GitHubAgentPinForm';
 import { MergeOptions, DEFAULT_MERGE_METHOD, MERGE_METHOD_LABELS } from '../apps/tabs/PullRequestActionControls';
 import { isPullRequestAgentAction } from '../../../../server/lib/github/pullRequestActions.js';
@@ -20,8 +20,11 @@ const repoLabel = (repo) => (repo === ALL_REPOS ? 'All repos' : repo.endsWith('/
 
 const actionLabel = (action) => RULE_ACTIONS.find((option) => option.value === action)?.label || action;
 
+const ruleNeverRuns = (rule) => ruleActionOf(rule) === 'agent' && agentNeverRuns(rule.kind);
+
 function pinLabel(rule, providers) {
   const action = ruleActionOf(rule);
+  if (ruleNeverRuns(rule)) return `${actionLabel(action)} · never runs for this kind`;
   if (action === 'merge') return `${actionLabel(action)} · ${MERGE_METHOD_LABELS[rule.mergeMethod || DEFAULT_MERGE_METHOD]}${rule.deleteBranch ? ' · delete branch' : ''}`;
   return action === 'agent' || isPullRequestAgentAction(action) ? `${actionLabel(action)} · ${describeAgentPin(rule, providers)}` : actionLabel(action);
 }
@@ -62,8 +65,10 @@ function RuleForm({ rule, repos, rules, account, takenKeys, onCancel, onSubmit, 
   const [mergeMethod, setMergeMethod] = useState(rule?.mergeMethod || DEFAULT_MERGE_METHOD);
   const [deleteBranch, setDeleteBranch] = useState(rule?.deleteBranch === true);
   const options = actionsForKind(kind);
-  // A kind that cannot take the chosen action falls back to its first one.
-  const action = options.some((option) => option.value === chosenAction) ? chosenAction : options[0].value;
+  // A kind that cannot take the chosen action falls back to its first one, except
+  // that a refused agent becomes Leave so saving never starts marking threads done.
+  const fallback = chosenAction === 'agent' && agentNeverRuns(kind) ? 'leave' : options[0].value;
+  const action = options.some((option) => option.value === chosenAction) ? chosenAction : fallback;
   const agent = action === 'agent' || isPullRequestAgentAction(action);
 
   const repo = repoChoice === OTHER_REPO ? otherRepo.trim() : repoChoice === OTHER_OWNER ? `${otherRepo.trim()}/*` : repoChoice;
@@ -230,7 +235,7 @@ export default function GitHubAgentRules({ account, onSave, saving, prefill = nu
             <li key={rule.id} className="flex min-w-0 items-center gap-2 py-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm text-white">{kindLabel(rule.kind)} · <span className={rule.repo === ALL_REPOS ? '' : 'font-mono'}>{repoLabel(rule.repo)}</span></p>
-                <p className={`truncate text-xs ${ruleActionOf(rule) === 'leave' ? 'text-gray-400' : 'text-port-success'}`}>{pinLabel(rule, providers)}</p>
+                <p className={`truncate text-xs ${ruleNeverRuns(rule) ? 'text-port-warning' : ruleActionOf(rule) === 'leave' ? 'text-gray-400' : 'text-port-success'}`}>{pinLabel(rule, providers)}</p>
               </div>
               <button type="button" onClick={() => setEditing(rule)} disabled={Boolean(editing)} className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-gray-400 hover:text-white disabled:opacity-40" aria-label={`Edit ${kindLabel(rule.kind)} rule for ${repoLabel(rule.repo)}`}>
                 <Pencil size={14} aria-hidden="true" />

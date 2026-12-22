@@ -1,16 +1,20 @@
-// Per-shot prompt editor and the Takes & Prompt panel, split out of FilmWorkspace.jsx.
+// Per-shot prompt editor and the docked Shot Inspector (Takes & Prompt) panel, split out of FilmWorkspace.jsx.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { plural } from '../../lib/formatters.js';
+import { Maximize2 } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { composeShotPrompt, scriptShotPrompt, shotMotionText, shotStartImage, suggestedMotionPrompt } from '../../lib/filmShotPrompt.js';
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
+import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
+import ShotTakeBin from '../shotStudio/ShotTakeBin.jsx';
+import ShotClipTimingBar from '../shotStudio/ShotClipTimingBar.jsx';
 
 // The chips PortOS adds to one view's prompt; clicking one leaves it out of that view's sent text.
 function PromptChips({ chips, note, onToggle }) {
@@ -61,7 +65,7 @@ const OverLimit = ({ length }) => (
 const toggled = (list, id) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
 
 // #25114: Frame is the still's full visual prompt; Clip is what Video Gen gets, the motion text alone when a clip starts from the shot's still.
-function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt, savedMotion = null, screenTravel = null, mirrored = false, camera = null, onSavePrompt, onSaveMotion = null, onOpen, onGenerate, generateBlocked }) {
+export function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt, savedMotion = null, screenTravel = null, mirrored = false, camera = null, onSavePrompt, onSaveMotion = null, onOpen, onGenerate, generateBlocked, idPrefix = 'film' }) {
   const [view, setView] = useState('frame');
   const scriptPrompt = scriptShotPrompt(shot);
   // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
@@ -86,7 +90,7 @@ function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt
     <button type="button" aria-pressed={view === id} className={`port-studio-btn text-[11px] ${view === id ? 'port-studio-btn-primary' : ''}`} onClick={() => setView(id)}>{label}</button>
   );
   return (
-    <details className="rounded border border-port-border/80 bg-port-bg/40 p-2" onToggle={(event) => { if (event.currentTarget.open) onOpen(); }}>
+    <details className="rounded border border-port-border/80 bg-port-bg/40 p-2" onToggle={(event) => { if (event.currentTarget.open) onOpen?.(); }}>
       <summary className="cursor-pointer text-xs font-medium text-port-text">Prepare a frame or clip</summary>
       <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Prompt view">
         {tab('frame', 'Frame')}
@@ -94,11 +98,11 @@ function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt
       </div>
       {view === 'frame' ? (
         <>
-          <label className="mt-2 block text-[11px] text-port-text-muted" htmlFor="film-prompt">Visual prompt for this shot</label>
+          <label className="mt-2 block text-[11px] text-port-text-muted" htmlFor={`${idPrefix}-prompt`}>Visual prompt for this shot</label>
           <textarea
             className="my-1.5 w-full rounded border border-port-border bg-port-bg p-2 text-xs leading-relaxed"
             rows={4}
-            id="film-prompt"
+            id={`${idPrefix}-prompt`}
             value={frame.text}
             aria-invalid={frame.over}
             onChange={(event) => frame.setTyped(event.target.value)}
@@ -106,8 +110,8 @@ function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt
           />
           {frame.over && <OverLimit length={frame.text.length} />}
           <PromptChips chips={still.chips} note="Added to the prompt from your work. Click to leave one out." onToggle={(id) => setDropped((current) => toggled(current, id))} />
-          <label className="block text-[11px] text-port-text-muted" htmlFor="film-prompt-sent">Sent to the generator</label>
-          <textarea id="film-prompt-sent" readOnly rows={3} value={still.prompt}
+          <label className="block text-[11px] text-port-text-muted" htmlFor={`${idPrefix}-prompt-sent`}>Sent to the generator</label>
+          <textarea id={`${idPrefix}-prompt-sent`} readOnly rows={3} value={still.prompt}
             className="my-1.5 w-full rounded border border-port-border bg-port-bg/60 p-2 text-xs leading-relaxed text-port-text-muted" />
           {negativePrompt && <p className="mb-1.5 whitespace-pre-wrap break-words text-[11px] text-port-text-muted">Negative: {negativePrompt}</p>}
           {moving && <p className="mb-1.5 text-[11px] text-port-text-muted">Video Gen gets the Clip view&apos;s motion text, starting from the shot&apos;s still.</p>}
@@ -120,8 +124,8 @@ function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt
       ) : (
         <div className="mt-2 space-y-1.5">
           {startImage && onSaveMotion && (
-            <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-motion-mode">
-              <input id="film-motion-mode" type="checkbox" checked={motionOn} onChange={(event) => onSaveMotion({ motionMode: event.target.checked })} />
+            <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor={`${idPrefix}-motion-mode`}>
+              <input id={`${idPrefix}-motion-mode`} type="checkbox" checked={motionOn} onChange={(event) => onSaveMotion({ motionMode: event.target.checked })} />
               Motion from still
             </label>
           )}
@@ -132,11 +136,11 @@ function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt
           )}
           {moving ? (
             <>
-              <label className="block text-[11px] text-port-text-muted" htmlFor="film-motion">Motion from the still ({startImage})</label>
+              <label className="block text-[11px] text-port-text-muted" htmlFor={`${idPrefix}-motion`}>Motion from the still ({startImage})</label>
               <textarea
                 className="w-full rounded border border-port-border bg-port-bg p-2 text-xs leading-relaxed"
                 rows={3}
-                id="film-motion"
+                id={`${idPrefix}-motion`}
                 value={motion.text}
                 aria-invalid={motion.over}
                 onChange={(event) => motion.setTyped(event.target.value)}
@@ -149,8 +153,8 @@ function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt
           ) : (
             <p className="text-[11px] text-port-text-muted">The clip sends the full visual prompt from the Frame view{startImage ? ', starting from the shot\u2019s still' : ''}.</p>
           )}
-          <label className="block text-[11px] text-port-text-muted" htmlFor="film-clip-sent">Sent to Video Gen</label>
-          <textarea id="film-clip-sent" readOnly rows={3} value={clip.prompt}
+          <label className="block text-[11px] text-port-text-muted" htmlFor={`${idPrefix}-clip-sent`}>Sent to Video Gen</label>
+          <textarea id={`${idPrefix}-clip-sent`} readOnly rows={3} value={clip.prompt}
             className="w-full rounded border border-port-border bg-port-bg/60 p-2 text-xs leading-relaxed text-port-text-muted" />
         </div>
       )}
@@ -178,86 +182,20 @@ function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt
   );
 }
 
-
-const roundSec = (value) => Math.round(value * 100) / 100;
-
-// Per-shot clip sound, start and hold for the default video take; rehearsal and Prepare cut both follow them.
-// `clipSec` is the loaded clip's own length (null until known) and `shotSec` the shot's.
-function ClipFinishing({ shotId, saved, clipSec, shotSec, onPatch, onPreview, onSettle }) {
-  const volume = saved?.clipVolume ?? 0;
-  const start = saved?.clipStartSec ?? 0;
-  const hold = saved?.holdLastFrame === true;
-  const mirror = saved?.mirror === true;
-  const shortBy = clipSec != null ? roundSec(start + shotSec - clipSec) : 0;
-  const [startText, setStartText] = useState(String(start));
-  useEffect(() => { setStartText(String(start)); }, [shotId, start]);
-  const field = 'min-h-7 rounded border border-port-border bg-port-bg px-2 text-xs pointer-coarse:min-h-11';
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5" role="group" aria-label="Clip finishing">
-      <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-clip-volume">
-        Clip sound
-        <input
-          id="film-clip-volume" type="range" min="0" max="100" step="5" value={Math.round(volume * 100)}
-          onChange={(event) => onPreview(shotId, { clipVolume: Number(event.target.value) / 100 })}
-          onPointerUp={onSettle}
-          onKeyUp={onSettle}
-          onBlur={onSettle}
-        />
-        <span className="w-9 tabular-nums">{Math.round(volume * 100)}%</span>
-      </label>
-      <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-clip-start">
-        Start clip at
-        <input
-          id="film-clip-start" type="number" min="0" step="0.1" className={`${field} w-20`} value={startText}
-          aria-describedby={clipSec != null ? 'film-clip-length' : undefined}
-          onChange={(event) => setStartText(event.target.value)}
-          onBlur={() => {
-            const next = Number(startText);
-            if (Number.isFinite(next) && next >= 0 && next !== start) onPatch(shotId, { clipStartSec: next });
-            else setStartText(String(start));
-          }}
-        />
-        s{clipSec != null && <span id="film-clip-length" className="text-port-text-subtle">of {roundSec(clipSec)} s</span>}
-      </label>
-      <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-clip-hold">
-        <input
-          id="film-clip-hold" type="checkbox" checked={hold}
-          onChange={(event) => onPatch(shotId, { holdLastFrame: event.target.checked })}
-        />
-        Hold last frame
-      </label>
-      <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-clip-mirror">
-        <input
-          id="film-clip-mirror" type="checkbox" checked={mirror}
-          onChange={(event) => onPatch(shotId, { mirror: event.target.checked })}
-        />
-        Mirror
-      </label>
-      {shortBy > 0.05 && (
-        <p role="status" className={`basis-full text-[11px] ${hold ? 'text-port-text-muted' : 'text-port-warning'}`}>
-          {hold
-            ? `The clip ends ${shortBy} s before the shot does; its last frame holds for ${shortBy} s.`
-            : `Starting at ${roundSec(start)} s, the clip runs out ${shortBy} s before the shot ends (clip ${roundSec(clipSec)} s, shot ${roundSec(shotSec)} s). Prepare cut will refuse it: tick Hold last frame, start the clip earlier or shorten the shot.`}
-        </p>
-      )}
-    </div>
-  );
-}
-
 // #25030: Film takes are screenplay notes, so a saved clip's measure is asked by its history id, the file's stem.
 export const filmTakeTravelEntries = (choices) => (choices || []).filter((item) => item?.video && item.filename && !item.file)
   .map((item) => ({ key: item.filename, id: item.filename.replace(/\.[^.]+$/, '') }));
 
 // #25030/#25097: the in-draft take's screen-travel badge. Mirror flips the shot's picture; a clip that turns part-way
 // starts later (Start clip at) when its right-way part is the end, and is cut short (a trimmed copy) when it is the start.
-function TakeTravel({ advice, onMirror, onStartAt, onTrim }) {
+export function TakeTravel({ advice, onMirror, onStartAt, onTrim }) {
   const { startSec = null, endSec = null } = advice?.trim ?? {};
   const trim = startSec != null ? onStartAt && (() => onStartAt(startSec)) : endSec != null ? onTrim && (() => onTrim({ endSec })) : null;
   return <ClipTravelBadge advice={advice} onMirror={onMirror} onTrim={trim} />;
 }
 
 // Director notes live in the script as `[[NOTE ...]]` lines and are never sent to the generators.
-function ShotNotes({ shot, onAddNote, onDoneNote }) {
+export function ShotNotes({ shot, onAddNote, onDoneNote }) {
   const [draft, setDraft] = useState('');
   const submit = (event) => {
     event.preventDefault();
@@ -289,109 +227,190 @@ function ShotNotes({ shot, onAddNote, onDoneNote }) {
   );
 }
 
-export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake, moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null }) {
+/**
+ * Compact docked Shot Inspector for Film: visual thumbnail take bin, audition banner,
+ * unified clip offset/timing scrubber, add-take sources, prompt composer, and notes.
+ */
+export function FilmTakesPromptPanel({
+  workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, frameAspect = null,
+  onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
+  onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake,
+  moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null,
+  onOpenEditor = null,
+}) {
+  const defaultTake = filmDefaultTake(shot);
+  const previewingAlternate = Boolean(take && !take.file && take.filename && defaultTake && take.src !== defaultTake.src);
+
+  const normalizedTakes = choices.map((item, idx) => ({
+    key: `${item.src || item.name}-${idx}`,
+    name: item.name,
+    src: item.src,
+    file: item.file,
+    video: Boolean(item.video),
+    active: Boolean(!item.file && defaultTake?.src && item.src === defaultTake.src),
+    previewing: item === take,
+    review: item.review ?? null,
+    local: Boolean(item.file),
+    poster: Boolean(posterFile && item.filename === posterFile),
+    raw: item,
+  }));
+
+  const previewItem = (normalized) => {
+    const chosen = normalized.raw;
+    changeTakes([chosen, ...choices.filter((other) => other !== chosen)]);
+  };
+
+  const commitItem = (normalized) => {
+    const chosen = normalized.raw;
+    if (!chosen || chosen.file || chosen.review === 'rejected' || !onUseDefault) return;
+    onUseDefault(chosen);
+    changeTakes([chosen, ...choices.filter((other) => other !== chosen)]);
+  };
+
   return (
     <div className="space-y-2.5">
-      <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
-      <div className="space-y-1.5">
+      {onOpenEditor && (
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 pb-2">
+          <span className="min-w-0 truncate text-xs font-medium text-port-text">
+            {take ? take.name : `Shot ${shot.sceneId}`}
+          </span>
+          <button type="button" className="port-studio-btn shrink-0" onClick={() => onOpenEditor(shot)}>
+            <Maximize2 size={12} aria-hidden="true" /> Open Shot Studio
+          </button>
+        </div>
+      )}
+
+      {choices.length > 0 && (
+        <ShotTakeBin
+          takes={normalizedTakes}
+          aspect={frameRatio(frameAspect)}
+          compact
+          ariaLabel="Shot takes"
+          onPreview={previewItem}
+          onUse={onUseDefault ? commitItem : null}
+          isUseDisabled={(item) => item.local || item.review === 'rejected' || item.active}
+        />
+      )}
+
+      {previewingAlternate && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-2 py-1.5 text-xs">
+          <span className="min-w-0 truncate">Previewing <strong>{take.name}</strong></span>
+          <div className="flex shrink-0 flex-wrap items-center gap-1">
+            {onUseDefault && take.review !== 'rejected' && (
+              <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={() => onUseDefault(take)}>
+                Use as default
+              </button>
+            )}
+            <button
+              type="button"
+              className="port-studio-btn"
+              onClick={() => {
+                const activeChoice = choices.find((item) => !item.file && item.src === defaultTake.src);
+                if (activeChoice) changeTakes([activeChoice, ...choices.filter((other) => other !== activeChoice)]);
+              }}
+            >
+              Back to active
+            </button>
+          </div>
+        </div>
+      )}
+
+      {take?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />}
+      {take?.filename && (
+        <TakeTravel
+          advice={travel?.get(take.filename)}
+          onMirror={onPatchFinishing ? () => onPatchFinishing(shot.sceneId, { mirror: savedFinishing?.mirror !== true }) : null}
+          onStartAt={onPatchFinishing ? (startSec) => onPatchFinishing(shot.sceneId, { clipStartSec: startSec }) : null}
+          onTrim={onTrimTake && !take.file ? (range) => onTrimTake(take, range) : null}
+        />
+      )}
+
+      {take && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!take.file && take.filename && onReview && (
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Review ${take.name}`}>
+              {['approved', 'rejected'].map((review) => (
+                <button
+                  key={review}
+                  type="button"
+                  aria-pressed={take.review === review}
+                  className={`port-studio-btn text-[11px] ${take.review === review ? 'port-studio-btn-primary' : ''}`}
+                  onClick={() => onReview(take, take.review === review ? null : review)}
+                >
+                  {review === 'approved' ? 'Approve' : 'Reject'}
+                </button>
+              ))}
+            </div>
+          )}
+          {!take.file && take.filename && onUseDefault && take.review !== 'rejected' && !defaultTake && (
+            <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
+          )}
+          {take.file && onKeep && (
+            <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={() => onKeep(take)}>Keep this take</button>
+          )}
+          {!take.file && take.filename && !take.video && onSetPoster && (
+            take.filename === posterFile
+              ? <button type="button" className="port-studio-btn" onClick={() => onSetPoster('')}>Clear poster</button>
+              : <button type="button" className="port-studio-btn" onClick={() => onSetPoster(take.filename)}>Use as poster</button>
+          )}
+          {!take.file && onRemove && (
+            <button type="button" className="port-studio-btn" onClick={() => onRemove(take)}>Remove from shot</button>
+          )}
+        </div>
+      )}
+
+      <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*" onChange={onTryFiles}>
             Try frames or clips
           </FilePickerButton>
-          {take && (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <label htmlFor="film-take" className="shrink-0 text-xs text-port-text-muted">Take</label>
-              <select
-                id="film-take"
-                className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 text-xs pointer-coarse:min-h-11"
-                value="0"
-                onChange={(event) => {
-                  const index = Number(event.target.value);
-                  changeTakes([choices[index], ...choices.filter((_, i) => i !== index)]);
-                }}
-              >
-                {choices.map((item, i) => <option key={i} value={i}>{item.name}</option>)}
-              </select>
-            </div>
-          )}
-        </div>
-        {startFromPrevious && (
-          <div className="space-y-0.5">
+          {startFromPrevious && (
             <button type="button" className="port-studio-btn" disabled={Boolean(startFromPrevious.blocked) || startFromPrevious.busy} onClick={startFromPrevious.onStart}>
               {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}
             </button>
-            {startFromPrevious.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
-          </div>
-        )}
-        {onStoryboardTake && <FilmStoryboardPicks workId={workId} shotId={shot.sceneId} onPick={onStoryboardTake} />}
-        {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
-        {choices.length > 1 && (
-          <div className="flex flex-wrap gap-1">
-            {choices.map((item, i) => (
-              <button
-                key={`${item.name}-${i}`}
-                type="button"
-                aria-pressed={i === 0}
-                className={`port-studio-btn text-[11px] ${i === 0 ? 'port-studio-btn-primary' : ''}`}
-                onClick={() => changeTakes([choices[i], ...choices.filter((_, idx) => idx !== i)])}
-              >
-                {item.name}{posterFile && item.filename === posterFile && <span className="ml-1 text-port-accent">(Poster)</span>}
-              </button>
-            ))}
-          </div>
-        )}
-        {take?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />}
-        {take?.filename && (
-          <TakeTravel advice={travel?.get(take.filename)}
-            onMirror={onPatchFinishing ? () => onPatchFinishing(shot.sceneId, { mirror: savedFinishing?.mirror !== true }) : null}
-            onStartAt={onPatchFinishing ? (startSec) => onPatchFinishing(shot.sceneId, { clipStartSec: startSec }) : null}
-            onTrim={onTrimTake && !take.file ? (range) => onTrimTake(take, range) : null} />
-        )}
-        {take && !take.file && take.filename && onUseDefault && take.review !== 'rejected' && take.src !== filmDefaultTake(shot)?.src && (
-          <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
-        )}
-        {take && !take.file && take.filename && !take.video && onSetPoster && (take.filename === posterFile
-          ? <span className="flex flex-wrap items-center gap-1.5">
-            <span className="rounded border border-port-accent px-1 text-[11px] text-port-accent">Poster</span>
-            <button type="button" className="port-studio-btn" onClick={() => onSetPoster('')}>Clear poster</button>
-          </span>
-          : <button type="button" className="port-studio-btn" onClick={() => onSetPoster(take.filename)}>Use as poster</button>)}
-        {take && !take.file && onRemove && (
-          <button type="button" className="port-studio-btn" onClick={() => onRemove(take)}>Remove from shot</button>
-        )}
-        {take?.file && onKeep && (
-          <button type="button" className="port-studio-btn" onClick={() => onKeep(take)}>Keep this take</button>
-        )}
-        {take && !take.file && take.filename && onReview && (
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Review ${take.name}`}>
-            {['approved', 'rejected'].map((review) => (
-              <button
-                key={review}
-                type="button"
-                aria-pressed={take.review === review}
-                className={`port-studio-btn text-[11px] ${take.review === review ? 'port-studio-btn-primary' : ''}`}
-                onClick={() => onReview(take, take.review === review ? null : review)}
-              >
-                {review === 'approved' ? 'Approve' : 'Reject'}
-              </button>
-            ))}
-            {take.review && <span className="text-[11px] text-port-text-muted">Marked {take.review} in the script.</span>}
-          </div>
-        )}
-        {onPatchFinishing && (
-          <ScreenTravelSelect id="film-screen-travel" value={savedFinishing?.screenTravel ?? null}
-            onChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })} />
-        )}
-        {take?.video && onPatchFinishing && onPreviewFinishing && (
-          <ClipFinishing shotId={shot.sceneId} saved={savedFinishing} clipSec={clipSec} shotSec={shot.endSec - shot.startSec} onPatch={onPatchFinishing} onPreview={onPreviewFinishing} onSettle={onSettleFinishing} />
-        )}
-        <p className="text-[11px] text-port-text-subtle">
-          Local files stay for this visit unless you keep them. Rehearsal holds a short clip's final frame; Prepare cut does too when Hold last frame is ticked.
-        </p>
+          )}
+          {onStoryboardTake && <FilmStoryboardPicks workId={workId} shotId={shot.sceneId} onPick={onStoryboardTake} />}
+          {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
+        </div>
+        {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
       </div>
 
+      {take?.video && onPatchFinishing && onPreviewFinishing ? (
+        <ShotClipTimingBar
+          idPrefix="film-clip"
+          compact
+          clipSec={clipSec}
+          shotSec={shot.endSec - shot.startSec}
+          startSec={savedFinishing?.clipStartSec ?? 0}
+          speedFps={savedFinishing?.speedFps ?? 0}
+          reverse={savedFinishing?.reverse === true}
+          mirror={savedFinishing?.mirror === true}
+          holdLastFrame={savedFinishing?.holdLastFrame === true}
+          clipVolume={savedFinishing?.clipVolume ?? 0}
+          screenTravel={savedFinishing?.screenTravel ?? null}
+          onChangeStartSec={(clipStartSec) => onPatchFinishing(shot.sceneId, { clipStartSec })}
+          onChangeSpeedFps={(speedFps) => onPatchFinishing(shot.sceneId, { speedFps: speedFps || null })}
+          onChangeReverse={(reverse) => onPatchFinishing(shot.sceneId, { reverse })}
+          onChangeMirror={(mirror) => onPatchFinishing(shot.sceneId, { mirror })}
+          onChangeHoldLastFrame={(holdLastFrame) => onPatchFinishing(shot.sceneId, { holdLastFrame })}
+          onPreviewVolume={(clipVolume) => onPreviewFinishing(shot.sceneId, { clipVolume })}
+          onSettleVolume={onSettleFinishing}
+          onScreenTravelChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
+        />
+      ) : onPatchFinishing ? (
+        <ScreenTravelSelect
+          id="film-screen-travel"
+          value={savedFinishing?.screenTravel ?? null}
+          onChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
+        />
+      ) : null}
+
+      <p className="text-[11px] text-port-text-subtle">
+        Local files stay for this visit unless you keep them. Rehearsal holds a short clip&apos;s final frame; Prepare cut does too when Hold last frame is ticked.
+      </p>
+
       {onGenerate && <ShotPrompt key={shot.sceneId} shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />}
+      <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
     </div>
   );
 }
-

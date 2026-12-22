@@ -120,8 +120,9 @@ function sentenceFor(cues, text) {
 const basisInputs = (input) => ({ camera: input.camera ?? null, references: [...(input.references || [])].sort(), motion: input.motion ?? null,
   model: input.model ?? null, lane: input.lane ?? null, seconds: input.seconds ?? null,
   // Keyed only when given, so a caller without them keeps the fingerprints it has on disk.
-  ...(input.still ? { still: input.still } : {}), ...(input.continuity ? { continuity: input.continuity } : {}) });
-/** Fingerprint of the inputs a result depends on: camera, references, motion, model, timing, start still and continuity facts. */
+  ...(input.still ? { still: input.still } : {}), ...(input.continuity ? { continuity: input.continuity } : {}),
+  ...(input.reference ? { reference: input.reference } : {}) });
+/** Fingerprint of the inputs a result depends on: camera, references, motion, model, timing, start still, continuity facts and a motion reference's own inputs. */
 export const shotTestBasis = (input) => canonicalSnapshotChecksum(basisInputs(input));
 
 const SETTLED = new Set(['pass', 'fail', 'inconclusive']);

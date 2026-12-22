@@ -49,7 +49,7 @@ import {
 } from './apps.js';
 import { reconcileInventoryRows } from './branchReconcileInventoryPrune.js'
 import { getLocalParts } from '../lib/timezone.js'
-import { parseCronToNextRun } from './eventScheduler.js'
+import { parseCronToNextRun, parseCronToPrevRun } from './eventScheduler.js'
 import { isInstanceFeatureEnabled } from './instanceFeatures.js'
 import { inputsUnchangedSince } from './taskInputGate.js'
 
@@ -665,9 +665,11 @@ describe('taskSchedule', () => {
       expect(result.reason).toBe('cron-due')
     })
 
-    it('feature-ideas runs when do-replan has run since its last run', async () => {
+    it('feature-ideas runs when do-replan has run for its latest slot', async () => {
       cronDueNow()
-      const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString()
+      parseCronToPrevRun.mockReturnValueOnce(new Date(Date.now() - 25 * 60 * 60 * 1000))
+      // feature-ideas ran more recently than its weekly dependency
+      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString()
       const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
 
       mockSchedule({
@@ -676,7 +678,7 @@ describe('taskSchedule', () => {
           'do-replan':     { type: 'cron', cronExpression: '0 7 * * 1', enabled: true, providerId: null, model: null, prompt: null }
         },
         executions: {
-          'task:feature-ideas': { lastRun: twoDaysAgo, count: 1, perApp: {} },
+          'task:feature-ideas': { lastRun: oneHourAgo, count: 1, perApp: {} },
           'task:do-replan':     { lastRun: oneDayAgo, count: 1, perApp: {} }
         }
       })
@@ -839,6 +841,19 @@ describe('taskSchedule', () => {
   })
 
   describe('getNextTaskType', () => {
+    it('ranks an app cron on a globally on-demand task above a drain', async () => {
+      cronDueNow()
+      isTaskTypeEnabledForApp.mockResolvedValue(true)
+      getAppTaskTypeInterval.mockImplementation(async (_appId, type) => (type === 'security' ? '0 9 * * *' : null))
+      mockSchedule({ tasks: {
+        ...PAUSED_SHIPPED_DRAINS,
+        'claim-issue': { type: 'on-demand', perpetual: true, enabled: true },
+        'security': { type: 'on-demand', enabled: true },
+      } })
+
+      expect(await getNextTaskType('app-1')).toEqual({ taskType: 'security', reason: 'cron-due' })
+    })
+
     it('should return null when no tasks are enabled', async () => {
       mockSchedule({
         tasks: { ...PAUSED_SHIPPED_DRAINS, 'security': { type: 'cron', cronExpression: '0 7 * * 1', enabled: false, providerId: null, model: null, prompt: null } }
