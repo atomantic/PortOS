@@ -24,6 +24,13 @@ describe('recordVisit', () => {
     expect(recordVisit('/a', ['/b', '/a', '/c'])).toEqual(['/a', '/b', '/c']);
   });
 
+  it('replaces earlier app tabs with the latest destination without consuming extra slots', () => {
+    expect(recordVisit('/apps/portos-default/quality', [
+      '/apps/portos-default', '/apps/other-app/overview', '/apps/portos-default/overview',
+      '/apps/issues', '/brain/inbox',
+    ])).toEqual(['/apps/portos-default/quality', '/apps/other-app/overview', '/apps/issues', '/brain/inbox']);
+  });
+
   it('caps the list at RECENT_CAP entries', () => {
     const result = recordVisit('/new', ['/1', '/2', '/3', '/4', '/5']);
     expect(result).toEqual(['/new', '/1', '/2', '/3', '/4']);
@@ -61,6 +68,14 @@ describe('resolveRecentNavEntries', () => {
         { ...commands[3], path: '/pipeline/series/series-1' },
         commands[0],
       ]);
+  });
+
+  it('resolves only the most recent tab per app and skips the current app', () => {
+    const paths = ['/apps/portos-default/quality', '/apps/portos-default/overview', '/apps/other-app'];
+    expect(resolveRecentNavEntries(paths, commands).map(entry => entry.path))
+      .toEqual(['/apps/portos-default/quality', '/apps/other-app']);
+    expect(resolveRecentNavEntries(paths, commands, { currentPath: '/apps/portos-default' }).map(entry => entry.path))
+      .toEqual(['/apps/other-app']);
   });
 
   it('resolves a stored path whose page has moved to where it lives now', () => {

@@ -578,6 +578,32 @@ describe('Layout — Comms section', () => {
 });
 
 describe('Layout — record pages in Recent and Pinned', () => {
+  it('shows one recent row per app and opens its most recently visited tab', async () => {
+    api.getApps.mockResolvedValueOnce([
+      { id: 'portos-default', name: 'PortOS' },
+      { id: 'other-app', name: 'PortOS' },
+    ]);
+    localStorage.setItem(RECENT_KEY, JSON.stringify([
+      '/apps/portos-default/issues', '/apps/portos-default/overview',
+      '/apps/portos-default', '/apps/other-app', '/apps/issues',
+    ]));
+    localStorage.setItem(RECORD_TITLES_KEY, JSON.stringify({
+      '/apps/portos-default/issues': 'PortOS',
+      '/apps/portos-default/overview': 'PortOS',
+    }));
+
+    await renderLayout('/');
+
+    const recent = within(screen.getByTestId('recent-section'));
+    expect(recent.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
+      '/apps/portos-default/issues', '/apps/other-app', '/apps/issues',
+    ]);
+    expect(recent.getAllByRole('link', { name: /PortOS/ })).toHaveLength(2);
+    expect(JSON.parse(localStorage.getItem(RECENT_KEY))).toEqual([
+      '/', '/apps/portos-default/issues', '/apps/other-app', '/apps/issues',
+    ]);
+  });
+
   it('keeps record visits as parent-page rows and names them by their stored record title', async () => {
     localStorage.setItem(RECENT_KEY, JSON.stringify(['/mood-boards/b-1', '/storyboards/s-1', '/mood-boards/b-2', '/storyboards/s-2', '/mood-boards/b-3']));
     localStorage.setItem(RECORD_TITLES_KEY, JSON.stringify({ '/mood-boards/b-1': 'Autumn palette', '/storyboards/gone': 'Not in Recent' }));

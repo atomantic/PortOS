@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from '../lib/router/index.js';
 import {
   RECENT_KEY, PINNED_KEY,
-  recordVisit, togglePin as togglePinPure, isPinned as isPinnedPure,
+  recordVisit, recentNavIdentity, togglePin as togglePinPure, isPinned as isPinnedPure,
 } from '../lib/navWorkingSet.js';
 import { pruneStoredRecordTitles } from '../lib/recordTitles.js';
 import { safeReadJsonStorage, safeWriteStorage } from '../lib/safeStorage.js';
@@ -33,14 +33,19 @@ const writeList = (key, list) => safeWriteStorage(key, JSON.stringify(list));
 // left exactly as stored: during boot the dynamic app/series/universe rows have
 // not loaded yet, and dropping or rewriting a pin on that transient miss would
 // lose it for good.
-const normalizeToCurrentPaths = (paths, resolveNavEntry) => {
+const normalizeToCurrentPaths = (paths, resolveNavEntry, identity = (path) => path) => {
   let changed = false;
   const next = [];
+  const seen = new Set();
   for (const stored of paths) {
     const current = resolveNavEntry(stored)?.path || stored;
     if (current !== stored) changed = true;
-    if (next.includes(current)) changed = true;
-    else next.push(current);
+    const key = identity(current);
+    if (seen.has(key)) changed = true;
+    else {
+      seen.add(key);
+      next.push(current);
+    }
   }
   return changed ? next : paths;
 };
@@ -105,7 +110,7 @@ export function useResolvedNavWorkingSet({ pinnedPaths, recentPaths, setPinnedPa
   // edit or visit that arrived while the legacy route data was loading.
   useEffect(() => {
     const normalize = (key) => (paths) => {
-      const next = normalizeToCurrentPaths(paths, resolveNavEntry);
+      const next = normalizeToCurrentPaths(paths, resolveNavEntry, key === RECENT_KEY ? recentNavIdentity : undefined);
       if (next !== paths) writeList(key, next);
       return next;
     };
@@ -124,7 +129,7 @@ export function useResolvedNavWorkingSet({ pinnedPaths, recentPaths, setPinnedPa
   const recent = useMemo(() => {
     const pinnedSet = new Set(pinnedPaths);
     const visible = recentPaths.filter(
-      (p) => p !== pathname && !pinnedSet.has(p),
+      (p) => recentNavIdentity(p) !== recentNavIdentity(pathname) && !pinnedSet.has(p),
     );
     return resolveAll(visible);
   }, [resolveAll, recentPaths, pinnedPaths, pathname]);
