@@ -80,6 +80,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'POST /api/cos/automation-optimizer/plan',
     // server/services/autonomousJobs/defaults.js: the daily briefing job prompt tells the agent to PUT the briefing markdown.
     'PUT /api/cos/briefings/:date',
+    // server/services/projectReview/projectReviewPrompts.js: the director review agent submits its findings or changes.
+    'POST /api/project-reviews/:kind/:targetId/:reviewId/report',
     // server/services/xSavedPrompts.js buildXSavedStylePrompt: the style-study agent records its prompt and test render.
     'POST /api/x/accounts/:id/saved/:remoteId/style-studies/:studyId/result',
     // server/lib/apiOperationContracts.js: a public OpenAPI operation exposed to agents through the API tool resource.

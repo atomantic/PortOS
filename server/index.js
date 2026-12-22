@@ -196,6 +196,7 @@ const threejsModelsRoutes = createLazyRouter(() => import('./routes/threejsModel
 const htmlPagesRoutes = createLazyRouter(() => import('./routes/htmlPages.js'));
 const filmStylesRoutes = createLazyRouter(() => import('./routes/filmStyles.js'));
 const planCoverageRoutes = createLazyRouter(() => import('./routes/film/planCoverage.js'));
+const projectReviewRoutes = createLazyRouter(() => import('./routes/projectReview/projectReviews.js'));
 const codeAnimationRoutes = createLazyRouter(() => import('./routes/codeAnimation.js'));
 const codeAnimationExecutionRoutes = createLazyRouter(() => import('./routes/codeAnimationExecution.js'));
 const imageTo3dRoutes = createLazyRouter(() => import('./routes/imageTo3d.js'));
@@ -495,6 +496,7 @@ app.use('/api/threejs-models', threejsModelsRoutes);
 app.use('/api/html-pages', htmlPagesRoutes);
 app.use('/api/film-styles', filmStylesRoutes);
 app.use('/api/plan-coverage', planCoverageRoutes);
+app.use('/api/project-reviews', projectReviewRoutes);
 app.use('/api/code-animation/execution', codeAnimationExecutionRoutes);
 app.use('/api/code-animation', codeAnimationRoutes);
 app.use('/api/image-to-3d', imageTo3dRoutes);
