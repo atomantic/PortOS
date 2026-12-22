@@ -197,10 +197,10 @@ export async function recordFilmShotTest(workId, testId, input) {
 /** This work's tests, each marked current or stale against the saved script, with the shots a stale one affects. */
 export async function listFilmShotTests(workId, input) {
   const [tests, script] = await Promise.all([readTests(workId), loadScript(workId, input)]);
-  const latest = new Map(tests.map((test) => [test.shotId, test.request]));
-  const entries = await Promise.all(script.plan.scenes.filter((shot) => latest.has(shot.sceneId))
-    .map(async (shot) => [shot.sceneId, shotTestBasis(await shotBasisInputs(script, shot, latest.get(shot.sceneId)))]));
-  const basisByShot = Object.fromEntries(entries);
-  const stale = staleShotTests(tests, basisByShot);
+  // Per test: a still and a clip test of one shot depend on different inputs.
+  const stale = (await Promise.all(tests.map(async (test) => {
+    const shot = script.plan.scenes.find((s) => s.sceneId === test.shotId);
+    return shot ? staleShotTests([test], { [test.shotId]: shotTestBasis(await shotBasisInputs(script, shot, test.request)) }) : [];
+  }))).flat();
   return { draftId: script.active.id, tests: tests.map((test) => ({ ...test, current: !stale.some((item) => item.testId === test.id) })), stale };
 }

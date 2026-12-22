@@ -249,6 +249,15 @@ describe('Film shot tests', () => {
     expect((await listTests(workId)).tests[0].current).toBe(false);
   });
 
+  it('judges a still test and a clip test on the same shot each against its own route', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.settings = { imageGen: { mode: 'codex', codex: { enabled: true } } };
+    const still = await recordedTest(workId, { ...snapshot, shotId: 'A1', condition: 'Seen from behind, the bag sits on the left shoulder.' });
+    expect(still.route, JSON.stringify(still)).toBe('still');
+    await recordedTest(workId, clipTest(snapshot));
+    expect((await listTests(workId)).tests.map((test) => test.current)).toEqual([true, true]);
+  });
+
   it('suggests a parcel handoff', async () => {
     const { workId, snapshot } = await screenplay({ script: '[[SHOT C1 4s]]\nThe courier hands the parcel to the clerk.' });
     const { draftVersionId, expectedContentHash } = snapshot;
