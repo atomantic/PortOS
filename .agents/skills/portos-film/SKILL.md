@@ -9,14 +9,39 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 
 ## Stage order
 
+Work top to bottom: check facts, try one risky shot, then batch. The checks are advice, not gates. The operator may skip a pilot test or keep a take you flagged; say what is unchecked and carry on. [The courier walkthrough](courier-walkthrough.md) applies steps 3 to 8 and 13 to three shots.
+
 1. **Create.** `POST /api/writers-room/works` with `{"title":"...","kind":"screenplay"}` (201).
 2. **Write and save.** Put the script in the grammar below. `PUT /api/writers-room/works/:id/draft` takes `{"body":"...","baseDraft":{"id":"<draftId>","contentHash":"<hash>"}}`. A stale base answers `409 DRAFT_CONFLICT`: re-read the work, merge your edit into the new body, save again. Omitting `baseDraft` overwrites, so only do that on a work you just created.
-3. **Stills.** `POST .../works/:id/film/stills/preview` with `{"draftVersionId","expectedContentHash","shotIds"?,"mode"?,"model"?}` lists shots, prompts, skips and the estimate, and queues nothing. `POST .../film/stills` with the same body queues (202) one still per shot without a picture. `GET .../film/stills` lists jobs; `.../film/stills/cancel-queued` and `.../film/stills/retry-failed` (POST) manage them.
-4. **Review takes.** A finished render is filed as a `[[TAKE]]` note under its shot. Edit the third field to `approved` or `rejected` and save. A shot's default take is its first take that is not rejected.
-5. **Clips.** `POST .../film/clips/preview`, then `POST .../film/clips`, with `{"draftVersionId","expectedContentHash","lane","model"?,"onlyApproved"?,"fromShot"?,"toShot"?,"acceptUnpriced"?}`. `lane` is `local`, `grok`, `fal`, `runway`, `higgsfield` or `google`; none is preselected, so ask the operator. Only shots with an approved still and no clip qualify (`onlyApproved:false` accepts any non-rejected still). One batch queues at most 40; the rest come back as skipped. A lane with no price (Grok) answers `409 FILM_CLIPS_PRICE_UNKNOWN` until `acceptUnpriced:true`, which only the operator's go-ahead justifies. Same list, cancel-queued and retry-failed routes under `.../film/clips`.
-5b. **Test the riskiest shot first.** `POST .../film/shot-tests/suggest` names the shot whose description shows the most risk (a handoff, a required angle, a reaction). `POST .../film/shot-tests/preview` with `{"draftVersionId","expectedContentHash","shotId","condition","window"?,"constraints"?,"requirements"?,"lane"?,"mode"?,"model"?,"productionModel"?,"batchShotIds"?}` returns the plan (route `still` or `clip`, why, price or unknown, dependents, fallback, rehearsal vs production model, a reusable current result) and queues nothing. `POST .../film/shot-tests` (same body) queues only that shot. `POST .../film/shot-tests/:testId/record` with `{"coverage":"final-pose|still|clip","media":"<take file>","observations":[{"requirementId","result":"met|violated|unseen"}]}` files pass, fail or inconclusive: motion, reaction and audio need `coverage:"clip"`; a finished job proves nothing. `refused:true` records a provider refusal separately. `GET .../film/shot-tests?draftVersionId=&expectedContentHash=` lists tests with `current` and `stale`. A changed camera, reference, prompt, model or length makes a result stale; unrelated edits do not. The Film shots panel exposes the same plan and result as **Test this shot first**; the endpoints are for outside agents.
+3. **Check facts before spending on stills (free).** Resolve the active draft (`GET .../works/:id`) and its ledger (`GET /api/continuity/film/:id`; [Continuity ledger](#continuity-ledger)).
+   - Repair every `rangeIssues` entry: that binding applies to no shot.
+   - Bind what the director or the script states. File anything you infer as `status:"suggested"`.
+   - For each prop that changes hands or place, say where it is at the start and end of every shot, across each cut. Give a held prop an `anatomical` side, so a reverse angle moves it across the screen without changing hands.
+   - Look at takes the draft already has ([Inspecting a take](#inspecting-a-take)) against those facts. A picture that contradicts one is stale: [replace it](#replacing-a-bad-default) before anything is rendered from it.
+4. **Pilot the riskiest shot.** `POST .../film/shot-tests/suggest` with `{"draftVersionId","expectedContentHash"}` names the shot whose description shows the most risk (a handoff, a required angle, a reaction). Choose another if you know better. `POST .../film/shot-tests/preview` with `{"draftVersionId","expectedContentHash","shotId","condition","window"?,"constraints"?,"requirements"?,"lane"?,"mode"?,"model"?,"productionModel"?,"batchShotIds"?,"rerun"?}` returns the plan (route `still` or `clip`, why, price or unknown, dependents, fallback, rehearsal vs production model, a reusable current result) and queues nothing. `POST .../film/shot-tests` (same body) queues only that shot.
+   - A `still` route judges positions, angle and prop side. It takes the operator's image `mode` and ignores `model`.
+   - A `clip` route judges motion, reaction and audio. It needs `lane` and an existing still, so it waits for step 7, and it skips a shot that already has a clip that is not rejected.
+   - `POST .../film/shot-tests/:testId/record` with `{"coverage":"final-pose|still|clip","media":"<take file>","observations":[{"requirementId","result":"met|violated|unseen"}]}` files pass, fail or inconclusive: motion, reaction and audio need `coverage:"clip"`; a finished job proves nothing. `refused:true` records a provider refusal separately.
+   - `GET .../film/shot-tests?draftVersionId=&expectedContentHash=` lists tests with `current` and `stale`. A changed camera, cast reference, visual prompt, model or length makes a result stale; unrelated edits do not. A replaced start still, edited motion text or changed ledger fact does **not**, so send `rerun:true` after changing one.
+   - The Film shots panel exposes the same plan and result as **Test this shot first**; these endpoints are for outside agents.
 
-5a. **Refine a clip take.** `GET .../film/shots/:shotId/refine?source=<take file>` lists the models, the shot's stills and `draft` (`draftVersionId`, `expectedContentHash`). Dry run first, then submit the same body only when the operator asks for the render:
+5. **Stills.** `POST .../works/:id/film/stills/preview` with `{"draftVersionId","expectedContentHash","shotIds"?,"mode"?,"model"?}` lists shots, prompts, skips and the estimate, and queues nothing. `POST .../film/stills` with the same body queues (202) one still per shot without a picture. `GET .../film/stills` lists jobs; `.../film/stills/cancel-queued` and `.../film/stills/retry-failed` (POST) manage them.
+
+   Read each preview row first: `prompt`, `promptAdditions` (the `continuity-*` entries are the ledger facts; `referenceImages` names the files that travel with each) and `skippedReferences`. A shot with any picture is left out unless `shotIds` names it.
+6. **Review takes.** A finished render is filed as a `[[TAKE]]` note under its shot. Edit the third field to `approved` or `rejected` and save. A shot's default take is its first take that is not rejected; `approved` does not move a take ahead of an earlier one.
+7. **Check each start still before animating.** The batch starts a clip from the shot's first still take that is not rejected. Compare that still with the shot's blocking and camera, the ledger, and the stills on both sides of the cut. Set motion text where the clip should not re-describe the picture (#25114): `PUT .../works/:id/versions/:draftId/finishing` with `shots.<shotId>` `{"motionMode":true,"motionPrompt":"..."}`. That save replaces the whole finishing object, so send back the current `filmLook`, `frame`, `shots` and `cameras` with `baseRevision`. Then `POST .../film/clips/preview` (body in step 8) and read, per shot:
+   - `still`: the start frame that will be sent.
+   - `sentPrompt`, `sentNegativePrompt` and `promptAdditions`: the exact text and each labelled addition; `motion:true` means the motion text replaced the visual prompt.
+   - `referenceImages` on each addition: the reference files that travel. An empty list means only the text goes. Room differs by lane and model, and a batch clip never carries cast reference sheets.
+   - `clipSec`, `costUsd`, then `estimateUsd`, `unpriced` and `skipped` for the batch.
+
+   **Handing a shot over by hand** (a provider's own site or app) inherits nothing. Copy `sentPrompt`, upload the `still` and every listed reference file yourself, and check that the provider shows them before submitting. `GET /api/continuity/film/:id/shots/:shotId` lists the shot's labelled facts. The app's **Open Image Gen** and **Open Video Gen** links add the facts; Video Gen starts from the still without cast sheets.
+
+   Now pilot one clip (step 4, route `clip`), and watch it before batching the rest.
+
+8. **Clips.** `POST .../film/clips/preview` (step 7), then `POST .../film/clips`, with `{"draftVersionId","expectedContentHash","lane","model"?,"onlyApproved"?,"fromShot"?,"toShot"?,"acceptUnpriced"?}`. `lane` is `local`, `grok`, `fal`, `runway`, `higgsfield` or `google`; none is preselected, so ask the operator. Only shots with an approved still and no clip qualify (`onlyApproved:false` accepts any non-rejected still). One batch queues at most 40; the rest come back as skipped. A lane with no price (Grok) answers `409 FILM_CLIPS_PRICE_UNKNOWN` until `acceptUnpriced:true`, which only the operator's go-ahead justifies. Same list, cancel-queued and retry-failed routes under `.../film/clips`.
+
+9. **Refine a clip take.** `GET .../film/shots/:shotId/refine?source=<take file>` lists the models, the shot's stills and `draft` (`draftVersionId`, `expectedContentHash`). Dry run first, then submit the same body only when the operator asks for the render:
 
    ```bash
    node scripts/portos-api.js post /api/writers-room/works/<id>/film/shots/<shotId>/refine/preview \
@@ -26,14 +51,46 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
    ```
 
    The preview uploads and queues nothing; it returns `effectivePrompt`, `attachments` (the source clip only unless `referenceImages` names shot stills), `source.sentRange` (the whole file is always sent; a narrower `range` needs `acceptWholeFile:true`), `outputAudio`, `cost` and `blockers`. Seedance (`fal`) is unpriced and needs `acceptUnpriced:true`, from the operator. `includeAudio:true` keeps the source sound on Kling only. A free-form edit sends `"prompt"` instead of `intent`/`lighting`. The result is filed after the shot's takes and never becomes the default.
-6. **Soundtrack and voices.** `PUT .../works/:id/versions/:draftId/soundtrack` with `{"baseRevision","tracks":[{"role","filename",...}],"voices"?}` binds tracks (roles `master`, `score`, `effects`, `dialogue`; `master` replaces score and effects). A track's optional `takes` holds alternatives (`{"filename","label",...}`); resend them with every save or they are dropped. `POST .../works/:id/film/voice-read` with `{"text","voice"}` speaks one line into the audio library and returns a take without binding it. `POST .../versions/:draftId/soundtrack/voice-lines` with `{"contentHash","baseRevision"}` speaks the saved lines with each speaker's local voice and binds a Dialogue stem. Finishing (`.../finishing`) and previz (`.../previz`) are saved the same way.
-7. **Cut.** `POST .../works/:id/film-chapter-cut` with `{"target":"film"|"chapter","chapterId"?,"draftId","contentHash","soundtrackRevision","finishingRevision"?}` builds an editable Video Timeline project (201); nothing is uploaded. `POST .../film-otio-export` takes the same body and streams a ZIP of `timeline.otio` and `media/`; its body is a ZIP, not JSON, so the `portos-api.js` text output is not a usable file: use it only to check the refusal messages, and leave the download to the Film page. Both refuse a missing take or a video shorter than its shot.
-8. **Cuts made.** `GET .../works/:id/film-cuts` lists the cuts prepared from this film, newest first, with `projectId`, `chapterId`, the `contentHash` it was cut from and its latest rendered MP4 (`lastRender`) and, once one was started, that render's export review (`review`: open items, `partial`, file `state`).
-9. **Review the export.** To check a rendered cut against its actions, cues, holds and joins, follow [portos-review-cut](../portos-review-cut/SKILL.md).
+10. **Soundtrack and voices.** `PUT .../works/:id/versions/:draftId/soundtrack` with `{"baseRevision","tracks":[{"role","filename",...}],"voices"?}` binds tracks (roles `master`, `score`, `effects`, `dialogue`; `master` replaces score and effects). A track's optional `takes` holds alternatives (`{"filename","label",...}`); resend them with every save or they are dropped. `POST .../works/:id/film/voice-read` with `{"text","voice"}` speaks one line into the audio library and returns a take without binding it. `POST .../versions/:draftId/soundtrack/voice-lines` with `{"contentHash","baseRevision"}` speaks the saved lines with each speaker's local voice and binds a Dialogue stem. Finishing (`.../finishing`) and previz (`.../previz`) are saved the same way.
+11. **Cut.** `POST .../works/:id/film-chapter-cut` with `{"target":"film"|"chapter","chapterId"?,"draftId","contentHash","soundtrackRevision","finishingRevision"?}` builds an editable Video Timeline project (201); nothing is uploaded. `POST .../film-otio-export` takes the same body and streams a ZIP of `timeline.otio` and `media/`; its body is a ZIP, not JSON, so the `portos-api.js` text output is not a usable file: use it only to check the refusal messages, and leave the download to the Film page. Both refuse a missing take or a video shorter than its shot.
+12. **Cuts made.** `GET .../works/:id/film-cuts` lists the cuts prepared from this film, newest first, with `projectId`, `chapterId`, the `contentHash` it was cut from and its latest rendered MP4 (`lastRender`) and, once one was started, that render's export review (`review`: open items, `partial`, file `state`).
+13. **Review the export.** A good take does not show the cut is good. Verify the actual rendered file by following [portos-review-cut](../portos-review-cut/SKILL.md) steps 1 to 7.
 
 All paths above start `/api/writers-room`.
 
 To match a reference frame's lighting and color on a shot (Develop look), follow [portos-look-development](../portos-look-development/SKILL.md): preview the plan, then adopt checked Film Look fields through the finishing save above.
+
+## One action per take
+
+Give each take one physical action you can watch from start to finish. A handoff is two: the offer (the intent insert) and the receipt (its consequence).
+
+```text
+[[SHOT offer 2s | Reverse angle from behind the clerk]]
+The courier lifts the parcel over the counter in their right hand.
+
+[[SHOT receive 2s | Reverse angle from behind the clerk]]
+The clerk takes the parcel and the courier lets go.
+```
+
+Reuse an end frame only when the next shot continues the same camera angle, as `receive` does here: once `offer` has a clip, `POST .../film/shots/receive/handoff-frame` extracts its last shown frame and returns `filename`. Add `[[TAKE <filename> | From previous shot]]` under `receive` as its first usable still and save. A shot from a new angle needs its own still.
+
+## Inspecting a take
+
+Look at the selected media, not the job status. In the Film shot editor, **Compare** shows two takes side by side. An agent on the PortOS machine can open the files under the install's `data/images/` and `data/videos/`; `scripts/portos-api.js` prints text and cannot download them. Take the beginning, middle and end of a clip into a temporary directory, then compare them with the last frame of the shot before and the first frame of the shot after:
+
+```bash
+ffmpeg -ss 0 -i <clip>.mp4 -frames:v 1 <tmp>/start.png
+ffmpeg -ss <half the length> -i <clip>.mp4 -frames:v 1 <tmp>/middle.png
+ffmpeg -sseof -0.1 -i <clip>.mp4 -frames:v 1 <tmp>/end.png
+```
+
+Three frames can show a wrong hand, not smooth motion or timing. Watch the clip for those, and say so if you cannot.
+
+## Replacing a bad default
+
+1. Keep the old take. Change its note to `[[TAKE <file> | <label> | rejected]]` and save.
+2. If another good still is filed, it is now the default once every still above it is rejected. Otherwise render one with `POST .../film/stills` and `shotIds:["<id>"]`; the new take is appended below.
+3. Re-read the work, inspect the new take, mark it `approved` and save. A clip made from the old still stays the shot's clip, and blocks a new one, until you reject it too.
 
 ## Script grammar
 
