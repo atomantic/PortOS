@@ -11,9 +11,10 @@ import { PROVIDER_FIELD_RANGES } from './providerFormData';
 
 export default function ProviderConnectionTab({
   provider, formData, setFormData, capabilityProvider, allProviders, onEditProvider, runnerAllowedCommands,
-  isDerived, converting, onConvertToDerived, canPairModes, alsoTui, setAlsoTui, createsModePair, tuiArgs, setTuiArgs,
+  isDerived, converting, onConvertToDerived, canPairModes, alsoTui, setAlsoTui, createsModePair, editsModePair, tuiArgs, setTuiArgs,
 }) {
-  const isClaudeTui = formData.type === 'tui'
+  const showsTuiFields = createsModePair || editsModePair;
+  const isClaudeTui = (formData.type === 'tui' || editsModePair)
     && isClaudeCommandProvider({ ...provider, ...formData, id: provider?.id });
 
   return (
@@ -63,7 +64,8 @@ export default function ProviderConnectionTab({
           that would move one, so the form shows none of them (#7567).
           The values stay in `formData` untouched, which is what keeps
           the per-tab validation satisfied. */}
-      {!isDerived && (
+      {/* A pair's modes are fixed: changing either type would split the card. */}
+      {!isDerived && !editsModePair && (
       <FormField label="Type *">
         <select
           value={formData.type}
@@ -108,7 +110,7 @@ export default function ProviderConnectionTab({
           </FormField>
           )}
 
-          <FormField label="Arguments (space-separated)">
+          <FormField label={editsModePair ? 'CLI Arguments (space-separated)' : 'Arguments (space-separated)'}>
             <input
               type="text"
               value={formData.args}
@@ -144,7 +146,7 @@ export default function ProviderConnectionTab({
             </div>
           )}
 
-          {createsModePair && (
+          {showsTuiFields && (
             <FormField label="TUI Arguments (space-separated)">
               <input
                 type="text"
@@ -318,7 +320,7 @@ export default function ProviderConnectionTab({
             </FormField>
           )}
 
-          {(formData.type === 'tui' || createsModePair) && (
+          {(formData.type === 'tui' || showsTuiFields) && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <FormField label="Prompt Paste Delay (ms)">
                 <input

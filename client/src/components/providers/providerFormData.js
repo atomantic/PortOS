@@ -357,3 +357,62 @@ export const buildProviderPayload = ({ provider, formData, modelsText, showsNumC
   }
   return data;
 };
+
+// Fields one mode of a CLI/TUI pair keeps for itself in the merged editor. The
+// server fans the shared settings out from whichever mode is saved
+// (`sharedModeUpdates`), so these are the ones the TUI save must carry or
+// leave alone: its own argv, paste timing and Claude `/low-priority` toggle
+// come from the TUI controls; the CLI's argv, headless argv and Codex
+// app-server consents never reach the interactive mode; `name`, `type` and
+// `method` are the mode's identity.
+const MODE_OWN_KEYS = new Set([
+  'name', 'type', 'method', 'args', 'headlessArgs', 'tuiPromptDelayMs', 'lowPriorityOnUsageLimit',
+  'textTransportEnabled', 'textTransportReadRiskAcknowledged',
+]);
+
+const sameValue = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** "Claude Code" → "Claude Code TUI"; "Claude Code CLI" → "Claude Code TUI". */
+export const tuiModeName = (name) => {
+  const base = String(name || '').trim();
+  return /\bCLI\b/.test(base) ? base.replace(/\bCLI\b/, 'TUI') : `${base} TUI`;
+};
+
+/**
+ * The PUT body for the TUI half of a pair edited from one form, or null when
+ * the save leaves it as it is.
+ *
+ * `payload` is the CLI save and `initialPayload` the same builder run over the
+ * untouched form, so only what the user CHANGED rides across. A value the two
+ * modes already hold differently (a longer TUI timeout, say) is not flattened
+ * onto the CLI's just because the form was saved.
+ */
+export const buildModeSiblingUpdate = ({ sibling, provider, payload, initialPayload, formData, tuiArgs }) => {
+  const update = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (MODE_OWN_KEYS.has(key)) continue;
+    if (!sameValue(value, initialPayload[key])) update[key] = value;
+  }
+  if (!sameValue(payload.name, initialPayload.name)) update.name = tuiModeName(payload.name);
+  // Gate on the TEXT, not the parsed list: a stored argument holding a space
+  // ("Editing Profile") does not survive the join/split round trip, so an
+  // untouched field must not be re-parsed and written back.
+  if (tuiArgs !== modeArgsText(sibling)) update.args = argList(tuiArgs);
+  const delay = parseInt(formData.tuiPromptDelayMs, 10);
+  if (Number.isFinite(delay) && delay !== (sibling.tuiPromptDelayMs || 2500)) update.tuiPromptDelayMs = delay;
+  if (isClaudeCommandProvider({ ...provider, ...payload, id: provider?.id })
+    && formData.lowPriorityOnUsageLimit !== (sibling.lowPriorityOnUsageLimit === true)) {
+    update.lowPriorityOnUsageLimit = formData.lowPriorityOnUsageLimit;
+  }
+  return Object.keys(update).length > 0 ? update : null;
+};
+
+/** The text a TUI Arguments field starts from. */
+export const modeArgsText = (record) => record?.args?.join(' ') || '';
+
+/** The form's starting values for a pair: the CLI record, with the TUI's own timing and toggle. */
+export const initialModePairFormData = (provider, sibling) => ({
+  ...initialProviderFormData(provider),
+  tuiPromptDelayMs: sibling.tuiPromptDelayMs || 2500,
+  lowPriorityOnUsageLimit: sibling.lowPriorityOnUsageLimit === true,
+});

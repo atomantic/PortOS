@@ -892,10 +892,7 @@ describe('AIProviders model refresh', () => {
     expect(screen.getAllByRole('menuitem', { name: 'Refresh Models' })).toHaveLength(1);
   });
 
-  it.each([
-    { mode: 'CLI', providerId: 'claude-code' },
-    { mode: 'TUI', providerId: 'claude-code-tui' },
-  ])('uses the refreshed full catalog when editing a paired $mode preset', async ({ mode, providerId }) => {
+  it('edits both modes of a paired preset from one form with the refreshed full catalog', async () => {
     const catalogBeforeRefresh = ['example-claude-old', 'example-claude-retired'];
     const catalogAfterRefresh = ['example-claude-current', 'example-claude-preview'];
     const claudeExecutionModes = [{ id: 'claude-code', type: 'cli' }, { id: 'claude-code-tui', type: 'tui' }];
@@ -906,6 +903,8 @@ describe('AIProviders model refresh', () => {
         name: `Claude Code${type === 'tui' ? ' TUI' : ''}`,
         type,
         command: 'claude',
+        args: type === 'tui' ? ['--tui-flag'] : ['--print'],
+        ...(type === 'tui' ? { tuiPromptDelayMs: 3000 } : {}),
         enabled: true,
         models: [catalogBeforeRefresh[0]],
         modelCatalog: catalogBeforeRefresh,
@@ -929,14 +928,57 @@ describe('AIProviders model refresh', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Models refreshed for Claude Code'));
 
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Claude Code' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: `Edit ${mode}` }));
+    expect(screen.queryByRole('menuitem', { name: /Edit (CLI|TUI)/ })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+
+    // The pair has no Type picker (changing one mode's type would split the
+    // card) and shows each mode's own argv and the TUI paste delay.
+    expect(await screen.findByRole('textbox', { name: /CLI Arguments/ })).toHaveValue('--print');
+    expect(screen.queryByRole('combobox', { name: /Type/ })).toBeNull();
+    const tuiArgs = screen.getByRole('textbox', { name: /TUI Arguments/ });
+    expect(tuiArgs).toHaveValue('--tui-flag');
+    expect(screen.getByRole('spinbutton', { name: /Prompt Paste Delay/ })).toHaveValue(3000);
+    fireEvent.change(tuiArgs, { target: { value: '--tui-flag --resume' } });
+
     await openEditorTab('Models');
     const catalogField = screen.getByRole('textbox', { name: /Available Models/i });
     expect(catalogField).toHaveValue(catalogAfterRefresh.join(', '));
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.updateProvider).toHaveBeenCalled());
-    expect(api.updateProvider).toHaveBeenCalledWith(providerId, expect.objectContaining({ models: catalogAfterRefresh }));
+    await waitFor(() => expect(api.updateProvider).toHaveBeenCalledTimes(2));
+    expect(api.updateProvider).toHaveBeenNthCalledWith(1, 'claude-code', expect.objectContaining({
+      models: catalogAfterRefresh,
+      args: ['--print'],
+    }));
+    expect(api.updateProvider.mock.calls[0][1]).not.toHaveProperty('tuiPromptDelayMs');
+    // Shared settings reach the TUI through the server's fan-out, so its own
+    // save carries only what changed for it.
+    expect(api.updateProvider).toHaveBeenNthCalledWith(2, 'claude-code-tui', { args: ['--tui-flag', '--resume'] });
+  });
+
+  it('opens the pair editor from a link that names the TUI mode', async () => {
+    api.getProviders.mockResolvedValue({
+      activeProvider: null,
+      providers: ['cli', 'tui'].map((type) => ({
+        id: `claude-code${type === 'tui' ? '-tui' : ''}`,
+        name: `Claude Code${type === 'tui' ? ' TUI' : ''}`,
+        type,
+        command: 'claude',
+        args: type === 'tui' ? ['--tui-flag'] : ['--print'],
+        enabled: true,
+        models: ['example-claude-current'],
+        executionModes: [{ id: 'claude-code', type: 'cli' }, { id: 'claude-code-tui', type: 'tui' }],
+      })),
+    });
+    api.updateProvider.mockResolvedValue({});
+
+    await renderPage('/ai/edit/claude-code-tui');
+    expect(await screen.findByRole('textbox', { name: /CLI Arguments/ })).toHaveValue('--print');
+    fireEvent.change(screen.getByRole('textbox', { name: /^Name/ }), { target: { value: 'Claude Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateProvider).toHaveBeenCalledTimes(2));
+    expect(api.updateProvider).toHaveBeenNthCalledWith(1, 'claude-code', expect.objectContaining({ name: 'Claude Renamed' }));
+    expect(api.updateProvider).toHaveBeenNthCalledWith(2, 'claude-code-tui', { name: 'Claude Renamed TUI' });
   });
 
   it('keeps the stored catalog when the refresh is unsupported', async () => {
