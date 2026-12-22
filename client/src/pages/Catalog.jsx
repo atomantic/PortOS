@@ -865,6 +865,7 @@ export default function Catalog() {
                 ingredient={it}
                 getType={getType}
                 selected={selectedIds.has(it.id)}
+                selectionActive={selectedIds.size > 0}
                 onToggleSelect={toggleSelect}
                 armed={armedId === it.id}
                 onArm={setArmedId}

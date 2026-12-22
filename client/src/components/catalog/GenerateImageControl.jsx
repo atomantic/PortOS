@@ -116,18 +116,20 @@ export default function GenerateImageControl({ ingredientId, name, description, 
   const busy = starting || prefilling || !!jobId;
   const close = () => { if (!starting && !prefilling) setEditing(false); };
 
-  return <div className="flex flex-wrap items-center gap-2 min-w-0">
+  return <div className={`flex flex-wrap items-center min-w-0 ${quick ? 'gap-1' : 'gap-2'}`}>
     {jobId && <MediaJobThumb jobId={jobId} label="Generated image" size="xs" onFilename={handleFilename} onStatus={handleStatus} />}
     <button type="button" onClick={() => run(quick)} disabled={disabled || busy}
       aria-label={quick ? `Generate image for ${name}` : undefined}
       title={quick ? 'Generate with the universe style and full record description' : 'Compose a prompt and generate an image for this item'}
-      className="inline-flex items-center justify-center gap-1 text-xs px-2 py-2 rounded border border-port-border text-gray-300 hover:text-white hover:border-port-accent disabled:opacity-50 disabled:cursor-not-allowed">
+      className={`inline-flex items-center justify-center gap-1 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed ${quick
+        ? 'pointer-coarse:min-h-11 -ml-2 px-2 py-1.5 text-gray-400 hover:text-port-accent hover:bg-port-bg'
+        : 'px-2 py-2 border border-port-border text-gray-300 hover:text-white hover:border-port-accent'}`}>
       {busy ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Sparkles size={12} aria-hidden="true" />}
       {busy ? 'Generating…' : quick ? 'Generate image' : 'Generate'}
     </button>
     {quick && <button type="button" onClick={() => run(false)} disabled={disabled || busy} aria-label={`Edit image prompt for ${name}`}
       title="Edit prompt and preview universe additions"
-      className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center p-2 rounded border border-port-border text-gray-400 hover:text-port-accent disabled:opacity-50">
+      className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center p-1.5 rounded text-gray-500 hover:text-port-accent hover:bg-port-bg disabled:opacity-50">
       <SlidersHorizontal size={14} aria-hidden="true" />
     </button>}
     <Modal open={editing} onClose={close} usePortal ariaLabel={`Generate image for ${name}`} size="md"

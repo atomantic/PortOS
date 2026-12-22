@@ -315,7 +315,7 @@ describe('Catalog page', () => {
       { silent: true },
     );
     const newCard = await screen.findByText(created.name);
-    expect(within(newCard.closest('li')).getByText('Universe: Echo Saints')).toBeInTheDocument();
+    expect(within(newCard.closest('li')).getByText('Echo Saints')).toBeInTheDocument();
     expect(newCard.compareDocumentPosition(screen.getByText('Echo Saint')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(listCatalogIngredients).toHaveBeenCalledTimes(1);
   });
