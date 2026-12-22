@@ -56,8 +56,8 @@ router.delete('/:refId', asyncHandler(async (req, res) => {
 
 // Run a check now — fetches the upstream repo, returns the commit list since
 // lastReviewedSha, and queues a CoS analysis task when new commits exist.
-// Does NOT advance lastReviewedSha; that happens via the explicit /reviewed
-// endpoint after the user / agent has actually processed the changes.
+// Does NOT advance lastReviewedSha; that happens when the queued run delivers
+// (referenceWatchCompletion.js) or via the explicit /reviewed endpoint.
 router.post('/:refId/check', asyncHandler(async (req, res) => {
   const { appId, refId } = req.params;
   const snapshot = await checkReferenceRepo(appId, refId);

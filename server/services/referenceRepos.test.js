@@ -43,8 +43,10 @@ vi.mock('../lib/execGit.js', () => ({
 
 // Stubs for CoS task queuing — used by triggerReferenceAnalysis.
 const addTaskMock = vi.fn(async (task) => task);
+const getTaskByIdMock = vi.fn();
 vi.mock('./cos/cosTaskStore.js', () => ({
   addTask: (...args) => addTaskMock(...args),
+  getTaskById: (...args) => getTaskByIdMock(...args),
 }));
 const getTaskPromptMock = vi.fn(async () => 'Analyze {appName} at {repoPath} for {appId} reviewer={reviewers}\n{referenceData}\n{planConstraint}\nTRACKER: {trackerInstructions}');
 vi.mock('./taskPromptService.js', () => ({
@@ -625,5 +627,60 @@ describe('triggerReferenceAnalysis', () => {
     addTaskMock.mockResolvedValueOnce({ id: 'dup-1', duplicate: true });
     const result = await svc.triggerReferenceAnalysis(app, ref, snapshot);
     expect(result).toEqual({ queued: false, reason: 'duplicate', taskId: 'dup-1' });
+  });
+});
+
+describe('review pin after a reference-watch run', () => {
+  const OLD = 'a'.repeat(40);
+  const HEAD = 'b'.repeat(40);
+  const delivered = { taskId: 't1', result: { success: true, taskOutcome: { status: 'completed', reason: 'Reviewed.' } } };
+  const pinOf = () => mockApps.get('app-1').referenceRepos[0]?.lastReviewedSha;
+  let complete;
+
+  // Dispatch through the Check path, then hand its recorded task to the completion handler.
+  const dispatch = async () => {
+    seedApp('app-1', [{ id: 'r1', name: 'up', repoUrl: 'https://example.com/x/y.git', branch: 'main', lastReviewedSha: OLD }]);
+    await svc.triggerReferenceAnalysis(mockApps.get('app-1'), mockApps.get('app-1').referenceRepos[0], {
+      head: HEAD, sinceSha: OLD, branch: 'main', commitCount: 1, cwd: '/mock/clone',
+      commits: [{ sha: HEAD, subject: 's', author: 'a', date: '2026-01-01T00:00:00Z' }],
+    });
+    const task = addTaskMock.mock.calls[0][0];
+    getTaskByIdMock.mockResolvedValue({ ...task, id: 't1' });
+    ({ onReferenceWatchAgentCompleted: complete } = await import('./referenceWatchCompletion.js'));
+  };
+
+  it('moves the pin to the dispatched head on delivery', async () => {
+    await dispatch();
+    await complete(delivered);
+    expect(pinOf()).toBe(HEAD);
+  });
+
+  it.each([
+    ['failed', { success: false }],
+    ['blocked', { success: true, taskOutcome: { status: 'blocked', reason: 'no tracker access' } }],
+    ['unreported', { success: true }],
+  ])('leaves the pin when the run is %s', async (_label, result) => {
+    await dispatch();
+    await complete({ taskId: 't1', result });
+    expect(pinOf()).toBe(OLD);
+  });
+
+  it.each([
+    ['pin', { lastReviewedSha: 'c'.repeat(40) }],
+    ['URL', { repoUrl: 'https://example.com/other.git' }],
+    ['branch', { branch: 'next' }],
+  ])('does not overwrite a ref whose %s changed during the run', async (_label, change) => {
+    await dispatch();
+    const [ref] = mockApps.get('app-1').referenceRepos;
+    seedApp('app-1', [{ ...ref, ...change }]);
+    await complete(delivered);
+    expect(pinOf()).toBe(change.lastReviewedSha ?? OLD);
+  });
+
+  it('ignores a ref removed during the run', async () => {
+    await dispatch();
+    seedApp('app-1', []);
+    await complete(delivered);
+    expect(mockApps.get('app-1').referenceRepos).toEqual([]);
   });
 });

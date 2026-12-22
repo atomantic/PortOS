@@ -237,6 +237,17 @@ function buildLightContextSections(task, workspaceDir, worktreeInfo, {
     [COMPLETION_MODES.TUI]: pushTuiCompletion,
   }[completionMode] || pushCliCompletion)();
 
+  // reference-watch advances its review pin only on a reported outcome. TUI
+  // sections already ask for one; a headless run has to be told.
+  if (!isTui && task.metadata?.referenceWatchPins) {
+    contractSections.push([
+      '## Completion Outcome',
+      'After your work is finished, report how it went:',
+      '',
+      ...buildSentinelWriteSteps(1, lightSentinelPath(), '   ## Review\n   <commits reviewed and proposals recorded, or what stopped you>'),
+    ].join('\n'));
+  }
+
   // The manual workflow's step 4 points here — it must follow the completion
   // section it is a step of. Gated on the SAME value that made that step emit,
   // so a dangling "step 4" cross-reference and an orphaned Review Loop section

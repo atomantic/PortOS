@@ -198,6 +198,7 @@ vi.mock('./privacy/privacyRecheckScheduler.js', () => ({ startPrivacyRecheckSche
 vi.mock('./quotaBurnRunner.js', () => ({ startQuotaBurnScheduler: noop }));
 vi.mock('./maintenanceRun.js', () => ({ startMaintenanceRunScheduler: noop }));
 vi.mock('./github/githubNotificationResolveTask.js', () => ({ startNotificationResolveListener: noop }));
+vi.mock('./referenceWatchCompletion.js', () => ({ startReferenceWatchCompletionListener: noop }));
 const reconcileReviewIncidents = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('./reviewInfrastructureFailure.js', () => ({ reconcileReviewInfrastructureIncidents: reconcileReviewIncidents }));
 vi.mock('./seriesAutopilotScheduler.js', () => ({ startSeriesAutopilotScheduler: asyncNoop }));
