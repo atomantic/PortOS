@@ -1,6 +1,7 @@
 /** The Creative MCP uses the user's Creative workspace, never the Dev API. */
 import { ServerError } from '../../lib/errorHandler.js';
 import { openStreamableMcp } from '../../lib/streamableMcp.js';
+import { withRunwayReason } from './failureReason.js';
 
 export const RUNWAY_CREATIVE_ORIGIN = 'https://mcp.runwayml.com';
 export const RUNWAY_CREATIVE_RESOURCE = `${RUNWAY_CREATIVE_ORIGIN}/mcp`;
@@ -15,6 +16,6 @@ export const creativeError = (message, code = 'RUNWAY_CREATIVE_ERROR', status = 
 export function openCreativeMcp(token, { signal } = {}) {
   return openStreamableMcp({
     resource: RUNWAY_CREATIVE_RESOURCE, token, allowedTools: TOOLS, error: creativeError,
-    label: 'Runway Creative MCP', reconnectCode: 'RUNWAY_CREATIVE_RECONNECT', signal,
+    label: 'Runway Creative MCP', reconnectCode: 'RUNWAY_CREATIVE_RECONNECT', signal, explain: withRunwayReason,
   });
 }

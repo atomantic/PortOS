@@ -265,6 +265,16 @@ describe('Runway Creative task list', () => {
     expect(await screen.findByText('Runway reported a failed generation.')).toBeInTheDocument();
   });
 
+  it('shows why Runway failed a task, and keeps the reason on its card', async () => {
+    const failure = { kind: 'moderation', message: 'Moderation refusal: Start frame flagged.' };
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ id: 'refused-task', kind: 'video', status: 'running' }]));
+    api.mockImplementation(async (path) => (path.endsWith('/task') ? { status: 'failed', failure } : { connected: true }));
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check status' }));
+    expect(await screen.findByText(failure.message)).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('portos-runway-creative-tasks'))[0].failure).toEqual(failure);
+  });
+
   it('clears only its own card and asks before discarding an unsaved ready result', async () => {
     localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([
       { id: 'ready-task', kind: 'video', status: 'ready' }, { id: 'failed-task', kind: 'video', status: 'failed' },

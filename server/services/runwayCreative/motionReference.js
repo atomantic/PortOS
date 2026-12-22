@@ -13,6 +13,7 @@ import {
   listModels, readModelDetail, readStructured, referenceKey, requireTool, supportsCall, videoControls,
 } from './catalog.js';
 import { creativeError } from './client.js';
+import { withRunwayReason } from './failureReason.js';
 import { payload, taskIdFrom, withClient } from './media.js';
 
 const TOOL = 'generate_video';
@@ -219,8 +220,9 @@ export function submitMotionReference(request, { expectedCredits, beforeCharge }
         : `Runway now quotes ${credits} credits instead of ${expectedCredits}. No generation was started; preview again.`, 'RUNWAY_CREATIVE_QUOTE_CHANGED', 409);
     }
     await beforeCharge();
-    const id = taskIdFrom(payload(await client.call(TOOL, args)));
-    if (!id) throw creativeError('Runway did not return a task ID. Check your Runway task history before submitting again.');
+    const reply = await client.call(TOOL, args);
+    const id = taskIdFrom(payload(reply));
+    if (!id) throw creativeError(withRunwayReason('Runway did not return a task ID. Check your Runway task history before submitting again.', reply));
     return { id };
   });
 }
