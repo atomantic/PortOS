@@ -34,7 +34,7 @@ import { resolveSubjectId, assertSubjectConsent, dispatchWithSubjectConsent } fr
 import { parseCityState, US_STATE_NAMES } from '../../lib/cityState.js';
 import { htmlToText } from '../../lib/htmlToText.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
-import { findNameHits, namePatterns, parseName } from './privacyNameMatch.js';
+import { CELL_BREAK, findNameHits, namePatterns, parseName } from './privacyNameMatch.js';
 
 // Case states a scan pass may (re)touch: no case yet, or a settled SCAN verdict.
 // Cases mid-opt-out (optout_in_progress…awaiting_processing), confirmed_removed,
@@ -119,9 +119,11 @@ export function fillSearchUrl(template, { name, location } = {}) {
 // padded with a space because htmlToText joins adjacent inline elements
 // ("Jane Placeholder" + "Sampletown" would read "Jane PlaceholderSampletown").
 // Block tags also start a line, so minified markup keeps separate names apart.
+// Table cells stay on their row's line, behind a break.
 function visibleText(html) {
   const padded = html.replace(/<(title|textarea)\b[^>]*>[^<]*<\/\1>/gi, '')
     .replace(/<\/?(?:address|article|aside|div|dl|dt|dd|footer|h[1-6]|header|li|main|nav|ol|p|section|table|tr|ul)\b/gi, '\n$&')
+    .replace(/<t[dh]\b/gi, ` ${CELL_BREAK} $&`)
     .replace(/<[^<>]+>/g, ' $& ');
   return htmlToText(padded, { collapseSpaces: true });
 }
@@ -174,11 +176,13 @@ function queryEchoStripper(names, locations) {
   const countOf = (nouns) => `\\b(?:no|\\d+)\\s+(?:matching\\s+)?(?:${nouns})(?:\\s+(?:(?:were|was)\\s+)?found)?`;
   const results = countOf('results?');
   const count = countOf('results?|records?|matches|profiles|listings');
-  const connector = '(?:\\s+(?:matching\\s+)?your\\s+search)?\\s+(?:for|on|matching|match)\\s+(?:the\\s+name\\s+)?["\'“‘]?';
+  const connector = '(?:\\s+(?:matching\\s+)?your\\s+search)?\\s+(?:for|on|matching|match)';
+  // The echoed name may sit in the next table cell.
+  const toName = `[\\s${CELL_BREAK}]+(?:the\\s+name\\s+)?["'“‘]?`;
   const patterns = [
     // "<name>: 3 results found"
     name && `(?:${name})${where}\\s*[:|–—-]\\s*(?=${results})`,
-    name && `${count}${connector}(?:${name})["'”’]?${where}`,
+    name && `${count}${connector}${toName}(?:${name})["'”’]?${where}`,
     `${results}${where}`,
   ].filter(Boolean).map((source) => new RegExp(source, 'giu'));
   return (text) => patterns.reduce((out, pattern) => out.replace(pattern, ' '), text);
@@ -329,7 +333,9 @@ export async function probeBroker(broker, vectors, {
       ? browserFetch(url)
       : fetchUrlMainText(url, { dispatchRequest, disposableContext: true })).catch(onBrokerFetchFailure);
     if (browsed) {
-      const rendered = classifyScanResult({ status: browsed.status, html: browsed.text, vectors, broker });
+      // innerText separates table cells with a tab.
+      const text = browsed.text?.replaceAll('\t', ` ${CELL_BREAK} `);
+      const rendered = classifyScanResult({ status: browsed.status, html: text, vectors, broker });
       if (rendered.verdict) classified = rendered;
     }
   }

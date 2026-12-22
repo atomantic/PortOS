@@ -14,6 +14,9 @@ const IS_SUFFIX = new RegExp(`^${SUFFIX}\\.?$`, 'i');
 const NOT_BEFORE = '(?<![\\p{L}\\p{N}])';
 const NOT_AFTER = '(?![\\p{L}\\p{N}])';
 const GAP = '[^\\S\\n]+'; // spaces within one line
+// Marks a table cell boundary. Only a name split into columns may cross it.
+export const CELL_BREAK = '¦';
+const COLUMN_GAP = `[\\s${CELL_BREAK}]+`;
 const WORD = "\\p{L}[\\p{L}\\p{M}'’-]*\\.?";
 const INITIAL = "\\p{L}(?![\\p{L}\\p{M}\\p{N}'’-])\\.?";
 // Broker pages are untrusted: keep adjacent whitespace quantifiers unambiguous.
@@ -51,12 +54,13 @@ export function namePatterns({ firstName, middle, lastName }) {
   if (!lastName) return { forward: `${NOT_BEFORE}${first}${NOT_AFTER}` };
   const last = escapeRegExp(lastName);
   const most = Math.max(2, middle.length);
-  // The stored spelling may wrap across lines; other middle words may not.
-  const stored = middle.length ? `\\s+${middle.map(escapeRegExp).join('\\s+')}\\s+|` : '';
+  // The stored spelling may span lines or cells; other middle words may not,
+  // or two people in neighbouring cells would read as one.
+  const stored = middle.length ? `${COLUMN_GAP}${middle.map(escapeRegExp).join(COLUMN_GAP)}${COLUMN_GAP}|` : '';
   return {
-    forward: `${NOT_BEFORE}${first}(?:\\s+|${stored}((?:${GAP}${WORD}){1,${most}}?)${GAP})${last}${NOT_AFTER}${SUFFIX_AFTER}`,
+    forward: `${NOT_BEFORE}${first}(?:${COLUMN_GAP}|${stored}((?:${GAP}${WORD}){1,${most}}?)${GAP})${last}${NOT_AFTER}${SUFFIX_AFTER}`,
     reverse: `${NOT_BEFORE}${last}${SUFFIX_AFTER}[^\\S\\n]*,[^\\S\\n]*${first}${NOT_AFTER}`
-      + `(?:((?:${GAP}${WORD}){1,${most}})(?=[^\\S\\n]*(?:\\n|$))|((?:${GAP}${INITIAL}){1,${most}}))?`,
+      + `(?:((?:${GAP}${WORD}){1,${most}})(?=[^\\S\\n]*(?:[\\n${CELL_BREAK}]|$))|((?:${GAP}${INITIAL}){1,${most}}))?`,
   };
 }
 

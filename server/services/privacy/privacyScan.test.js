@@ -224,6 +224,10 @@ describe('classifyScanResult — name spellings (#25307)', () => {
     ['Jane Placeholder', '<div>1 result found for Jane Placeholder Jane Placeholder, Sampletown, CA</div>'],
     ['Jane Placeholder', '<div>Jane Placeholder, Sampletown, CA Criminal: no records</div>'],
     ['Jane Placeholder', '<nav>About Privacy</nav><h3>Placeholder, Jane</h3><p>Sampletown, CA</p>'],
+    ['Jane Placeholder', '<table><tr><td>Jane</td><td>Placeholder</td><td>Sampletown, CA</td></tr></table>'],
+    ['Jane Quill Placeholder', '<table><tr><td>Jane</td><td>Quill</td><td>Placeholder</td><td>Sampletown, CA</td></tr></table>'],
+    ['Jane Placeholder', '<table><tr><td>Jane Placeholder</td><td>no results</td><td>Sampletown, CA</td></tr></table>'],
+    ['Jane Placeholder', '<table><tr><td>Jane Placeholder</td><td>Sampletown, CA</td><td>no records</td></tr></table>'],
   ])('%s is found in %s', (name, body) => {
     expect(classify(name, body)).toMatchObject({ verdict: 'found', evidence: { matched_name: name } });
   });
@@ -241,6 +245,9 @@ describe('classifyScanResult — name spellings (#25307)', () => {
     ['Jane Placeholder', '<div>Jane Placeholder: 2 results found</div>'],
     ['Jane Placeholder', '<div>3 results for "Jane Q Placeholder" in Sampletown, California</div>'],
     ['Jane Placeholder', '<div>No records found for Jane Placeholder</div>'],
+    ['Jane Placeholder', '<table><tr><td>Jane Sample</td><td>Alex Placeholder</td><td>Sampletown, CA</td></tr></table>'],
+    ['Jane Quill Placeholder', '<table><tr><td>Placeholder, Jane Rose</td><td>Sampletown, CA</td></tr></table>'],
+    ['Jane Placeholder', '<table><tr><td>3 results found for</td><td>Jane Placeholder</td></tr></table>'],
   ])('%s is not listed by %s', (name, body) => {
     expect(classify(name, body)).toMatchObject({ verdict: 'not_found' });
   });
@@ -248,6 +255,16 @@ describe('classifyScanResult — name spellings (#25307)', () => {
   it('a stripped query location does not stand in for a namesake\'s', () => {
     const body = `<div>2 results found in Sampletown, CA</div>${'<div>Other listing copy.</div>'.repeat(20)}<div>Jane Placeholder, Boise, Idaho</div>`;
     expect(classify('Jane Placeholder', body).verdict).toBe('indirect_exposure');
+  });
+
+  it('keeps table cells apart in browser-rendered text', async () => {
+    const vectors = buildSearchVectors([{ type: 'legal_name', value: 'Jane Placeholder' }]);
+    const probed = await probeBroker({ id: 'b', urls: { search: 'https://b.example/{firstName}-{lastName}' } }, vectors, {
+      fetchImpl: async () => ({ status: 403, text: async () => '' }),
+      browserFetch: async () => ({ status: 200, text: '2 results found\nJane Sample\tAlex Placeholder\tSampletown, CA' }),
+      urlSafe: async () => true,
+    });
+    expect(probed.verdict).toBe('not_found');
   });
 
   it('searches the surname, not the suffix', async () => {
