@@ -252,11 +252,18 @@ export async function resolveReferenceWatchBlock(app, taskType) {
   for (const ref of refs) {
     try {
       const snapshot = await referenceRepos.checkReferenceRepo(app.id, ref.id);
+      // A stale snapshot is last time's commit list, not this run's fetch: treat it as a
+      // failed check so already-reviewed commits are never handed over again.
+      if (snapshot.stale) {
+        const message = snapshot.error?.message || 'upstream unreachable; using last snapshot';
+        emitLog('warn', `Reference check failed for ${ref.name}: ${message}`, { appId: app.id, refId: ref.id });
+        blocks.push(`## Reference: ${ref.name}\n\n_Check failed: ${message}_`);
+        continue;
+      }
       if (snapshot.commitCount > 0) {
         blocks.push(referenceRepos.formatReferenceForPrompt(ref, snapshot));
         anySuccessWithCommits = true;
-        // A stale snapshot is last time's commit list, not proof of a review up to its head.
-        if (!snapshot.stale) pins.push(referenceRepos.referenceReviewPin(ref, snapshot));
+        pins.push(referenceRepos.referenceReviewPin(ref, snapshot));
       }
     } catch (err) {
       emitLog('warn', `Reference check failed for ${ref.name}: ${err.message}`, { appId: app.id, refId: ref.id });

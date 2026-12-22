@@ -209,6 +209,42 @@ describe('scheduled reference-watch prompt assembly (#3140)', () => {
   });
 });
 
+describe('scheduled reference-watch with a stale snapshot (#25300)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const STALE_SNAPSHOT = {
+    ...SNAPSHOT,
+    stale: true,
+    error: { code: 'REFERENCE_REPO_CHECK_FAILED', message: 'fatal: could not read from remote' },
+  };
+
+  it('skips dispatch when the only reference returns a stale snapshot', async () => {
+    checkReferenceRepoMock.mockResolvedValue(STALE_SNAPSHOT);
+    expect(await generate(makeApp())).toBeNull();
+  });
+
+  it('hands over only the fresh commits and names the stale reference as not checked', async () => {
+    const app = makeApp({
+      referenceRepos: [
+        { id: 'ref-stale', name: 'stale-upstream', repoUrl: 'https://example.com/a/a.git', branch: 'main' },
+        { id: 'ref-fresh', name: 'fresh-upstream', repoUrl: 'https://example.com/b/b.git', branch: 'main' },
+      ],
+    });
+    checkReferenceRepoMock.mockImplementation(async (_appId, refId) => (
+      refId === 'ref-stale' ? STALE_SNAPSHOT : { ...SNAPSHOT, head: 'd'.repeat(40) }
+    ));
+    const task = await generate(app);
+    expect(task).not.toBeNull();
+    expect(task.description).toContain('_Check failed: fatal: could not read from remote_');
+    expect(task.description).toContain('## Reference: stale-upstream');
+    expect(task.description).toContain('fresh-upstream');
+    expect(task.description).toContain('add widget cache');
+    expect(task.metadata.referenceWatchPins.map(p => p.refId)).toEqual(['ref-fresh']);
+  });
+});
+
 /**
  * The `ux` audit (#3273) is the second TRACKER-FILING task type: it shares the
  * {trackerInstructions} injection + `workTracker`/`worktreeChangesExpected`
