@@ -32,12 +32,12 @@ function signedUploadUrl(raw) {
 }
 
 const RUNWAY_HOSTS = ['.runwayml.com', '.runway.com'];
-// Some completed image uploads return an HTTPS CloudFront asset URL; it comes from complete_upload only, never from a caller.
+// Completed image and MP4 uploads may return an HTTPS CloudFront asset URL; it comes from complete_upload only, never from a caller.
 const CLOUDFRONT_HOSTS = ['.cloudfront.net'];
 function assetReference(raw, mimeType) {
   const url = new URL(raw);
   if (url.protocol !== 'https:' || url.port || url.username || url.password || url.hash
-    || ![...RUNWAY_HOSTS, ...(mimeType.startsWith('image/') ? CLOUDFRONT_HOSTS : [])].some(suffix => url.hostname.endsWith(suffix))) {
+    || ![...RUNWAY_HOSTS, ...(mimeType.startsWith('image/') || mimeType === 'video/mp4' ? CLOUDFRONT_HOSTS : [])].some(suffix => url.hostname.endsWith(suffix))) {
     throw creativeError('Runway did not return a supported reference asset.');
   }
   return url.href;

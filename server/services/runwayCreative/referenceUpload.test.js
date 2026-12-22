@@ -87,12 +87,32 @@ it('stops before storing a still if Runway initializes a different file type', a
   expect(mocks.put).not.toHaveBeenCalled();
 });
 
-it('accepts a provider CloudFront asset URL for a still but not for a video, and never a lookalike host', async () => {
-  const single = { ...init, numberOfParts: 1, partSizeBytes: 9, uploadUrls: [url(1)] };
-  const complete = assetUrl => ({ call: vi.fn().mockResolvedValueOnce(single).mockResolvedValueOnce({ kind: 'upload_complete', assetUrl }) });
-  const cdn = 'https://d1example.cloudfront.net/still.png';
+const single = { ...init, numberOfParts: 1, partSizeBytes: 9, uploadUrls: [url(1)] };
+const complete = (assetUrl, assetId) => ({ call: vi.fn().mockResolvedValueOnce(single).mockResolvedValueOnce({ kind: 'upload_complete', assetUrl, ...(assetId ? { assetId } : {}) }) });
+const cdn = 'https://d1example.cloudfront.net/still.png';
+
+it('accepts a provider CloudFront asset URL for a still and never a lookalike host', async () => {
   expect(await uploadCreativeImages(complete(cdn), [{ ...file, mimeType: 'image/png' }], x => x)).toEqual([cdn]);
   await expect(uploadCreativeImages(complete('https://d1example.cloudfront.net.example.net/still.png'), [{ ...file, mimeType: 'image/png' }], x => x))
     .rejects.toThrow('supported reference asset');
-  await expect(uploadCreativeReference(complete(cdn), file, limits, x => x)).rejects.toThrow('supported reference asset');
+});
+
+it('accepts a completed CloudFront MP4 with its duration and asset identity, and still accepts Runway hosts', async () => {
+  const mp4 = 'https://d1example.cloudfront.net/ref.mp4';
+  const assetId = '3f2b8c1e-6a4d-4e8b-9c1d-0a1b2c3d4e5f';
+  expect(await uploadCreativeReference(complete(mp4, assetId), file, limits, x => x)).toEqual({ url: mp4, durationSeconds: 9.25, assetId });
+  expect(await uploadCreativeReference(complete(assetUrl), file, limits, x => x)).toEqual({ url: assetUrl, durationSeconds: 9.25 });
+});
+
+it.each([
+  'https://d1example.cloudfront.net.example.net/ref.mp4',
+  'https://evilcloudfront.net/ref.mp4',
+  'https://user:pw@d1example.cloudfront.net/ref.mp4',
+  'http://d1example.cloudfront.net/ref.mp4',
+  'https://d1example.cloudfront.net:8443/ref.mp4',
+  'https://d1example.cloudfront.net/ref.mp4#frag',
+])('rejects the unsupported MP4 asset %s without any generation call', async bad => {
+  const client = complete(bad);
+  await expect(uploadCreativeReference(client, file, limits, x => x)).rejects.toThrow('supported reference asset');
+  expect(client.call.mock.calls.map(([name]) => name)).toEqual(['init_upload', 'complete_upload']);
 });
