@@ -487,10 +487,8 @@ export function applyDepfreeMode(promptTemplate, taskType, metadata) {
 
 /**
  * Scheduled audit types mapped onto the scope table in slashdo's
- * `lib/better-audit.md`. The exported `DO_BETTER_LENS_COVERAGE` name remains
- * as a compatibility alias for callers that used the old per-lens roster;
- * the source of truth is now slashdo's generic scope table. Values are
- * AUDIT_DEFINITIONS types that cover a scope; the relation is many-to-many.
+ * `lib/better-audit.md`. Values are AUDIT_DEFINITIONS types that cover a
+ * scope; the relation is many-to-many.
  *
  * This map drives schedule discovery labels, never dispatch or execution
  * ordering. The test parses the bundled table and checks both directions, so
@@ -510,9 +508,6 @@ export const DO_BETTER_SCOPE_COVERAGE = Object.freeze({
   structural: ['architecture-maintainability', 'code-simplification'],
   'cognitive-load': ['code-simplification'],
 });
-
-/** @deprecated Use DO_BETTER_SCOPE_COVERAGE. */
-export const DO_BETTER_LENS_COVERAGE = DO_BETTER_SCOPE_COVERAGE;
 
 /** Schedule display metadata follows the active audit domain. */
 export function getAuditScheduleMetadata(taskType) {
