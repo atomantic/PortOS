@@ -70,6 +70,8 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
   const [humanActivity, { deleteAutoTouchpoints }] = await Promise.all([import('../services/humanActivity.js'), import('../services/tribe.js')]);
   await humanActivity.deleteEvents({ accountId });
   await deleteAutoTouchpoints({ accountId });
+  const { eraseSources } = await import('../services/askConversations.js');
+  await eraseSources((source) => source.kind === 'calendar' && source.meta?.accountId === accountId);
   emitToOperatorsOn(req.app.get('io'), 'calendar:changed', {});
   res.status(204).send();
 }));

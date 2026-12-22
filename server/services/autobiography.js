@@ -481,6 +481,8 @@ export async function deleteStory(storyId) {
     await saveStories(data);
     const { purgeStoredRunsBySource } = await import('./privacy/runPurge.js');
     await purgeStoredRunsBySource(source => source.startsWith('autobiography-'), { runsPath: PATHS.runs });
+    const { eraseSources } = await import('./askConversations.js');
+    await eraseSources((source) => source.id === `autobiography:${removed.id}`);
     console.log(`📖 Autobiography story deleted: ${removed.themeLabel}`);
 
     return removed;

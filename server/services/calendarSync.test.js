@@ -25,6 +25,7 @@ vi.mock('./googleAuth.js', () => ({
 
 // tribe.js is loaded dynamically by logCalendarTouchpoints and purgeDisabledSubcalendars;
 // mock it so the producer test asserts without a live Postgres.
+vi.mock('./askConversations.js', () => ({ eraseSources: vi.fn().mockResolvedValue(0) }));
 vi.mock('./tribe.js', () => ({
   autoLogTouchpoints: vi.fn().mockResolvedValue({ created: 0, matched: 0 }),
   deleteAutoTouchpoints: vi.fn().mockResolvedValue({ touchpoints: 0, auditRows: 0 }),
@@ -50,6 +51,7 @@ import { syncAccount, logCalendarTouchpoints, purgeDisabledSubcalendars, loadCac
 import { getUserTimezone } from './userTimezone.js';
 import { localDayWindowUtc } from '../lib/timezone.js';
 import { toUserDayKey } from '../lib/activeDays.js';
+import { eraseSources } from './askConversations.js';
 import { autoLogTouchpoints, deleteAutoTouchpoints } from './tribe.js';
 import { deleteEvents } from './humanActivity.js';
 import { pushSyncEvents } from './calendarGoogleSync.js';
@@ -189,6 +191,9 @@ describe('purgeDisabledSubcalendars — cache and derived store erasure (#18229)
       subcalendarIds: ['disabled-cal', 'dormant-cal'],
       calendarEventIds: ['gcal-off', 'gcal-dormant'],
     });
+    const matches = eraseSources.mock.calls[0][0];
+    expect(['3', '4', '5'].map(id => matches({ id: `calendar:${id}` }))).toEqual([true, true, true]);
+    expect(['1', '2', '6'].map(id => matches({ id: `calendar:${id}` }))).toEqual([false, false, false]);
   });
 
   it('still erases Postgres copies for disabled subcalendars even when cache has zero matching events', async () => {

@@ -71,6 +71,24 @@ describe('autobiography story tombstones (#3531)', () => {
     expect(await getStories()).toEqual([]);
   });
 
+  it('erases the story text from saved Ask conversations on delete', async () => {
+    const story = await newStory('An example childhood memory.');
+    const other = await newStory('Another example story.');
+    const { createConversation, appendTurn, getConversation, setPromoted } = await import('./askConversations.js');
+    const conv = await createConversation({ mode: 'ask' });
+    await appendTurn(conv.id, { role: 'assistant', content: 'Answer [1][2]', sources: [
+      { id: `autobiography:${story.id}`, kind: 'autobiography', title: 'Story title', snippet: 'An example childhood memory.' },
+      { id: `autobiography:${other.id}`, kind: 'autobiography', title: 'Other', snippet: 'Another example story.' },
+    ] });
+    await setPromoted(conv.id, true);
+
+    await deleteStory(story.id);
+
+    const [erased, kept] = (await getConversation(conv.id)).turns[0].sources;
+    expect(erased).toMatchObject({ title: '', snippet: '', erased: true });
+    expect(kept.snippet).toBe('Another example story.');
+  });
+
   it('ships tombstones in the snapshot so peers can see the delete', async () => {
     const story = await newStory();
     await deleteStory(story.id);

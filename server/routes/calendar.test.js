@@ -4,6 +4,7 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { ServerError, errorEvents } from '../lib/errorHandler.js';
 
+vi.mock('../services/askConversations.js', () => ({ eraseSources: vi.fn().mockResolvedValue(0) }));
 vi.mock('../services/humanActivity.js', () => ({ deleteEvents: vi.fn().mockResolvedValue({ deleted: 0 }) }));
 vi.mock('../services/tribe.js', () => ({ deleteAutoTouchpoints: vi.fn().mockResolvedValue({ touchpoints: 0, auditRows: 0 }) }));
 vi.mock('../services/calendarAccounts.js', () => ({
@@ -65,6 +66,7 @@ import * as humanActivity from '../services/humanActivity.js';
 import * as tribe from '../services/tribe.js';
 import { getUserTimezone } from '../services/userTimezone.js';
 import * as dailyReview from '../services/dailyReview.js';
+import { eraseSources } from '../services/askConversations.js';
 import * as calendarGoogleApiSync from '../services/calendarGoogleApiSync.js';
 import * as googleAuth from '../services/googleAuth.js';
 import * as googleOAuthAutoConfig from '../services/googleOAuthAutoConfig.js';
@@ -126,6 +128,11 @@ describe('Calendar Routes — normalized error handling', () => {
       ]);
       // Derived Timeline/Tribe copies go only after the cache is gone, and again on retry (#12984).
       expect(humanActivity.deleteEvents).toHaveBeenCalledTimes(2);
+      expect(eraseSources).toHaveBeenCalledTimes(2);
+      const matches = eraseSources.mock.calls[0][0];
+      expect(matches({ kind: 'calendar', meta: { accountId: ACCOUNT_ID } })).toBe(true);
+      expect(matches({ kind: 'calendar', meta: { accountId: 'other' } })).toBe(false);
+      expect(matches({ kind: 'memory', meta: { accountId: ACCOUNT_ID } })).toBe(false);
       expect(humanActivity.deleteEvents).toHaveBeenLastCalledWith({ accountId: ACCOUNT_ID });
       expect(tribe.deleteAutoTouchpoints).toHaveBeenLastCalledWith({ accountId: ACCOUNT_ID });
       expect(io.emit.mock.calls.filter(([event]) => event === 'calendar:changed')).toHaveLength(2);

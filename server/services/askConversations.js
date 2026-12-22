@@ -287,6 +287,42 @@ export function recordTurnPromotion(id, turnId, promotion) {
   });
 }
 
+/**
+ * Blank every saved source for which `matches(source)` is true, so a permanent
+ * delete of the underlying record also removes its title and snippet from Ask
+ * history (pinned conversations included). The source keeps its slot so
+ * `[n]` citations in the answer still line up; the answer text is left alone.
+ * Each rewrite runs on the conversation's queue and keeps `updatedAt`.
+ * Returns the number of sources erased.
+ */
+export async function eraseSources(matches) {
+  const entries = await readdir(ASK_DIR).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
+  let erased = 0;
+  for (const id of entries.filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).filter(isValidId)) {
+    erased += await queueConversationWrite(id, async () => {
+      const conv = await readConversation(id);
+      if (!conv) return 0;
+      let count = 0;
+      for (const turn of Array.isArray(conv.turns) ? conv.turns : []) {
+        if (!Array.isArray(turn?.sources)) continue;
+        turn.sources = turn.sources.map((source) => {
+          if (!source || source.erased || !matches(source)) return source;
+          count++;
+          const { id: sourceId, kind, relevance } = source;
+          return { id: sourceId, kind, ...(relevance !== undefined ? { relevance } : {}), title: '', snippet: '', erased: true };
+        });
+      }
+      if (count > 0) await atomicWrite(pathFor(id), conv, { mode: 0o600, dirMode: 0o700 });
+      return count;
+    });
+  }
+  if (erased > 0) console.log(`🧹 Erased ${erased} deleted-record source(s) from Ask conversations`);
+  return erased;
+}
+
 // Test helper — exposed so tests can introspect/clean state without
 // duplicating path math. Not part of the public API.
 export const __test = { pathFor, generateId, ASK_DIR };

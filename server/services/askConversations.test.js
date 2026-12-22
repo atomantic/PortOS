@@ -326,4 +326,45 @@ describe('askConversations', () => {
       expect(await convs.deleteConversation('../etc/passwd')).toBe(false);
     });
   });
+
+  describe('eraseSources', () => {
+    const source = (id, kind, extra = {}) => ({ id, kind, title: `Title ${id}`, snippet: `Snippet ${id}`, href: '/x', ...extra });
+
+    it('blanks matching sources in place, including pinned conversations, and keeps everything else', async () => {
+      const conv = await convs.createConversation({ mode: 'ask' });
+      await convs.appendTurn(conv.id, { role: 'user', content: 'q' });
+      await convs.appendTurn(conv.id, {
+        role: 'assistant',
+        content: 'Answer [1][2]',
+        sources: [source('memory:m1', 'memory'), source('goal:g1', 'goal')],
+      });
+      await convs.setPromoted(conv.id, true);
+      const before = await convs.getConversation(conv.id);
+
+      expect(await convs.eraseSources((s) => s.id === 'memory:m1')).toBe(1);
+
+      const after = await convs.getConversation(conv.id);
+      const [erased, kept] = after.turns[1].sources;
+      expect(erased).toEqual({ id: 'memory:m1', kind: 'memory', title: '', snippet: '', erased: true });
+      expect(kept).toEqual(source('goal:g1', 'goal'));
+      expect(after.turns[1].content).toBe('Answer [1][2]');
+      expect(after.updatedAt).toBe(before.updatedAt);
+      expect(JSON.stringify(after)).not.toContain('Snippet memory:m1');
+      // Idempotent: an erased source is not matched or counted again.
+      expect(await convs.eraseSources(() => true)).toBe(1);
+    });
+
+    it('keeps an answer appended while an erase runs', async () => {
+      const conv = await convs.createConversation({ mode: 'ask' });
+      await convs.appendTurn(conv.id, { role: 'assistant', content: 'old', sources: [source('memory:m1', 'memory')] });
+      await Promise.all([
+        convs.eraseSources((s) => s.id === 'memory:m1'),
+        convs.appendTurn(conv.id, { role: 'assistant', content: 'new', sources: [source('goal:g1', 'goal')] }),
+      ]);
+      const stored = await convs.getConversation(conv.id);
+      expect(stored.turns.map((t) => t.content)).toEqual(['old', 'new']);
+      expect(stored.turns[0].sources[0].erased).toBe(true);
+      expect(stored.turns[1].sources[0].erased).toBeUndefined();
+    });
+  });
 });

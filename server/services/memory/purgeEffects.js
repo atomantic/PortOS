@@ -8,6 +8,8 @@ export async function finishMemoryPurge(id, removed) {
   const { removeMemoryApprovalItems } = await import('../review.js');
   await removeMemoryApprovalItems(id);
   await removeByMetadata('memoryId', id);
+  const { eraseSources } = await import('../askConversations.js');
+  await eraseSources((source) => source.id === `memory:${id}`);
 
   console.log(`🧠 Memory purged: ${id}`);
   cosEvents.emit('memory:deleted', { id, hard: true });
