@@ -1,6 +1,7 @@
 /** Shared scheduling and Tasks tab policy for failure-blocked improvement slots. */
 
 import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
+import { INSTALL_WIDE_TASK_TYPES } from '../../lib/taskTargetScope.js';
 import { TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { RECURRING_IMPROVEMENT_COORDINATOR_TYPES } from '../taskTypeHooks.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
@@ -17,7 +18,8 @@ export const isActiveTaskStatus = status => status === 'pending' || status === '
 /**
  * Build the `hasActiveTask(taskType, appId)` check that `runAfter` gates use.
  * Without an app it covers every scope, because an install-wide task waits for
- * all of its dependency's runs. `continuation` names a drain that is about to
+ * all of its dependency's runs. With an app it covers that app's runs, plus the
+ * install-wide run of a type that has one. `continuation` names a drain that is about to
  * take its next hop, so its dependents keep waiting between two hops.
  */
 export function createActiveTypeCheck(tasks, { ignoreTaskId = null, cleanupOnlyIds = new Set(), continuation = null } = {}) {
@@ -33,7 +35,8 @@ export function createActiveTypeCheck(tasks, { ignoreTaskId = null, cleanupOnlyI
   if (continuation) add(continuation.taskType, continuation.appId);
   return (taskType, appId) => {
     const apps = appsByType.get(taskType);
-    return Boolean(apps) && (!appId || apps.has(appId));
+    if (!apps) return false;
+    return !appId || apps.has(appId) || (apps.has(null) && INSTALL_WIDE_TASK_TYPES.has(taskType));
   };
 }
 
