@@ -1,0 +1,270 @@
+/**
+ * `runAfter` over several simulated days: the real schedule evaluator, store and
+ * app overrides on a scratch data root, driven through the improvement queue and
+ * the finished-task wake-up. Only the clock, the task store and the prompt
+ * preparation are doubled.
+ */
+
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+
+const f = vi.hoisted(() => ({
+  tasks: [], prepare: null,
+  state: { paused: false, agents: {}, config: { improvementEnabled: true, idleReviewEnabled: true, domainAutonomy: { cos: 'execute' }, appReviewCooldownMs: 1 } },
+}));
+
+vi.mock('../../lib/fileUtils.js', async original =>
+  makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('run-after-') }));
+vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
+vi.mock('./cosEvents.js', () => ({ cosEvents: { emit: vi.fn(), on: vi.fn() }, emitLog: vi.fn() }));
+vi.mock('./cosState.js', async original => ({ ...(await original()), loadState: vi.fn(async () => f.state), isDaemonRunning: () => true }));
+vi.mock('./cosTaskStore.js', async original => ({
+  ...(await original()),
+  getCosTasks: vi.fn(async () => ({ tasks: structuredClone(f.tasks) })),
+  getTaskById: vi.fn(async () => null),
+  addTask: vi.fn(async task => {
+    f.tasks.push({ ...task, status: 'pending' });
+    return task;
+  }),
+}));
+vi.mock('./cosManagedAppPreparation.js', async original => ({
+  ...(await original()), prepareManagedAppImprovementTask: vi.fn((...args) => f.prepare(...args)),
+}));
+
+const { queueEligibleImprovementTasks, generateIdleReviewTask } = await import('./cosImprovementTasks.js');
+const { queueDependentsOfFinishedTask } = await import('./cosJobScheduler.js');
+const taskSchedule = await import('../taskSchedule.js');
+const { invalidateCache, updateAppTaskTypeOverride } = await import('../apps.js');
+
+const APP = 'example-app';
+const dataPath = (...parts) => join(lazyTempDataRoot('run-after-'), ...parts);
+const schedulePath = () => dataPath('cos', 'task-schedule.json');
+const record = type => JSON.parse(readFileSync(schedulePath(), 'utf8')).executions[`task:${type}`]?.perApp?.[APP];
+const at = time => vi.setSystemTime(new Date(`2026-06-${time}:00Z`));
+const daily = hour => ({ type: 'cron', cronExpression: `0 ${hour} * * *`, enabled: true });
+
+/** Every other shipped task type stays disabled, so a tick reads only these. */
+function install(tasks) {
+  const disabled = Object.fromEntries(Object.keys(taskSchedule.DEFAULT_TASK_INTERVALS).map(type => [type, { enabled: false }]));
+  mkdirSync(dataPath('cos'), { recursive: true });
+  writeFileSync(schedulePath(), JSON.stringify({ version: 2, executions: {}, tasks: { ...disabled, ...tasks } }));
+  writeFileSync(dataPath('apps.json'), JSON.stringify({ apps: { [APP]: {
+    name: 'Example App', repoPath: '/tmp/example-app',
+    taskTypeOverrides: Object.fromEntries(Object.keys(tasks).map(type => [type, { enabled: true }])),
+  } } }));
+  invalidateCache();
+}
+
+const tick = async (time) => {
+  at(time);
+  await queueEligibleImprovementTasks(f.state, { tasks: structuredClone(f.tasks) });
+};
+const active = () => f.tasks.filter(task => task.status !== 'completed').map(task => task.metadata.analysisType);
+/** Finish the active run of a type at `time`, then let the store event wake its dependents. */
+const finish = async (type, time) => {
+  at(time);
+  const task = f.tasks.find(row => row.metadata.analysisType === type && row.status !== 'completed');
+  task.status = 'completed';
+  await queueDependentsOfFinishedTask(task);
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  f.tasks = [];
+  f.prepare = async (taskType, app) => ({
+    task: { description: `[Improvement] ${taskType}`, metadata: { app: app.id, analysisType: taskType } },
+    pendingPerpetualDispatch: null, skip: null,
+  });
+});
+afterEach(() => vi.useRealTimers());
+afterAll(cleanupTempDataRoots);
+
+describe('a scheduled task that runs after another task', () => {
+  it('runs daily after a weekly dependency, and waits for it on the shared day', async () => {
+    install({
+      'do-replan': { type: 'cron', cronExpression: '0 7 * * 1', enabled: true, runAfter: [] },
+      'feature-ideas': { ...daily(8), runAfter: ['do-replan'] },
+    });
+
+    // 2026-06-01 is a Monday; the replan takes until 09:20.
+    for (const monday of ['01', '08']) {
+      await tick(`${monday}T07:00`);
+      await tick(`${monday}T08:00`);
+      await tick(`${monday}T09:00`);
+      expect(active()).toEqual(['do-replan']);
+      await finish('do-replan', `${monday}T09:20`);
+      expect(active()).toEqual(['feature-ideas']);
+      await finish('feature-ideas', `${monday}T09:40`);
+
+      for (let day = Number(monday) + 1; day < Number(monday) + 7; day++) {
+        const date = String(day).padStart(2, '0');
+        await tick(`${date}T07:00`);
+        expect(active()).toEqual([]);
+        await tick(`${date}T08:00`);
+        expect(active()).toEqual(['feature-ideas']);
+        await finish('feature-ideas', `${date}T08:30`);
+        await tick(`${date}T09:00`);
+        expect(active()).toEqual([]);
+      }
+    }
+    expect(record('feature-ideas').count).toBe(14);
+    expect(record('do-replan').count).toBe(2);
+  });
+
+  // `feature-ideas` precedes `do-replan` in the registry.
+  it.each([['do-replan', 'feature-ideas'], ['feature-ideas', 'do-replan']])(
+    'runs %s once per day before %s when both share a slot', async (dependency, dependent) => {
+      install({ [dependency]: { ...daily(7), runAfter: [] }, [dependent]: { ...daily(7), runAfter: [dependency] } });
+      for (const day of ['01', '02', '03', '04']) {
+        await tick(`${day}T07:00`);
+        expect(active()).toEqual([dependency]);
+        await tick(`${day}T07:30`);
+        expect(active()).toEqual([dependency]);
+        await finish(dependency, `${day}T07:45`);
+        expect(active()).toEqual([dependent]);
+        await finish(dependent, `${day}T08:15`);
+        await tick(`${day}T09:00`);
+        expect(active()).toEqual([]);
+      }
+      expect(record(dependent).count).toBe(4);
+      expect(record(dependency).count).toBe(4);
+    });
+
+  it('owes at most one run when the dependency outlasts several slots', async () => {
+    install({ 'do-replan': { ...daily(7), runAfter: [] }, 'feature-ideas': { ...daily(8), runAfter: ['do-replan'] } });
+    await tick('01T07:00');
+    await tick('01T08:00');
+    expect(record('feature-ideas').heldSlotAt).toBe('2026-06-01T08:00:00.000Z');
+    await tick('02T07:00');
+    await tick('02T08:00');
+    expect(record('feature-ideas').heldSlotAt).toBe('2026-06-02T08:00:00.000Z');
+    await tick('03T07:00');
+    // The slot of 06-03 passes without a check, so nothing replaces the held one.
+    at('03T08:30');
+    expect(await taskSchedule.shouldRunTask('feature-ideas', APP)).toMatchObject({ shouldRun: false, reason: 'cron-cooldown' });
+  });
+
+  it('wakes for its next slot while it waits', async () => {
+    install({ 'do-replan': { ...daily(7), runAfter: [] }, 'feature-ideas': { ...daily(8), runAfter: ['do-replan'] } });
+    await tick('01T07:00');
+    await tick('01T08:00');
+    at('01T08:10');
+    expect(await taskSchedule.shouldRunTask('feature-ideas', APP, { hasActiveTask: () => true })).toMatchObject({
+      reason: 'waiting-on-dependencies', pendingDeps: ['do-replan'], nextRunAt: '2026-06-02T08:00:00.000Z',
+    });
+  });
+
+  it.each([
+    ['its cadence', () => taskSchedule.updateTaskInterval('feature-ideas', { cronExpression: '0 8 * * 1-5' })],
+    ['its dependencies', () => taskSchedule.updateTaskInterval('feature-ideas', { runAfter: null })],
+    ['its enabled state', async () => {
+      await taskSchedule.updateTaskInterval('feature-ideas', { enabled: false });
+      await taskSchedule.updateTaskInterval('feature-ideas', { enabled: true });
+    }],
+    ['the app cadence', () => updateAppTaskTypeOverride(APP, 'feature-ideas', { interval: '0 8 * * 1-5' })],
+    ['the app enabled state', async () => {
+      await updateAppTaskTypeOverride(APP, 'feature-ideas', { enabled: false });
+      await updateAppTaskTypeOverride(APP, 'feature-ideas', { enabled: true });
+    }],
+  ])('drops the held slot when %s changes', async (_name, edit) => {
+    install({ 'do-replan': { ...daily(7), runAfter: [] }, 'feature-ideas': { ...daily(8), runAfter: ['do-replan'] } });
+    await tick('01T07:00');
+    await tick('01T08:00');
+    expect(record('feature-ideas').heldSlotAt).toBeTruthy();
+    at('01T08:10');
+    await edit();
+    expect(record('feature-ideas').heldSlotAt).toBeUndefined();
+    await finish('do-replan', '01T08:20');
+    expect(active()).toEqual([]);
+  });
+
+  it('keeps the held slot when an unrelated setting changes', async () => {
+    install({ 'do-replan': { ...daily(7), runAfter: [] }, 'feature-ideas': { ...daily(8), runAfter: ['do-replan'] } });
+    await tick('01T07:00');
+    await tick('01T08:00');
+    await taskSchedule.updateTaskInterval('feature-ideas', { ...daily(8), runAfter: ['do-replan'], model: 'example-model' });
+    await updateAppTaskTypeOverride(APP, 'feature-ideas', { model: 'example-model' });
+    await finish('do-replan', '01T08:20');
+    expect(active()).toEqual(['feature-ideas']);
+  });
+
+  it('never replays a missed slot of a task without dependencies', async () => {
+    install({ 'do-replan': { ...daily(7), runAfter: [] } });
+    for (const time of ['01T07:01', '01T08:00', '02T06:59']) await tick(time);
+    expect(active()).toEqual([]);
+    await tick('02T07:00');
+    expect(active()).toEqual(['do-replan']);
+  });
+
+  it.each([
+    ['its drain parks', { perpetual: true }, app => taskSchedule.parkPerpetual('do-replan', app.id, { reason: 'no-actionable-work' })],
+    ['its dispatch has nothing to run', {}, async () => {}],
+  ])('starts in the same pass when the dependency finds no work: %s', async (_name, config, settle) => {
+    install({ 'do-replan': { ...daily(7), ...config, runAfter: [] }, 'feature-ideas': { ...daily(7), runAfter: ['do-replan'] } });
+    const prepare = f.prepare;
+    f.prepare = async (taskType, app, ...rest) => {
+      if (taskType !== 'do-replan') return prepare(taskType, app, ...rest);
+      await settle(app);
+      return { task: null, pendingPerpetualDispatch: null, skip: { gate: 'perpetual-work' } };
+    };
+    for (const day of ['01', '02', '03']) {
+      await tick(`${day}T07:00`);
+      expect(active()).toEqual(['feature-ideas']);
+      await finish('feature-ideas', `${day}T07:30`);
+      await tick(`${day}T08:00`);
+      expect(active()).toEqual([]);
+    }
+    expect(record('feature-ideas').count).toBe(3);
+  });
+
+  it('tries a released slot once even when nothing is queued for it', async () => {
+    install({ 'do-replan': { ...daily(7), runAfter: [] }, 'feature-ideas': { ...daily(7), runAfter: ['do-replan'] } });
+    await tick('01T07:00');
+    const prepare = f.prepare;
+    let attempts = 0;
+    f.prepare = async () => { attempts++; return { task: null, pendingPerpetualDispatch: null, skip: { gate: 'precondition' } }; };
+    await finish('do-replan', '01T07:20');
+    f.prepare = prepare;
+    await tick('01T08:00');
+    expect(attempts).toBe(1);
+    expect(active()).toEqual([]);
+  });
+
+  it('waits for the whole drain of a perpetual dependency', async () => {
+    install({ 'do-replan': { ...daily(7), perpetual: true, runAfter: [] }, 'feature-ideas': { ...daily(7), runAfter: ['do-replan'] } });
+    await tick('01T07:00');
+    const [first] = f.tasks;
+    // The completion refill runs while the finished task still reads in_progress.
+    first.status = 'in_progress';
+    at('01T07:20');
+    await queueEligibleImprovementTasks(f.state, { tasks: structuredClone(f.tasks) },
+      { ignoreTaskId: first.id, perpetualContinuation: { taskType: 'do-replan', appId: APP } });
+    first.status = 'completed';
+    await queueDependentsOfFinishedTask(first);
+    expect(active()).toEqual(['do-replan']);
+  });
+
+  it('ignores weekend slots of a weekday-only dependency', async () => {
+    install({ 'do-replan': { ...daily(7), weekdaysOnly: true, runAfter: [] }, 'feature-ideas': { ...daily(8), runAfter: ['do-replan'] } });
+    await tick('05T07:00'); // Friday
+    await finish('do-replan', '05T07:30');
+    await tick('05T08:00');
+    await finish('feature-ideas', '05T08:30');
+    await tick('06T07:00');
+    await tick('06T08:00');
+    expect(active()).toEqual(['feature-ideas']);
+  });
+
+  it('keeps idle review from starting a dependent early', async () => {
+    install({ 'do-replan': { ...daily(7), runAfter: [] }, 'feature-ideas': { ...daily(7), runAfter: ['do-replan'] } });
+    await tick('01T07:00');
+    at('01T07:10');
+    const review = () => generateIdleReviewTask(f.state, { isAppEligible: app => app.id === APP });
+    expect((await review()).task).toBeNull();
+    f.tasks[0].status = 'completed';
+    at('01T07:20');
+    expect((await review()).task.metadata.analysisType).toBe('feature-ideas');
+  });
+});

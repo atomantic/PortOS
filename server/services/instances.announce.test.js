@@ -300,7 +300,7 @@ describe('probe backoff and wake (#12621)', () => {
   });
 
 describe('automatic peer sync pairing', () => {
-    const selfId = '191aaece-a492-41ee-a66d-d4661eadc132';
+    const selfId = '11111111-1111-4111-8111-111111111111';
     const peerId = '9f131a42-3103-4a68-9ad7-5f58d7926c1e';
     const makePeer = (overrides = {}) => ({
       id: 'peer-record', instanceId: peerId, address: '192.0.2.20', port: 5555,

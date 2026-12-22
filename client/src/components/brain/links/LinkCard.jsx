@@ -3,6 +3,7 @@ import { useDraggable } from '../../../lib/dnd/index.js';
 import { brainScanReportPath } from '../../../services/apiBrain.js';
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
   Download,
   Edit2,
@@ -366,6 +367,15 @@ export default function LinkCard({
                   <ShieldCheck size={12} />
                   Scan failed
                 </span>
+              ) : hasScanReport(link) && !link.malwareScan.verdict ? (
+                <Link
+                  to={brainScanReportPath(link.id)}
+                  className="flex items-center gap-1 text-xs text-port-warning hover:underline"
+                  title="Malware scan finished but its verdict could not be read — open the report"
+                >
+                  <AlertTriangle size={12} />
+                  Verdict unreadable
+                </Link>
               ) : hasScanReport(link) && (
                 <Link
                   to={brainScanReportPath(link.id)}

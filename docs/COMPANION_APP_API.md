@@ -48,6 +48,13 @@ same instance. It applies the reciprocal categories to that peer's record and
 returns `{ applied: true }` when the record changes. The route refuses
 unauthenticated remote callbacks.
 
+`PUT /api/instances/peers/:id` accepts `fullSync` and `runsPeerTasks` from an
+operator session. Turning `fullSync` on also sets `runsPeerTasks`, which lets
+that peer's Chief of Staff tasks run on this machine; send
+`runsPeerTasks: false` to mirror records without running tasks. It is always
+false while `fullSync` is off, and the federation callback cannot set it. See
+[running a peer's tasks](PEER_PUSH_AUTH.md#running-a-peers-tasks).
+
 Remote desktop also requires the instance password to be enabled.
 `GET /api/remote-desktop/status` reports host readiness. With a session,
 `POST /api/remote-desktop/sessions` returns `{ viewerPath, expiresAt }`.

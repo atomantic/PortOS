@@ -22,6 +22,7 @@ vi.mock('../lib/ports.js', () => ({
 
 vi.mock('./taskScheduleStore.js', () => ({
   resetExecutionHistory: vi.fn().mockResolvedValue({ error: 'No execution history found' }),
+  clearHeldSlots: vi.fn().mockResolvedValue(false),
 }));
 
 vi.mock('./taskScheduleRegistry.js', () => ({
@@ -35,9 +36,9 @@ vi.mock('../lib/gitRemote.js', async (importOriginal) => ({
 }));
 
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
-import { resetExecutionHistory } from './taskScheduleStore.js';
+import { clearHeldSlots, resetExecutionHistory } from './taskScheduleStore.js';
 import { cosEvents } from './cos/cosEvents.js';
-import { bulkUpdateAppTaskTypeOverride, createApp, deleteApp, getAllApps, getReservedPorts, invalidateCache, PORTOS_APP_ID, updateApp, updateAppTaskTypeOverride } from './apps.js';
+import { bulkUpdateAppTaskTypeOverride, createApp, deleteApp, getAllApps, getAppTaskTypeOverrides, getReservedPorts, invalidateCache, PORTOS_APP_ID, updateApp, updateAppTaskTypeOverride } from './apps.js';
 
 it('binds an explicit PR author list to the live origin and can clear it without GitHub', async () => {
   invalidateCache();
@@ -113,6 +114,20 @@ describe('pr-watcher cooldown reset', () => {
     errorSpy.mockRestore();
   });
 });
+
+// A schedule write holds its own queue while it reads app overrides, so an app
+// write that waits for that queue inside the apps lock deadlocks both.
+it.each([['resetExecutionHistory', resetExecutionHistory], ['clearHeldSlots', clearHeldSlots]])(
+  'releases the apps lock before %s', async (_name, scheduleWrite) => {
+    invalidateCache();
+    readJSONFile.mockResolvedValue({ apps: { 'app-1': { name: 'App One', taskTypeOverrides: { 'pr-watcher': { enabled: true } } } } });
+    scheduleWrite.mockImplementationOnce(async () => {
+      await getAppTaskTypeOverrides('app-1');
+      return {};
+    });
+    await updateAppTaskTypeOverride('app-1', 'pr-watcher', { enabled: false });
+    expect(scheduleWrite).toHaveBeenCalled();
+  });
 
 describe('issue-watcher cooldown reset', () => {
   beforeEach(() => {

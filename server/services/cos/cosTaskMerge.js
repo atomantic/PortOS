@@ -51,6 +51,10 @@
  *     store lets a count fall below what its dispatch charged only through an
  *     explicit reset, so that reset propagates. The pair is a maximum over one
  *     total order, so the result does not depend on which copies meet first.
+ *
+ * `mergeTaskClaims` is the narrow form for a full-mirror peer whose tasks the operator
+ * has not allowed to run here: rules 3 and 5 plus terminal status, for tasks already
+ * held locally. It imports no work and none of the peer's content.
  */
 
 import { isLeaseLive, getClaimOwner, CLAIM_METADATA_KEYS, parseTimestampMs } from './cosTaskClaim.js';
@@ -209,21 +213,8 @@ function contentSignature(task) {
   ]);
 }
 
-/** Merge one task that exists on both sides into a single record. */
-function mergeOne(local, remote, now) {
-  // (rule 2) content base.
-  const base = pickContentBase(local, remote);
-
-  // (rule 3) claim resolved separately so a live claim propagates even when content came
-  // from the other side — EXCEPT when the winner is a requeue: updateTask releases the
-  // claim in the write that leaves `in_progress`, so the counterpart's pre-requeue lease
-  // belongs to the retired run and must not be re-imposed. A claim held by the winning
-  // `pending` side is kept (dispatch takes the lease before flipping to `in_progress`).
-  const counterpart = base === local ? remote : local;
-  const claim = isPostSpawnRequeue(base, counterpart)
-    ? (isLeaseLive(base.metadata, now) ? claimTriple(base) : null)
-    : resolveClaim(local, remote, now);
-
+/** `base` with `claim` as its only claim metadata and the winning side's spawn accounting (rules 3 and 5). */
+function withClaimAndAccounting(base, claim, local, remote) {
   // Re-apply the resolved live claim, never on a terminal status.
   const metadata = { ...(base.metadata || {}) };
   for (const key of CLAIM_METADATA_KEYS) delete metadata[key];
@@ -239,6 +230,46 @@ function mergeOne(local, remote, now) {
   }
 
   return { ...base, metadata };
+}
+
+const ownLiveClaim = (task, now) => (isLeaseLive(task.metadata, now) ? claimTriple(task) : null);
+
+/** Merge one task that exists on both sides into a single record. */
+function mergeOne(local, remote, now) {
+  // (rule 2) content base.
+  const base = pickContentBase(local, remote);
+
+  // (rule 3) claim resolved separately so a live claim propagates even when content came
+  // from the other side — EXCEPT when the winner is a requeue: updateTask releases the
+  // claim in the write that leaves `in_progress`, so the counterpart's pre-requeue lease
+  // belongs to the retired run and must not be re-imposed. A claim held by the winning
+  // `pending` side is kept (dispatch takes the lease before flipping to `in_progress`).
+  const counterpart = base === local ? remote : local;
+  const claim = isPostSpawnRequeue(base, counterpart)
+    ? ownLiveClaim(base, now)
+    : resolveClaim(local, remote, now);
+  return withClaimAndAccounting(base, claim, local, remote);
+}
+
+/**
+ * Apply a peer's claim state to a task held here, keeping every local field. The peer's
+ * status counts only when it is terminal and wins the full merge: a finished task must
+ * not run again here. A completion is dated by when this install learned of it, since
+ * the peer's own stamps are metadata it does not get to set.
+ */
+function mergeClaimState(local, remote, now) {
+  const finishedByPeer = isTerminalTaskStatus(remote.status) && remote.status !== local.status
+    && pickContentBase(local, remote) === remote;
+  const base = !finishedByPeer ? local : {
+    ...local,
+    status: remote.status,
+    metadata: remote.status === 'completed'
+      ? { ...local.metadata, completedAt: new Date(now).toISOString() }
+      : local.metadata,
+  };
+  // As in mergeOne, a lease from before our requeue belongs to the retired run.
+  const claim = isPostSpawnRequeue(local, remote) ? ownLiveClaim(local, now) : resolveClaim(local, remote, now);
+  return withClaimAndAccounting(base, claim, local, remote);
 }
 
 /**
@@ -355,6 +386,28 @@ function dedupeInvestigations(tasks) {
   return tasks.map((t) => rewrites.get(t) || t);
 }
 
+/** Peer tasks by id, dropping malformed rows. */
+function tasksById(tasks) {
+  const byId = new Map();
+  for (const task of Array.isArray(tasks) ? tasks : []) {
+    if (task && typeof task.id === 'string' && task.id) byId.set(task.id, task);
+  }
+  return byId;
+}
+
+/**
+ * Claims-only merge: same tasks out as `localTasks` in, each carrying the claim, spawn
+ * accounting and terminal status the peer reports for its id. Remote-only tasks are
+ * ignored, so nothing the peer wrote can become runnable here. Pure, like mergeTaskLists.
+ */
+export function mergeTaskClaims(localTasks, remoteTasks, { now = Date.now() } = {}) {
+  const remoteById = tasksById(remoteTasks);
+  return localTasks.map((local) => {
+    const remote = remoteById.get(local.id);
+    return remote ? mergeClaimState(local, remote, now) : local;
+  });
+}
+
 /**
  * Merge a peer's task list into the local one. Pure: returns a new array, never
  * mutates the inputs. `now` is injectable for deterministic tests.
@@ -366,10 +419,7 @@ function dedupeInvestigations(tasks) {
 export function mergeTaskLists(localTasks, remoteTasks, { now = Date.now() } = {}) {
   const local = Array.isArray(localTasks) ? localTasks : [];
   const remote = Array.isArray(remoteTasks) ? remoteTasks : [];
-  const remoteById = new Map();
-  for (const r of remote) {
-    if (r && typeof r.id === 'string' && r.id) remoteById.set(r.id, r);
-  }
+  const remoteById = tasksById(remote);
 
   const merged = [];
   const seen = new Set();

@@ -12,6 +12,31 @@ export function improvementTaskType(task) {
     || task.description?.match(/\[(?:self-improvement|improvement)\]\s*(\w[\w-]*)/i)?.[1]);
 }
 
+export const isActiveTaskStatus = status => status === 'pending' || status === 'in_progress';
+
+/**
+ * Build the `hasActiveTask(taskType, appId)` check that `runAfter` gates use.
+ * Without an app it covers every scope, because an install-wide task waits for
+ * all of its dependency's runs. `continuation` names a drain that is about to
+ * take its next hop, so its dependents keep waiting between two hops.
+ */
+export function createActiveTypeCheck(tasks, { ignoreTaskId = null, cleanupOnlyIds = new Set(), continuation = null } = {}) {
+  const appsByType = new Map();
+  const add = (taskType, appId) => {
+    if (!appsByType.has(taskType)) appsByType.set(taskType, new Set());
+    appsByType.get(taskType).add(appId ?? null);
+  };
+  for (const task of tasks) {
+    if (task.id === ignoreTaskId || cleanupOnlyIds.has(task.id) || !isActiveTaskStatus(task.status)) continue;
+    add(improvementTaskType(task), task.metadata?.app);
+  }
+  if (continuation) add(continuation.taskType, continuation.appId);
+  return (taskType, appId) => {
+    const apps = appsByType.get(taskType);
+    return Boolean(apps) && (!appId || apps.has(appId));
+  };
+}
+
 export function isFailureBlockedImprovement(task) {
   return task.status === 'blocked' && !['user-terminated', TASK_BLOCKED_WAIT_CATEGORY].includes(task.metadata?.blockedCategory)
     && !!improvementTaskType(task);

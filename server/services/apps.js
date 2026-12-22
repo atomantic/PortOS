@@ -2,6 +2,7 @@ import { join } from 'path';
 import { stat } from 'fs/promises';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { appsEvents } from './socket/appsEvents.js';
+import { restampRegisteredParks } from './appRuntime/cadenceHook.js';
 import { atomicWrite, ensureDir, readJSONFile, pathExists, PATHS } from '../lib/fileUtils.js';
 import {
   containsPortosRootToken,
@@ -579,17 +580,45 @@ function migrateTaskTypeOverrides(id) {
  * let `apply(overrides)` mutate the (possibly empty) overrides map, then clear
  * the legacy field and stamp updatedAt. Mutates `data` in place; the caller
  * saves via saveAndAnnounceTaskTypes. Every override write path goes through
- * here so none can skip the migration.
+ * here so none can skip the migration. Adds each task whose app-level schedule
+ * changed to `edits` (see withTaskTypeWrite).
  */
-async function commitTaskTypeOverrides(data, id, apply) {
+function commitTaskTypeOverrides(data, id, edits, apply) {
   migrateTaskTypeOverridesInData(data, id);
   const appRecord = ownRecord(data.apps, id);
   const overrides = appRecord.taskTypeOverrides || {};
-  await apply(overrides, appRecord);
+  const previous = { ...overrides };
+  apply(overrides, appRecord);
+  for (const taskType of new Set([...Object.keys(previous), ...Object.keys(overrides)])) {
+    const changed = key => (previous[taskType]?.[key] ?? null) !== (overrides[taskType]?.[key] ?? null);
+    const recadenced = changed('interval') || changed('intervalMs');
+    if (recadenced || changed('enabled')) edits.push({ taskType, appId: id, recadenced });
+  }
   appRecord.taskTypeOverrides = overrides;
   delete appRecord.disabledTaskTypes; // Remove legacy field
   appRecord.updatedAt = new Date().toISOString();
   return appRecord;
+}
+
+/**
+ * Run a task-type override write, then update the schedule records it affects.
+ * The schedule update waits until the apps lock is released: a schedule write
+ * reads app overrides, so taking the locks in the other order can deadlock.
+ */
+async function withTaskTypeWrite(write) {
+  const edits = [];
+  const result = await withAppsWrite(() => write(edits));
+  for (const { taskType, appId } of edits.filter(edit => edit.resetCooldown)) await resetWatcherCooldown(taskType, appId);
+  const rescheduled = edits.filter(edit => !edit.resetCooldown);
+  if (rescheduled.length > 0) {
+    await import('./taskScheduleStore.js').then(({ clearHeldSlots }) => clearHeldSlots(rescheduled))
+      .catch(err => console.error(`❌ Failed to drop waiting schedule slots after an app schedule edit: ${err.message}`));
+  }
+  const recadenced = rescheduled.filter(edit => edit.recadenced);
+  for (const appId of new Set(recadenced.map(edit => edit.appId))) {
+    await restampParks(appId, recadenced.filter(edit => edit.appId === appId).map(edit => edit.taskType));
+  }
+  return result;
 }
 
 async function saveAndAnnounceTaskTypes(data) {
@@ -754,17 +783,17 @@ function mergeTaskTypeOverride(overrides, taskType, { enabled, interval, interva
  * enable) instead of dispatching the backlog opened while it was off. See
  * prWatcher.js / cosTaskGenerator.js.
  */
-async function resetWatchersIfDisabled(appRecord, id, taskType, patch) {
+function resetWatchersIfDisabled(appRecord, id, taskType, patch, edits) {
   // Only an explicit `enabled: false` is a disable; undefined (a non-toggling
   // patch) and true must leave watcher state alone.
   if (patch?.enabled !== false) return;
   if (taskType === 'pr-watcher') {
     delete appRecord.prWatcherState;
-    await resetWatcherCooldown('pr-watcher', id);
+    edits.push({ taskType, appId: id, resetCooldown: true });
   }
   if (taskType === 'issue-watcher') {
     delete appRecord.issueWatcherState;
-    await resetWatcherCooldown('issue-watcher', id);
+    edits.push({ taskType, appId: id, resetCooldown: true });
   }
 }
 
@@ -788,41 +817,32 @@ export async function updateAppTaskTypeOverride(id, taskType, patch = {}) {
  * @param {Record<string, object>} patches - Task type → override patch
  * @returns {Promise<object|null>} The updated app record, or null when unknown
  */
-export async function updateAppTaskTypeOverrides(id, patches = {}) {
-  const recadenced = [];
-  const updated = await withAppsWrite(async () => {
+export function updateAppTaskTypeOverrides(id, patches = {}) {
+  return withTaskTypeWrite(async (edits) => {
     const data = await loadApps();
     if (!ownRecord(data.apps, id)) return null;
 
-    const appRecord = await commitTaskTypeOverrides(data, id, async (overrides, record) => {
+    const appRecord = commitTaskTypeOverrides(data, id, edits, (overrides, record) => {
       for (const [taskType, patch] of Object.entries(patches)) {
-        const key = auditDomainFor(taskType);
-        const before = ownRecord(overrides, key);
         mergeTaskTypeOverride(overrides, taskType, patch);
-        const after = ownRecord(overrides, key);
-        if (before?.interval !== after?.interval || before?.intervalMs !== after?.intervalMs) recadenced.push(key);
-        await resetWatchersIfDisabled(record, id, taskType, patch);
+        resetWatchersIfDisabled(record, id, taskType, patch, edits);
       }
     });
     await saveAndAnnounceTaskTypes(data);
 
     return { id, ...appRecord };
   });
-  // Outside the apps lock: the restamp takes the schedule lock and reads apps.
-  if (recadenced.length > 0) await restampParks(id, recadenced);
-  return updated;
 }
 
 /**
- * Apply a cadence edit to this app's parked drains. Imported lazily because the
- * park module imports this one (#17499). Best-effort: the override is already
- * saved, so a schedule storage failure is logged rather than failing the edit.
+ * Apply a cadence edit to this app's parked drains. Best-effort: the override is
+ * already saved, so a schedule storage failure is logged rather than failing the
+ * edit.
  */
 async function restampParks(appId, taskTypes) {
   try {
-    const { restampAppParks } = await import('./taskSchedulePerpetual.js');
     // The save above announced before the parks moved, so announce again.
-    if (await restampAppParks(appId, taskTypes)) cosEvents.emit('schedule:changed', { source: 'app-task-types' });
+    if (await restampRegisteredParks(appId, taskTypes)) cosEvents.emit('schedule:changed', { source: 'app-task-types' });
   } catch (err) {
     console.error(`❌ Failed to apply the new cadence to parked tasks for app ${appId}: ${err.message}`);
   }
@@ -893,16 +913,16 @@ export function clearAllIssueWatcherState() {
  * Bulk update a task type override for all active (non-archived) apps
  */
 export function bulkUpdateAppTaskTypeOverride(taskType, { enabled } = {}) {
-  return withAppsWrite(async () => {
+  return withTaskTypeWrite(async (edits) => {
     const data = await loadApps();
     const activeIds = Object.entries(data.apps)
       .filter(([, app]) => !app.archived)
       .map(([id]) => id);
 
     for (const id of activeIds) {
-      await commitTaskTypeOverrides(data, id, async (overrides, record) => {
+      commitTaskTypeOverrides(data, id, edits, (overrides, record) => {
         mergeTaskTypeOverride(overrides, taskType, { enabled });
-        await resetWatchersIfDisabled(record, id, taskType, { enabled });
+        resetWatchersIfDisabled(record, id, taskType, { enabled }, edits);
       });
     }
 
@@ -916,11 +936,11 @@ export function bulkUpdateAppTaskTypeOverride(taskType, { enabled } = {}) {
  * Toggle all task types for a single app to enabled or disabled
  */
 export function toggleAllAppTaskTypes(id, enabled) {
-  return withAppsWrite(async () => {
+  return withTaskTypeWrite(async (edits) => {
     const data = await loadApps();
     if (!ownRecord(data.apps, id)) return null;
 
-    const appRecord = await commitTaskTypeOverrides(data, id, async (overrides, record) => {
+    const appRecord = commitTaskTypeOverrides(data, id, edits, (overrides, record) => {
       for (const taskType of SELF_IMPROVEMENT_TASK_TYPES) {
         const existing = overrides[taskType] || {};
         overrides[taskType] = { ...existing, enabled };
@@ -928,7 +948,7 @@ export function toggleAllAppTaskTypes(id, enabled) {
       // Disabling everything disables the watchers too — same reset as any other
       // path that moves their gate, so a later re-enable baselines promptly.
       for (const watcher of ['pr-watcher', 'issue-watcher']) {
-        await resetWatchersIfDisabled(record, id, watcher, { enabled });
+        resetWatchersIfDisabled(record, id, watcher, { enabled }, edits);
       }
     });
     await saveAndAnnounceTaskTypes(data);

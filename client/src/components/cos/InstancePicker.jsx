@@ -24,7 +24,7 @@ export default function InstancePicker({ id, value, onChange, instances = [], la
         id={id}
         value={value || ''}
         onChange={(e) => onChange(e.target.value)}
-        title="Pin this task to one federated instance. Any instance keeps the default behavior: whichever peer picks it up first runs it."
+        title="Pin this task to one federated instance. Any instance keeps the default behavior: whichever peer picks it up first runs it. A peer runs it only if that machine allows this one's tasks in its Instances sync settings."
         className="min-w-44 rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-white focus:border-port-accent focus:outline-hidden"
       >
         <option value="">Any instance</option>
