@@ -27,10 +27,8 @@ const work = vi.hoisted(() => ({ spawns: [], sends: [] }));
 const dataRoot = () => lazyTempDataRoot('portos-open-get-');
 vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot }));
 // Some services read `dataPath()` from the leaf, which the fileUtils proxy does not reach.
-vi.mock('../lib/paths.js', async (importOriginal) => {
-  const { join: joinPath } = await import('node:path');
-  return makePathsProxy(await importOriginal(), { dataRoot, overrides: { dataPath: (...segments) => joinPath(dataRoot(), ...segments) } });
-});
+vi.mock('../lib/paths.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot, overrides: { dataPath: (...segments) => join(dataRoot(), ...segments) } }));
 const auth = vi.hoisted(() => ({ enabled: false }));
 vi.mock('../services/auth.js', async (importOriginal) => ({
   ...await importOriginal(), isAuthEnabled: vi.fn(async () => auth.enabled),
@@ -106,12 +104,11 @@ vi.mock('pg', () => {
 
 // node:http(s) carries peer and pinned requests; `createServer` stays real for the test server.
 const doubleRequests = vi.hoisted(() => async (importOriginal) => {
-  const { PassThrough: Sink } = await import('node:stream');
   const actual = await importOriginal();
   const request = (...args) => {
     const options = args.find((value) => value && typeof value === 'object' && !(value instanceof URL));
     work.sends.push({ url: String(args[0]?.href ?? args[0]?.host ?? args[0]), headers: options?.headers ?? {} });
-    const pending = Object.assign(new Sink(), { setTimeout() {}, abort() {}, setHeader() {} });
+    const pending = Object.assign(new PassThrough(), { setTimeout() {}, abort() {}, setHeader() {} });
     setImmediate(() => pending.emit('error', new Error('outbound requests are doubled')));
     return pending;
   };
@@ -161,13 +158,13 @@ const ELEVENLABS_ANSWERS = {
 const realFetch = globalThis.fetch;
 const servers = [];
 let mounts;
+let harness;
+let loopback;
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 const serve = async (address) => {
-  const { hostControlApp } = await import('../test/helpers/hostControlTestHarness.js');
-  const { startLoopbackServer } = await import('../lib/testHelper.js');
-  const server = await startLoopbackServer(await hostControlApp(address, mounts));
+  const server = await loopback.startLoopbackServer(await harness.hostControlApp(address, mounts));
   servers.push(server);
   const origin = `http://127.0.0.1:${server.address().port}`;
   return async (path, headers = {}) => {
@@ -221,6 +218,8 @@ const writeFixtures = async (dataDir) => {
 };
 
 beforeAll(async () => {
+  harness = await import('../test/helpers/hostControlTestHarness.js');
+  loopback = await import('../lib/testHelper.js');
   const dataDir = dataRoot();
   await writeFixtures(dataDir);
   // Host accounts and keys must not stand in for the fixtures.
@@ -258,8 +257,7 @@ beforeAll(async () => {
 }, 180_000);
 
 afterAll(async () => {
-  const { closeLoopbackServer } = await import('../lib/testHelper.js');
-  await Promise.all(servers.map((server) => { server.closeAllConnections(); return closeLoopbackServer(server); }));
+  await Promise.all(servers.map((server) => { server.closeAllConnections(); return loopback.closeLoopbackServer(server); }));
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   cleanupTempDataRoots();
@@ -274,8 +272,7 @@ const fixturePath = (path) => path
 
 describe('open GET routes', () => {
   it('spawn nothing and send no credential on a repeated remote read', async () => {
-    const { REMOTE_ADDRESS } = await import('../test/helpers/hostControlTestHarness.js');
-    const get = await serve(REMOTE_ADDRESS);
+    const get = await serve(harness.REMOTE_ADDRESS);
     const open = getApiRouteCatalog().routes
       .filter(({ method, path }) => method === 'GET' && !isHostControlRoute('GET', fixturePath(path)));
     const offenders = [];
@@ -283,8 +280,7 @@ describe('open GET routes', () => {
     for (const { path } of open) {
       const route = `GET ${path}`;
       const first = await get(fixturePath(path));
-      if (first.status === null) unexercised.push(route);
-      else if (first.status === 404 && first.text.includes('Cannot GET')) unexercised.push(route);
+      if (first.status === null || (first.status === 404 && first.text.includes('Cannot GET'))) unexercised.push(route);
       const spawned = work.spawns.length;
       const sent = credentialSends().length;
       await get(fixturePath(path));
@@ -307,26 +303,23 @@ describe('open GET routes', () => {
   };
 
   it('refuses the operator-only reads to a remote caller and a paired peer before any work', async () => {
-    const { REMOTE_ADDRESS } = await import('../test/helpers/hostControlTestHarness.js');
-    const get = await serve(REMOTE_ADDRESS);
+    const get = await serve(harness.REMOTE_ADDRESS);
     const callers = [[false, {}], [false, await peerCredential()], [true, await peerCredential()]];
     for (const [enabled, headers] of callers) {
       auth.enabled = enabled;
       for (const path of GATED) {
         const before = workDone();
-        const answer = await get(path, headers);
-          expect(answer.status, path).toBe(403);
+        expect((await get(path, headers)).status, path).toBe(403);
         expect(workDone(), path).toBe(before);
       }
     }
   });
 
   it('answers all seven reads for a local caller, an operator session and an agent session', async () => {
-    const { REMOTE_ADDRESS } = await import('../test/helpers/hostControlTestHarness.js');
     const { createSession } = await import('../services/auth.js');
     const sessions = [await createSession(), await createSession({ label: 'agent' })];
     const local = await serve('127.0.0.1');
-    const remote = await serve(REMOTE_ADDRESS);
+    const remote = await serve(harness.REMOTE_ADDRESS);
     for (const path of [...GATED, ...Object.keys(REUSED)]) expect((await local(path)).status, path).toBe(200);
     auth.enabled = true;
     for (const { token } of sessions) {
@@ -337,9 +330,8 @@ describe('open GET routes', () => {
   });
 
   it('runs one probe set a minute for remote readers, a paired peer included, and probes fresh for the operator', async () => {
-    const { REMOTE_ADDRESS } = await import('../test/helpers/hostControlTestHarness.js');
     const local = await serve('127.0.0.1');
-    const remote = await serve(REMOTE_ADDRESS);
+    const remote = await serve(harness.REMOTE_ADDRESS);
     const peer = await peerCredential();
     let now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
