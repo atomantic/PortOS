@@ -18,7 +18,7 @@ const shots = ['a', 'b', 'c'].map((sceneId, i) => ({
 
 describe('Scene study', () => {
   it('does not submit anything without a saved shot range', () => {
-    render(<FilmSceneStudy shots={[]} draftId="draft-1" development={{ artifacts: [] }} onClose={() => {}} />);
+    render(<FilmSceneStudy shots={[]} draftId="draft-1" development={{ studies: [] }} onClose={() => {}} />);
     fireEvent.change(screen.getByLabelText('Scene'), { target: { value: 'A new scene.' } });
     expect(screen.getByRole('button', { name: 'Preview exact prompt' })).toBeDisabled();
     expect(screen.getByText('Add a saved shot before starting a scene study.')).toBeVisible();
@@ -27,7 +27,7 @@ describe('Scene study', () => {
     const upload = vi.fn().mockResolvedValue({ artifact: { id: 'study1' } });
     previewVideoPrompt.mockResolvedValue({ sentPrompt: 'Final directions' });
     generateVideo.mockResolvedValue({ jobId: 'render-1' });
-    render(<FilmSceneStudy shots={shots} shotId="b" draftId="draft-1" development={{ artifacts: [], upload }} onClose={() => {}} />);
+    render(<FilmSceneStudy shots={shots} shotId="b" draftId="draft-1" development={{ studies: [], upload }} onClose={() => {}} />);
     const preview = () => fireEvent.click(screen.getByRole('button', { name: 'Preview exact prompt' }));
     preview();
     await screen.findByText('Final directions');
@@ -44,7 +44,7 @@ describe('Scene study', () => {
     expect(shots[0].action).toBe('Walk a');
   });
   it('shows the frame that fixes the starting position and hides it for layout guides', () => {
-    render(<FilmSceneStudy shots={shots} shotId="a" draftId="draft-1" development={{ artifacts: [] }} onClose={() => {}} />);
+    render(<FilmSceneStudy shots={shots} shotId="a" draftId="draft-1" development={{ studies: [] }} onClose={() => {}} />);
     const frame = () => screen.queryByAltText('Pinned opening frame');
     expect(frame().getAttribute('src')).toBe('/data/images/a.png');
     fireEvent.click(screen.getByRole('button', { name: 'Make first' }));

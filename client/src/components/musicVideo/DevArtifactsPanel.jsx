@@ -5,7 +5,7 @@ import Pill from '../ui/Pill.jsx';
 import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
 import DevArtifactPdfButton from './DevArtifactPdfButton.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
-import { timeAgo } from '../../lib/formatters.js';
+import { formatCount, plural, timeAgo } from '../../lib/formatters.js';
 import { musicVideoDevArtifactAdapter } from '../devArtifacts/devArtifactAdapter.js';
 
 const DEV_ARTIFACT_STATUS = {
@@ -48,18 +48,8 @@ function VideoTile({ src, fallbackSrc }) {
     : <img loading="lazy" src={src} alt="" onError={() => setFailed(true)} className="h-full w-full object-cover" />;
 }
 
-export default function DevArtifactsPanel({
-  id = undefined, project, busy, onOpen, onUpload = null, onUseAsGuide = null, guideId = null, kinds = null, title = 'Development',
-  emptyText = 'Check-in sheets, animatics and other working files', adapter = null, artifacts: shownArtifacts = null,
-  toolbar = null, renderCardExtra = null, gridClassName = 'grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4',
-}) {
-  const owner = adapter || musicVideoDevArtifactAdapter(project.id);
-  const artifacts = (shownArtifacts || project.devArtifacts || [])
-    .filter((a) => !a.deleted && (!kinds || kinds.includes(a.kind)))
-    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+export function DevArtifactImport({ owner, idPrefix, onUpload, busy }) {
   const [kind, setKind] = useState('other');
-  const idPrefix = `${owner.idPrefix}-${project.id}`;
-
   const upload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return undefined;
@@ -67,24 +57,42 @@ export default function DevArtifactsPanel({
   };
 
   return (
+    <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+      <label htmlFor={`${idPrefix}-kind`} className="sr-only">Kind of file to import</label>
+      <select id={`${idPrefix}-kind`} value={kind} onChange={(e) => setKind(e.target.value)} disabled={busy}
+        className="min-w-0 max-w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
+        {Object.entries(owner.kindLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+      <FilePickerButton accept={owner.accept} onChange={upload} disabled={busy} ariaLabel="Import development file"
+        className="flex items-center gap-1 text-sm text-port-accent min-h-[44px] pointer-fine:sm:min-h-0 px-1 cursor-pointer">
+        <Upload size={14} aria-hidden="true" /> Import
+      </FilePickerButton>
+    </div>
+  );
+}
+
+export default function DevArtifactsPanel({
+  id = undefined, project, busy, onOpen, onUpload = null, onUseAsGuide = null, guideId = null, kinds = null, title = 'Development',
+  emptyText = 'Check-in sheets, animatics and other working files', adapter = null, artifacts: shownArtifacts = null,
+  total = null, compact = false, toolbar = null, renderCardExtra = null, gridClassName = 'grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4',
+}) {
+  const owner = adapter || musicVideoDevArtifactAdapter(project.id);
+  const artifacts = (shownArtifacts || project.devArtifacts || [])
+    .filter((a) => !a.deleted && (!kinds || kinds.includes(a.kind)));
+  // Paged results already have a stable order across page boundaries.
+  if (total == null) artifacts.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  const idPrefix = `${owner.idPrefix}-${project.id}`;
+
+  return (
     <section id={id} tabIndex={id ? -1 : undefined} style={id ? { scrollMarginTop: 'calc(var(--mv-header-h, 9rem) + 1rem)' } : undefined}
       className="bg-port-card border border-port-border rounded-lg p-3 space-y-2 min-w-0" aria-labelledby={`${idPrefix}-title`}>
       <div className="flex flex-wrap items-center gap-2">
         <FolderOpen size={16} className="text-port-accent shrink-0" aria-hidden="true" />
         <h3 id={`${idPrefix}-title`} className="text-sm font-medium">{title}</h3>
-        <span className="text-xs text-port-text-muted">{artifacts.length ? `${artifacts.length} file${artifacts.length === 1 ? '' : 's'}` : emptyText}</span>
+        <span className="text-xs text-port-text-muted">{artifacts.length
+          ? (total > artifacts.length ? formatCount(artifacts.length) + ' of ' + plural(total, 'file') : plural(artifacts.length, 'file')) : emptyText}</span>
         {onUpload && (
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <label htmlFor={`${idPrefix}-kind`} className="sr-only">Kind of file to import</label>
-            <select id={`${idPrefix}-kind`} value={kind} onChange={(e) => setKind(e.target.value)} disabled={busy}
-              className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
-              {Object.entries(owner.kindLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select>
-            <FilePickerButton accept={owner.accept} onChange={upload} disabled={busy} ariaLabel="Import development file"
-              className="flex items-center gap-1 text-sm text-port-accent min-h-[44px] pointer-fine:sm:min-h-0 px-1 cursor-pointer">
-              <Upload size={14} aria-hidden="true" /> Import
-            </FilePickerButton>
-          </div>
+          <DevArtifactImport owner={owner} idPrefix={idPrefix} onUpload={onUpload} busy={busy} />
         )}
       </div>
       {toolbar}
@@ -94,21 +102,21 @@ export default function DevArtifactsPanel({
             const Icon = owner.kindIcons[artifact.kind] || ImageIcon;
             const thumbUrl = owner.fileUrl(artifact.id, artifact.version, { size: 'thumb' });
             const status = devArtifactStatus(artifact, project.castAndSets);
-            const open = (artifact.notes || []).filter((n) => !n.resolvedAt).length;
+            const open = artifact.openNotes ?? (artifact.notes || []).filter((n) => !n.resolvedAt).length;
             return (
               <li key={artifact.id} className="min-w-0 rounded border border-port-border p-2">
                 <button type="button" onClick={() => onOpen(artifact.id)}
                   className="w-full min-w-0 space-y-1 text-left min-h-[44px] hover:bg-port-bg/60 rounded">
-                  <span className="flex aspect-video items-center justify-center overflow-hidden rounded bg-port-bg">
+                  <span className={'flex items-center justify-center overflow-hidden rounded bg-port-bg ' + (compact && !artifact.missing ? 'float-left mr-2 mt-1 h-10 w-12' : 'aspect-video')}>
                     {artifact.missing ? <span className="px-1 text-center text-[11px] text-port-warning">File missing on this machine</span>
                       : artifact.mimeType?.startsWith('image/') ? <img loading="lazy" src={thumbUrl} alt="" className="h-full w-full object-cover" />
                       : artifact.mimeType === 'video/mp4' ? <VideoTile src={thumbUrl} fallbackSrc={owner.fileUrl(artifact.id, artifact.version)} />
-                        : <Icon size={28} className="text-port-text-muted" aria-hidden="true" />}
+                        : <Icon size={compact ? 18 : 28} className="text-port-text-muted" aria-hidden="true" />}
                   </span>
-                  <span className="block text-sm min-w-0 truncate" title={artifact.title}><span className="sr-only">Open </span>{artifact.title}</span>
-                  <span className="text-[11px] text-port-text-muted">{owner.kindLabels[artifact.kind] || artifact.kind} · v{artifact.version}</span>
+                  <span className={'block text-sm min-w-0 ' + (compact ? 'break-words' : 'truncate')} title={artifact.title}><span className="sr-only">Open </span>{artifact.title}</span>
+                  <span className="text-[11px] text-port-text-muted">{owner.kindLabels[artifact.kind] || artifact.kind} · v{artifact.version}</span>{' '}
                   {open > 0 && <Pill size="xs" tone="accent">{open} open note{open === 1 ? '' : 's'}</Pill>}
-                  <Pill size="xs" tone={status.tone}>{status.label}</Pill>
+                  <Pill size="xs" tone={status.tone}>{status.label}</Pill>{' '}
                   <span className="text-[11px] text-port-text-muted hidden sm:inline">{timeAgo(artifact.updatedAt)}</span>
                 </button>
                 {renderCardExtra?.(artifact)}

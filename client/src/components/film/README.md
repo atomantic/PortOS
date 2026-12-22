@@ -17,7 +17,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `soundtrack/FilmVoiceRead.jsx`, `soundtrack/FilmCodeSource.jsx`, `soundtrack/FilmAudioCueGeneration.jsx` | Local voice reads, the code studio drawer and Runway Creative audio. |
 | `soundtrack/FilmElevenLabsRead.jsx`, `soundtrack/SpokenLine.jsx`, `soundtrack/FilmMusicModel.jsx`, `soundtrack/FilmSunoSource.jsx` | Other hosted and local sources: ElevenLabs reads, the shared line editor, music models and Suno. |
 | `study/FilmSceneStudy.jsx`, `study/StudyFrames.jsx`, `study/studyFrames.js` | Scene Study from Shots or Development. Preview a single Grok or Runway render, inspect a gallery clip, and keep timecoded references without replacing takes. |
-| `FilmDevelopmentPanel.jsx`, `useFilmDevelopment.js`, `filmDevelopmentAdapter.js` | Development artifact library. |
+| `FilmDevelopmentPanel.jsx`, `development/FilmArtifactBrowser.jsx`, `useFilmDevelopment.js`, `filmDevelopmentAdapter.js` | Search and manage Film artifacts, removed entries and version history. |
 | `CutEffectOverlay.jsx`, `FilmReleaseLink.jsx`, `FilmSaveError.jsx` | Cut effect preview, release link and save error notice. |
 | `FilmTakeShortfall.jsx`, `filmTakes.js`, `useFilmTakeShortfalls.js` | Take counts short of a shot and take list helpers. |
 | `FilmPrevizView.jsx`, `useFilmPreviz.js`, `useFilmPrevizCatalog.js` | 3D blocking view and its state and catalog. |

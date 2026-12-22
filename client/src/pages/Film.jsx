@@ -105,7 +105,9 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const finishing = useFilmFinishing({ work: data, onChange: trackWrite, onConflict: () => syncSlot('finishing') });
   const previz = useFilmPreviz({ work: data, onChange: trackWrite, onConflict: () => { syncSlot('previz'); request('body'); } });
   const development = useFilmDevelopment({ workId });
-  const developmentCount = development.artifacts.length;
+  const developmentCount = development.count;
+  const panelQuery = new URLSearchParams(useLocation().search);
+  const showArtifacts = panelQuery.get('panel') === 'development' || !!panelQuery.get('dev');
   const busy = draft.saving || draft.switchingDraft;
   const slotsBusy = draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy;
   // Reads of changes made elsewhere wait for every write in flight.
@@ -133,21 +135,24 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     panelIds: FILM_PANEL_IDS,
   });
 
+  const { focusPanel } = dock;
+  const [mobileFocus, setMobileFocus] = useState(null);
+  const handleFocusPanel = useCallback((panelId) => {
+    if (panelId === 'cast') setCastLoaded(true);
+    focusPanel(panelId);
+    setMobileFocus({ panelId });
+  }, [focusPanel]);
+  useEffect(() => {
+    if (showArtifacts) handleFocusPanel('development');
+  }, [handleFocusPanel, showArtifacts]);
+
   const ready = !plan.issues.length && !!plan.scenes.length;
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
   const onView = useCallback((id, reading) => {
     navigate(`${base}/${reading ? 'script' : 'shot'}${id ? `/${encodeURIComponent(id)}` : ''}`, { replace: true });
   }, [navigate, base]);
 
-  const handleOpenCast = () => {
-    setCastLoaded(true);
-    dock.focusPanel('cast');
-  };
-
-  const handleFocusPanel = (panelId) => {
-    if (panelId === 'cast') setCastLoaded(true);
-    dock.focusPanel(panelId);
-  };
+  const handleOpenCast = () => handleFocusPanel('cast');
 
   const subtitle = revision?.label
     ? `${revision.label} · ${formatDateTime(data.updatedAt)}`
@@ -233,6 +238,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         onView={onView}
         playingShotRef={playingShotRef}
         dockLayout={dock.layout}
+        mobileFocus={mobileFocus}
         onDockLayoutChange={dock.setLayout}
         castLoaded={castLoaded}
         onLoadCast={() => setCastLoaded(true)}

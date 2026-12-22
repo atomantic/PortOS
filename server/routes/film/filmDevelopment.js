@@ -10,7 +10,6 @@ import { unlink } from 'fs/promises';
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { uploadSingle } from '../../lib/multipart.js';
 import { resolveDevArtifactThumbnail } from '../../lib/devArtifacts/devArtifactThumbnail.js';
 import {
@@ -19,6 +18,8 @@ import {
   filmDevelopmentImportSchema,
   filmDevelopmentNoteSchema,
   filmDevelopmentNoteUpdateSchema,
+  filmDevelopmentQuerySchema,
+  filmDevelopmentResultSchema,
   filmDevelopmentRestoreSchema,
   filmDevelopmentReviewSchema,
   filmDevelopmentUpdateSchema,
@@ -82,22 +83,22 @@ const cspFor = (mimeType) => {
 };
 
 router.get('/works/:id/development', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  res.json(await getFilmDevelopmentLibrary(req.params.id));
+  const query = validateRequest(filmDevelopmentQuerySchema, req.query);
+  res.json(await getFilmDevelopmentLibrary(req.params.id, query));
 }));
 
 router.post('/works/:id/development', developmentUpload, asyncHandler(async (req, res) => {
   if (!req.file) throw new ServerError('No file uploaded (multipart field "file")', { status: 400, code: 'VALIDATION_ERROR' });
   const input = (() => {
     try {
-      validateRequest(emptyQuerySchema, req.query);
-      return validateRequest(filmDevelopmentImportSchema, req.body || {});
+      const { view } = validateRequest(filmDevelopmentResultSchema, req.query);
+      return { view, fields: validateRequest(filmDevelopmentImportSchema, req.body || {}) };
     } catch (err) {
       unlink(req.file.path).catch(() => {});
       throw err;
     }
   })();
-  const out = await importFilmDevelopmentFile(req.params.id, { ...input, tempPath: req.file.path, originalName: req.file.originalname });
+  const out = await importFilmDevelopmentFile(req.params.id, { ...input.fields, tempPath: req.file.path, originalName: req.file.originalname }, input.view);
   res.status(201).json(out);
 }));
 
@@ -119,33 +120,38 @@ router.get('/works/:id/development/:artifactId/file', asyncHandler(async (req, r
 }));
 
 router.patch('/works/:id/development/:artifactId', asyncHandler(async (req, res) => {
+  const { view } = validateRequest(filmDevelopmentResultSchema, req.query);
   const input = validateRequest(filmDevelopmentUpdateSchema, req.body || {});
-  res.json(await updateFilmDevelopmentFile(req.params.id, req.params.artifactId, input));
+  res.json(await updateFilmDevelopmentFile(req.params.id, req.params.artifactId, input, view));
 }));
 
 router.post('/works/:id/development/:artifactId/restore', asyncHandler(async (req, res) => {
+  const { view } = validateRequest(filmDevelopmentResultSchema, req.query);
   const { version } = validateRequest(filmDevelopmentRestoreSchema, req.body || {});
-  res.status(201).json(await restoreFilmDevelopmentVersion(req.params.id, req.params.artifactId, version));
+  res.status(201).json(await restoreFilmDevelopmentVersion(req.params.id, req.params.artifactId, version, view));
 }));
 
 router.post('/works/:id/development/:artifactId/notes', asyncHandler(async (req, res) => {
+  const { view } = validateRequest(filmDevelopmentResultSchema, req.query);
   const input = validateRequest(filmDevelopmentNoteSchema, req.body || {});
-  res.status(201).json(await addFilmDevelopmentNote(req.params.id, req.params.artifactId, input));
+  res.status(201).json(await addFilmDevelopmentNote(req.params.id, req.params.artifactId, input, view));
 }));
 
 router.patch('/works/:id/development/:artifactId/notes/:noteId', asyncHandler(async (req, res) => {
+  const { view } = validateRequest(filmDevelopmentResultSchema, req.query);
   const { resolved } = validateRequest(filmDevelopmentNoteUpdateSchema, req.body || {});
-  res.json(await setFilmDevelopmentNoteResolved(req.params.id, req.params.artifactId, req.params.noteId, resolved));
+  res.json(await setFilmDevelopmentNoteResolved(req.params.id, req.params.artifactId, req.params.noteId, resolved, view));
 }));
 
 router.post('/works/:id/development/:artifactId/review', asyncHandler(async (req, res) => {
+  const { view } = validateRequest(filmDevelopmentResultSchema, req.query);
   const input = validateRequest(filmDevelopmentReviewSchema, req.body || {});
-  res.json(await reviewFilmDevelopmentFile(req.params.id, req.params.artifactId, input));
+  res.json(await reviewFilmDevelopmentFile(req.params.id, req.params.artifactId, input, view));
 }));
 
 router.delete('/works/:id/development/:artifactId', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  res.json(await removeFilmDevelopmentFile(req.params.id, req.params.artifactId));
+  const { view } = validateRequest(filmDevelopmentResultSchema, req.query);
+  res.json(await removeFilmDevelopmentFile(req.params.id, req.params.artifactId, view));
 }));
 
 export default router;

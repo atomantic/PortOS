@@ -31,4 +31,5 @@ export const filmDevelopmentAdapter = (workId) => ({
   versionReview: true,
   zoomableImages: true,
   canDownload: true,
+  removePrompt: 'Move all versions to Removed? They stay on disk and can be restored.',
 });

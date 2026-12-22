@@ -7,6 +7,7 @@
  */
 
 import { z } from '../schema/index.js';
+import { CURSOR_MAX_TOKEN_LENGTH } from '../http/keysetCursor.js';
 import { FILM_SHOT_ID_PATTERN } from './filmPrevizVocabulary.js';
 
 export const FILM_DEVELOPMENT_KINDS = ['map', 'plan', 'diagram', 'reference', 'comparison', 'viewer', 'other'];
@@ -55,14 +56,35 @@ export const filmDevelopmentImportSchema = z.object({
     message: 'Change links on an existing file with PATCH', path: ['artifactId'],
   });
 
+// A request without a view retains the full library for existing clients.
+export const filmDevelopmentResultSchema = z.strictObject({ view: z.literal('summary').optional() });
+// Keep one object shape for OpenAPI while enforcing each view's own parameters.
+export const filmDevelopmentQuerySchema = z.strictObject({
+  view: z.enum(['summary', 'detail', 'page']).optional(),
+  artifactId: z.string().min(1).max(100).optional(),
+  cursor: z.string().min(1).max(CURSOR_MAX_TOKEN_LENGTH).optional(),
+  q: z.string().trim().max(200).optional(),
+  kind: z.enum(FILM_DEVELOPMENT_KINDS).optional(),
+  status: z.enum(FILM_DEVELOPMENT_STATUSES).optional(),
+  shotId: shotId.optional(),
+  removed: z.literal('1').optional(),
+  sort: z.enum(['recent', 'largest']).optional(),
+}).refine(({ view, artifactId, ...filters }) => {
+  if (view === 'page') return artifactId === undefined;
+  if (Object.keys(filters).length) return false;
+  return view === 'detail' ? artifactId !== undefined : artifactId === undefined;
+}, { message: 'Invalid parameters for this development view' });
+
 // Rename or relink. `draftId: null` / `shotIds: []` clear the link.
-export const filmDevelopmentUpdateSchema = z.object({
+const editFile = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   draftId: draftId.nullable().optional(),
   shotIds: shotIds.optional(),
 }).strict().refine((b) => Object.keys(b).length > 0, { message: 'Nothing to update' });
 
-const versionNumber = z.number().int().min(1).max(1000);
+export const filmDevelopmentUpdateSchema = z.union([editFile, z.strictObject({ deleted: z.literal(false) })]);
+
+const versionNumber = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
 // `version` addresses an earlier version; omitted = the current one.
 export const filmDevelopmentNoteSchema = z.object({ text: noteText, target: noteTarget, version: versionNumber.optional() }).strict();
@@ -80,7 +102,7 @@ export const filmDevelopmentRestoreSchema = z.object({ version: versionNumber })
 
 // `download=1` serves the original as an attachment.
 export const filmDevelopmentFileQuerySchema = z.object({
-  version: z.coerce.number().int().min(1).max(1000).optional(),
+  version: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
   download: z.enum(['1']).optional(),
   size: z.enum(['thumb']).optional(),
 }).strict();

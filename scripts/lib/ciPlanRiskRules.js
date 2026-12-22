@@ -241,6 +241,7 @@ export const SLASHDO_CONTRACT_TEST_FILES = [
   'server/lib/slashdoLoader.test.js',
   'server/lib/slashdoInvocation.test.js',
   'server/lib/auditCatalog.test.js',
+  'server/services/github/githubExternalRepositoryPrompt.test.js',
 ];
 export const SLASHDO_CONTRACT_SOURCE_FILES = [
   'server/lib/slashdoLoader.js',
