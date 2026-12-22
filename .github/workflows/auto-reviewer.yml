@@ -1,0 +1,31 @@
+# Requests a reviewer on pull requests opened by a chosen author, such as a
+# design bot whose PRs always go to the same human reviewer.
+#
+# SECURITY: `pull_request_target` runs this default-branch copy with a writable
+# token so it also works for bot-authored PRs. It never checks out or runs the
+# PR's code; its only input is the author login GitHub reports for the event.
+name: Auto reviewer
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  request:
+    name: Request review
+    if: github.event.pull_request.user.login == 'google-labs-stitch[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Request picodot
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh api -X POST "repos/$REPO/pulls/$PR_NUMBER/requested_reviewers" -f 'reviewers[]=picodot'
