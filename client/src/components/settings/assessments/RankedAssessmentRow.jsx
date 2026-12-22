@@ -72,7 +72,7 @@ function CapabilityStrip({ capability, backend, modelId, tests, onOpen }) {
   );
 }
 
-export default function RankedAssessmentRow({ entry, rank, runtimeLabel, onRemeasure, onDelete, onSweepTunings, sweepVariants, busy, capability, capabilityTests, onOpenCapabilityTest, selected, search }) {
+export default function RankedAssessmentRow({ entry, rank, runtimeLabel, runtimeUnreachable, onRemeasure, onDelete, onSweepTunings, sweepVariants, busy, capability, capabilityTests, onOpenCapabilityTest, selected, search }) {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const perf = entry.performance || {};
   const score = Number.isFinite(entry.score) ? Math.round(entry.score * 100) : null;
@@ -94,6 +94,11 @@ export default function RankedAssessmentRow({ entry, rank, runtimeLabel, onRemea
           <div className="text-sm font-semibold text-white font-mono break-all">{entry.modelId}</div>
           <div className="flex items-center gap-1.5 flex-wrap mt-1">
             <span className="text-[11px] text-gray-400">{runtimeLabel}</span>
+            {runtimeUnreachable && (
+              <span className="px-1.5 py-0.5 text-[10px] rounded border border-port-warning/40 text-port-warning">
+                Runtime not running
+              </span>
+            )}
             <VerdictPill verdict={entry.verdict} />
             <StalePill staleness={entry.staleness} />
             {/* Which launch configuration this reading describes. Shown even for

@@ -76,7 +76,7 @@ export const checkAll = async (cfg) => {
 
   if (isolated) out.whisper = unavailable;
   if (sttEngine === 'web-speech') {
-    out['web-speech'] = { ok: true, state: 'browser-native' };
+    out['web-speech'] = { ok: true, state: 'browser' };
   }
   // The raw setup checklist lives on GET /api/voice/facetime/status; here it is
   // summarized into the standard probe shape, and only when the feature is on.

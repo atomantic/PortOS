@@ -710,7 +710,7 @@ export async function listAutomationActivity({ limit = 50 } = {}) {
      FROM github_notification_events e JOIN github_notifications n ON n.account_id = e.account_id AND n.thread_id = e.thread_id
      WHERE e.actor = 'automation' AND e.kind = ANY($1::text[]) AND e.account_id = ANY($2::text[])
      ORDER BY e.created_at DESC, e.id DESC LIMIT $3`,
-    [[...NOTIFICATION_ACTIONS, 'handed-off'], accounts.map((account) => account.id), limit],
+    [[...NOTIFICATION_ACTIONS, 'handed-off', 'merged', 'agent-failed'], accounts.map((account) => account.id), limit],
   );
   return rows.map((row) => ({
     id: String(row.id),

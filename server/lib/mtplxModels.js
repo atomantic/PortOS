@@ -14,18 +14,29 @@
 import { bufferedSpawn, spawnFailureDetail } from './bufferedSpawn.js';
 import { safeJSONParse } from './fileUtils.js';
 import { findCommandOnPath } from './processEnv.js';
+import { createForgeListCache, PROBE_REUSE_MS } from './github/forgeListCache.js';
 import { resolveMtplxBinary } from './mtplxRuntime.js';
 
 /** A cache listing walks the model directories to size them; be generous. */
 const CACHE_QUERY_TIMEOUT_MS = 30_000;
 
+const cacheListings = createForgeListCache({ ttlMs: PROBE_REUSE_MS });
+
+/** Drop the reused listing after a pull or removal. */
+export const invalidateMtplxCachedModels = () => cacheListings.invalidate('mtplx');
+
 /**
  * The models in MTPLX's cache. `models: null` (unreadable) is NOT `[]` (read, empty): the caller
  * starts on MTPLX's own default in the first case and refuses in the second.
- * @param {{command?: string}} [options]
+ * `reuseProbe` answers from a listing made within the last minute, so open reads don't spawn per request.
+ * @param {{command?: string, reuseProbe?: boolean}} [options]
  * @returns {Promise<{models: object[]|null, error: string|null}>}
  */
-export async function listMtplxCachedModels({ command = 'mtplx' } = {}) {
+export async function listMtplxCachedModels({ command = 'mtplx', reuseProbe = false } = {}) {
+  return cacheListings.get(command, () => readCachedModels(command), { refresh: !reuseProbe });
+}
+
+async function readCachedModels(command) {
   const binary = command === 'mtplx' ? resolveMtplxBinary() : findCommandOnPath(command);
   if (!binary) return { models: null, error: `\`${command}\` is not on PortOS's PATH` };
 

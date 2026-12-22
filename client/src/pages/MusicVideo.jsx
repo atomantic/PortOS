@@ -7,6 +7,7 @@ import { Download, Plus, Film, Wand2 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import PageHeader from '../components/PageHeader';
+import ProjectReviewButton from '../components/projectReview/ProjectReviewButton';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
 import Banner from '../components/ui/Banner.jsx';
@@ -528,6 +529,7 @@ export default function MusicVideo() {
       <span className={editing ? 'sr-only' : undefined}>Export project bundle (preview)</span>
     </a>
   );
+  const reviewButton = selectedId && <ProjectReviewButton kind="music-video" targetId={selectedId} title={selected?.name} compact={editing} />;
   const projectPicker = (
     <>
       <label htmlFor="mv-project-picker" className="sr-only">Project</label>
@@ -559,6 +561,7 @@ export default function MusicVideo() {
         subtitle={selected ? null : 'Beat-aware music videos — autopilot or hands-on'}
         actions={(
           <>
+            {reviewButton}
             {selectedId ? bundleExport
               : <label className="port-studio-btn">{bundleImporting ? 'Importing…' : 'Import project bundle'}
                 <input className="sr-only" type="file" accept=".zip,application/zip" disabled={bundleImporting} onChange={async event => {
@@ -728,6 +731,7 @@ export default function MusicVideo() {
                 <>
                   <h1 className="shrink-0 text-port-accent"><Film size={18} aria-hidden="true" /><span className="sr-only">Music Video</span></h1>
                   {projectPicker}
+                  {reviewButton}
                   {bundleExport}
                 </>
               )}

@@ -13,7 +13,7 @@ import { cronWeekdayHours } from '../lib/cronFields.js';
 import { getUserTimezone } from './userTimezone.js';
 import { parseCronToNextRun, parseCronToPrevRun } from './eventScheduler.js';
 import { INTERVAL_TYPES, isCronExpression, resolveAppOverrideCadence } from './taskScheduleConstants.js';
-import { TASK_INPUT_PATHS, requiresInstallWideTarget } from './taskScheduleRegistry.js';
+import { INSTALL_WIDE_TASK_TYPES, TASK_INPUT_PATHS, requiresInstallWideTarget } from './taskScheduleRegistry.js';
 import { loadSchedule, resolveExecutionRecord } from './taskScheduleStore.js';
 import { inputsUnchangedSince } from './taskInputGate.js';
 import { isInstanceFeatureEnabled } from './instanceFeatures.js';
@@ -74,42 +74,69 @@ async function resolveEffectiveCadence(taskType, appId, interval) {
   return resolveAppOverrideCadence({ interval: appInterval, intervalMs }, interval);
 }
 
+// When the failure backoff (#2616) of a record lifts, or 0 if it never failed.
+const failureCooldownEndsAt = record => (record?.lastFailureAt
+  ? new Date(record.lastFailureAt).getTime() + computeFailureBackoffMs(record.consecutiveFailures)
+  : 0);
+
 /**
- * List the runAfter dependencies that are not finished for their latest slot.
+ * Whether one scope of a dependency (an app's runs, or the install-wide run when
+ * `appId` is null) still has a turn to take. `dependentAppId` picks the runs that
+ * count as in flight, so another app's run never blocks an app's dependent.
  *
- * A dependency is finished once its turn at that slot is over (it ran, its
- * dispatch found nothing to run, its drain is parked, or its inputs did not
- * change) and no run of it is still in flight.
+ * It does while a run of it is queued or in flight, while its clock slot is due
+ * this minute and not yet spent (run, or nothing to run), or while it holds that
+ * slot for its own dependencies. Otherwise its turn is over: a missed slot is
+ * never replayed, so waiting for one would block the dependent until the
+ * dependency's next slot, or for ever if it keeps being refused.
  *
- * Dependencies that are disabled or on-demand are skipped, since they will not
- * run automatically and would otherwise block the dependent task indefinitely.
+ * A scope that will not be dispatched does not block: disabled for the app,
+ * on-demand, failure-parked, in failure cooldown, a parked drain or unchanged
+ * inputs.
  */
-async function pendingRunAfterDeps(schedule, runAfter, appId, { featureEnabled, hasActiveTask, timezone, now }) {
+async function isPendingInScope(schedule, dep, appId, { dependentAppId, hasActiveTask, timezone, now }) {
+  const depConfig = schedule.tasks[dep];
+  if (appId && !(await isTaskTypeEnabledForApp(appId, dep))) return false;
+  // Same resolver the readiness check uses, so a dependency an app pins to
+  // its own cadence is judged on THAT cadence — an app-level cron on a
+  // globally on-demand dep is a real gate, not a skippable manual task.
+  const { type, cronExpression } = await resolveEffectiveCadence(dep, appId, depConfig);
+  if (type !== INTERVAL_TYPES.CRON || !isCronExpression(cronExpression)) return false;
+
+  if (hasActiveTask(dep, dependentAppId)) return true;
+
+  if (depConfig.weekdaysOnly && isWeekend(now, timezone)) return false;
+  const record = resolveExecutionRecord(schedule, dep, appId);
+  if (record?.failureParkedAt || now < failureCooldownEndsAt(record)) return false;
+  const slot = parseCronToPrevRun(cronExpression, new Date(now), timezone)?.getTime();
+  if (!slot) return false;
+  const minuteStart = Math.floor(now / 60_000) * 60_000;
+  const dueNow = slot >= minuteStart && Math.max(safeDate(record?.lastRun), safeDate(record?.lastSkipAt)) < slot;
+  if (!dueNow && safeDate(record?.heldSlotAt) !== slot) return false;
+  if (parkedUntilMs(record) > now) return false;
+  return !(await inputsUnchangedForTask(dep, appId, schedule));
+}
+
+// The scopes of a dependency that a dependent in `appId` (null: install-wide)
+// waits for. An install-wide run also works in the app's checkout.
+const dependencyScopes = (dep, appId) => {
+  if (!appId || requiresInstallWideTarget(dep)) return [null];
+  return INSTALL_WIDE_TASK_TYPES.has(dep) ? [null, appId] : [appId];
+};
+
+/** List the runAfter dependencies that still have a turn to take in any scope. */
+async function pendingRunAfterDeps(schedule, runAfter, appId, { featureEnabled, ...context }) {
   const pending = [];
   for (const dep of runAfter) {
     const depConfig = schedule.tasks[dep];
     if (!depConfig || !depConfig.enabled) continue;
     if (!(await featureEnabled(depConfig))) continue;
-    if (appId && !(await isTaskTypeEnabledForApp(appId, dep))) continue;
-    // Same resolver the readiness check uses, so a dependency an app pins to
-    // its own cadence is judged on THAT cadence — an app-level cron on a
-    // globally on-demand dep is a real gate, not a skippable manual task.
-    const { type, cronExpression } = await resolveEffectiveCadence(dep, appId, depConfig);
-    if (type !== INTERVAL_TYPES.CRON || !isCronExpression(cronExpression)) continue;
-
-    if (hasActiveTask(dep, appId)) {
-      pending.push(dep);
-      continue;
+    for (const scope of dependencyScopes(dep, appId)) {
+      if (await isPendingInScope(schedule, dep, scope, { ...context, dependentAppId: appId })) {
+        pending.push(dep);
+        break;
+      }
     }
-
-    const slot = parseCronToPrevRun(cronExpression, new Date(now), timezone,
-      depConfig.weekdaysOnly ? instant => !isWeekend(instant, timezone) : undefined);
-    if (!slot) continue;
-    const record = resolveExecutionRecord(schedule, dep, appId);
-    if (Math.max(safeDate(record?.lastRun), safeDate(record?.lastSkipAt)) >= slot.getTime()) continue;
-    if (parkedUntilMs(record) > now) continue;
-    if (await inputsUnchangedForTask(dep, appId, schedule)) continue;
-    pending.push(dep);
   }
   return pending;
 }
@@ -283,24 +310,18 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   // of re-queuing every tick. Applies to every cadence type. Gated on
   // `lastFailureAt` so a never-failed type is unaffected; a success resets the
   // ledger via recordTaskTypeSuccess so the backoff lifts immediately.
-  if (result.shouldRun) {
+  const cooldownEndsAt = failureCooldownEndsAt(appExecution);
+  if (result.shouldRun && now < cooldownEndsAt) {
     const consecutiveFailures = Number(appExecution.consecutiveFailures) || 0;
-    const lastFailure = appExecution.lastFailureAt ? new Date(appExecution.lastFailureAt).getTime() : 0;
-    if (consecutiveFailures > 0 && lastFailure) {
-      const backoffMs = computeFailureBackoffMs(consecutiveFailures);
-      const sinceFailure = now - lastFailure;
-      if (sinceFailure < backoffMs) {
-        result = {
-          shouldRun: false,
-          reason: TASK_READINESS_REASON.FAILURE_COOLDOWN,
-          consecutiveFailures,
-          failureBackoffMs: backoffMs,
-          nextRunIn: backoffMs - sinceFailure,
-          nextRunAt: new Date(lastFailure + backoffMs).toISOString(),
-          lastErrorCategory: appExecution.lastErrorCategory || null
-        };
-      }
-    }
+    result = {
+      shouldRun: false,
+      reason: TASK_READINESS_REASON.FAILURE_COOLDOWN,
+      consecutiveFailures,
+      failureBackoffMs: computeFailureBackoffMs(consecutiveFailures),
+      nextRunIn: cooldownEndsAt - now,
+      nextRunAt: new Date(cooldownEndsAt).toISOString(),
+      lastErrorCategory: appExecution.lastErrorCategory || null
+    };
   }
 
   if (result.shouldRun && interval.runAfter?.length > 0) {

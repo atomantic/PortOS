@@ -15,6 +15,7 @@ import { effortLevelsForProvider } from '../lib/provider/providerModels.js';
 import { isToolFreeOneShotProvider } from '../lib/provider/providerVendors.js';
 import { isAutofixerProvider } from '../lib/provider/providerOneShotArgs.js';
 import { assertAutofixerProvider } from './provider/autofixerProvider.js';
+import { PRIVATE_SECURITY_TASK_TYPE } from '../lib/privateSecurityPolicy.js';
 import { memoryClassifierSettingsSchema } from '../lib/instanceSettingsValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 
@@ -36,6 +37,10 @@ const embeddingProviders = [
 // that list left the same pins editable without a warning from AI Assignments.
 // Mirrors how the scene-evaluation entry carries `modelFilter: 'vision'`.
 const agentEntry = { providerTypes: cliProviderTypes, needsTools: true };
+
+// These never fall back to the system default for a missing provider pin: they
+// resolve through public-review or private-assessment rules instead.
+const RESTRICTED_PROVIDER_TASK_TYPES = new Set(['pr-reviewer', 'issue-watcher', PRIVATE_SECURITY_TASK_TYPE]);
 
 const asNullable = (value) => {
   if (value == null) return null;
@@ -81,6 +86,8 @@ const makeEntry = ({
   // tool-caller. Advisory only — never a filter, because the capability signal is
   // a positive allowlist and a non-match is "unrecognized", not a proven negative.
   needsTools = false,
+  // True only where a pin on a deleted provider really runs the system default.
+  missingProviderUsesDefault = false,
   link = null,
   notes = '',
 }) => ({
@@ -103,6 +110,7 @@ const makeEntry = ({
   modelOptions,
   modelFilter,
   needsTools,
+  missingProviderUsesDefault,
   link,
   notes,
 });
@@ -473,6 +481,7 @@ const recordHandlers = [
             source: `cos task-schedule ${taskType}`,
             ...agentEntry,
             link: '/cos/config',
+            missingProviderUsesDefault: !RESTRICTED_PROVIDER_TASK_TYPES.has(taskType),
           }));
         }
         for (const [index, stage] of (task.taskMetadata?.pipeline?.stages || []).entries()) {

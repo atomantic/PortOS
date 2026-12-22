@@ -13,10 +13,11 @@ import useMounted from '../../../hooks/useMounted';
 import useListResource from '../../../hooks/useListResource';
 import DraftNumber from '../../ui/DraftNumber';
 import VoiceQwen3Install from './VoiceQwen3Install';
+import VoiceSpeechPrivacy from './VoiceSpeechPrivacy';
 
 const STT_ENGINES = [
-  { value: 'whisper', label: 'Whisper (local, accurate, works offline)' },
-  { value: 'web-speech', label: 'Web Speech API (browser-native, zero latency)' },
+  { value: 'whisper', label: 'Whisper (on this computer)' },
+  { value: 'web-speech', label: "Browser speech (may send audio to your browser's maker)" },
 ];
 
 const WHISPER_MODELS = [
@@ -260,8 +261,8 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
       </DraftNumber>}
 
       <FormField label="STT engine" hint={webSpeechSupported
-        ? 'Web Speech = browser-native, zero-latency, but quality varies by browser and only works in Chrome/Edge. Whisper = local, consistent, offline.'
-        : 'Web Speech unavailable in this browser (Chrome/Edge only). Whisper it is.'}>
+        ? 'Browser speech is instant but quality varies by browser. Whisper is consistent and works offline.'
+        : 'Browser speech is unavailable in this browser. Whisper it is.'}>
         <select
           value={sttEngine}
           onChange={(e) => patch('stt.engine', e.target.value)}
@@ -274,6 +275,11 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
           ))}
         </select>
       </FormField>
+
+      <VoiceSpeechPrivacy
+        engine={sttEngine === 'web-speech' && webSpeechSupported ? 'web-speech' : 'whisper'}
+        language={sttLanguage}
+      />
 
       {!guided && (
         <FormField label="STT language" hint={englishOnlyModel

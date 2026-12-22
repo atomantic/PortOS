@@ -137,7 +137,8 @@ const normalizeReviewerValue = (value) => normalizeReviewerSlug(value);
  * standalone backends use a compact local/CLI picker labeled with unavailability. Missing/disabled saved
  * rows remain editable with actionable warnings. `showReviewers`, `showUsernames`
  * and `renderReviewer` let the tier editor compose these same rows and controls
- * without introducing fallback-group fields to task-local overrides.
+ * without introducing fallback-group fields to task-local overrides;
+ * `addersLast` puts the add pickers under the rows there.
  */
 export default function ReviewerPicker({
   reviewers = [],
@@ -160,6 +161,7 @@ export default function ReviewerPicker({
   showReviewers = true,
   showUsernames = true,
   renderReviewer = (_token, row) => row,
+  addersLast = false,
 }) {
   const id = useId();
   const [effortNotice, setEffortNotice] = useState('');
@@ -579,42 +581,44 @@ export default function ReviewerPicker({
     onMaxRounds: (rounds) => setMaxRounds(token, rounds),
   });
 
-  return (
-    <div className="@container flex flex-col gap-2 w-full">
-      {showReviewers && (
-        <div className="flex flex-col sm:flex-row sm:items-end gap-2 min-w-0">
-          <div className="w-full sm:w-64 max-w-full">
-            <ProviderModelSelector
-              dense
-              label="Add AI provider"
-              providers={addableProviders}
-              selectedProviderId=""
-              onProviderChange={providerId => add(providerId && `provider:${providerId}`)}
-              emptyProviderOption={modelOptions?.loaded === false ? 'Loading…' : '+ Provider'}
-              compose={false}
-              highlightVision={false}
-              loading={modelOptions?.loaded === false}
-              disabled={disabled}
-            />
-          </div>
-          {addable.length > 0 && (
-            <div className="w-full sm:w-48 max-w-full">
-              <label htmlFor={`${id}-legacy`} className="block mb-1 text-xs text-gray-500">Add local / CLI</label>
-              <select
-                id={`${id}-legacy`}
-                value=""
-                disabled={disabled}
-                onChange={event => add(event.target.value)}
-                className="w-full min-h-9 px-2 bg-port-bg border border-port-border rounded text-xs text-gray-300 focus:border-port-accent focus:outline-none disabled:opacity-50"
-              >
-                <option value="">+ Local / CLI</option>
-                {addable.map(option => <option key={option.value} value={option.value}>{option.label}{reviewerWarning(option.value) ? ` (${reviewerWarning(option.value).label})` : ''}</option>)}
-              </select>
-            </div>
-          )}
-          {modelOptions?.providersLoaded === false && modelOptions?.loaded && <p role="alert" className="text-xs text-port-warning">Provider list unavailable. Reload to retry.</p>}
+  const adders = showReviewers && (
+    <div className="flex flex-col sm:flex-row sm:items-end gap-2 min-w-0">
+      <div className="w-full sm:w-64 max-w-full">
+        <ProviderModelSelector
+          dense
+          label="Add AI provider"
+          providers={addableProviders}
+          selectedProviderId=""
+          onProviderChange={providerId => add(providerId && `provider:${providerId}`)}
+          emptyProviderOption={modelOptions?.loaded === false ? 'Loading…' : '+ Provider'}
+          compose={false}
+          highlightVision={false}
+          loading={modelOptions?.loaded === false}
+          disabled={disabled}
+        />
+      </div>
+      {addable.length > 0 && (
+        <div className="w-full sm:w-48 max-w-full">
+          <label htmlFor={`${id}-legacy`} className="block mb-1 text-xs text-gray-500">Add local / CLI</label>
+          <select
+            id={`${id}-legacy`}
+            value=""
+            disabled={disabled}
+            onChange={event => add(event.target.value)}
+            className="w-full min-h-9 px-2 bg-port-bg border border-port-border rounded text-xs text-gray-300 focus:border-port-accent focus:outline-none disabled:opacity-50"
+          >
+            <option value="">+ Local / CLI</option>
+            {addable.map(option => <option key={option.value} value={option.value}>{option.label}{reviewerWarning(option.value) ? ` (${reviewerWarning(option.value).label})` : ''}</option>)}
+          </select>
         </div>
       )}
+      {modelOptions?.providersLoaded === false && modelOptions?.loaded && <p role="alert" className="text-xs text-port-warning">Provider list unavailable. Reload to retry.</p>}
+    </div>
+  );
+
+  return (
+    <div className="@container flex flex-col gap-2 w-full">
+      {!addersLast && adders}
       {effortNotice && <p role="status" className="text-xs text-port-warning">{effortNotice}</p>}
       {showReviewers && <div className="flex flex-col gap-1">
         {selected.length > 0 && (
@@ -680,6 +684,7 @@ export default function ReviewerPicker({
           <span className="text-xs text-gray-400 italic">None</span>
         )}
       </div>}
+      {addersLast && adders}
 
       {/* GitHub reviewer usernames — arbitrary PR reviewers (bots/humans) that
           gate the merge. Appended to `--review-with` as `@user` tokens. Same row

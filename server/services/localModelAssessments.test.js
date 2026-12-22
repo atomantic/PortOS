@@ -303,7 +303,10 @@ describe('loadAssessments / getAssessmentReport (read path)', () => {
     listManagedBackendModels.mockImplementation(async (backend) => (backend === 'ollama'
       ? managedModels(null, 'Ollama unreachable')
       : managedModels([])));
-    expect((await svc.getAssessmentReport()).listErrors).toEqual(['ollama']);
+    const report = await svc.getAssessmentReport();
+    expect(report.listErrors).toEqual(['ollama']);
+    // A listing error alone is not evidence the daemon is down.
+    expect(report.runtimes.find(({ id }) => id === 'ollama').unreachable).toBe(false);
   });
 
   it('does not warn about a stopped runtime but still warns about an auth error', async () => {
@@ -311,9 +314,10 @@ describe('loadAssessments / getAssessmentReport (read path)', () => {
       ? { reachable: false, models: null, error: 'ECONNREFUSED' }
       : { reachable: true, models: null, error: 'authentication required' });
     const report = await svc.getAssessmentReport();
-    expect(report.runtimes.find(({ id }) => id === 'llama')).toMatchObject({ inactive: true, modelCount: null });
+    expect(report.runtimes.find(({ id }) => id === 'llama')).toMatchObject({ inactive: true, modelCount: null, unreachable: true });
     expect(report.listErrors).not.toContain('llama');
     expect(report.listErrors).toContain('vllm');
+    expect(report.runtimes.find(({ id }) => id === 'vllm').unreachable).toBe(false);
   });
 
   it('falls back to the balanced intent for an unrecognized one', async () => {

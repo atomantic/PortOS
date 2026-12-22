@@ -9,6 +9,7 @@ import { startPrivacyRecheckScheduler } from '../privacy/privacyRecheckScheduler
 import { startQuotaBurnScheduler } from '../quotaBurnRunner.js';
 import { startMaintenanceRunScheduler } from '../maintenanceRun.js';
 import { startNotificationResolveListener } from '../github/githubNotificationResolveTask.js';
+import { startProjectReviewListener } from '../projectReview/projectReviewService.js';
 import { startReferenceWatchCompletionListener } from '../cos/referenceWatchCompletion.js';
 import { startSeriesAutopilotScheduler } from '../seriesAutopilotScheduler.js';
 import { startCommissionScheduler } from '../creativeCommissions/scheduler.js';
@@ -29,6 +30,7 @@ import { startTribePurge } from '../tribePurge.js';
 import { startScreenshotsGc } from '../screenshotsGc.js';
 import { startContinuityReportFrameGc } from '../continuityAudit/reportFrameGc.js';
 import { initBridge as initBrainMemoryBridge } from '../brain/brainMemoryBridge.js';
+import { initBrainAskErasure } from '../brain/brainAskSources.js';
 import { initDrillCache } from '../meatspace/meatspacePostDrillCache.js';
 import { registerPostReminderSchedule } from '../meatspace/meatspacePostReminder.js';
 import { registerAutobiographyReminderSchedule } from '../autobiographyReminder.js';
@@ -56,6 +58,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   startTwinEnrichmentScheduler();
   // Initialize brain→memory bridge (mirrors brain data into CoS memory for semantic search)
   initBrainMemoryBridge();
+  // Deleting a Brain record also blanks its copies in saved Ask conversations.
+  initBrainAskErasure();
   // Load any on-disk POST drill cache into memory. Does NOT trigger LLM calls —
   // cache fill only happens on explicit user request (see meatspacePostRoutes.js).
   initDrillCache().catch(err => logBootstrapFailure('❌ POST drill cache init failed', err));
@@ -97,6 +101,9 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // GitHub inbox Resolve with agent (#13191): marks a thread done when the
   // agent run the operator started on it succeeds. Starts no agent itself.
   startNotificationResolveListener();
+  // Film and Music Video Request review: settles a review run whose agent finished
+  // or failed without reporting. Starts no agent itself.
+  startProjectReviewListener().catch(err => logBootstrapFailure('❌ Director review listener init failed', err));
   startReferenceWatchCompletionListener();
   // Initialize Series Autopilot scheduler — OFF by default; registers a cron per
   // series only when the user configured + enabled one via Settings → Series

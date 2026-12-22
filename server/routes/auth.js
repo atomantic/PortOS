@@ -8,6 +8,7 @@ import {
   sessionIdParamSchema,
   agentKeyToggleSchema,
 } from '../lib/authValidation.js';
+import { isCurrentAgentSession } from '../services/agent/agentApiAuth.js';
 import {
   getPasswordRiskStatus,
   buildClearCookie,
@@ -194,9 +195,11 @@ router.delete('/password', asyncHandler(async (req, res) => {
 // exactly like the rest of /api/auth/* (not in the always-public set), so
 // this only reveals anything to a caller who is already authenticated.
 // Never returns the token or its hash — just what identifies a session on
-// screen (label, expiry) and what addresses it for a scoped revoke (id).
+// screen (label, start, expiry, whether new agents get it) and what addresses
+// it for a scoped revoke (id).
 router.get('/sessions', asyncHandler(async (_req, res) => {
-  const sessions = await listSessions();
+  const sessions = (await listSessions())
+    .map((session) => (isCurrentAgentSession(session.id) ? { ...session, current: true } : session));
   res.json({ sessions, count: sessions.length });
 }));
 

@@ -37,7 +37,7 @@ function voiceCall(status) {
   }
   if (missing.length) return partly(`Needs ${missing.join(' and ')}`);
   if (status.services.llm?.ok !== true) return partly('The voice LLM provider is not answering');
-  return { state: 'configured', detail: browserStt ? 'Browser speech recognition may need a network connection' : null };
+  return { state: 'configured', detail: browserStt ? 'Browser speech recognition may send audio to your browser\'s maker' : null };
 }
 
 function voiceAvatar(status) {

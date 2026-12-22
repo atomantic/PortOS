@@ -1539,6 +1539,55 @@ describe('stream error containment', () => {
     ), { interval: 5 });
   });
 
+  // A private assessment keeps its findings in its own local archive; none of
+  // its transcript may be analyzed or copied into the ordinary run record.
+  describe('private security assessment containment', () => {
+    const finding = 'SYNTHETIC-FINDING-DO-NOT-RECORD';
+    const task = { id: 'private-task', taskType: 'internal', metadata: { analysisType: 'private-security-assessment' } };
+
+    const startPrivateRun = async () => {
+      const { preparePrivateSecuritySpawn } = await import('../../lib/privateSecuritySandbox.js');
+      preparePrivateSecuritySpawn.mockImplementationOnce((input) => input);
+      await spawnDirectly({ ...minimalArgs, task });
+      fakeProcess.stderr.emit('data', Buffer.from(`${finding}\n`));
+    };
+
+    beforeEach(async () => {
+      (await import('./agentErrorAnalysis.js')).analyzeAgentFailure.mockClear();
+      (await import('./agentFinalization.js')).finalizeAgent.mockClear();
+      (await import('./agentRunTracking.js')).completeAgentRun.mockClear();
+    });
+
+    it('never analyzes a failed run transcript', async () => {
+      const { analyzeAgentFailure } = await import('./agentErrorAnalysis.js');
+      const { finalizeAgent } = await import('./agentFinalization.js');
+      await startPrivateRun();
+      fakeProcess.emit('close', 1);
+
+      await vi.waitFor(() => expect(finalizeAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ task, errorAnalysis: null }),
+      ), { interval: 5 });
+      expect(analyzeAgentFailure).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a process error event', async () => {
+        fakeProcess.emit('error', new Error('synthetic process failure'));
+      }],
+      ['a rejected finalizeAgent', async () => {
+        (await import('./agentFinalization.js')).finalizeAgent.mockRejectedValueOnce(new Error('synthetic finalize failure'));
+        fakeProcess.emit('close', 1);
+      }],
+    ])('keeps the output out of the run record after %s', async (_case, fail) => {
+      const { completeAgentRun } = await import('./agentRunTracking.js');
+      await startPrivateRun();
+      await fail();
+
+      await vi.waitFor(() => expect(completeAgentRun).toHaveBeenCalled(), { interval: 5 });
+      expect(JSON.stringify(completeAgentRun.mock.calls)).not.toContain(finding);
+    });
+  });
+
   // pm2's TreeKill takes direct-CLI children down with portos-server exactly as
   // it does TUI PTYs (#3202). Finalizing here would charge the task's failure
   // budget — and possibly file an investigation task — for a fault the agent

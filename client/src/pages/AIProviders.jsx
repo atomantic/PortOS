@@ -191,7 +191,7 @@ export default function AIProviders() {
   const codex = useCodexAccount({ providers, setProviders, providerListRevision, enabled: activeTab !== 'harnesses' });
   const codexAccount = codex.account;
   const defaultProvider = providers.find(provider => provider.id === activeProviderId) || null;
-  const quickRun = useProviderQuickRun(defaultProvider, activeProviderId);
+  const quickRun = useProviderQuickRun(providers, activeProviderId);
   const { icon: HeaderIcon, title: headerTitle } = VIEW_HEADERS[activeTab];
   const creatingProvider = barePath.endsWith('/ai/presets/new');
   const creatingService = barePath.endsWith('/ai/services/new');

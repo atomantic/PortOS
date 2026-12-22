@@ -7,7 +7,12 @@
  * `services/embeddingHeadTraining.js` already reads. Machine-local and never
  * federated; excluded from backups because every row is a copy of text a
  * source store already keeps, and traffic refills it. The heads trained from
- * it are backed up. Absent is empty, so no seed and no migration.
+ * it are backed up. Absent is empty, so no seed.
+ *
+ * ERASURE. A row is a copy of private text, so every corpus is owner-only, and
+ * removing the source removes the row: an inbox entry deleted or rewritten
+ * (`removeDecisionExample`), a message or GitHub account removed (the purges).
+ * Erasure runs with collection off.
  *
  * WHAT BECOMES A ROW. A comparison that was counted and has a label: the chat
  * model's answer beside a shadow or measured prefer run (`collectDecisionExamples`),
@@ -40,8 +45,7 @@ const queueWrite = createKeyedFileWriteQueue();
 const inFlight = new Set();
 const reported = new Set();
 const MESSAGE_DECISION_IDS = Object.freeze(JEV_DECISION_IDS.filter((id) => id.startsWith('message-')));
-const PRIVATE_CORPUS_WRITE_OPTIONS = Object.freeze({ mode: 0o600, dirMode: 0o700 });
-const writeOptionsFor = (decisionId) => (decisionId.startsWith('message-') ? PRIVATE_CORPUS_WRITE_OPTIONS : undefined);
+const CORPUS_WRITE_OPTIONS = Object.freeze({ mode: 0o600, dirMode: 0o700 });
 
 /**
  * Whether a recording may write now: the decision-classifiers feature is on and the operator has not turned
@@ -77,11 +81,10 @@ async function readRows(decisionId) {
 
 async function writeRows(decisionId, rows) {
   const { train, gold } = splitCorpus(rows);
-  const options = writeOptionsFor(decisionId);
   // Strings, so `atomicWrite` writes them as they are rather than as one JSON document.
   const jsonl = (list) => list.map((row) => JSON.stringify(row)).join('\n');
-  await atomicWrite(fileOf(decisionId, 'train.jsonl'), jsonl(train), options);
-  await atomicWrite(fileOf(decisionId, 'gold.jsonl'), jsonl(gold), options);
+  await atomicWrite(fileOf(decisionId, 'train.jsonl'), jsonl(train), CORPUS_WRITE_OPTIONS);
+  await atomicWrite(fileOf(decisionId, 'gold.jsonl'), jsonl(gold), CORPUS_WRITE_OPTIONS);
   await atomicWrite(fileOf(decisionId, 'manifest.json'), {
     schemaVersion: JEV_CORPUS_SCHEMA_VERSION,
     decisionId,
@@ -90,7 +93,7 @@ async function writeRows(decisionId, rows) {
     goldSize: gold.length,
     sources: Object.fromEntries(DECISION_EXAMPLE_SOURCES.map((source) => [source, rows.filter((row) => row.source === source).length])),
     builtAt: new Date().toISOString(),
-  }, options);
+  }, CORPUS_WRITE_OPTIONS);
 }
 
 /** Run one serialized change for a decision. Resolves when it is written or refused, never rejects. */
@@ -173,34 +176,63 @@ export function deleteDecisionExamples(decisionId) {
   });
 }
 
-/**
- * Remove rows belonging to a deleted message account from every `message-*` decision corpus, whether or not
- * collection is on. When no message accounts remain (`remainingAccountCount === 0`), also remove legacy untagged
- * rows so no plaintext message excerpts survive the last account deletion.
- */
-export async function purgeMessageDecisionCorpora(accountId, { remainingAccountCount } = {}) {
-  if (typeof accountId !== 'string' || !accountId) return { deleted: 0 };
-  const clearLegacy = remainingAccountCount === 0;
-  const counts = await Promise.all(MESSAGE_DECISION_IDS.map((decisionId) => queueWrite(decisionId, async () => {
+/** Drop the rows `shouldErase` picks from one corpus, whether or not collection is on. Resolves how many went. */
+function eraseRows(decisionId, shouldErase) {
+  return queueWrite(decisionId, async () => {
     const [train, gold] = await Promise.all(['train.jsonl', 'gold.jsonl'].map((name) => readJsonlStrict(fileOf(decisionId, name))));
     const rawCount = train.length + gold.length;
     if (rawCount === 0) return 0;
-    const rows = [...train, ...gold]
-      .filter((row) => isCurrentDecisionExample(decisionId, row))
+    const kept = [...train, ...gold]
+      .filter((row) => isCurrentDecisionExample(decisionId, row) && !shouldErase(row))
       .sort((a, b) => a.seq - b.seq);
-    const kept = rows.filter((row) => !(row.accountId === accountId || (clearLegacy && !row.accountId)));
-    const deleted = rows.length - kept.length;
-    const droppedNonCurrent = rawCount - rows.length;
-    if (deleted === 0 && droppedNonCurrent === 0) return 0;
+    // Rows that no longer ask today's question go with any rewrite.
+    const deleted = rawCount - kept.length;
+    if (deleted === 0) return 0;
     if (kept.length === 0) {
       await rmGuarded(decisionCorpusDir(decisionId), { recursive: true, force: true });
     } else {
       await writeRows(decisionId, kept);
     }
     notifyJevChanged('examples');
-    return deleted + droppedNonCurrent;
-  })));
+    return deleted;
+  });
+}
+
+async function eraseAcross(decisionIds, shouldErase) {
+  const counts = await Promise.all(decisionIds.map((decisionId) => eraseRows(decisionId, shouldErase)));
   return { deleted: counts.reduce((sum, count) => sum + count, 0) };
+}
+
+/**
+ * Remove the row kept for a premise whose source was deleted or rewritten. Never rejects, since the source change
+ * has already happened: a failed erasure is logged with the error code only.
+ */
+export async function removeDecisionExample({ decisionId, premise }) {
+  if (!getJevDecision(decisionId) || typeof premise !== 'string' || !premise) return { deleted: 0 };
+  return eraseAcross([decisionId], (row) => row.context === premise).catch((error) => {
+    console.error(`❌ A decision example for ${decisionId} was not erased: ${error?.code || error?.name || 'write failed'}`);
+    return { deleted: 0 };
+  });
+}
+
+/**
+ * Remove rows belonging to a deleted message account from every `message-*` decision corpus. When no message accounts
+ * remain (`remainingAccountCount === 0`), also remove legacy untagged rows so no plaintext message excerpts survive
+ * the last account deletion.
+ */
+export async function purgeMessageDecisionCorpora(accountId, { remainingAccountCount } = {}) {
+  if (typeof accountId !== 'string' || !accountId) return { deleted: 0 };
+  const clearLegacy = remainingAccountCount === 0;
+  return eraseAcross(MESSAGE_DECISION_IDS, (row) => row.accountId === accountId || (clearLegacy && !row.accountId));
+}
+
+/**
+ * Remove the notification examples of every GitHub account not in `keepAccountIds`, like the notification tables
+ * (`github/githubNotificationPurge.js`). With no account left, rows naming none go too.
+ */
+export function purgeGithubDecisionExamples(keepAccountIds) {
+  const keep = new Set(keepAccountIds);
+  return eraseAcross(['github-notification-sort'], (row) => (row.accountId ? !keep.has(row.accountId) : keep.size === 0));
 }
 
 /** Test seam: resolves once every recording started so far has settled. */

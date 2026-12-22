@@ -546,6 +546,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
                   entry={entry}
                   rank={index + 1}
                   runtimeLabel={runtimeLabelFor(entry.backend)}
+                  runtimeUnreachable={runtimes?.find((r) => r.id === entry.backend)?.unreachable === true}
                   busy={busy}
                   selected={selectedTuple && entryKey(entry) === entryKey(selectedTuple)}
                   sweepVariants={gridFor(report, entry.backend).length}

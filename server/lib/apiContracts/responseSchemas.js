@@ -25,7 +25,7 @@ export const whoamiResponse = open({ authenticated: z.boolean(), required: z.boo
 export const loginResponse = open({ authenticated: z.boolean() });
 export const passwordStateResponse = open({ enabled: z.boolean() });
 export const authSessionsResponse = open({
-  sessions: z.array(open({ id: z.string(), label: z.string().nullable().optional(), expiresAt: z.number() })),
+  sessions: z.array(open({ id: z.string(), label: z.string().nullable().optional(), expiresAt: z.number(), createdAt: z.number().optional(), current: z.boolean().optional() })),
   count: z.number(),
 });
 export const revokedSessionsResponse = open({ ok: z.boolean(), revoked: z.number() });

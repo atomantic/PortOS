@@ -30,8 +30,27 @@ vi.mock('./aukRuntime.js', () => ({ synthesizeAuk: async () => {
 const health = await checkHealth().catch(error => ({ connected: false, error: error.message }));
 const runDb = requireDbOrSkip('voice/studio.db.test', health.connected, health.error || 'Test database unavailable');
 const { createStudioVoice, assignStudioVoice } = await import('./studio.js');
-const { deleteVoiceProfile, getVoiceProfile, listVoiceProfiles, listStudioProfiles, recordVoiceProfileRender, resolveCharacterVoice } = await import('./profiles.js');
+const { deleteVoiceProfile, deleteVoiceProfilesForUniverse, getVoiceProfile, listVoiceProfiles, listStudioProfiles, recordVoiceProfileRender, resolveCharacterVoice } = await import('./profiles.js');
 const ids = [];
+/** Write a one-character universe and return that character's binding. */
+async function seedUniverse(universeId) {
+  const characterId = 'example-character';
+  await writeRaw(universeId, { id: universeId, name: 'Example universe', schemaVersion: 5,
+    characters: [{ id: characterId, name: 'Example character' }],
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+  return { universeId, characterId };
+}
+/** Add the history an edit would leave, under the given audited table. */
+const seedAudit = (recordId, table = 'voice_profiles') => query(
+  "INSERT INTO record_audit (table_name, record_id, action, row_snapshot) VALUES ($1, $2, 'tombstone', '{}'::jsonb)",
+  [table, recordId],
+);
+async function auditRows(...recordIds) {
+  const { rows } = await query(
+    'SELECT table_name, record_id FROM record_audit WHERE record_id = ANY($1::text[])', [recordIds],
+  );
+  return rows.map(row => `${row.table_name}:${row.record_id}`).sort();
+}
 const { writeRaw } = await import('../universeBuilder/db.js');
 beforeAll(async () => {
   if (!health.connected) return;
@@ -43,6 +62,7 @@ afterAll(async () => {
   if (health.connected && ids.length) {
     await query('DELETE FROM universes WHERE id = ANY($1::text[])', [ids]);
     await query('DELETE FROM voice_profile_renders WHERE issue_id = ANY($1::text[])', [ids]);
+    await query('DELETE FROM record_audit WHERE record_id = ANY($1::text[])', [ids]);
   }
   if (root) await rm(root, { recursive: true, force: true });
   await close();
@@ -63,8 +83,7 @@ describe.runIf(runDb)('Voice Studio database contract', () => {
     // Date.parse accepts "1" but the ::timestamptz cast does not: it must be the coded 400, not a 500.
     const forged = Buffer.from(JSON.stringify(['1', 'profile-a'])).toString('base64url');
     await expect(listStudioProfiles({ cursor: forged })).rejects.toMatchObject({ status: 400, code: 'INVALID_CURSOR' });
-    await writeRaw(first.id, { id: first.id, name: 'Example universe', schemaVersion: 5, characters: [{ id: 'example-character', name: 'Example character' }], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-    const target = { universeId: first.id, characterId: 'example-character' };
+    const target = await seedUniverse(first.id);
     const copies = await Promise.all([assignStudioVoice(first.id, target), assignStudioVoice(second.id, target)]);
     const bound = await listVoiceProfiles(target);
     expect(bound).toHaveLength(2);
@@ -79,10 +98,7 @@ describe.runIf(runDb)('Voice Studio database contract', () => {
     ids.push(source.id);
     const unrelated = await createStudioVoice({ label: 'Separate voice', instructions: 'Low tenor', text: 'Hello there.' });
     ids.push(unrelated.id);
-    const target = { universeId: source.id, characterId: 'example-character' };
-    await writeRaw(source.id, { id: source.id, name: 'Example universe', schemaVersion: 5,
-      characters: [{ id: target.characterId, name: 'Example character' }],
-      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    const target = await seedUniverse(source.id);
     const copy = await assignStudioVoice(source.id, target);
     async function record(profile, lineId = profile.id) {
       await recordVoiceProfileRender({
@@ -95,6 +111,10 @@ describe.runIf(runDb)('Voice Studio database contract', () => {
       return rows.map(row => row.profile_id).sort();
     }
     await Promise.all([source, copy, unrelated].map(profile => record(profile)));
+    for (const profile of [source, copy, unrelated]) await seedAudit(profile.id);
+    await seedAudit(source.id, 'universes');
+    ids.push(copy.id);
+    const history = await auditRows(source.id, copy.id, unrelated.id);
 
     const sourceDir = join(root, source.id);
     const error = Object.assign(new Error('Source directory is busy'), { code: 'EBUSY' });
@@ -107,6 +127,7 @@ describe.runIf(runDb)('Voice Studio database contract', () => {
     expect(await getVoiceProfile(source.id)).toMatchObject({ id: source.id });
     expect(await getVoiceProfile(copy.id)).toMatchObject({ originProfileId: source.id });
     expect(await recordedProfiles()).toEqual([source.id, copy.id, unrelated.id].sort());
+    expect(await auditRows(source.id, copy.id, unrelated.id)).toEqual(history);
     await access(join(sourceDir, 'source', 'reference.wav'));
     await expect(access(join(root, copy.id))).rejects.toMatchObject({ code: 'ENOENT' });
 
@@ -132,7 +153,23 @@ describe.runIf(runDb)('Voice Studio database contract', () => {
     expect(await getVoiceProfile(source.id)).toBeNull();
     expect(await getVoiceProfile(copy.id)).toBeNull();
     expect(await recordedProfiles()).toEqual([unrelated.id]);
+    expect(await auditRows(source.id, copy.id, unrelated.id))
+      .toEqual([`universes:${source.id}`, `voice_profiles:${unrelated.id}`].sort());
     await expect(access(sourceDir)).rejects.toMatchObject({ code: 'ENOENT' });
     await access(join(root, unrelated.id, 'source', 'reference.wav'));
+  });
+
+  it('leaves no audit snapshot when a universe takes its voices with it', async () => {
+    const source = await createStudioVoice({ label: 'Example universe source', instructions: 'Warm alto', text: 'Hello there.' });
+    ids.push(source.id);
+    const target = await seedUniverse(source.id);
+    const copy = await assignStudioVoice(source.id, target);
+    ids.push(copy.id);
+    await seedAudit(copy.id);
+
+    await deleteVoiceProfilesForUniverse(source.id);
+
+    expect(await getVoiceProfile(copy.id)).toBeNull();
+    expect(await auditRows(copy.id)).toEqual([]);
   });
 });

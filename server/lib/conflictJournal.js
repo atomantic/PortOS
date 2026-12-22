@@ -356,11 +356,16 @@ export async function detectConflict({ kind, id, local, remote }) {
   return { isConflict, baseHash, localHash, remoteHash, baseUnavailable: _persistBlocked };
 }
 
-// Restorable fields whose ABSENCE from a snapshot is meaningful: universe `factual`
-// is persisted only when true, so restoring to fiction needs the resolver to
-// fill in an explicit `false`.
-export const ABSENT_MEANS_FALSE_FIELDS = Object.freeze({
-  universe: Object.freeze(['factual']),
+// Restorable fields whose ABSENCE from a snapshot is meaningful, mapped to the
+// value the record's update path reads as "clear it". Without the fill, restoring
+// a local record that lacked the field keeps the peer's value and reports success.
+export const ABSENT_RESTORE_VALUES = Object.freeze({
+  // `factual` is persisted only when true.
+  universe: Object.freeze({ factual: false }),
+  writersRoomWork: Object.freeze({
+    releaseUrl: '', posterFile: '', moodBoardId: null, universeId: null,
+    voiceExemplars: Object.freeze([]), voiceAntiExemplars: Object.freeze([]),
+  }),
 });
 
 // User-authored fields a restore/merge may write back, per kind. SINGLE SOURCE OF
@@ -368,7 +373,7 @@ export const ABSENT_MEANS_FALSE_FIELDS = Object.freeze({
 // never offers fields the resolver rejects (server-owned fields are neither).
 export const RESTORABLE_FIELDS = Object.freeze({
   // `factual` is federated and hashed, so it must be restorable or its conflict
-  // would journal a diff that can't mention it. See ABSENT_MEANS_FALSE_FIELDS.
+  // would journal a diff that can't mention it. See ABSENT_RESTORE_VALUES.
   universe: ['name', 'starterPrompt', 'logline', 'premise', 'styleNotes', 'categories', 'compositeSheets', 'influences', 'characters', 'places', 'objects', 'factual'],
   series: ['name', 'logline', 'premise', 'styleNotes', 'styleGuide', 'titleLogo', 'author', 'stylePromptOverride', 'stylePromptOverrideMode', 'targetFormat', 'issueCountTarget', 'arc', 'seasons'],
   // Only content scalars: `items` are union-merged; `universeId`/`seriesId` are
@@ -398,7 +403,7 @@ export const RESTORABLE_FIELDS = Object.freeze({
   [WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND]: ['body'],
   // Restored via `updateWork`. Excluded: structural fields, draft-version structure
   // (lineage-managed) and bridge links set by their own helpers.
-  writersRoomWork: ['title', 'kind', 'status', 'folderId', 'moodBoardId', 'universeId', 'imageStyle', 'liveMode', 'voiceExemplars', 'voiceAntiExemplars'],
+  writersRoomWork: ['title', 'kind', 'status', 'folderId', 'moodBoardId', 'universeId', 'imageStyle', 'releaseUrl', 'posterFile', 'liveMode', 'voiceExemplars', 'voiceAntiExemplars'],
   // Restored via `restoreFolder`.
   writersRoomFolder: ['name', 'parentId', 'sortOrder'],
   // One taste reaction: rating + note/tags; `commissionId`/`runId` are structural keys.

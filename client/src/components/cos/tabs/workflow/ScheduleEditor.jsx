@@ -98,7 +98,7 @@ function TaskScheduleForm({ node, allNodes, onSaved }) {
       {allTaskTypes.length > 1 && (
         <TaskDependencyPicker
           label="Run After (enforced dependencies)"
-          hint="This task waits for the selected tasks to complete first within the same cycle."
+          hint="This task waits while a selected task is queued, running or due. A run that a selected task missed or could not start does not hold this one."
           taskType={taskType}
           options={allTaskTypes}
           value={config.runAfter}

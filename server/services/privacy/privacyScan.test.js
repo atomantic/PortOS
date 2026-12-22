@@ -88,7 +88,7 @@ describe('classifyScanResult', () => {
     expect(r).toMatchObject({ verdict: 'blocked', evidence: { http_status: 429 } });
   });
   it('name + location → found', () => {
-    const r = classifyScanResult({ status: 200, html: 'Results for Jane Q Doe of Portland OR', vectors });
+    const r = classifyScanResult({ status: 200, html: 'Listing: Jane Q Doe of Portland OR', vectors });
     expect(r.verdict).toBe('found');
     expect(r.found).toBe(true);
     expect(r.evidence.match_basis).toBe('name+location');
@@ -108,7 +108,7 @@ describe('classifyScanResult', () => {
   it('a bare CDN mention of "cloudflare" on a real result page is NOT a wall', () => {
     const r = classifyScanResult({
       status: 200,
-      html: '<script src="https://cdnjs.cloudflare.com/x.js"></script> Results for Jane Q Doe of Portland OR',
+      html: '<script src="https://cdnjs.cloudflare.com/x.js"></script> Listing: Jane Q Doe of Portland OR',
       vectors,
     });
     expect(r.verdict).toBe('found');
@@ -275,6 +275,125 @@ describe('classifyScanResult — name spellings (#25307)', () => {
   });
 });
 
+describe('classifyScanResult — "no records" as a field value (#25350)', () => {
+  const vectors = {
+    names: [{ full: 'Jane Placeholder' }],
+    locations: [{ city: 'Sampletown', state: 'CA' }],
+  };
+  const classify = (body) => classifyScanResult({
+    status: 200, vectors, html: `<body>${body}<p>${'Footer copy. '.repeat(60)}</p></body>`,
+  });
+  const lines = (...rows) => rows.map((row) => `<div>${row}</div>`).join('');
+  const listing = ['1 result found', 'Jane Placeholder', 'Sampletown, CA'];
+
+  it.each([
+    ['one field', lines(...listing, 'Criminal', 'no records')],
+    ['several fields', lines(...listing, 'Criminal:', 'No records.', 'Liens & Judgments', 'no records')],
+    ['a label and value on one line', lines(...listing, 'Bankruptcy: no records')],
+    ['a table row', `${lines(...listing)}<table><tr><td>Criminal Records</td><td>no records</td></tr></table>`],
+  ])('%s under a listing is found', (_label, body) => {
+    expect(classify(body)).toMatchObject({ verdict: 'found' });
+  });
+
+  it.each([
+    ['the repeated name', lines('Jane Placeholder', 'No records')],
+    ['the repeated name and location', lines('Jane Placeholder', 'Sampletown, CA', 'No records')],
+    ['the repeated city', lines('Jane Placeholder', 'Sampletown', 'No records')],
+    ['an earlier message on the same line', lines(...listing, 'No results: Criminal Records: no records')],
+    ['a results heading', lines('Jane Placeholder', 'Search Results', 'No records')],
+    ['a generic page heading', lines('Jane Placeholder', 'Sampletown, CA', 'People Directory', 'No records')],
+    ['a label with no listing above', lines('Criminal', 'No records', 'Jane Placeholder', 'Sampletown, CA')],
+    ['a second, unlabelled message', lines(...listing, 'Criminal', 'no records', 'Related people', 'Sampletown, CA', 'No records')],
+  ])('"no records" after %s is still an empty-results message', (_label, body) => {
+    expect(classify(body)).toMatchObject({ verdict: null, inconclusive: true });
+  });
+});
+
+describe('classifyScanResult — repeated searches in other wordings (#25308)', () => {
+  const vectors = buildSearchVectors([
+    { type: 'legal_name', value: 'Jane Placeholder' },
+    { type: 'address', value: 'Sampletown, CA' },
+  ]);
+  const block = (name) => `<div><h3>${name}</h3><p>Sampletown, CA</p></div>`;
+  const others = block('Alex Sample') + block('John Example') + block('Mary Specimen');
+  const card = block('Jane Placeholder');
+  const page = (body) => `<body>${body}<p>${'Footer copy. '.repeat(60)}</p></body>`;
+  const classify = (body) => classifyScanResult({ status: 200, vectors, html: page(body) });
+  const QUERY = 'Jane Placeholder in Sampletown, CA';
+
+  it.each([
+    `We found 3 results for ${QUERY}`,
+    `There are 0 people named ${QUERY}`,
+    `We could not find ${QUERY}`,
+    `We couldn't find any results for ${QUERY}`,
+    `We couldn’t find any results for ${QUERY}`,
+    `We weren't able to find a match for ${QUERY}`,
+    `Sorry, we cannot locate ${QUERY}`,
+    `We did not find anyone named ${QUERY}`,
+    `Nobody named ${QUERY} was located`,
+    `0 records found for ${QUERY}`,
+    `Your search for ${QUERY} did not return any results`,
+    `Showing 1 - 10 of 24 results for ${QUERY}`,
+    `3 possible matches for ${QUERY}`,
+    `We found 12 public records for Jane Placeholder living in Sampletown, CA`,
+    `3 people found with the name ${QUERY}`,
+  ])('"%s" is not a listing', (echo) => {
+    expect(classify(`<div>${echo}</div>${others}`)).toMatchObject({ verdict: 'not_found' });
+  });
+
+  it.each(['We found 3 results for', 'There are 5 people named', 'Search results for'])(
+    'keeps the card under "%s" found', (lead) => {
+      expect(classify(`<h2>${lead} ${QUERY}</h2>${others}${card}`)).toMatchObject({ verdict: 'found' });
+    },
+  );
+
+  it.each([
+    ['a heading over other people', `<h1>${QUERY}</h1><p>12 results found</p>${others}`],
+    ['a heading split across tags', `<h1><span>Jane</span> <span>Placeholder</span></h1><p>12 records found</p>${others}`],
+    ['a nav', `<nav>${QUERY}</nav><p>2 results found</p>${others}`],
+    ['a breadcrumb', `<div class="site breadcrumbs"><div>Home</div><span>Jane Placeholder</span></div><p>2 results found</p>${others}`],
+  ])('a name only in %s is inconclusive', (_label, body) => {
+    expect(classify(body)).toMatchObject({ verdict: null, inconclusive: true, evidence: { match_basis: 'heading_only' } });
+  });
+
+  it.each([
+    ['a profile heading on a page with no count', '<h1>Jane Placeholder</h1><p>Age 41, Sampletown, CA</p>'],
+    ['a card under a repeated heading', `<h1>${QUERY}</h1><p>12 results found</p>${others}${card}`],
+    ['a card beside a breadcrumb', `<ol class="breadcrumb"><li>Jane Placeholder</li></ol><p>1 result found</p>${card}`],
+    ['a card inside a wrapper that only mentions breadcrumbs', `<div class="has-breadcrumbs">${card}</div>`],
+    ['a card after a script that quotes a tag', `<script>const open = '<nav>';</script><p>1 result found</p>${card}`],
+    ['a card above help that asks a question', `${card}<p>Couldn't find any records you need? Try a nickname.</p>`],
+    ['a card above conditional help', `${card}<p>If you could not find any records, search again.</p>`],
+    ['a card above help about another person', `${card}<p>Can't find the person you want? Search again.</p>`],
+    ['a card with a zero count field', `${card}<div>Criminal Records</div><div>0 records found</div>`],
+  ])('%s is found', (_label, body) => {
+    expect(classify(body)).toMatchObject({ verdict: 'found' });
+  });
+
+  // Browser-rendered text has no heading tags.
+  const rendered = (text) => probeBroker({ id: 'b', urls: { search: 'https://b.example/{firstName}-{lastName}' } }, vectors, {
+    fetchImpl: async () => ({ status: 403, text: async () => '' }),
+    browserFetch: async () => ({ status: 200, text }),
+    urlSafe: async () => true,
+  });
+  const strangers = 'Alex Sample\nSampletown, CA\n'.repeat(12);
+
+  it('a rendered heading above a results count is not a listing', async () => {
+    // The rendered page yields no verdict, so the HTTP wall stands.
+    expect(await rendered(`${QUERY}\n12 results found\n${strangers}`)).toMatchObject({ verdict: 'blocked' });
+    expect(classifyScanResult({ status: 200, vectors, plainText: true, html: `${QUERY}\n12 results found\n${strangers}` }))
+      .toMatchObject({ verdict: null, evidence: { match_basis: 'heading_only' } });
+  });
+
+  it.each([
+    ['a card under that heading', `${QUERY}\n12 results found\nJane Placeholder\nSampletown, CA\n`],
+    ['a one-line card under the count', `1 result found\n${QUERY}\n`],
+    ['a profile with no count', 'Jane Placeholder, Sampletown, CA\nAge 41\n'],
+  ])('%s is found in rendered text', async (_label, text) => {
+    expect(await rendered(text)).toMatchObject({ verdict: 'found' });
+  });
+});
+
 describe('scanBroker — classify → record wiring', () => {
   const vectors = { names: [{ full: 'Jane Q Doe', firstName: 'Jane', lastName: 'Doe' }], locations: [{ city: 'Portland', state: 'OR' }] };
   const broker = { id: 'spokeo', urls: { search: 'https://b.example/{firstName}-{lastName}/{state}' } };
@@ -353,7 +472,7 @@ describe('scanBroker — classify → record wiring', () => {
     brokers.recordScanVerdict.mockClear();
     const fetchImpl = vi.fn(async () => ({ status: 403, text: async () => 'Access denied' }));
     // Substantive real-Chrome page (long enough to not look like a JS shell).
-    const page = `Results for Jane Q Doe in Portland, OR — full profile. ${'x'.repeat(700)}`;
+    const page = `Listing: Jane Q Doe in Portland, OR — full profile. ${'x'.repeat(700)}`;
     const browserFetch = vi.fn(async () => ({ status: 200, text: page }));
     const res = await scanBroker(broker, vectors, { fetchImpl, browserFetch, urlSafe: async () => true });
     expect(browserFetch).toHaveBeenCalledWith('https://b.example/Jane-Doe/OR');

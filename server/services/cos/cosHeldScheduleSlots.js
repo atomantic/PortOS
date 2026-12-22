@@ -30,8 +30,8 @@ export async function holdBlockedSlots(scopes, { now, hasActiveTask }) {
 
 /**
  * Close the slots one queueing pass has spent. `released` slots had their turn,
- * so they are not tried again. A `skipped` dispatch found nothing to run, which
- * finishes the slot for the tasks that depend on it.
+ * so they are not tried again. A `skipped` dispatch found nothing to run or was
+ * refused, which finishes the slot for the tasks that depend on it.
  */
 export async function settleCheckedSlots({ released, skipped }, now) {
   return updateSchedule(async (schedule) => {

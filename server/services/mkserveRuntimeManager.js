@@ -115,7 +115,7 @@ export async function getMkserveRuntimeStatus({ includeLogs = true } = {}) {
     return { ...status, ...health, managed: true, state: 'running' };
   }
   if (managed && active) return { ...status, managed: true, state: 'starting' };
-  if (await daemon.hasListener()) return { ...status, managed: false, state: 'unrecognized', reason: 'Another service is using port ' + PORT + '.' };
+  if (await daemon.hasListener({ reuseProbe: !includeLogs })) return { ...status, managed: false, state: 'unrecognized', reason: 'Another service is using port ' + PORT + '.' };
   // PM2 records a crash as stopped when --no-autorestart is set. The PortOS
   // Stop action deletes the entry, so an owned stopped entry still merits Repair.
   if (managed && ['errored', 'stopped'].includes(app.status)) {

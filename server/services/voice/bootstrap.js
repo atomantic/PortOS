@@ -514,7 +514,7 @@ const reconcileVoice = async (cfg, { allowSetup = true, provisionMissing = true 
     });
   };
 
-  // Web Speech STT runs entirely in the browser — stop any leftover whisper
+  // Web Speech STT is handled by the browser, not this server — stop any leftover whisper
   // instance and skip STT provisioning. Piper voice provisioning still runs.
   if (webSpeech) {
     if (piperMissing && !provisionMissing) {

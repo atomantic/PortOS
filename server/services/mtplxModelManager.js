@@ -27,7 +27,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { assessDownloadPreflight, assertDownloadFits } from '../lib/downloadPreflight.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { modelStoreInventoryRow } from '../lib/modelInventory.js';
-import { listMtplxCachedModels, servableMtplxCachedModels } from '../lib/mtplxModels.js';
+import { invalidateMtplxCachedModels, listMtplxCachedModels, servableMtplxCachedModels } from '../lib/mtplxModels.js';
 import { recordModelInstall, recordModelUninstall } from './modelManifest.js';
 import { resolveMtplxBinary } from '../lib/mtplxRuntime.js';
 import { fetchRepoPublishedDates } from './huggingFaceMetadata.js';
@@ -265,7 +265,7 @@ const UNRECOGNIZED_YES_FLAG_RE = /unrecognized arguments:.*(?:^|\s)--yes(?:\s|$)
 export async function removeMtplxModel(model) {
   const binary = requireBinary();
   const repo = requireRepoId(model);
-  return pulls.remove(() => removeCachedModel(binary, repo));
+  return pulls.remove(() => removeCachedModel(binary, repo).finally(invalidateMtplxCachedModels));
 }
 
 async function removeCachedModel(binary, repo) {

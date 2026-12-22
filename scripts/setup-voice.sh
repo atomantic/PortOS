@@ -3,7 +3,7 @@
 # Safe to re-run: installs only what's missing, downloads only what's missing.
 #
 # Env overrides:
-#   STT_ENGINE      'whisper' (default) | 'web-speech' — browser-native STT
+#   STT_ENGINE      'whisper' (default) | 'web-speech' — STT by the browser's speech API
 #                   skips whisper-cpp install + model download entirely
 #   MODEL_NAME      Whisper GGUF to fetch (default: ggml-base.en.bin)
 #   VOICE_NAME      Piper voice name      (default: en_GB-alba-medium) — only used when TTS_ENGINE=piper
@@ -297,7 +297,7 @@ if [[ "$STT_ENGINE" == "whisper" ]]; then
     echo "   coreml encoder: ${MODELS_DIR}/${MODEL_NAME%.bin}-encoder.mlmodelc/"
   fi
 else
-  echo "   stt engine:     ${STT_ENGINE} (browser-native, no server provisioning)"
+  echo "   stt engine:     ${STT_ENGINE} (handled by the browser, no server provisioning)"
 fi
 echo "   tts engine:     ${TTS_ENGINE}"
 if [[ "$TTS_ENGINE" == "piper" ]]; then

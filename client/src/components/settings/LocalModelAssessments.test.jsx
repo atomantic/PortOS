@@ -307,6 +307,15 @@ describe('LocalModelAssessments', () => {
     await waitFor(() => expect(getLocalLlmAssessments).toHaveBeenCalledTimes(2));
   });
 
+  it('keeps a ranked model in place and says when its runtime is unreachable', async () => {
+    getLocalLlmAssessments.mockResolvedValue(report({
+      ranked: [rankedEntry({ backend: 'mtplx' })],
+      runtimes: RUNTIMES.map((r) => (r.id === 'mtplx' ? { ...r, unreachable: true } : r)),
+    }));
+    await renderPanel();
+    expect(await screen.findByText('Runtime not running')).toBeInTheDocument();
+  });
+
   it('renders throughput in tokens/s when the runtime reported token counts', async () => {
     getLocalLlmAssessments.mockResolvedValue(report({
       ranked: [rankedEntry({ performance: { ...rankedEntry().performance, meanTokensPerSecond: 58.5, tokensEstimated: false } })],

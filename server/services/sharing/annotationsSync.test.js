@@ -493,7 +493,7 @@ describe('sharing/annotationsSync event flush', () => {
       svc.__resetAnnotationsSyncForTests();
       svc.initAnnotationsSync();
       await vi.advanceTimersByTimeAsync(2000);
-      expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('bucket offline'));
+      expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('export to bucket='));
       expect(writeManifestMock).toHaveBeenCalledTimes(1);
 
       await vi.advanceTimersByTimeAsync(59_000);

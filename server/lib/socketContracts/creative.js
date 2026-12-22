@@ -203,4 +203,12 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     summary: 'Invalidate one HTML Pages bench run after a persisted change, including progress, completion and deletion; identity only, no generated HTML.',
     payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
   },
+  'project-review:changed': {
+    direction: 'server-to-client',
+    summary: 'A director review of a Film or Music Video project was queued, started, reported, decided or settled; refetch that project\'s review list.',
+    payloadSchema: {
+      type: 'object', required: ['kind', 'targetId', 'reviewId'], additionalProperties: false,
+      properties: { kind: { type: 'string', enum: ['music-video', 'film'] }, targetId: { type: 'string' }, reviewId: { type: 'string' } },
+    },
+  },
 };

@@ -181,7 +181,7 @@ export function enabledAppIdsByTaskType(apps) {
   * Resolve one normalized step against the live task catalog; returns `{ code, reason }` or `null` when good to run. The catalog is an ARGUMENT (it needs services; this stays in `lib/`):
   *
   *   builtin: { [taskType]: { enabled, featureEnabled, feature, eligible, appIds } }  (the `entry` shape `evaluateOnDemandEligibility` reads)
-  *   custom:  { [jobId]: { enabled, eligible, appId } }
+  *   custom:  { [jobId]: { name, enabled, eligible, appId } }
   *   improvementEnabled: master CoS Improve switch (`null` = unreadable).
   *
   * With no `builtin`/`custom` map, existence/enabled/eligibility/Improve go unjudged and the step keeps the normalizer's verdict (no mass-orphaning before the store is up).
@@ -216,8 +216,9 @@ function customJobAvailability(ref, catalog) {
   if (!jobs) return null;
   const job = Object.hasOwn(jobs, ref.jobId) ? jobs[ref.jobId] : null;
   if (!job) return unavailable(QUOTA_BURN_UNAVAILABLE.DANGLING_JOB, `custom scheduled job "${ref.jobId}" no longer exists`);
-  if (job.eligible === false) return unavailable(QUOTA_BURN_UNAVAILABLE.INCOMPATIBLE, `custom scheduled job "${ref.jobId}" cannot be invoked by a quota burn`);
-  if (job.enabled === false) return unavailable(QUOTA_BURN_UNAVAILABLE.DISABLED, `custom scheduled job "${ref.jobId}" is disabled`);
+  const name = job.name || ref.jobId;
+  if (job.eligible === false) return unavailable(QUOTA_BURN_UNAVAILABLE.INCOMPATIBLE, `custom scheduled job "${name}" cannot be invoked by a quota burn`);
+  if (job.enabled === false) return unavailable(QUOTA_BURN_UNAVAILABLE.DISABLED, `custom scheduled job "${name}" is disabled`);
   return null;
 }
 

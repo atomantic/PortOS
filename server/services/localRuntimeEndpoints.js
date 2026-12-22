@@ -74,7 +74,7 @@ export async function durableRuntimeModels(runtime) {
     // Homebrew wrapper earlier can trigger a large bootstrap download.
     const binaryPath = resolveMtplxBinary();
     if (!binaryPath || !(await describeMtplxRuntime(binaryPath)).ready) return [];
-    const { models } = await listMtplxCachedModels();
+    const { models } = await listMtplxCachedModels({ reuseProbe: true });
     return (models || []).map((m) => m?.repo_id).filter(Boolean).map((id) => ({ id, params: null, quantization: null }));
   }
   if (runtime === 'slotstream') {
@@ -132,7 +132,9 @@ export async function listRuntimeModels(runtime, { durable = true, respectDisabl
   };
 
   const probe = await probeOpenAiModels(endpoint, { timeoutMs: 2500, apiKey: await runtimeApiKey(runtime) });
-  if (!probe.reachable) return offlineListing(`not reachable at ${endpoint} (${probe.error})`, probe.error === 'ECONNREFUSED');
+  if (!probe.reachable) {
+    return { ...await offlineListing(`not reachable at ${endpoint} (${probe.error})`, probe.error === 'ECONNREFUSED'), unreachable: true };
+  }
   if (!probe.models) return offlineListing(probe.error || 'model listing was not readable');
   // Endpoint runtimes report ids only; `null` params leave the capability axis unscored.
   const models = runtime === 'splash' ? collapseSplashModelAliases(probe.models) : probe.models;

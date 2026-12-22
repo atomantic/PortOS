@@ -6,7 +6,13 @@ import useListResource from '../../hooks/useListResource.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { isTuiProvider } from '../../lib/providers/providerTypes';
 
-export default function useProviderQuickRun(defaultProvider, activeProviderId) {
+export default function useProviderQuickRun(providers, activeProviderId) {
+  // null follows the system default. A pick stays local to this panel: only
+  // "Set as system default" may change the default.
+  const [pickedProviderId, setPickedProviderId] = useState(null);
+  // A pick that has since been deleted falls back to the default.
+  const runProviderId = providers.some(p => p.id === pickedProviderId) ? pickedProviderId : activeProviderId;
+  const runProvider = providers.find(p => p.id === runProviderId);
   const [showRunPanel, setShowRunPanel] = useState(false);
   const [runPrompt, setRunPrompt] = useState('');
   const [selectedWorkspace, setSelectedWorkspace] = useState('');
@@ -40,13 +46,13 @@ export default function useProviderQuickRun(defaultProvider, activeProviderId) {
   }, [activeRun]);
 
   const [handleExecuteRun, startingRun] = useAsyncAction(async () => {
-    if (!runPrompt.trim() || !activeProviderId) return;
+    if (!runPrompt.trim() || !runProviderId) return;
 
     setRunOutput('');
     const workspace = apps.find(a => a.id === selectedWorkspace);
 
     const result = await createRun({
-      providerId: activeProviderId,
+      providerId: runProviderId,
       prompt: runPrompt,
       workspacePath: workspace?.repoPath,
       workspaceName: workspace?.name,
@@ -69,7 +75,8 @@ export default function useProviderQuickRun(defaultProvider, activeProviderId) {
 
   return {
     showRunPanel, setShowRunPanel, apps, appsState, appsError, retryApps, selectedWorkspace, setSelectedWorkspace,
-    runPrompt, setRunPrompt, activeRun, runOutput, runProviderIsTui: isTuiProvider(defaultProvider),
+    runPrompt, setRunPrompt, activeRun, runOutput, runProviderIsTui: isTuiProvider(runProvider),
+    runProviderId, setRunProviderId: setPickedProviderId,
     onExecuteRun: handleExecuteRun, startingRun, onStopRun: handleStopRun,
   };
 }

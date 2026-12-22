@@ -34,10 +34,19 @@ const FORBIDDEN = {
   'server/routes/attachments.js': [/saved\.filename/],
   'server/routes/screenshots.js': [/saved\.filename/],
   'server/services/youtubeIngest.js': [/meta\.title/],
-  'server/services/videoDownload.js': [/entry\.(?:title|filename)/],
+  'server/services/videoDownload.js': [/entry\.(?:title|filename)/, /\$\{url\}/],
   'server/services/feeds.js': [/feed\.url/, /\.title\}/],
   'server/services/xSaved/polling.js': [/account\.username/],
-  'server/routes/brainLinks.js': [/bucket\.name/]
+  'server/routes/brainLinks.js': [/bucket\.name/],
+  'server/services/character.js': [/event\.description/],
+  'server/routes/brainSongbook.js': [/song\.title/, /\.filename/],
+  'server/services/sharing/importer.js': [/bucket\.name/],
+  'server/services/sharing/importerInbox.js': [/bucket\.name/],
+  'server/services/sharing/exporter.js': [/bucket\.name/, /\$\{sourcePath\}/, /err\.message/],
+  'server/services/sharing/annotationsSync.js': [/bucket\.name/, /res\.filename/, /manifestsDir\}/, /dirStat\.message/, /export to bucket.*err\.message/],
+  'server/services/trackYoutubeImport.js': [/\$\{url\}/, /track\.title/],
+  'server/services/trackSunoImport.js': [/\$\{url\}/, /track\.title/],
+  'server/lib/telegramDeliverables.js': [/spec\.path/, /\.filename/]
 };
 
 const instanceModules = trackedFiles(REPO_ROOT).filter(path => path.startsWith('server/services/instances/')

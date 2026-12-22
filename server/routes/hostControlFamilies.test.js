@@ -41,6 +41,7 @@ const github = vi.hoisted(() => ({
   updateRepoFlags: vi.fn(),
   setRepoArchived: vi.fn(async () => ({ archived: true })),
   setSecret: vi.fn(),
+  deleteSecret: vi.fn(),
   syncSecretToRepos: vi.fn(),
   syncRepos: vi.fn(),
 }));
@@ -112,6 +113,7 @@ describe('agent, loop, provider, GitHub and tool-registry writes behind the defa
 
   it('refuses a remote caller on the secret and tool writes that host control keeps', async () => {
     await expectRemoteRefusal(mounts, ['put', '/api/github/secrets/EXAMPLE_SECRET', { value: 'secret-value' }, github.setSecret]);
+    await expectRemoteRefusal(mounts, ['delete', '/api/github/secrets/EXAMPLE_SECRET', {}, github.deleteSecret]);
     await expectRemoteRefusal(mounts, ['put', '/api/tools/example-tool', { description: 'Updated example tool' }, tools.updateTool]);
   });
 });

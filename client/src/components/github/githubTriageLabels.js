@@ -69,6 +69,8 @@ export const ACTION_LABELS = {
   read: 'Marked read',
   mute: 'Muted',
   'handed-off': 'Handed off',
+  merged: 'Merged',
+  'agent-failed': 'Agent run failed',
 };
 
 // The lanes Autopilot hands threads to, and the app tab each one reports on.
@@ -82,6 +84,11 @@ export const LANE_VIEW = {
   // A one-off CoS task in a scratch clone for any other vouched thread (#13191).
   'notification-resolve': { label: 'a CoS agent', tab: null },
 };
+
+// Where a hand-off went. A lane names it; a pull-request action (evidence written by
+// githubNotificationPullRequest.js carries `action`, not `lane`) names it by its button label.
+export const handoffTargetLabel = (detail) => LANE_VIEW[detail?.lane]?.label || detail?.lane
+  || PULL_REQUEST_ACTION_LABELS[detail?.action] || null;
 
 // The notification kinds an automation rule can name (GITHUB_AGENT_RULE_KINDS on the server).
 export const AGENT_RULE_KINDS = [

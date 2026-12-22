@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SecurityTab } from './SecurityTab';
 import {
   listAuthSessions,
@@ -154,7 +154,7 @@ describe('SecurityTab', () => {
     render(<SecurityTab />);
 
     expect(await screen.findByText('1 agent session')).toBeInTheDocument();
-    expect(screen.getByText(/Agent session, expires/)).toBeInTheDocument();
+    expect(screen.getByText(/^Expires /)).toBeInTheDocument();
     // Only the labeled agent session gets a row — not the caller's own browser session.
     expect(screen.getAllByRole('button', { name: 'Revoke' })).toHaveLength(1);
   });
@@ -176,7 +176,7 @@ describe('SecurityTab', () => {
     expect(screen.getByText('Login password enabled')).toBeInTheDocument();
   });
 
-  it('bounds the session list and revokes all agent sessions only after confirmation', async () => {
+  it('revokes all agent sessions only after confirmation', async () => {
     getAuthStatus.mockResolvedValue({ enabled: true });
     listAuthSessions.mockResolvedValue({
       sessions: [
@@ -188,11 +188,7 @@ describe('SecurityTab', () => {
 
     render(<SecurityTab />);
 
-    const list = await screen.findByRole('list', { name: 'Agent sessions' });
-    expect(list.className).toContain('max-h-72');
-    expect(list.className).toContain('overflow-y-auto');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke all agent sessions' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke all agent sessions' }));
     // First click only asks for confirmation.
     expect(revokeAllAgentSessions).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm revoke all' }));
@@ -200,6 +196,34 @@ describe('SecurityTab', () => {
     await waitFor(() => expect(revokeAllAgentSessions).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByText('2 agent sessions')).not.toBeInTheDocument());
     expect(screen.getByText('Login password enabled')).toBeInTheDocument();
+  });
+
+  it('shows the newest five sessions, keeping the current one, until Show all is pressed', async () => {
+    getAuthStatus.mockResolvedValue({ enabled: true });
+    const day = (n) => Date.parse(`2026-10-${String(n).padStart(2, '0')}T12:00:00Z`);
+    listAuthSessions.mockResolvedValue({
+      sessions: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+        id: `agent-${n}`,
+        label: 'agent',
+        expiresAt: day(n + 10),
+        // The oldest is the one in use, and one record predates `createdAt`.
+        ...(n === 7 ? {} : { createdAt: day(n) }),
+        ...(n === 1 ? { current: true } : {}),
+      })),
+    });
+
+    render(<SecurityTab />);
+
+    const list = await screen.findByRole('list', { name: 'Agent sessions' });
+    const rows = () => within(list).getAllByRole('listitem').map((li) => li.textContent);
+    expect(rows()).toHaveLength(5);
+    expect(rows()[0]).toMatch(/^Expires /);
+    expect(rows()[1]).toMatch(/^Started .*, expires /);
+    expect(rows()[4]).toContain('Given to new agents');
+    expect(rows().filter((row) => row.includes('Given to new agents'))).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 7' }));
+    expect(rows()).toHaveLength(7);
   });
 
   it('refreshes agent sessions when password is changed', async () => {

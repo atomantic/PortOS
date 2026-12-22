@@ -1,17 +1,21 @@
-/** Manage browser-native speech recognition and forward final transcripts or route them locally. */
+/** Manage browser speech recognition and forward final transcripts or route them locally. */
 
 import socket from './socket';
 import { acquireAudioSession } from '../lib/audioContext.js';
+import {
+  forgetOnDeviceSpeech, getSpeechRecognition, resolveRecognitionLang, startPreferringOnDevice,
+} from '../lib/onDeviceSpeech.js';
 import { cancelVoicePlayback, isInTtsEchoWindow, looksLikeTtsEcho } from './voicePlayback.js';
 import { resumeExistingVoiceAudioContext } from './voiceAudioContext.js';
 
 // ─── Web Speech API mode ─────────────────────────────────────────────────
-// Browser-native STT via SpeechRecognition. Transcription happens entirely
-// in the browser — no whisper.cpp server needed. Final transcripts are sent
-// as voice:text (reusing the existing text-input path on the server).
+// STT via SpeechRecognition. Recognition runs on this device only when the
+// browser offers an installed on-device pack (see lib/onDeviceSpeech.js);
+// otherwise the browser may send the recording to its maker's speech service.
+// Final transcripts are sent as voice:text (reusing the existing text-input
+// path on the server).
 
-const SpeechRecognition = typeof window !== 'undefined'
-  && (window.SpeechRecognition || window.webkitSpeechRecognition);
+const SpeechRecognition = getSpeechRecognition();
 
 let releaseWebSpeechSession = null;
 let webSpeechRecognition = null;
@@ -26,18 +30,6 @@ let webSpeechRestartTimer = null;
 const WEB_SPEECH_MAX_RESTART_FAILURES = 5;
 
 export const webSpeechSupported = !!SpeechRecognition;
-
-// BCP-47 tag that SpeechRecognition expects. Common short codes are region-tagged
-// ('en' → 'en-US'); other codes pass through. 'auto' or blank follows the
-// browser locale, falling back to en-US.
-const SHORT_LANG_TO_BCP47 = { en: 'en-US', es: 'es-ES', fr: 'fr-FR', de: 'de-DE', it: 'it-IT', pt: 'pt-BR', ja: 'ja-JP', ko: 'ko-KR', zh: 'zh-CN' };
-const resolveRecognitionLang = (configured) => {
-  const raw = (configured || '').trim();
-  if (!raw || raw.toLowerCase() === 'auto') {
-    return (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
-  }
-  return SHORT_LANG_TO_BCP47[raw.toLowerCase()] || raw;
-};
 
 // start() throws InvalidStateError when the recognizer is already running or
 // the page has no mic access. Tear down fully so the audio-session claim is
@@ -138,6 +130,9 @@ export const startWebSpeechCapture = ({ language, ...callbacks } = {}, getCaptur
 
   recognition.onerror = (event) => {
     if (!isOwnerCurrent() || webSpeechGeneration !== generation || webSpeechRecognition !== recognition) return;
+    if (recognition.processLocally && (event.error === 'service-not-allowed' || event.error === 'language-not-supported')) {
+      forgetOnDeviceSpeech(recognition.lang);
+    }
     if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
       // Same reason as onend's restart-cap branch: release the claim here or a
       // denied mic leaves the session pinned record-capable forever.
@@ -157,8 +152,11 @@ export const startWebSpeechCapture = ({ language, ...callbacks } = {}, getCaptur
   // cycles, since those re-open the mic too.
   releaseWebSpeechSession?.();
   releaseWebSpeechSession = acquireAudioSession('play-and-record');
-  if (!startRecognition(recognition, callbacks)) return;
-  resumeExistingVoiceAudioContext();
+  startPreferringOnDevice(recognition, SpeechRecognition, () => {
+    // A stop or owner disposal may land while the first on-device check is pending.
+    if (webSpeechGeneration !== generation || !isOwnerCurrent()) return;
+    if (startRecognition(recognition, callbacks)) resumeExistingVoiceAudioContext();
+  });
 };
 
 export const stopWebSpeechCapture = () => {

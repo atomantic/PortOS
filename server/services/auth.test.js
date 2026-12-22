@@ -239,7 +239,7 @@ describe('auth service', () => {
     const sessions = await auth.listSessions();
     expect(sessions).toHaveLength(2);
     const agentEntry = sessions.find((s) => s.id === id);
-    expect(agentEntry).toEqual({ id, label: 'agent', expiresAt: expect.any(Number) });
+    expect(agentEntry).toEqual({ id, label: 'agent', expiresAt: expect.any(Number), createdAt: expect.any(Number) });
     expect(JSON.stringify(sessions)).not.toContain(agentToken);
     expect(JSON.stringify(sessions)).not.toContain(setupToken);
     // The un-labeled browser session from setPassword() is listed too.
@@ -297,6 +297,7 @@ describe('auth service', () => {
     expect(await fresh.verifySession(token)).toBe(true);
     const sessions = await fresh.listSessions();
     expect(sessions.find((s) => s.expiresAt === raw.tokens[0].expiresAt)).toMatchObject({ label: null });
+    expect(sessions.every((s) => !('createdAt' in s))).toBe(true);
     const { sessionId } = await fresh.verifyRequestSessionIdentity({ headers: { authorization: `Bearer ${token}` } });
 
     // A stale writer can rewrite the legacy record without the generated ID.

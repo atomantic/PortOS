@@ -16,10 +16,20 @@ import {
   revokeAuthSession,
   revokeAllAgentSessions,
 } from '../../services/apiAuth.js';
-import { formatDateShort } from '../../lib/formatters';
+import { formatDateShort, formatDateTime } from '../../lib/formatters';
+
+const COLLAPSED_SESSION_COUNT = 5;
 
 const fetchAgentSessions = () => listAuthSessions({ silent: true })
-  .then((res) => (Array.isArray(res?.sessions) ? res.sessions : []).filter((s) => s?.label === 'agent'));
+  .then((res) => (Array.isArray(res?.sessions) ? res.sessions : []).filter((s) => s?.label === 'agent')
+  // Every session has the same lifetime, so latest expiry is newest, with or without `createdAt`.
+  .sort((a, b) => b.expiresAt - a.expiresAt));
+
+// The current session plus the newest others, keeping the list's order.
+const collapseSessions = (sessions) => {
+  let others = COLLAPSED_SESSION_COUNT - (sessions.some((s) => s.current) ? 1 : 0);
+  return sessions.filter((s) => s.current || others-- > 0);
+};
 
 // PortOS is single-user and normally trusted because it's tailnet-only — auth
 // here is opt-in defense against an attacker on the same network (a sidecar
@@ -41,6 +51,7 @@ export function SecurityTab() {
   const [revokingId, setRevokingId] = useState(null);
   const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
   const [revokingAll, setRevokingAll] = useState(false);
+  const [showAllSessions, setShowAllSessions] = useState(false);
   // Sessions only exist while auth is on (agentApiAuth only mints a token when
   // isAuthEnabled(), and disabling clears every session) — skip the fetch otherwise.
   const {
@@ -359,14 +370,22 @@ export function SecurityTab() {
             Loopback API credentials PortOS minted for spawned agents. Revoking one does not
             sign you out of the browser.
           </p>
-          <ul className="space-y-2 max-h-72 overflow-y-auto" aria-label="Agent sessions">
-            {agentSessions.map((session) => (
+          <p className="text-sm text-gray-400">
+            PortOS shares one session between agents and creates another after a server restart, or
+            when that one is revoked or about to expire. Older ones stay valid until they expire
+            because an agent started earlier may still be using them.
+          </p>
+          <ul className={`space-y-2 ${showAllSessions ? 'max-h-72 overflow-y-auto' : ''}`} aria-label="Agent sessions">
+            {(showAllSessions ? agentSessions : collapseSessions(agentSessions)).map((session) => (
               <li
                 key={session.id}
                 className="flex items-center justify-between gap-3 bg-port-bg border border-port-border rounded px-3 py-2"
               >
                 <span className="text-sm text-gray-300">
-                  Agent session, expires {formatDateShort(session.expiresAt)}
+                  {session.createdAt
+                    ? `Started ${formatDateTime(session.createdAt)}, expires ${formatDateShort(session.expiresAt)}`
+                    : `Expires ${formatDateShort(session.expiresAt)}`}
+                  {session.current && <span className="block text-port-success">Given to new agents</span>}
                 </span>
                 <button
                   type="button"
@@ -379,6 +398,16 @@ export function SecurityTab() {
               </li>
             ))}
           </ul>
+          {agentSessions.length > COLLAPSED_SESSION_COUNT && (
+            <button
+              type="button"
+              onClick={() => setShowAllSessions((prev) => !prev)}
+              aria-expanded={showAllSessions}
+              className="min-h-9 pointer-coarse:min-h-11 text-sm bg-port-bg border border-port-border text-gray-300 px-3 py-1.5 rounded hover:border-gray-400"
+            >
+              {showAllSessions ? 'Show fewer' : `Show all ${agentSessions.length}`}
+            </button>
+          )}
         </div>
       )}
     </div>

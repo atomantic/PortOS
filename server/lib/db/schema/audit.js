@@ -81,7 +81,9 @@ export const auditDdl = [
 ];
 
 // Attach the audit trigger to every user-authored-content table. Adding a
-// table here is all it takes to audit its deletions.
+// table here is all it takes to audit its deletions. A table holding another
+// person's data must also erase its snapshots in the transaction that deletes
+// the row (see `withdrawVoiceProfiles` in services/voice/profiles.js).
 export const auditedTables = [
     'universes', 'universe_runs', 'pipeline_series', 'pipeline_issues',
     'story_builder_sessions', 'writers_room_works', 'writers_room_folders',

@@ -182,6 +182,7 @@ export async function queueDueInstallWideImprovementTasks({
     const taskKey = taskType;
     if (existingTaskTypes.has(taskKey)) {
       if (blockedTaskTypes.has(taskKey)) {
+        onSkip?.(taskType);
         emitLog('info', `⏸️ Skipping install-wide ${taskType}: blocked task ${blockedTaskTypes.get(taskKey)} already exists — resolve or delete it to resume`, { analysisType: taskType });
       } else {
         emitLog('debug', `Install-wide improvement task ${taskType} already queued`);
@@ -316,11 +317,8 @@ async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, prepareTas
 
 /**
  * Queue eligible self-improvement and app improvement tasks as system tasks.
- * Called by evaluation (`maybeQueueImprovementTasks`) only when no user tasks
- * are pending and COS auto-run is `execute`, by `runImprovementCheckOnce`, by
- * the post-startup queue in `cos.js`, and by `refillPerpetualForCompletedAgent`.
- * The latter three gate on `canQueueImprovementTasks` before allowing this
- * COS-TASKS.md write.
+ * Callers gate on CoS auto-run being `execute` before allowing this task-store
+ * write.
  * Tasks are picked up in Priority 2.
  */
 export async function queueEligibleImprovementTasks(state, cosTaskData, {
@@ -493,6 +491,8 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
       }
       if (existingTaskTypes.has(taskKey)) {
         if (blockedTaskTypes.has(taskKey)) {
+          // A refused slot is over, so tasks that run after this one stop waiting.
+          if (cronTasks.length > 0) skippedSlots.push({ taskType: nextType, appId: app.id });
           emitLog('info', `⏸️ Skipping ${nextType} for ${app.name}: blocked task ${blockedTaskTypes.get(taskKey)} of this type already exists — resolve or delete it to resume`, { appId: app.id });
         } else {
           emitLog('debug', `Improvement task ${nextType} for ${app.name} already queued`);

@@ -17,6 +17,8 @@ import { filmBibleMedia, filmBundleMediaAreas, remapFilmTakeReferences } from '.
 import { createImportedFilmWork } from './local.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { publishFilmCollection } from './filmBundleCollection.js';
+import { autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
+import { WRITERS_ROOM_WORK_KIND } from './syncLogic.js';
 import { publishFilmBundleVideoHistory } from './filmBundleVideoHistory.js';
 import { resolveFilmBundleLinks } from './filmBundle/links.js';
 
@@ -121,7 +123,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
   const sourceTime = Date.parse(sourceWork.createdAt);
   const timestamp = !fileBackend && Number.isFinite(sourceTime) && sourceTime >= 0 && sourceTime < 8e15
     ? new Date(sourceTime).toISOString() : '2000-01-01T00:00:00.000Z';
-  return withBackupAssetPublication(async () => {
+  const answer = await withBackupAssetPublication(async () => {
     const commit = async client => {
       if (client) {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`portos:film-import:${workId}`]);
@@ -193,4 +195,8 @@ export async function importFilmBundlePlan(plan, archiveHash) {
     }
     return withTransaction(commit);
   });
+  // Only after commit: a rolled-back import must not leave subscriptions behind.
+  autoSubscribeRecordToAllPeers(WRITERS_ROOM_WORK_KIND, answer.work.id).catch(() => {});
+  if (answer.work.mediaCollectionId) autoSubscribeRecordToAllPeers('mediaCollection', answer.work.mediaCollectionId).catch(() => {});
+  return answer;
 }

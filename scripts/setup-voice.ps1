@@ -227,7 +227,7 @@ if ($STT_ENGINE -eq 'whisper') {
     Write-Host "   whisper-server: $w"
     Write-Host "   stt model:      $(Join-Path $MODELS_DIR $MODEL_NAME)"
 } else {
-    Write-Host "   stt engine:     $STT_ENGINE (browser-native, no server provisioning)"
+    Write-Host "   stt engine:     $STT_ENGINE (handled by the browser, no server provisioning)"
 }
 Write-Host "   tts engine:     $TTS_ENGINE"
 if ($TTS_ENGINE -eq 'piper') {

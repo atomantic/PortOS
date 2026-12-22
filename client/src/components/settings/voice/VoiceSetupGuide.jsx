@@ -26,6 +26,7 @@ export default function VoiceSetupGuide({ cfg, installPiper, patch, speech, brai
       <legend className={legendClass}>2. Choose a voice and microphone engine</legend>
       {speech}
       {installPiper && <p className="text-xs text-port-text-muted">The setup button installs the Piper speech engine and downloads your selected voice. If you use local Whisper, its missing files are installed too.</p>}
+      {!installPiper && cfg.stt?.engine === 'whisper' && <p className="text-xs text-port-text-muted">The setup button installs any missing local Whisper files.</p>}
     </fieldset>
     <div className="rounded-lg border border-port-border bg-port-bg p-3">
       <button type="button" aria-expanded={showOptional} aria-controls={optionalId} onClick={() => setShowOptional(!showOptional)}
