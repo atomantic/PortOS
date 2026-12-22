@@ -77,6 +77,36 @@ describe('memoryBackend backend selection', () => {
     expect(mod.getBackendName()).toBeNull();
   });
 
+  it('answers an unreachable DB with 503 DATABASE_UNAVAILABLE on first use', async () => {
+    process.env.NODE_ENV = 'production';
+    checkHealth.mockResolvedValue({ connected: false, hasSchema: false, code: 'DATABASE_UNAVAILABLE', error: 'PostgreSQL is not reachable' });
+    const mod = await loadFresh();
+    const error = await mod.ensureBackend().catch((e) => e);
+    expect(error.status).toBe(503);
+    expect(error.code).toBe('DATABASE_UNAVAILABLE');
+    expect(error.message).toMatch(/PostgreSQL is required/);
+  });
+
+  it('answers a restore in progress with 503 DATABASE_MAINTENANCE and no setup advice', async () => {
+    process.env.NODE_ENV = 'production';
+    checkHealth.mockResolvedValue({ connected: false, hasSchema: false, code: 'DATABASE_MAINTENANCE', error: 'Database restore in progress; retry after it finishes.' });
+    const mod = await loadFresh();
+    const error = await mod.ensureBackend().catch((e) => e);
+    expect(error.status).toBe(503);
+    expect(error.code).toBe('DATABASE_MAINTENANCE');
+    expect(error.message).toBe('Database restore in progress; retry after it finishes.');
+    expect(error.message).not.toMatch(/setup:db/);
+  });
+
+  it('keeps the setup message without a 503 status when the schema is missing (non-test mode)', async () => {
+    process.env.NODE_ENV = 'production';
+    checkHealth.mockResolvedValue({ connected: true, hasSchema: false });
+    const mod = await loadFresh();
+    const error = await mod.ensureBackend().catch((e) => e);
+    expect(error.message).toMatch(/run `npm run setup:db`/);
+    expect(error.status).toBeUndefined();
+  });
+
   it('throws when unset and Postgres is connected but schema is missing (non-test mode)', async () => {
     process.env.NODE_ENV = 'production';
     checkHealth.mockResolvedValue({ connected: true, hasSchema: false });

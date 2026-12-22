@@ -131,7 +131,7 @@ describe('generatePRDescription', () => {
   it.each([null, diff, 'exec\nsynthetic command succeeded in 20ms:\nOutput:\nA long raw command result with no assistant report.\nOriginal token count: 123', `${diff}\ntokens used\n1234`, JSON.stringify({ type: 'result', subtype: 'success', result: '' }), JSON.stringify({ type: 'result', subtype: 'error', is_error: true, result: 'This error is not an implementation report.' })])(
     'falls back to commits when no usable report remains', async output => {
       expect(await generate(output)).toBe('Automated PR created by PortOS Chief of Staff.\n\n## Changes\n\n- fix: improve draft descriptions');
-      expect(execGit).toHaveBeenCalledWith(['log', expect.any(String), 'main..feature'], '/synthetic/repo', { ignoreExitCode: true });
+      expect(execGit).toHaveBeenCalledWith(['log', expect.any(String), 'refs/heads/main..refs/heads/feature'], '/synthetic/repo');
     }
   );
 });

@@ -5,6 +5,7 @@ import { execGit, execGitSafe } from '../../lib/execGit.js';
 import { readRepoBranchSnapshot } from '../repoBranchSnapshot.js';
 import { parseStatus, parseDiffStat } from '../../lib/gitOutputParsers.js';
 import { PROTECTED_BRANCHES, validateFilePaths, toLiteralPathspec, assertSafeRef } from '../../lib/gitArgs.js';
+import { ServerError } from '../../lib/errorHandler.js';
 import { SEQUENCER_STATE, withCheckoutMutation } from './checkoutMutation.js';
 import { execGitMutation } from './mutationRefusal.js';
 
@@ -250,19 +251,37 @@ export async function getRemote(dir) {
 }
 
 /**
- * Get branch comparison (how far ahead headBranch is from baseBranch)
+ * Resolve a comparison side: the local branch, else its origin copy (a clone
+ * made directly on `dev` has `origin/main` but no local `main`), else the name
+ * as given (a SHA, tag or full ref).
+ */
+async function resolveComparisonRef(dir, name) {
+  // `HEAD` is the checkout's own; origin/HEAD is a different commit.
+  const candidates = /^HEAD([~^@]|$)/.test(name) ? [name] : [`refs/heads/${name}`, `refs/remotes/origin/${name}`, name];
+  for (const ref of candidates) {
+    const { exitCode, stderr } = await execGit(
+      ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], dir, { ignoreExitCode: true }
+    );
+    if (exitCode === 0) return ref;
+    // --quiet exits 1 for a missing ref; anything else is git itself failing.
+    if (exitCode !== 1) throw new Error(stderr.trim() || `git rev-parse exited with code ${exitCode}`);
+  }
+  throw new ServerError(`Git ref not found: ${name}`, { status: 404, code: 'GIT_REF_NOT_FOUND' });
+}
+
+/**
+ * Get branch comparison (how far ahead headBranch is from baseBranch).
+ * Throws rather than reporting a failed comparison as nothing ahead.
  */
 export async function getBranchComparison(dir, baseBranch = 'main', headBranch = 'dev') {
   assertSafeRef(baseBranch);
   assertSafeRef(headBranch);
-  const logResult = await execGit(
-    ['log', COMMIT_LOG_FORMAT, `${baseBranch}..${headBranch}`], dir, { ignoreExitCode: true }
-  );
+  const base = await resolveComparisonRef(dir, baseBranch);
+  const head = await resolveComparisonRef(dir, headBranch);
+  const logResult = await execGit(['log', COMMIT_LOG_FORMAT, `${base}..${head}`], dir);
   const commits = parseCommitLog(logResult.stdout);
 
-  const statResult = await execGit(
-    ['diff', '--stat', `${baseBranch}...${headBranch}`], dir, { ignoreExitCode: true }
-  );
+  const statResult = await execGit(['diff', '--stat', `${base}...${head}`], dir);
 
   return {
     ahead: commits.length,

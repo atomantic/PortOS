@@ -13,7 +13,7 @@
  * creativeDirector/projectsLogic.js.
  */
 
-import { compareNewerWins } from '../../lib/lwwTimestamp.js';
+import { compareNewerWins, parseTsMs } from '../../lib/lwwTimestamp.js';
 import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import { sanitizeSoftDeleteFields, stripLocalFilmAudioCandidates } from '../../lib/syncWire.js';
 import { WORK_ID_RE, DRAFT_ID_RE, FOLDER_ID_RE, EXERCISE_ID_RE } from './_shared.js';
@@ -74,12 +74,13 @@ export function sanitizeWorkForSync(raw) {
  * `mergeProjectRecord` in creativeDirector/projectsLogic.js): the remote is
  * sanitized (malformed → `next: null`); no local → insert verbatim; both present →
  * newer `updatedAt` wins (`compareNewerWins`: unparseable-loses, tie → local),
- * tombstones included. Returns `{ next, inserted, remoteWins, changed }`;
- * `changed` is false when the winner is byte-identical to local. Whole-manifest
- * overwrite, hashed in full by `contentHashForRecord`, except that a live win
- * over a live local keeps what the sender's wire version cannot hold
- * (`keepFieldsSenderOmitted`; no version counts as 0) and is then stamped past
- * the sender.
+ * tombstones included. The winner's manifest is taken whole, with two exceptions when
+ * both copies are live: a remote win keeps what the sender's wire version cannot hold
+ * (`keepFieldsSenderOmitted`; no version counts as 0) and is then stamped past the
+ * sender, and draft versions combine by id (`combineDraftVersions`). Returns
+ * `{ next, inserted, remoteWins, combined, changed }`: `combined` means `next` holds
+ * versions one side lacked, so the caller must push it back; `changed` is false when
+ * `next` is byte-identical to local, and can be true when local wins.
  */
 export function mergeWorkRecord(local, remoteRaw, { senderSchemaVersions = null } = {}) {
   const remote = sanitizeWorkForSync(stripLocalFilmAudioCandidates(remoteRaw));
@@ -89,19 +90,57 @@ export function mergeWorkRecord(local, remoteRaw, { senderSchemaVersions = null 
   // The remote arrives wire-stripped of `liveMode.usage`/`renderUsage` (local-only
   // daily budgets, see sanitizeRecordForWire). When the remote wins, carry the
   // RECEIVER's counters onto it so a peer's edit doesn't reset this machine's budget.
-  let next = remoteWins ? preserveLocalLiveCounters(remote, local) : local;
+  let winner = remoteWins ? preserveLocalLiveCounters(remote, local) : local;
   if (remoteWins) {
-    if (!local.deleted && !next.deleted) {
-      const received = { ...next };
-      keepFieldsSenderOmitted(next, remoteRaw, local, Number(senderSchemaVersions?.writersRoomWorks) || 0);
-      next = stampRestoredRecord('writersRoomWork', next, received);
+    if (!local.deleted && !winner.deleted) {
+      const received = { ...winner };
+      keepFieldsSenderOmitted(winner, remoteRaw, local, Number(senderSchemaVersions?.writersRoomWorks) || 0);
+      winner = stampRestoredRecord('writersRoomWork', winner, received);
     }
     // A peer edit must never restore a consumed preview or clear a running local task.
     const candidates = new Map((local.drafts ?? []).filter(draft => draft.audioCue).map(draft => [draft.id, draft.audioCue]));
-    next.drafts = next.drafts.map(draft => candidates.has(draft.id) ? { ...draft, audioCue: candidates.get(draft.id) } : draft);
+    winner.drafts = winner.drafts.map(draft => candidates.has(draft.id) ? { ...draft, audioCue: candidates.get(draft.id) } : draft);
   }
+  const next = combineDraftVersions(winner, local, remote);
   const changed = JSON.stringify(next) !== JSON.stringify(local);
-  return { next, inserted: false, remoteWins, changed };
+  return { next, inserted: false, remoteWins, combined: next !== winner, changed };
+}
+
+// The order the PostgreSQL backend reads versions back in, so both backends and both peers store one list.
+function byCreation(a, b) {
+  const [aMs, bMs] = [a, b].map((draft) => parseTsMs(draft.createdAt) ?? Infinity);
+  if (aMs !== bMs) return aMs < bMs ? -1 : 1;
+  return a.id < b.id ? -1 : 1;
+}
+
+/**
+ * Add the draft versions only the losing side has to the winner. PortOS has no action
+ * that deletes one version, so a version missing from a live copy was never received
+ * there; it was not removed (#25324). Returns `winner` itself when it already holds
+ * every version, or when either side is a tombstone.
+ */
+function combineDraftVersions(winner, local, remote) {
+  if (local.deleted === true || remote.deleted) return winner;
+  const loser = winner === local ? remote : local;
+  const held = new Set((winner.drafts ?? []).map((draft) => draft.id));
+  const missing = (loser.drafts ?? []).filter((draft) => !held.has(draft.id));
+  if (missing.length === 0) return winner;
+  // A peer's edit must not switch this machine away from a version the peer has never seen.
+  const keepLocalActive = loser === local && missing.some((draft) => draft.id === local.activeDraftVersionId);
+  return {
+    ...winner,
+    drafts: [...(winner.drafts ?? []), ...missing].sort(byCreation),
+    activeDraftVersionId: keepLocalActive
+      ? local.activeDraftVersionId
+      : (winner.activeDraftVersionId ?? loser.activeDraftVersionId),
+    // Just past both sides rather than the current time, so the combined record beats both
+    // but not a real edit another machine made since. The random part stops two machines that
+    // combine at once from choosing the same time, a tie neither would accept. It stays under
+    // the push debounce, so the sender's next edit is still newer.
+    updatedAt: new Date(
+      Math.max(parseTsMs(local.updatedAt) ?? 0, parseTsMs(remote.updatedAt) ?? 0) + 1 + Math.floor(Math.random() * 1000),
+    ).toISOString(),
+  };
 }
 
 // Per work key, the writersRoomWorks wire version from which a sender's omission means "cleared".
@@ -111,7 +150,7 @@ const WORK_KEPT_WHEN_OMITTED = { posterFile: 2, moodBoardId: 3, universeId: 3 };
  * Put back onto a winning remote what its sender could not have held: the newer
  * work keys it omitted (`raw` is the work as received) and each draft soundtrack
  * that needs a newer version than the sender's. Drafts match by id; one the
- * remote dropped stays dropped.
+ * remote lacks is added back by `combineDraftVersions`.
  */
 function keepFieldsSenderOmitted(next, raw, local, senderVersion) {
   for (const [key, clearsFrom] of Object.entries(WORK_KEPT_WHEN_OMITTED)) {

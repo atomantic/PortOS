@@ -466,7 +466,9 @@ export async function checkHealth() {
     };
   } catch (err) {
     console.error(`🗄️ Database health check failed: ${err.message}`);
-    return { connected: false, hasSchema: false, hasCatalogSchema: false, error: err.message };
+    // `code` keeps the coded 503 (DATABASE_UNAVAILABLE / DATABASE_MAINTENANCE /
+    // DB_EXTENSION_UNAVAILABLE) so lazy backend selectors can answer with it.
+    return { connected: false, hasSchema: false, hasCatalogSchema: false, error: err.message, code: err.code };
   }
 }
 

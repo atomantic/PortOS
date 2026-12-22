@@ -168,11 +168,6 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   // Fetch timezone once for reuse across weekday and cron checks
   const timezone = await getUserTimezone();
 
-  // Weekday-only tasks skip weekends (timezone-aware)
-  if (interval.weekdaysOnly && isWeekend(now, timezone)) {
-    return { shouldRun: false, reason: TASK_READINESS_REASON.WEEKDAY_ONLY };
-  }
-
   if (appId) {
     const enabledForApp = await isTaskTypeEnabledForApp(appId, taskType);
     if (!enabledForApp) {
@@ -205,6 +200,18 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
       failureParkReason: appExecution.failureParkReason || null,
       consecutiveFailures: Number(appExecution.consecutiveFailures) || 0
     };
+  }
+
+  // Weekday-only tasks skip weekends (timezone-aware), and so must every
+  // predicted slot: the improvement timer wakes for `nextRunAt`.
+  const isWeekday = interval.weekdaysOnly ? instant => !isWeekend(instant, timezone) : undefined;
+  const nextSlotAfter = from => parseCronToNextRun(effectiveCron, from, timezone, null, isWeekday);
+  if (isWeekday && !isWeekday(now)) {
+    const next = effectiveType === INTERVAL_TYPES.CRON && isCronExpression(effectiveCron)
+      ? nextSlotAfter(new Date(now))
+      : null;
+    return { shouldRun: false, reason: TASK_READINESS_REASON.WEEKDAY_ONLY,
+      ...(next && { nextRunAt: next.toISOString() }) };
   }
 
   const lastRun = appExecution.lastRun ? new Date(appExecution.lastRun).getTime() : 0;
@@ -277,8 +284,9 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
       // Keep lastRun as a lower bound to prevent a second run in the same minute.
       const minuteStart = Math.floor(now / 60_000) * 60_000;
       const fromDate = new Date(Math.max(lastRun || 0, minuteStart - 1));
-      const nextRun = parseCronToNextRun(cronExpr, fromDate, timezone);
-      if (!nextRun) {
+      const nextRun = nextSlotAfter(fromDate);
+      // A weekend-only expression on a weekday-only task is valid but never eligible.
+      if (!nextRun && !(isWeekday && parseCronToNextRun(cronExpr, fromDate, timezone))) {
         result = { shouldRun: false, reason: TASK_READINESS_REASON.INVALID_CRON, cronExpression: cronExpr };
         break;
       }
@@ -286,16 +294,16 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
       // it. Matching it to the current cadence also drops a slot that a schedule
       // or timezone edit moved.
       const heldSlotAt = safeDate(appExecution.heldSlotAt);
-      if (now >= nextRun.getTime()) {
+      if (now >= nextRun?.getTime()) {
         dueSlotAt = nextRun.toISOString();
         result = { shouldRun: true, reason: TASK_READINESS_REASON.CRON_DUE, cronExpression: cronExpr, nextRunAt: dueSlotAt };
       } else if (heldSlotAt && parseCronToPrevRun(cronExpr, new Date(now), timezone)?.getTime() === heldSlotAt) {
         dueSlotAt = appExecution.heldSlotAt;
         result = { shouldRun: true, reason: TASK_READINESS_REASON.CRON_DUE, cronExpression: cronExpr,
-          nextRunAt: nextRun.toISOString(), heldSlotAt: dueSlotAt };
+          nextRunAt: nextRun?.toISOString() ?? null, heldSlotAt: dueSlotAt };
       } else {
         result = { shouldRun: false, reason: TASK_READINESS_REASON.CRON_COOLDOWN, cronExpression: cronExpr,
-          nextRunAt: nextRun.toISOString() };
+          nextRunAt: nextRun?.toISOString() ?? null };
       }
       break;
     }
@@ -332,7 +340,7 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
         // Report the next slot too, so the improvement check still wakes for it.
         ...(dueSlotAt && {
           blockedSlotAt: dueSlotAt, heldSlotAt: result.heldSlotAt ?? null,
-          nextRunAt: parseCronToNextRun(effectiveCron, new Date(now), timezone)?.toISOString() ?? null
+          nextRunAt: nextSlotAfter(new Date(now))?.toISOString() ?? null
         })
       };
     }

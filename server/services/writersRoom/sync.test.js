@@ -10,7 +10,7 @@
  * decision (db.js), so its gated round-trip doesn't need to re-pin these.
  */
 
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -35,6 +35,7 @@ const { writersRoomStore, _resetWritersRoomStore } = await import('./store.js');
 const cj = await import('../../lib/conflictJournal.js');
 const { WRITERS_ROOM_WORK_KIND, WRITERS_ROOM_FOLDER_KIND } = await import('./syncLogic.js');
 const { wrWorkDir, wrDraftPath, wrManifestPath } = await import('./_shared.js');
+const { recordEvents } = await import('../sharing/recordEvents.js');
 
 const WR = join(TEST_DATA_ROOT, 'writers-room');
 const WORK = 'wr-work-11111111-1111-1111-1111-111111111111';
@@ -84,6 +85,59 @@ describe('Writers Room federation facade — file backend', () => {
     const newer = await sync.mergeWorksFromSync([work({ updatedAt: '2026-01-03T00:00:00.000Z', title: 'Newer' })]);
     expect(newer).toEqual({ applied: true, count: 1 });
     expect((await sync.getWorkForSync(WORK)).title).toBe('Newer');
+  });
+
+  describe('draft versions only one machine has (#25324)', () => {
+    const DRAFT_TWO = 'wr-draft-77777777-7777-7777-7777-777777777777';
+    const [first] = work().drafts;
+    const second = { ...first, id: DRAFT_TWO, label: 'Draft 2', contentFile: `drafts/${DRAFT_TWO}.md`, contentHash: 'h2', createdAt: '2026-01-02T00:00:00.000Z' };
+    const events = { updated: vi.fn(), invalidated: vi.fn() };
+    beforeEach(() => {
+      for (const [name, fn] of Object.entries(events)) { fn.mockClear(); recordEvents.on(name, fn); }
+    });
+    afterEach(() => {
+      for (const [name, fn] of Object.entries(events)) recordEvents.off(name, fn);
+    });
+
+    it('a peer rename keeps the local version and is pushed back exactly once', async () => {
+      await writersRoomStore().writeWork(work({ drafts: [first, second], activeDraftVersionId: DRAFT_TWO }));
+      const rename = work({ title: 'Renamed', updatedAt: '2026-01-03T00:00:00.000Z' });
+      expect(await sync.mergeWorksFromSync([rename])).toEqual({ applied: true, count: 1 });
+      const stored = await sync.getWorkForSync(WORK);
+      expect(stored).toMatchObject({ title: 'Renamed', activeDraftVersionId: DRAFT_TWO });
+      expect(stored.drafts).toEqual([first, second]);
+      expect(events.updated.mock.calls).toEqual([[{ recordKind: WRITERS_ROOM_WORK_KIND, recordId: WORK }]]);
+
+      expect(await sync.mergeWorksFromSync([rename])).toEqual({ applied: false, count: 0 });
+      expect(events.updated).toHaveBeenCalledTimes(1);
+      expect(events.invalidated).not.toHaveBeenCalled();
+      expect(await sync.getWorkForSync(WORK)).toEqual(stored);
+    });
+
+    it('a newer local copy adopts the peer version, asks for its text and still journals a later overwrite of the local edit', async () => {
+      await sync.mergeWorksFromSync([work()]);
+      const base = await cj.getSyncBaseHash(WRITERS_ROOM_WORK_KIND, WORK);
+      await writersRoomStore().writeWork(work({ title: 'Local rename', updatedAt: '2026-01-05T00:00:00.000Z' }));
+      const peer = work({ drafts: [first, second], updatedAt: '2026-01-04T00:00:00.000Z' });
+      expect(await sync.mergeWorksFromSync([peer])).toEqual({ applied: true, count: 1 });
+      const stored = await sync.getWorkForSync(WORK);
+      expect(stored).toMatchObject({ title: 'Local rename', activeDraftVersionId: DRAFT });
+      expect(stored.drafts).toEqual([first, second]);
+      expect(events.updated).toHaveBeenCalledTimes(1);
+      const expectedHashes = new Map(stored.drafts.map((d) => [d.id, d.contentHash]));
+      expect(await sync.diffWorkBodyManifest([{ workId: WORK, draftId: DRAFT_TWO, sha256: 'h2' }], { expectedHashes })).toHaveLength(1);
+
+      expect(await cj.getSyncBaseHash(WRITERS_ROOM_WORK_KIND, WORK)).toBe(base);
+      await sync.mergeWorksFromSync([{ ...peer, title: 'Peer rename', updatedAt: '2026-01-06T00:00:00.000Z' }]);
+      expect((await cj.conflictJournalStore().loadAll()).map((entry) => entry.localSnapshot.title)).toContain('Local rename');
+    });
+
+    it('a peer copy that lacks nothing is announced to pages only', async () => {
+      await sync.mergeWorksFromSync([work()]);
+      await sync.mergeWorksFromSync([work({ drafts: [first, second], updatedAt: '2026-01-03T00:00:00.000Z' })]);
+      expect(events.updated).not.toHaveBeenCalled();
+      expect(events.invalidated).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('passes the sender versions to the merge, so an older sender cannot erase a poster', async () => {

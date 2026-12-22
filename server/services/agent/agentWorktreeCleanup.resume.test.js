@@ -73,7 +73,7 @@ describe('resolveResumePointer', () => {
     await expect(resolveResumePointer('/repo', DEAD_BRANCH)).resolves.toEqual({
       branchName: DEAD_BRANCH, worktreePath: null
     });
-    expect(git.getBranchComparison).toHaveBeenCalledWith('/repo', 'main', DEAD_BRANCH);
+    expect(git.getBranchComparison).toHaveBeenCalledWith('/repo', 'main', `refs/heads/${DEAD_BRANCH}`);
   });
 
   it('returns null when the branch holds nothing to resume', async () => {
@@ -82,10 +82,8 @@ describe('resolveResumePointer', () => {
     await expect(resolveResumePointer('/repo', DEAD_BRANCH)).resolves.toBeNull();
   });
 
-  it('returns null for an absent branch (empty comparison), not a phantom resume', async () => {
-    // An absent branch makes the rev-range invalid, so getBranchComparison comes
-    // back with ahead: 0 rather than throwing.
-    git.getBranchComparison.mockResolvedValue({ ahead: 0, commits: [], stats: {} });
+  it('returns null for an absent branch, not a phantom resume', async () => {
+    git.getBranchComparison.mockRejectedValue(new Error('Git ref not found: cos/gone'));
 
     await expect(resolveResumePointer('/repo', 'cos/gone')).resolves.toBeNull();
   });
@@ -109,7 +107,7 @@ describe('resolveResumePointer', () => {
     await expect(resolveResumePointer('/repo', DEAD_BRANCH)).resolves.toEqual({
       branchName: DEAD_BRANCH, worktreePath: null
     });
-    expect(git.getBranchComparison).toHaveBeenCalledWith('/repo', 'main', DEAD_BRANCH);
+    expect(git.getBranchComparison).toHaveBeenCalledWith('/repo', 'main', `refs/heads/${DEAD_BRANCH}`);
   });
 
   // --- Worktree adoption (the server-restart shape) ---

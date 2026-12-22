@@ -221,7 +221,11 @@ export default function Tribe() {
     });
   }, [contacts, query, ringFilter, statusFilter]);
 
+  // A click can change the selection before this render's effect runs; the URL it
+  // closed over is then older than the editor and must not be applied back.
+  const renderedPersonId = appliedPersonRef.current;
   useEffect(() => {
+    if (appliedPersonRef.current !== renderedPersonId) return;
     if (appliedPersonRef.current === personParam || loading) return;
     const target = personParam ? contacts.find((contact) => contact.id === personParam) : null;
     if (personParam && !target) {

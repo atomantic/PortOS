@@ -31,6 +31,26 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('Git tab reads', () => {
     expect(await getBranchComparison(repo, 'main', 'dev')).toMatchObject({ ahead: 2 });
   });
 
+  it('compares against origin when the base has no local copy, and refuses a missing ref', async () => {
+    await git('checkout', '-q', '-b', 'dev');
+    await writeFile(join(repo, 'release.txt'), 'x\n');
+    await git('add', '--', 'release.txt');
+    await git('commit', '-q', '-m', 'unreleased');
+    await git('update-ref', 'refs/remotes/origin/main', 'main');
+    await git('branch', '-q', '-D', 'main');
+
+    expect(await getBranchComparison(repo, 'main', 'dev')).toMatchObject({
+      ahead: 1,
+      commits: [{ message: 'unreleased' }],
+      stats: { files: 1, insertions: 1 }
+    });
+    await git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+    expect(await getBranchComparison(repo, 'main', 'HEAD')).toMatchObject({ ahead: 1 });
+    await expect(getBranchComparison(repo, 'nope', 'dev')).rejects.toMatchObject({
+      status: 404, code: 'GIT_REF_NOT_FOUND', message: expect.stringContaining('nope')
+    });
+  });
+
   it('stages and unstages a path with a space and a renamed file', async () => {
     await writeFile(join(repo, 'my file.txt'), 'x\n');
     await stageFiles(repo, [(await row('my file.txt')).path]);

@@ -760,3 +760,14 @@ export function capitalize(s) {
 export function shortClaudeModelName(model) {
   return String(model ?? '').replace(/^claude-/, '').replace(/-\d{8}$/, '');
 }
+
+/**
+ * Short display form of an agent or agent-session id. The `agent-` prefix every
+ * one of them shares is dropped first, so the characters shown tell them apart.
+ * @param {string} id
+ * @param {number} [length]
+ * @returns {string}
+ */
+export function shortAgentId(id, length = 8) {
+  return String(id).replace(/^agent-/, '').slice(0, length);
+}

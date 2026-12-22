@@ -5,8 +5,7 @@ import {
   formatLoudness, formatWeight, formatPercent, formatUsd, formatBytes, formatCount,
   formatDateNumeric, formatTimeOfDaySeconds, formatClockTime, formatHourOfDay, formatWeekdayDate,
   formatMonthDay, formatMonthYear, formatWeekdayShort, formatWeekdayTime, formatDateFull, formatDateShort, formatDateTime,
-  localDateKey, shiftISODate, plural,
-} from './formatters.js';
+  localDateKey, shiftISODate, plural, shortAgentId } from './formatters.js';
 
 describe('plural', () => {
   it('groups the count and keeps the singular for exactly one', () => {
@@ -731,5 +730,12 @@ describe('formatLoudness', () => {
     expect(formatLoudness({ integratedLufs: -14, truePeakDb: -2 })).toBe('-14 LUFS, peak -2 dB');
     expect(formatLoudness(null)).toBe('');
     expect(formatLoudness({ integratedLufs: null, truePeakDb: -2 })).toBe('');
+  });
+});
+
+describe('shortAgentId', () => {
+  it('drops the shared agent- prefix and leaves other ids alone', () => {
+    expect(shortAgentId('agent-5a12bc34ff')).toBe('5a12bc34');
+    expect(shortAgentId('sess-abcdef123', 6)).toBe('sess-a');
   });
 });

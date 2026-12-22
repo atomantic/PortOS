@@ -26,6 +26,7 @@ On Apple Silicon, **Voice Call → Realtime voice** runs a local full-duplex voi
 
 - **Whisper** sends recordings to your PortOS install, which transcribes them on that computer.
 - **Browser speech** (Web Speech API) may send recordings to the browser maker's speech service. PortOS asks the browser for on-device recognition (`SpeechRecognition.available` with `processLocally: true`) and uses it when an on-device language pack is ready. Settings → Voice shows which applies to the current browser and offers **Install on-device speech** when a pack can be downloaded. Nothing downloads without that click.
+- With browser speech, a Voice Call turn is sent once the live transcript has held still for the **End-of-speech pause** in Settings → Voice, without waiting for the browser's own final result. The browser starts listening again right after each turn.
 - The Brain inbox microphone button always uses browser speech, whatever the engine setting, with the same on-device preference.
 
 A first-time guided setup starts with Whisper selected. An install that has used Voice keeps its engine.

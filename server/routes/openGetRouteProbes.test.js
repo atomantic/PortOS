@@ -230,6 +230,9 @@ const writeFixtures = async (dataDir) => {
 };
 
 beforeAll(async () => {
+  // `pg` is doubled above, but db.js still refuses a non-test name, and a read that fails there can
+  // answer before its probe starts, which counts the probe against the repeat.
+  vi.stubEnv('PGDATABASE', 'portos_test');
   // The entry point's late bindings, so routes behind them answer as they do in the server.
   await import('../services/serviceLoaders.js');
   harness = await import('../test/helpers/hostControlTestHarness.js');

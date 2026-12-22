@@ -93,7 +93,7 @@ const workspaceItem = (workspace, profile) => ({
     scope: 'workspaces',
     kind: 'workspace',
     title: profile === 'summary' ? cap(redactAgentContextText(workspace.appName), 160) : 'Workspace',
-    summary: cap(`Active workspace with ${Number(workspace.taskCount) || 0} task(s).`, AGENT_CONTEXT_LIMITS.maxSummaryChars),
+    summary: cap(`Active workspace with ${Number(workspace.taskCount) || 0} open task(s).`, AGENT_CONTEXT_LIMITS.maxSummaryChars),
     path: '/apps',
   },
   searchText: redactSearchableText(`${workspace.appName} workspace app ${workspace.appId}`),
