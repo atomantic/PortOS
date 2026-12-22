@@ -33,6 +33,7 @@ import { isPlainObject } from '../lib/objects.js';
 import { imageLibraryExtensionsSchema } from '../lib/dataSyncValidation.js';
 import { completeReportCovers } from '../lib/mediaOriginClaim.js';
 import { isNonBlankStr } from '../lib/textUtils.js';
+import { peerLogLabel } from './instances/peerRecord.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { trashFiles } from '../lib/trashFiles.js';
 import { peerFetch, readPeerBody } from '../lib/peer/peerHttpClient.js';
@@ -302,7 +303,7 @@ async function releaseLocalCopy(kind, filename, primary, primaryAt, sha256) {
   await setPrimaryOnRow(kind, filename, primary.instanceId, primaryAt);
   void announceLocalHolding(kind, filename, false);
   emitMediaHoldersChanged();
-  console.log(`🗂️ ${kind} ${filename}: local copy released; it now streams from ${peerLabel(primary)}`);
+  console.log(`🗂️ ${kind} ${filename}: local copy released; it now streams from ${peerLogLabel()}`);
 }
 
 const RETRYABLE_CODES = new Set(['PRIMARY_UNREACHABLE', 'MEDIA_BUSY']);
@@ -558,7 +559,7 @@ async function designatePrimary(kind, filename, instanceId, holders, sha256, dis
     await hostFileOn(kind, filename, primary.instanceId);
   }
   emitMediaHoldersChanged();
-  console.log(`🗂️ ${kind} ${filename}: primary is ${primary ? peerLabel(primary) : 'this machine'} (released ${result.released.length}, pending ${result.pending.length}, kept ${result.kept.length})`);
+  console.log(`🗂️ ${kind} ${filename}: primary is ${primary ? peerLogLabel() : 'this machine'} (released ${result.released.length}, pending ${result.pending.length}, kept ${result.kept.length})`);
   return result;
 }
 
@@ -701,7 +702,7 @@ export async function executePeerMediaRelease(senderPeerId, { kind, filename, pr
     throw new ServerError('A paired peer credential is required', { status: 403, code: 'PEER_CREDENTIAL_REQUIRED' });
   }
   if (!peerMayDeleteMedia(sender)) {
-    console.log(`🚫 Media release from ${peerLabel(sender)} refused: media delete is off for this peer`);
+    console.log(`🚫 Media release from ${peerLogLabel()} refused: media delete is off for this peer`);
     throw new ServerError('Media delete is turned off for this peer', { status: 403, code: 'MEDIA_DELETE_FORBIDDEN' });
   }
   if (!KINDS.includes(kind) || !validName(filename)) throw new ServerError('Unknown media', { status: 400, code: 'VALIDATION_ERROR' });
@@ -714,7 +715,7 @@ async function releaseForPeer(peers, sender, { kind, filename, primaryInstanceId
   // A delayed (queued) release must not undo a newer designation recorded here.
   const recorded = await currentPrimary(kind, filename);
   if (recorded && recorded.instanceId !== primaryInstanceId && (parseTsMs(recorded.at) ?? -Infinity) >= parseTsMs(primaryAt)) {
-    console.log(`⏭️ Release of ${kind} ${filename} from ${peerLabel(sender)} refused: a newer primary is recorded here`);
+    console.log(`⏭️ Release of ${kind} ${filename} from ${peerLogLabel()} refused: a newer primary is recorded here`);
     throw new ServerError('A newer primary is recorded for this media here; the copy was kept', { status: 409, code: 'PRIMARY_SUPERSEDED' });
   }
   if (primaryInstanceId === await localInstanceId()) {
@@ -742,7 +743,7 @@ async function releaseForPeer(peers, sender, { kind, filename, primaryInstanceId
   }
   await releaseLocalCopy(kind, filename, primary, primaryAt, sha256);
   await notePeerHolding(primary.instanceId, kind, filename, true);
-  console.log(`🗂️ ${kind} ${filename} released at the request of ${peerLabel(sender)}`);
+  console.log(`🗂️ ${kind} ${filename} released at the request of ${peerLogLabel()}`);
   return { ok: true, released: true };
 }
 
@@ -794,7 +795,7 @@ export async function drainMediaReleases(peer) {
     }
     emitMediaHoldersChanged();
   } catch (err) {
-    console.error(`❌ Media release queue drain for ${peerLabel(peer)} failed: ${err.message}`);
+    console.error(`❌ Media release queue drain for ${peerLogLabel()} failed: ${err.message}`);
   } finally {
     draining.delete(peer.id);
   }
@@ -808,7 +809,7 @@ async function drainRelease(peer, entry) {
 
   const sent = await sendReleaseCommand(peer, entry);
   if (sent.outcome === 'unreachable') {
-    console.log(`🔌 Queued release of ${entry.kind} ${entry.filename} still waiting on ${peerLabel(peer)}`);
+    console.log(`🔌 Queued release of ${entry.kind} ${entry.filename} still waiting on ${peerLogLabel()}`);
     return false;
   }
   await updateStore((store) => {
@@ -819,10 +820,10 @@ async function drainRelease(peer, entry) {
   });
   if (sent.outcome === 'ok' || sent.outcome === 'not-held') {
     await notePeerHolding(peer.instanceId, entry.kind, entry.filename, false);
-    console.log(`🗂️ Queued release of ${entry.kind} ${entry.filename} completed on ${peerLabel(peer)}`);
+    console.log(`🗂️ Queued release of ${entry.kind} ${entry.filename} completed on ${peerLogLabel()}`);
     return true;
   }
-  console.log(`🚫 ${peerLabel(peer)} refused queued release of ${entry.kind} ${entry.filename}: ${sent.outcome}${sent.detail ? ` ${sent.detail}` : ''}`);
+  console.log(`🚫 ${peerLogLabel()} refused queued release of ${entry.kind} ${entry.filename}: ${sent.outcome}${sent.detail ? ` ${sent.detail}` : ''}`);
   return false;
 }
 
