@@ -10,7 +10,7 @@
  * `saveVivixLiveRecording`.
  */
 
-import { readFile, rm, mkdtemp } from 'fs/promises';
+import { rm, mkdtemp } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -18,7 +18,7 @@ import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { AAC_ENCODE_ARGS, H264_ENCODE_ARGS, findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { VIVIX_LIVE_MODEL_ID as VIVIX_LIVE_MODEL } from '../../lib/video/vivixVideoModels.js';
 import { getSettings } from '../settings.js';
-import { saveUploadedGalleryVideoBuffer } from '../videoUpload.js';
+import { saveUploadedGalleryVideoFile } from '../videoUpload.js';
 import { resolveVivixApiKey, uploadVivixAudio, uploadVivixImage, vivixGet, vivixPost } from './vivixApi.js';
 
 // Close an abandoned session (tab closed, network lost) after a minute instead of letting it bill to its cap.
@@ -128,7 +128,8 @@ export async function saveVivixLiveRecording(tempPath, { sessionId, persona, scr
       ...(sourceImageFile && resolveGalleryImage(sourceImageFile, { mustExist: false }) ? { sourceImageFile } : {}),
     };
     const prompt = [persona ? `Persona: ${persona}` : '', script ? `Script: ${script}` : ''].filter(Boolean).join('\n') || undefined;
-    return await saveUploadedGalleryVideoBuffer(await readFile(outPath), 'Vivix live avatar', prompt, generation);
+    // Published from disk: a long take's MP4 is never buffered in server memory.
+    return await saveUploadedGalleryVideoFile(outPath, 'Vivix live avatar', { generationPrompt: prompt, generation });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

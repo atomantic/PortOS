@@ -5,7 +5,7 @@ import { isHostControlRoute } from '../../lib/hostControlRoutes.js';
 import { closeLoopbackServer, startLoopbackServer } from '../../lib/testHelper.js';
 
 const mocks = vi.hoisted(() => ({
-  fetch: vi.fn(), settings: { videoGen: { vivix: { apiKey: 'fixture-key' } } }, upload: vi.fn(), ready: vi.fn(), load: vi.fn(),
+  fetch: vi.fn(), settings: { videoGen: { vivix: { apiKey: 'fixture-key' } } }, upload: vi.fn(), ready: vi.fn(), load: vi.fn(), ffmpeg: vi.fn(), saveFile: vi.fn(),
 }));
 vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: mocks.fetch }));
 vi.mock('../../services/settings.js', () => ({ getSettings: vi.fn(async () => mocks.settings) }));
@@ -13,6 +13,8 @@ vi.mock('../../lib/pathSafety.js', async (importOriginal) => ({
   ...await importOriginal(), resolveGalleryImage: vi.fn((name) => (name === 'portrait.png' ? '/gallery/portrait.png' : null)),
 }));
 vi.mock('../../services/videoGen/vivixApi.js', async (importOriginal) => ({ ...await importOriginal(), uploadVivixImage: mocks.upload }));
+vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({ ...await importOriginal(), findFfmpeg: vi.fn(async () => 'ffmpeg'), runFfmpegProcess: mocks.ffmpeg }));
+vi.mock('../../services/videoUpload.js', () => ({ saveUploadedGalleryVideoFile: mocks.saveFile }));
 vi.mock('../../services/optionalRuntimes/npmRuntime.js', () => ({ isOptionalNpmRuntimeReady: mocks.ready, loadOptionalNpmRuntime: mocks.load }));
 
 const { default: vivixLive } = await import('./vivixLive.js');
@@ -100,6 +102,27 @@ describe('Vivix live avatar routes', () => {
   it('lists voices', async () => {
     mocks.fetch.mockResolvedValueOnce(envelope({ voices: [{ voice_id: 'v1', name: 'Warm', language: 'en' }, { name: 'no id' }] }));
     await expect((await fetch(`${baseUrl}${mount}/voices`)).json()).resolves.toEqual({ voices: [{ id: 'v1', name: 'Warm', language: 'en' }] });
+  });
+
+  it('converts a recorded take and publishes the MP4 from disk with its session details', async () => {
+    mocks.ffmpeg.mockResolvedValueOnce({ ok: true });
+    mocks.saveFile.mockResolvedValueOnce({ id: 'upload-1', filename: 'upload-1.mp4' });
+    const form = new FormData();
+    form.append('sessionId', 'sess_1');
+    form.append('persona', 'A calm narrator.');
+    form.append('script', 'Hello there.');
+    form.append('file', new Blob([Buffer.from('fixture-webm')], { type: 'video/webm' }), 'take.webm');
+    const res = await fetch(`${baseUrl}${mount}/recordings`, { method: 'POST', body: form });
+    expect(res.status).toBe(200);
+    const [args] = mocks.ffmpeg.mock.calls[0];
+    expect(args.args).toEqual(expect.arrayContaining(['-c:v', 'libx264', '-c:a', 'aac']));
+    const [path, title, options] = mocks.saveFile.mock.calls[0];
+    expect(path).toBe(args.args.at(-1));
+    expect(title).toBe('Vivix live avatar');
+    expect(options).toEqual({
+      generationPrompt: 'Persona: A calm narrator.\nScript: Hello there.',
+      generation: { modelId: 'vivix:vivix-a1-stream', vivixSessionId: 'sess_1' },
+    });
   });
 
   it('serves the player only after the explicit setup call installed it', async () => {

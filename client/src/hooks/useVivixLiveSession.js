@@ -36,10 +36,13 @@ export function useVivixLiveSession(viewRef) {
   const [speaking, setSpeaking] = useState(false);
   const [transcript, setTranscript] = useState([]);
   const [recording, setRecording] = useState(false);
-  const live = useRef({ rtc: null, socket: null, session: null, recorder: null, chunks: [], onStop: null, resumeAudio: null });
+  const live = useRef({ rtc: null, socket: null, session: null, recorder: null, chunks: [], onStop: null, resumeAudio: null, attempt: 0 });
+  const [take, setTake] = useState(null);
 
   const teardown = useCallback(async () => {
     const current = live.current;
+    // A Start still in flight sees the new attempt number and closes whatever it opens.
+    current.attempt += 1;
     const { rtc, socket, session: open } = current;
     if (current.recorder?.state === 'recording') current.recorder.stop();
     current.rtc = null;
@@ -67,10 +70,18 @@ export function useVivixLiveSession(viewRef) {
     setError(null);
     setTranscript([]);
     setStatus('preparing');
+    const attempt = ++live.current.attempt;
+    const abandoned = () => live.current.attempt !== attempt;
     try {
       const TRTC = await loadPlayer();
+      if (abandoned()) return;
       setStatus('starting');
       const opened = await startVivixLiveSession(params, QUIET);
+      if (abandoned()) {
+        // The page was left or the session ended while Vivix was opening it: stop it billing.
+        await closeVivixLiveSession(opened.sessionId, QUIET).catch(() => {});
+        return;
+      }
       live.current.session = opened;
       setSession(opened);
       const rtc = TRTC.create();
@@ -87,6 +98,8 @@ export function useVivixLiveSession(viewRef) {
         sdkAppId: opened.trtc.sdkAppId, userId: opened.trtc.userId, userSig: opened.trtc.userSig,
         strRoomId: opened.trtc.roomId, scene: TRTC.TYPE.SCENE_RTC, autoReceiveVideo: false,
       });
+      // Teardown ran during room entry and already closed the session and destroyed this client.
+      if (abandoned()) return;
       const socket = new WebSocket(controlSocketUrl(opened.control));
       live.current.socket = socket;
       socket.addEventListener('message', (message) => {
@@ -95,6 +108,7 @@ export function useVivixLiveSession(viewRef) {
       socket.addEventListener('close', () => { if (live.current.socket === socket) setError('The control connection closed'); });
       setStatus((current) => (current === 'live' ? current : 'connecting'));
     } catch (err) {
+      if (abandoned()) return;
       setError(err.message);
       setStatus('error');
       await teardown();
@@ -139,11 +153,15 @@ export function useVivixLiveSession(viewRef) {
     const mimeType = pickRecorderMime((type) => MediaRecorder.isTypeSupported(type));
     const recorder = new MediaRecorder(new MediaStream(tracks), mimeType ? { mimeType } : undefined);
     live.current.chunks = [];
+    setTake(null);
     recorder.addEventListener('dataavailable', (event) => { if (event.data.size) live.current.chunks.push(event.data); });
     recorder.addEventListener('stop', () => {
       const blob = new Blob(live.current.chunks, { type: recorder.mimeType || 'video/webm' });
       live.current.chunks = [];
+      live.current.recorder = null;
       setRecording(false);
+      // Kept until saved or discarded, so ending the session or hitting its cap never loses a take.
+      if (blob.size) setTake(blob);
       live.current.onStop?.(blob);
       live.current.onStop = null;
     });
@@ -165,7 +183,8 @@ export function useVivixLiveSession(viewRef) {
   useEffect(() => () => { teardown(); }, [teardown]);
 
   return {
-    status, session, error, speaking, transcript, recording,
-    start, stop, send, addTranscript, resumeAudio, startRecording, stopRecording, clearError: () => setError(null),
+    status, session, error, speaking, transcript, recording, take,
+    start, stop, send, addTranscript, resumeAudio, startRecording, stopRecording, discardTake: () => setTake(null),
+    clearError: () => setError(null),
   };
 }

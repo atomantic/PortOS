@@ -100,6 +100,20 @@ export default function AvatarStudio() {
     setChat('');
   };
 
+  const saveTake = async (blob) => {
+    setBusy(true);
+    setNotice(null);
+    const record = await saveVivixLiveRecording(blob, {
+      sessionId: live.session?.sessionId, persona: persona.trim(), script: takeLines.current.join('\n'),
+      aspectRatio, sourceImageFile: portrait?.filename,
+    }, QUIET).catch((err) => { setNotice(`Could not save the take: ${err.message}`); return null; });
+    setBusy(false);
+    // A failed save keeps the take so it can be retried.
+    if (!record) return;
+    setSaved(record);
+    live.discardTake();
+  };
+
   const toggleRecording = async () => {
     if (!live.recording) {
       takeLines.current = [];
@@ -109,13 +123,7 @@ export default function AvatarStudio() {
     }
     const blob = await live.stopRecording();
     if (!blob?.size) { setNotice('The take was empty.'); return; }
-    setBusy(true);
-    const record = await saveVivixLiveRecording(blob, {
-      sessionId: live.session?.sessionId, persona: persona.trim(), script: takeLines.current.join('\n'),
-      aspectRatio, sourceImageFile: portrait?.filename,
-    }, QUIET).catch((err) => { setNotice(`Could not save the take: ${err.message}`); return null; });
-    setBusy(false);
-    if (record) setSaved(record);
+    await saveTake(blob);
   };
 
   return (
@@ -193,6 +201,13 @@ export default function AvatarStudio() {
 
       {live.error && <p role="alert" className="text-sm text-port-error">{live.error}</p>}
       {notice && <p role="status" className="text-sm text-port-warning">{notice}</p>}
+      {live.take && !live.recording && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span>An unsaved take is waiting.</span>
+          <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={() => saveTake(live.take)}>{busy ? 'Saving…' : 'Save take'}</button>
+          <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={live.discardTake}>Discard</button>
+        </div>
+      )}
       {saved && <p role="status" className="text-sm">Take saved to <Link className="underline" to="/media/history">Media History</Link>.</p>}
 
       {isLive && (
