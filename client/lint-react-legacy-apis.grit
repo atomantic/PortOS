@@ -1,6 +1,6 @@
 language js
 
-// Replaces the three @eslint-react rules that Biome 2.5 has no native equivalent
+// Replaces the @eslint-react rules that Biome 2.5 has no native equivalent
 // for. The other five map onto built-in Biome rules (see biome.jsonc):
 //   no-missing-key                            -> correctness/useJsxKeyInIterable
 //   jsx-no-children-prop                      -> correctness/noChildrenProp
@@ -23,6 +23,20 @@ or {
     )
   },
 
+  // --- @eslint-react/no-forward-ref ----------------------------------------
+  // Matches both the imported `forwardRef(Fn)` and the `React.forwardRef(Fn)`
+  // namespaced form.
+  or {
+    `forwardRef($args)`,
+    `$react.forwardRef($args)`
+  } as $forwardRef where {
+    register_diagnostic(
+      span = $forwardRef,
+      message = "forwardRef is deprecated in React 19. Accept 'ref' as a standard prop on a plain function component instead.",
+      severity = "error"
+    )
+  },
+
   // --- @eslint-react/no-direct-mutation-state ------------------------------
   // Flags `this.state.foo = x` (any assignment operator, incl. `??=`), but not
   // `this.state = {...}` in a constructor, where the object is `this` rather
@@ -37,12 +51,12 @@ or {
   },
 
   // --- @eslint-react/no-missing-component-display-name ---------------------
-  // Flags an anonymous function or arrow passed to memo()/forwardRef().
+  // Flags an anonymous function or arrow passed to memo().
   //
   // The two-argument `memo($fn, $areEqual)` branches are NOT redundant: a single
   // `$fn` metavariable does not match a two-item argument list, so without them
   // `memo(() => <div/>, areEqual)` — a legitimate and common form — escaped the rule
-  // entirely. `forwardRef` takes only the render function, so it needs no such pair.
+  // entirely.
   //
   // ORDER IS LOAD-BEARING: the two-arg branches must come FIRST. Grit's `or` takes
   // the first branch that matches and does not backtrack when the shared `where`
@@ -53,16 +67,13 @@ or {
   //
   // NOTE: one deliberate divergence from @eslint-react — that rule also accepts a
   // later `Component.displayName = '...'` assignment as satisfying the requirement;
-  // this pattern does not, so on that axis it is stricter. `client/src` has zero
-  // memo()/forwardRef() call sites today, so the stricter reading costs nothing;
-  // name the function and the diagnostic goes away.
+  // this pattern does not, so on that axis it is stricter. Name the function passed
+  // to memo() and the diagnostic goes away.
   or {
     `memo($fn, $areEqual)`,
     `$react.memo($fn, $areEqual)`,
     `memo($fn)`,
-    `forwardRef($fn)`,
-    `$react.memo($fn)`,
-    `$react.forwardRef($fn)`
+    `$react.memo($fn)`
   } as $wrapped where {
     or {
       $fn <: JsArrowFunctionExpression(),
@@ -73,7 +84,7 @@ or {
     },
     register_diagnostic(
       span = $wrapped,
-      message = "Add missing 'displayName' for component: name the function passed to memo()/forwardRef().",
+      message = "Add missing 'displayName' for component: name the function passed to memo().",
       severity = "error"
     )
   }
