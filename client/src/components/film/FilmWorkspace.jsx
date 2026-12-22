@@ -117,6 +117,9 @@ export default function FilmWorkspace({
   const [refining, setRefining] = useState(null);
   // The default clip's own length, read from the stage player once its metadata loads; null until then (or when it reports none).
   const [loadedClip, setLoadedClip] = useState(null);
+  const reportClipLength = useCallback((src, sec) => {
+    setLoadedClip(Number.isFinite(sec) && sec > 0 ? { src, sec } : null);
+  }, []);
   const [keeping, setKeeping] = useState(false);
   const [handingOff, setHandingOff] = useState(false);
   const mounted = useMounted();
@@ -202,7 +205,8 @@ export default function FilmWorkspace({
       : soundtrack.busy ? 'Waiting for the soundtrack to save…'
         : soundtrack.limitReason || '';
   const auditionEnd = activeAudition ? placedTracks.find(track => track.id === activeAudition.track.id)?.stopSec : null;
-  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, !activeAudition && loopShot && !monitor.silent, clipStarts, auditionEnd);
+  const looping = !activeAudition && loopShot && !monitor.silent;
+  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, looping, clipStarts, auditionEnd);
   const stopAudition = () => {
     if (!audition) return;
     setAudition(null);
@@ -243,7 +247,12 @@ export default function FilmWorkspace({
     }
   }, [workId, activeDraftId, currentShotId, reading, dirty, disabled]);
 
-  const choices = shot ? shotChoices(shot, activeAudition ? {} : takes) : [];
+  const previewTakes = activeAudition ? {} : takes;
+  const choices = shot ? shotChoices(shot, previewTakes) : [];
+  const shotIndex = shot ? filmProject.scenes.indexOf(shot) : -1;
+  const nextShot = shotIndex >= 0 && playback.position.playing && !looping
+    ? filmProject.scenes[shotIndex + 1] ?? null : null;
+  const nextTake = nextShot ? shotChoices(nextShot, previewTakes)[0] : null;
   const take = choices[0] ?? null;
   const shortfalls = useFilmTakeShortfalls(choices);
   const screenTravel = shot ? finishing.shots?.[shot.sceneId]?.screenTravel ?? null : null;
@@ -664,11 +673,14 @@ export default function FilmWorkspace({
           activeLook={activeStageLook}
           lookEnabled={stageLookOn}
           onToggleLook={() => setStageLookOn((on) => !on)}
+          nextShot={nextShot}
+          nextTake={nextTake}
+          nextStartSec={clipStarts[nextShot?.sceneId] ?? 0}
           videoRef={playback.video}
           clipVolume={monitor.quiet('clips') ? 0 : finishing.shots[shot.sceneId]?.clipVolume ?? 0}
           clipStartSec={finishing.shots[shot.sceneId]?.clipStartSec ?? 0}
           mirrored={mirrored}
-          onClipLength={(loadedSrc, sec) => setLoadedClip(Number.isFinite(sec) && sec > 0 ? { src: loadedSrc, sec } : null)}
+          onClipLength={reportClipLength}
           stageMediaRef={stageMediaRef}
           sync={playback.sync}
           error={playback.error}

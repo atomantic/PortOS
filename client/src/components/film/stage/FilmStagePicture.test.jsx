@@ -1,0 +1,93 @@
+import { createRef } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render } from '@testing-library/react';
+import FilmStagePicture from './FilmStagePicture.jsx';
+
+const first = { sceneId: 'porch', startSec: 0, endSec: 2 };
+const second = { sceneId: 'yard', startSec: 2, endSec: 4 };
+const wide = { name: 'Wide', src: '/wide.mp4', video: true };
+const close = { name: 'Close', src: '/close.mp4', video: true };
+
+function stage(nextTake = close) {
+  const props = {
+    videoRef: createRef(), playing: true, nextShot: second, nextTake, nextStartSec: 1,
+    shot: first, take: wide, src: wide.src, clipStartSec: 0, clipVolume: 0.35,
+    sync: vi.fn(), onClipLength: vi.fn(), setError: vi.fn(),
+  };
+  const view = render(<FilmStagePicture {...props} />);
+  const cut = () => view.rerender(<FilmStagePicture {...props} shot={second} take={nextTake}
+    src={nextTake.src} clipStartSec={1} nextShot={null} nextTake={null} />);
+  const active = props.videoRef.current;
+  Object.defineProperty(active, 'readyState', { value: 4 });
+  fireEvent.loadedData(active);
+  return { ...view, ...props, active, cut };
+}
+
+describe('Film stage cuts', () => {
+  it('promotes the same decoded element, already cued to its trim, without playing its audio early', () => {
+    const { container, videoRef, active, cut, onClipLength, sync } = stage();
+    const incoming = container.querySelector('video[aria-hidden="true"]');
+    expect(incoming).not.toBeVisible();
+    expect(incoming.muted).toBe(true);
+    Object.defineProperties(incoming, { duration: { value: 8 }, readyState: { value: 4 } });
+    fireEvent.loadedMetadata(incoming);
+    fireEvent.loadedData(incoming);
+    expect(incoming.currentTime).toBe(1);
+    expect(onClipLength).not.toHaveBeenCalled();
+    expect(sync).not.toHaveBeenCalled();
+    expect(active).toBeVisible();
+    cut();
+    expect(videoRef.current).toBe(incoming);
+    expect(incoming).toBeVisible();
+    expect(incoming).toHaveAttribute('data-ready', 'true');
+    expect(incoming.muted).toBe(false);
+    expect(incoming.volume).toBe(0.35);
+    expect(onClipLength).toHaveBeenCalledWith(close.src, 8);
+    expect(sync).toHaveBeenCalledWith(incoming, 1);
+    expect(active).not.toBeInTheDocument();
+  });
+
+  it('holds the silent outgoing picture until the incoming seek finishes', () => {
+    const { active, cut, videoRef } = stage();
+    const pause = vi.fn();
+    Object.defineProperties(active, { paused: { value: false }, pause: { value: pause } });
+    cut();
+    expect(pause).toHaveBeenCalled();
+    expect(active.muted).toBe(true);
+    expect(active).toBeVisible();
+    expect(active).toHaveAttribute('aria-hidden', 'true');
+    const incoming = videoRef.current;
+    expect(incoming).not.toBeVisible();
+    Object.defineProperties(incoming, { readyState: { value: 2 }, seeking: { value: true, configurable: true } });
+    fireEvent.loadedData(incoming);
+    expect(active).toBeVisible();
+    Object.defineProperty(incoming, 'seeking', { value: false });
+    fireEvent.seeked(incoming);
+    expect(active).not.toBeInTheDocument();
+    expect(incoming).toBeVisible();
+  });
+
+  it('keeps an incoming still hidden until it loads', () => {
+    const { container, active, cut, videoRef } = stage({ name: 'Still', src: '/yard.png', video: false });
+    const image = container.querySelector('img');
+    cut();
+    expect(videoRef.current).toBeNull();
+    expect(active).toBeVisible();
+    expect(image).not.toBeVisible();
+    Object.defineProperty(image, 'naturalWidth', { value: 1280 });
+    fireEvent.load(image);
+    expect(image).toBeVisible();
+    expect(active).not.toBeInTheDocument();
+  });
+
+  it('reports a failed preload only when selected and releases the held picture', () => {
+    const { container, active, cut, setError } = stage();
+    const incoming = container.querySelector('video[aria-hidden="true"]');
+    Object.defineProperty(incoming, 'error', { value: { code: 4 } });
+    fireEvent.error(incoming);
+    expect(setError).not.toHaveBeenCalled();
+    cut();
+    expect(setError).toHaveBeenCalledWith('This clip could not be opened.');
+    expect(active).not.toBeInTheDocument();
+  });
+});

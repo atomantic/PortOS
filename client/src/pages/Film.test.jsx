@@ -395,7 +395,8 @@ describe('Film', () => {
     listImageStylePresets.mockResolvedValue([{ id: 'noir', label: 'Noir', category: 'Mood', ...style }]);
     updateWritersRoomWork.mockResolvedValueOnce({ id: 'example', imageStyle: style, updatedAt: '2026-12-02T00:00:00.000Z' });
     open('/film/example/script');
-    await screen.findByText('A boat drifts.');
+    const screenplay = await screen.findByRole('region', { name: 'Screenplay' });
+    expect(within(screenplay).getByText('A boat drifts.')).toBeVisible();
     fireEvent.click(screen.getByRole('tab', { name: /Film Look/ }));
     const picture = within(screen.getByRole('region', { name: 'Picture style' }));
     fireEvent.change(await picture.findByRole('combobox', { name: 'Preset' }), { target: { value: 'noir' } });
