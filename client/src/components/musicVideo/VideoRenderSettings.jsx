@@ -77,8 +77,6 @@ export default function VideoRenderSettings({ videoSettings, generating, project
   // The audio-reactive lane stays local-only (root AGENTS.md's environmental-
   // motion contract needs an independently verified provider capability).
   const locked = saving || generating;
-  // This Mac's Grok build refuses unattended image-to-video, so only a board render can use it (#24727).
-  const grokBoardOnly = videoSettings.grokRestrictedVideo?.imageToVideo === 'unavailable';
   const upscale = musicVideoUpscaleSettings(settings, videoSettings.falEnabled);
   const falModel = getFalVideoModel(settings.falModelId || FAL_DEFAULT_IMAGE_VIDEO_MODEL);
   const falResolutions = falVideoResolutions(falModel);
@@ -123,7 +121,7 @@ export default function VideoRenderSettings({ videoSettings, generating, project
             <option value="local">Local video</option>
             {/* Grok's CLI lane takes no audio, so it renders cutaways only —
                 performance (lip-sync) shots need fal.ai (#8977). */}
-            <option value="grok">{grokBoardOnly ? 'Grok video (board renders only on this Mac)' : 'Grok video (recommended for cutaways)'}</option>
+            <option value="grok">Grok video (recommended for cutaways)</option>
             <option value="fal">fal.ai video</option>
             {/* Runway is image-to-video only, so like Grok it renders cutaways. */}
             <option value="runway">Runway video (cutaway only)</option>
@@ -134,11 +132,6 @@ export default function VideoRenderSettings({ videoSettings, generating, project
             {/* Drives the Gemini web app in the PortOS Browser; no audio, so cutaways only. */}
             <option value="gemini">{GEMINI_OMNI_WEB_MODEL.label} (cutaway only, PortOS Browser)</option>
           </select>
-          {grokBoardOnly && (
-            <p className="text-xs text-port-warning" data-testid="grok-board-only-note">
-              Grok {videoSettings.grokRestrictedVideo.version} on this Mac cannot save clips for unattended runs: board renders only. Choose another clip route for production runs.
-            </p>
-          )}
         </div>
         <div className="grid min-w-0 gap-1">
           <label htmlFor="mv-upscale-method" className="text-xs text-port-text-muted">Clip upscaler</label>

@@ -301,7 +301,7 @@ async function preparePerformanceSubmission({ body, prepared, backend, inputs })
  * guards, selective-revision check, the remote wire request, prompt additions,
  * then the queue write that takes over the acquired inputs.
  */
-const createEnqueue = ({ body, prepared, performance, backend, inputs, continuity, mindResearch, mindMediaOrigin, grokOperatorRender }) => async (params) => {
+const createEnqueue = ({ body, prepared, performance, backend, inputs, continuity, mindResearch, mindMediaOrigin }) => async (params) => {
   let composedAdditions = [];
   if (body.musicVideo) {
     const { applyMusicVideoSubmissionGuards } = await import('../musicVideo/submissionGuards.js');
@@ -347,9 +347,7 @@ const createEnqueue = ({ body, prepared, performance, backend, inputs, continuit
     params.mindResearch = true;
     if (mindMediaOrigin) params.mindMediaOrigin = mindMediaOrigin;
   }
-  const job = backend === VIDEO_GEN_MODE.GROK && grokOperatorRender === true && !mindResearch
-    ? await enqueueJob({ kind: 'video', params }, { grokOperatorRender: true })
-    : await enqueueJob({ kind: 'video', params });
+  const job = await enqueueJob({ kind: 'video', params });
   inputs.transfer();
   return job;
 };
@@ -458,7 +456,7 @@ const submitLocalLane = async ({ body, prepared, localPerformanceParams, enqueue
   };
 };
 
-const submitValidatedVideoGenJob = async (body, uploads, inputs, mindResearch, mindMediaOrigin, grokOperatorRender) => {
+const submitValidatedVideoGenJob = async (body, uploads, inputs, mindResearch, mindMediaOrigin) => {
   const fableLoomRenderSettings = await loadFableLoomRenderSettings(body);
   if (body.musicVideo) {
     const { applyProjectRenderPool } = await import('../musicVideo/render/renderPool.js');
@@ -466,30 +464,22 @@ const submitValidatedVideoGenJob = async (body, uploads, inputs, mindResearch, m
   }
   // The render pool's note (a shot rendering without song audio) rides on the response.
   const notice = body._notice;
-  const result = await submitPreparedVideoGenJob(body, uploads, inputs, fableLoomRenderSettings, mindResearch, mindMediaOrigin, grokOperatorRender);
+  const result = await submitPreparedVideoGenJob(body, uploads, inputs, fableLoomRenderSettings, mindResearch, mindMediaOrigin);
   return notice ? { ...result, notice } : result;
 };
 
-const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderSettings, mindResearch, mindMediaOrigin, grokOperatorRender) => {
+const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderSettings, mindResearch, mindMediaOrigin) => {
   const continuity = body.continuityShot || body.musicVideo?.sceneId || body.filmShot?.shotId
     ? await (await import('../continuityAudit/videoInputs.js')).prepareContinuityVideo(body, uploads) : { body, chips: [] };
   let prepared;
   ({ body, prepared } = await prepareVideoSubmissionInputs(continuity.body, uploads, inputs));
   const { backend } = prepared;
   if (backend === VIDEO_GEN_MODE.LOCAL) await requirePinnedVideoModelCache(prepared.effectiveModel);
-  if (backend === VIDEO_GEN_MODE.GROK && body.musicVideo) {
-    // An automated Music Video clip this Grok build is known to refuse is not queued (#24727).
-    const { assertGrokUnattendedClipAllowed } = await import('../imageGen/grokCapability.js');
-    await assertGrokUnattendedClipAllowed({
-      bin: prepared.grok?.grokPath, hasSourceImage: !!prepared.sourceImagePath,
-      operator: grokOperatorRender === true && !mindResearch,
-    });
-  }
   if (body.fableLoom) await applyFableLoomConditioning({ body, prepared, backend, renderSettings: fableLoomRenderSettings });
 
   const { performance, localPerformanceParams, performanceParams } = await preparePerformanceSubmission({ body, prepared, backend, inputs });
   assertVideoDecoderSupported(body, prepared.effectiveModel, localPerformanceParams?.mode ?? prepared.mode, backend);
-  const enqueue = createEnqueue({ body, prepared, performance, backend, inputs, continuity, mindResearch, mindMediaOrigin, grokOperatorRender });
+  const enqueue = createEnqueue({ body, prepared, performance, backend, inputs, continuity, mindResearch, mindMediaOrigin });
   if (backend === 'remote') return submitRemoteLane({ body, prepared, enqueue });
   const hosted = HOSTED_VIDEO_SUBMISSIONS[backend];
   if (hosted) return submitHostedLane({ body, prepared, backend, hosted, performanceParams, enqueue, continuity });
@@ -501,11 +491,11 @@ const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderS
  *   FableLoom dimensions, prompts, and visual conditioning when present
  * @param {object} uploads - multipart uploads keyed by field name
  */
-export async function submitVideoGenJob(body, uploads, { mindResearch = false, mindMediaOrigin = null, grokOperatorRender = false } = {}) {
+export async function submitVideoGenJob(body, uploads, { mindResearch = false, mindMediaOrigin = null } = {}) {
   const submit = async () => {
     const inputs = createSubmissionInputs();
     try {
-      return await submitValidatedVideoGenJob(body, uploads, inputs, mindResearch, mindMediaOrigin, grokOperatorRender);
+      return await submitValidatedVideoGenJob(body, uploads, inputs, mindResearch, mindMediaOrigin);
     } catch (err) {
       // The one submission-level unwind path. Preparation may already have
       // released the multipart files; that helper is idempotent.

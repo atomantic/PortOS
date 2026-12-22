@@ -97,8 +97,6 @@ export default function useMusicVideoModelSettings({ project, onProjectPatch } =
   const [higgsfieldEnabled, setHiggsfieldEnabled] = useState(null);
   const [googleEnabled, setGoogleEnabled] = useState(null);
   const [vivixEnabled, setVivixEnabled] = useState(null);
-  // Whether unattended Grok image-to-video can save clips on this Mac; null until read or while Grok is off (#24727).
-  const [grokRestrictedVideo, setGrokRestrictedVideo] = useState(null);
   const catalogGeneration = useRef(0);
   const [saving, setSaving] = useState(false);
   const [framePinSaving, setFramePinSaving] = useState(false);
@@ -126,7 +124,6 @@ export default function useMusicVideoModelSettings({ project, onProjectPatch } =
         setHiggsfieldEnabled(status?.higgsfieldEnabled === true);
         setGoogleEnabled(status?.googleEnabled === true);
         setVivixEnabled(status?.vivixEnabled === true);
-        setGrokRestrictedVideo(status?.grokRestrictedVideo ?? null);
         setStatusRead('ready');
       })
       .catch(() => { if (current()) setStatusRead('error'); });
@@ -262,7 +259,6 @@ export default function useMusicVideoModelSettings({ project, onProjectPatch } =
     higgsfieldEnabled,
     googleEnabled,
     vivixEnabled,
-    grokRestrictedVideo,
     saving,
     framePinSaving,
     settings,

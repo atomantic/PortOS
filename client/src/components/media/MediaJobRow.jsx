@@ -236,9 +236,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
   const Icon = KIND_ICON[job.kind] || Film;
   const isTopaz = job.kind === 'video-upscale' && job.params?.mode === 'topaz';
   const canCancel = job.status === 'queued' || job.status === 'running';
-  // This Grok build refuses unattended clips; Retry would repeat the refusal (#24727).
-  const grokBoardOnly = job.errorCode === 'GROK_MEDIA_OUTPUT_UNAVAILABLE' && job.status === 'failed' && job.origin?.app === 'music-video' && job.origin.projectId;
-  const canRetry = !isTopaz && !grokBoardOnly && job.kind !== 'training' && (job.status === 'failed' || job.status === 'canceled') && typeof onRetry === 'function';
+  const canRetry = !isTopaz && job.kind !== 'training' && (job.status === 'failed' || job.status === 'canceled') && typeof onRetry === 'function';
   // Delete only on terminal rows — live jobs go through Cancel.
   const canDelete = (job.status === 'failed' || job.status === 'canceled' || job.status === 'completed')
     && !job.result?.topazUncertain && typeof onDelete === 'function';
@@ -362,12 +360,6 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
             >
               <Pencil className="w-3 h-3" />
             </button>
-          )}
-          {grokBoardOnly && (
-            <>
-              <Link to={originHref(job.origin)} className="pointer-coarse:min-h-11 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-accent hover:border-port-accent/50" title="Open the shot on the board and render it yourself">Render from the board</Link>
-              <Link to={originHref(job.origin)} className="pointer-coarse:min-h-11 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-accent hover:border-port-accent/50" title="Pick a different clip route for this shot">Choose another route</Link>
-            </>
           )}
           {canRetry && (
             <button

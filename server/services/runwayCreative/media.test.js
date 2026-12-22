@@ -186,6 +186,32 @@ describe('Runway Creative Media Gen', () => {
     expect(paidCalls()).toHaveLength(1);
   });
 
+  it('returns Runway\'s reason, without URLs or tokens, when a submit has no task ID', async () => {
+    advertise([videoModel], { generated: { structuredContent: { error: {
+      code: 'SAFETY.INPUT.IMAGE', message: 'Start frame flagged at https://media.runwayml.com/x.png?sig=abc token=fake-secret',
+    }, creditsRefunded: true } } });
+    const response = await post('generate', video);
+    expect(response.status).toBe(502);
+    expect(response.body.error).toContain('Check your Runway task history');
+    expect(response.body.error).toContain('Moderation refusal: Start frame flagged at [url] [redacted] (input check, SAFETY.INPUT.IMAGE).');
+    expect(response.body.error).toContain('Credits refunded. Change the prompt or references');
+    expect(response.text).not.toMatch(/runwayml\.com|fake-secret/);
+  });
+
+  it.each([
+    ['a task_failed payload', { structuredContent: { kind: 'task_failed', taskId: task.id, message: 'Internal error while rendering' } },
+      { kind: 'technical', message: 'Technical failure: Internal error while rendering. Retrying may help.' }],
+    ['a moderated FAILED task', { structuredContent: { message: 'Here is your task', task: { status: 'FAILED', failure: 'Flagged by moderation', failureCode: 'SAFETY.OUTPUT', refunded: true } } },
+      { kind: 'moderation', code: 'SAFETY.OUTPUT', refund: 'Credits refunded.',
+        message: 'Moderation refusal: Flagged by moderation (output check, SAFETY.OUTPUT). Credits refunded. Change the prompt or references before retrying.' }],
+    ['a plain-language reply', { content: [{ type: 'text', text: `Task ID: ${task.id}\nStatus: FAILED\nThe sound could not be made.` }] },
+      { kind: 'unknown', message: 'Runway said: The sound could not be made.' }],
+    ['a failure with no reason', { structuredContent: { status: 'FAILED' } }, undefined],
+  ])('reports why a task failed from %s', async (_name, reply, failure) => {
+    mocks.call.mockResolvedValue(reply);
+    expect((await taskClient()('task')).body).toEqual({ status: 'failed', ...(failure ? { failure } : {}) });
+  });
+
   it('imports a finished task using guarded download and shared video history', async () => {
     const url = 'https://media.runwayml.com/video.mp4?signature=fake';
     mocks.call.mockResolvedValue({ structuredContent: { status: 'SUCCEEDED', kind: 'video', assetUrl: url } });

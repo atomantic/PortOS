@@ -5,7 +5,6 @@
  */
 
 import { assertCancelResult } from '../../lib/cancelResponse.js';
-import { requestHasOperatorHostControl } from '../../lib/requestOrigin.js';
 import {
   musicVideoCodeGenerateSchema,
   musicVideoHandoffImportSchema,
@@ -73,7 +72,7 @@ router.post('/:id/scene-jobs/cancel-queued', asyncHandler(async (req, res) => {
 // Re-queue this project's failed renders exactly as they ran; a shot with a newer take is skipped.
 router.post('/:id/scene-jobs/retry-failed', asyncHandler(async (req, res) => {
   const project = await requireProject(req.params.id);
-  res.json(await retryFailedSceneJobs(project, { operatorHostControl: requestHasOperatorHostControl(req) }));
+  res.json(await retryFailedSceneJobs(project));
 }));
 
 // SSE progress stream and cancel for a render job.

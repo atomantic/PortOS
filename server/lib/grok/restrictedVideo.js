@@ -1,8 +1,11 @@
+/** Which Grok renders run restricted, and the builds that cannot save a restricted video clip (see mediaRun.js). */
+
 /**
- * Which Grok builds cannot save a restricted (unattended) video clip. One table
- * for the in-job refusal (mediaRun.js) and the capability the planners read
- * before queueing anything (#24727).
+ * Every render this install submits uses the coding toolset: the user, their agents,
+ * film and music-video batches, and schedules. Only a Mind research draft, whose text can
+ * come from strangers' posts, runs restricted. Peers cannot submit Grok renders.
  */
+export const isGrokRestrictedRender = ({ mindResearch } = {}) => !!mindResearch;
 
 // Restricted macOS builds with a verified output failure (#23709, #24235).
 const IMAGE_TO_VIDEO_BROKEN = new Set(['2.0.21', '2.0.25']);
@@ -14,18 +17,6 @@ export function grokRestrictedVideoUnavailable({ platform = process.platform, ve
   if (tool === 'image_to_video') return IMAGE_TO_VIDEO_BROKEN.has(version);
   if (tool === 'reference_to_video') return REFERENCE_TO_VIDEO_BROKEN.has(version);
   return false;
-}
-
-/** The `restrictedVideo` capability block for a probed CLI version (unknown version → ok). */
-export function grokRestrictedVideoCapability({ platform = process.platform, version = null } = {}) {
-  const state = (tool) => (grokRestrictedVideoUnavailable({ platform, version, tool }) ? 'unavailable' : 'ok');
-  return { imageToVideo: state('image_to_video'), referenceToVideo: state('reference_to_video'), version };
-}
-
-/** The one blocking line for shots a Grok build cannot render unattended. */
-export function grokUnattendedClipsMessage({ version, shots = 0 } = {}) {
-  const count = shots > 0 ? `${shots} shot${shots === 1 ? '' : 's'}` : 'these shots';
-  return `Grok ${version} on this Mac cannot save clips for unattended runs. Choose another clip route for ${count}, or render ${shots === 1 ? 'it' : 'them'} from the board.`;
 }
 
 /** Failure code a job records when this build refused the restricted render before submitting. */

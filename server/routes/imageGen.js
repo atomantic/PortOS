@@ -1,5 +1,5 @@
 import { assertCancelResult } from '../lib/cancelResponse.js';
-import { requestHasHostControl, requestHasOperatorHostControl } from '../lib/requestOrigin.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { getRunwayModelCatalog } from '../services/runwayModelCatalog.js';
 import { getFalImageModelCatalog } from '../services/falImageModelCatalog.js';
 /**
@@ -214,7 +214,7 @@ router.post('/generate', imageGenUploads, asyncHandler(async (req, res) => {
   try {
     if (typeof req.body?.fableLoom === 'string' && uploadedTempPaths.length) throw fableLoomMultipartUnsupported();
     const data = validateRequest(generateSchema, coerceFormFields(req.body));
-    const rendered = await executeImageGenerate(data, req.files, { source: routeSource(req), grokOperatorRender: requestHasOperatorHostControl(req) });
+    const rendered = await executeImageGenerate(data, req.files, { source: routeSource(req) });
     res.json(rendered.body);
   } finally {
     // Keep uploads alive until preparation/dispatch settles, even if the client
@@ -231,7 +231,7 @@ router.post('/avatar', asyncHandler(async (req, res) => {
     height: 512,
     negativePrompt: 'nude, nsfw',
   };
-  const options = { source: routeSource(req), grokOperatorRender: requestHasOperatorHostControl(req) };
+  const options = { source: routeSource(req) };
   const { body: { jobId }, completion } = data.persistToCharacter
     ? await submitObservedImage(params, options)
     : await executeImageGenerate(params, {}, options);
