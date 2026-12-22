@@ -839,6 +839,19 @@ describe('taskSchedule', () => {
   })
 
   describe('getNextTaskType', () => {
+    it('ranks an app cron on a globally on-demand task above a drain', async () => {
+      cronDueNow()
+      isTaskTypeEnabledForApp.mockResolvedValue(true)
+      getAppTaskTypeInterval.mockImplementation(async (_appId, type) => (type === 'security' ? '0 9 * * *' : null))
+      mockSchedule({ tasks: {
+        ...PAUSED_SHIPPED_DRAINS,
+        'claim-issue': { type: 'on-demand', perpetual: true, enabled: true },
+        'security': { type: 'on-demand', enabled: true },
+      } })
+
+      expect(await getNextTaskType('app-1')).toEqual({ taskType: 'security', reason: 'cron-due' })
+    })
+
     it('should return null when no tasks are enabled', async () => {
       mockSchedule({
         tasks: { ...PAUSED_SHIPPED_DRAINS, 'security': { type: 'cron', cronExpression: '0 7 * * 1', enabled: false, providerId: null, model: null, prompt: null } }
