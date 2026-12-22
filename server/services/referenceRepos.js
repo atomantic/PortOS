@@ -492,6 +492,16 @@ async function buildReferenceRepoUpdate(ref, patch) {
         : patch[key];
     }
   }
+  // Results saved for the old URL or branch say nothing about the new one.
+  const branchChanging = (updated.branch || 'main') !== (ref.branch || 'main');
+  if (repoUrlChanging || branchChanging) {
+    updated.status = 'needs-clone';
+    updated.lastError = null;
+    updated.lastKnownGoodSnapshot = null;
+    // A SHA pinned in another repository would fail every later `git log`.
+    // A branch change keeps it: the commit is still in the same clone.
+    if (repoUrlChanging && patch.lastReviewedSha === undefined) updated.lastReviewedSha = null;
+  }
   // Manual SHA pin counts as a review — record the time so "last reviewed"
   // doesn't silently lie. Skip the bump when the SHA is being CLEARED
   // (lastReviewedSha=null), otherwise "last checked" would look fresh
