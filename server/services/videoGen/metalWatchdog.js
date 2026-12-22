@@ -3,6 +3,7 @@
 import { join } from 'path';
 import { totalmem } from 'os';
 import { PATHS } from '../../lib/fileUtils.js';
+import { sleep } from '../../lib/fileCore.js';
 import { spawnDetached } from '../../lib/detachedSpawn.js';
 import { videoGenEvents } from './events.js';
 import { broadcastSse } from '../../lib/sseUtils.js';
@@ -28,7 +29,6 @@ export const PROMPT_RETRY_MEMORY_POLL_MS = 3_000;
 const LTX_MLX_RUNTIMES = new Set(['ltx2', 'ltx25']);
 const MEMORY_HOLD_EXPIRED = 'memory-hold-expired';
 const formatGb = (bytes) => `${(bytes / GIB).toFixed(1)} GB`;
-const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 // Loaded lazily: only a small-host LTX prompt retry ever measures memory, and
 // the probe shells out to vm_stat. A probe that fails, or that fell back to

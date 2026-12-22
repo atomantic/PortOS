@@ -17,6 +17,7 @@
  * value); `{ characters: [] }` is an intentional clear.
  */
 
+import { escapeHtml as escapeHtmlRaw } from '../../../lib/http/protocol.js';
 import { isPlainObject as isObject } from '../../../lib/objects.js';
 import { trimTo } from '../../../lib/textUtils.js';
 
@@ -43,8 +44,7 @@ const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 // A path may hold drawing commands, numbers and separators — nothing else.
 const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9\s.,+-]+$/;
 
-// Local escape (the sheet imports this module, so it cannot be imported back).
-const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const escapeHtml = (value) => escapeHtmlRaw(value ?? '');
 const slug = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 const oneOf = (v, list, fallback) => (list.includes(v) ? v : fallback);
 const round = (n) => Math.round(n * 100) / 100;

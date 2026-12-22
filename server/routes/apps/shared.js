@@ -12,14 +12,11 @@
  * single `loadApp` / error / enrichment behavior across all of `/api/apps`.
  */
 
-import { access } from 'fs/promises';
 import * as appsService from '../../services/apps.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 
 export { deriveUiPort, deriveAppPorts, computeOverallStatus } from '../../services/appListEnrichment.js';
-
-/** Async equivalent of existsSync — returns true if the path is accessible */
-export const pathExists = (p) => access(p).then(() => true).catch(() => false);
+export { pathExists } from '../../lib/fileCore.js';
 
 /**
  * Middleware to load app by :id param and attach to req.loadedApp.

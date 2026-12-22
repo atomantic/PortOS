@@ -20,6 +20,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
+import { sleep as defaultSleep } from '../lib/fileCore.js';
 import {
   DOCKER_CONTAINMENT_CACHE_VOLUME,
   DOCKER_CONTAINMENT_CREATED_LABEL,
@@ -303,7 +304,7 @@ export async function runContained({
 async function executeRun({ engine, worktree, worktreeKey, phase, command, settings, node, hints, dataDir, realHome, timeoutMs, signal, onLine, disposable, deps }) {
   const { cli } = engine;
   const now = deps.now ?? Date.now;
-  const sleep = deps.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms); }));
+  const sleep = deps.sleep ?? defaultSleep;
   if (signal?.aborted) return { status: 'terminated', reason: 'cancelled', exitCode: null, log: '', patch: null, contained: true };
   const limits = resolveDockerContainmentLimits(settings?.limits);
   const runId = newRunId(now());
