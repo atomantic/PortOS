@@ -136,6 +136,98 @@ describe('mergeWorkRecord', () => {
   });
 });
 
+describe('draft versions only one machine has (#25324)', () => {
+  const D2 = 'wr-draft-33333333-3333-3333-3333-333333333333';
+  const D3 = 'wr-draft-44444444-4444-4444-4444-444444444444';
+  const version = (id, day, extra = {}) => ({
+    id, label: id, contentFile: `drafts/${id}.md`, contentHash: `hash-${id}`, createdAt: `2026-01-0${day}T00:00:00.000Z`, ...extra,
+  });
+  const at = (day, extra) => sanitizeWorkForSync(work({ updatedAt: `2026-01-0${day}T00:00:00.000Z`, drafts: [version(DRAFT, 1)], ...extra }));
+  const ids = (record) => record.drafts.map((d) => d.id);
+  // What one machine sends and the other stores, with the wire strip in between.
+  const deliver = (from, to) => mergeWorkRecord(to, sanitizeRecordForWire('writersRoomWork', from));
+
+  it('a winning peer keeps the local version, its Film data and the local active pointer', () => {
+    const film = { soundtrack: { revision: 's' }, finishing: { revision: 'f' }, previz: { revision: 'p' }, audioCue: { revision: 'a' } };
+    const local = at(3, { drafts: [version(DRAFT, 1), version(D2, 3, film)], activeDraftVersionId: D2 });
+    const peer = at(4, { title: 'Renamed', drafts: [version(DRAFT, 1, { label: 'Peer label' })] });
+    const merged = deliver(peer, local);
+    expect(merged).toMatchObject({ remoteWins: true, combined: true, changed: true });
+    expect(merged.next).toMatchObject({ title: 'Renamed', activeDraftVersionId: D2 });
+    expect(merged.next.drafts).toEqual([version(DRAFT, 1, { label: 'Peer label' }), version(D2, 3, film)]);
+    expect(local.title).toBe('A Tale'); // the caller's record is not mutated
+  });
+
+  it('follows the winning peer when the local active version is one it already has', () => {
+    const local = at(3, { drafts: [version(DRAFT, 1), version(D2, 2)] });
+    const peer = at(4, { drafts: [version(DRAFT, 1), version(D3, 3)], activeDraftVersionId: D3 });
+    const { next } = deliver(peer, local);
+    expect(ids(next)).toEqual([DRAFT, D2, D3]);
+    expect(next.activeDraftVersionId).toBe(D3);
+  });
+
+  it('a newer local copy adopts the version only the peer has and keeps everything else', () => {
+    const local = at(4, { title: 'Renamed' });
+    const peer = at(3, { title: 'Stale', drafts: [version(DRAFT, 1, { label: 'Stale' }), version(D2, 3)], activeDraftVersionId: D2 });
+    const merged = deliver(peer, local);
+    expect(merged).toMatchObject({ remoteWins: false, combined: true, changed: true });
+    expect(merged.next).toMatchObject({ title: 'Renamed', activeDraftVersionId: DRAFT });
+    expect(merged.next.drafts).toEqual([version(DRAFT, 1), version(D2, 3)]);
+  });
+
+  it('dates the combined record just after both sides, so a later edit elsewhere still wins', () => {
+    const local = at(3, { drafts: [version(DRAFT, 1), version(D2, 3)] });
+    for (const peerDay of [2, 4]) {
+      const peer = at(peerDay, { drafts: [version(DRAFT, 1), version(D3, 2)] });
+      const newest = Date.parse(`2026-01-0${Math.max(3, peerDay)}T00:00:00.000Z`);
+      const stamped = Date.parse(deliver(peer, local).next.updatedAt);
+      expect(stamped).toBeGreaterThan(newest);
+      expect(stamped).toBeLessThanOrEqual(newest + 1000);
+    }
+  });
+
+  it('changes nothing when the winner already holds every version, or when a delivery repeats', () => {
+    const local = at(3);
+    const superset = at(4, { drafts: [version(DRAFT, 1), version(D2, 3)] });
+    const plain = deliver(superset, local);
+    expect(plain).toMatchObject({ remoteWins: true, combined: false });
+    expect(plain.next.updatedAt).toBe(superset.updatedAt);
+    expect(deliver(at(2), superset)).toMatchObject({ combined: false, changed: false });
+    for (const [mine, theirs] of [[superset, at(5)], [at(5), superset]]) {
+      const { next } = deliver(theirs, mine);
+      expect(deliver(theirs, next)).toMatchObject({ combined: false, changed: false, remoteWins: false });
+    }
+  });
+
+  it.each(['A first', 'B first', 'crossing'])('two machines converge and stop pushing (%s)', (order) => {
+    let a = at(3, { drafts: [version(DRAFT, 1), version(D2, 3)], activeDraftVersionId: D2 });
+    let b = at(4, { title: 'Renamed' });
+    // Each entry is a record in flight. A machine pushes again only when its merge combined versions.
+    const queue = order === 'A first' ? [['a', a]] : order === 'B first' ? [['b', b]] : [['a', a], ['b', b]];
+    let deliveries = 0;
+    while (queue.length > 0) {
+      expect(deliveries += 1).toBeLessThan(10);
+      const [from, record] = queue.shift();
+      const merged = deliver(record, from === 'a' ? b : a);
+      if (from === 'a') b = merged.next; else a = merged.next;
+      if (merged.combined) queue.push([from === 'a' ? 'b' : 'a', merged.next]);
+    }
+    expect(a).toEqual(b);
+    expect(a.title).toBe('Renamed');
+    expect(ids(a)).toEqual([DRAFT, D2]);
+  });
+
+  it('a deleted work on either side combines nothing', () => {
+    const drafts = [version(DRAFT, 1), version(D2, 3)];
+    const gone = { deleted: true, deletedAt: '2026-01-04T00:00:00.000Z' };
+    const buried = deliver(at(4, gone), at(3, { drafts }));
+    expect(buried).toMatchObject({ combined: false, next: { deleted: true, updatedAt: '2026-01-04T00:00:00.000Z' } });
+    expect(ids(buried.next)).toEqual([DRAFT]);
+    expect(deliver(at(3, { drafts }), at(4, gone))).toMatchObject({ combined: false, changed: false, next: { deleted: true } });
+    expect(deliver(at(3, { ...gone, drafts }), at(4))).toMatchObject({ combined: false, changed: false });
+  });
+});
+
 describe('live-mode counters stay local', () => {
   const live = (extra) => ({ enabled: true, debounceMs: 2500, dailyCallBudget: 100, dailyRenderBudget: 20, ...extra });
 

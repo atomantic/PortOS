@@ -52,7 +52,7 @@ export async function copyFilmDraftBindings(workId, fromDraftId, toDraftId, shot
     ON CONFLICT DO NOTHING`, [workId, fromDraftId, toDraftId, shotIds]);
 }
 
-/** Drop the Film bindings of draft versions the work no longer has (a version removed by a peer merge). */
+/** Drop the Film bindings of draft versions the work no longer has (for example a copy whose version was never saved). */
 export async function pruneFilmDraftBindings(workId, keepDraftIds, execute) {
   await execute(`DELETE FROM shot_continuity_bindings
     WHERE project_kind = 'film' AND project_id = $1 AND draft_id <> ALL($2::text[])`, [workId, keepDraftIds]);
