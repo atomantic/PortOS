@@ -252,7 +252,7 @@ export default function GitHubAccountsTab() {
     const removed = await deleteGitHubAccount(id).catch(() => null);
     setConfirmingDelete(null);
     if (!removed) return;
-    if (removed.cleanupFailed) toast.error('Account removed, but its stored notifications could not be deleted. The next account removal retries.');
+    if (removed.cleanupFailed) toast.warning('Account removed, but its stored notifications could not be deleted. The next account removal retries.');
     setAccounts((prev) => prev.filter((account) => account.id !== id));
   };
 
