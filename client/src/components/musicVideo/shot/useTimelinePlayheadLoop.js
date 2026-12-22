@@ -58,6 +58,9 @@ export default function useTimelinePlayheadLoop({
   useEffect(() => {
     let handle;
     let drawn = { t: null, px: null };
+    let displayedShot;
+    let lastShots;
+    let lastClockUnavailable;
     const updateRange = rangePlayback(setPointMessage, setPreviewMessage);
     const tick = () => {
       const { pxPerSec: px, originPx: origin = 0, shots: list, songClock: clock, durationSec: total, range: selected, onPreview: previewSong } = live.current;
@@ -88,9 +91,19 @@ export default function useTimelinePlayheadLoop({
           loopJump.current = performance.now();
           loop.jump(loop.start);
         }
-        const shot = timelineShotAt(list, t);
+      }
+      // Shot timing can change while the playhead is paused, and the encoded
+      // preview can move into or out of the song clock without a ruler redraw.
+      const clockUnavailable = Boolean(reading?.unknownSongOffset || reading?.t < 0);
+      if (moved || list !== lastShots || clockUnavailable !== lastClockUnavailable) {
+        lastShots = list;
+        lastClockUnavailable = clockUnavailable;
+        const shot = clockUnavailable ? null : timelineShotAt(list, t);
         const id = shot && t < shot.endSec ? shot.sceneId : null;
-        setOnScreenId(id);
+        if (id !== displayedShot) {
+          displayedShot = id;
+          setOnScreenId(id);
+        }
       }
       handle = requestAnimationFrame(tick);
     };

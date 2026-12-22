@@ -10,7 +10,7 @@ const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center just
 
 export default function ShotTimelineToolbar({
   playhead, effects, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot,
-  onNavigateShot, previousShot, nextShot,
+  onNavigateShot, previousShot, nextShot, currentShotNumber,
   effectOptions, onEditShot, onAddAudioLayer, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
 }) {
   const { readoutRef, playing, timeRef } = playhead;
@@ -24,6 +24,11 @@ export default function ShotTimelineToolbar({
       )}
       <output ref={readoutRef} aria-label="Playhead time" className="text-sm font-medium tabular-nums text-port-text">{formatTimecode(0)}</output>
       <span className="text-xs tabular-nums text-port-text-muted">/ {formatTimecode(durationSec)}</span>
+      {savedShots.length > 0 && (
+        <span title="Shot at the playhead" className="shrink-0 rounded border border-port-border bg-port-bg px-2 py-1 text-xs font-medium tabular-nums text-port-text">
+          {currentShotNumber == null ? 'No shot' : `Shot ${currentShotNumber}`}
+        </span>
+      )}
       {onNavigateShot && savedShots.length > 0 && (
         <div role="group" aria-label="Timeline shot navigation" className="flex items-center gap-1">
           <button type="button" className={zoomButtonCls} onClick={() => onNavigateShot(previousShot)} disabled={!previousShot}
