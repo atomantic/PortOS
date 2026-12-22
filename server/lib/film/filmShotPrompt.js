@@ -45,6 +45,16 @@ export function shotSpeakers(shot) {
   return [...new Set(names)];
 }
 
+/** The cast a shot involves (speakers first, then anyone its action, direction or `text` names, once each) and its place. */
+export function matchShotCast(shot, text, { characters = [], places = [] }) {
+  const matched = [...matchSceneCharacters(shotSpeakers(shot), buildCharByKey(characters))];
+  const seen = new Set(matched.map((character) => character.id));
+  for (const character of matchCharactersInText([shot.action, shot.direction, text].filter(Boolean).join(' '), characters)) {
+    if (!seen.has(character.id)) { seen.add(character.id); matched.push(character); }
+  }
+  return { characters: matched, place: matchScenePlace(shot.heading, buildPlaceByKey(places)) || matchPlacesInText(shot.heading, places)[0] || null };
+}
+
 const sheetFile = (character) => readSheetPointer(character, LEGACY_SHEET_VARIANT_ID) || listSheetPointers(character)[0]?.filename || null;
 
 /**
@@ -74,13 +84,7 @@ export function composeShotPrompt({ title, shot, text, worldStyle = '', characte
       motion: true,
     };
   }
-  // Speakers first, then anyone the shot's action, direction or prompt names (silent characters), once each.
-  const matchedCharacters = [...matchSceneCharacters(shotSpeakers(shot), buildCharByKey(characters))];
-  const seen = new Set(matchedCharacters.map((character) => character.id));
-  for (const character of matchCharactersInText([shot.action, shot.direction, text].filter(Boolean).join(' '), characters)) {
-    if (!seen.has(character.id)) { seen.add(character.id); matchedCharacters.push(character); }
-  }
-  const matchedPlace = matchScenePlace(shot.heading, buildPlaceByKey(places)) || matchPlacesInText(shot.heading, places)[0] || null;
+  const { characters: matchedCharacters, place: matchedPlace } = matchShotCast(shot, text, { characters, places });
   const kept = matchedCharacters.filter((character) => !out.has(`char:${character.id}`));
   const parts = buildScenePromptParts(
     out.has('scene-title') ? '' : title,
