@@ -62,7 +62,8 @@ async function loadContexts() {
  * PortOS app is special-cased: CoS scopes its own-repo tasks as `_self` OR
  * leaves `metadata.app` absent, so the baseline PortOS context collects both.
  * Returns light task summaries — enough for the UI to list + deep-link, not
- * the full task body.
+ * the full task body. Completed tasks are omitted (every other status,
+ * including unknown, counts as open); in-progress tasks come first.
  */
 function tasksForApp(allTasks, appId) {
   const flat = [
@@ -72,10 +73,12 @@ function tasksForApp(allTasks, appId) {
   const isPortos = appId === PORTOS_APP_ID;
   return flat
     .filter(t => {
+      if (t.status === 'completed') return false;
       const scoped = t.metadata?.app || null;
       if (isPortos) return scoped === null || scoped === '_self' || scoped === PORTOS_APP_ID;
       return scoped === appId;
     })
+    .sort((a, b) => (b.status === 'in_progress') - (a.status === 'in_progress'))
     .map(t => ({
       id: t.id,
       description: (t.description || '').split('\n')[0].slice(0, 200),
