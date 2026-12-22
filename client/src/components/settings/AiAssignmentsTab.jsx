@@ -25,6 +25,7 @@ import {
   assignmentDefaultModel,
   assignmentToolUseState,
 } from '../../lib/providers/providerAssignments.js';
+import { isCompositeProviderId } from '../../lib/providers/providerRef.js';
 import { effortLevelsForProvider, effortAwareModelOptions, effortSurvivingModel } from '../../lib/providers/providerModels.js';
 import { withToolUseOptionLabel } from '../../lib/localModelHeuristics.js';
 
@@ -59,6 +60,30 @@ const effortOptionsFor = (provider, model) => effortLevelsForProvider(provider, 
 // "no provider chip selected", so unset rows need their own sentinel to be
 // selectable rather than collapsing into "show everything".
 const UNSET_PROVIDER = '__unset__';
+// Chip key for rows pinned to a provider that is gone or switched off.
+const NEEDS_ATTENTION = '__attention__';
+
+// Composite ids (`harness.method@service`) are not stored provider records, so
+// their absence from the list says nothing about them.
+const providerState = (providers, id) => {
+  if (!id || isCompositeProviderId(id)) return 'ok';
+  const provider = providers.find((p) => p.id === id);
+  if (!provider) return 'missing';
+  return provider.enabled === false ? 'disabled' : 'ok';
+};
+
+function ProviderStateWarning({ state, usesDefault }) {
+  if (state === 'ok') return null;
+  return (
+    <div className="mt-1.5 text-xs text-port-warning">
+      {state === 'missing' ? (
+        <>This provider no longer exists{usesDefault && '. Runs use the system default instead'}</>
+      ) : (
+        <>This provider is switched off. <Link to="/ai/presets" className="underline hover:text-port-warning/80">Manage providers</Link></>
+      )}
+    </div>
+  );
+}
 
 export default function AiAssignmentsTab() {
   const [loading, setLoading] = useState(true);
@@ -199,12 +224,21 @@ export default function AiAssignmentsTab() {
     });
   }, [area, assignmentType, data.assignments, query]);
 
+  const needsAttention = useCallback(
+    (entry) => providerState(data.providers, entry.providerId) !== 'ok',
+    [data.providers]
+  );
+  const anyNeedsAttention = (data.assignments || []).some(needsAttention);
+  // A link kept after the last affected row was fixed shows everything.
+  const activeProviderFilter = providerFilter === NEEDS_ATTENTION && !anyNeedsAttention ? '' : providerFilter;
+
   const filtered = useMemo(() => {
-    if (!providerFilter) return preProviderFiltered;
+    if (!activeProviderFilter) return preProviderFiltered;
+    if (activeProviderFilter === NEEDS_ATTENTION) return preProviderFiltered.filter(needsAttention);
     return preProviderFiltered.filter((entry) => (
-      providerFilter === UNSET_PROVIDER ? !entry.providerId : entry.providerId === providerFilter
+      activeProviderFilter === UNSET_PROVIDER ? !entry.providerId : entry.providerId === activeProviderFilter
     ));
-  }, [preProviderFiltered, providerFilter]);
+  }, [preProviderFiltered, activeProviderFilter, needsAttention]);
 
   const providerCounts = useMemo(() => {
     const counts = {};
@@ -214,12 +248,15 @@ export default function AiAssignmentsTab() {
     }
     // Keep the active chip on screen even when the other filters zero it out —
     // otherwise clicking Search strands the selection with no way to clear it.
-    if (providerFilter) counts[providerFilter] ??= 0;
+    if (activeProviderFilter && activeProviderFilter !== NEEDS_ATTENTION) counts[activeProviderFilter] ??= 0;
     return counts;
-  }, [preProviderFiltered, providerFilter]);
+  }, [preProviderFiltered, activeProviderFilter]);
 
   const providerTabs = useMemo(() => ([
     { id: '', label: 'All', count: preProviderFiltered.length },
+    ...(anyNeedsAttention
+      ? [{ id: NEEDS_ATTENTION, label: 'Needs attention', count: preProviderFiltered.filter(needsAttention).length }]
+      : []),
     ...Object.entries(providerCounts)
       .sort((a, b) => b[1] - a[1])
       .map(([id, count]) => ({
@@ -227,7 +264,7 @@ export default function AiAssignmentsTab() {
         label: id === UNSET_PROVIDER ? 'Default / unset' : providerName(data.providers, id),
         count,
       })),
-  ]), [data.providers, preProviderFiltered.length, providerCounts]);
+  ]), [anyNeedsAttention, data.providers, needsAttention, preProviderFiltered, providerCounts]);
 
   const hasUnsavedDrafts = (data.assignments || []).some((entry) => drafts[entry.id] && !sameDraft(entry, drafts[entry.id]));
   const anySaving = Object.values(saving).some(Boolean);
@@ -305,6 +342,12 @@ export default function AiAssignmentsTab() {
     const providerOptions = assignmentProviderOptions(entry, data.providers);
     const modelOptions = assignmentModelOptions(entry, data.providers, draft.providerId, visionIdsByProvider);
     const dirty = !sameDraft(entry, draft);
+    const providerWarning = (
+      <ProviderStateWarning
+        state={providerState(data.providers, draft.providerId)}
+        usesDefault={entry.missingProviderUsesDefault}
+      />
+    );
     // Agent rows: mark each model option and warn when the EFFECTIVE
     // model isn't a recognized tool-caller. Same server flag, same
     // helper, same copy as the Creative Director drawer — which links
@@ -321,17 +364,22 @@ export default function AiAssignmentsTab() {
       const canEdit = entry.editable !== false;
       const showEffort = entry.effortEditable && effortOptionsFor(selectedProvider, draft.model || selectedProvider?.defaultModel).length > 0;
       return {
-        provider: canEdit ? (
-          <button
-            type="button"
-            onClick={() => setRowEditing(entry.id, true, 'controls')}
-            aria-label={`Edit ${entry.label}`}
-            title={`Edit ${entry.label}`}
-            className="max-w-full min-h-[36px] pointer-coarse:min-h-11 rounded border border-port-border bg-port-card px-2 py-1.5 text-left text-sm text-white hover:border-port-accent"
-          >
-            {providerName(data.providers, draft.providerId)}
-          </button>
-        ) : <div className="text-sm text-gray-300 py-2">{providerName(data.providers, draft.providerId)}</div>,
+        provider: (
+          <>
+            {canEdit ? (
+              <button
+                type="button"
+                onClick={() => setRowEditing(entry.id, true, 'controls')}
+                aria-label={`Edit ${entry.label}`}
+                title={`Edit ${entry.label}`}
+                className="max-w-full min-h-[36px] pointer-coarse:min-h-11 rounded border border-port-border bg-port-card px-2 py-1.5 text-left text-sm text-white hover:border-port-accent"
+              >
+                {providerName(data.providers, draft.providerId)}
+              </button>
+            ) : <div className="text-sm text-gray-300 py-2">{providerName(data.providers, draft.providerId)}</div>}
+            {providerWarning}
+          </>
+        ),
         model: (
           <>
             <div className="text-sm text-gray-300 py-2">{draft.model || 'Default'}</div>
@@ -379,6 +427,7 @@ export default function AiAssignmentsTab() {
             composeMethods={entry.providerTypes}
           />
         )}
+        {providerWarning}
       </>
     );
     const model = (
@@ -493,10 +542,10 @@ export default function AiAssignmentsTab() {
           </div>
           <TabPills
             tabs={providerTabs}
-            activeTab={providerFilter}
+            activeTab={activeProviderFilter}
             // Re-clicking the active chip clears the filter, so the row needs no
             // separate "clear" affordance beyond the All chip.
-            onChange={(id) => setProviderFilter(id === providerFilter ? '' : id)}
+            onChange={(id) => setProviderFilter(id === activeProviderFilter ? '' : id)}
             variant="filter"
             size="sm"
             ariaLabel="Filter by provider"
