@@ -62,16 +62,19 @@ async function markClaim(host, repo, issueNumber) {
 
   // Competing work or a readback mismatch means another worker is involved: leave the tracker alone (#23543).
   const verify = async () => {
-    const [local, remote, prs] = await Promise.all([
+    // Settle every source first: confirmed competition outranks an unreadable one, so it never triggers a release.
+    const [local, remote, prs] = await Promise.allSettled([
       git('for-each-ref', '--format=%(refname:short)', 'refs/heads'),
       git('ls-remote', '--heads', 'origin', branch, `next/issue-${issueNumber}`, `cos/*/issue-${issueNumber}/*`),
       readGithubClaimIssueNumbers(host, repo),
     ]);
-    if (!prs) return { reason: 'open-pr-evidence-unavailable', unread: true };
-    if (prs.has(issue)) return { reason: 'competing-open-pr' };
-    if (remote || local.split('\n').some(ref => ref !== branch && claimIssueNumber(ref) === issue)) {
+    if (prs.value?.has(issue)) return { reason: 'competing-open-pr' };
+    if (remote.value || local.value?.split('\n').some(ref => ref !== branch && claimIssueNumber(ref) === issue)) {
       return { reason: 'competing-claim-ref' };
     }
+    const failed = [local, remote, prs].find(source => source.status === 'rejected');
+    if (failed) throw failed.reason;
+    if (!prs.value) return { reason: 'open-pr-evidence-unavailable', unread: true };
     const after = await readIssue();
     if (parked(after) || !after.labels.has(IN_PROGRESS_LABEL) || !soleOwner(after)) {
       return { reason: 'claim-marker-readback-mismatch' };

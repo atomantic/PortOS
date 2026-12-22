@@ -17,7 +17,7 @@ if (args[0] === 'api' && args.includes('user') && !args.includes('graphql')) {
   console.log('worker');
 } else if (args[0] === 'api' && args.includes('graphql')) {
   if (!existsSync(mutations)) process.exit(5);
-  if (scenario === 'failed-pr') process.exit(6);
+  if (scenario === 'failed-pr' || scenario === 'competing-ref-failed-pr') process.exit(6);
   const nodes = scenario === 'competing-pr' ? [{
     number: 47, baseRefName: 'main', baseRefOid: 'a'.repeat(40), headRefName: 'next/issue-42',
     headRefOid: 'b'.repeat(40), body: '', commits: { nodes: [], pageInfo: { hasNextPage: false } },
@@ -53,7 +53,7 @@ case "$1" in
   symbolic-ref|for-each-ref) printf '%s\\n' 'claim/issue-42';;
   ls-remote)
     case "$CLAIM_SCENARIO" in failed-refs|release-failed) exit 7;; esac
-    [ "$CLAIM_SCENARIO" != competing-ref ] || printf '%s\\n' 'hash refs/heads/claim/issue-42';;
+    case "$CLAIM_SCENARIO" in competing-ref*) printf '%s\\n' 'hash refs/heads/claim/issue-42';; esac;;
   config)
     case "$2" in
       --get) cat "$CLAIM_FLAG";;
@@ -79,6 +79,7 @@ describe('generated GitHub swarm claim', () => {
     ['competing-assignee', 'claim-marker-readback-mismatch'],
     ['competing-pr', 'competing-open-pr'],
     ['competing-ref', 'competing-claim-ref'],
+    ['competing-ref-failed-pr', 'competing-claim-ref'],
     ['failed-read', `claim-evidence-unavailable${UNCONFIRMED}`],
     ['release-failed', `claim-evidence-unavailable${UNCONFIRMED}`],
     ['failed-refs', 'claim-evidence-unavailable'],
