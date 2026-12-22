@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import ScoreSheet from './ScoreSheet';
+import DraftNumber from '../ui/DraftNumber';
 import PianoRoll, { layerColor } from './PianoRoll';
 import { parseScore, scoreHasMusic } from '../../lib/scoreNotation';
 import { createMultiScorePlayer, DEFAULT_BPM } from '../../lib/scorePlayback';
@@ -157,15 +158,16 @@ function LayeredSheetMusic({ tabs }) {
         </button>
         <label htmlFor={`${uid}-tempo`} className="flex items-center gap-1">
           <span>Tempo</span>
-          <input
-            id={`${uid}-tempo`}
-            type="number"
-            min={20}
-            max={300}
-            value={tempo}
-            onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n) && n > 0) setTempo(n); }}
-            className="w-16 rounded-md border border-port-border bg-port-card px-2 py-1 text-white"
-          />
+          <DraftNumber min={20} max={300} value={tempo} onCommit={setTempo}>
+            {(field) => (
+              <input
+                id={`${uid}-tempo`}
+                type="number"
+                {...field}
+                className="w-16 rounded-md border border-port-border bg-port-card px-2 py-1 text-white"
+              />
+            )}
+          </DraftNumber>
           <span>BPM</span>
         </label>
 

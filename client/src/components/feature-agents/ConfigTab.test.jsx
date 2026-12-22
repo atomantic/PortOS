@@ -190,6 +190,7 @@ describe('Feature agent calendar schedule', () => {
       id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
       schedule: { mode: 'interval', intervalMs: 86400000 },
     }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
+    await act(async () => {});
     expect(screen.getByLabelText('Interval (minutes)')).toHaveValue(1440);
     fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
     await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith('saved-agent', expect.objectContaining({
@@ -197,6 +198,25 @@ describe('Feature agent calendar schedule', () => {
     })));
     fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'cron' } });
     expect(screen.getByLabelText('Time of day')).toHaveValue('07:00');
+  });
+
+  it('replaces a cleared interval with the retyped minutes', async () => {
+    api.updateFeatureAgent.mockResolvedValue({ id: 'saved-agent' });
+    render(<ConfigTab agent={{
+      id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
+      schedule: { mode: 'interval', intervalMs: 3600000 },
+    }} apps={[{ id: 'app-example', name: 'Example App' }]} />);
+    await act(async () => {});
+    const interval = screen.getByLabelText('Interval (minutes)');
+    fireEvent.change(interval, { target: { value: '' } });
+    fireEvent.change(interval, { target: { value: '3' } });
+    fireEvent.change(interval, { target: { value: '30' } });
+    fireEvent.blur(interval);
+    expect(interval).toHaveValue(30);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith('saved-agent', expect.objectContaining({
+      schedule: { mode: 'interval', intervalMs: 1800000 },
+    })));
   });
 });
 
