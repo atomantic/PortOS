@@ -1,9 +1,9 @@
 /**
  * Reads and classifies git origin remotes: `getOriginInfo`, `classifyOriginRemote`, `parseGitRemoteUrl`,
- * `readRemoteUrl`, `isUpstreamOwner`, `isUpstreamFullName`, `UPSTREAM_OWNER`/`UPSTREAM_REPO`,
- * `redactRemoteUrlCredentials`, `rethrowOriginError`
+ * `readRemoteUrl`, `isUpstreamOwner`, `isUpstreamFullName`, `UPSTREAM_OWNER`/`UPSTREAM_REPO`
  *
- * Used by self-update and managed integrations to detect forks.
+ * Used by self-update and managed integrations to detect forks. Git services report origin
+ * failures through `redactRemoteUrlCredentials` and `rethrowOriginError`.
  */
 
 import { execGit } from './execGit.js';
