@@ -266,7 +266,7 @@ export async function addFeed(url) {
   });
   if (dup) return { error: 'Feed URL already subscribed' };
 
-  console.log(`📡 Feed added: ${feed.title} (${newItems.length} items)`);
+  console.log(`📡 Feed added: ${feed.id} (${newItems.length} items)`);
 
   return { feed: { ...feed, unreadCount: newItems.length } };
 }
@@ -283,7 +283,7 @@ export async function removeFeed(id) {
   });
 
   if (!removedFeed) return { error: 'Feed not found' };
-  console.log(`🗑️ Feed removed: ${removedFeed.title}`);
+  console.log(`🗑️ Feed removed: ${removedFeed.id}`);
   return { removed: true };
 }
 
@@ -313,7 +313,7 @@ export async function refreshFeed(id) {
   });
 
   if (!result) return { error: 'Feed not found' };
-  console.log(`🔄 Feed refreshed: ${result.feed.title} (+${result.newCount} new)`);
+  console.log(`🔄 Feed refreshed: ${result.feed.id} (+${result.newCount} new)`);
   return result;
 }
 
@@ -405,7 +405,7 @@ export async function refreshAllFeeds() {
       const { feed, parsed, error } = r.value;
       if (error || !parsed) {
         totalFailed++;
-        console.warn(`⚠️ feeds: refresh failed for ${feed.id} (${feed.url}): ${error}`);
+        console.warn(`⚠️ feeds: refresh failed for ${feed.id}: ${error}`);
         continue;
       }
       parsedResults.push({ feed, parsed });
@@ -417,7 +417,7 @@ export async function refreshAllFeeds() {
   await store.mutate((data) => {
     for (const { feed, parsed } of parsedResults) {
       const newCount = applyParsedFeed(data, feed, parsed);
-      console.log(`🔄 Feed refreshed: ${feed.title || feed.id} (+${newCount} new)`);
+      console.log(`🔄 Feed refreshed: ${feed.id} (+${newCount} new)`);
       totalNew += newCount;
     }
     if (totalNew > 0) sortItemsNewestFirst(data.items);

@@ -739,7 +739,7 @@ export async function startYoutubeIngest({
         incomplete: null,
       });
 
-      console.log(`📺 YouTube ingest ${shortId(jobId)} complete — "${meta.title}"${taskId ? ` → task ${taskId}` : ''}`);
+      console.log(`📺 YouTube ingest ${shortId(jobId)} complete${taskId ? ` → task ${taskId}` : ''}`);
       terminalEvent = { type: 'complete', ingest: record, warnings };
     } catch (err) {
       const message = err?.message || String(err);

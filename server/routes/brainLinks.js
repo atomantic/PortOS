@@ -355,7 +355,7 @@ router.get('/buckets', asyncHandler(async (req, res) => {
 router.post('/buckets', asyncHandler(async (req, res) => {
   const { name, color, icon } = validateRequest(bucketInputSchema, req.body);
   const bucket = await brainLinks.createBucketAppended({ name, color, icon });
-  console.log(`🗂️ Created bucket: ${bucket.id} (${bucket.name})`);
+  console.log(`🗂️ Created bucket: ${bucket.id}`);
   res.status(201).json(bucket);
 }));
 

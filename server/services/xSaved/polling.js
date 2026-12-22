@@ -269,7 +269,7 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
     [accountId, candidates],
   ) : { rows: [] };
   const triage = await dispatchTriage(accountId, account, watch, fresh);
-  console.log(`🐦 X saved check @${account.username} (${trigger}): ${fresh.length} new, ${recorded.length} baseline${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
+  console.log(`🐦 X saved check account ${accountId} (${trigger}): ${fresh.length} new, ${recorded.length} baseline${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
   const changed = added.length > 0 || recorded.length > 0 || promoted.length > 0 || enriched > 0 || released > 0 || Boolean(triage?.queued);
   if (changed) notify(accountId);
   if (!succeeded) throw new ServerError(errors[0] || 'Could not read X in the PortOS browser', { status: 502, code: 'X_SAVED_READ_FAILED' });
@@ -295,7 +295,7 @@ export async function checkDueSavedWatches(now = Date.now()) {
   for (const row of rows) {
     if (!isXSavedWatchDue(normalizeXSavedWatch(row.saved_watch), row.saved_checked_at, now)) continue;
     await checkSavedPosts(row.id, { trigger: 'schedule' }).catch((error) => {
-      console.log(`⚠️ X saved check @${row.username} skipped: ${error?.message || error}`);
+      console.log(`⚠️ X saved check account ${row.id} skipped: ${error?.message || error}`);
     });
   }
 }

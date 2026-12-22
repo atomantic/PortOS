@@ -164,7 +164,7 @@ export async function ingestFromUrl({ url, providerOverride, settleMs } = {}) {
     sourceKind: 'url',
     metadata: { url: finalUrl, title: title || null },
     providerOverride,
-    log: (s) => `🌐 Catalog URL ingest: ${finalUrl} → scrap ${s.id} (${text.length} chars)`,
+    log: (s) => `🌐 Catalog URL ingest → scrap ${s.id} (${text.length} chars)`,
   });
 }
 
@@ -182,7 +182,7 @@ export async function ingestFromFile({ text, filename, mime, providerOverride } 
     sourceKind: 'file',
     metadata: { filename, mime: mime || null },
     providerOverride,
-    log: (s) => `📄 Catalog file ingest: ${filename} → scrap ${s.id} (${rawText.length} chars)`,
+    log: (s) => `📄 Catalog file ingest → scrap ${s.id} (${rawText.length} chars)`,
   });
 }
 

@@ -84,7 +84,7 @@ router.post('/', optionalUpload('file', { fileFilter: (_req, file, cb) => {
     maxBytes: MAX_FILE_SIZE,
   });
 
-  console.log(`📤 File uploaded: ${saved.filename} (${formatSize(saved.size)}, ${saved.mime})`);
+  console.log(`📤 File uploaded: ${saved.id} (${formatSize(saved.size)}, ${saved.mime})`);
 
   res.json({
     id: saved.id,
