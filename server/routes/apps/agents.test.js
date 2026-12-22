@@ -99,4 +99,26 @@ describe('GET /api/apps/:id/agents', () => {
     expect(response.body.agents.map(a => a.id)).toEqual(['run', 'swap', 'new-bad', 'old-ok']);
     expect(response.body.summary).toMatchObject({ running: 1, succeeded: 1, failed: 1 });
   });
+
+  it('returns every live agent past the limit and fills finished rows newest first', async () => {
+    const done = (id, day) => agentFor(id, { completedAt: `2026-07-${day}T00:00:00Z` });
+    const live = (id, status, day) => agentFor(id, { status, startedAt: `2026-07-${day}T00:00:00Z` });
+    getAgents.mockResolvedValue([
+      done('done-old', '01'),
+      done('done-new', '03'),
+      done('done-mid', '02'),
+      live('run-old', 'running', '04'),
+      live('spawn', 'spawning', '06'),
+      live('run-new', 'running', '05'),
+      live('run-new', 'running', '05'),
+    ]);
+    const ids = async (limit) => {
+      const { body } = await request(app).get(`/api/apps/app-001/agents?limit=${limit}`);
+      expect(body.summary.running).toBe(3);
+      return body.agents.map(a => a.id);
+    };
+
+    expect(await ids(2)).toEqual(['spawn', 'run-new', 'run-old']);
+    expect(await ids(5)).toEqual(['spawn', 'run-new', 'run-old', 'done-new', 'done-mid']);
+  });
 });

@@ -35,13 +35,21 @@ router.get('/:id/agents', loadApp, asyncHandler(async (req, res) => {
     includeIncomplete: true,
   }).catch(() => []);
 
+  const isLive = (a) => a.status === 'running' || a.status === 'spawning';
+  const stamp = (a) => Date.parse(a.completedAt || a.startedAt) || 0;
+  // Running first, then newest finish (or start) first.
+  const liveThenNewest = (a, b) => (isLive(b) - isLive(a)) || (stamp(b) - stamp(a));
+
+  // Order before cutting: storage order says nothing about which records matter.
+  // Every live agent is returned; `limit` only bounds the finished rows.
   const seenIds = new Set();
   const combined = [];
-  for (const agent of appRunning) {
-    if (seenIds.has(agent.id) || combined.length >= limit) continue;
+  for (const agent of [...appRunning].sort(liveThenNewest)) {
+    if (seenIds.has(agent.id) || (!isLive(agent) && combined.length >= limit)) continue;
     seenIds.add(agent.id);
     combined.push(agent);
   }
+  const running = combined.filter(isLive).length;
   const pending = matches.filter(({ id }) => !seenIds.has(id));
   while (combined.length < limit && pending.length > 0) {
     const batch = pending.splice(0, limit - combined.length);
@@ -56,16 +64,13 @@ router.get('/:id/agents', loadApp, asyncHandler(async (req, res) => {
 
   // `completed` only means the process ended; the verdict is `result.success`. Handoffs
   // (resume/relaunch retirements) are neither outcome, matching cosReports.js.
-  const isLive = (a) => a.status === 'running' || a.status === 'spawning';
-  const running = combined.filter(isLive).length;
   const settled = combined.filter(a => a.status === 'completed' && !isAgentHandoff(a));
   const failed = settled.filter(a => a.result?.success === false).length
     + combined.filter(a => a.status === 'failed' || a.status === 'error').length;
   const succeeded = settled.length - settled.filter(a => a.result?.success === false).length;
 
-  // Running first, then newest finish (or start) first; live and archived rows interleave otherwise.
-  const stamp = (a) => Date.parse(a.completedAt || a.startedAt) || 0;
-  combined.sort((a, b) => (isLive(b) - isLive(a)) || (stamp(b) - stamp(a)));
+  // Live and archived rows interleave otherwise.
+  combined.sort(liveThenNewest);
 
   // Same listing projection as `GET /api/cos/agents`: no transcripts, and a
   // bounded task description. This response can carry up to 500 records, and the
