@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { RefreshCw, Clock, Activity } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -7,6 +7,8 @@ import useListResource from '../../../hooks/useListResource.js';
 import TaskAddForm from '../../cos/TaskAddForm';
 import { getProviders } from '../../../services/apiProviders.js';
 import { getApps, getAppAgents } from '../../../services/apiApps.js';
+import { agentPath } from '../../cos/crossLinks.js';
+import { isAgentHandoff } from '../../../lib/agentOutcome.js';
 import { formatDurationMs, formatTime } from '../../../lib/formatters';
 
 const STATUS_CONFIG = {
@@ -19,13 +21,26 @@ const STATUS_CONFIG = {
 };
 
 
+// `completed` only means the process ended; the verdict lives in `result.success`.
+function statusFor(agent) {
+  if (agent.status === 'completed') {
+    if (isAgentHandoff(agent)) return { color: 'bg-gray-500', text: 'Handed off' };
+    if (agent.result?.success === false) return STATUS_CONFIG.failed;
+  }
+  return STATUS_CONFIG[agent.status] || { color: 'bg-gray-600', text: agent.status };
+}
+
 const fetchProviders = () => getProviders({ silent: true }).then(d => d?.providers ?? []);
 const fetchApps = () => getApps({ silent: true }).then(a => (a ?? []).filter(app => app.id !== 'portos-autofixer'));
 
 export default function TasksTab({ appId }) {
   // The tab owns its error UI, so the request is silent (no auto-toast).
+  const summaryRef = useRef({});
   const fetchAppAgents = useCallback(
-    () => getAppAgents(appId, undefined, { silent: true }).then((result) => result?.agents ?? []),
+    () => getAppAgents(appId, undefined, { silent: true }).then((result) => {
+      summaryRef.current = result?.summary ?? {};
+      return result?.agents ?? [];
+    }),
     [appId],
   );
   const { items: agents, state, error, retry: fetchAgents } = useListResource(fetchAppAgents);
@@ -39,16 +54,10 @@ export default function TasksTab({ appId }) {
     return <BrailleSpinner text="Loading agent history" />;
   }
 
-  // Mirrors the server's summary (same list, same status buckets).
   const failed = state === 'error';
-  const summary = {
-    total: agents.length,
-    running: agents.filter(a => a.status === 'running' || a.status === 'spawning').length,
-    succeeded: agents.filter(a => a.status === 'completed').length,
-  };
-  const successRate = summary.total > 0
-    ? Math.round((summary.succeeded / summary.total) * 100)
-    : 0;
+  const summary = summaryRef.current;
+  const decided = (summary.succeeded || 0) + (summary.failed || 0);
+  const successRate = decided > 0 ? `${Math.round(((summary.succeeded || 0) / decided) * 100)}%` : '-';
 
   return (
     <div className="w-full min-w-0 space-y-4">
@@ -81,7 +90,7 @@ export default function TasksTab({ appId }) {
         <ListLoadError what="agent history" error={error} onRetry={fetchAgents} />
       ) : (<>
       {/* Summary Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <div className="bg-port-card border border-port-border rounded-lg p-3 text-center">
           <div className="text-2xl font-bold text-white">{summary.total || 0}</div>
           <div className="text-xs text-gray-500">Total</div>
@@ -95,7 +104,11 @@ export default function TasksTab({ appId }) {
           <div className="text-xs text-gray-500">Succeeded</div>
         </div>
         <div className="bg-port-card border border-port-border rounded-lg p-3 text-center">
-          <div className="text-2xl font-bold text-white">{successRate}%</div>
+          <div className="text-2xl font-bold text-port-error">{summary.failed || 0}</div>
+          <div className="text-xs text-gray-500">Failed</div>
+        </div>
+        <div className="bg-port-card border border-port-border rounded-lg p-3 text-center">
+          <div className="text-2xl font-bold text-white">{successRate}</div>
           <div className="text-xs text-gray-500">Success Rate</div>
         </div>
       </div>
@@ -120,7 +133,7 @@ export default function TasksTab({ appId }) {
             </thead>
             <tbody>
               {agents.map(agent => {
-                const statusCfg = STATUS_CONFIG[agent.status] || { color: 'bg-gray-600', text: agent.status };
+                const statusCfg = statusFor(agent);
                 const duration = agent.completedAt && agent.startedAt
                   ? new Date(agent.completedAt) - new Date(agent.startedAt)
                   : null;
@@ -131,7 +144,7 @@ export default function TasksTab({ appId }) {
                   <tr key={agent.id} className="border-b border-port-border/50 hover:bg-white/5">
                     <td className="px-4 py-3 min-w-0">
                       <Link
-                        to={`/cos/agents`}
+                        to={agentPath(agent.id)}
                         className="text-gray-300 hover:text-port-accent text-xs line-clamp-2 break-words"
                       >
                         {description}
