@@ -805,7 +805,7 @@ describe('Instances page connection drawers', () => {
     const first = {
       id: 'disc-1',
       instanceId: '11111111-1111-4111-8111-111111111111',
-      address: '100.64.0.21',
+      address: '192.168.1.21',
       port: 5555,
       name: 'Studio Mac',
       host: null,
@@ -814,7 +814,7 @@ describe('Instances page connection drawers', () => {
     const second = {
       id: 'disc-2',
       instanceId: '22222222-2222-4222-8222-222222222222',
-      address: '100.64.0.22',
+      address: '192.168.1.22',
       port: 5555,
       name: 'Unknown Box',
       host: null,

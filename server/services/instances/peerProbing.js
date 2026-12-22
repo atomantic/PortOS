@@ -1,14 +1,8 @@
 /** Probe registered peers, handle announcements and wake peers in backoff. */
 import net from 'net';
 import dns from 'dns/promises';
-import crypto from 'crypto';
-import { NEW_PEER_MEDIA_SYNC_MODE, PROBE_TIMEOUT_MS, peerLogLabel, validHost, validName } from './peerRecord.js';
-import {
-  listPendingDiscoveries,
-  recordPendingDiscovery,
-  removePendingDiscovery,
-  __resetPendingDiscoveriesForTests,
-} from './peerDiscoveryQueue.js';
+import { PROBE_TIMEOUT_MS, peerLogLabel, validHost, validName } from './peerRecord.js';
+import { listPendingDiscoveries, recordPendingDiscovery } from './peerDiscoveryQueue.js';
 import { connectToPeer, disconnectFromPeer } from '../peer/peerSocketRelay.js';
 import { UNKNOWN_INSTANCE_ID, getInstanceId, loadData, withData } from '../instanceIdentity.js';
 import { instanceEvents } from '../instanceEvents.js';
@@ -19,7 +13,6 @@ import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
 import { getSelfHost } from '../../lib/peer/peerSelfHost.js';
 import { buildLastProbeRecord, classifyPeerProbeFailure, formatProbeDiagnosticLog } from '../../lib/peer/peerProbeDiagnostics.js';
 import { peerFetch, readPeerBody } from '../../lib/peer/peerHttpClient.js';
-import { DEFAULT_SYNC_CATEGORIES } from '../../lib/instanceSyncCategories.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 
@@ -494,83 +487,6 @@ export async function handleAnnounce({ address, port, instanceId, name, host, vi
 
   return result;
 }
-
-/** Promote an operator-approved pending discovery into data.peers and probe it. */
-export async function approvePendingDiscovery(id) {
-  const discovery = removePendingDiscovery(id);
-  if (!discovery) return null;
-  if (isBlockedIngestHost(discovery.address)) {
-    throw new ServerError('Cannot approve peer with a loopback, unspecified or link-local address', { status: 400 });
-  }
-
-  const peer = await withData(async (data, afterCommit) => {
-    const existing = data.peers.find(
-      (p) => p.instanceId === discovery.instanceId
-        || (p.transport !== 'tailcat' && p.address === discovery.address && p.port === discovery.port)
-    );
-    if (existing) {
-      existing.enabled = true;
-      existing.lastSeen = discovery.lastSeen;
-      existing.directions = existing.directions || [];
-      if (!existing.directions.includes('inbound')) existing.directions.push('inbound');
-      afterCommit(() => {
-        instanceEvents.emit('peers:updated', data.peers);
-        instanceEvents.emit('discoveries:updated', listPendingDiscoveries());
-      });
-      return existing;
-    }
-
-    const entry = {
-      id: crypto.randomUUID(),
-      address: discovery.address,
-      host: null,
-      auth: null,
-      hostManual: false,
-      port: discovery.port,
-      name: validName(discovery.name, discovery.address),
-      instanceId: discovery.instanceId,
-      addedAt: new Date().toISOString(),
-      lastSeen: discovery.lastSeen,
-      lastHealth: null,
-      status: 'unknown',
-      enabled: true,
-      fullSync: data.self?.defaultPeerFullSync === true,
-      runsPeerTasks: data.self?.defaultPeerFullSync === true,
-      syncEnabled: data.self?.defaultPeerFullSync === true,
-      syncCategories: { ...DEFAULT_SYNC_CATEGORIES },
-      mediaProvider: { enabled: false, audioModels: [], imageModels: [], videoModels: [] },
-      mediaDeleteAllowed: true,
-      mediaSyncMode: NEW_PEER_MEDIA_SYNC_MODE,
-      consecutiveFailures: 0,
-      nextProbeAt: null,
-      directions: ['inbound'],
-    };
-    data.peers.push(entry);
-    console.log(`🌐 Peer discovery approved: ${peerLogLabel()}`);
-    afterCommit(() => {
-      instanceEvents.emit('peers:updated', data.peers);
-      instanceEvents.emit('discoveries:updated', listPendingDiscoveries());
-    });
-    return entry;
-  });
-
-  probePeer(peer).catch((err) => {
-    console.log(`⚠️ Initial probe failed for approved ${peerLogLabel()}: ${err.message}`);
-  });
-
-  return peer;
-}
-
-/** Dismiss an unapproved pending discovery without adding or probing it. */
-export function dismissPendingDiscovery(id) {
-  const removed = removePendingDiscovery(id);
-  if (!removed) return null;
-  console.log(`🌐 Peer discovery dismissed: ${peerLogLabel()}`);
-  instanceEvents.emit('discoveries:updated', listPendingDiscoveries());
-  return removed;
-}
-
-export { listPendingDiscoveries, __resetPendingDiscoveriesForTests };
 
 // Owns every rejection: callers in addPeer/probePeer fire it without awaiting.
 export async function announceSelf(peer) {
