@@ -196,8 +196,8 @@ export async function submitOptimizerPlan({ summary, changes = [], notes = [], d
   const schedule = await loadSchedule();
   const scopeMap = new Map(scope.map(entry => [entry.id, entry]));
   const taskTypes = new Set(SELF_IMPROVEMENT_TASK_TYPES.filter(type => schedule.tasks?.[type]));
-  const effectiveInterval = (appId, taskType) =>
-    overrideFor(overridesByApp, appId, taskType)?.interval || globalCadence(schedule.tasks?.[taskType]);
+  const globalInterval = (taskType) => globalCadence(schedule.tasks?.[taskType]);
+  const effectiveInterval = (appId, taskType) => overrideFor(overridesByApp, appId, taskType)?.interval || globalInterval(taskType);
   const appNames = new Map(apps.map(app => [app.id, app.name || app.id]));
 
   const seen = new Set();
@@ -205,7 +205,7 @@ export async function submitOptimizerPlan({ summary, changes = [], notes = [], d
     const changeKey = `${change.appId}:${auditDomainFor(change.taskType)}`;
     const verdict = seen.has(changeKey)
       ? { ok: false, reason: 'duplicate change for the same automation in this plan', patch: null }
-      : validatePlanChange(change, { scope: scopeMap, taskTypes, settings: store.settings, effectiveInterval });
+      : validatePlanChange(change, { scope: scopeMap, taskTypes, settings: store.settings, effectiveInterval, globalInterval });
     seen.add(changeKey);
     const before = describeOverride(overrideFor(overridesByApp, change.appId, change.taskType));
     const after = verdict.ok ? { ...before, ...verdict.patch } : null;
