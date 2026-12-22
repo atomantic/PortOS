@@ -122,6 +122,10 @@ const redactExternalTokens = (settings) => {
     const { apiKey, ...rest } = next.civitai;
     next.civitai = rest;
   }
+  if (isPlainObject(next.elevenlabs)) {
+    const { apiKey, ...rest } = next.elevenlabs;
+    next.elevenlabs = rest;
+  }
   // fal.ai / reactor.inc video keys (#8997) — same write-only posture, but
   // nested one level deeper (`videoGen.fal.apiKey` / `videoGen.reactor.apiKey`),
   // since `hydratePrivateKeys` re-injects them into `settings.videoGen` on

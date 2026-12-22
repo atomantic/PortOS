@@ -274,3 +274,53 @@ it.skipIf(!ffmpeg || !ffprobe)('runs effects and instrumental score as separate 
   expect((await film.act(score.body.candidate.id, 'discard')).body.candidate).toBeNull();
   expect((await film.read()).soundtrack.tracks).toEqual(cuts);
 }, 60_000);
+
+const importedCandidate = async (film, overrides, filename, mediaSec) => {
+  const preview = await film.preview({ includeSoundNotes: false, ...overrides });
+  expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+  const { id } = preview.body.candidate;
+  provider.submitRunwayCreative.mockResolvedValueOnce({ id: 'runway-task-9', kind: 'audio' });
+  await film.act(id, 'generate');
+  provider.getRunwayCreativeTask.mockResolvedValueOnce({ status: 'ready', outputs: [{ index: 0, label: 'Audio 1' }] });
+  await film.act(id, 'refresh');
+  provider.importRunwayCreativeTask.mockResolvedValueOnce({ trackId: 'library-track', filename, mediaSec });
+  expect((await film.act(id, 'import', { outputIndex: 0 })).body.candidate.status).toBe('imported');
+  return preview.body.candidate;
+};
+
+it.skipIf(!ffmpeg || !ffprobe)('speaks exactly the written line and keeps it beside a recorded read, without moving the cue', async () => {
+  const film = await setup();
+  const mic = { role: 'voiceover', id: 'line-1', filename: 'score.wav', label: 'Scratch', origin: 'microphone', durationSec: 9, offsetSec: 0.25, gain: 0.7, muted: true, anchorShotId: 'b', anchorAtSec: 3 };
+  const master = { role: 'master', filename: 'other.wav', label: '', offsetSec: 0, gain: 1, muted: false };
+  expect((await request(app).put(film.slot).send({ baseRevision: (await film.read()).soundtrack.revision, tracks: [master, mic] })).status).toBe(200);
+  const line = { source: 'voice', role: 'voiceover', startShotId: 'b', endShotId: 'b', prompt: 'Hold the line.' };
+  expect((await film.preview({ ...line, role: 'effects', includeSoundNotes: false })).status).toBe(400);
+  expect((await film.preview({ ...line, includeSoundNotes: true })).status).toBe(400);
+  const candidate = await importedCandidate(film, line, 'candidate.wav', 1.5);
+  expect(candidate).toMatchObject({ prompt: 'Hold the line.', additions: [], tool: 'generate_speech', pictureDependent: false, credits: null });
+  const sent = provider.submitRunwayCreative.mock.calls[0][0];
+  expect(sent).toMatchObject({ prompt: 'Hold the line.', audioTool: 'generate_speech' });
+  expect(sent.referenceFile ?? sent.uploadedReference).toBeUndefined();
+
+  const attach = async (fields) => film.act(candidate.id, 'attach', { ...snapshot(await film.read()), label: 'Runway read', gain: 1, ...fields });
+  expect((await attach({ trackKey: 'master' })).status).toBe(409);
+  expect((await attach({ trackKey: 'gone' })).status).toBe(409);
+  expect((await film.read()).soundtrack.tracks).toEqual([master, mic]);
+  const kept = await attach({ trackKey: 'line-1' });
+  expect(kept.status, JSON.stringify(kept.body)).toBe(200);
+  const { filename, label, origin, durationSec, ...place } = mic;
+  expect(kept.body.soundtrack.tracks).toEqual([master, { ...place, filename: 'candidate.wav', label: 'Runway read', origin: 'generated', durationSec: 1.5,
+    generation: { provider: 'Runway Creative', model: 'seed-audio-1.5', input: 'Hold the line.' }, takes: [{ filename, label, origin, durationSec }] }]);
+  expect((await film.read()).soundtrack.tracks).toEqual(kept.body.soundtrack.tracks);
+}, 60_000);
+
+it.skipIf(!ffmpeg || !ffprobe)('keeps a generated score as an alternative while the current score keeps playing', async () => {
+  provider.inspectRunwayCreative.mockResolvedValue({ models: { audio: dedicated } });
+  const film = await setup();
+  const [score] = (await film.read()).soundtrack.tracks;
+  const candidate = await importedCandidate(film, { source: 'music', role: 'score', model: 'music-model' }, 'candidate.wav', 6);
+  const attached = await film.act(candidate.id, 'attach', { ...snapshot(await film.read()), label: 'Strings', gain: 1, trackKey: 'score', keep: true });
+  expect(attached.status, JSON.stringify(attached.body)).toBe(200);
+  expect(attached.body.soundtrack.tracks).toEqual([{ ...score, takes: [{ filename: 'candidate.wav', label: 'Strings', origin: 'generated', durationSec: 6,
+    generation: { provider: 'Runway Creative', model: 'music-model', input: candidate.prompt } }] }]);
+}, 60_000);

@@ -4,6 +4,8 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { createRecordWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { filmScript } from '../../../lib/film/filmScript.js';
 import { filmCuePicture, filmCuePictureStale, filmShotRange } from '../../../lib/film/soundtrack/cuePicture.js';
+import { keepTrackTake, selectTrackTake, takeLimitReason, trackTakesRole } from '../../../lib/film/soundtrack/takes.js';
+import { soundtrackTrackKey } from '../../../lib/film/soundtrack/cues.js';
 import { filmCueSourceSchema } from '../../../lib/film/soundtrack/cueGenerationValidation.js';
 import { RUNWAY_VIDEO_AUDIO_SECONDS } from '../../../lib/runwayCreativeValidation.js';
 import { writersRoomSoundtrackSchema } from '../../../lib/writersRoomValidation.js';
@@ -59,7 +61,7 @@ function assertCandidate(draft, id) {
 }
 
 // Candidates saved before the dedicated tools existed carry no tool or flag: they are picture-synced Seed Audio.
-const TOOL_BY_SOURCE = { seed: 'generate_speech', effects: 'generate_sound_effect', music: 'generate_music' };
+const TOOL_BY_SOURCE = { voice: 'generate_speech', seed: 'generate_speech', effects: 'generate_sound_effect', music: 'generate_music' };
 const pictureDependent = candidate => candidate.pictureDependent !== false;
 const creativeRequest = candidate => ({ kind: 'audio', model: candidate.model, prompt: candidate.prompt,
   ...(candidate.tool ? { audioTool: candidate.tool } : {}), ...(candidate.generatedSeconds ? { audioSeconds: candidate.generatedSeconds } : {}),
@@ -78,7 +80,7 @@ export function previewFilmCue(workId, draftId, input) {
     const { draft, plan } = await readDraft(workId, draftId, input);
     if (draft.audioCue?.candidate) throw invalid('Finish or discard the current audio candidate first.', 409);
     const { source = 'seed' } = input;
-    // Picture goes to Runway only for Seed Audio and for an explicitly synced effects pass; music and text-only effects never stage video.
+    // Picture goes to Runway only for Seed Audio and for an explicitly synced effects pass; music, speech and text-only effects never stage video.
     const sync = source === 'seed' || (source === 'effects' && input.syncPicture !== false);
     const range = filmShotRange(plan.scenes, input.startShotId, input.endShotId);
     if (!range.length) throw invalid('Choose a start and end shot in script order.');
@@ -93,12 +95,13 @@ export function previewFilmCue(workId, draftId, input) {
       const absent = picture.filter(shot => !shot.take);
       if (absent.length) throw invalid(`Shots without a usable take: ${absent.map(shot => shot.shotId).join(', ')}.`);
     }
-    const lead = source === 'effects' ? PROMPT_ADDITION.effects[sync ? 'sync' : 'text'] : source === 'music' ? PROMPT_ADDITION.music.score : PROMPT_ADDITION.seed[input.role];
-    const additions = [lead, ...(input.includeSoundNotes ? range.filter(shot => shot.sound).map(shot => `Shot ${shot.sceneId}: ${shot.sound}`) : [])];
+    // A spoken line is the prompt itself, so nothing is added to it.
+    const lead = source === 'voice' ? null : source === 'effects' ? PROMPT_ADDITION.effects[sync ? 'sync' : 'text'] : source === 'music' ? PROMPT_ADDITION.music.score : PROMPT_ADDITION.seed[input.role];
+    const additions = [...(lead ? [lead] : []), ...(input.includeSoundNotes ? range.filter(shot => shot.sound).map(shot => `Shot ${shot.sceneId}: ${shot.sound}`) : [])];
     const prompt = [input.prompt, ...additions].join('\n\n').trim();
     if (prompt.length > 8000) throw invalid('The prompt with its additions exceeds 8000 characters. Shorten it.');
     const catalog = await inspectRunwayCreative();
-    const model = catalog.models.audio.find(item => item.id === input.model && (item.source ?? 'seed') === source
+    const model = catalog.models.audio.find(item => item.id === input.model && (item.source ?? 'seed') === (source === 'voice' ? 'seed' : source)
       && (!sync || item.videoReference?.localUpload) && (source !== 'music' || item.instrumental === true));
     if (!model) throw invalid(sync ? 'Runway did not confirm a model that accepts a local video reference. Refresh its models.'
       : 'Runway did not confirm this model for a text-only audio pass. Refresh its models.');
@@ -109,7 +112,7 @@ export function previewFilmCue(workId, draftId, input) {
     const snapshot = snapshotOf(draft);
     const candidate = { id: randomUUID(), instanceId: await ensureInstanceId(), workId, draftId, status: 'preview',
       ...snapshot, picture, durationSec, role: input.role, model: input.model, prompt, additions,
-      source, tool: TOOL_BY_SOURCE[source], pictureDependent: sync, ...(source === 'seed' ? {} : { generatedSeconds }) };
+      source, tool: TOOL_BY_SOURCE[source], pictureDependent: sync, ...(['seed', 'voice'].includes(source) ? {} : { generatedSeconds }) };
     // The estimate comes from Runway's estimator for these exact arguments; a missing or failed estimate stays unknown.
     const estimate = () => previewRunwayCreative(creativeRequest(candidate))
       .then(result => result?.credits ?? null).catch(() => null);
@@ -159,15 +162,29 @@ async function attach(workId, draftId, candidate, input) {
     if (current.status !== 'imported') throw invalid('Import the candidate before attaching it.');
     if (filmCuePictureStale(current, plan.scenes, draft.finishing)) throw invalid('The picture in this range changed. Generate against the new picture or keep the audio in the library.', 409);
     const tracks = draft.soundtrack?.tracks ?? [];
-    if (tracks.some(track => track.role === 'master')) throw invalid('Remove the master before attaching a score or effects cue.');
-    const shot = plan.scenes.find(item => item.sceneId === current.picture[0].shotId);
-    const runwayCue = filmCueSourceSchema.parse({ model: current.model, prompt: current.prompt, picture: current.picture,
+    const spoken = current.role === 'voiceover';
+    const target = input.trackKey ? tracks.find(track => soundtrackTrackKey(track) === input.trackKey) : null;
+    // Only a score or effect placed at a shot can go stale against its picture. Speech and film-wide tracks keep plain provenance.
+    const anchored = !spoken && (!input.trackKey || (target?.id && target.anchorShotId));
+    const made = anchored ? { runwayCue: filmCueSourceSchema.parse({ model: current.model, prompt: current.prompt, picture: current.picture,
       durationSec: current.durationSec, taskId: current.taskId, tool: current.tool, pictureDependent: current.pictureDependent,
-      generatedSeconds: current.generatedSeconds });
-    const next = writersRoomSoundtrackSchema.parse({ baseRevision: input.soundtrackRevision, tracks: [...tracks, {
-      id: `cue-${current.id}`, role: current.role, filename: current.filename, label: input.label, gain: input.gain,
-      offsetSec: 0, muted: false, anchorShotId: shot.sceneId, anchorAtSec: shot.startSec, endSec: current.durationSec, runwayCue,
-    }] });
+      generatedSeconds: current.generatedSeconds }) } : { generation: { provider: 'Runway Creative', model: current.model, input: current.prompt } };
+    const take = { filename: current.filename, label: input.label, origin: 'generated', ...(current.mediaSec ? { durationSec: current.mediaSec } : {}), ...made };
+    let nextTracks;
+    if (input.trackKey) {
+      if (!target || !trackTakesRole(target, current.role)) throw invalid('Choose a track of the same kind for this audio.', 409);
+      const full = takeLimitReason(target, current.filename);
+      if (full) throw invalid(full);
+      nextTracks = tracks.map(track => (track !== target ? track : input.keep ? keepTrackTake(track, take) : selectTrackTake(track, take)));
+    } else {
+      if (!spoken && tracks.some(track => track.role === 'master')) throw invalid('Remove the master before attaching a score or effects cue.');
+      const shot = plan.scenes.find(item => item.sceneId === current.picture[0].shotId);
+      nextTracks = [...tracks, { ...take, id: `cue-${current.id}`, role: current.role, gain: input.gain, offsetSec: 0, muted: false,
+        anchorShotId: shot.sceneId, anchorAtSec: shot.startSec,
+        // Speech plays to its end; a score or effect stops with the shots it was made for.
+        ...(spoken ? {} : { endSec: current.durationSec }) }];
+    }
+    const next = writersRoomSoundtrackSchema.parse({ baseRevision: input.soundtrackRevision, tracks: nextTracks });
     const result = changeCandidate(draft, null);
     const soundtrack = await saveDraftSoundtrackNow(work, draft, next);
     announceWorkChanged(workId, draftId, 'audioCue');

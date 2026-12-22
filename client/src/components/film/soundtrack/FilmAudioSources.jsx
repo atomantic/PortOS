@@ -9,6 +9,9 @@ import { takeLengthNote } from '../../../lib/filmScript.js';
 import { trackAudioUrl } from '../../../services/apiTracks.js';
 import FilePickerButton from '../../ui/FilePickerButton';
 import { describeTake, filmAudioSources } from './filmAudioSources.js';
+import FilmElevenLabsRead from './FilmElevenLabsRead.jsx';
+import FilmMusicModel from './FilmMusicModel.jsx';
+import FilmSunoSource from './FilmSunoSource.jsx';
 import FilmVoiceRead from './FilmVoiceRead.jsx';
 
 const FilmCodeSource = lazyWithReload(() => import('./FilmCodeSource.jsx'));
@@ -59,7 +62,7 @@ function Review({ target, track, take, disabled, auditioning, broken, onLength, 
  * `target` names the cue: `{ key, role, label, startSec, lengthSec }` for a track that exists (`track`), or `{ role, cue, … }`
  * for a new one. Nothing changes on the soundtrack until a take is applied.
  */
-export default function FilmAudioSources({ target, track = null, workId, title = 'Film', shot = null, soundtrack, library, loadLibrary, auditioning, brokenFiles, onAudition, onStopAudition, onClose }) {
+export default function FilmAudioSources({ target, track = null, workId, title = 'Film', shot = null, soundtrack, library, loadLibrary, auditioning, brokenFiles, onAudition, onStopAudition, onRunway, onClose }) {
   const sources = filmAudioSources(target.role);
   const [picked, setPicked] = useState(sources[0].id);
   const source = sources.some((item) => item.id === picked) ? picked : sources[0].id;
@@ -75,6 +78,10 @@ export default function FilmAudioSources({ target, track = null, workId, title =
     stopAudition();
     setTake(next);
     setCoding(false);
+  };
+  const received = (next) => {
+    soundtrack.libraryChanged();
+    offer(next);
   };
   const leave = () => {
     request.current += 1;
@@ -131,6 +138,16 @@ export default function FilmAudioSources({ target, track = null, workId, title =
         </select>
       )}
       {source === 'voice' && <FilmVoiceRead key={shot?.sceneId} workId={workId} shot={shot} voices={soundtrack.voices} busy={busy} run={run} />}
+      {source === 'elevenlabs' && <FilmElevenLabsRead key={shot?.sceneId} workId={workId} shot={shot} busy={busy} run={run} />}
+      {source === 'runway' && (
+        <div className="space-y-1">
+          <p className="text-port-text-muted">Spends Runway Creative workspace credits, not an ElevenLabs or Runway developer account. You see the exact prompt and Runway's estimate, if it gives one, before you generate.</p>
+          {soundtrack.audioCue && <p role="status">This draft already has a Runway candidate. Finish or discard it there first.</p>}
+          <button type="button" className={button} onClick={() => onRunway({ target, shotId: shot?.sceneId ?? null })}>Open Runway Creative</button>
+        </div>
+      )}
+      {source === 'music' && <FilmMusicModel title={title} target={target} shot={shot} onTake={received} />}
+      {source === 'suno' && <FilmSunoSource title={title} target={target} onTake={received} />}
       {(source === 'synth' || source === 'supercollider') && (
         <div className="space-y-1">
           <p className="text-port-text-muted">{source === 'synth' ? 'Write the cue as code and render it on this machine with the built-in synth. No cost.'
@@ -147,7 +164,7 @@ export default function FilmAudioSources({ target, track = null, workId, title =
       {coding && (
         <Suspense fallback={<p role="status">Opening the code studio…</p>}>
           <FilmCodeSource workId={workId} title={title} target={target} shot={shot} language={source}
-            onTake={(next) => { soundtrack.libraryChanged(); offer(next); }} onClose={() => setCoding(false)} />
+            onTake={received} onClose={() => setCoding(false)} />
         </Suspense>
       )}
     </section>

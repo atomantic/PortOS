@@ -11,21 +11,25 @@ const revision = z.string().max(128).nullable();
 const snapshot = {
   contentHash: z.string().regex(/^[a-f0-9]{64}$/), finishingRevision: revision, soundtrackRevision: revision,
 };
-/** `seed` keeps the picture-synced Seed Audio pass; `effects` and `music` are the dedicated Creative tools. */
-export const FILM_CUE_SOURCES = ['seed', 'effects', 'music'];
+/** `seed` keeps the picture-synced Seed Audio pass; `effects` and `music` are the dedicated Creative tools; `voice` speaks the prompt. */
+export const FILM_CUE_SOURCES = ['seed', 'effects', 'music', 'voice'];
 export const FILM_CUE_TOOLS = ['generate_speech', 'generate_sound_effect', 'generate_music'];
 export const filmCuePreviewSchema = z.object({
-  ...snapshot, startShotId: shotId, endShotId: shotId, role: z.enum(['score', 'effects']),
+  ...snapshot, startShotId: shotId, endShotId: shotId, role: z.enum(['score', 'effects', 'voiceover']),
   model: runwayCreativeModelIdSchema, prompt, includeSoundNotes: z.boolean(),
   source: z.enum(FILM_CUE_SOURCES).default('seed'), syncPicture: z.boolean().default(true),
 }).strict().refine(value => value.source !== 'effects' || value.role === 'effects', 'Sound effects generate an effects cue')
-  .refine(value => value.source !== 'music' || value.role === 'score', 'Instrumental music generates a score cue');
+  .refine(value => value.source !== 'music' || value.role === 'score', 'Instrumental music generates a score cue')
+  .refine(value => (value.source === 'voice') === (value.role === 'voiceover'), 'A spoken line generates a voiceover cue')
+  .refine(value => value.source !== 'voice' || !value.includeSoundNotes, 'A spoken line is sent exactly as written');
 export const filmCueActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('generate'), id }).strict(),
   z.object({ action: z.literal('refresh'), id }).strict(),
   z.object({ action: z.literal('import'), id, outputIndex: z.number().int().min(0).max(31) }).strict(),
   z.object({ action: z.literal('discard'), id }).strict(),
-  z.object({ action: z.literal('attach'), id, ...snapshot, label: z.string().trim().min(1).max(200), gain: z.number().min(0).max(1) }).strict(),
+  z.object({ action: z.literal('attach'), id, ...snapshot, label: z.string().trim().min(1).max(200), gain: z.number().min(0).max(1),
+    // An existing track (a cue's id, else its role) takes the audio as an alternative; `keep` leaves its current take playing.
+    trackKey: z.string().min(1).max(80).optional(), keep: z.boolean().optional() }).strict(),
 ]);
 export const filmCueSourceSchema = z.object({
   model: runwayCreativeModelIdSchema, prompt, durationSec: z.number().positive().max(360),

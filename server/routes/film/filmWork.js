@@ -13,6 +13,7 @@ import { requestHasOperatorHostControl } from '../../lib/requestOrigin.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
 import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
+import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
 import { filmChapterCutSchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
@@ -230,6 +231,20 @@ router.post('/works/:id/film/voice-read', asyncHandler(async (req, res) => {
   const input = validateRequest(filmVoiceReadSchema, req.body ?? {});
   const { readFilmLine } = await import('../../services/writersRoom/film/voiceRead.js');
   res.status(201).json(await readFilmLine(input));
+}));
+
+// A direct ElevenLabs account. Listing spends nothing; a read is one paid request per click and binds nothing.
+router.get('/works/:id/film/elevenlabs', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { readElevenLabsAccount } = await import('../../services/writersRoom/film/elevenLabs.js');
+  res.json(await readElevenLabsAccount());
+}));
+
+router.post('/works/:id/film/elevenlabs/read', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(elevenLabsReadSchema, req.body ?? {});
+  const { speakWithElevenLabs } = await import('../../services/writersRoom/film/elevenLabs.js');
+  res.status(201).json(await speakWithElevenLabs(input));
 }));
 
 router.put('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, res) => {

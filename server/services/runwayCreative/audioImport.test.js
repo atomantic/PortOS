@@ -39,7 +39,7 @@ describe('Creative audio file publication', () => {
       return { filename: 'soundtrack.wav' };
     });
     mocks.createTrack.mockResolvedValueOnce({ id: 'track-fixture' });
-    expect(await saveCreativeAudio(buffer, input)).toEqual({ trackId: 'track-fixture', filename: 'soundtrack.wav' });
+    expect(await saveCreativeAudio(buffer, input)).toEqual({ trackId: 'track-fixture', filename: 'soundtrack.wav', mediaSec: 1 });
     expect(mocks.createTrack).toHaveBeenCalledExactlyOnceWith({
       title: input.title, modelId: input.model, engine: 'Runway Creative', prompt: input.prompt,
       concept: 'Runway video reference task: fictional-video', durationSec: 1, audioFilename: 'soundtrack.wav',

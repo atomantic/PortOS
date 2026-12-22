@@ -321,6 +321,8 @@ function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenS
 
 export default function FilmSoundtrackPanel({ soundtrack, missing, shots = [], shotId = null, speakers = [], scriptDirty = false, voiceStale = false, onLengthenShot, generationShotId = shotId, cueScriptDirty = scriptDirty, workId, title, draft, finishing, auditioning, auditionError, onAudition, onStopAudition, auditioningFile = null, brokenFiles = NO_BROKEN_FILES, onAuditionTake }) {
   const [library, setLibrary] = useState(null);
+  // The cue whose chooser asked for Runway. Each request reopens the one Runway panel for that cue.
+  const [runway, setRunway] = useState(null);
   const mounted = useMounted();
   // An upload or render may add files; refetch on the next open. A fetch begun
   // for an older epoch must not repopulate the list.
@@ -345,7 +347,7 @@ export default function FilmSoundtrackPanel({ soundtrack, missing, shots = [], s
   };
   const bound = new Set(soundtrack.tracks.filter((track) => !track.id).map((track) => track.role));
   const roles = new Set(soundtrack.tracks.map((track) => track.role));
-  const sources = { workId, title, auditioning: auditioningFile, brokenFiles, onAudition: onAuditionTake, onStopAudition };
+  const sources = { workId, title, auditioning: auditioningFile, brokenFiles, onAudition: onAuditionTake, onStopAudition, onRunway: (request) => setRunway((current) => ({ ...request, id: (current?.id ?? 0) + 1 })) };
   return (
     <div className="space-y-2">
       <p role="status" className="text-[11px] text-port-text-muted">
@@ -373,7 +375,7 @@ export default function FilmSoundtrackPanel({ soundtrack, missing, shots = [], s
         ))}
       </ul>
       <Cues soundtrack={soundtrack} shots={shots} shotId={shotId} missing={missing} library={library} loadLibrary={loadLibrary} finishing={finishing} sources={sources} />
-      {workId && draft && finishing && <FilmAudioCueGeneration workId={workId} draft={draft} shots={shots} shotId={generationShotId} soundtrack={soundtrack} finishing={finishing} scriptDirty={cueScriptDirty} auditioning={auditioning} auditionError={auditionError} onAudition={onAudition} onStopAudition={onStopAudition} />}
+      {workId && draft && finishing && <FilmAudioCueGeneration key={runway?.id ?? 0} request={runway} auditioningFile={auditioningFile} onAuditionTake={onAuditionTake} workId={workId} draft={draft} shots={shots} shotId={generationShotId} soundtrack={soundtrack} finishing={finishing} scriptDirty={cueScriptDirty} auditioning={auditioning} auditionError={auditionError} onAudition={onAudition} onStopAudition={onStopAudition} />}
       <VoiceLines soundtrack={soundtrack} speakers={speakers} scriptDirty={scriptDirty} voiceStale={voiceStale} onLengthenShot={onLengthenShot} />
     </div>
   );

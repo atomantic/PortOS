@@ -132,11 +132,12 @@ it('keeps GPU quiet hours outside the general settings read and write surface', 
 // GET /api/settings. The Settings UI reads only their presence from dedicated
 // status routes, so stripping the raw values is non-breaking.
 describe('GET /api/settings — external token redaction', () => {
-  it('omits imageGen.hfToken and civitai.apiKey while preserving siblings', async () => {
+  it('omits imageGen.hfToken, civitai.apiKey and elevenlabs.apiKey while preserving siblings', async () => {
     await seedSettings({
       timezone: 'UTC',
       imageGen: { hfToken: 'hf_secret123', defaultModel: 'flux' },
       civitai: { apiKey: 'civ_secret456', autoDownload: true },
+      elevenlabs: { apiKey: 'el_secret789', note: 'kept' },
     });
     const app = await buildApp();
     const res = await request(app).get('/api/settings');
@@ -144,6 +145,7 @@ describe('GET /api/settings — external token redaction', () => {
     // Tokens are stripped from the response...
     expect(res.body.imageGen?.hfToken).toBeUndefined();
     expect(res.body.civitai?.apiKey).toBeUndefined();
+    expect(res.body.elevenlabs).toEqual({ note: 'kept' });
     // ...but their sibling config is preserved.
     expect(res.body.imageGen?.defaultModel).toBe('flux');
     expect(res.body.civitai?.autoDownload).toBe(true);
