@@ -171,13 +171,17 @@ export default function ReferenceReposPanel({ appId, appName }) {
     loadRefs();
   };
 
+  // This visit's check, else the saved result of a healthy earlier one (e.g. a
+  // scheduled run) that still holds unreviewed commits.
+  const snapshotFor = (ref) => {
+    if (snapshots[ref.id]) return snapshots[ref.id];
+    const saved = ref.lastKnownGoodSnapshot;
+    return ref.status === 'ok' && saved && saved.head !== ref.lastReviewedSha ? saved : undefined;
+  };
+
   const handleMarkReviewed = async (ref) => {
-    const snap = snapshots[ref.id];
-    const sha = snap?.head;
-    if (!sha) {
-      toast.error('Run "Check now" first to fetch the latest head SHA.');
-      return;
-    }
+    const sha = snapshotFor(ref)?.head;
+    if (!sha) return;
     // Only show the success toast / clear the snapshot on a successful
     // PATCH. Otherwise the UI claims the ref was reviewed while the server
     // still has the old lastReviewedSha — which gets confusing fast since
@@ -251,7 +255,7 @@ export default function ReferenceReposPanel({ appId, appName }) {
             <CollapsibleListItem key={ref.id} removing={removingIds.has(ref.id)} onExited={() => handleRowExited(ref.id)}>
             <RefRow
               reference={ref}
-              snapshot={snapshots[ref.id]}
+              snapshot={snapshotFor(ref)}
               checking={checkingIds.has(ref.id)}
               editing={editingId === ref.id}
               onCheck={() => handleCheck(ref)}

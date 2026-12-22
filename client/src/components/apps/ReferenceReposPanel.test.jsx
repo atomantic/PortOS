@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   checkReferenceRepo: vi.fn(),
   updateReferenceRepo: vi.fn(),
   deleteReferenceRepo: vi.fn(),
+  markReferenceRepoReviewed: vi.fn(),
 }));
 
 vi.mock('../../services/apiReferenceRepos.js', () => ({
@@ -15,6 +16,7 @@ vi.mock('../../services/apiReferenceRepos.js', () => ({
   checkReferenceRepo: api.checkReferenceRepo,
   updateReferenceRepo: api.updateReferenceRepo,
   deleteReferenceRepo: api.deleteReferenceRepo,
+  markReferenceRepoReviewed: api.markReferenceRepoReviewed,
 }));
 vi.mock('../../services/apiApps.js', () => ({ getAppWorkTracker: api.getAppWorkTracker }));
 vi.mock('../ui/Toast');
@@ -112,5 +114,29 @@ describe('ReferenceReposPanel mutations apply in place', () => {
     await waitFor(() => expect(api.deleteReferenceRepo).toHaveBeenCalledWith('app-1', 'ref-1', { silent: true }));
     await waitFor(() => expect(screen.queryByText('Example upstream')).toBeNull());
     expect(api.listReferenceRepos).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ReferenceReposPanel saved check results', () => {
+  it('offers Mark reviewed from a scheduled check without pressing Check', async () => {
+    const head = 'b'.repeat(40);
+    const checked = {
+      ...reference,
+      status: 'ok',
+      lastKnownGoodSnapshot: {
+        fetchedAt: '2026-08-15T00:00:00.000Z', head, commitCount: 1,
+        commits: [{ sha: head, author: 'Alice', date: '2026-08-15T00:00:00.000Z', subject: 'scheduled commit' }],
+      },
+    };
+    api.listReferenceRepos.mockResolvedValue({ referenceRepos: [checked] });
+    api.markReferenceRepoReviewed.mockResolvedValue({ ...checked, lastReviewedSha: head });
+    render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /mark reviewed/i }));
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /mark reviewed/i })).not.toBeInTheDocument());
+    expect(screen.queryByText('1 new')).not.toBeInTheDocument();
+    expect(api.markReferenceRepoReviewed).toHaveBeenCalledWith('app-1', 'ref-1', head, { silent: true });
+    expect(api.checkReferenceRepo).not.toHaveBeenCalled();
   });
 });

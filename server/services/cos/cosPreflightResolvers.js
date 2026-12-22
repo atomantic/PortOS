@@ -235,7 +235,8 @@ export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSc
  * applied by the caller in cosTaskGenerator.js.)
  *
  * Returns `{ skip }` when no ref produced reviewable commits, else
- * `{ skip: false, block }`. Empty block for every non-reference-watch type.
+ * `{ skip: false, block, pins }` (what the run was handed, per ref).
+ * Empty block for every non-reference-watch type.
  */
 export async function resolveReferenceWatchBlock(app, taskType) {
   if (taskType !== 'reference-watch') return { skip: false, block: '' };
@@ -246,6 +247,7 @@ export async function resolveReferenceWatchBlock(app, taskType) {
   }
   const referenceRepos = await import('../referenceRepos.js');
   const blocks = [];
+  const pins = [];
   let anySuccessWithCommits = false;
   for (const ref of refs) {
     try {
@@ -253,6 +255,8 @@ export async function resolveReferenceWatchBlock(app, taskType) {
       if (snapshot.commitCount > 0) {
         blocks.push(referenceRepos.formatReferenceForPrompt(ref, snapshot));
         anySuccessWithCommits = true;
+        // A stale snapshot is last time's commit list, not proof of a review up to its head.
+        if (!snapshot.stale) pins.push(referenceRepos.referenceReviewPin(ref, snapshot));
       }
     } catch (err) {
       emitLog('warn', `Reference check failed for ${ref.name}: ${err.message}`, { appId: app.id, refId: ref.id });
@@ -265,7 +269,7 @@ export async function resolveReferenceWatchBlock(app, taskType) {
     emitLog('info', `Skipping reference-watch for ${app.name}: no refs produced reviewable commits`, { appId: app.id });
     return { skip: true };
   }
-  return { skip: false, block: blocks.join('\n\n---\n\n') };
+  return { skip: false, block: blocks.join('\n\n---\n\n'), pins };
 }
 
 /**
