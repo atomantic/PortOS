@@ -49,11 +49,11 @@ async function updateBranchesAdmitted(dir) {
   }
 
   // Update current branch if it's one of the tracked branches — requires merge
-  // Skip if working tree is dirty — other agents may own those uncommitted changes
+  // Skip if working tree is dirty — other agents may own those uncommitted changes (the worktree marker never applies to the checkout itself)
   if (trackBranches.includes(currentBranch)) {
-    if (!status.clean) {
-      results[currentBranch] = 'skipped-dirty';
-    } else {
+    const skipped = status.clean ? branchUpdateSkipReason({ ...tracked.get(currentBranch), worktree: false }) : 'skipped-dirty';
+    if (skipped) results[currentBranch] = skipped;
+    else {
       const r = await execGit(['merge', '--ff-only', `origin/${currentBranch}`], dir, { ignoreExitCode: true });
       results[currentBranch] = r.exitCode === 0 && !r.terminated ? 'updated' : 'failed';
     }
