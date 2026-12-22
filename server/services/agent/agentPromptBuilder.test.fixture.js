@@ -84,6 +84,7 @@ vi.mock('../../lib/slashdoLoader.js', async (importOriginal) => {
     // #3110 — staging the resolved copy is real disk I/O; mocked so tests can
     // assert the pointer path without writing under data/.
     writeResolvedSlashdoBody: vi.fn().mockResolvedValue(null),
+    stageSlashdoDelegateIndex: vi.fn().mockResolvedValue(null),
   };
 });
 

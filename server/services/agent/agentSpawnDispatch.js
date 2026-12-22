@@ -489,13 +489,10 @@ async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask)
     : {};
   const maxConcurrentThreads = cloudSwarmThreadCapacity(runProvider, task.metadata?.swarmCount);
   const safetyProfile = publicReview ? executionProfile : null;
-  // Explicit slashdo workflows can delegate to other commands; keep their
-  // discovery available until those nested workflow references are pinned too.
-  // The generic agent/claim/replan path has a single native completion owner.
-  const explicitSlashdo = task.metadata?.slashdoCommand
-    || currentTaskTypeName(task.metadata?.analysisType || task.metadata?.taskAnalysisType) === 'do-release';
+  // Managed workflows (including delegated slashdo commands) use the pinned
+  // PortOS bundle and have no need for model discovery of an installed copy.
   const command = runProvider.command || (spawnHeadless ? 'claude' : inferTuiCommand(runProvider.id));
-  const launchProvider = !publicReview && !leanMode && !explicitSlashdo && isClaudeCommand(command)
+  const launchProvider = !publicReview && !leanMode && isClaudeCommand(command)
     ? { ...runProvider, args: await managedClaudeSlashdoArgs(runProvider.args, {
       workspaceDir: workspacePath,
       configDir: runProvider.envVars?.CLAUDE_CONFIG_DIR,
