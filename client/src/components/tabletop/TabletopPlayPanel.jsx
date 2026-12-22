@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Bot, Pause, Play, RotateCcw, Undo2, User } from '../icons';
 import MediaImage from '../MediaImage';
+import DraftNumber from '../ui/DraftNumber';
 import {
   chooseTabletopMove, createTabletopEngine, TABLETOP_BOT_LABELS, TABLETOP_BOTS, TABLETOP_LIMITS, tabletopDecisionRandom,
 } from '../../lib/tabletop.js';
@@ -156,7 +157,9 @@ export default function TabletopPlayPanel({ game }) {
           </div>
           <div>
             <label htmlFor="tabletop-play-seed" className="mb-1 block text-xs text-gray-400">Seed</label>
-            <input id="tabletop-play-seed" type="number" min={1} value={seed} onChange={(e) => setSeed(Math.max(1, Number(e.target.value) || 1))} className={INPUT} />
+            <DraftNumber value={seed} min={1} integer onCommit={setSeed}>
+              {(field) => <input id="tabletop-play-seed" type="number" className={INPUT} {...field} />}
+            </DraftNumber>
           </div>
           <div className="flex min-w-0 flex-wrap gap-2">
             {Array.from({ length: playerCount }, (_, i) => (

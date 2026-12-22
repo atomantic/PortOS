@@ -1,5 +1,6 @@
 import { it, expect, vi, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
 import StudioRoll from './StudioRoll';
@@ -174,4 +175,19 @@ it('searches for a library stem and saves it as the selected carrier layer’s v
   expect(voice.layers[0]).toMatchObject({ sample: { origin: 'library', filename: 'vocal stem.wav' }, bus: { volume: 0 } });
   expect(carrier.layers[0].bus.vocodeBy).toBeUndefined();
   expect(carrier.layers[1].bus.vocodeBy).toBe('voice');
+});
+
+it('lets a phrase source bar be retyped without snapping to the fallback', async () => {
+  const user = userEvent.setup();
+  const source = 'export default song({bpm:120,bars:3},{keys:note("c4 e4").nudge(0.05)});\n// @synth-studio {"sections":[{"name":"Turn","from":1,"to":2,"beats":3}]}';
+  const load = (code) => validateSynthScore({ score: compileSongSynth(code) }, code);
+  const { original, engineScore } = load(source);
+  render(<StudioRoll source={source} score={original} performed={engineScore} onChange={vi.fn()} />);
+  await user.click(screen.getByText('Select phrase'));
+  const start = screen.getByLabelText('Source start');
+  await user.clear(start);
+  await user.type(start, '2');
+  expect(start).toHaveValue(2);
+  await user.tab();
+  expect(start).toHaveValue(2);
 });
