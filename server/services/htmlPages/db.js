@@ -11,28 +11,33 @@ import { query, withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
+import { summarizeRun } from './summarizeRun.js';
 
 const rowToRun = (row) => row?.data ?? null;
 
 async function persist(exec, run) {
+  const summary = summarizeRun(run);
   await exec(
-    `INSERT INTO html_page_runs (id, backend, model_id, status, data, created_at, updated_at, deleted, deleted_at)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9)
+    `INSERT INTO html_page_runs (id, backend, model_id, status, data, summary, created_at, updated_at, deleted, deleted_at)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9, $10)
      ON CONFLICT (id) DO UPDATE SET
        status = EXCLUDED.status,
        data = EXCLUDED.data,
+       summary = EXCLUDED.summary,
        updated_at = EXCLUDED.updated_at,
        deleted = EXCLUDED.deleted,
        deleted_at = EXCLUDED.deleted_at`,
-    [run.id, run.backend, run.modelId, run.status, toPgJson(run), run.createdAt, run.updatedAt, run.deleted === true, run.deletedAt || null],
+    [run.id, run.backend, run.modelId, run.status, toPgJson(run), toPgJson(summary), run.createdAt, run.updatedAt, run.deleted === true, run.deletedAt || null],
   );
   return run;
 }
 
-/** Newest first. Pages are included: the gallery renders them, and a run is bounded. */
+/** Newest first. Reads the lightweight `summary` projection without detoasting `data`, falling back to `data` only for legacy rows where `summary` is NULL. */
 export async function listRuns() {
-  const result = await query('SELECT data FROM html_page_runs WHERE deleted = FALSE ORDER BY created_at DESC');
-  return result.rows.map(rowToRun);
+  const result = await query(
+    'SELECT summary, CASE WHEN summary IS NULL THEN data END AS legacy_data FROM html_page_runs WHERE deleted = FALSE ORDER BY created_at DESC',
+  );
+  return result.rows.map((row) => row.summary ?? (row.legacy_data ? summarizeRun(row.legacy_data) : null)).filter(Boolean);
 }
 
 export async function getRun(id, { includeDeleted = false } = {}) {
