@@ -5,12 +5,12 @@
  * The label wraps the input, so the whole pill is the hit target while
  * `htmlFor`/`id` still establish the accessible association explicitly.
  */
-export default function ToggleChip({ id, label, hint, Icon, checked, onToggle }) {
+export default function ToggleChip({ id, label, hint, Icon, checked, onToggle, disabled = false }) {
   return (
     <label
       htmlFor={id}
       title={hint}
-      className={`flex items-center gap-1.5 px-2.5 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0 rounded-lg border text-xs cursor-pointer transition-colors ${checked
+      className={`flex items-center gap-1.5 px-2.5 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0 rounded-lg border text-xs transition-colors ${disabled ? 'opacity-50' : 'cursor-pointer'} ${checked
         ? 'bg-port-accent/20 text-port-accent border-port-accent/40'
         : 'bg-port-bg text-gray-400 border-port-border hover:text-gray-200'}`}
     >
@@ -19,6 +19,7 @@ export default function ToggleChip({ id, label, hint, Icon, checked, onToggle })
         type="checkbox"
         checked={checked}
         onChange={onToggle}
+        disabled={disabled}
         className="accent-port-accent"
       />
       {Icon && <Icon size={12} />}
