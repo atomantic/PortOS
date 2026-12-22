@@ -27,6 +27,10 @@ vi.mock('./githubNotificationTriage.js', async (importOriginal) => ({
   retriageOpenThreads: vi.fn(async () => 0),
 }));
 
+// The stored decision examples are covered by decisionExamples.test.js; here, which accounts a removal keeps.
+const purgeExamples = vi.hoisted(() => vi.fn(async () => ({ deleted: 0 })));
+vi.mock('../decisionExamples.js', () => ({ purgeGithubDecisionExamples: purgeExamples }));
+
 const { execGh } = await import('./ghCli.js');
 const { retriageOpenThreads } = await import('./githubNotificationTriage.js');
 const { errorMiddleware } = await import('../../lib/errorHandler.js');
@@ -151,6 +155,14 @@ describe('GitHub accounts API', () => {
       const res = await request(app).post('/api/github/accounts').send(body);
       expect(res.status).toBe(400);
     }
+  });
+
+  it('erases decision examples down to the accounts that remain', async () => {
+    const added = await request(app).post('/api/github/accounts').send({ host: 'github.example.com' });
+    await request(app).delete('/api/github/accounts/github-com');
+    expect(purgeExamples).toHaveBeenLastCalledWith([added.body.id]);
+    await request(app).delete(`/api/github/accounts/${added.body.id}`);
+    expect(purgeExamples).toHaveBeenLastCalledWith([]);
   });
 
   it('keeps an emptied account list authoritative instead of re-showing the implicit account', async () => {
