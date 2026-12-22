@@ -62,7 +62,7 @@ async function writePlan(plan) {
       closedAt: null,
     }));
   }
-  console.log(`🗓️ Human action plan "${plan.title}": ${created.length} step(s) scheduled, ${stale.length} replaced`);
+  console.log(`🗓️ Human action plan: ${created.length} step(s) scheduled, ${stale.length} replaced`);
   return { planKey: plan.planKey, created, replaced: stale.length };
 }
 

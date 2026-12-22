@@ -312,6 +312,22 @@ describe('notifications', () => {
       expect(result.metadata.taskId).toBe('t1')
     })
 
+    it('logs the notification id and type, never its title', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      try {
+        await addNotification({
+          type: NOTIFICATION_TYPES.TASK_APPROVAL,
+          title: 'Private reminder words 7f3a',
+          description: 'Review this task'
+        })
+        const printed = log.mock.calls.map(args => args.join(' ')).join('\n')
+        expect(printed).toContain('Notification added')
+        expect(printed).not.toContain('Private reminder words 7f3a')
+      } finally {
+        log.mockRestore()
+      }
+    })
+
     it('should use default priority when not specified', async () => {
       const result = await addNotification({
         type: NOTIFICATION_TYPES.BRIEFING_READY,

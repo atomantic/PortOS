@@ -35,7 +35,7 @@ router.post('/', asyncHandler(async (req, res) => {
     data,
   }, { maxBytes: MAX_FILE_SIZE });
 
-  console.log(`📸 Screenshot saved: ${saved.filename} (${saved.size} bytes)`);
+  console.log(`📸 Screenshot saved: ${id} (${saved.size} bytes, ${saved.mime})`);
 
   res.json({
     id,

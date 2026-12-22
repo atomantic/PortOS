@@ -38,7 +38,7 @@ router.post('/', asyncHandler(async (req, res) => {
     maxBytes: MAX_FILE_SIZE,
   });
 
-  console.log(`📎 Attachment saved: ${saved.filename} (${saved.size} bytes, ${saved.mime})`);
+  console.log(`📎 Attachment saved: ${saved.id} (${saved.size} bytes, ${saved.mime})`);
 
   res.json({
     id: saved.id,

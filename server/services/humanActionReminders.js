@@ -81,7 +81,7 @@ async function fireHumanActionReminder(threadId, deps = {}) {
     ));
     return false;
   }
-  console.log(`⏰ Human action due: ${reminded.title}`);
+  console.log(`⏰ Human action due: thread ${threadId}`);
   return true;
 }
 

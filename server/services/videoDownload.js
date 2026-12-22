@@ -365,7 +365,7 @@ export async function startVideoDownload(url, { onSettled } = {}) {
       if (result.outcome === 'failed') throw new Error(result.reason);
 
       const { entry } = result;
-      console.log(`📥 Video download ${shortId(jobId)} complete — "${entry.title}" (${entry.filename})`);
+      console.log(`📥 Video download ${shortId(jobId)} complete`);
       broadcastSse(job, { type: 'complete', id: jobId, video: await withLocalFilePath(entry) });
       settle({ outcome: 'complete' });
     } catch (err) {

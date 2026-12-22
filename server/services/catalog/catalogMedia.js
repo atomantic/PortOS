@@ -154,7 +154,7 @@ export async function uploadIngredientMediaFile(
   }
   const dir = { audio: PATHS.audio, video: PATHS.videos, model: PATHS.models }[classified.category];
   const mediaKey = await persistFileFn(buffer, dir, classified.ext);
-  console.log(`📎 Catalog media upload: ${classified.kind} ${mediaKey} → ingredient ${ingredientId} (${(buffer.length / 1024).toFixed(0)}KB, ${filename || 'unnamed'})`);
+  console.log(`📎 Catalog media upload: ${classified.kind} ${mediaKey} → ingredient ${ingredientId} (${(buffer.length / 1024).toFixed(0)}KB)`);
   return attachUnderLease(attachMediaFn, ingredientId, mediaKey, classified.kind, mediaAttachOptions(meta));
 }
 

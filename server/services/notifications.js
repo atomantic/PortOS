@@ -215,7 +215,7 @@ async function writeNotification(notification, replaces = () => false, matchesEx
 
     await saveNotifications({ ...data, notifications: records });
 
-    console.log(`🔔 Notification added: ${newNotification.type} - ${newNotification.title}`);
+    console.log(`🔔 Notification added: ${newNotification.type} (${newNotification.id})`);
     for (const id of removedIds) notificationEvents.emit('removed', { id });
     notificationEvents.emit('added', notificationView(newNotification));
     notificationEvents.emit('count-changed', await getUnreadCount());

@@ -23,7 +23,21 @@ const FORBIDDEN = {
   'server/lib/icloudFile.js': [/\$\{path\}/, /\.message\}/],
   'server/services/sharing/watcher.js': [/\.name\}/, /manifestsDir/, /err\??\.message/, /\$\{(?:basename\(path\)|file)\}/],
   'server/services/x.js': [/account\.username/],
-  'server/services/brain/brainMemoryBridge.js': [/record\.name/, /record\.title/]
+  'server/services/brain/brainMemoryBridge.js': [/record\.name/, /record\.title/],
+  'server/services/notifications.js': [/newNotification\.title/],
+  'server/services/humanActionReminders.js': [/reminded\.title/],
+  'server/services/humanActions.js': [/plan\.title/],
+  'server/services/goalCalendarScheduler.js': [/goal\.title/],
+  'server/services/catalog/catalogIngestSources.js': [/\$\{finalUrl\}/, /\$\{filename\}/],
+  'server/services/catalog/catalogMedia.js': [/filename \|\|/],
+  'server/routes/uploads.js': [/saved\.filename/],
+  'server/routes/attachments.js': [/saved\.filename/],
+  'server/routes/screenshots.js': [/saved\.filename/],
+  'server/services/youtubeIngest.js': [/meta\.title/],
+  'server/services/videoDownload.js': [/entry\.(?:title|filename)/],
+  'server/services/feeds.js': [/feed\.url/, /\.title\}/],
+  'server/services/xSaved/polling.js': [/account\.username/],
+  'server/routes/brainLinks.js': [/bucket\.name/]
 };
 
 const instanceModules = trackedFiles(REPO_ROOT).filter(path => path.startsWith('server/services/instances/')

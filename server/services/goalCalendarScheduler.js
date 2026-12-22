@@ -200,7 +200,7 @@ export async function scheduleTimeBlocks(goalId) {
     });
   }
 
-  console.log(`📅 Scheduled ${scheduledEvents.length} time blocks for goal "${goal.title}"`);
+  console.log(`📅 Scheduled ${scheduledEvents.length} time blocks for goal ${goal.id}`);
   return { count: scheduledEvents.length, events: scheduledEvents };
 }
 
@@ -251,7 +251,7 @@ export async function removeScheduledEvents(goalId) {
     throw error;
   }
 
-  console.log(`📅 Removed ${events.length} scheduled events for goal "${goal.title}"`);
+  console.log(`📅 Removed ${events.length} scheduled events for goal ${goal.id}`);
   return { deleted: events.length };
 }
 
