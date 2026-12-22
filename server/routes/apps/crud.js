@@ -272,23 +272,23 @@ router.put('/:id', asyncHandler(async (req, res, next) => {
     }
   }
 
-  // layeredIntelligence must go through the dedicated merge helper — the generic
-  // updateApp shallow-REPLACES the nested object, so a partial patch like
-  // { layeredIntelligence: { enabled: true } } would wipe stored sources /
-  // allowedScopes / providerId / lastRunAt. Pull it out, apply the rest, then
-  // merge-apply the config so untouched fields are preserved.
-  const { layeredIntelligence: liUpdate, ...rest } = data;
-  const app = await appsService.updateApp(req.params.id, rest);
+  // updateApp shallow-REPLACES nested objects, so both of these go through their
+  // merge helpers instead: a partial patch must not wipe stored sources /
+  // providerId / lastRunAt, or turn off the app's other task schedules. The
+  // task-type helper also re-times parked work and clears disabled watchers.
+  const { layeredIntelligence: liUpdate, taskTypeOverrides, ...rest } = data;
+  let app = await appsService.updateApp(req.params.id, rest);
 
   if (!app) {
     throw new ServerError('App not found', { status: 404, code: 'NOT_FOUND' });
   }
 
+  if (taskTypeOverrides !== undefined) {
+    app = await appsService.updateAppTaskTypeOverrides(req.params.id, taskTypeOverrides) || app;
+  }
+
   if (liUpdate !== undefined) {
-    const merged = await appsService.updateAppLayeredIntelligence(req.params.id, liUpdate);
-    notifyAppsChanged('update', req.params.id);
-    res.json(merged || app);
-    return;
+    app = await appsService.updateAppLayeredIntelligence(req.params.id, liUpdate) || app;
   }
 
   notifyAppsChanged('update', req.params.id);
