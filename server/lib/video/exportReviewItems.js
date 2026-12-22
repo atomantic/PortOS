@@ -6,20 +6,21 @@
  * the same take plays on both sides. Automated measurements, visual observations and listening
  * evidence stay separate kinds, and only a reviewer's verdict marks an item observed or missing:
  * nothing here passes an item by itself, and an item whose source never reached the output needs
- * manual timing before it can be observed. Pure; the service owns files, probes and storage.
+ * manual timing before it can be observed. A motion scan adds its candidates as items of their own. Pure; the service owns files, probes and storage.
  */
 
 import { ServerError } from '../http/serverError.js';
 import { round3 } from '../primitives/roundNumber.js';
+import { pluralize } from '../textUtils.js';
 import { adjacentCuts, editHolds, editJoins, editQuietRanges, mapSourceSpan } from './exportReviewMap.js';
 
-export const EXPORT_REVIEW_ITEM_KINDS = Object.freeze(['action', 'cue', 'hold', 'join', 'silence']);
+export const EXPORT_REVIEW_ITEM_KINDS = Object.freeze(['action', 'cue', 'hold', 'join', 'silence', 'motion']);
 export const EXPORT_REVIEW_VERDICTS = Object.freeze(['observed', 'missing', 'unverified']);
 export const EXPORT_REVIEW_EVIDENCE_KINDS = Object.freeze(['measurement', 'visual', 'listening']);
 /** What a reviewer must have done to mark an item observed: pictures are watched, sound is listened to. */
-export const OBSERVED_NEEDS = Object.freeze({ action: 'visual', hold: 'visual', join: 'visual', cue: 'listening', silence: 'listening' });
+export const OBSERVED_NEEDS = Object.freeze({ action: 'visual', hold: 'visual', join: 'visual', motion: 'visual', cue: 'listening', silence: 'listening' });
 
-const PLAYABLE = new Set(['mapped', 'partial', 'repeated', 'ambiguous', 'manual', 'edit']);
+const PLAYABLE = new Set(['mapped', 'partial', 'repeated', 'ambiguous', 'manual', 'edit', 'measured']);
 const WINDOW_PAD_SEC = 0.5;
 const MAX_WINDOW_SEC = 20;
 const EPS = 0.001;
@@ -38,6 +39,9 @@ export function reviewWindow(editMap, range, durationSec) {
   }
   return { startSec: round3(Math.max(0, startSec)), endSec: round3(Math.min(durationSec, endSec)), cutBeforeSec, cutAfterSec };
 }
+
+/** The Media History preview of a take, or null for a take without an entry. */
+export const takePreviewLink = (historyId) => (historyId ? `/media/history?preview=${encodeURIComponent(`video:${historyId}`)}` : null);
 
 const placed = (item) => item.mapping.ranges[0]?.startSec ?? Infinity;
 
@@ -163,6 +167,61 @@ export function addReviewerItem(review, { kind, label, startSec, endSec }, { at,
   return item;
 }
 
+/** What a motion finding saw, in words, and the numbers behind it. */
+function describeMotion({ kind, brighter, frames, measured, recurs }) {
+  const count = frames.filter((frame) => frame.role === 'during').length;
+  const again = recurs ? ` (${recurs.count} times, about every ${recurs.everySec.toFixed(2)} s)` : '';
+  if (kind === 'repeat') {
+    return {
+      label: `${count === 1 ? 'A frame repeats' : `The picture stalls for ${pluralize(count, 'frame')}`} during movement, with a jump${again}`,
+      note: `The picture changes by ${measured.repeatChange} of 255 at the repeat, ${measured.motionChange} around it and ${measured.jumpChange} at the jump.`,
+    };
+  }
+  return {
+    label: kind === 'flash'
+      ? `The picture ${brighter ? 'brightens' : 'darkens'} for ${pluralize(count, 'frame')} and returns${again}`
+      : `${pluralize(count, 'different frame')} ${count === 1 ? 'cuts' : 'cut'} in, then the picture returns${again}`,
+    note: `The picture changes by ${measured.insertChange} of 255 and comes back to within ${measured.returnChange} of the frame before.`,
+  };
+}
+
+const MOTION_WINDOW_PAD_SEC = 0.5;
+
+/**
+ * Add a motion scan's findings (motionGlitches.js) as open items, each with its shot where the edit
+ * map places one. A finding already on the review keeps its item and verdict. Returns how many were added.
+ */
+export function addMotionItems(review, findings, { at }) {
+  const known = new Set(review.items.map((item) => item.id));
+  const added = findings.map((finding) => {
+    const { kind, startSec, endSec, frames, recurs } = finding;
+    const segment = review.editMap?.segments?.find((entry) => startSec >= entry.outStartSec - EPS && startSec < entry.outEndSec - EPS);
+    // A Film edit names its takes, not its shots: the intent items say which shot a take belongs to.
+    const related = segment ? review.items.filter((item) => item.shotId && (segment.shotId ? item.shotId === segment.shotId : segment.takeFile && item.takeFile === segment.takeFile)) : [];
+    const shotIds = new Set(related.map((item) => item.shotId));
+    const shotId = segment?.shotId ?? (shotIds.size === 1 ? related[0].shotId : null);
+    // A shot can have several takes, so the take link is the one this segment plays.
+    const take = takePreviewLink(segment?.takeHistoryId) ?? related.find((item) => item.takeFile && item.takeFile === segment.takeFile)?.links?.take ?? null;
+    const links = { ...(shotId ? related.find((item) => item.links)?.links : {}), take };
+    const range = { startSec, endSec };
+    const { label, note } = describeMotion(finding);
+    // A recurring one plays from its first to its last occurrence, as far as a window goes.
+    const playTo = Math.min((recurs?.endSec ?? endSec) + MOTION_WINDOW_PAD_SEC, startSec + MAX_WINDOW_SEC, review.durationSec);
+    return {
+      id: `motion:${kind}:${Math.round(startSec * 1000)}`, kind: 'motion', label, shotId,
+      takeFile: segment?.takeFile ?? null, takeHistoryId: segment?.takeHistoryId ?? null, links,
+      motion: { kind, frames, ...(recurs ? { recurs } : {}) },
+      mapping: { status: 'measured', ranges: [{ ...range, ...(segment ? { segmentIndex: segment.index } : {}) }] },
+      window: { startSec: round3(Math.max(0, startSec - MOTION_WINDOW_PAD_SEC)), endSec: round3(playTo), ...adjacentCuts(review.editMap, range) },
+      verdict: null,
+      evidence: [{ kind: 'measurement', note: `${note} It can be deliberate: watch it before judging.`, ...range, at, metric: { motion: kind, ...finding.measured } }],
+    };
+  }).filter((item) => !known.has(item.id));
+  review.items = [...review.items, ...added].sort((a, b) => placed(a) - placed(b));
+  review.updatedAt = at;
+  return added.length;
+}
+
 /** An item is resolved once a reviewer saw or heard it, or kept a repeated join on purpose. */
 export const itemResolved = (item) => item.verdict?.value === 'observed';
 
@@ -182,7 +241,7 @@ const fmt = (sec) => `${Number(sec).toFixed(2)} s`;
 export function correctionHandoff(review) {
   const items = review.items.filter((item) => !itemResolved(item)).map((item) => {
     const range = item.verdict ?? item.mapping.ranges[0] ?? null;
-    const reason = item.verdict?.value === 'missing' ? `missing: ${item.verdict.observation}`
+    const reason = item.verdict?.value === 'missing' ? `${item.kind === 'motion' ? 'needs a fix' : 'missing'}: ${item.verdict.observation}`
       : ['trimmed-out', 'not-in-edit', 'unmapped'].includes(item.mapping.status) ? `not in the export (${item.mapping.status})`
         : 'not yet assessed';
     return {

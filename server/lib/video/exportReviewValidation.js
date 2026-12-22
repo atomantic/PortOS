@@ -26,8 +26,10 @@ export const exportReviewTimingSchema = z.strictObject({
   mediaRevision, ...range, note: z.string().trim().max(500).optional(),
 });
 
+export const exportReviewMotionScanSchema = z.strictObject({ mediaRevision });
+
 export const exportReviewAddItemSchema = z.strictObject({
   mediaRevision, ...range,
-  kind: z.enum(EXPORT_REVIEW_ITEM_KINDS.filter((kind) => kind !== 'join' && kind !== 'hold')),
+  kind: z.enum(EXPORT_REVIEW_ITEM_KINDS.filter((kind) => !['join', 'hold', 'motion'].includes(kind))),
   label: z.string().trim().min(1).max(200),
 });
