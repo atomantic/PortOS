@@ -103,6 +103,30 @@ describe('ShotTimeline', () => {
     expect(clips()[0]).not.toHaveAttribute('aria-current');
   });
 
+  it('shows the playhead shot number even when the filmstrip is too narrow to label it', async () => {
+    clientWidth.mockReturnValue(80);
+    let t = 1;
+    let unknownSongOffset = false;
+    const props = { project, activeSceneId: 's2', songClock: () => ({ t, playing: false, unknownSongOffset }) };
+    const { rerender } = render(<ShotTimeline {...props} />);
+    const badge = screen.getByTitle('Shot at the playhead');
+    await waitFor(() => expect(badge).toHaveTextContent(/^Shot 1$/));
+    expect(clips()[0]).not.toHaveTextContent('1');
+
+    t = 6;
+    await waitFor(() => expect(badge).toHaveTextContent(/^Shot 2$/));
+    unknownSongOffset = true;
+    await waitFor(() => expect(badge).toHaveTextContent('No shot'));
+    unknownSongOffset = false;
+    await waitFor(() => expect(badge).toHaveTextContent(/^Shot 2$/));
+
+    const edited = { ...project, scenes: project.scenes.map((shot) => (
+      shot.sceneId === 's2' ? { ...shot, startSec: 8 } : shot
+    )) };
+    rerender(<ShotTimeline {...props} project={edited} />);
+    await waitFor(() => expect(badge).toHaveTextContent('No shot'));
+  });
+
   it('loops at a media end, rearms on landing, and restores play from the playhead when off', () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     const frame = () => act(() => { vi.advanceTimersToNextFrame(); });

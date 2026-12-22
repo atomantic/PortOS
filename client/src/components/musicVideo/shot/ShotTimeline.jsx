@@ -539,6 +539,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
         <ShotTimelineToolbar recording={recording} fitLabel={fitLabel} playhead={playhead} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
           onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}
           onNavigateShot={onNavigateShot} previousShot={previousShot?.scene} nextShot={nextShot?.scene}
+          currentShotNumber={savedShots[viewedIndex]?.number}
           onSplitShot={onSplitShot} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
           boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard}
           addingLayer={addingLayer || !!editor?.voice.take} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />
