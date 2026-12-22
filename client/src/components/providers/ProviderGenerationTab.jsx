@@ -14,7 +14,39 @@ import ProviderRoutingSection from './ProviderRoutingSection';
 import { isOpenRouterEndpoint } from './providerRoutingForm';
 import ContextWindowPlanner from './ContextWindowPlanner';
 import ProviderHarnessContext from './ProviderHarnessContext.jsx';
-import { isOllamaBackedProvider } from '../../lib/providers/providerTypes';
+import { isClaudeHarnessProvider, isOllamaBackedProvider, localRuntimeNamespace } from '../../lib/providers/providerTypes';
+
+const CLAUDE_AUTO_COMPACT_WINDOW = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW';
+
+function ClaudeAutoCompactWindow({ provider, formData, setFormData }) {
+  // This guided control is for native hosted Claude, not local/custom
+  // endpoints whose actual context is managed separately.
+  if (!isClaudeHarnessProvider(provider) || localRuntimeNamespace(provider) ||
+    provider.envVars?.ANTHROPIC_BASE_URL || provider.endpoint ||
+    provider.envVars?.CLAUDE_CODE_MAX_CONTEXT_TOKENS ||
+    formData.secretEnvVars.includes(CLAUDE_AUTO_COMPACT_WINDOW)) return null;
+  const value = formData.envVars[CLAUDE_AUTO_COMPACT_WINDOW] || '';
+  const custom = value && !['400000', '1000000'].includes(value);
+  return (
+    <FormField label="Claude auto-compact window"
+      hint="Applies to new CLI and TUI launches, not the model's maximum context. Larger windows retain more conversation before summarizing and can increase token usage.">
+      <select value={value} onChange={event => {
+        const next = event.target.value;
+        setFormData(prev => {
+          const envVars = { ...prev.envVars };
+          if (next) envVars[CLAUDE_AUTO_COMPACT_WINDOW] = next;
+          else delete envVars[CLAUDE_AUTO_COMPACT_WINDOW];
+          return { ...prev, envVars };
+        });
+      }} className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden">
+        <option value="">Claude default</option>
+        <option value="400000">400K tokens</option>
+        <option value="1000000">1M tokens (where supported)</option>
+        {custom && <option value={value}>Custom ({value})</option>}
+      </select>
+    </FormField>
+  );
+}
 
 export default function ProviderGenerationTab({ formData, setFormData, capabilityProvider, showsNumCtx, generationControls, harnessTarget, harnessContext, setHarnessContext, servedHarnessContext }) {
   // `capabilityProvider`, not `formData`: the per-model windows model refresh
@@ -54,6 +86,7 @@ export default function ProviderGenerationTab({ formData, setFormData, capabilit
 
       <div className="border-t border-port-border pt-4 mt-4">
         <h4 className="text-sm font-medium text-gray-300 mb-3">Context Window</h4>
+        <ClaudeAutoCompactWindow provider={capabilityProvider} formData={formData} setFormData={setFormData} />
         {harnessTarget && (
           <div className="mb-4">
             <ProviderHarnessContext
