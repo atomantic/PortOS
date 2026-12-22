@@ -249,8 +249,9 @@ export default function FilmWorkspace({
 
   const previewTakes = activeAudition ? {} : takes;
   const choices = shot ? shotChoices(shot, previewTakes) : [];
-  const nextShot = shot && playback.position.playing && !looping
-    ? filmProject.scenes[filmProject.scenes.indexOf(shot) + 1] : null;
+  const shotIndex = shot ? filmProject.scenes.indexOf(shot) : -1;
+  const nextShot = shotIndex >= 0 && playback.position.playing && !looping
+    ? filmProject.scenes[shotIndex + 1] ?? null : null;
   const nextTake = nextShot ? shotChoices(nextShot, previewTakes)[0] : null;
   const take = choices[0] ?? null;
   const shortfalls = useFilmTakeShortfalls(choices);
