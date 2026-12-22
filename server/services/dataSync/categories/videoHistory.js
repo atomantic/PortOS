@@ -153,10 +153,16 @@ export async function mergeVideoRows(incomingRows, source) {
     // that already holds delete authority over it (an owner candidate): no peer
     // gains a power it lacked, and the two snapshots' checksums converge.
     const adoptedIds = new Set();
+    // Only rows the batch names with an origin can adopt, so look that up first and
+    // resolve owner candidates just for a match (not once per origin-less local row).
+    const namedOrigin = new Map();
+    for (const r of incoming) {
+      if (hasId(r) && typeof r.originInstanceId === 'string' && r.originInstanceId && !namedOrigin.has(r.id)) namedOrigin.set(r.id, r);
+    }
     const keyed = local.filter(hasId).map((row) => {
-      if (row.originInstanceId || typeof source?.peerId !== 'string' || !rowOwnerCandidates(row, hostedIndex).includes(source.peerId)) return row;
-      const named = incoming.find((r) => hasId(r) && r.id === row.id && typeof r.originInstanceId === 'string' && r.originInstanceId);
-      if (!named) return row;
+      if (row.originInstanceId || typeof source?.peerId !== 'string') return row;
+      const named = namedOrigin.get(row.id);
+      if (!named || !rowOwnerCandidates(row, hostedIndex).includes(source.peerId)) return row;
       adoptedIds.add(row.id);
       return { ...row, originInstanceId: named.originInstanceId };
     });
