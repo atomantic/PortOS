@@ -300,7 +300,7 @@ const rankOf = ({ classified }) => VERDICT_RANK[classified?.verdict ?? 'unreadab
 // One search URL through the HTTP lane (and the browser lane if walled or JS-only).
 // Returns { url, classified }, or { url, skipReason } when nothing was fetched.
 async function searchOnce(url, { broker, vectors, fetchImpl, browserFetch, urlSafe, dispatchRequest }) {
-  if (!(await urlSafe(url))) return { url, skipReason: 'unsafe_or_unfillable_url' };
+  if (!url || !(await urlSafe(url))) return { url, skipReason: 'unsafe_or_unfillable_url' };
 
   // The pinned transport checks each hop after DNS, including redirects.
   const result = await httpFetchLane(url, (target, options) => fetchImpl
@@ -351,9 +351,10 @@ export async function probeBroker(broker, vectors, {
   const urls = new Map();
   for (const name of names) {
     const url = fillSearchUrl(template, { name, location });
-    if (url && !urls.has(url.toLowerCase())) urls.set(url.toLowerCase(), url);
+    // A name that cannot fill the URL (null) stays in: unsearched is not absent.
+    const key = url?.toLowerCase() ?? '';
+    if (!urls.has(key)) urls.set(key, url);
   }
-  if (!urls.size) return { skipped: true, reason: 'unsafe_or_unfillable_url' };
 
   const scope = verifyingRemoval ? 'broker_optout' : 'broker_scan';
   const dispatchRequest = start => dispatchWithSubjectConsent(subjectId, { scope, action: 'broker exposure probe' }, start);
