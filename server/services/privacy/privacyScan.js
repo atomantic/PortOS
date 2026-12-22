@@ -34,7 +34,8 @@ import { resolveSubjectId, assertSubjectConsent, dispatchWithSubjectConsent } fr
 import { parseCityState, US_STATE_NAMES } from '../../lib/cityState.js';
 import { htmlToText } from '../../lib/htmlToText.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
-import { CELL_BREAK, findNameHits, namePatterns, parseName } from './privacyNameMatch.js';
+import { CELL_BREAK, findNameHits, parseName } from './privacyNameMatch.js';
+import { queryEchoMatchers, withoutQueryElements } from './privacyQueryEcho.js';
 
 // Case states a scan pass may (re)touch: no case yet, or a settled SCAN verdict.
 // Cases mid-opt-out (optout_in_progress…awaiting_processing), confirmed_removed,
@@ -48,10 +49,8 @@ const HTTP_FETCH_TIMEOUT_MS = 15000;
 // likely saw an SPA shell — escalate to the browser lane.
 const JS_SHELL_MAX_LEN = 600;
 const JS_WALL_MARKERS = ['enable javascript', 'please enable js', 'noscript', '__next_data__'];
-const EMPTY_RESULTS = /\b(?:no (?:matching )?(?:results|records|matches|profiles|listings)|0 (?:matching )?results?(?: found)?)\b/i;
-const SEARCH_RESULTS = /\b(?:no (?:matching )?(?:results|records|matches|profiles|listings)|\d+ (?:matching )?results? found)\b/i;
 // A record category printed with no value of its own ("Criminal / no records").
-const BARE_NO_RECORDS = /^no records\.?$/i;
+const BARE_NO_RECORDS = /^(?:no records|0 records(?: found)?)\.?$/i;
 // A label of at most three record-category words. A closed list: a generic
 // heading or a repeated query under "no records" is not evidence of a listing.
 const LABEL_WORD = '(?:criminal|civil|court|public|traffic|arrests?|warrants?|offen[cs]es?|felon(?:y|ies)'
@@ -136,6 +135,8 @@ function visibleText(html) {
   return htmlToText(padded, { collapseSpaces: true });
 }
 
+const visibleLines = (html) => visibleText(html).split('\n').map((l) => l.trim()).filter(Boolean);
+
 const WORD_EDGE_BEFORE = '(?<![\\p{L}\\p{N}])';
 const WORD_EDGE_AFTER = '(?![\\p{L}\\p{N}])';
 
@@ -183,28 +184,13 @@ function isEmptyFieldValue(lines, i, at) {
   return FIELD_LABEL.test(own ?? parts(lines[i - 1] ?? '').at(-1) ?? '');
 }
 
-// Results-count copy repeats the query ("3 results found for <name> in <city>"),
-// which is never evidence of a listing. Only that phrase and its echo are cut: a
-// rendered result card often shares the line.
-function queryEchoStripper(names, locations) {
-  const name = names.flatMap((n) => Object.values(namePatterns(n))).join('|');
-  const places = locations
-    .flatMap(({ city, state }) => [city, state, US_STATE_NAMES[state?.toUpperCase()]])
-    .filter(Boolean).map(escapeRegExp).join('|');
-  const where = places ? `(?:\\s+(?:in|near)\\s+(?:${places})(?:,?\\s*(?:${places}))?${WORD_EDGE_AFTER})?` : '';
-  const countOf = (nouns) => `\\b(?:no|\\d+)\\s+(?:matching\\s+)?(?:${nouns})(?:\\s+(?:(?:were|was)\\s+)?found)?`;
-  const results = countOf('results?');
-  const count = countOf('results?|records?|matches|profiles|listings');
-  const connector = '(?:\\s+(?:matching\\s+)?your\\s+search)?\\s+(?:for|on|matching|match)';
-  // The echoed name may sit in the next table cell.
-  const toName = `[\\s${CELL_BREAK}]+(?:the\\s+name\\s+)?["'“‘]?`;
-  const patterns = [
-    // "<name>: 3 results found"
-    name && `(?:${name})${where}\\s*[:|–—-]\\s*(?=${results})`,
-    name && `${count}${connector}${toName}(?:${name})["'”’]?${where}`,
-    `${results}${where}`,
-  ].filter(Boolean).map((source) => new RegExp(source, 'giu'));
-  return (text) => patterns.reduce((out, pattern) => out.replace(pattern, ' '), text);
+// Rendered text has no heading tags: the first place the name appears is a
+// repeated search when the line holds only name and location above a results count.
+function withoutQueryHeadingLine(lines, names, echo) {
+  const first = lines.findIndex((line) => findListing(echo.strip(line), names, []));
+  if (first < 0 || !echo.isQueryHeadingLine(lines[first])) return lines;
+  const counted = lines.slice(first + 1).some((line) => echo.isResultsLine(line) || echo.statesCount(line));
+  return counted ? lines.toSpliced(first, 1) : lines;
 }
 
 function containsAntibot(html) {
@@ -216,8 +202,11 @@ function containsAntibot(html) {
  * Classify a fetched broker page against the search vectors. Pure.
  *  - HTTP 403/429 or an antibot wall → `blocked`.
  *  - Other statuses without a complete result body → inconclusive.
- *  - Matching runs on visible text only, and a results-count phrase never counts
- *    the query it repeats ("No results found for <name>") as a name occurrence.
+ *  - Matching runs on visible text only, and a phrase that repeats the query
+ *    ("3 results for <name>", "We could not find <name>") is not a name
+ *    occurrence (privacyQueryEcho.js).
+ *  - a name only in a heading, `nav` or breadcrumb → inconclusive
+ *    (`heading_only`). `plainText` marks browser-rendered input without tags.
  *  - name is the legal name, with or without a middle name or initial, in either
  *    order (privacyNameMatch.js).
  *  - name + a whole-word city, upper-case state token or state name within
@@ -230,7 +219,7 @@ function containsAntibot(html) {
  *  - unreadable JS shell → inconclusive (blocked for a known antibot broker).
  *  - readable search results without a match → `not_found`.
  */
-export function classifyScanResult({ status, html = '', vectors = {}, broker = {} }) {
+export function classifyScanResult({ status, html = '', vectors = {}, broker = {}, plainText = false }) {
   if (status === 429) return { verdict: 'blocked', evidence: { match_basis: 'http_429', http_status: status } };
   if (status === 403 || (status === 200 && containsAntibot(html))) {
     return { verdict: 'blocked', evidence: { match_basis: 'antibot_wall', http_status: status } };
@@ -243,20 +232,26 @@ export function classifyScanResult({ status, html = '', vectors = {}, broker = {
     .filter((n) => n.firstName);
   const locations = vectors.locations || [];
   // Visible copy only: scripts, attributes, the title and search inputs never match.
-  const lines = visibleText(html).split('\n').map((l) => l.trim()).filter(Boolean);
-  const stripEchoes = queryEchoStripper(names, locations);
+  const lines = visibleLines(html);
+  const echo = queryEchoMatchers(names, locations);
   // Scanned once: an unlisted field value ends the search below, and a listing
   // found above one field is also above every later one.
   let listedAbove = false;
   const hasEmptyMessage = lines.some((line, i) => {
-    const at = line.search(EMPTY_RESULTS);
-    if (at < 0 || findListing(stripEchoes(line.slice(0, at)), names, [])) return false;
+    const at = line.search(echo.emptyMessage);
+    if (at < 0 || findListing(echo.strip(line.slice(0, at)), names, [])) return false;
     if (!isEmptyFieldValue(lines, i, at)) return true;
-    listedAbove ||= !!findListing(stripEchoes(lines.slice(0, i).join('\n')), names, []);
+    listedAbove ||= !!findListing(echo.strip(lines.slice(0, i).join('\n')), names, []);
     return !listedAbove;
   });
-  const hasResults = hasEmptyMessage || lines.some((l) => SEARCH_RESULTS.test(l));
-  const match = findListing(stripEchoes(lines.join('\n')), names, locations);
+  const hasResults = hasEmptyMessage || lines.some(echo.isResultsLine);
+  const listingLines = plainText
+    ? withoutQueryHeadingLine(lines, names, echo)
+    : visibleLines(withoutQueryElements(html, {
+      countsResults: hasResults || lines.some(echo.statesCount),
+      holdsName: (element) => !!findListing(visibleText(element), names, []),
+    }));
+  const match = findListing(echo.strip(listingLines.join('\n')), names, locations);
   if (match && hasEmptyMessage) {
     // The page says there are no results yet names the person elsewhere: it can
     // establish neither a listing nor a removal.
@@ -275,6 +270,10 @@ export function classifyScanResult({ status, html = '', vectors = {}, broker = {
   if (JS_WALL_MARKERS.some((m) => h.includes(m)) || (!hasResults && lines.join(' ').length < JS_SHELL_MAX_LEN)) {
     if (broker.antibot) return { verdict: 'blocked', evidence: { match_basis: 'antibot_shell' } };
     return { verdict: null, inconclusive: true, evidence: { match_basis: 'js_shell' } };
+  }
+  // Only the repeated search names the person: neither a listing nor a removal.
+  if (findListing(echo.strip(lines.join('\n')), names, [])) {
+    return { verdict: null, inconclusive: true, evidence: { match_basis: 'heading_only' } };
   }
   if (!hasResults) return { verdict: null, inconclusive: true, evidence: { match_basis: 'unrecognized_results' } };
   return { verdict: 'not_found', found: false, evidence: { match_basis: 'no_match' } };
@@ -347,7 +346,7 @@ async function searchOnce(url, { broker, vectors, fetchImpl, browserFetch, urlSa
     if (browsed) {
       // innerText separates table cells with a tab.
       const text = browsed.text?.replaceAll('\t', ` ${CELL_BREAK} `);
-      const rendered = classifyScanResult({ status: browsed.status, html: text, vectors, broker });
+      const rendered = classifyScanResult({ status: browsed.status, html: text, vectors, broker, plainText: true });
       if (rendered.verdict) classified = rendered;
     }
   }
