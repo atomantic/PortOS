@@ -44,7 +44,8 @@ function goalsDocumentClockMs(doc) {
 // goal copy the union covers is dropped here, children reparented. See
 // identity/goalTombstones.js for the restoration rule and resurrection horizon.
 export async function applyGoalsRemote(remoteData) {
-  return editGoals(local => {
+  let removedIds = [];
+  const result = await editGoals(local => {
     const localGoals = local.goals || [];
     const { merged: tombstones } = mergeTombstones(
       local[GOAL_TOMBSTONES_KEY],
@@ -79,6 +80,8 @@ export async function applyGoalsRemote(remoteData) {
     const metaChanged = Object.entries(winning).some(([field, value]) => !isDeepStrictEqual(value, local[field]));
 
     if (goalsChanged || tombstonesChanged || metaChanged) {
+      const keptIds = new Set(mergedGoals.map((goal) => goal.id));
+      removedIds = localGoals.filter((goal) => !keptIds.has(goal.id)).map((goal) => goal.id);
       Object.assign(local, winning, { goals: mergedGoals });
       // A legacy document stays free of the field until something is tombstoned.
       if (liveTombstones.length > 0) local[GOAL_TOMBSTONES_KEY] = liveTombstones;
@@ -88,4 +91,9 @@ export async function applyGoalsRemote(remoteData) {
     }
     return { applied: false, count: 0 };
   }, { localOnly: true });
+  if (removedIds.length > 0) {
+    const { eraseSourceIds } = await import('../../askConversations.js');
+    await eraseSourceIds(removedIds.map((id) => `goal:${id}`));
+  }
+  return result;
 }

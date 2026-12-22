@@ -293,7 +293,8 @@ export function recordTurnPromotion(id, turnId, promotion) {
  * history (pinned conversations included). The source keeps its slot so
  * `[n]` citations in the answer still line up; the answer text is left alone.
  * Each rewrite runs on the conversation's queue and keeps `updatedAt`.
- * Returns the number of sources erased.
+ * A conversation that cannot be rewritten does not stop the others; the first
+ * failure is rethrown after the sweep. Returns the number of sources erased.
  */
 export async function eraseSources(matches) {
   const entries = await readdir(ASK_DIR).catch((err) => {
@@ -301,6 +302,7 @@ export async function eraseSources(matches) {
     throw err;
   });
   let erased = 0;
+  let failure = null;
   for (const id of entries.filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).filter(isValidId)) {
     erased += await queueConversationWrite(id, async () => {
       const conv = await readConversation(id);
@@ -317,10 +319,28 @@ export async function eraseSources(matches) {
       }
       if (count > 0) await atomicWrite(pathFor(id), conv, { mode: 0o600, dirMode: 0o700 });
       return count;
+    }).catch((err) => {
+      failure ??= err;
+      return 0;
     });
   }
   if (erased > 0) console.log(`🧹 Erased ${erased} deleted-record source(s) from Ask conversations`);
+  if (failure) throw failure;
   return erased;
+}
+
+/**
+ * `eraseSources` by exact source id, for callers whose delete has already
+ * committed: a failure is logged and never thrown. Only the error code is
+ * logged — a parse error message can quote conversation text.
+ */
+export async function eraseSourceIds(sourceIds) {
+  const ids = new Set(sourceIds);
+  if (ids.size === 0) return 0;
+  return eraseSources((source) => ids.has(source.id)).catch((err) => {
+    console.error(`❌ Ask source erase failed for ${ids.size} record(s): ${err.code || err.name}`);
+    return 0;
+  });
 }
 
 // Test helper — exposed so tests can introspect/clean state without

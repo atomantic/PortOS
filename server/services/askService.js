@@ -30,6 +30,7 @@ import { embedSearchQuery } from './embeddings.js';
 import { hybridSearchIngredients } from './catalog/catalogDB.js';
 import { getCatalogType } from '../lib/catalog/catalogTypes.js';
 import { listInboxEntries, getProjects, getIdeas } from './brain/brainStorage.js';
+import { BRAIN_ASK_SUBKINDS, brainAskSourceId } from './brain/brainAskSources.js';
 import { getStories } from './autobiography.js';
 import { getGoals } from './identity.js';
 import { getCharacter } from './character.js';
@@ -241,12 +242,12 @@ async function retrieveBrainNotes(question, queryTokens) {
   for (const idea of ideasArr || []) {
     if (idea.archived) continue;
     const body = (idea.description || '').trim();
-    candidates.push({ kind: 'brain-note', subkind: 'idea', recordId: idea.id, title: idea.title || '(idea)', snippet: normalizeSnippet(body || idea.title || ''), href: `/brain/memory/ideas/${encodeURIComponent(idea.id)}`, updatedAt: idea.updatedAt || idea.createdAt });
+    candidates.push({ kind: 'brain-note', subkind: BRAIN_ASK_SUBKINDS.ideas, recordId: idea.id, title: idea.title || '(idea)', snippet: normalizeSnippet(body || idea.title || ''), href: `/brain/memory/ideas/${encodeURIComponent(idea.id)}`, updatedAt: idea.updatedAt || idea.createdAt });
   }
   for (const proj of projectsArr || []) {
     if (proj.archived) continue;
     const body = (proj.description || '').trim();
-    candidates.push({ kind: 'brain-note', subkind: 'project', recordId: proj.id, title: proj.title || '(project)', snippet: normalizeSnippet(body || proj.title || ''), href: `/brain/memory/projects/${encodeURIComponent(proj.id)}`, updatedAt: proj.updatedAt || proj.createdAt });
+    candidates.push({ kind: 'brain-note', subkind: BRAIN_ASK_SUBKINDS.projects, recordId: proj.id, title: proj.title || '(project)', snippet: normalizeSnippet(body || proj.title || ''), href: `/brain/memory/projects/${encodeURIComponent(proj.id)}`, updatedAt: proj.updatedAt || proj.createdAt });
   }
   for (const entry of inbox || []) {
     // Brain inbox records use `capturedText` / `capturedAt` (see
@@ -254,12 +255,12 @@ async function retrieveBrainNotes(question, queryTokens) {
     // forward-compat with any older entries that may exist on disk.
     const text = entry.capturedText || entry.text || entry.summary || '';
     if (!text || entry.archived) continue;
-    candidates.push({ kind: 'brain-note', subkind: 'inbox', recordId: entry.id, title: text.slice(0, 80), snippet: normalizeSnippet(text), href: voiceInboxHref(entry.id) || '/brain/inbox', updatedAt: entry.capturedAt || entry.timestamp || entry.createdAt });
+    candidates.push({ kind: 'brain-note', subkind: BRAIN_ASK_SUBKINDS.inbox, recordId: entry.id, title: text.slice(0, 80), snippet: normalizeSnippet(text), href: voiceInboxHref(entry.id) || '/brain/inbox', updatedAt: entry.capturedAt || entry.timestamp || entry.createdAt });
   }
 
   for (const c of candidates) {
     c.relevance = lexicalScore(`${c.title} ${c.snippet}`, queryTokens);
-    c.id = `brain-note:${c.subkind}:${c.recordId}`;
+    c.id = brainAskSourceId(c.subkind, c.recordId);
     c.meta = { subkind: c.subkind, recordId: c.recordId, updatedAt: c.updatedAt };
   }
   return rankAndCap(candidates, 'brain-note');
