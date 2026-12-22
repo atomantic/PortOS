@@ -263,3 +263,58 @@ describe('Assist sorting on the classifier rung', () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 });
+
+describe('Assist under "Leave in the inbox" rules', () => {
+  const rule = (repo, action, kind = 'issue-activity') => ({ id: `${kind}-${repo}-${action}`, kind, repo, action });
+  const thread = (thread_id, over = {}) => ({ ...row, thread_id, state: 'open', trust: 'trusted', suspect: false, ...over });
+
+  /** One pass over the given undecided and actionable rows: which were sorted, and what was written. */
+  async function assist(agentRules, { undecided = [], actionable = [] }) {
+    mocks.tx.mockClear();
+    mocks.query.mockImplementation(async (sql) => {
+      if (sql.startsWith('SELECT 1')) return { rowCount: 1, rows: [] };
+      if (sql.includes('SELECT * FROM github_notifications')) return { rows: undecided };
+      return { rows: actionable };
+    });
+    const act = vi.fn(async () => {});
+    await assistAccountNotifications({ ...account, agentRules }, {}, { act });
+    return {
+      sorted: mocks.tx.mock.calls.filter(([sql]) => sql.startsWith('UPDATE')).map(([, params]) => params[1]),
+      acted: Object.fromEntries(act.mock.calls.map(([id, action]) => [id, action])),
+    };
+  }
+
+  it('neither sorts, marks done nor mutes an open thread, and still clears closed and repeated ones', async () => {
+    const kept = [
+      ...['suggest-done', 'suggest-mute', 'handled-by-pr-workflow'].map((decision) => thread(decision, { decision })),
+      thread('learned', { decision: 'suggest-mute', rule: 'learned' }),
+    ];
+    const cleared = [
+      thread('closed', { decision: 'suggest-mark-read' }),
+      thread('repeat', { decision: 'duplicate' }),
+      thread('merged-own-pr', { decision: 'handled-by-pr-workflow', evidence: { subjectState: 'merged' } }),
+    ];
+    // More kept threads than a run sorts, ahead of one no rule covers.
+    const undecided = [...Array.from({ length: 12 }, (_, n) => thread(`open-${n}`)), thread('uncovered', { repo_full_name: 'other-org/repo' })];
+    expect(await assist([rule('example-org/*', 'leave')], { undecided, actionable: [...kept, ...cleared] })).toEqual({
+      sorted: ['uncovered'],
+      acted: { closed: 'done', repeat: 'done', 'merged-own-pr': 'done' },
+    });
+  });
+
+  it('lets the more specific rule win, reason rules before subject rules', async () => {
+    const actionable = [thread('t', { decision: 'suggest-done' })];
+    const repo = row.repo_full_name;
+    const run = (rules) => assist(rules, { undecided: [thread('u')], actionable });
+    expect(await run([rule('*', 'done'), rule(repo, 'leave')])).toEqual({ sorted: [], acted: {} });
+    expect(await run([rule('*', 'leave'), rule(repo, 'done')])).toEqual({ sorted: ['u'], acted: { t: 'done' } });
+    expect(await run([rule(repo, 'done'), rule('*', 'leave', 'reason-subscribed')])).toEqual({ sorted: [], acted: {} });
+  });
+
+  it('keeps the fixed table for a thread with no rule or an agent rule', async () => {
+    const actionable = [thread('t', { decision: 'suggest-done' })];
+    for (const rules of [[], [rule('*', 'agent')]]) {
+      expect(await assist(rules, { undecided: [thread('u')], actionable })).toEqual({ sorted: ['u'], acted: { t: 'done' } });
+    }
+  });
+});
