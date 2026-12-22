@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  compileContinuity, continuityAffectedShots, continuityRangeIssues, continuitySideText, resolveShotBindings,
+  compileContinuity, continuityAffectedShots, continuityCoverageGaps, continuityRangeIssues, continuitySideText, resolveShotBindings,
 } from './continuityBindings.js';
 
 describe('continuity binding ranges', () => {
@@ -49,5 +49,92 @@ describe('continuity range repairs, affected shots and sides', () => {
     expect(chips[0].text).toContain('screen right when the subject faces the camera, screen left when seen from behind');
     expect(chips[0].invariants[0].text).toContain("the subject's own left");
     expect(continuitySideText({ frame: 'screen', value: 'right' })).toBe('Side: screen right (frame direction, whichever way the subject faces).');
+  });
+});
+
+describe('continuity coverage gaps within a scene', () => {
+  const OFFICE = 'INT. DISPATCH OFFICE - DAY';
+  const STREET = 'EXT. STREET - DAY';
+  const entity = (name, type = 'prop', extra = {}) => ({ id: name, name, type, description: `${name} details`, ...extra });
+  const bind = (entityId, shotId, endShotId, extra = {}) => ({
+    entityId, shotId, range: endShotId === 'onward' ? { kind: 'onward' } : endShotId ? { kind: 'through', shotId: endShotId } : { kind: 'shot' },
+    muted: false, override: null, fromSeconds: null, ...extra,
+  });
+  // `plan` is one [scene heading, shot count] pair per block; shots are named s1, s2, … in plan order.
+  const gaps = (plan, bindings, entities = [entity('Parcel')]) => {
+    const shotScenes = plan.flatMap(([heading, count]) => Array.from({ length: count }, () => heading));
+    const shotIds = shotScenes.map((_, index) => `s${index + 1}`);
+    const found = continuityCoverageGaps({ entities, bindings, shotIds, shotScenes });
+    // Saving each reported range closes every gap and adds the entity to no other shot.
+    const saved = found.reduce((rows, gap) => [
+      ...rows.filter(row => row.entityId !== gap.entityId || row.shotId !== gap.shotId),
+      { ...bind(gap.entityId, gap.shotId), ...rows.find(row => row.entityId === gap.entityId && row.shotId === gap.shotId),
+        range: { kind: 'through', shotId: gap.endShotId } },
+    ], bindings);
+    expect(continuityCoverageGaps({ entities, bindings: saved, shotIds, shotScenes })).toEqual([]);
+    for (const { id } of entities) {
+      const missing = found.filter(gap => gap.entityId === id).flatMap(gap => gap.missingShotIds);
+      const before = new Set([...continuityAffectedShots(bindings, shotIds, id), ...missing]);
+      expect(continuityAffectedShots(saved, shotIds, id)).toEqual(shotIds.filter(shotId => before.has(shotId)));
+    }
+    return found;
+  };
+  const gap = (shotId, missingShotIds, entityId = 'Parcel') => ({ entityId, shotId, endShotId: missingShotIds.at(-1), missingShotIds });
+
+  it('reports a range that ends mid-scene, and not one that ends with the scene or starts late in it', () => {
+    expect(gaps([[OFFICE, 8], [STREET, 2]], [bind('Parcel', 's1', 's3')])).toEqual([gap('s1', ['s4', 's5', 's6', 's7', 's8'])]);
+    expect(gaps([[OFFICE, 8], [STREET, 2]], [bind('Parcel', 's3', 's8')])).toEqual([]);
+    expect(gaps([[OFFICE, 3], [STREET, 2]], [bind('Parcel', 's2', 'onward')])).toEqual([]);
+  });
+
+  it('reports a hole between covered shots, with one repair for the scene', () => {
+    expect(gaps([[OFFICE, 5]], [bind('Parcel', 's1', 's2'), bind('Parcel', 's4', 's5')])).toEqual([gap('s1', ['s3'])]);
+    expect(gaps([[OFFICE, 6]], [bind('Parcel', 's1'), bind('Parcel', 's3'), bind('Parcel', 's5')])).toEqual([gap('s1', ['s2', 's4', 's6'])]);
+  });
+
+  it('takes a mute as a decision about that shot only', () => {
+    const muted = { muted: true };
+    expect(gaps([[OFFICE, 3]], [bind('Parcel', 's1', 's2'), bind('Parcel', 's3', null, muted)])).toEqual([]);
+    expect(gaps([[OFFICE, 4]], [bind('Parcel', 's1', 'onward'), bind('Parcel', 's3', null, muted)])).toEqual([]);
+    expect(gaps([[OFFICE, 3]], [bind('Parcel', 's1', null, muted)])).toEqual([]);
+    expect(gaps([[OFFICE, 4]], [bind('Parcel', 's1', 's2'), bind('Parcel', 's3', null, muted)])).toEqual([gap('s1', ['s4'])]);
+  });
+
+  it('treats a repeated heading as the same scene, also after a cutaway', () => {
+    expect(gaps([[OFFICE, 2], ['Int. Dispatch Office — Day', 2]], [bind('Parcel', 's1', 's2')])).toEqual([gap('s1', ['s3', 's4'])]);
+    // The repair starts after the cutaway, so the street shot never gains the parcel.
+    expect(gaps([[OFFICE, 2], [STREET, 1], [OFFICE, 2]], [bind('Parcel', 's1', 's2')])).toEqual([gap('s4', ['s4', 's5'])]);
+    expect(gaps([[OFFICE, 2], [STREET, 1], [OFFICE, 2]], [bind('Parcel', 's1', 's2'), bind('Parcel', 's4')])).toEqual([gap('s4', ['s5'])]);
+    expect(gaps([[OFFICE, 2], ['INT. DISPATCH OFFICE - NIGHT', 2]], [bind('Parcel', 's1', 's2')])).toEqual([]);
+  });
+
+  it('reports nothing where the scene is unknown or the range no longer resolves', () => {
+    expect(gaps([[null, 4]], [bind('Parcel', 's1')])).toEqual([]);
+    expect(continuityCoverageGaps({ entities: [entity('Parcel')], bindings: [bind('Parcel', 's1')], shotIds: ['s1', 's2'] })).toEqual([]);
+    expect(gaps([[OFFICE, 3]], [bind('Parcel', 's1', 'cut')])).toEqual([]);
+  });
+
+  it('checks accepted props and wardrobe only', () => {
+    const cap = entity('Courier cap', 'rig_or_wardrobe');
+    expect(gaps([[OFFICE, 2]], [bind('Courier cap', 's1')], [cap])).toEqual([gap('s1', ['s2'], 'Courier cap')]);
+    for (const other of [entity('Window light', 'spatial_lock'), entity('Door open', 'state_transition'), entity('Guess', 'prop', { status: 'suggested' })]) {
+      expect(gaps([[OFFICE, 2]], [bind(other.id, 's1')], [other])).toEqual([]);
+    }
+  });
+
+  it('accepts a departure that a state transition naming the prop explains', () => {
+    const parcel = entity('Brown parcel');
+    const handed = entity('Handover', 'state_transition', { description: 'The clerk takes the parcel' });
+    const rain = entity('Rain starts', 'state_transition');
+    const held = bind('Brown parcel', 's1', 's2');
+    expect(gaps([[OFFICE, 4]], [held, bind('Handover', 's2', 'onward', { fromSeconds: 2 })], [parcel, handed])).toEqual([]);
+    expect(gaps([[OFFICE, 4]], [held, bind('Handover', 's3', 'onward')], [parcel, handed])).toEqual([]);
+    // Unrelated, earlier, later, muted and merely suggested changes explain nothing.
+    const tail = [gap('s1', ['s3', 's4'], 'Brown parcel')];
+    expect(gaps([[OFFICE, 4]], [held, bind('Rain starts', 's2', 'onward')], [parcel, rain])).toEqual(tail);
+    expect(gaps([[OFFICE, 4]], [held, bind('Handover', 's1', 'onward')], [parcel, handed])).toEqual(tail);
+    expect(gaps([[OFFICE, 4]], [held, bind('Handover', 's2', 'onward', { muted: true })], [parcel, handed])).toEqual(tail);
+    expect(gaps([[OFFICE, 4]], [held, bind('Handover', 's2', 'onward')], [parcel, { ...handed, status: 'suggested' }])).toEqual(tail);
+    expect(gaps([[OFFICE, 4]], [held, bind('Handover', 's4', 'onward')], [parcel, handed])).toEqual([gap('s1', ['s3'], 'Brown parcel')]);
   });
 });

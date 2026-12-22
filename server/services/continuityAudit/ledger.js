@@ -10,7 +10,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { staleFilmDraft, withLiveContinuityScope } from './scopeLifecycle.js';
-import { continuityRangeIssues, resolveShotBindings } from '../../lib/continuity/continuityBindings.js';
+import { continuityCoverageGaps, continuityRangeIssues, resolveShotBindings } from '../../lib/continuity/continuityBindings.js';
 import { query } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { toPgJson } from '../../lib/pgJson.js';
@@ -31,7 +31,7 @@ export function projectContinuityContext(kind, project) {
 
 /** A Film work's shots in script order for one saved draft (the active one when `draftId` is absent). */
 async function loadFilmContext(workId, draftId) {
-  const [{ getWork, readDraftFile }, { filmScript, stableFilmShotIds }] = await Promise.all([
+  const [{ getWork, readDraftFile }, { filmScript, isFilmSceneHeading, stableFilmShotIds }] = await Promise.all([
     import('../writersRoom/workManifest.js'), import('../../lib/film/filmScript.js'),
   ]);
   const work = await getWork(workId);
@@ -44,7 +44,13 @@ async function loadFilmContext(workId, draftId) {
     universeId: work.universeId ?? null,
     draftId: resolved,
     activeDraftId: work.activeDraftVersionId,
-    shots: scenes.map(scene => ({ sceneId: scene.sceneId, durationSeconds: scene.endSec - scene.startSec, stable: stable.has(scene.sceneId) })),
+    shots: scenes.map(scene => ({
+      sceneId: scene.sceneId,
+      durationSeconds: scene.endSec - scene.startSec,
+      stable: stable.has(scene.sceneId),
+      // A provisional shot is neither rendered nor bindable, so it takes no part in scene coverage.
+      sceneHeading: stable.has(scene.sceneId) && isFilmSceneHeading(scene.heading) ? scene.heading : null,
+    })),
   };
 }
 
@@ -111,12 +117,16 @@ export async function readContinuityLedger(scope, { shotId, context } = {}) {
     [scope.kind, scope.id, universeId, draftKey(context)],
   );
   const allBindings = rows.flatMap(row => row.bindings.map(bindingFromRow));
+  const entities = rows.map(entityFromRow);
+  // Only Film shots carry a scene heading; the other kinds report no coverage gaps.
+  const shotScenes = shots.map(shot => (scope.kind === 'film' ? shot.sceneHeading : null));
   return continuityLedgerSchema.parse({
-    entities: rows.map(entityFromRow),
+    entities,
     bindings: shotId ? resolveShotBindings(allBindings, shotIds, shotId) : allBindings,
-    shotIds, universeId,
+    shotIds, shotScenes, universeId,
     draftId: context.draftId ?? null,
     rangeIssues: continuityRangeIssues(allBindings, shotIds),
+    coverageGaps: continuityCoverageGaps({ entities, bindings: allBindings, shotIds, shotScenes }),
   });
 }
 
