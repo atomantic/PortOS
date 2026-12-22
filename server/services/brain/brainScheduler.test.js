@@ -54,8 +54,11 @@ describe('brainScheduler opt-in', () => {
   });
 
   it('catches up a missed digest and review once per boot when enabled, without retrying after failure', async () => {
-    loadMeta.mockResolvedValue(meta({ scheduledReviewsEnabled: true }));
+    const store = meta({ scheduledReviewsEnabled: true });
+    loadMeta.mockImplementation(async () => ({ ...store }));
     runDailyDigest.mockRejectedValue(new Error('provider down'));
+    // A successful run is recorded by the real store, which is what ends its catch-up.
+    runWeeklyReview.mockImplementation(async () => { store.lastWeeklyReview = new Date().toISOString(); });
     startBrainScheduler();
     await flush();
     expect(runDailyDigest).toHaveBeenCalledTimes(1);
@@ -69,6 +72,29 @@ describe('brainScheduler opt-in', () => {
     for (let i = 0; i < 40; i++) await vi.advanceTimersByTimeAsync(60000);
     expect(runDailyDigest).toHaveBeenCalledTimes(1);
     expect(runWeeklyReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('catches up again on later days after a successful catch-up, without a restart', async () => {
+    const store = meta({ scheduledReviewsEnabled: true });
+    loadMeta.mockImplementation(async () => ({ ...store }));
+    runDailyDigest.mockImplementation(async () => { store.lastDailyDigest = new Date().toISOString(); });
+    runWeeklyReview.mockImplementation(async () => { store.lastWeeklyReview = new Date().toISOString(); });
+    startBrainScheduler();
+    await flush();
+    expect(runDailyDigest).toHaveBeenCalledTimes(1);
+    expect(runWeeklyReview).toHaveBeenCalledTimes(1);
+
+    // Same day: the recorded run covers it.
+    await vi.advanceTimersByTimeAsync(5 * 60000);
+    expect(runDailyDigest).toHaveBeenCalledTimes(1);
+
+    // Host sleeps through the 00:00 slot each night and wakes at 08:00 for 15 more days.
+    for (let day = 1; day <= 15; day++) {
+      vi.setSystemTime(new Date(2026, 9, 17 + day, 8, 0, 0));
+      await vi.advanceTimersByTimeAsync(5 * 60000);
+    }
+    expect(runDailyDigest).toHaveBeenCalledTimes(16);
+    expect(runWeeklyReview).toHaveBeenCalledTimes(4);
   });
 
   it('keeps the catch-up for after a boot maintenance hold instead of spending it on the refusal', async () => {
