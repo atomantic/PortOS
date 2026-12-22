@@ -75,6 +75,17 @@ describe('SubmodulesTab', () => {
     expect(await screen.findByRole('button', { name: 'Update' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: /Update All/ })).not.toBeInTheDocument();
   });
+  it('says a submodule whose remote could not be fetched was not checked', async () => {
+    mockGetSubmodules.mockResolvedValue({ submodules: [{ ...BEHIND, fetched: false, behind: null }], defaultBranch: 'trunk' });
+
+    render(<SubmodulesTab repoPath={REPO} />);
+
+    expect(await screen.findByText('not checked')).toBeInTheDocument();
+    expect(screen.queryByText('up to date')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Update All/ })).not.toBeInTheDocument();
+  });
+
   it('shows a failed read as an error with Retry, not as a repo without submodules', async () => {
     mockGetSubmodules.mockRejectedValueOnce(new Error('git exited 128'));
 

@@ -31,7 +31,7 @@ export function isUpstreamFullName(fullName) {
  */
 export function redactRemoteUrlCredentials(url) {
   if (typeof url !== 'string') return url;
-  return url.replace(/:\/\/[^@/\s]+@/, '://***@');
+  return url.replace(/:\/\/[^@/\s]+@/g, '://***@');
 }
 
 /**

@@ -104,7 +104,7 @@ function RemoteBranchRow({ rb, actions }) {
 
 // Remote branches with checkout-locally and delete, plus the remote side of
 // the shared merged-branch cleanup (only one cleanup confirm shows at a time).
-export default function RemoteBranchesPanel({ remoteBranches, remoteBranchesError, loadingRemote, onRefresh, localWorktreeMergedCount = 0, actions }) {
+export default function RemoteBranchesPanel({ remoteBranches, remoteBranchesError, remoteBranchesStale, loadingRemote, onRefresh, localWorktreeMergedCount = 0, actions }) {
   const { cleaningUp, cleanupConfirm, setCleanupConfirm, handleCleanupMerged } = actions;
   const { triggerRef: cleanupTriggerRef, confirmProps: cleanupConfirmProps } = useRowConfirmFocus(
     cleanupConfirm === 'remote',
@@ -174,6 +174,11 @@ export default function RemoteBranchesPanel({ remoteBranches, remoteBranchesErro
           </button>
         </div>
       </div>
+      {remoteBranchesStale && !remoteBranchesError && (
+        <p role="status" className="text-xs text-port-warning mb-2">
+          Could not reach origin. Showing the last fetched branches.
+        </p>
+      )}
       {loadingRemote && remoteBranches.length === 0 ? (
         <div className="text-center py-4"><BrailleSpinner text="Loading remote branches" /></div>
       ) : (
@@ -189,7 +194,7 @@ export default function RemoteBranchesPanel({ remoteBranches, remoteBranchesErro
               retrying={loadingRemote}
             />
           )}
-          {!remoteBranchesError && remoteBranches.length === 0 && !loadingRemote && (
+          {!remoteBranchesError && !remoteBranchesStale && remoteBranches.length === 0 && !loadingRemote && (
             <div className="text-gray-500 text-sm">No remote branches found</div>
           )}
         </div>

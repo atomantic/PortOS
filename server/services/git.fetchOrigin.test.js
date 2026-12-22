@@ -57,6 +57,24 @@ describe('fetchOrigin', () => {
     expect(execGitMock).toHaveBeenCalledTimes(1);
   });
 
+  it('reports a failed fetch as a typed 502 without the remote credentials', async () => {
+    const cause = new Error("fatal: unable to access 'https://user:secret@example.com/a.git/' via https://token@example.com/b.git");
+    execGitMock.mockRejectedValueOnce(cause);
+
+    const error = await fetchOrigin('/repo').catch(err => err);
+
+    expect(error).toMatchObject({ status: 502, code: 'GIT_FETCH_FAILED', cause });
+    expect(error.message).toContain('https://***@example.com/a.git/');
+    expect(error.message).not.toMatch(/secret|token@/);
+  });
+
+  it('leaves a terminated fetch unchanged', async () => {
+    const cause = Object.assign(new Error('git command cancelled by SIGTERM'), { name: 'AbortError', terminated: true });
+    execGitMock.mockRejectedValueOnce(cause);
+
+    await expect(fetchOrigin('/repo')).rejects.toBe(cause);
+  });
+
   it('preserves the lock error after the retry budget is exhausted', async () => {
     execGitMock.mockRejectedValue(new Error('error: cannot lock ref'));
 
@@ -74,6 +92,17 @@ describe('getRemoteBranches fetch freshness window & deduplication', () => {
   beforeEach(() => {
     execGitMock.mockReset();
     clearFetchCache();
+  });
+
+  it('reports a benign concurrent ref race as fetched', async () => {
+    execGitMock.mockImplementation(async (args) => (args[0] === 'fetch'
+      ? { stdout: '', exitCode: 1, stderr: [
+        "error: cannot lock ref 'refs/remotes/origin/main': is at f485411c6fcc274d9c298f0476ef91990748ad0a but expected f538668661cc298c15abeb6cf78e886b71eae623",
+        ' ! f538668..f485411  main       -> origin/main  (unable to update local ref)',
+      ].join('\n') }
+      : { stdout: '', stderr: '', exitCode: 0 }));
+
+    await expect(getRemoteBranches('/repo-race', { force: true })).resolves.toMatchObject({ fetched: true });
   });
 
   it('skips fetch when getRemoteBranches is called again inside freshness window', async () => {
