@@ -85,7 +85,7 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
   if (backend === VIDEO_GEN_MODE.GROK) {
     let castReferences = [];
     let shotProject = null;
-    const startFrameLayout = body.musicVideo?.startFrameLayout === true;
+    const startFrameLayout = body.grokOpening === 'layout' || body.musicVideo?.startFrameLayout === true;
     if (body.musicVideo) {
       if (!sourceImagePath) throw new ServerError('Music Video scene render needs a resolvable reference frame.', { status: 400, code: 'MUSIC_VIDEO_SOURCE_REQUIRED' });
       const [{ getProject }, { loadMusicVideoGreybox }, { composeShotPrompt }, { musicVideoClipCastReferences }] = await Promise.all([

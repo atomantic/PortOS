@@ -366,6 +366,25 @@ describe('videoGen routes', () => {
   });
 
   describe('POST / — grok backend (#2859 phase 2)', () => {
+    it('sends a gallery layout as a reference and previews the actual Grok request', async () => {
+      const { getSettings } = await import('../services/settings.js');
+      const { grokVideoSentPrompt } = await import('../services/videoGen/grok.js');
+      const { GROK_CATALOGS } = await import('../services/imageGen/grokCatalog.js');
+      const settings = { imageGen: { grok: { enabled: true } } };
+      getSettings.mockResolvedValueOnce(settings).mockResolvedValueOnce(settings);
+      const body = { mode: 'image', backend: 'grok', grokOpening: 'layout', grokDuration: 15,
+        sourceImageFile: 'door.png', referenceImageFiles: ['hall.png'], prompt: 'A door opens' };
+      const preview = await request(app).post('/api/video-gen/prompt-preview').send(body);
+      expect(preview.status).toBe(200);
+      expect(preview.body.sentPrompt).toContain('Do not set first_frame');
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
+      const result = await request(app).post('/api/video-gen/').send(body);
+      expect(result.status).toBe(200);
+      const { params } = mediaJobQueue.enqueueJob.mock.calls[0][0];
+      expect(params.startFrameLayout).toBe(true);
+      expect(grokVideoSentPrompt({ ...params, catalog: GROK_CATALOGS.legacy }).record.sentPrompt).toBe(preview.body.sentPrompt);
+    });
+
     it('enqueues a grok video job with the saved grok config and no local-python dependency', async () => {
       const { getSettings } = await import('../services/settings.js');
       // No local pythonPath at all — grok must not trip VIDEO_GEN_NOT_CONFIGURED.

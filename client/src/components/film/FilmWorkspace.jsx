@@ -36,7 +36,7 @@ import useFilmPlayback from './useFilmPlayback';
 import { filmCuePictureStale } from '../../../../server/lib/film/soundtrack/cuePicture.js';
 import FilmSoundtrackPanel from './FilmSoundtrackPanel';
 import FilmPrevizPanel from './FilmPrevizPanel.jsx';
-import FilmDevelopmentPanel from './FilmDevelopmentPanel.jsx';
+import FilmDevelopmentPanel, { linkableShots } from './FilmDevelopmentPanel.jsx';
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import useFilmPromptCast from './useFilmPromptCast.js';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
@@ -51,6 +51,7 @@ import { chooseFilmTake, hasUsableFilmClip, stableFilmShotIds, filmScript, filmS
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
+const FilmSceneStudy = lazyWithReload(() => import('./study/FilmSceneStudy.jsx'));
 const FilmClipRefinement = lazyWithReload(() => import('./refine/FilmClipRefinement.jsx'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
 const time = formatDurationSec;
@@ -112,6 +113,8 @@ export default function FilmWorkspace({
 }) {
   const [editRequest, setEditRequest] = useState(null);
   useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
+  const [studying, setStudying] = useState(false);
+  const startStudy = () => setStudying(true);
   const [reviewing, setReviewing] = useState(false);
   // The saved clip take Refine clip is open for (#25120).
   const [refining, setRefining] = useState(null);
@@ -606,7 +609,7 @@ export default function FilmWorkspace({
           scenes={filmProject.scenes}
           shot={shot}
           position={playback.position}
-          keys={!reviewing && !reading && !monitor.silent}
+          keys={!reviewing && !studying && !reading && !monitor.silent}
           select={select}
           lines={lines}
           subtitles={subtitles}
@@ -619,6 +622,7 @@ export default function FilmWorkspace({
           onEdit={editShot}
           onAdd={disabled ? null : addShot}
           onOpenEditor={reviewShot}
+          onStudy={development.library ? startStudy : null}
           rendering={stillJobs.rendering}
           checklist={{ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: openPanel }}
           stills={{
@@ -922,6 +926,7 @@ export default function FilmWorkspace({
       content: (
         <FilmDevelopmentPanel
           workId={workId}
+          onStudy={startStudy}
           title={title}
           development={development}
           plan={plan}
@@ -947,6 +952,11 @@ export default function FilmWorkspace({
         ariaLabel="Film editor workspace"
         className="flex-1 min-h-0"
       />
+      {studying && <Suspense fallback={<p role="status">Opening Scene Study…</p>}>
+        <FilmSceneStudy key={activeDraftId} shots={linkableShots(plan)} shotId={shot?.sceneId ?? shotId} draftId={activeDraftId}
+          worldStyle={worldStyle} moodBoardId={moodBoardId} development={development}
+          onClose={() => setStudying(false)} blocked={dirty || saving || disabled} />
+      </Suspense>}
       {reviewing && shot && !reading && (
         <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
           onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}

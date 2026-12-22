@@ -57,7 +57,7 @@ export async function hostedLaneParams({ body, prepared, backend, hosted, perfor
   // A Music Video shot animated on Grok or Gemini carries its cast sheets beside the still,
   // so people stay recognizable once the clip moves past the opening frame.
   const carriesCast = backend === VIDEO_GEN_MODE.GROK || backend === VIDEO_GEN_MODE.GEMINI;
-  const startFrameLayout = backend === VIDEO_GEN_MODE.GROK && body.musicVideo?.startFrameLayout === true;
+  const startFrameLayout = backend === VIDEO_GEN_MODE.GROK && (body.grokOpening === 'layout' || body.musicVideo?.startFrameLayout === true);
   const castReferenceLimit = musicVideoClipReferenceCapacity(backend, null, {
     startFrameLayout,
     endFrame: backend === VIDEO_GEN_MODE.GEMINI && !!prepared.lastImagePath,

@@ -201,6 +201,7 @@ export const generateBodySchema = z.object({
   backend: z.enum(VIDEO_GEN_MODES).optional(),
   // Grok video length in seconds (lib/grokVideoClip.js): one clip up to 15s,
   // chained clips past it. Multipart bodies arrive as strings, so coerce first.
+  grokOpening: z.literal('layout').optional(),
   grokDuration: z.preprocess(
     (v) => (v == null || v === '' ? undefined : Number(v)),
     grokVideoLengthSchema.optional(),
@@ -474,6 +475,9 @@ export const generateBodySchema = z.object({
   // docs/decisions/2026-08-20-federated-visual-prompts.md
   mediaProviderPeerId: z.string().guid().optional(),
   mediaProviderEngine: z.string().trim().min(1).max(80).optional(),
+}).refine(body => !body.grokOpening || (body.backend === 'grok' && body.mode === 'image'
+  && body.sourceImageFile && body.referenceImageFiles?.length && !body.musicVideo && !body.guidanceImageFile), {
+  message: 'A layout opening requires a Grok source still and supporting gallery references.', path: ['grokOpening'],
 }).refine((body) => body.prompt.length > 0 || RUNWAY_SPECIAL_VIDEO_MODES.includes(body.mode), {
   message: 'A prompt is required for this workflow.', path: ['prompt'],
 });

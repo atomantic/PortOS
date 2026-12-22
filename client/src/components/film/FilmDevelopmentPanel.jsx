@@ -91,7 +91,7 @@ function LinksEditor({ artifact, drafts, shots, busy, onSave }) {
  * drawer. The open file and viewed version live in the URL (`?dev=<id>&v=N`).
  * Nothing here changes the screenplay, takes or playback.
  */
-export default function FilmDevelopmentPanel({ workId, title, development, plan, shotId = null, drafts = [], activeDraftId = null }) {
+export default function FilmDevelopmentPanel({ workId, title, development, plan, shotId = null, drafts = [], activeDraftId = null, onStudy }) {
   const adapter = useMemo(() => filmDevelopmentAdapter(workId), [workId]);
   const [params, setParams] = useSearchParams();
   const [scope, setScope] = useState('all');
@@ -136,6 +136,7 @@ export default function FilmDevelopmentPanel({ workId, title, development, plan,
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      {onStudy && <button type="button" className="port-btn port-btn-tint" onClick={onStudy}>Scene Study</button>}
       <div role="group" aria-label="Show files" className="flex flex-wrap gap-1.5">
         <button type="button" className={toggle} aria-pressed={scope === 'all' || !currentShot} onClick={() => setScope('all')}>All · {artifacts.length}</button>
         <button type="button" className={toggle} aria-pressed={scope === 'shot' && !!currentShot} disabled={!currentShot} onClick={() => setScope('shot')}
