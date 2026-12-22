@@ -172,14 +172,15 @@ function findListing(text, names, locations) {
   return nameOnly;
 }
 
-// Whether lines[i] is "no records" under a record-category label: on the line
-// above, or ahead of it on the same line behind a colon or table cell break.
-function isEmptyFieldValue(lines, i) {
-  const parts = (line) => line.split(new RegExp(`[:${CELL_BREAK}]`)).map((p) => p.trim()).filter(Boolean);
-  const own = parts(lines[i]);
-  if (!BARE_NO_RECORDS.test(own.at(-1) ?? '')) return false;
-  const label = own.length > 1 ? own.at(-2) : parts(lines[i - 1] ?? '').at(-1);
-  return FIELD_LABEL.test(label ?? '');
+// Whether the "no records" at `at` in lines[i] is the value of a record-category
+// label: on the line above, or ahead of it behind a colon or table cell break.
+function isEmptyFieldValue(lines, i, at) {
+  if (!BARE_NO_RECORDS.test(lines[i].slice(at))) return false;
+  const parts = (text) => text.split(new RegExp(`[:${CELL_BREAK}]`)).map((p) => p.trim()).filter(Boolean);
+  const before = lines[i].slice(0, at).trim();
+  const own = parts(before).at(-1);
+  if (own && !before.endsWith(':') && !before.endsWith(CELL_BREAK)) return false;
+  return FIELD_LABEL.test(own ?? parts(lines[i - 1] ?? '').at(-1) ?? '');
 }
 
 // Results-count copy repeats the query ("3 results found for <name> in <city>"),
@@ -250,7 +251,7 @@ export function classifyScanResult({ status, html = '', vectors = {}, broker = {
   const hasEmptyMessage = lines.some((line, i) => {
     const at = line.search(EMPTY_RESULTS);
     if (at < 0 || findListing(stripEchoes(line.slice(0, at)), names, [])) return false;
-    if (!isEmptyFieldValue(lines, i)) return true;
+    if (!isEmptyFieldValue(lines, i, at)) return true;
     listedAbove ||= !!findListing(stripEchoes(lines.slice(0, i).join('\n')), names, []);
     return !listedAbove;
   });

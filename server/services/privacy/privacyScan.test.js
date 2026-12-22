@@ -299,6 +299,7 @@ describe('classifyScanResult — "no records" as a field value (#25350)', () => 
     ['the repeated name', lines('Jane Placeholder', 'No records')],
     ['the repeated name and location', lines('Jane Placeholder', 'Sampletown, CA', 'No records')],
     ['the repeated city', lines('Jane Placeholder', 'Sampletown', 'No records')],
+    ['an earlier message on the same line', lines(...listing, 'No results: Criminal Records: no records')],
     ['a results heading', lines('Jane Placeholder', 'Search Results', 'No records')],
     ['a generic page heading', lines('Jane Placeholder', 'Sampletown, CA', 'People Directory', 'No records')],
     ['a label with no listing above', lines('Criminal', 'No records', 'Jane Placeholder', 'Sampletown, CA')],
