@@ -20,3 +20,5 @@ Use the Creative Director bridge to preview a treatment and send it to a new Cre
 **Live Director** is off by default per work. Enable it to request draft continuations after a typing pause, then insert the suggestions you want. Adjust its daily call and preview-render budgets on the work. Budgets reset at UTC midnight. Other model analysis and render actions require an explicit action.
 
 Writers Room content can sync between your own PortOS peers. Work records and draft bodies travel together across enabled peer categories. Scene images travel with their media collection.
+
+When two machines changed the same work, the newer copy supplies its title, settings and shared draft versions. Draft versions that only one machine has are kept and sent to the other, so a rename on one machine never removes a version written on another. If the version you have active is new to the other machine, it stays active.
