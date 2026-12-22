@@ -105,8 +105,7 @@ async function loadReviewLenses() {
  * of `$`. One "text before the match" token inside the inlined `/do:review` (a
  * regex like `^[^/]+/[^/]+#[0-9]+$` followed by a backtick) spliced EVERYTHING
  * BEFORE THE PLACEHOLDER back into the prompt at that point — seven copies of
- * the stage prompt inside one Stage 3 body, the same footgun
- * `resolveSlashdoIncludes` documents for its own includes.
+ * the stage prompt inside one Stage 3 body.
  */
 async function resolvePromptPlaceholders(prompt, { deferSlashdo = false } = {}) {
   // {worktreesRoot} → PortOS's shared worktrees dir (absolute). The claim flows

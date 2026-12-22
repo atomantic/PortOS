@@ -119,14 +119,14 @@ export async function closePausedRun(agent) {
  * Settle a Creative Director run tied to an orphaned/reaped agent (issue #2705).
  *
  * A CD plan/treatment agent that dies without issuing its completion PATCH leaves
- * its `runs[]` row stuck `running`. `maybeEnqueuePlan`'s guard then treats that
+ * its `runs[]` row stuck `running`. `enqueuePlannerOnce`'s guard then treats that
  * non-terminal run as "a worker is already on it" and refuses to re-dispatch — so
  * the project wedges in `planning` until the NEXT server restart runs boot
  * recovery (`recoverInFlightProjects`). This helper reproduces recovery's per-project
  * reap so the project recovers without a restart. It does THREE things, in the
  * same order and shape recovery does — this is boot-ordering-critical:
  *
- *   1. **Fail the stuck run** so `maybeEnqueuePlan`'s non-terminal-run guard clears.
+ *   1. **Fail the stuck run** so `enqueuePlannerOnce`'s non-terminal-run guard clears.
  *   2. **Retire the CoS task** (`status:'completed'`), NOT leave it running for
  *      `handleOrphanedTask` to requeue. This is load-bearing for boot ordering:
  *      `cleanupOrphanedAgents` runs BEFORE `recoverInFlightProjects` awaits its gate
@@ -155,7 +155,7 @@ export async function settleOrphanedCreativeDirectorRun(task) {
   if (!cd?.projectId || !cd?.runId) return false;
   const now = new Date().toISOString();
   const { updateRun, getProject } = await import('../creativeDirector/local.js');
-  // 1. Fail the stuck run (clears the maybeEnqueuePlan non-terminal-run guard).
+  // 1. Fail the stuck run (clears the enqueuePlannerOnce non-terminal-run guard).
   await updateRun(cd.projectId, cd.runId, {
     status: 'failed',
     completedAt: now,

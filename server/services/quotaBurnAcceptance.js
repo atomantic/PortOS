@@ -17,7 +17,7 @@
  *   1. `reserveQuotaBurnDispatch` — the request goes out and the step's place is
  *      held in `data/cos/quota-burn-pending.json`. Nothing is charged yet, but
  *      the reservation counts against `maxDispatchesPerWindow` exactly like a
- *      charge would (`pendingDispatchCounts` in `quotaBurn.js`), so the cap is
+ *      charge would (`withPendingDispatches` in `quotaBurn.js`), so the cap is
  *      honest for the whole in-flight window, and it blocks a second cycle from
  *      queuing the same step.
  *   2. `reconcileQuotaBurnReservations` — every cycle, each reservation whose

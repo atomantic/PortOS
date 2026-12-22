@@ -605,7 +605,7 @@ async function recordDetachedRetirement(repoPath, appId, { path, head }) {
 
 /**
  * Retire the detached worktrees `gatherDetachedWorktrees` found, with the same
- * gate order as `retireBranchNow` (protection → still clean → remove), minus the
+ * gate order as `retireBranch` (protection → still clean → remove), minus the
  * branch deletion a detached tree does not have.
  *
  * A tree outside the managed roots is REPORTED, never removed (#10270): nothing
