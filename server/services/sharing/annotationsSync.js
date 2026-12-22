@@ -283,7 +283,7 @@ async function flushAll() {
   let allOk = true;
   await Promise.all(autoMerge.map(async (bucket) => {
     const res = await exportAnnotationsToBucket(bucket, localAnnotations, senderInstanceId).catch((err) => {
-      console.error(`⚠️ sharing.annotations: export to bucket=${bucket.id} failed: ${err.code || err.message}`);
+      console.error(`⚠️ sharing.annotations: export to bucket=${bucket.id} failed: ${err.code || 'unknown'}`);
       allOk = false;
       return null;
     });

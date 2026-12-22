@@ -48,7 +48,7 @@ import { isSafeRecordId } from '../../lib/zodCompat.js';
  */
 async function pruneAfterExport(bucket, senderInstanceId) {
   await pruneBucketManifests(bucket, { localInstanceId: senderInstanceId }).catch((err) => {
-    console.log(`⚠️ sharing.exporter: pruneBucketManifests failed for bucket=${bucket.id}: ${err.code || err.message}`);
+    console.log(`⚠️ sharing.exporter: pruneBucketManifests failed for bucket=${bucket.id}: ${err.code || 'unknown'}`);
   });
 }
 
