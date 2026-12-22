@@ -101,7 +101,6 @@ const api = vi.hoisted(() => ({
   getGettingStarted: vi.fn(async () => ({ recipes: [{
     id: 'example', title: 'Example feature', group: 'Core', state: 'not_set_up', suggest: true, route: '/settings/example',
   }] })),
-  presentGettingStarted: vi.fn(),
   decideSetupRecipe: vi.fn(async () => ({ decision: 'not_interested' })),
   getInstanceFeatures: vi.fn(() => Promise.resolve({ features: featureMock.features })),
 }));
@@ -116,7 +115,6 @@ vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getInstanceFeatures: api.getInstanceFeatures,
   getGettingStarted: api.getGettingStarted,
-  presentGettingStarted: api.presentGettingStarted,
   decideSetupRecipe: api.decideSetupRecipe,
   getSelfInstance: vi.fn(() => Promise.resolve({ name: 'Test' })),
 }));
@@ -839,7 +837,6 @@ describe('Layout — nav footer', () => {
     expect(guide.getByRole('link', { name: 'Manage updates' })).toHaveAttribute('href', '/apps/portos-default/update');
     expect(guide.queryByRole('button', { name: '2. Set up features' })).not.toBeInTheDocument();
     expect(api.getGettingStarted).not.toHaveBeenCalled();
-    expect(api.presentGettingStarted).not.toHaveBeenCalled();
 
     fireEvent.click(guide.getByRole('link', { name: 'Setup & Capabilities' }));
     expect(screen.getByTestId('current-path')).toHaveTextContent('/capabilities');
