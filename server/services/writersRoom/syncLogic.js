@@ -14,6 +14,7 @@
  */
 
 import { compareNewerWins, parseTsMs } from '../../lib/lwwTimestamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import { sanitizeSoftDeleteFields, stripLocalFilmAudioCandidates } from '../../lib/syncWire.js';
 import { WORK_ID_RE, DRAFT_ID_RE, FOLDER_ID_RE, EXERCISE_ID_RE } from './_shared.js';
 import { isStr } from '../../lib/textUtils.js';
@@ -75,11 +76,11 @@ export function sanitizeWorkForSync(raw) {
  * newer `updatedAt` wins (`compareNewerWins`: unparseable-loses, tie → local),
  * tombstones included. The winner's manifest is taken whole, with two exceptions when
  * both copies are live: a remote win keeps what the sender's wire version cannot hold
- * (`keepFieldsSenderOmitted`; no version counts as 0), and draft versions combine by id
- * (`combineDraftVersions`). Returns `{ next, inserted, remoteWins, combined, changed }`:
- * `combined` means `next` holds versions one side lacked, so the caller must push it
- * back; `changed` is false when `next` is byte-identical to local, and can be true when
- * local wins.
+ * (`keepFieldsSenderOmitted`; no version counts as 0) and is then stamped past the
+ * sender, and draft versions combine by id (`combineDraftVersions`). Returns
+ * `{ next, inserted, remoteWins, combined, changed }`: `combined` means `next` holds
+ * versions one side lacked, so the caller must push it back; `changed` is false when
+ * `next` is byte-identical to local, and can be true when local wins.
  */
 export function mergeWorkRecord(local, remoteRaw, { senderSchemaVersions = null } = {}) {
   const remote = sanitizeWorkForSync(stripLocalFilmAudioCandidates(remoteRaw));
@@ -89,10 +90,12 @@ export function mergeWorkRecord(local, remoteRaw, { senderSchemaVersions = null 
   // The remote arrives wire-stripped of `liveMode.usage`/`renderUsage` (local-only
   // daily budgets, see sanitizeRecordForWire). When the remote wins, carry the
   // RECEIVER's counters onto it so a peer's edit doesn't reset this machine's budget.
-  const winner = remoteWins ? preserveLocalLiveCounters(remote, local) : local;
+  let winner = remoteWins ? preserveLocalLiveCounters(remote, local) : local;
   if (remoteWins) {
     if (!local.deleted && !winner.deleted) {
+      const received = { ...winner };
       keepFieldsSenderOmitted(winner, remoteRaw, local, Number(senderSchemaVersions?.writersRoomWorks) || 0);
+      winner = stampRestoredRecord('writersRoomWork', winner, received);
     }
     // A peer edit must never restore a consumed preview or clear a running local task.
     const candidates = new Map((local.drafts ?? []).filter(draft => draft.audioCue).map(draft => [draft.id, draft.audioCue]));

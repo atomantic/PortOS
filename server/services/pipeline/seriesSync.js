@@ -7,6 +7,7 @@
 
 import { sanitizeArc } from '../../lib/story/storyArc.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import {
   maybeJournalBeforeOverwrite, setSyncBaseHash, contentHashForRecord, flushBaseHashes,
   deleteSyncBaseHash, withBaseHashFlushBatch,
@@ -118,6 +119,8 @@ export async function mergeSeriesFromSync(remoteSeries, { source = { via: 'sync'
         return;
       } else {
         if (compareNewerWins(sanitized.updatedAt, local.updatedAt)) {
+          // As sent: the restores below write into the record and its arc.
+          const received = { ...sanitized, arc: sanitized.arc && { ...sanitized.arc } };
           // Hierarchy invariant on the sync path: an older peer (or a peer that
           // cleared the link before the rule shipped) can push a newer series
           // payload with universeId:null. updateSeries refuses to unlink, but
@@ -136,10 +139,11 @@ export async function mergeSeriesFromSync(remoteSeries, { source = { via: 'sync'
           // seasons. An explicit null/empty from an up-to-date peer still
           // applies. See issue #1361.
           preserveAbsentAdditiveFields(sanitized, remote, local);
+          const stored = stampRestoredRecord('series', sanitized, received);
           // Non-blocking conflict journal — archive the losing local version on
           // a true 3-way divergence; always advances the base hash. Never throws.
-          await maybeJournalBeforeOverwrite({ kind: 'series', id: sanitized.id, local, remote: sanitized, source });
-          await store().saveOneNow(sanitized.id, sanitized);
+          await maybeJournalBeforeOverwrite({ kind: 'series', id: stored.id, local, remote: stored, source });
+          await store().saveOneNow(stored.id, stored);
           if (sanitized.deleted && !local.deleted) transitionedToDeleted.push(sanitized.id);
           changed++;
         }

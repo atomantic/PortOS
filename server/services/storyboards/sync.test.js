@@ -16,6 +16,7 @@ const { buildStoryboardAssetManifest } = await import('../sharing/peerSyncAssets
 const { PORTOS_SCHEMA_VERSIONS, RECORD_KIND_SCHEMA_CATEGORIES, compareSchemaVersions, scopeVersionDiff } = await import('../../lib/schemaVersions.js');
 const events = await import('../sharing/recordEvents.js');
 const svc = await import('./index.js');
+const { writeRaw } = await import('./store.js');
 
 afterAll(async () => {
   await flushBaseHashes();
@@ -256,6 +257,33 @@ describe('storyboard merge from an older sender', () => {
     expect(stored.beats.find((b) => b.id === verseId).pin).toBeNull();
     expect(panelOf(stored, verseId)).toMatchObject({ setShot: null, move: null });
     expect(panelOf(stored, verseId)).not.toHaveProperty('linkMedia');
+  });
+
+  // Uniquely catches the kept record tying with the older sender: it would never
+  // take the fields back after updating, and its next edit would clear them here.
+  it('stamps a kept record 1 ms after the older sender, so the updated sender takes the fields back', async () => {
+    const { local, verseId } = await richBoard();
+    const push = olderPush(local, { board: ['tempTrack', 'plot'] });
+    const older = { senderSchemaVersions: { storyboards: 11 } };
+
+    await svc.mergeStoryboardsFromSync([push], older);
+    const kept = await svc.getStoryboardForSync(local.id);
+    expect(kept.updatedAt).toBe(later(push.updatedAt, 1));
+
+    // A second receiver holding the same board stores the same stamp.
+    await writeRaw(local.id, local);
+    await svc.mergeStoryboardsFromSync([push], older);
+    expect((await svc.getStoryboardForSync(local.id)).updatedAt).toBe(kept.updatedAt);
+    // The same push again loses to the stored record.
+    expect(await svc.mergeStoryboardsFromSync([push], older)).toEqual({ applied: false, count: 0 });
+
+    // The sender holds its own push; once current, it takes the newer record.
+    await writeRaw(local.id, sanitizeStoryboard(push));
+    expect(await svc.mergeStoryboardsFromSync([asWire(kept)], { senderSchemaVersions: { storyboards: PORTOS_SCHEMA_VERSIONS.storyboards } }))
+      .toEqual({ applied: true, count: 1 });
+    const onSender = await svc.getStoryboard(local.id);
+    expect(onSender).toMatchObject({ plot: 'The original plot', tempTrack: TRACK });
+    expect(panelOf(onSender, verseId)).toMatchObject({ action: 'Edited on the older peer' });
   });
 
   it('stores a same-version full board exactly as sent', async () => {

@@ -326,6 +326,7 @@ describe('mergeBoardRecord (LWW)', () => {
     // Remote image/text items apply. The local-only image is a real delete
     // the older peer can represent. The video pin is not, so it stays.
     expect(next.items).toEqual([image, note, video]);
+    expect(next.updatedAt).toBe('2026-06-24T00:00:00.001Z');
   });
 
   it('does not duplicate a video pin the pre-v2 remote already carries', () => {
@@ -334,6 +335,7 @@ describe('mergeBoardRecord (LWW)', () => {
     const remote = board({ items: [note, remoteVideo], updatedAt: '2026-06-24T00:00:00.000Z' });
     const { next } = mergeBoardRecord(local, remote, { senderSchemaVersions: { moodBoards: 0 } });
     expect(next.items).toEqual([note, remoteVideo]);
+    expect(next.updatedAt).toBe(remote.updatedAt);
   });
 
   it.each([2, 3])('lets a moodBoards v%s sender remove a video pin (#17366)', (moodBoards) => {

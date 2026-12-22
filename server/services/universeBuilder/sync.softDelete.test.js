@@ -514,14 +514,16 @@ describe("universeBuilder service", () => {
           await svc.updateUniverse(w.id, patch);
           const local = await svc.getUniverse(w.id);
           expect(read(local)).toEqual(kept);
+          const sentAt = Date.now() + 60_000;
           const r = await svc.mergeUniversesFromSync(
-            [{ ...strip(local), name: 'Peer rename', updatedAt: new Date(Date.now() + 60_000).toISOString() }],
+            [{ ...strip(local), name: 'Peer rename', updatedAt: new Date(sentAt).toISOString() }],
             { senderSchemaVersions: { universes: senderVersion } },
           );
           expect(r.applied).toBe(true);
           const after = await svc.getUniverse(w.id);
           expect(after.name).toBe('Peer rename');
           expect(read(after)).toEqual(expected);
+          expect(Date.parse(after.updatedAt)).toBe(sentAt + (senderVersion < since ? 1 : 0));
         }
       });
     });

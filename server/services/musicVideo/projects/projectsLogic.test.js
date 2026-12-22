@@ -1201,6 +1201,7 @@ describe('mergeProjectRecord (#1770 LWW)', () => {
     expect(next.scenes[0].takes[0]).toMatchObject({ prompt: 'newer', castInputs });
     expect(next.scenes[0].takes[1]).not.toHaveProperty('castInputs');
     expect(next.scenes[0].takes.some((take) => take.takeId === 'mvt-dropped')).toBe(false);
+    expect(next.updatedAt).toBe('2026-01-05T00:00:00.001Z');
 
     const newer = { ingredientId: null, guides: ['face-new.png'], sheets: [] };
     const kept = mergeProjectRecord(
@@ -1208,6 +1209,12 @@ describe('mergeProjectRecord (#1770 LWW)', () => {
       { id: 'mv-1', updatedAt: '2026-01-05T00:00:00Z', scenes: [{ sceneId: 's1', takes: [{ takeId: 'mvt-1', castInputs: newer }] }] },
     );
     expect(kept.next.scenes[0].takes[0].castInputs).toEqual(newer);
+    expect(kept.next.updatedAt).toBe('2026-01-05T00:00:00Z');
+    // Restoring this machine's own choices does not move the sender's clock.
+    expect(mergeProjectRecord(
+      { id: 'mv-1', updatedAt: '2026-01-01T00:00:00Z', imageMode: 'local', videoSettings: { backend: 'local' } },
+      { id: 'mv-1', updatedAt: '2026-01-05T00:00:00Z', videoSettings: {} },
+    ).next.updatedAt).toBe('2026-01-05T00:00:00Z');
   });
 
   // Uniquely catches a "Still matches" for an older character reference (#16473) lost when an older peer's take wins,

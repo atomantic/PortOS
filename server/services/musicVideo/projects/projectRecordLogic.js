@@ -17,6 +17,7 @@ import {
   musicVideoMidiTranscriptionSchema,
 } from '../../../lib/musicVideo/musicVideoValidation.js';
 import { compareNewerWins } from '../../../lib/lwwTimestamp.js';
+import { stampRestoredRecord } from '../../../lib/peer/restoredRecordStamp.js';
 import { audioRevisionOf } from '../../../lib/musicVideo/musicVideoSongAudio.js';
 import { stripMusicVideoLocalRenderPins } from '../../../lib/syncWire.js';
 import { persistedRenderPinFields } from '../../../lib/renderTargets.js';
@@ -695,6 +696,7 @@ export function mergeProjectRecord(local, remoteRaw) {
   // install's strict previz schema rejects on the next edit (migration 459).
   remote = migrateMusicVideoPreviz(remote);
   if (!local) return { next: remote, inserted: true, remoteWins: true, changed: true };
+  const received = remote;
   // Render pins are install-capability choices and therefore wire-local
   // (#3245). sanitizeRecordForWire omits them from peer payloads; restore this
   // machine's values before a newer remote record wholesale-replaces local.
@@ -705,6 +707,10 @@ export function mergeProjectRecord(local, remoteRaw) {
   // Pre-packet peers can omit the optional field; absence must not erase edits.
   if (!Object.hasOwn(remote, 'festivalPacket') && Object.hasOwn(local, 'festivalPacket')) remote.festivalPacket = local.festivalPacket;
   if (!Object.hasOwn(remote, 'makingOfStory') && Object.hasOwn(local, 'makingOfStory')) remote.makingOfStory = local.makingOfStory;
+  remote = preserveOmittedTakeFields(local, remote);
+  // Read the stamp now: only the omissions above and the final-layer baseline
+  // move the clock, not the local choices restored below.
+  const { updatedAt: stamp } = stampRestoredRecord('musicVideoProject', retainLegacyFinalLayerBaseline(local, remote), received);
   if (Object.hasOwn(local, 'imageMode')) remote.imageMode = local.imageMode;
   if (Object.hasOwn(local, 'imageModelId')) remote.imageModelId = local.imageModelId;
   // #9066: this install's production-run checkpoint survives a newer remote.
@@ -746,7 +752,6 @@ export function mergeProjectRecord(local, remoteRaw) {
       ...(local.composition.documentDraft ? { documentDraft: local.composition.documentDraft } : {}),
     };
   }
-  remote = preserveOmittedTakeFields(local, remote);
   if (local.videoSettings && typeof local.videoSettings === 'object'
     && !Array.isArray(local.videoSettings) && ['backend', 'renderPool'].some((key) => Object.hasOwn(local.videoSettings, key))) {
     const remoteVideoSettings = remote.videoSettings && typeof remote.videoSettings === 'object'
@@ -757,7 +762,7 @@ export function mergeProjectRecord(local, remoteRaw) {
   const remoteWins = compareNewerWins(remote.updatedAt, local.updatedAt);
   // An older peer may omit the baseline. Carry it only for exactly matching
   // evidence of the same export, from our pre-merge record rather than its edits.
-  const next = remoteWins ? retainLegacyFinalLayerBaseline(local, remote) : local;
+  const next = remoteWins ? { ...retainLegacyFinalLayerBaseline(local, remote), updatedAt: stamp } : local;
   const changed = JSON.stringify(next) !== JSON.stringify(local);
   return { next, inserted: false, remoteWins, changed };
 }
