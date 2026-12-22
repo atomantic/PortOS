@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // `fs/promises#realpath` decides whether the yt-dlp on PATH really is
 // Homebrew's keg, and the tests below need to answer for paths that don't exist
 // on the machine running them.
+// The Homebrew status probes the vector extension; answer the probe as empty.
+vi.mock('../lib/db.js', async (load) => (await import('../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 vi.mock('fs/promises', () => ({ realpath: vi.fn(async (p) => p) }));
 vi.mock('../lib/bufferedSpawn.js', () => ({ bufferedSpawn: vi.fn() }));
 vi.mock('../lib/streamingSpawn.js', () => ({ runStreamingCommand: vi.fn(async () => ({ success: true })) }));

@@ -14,6 +14,8 @@ import { createFakeBlender, exampleManifest } from '../blender/__blenderFixture.
 const ROOT = () => lazyTempDataRoot('portos-mv-blender-render-');
 const blender = vi.hoisted(() => ({ fake: null, ffmpeg: [] }));
 
+// Record hydration reads catalog and mood-board rows lazily; answer them as absent.
+vi.mock('../../../lib/db.js', async (load) => (await import('../../../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 vi.mock('../../../lib/paths.js', async (load) => makePathsProxy(await load(), { dataRoot: ROOT }));
 vi.mock('../productionReview.js', async (load) => ({ ...await load(), assertProductionApproval: vi.fn() }));
 vi.mock('../../../lib/ffmpeg.js', async (load) => ({

@@ -3,6 +3,8 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 
+// The route projects catalog identity rows; answer them as absent.
+vi.mock('../lib/db.js', async (load) => (await import('../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 vi.mock('../services/catalog/catalogGreybox.js', () => ({
   captureGreyboxShot: vi.fn(), draftGreybox: vi.fn(), previewGreyboxPrompt: vi.fn(), saveGreybox: vi.fn(), saveWorld: vi.fn(), renderGreyboxShot: vi.fn(),
 }));

@@ -8,6 +8,8 @@ import { request } from '../../lib/testHelper.js';
 import { PATHS } from '../../lib/fileUtils.js';
 
 const state = vi.hoisted(() => ({ enqueue: vi.fn(), verify: vi.fn(), jobs: [], settings: {} }));
+// Script extraction reads catalog links; answer that there are none.
+vi.mock('../../lib/db.js', async (load) => (await import('../../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 vi.mock('../../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-refine-') }));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
