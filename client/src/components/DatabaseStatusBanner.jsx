@@ -1,6 +1,6 @@
 // Inline top banner shown when PostgreSQL is unreachable, replacing stacked DB error toasts.
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AlertTriangle, X } from './icons';
 import { invalidateReads } from '../services/apiCore.js';
 import { getDatabaseStatus } from '../services/apiDatabase.js';
@@ -13,6 +13,9 @@ import {
 } from '../services/databaseStatus.js';
 import Banner from './ui/Banner';
 
+export const RECOVERY_POLL_INITIAL_MS = 5_000;
+export const RECOVERY_POLL_MAX_MS = 30_000;
+
 export default function DatabaseStatusBanner() {
   const { unavailable, dismissed, checking } = useSyncExternalStore(
     subscribeDatabaseStatus,
@@ -20,6 +23,49 @@ export default function DatabaseStatusBanner() {
     getDatabaseStatusSnapshot,
   );
   const [retryNote, setRetryNote] = useState('');
+
+  useEffect(() => {
+    if (!unavailable) {
+      setRetryNote('');
+      return;
+    }
+
+    let cancelled = false;
+    let timerId = null;
+    let delayMs = RECOVERY_POLL_INITIAL_MS;
+
+    const schedule = () => {
+      if (cancelled) return;
+      timerId = setTimeout(poll, delayMs);
+    };
+
+    const poll = async () => {
+      if (cancelled) return;
+      if (getDatabaseStatusSnapshot().checking) {
+        schedule();
+        return;
+      }
+      try {
+        const status = await getDatabaseStatus({ silent: true });
+        if (cancelled) return;
+        if (status?.connected) {
+          invalidateReads('/');
+          reportDatabaseAvailable();
+          return;
+        }
+      } catch {
+        // Still unreachable; back off and check again.
+      }
+      delayMs = Math.min(delayMs * 2, RECOVERY_POLL_MAX_MS);
+      schedule();
+    };
+
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timerId !== null) clearTimeout(timerId);
+    };
+  }, [unavailable]);
 
   if (!unavailable || dismissed) return null;
 

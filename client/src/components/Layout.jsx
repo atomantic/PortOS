@@ -1,6 +1,6 @@
 // Renders the main navigation and route shell with an optional documentTitle override.
 
-import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigationType } from '../lib/router/index.js';
 import { Menu, Mic, Search } from './icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
@@ -15,7 +15,6 @@ import ActionActivityBar from './ui/ActionActivityBar';
 import CmdKSearchGate from './CmdKSearchGate';
 import DatabaseStatusBanner from './DatabaseStatusBanner.jsx';
 import DocumentTitleContext from './DocumentTitleContext.js';
-import { getDatabaseStatusSnapshot, subscribeDatabaseStatus } from '../services/databaseStatus.js';
 import KeyboardHelpGate from './KeyboardHelpGate';
 import Logo from './Logo';
 import MaintenanceBanner from './MaintenanceBanner.jsx';
@@ -46,11 +45,6 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showVersionGuide, setShowVersionGuide] = useState(false);
   const [desktopNav, setDesktopNav] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
-  const { recoveryCount } = useSyncExternalStore(
-    subscribeDatabaseStatus,
-    getDatabaseStatusSnapshot,
-    getDatabaseStatusSnapshot,
-  );
   const menuButtonRef = useRef(null);
   const mobileNavActive = mobileOpen && !desktopNav;
   useEffect(() => {
@@ -199,7 +193,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
 
                 {/* Main content — the matched route's shell (components/PageShell.jsx)
                     renders <main>, so the shell is declared where the route is. */}
-                <Outlet key={recoveryCount} />
+                <Outlet />
                 {/* Lazy global palette, inside the blocking password warning's context. */}
                 <CmdKSearchGate />
               </PasswordRiskWarning>
