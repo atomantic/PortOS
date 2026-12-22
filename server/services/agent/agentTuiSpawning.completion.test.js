@@ -72,6 +72,15 @@ describe('spawnTuiAgent runtime', () => {
     expect(openCalls).toHaveLength(0);
   });
 
+  it('registers the run in activeAgents once spawned and removes it on a normal exit', async () => {
+    await runSpawn();
+    expect(activeAgents.has('agent-1')).toBe(true);
+
+    await sessionCallbacks.onExit({ exitCode: 0, killed: false });
+
+    await vi.waitFor(() => expect(activeAgents.has('agent-1')).toBe(false));
+  });
+
   // ── 10. Completion-sentinel ingestion on the shell-exit path ─────────────────
   // The completion workflow has the agent write `.agent-done` and then stop
   // (it does NOT `/quit`). Normally the doneSentinelWatcher finalizes the
