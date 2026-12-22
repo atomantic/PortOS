@@ -646,7 +646,7 @@ describe('review pin after a reference-watch run', () => {
     });
     const task = addTaskMock.mock.calls[0][0];
     getTaskByIdMock.mockResolvedValue({ ...task, id: 't1' });
-    ({ onReferenceWatchAgentCompleted: complete } = await import('./referenceWatchCompletion.js'));
+    ({ onReferenceWatchAgentCompleted: complete } = await import('./cos/referenceWatchCompletion.js'));
   };
 
   it('moves the pin to the dispatched head on delivery', async () => {

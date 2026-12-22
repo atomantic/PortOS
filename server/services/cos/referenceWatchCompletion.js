@@ -4,10 +4,10 @@
  * run was handed on `metadata.referenceWatchPins`; a failed, blocked or
  * unreported run leaves every pin where it was.
  */
-import { isTaskDeliveryComplete } from '../lib/agent/agentOutcome.js';
-import { cosEvents } from './cos/cosEvents.js';
-import { getTaskById } from './cos/cosTaskStore.js';
-import { markReferenceRepoReviewed } from './referenceRepos.js';
+import { isTaskDeliveryComplete } from '../../lib/agent/agentOutcome.js';
+import { cosEvents } from './cosEvents.js';
+import { getTaskById } from './cosTaskStore.js';
+import { markReferenceRepoReviewed } from '../referenceRepos.js';
 
 async function advancePins(taskId) {
   const metadata = (await getTaskById(taskId))?.metadata;
