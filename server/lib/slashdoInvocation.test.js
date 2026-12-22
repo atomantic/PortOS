@@ -494,7 +494,7 @@ describe('resolvePrOwnership', () => {
     providerId: 'codex', providerCommand: 'codex', ...overrides,
   });
 
-  it('uses the prompt stamp while keeping claim verification tied to slash commands', () => {
+  it('uses the prompt stamp while keeping claim verification tied to historical slashdo ownership', () => {
     expect(resolve({ persistedPrOpenedBy: PR_OPENED_BY.AGENT_INLINE })).toEqual({
       taskOpenPR: true, prOpenedBy: PR_OPENED_BY.AGENT_INLINE, agentOpensOwnPr: true, prClaimExpected: false,
     });
@@ -505,9 +505,12 @@ describe('resolvePrOwnership', () => {
     expect(resolve({ persistedPrOpenedBy: PR_OPENED_BY.AGENT_SLASHDO, providerId: 'claude-code', providerCommand: 'claude' })).toEqual({
       taskOpenPR: true, prOpenedBy: PR_OPENED_BY.AGENT_SLASHDO, agentOpensOwnPr: true, prClaimExpected: true,
     });
+    expect(resolve({ persistedPrOpenedBy: PR_OPENED_BY.AGENT_INLINE, providerId: 'claude-code', providerCommand: 'claude' })).toEqual({
+      taskOpenPR: true, prOpenedBy: PR_OPENED_BY.AGENT_INLINE, agentOpensOwnPr: true, prClaimExpected: false,
+    });
     // A prompt that told the agent NOT to open one, on a host that could have.
     expect(resolve({ persistedPrOpenedBy: PR_OPENED_BY.PORTOS, providerId: 'claude-code', providerCommand: 'claude' })).toEqual({
-      taskOpenPR: true, prOpenedBy: PR_OPENED_BY.PORTOS, agentOpensOwnPr: false, prClaimExpected: true,
+      taskOpenPR: true, prOpenedBy: PR_OPENED_BY.PORTOS, agentOpensOwnPr: false, prClaimExpected: false,
     });
     // No PR asked for at all: nothing to own and nothing to verify.
     expect(resolve({ persistedPrOpenedBy: PR_OPENED_BY.AGENT_INLINE, task: { metadata: { openPR: false } } })).toEqual({

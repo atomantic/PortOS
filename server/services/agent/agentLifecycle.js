@@ -49,13 +49,13 @@ import { toEpochMs } from '../../lib/gitCommitProbe.js';
 import { committedDuringRunAsRun } from './agentRunCommitProbe.js';
 import { recordRunCommitterEmail } from './agentRunIdentity.js';
 import { providerSuppliesGithubToken } from '../../lib/provider/providerModels.js';
-import { canTypeSlashCommands } from '../../lib/slashdoInvocation.js';
+import { resolvePrOwnership } from '../../lib/slashdoInvocation.js';
 import { composeProviderEnv } from '../../lib/cliChildEnv.js';
 import { cliProviderAuthDescriptor } from '../../lib/processEnv.js';
 import { isClaudeCliProvider, getClaudeSettingsEnv } from './agentCliSpawning.js';
 import { resolveForgeTokenEnv } from '../forgeAuth.js';
 import { resolveAgentApiEnv } from './agentApiAuth.js';
-import { runnerAgents, dropRunnerAgent, trackRunnerAgent, completingAgents, pausedAgents, consumePausedAgentExit, spawningTasks, isTruthyMeta } from './agentState.js';
+import { runnerAgents, dropRunnerAgent, trackRunnerAgent, completingAgents, pausedAgents, consumePausedAgentExit, spawningTasks } from './agentState.js';
 import { withSpawnDedupGuard, withRunnerAgentCleanup, withUpdateInProgressGuard, SPAWN_DEDUP_SKIP, SPAWN_UPDATE_SKIP } from './agentGuards.js';
 import { isUpdateInProgress } from '../updateChecker.js';
 import { createAgentSpawnContext, prepareAgentSpawn } from './agentSpawnPreparation.js';
@@ -709,17 +709,13 @@ async function handleAdmittedAgentCompletion(agentId, exitCode, reportedSuccess,
     // PR is created by `runAgentCompletionCleanup` below, i.e. AFTER finalize, so
     // verifying here would fail every correct run.
     //
-    // Deliberately the SLASH-command predicate, not the `prOpenedBy` ownership
-    // stamp — since #3733 a slashdo-free harness also opens its own PR, but
-    // cleanup re-checks the forge and opens one itself when it didn't, so
-    // failing the run here for a PR that is about to exist would turn a
-    // recovered handoff into a false needs-attention. `resolvePrOwnership`'s
-    // `prClaimExpected` is the same expression, for the same reason.
-    //
-    // `persistedAgent` is the record read once at the top of this callback — see
-    // the note there for why the metadata must come off disk rather than the
-    // in-memory entry.
-    const runnerPrClaimExpected = isTruthyMeta(task?.metadata?.openPR) && canTypeSlashCommands({
+    // Use the persisted ownership decision exactly as the direct spawners do.
+    // An older slashdo-owned run still owes its historical PR check; a managed
+    // inline or PortOS-owned run can be recovered by completion cleanup.
+    const { prClaimExpected: runnerPrClaimExpected } = resolvePrOwnership({
+      task,
+      persistedPrOpenedBy: persistedAgent?.metadata?.prOpenedBy,
+      persistedOwnsPrWorkflow: persistedAgent?.metadata?.ownsPrWorkflow,
       providerId: persistedAgent?.metadata?.providerId ?? agent.providerId,
       providerCommand: persistedAgent?.metadata?.providerCommand ?? null,
       leanMode: persistedAgent?.metadata?.leanMode === true,

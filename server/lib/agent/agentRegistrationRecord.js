@@ -71,8 +71,8 @@ function providerProvenance({ provider, providerEndpoint, localPromptBudget, lea
     servicePlan: provider.servicePlan || null,
     providerCredentialBootstrapId: provider.credentialBootstrapId || null,
     providerHasCredentialBootstrap: Boolean(provider.credentialBootstrap),
-    // Persisted with the id because the cleanup path's `agentOpensOwnPr` gate must derive from the SAME
-    // `canTypeSlashCommands` predicate the prompt used; an id alone can't say (custom-id `claude` is slashdo-capable, lean `--bare` is not).
+    // Persisted for attribution and recovery of older slashdo-owned records.
+    // New managed runs persist their actual PR owner independently of the harness.
     providerCommand: provider.command || null,
     // The endpoint this agent's inference lands on, stamped so the per-local-endpoint spawn cap knows which GPU a RUNNING
     // agent occupies even if the provider record is edited or deleted mid-run (older records fall back to resolving the

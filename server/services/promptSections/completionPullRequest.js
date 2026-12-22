@@ -1,7 +1,7 @@
 /** Builds the commit, publication, and review steps shared by CLI and TUI completion. */
 
 import { DEFAULT_REVIEWER, REVIEW_UNAVAILABLE_REPORTING_NOTE, ZERO_REVIEWER_COVERAGE_NOTE, hasRequiredReviewer, isCliReviewer, isToolFreeReviewer, normalizeReviewUsernames, buildReviewerEffortNote, buildReviewWithArgs } from '../../lib/reviewerConfig.js';
-import { canTypeSlashCommands, agentOwnsPrWorkflow, PR_OPENED_BY } from '../../lib/slashdoInvocation.js';
+import { agentOwnsPrWorkflow, PR_OPENED_BY } from '../../lib/slashdoInvocation.js';
 import { shellQuote } from '../../lib/shellQuote.js';
 import { LOCAL_REVIEW_LIFECYCLE_SCRIPT } from '../../lib/localReviewBridge.js';
 import { PR_COMPLETIONS, leavesPrForHuman, resolvePrCompletion } from '../../lib/prDisposition.js';
@@ -271,18 +271,9 @@ export function buildManualPrCreateStep(step, { branchName, baseBranch, forgeCli
  * answer for the host that most often does, so cleanup re-pushed the branch and
  * called `git.createPR` for a PR the agent had already opened (#6869).
  *
- * The three answers, in the order the prompt decides them:
- * - `PORTOS` — the run is not a local harness, is a lean `--bare` session, or
- *   its task shape hands the change request back to PortOS. Every exclusion
- *   below is one of those completion contracts.
- * - `AGENT_SLASHDO` — the session can type `/do:pr`, and the completion section
- *   emits it: `buildTuiCompletionSection`'s `cmd` for a TUI, the
- *   `WORKTREE_NO_PUSH` arm of `buildCliCompletionSection` for a CLI. Both are
- *   exactly "worktree + `openPR` + none of the exclusions below", which is what
- *   this gate has already established by the time we ask.
- * - `AGENT_INLINE` — everything else that clears the gate: a real harness that
- *   cannot type a slash command (codex / grok / agy / OpenCode), handed the
- *   plain `git`/`gh` steps plus the inline Review Loop / Merge Gate section.
+ * Managed prompts now return either PORTOS (the task delegates publication) or
+ * AGENT_INLINE (the task owns the shared Git/forge lifecycle, independent of the
+ * installed harness commands). AGENT_SLASHDO remains a historical record value.
  *
  * Not re-checked here: the claim-flow contract, whose completion mode also
  * emits no `/do:pr`. Every claim task type pins `useWorktree: false,
@@ -293,7 +284,7 @@ export function buildManualPrCreateStep(step, { branchName, baseBranch, forgeCli
  *
  * @returns {string} a `PR_OPENED_BY` value
  */
-export function promptOpensOwnPr(task, { providerType, providerId, providerCommand, leanMode, worktreeInfo }) {
+export function promptOpensOwnPr(task, { providerType, leanMode, worktreeInfo }) {
   if (!LIGHT_CONTEXT_PROVIDER_TYPES.has(providerType)) return PR_OPENED_BY.PORTOS;
   if (!agentOwnsPrWorkflow({ providerType, leanMode })) return PR_OPENED_BY.PORTOS;
   // No worktree ⇒ no branch to name in `git push -u origin <branch>`, and the
@@ -314,9 +305,7 @@ export function promptOpensOwnPr(task, { providerType, providerId, providerComma
   // A PR a human lands gets neither a review loop nor a merge gate.
   if (resolvePrCompletion(metadata) === PR_COMPLETIONS.LEAVE_OPEN || leavesPrForHuman(task)) return PR_OPENED_BY.PORTOS;
 
-  return canTypeSlashCommands({ providerId, providerCommand, leanMode })
-    ? PR_OPENED_BY.AGENT_SLASHDO
-    : PR_OPENED_BY.AGENT_INLINE;
+  return PR_OPENED_BY.AGENT_INLINE;
 }
 
 /**

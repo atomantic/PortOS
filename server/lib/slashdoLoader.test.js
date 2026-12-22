@@ -13,7 +13,7 @@ vi.mock('./paths.js', async importOriginal => {
   const actual = await importOriginal();
   return { ...actual, PATHS: { ...actual.PATHS, slashdoResolved: `${fixtureRoot}/resolved` } };
 });
-import { loadSlashdoLib, loadSlashdoFile, loadSlashdoBundle, writeResolvedSlashdoBody } from './slashdoLoader.js';
+import { loadSlashdoLib, loadSlashdoFile, loadSlashdoBundle, writeResolvedSlashdoBody, managedClaudeSlashdoArgs } from './slashdoLoader.js';
 import { requireSlashdoSubmoduleInCi } from './testHelper.js';
 
 const source = fileURLToPath(new URL('../../lib/slashdo/src', import.meta.url));
@@ -157,5 +157,37 @@ describe('immutable slashdo staging', () => {
     await expect(writeResolvedSlashdoBody('review', 'Body', { files: { '../outside.md': 'Outside' } })).rejects.toThrow('Invalid slashdo supporting file');
     await expect(writeResolvedSlashdoBody('review', 'Body', { files: { 'invalid.md': null } })).rejects.toThrow('Invalid slashdo supporting file');
     expect(existsSync(join(fixtureRoot, 'outside.md'))).toBe(false);
+  });
+});
+
+
+describe('managedClaudeSlashdoArgs', () => {
+  it('hides only unconfigured bundled slashdo commands from model discovery while preserving manual invocation', async () => {
+    const root = join(fixtureRoot, 'managed-visibility');
+    const configDir = join(root, 'config');
+    const workspaceDir = join(root, 'workspace');
+    write(join(root, 'commands/do/pr.md'), 'PR');
+    write(join(root, 'commands/do/review.md'), 'Review');
+    write(join(root, 'commands/do/next.md'), 'Next');
+    write(join(configDir, 'settings.json'), JSON.stringify({ skillOverrides: { 'do:review': 'off', unrelated: 'on' } }));
+    write(join(workspaceDir, '.claude/settings.local.json'), JSON.stringify({ skillOverrides: { 'do:next': 'on' } }));
+    const original = ['--permission-mode', 'acceptEdits'];
+    const args = await managedClaudeSlashdoArgs(original, { slashdoDir: root, configDir, workspaceDir });
+    expect(args.slice(0, 3)).toEqual([...original, '--settings']);
+    expect(JSON.parse(args[3])).toEqual({ skillOverrides: { 'do:pr': 'user-invocable-only' } });
+    expect(original).toEqual(['--permission-mode', 'acceptEdits']);
+    expect(JSON.parse(readFileSync(join(configDir, 'settings.json'), 'utf8')).skillOverrides['do:review']).toBe('off');
+  });
+
+  it.each([['--settings', 'custom.json'], ['--settings={"permissions":{}}'], ['--bare'], ['--disable-slash-commands']])(
+    'does not replace an explicit or isolated launch configuration %s', async (...args) => {
+      // Vitest passes each row as arguments.
+      expect(await managedClaudeSlashdoArgs(args, { slashdoDir: fixtureRoot })).toBe(args);
+    },
+  );
+
+  it('leaves launch arguments alone if the bundle directory is unavailable', async () => {
+    const args = ['--permission-mode', 'default'];
+    expect(await managedClaudeSlashdoArgs(args, { slashdoDir: join(fixtureRoot, 'nonexistent') })).toBe(args);
   });
 });

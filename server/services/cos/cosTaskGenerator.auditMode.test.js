@@ -381,7 +381,7 @@ describe('issues-only audit dispatch never acquires code-shipping instructions (
     expect(prompt).toContain(`"category":"${taskType}"`);
     expect(prompt).toMatch(/^## Completion Workflow$/m);
     expect(prompt).toContain('## Required audit assessment handoff');
-    expect(prompt).toMatch(/^\s*\d+\.\s+`\/do:push/m);
+    expect(prompt).toMatch(/^\s*\d+\..*`git push`/m);
   });
 
   it('gives the complexity audit its report command and a fallback for other languages or repositories', async () => {

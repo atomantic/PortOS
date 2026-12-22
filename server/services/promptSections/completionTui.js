@@ -37,7 +37,7 @@ export function buildTuiCompletionSection({ willOpenPR, prCompletion = PR_COMPLE
     // Plain `git`/`gh` instead of `/do:pr` — but still the whole lifecycle when
     // the session is a real coding harness (`rendersInlinePrLifecycle`); the reviewer
     // procedure it needs is inlined in the Review Loop section that follows.
-    return buildManualTuiCompletionSection({ willOpenPR, prCompletion, simplifyEnabled, sentinelPath, branchName, baseBranch, humanLandsPr, rendersInlinePrLifecycle, forgeCli, noChangeSuccess, localReviewSection, localReviewRequired, postPrReview });
+    return buildManualTuiCompletionSection({ willOpenPR, prCompletion, simplifyEnabled, sentinelPath, branchName, baseBranch, humanLandsPr, rendersInlinePrLifecycle, forgeCli, noChangeSuccess, localReviewSection, localReviewRequired, postPrReview, portosMergesBranch });
   }
   const cmd = willOpenPR ? '/do:pr' : '/do:push';
   // `/do:pr` may inherit a saved `review-with` default. Explicitly opt out
@@ -116,7 +116,7 @@ export function buildTuiCompletionSection({ willOpenPR, prCompletion = PR_COMPLE
  * commit and stop, PortOS owns the post-exit push / PR / review / merge
  * lifecycle.
  */
-function buildManualTuiCompletionSection({ willOpenPR, prCompletion = PR_COMPLETIONS.REVIEW_THEN_MERGE, simplifyEnabled, sentinelPath, branchName = null, baseBranch = null, humanLandsPr = false, rendersInlinePrLifecycle = false, forgeCli = 'gh', noChangeSuccess = false, localReviewSection = '', localReviewRequired = true, postPrReview = null }) {
+function buildManualTuiCompletionSection({ willOpenPR, prCompletion = PR_COMPLETIONS.REVIEW_THEN_MERGE, simplifyEnabled, sentinelPath, branchName = null, baseBranch = null, humanLandsPr = false, rendersInlinePrLifecycle = false, forgeCli = 'gh', noChangeSuccess = false, localReviewSection = '', localReviewRequired = true, postPrReview = null, portosMergesBranch = false }) {
   const policyLeavesOpen = prCompletion === PR_COMPLETIONS.LEAVE_OPEN;
   const runsReviewLoop = postPrReview ?? (prCompletion === PR_COMPLETIONS.REVIEW_THEN_MERGE);
   // `rendersInlinePrLifecycle` already folds in `willOpenPR`, the worktree, and
@@ -135,8 +135,8 @@ function buildManualTuiCompletionSection({ willOpenPR, prCompletion = PR_COMPLET
     '## Completion Workflow',
     ...(noChangeSuccess ? ['', NO_CHANGE_AUDIT_GUIDANCE, ''] : []),
     rendersInlinePrLifecycle
-      ? `This provider does NOT have slashdo (\`/do:*\`) commands, so drive the handoff with plain \`git\` and \`${forgeCli}\`. **You own this ${forgeCli === 'glab' ? 'MR' : 'PR'} end to end — nothing else will open, review, or merge it.** Run these in order:`
-      : 'This provider does NOT have slashdo (`/do:*`) commands, so finish the handoff with plain `git`. Run these in order:',
+      ? `This managed run uses the shared PortOS completion procedure rather than installed slashdo commands. Drive the handoff with plain \`git\` and \`${forgeCli}\`. **You own this ${forgeCli === 'glab' ? 'MR' : 'PR'} end to end — nothing else will open, review, or merge it.** Run these in order:`
+      : 'This managed run uses the shared PortOS completion procedure. Finish the handoff with plain `git`. Run these in order:',
     '',
     simplifyStep,
     `2. ${COMMIT_HYGIENE_SENTENCE}:`,
@@ -164,8 +164,10 @@ function buildManualTuiCompletionSection({ willOpenPR, prCompletion = PR_COMPLET
         ? 'PortOS will push the branch, create a pull request with your completion summary as its description, run the configured reviewer follow-up, and merge only after review and CI pass.'
         : 'PortOS will push the branch, create a pull request with your completion summary as its description, and merge it once CI is green.';
     lines.push(`${step++}. Do NOT push, open, or merge a pull request yourself. ${handoff}`);
+  } else if (portosMergesBranch || branchName) {
+    lines.push(`${step++}. Do NOT push and do NOT open a PR: PortOS merges this branch${baseBranch ? ` into \`${baseBranch}\` in the source checkout` : ' back into the source checkout'} after you exit and deletes it.`);
   } else {
-    lines.push(`${step++}. Do NOT push this worktree branch yourself. PortOS will merge it back after completion.`);
+    lines.push(`${step++}. Push the committed changes to the configured upstream with \`git push\`; do not open a PR.`);
   }
 
   lines.push(...buildSentinelWriteSteps(step, sentinelPath, sentinelTail));

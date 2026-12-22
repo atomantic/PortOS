@@ -950,7 +950,7 @@ describe('buildAgentPrompt — provider type routing', () => {
       expect(prompt).toMatch(/\.agent-done/);
     });
 
-    it('without leanMode a claude TUI still gets the slashdo workflow', async () => {
+    it('standard claude TUI uses shared completion without installed slashdo', async () => {
       // A worktree with no PR is commit-only on every path (PortOS merges it
       // back), so the slashdo marker is `/simplify` — only a slashdo-capable
       // session is told to run it.
@@ -958,12 +958,13 @@ describe('buildAgentPrompt — provider type routing', () => {
       const prompt = await buildAgentPrompt(
         { ...task, metadata: { ...task.metadata, simplify: true } }, {}, '/r', wt,
         { providerType: 'tui', providerId: 'claude-code-tui', providerCommand: 'claude' });
-      expect(prompt).toMatch(/^1\. `\/simplify`/m);
+      expect(prompt).toMatch(/review your changed code for reuse, quality, and efficiency/i);
+      expect(prompt).not.toMatch(/^1\. `\/simplify`/m);
       expect(prompt).not.toMatch(/does NOT have slashdo/);
       expect(prompt).not.toMatch(/^\s*\d+\.\s+`\/do:push/m);
     });
 
-    it('splits a STANDARD (non-lean) claude TUI too, keeping slashdo in the system prompt', async () => {
+    it('splits a standard Claude TUI with shared completion in the system prompt', async () => {
       const task = splitTask();
       const parts = await buildAgentPrompt(
         { ...task, metadata: { ...task.metadata, simplify: true } }, {}, '/r', wt,
@@ -972,7 +973,8 @@ describe('buildAgentPrompt — provider type routing', () => {
       expect(parts.userPrompt).toMatch(/Add a button to the dashboard/);
       expect(parts.userPrompt).not.toMatch(/## Completion Workflow/);
       expect(parts.systemPrompt).toMatch(/## Completion Workflow/);
-      expect(parts.systemPrompt).toMatch(/^1\. `\/simplify`/m);
+      expect(parts.systemPrompt).toMatch(/review your changed code for reuse, quality, and efficiency/i);
+      expect(parts.systemPrompt).not.toMatch(/^1\. `\/simplify`/m);
       expect(parts.systemPrompt).not.toMatch(/does NOT have slashdo/);
     });
 

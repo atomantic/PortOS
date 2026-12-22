@@ -549,7 +549,7 @@ export function worktreeCommitGuidance({ isTui, mode = null, canTypeSlashCommand
   if (canTypeSlashCommands && mode === COMPLETION_MODES.WORKTREE_NO_PUSH) {
     return withNoChangeAuditGuidance('Commit your changes here — the **Completion** section below drives the push and PR.', noChangeSuccess);
   }
-  if (canTypeSlashCommands && mode === COMPLETION_MODES.PORTOS_MERGES) {
+  if (mode === COMPLETION_MODES.PORTOS_MERGES) {
     // Reached in a worktree with no PR: the auto-merge posture
     // (portosMergesBranchOnExit) — nothing drives a push, so say so.
     return withNoChangeAuditGuidance('Commit your changes here — do NOT push. PortOS merges this branch back after you exit; the **Completion** section below has the exact step.', noChangeSuccess);

@@ -11,6 +11,8 @@
  */
 import { createHash } from 'crypto';
 import { join } from 'path';
+import { homedir } from 'os';
+import { readdir, readFile } from 'fs/promises';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { atomicWrite } from './fileCore.js';
 import { tryReadFile } from './jsonIo.js';
@@ -98,4 +100,41 @@ export async function writeResolvedSlashdoBody(commandName, body, { files = {} }
   await atomicWrite(filePath, body);
   stagedBodies.add(filePath);
   return filePath;
+}
+
+
+/** A managed Claude session doesn't need discovery descriptions for installed
+ * slashdo commands. Keep explicit provider settings and existing skill choices
+ * untouched; this is an optional launch-only optimization, not a permission gate.
+ */
+export async function managedClaudeSlashdoArgs(args = [], {
+  workspaceDir, configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'),
+  slashdoDir = DEFAULT_SLASHDO_DIR,
+} = {}) {
+  if (!Array.isArray(args)) return args;
+  if (args.some(arg => ['--settings', '--bare', '--disable-slash-commands'].some(flag => arg === flag || arg.startsWith(`${flag}=`)))) return args;
+  try {
+    const filenames = await readdir(join(slashdoDir, 'commands/do'));
+    const settingsPaths = [join(configDir || join(homedir(), '.claude'), 'settings.json')];
+    if (workspaceDir) settingsPaths.push(join(workspaceDir, '.claude/settings.json'), join(workspaceDir, '.claude/settings.local.json'));
+    const configured = new Set();
+    for (const filename of settingsPaths) {
+      let raw;
+      try {
+        raw = await readFile(filename, 'utf8');
+      } catch (err) {
+        if (err.code === 'ENOENT') continue;
+        throw err;
+      }
+      for (const name of Object.keys(JSON.parse(raw).skillOverrides || {})) configured.add(name);
+    }
+    const names = filenames.filter(name => name.endsWith('.md') && isBareName(name.slice(0, -3)))
+      .map(name => `do:${name.slice(0, -3)}`).sort().filter(name => !configured.has(name));
+    if (!names.length) return args;
+    const skillOverrides = Object.fromEntries(names.map(name => [name, 'user-invocable-only']));
+    return [...args, '--settings', JSON.stringify({ skillOverrides })];
+  } catch (err) {
+    console.log(`⚠️ Skipping optional managed Claude skill visibility: ${err.code || err.name}`);
+    return args;
+  }
 }

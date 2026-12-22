@@ -16,6 +16,8 @@ import { resolveTaskHookType } from '../taskTypeHooks.js';
 import { capturePrimaryCheckoutState } from '../../lib/primaryCheckoutGuard.js';
 import { buildAgentPrompt, getAppWorkspace, isClaimFlowTask, promptOpensOwnPr } from './agentPromptBuilder.js';
 import { isOllamaClaudeProvider, isClaudeCommand, isCodexProvider } from '../../lib/provider/providerModels.js';
+import { managedClaudeSlashdoArgs } from '../../lib/slashdoLoader.js';
+import { inferTuiCommand } from '../../lib/tuiHandshake.js';
 import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
 import { buildCliSpawnConfig, isClaudeCliProvider, isTuiProvider, getClaudeSettingsEnv, spawnDirectly } from './agentCliSpawning.js';
 import { dropUnsupportedOllamaThinking } from '../ollamaAgentContext.js';
@@ -487,9 +489,21 @@ async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask)
     : {};
   const maxConcurrentThreads = cloudSwarmThreadCapacity(runProvider, task.metadata?.swarmCount);
   const safetyProfile = publicReview ? executionProfile : null;
+  // Explicit slashdo workflows can delegate to other commands; keep their
+  // discovery available until those nested workflow references are pinned too.
+  // The generic agent/claim/replan path has a single native completion owner.
+  const explicitSlashdo = task.metadata?.slashdoCommand
+    || currentTaskTypeName(task.metadata?.analysisType || task.metadata?.taskAnalysisType) === 'do-release';
+  const command = runProvider.command || (spawnHeadless ? 'claude' : inferTuiCommand(runProvider.id));
+  const launchProvider = !publicReview && !leanMode && !explicitSlashdo && isClaudeCommand(command)
+    ? { ...runProvider, args: await managedClaudeSlashdoArgs(runProvider.args, {
+      workspaceDir: workspacePath,
+      configDir: runProvider.envVars?.CLAUDE_CONFIG_DIR,
+    }) }
+    : runProvider;
   const cliConfig = !spawnHeadless
-    ? buildTuiSpawnConfig(runProvider, selectedModel, { systemPromptFile, effort: taskEffort, maxConcurrentThreads, safetyProfile })
-    : buildCliSpawnConfig(runProvider, selectedModel, cliSettingsEnv, { systemPromptFile, effort: taskEffort, maxConcurrentThreads, safetyProfile });
+    ? buildTuiSpawnConfig(launchProvider, selectedModel, { systemPromptFile, effort: taskEffort, maxConcurrentThreads, safetyProfile })
+    : buildCliSpawnConfig(launchProvider, selectedModel, cliSettingsEnv, { systemPromptFile, effort: taskEffort, maxConcurrentThreads, safetyProfile });
   const securityScanGrant = dispatchUseRunner && resolveTaskHookType(task) === 'security' && isCodexProvider(runProvider)
     ? securityScanGrantFromArgs(cliConfig.args)
     : null;
