@@ -111,6 +111,9 @@ async function ensureConverterEnvironment(signal, deps) {
   const env = scrubbedInstallEnv({
     UV_CACHE_DIR: join(root, 'uv-cache'),
     UV_PYTHON_INSTALL_DIR: join(root, 'python'),
+    // Transformers 5.25 ships `kernels` and by default fetches executable compute kernels from the Hub.
+    // Conversion needs none, and only the pinned source and hashed lock may run here.
+    USE_HUB_KERNELS: 'NO',
   });
   const venv = join(root, 'venv');
   const python = join(venv, 'bin', 'python3');

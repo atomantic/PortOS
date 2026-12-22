@@ -235,9 +235,11 @@ describe('conversationalGemmaSetup', () => {
         if (args.includes('--help')) {
           expect(env.HF_TOKEN).toBeUndefined();
           expect(env.HF_HUB_OFFLINE).toBe('1');
+          expect(env.USE_HUB_KERNELS).toBe('NO');
           steps.push('help');
         } else if (args.includes('--repo')) {
           expect(env.HF_TOKEN).toBe('hf_test');
+          expect(env.USE_HUB_KERNELS).toBe('NO');
           steps.push('checkpoint');
         } else if (args.includes('sync')) {
           expect(args).toEqual(expect.arrayContaining([
