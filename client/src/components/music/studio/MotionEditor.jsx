@@ -12,6 +12,25 @@ export function playheadBar(score, controls) {
   return bar + (time - barTime(score, bar)) / (barTime(score, bar + 1) - barTime(score, bar));
 }
 
+// Typed text stays local until blur/Enter so a half-typed offset never passes over (and replaces) another point.
+function CommitNumber({ label, value, low, high, change }) {
+  const [draft, setDraft] = useState(null);
+  const finish = () => {
+    const text = draft;
+    setDraft(null);
+    if (text === null || text.trim() === '' || !Number.isFinite(Number(text))) return;
+    const next = Math.max(low, Math.min(high, Number(text)));
+    if (next !== value) change(next);
+  };
+  return <label className="min-w-0">{label}
+    <input className={FIELD_CLASS} type="number" step="any" min={low} max={high} value={draft ?? value}
+      onChange={(e) => setDraft(e.target.value)} onBlur={finish}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); finish(); }
+        else if (e.key === 'Escape') setDraft(null);
+      }} /></label>;
+}
+
 export default function MotionEditor({ data = {}, onChange, score, playing, controls, expression = false, master = false, group }) {
   const specs = group ? GROUP_CONTROLS : master ? SONG_SYNTH_MASTER_CONTROLS : expression ? EXPRESSION : AUTOMATION;
   const prefix = group ? 'Group ' + group + ' ' : master ? 'Master ' : '';
@@ -88,7 +107,7 @@ export default function MotionEditor({ data = {}, onChange, score, playing, cont
     <div className="grid grid-cols-2 gap-2">
       <label>Zoom ×{zoom}<input className="w-full" type="range" min="1" max={Math.min(2048, Math.max(length * 8, 16))} value={zoom} onChange={(e) => { setZoom(Number(e.target.value)); setStart(0); }} /></label>
       <label>Offset {start.toFixed(2)}<input className="w-full" type="range" min="0" step="any" max={length - span} value={start} onChange={(e) => setStart(Number(e.target.value))} /></label>
-      {number(expression ? 'Note fraction' : 'Bar offset', at, 0, length, (x) => put(x, value, true, tension))}
+      <CommitNumber label={prefix + (expression ? 'Note fraction' : 'Bar offset')} value={at} low={0} high={length} change={(x) => put(x, value, true, tension)} />
       {number(name + ' point', value, min, max, (y) => put(at, y, true, tension))}
       {lane.shape === 'bezier' && number('Handle', tension, 0, 1, (v) => put(at, value, true, v))}
     </div>
