@@ -20,6 +20,14 @@ const accountTrustChanged = (before, after) => before.trust !== after.trust
   || (before.trustInstanceBots !== false) !== (after.trustInstanceBots !== false)
   || botList(before) !== botList(after);
 
+const secretName = (req) => {
+  const { name } = req.params;
+  if (!/^[A-Z0-9_]{1,100}$/.test(name)) {
+    throw new ServerError('Invalid secret name. Use uppercase letters, digits, and underscores only.', { status: 400 });
+  }
+  return name;
+};
+
 /**
  * GET /api/github/repos — cached repo list
  */
@@ -88,10 +96,7 @@ router.get('/secrets', asyncHandler(async (req, res) => {
  * PUT /api/github/secrets/:name — set secret value + auto-sync to repos
  */
 router.put('/secrets/:name', asyncHandler(async (req, res) => {
-  const name = req.params.name;
-  if (!/^[A-Z0-9_]{1,100}$/.test(name)) {
-    throw new ServerError('Invalid secret name. Use uppercase letters, digits, and underscores only.', { status: 400 });
-  }
+  const name = secretName(req);
   const { value } = validateRequest(githubSecretSchema, req.body);
   const result = await githubService.setSecret(name, value);
   res.json(result);
@@ -101,12 +106,16 @@ router.put('/secrets/:name', asyncHandler(async (req, res) => {
  * POST /api/github/secrets/:name/sync — re-sync existing secret to flagged repos
  */
 router.post('/secrets/:name/sync', asyncHandler(async (req, res) => {
-  const name = req.params.name;
-  if (!/^[A-Z0-9_]{1,100}$/.test(name)) {
-    throw new ServerError('Invalid secret name. Use uppercase letters, digits, and underscores only.', { status: 400 });
-  }
+  const name = secretName(req);
   const result = await githubService.syncSecretToRepos(name);
   res.json(result);
+}));
+
+/**
+ * DELETE /api/github/secrets/:name — remove a saved secret from PortOS only
+ */
+router.delete('/secrets/:name', asyncHandler(async (req, res) => {
+  res.json(await githubService.deleteSecret(secretName(req)));
 }));
 
 /**

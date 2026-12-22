@@ -20,6 +20,7 @@ vi.mock('../services/github/github.js', () => ({
   setRepoArchived: vi.fn(),
   getSecrets: vi.fn(),
   setSecret: vi.fn(),
+  deleteSecret: vi.fn(),
   syncSecretToRepos: vi.fn(),
   getStatus: vi.fn(),
 }));
@@ -110,6 +111,10 @@ describe('GitHub routes', () => {
     {
       method: 'post', path: `/secrets/${'A'.repeat(100)}/sync`, service: github.syncSecretToRepos,
       args: ['A'.repeat(100)], result: { synced: 2 },
+    },
+    {
+      method: 'delete', path: '/secrets/BUILD_1', service: github.deleteSecret,
+      args: ['BUILD_1'], result: { name: 'BUILD_1', repos: {} },
     },
     { method: 'get', path: '/status', service: github.getStatus, args: [], result: { githubUser: 'example-user' } },
     {
@@ -226,16 +231,18 @@ describe('GitHub routes', () => {
     expect(body).toEqual(summary);
   });
 
-  it.each(['lowercase', 'BUILD-1', 'A'.repeat(101)])('rejects invalid secret name %s for writes and syncs', async (name) => {
+  it.each(['lowercase', 'BUILD-1', 'A'.repeat(101)])('rejects invalid secret name %s for writes, syncs and deletes', async (name) => {
     const path = `${base}/secrets/${name}`;
     const put = await request(app).put(path).send({ value: 'example-value' });
     const sync = await request(app).post(`${path}/sync`);
-    for (const response of [put, sync]) {
+    const removal = await request(app).delete(path);
+    for (const response of [put, sync, removal]) {
       expect(response.status).toBe(400);
       expect(response.body.error).toMatch(/invalid secret name/i);
     }
     expect(github.setSecret).not.toHaveBeenCalled();
     expect(github.syncSecretToRepos).not.toHaveBeenCalled();
+    expect(github.deleteSecret).not.toHaveBeenCalled();
   });
 
   it.each([

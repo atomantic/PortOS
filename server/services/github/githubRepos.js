@@ -272,6 +272,40 @@ export async function setSecret(name, value) {
 }
 
 /**
+ * Delete a saved secret from PortOS. Local only: copies already pushed to GitHub
+ * stay there, so no `gh` call (and no signed-in account) is needed. Every cached
+ * account's repos are unassigned, not just the active one's.
+ */
+export async function deleteSecret(name) {
+  return withGitHubMutation(async () => {
+    const { getSettings, updateSettingsWith } = await import('../settings.js');
+    const [settings, cached] = await Promise.all([getSettings(), load()]);
+    if (!Object.hasOwn(settings.secrets || {}, name) && !Object.hasOwn(cached.secrets, name)) {
+      throw new ServerError(`Secret not found: ${name}`, { status: 404, code: 'SECRET_NOT_FOUND' });
+    }
+
+    // Value first: a failure part-way leaves a visible name, never a hidden value.
+    await updateSettingsWith((current) => {
+      const secrets = { ...current.secrets };
+      delete secrets[name];
+      return { ...current, secrets };
+    });
+
+    const data = await store.mutate((current) => {
+      delete current.secrets[name];
+      for (const repo of Object.values(current.repos)) {
+        if (repo.managedSecrets) repo.managedSecrets = repo.managedSecrets.filter(s => s !== name);
+        // The npmProject flag owns the NPM_TOKEN assignment.
+        if (name === 'NPM_TOKEN' && repo.flags?.npmProject) repo.flags.npmProject = false;
+      }
+    });
+
+    console.log(`🗑️ Deleted saved secret ${name}`);
+    return { name, repos: reposForAccount(data) };
+  });
+}
+
+/**
  * Sync a secret to all repos that have it in managedSecrets
  */
 export async function syncSecretToRepos(name) {

@@ -21,6 +21,8 @@ export const unarchiveGitHubRepo = (fullName, options = {}) =>
 export const getGitHubSecrets = (options = {}) => request('/github/secrets', options);
 export const setGitHubSecret = (name, value, options = {}) =>
   request(`/github/secrets/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify({ value }), ...options });
+export const deleteGitHubSecret = (name, options = {}) =>
+  request(`/github/secrets/${encodeURIComponent(name)}`, { method: 'DELETE', ...options });
 export const syncGitHubSecret = (name, options = {}) =>
   request(`/github/secrets/${encodeURIComponent(name)}/sync`, { method: 'POST', ...options });
 
