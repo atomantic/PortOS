@@ -167,9 +167,9 @@ describe('ShotTimeline', () => {
     const onOpenShot = vi.fn((shot) => { t = shot.startSec; });
     render(<ShotTimeline project={project} activeSceneId="s2" shotName={shotName}
       onOpenShot={onOpenShot} onReorder={onReorder} songClock={() => ({ t, playing: false })} />);
-    const navigation = within(screen.getByRole('group', { name: 'Navigate shots' }));
-    const previous = navigation.getByRole('button', { name: 'Previous shot' });
-    const next = navigation.getByRole('button', { name: 'Next shot' });
+    const navigation = within(screen.getByRole('group', { name: 'Timeline shot navigation' }));
+    const previous = navigation.getByRole('button', { name: 'Previous shot on timeline' });
+    const next = navigation.getByRole('button', { name: 'Next shot on timeline' });
     await waitFor(() => expect(clips()[0]).toHaveAttribute('aria-current', 'true'));
     expect(previous).toBeDisabled();
     fireEvent.click(next);

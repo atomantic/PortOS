@@ -25,13 +25,13 @@ export default function ShotTimelineToolbar({
       <output ref={readoutRef} aria-label="Playhead time" className="text-sm font-medium tabular-nums text-port-text">{formatTimecode(0)}</output>
       <span className="text-xs tabular-nums text-port-text-muted">/ {formatTimecode(durationSec)}</span>
       {onNavigateShot && savedShots.length > 0 && (
-        <div role="group" aria-label="Navigate shots" className="flex items-center gap-1">
+        <div role="group" aria-label="Timeline shot navigation" className="flex items-center gap-1">
           <button type="button" className={zoomButtonCls} onClick={() => onNavigateShot(previousShot)} disabled={!previousShot}
-            aria-label="Previous shot" title="Go to previous shot">
+            aria-label="Previous shot on timeline" title="Previous shot on timeline">
             <ChevronLeft size={14} aria-hidden="true" />
           </button>
           <button type="button" className={zoomButtonCls} onClick={() => onNavigateShot(nextShot)} disabled={!nextShot}
-            aria-label="Next shot" title="Go to next shot">
+            aria-label="Next shot on timeline" title="Next shot on timeline">
             <ChevronRight size={14} aria-hidden="true" />
           </button>
         </div>
