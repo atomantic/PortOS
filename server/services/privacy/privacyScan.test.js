@@ -275,6 +275,38 @@ describe('classifyScanResult — name spellings (#25307)', () => {
   });
 });
 
+describe('classifyScanResult — "no records" as a field value (#25350)', () => {
+  const vectors = {
+    names: [{ full: 'Jane Placeholder' }],
+    locations: [{ city: 'Sampletown', state: 'CA' }],
+  };
+  const classify = (body) => classifyScanResult({
+    status: 200, vectors, html: `<body>${body}<p>${'Footer copy. '.repeat(60)}</p></body>`,
+  });
+  const lines = (...rows) => rows.map((row) => `<div>${row}</div>`).join('');
+  const listing = ['1 result found', 'Jane Placeholder', 'Sampletown, CA'];
+
+  it.each([
+    ['one field', lines(...listing, 'Criminal', 'no records')],
+    ['several fields', lines(...listing, 'Criminal:', 'No records.', 'Liens & Judgments', 'no records')],
+    ['a label and value on one line', lines(...listing, 'Bankruptcy: no records')],
+    ['a table row', `${lines(...listing)}<table><tr><td>Criminal Records</td><td>no records</td></tr></table>`],
+  ])('%s under a listing is found', (_label, body) => {
+    expect(classify(body)).toMatchObject({ verdict: 'found' });
+  });
+
+  it.each([
+    ['the repeated name', lines('Jane Placeholder', 'No records')],
+    ['the repeated name and location', lines('Jane Placeholder', 'Sampletown, CA', 'No records')],
+    ['the repeated city', lines('Jane Placeholder', 'Sampletown', 'No records')],
+    ['a results heading', lines('Jane Placeholder', 'Search Results', 'No records')],
+    ['a label with no listing above', lines('Criminal', 'No records', 'Jane Placeholder', 'Sampletown, CA')],
+    ['a second, unlabelled message', lines(...listing, 'Criminal', 'no records', 'Related people', 'Sampletown, CA', 'No records')],
+  ])('"no records" after %s is still an empty-results message', (_label, body) => {
+    expect(classify(body)).toMatchObject({ verdict: null, inconclusive: true });
+  });
+});
+
 describe('scanBroker — classify → record wiring', () => {
   const vectors = { names: [{ full: 'Jane Q Doe', firstName: 'Jane', lastName: 'Doe' }], locations: [{ city: 'Portland', state: 'OR' }] };
   const broker = { id: 'spokeo', urls: { search: 'https://b.example/{firstName}-{lastName}/{state}' } };
