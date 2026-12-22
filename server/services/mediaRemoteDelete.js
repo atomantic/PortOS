@@ -21,6 +21,7 @@ import { PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';
 import { isNonBlankStr } from '../lib/textUtils.js';
+import { peerLogLabel } from './instances/peerRecord.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { rowOwnerCandidates } from '../lib/mediaRowOwners.js';
 import { peerSyncTombstoneSchema } from '../lib/peer/peerSyncEventSchema.js';
@@ -214,12 +215,12 @@ async function retireLocalCopy(kind, peer, key, tombstone, opts) {
     // The tombstone predates this copy (re-created since) or its removal failed
     // (already logged): the copy here stays, and is no longer pending.
     await setPendingFlag(kind, key, null);
-    console.log(`⏭️ ${media.label} ${key} deleted on ${peerLabel(peer)}; the copy here was not removed`);
+    console.log(`⏭️ ${media.label} ${key} deleted on ${peerLogLabel()}; the copy here was not removed`);
     return { status: 'deleted-remote', hiddenHere: false };
   }
   // This machine does not accept that peer's tombstones (e.g. its media delete
   // is off here), so the local copy stays, hidden on this machine only.
-  console.log(`⏭️ ${media.label} ${key} deleted on ${peerLabel(peer)}; local copy hidden, its tombstone is not accepted here: ${verdict.reason}`);
+  console.log(`⏭️ ${media.label} ${key} deleted on ${peerLogLabel()}; local copy hidden, its tombstone is not accepted here: ${verdict.reason}`);
   await setPendingFlag(kind, key, null);
   await hideLocally(kind, key);
   return { status: 'deleted-remote', hiddenHere: true };
@@ -313,7 +314,7 @@ async function deleteAnywhere(kind, key, opts, cancelled) {
         // The owner already deleted, so a cancel that raced the dial cannot undo it.
         const retired = await retireLocalCopy(kind, peer, key, result.tombstone, opts);
         if (retired.status === 'invalid-ack') throw commandFailed(peer, kind, `unusable tombstone: ${retired.reason}`);
-        console.log(`🗑️ ${media.label} ${key} deleted on ${peerLabel(peer)}`);
+        console.log(`🗑️ ${media.label} ${key} deleted on ${peerLogLabel()}`);
         if (origin && peer !== origin && unreachable.includes(origin)) {
           holderAck = { peer, retired };
           break;
@@ -346,7 +347,7 @@ async function deleteAnywhere(kind, key, opts, cancelled) {
     if (!queued) return withdrawn();
     await setPendingFlag(kind, key, { peerId: peer.id, queuedAt });
     if (cancelled()) return withdrawn();
-    console.log(`🔌 ${media.label} ${key} delete queued until ${peerLabel(peer)} is reachable`);
+    console.log(`🔌 ${media.label} ${key} delete queued until ${peerLogLabel()} is reachable`);
     return { status: 'pending', pendingDelete: { peerId: peer.id, queuedAt }, peerName: peerLabel(peer) };
   }
   await setPendingFlag(kind, key, null);
@@ -388,7 +389,7 @@ async function queueForOrigin(kind, key, { origin, queuedAt, holderAck, cancelle
   }
   // A copy that stayed here (re-created since, or only hidden) shows the pending origin.
   await setPendingFlag(kind, key, pendingDelete);
-  console.log(`🔌 ${media.label} ${key} delete queued until its origin ${peerLabel(origin)} is reachable`);
+  console.log(`🔌 ${media.label} ${key} delete queued until its origin ${peerLogLabel()} is reachable`);
   return {
     status: 'pending',
     pendingDelete,
@@ -537,7 +538,7 @@ async function pruneMediaDeleteQueue(peers, nowMs = Date.now()) {
     await setPendingFlag(entry.kind, entry.key, null);
   }
   for (const { entry, next } of moved) {
-    console.log(`🔀 Queued delete of ${entry.kind} ${entry.key} re-targeted to ${peerLabel(next)}: its peer was removed`);
+    console.log(`🔀 Queued delete of ${entry.kind} ${entry.key} re-targeted to ${peerLogLabel()}: its peer was removed`);
     await setPendingFlag(entry.kind, entry.key, { peerId: next.id, queuedAt: entry.queuedAt });
   }
   return dropped.length;
@@ -588,7 +589,7 @@ async function drainMediaDeleteQueue(peer) {
     for (const entry of mine) {
       try {
         if (!current || !peerIsPaired(current)) {
-          console.log(`⏭️ Queued delete of ${entry.kind} ${entry.key} kept: ${peerLabel(peer)} is not paired`);
+          console.log(`⏭️ Queued delete of ${entry.kind} ${entry.key} kept: ${peerLogLabel()} is not paired`);
           continue;
         }
         // A cancel (or a fresh attempt) since the list was read has withdrawn or replaced it.
@@ -598,7 +599,7 @@ async function drainMediaDeleteQueue(peer) {
           ? { outcome: 'ok', tombstone: entry.ackTombstone }
           : await sendDeleteCommand(current, entry.kind, entry.key);
         if (result.outcome === 'unreachable') {
-          console.log(`🔌 Queued delete of ${entry.kind} ${entry.key} still waiting on ${peerLabel(current)}: ${result.detail}`);
+          console.log(`🔌 Queued delete of ${entry.kind} ${entry.key} still waiting on ${peerLogLabel()}: ${result.detail}`);
           continue;
         }
         let retired = null;
@@ -620,22 +621,22 @@ async function drainMediaDeleteQueue(peer) {
         // it was out must keep the newer entry.
         await dropEntry(entry);
         if (retired && retired.status !== 'invalid-ack') {
-          console.log(`🗑️ Queued delete of ${entry.kind} ${entry.key} completed on ${peerLabel(current)} (${retired.status})`);
+          console.log(`🗑️ Queued delete of ${entry.kind} ${entry.key} completed on ${peerLogLabel()} (${retired.status})`);
           done++;
         } else if (result.outcome === 'not-held') {
           await setPendingFlag(entry.kind, entry.key, null);
           if (await MEDIA[entry.kind].getRow(entry.key)) await hideLocally(entry.kind, entry.key);
           else if (await hostedImageEntry(entry.kind, entry.key)) await settleHostedOnly(entry.kind, entry.key);
           await notifyQueuedDeleteFailed(entry, current, 'not-held');
-          console.log(`⏭️ ${peerLabel(current)} does not hold ${entry.kind} ${entry.key}; hidden on this machine only`);
+          console.log(`⏭️ ${peerLogLabel()} does not hold ${entry.kind} ${entry.key}; hidden on this machine only`);
         } else if (retired || result.outcome === 'invalid-ack') {
           await setPendingFlag(entry.kind, entry.key, null);
           await notifyQueuedDeleteFailed(entry, current, 'unusable');
-          console.warn(`⚠️ media delete: ${peerLabel(current)} answered queued delete of ${entry.kind} ${entry.key} without a usable tombstone; nothing deleted here`);
+          console.warn(`⚠️ media delete: ${peerLogLabel()} answered queued delete of ${entry.kind} ${entry.key} without a usable tombstone; nothing deleted here`);
         } else {
           await setPendingFlag(entry.kind, entry.key, null);
           await notifyQueuedDeleteFailed(entry, current, 'refused');
-          console.log(`🚫 ${peerLabel(current)} refused queued delete of ${entry.kind} ${entry.key}: ${result.outcome}${result.detail ? ` ${result.detail}` : ''}`);
+          console.log(`🚫 ${peerLogLabel()} refused queued delete of ${entry.kind} ${entry.key}: ${result.outcome}${result.detail ? ` ${result.detail}` : ''}`);
         }
       } catch (err) {
         // The row went while its command was out (deleted or retired here): nothing left to hide.
@@ -644,7 +645,7 @@ async function drainMediaDeleteQueue(peer) {
       }
     }
   } catch (err) {
-    console.error(`❌ Media delete queue drain for ${peerLabel(peer)} failed: ${err.message}`);
+    console.error(`❌ Media delete queue drain for ${peerLogLabel()} failed: ${err.message}`);
   } finally {
     draining.delete(peer.id);
   }
@@ -700,7 +701,7 @@ export async function executePeerMediaDelete(senderPeerId, { kind, key }) {
     throw new ServerError('A paired peer credential is required', { status: 403, code: 'PEER_CREDENTIAL_REQUIRED' });
   }
   if (!peerMayDeleteMedia(peer)) {
-    console.log(`🚫 Media delete from ${peerLabel(peer)} refused: media delete is off for this peer`);
+    console.log(`🚫 Media delete from ${peerLogLabel()} refused: media delete is off for this peer`);
     throw new ServerError('Media delete is turned off for this peer', { status: 403, code: 'MEDIA_DELETE_FORBIDDEN' });
   }
   const media = MEDIA[kind];
@@ -710,6 +711,6 @@ export async function executePeerMediaDelete(senderPeerId, { kind, key }) {
   await media.deleteHere(key).catch((err) => { throw err?.code === 'NOT_FOUND' ? notHeld() : err; });
   await dropEntriesFor(kind, key);
   const tombstone = (await listExportableMediaTombstones(kind)).find((t) => t.key === key) ?? null;
-  console.log(`🗑️ ${media.label} ${key} deleted at the request of ${peerLabel(peer)}`);
+  console.log(`🗑️ ${media.label} ${key} deleted at the request of ${peerLogLabel()}`);
   return { ok: true, tombstone };
 }

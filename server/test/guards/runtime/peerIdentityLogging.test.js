@@ -4,7 +4,7 @@ import { findConsoleCalls } from '../../../../scripts/lib/consoleCallScan.js';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 import { blankLiterals } from '../../../lib/sourceScan.js';
 
-const IDENTITY = /\b(?:peer\s*(?:\?\.|\.)\s*(?:name|host|address|instanceId|id)|peerName|peerId|senderInstanceId|originInstanceId|sourceInstanceId)\b/;
+const IDENTITY = /\b(?:peer\s*(?:\?\.|\.)\s*(?:name|host|address|instanceId|id)|peerName|peerId|peerLabel|senderInstanceId|originInstanceId|sourceInstanceId)\b/;
 const INTERPOLATION = /\$\{([^}]*)\}/g;
 
 function peerIdentityLogLines(source) {
@@ -31,8 +31,9 @@ describe('peer identities stay out of server console templates', () => {
       'console.error(`Rejected ${peer.instanceId || peerId}`);',
       'console.info(`Synced with ${peerName} (${senderInstanceId}, ${originInstanceId})`);',
       'console.warn(`Snapshot from ${source?.peerId ?? "unknown"}`);',
+      'console.log(`Connected to ${peerLabel(peer)}`);',
     ].join('\n');
-    expect(peerIdentityLogLines(source)).toEqual([1, 2, 5, 6, 7]);
+    expect(peerIdentityLogLines(source)).toEqual([1, 2, 5, 6, 7, 8]);
   });
 
   it('allows generic labels and ignores strings, comments and non-logging templates', () => {
