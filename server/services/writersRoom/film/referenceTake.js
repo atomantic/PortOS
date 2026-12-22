@@ -227,7 +227,8 @@ export async function submitFilmReferenceTake(workId, shotId, input) {
   } catch (error) {
     // After the paid call starts, any failure is ambiguous: keep the record so it is never silently sent again.
     await patchReferenceRun(workId, run.id, charging
-      ? { status: 'unknown', message: 'Runway did not confirm this request. Check its task history before sending it again.' }
+      ? { status: 'unknown', message: ['Runway did not confirm this request. Check its task history before sending it again.',
+        error.code?.startsWith?.('RUNWAY_CREATIVE') && error.message].filter(Boolean).join(' ') }
       : { status: 'failed', message: error.message })
       .catch((err) => console.error(`❌ film reference take ${run.id} outcome not saved: ${err.message}`));
     throw error;
@@ -253,8 +254,10 @@ async function fileTake(workId, run) {
 async function advance(workId, run) {
   if (run.status === 'imported') return fileTake(workId, run);
   if (run.status !== 'running') return run;
-  const { status } = await getRunwayCreativeTask({ id: run.taskId, kind: 'video' });
-  if (status === 'failed') return patchReferenceRun(workId, run.id, { status: 'failed', message: 'Runway could not finish this clip.' });
+  const { status, failure } = await getRunwayCreativeTask({ id: run.taskId, kind: 'video' });
+  if (status === 'failed') {
+    return patchReferenceRun(workId, run.id, { status: 'failed', message: failure?.message ?? 'Runway could not finish this clip.', ...(failure ? { failure } : {}) });
+  }
   if (status !== 'ready') return run;
   const { ratio, duration, resolution, audio } = run.settings;
   const { key } = await importRunwayCreativeTask({

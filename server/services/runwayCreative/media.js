@@ -7,6 +7,7 @@ import { saveUploadedGalleryVideoBuffer } from '../videoUpload.js';
 import { getRunwayCreativeAccessToken } from './auth.js';
 import { discoverCreativeModels, verifyCreativeSubmission } from './catalog.js';
 import { creativeError, openCreativeMcp } from './client.js';
+import { runwayFailure, withRunwayReason } from './failureReason.js';
 
 const taskIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{8,120}$/);
 export async function withClient(fn) {
@@ -169,16 +170,17 @@ export async function submitRunwayCreative(request, { owner } = {}) {
     }
     const credits = await estimateCredits().catch(() => null);
     const { chargeRunwayCreative } = await import('./credits.js');
-    const result = await chargeRunwayCreative(
+    const reply = await chargeRunwayCreative(
       { kind: request.kind, model: request.model, credits, owner },
-      async () => payload(await client.call(tool, args)),
-      (value) => submissionOutcome(request.kind, value),
+      () => client.call(tool, args),
+      (value) => submissionOutcome(request.kind, payload(value)),
     );
+    const result = payload(reply);
     if (request.kind === 'audio' && result.kind !== 'task_pending') {
-      throw creativeError('Runway did not accept the audio request. Check your Runway task history before submitting again.');
+      throw creativeError(withRunwayReason('Runway did not accept the audio request. Check your Runway task history before submitting again.', reply));
     }
     const id = taskIdFrom(result);
-    if (!id) throw creativeError('Runway did not return a task ID. Check your Runway task history before submitting again.');
+    if (!id) throw creativeError(withRunwayReason('Runway did not return a task ID. Check your Runway task history before submitting again.', reply));
     return { id, kind: request.kind };
   });
 }
@@ -194,14 +196,19 @@ async function readTask(client, id, kind) {
 }
 
 async function fetchTask(client, id, kind) {
-  const value = payload(await client.call('get_task', { id }));
+  const reply = await client.call('get_task', { id });
+  const value = payload(reply);
   const task = value.task ?? value;
   if ((task.taskId !== undefined && task.taskId !== id) || (kind === 'audio' && task.taskId !== id)) throw creativeError('Runway returned a different task. Check its task history.');
   const status = typeof task.status === 'string' ? task.status.toUpperCase() : null;
   if (task.kind === 'task_pending' && !status) return { status: 'running' };
-  if (task.kind === 'task_failed') return { status: 'failed' };
+  const failed = () => {
+    const failure = runwayFailure(reply);
+    return { status: 'failed', ...(failure ? { failure } : {}) };
+  };
+  if (task.kind === 'task_failed') return failed();
   if (['QUEUED', 'PENDING', 'THROTTLED', 'RUNNING', 'PROCESSING'].includes(status)) return { status: 'running' };
-  if (['FAILED', 'CANCELED', 'CANCELLED'].includes(status)) return { status: 'failed' };
+  if (['FAILED', 'CANCELED', 'CANCELLED'].includes(status)) return failed();
   // Creative can return the finished media directly, with no status field.
   // Require the matching task and original URL for that response shape.
   const directMedia = task === value && task.status === undefined
@@ -225,7 +232,10 @@ async function fetchTask(client, id, kind) {
 
 export async function getRunwayCreativeTask({ id, kind }) {
   const result = await withClient((client) => readTask(client, id, kind));
-  return { status: result.status, ...(result.outputs ? { outputs: result.outputs.map(({ index, label }) => ({ index, label })) } : {}) };
+  return {
+    status: result.status, ...(result.failure ? { failure: result.failure } : {}),
+    ...(result.outputs ? { outputs: result.outputs.map(({ index, label }) => ({ index, label })) } : {}),
+  };
 }
 
 /** The remote result URL is never accepted from a caller, exposed, or sent an OAuth header. */

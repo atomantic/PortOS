@@ -8,8 +8,8 @@
  * bundled `imagine` skill, and runs them against the user's logged-in Grok
  * session. No XAI_API_KEY required.
  *
- * Stage approved references and harvest only the expected output. Operator
- * submissions can use the coding runner; internal jobs stay restricted.
+ * Stage approved references and harvest only the expected output. Renders use the
+ * coding runner; only a Mind research draft is restricted (see mediaRun.js).
  */
 
 import { mkdir } from 'fs/promises';
@@ -20,7 +20,8 @@ import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildNoImageReason } from './noImageReason.js';
 import { noFabricationClause } from './fabricationGuard.js';
-import { createRestrictedSaveDenialWatch, findGrokMediaOutput, isGrokOperatorRender, prepareGrokMediaRun, restrictedGrokMediaError } from '../../lib/grok/mediaRun.js';
+import { createRestrictedSaveDenialWatch, findGrokMediaOutput, prepareGrokMediaRun, restrictedGrokMediaError } from '../../lib/grok/mediaRun.js';
+import { isGrokRestrictedRender } from '../../lib/grok/restrictedVideo.js';
 import { extractGrokFinalMessage } from '../../lib/grok.js';
 import {
   IMAGE_GEN_MODE, describeFidelity, nearestAspectRatio, visualReferenceRole,
@@ -173,7 +174,7 @@ async function generateImagePrepared({
   grokPath, aspectRatio, prompt = '', width, height, negativePrompt,
   initImagePath, initImageStrength, referenceImagePaths = [],
   visualConditioning = null,
-  grokOperatorRender = false, mindResearch = false,
+  mindResearch = false,
   jobId: providedJobId = null, reviewedReferenceSnapshot = null,
   cleanC2PA = false,
   denoise = false,
@@ -222,7 +223,7 @@ async function generateImagePrepared({
     await stageCliPromptImages({ paths: inputImages.paths, scratchDir, reviewedReferenceBytes });
     mediaRun = await prepareGrokMediaRun({
       bin: grokPath || DEFAULT_BIN, scratchDir, tools: [toolName], prompt: fullPrompt, catalog,
-      operator: isGrokOperatorRender({ grokOperatorRender, mindResearch }), inputs: inputImages.paths.map(cliPromptImageName),
+      restricted: isGrokRestrictedRender({ mindResearch }), inputs: inputImages.paths.map(cliPromptImageName),
     });
   } catch (error) {
     await runner.removeScratchDirectory(scratchDir);

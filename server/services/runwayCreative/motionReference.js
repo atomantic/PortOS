@@ -13,7 +13,8 @@ import {
   listModels, readModelDetail, readStructured, referenceKey, requireTool, supportsCall, videoControls,
 } from './catalog.js';
 import { creativeError } from './client.js';
-import { payload, taskIdFrom, withClient, submissionOutcome } from './media.js';
+import { withRunwayReason } from './failureReason.js';
+import { payload, submissionOutcome, taskIdFrom, withClient } from './media.js';
 
 const TOOL = 'generate_video';
 const UPLOAD_RATIONALE = 'Upload the rehearsal clip the operator selected as a Runway motion reference.';
@@ -220,12 +221,13 @@ export function submitMotionReference(request, { expectedCredits, beforeCharge, 
     }
     await beforeCharge();
     const { chargeRunwayCreative } = await import('./credits.js');
-    const id = taskIdFrom(await chargeRunwayCreative(
+    const reply = await chargeRunwayCreative(
       { kind: 'video', model: request.model, credits, owner },
-      async () => payload(await client.call(TOOL, args)),
-      (value) => submissionOutcome('video', value),
-    ));
-    if (!id) throw creativeError('Runway did not return a task ID. Check your Runway task history before submitting again.');
+      () => client.call(TOOL, args),
+      (value) => submissionOutcome('video', payload(value)),
+    );
+    const id = taskIdFrom(payload(reply));
+    if (!id) throw creativeError(withRunwayReason('Runway did not return a task ID. Check your Runway task history before submitting again.', reply));
     return { id };
   });
 }

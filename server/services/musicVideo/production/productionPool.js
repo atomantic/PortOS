@@ -24,7 +24,6 @@
  * routes cost $0.
  */
 
-import { grokUnattendedClipsMessage } from '../../../lib/grok/restrictedVideo.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { FAL_IMAGE_FAMILIES, buildFalImageRequest, falImageFamily } from '../../../lib/falImageModels.js';
 import { resolveFalApiKey } from '../../falQueue.js';
@@ -168,10 +167,6 @@ export async function loadPoolEnv() {
   const settings = await getSettings();
   return {
     settings,
-    // Read only when a Grok lane could be chosen; cached probe, never a per-shot spawn.
-    grokRestrictedVideo: isVideoModeUsable(settings, 'grok')
-      ? await (await import('../../imageGen/grokCapability.js')).grokRestrictedVideoStatus({ bin: settings?.imageGen?.grok?.grokPath })
-      : null,
     imageModels: getImageModels(),
     resolveVideoModel: (modelId) => resolveVideoModelSelection(modelId),
     isVideoModeUsable,
@@ -217,11 +212,6 @@ async function routeEligibility(route, env) {
   if (!VIDEO_GEN_MODES.includes(route.mode)) return { ok: false, reason: `Unknown video backend "${route.mode}"` };
   if (!env.isVideoModeUsable(settings, route.mode)) {
     return { ok: false, reason: `${describe(route)} is not usable — enable it or configure its API key in Settings` };
-  }
-  // A restricted Grok image-to-video run is refused inside the job on this build, so skip the route
-  // here instead of queueing a clip that fails (#24727). Board renders (the operator) are unaffected.
-  if (route.mode === 'grok' && env.grokRestrictedVideo?.imageToVideo === 'unavailable') {
-    return { ok: false, reason: grokUnattendedClipsMessage({ version: env.grokRestrictedVideo.version, shots: 0 }) };
   }
   if (route.mode === 'local') {
     if (!settings?.imageGen?.local?.pythonPath) return { ok: false, reason: 'The local video runtime is not configured in Settings' };

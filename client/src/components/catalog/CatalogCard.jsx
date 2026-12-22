@@ -3,14 +3,20 @@
  *
  * Extracted from Catalog.jsx (#1762) so the flat grid AND the albums grouped
  * view render identical cards. The card is one big <Link> (clicking anywhere
- * opens the editor); the selection checkbox and the armed two-click delete
+ * opens the editor); the selection check and the armed two-click delete
  * control are absolute-positioned siblings of the Link so their clicks never
  * bubble to the anchor.
+ *
+ * The card is the only container: selection is a round check on the
+ * thumbnail's corner and delete is a bare icon, so no boxed control sits
+ * inside the card. On fine pointers both appear on hover or focus; the check
+ * stays visible while anything is selected and on touch, where there is no
+ * hover.
  */
 
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Sparkles, Trash2 } from '../icons';
+import { Check, Sparkles, Trash2 } from '../icons';
 import MediaImage from '../MediaImage';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import CatalogImageAction from './CatalogImageAction';
@@ -35,7 +41,7 @@ function TypeBadge({ type, getType }) {
 // transient 404. Either way the slot keeps a fixed footprint so the grid aligns.
 function CardThumb({ src, alt }) {
   return (
-    <div className="w-14 h-14 shrink-0 rounded-md overflow-hidden border border-port-border bg-port-bg flex items-center justify-center">
+    <div className="w-[72px] h-[72px] shrink-0 rounded-md overflow-hidden bg-port-bg flex items-center justify-center">
       {src ? (
         <MediaImage
           thumbnail
@@ -55,6 +61,7 @@ export default function CatalogCard({
   ingredient: it,
   getType,
   selected,
+  selectionActive = false,
   onToggleSelect,
   armed,
   onArm,
@@ -64,34 +71,47 @@ export default function CatalogCard({
   const name = it.name || '(untitled)';
   const [generatedCover, setGeneratedCover] = useState(null);
   const snippet = payloadSnippet(it.payload, it.type, 120, getType);
+  const usage = usageSummary(it.usage);
+  const tags = (it.tags || []).slice(0, 4);
+  const showCheck = selected || selectionActive;
   return (
     <li
-      className={`relative bg-port-card border rounded-lg overflow-hidden transition-colors ${
+      className={`group relative bg-port-card border rounded-lg overflow-hidden transition-colors ${
         selected
           ? 'border-port-accent ring-1 ring-port-accent'
           : 'border-port-border hover:border-port-accent/60'
       }`}
     >
-      <label className="absolute top-0 left-0 z-10 flex h-11 w-11 cursor-pointer items-center justify-center rounded bg-port-card/90 border border-port-border" title={`Select ${name}`}>
+      {/* 44px hit area whose round check sits on the thumbnail's top-left
+          corner. Hidden while the delete band is armed, which it would cover. */}
+      {!armed && <label
+        className={`absolute top-1 left-1 z-10 flex h-11 w-11 cursor-pointer items-center justify-center transition-opacity ${
+          showCheck ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100'
+        }`}
+        title={`Select ${name}`}
+      >
         <input
           type="checkbox"
           checked={selected}
           onChange={() => onToggleSelect(it)}
           aria-label={`Select ${name}`}
-          className="h-4 w-4 accent-port-accent cursor-pointer"
+          className="peer sr-only"
         />
-      </label>
+        <span
+          aria-hidden="true"
+          className={`flex h-5 w-5 items-center justify-center rounded-full border-2 shadow transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-port-accent ${
+            selected ? 'border-port-accent bg-port-accent text-port-on-accent' : 'port-media-overlay border-gray-400'
+          }`}
+        >
+          {selected && <Check size={12} strokeWidth={3} />}
+        </span>
+      </label>}
       {/* Armed delete: a full-width band above the card body (the house
-          inline-confirm pattern) rather than a corner overlay. A corner overlay
-          has to be paid for with reserved padding on the link, and on a
-          single-column phone card there isn't enough width to reserve without
-          crushing the name — the version that stretched the overlay instead
-          covered the name, hiding the very thing being deleted. The band names
-          it. `pl-11` clears the absolutely-positioned checkbox. */}
+          inline-confirm pattern) rather than a corner overlay, so the name of
+          the thing being deleted stays readable. */}
       {armed && (
         <InlineConfirmRow
           variant="separator"
-          className="pl-11"
           question={`Delete "${name}"?`}
           confirmText="Delete"
           cancelText="Cancel"
@@ -101,27 +121,28 @@ export default function CatalogCard({
       )}
       <Link
         to={ingredientPath(it)}
-        className="flex gap-3 p-3 pl-11 pr-11 min-h-[88px]"
+        className="flex gap-3 p-3 pb-1 pr-10"
       >
         <CardThumb src={ingredientCoverUrl(it) || generatedCover} alt={name} />
-        <span className="flex flex-col gap-2 min-w-0 flex-1">
+        <span className="flex flex-col gap-1 min-w-0 flex-1">
           <span className="block text-white font-medium truncate">{name}</span>
-          <span className="text-xs text-gray-400 break-words">{it.owningUniverse ? `Universe: ${it.owningUniverse.name}` : 'Ownership needs review'}</span>
-          {usageSummary(it.usage) && <span className="text-xs text-gray-500">Used in {usageSummary(it.usage)}</span>}
-          <span className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-xs text-gray-400 truncate">
+            {it.owningUniverse
+              ? it.owningUniverse.name
+              : <span className="text-port-warning">Ownership needs review</span>}
+            {usage && <span className="text-gray-500"> · {usage}</span>}
+          </span>
+          <span className="flex items-center gap-x-2 gap-y-1 flex-wrap text-[11px] text-gray-500">
             <TypeBadge type={it.type} getType={getType} />
-            {(it.tags || []).slice(0, 4).map((tag) => (
-              <span key={tag} className="text-[10px] px-1.5 py-0.5 rounded bg-port-bg border border-port-border text-gray-400">
-                {tag}
-              </span>
-            ))}
+            {tags.map((tag) => <span key={tag}>#{tag}</span>)}
           </span>
           {snippet ? (
             <span className="text-xs text-gray-400 line-clamp-2">{snippet}</span>
           ) : null}
         </span>
       </Link>
-      <div className="px-3 pb-3 pl-11">
+      {/* Aligned with the text column: 12px padding + 72px thumb + 12px gap. */}
+      <div className="px-3 pb-2 pl-24">
         <CatalogImageAction ingredient={it} getType={getType} onCover={setGeneratedCover} />
       </div>
       {/* The arm button is a sibling of the <Link>, not a descendant, so its
@@ -131,7 +152,7 @@ export default function CatalogCard({
         <button
           type="button"
           onClick={() => onArm(it.id)}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute top-2 right-2 p-2 rounded text-gray-500 hover:text-port-error bg-port-card"
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute top-1.5 right-1.5 p-2 rounded text-gray-500 hover:text-port-error opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
           aria-label={`Delete ${name}`}
           title="Delete ingredient"
         >

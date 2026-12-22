@@ -169,7 +169,7 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     const failed = vi.fn();
     videoGenEvents.on('failed', failed);
     grok._internals.setHarvestTimeoutForTests(1);
-    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME });
+    await grok.generateVideo({ prompt: 'slow pan', mindResearch: true, sourceImagePath: SOURCE_FRAME });
     const { child, args } = spawnCalls[0];
     expect(args[args.indexOf('--output-format') + 1]).toBe('streaming-json');
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
@@ -192,7 +192,7 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     try {
       const cast = join(TEST_ROOT, 'cast.png');
       await writeFile(cast, 'synthetic cast');
-      const input = { prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: false, jobId: `mac-${version}-${_tool}` };
+      const input = { prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, mindResearch: true, jobId: `mac-${version}-${_tool}` };
       if (extra.castReferences) input.castReferences = [{ path: cast, label: 'Example Cast' }];
       catalogProbe.version.mockReturnValue(version);
       const refused = grok.generateVideo(input);
@@ -211,7 +211,7 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     const restore = pinPlatform('darwin');
     try {
       catalogProbe.version.mockReturnValue('2.0.21');
-      const input = { prompt: 'slow pan', jobId: 'blocked-text-chain' };
+      const input = { prompt: 'slow pan', mindResearch: true, jobId: 'blocked-text-chain' };
       const refused = grok.generateVideo(input);
       await expect(refused).rejects.toMatchObject({ code: 'GROK_MEDIA_OUTPUT_UNAVAILABLE' });
       await expect(refused).rejects.toThrow(/No generation was submitted/);
@@ -222,15 +222,15 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     }
   });
 
-  it('keeps operator, other builds and other tools running on macOS', async () => {
+  it('keeps ordinary renders, other builds and other tools running on macOS', async () => {
     const restore = pinPlatform('darwin');
     try {
       const cast = join(TEST_ROOT, 'cast.png');
       await writeFile(cast, 'synthetic cast');
-      const input = { prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: false };
+      const input = { prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, mindResearch: true };
       const withCast = { ...input, castReferences: [{ path: cast, label: 'Example Cast' }] };
       catalogProbe.version.mockReturnValue('2.0.21');
-      await grok.generateVideo({ ...input, grokOperatorRender: true });
+      await grok.generateVideo({ ...input, mindResearch: false });
       expect(spawnCalls[0].args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
       await closeChild(0, 1);
       // 2.0.25 reference_to_video is not a reproduced failure.
@@ -252,7 +252,7 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     const restore = pinPlatform(platform);
     try {
       catalogProbe.version.mockReturnValue('2.0.25');
-      await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: false });
+      await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, mindResearch: true });
       expect(spawnCalls[0].args).toContain('dontAsk');
       await closeChild(0, 1);
     } finally {
@@ -264,7 +264,7 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     const failed = vi.fn();
     videoGenEvents.on('failed', failed);
     grok._internals.setHarvestTimeoutForTests(1);
-    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME });
+    await grok.generateVideo({ prompt: 'slow pan', mindResearch: true, sourceImagePath: SOURCE_FRAME });
     const { child } = spawnCalls[0];
     const denied = { type: 'tool_call_update', status: 'failed', content: [{ content: { text: 'Failed to save generated video: permission denied /private/out.mp4' } }] };
     child.stdout.emit('data', Buffer.from(`${JSON.stringify(denied)}\n${JSON.stringify({ type: 'tool_call', name: 'image_to_video' })}\n`));
@@ -281,7 +281,7 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     const failed = vi.fn();
     videoGenEvents.on('failed', failed);
     grok._internals.setHarvestTimeoutForTests(1);
-    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME });
+    await grok.generateVideo({ prompt: 'slow pan', mindResearch: true, sourceImagePath: SOURCE_FRAME });
     const { child } = spawnCalls[0];
     const progress = { type: 'tool_call_update', status: 'in_progress', content: [{ content: { text: 'rendering' } }] };
     child.stdout.emit('data', Buffer.from(`${JSON.stringify(progress)}\n`));
@@ -300,12 +300,12 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     expect(error).not.toMatch(/\/private\/|canceled/i);
   });
 
-  // A delegated POST /api/video-gen reaches the provider with grokOperatorRender false (#23709).
-  it('lets a delegated image-to-video render read only its staged first frame', async () => {
+  // Mind research drafts are the only restricted renders (#23709).
+  it('lets a restricted image-to-video render read only its staged first frame', async () => {
     const cast = join(TEST_ROOT, 'cast.png');
     await writeFile(cast, 'synthetic cast');
     const job = await grok.generateVideo({
-      prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, duration: 10, grokOperatorRender: false,
+      prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, duration: 10, mindResearch: true,
       castReferences: [{ path: cast, label: 'Example Cast' }],
     });
     const { args } = spawnCalls[0];
@@ -326,15 +326,15 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
   });
 
   it('grants a text-mode chain only its own session images', async () => {
-    await grok.generateVideo({ prompt: 'a fox running' });
+    await grok.generateVideo({ prompt: 'a fox running', mindResearch: true });
     const reads = rulesOf(spawnCalls[0].args, '--allow').filter(rule => rule.startsWith('Read('));
     expect(reads).toEqual([expect.stringMatching(/[\\/]sessions[\\/][^\\/]+[\\/][0-9a-f-]{36}\/images\/\*\)$/)]);
     expect(reads[0]).toContain(await realpath(TEST_ROOT));
     await closeChild();
   });
 
-  it('keeps operator renders on the coding runner without read grants', async () => {
-    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: true });
+  it('runs an ordinary render, whoever submitted it, on the coding runner without read grants', async () => {
+    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME });
     const { args } = spawnCalls[0];
     expect(args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('bypassPermissions');
@@ -343,22 +343,22 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     await closeChild();
   });
 
-  it('refuses a restricted render on a 1.x CLI before submitting, and keeps the operator runner', async () => {
+  it('refuses a restricted render on a 1.x CLI before submitting, and runs an ordinary one', async () => {
     catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
-    const refused = grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, jobId: 'legacy-restricted' });
+    const refused = grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, mindResearch: true, jobId: 'legacy-restricted' });
     await expect(refused).rejects.toMatchObject({ code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE', status: 503 });
     await expect(refused).rejects.toThrow(/No unrestricted fallback was used/);
     await expect(refused).rejects.not.toThrow(TEST_ROOT);
     expect(spawnCalls).toHaveLength(0);
     expect(existsSync(scratchDirFor('legacy-restricted'))).toBe(false);
-    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: true });
+    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME });
     expect(spawnCalls).toHaveLength(1);
     await closeChild();
   });
 
   it('refuses a restricted 1.x text-to-video chain, whose image_to_video step needs approval', async () => {
     catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
-    await expect(grok.generateVideo({ prompt: 'a fox running' })).rejects.toMatchObject({ code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE' });
+    await expect(grok.generateVideo({ prompt: 'a fox running', mindResearch: true })).rejects.toMatchObject({ code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE' });
     expect(spawnCalls).toHaveLength(0);
   });
 
@@ -389,7 +389,7 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
   });
 
   it('generates the text-mode base image with GenerateImage and maps unsupported ratios', async () => {
-    await grok.generateVideo({ prompt: 'a fox running', aspectRatio: '3:2' });
+    await grok.generateVideo({ prompt: 'a fox running', mindResearch: true, aspectRatio: '3:2' });
     const { args } = spawnCalls[0];
     expect(args[args.indexOf('--tools') + 1]).toBe('GenerateImage,image_to_video');
     expect(args[args.indexOf('--allow') + 1]).toBe('Edit');
@@ -408,8 +408,8 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
 });
 
 describe('videoGen/grok — generateVideo', () => {
-  it('uses coding tools only on the operator video runner', async () => {
-    await grok.generateVideo({ prompt: 'a fox', grokOperatorRender: true });
+  it('uses coding tools for an ordinary video render', async () => {
+    await grok.generateVideo({ prompt: 'a fox' });
     const { args } = spawnCalls[0];
     expect(args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('bypassPermissions');
@@ -421,7 +421,7 @@ describe('videoGen/grok — generateVideo', () => {
   });
 
   it('spawns grok headlessly and prompts the image-first flow for text mode', async () => {
-    const job = await grok.generateVideo({ prompt: 'a fox running' });
+    const job = await grok.generateVideo({ prompt: 'a fox running', mindResearch: true });
     expect(job.mode).toBe('grok');
     expect(job.filename).toMatch(/^[0-9a-f-]{36}\.mp4$/);
     expect(job.status).toBe('running');
@@ -713,8 +713,8 @@ describe('videoGen/grok — harvest and finalize', () => {
     const failed = vi.fn();
     videoGenEvents.on('failed', failed);
 
-    // Restricted runs stream structured events; the operator runner narrates in plain text.
-    await grok.generateVideo({ prompt: 'a fox', grokOperatorRender: true });
+    // Restricted runs stream structured events; ordinary renders narrate in plain text.
+    await grok.generateVideo({ prompt: 'a fox' });
     spawnCalls[0].child.stdout.emit('data', Buffer.from('I cannot animate that.\n'));
     spawnCalls[0].child.exitCode = 0;
     spawnCalls[0].child.emit('close', 0, null);

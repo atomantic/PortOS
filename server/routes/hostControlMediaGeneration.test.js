@@ -184,11 +184,12 @@ beforeEach(() => {
 });
 
 describe('media generation behind the default-deny gate (#9667, #11418, #16114)', () => {
-  it('submits the same Grok gallery frame without giving the delegated caller operator tools', async () => {
+  it('submits the same Grok gallery frame for the operator and a delegated agent session', async () => {
     const body = { backend: 'grok', mode: 'image', sourceImageFile: 'example.png', prompt: 'A leaf drifts', grokDuration: 10 };
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [['post', '/api/video-gen', body, effects.video, 200]] });
-    expect(effects.video.mock.calls.map(([data, , options]) => [data.sourceImageFile, options.grokOperatorRender]))
-      .toEqual([['example.png', true], ['example.png', false]]);
+    const [operator, delegated] = effects.video.mock.calls.map(([data, , options]) => ({ data, options }));
+    expect(operator.data.sourceImageFile).toBe('example.png');
+    expect(delegated).toEqual(operator);
   });
 
   it('still runs every generation and publication route for a local operator and a delegated agent session, including defaults and API-first Three.js', async () => {
@@ -196,8 +197,7 @@ describe('media generation behind the default-deny gate (#9667, #11418, #16114)'
     expect(effects.create).toHaveBeenLastCalledWith(expect.objectContaining({ providerId: 'example-api' }));
     expect(effects.refine).toHaveBeenLastCalledWith('example-model', expect.objectContaining({ providerId: 'example-api' }));
     const grokCalls = effects.enqueue.mock.calls.filter(([job]) => job.params?.mode === 'grok');
-    expect(grokCalls.map(([, options]) => options)).toEqual([{ grokOperatorRender: true }, undefined]);
-    expect(effects.video.mock.calls.map(([, , options]) => options?.grokOperatorRender)).toEqual([true, false]);
+    expect(grokCalls.map(([, options]) => options)).toEqual([undefined, undefined]);
     expect(effects.enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ params: expect.objectContaining({ mode: 'local', regenOf: 'example.png' }) }));
   });
 
