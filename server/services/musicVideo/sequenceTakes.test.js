@@ -123,7 +123,6 @@ describe('sequenceTake', () => {
   describe('with Grok (#25028)', () => {
     beforeEach(() => {
       grokSettings = { enabled: true, grokPath: '/opt/grok/bin/grok' };
-      grokVersion = '2.0.30';
       stored = project([shot('a', 0, 0, 3), shot('b', 1, 3, 6), shot('c', 2, 6, 8), shot('d', 3, 8, 24)], { backend: 'grok' });
     });
 

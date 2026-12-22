@@ -1,6 +1,5 @@
 /** Reserve and submit a generation slot for Music Video production. */
 
-import { selectedVideoTake } from '../../../lib/musicVideo/musicVideoFinalApproval.js';
 import { requireProject } from '../requireProject.js';
 import { PRODUCTION_PROCESS_ID as PROCESS_ID } from '../processPins.js';
 import { quoteProductionSpend, findProductionRun } from './productionRun.js';
