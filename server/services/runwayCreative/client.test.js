@@ -33,6 +33,21 @@ describe('Runway Creative MCP wire protocol', () => {
     expect(remote).toHaveBeenCalledTimes(4);
   });
 
+  it.each([
+    ['rejected tool result', { result: { isError: true, content: [{ type: 'text', text: 'Content moderation blocked the input image.' }] } }, 'rejected the request'],
+    ['JSON-RPC error', { error: { code: -32602, message: 'Content moderation blocked the input image.' } }, 'did not return a valid result'],
+  ])('keeps Runway\'s reason from a %s', async (_name, reply, lead) => {
+    vi.stubGlobal('fetch', vi.fn(async (_url, request) => {
+      const { id, method } = JSON.parse(request.body);
+      if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+      return Response.json({ jsonrpc: '2.0', id, ...(method === 'initialize' ? { result: { protocolVersion: '2025-06-18', capabilities: { tools: {} } } } : reply) });
+    }));
+    const client = await openCreativeMcp('test-bearer');
+    await expect(client.call('generate_video', {})).rejects.toThrow(
+      new RegExp(`${lead}.*Moderation refusal: Content moderation blocked the input image\\. Change the prompt`),
+    );
+  });
+
   it('fails closed on an invalid token', async () => {
     const remote = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
     vi.stubGlobal('fetch', remote);

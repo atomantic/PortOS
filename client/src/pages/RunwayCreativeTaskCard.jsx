@@ -15,10 +15,12 @@ export default function RunwayCreativeTaskCard({ task, busy, act, onChange, onRe
   const clear = () => (task.status === 'ready' && isUnsaved(task) ? setConfirmingClear(true) : onChange(null));
   return (
     <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-      <p>{task.status === 'running' ? 'Submitted to Runway.' : task.status === 'ready' ? 'Ready to import.' : task.status === 'imported' ? task.kind === 'audio' ? 'Saved to Music Tracks.' : 'Saved to Media History.' : 'Runway reported a failed generation.'}</p>
+      {task.status === 'failed'
+        ? <p className={`min-w-0 break-words ${task.failure?.kind === 'moderation' ? 'text-port-warning' : 'text-port-error'}`}>{task.failure?.message ?? 'Runway reported a failed generation.'}</p>
+        : <p>{task.status === 'running' ? 'Submitted to Runway.' : task.status === 'ready' ? 'Ready to import.' : task.kind === 'audio' ? 'Saved to Music Tracks.' : 'Saved to Media History.'}</p>}
       {task.status === 'running' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
-        const { status, outputs } = await runwayCreativeTask({ id: task.id, kind: task.kind }, OPTIONS);
-        onChange(status === 'failed' ? { id: task.id, kind: task.kind, status } : { ...task, status, ...(outputs ? { outputs } : {}) });
+        const { status, outputs, failure } = await runwayCreativeTask({ id: task.id, kind: task.kind }, OPTIONS);
+        onChange(status === 'failed' ? { id: task.id, kind: task.kind, status, ...(failure ? { failure } : {}) } : { ...task, status, ...(outputs ? { outputs } : {}) });
       })}>Check status</button>}
       {task.status === 'ready' && task.kind === 'audio' && task.outputs?.map(({ index, label }) => {
         const saved = task.savedAudio?.[index];
