@@ -557,7 +557,7 @@ export async function deleteWork(id) {
  * journals the about-to-be-overwritten local version when remote wins
  * (best-effort, never throws into the merge). Returns `{ applied, count }`.
  */
-export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', peerId: null } } = {}) {
+export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', peerId: null }, senderSchemaVersions = null } = {}) {
   if (!Array.isArray(remoteWorks)) return { applied: false, count: 0 };
   const changedWorks = [];
   for (const remote of remoteWorks) {
@@ -573,7 +573,7 @@ export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', 
         );
         local = rowsToManifest(sel.rows[0], draftRows.rows);
       }
-      const { next, inserted, remoteWins, changed: didChange } = mergeWorkRecord(local, remote);
+      const { next, inserted, remoteWins, changed: didChange } = mergeWorkRecord(local, remote, { senderSchemaVersions });
       if (!next) return false; // malformed remote → dropped
       if (inserted) {
         await persistWorkTx(client, next);

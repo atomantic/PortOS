@@ -517,12 +517,10 @@ export async function applyIncomingPush(payload, authorization) {
   // same per-kind table isSubscriptionRecordTombstone/buildPushPayload use —
   // every PEER_SUBSCRIBABLE_KINDS entry has a descriptor (the registry guard
   // in recordKinds.test.js enforces it), so `desc` is never null here.
-  // `senderSchemaVersions` rides every merge call uniformly: only
-  // mergeUniversesFromSync, mergeCommissionsFromSync (both gate the
-  // omitted-vs-cleared disambiguation of additive fields, #4188/#8414) and
-  // mergeLoomsFromSync read it — every other merger ignores the extra key. The 12 kinds with no extra per-kind
-  // behavior need nothing further; the three genuinely special kinds below
-  // add their bundled-doc handling on top of this single call.
+  // `senderSchemaVersions` rides every merge call uniformly: a merger that
+  // tells an omitted additive field from a cleared one reads it (#4188, #8414,
+  // #25325) and the others ignore it. Most kinds need nothing further; the
+  // special kinds below add their bundled-doc handling on top of this call.
   const mergeResult = await desc.merge([record], { source, senderSchemaVersions });
   if (kind === 'series') {
     await mergeSeriesSidecars({ record, issues, manuscriptReview, reverseOutline, localEphemeral, bundlesMergeable, source, senderSchemaVersions, markPending });

@@ -37,9 +37,8 @@
  *
  * `merge` is called uniformly as `desc.merge(records, { source,
  * senderSchemaVersions })` — every merger destructures at least `{ source }`;
- * the dozen that don't also use `senderSchemaVersions` simply ignore the
- * extra key (only `mergeUniversesFromSync`, `mergeLoomsFromSync` and
- * `mergeCommissionsFromSync` read it).
+ * one that tells an omitted additive field from a cleared one also reads
+ * `senderSchemaVersions`, and the rest ignore the extra key.
  */
 import { getUniverse, mergeUniversesFromSync } from '../universeBuilder.js';
 import { getSeries, mergeSeriesFromSync } from '../pipeline/series.js';
