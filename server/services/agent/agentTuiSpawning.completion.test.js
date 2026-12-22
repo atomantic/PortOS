@@ -438,7 +438,8 @@ describe('spawnTuiAgent runtime', () => {
   // A run that owns its own PR lifecycle (`openPR: true`, a TUI/CLI provider,
   // not leaned/handed-to-a-human) is told to merge its own PR before exiting.
   // These tests drive `finish()` with a `.agent-done` sentinel on disk (a
-  // no-nudge case must use the watcher: a shell exit never nudges), and assert on the re-prompt delivery (`shellService.pasteToSession`)
+  // no-nudge case must use the watcher: a shell exit never nudges), and assert on the re-prompt
+  // delivery (`shellService.pasteToSession`)
   // and on whether `finalizeAgent` — the point of no return — was reached.
   describe('merge-gate contract check (#5876)', () => {
     const openPrTask = { id: 'task-1', description: 'ship the fix', metadata: { openPR: true } };
