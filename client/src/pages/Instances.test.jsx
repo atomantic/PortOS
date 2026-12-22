@@ -1,5 +1,5 @@
 import { MemoryRouter } from '../lib/router/index.js';
-import { getInstances, getTailnetInfo, getTailcatForwards, getTailcatServe as apiGetTailcatServe, addPeer as apiAddPeer, startTailcatServe as apiStartTailcatServe, syncPeer as apiSyncPeer, probePeer, addPeer, addTailcatPeer, startTailcatServe, getTailcatServe, stopTailcatServe, removePeer, getPeerFullSyncCoverage, syncPeer } from '../services/apiInstances.js';
+import { getInstances, getTailnetInfo, getTailcatForwards, getTailcatServe as apiGetTailcatServe, addPeer as apiAddPeer, approvePendingDiscovery, dismissPendingDiscovery, startTailcatServe as apiStartTailcatServe, syncPeer as apiSyncPeer, probePeer, addPeer, addTailcatPeer, startTailcatServe, getTailcatServe, stopTailcatServe, removePeer, getPeerFullSyncCoverage, syncPeer } from '../services/apiInstances.js';
 import { getNetworkExposure, getSettings, updateSettings, patchSettingsSlice } from '../services/apiSystem.js';
 import { getBrainParityReports } from '../services/apiBrain.js';
 import { listPeerSubscriptions as apiListPeerSubscriptions } from '../services/apiPeerSync.js';
@@ -24,6 +24,8 @@ vi.mock('../services/apiInstances.js', () => ({
   getInstances: vi.fn(),
   updateSelfInstance: vi.fn(),
   addPeer: vi.fn(),
+  approvePendingDiscovery: vi.fn(),
+  dismissPendingDiscovery: vi.fn(),
   addTailcatPeer: vi.fn(),
   updatePeer: vi.fn(),
   removePeer: vi.fn(),
@@ -797,5 +799,60 @@ describe('Instances page connection drawers', () => {
     const container = brainText.closest('.grid');
     expect(container).toHaveClass('grid-cols-1');
     expect(container).toHaveClass('sm:grid-cols-2');
+  });
+
+  it('renders pending discoveries and supports approving and dismissing them', async () => {
+    const first = {
+      id: 'disc-1',
+      instanceId: '11111111-1111-4111-8111-111111111111',
+      address: '100.64.0.21',
+      port: 5555,
+      name: 'Studio Mac',
+      host: null,
+      lastSeen: new Date().toISOString(),
+    };
+    const second = {
+      id: 'disc-2',
+      instanceId: '22222222-2222-4222-8222-222222222222',
+      address: '100.64.0.22',
+      port: 5555,
+      name: 'Unknown Box',
+      host: null,
+      lastSeen: new Date().toISOString(),
+    };
+    getInstances.mockResolvedValue({
+      self: { name: 'Home' },
+      peers: [],
+      pendingDiscoveries: [first, second],
+      syncStatus: null,
+    });
+    approvePendingDiscovery.mockResolvedValue({
+      id: 'peer-promoted',
+      instanceId: first.instanceId,
+      address: first.address,
+      port: first.port,
+      name: first.name,
+      status: 'unknown',
+      enabled: true,
+      directions: ['inbound'],
+    });
+    dismissPendingDiscovery.mockResolvedValue({ success: true });
+
+    renderUI(<MemoryRouter><Instances /></MemoryRouter>);
+
+    const section = await screen.findByRole('region', { name: 'Pending discoveries' });
+    expect(within(section).getByText('Pending Discoveries (2)')).toBeInTheDocument();
+    expect(within(section).getByText('Studio Mac')).toBeInTheDocument();
+    expect(within(section).getByText('Unknown Box')).toBeInTheDocument();
+
+    const approveButtons = within(section).getAllByRole('button', { name: 'Approve' });
+    fireEvent.click(approveButtons[0]);
+    await waitFor(() => expect(approvePendingDiscovery).toHaveBeenCalledWith('disc-1'));
+    await waitFor(() => expect(within(section).getByText('Pending Discoveries (1)')).toBeInTheDocument());
+
+    const dismissButton = within(section).getByRole('button', { name: 'Dismiss' });
+    fireEvent.click(dismissButton);
+    await waitFor(() => expect(dismissPendingDiscovery).toHaveBeenCalledWith('disc-2'));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Pending discoveries' })).not.toBeInTheDocument());
   });
 });
