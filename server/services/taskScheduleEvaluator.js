@@ -190,15 +190,18 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   };
 
   switch (effectiveType) {
-    case INTERVAL_TYPES.ON_DEMAND:
+    case INTERVAL_TYPES.ON_DEMAND: {
       // Drain-until-done when perpetual; otherwise a manual trigger is the only
       // way this ever runs.
       // Missing autoStart preserves existing automatic drains across upgrades.
+      // An app that states On Demand itself is manual whatever autoStart says.
       // Manual drains only refill after their own successful completion.
-      result = isPerpetual && (interval.autoStart !== false || continuingPerpetualDrain)
+      const startsItself = interval.autoStart !== false && appCadence?.inherited !== false;
+      result = isPerpetual && (startsItself || continuingPerpetualDrain)
         ? (perpetualParkResult() || { shouldRun: true, reason: TASK_READINESS_REASON.PERPETUAL_DRAIN })
         : { shouldRun: false, reason: TASK_READINESS_REASON.ON_DEMAND_ONLY };
       break;
+    }
 
     case INTERVAL_TYPES.CRON: {
       // A parked perpetual drain is gated by its park, not by the cron slot —

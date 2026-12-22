@@ -61,6 +61,23 @@ function perpetualScopes(taskType, enabledAppIds) {
   return { enabledAppIds, includeGlobal: !requiresManagedAppTarget(taskType) };
 }
 
+// The scheduler never starts such an app, so its park records promise no recheck.
+function statesOnDemand(override, interval) {
+  const cadence = resolveAppOverrideCadence(override, interval);
+  return !cadence.inherited && cadence.type === INTERVAL_TYPES.ON_DEMAND;
+}
+
+/**
+ * The enabled apps of a perpetual task the scheduler starts by itself.
+ * `manualOnly`: apps are enabled and none starts itself. Only install-wide
+ * types are queued without an app, so nothing else will run on its own.
+ */
+function perpetualAutomation(taskType, interval, enabledAppIds, overrideFor) {
+  const automaticAppIds = new Set([...enabledAppIds].filter(appId => !statesOnDemand(overrideFor(appId), interval)));
+  const manualOnly = !INSTALL_WIDE_TASK_TYPES.has(taskType) && enabledAppIds.size > 0 && automaticAppIds.size === 0;
+  return { automaticAppIds, manualOnly };
+}
+
 /**
  * The apps that run `taskType` on a cron of their OWN — enabled for the task,
  * and stating a cadence rather than inheriting the task's.
@@ -351,15 +368,19 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
     // The global readiness check cannot see per-app parks. Use the same
     // rollup as upcoming eligibility to show the enabled scopes' recheck.
     if (interval.perpetual) {
-      const scopes = perpetualScopes(taskType, enabledAppIds);
-      const parks = aggregatePerpetualParks(execution, Date.now(), scopes);
+      const overrideByApp = new Map(activeApps.map((app, i) => [app.id, allOverrides[i][taskType]]));
+      const { automaticAppIds, manualOnly } = perpetualAutomation(taskType, interval, enabledAppIds, id => overrideByApp.get(id));
+      // With no automatic scope, still report why the last manual drain parked.
+      const parks = aggregatePerpetualParks(execution, Date.now(),
+        perpetualScopes(taskType, manualOnly ? enabledAppIds : automaticAppIds));
       // Named apart from the `perpetual` BOOLEAN this config carries: the flag
       // says the task drains, this says what its drain is doing right now.
       taskStatus.perpetualStatus = {
         globalParked: parks.globalParked,
         parkedAppCount: parks.parkedAppCount,
         trackedAppCount: parks.trackedAppCount,
-        nextRecheckAt: parks.soonestParkAt === null ? null : new Date(parks.soonestParkAt).toISOString(),
+        nextRecheckAt: manualOnly || parks.soonestParkAt === null ? null : new Date(parks.soonestParkAt).toISOString(),
+        ...(manualOnly && { manualOnly }),
         parkReason: parks.parkReason,
         ...(parks.parkCounts != null && { parkCounts: parks.parkCounts }),
         ...(parks.parkSkipCauses != null && { parkSkipCauses: parks.parkSkipCauses }),
@@ -367,7 +388,8 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
         // in a row WITHOUT parking — the drain keeps ticking, so it can be
         // present at the same time `globalParked`/`parkedAppCount` read "not
         // parked". Null when the probe is healthy.
-        stall: aggregatePerpetualStall(execution, scopes)
+        // A stalled probe matters on a manual drain too, so every enabled app counts.
+        stall: aggregatePerpetualStall(execution, perpetualScopes(taskType, enabledAppIds))
       };
     }
 
@@ -494,10 +516,12 @@ export async function getUpcomingTasks(limit = 10) {
     // scheduleNextImprovementCheck wakes the daemon AT the next recheck (e.g. 9am)
     // instead of only on the ≤1h fallback poll. See perpetualUpcomingEligibility.
     if (interval.perpetual) {
-      const enabledAppIds = new Set(activeApps
-        .filter((_, i) => isEnabledForApp(activeAppOverrides[i]?.[taskType]))
-        .map(app => app.id));
-      const perpetual = perpetualUpcomingEligibility(execution, now, perpetualScopes(taskType, enabledAppIds));
+      const overrideByApp = new Map(activeApps.map((app, i) => [app.id, activeAppOverrides[i]?.[taskType]]));
+      const enabledAppIds = new Set([...overrideByApp.keys()].filter(id => isEnabledForApp(overrideByApp.get(id))));
+      const { automaticAppIds, manualOnly } = perpetualAutomation(taskType, interval, enabledAppIds, id => overrideByApp.get(id));
+      // Every app is manual: nothing here is going to run by itself.
+      if (manualOnly) continue;
+      const perpetual = perpetualUpcomingEligibility(execution, now, perpetualScopes(taskType, automaticAppIds));
       if (perpetual) {
         taskStatus = perpetual.status;
         eligibleAt = perpetual.eligibleAt;
