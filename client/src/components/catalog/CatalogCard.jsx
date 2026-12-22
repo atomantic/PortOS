@@ -82,8 +82,9 @@ export default function CatalogCard({
           : 'border-port-border hover:border-port-accent/60'
       }`}
     >
-      {/* 44px hit area whose round check sits on the thumbnail's top-left corner. */}
-      <label
+      {/* 44px hit area whose round check sits on the thumbnail's top-left
+          corner. Hidden while the delete band is armed, which it would cover. */}
+      {!armed && <label
         className={`absolute top-1 left-1 z-10 flex h-11 w-11 cursor-pointer items-center justify-center transition-opacity ${
           showCheck ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100'
         }`}
@@ -104,7 +105,7 @@ export default function CatalogCard({
         >
           {selected && <Check size={12} strokeWidth={3} />}
         </span>
-      </label>
+      </label>}
       {/* Armed delete: a full-width band above the card body (the house
           inline-confirm pattern) rather than a corner overlay, so the name of
           the thing being deleted stays readable. */}
