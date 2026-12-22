@@ -239,8 +239,10 @@ the `version` job fails closed before checkout if `github.ref` is not
 `refs/heads/main`, then reads and validates `HEAD:package.json` directly
 without requiring a diff against `HEAD^1`. Both triggers share the same
 duplicate-release check, CI verification, and tag verification: a rerun or
-manual dispatch on an already published version verifies the existing tag and
-skips publication.
+manual dispatch on an already published version skips publication only when
+the existing tag points to the exact commit being run; dispatching an
+already published version after unrelated commits have landed on `main` fails
+closed in `scripts/verify-release-tag.js`.
 `Full CI Gate` mirrors `CI Gate` only when the plan includes full primary
 suites, native contracts and hosted full browser coverage.
 `scripts/verify-ci-status.js` reuses a successful full check on the pushed

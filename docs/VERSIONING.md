@@ -76,7 +76,10 @@ Follow this procedure when running `/do:release` for PortOS.
    manually on `main` (`gh workflow run release.yml --ref main` or via the
    Actions UI). Manual dispatch fails closed on non-`main` refs, validates the
    committed `package.json` version, reuses or runs full CI, verifies the tag,
-   and skips publication if that version is already published.
+   and skips publication only if that version is already published on the
+   current `main` commit (dispatching an already-published version after
+   unrelated commits land on `main` fails closed on the exact-tag target
+   check).
 5. Retire the release PR worktree through the
    [normal merged-checkout procedure](../.agents/skills/portos-ship/SKILL.md#merge-and-teardown).
    The [quality snapshot](../.agents/skills/portos-ship/SKILL.md#branches-and-releases)
