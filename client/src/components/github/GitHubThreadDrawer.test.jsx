@@ -54,3 +54,36 @@ describe('GitHubThreadDrawer Autopilot skip reason', () => {
     expect(screen.getByText(`Autopilot left it with you: ${AGENT_REFUSED_LABELS['comment-unchecked']}`)).toBeInTheDocument();
   });
 });
+
+describe('GitHubThreadDrawer history wording', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  // One row per kind the server writes (githubNotifications.js, githubNotificationPullRequest.js,
+  // githubNotificationAutopilot.js, githubNotificationResolveTask.js, githubNotificationDeployment.js).
+  const at = '2026-12-22T10:00:00.000Z';
+  const rows = [
+    [{ kind: 'triaged', actor: 'automation', detail: { decision: 'suggest-done' } }, 'Triaged: Suggest done'],
+    [{ kind: 'read', actor: 'operator' }, 'Marked read by you'],
+    [{ kind: 'done', actor: 'automation' }, 'Done by Assist'],
+    [{ kind: 'reopen', actor: 'operator' }, 'Back to inbox by you'],
+    [{ kind: 'mute', actor: 'operator' }, 'Muted by you'],
+    [{ kind: 'unsubscribe', actor: 'operator' }, 'Unsubscribed by you'],
+    [{ kind: 'resubscribe', actor: 'operator' }, 'Resubscribed by you'],
+    [{ kind: 'handed-off', actor: 'automation', detail: { lane: 'pr-reviewer' } }, 'Handed off to Untrusted:Review by Autopilot'],
+    [{ kind: 'handed-off', actor: 'automation', detail: { action: 'do-review', taskId: 'task-1' } }, 'Handed off to Do:Review by Autopilot'],
+    [{ kind: 'handed-off', actor: 'automation', detail: { action: 'untrusted-review' } }, 'Handed off to Untrusted:Review by Autopilot'],
+    [{ kind: 'handed-off', actor: 'automation', detail: {} }, 'Handed off by Autopilot'],
+    [{ kind: 'handed-off', actor: 'operator', detail: { action: 'do-review' } }, 'Handed off to Do:Review by you'],
+    [{ kind: 'merged', actor: 'automation', detail: { method: 'squash' } }, 'Merged the pull request by Autopilot'],
+    [{ kind: 'merged', actor: 'operator', detail: { method: 'squash' } }, 'Merged the pull request by you'],
+    [{ kind: 'agent-failed', actor: 'automation', detail: {} }, 'Agent run failed by Autopilot'],
+    [{ kind: 'deployment-approved', actor: 'operator', detail: {} }, 'Approved the deployment by you'],
+    [{ kind: 'deployment-rejected', actor: 'operator', detail: {} }, 'Rejected the deployment by you'],
+  ];
+
+  it.each(rows)('describes %j', async (event, text) => {
+    await open({ ...thread({}, 'needs-you'), events: [{ ...event, at }] });
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
+  });
+});

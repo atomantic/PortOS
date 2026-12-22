@@ -127,3 +127,22 @@ describe('GitHubAutomationsTab', () => {
     });
   });
 });
+
+describe('GitHubAutomationsTab recent actions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getGitHubAutomations.mockResolvedValue(overview);
+    api.getGitHubLearnedRules.mockResolvedValue({ rules: [] });
+  });
+
+  it('lists an automatic merge and a failed agent run with labels and no Undo', async () => {
+    const merged = { ...action(1, 'Bump lodash'), action: 'merged', undoable: false };
+    const failed = { ...action(2, 'Fix flaky test'), action: 'agent-failed', undoable: false };
+    api.getGitHubAutomationActivity.mockResolvedValue({ actions: [merged, failed] });
+    renderTab();
+    expect(await screen.findByText('Bump lodash')).toBeTruthy();
+    expect(screen.getByText(/^Merged · example\/repo/)).toBeTruthy();
+    expect(screen.getByText(/^Agent run failed · example\/repo/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Undo/ })).toBeNull();
+  });
+});
