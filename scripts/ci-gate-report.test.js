@@ -4,15 +4,14 @@
  * are about the distinction, not about the exit code: both still block.
  */
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { describe, expect, it, vi } from 'vitest';
 
 import { collectGateResults, reportGate, summarizeGateResults } from './ci-gate-report.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = join(import.meta.dirname, '..');
 const WORKFLOW = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
 
 const results = (pairs) => Object.entries(pairs).map(([job, result]) => ({ job, result }));

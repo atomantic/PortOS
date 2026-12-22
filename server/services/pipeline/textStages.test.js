@@ -5,8 +5,7 @@ import recoveryRouter from '../../routes/pipeline/textStageRecovery.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { mockNoPeerSync, mockNoPeers } from '../../lib/mockPathsDataRoot.js';
 // Real (unmocked) engine + clock renderer, for the end-to-end template-render
 // guard at the bottom of this file. promptTemplate.js is pure and storyArc.js
@@ -1194,7 +1193,7 @@ describe('pipeline text stage generator', () => {
 // data.reference template through the production engine to pin that contract.
 describe('pipeline-idea-expansion template render', () => {
   const ideaTemplate = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), '../../../data.reference/prompts/stages/pipeline-idea-expansion.md'),
+    join(import.meta.dirname, '../../../data.reference/prompts/stages/pipeline-idea-expansion.md'),
     'utf-8',
   );
 

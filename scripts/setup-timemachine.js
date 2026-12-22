@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /** Add fixed-path Time Machine exclusions for regenerable churn on macOS. */
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { excludeFromTimeMachine } from './lib/timeMachineExclude.js';
 
-const installRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const installRoot = resolve(import.meta.dirname, '..');
 
 export function setupTimeMachine(root = installRoot, { log = console.log, ...options } = {}) {
   const result = excludeFromTimeMachine(root, options);

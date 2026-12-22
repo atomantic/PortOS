@@ -4,10 +4,9 @@
 // Order matters: (1) world → universe naming must run first because (2) series canon → universe
 // canon reads `series.universeId`, which (1) renames from `worldId`.
 
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const DRY_RUN = process.argv.includes('--dry-run');
 
 async function main() {

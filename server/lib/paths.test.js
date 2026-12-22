@@ -2,11 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { globSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
-import { fileURLToPath } from 'url';
-import { dirname, relative } from 'path';
+import { relative } from 'path';
 import { PATHS } from './paths.js';
 
-const SERVER_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SERVER_ROOT = join(import.meta.dirname, '..');
 
 /** Replace comment bodies with spaces, preserving length and line breaks. */
 const blankComments = (source) => source.replace(

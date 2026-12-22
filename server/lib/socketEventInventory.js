@@ -6,12 +6,11 @@
  */
 
 import { readFile, readdir } from 'node:fs/promises';
-import { dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative, resolve, sep } from 'node:path';
 import { mapWithConcurrency } from './mapWithConcurrency.js';
 import { blankLiterals, matchBracket } from './sourceScan.js';
 
-const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, '../..');
 const SERVER_ROOT = 'server';
 const CLIENT_ROOT = 'client/src';
 const FILE_READ_CONCURRENCY = 32;

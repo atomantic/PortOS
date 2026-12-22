@@ -1,7 +1,6 @@
 /** Compose the AI Toolkit provider service, including provider records, model catalogs, refresh groups, and execution modes. */
 
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { createProviderCrudService } from './internal/providerCrudService.js';
 import { createProviderCatalogService } from './internal/providerCatalogService.js';
 import { createProviderServiceState } from './internal/providerServiceState.js';
@@ -13,7 +12,7 @@ export { isOllamaBackedProvider } from './internal/ollamaBacked.js';
 export { isGatewayBackedProvider } from '../provider/providerGateways.js';
 export { ollamaRefreshGroupKey, canRefreshModels } from './internal/modelFetchers.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const DEFAULT_SAMPLE_PATH = join(__dirname, 'defaults/providers.sample.json');
 
 function withGatewayApiKey(provider, providers) {

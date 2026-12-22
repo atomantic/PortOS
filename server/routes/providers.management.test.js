@@ -1,6 +1,5 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express, { Router } from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
@@ -9,7 +8,7 @@ import { staticImportClosure, specifierMatchesPackage } from '../lib/staticImpor
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
 import { createPortOSProviderRoutes } from './providers.js';
 
-const SERVER_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
+const SERVER_DIR = dirname(import.meta.dirname);
 const abs = (relative) => join(SERVER_DIR, ...relative.split('/'));
 
 // Synthetic fixtures — never a record read out of a running install.

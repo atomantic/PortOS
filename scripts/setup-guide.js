@@ -7,8 +7,7 @@
  * only writes a build hint after verified update health: setup-cert.js owns the safe automatic provisioning
  * attempt, while this script explains the remaining human-only actions.
  */
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { atomicWrite } from '../server/lib/fileCore.js';
 import { certPaths } from '../lib/certPaths.js';
 import {
@@ -23,7 +22,7 @@ import { resolveHttpMirrorPortForRoot } from './lib/envFile.js';
 import { PORTS } from '../server/lib/ports.js';
 
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 const DATA_DIR = join(ROOT, 'data');
 const { dir: CERT_DIR, meta: META_PATH } = certPaths(DATA_DIR);
 // These maintenance commands target the PM2-managed server, whose PORT is fixed.

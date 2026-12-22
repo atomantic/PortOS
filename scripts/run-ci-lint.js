@@ -2,8 +2,7 @@
 
 import { spawn } from 'child_process';
 import { existsSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import {
   SERVER_LINT_CONFIG_RE,
@@ -14,7 +13,7 @@ import {
 
 export { SERVER_LINT_RE };
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = join(import.meta.dirname, '..');
 
 // Biome ships a Node wrapper (`#!/usr/bin/env node`) as its bin, which then execs
 // the platform binary from the matching @biomejs/cli-* optional dependency. So it

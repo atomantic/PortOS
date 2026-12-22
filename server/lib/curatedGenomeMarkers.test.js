@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { join } from 'path';
 import {
   CURATED_MARKERS,
   MARKER_CATEGORIES,
@@ -10,7 +9,7 @@ import {
   resolveApoeHaplotype,
 } from './curatedGenomeMarkers.js';
 
-const dir = dirname(fileURLToPath(import.meta.url));
+const dir = import.meta.dirname;
 const rawJson = JSON.parse(readFileSync(join(dir, 'curatedGenomeMarkers.json'), 'utf8'));
 
 // Issue #1154 moved the ~116-marker dataset out of the .js literal into a

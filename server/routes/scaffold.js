@@ -2,7 +2,6 @@ import { Router } from '../lib/http/index.js';
 import { writeFile, readdir, stat, rm } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join, dirname, resolve, sep } from 'path';
-import { fileURLToPath } from 'url';
 import { exec } from '../lib/childProcess.js';
 import { runCliBounded } from '../lib/runCliBounded.js';
 import { promisify } from 'util';
@@ -24,7 +23,7 @@ const execAsync = promisify(exec);
 
 // Bound dependency installs so a stalled registry can't strand the request.
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
-const __filename = fileURLToPath(import.meta.url);
+const __filename = import.meta.filename;
 const __dirname = dirname(__filename);
 
 const router = Router();

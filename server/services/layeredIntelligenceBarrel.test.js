@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 
 import * as barrel from './layeredIntelligence.js';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 const BARREL_SRC = readFileSync(join(HERE, 'layeredIntelligence.js'), 'utf8');
 const MODULE_FILES = readdirSync(join(HERE, 'layeredIntelligence'))
   .filter((f) => f.endsWith('.js') && !f.endsWith('.test.js'))

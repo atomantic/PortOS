@@ -29,8 +29,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
@@ -50,7 +49,7 @@ const requireSuperColliderRuntime = () => {
   return superColliderRuntime;
 };
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = join(import.meta.dirname, '..');
 
 export const COMPOSE_PATH = 'docker-compose.yml';
 export const EIDOVERSE_RECIPE_PATH = 'docker/eidoverse-video/Dockerfile';

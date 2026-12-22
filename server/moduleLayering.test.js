@@ -20,11 +20,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { fileURLToPath } from 'url';
 import { dirname, join, resolve, sep } from 'path';
 import { listModuleFiles, staticImportSpecifiers } from './lib/staticImportGraph.js';
 
-const SERVER_DIR = dirname(fileURLToPath(import.meta.url));
+const SERVER_DIR = import.meta.dirname;
 const ROUTES_DIR = join(SERVER_DIR, 'routes');
 const SCANNED_DIRS = ['services', 'lib'];
 

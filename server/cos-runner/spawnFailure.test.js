@@ -3,8 +3,7 @@ import { spawn } from 'child_process';
 import { createServer } from 'net';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { io as connect } from '../lib/realtime/nodeClient.js';
 import { DISPOSABLE_ROOT_MARKER } from '../lib/dataRoot.js';
 
@@ -14,8 +13,8 @@ import { DISPOSABLE_ROOT_MARKER } from '../lib/dataRoot.js';
 // evidence read between spawn() and the 'error' listener — the unhandled
 // 'error' threw, the runner's uncaughtException handler exited the process, and
 // every other agent it supervised lost its owner.
-const RUNNER = join(dirname(fileURLToPath(import.meta.url)), 'index.js');
-const CHECKOUT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const RUNNER = join(import.meta.dirname, 'index.js');
+const CHECKOUT_ROOT = join(import.meta.dirname, '../..');
 
 const snapshotTree = (root) => {
   if (!existsSync(root)) return null;

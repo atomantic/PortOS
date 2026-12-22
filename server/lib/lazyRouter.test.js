@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import express from './http/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { INSTANCE_FEATURE_IDS, shouldWarmInstanceFeature } from './instanceFeatureRegistry.js';
@@ -177,7 +177,7 @@ describe('lazy route mounts', () => {
   });
 
   it('tags server/index.js lazy routers with canonical feature IDs, covers Health mounts, and avoids boot detectors', async () => {
-    const serverIndexPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'index.js');
+    const serverIndexPath = join(import.meta.dirname, '..', 'index.js');
     const source = await readFile(serverIndexPath, 'utf8');
     const routerEntries = [...source.matchAll(
       /createLazyRouter\(\(\) => import\('([^']+)'\)(?:,\s*\{([^}]+)\})?\)/g,

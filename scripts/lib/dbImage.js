@@ -5,11 +5,10 @@
  * dbImageDigestPin.test.js prevents a second tracked copy of the digest.
  */
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { isDirectlyInvoked } from './directInvocation.js';
 
-const COMPOSE_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'docker-compose.yml');
+const COMPOSE_PATH = join(import.meta.dirname, '..', '..', 'docker-compose.yml');
 const COMPOSE_TEXT = readFileSync(COMPOSE_PATH, 'utf8');
 
 const DB_IMAGE_LINE = /^\s*image:\s*(pgvector\/pgvector:\S+)\s*$/m;

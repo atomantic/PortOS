@@ -12,7 +12,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { assertNodeVersion } from './checkNodeVersion.js';
 import { collectPathContractTests } from './lib/ciPlanInputs.js';
@@ -24,7 +23,7 @@ import { installOwnerCancellation, pregateWorkerEnv } from './lib/pregateProcess
 import { createWorkingTreeHasher, finalizePregateVerdict } from './lib/pregateTreeStability.js';
 import { announceUncovered, describeBrowserSelection, hygieneAffected, describeStageCommand, planPregateStages, runPregateStages } from './lib/pregateStages.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = join(import.meta.dirname, '..');
 
 export const USAGE = `Usage: node scripts/pregate.js [--base <ref>] [--full] [--skip-lint] [--plan-only]
                               [--skip-db] [--skip-browser] [--skip-build] [--skip-smoke]

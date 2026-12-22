@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFile } from 'fs/promises';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { expandPartials } from '../lib/promptPartials.js';
 import { applyTemplate } from '../lib/promptTemplate.js';
 
@@ -13,7 +12,7 @@ import { applyTemplate } from '../lib/promptTemplate.js';
 // so on a fresh CI checkout only data.reference/ exists. Prefer the runtime
 // copy (catches drift from local edits) and fall back to the committed
 // seed so CI works without running setup first.
-const __HERE = dirname(fileURLToPath(import.meta.url));
+const __HERE = import.meta.dirname;
 const RUNTIME_STAGES_DIR = join(__HERE, '..', '..', 'data', 'prompts', 'stages');
 const SAMPLE_STAGES_DIR = join(__HERE, '..', '..', 'data.reference', 'prompts', 'stages');
 const loadStage = async (stageName) => {

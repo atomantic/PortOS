@@ -16,14 +16,13 @@
  * scripts/setup-guide.js so the guide can print after the start prompt.
  */
 import { spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { installWorkspace } from './ensure-deps.js';
 import { writeDependencyHashes } from './lib/dependencyReceipts.js';
 import { dependencyWorkspaces, hasLinkedDependencies } from './lib/workspaceDependencies.js';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 
 /** Runs a command in the repo root with inherited stdio; returns its exit status (1 when it could not start). */
 function execInherit(command, args, { cwd }) {

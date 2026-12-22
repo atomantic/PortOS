@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { mockNoPeerSync, mockNoPeers } from '../../lib/mockPathsDataRoot.js';
 
 // seriesAutopilot pulls in the pipeline + universe graph transitively; stub the
@@ -12,7 +12,7 @@ vi.mock('../sharing/peerSync.js', () => mockNoPeerSync());
 
 const barrel = await import('./seriesAutopilot.js');
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 const BARREL_SRC = readFileSync(join(HERE, 'seriesAutopilot.js'), 'utf8');
 const MODULE_FILES = readdirSync(join(HERE, 'seriesAutopilot'))
   .filter((f) => f.endsWith('.js') && !f.endsWith('.test.js') && !f.endsWith('.testFixtures.js'))

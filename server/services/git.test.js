@@ -105,11 +105,10 @@ describe('git service decomposition contracts (#18222)', () => {
 
   it('keeps server/services/git/* <= 650 lines, acyclic, and status.js free of PR/sync/cleanup edges', async () => {
     const { readdirSync, readFileSync } = await import('node:fs');
-    const { dirname, join, posix } = await import('node:path');
-    const { fileURLToPath } = await import('node:url');
+    const { join, posix } = await import('node:path');
     const { moduleSpecifiers } = await import('../../scripts/lib/moduleGraph.js');
 
-    const serviceDir = dirname(fileURLToPath(import.meta.url));
+    const serviceDir = import.meta.dirname;
     const gitDir = join(serviceDir, 'git');
     const files = readdirSync(gitDir).filter(f => f.endsWith('.js') && !f.endsWith('.test.js'));
     expect(files).toEqual(expect.arrayContaining(['status.js', 'sync.js', 'prs.js', 'cleanup.js']));

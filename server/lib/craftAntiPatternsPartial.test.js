@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { expandPartials, listPartialReferences } from './promptPartials.js';
 import { applyTemplate } from './promptTemplate.js';
@@ -10,7 +9,7 @@ import { applyTemplate } from './promptTemplate.js';
 // injected into two stage prompts. These pins guard against the partial being
 // renamed/deleted (which would make buildPrompt throw at render time) and
 // against the injection line being dropped from either stage on a future edit.
-const REF = join(dirname(fileURLToPath(import.meta.url)), '../../data.reference/prompts');
+const REF = join(import.meta.dirname, '../../data.reference/prompts');
 const partialsDir = join(REF, '_partials');
 const stage = (name) => readFileSync(join(REF, 'stages', name), 'utf-8');
 

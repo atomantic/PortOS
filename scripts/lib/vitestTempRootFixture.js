@@ -109,7 +109,7 @@ export function waitForFixtureReady(file, { signal } = {}) {
 /** Sibling worker source: fail only after the lifecycle worker publishes readiness. */
 export function fixtureReadyFailureSource(readyFile) {
   return `import { it } from 'vitest';
-import { waitForFixtureReady } from ${JSON.stringify(fileURLToPath(import.meta.url))};
+import { waitForFixtureReady } from ${JSON.stringify(import.meta.filename)};
 it('controlled sibling failure', async ({ signal }) => {
   await waitForFixtureReady(${JSON.stringify(readyFile)}, { signal });
   throw new Error('controlled sibling failure');

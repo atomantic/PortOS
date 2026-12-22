@@ -4,7 +4,7 @@ import { legacyGeneratedCanvasReference } from './generatedCanvasVersions.js';
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, stat } from 'fs/promises';
 import { existsSync } from 'fs';
-import { dirname, extname, join, relative, resolve, sep } from 'path';
+import { extname, join, relative, resolve, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { pathWithin } from '../../../../lib/pathWithin.js';
 import { ServerError } from '../../../lib/errorHandler.js';
@@ -22,7 +22,7 @@ import { unsafeZipEntryName } from '../../../lib/zipArchive.js';
 export const DOCUMENT_MAX_BYTES = 128 * 1024 * 1024;
 export const DOCUMENT_MAX_FILES = 1024;
 export const DOCUMENT_ZIP_MAX_BYTES = DOCUMENT_MAX_BYTES + 16 * 1024 * 1024;
-export const TEMPLATE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'documentTemplates');
+export const TEMPLATE_ROOT = join(import.meta.dirname, '..', 'documentTemplates');
 // The shared kinetic lyric-type module (#10583): lyricType.js, lyricType.css and their OFL faces.
 export const SHARED_ROOT = join(TEMPLATE_ROOT, 'shared');
 export const LYRIC_TYPE_REF = /\blyricType\.(?:js|css)\b/;

@@ -1,11 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'fs';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { join } from 'path';
 import { setupProcessErrorHandlers } from './lib/errorHandler.js';
 import { blankLiterals } from './lib/sourceScan.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 // Read CODE, not prose: `blankLiterals` blanks comment/string/regex content to
 // spaces (preserving line structure), so a rule *described* in a comment can
 // neither satisfy nor defeat the scan. Without it the cos-runner arm below was

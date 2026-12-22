@@ -6,8 +6,7 @@
  * Builtins only: the planner runs before `npm ci`.
  */
 
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAllowlist.js';
 import { SERVER_LINT_RE } from './serverLintSurface.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
@@ -117,7 +116,7 @@ export const EXPLICIT_ALWAYS_RUN_TESTS = [
   'server/services/taskPromptDefaults/claimPromptSize.test.js',
 ];
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = join(import.meta.dirname, '..', '..');
 
 /**
  * Tracked tree guards, selected by the `*.guard.test.js` suffix (#16553). One
