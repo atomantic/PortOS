@@ -25,4 +25,20 @@ describe('SceneClipTiming', () => {
     render(<SceneClipTiming fieldId={(name) => `f-${name}`} scene={{ sceneId: 's1', videoHistoryId: 'clip-a' }} onChange={vi.fn()} />);
     expect(screen.queryByRole('button', { name: /At playhead/ })).toBeNull();
   });
+
+  it('renders the shared visual cut-window scrubber when clip and shot lengths are known', () => {
+    const onChange = vi.fn();
+    render(
+      <SceneClipTiming
+        fieldId={(name) => `f-${name}`}
+        scene={{ sceneId: 's1', videoHistoryId: 'clip-a', offsetFrames: 24 }}
+        clipSec={8}
+        shotSec={4}
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByTestId('clip-window-scrubber')).toBeInTheDocument();
+    expect(screen.getByText('Source 8s (192 fr)')).toBeInTheDocument();
+    expect(screen.getByText('Cut 1s → 5s')).toBeInTheDocument();
+  });
 });

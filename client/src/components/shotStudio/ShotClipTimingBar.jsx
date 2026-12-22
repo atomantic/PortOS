@@ -9,7 +9,7 @@ const roundSec = (value) => Math.round(value * 100) / 100;
 const roundFrameSec = (sec, fps) => Math.round(Math.round(sec * fps) / fps * 1000) / 1000;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-function CutWindowScrubber({
+export function CutWindowScrubber({
   clipSec, shotSec, startSec, rate, fps, playheadSec, disabled, onPreviewStartSec, onChangeStartSec,
 }) {
   const trackRef = useRef(null);
