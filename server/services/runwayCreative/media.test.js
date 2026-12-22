@@ -772,3 +772,96 @@ describe('Runway Creative preview across image, video, and audio', () => {
     expect(previewArgs).toEqual(generateArgs);
   });
 });
+
+describe('Runway Creative mixed catalog with optional audio and unsupported detail shapes', () => {
+  const post = (action, body = {}) => request(creativeApp()).post(`/api/video-gen/runway-creative/${action}`).send(body);
+  const seedAudio = { id: 'seed-audio-1.5', name: 'Seed Audio 1.5', modality: 'audio', tool: 'generate_speech', operations: ['generate'], inputs: ['text', 'image', 'audio', 'video'], availability: 'available' };
+  const seedance = { ...videoModel, id: 'seedance-2.5', name: 'Seedance 2.5', inputs: ['text'] };
+  const unknownAudio = { ...seedance, id: 'seedance-2.5-unknown', name: 'Seedance unknown' };
+  const broken = { ...videoModel, id: 'broken-clip', name: 'Broken clip', inputs: ['text'] };
+  const speech = {
+    name: 'generate_speech', inputSchema: { type: 'object', additionalProperties: false, properties: {
+      model: { type: 'string' }, text: { type: 'string' }, rationale: { type: 'string' },
+      seedAudio: { type: 'object', additionalProperties: false, properties: { referenceVideo: { type: 'object', additionalProperties: false, properties: {
+        taskId: { type: 'string' }, url: { type: 'string' }, durationSeconds: { type: 'number', minimum: 4, maximum: 360 },
+      } } } },
+    } },
+  };
+  const complete = tool('complete_upload', ['filename', 'mimeType', 'uploadId', 'rationale']);
+  complete.inputSchema.properties.parts = { type: 'array', items: { type: 'object', properties: { partNumber: { type: 'number' }, etag: { type: 'string' } } } };
+  const clipSettings = { duration: { min: 2, max: 10 }, ratio: { values: ['16:9'], textToVideo: ['16:9'] }, resolution: { values: ['720p'] } };
+  const generateVideo = withAudio => {
+    const entry = tool('generate_video', ['promptText', 'model', 'rationale', 'duration', 'ratio', 'resolution']);
+    if (withAudio) entry.inputSchema.properties.generateAudio = { type: 'boolean' };
+    return entry;
+  };
+  const arrange = ({ withAudio = true, brokenSettings = { duration: 'banana' } } = {}) => {
+    mocks.listTools.mockResolvedValue([generateVideo(withAudio), speech, tool('init_upload', ['filename', 'mimeType', 'fileSize', 'rationale']), complete,
+      tool('get_task', ['id']), tool('list_models', ['modality', 'query']), tool('get_model', ['model'])]);
+    advertise([seedance, unknownAudio, broken, seedAudio], { details: {
+      [seedance.id]: { settings: { ...clipSettings, generateAudio: 'optional' } },
+      [unknownAudio.id]: { settings: { ...clipSettings, generateAudio: 'sometimes' } },
+      [broken.id]: { settings: brokenSettings },
+      [seedAudio.id]: { settings: { text: true, seedAudio: true } },
+    } });
+  };
+
+  it('keeps Seed Audio and optional-audio Seedance available beside a model with an unsupported detail shape, without charging', async () => {
+    arrange();
+    const { body } = await post('models');
+    expect(body.models.audio).toEqual([expect.objectContaining({ id: seedAudio.id, videoReference: expect.objectContaining({ localUpload: true }) })]);
+    expect(body.models.video).toEqual([
+      expect.objectContaining({ id: seedance.id, audio: true }),
+      expect.not.objectContaining({ audio: true }),
+    ]);
+    expect(body.models.video.map(item => item.id)).toEqual([seedance.id, unknownAudio.id]);
+    const entries = Object.fromEntries(body.catalog.entries.map(entry => [entry.id, entry]));
+    expect(entries[broken.id]).toMatchObject({ canSubmit: false, unavailableReason: expect.any(String) });
+    expect(entries[seedAudio.id]).toMatchObject({ canSubmit: true });
+    expect(entries[seedAudio.id]).not.toHaveProperty('unavailableReason');
+    expect(paidCalls()).toEqual([]);
+    // Film previews discover through this same inspection and need only the Seed Audio reference upload.
+    expect((await inspectRunwayCreative()).models.audio.find(item => item.id === seedAudio.id)).toMatchObject({ videoReference: { localUpload: true } });
+  });
+
+  it('exposes the audio toggle for the optional string only when the generate tool accepts the boolean', async () => {
+    arrange({ withAudio: false });
+    const { body } = await post('models');
+    expect(body.models.video.some(item => item.audio)).toBe(false);
+    arrange();
+    expect((await post('preview', { ...video, model: seedance.id, audio: true })).status).toBe(200);
+    expect((await post('preview', { ...video, model: unknownAudio.id, audio: true })).status).toBe(400);
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('still fails hard for transport, identity and freshness problems and never logs the raw response', async () => {
+    arrange();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const impl = mocks.call.getMockImplementation();
+    mocks.call.mockImplementation(async (name, args) => {
+      const result = await impl(name, args);
+      if (name === 'get_model' && args.model === broken.id) result.structuredContent.model.id = 'someone-else';
+      return result;
+    });
+    expect((await post('models')).status).toBe(502);
+    mocks.call.mockImplementation(async (name, args) => {
+      if (name === 'get_model' && args.model === broken.id) throw new Error('transport down');
+      return impl(name, args);
+    });
+    expect((await post('models')).status).toBeGreaterThanOrEqual(500);
+    mocks.call.mockImplementation(async (name, args) => {
+      const result = await impl(name, args);
+      if (name === 'get_model' && args.model === broken.id) result.structuredContent.availabilityFreshness = 'unknown';
+      return result;
+    });
+    expect((await post('models')).status).toBe(502);
+    expect(JSON.stringify(log.mock.calls)).not.toContain('banana');
+    log.mockRestore();
+  });
+
+  it('refuses a submission to the model whose detail cannot be represented, before any paid call', async () => {
+    arrange();
+    expect((await post('generate', { ...video, model: broken.id })).status).toBe(502);
+    expect(paidCalls()).toEqual([]);
+  });
+});

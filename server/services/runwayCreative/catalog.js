@@ -44,10 +44,15 @@ const settings = z.object({
   // Optional frame and audio controls; presence (true or an object) means the model advertises them.
   startFrame: z.union([z.boolean(), z.object({}).passthrough()]).optional(),
   endFrame: z.union([z.boolean(), z.object({}).passthrough()]).optional(),
-  generateAudio: z.union([z.boolean(), z.object({}).passthrough()]).optional(),
-  audio: z.union([z.boolean(), z.object({}).passthrough()]).optional(),
+  // Seedance reports the string `optional`; any other string parses but never implies support.
+  generateAudio: z.union([z.boolean(), z.string().max(64), z.object({}).passthrough()]).optional(),
+  audio: z.union([z.boolean(), z.string().max(64), z.object({}).passthrough()]).optional(),
 });
-const detailSchema = z.object({ ...availability, model: modelRow.extend({ settings: settings.default({}) }) });
+// Identity, availability and freshness are validated first; `settings` stays raw so one unsupported
+// capability shape is isolated to its model instead of failing identity or freshness checks.
+const detailSchema = z.object({ ...availability, model: modelRow.extend({ settings: z.unknown().optional() }) });
+const UNSUPPORTED_DETAIL = 'RUNWAY_CREATIVE_MODEL_DETAIL_UNSUPPORTED';
+const UNSUPPORTED_DETAIL_REASON = 'Runway reported capabilities PortOS cannot represent for this model.';
 
 const catalogState = (result) => {
   if (result.availabilityFreshness === 'recent') return 'stale';
@@ -198,6 +203,8 @@ const MAX_VIDEO_SECONDS = 30;
 const RESOLUTION = /^[1-9]\d{2,3}p$/;
 const uniqueStrings = list => [...new Set(Array.isArray(list) ? list.filter(item => typeof item === 'string') : [])];
 const advertised = value => value === true || (typeof value === 'object' && value !== null);
+// Only `true`, an object or the confirmed `optional` string expose the toggle; the tool schema must still accept the boolean.
+const audioAdvertised = value => value === 'optional' || advertised(value);
 
 /** A frame is sent as a bare URL string or as `{ uri }`/`{ url }`, whichever the live tool schema declares. */
 function frameValue(tool, name, url) {
@@ -238,7 +245,7 @@ function videoControls(tools, tool, model) {
   return {
     ratios, durations: durationsAt(base.resolution), resolutions,
     frames: startable ? { end: !!end && supportsCall(tool, { ...withStart, endFrame: end }), ratios: frameRatios, mimeTypes } : null,
-    audio: !!audio && advertised(limits.generateAudio ?? limits.audio) && supportsCall(tool, { ...base, [audio]: true }),
+    audio: !!audio && audioAdvertised(limits.generateAudio ?? limits.audio) && supportsCall(tool, { ...base, [audio]: true }),
   };
 }
 
@@ -267,7 +274,9 @@ async function verifyModel(client, tools, row, args, frames = false) {
   if (catalogState(detail.data) !== 'ready') {
     throw creativeError('Runway could not confirm current access to this model. Refresh models before generating.', 'RUNWAY_CREATIVE_CATALOG_UNVERIFIED');
   }
-  const model = detail.data.model;
+  const capabilities = settings.default({}).safeParse(detail.data.model.settings);
+  if (!capabilities.success) throw creativeError(UNSUPPORTED_DETAIL_REASON, UNSUPPORTED_DETAIL);
+  const model = { ...detail.data.model, settings: capabilities.data };
   return eligible(model, row.modality) && acceptsSettings(model, args, frames) ? model : null;
 }
 
@@ -286,12 +295,17 @@ export async function discoverCreativeModels(client) {
     const args = generationArgs(row.modality, row.id, 'PortOS model discovery');
     if (!supportsCall(tools.find(tool => tool.name === row.tool), args)) return false;
     try { return await verifyModel(client, tools, row, args); }
-    catch (error) { lookupError ??= error; return false; }
+    catch (error) {
+      if (error?.code === UNSUPPORTED_DETAIL) return { unavailableReason: UNSUPPORTED_DETAIL_REASON };
+      lookupError ??= error;
+      return false;
+    }
   });
   if (lookupError) throw lookupError;
   const choices = new Map(candidates.map((row, index) => [row, supported[index]]));
   const entries = rows.map(row => {
-    const detail = choices.get(row);
+    const choice = choices.get(row);
+    const detail = choice?.unavailableReason ? null : choice;
     const canSubmit = !!detail;
     if (canSubmit) {
       const speech = tools.find(tool => tool.name === row.tool);
@@ -315,7 +329,7 @@ export async function discoverCreativeModels(client) {
         ...(videoReference ? { videoReference } : {}),
       } : {}) });
     }
-    return { ...row, canSubmit };
+    return { ...row, canSubmit, ...(choice?.unavailableReason ? { unavailableReason: choice.unavailableReason } : {}) };
   });
   return { models, catalog: { status, entries } };
 }
