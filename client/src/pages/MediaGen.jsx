@@ -1,10 +1,10 @@
-import { useId } from 'react';
-import { useNavigate, useLocation, Outlet } from '../lib/router/index.js';
+import { useLocation, Outlet } from '../lib/router/index.js';
 import { Archive, Layers, Image as ImageIcon, Film, Repeat2, History, Scissors, FolderOpen, Pencil, ScanEye, LayoutGrid } from '../components/icons';
 import PageHeader from '../components/PageHeader';
-import TabPills, { tabButtonId, tabPanelId } from '../components/ui/TabPills';
+import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
-import { buildPageNavTabs } from '../lib/pageNavTabs.js';
+import { buildPageNavTabs, buildPageNavGroups } from '../lib/pageNavTabs.js';
+import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 
 // Icon per tab id. The manifest (`tabGroup: 'media'`) owns id/label/order —
 // this page owns only how each tab looks.
@@ -28,28 +28,24 @@ const TAB_PRESENTATION = {
 export const TABS = buildPageNavTabs(getPageNavTabs('media'), TAB_PRESENTATION, 'Media Gen');
 
 export default function MediaGen() {
-  const tabPrefix = useId();
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   const activeTab = pathname.split('/')[2]?.toLowerCase() || 'image';
+  const { isFeatureEnabled } = useInstanceFeatures();
+  const navGroups = buildPageNavGroups(TABS, isFeatureEnabled);
 
   return (
     <div className="flex min-w-0 flex-col h-full">
       <PageHeader icon={Layers} title="Media Gen" />
 
-      <TabPills
-        tabs={TABS}
+      <GroupedRouteTabsHeader
+        groups={navGroups}
         activeTab={activeTab}
-        onChange={(id) => navigate(TABS.find((tab) => tab.id === id).to)}
         ariaLabel="Media Gen sections"
-        controlsIdPrefix={tabPrefix}
-        mobileCompact
-        size={activeTab === 'video' ? 'sm' : 'md'}
-        className="w-full min-w-0"
       />
 
-      <div role="tabpanel" id={tabPanelId(tabPrefix, activeTab)} aria-labelledby={tabButtonId(tabPrefix, activeTab)}
-        className={`min-w-0 flex-1 overflow-auto px-3 sm:px-4 ${activeTab === 'video' ? 'py-2' : 'py-3 sm:py-4'}`}>
+      <div
+        className={`min-w-0 flex-1 overflow-auto px-3 sm:px-4 ${activeTab === 'video' ? 'py-2' : 'py-3 sm:py-4'}`}
+      >
         <Outlet />
       </div>
     </div>

@@ -10,6 +10,8 @@ import {
   getNavCommandForPath,
   getNavPageForPath,
   getNavSectionForPath,
+  getPageNavGroups,
+  getPageNavTabs,
   getSectionNavGroups,
   getSectionNavTabForPath,
   getSectionNavTabs,
@@ -213,6 +215,20 @@ describe('nav contract — generated section child navigation', () => {
       ['System', ['Backup', 'Database', 'Features', 'General', 'Software']],
     ]);
     expect(getSectionNavTabs('Settings').every((tab) => tab.navGroup)).toBe(true);
+  });
+
+  it.each([
+    ['cos', ['Operations', 'Diagnostics', 'Planning', 'Intelligence']],
+    ['brain', ['Capture', 'Knowledge', 'Sources', 'System']],
+    ['meatspace', ['Vitals', 'Habits', 'Biomarkers', 'Data']],
+    ['media', ['Generate', 'Tools', 'Library']],
+    ['digital-twin', ['Profile', 'Sources', 'Assessment', 'Presence', 'Legacy']],
+    ['post', ['Practice', 'Tracking', 'Trainers']],
+  ])('assigns every %s page tab a manifest navGroup in %j', (tabGroup, expectedGroups) => {
+    const tabs = getPageNavTabs(tabGroup);
+    expect(tabs.length).toBeGreaterThan(0);
+    expect(tabs.every((tab) => Boolean(tab.navGroup))).toBe(true);
+    expect(getPageNavGroups(tabGroup).map((group) => group.label)).toEqual(expectedGroups);
   });
 
   it('exposes each decision classifier under its Models sidebar parent without extra section tabs', () => {

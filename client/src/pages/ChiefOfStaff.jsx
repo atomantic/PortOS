@@ -6,11 +6,11 @@ import { useLocation, useParams, useNavigate, useSearchParams } from '../lib/rou
 import { useLocalStorageBool } from '../hooks/useLocalStorageBool';
 import { useValidTab } from '../hooks/useValidTab';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
-import { filterNavByFeatures } from '../lib/navFeatures.js';
+import { buildPageNavGroups } from '../lib/pageNavTabs.js';
 import { useAvatarCapabilities } from '../hooks/useAvatarCapabilities';
 import { Brain, PanelLeftOpen } from '../components/icons';
 import BrailleSpinner from '../components/BrailleSpinner';
-import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { TABS } from '../components/cos/constants';
 import StateLabel from '../components/cos/StateLabel';
@@ -88,8 +88,7 @@ export default function ChiefOfStaff() {
   // manifest destinations; detail routes still select their owning tab.
   const activeTab = TABS.find(({ to }) => to === pathname.replace(/\/$/, ''))?.id ?? routeTab;
   const { isFeatureEnabled } = useInstanceFeatures();
-  const visibleTabs = filterNavByFeatures(TABS, isFeatureEnabled);
-  const visibleActiveTab = visibleTabs.find(({ id }) => id === activeTab);
+  const navGroups = buildPageNavGroups(TABS, isFeatureEnabled);
   // Preload the active tab chunk while the initial CoS snapshot is in flight
   // instead of waiting until `loading` clears to start fetching the tab bundle.
   useEffect(() => {
@@ -131,17 +130,10 @@ export default function ChiefOfStaff() {
   }, [tab, routeTab, navigate]);
 
   const navigation = (
-    <TabPills
-      tabs={visibleTabs}
+    <GroupedRouteTabsHeader
+      groups={navGroups}
       activeTab={activeTab}
-      onChange={(id) => {
-        const destination = visibleTabs.find((entry) => entry.id === id);
-        if (destination) navigate(destination.to);
-      }}
-      mobileCompact
       ariaLabel="Chief of Staff sections"
-      controlsIdPrefix={loading ? undefined : 'tabpanel'}
-      className="w-full min-w-0 shrink-0"
     />
   );
 
@@ -226,10 +218,6 @@ export default function ChiefOfStaff() {
         </div>
 
         <div
-          role="tabpanel"
-          id={`tabpanel-${activeTab}`}
-          aria-labelledby={visibleActiveTab ? tabButtonId('tabpanel', activeTab) : undefined}
-          aria-label={visibleActiveTab ? undefined : TABS.find(({ id }) => id === activeTab)?.label}
           className={activeTab === 'mind' ? 'flex min-h-0 flex-col cos-wide:flex-1' : undefined}
         >
           {activeTab === 'dashboard' && (
