@@ -305,7 +305,9 @@ describe('Film Development library', () => {
     expect(badId.status).toBe(400);
     expect((await request(app).get('/api/writers-room/works/not-a-work/development')).status).toBe(400);
     expect((await request(app).get('/api/writers-room/works/wr-work-00000000-0000-0000-0000-000000000000/development')).status).toBe(404);
-    expect((await request(app).get(`${base(work.id)}?extra=1`)).status).toBe(400);
+    for (const query of ['extra=1', 'view=detail', 'view=detail&artifactId=a&q=x', 'view=page&artifactId=a', 'view=summary&q=x', 'artifactId=a', 'sort=recent']) {
+      expect((await request(app).get(`${base(work.id)}?${query}`)).status, query).toBe(400);
+    }
 
     const { body: { artifact } } = await upload(work.id, { name: 'map.png', body: PNG, fields: { kind: 'map' } });
     // Another work cannot resolve, review, note or delete this file by its id.

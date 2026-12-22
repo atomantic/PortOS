@@ -58,20 +58,22 @@ export const filmDevelopmentImportSchema = z.object({
 
 // A request without a view retains the full library for existing clients.
 export const filmDevelopmentResultSchema = z.strictObject({ view: z.literal('summary').optional() });
-export const filmDevelopmentQuerySchema = z.union([
-  filmDevelopmentResultSchema,
-  z.strictObject({ view: z.literal('detail'), artifactId: z.string().min(1).max(100) }),
-  z.strictObject({
-    view: z.literal('page'),
-    cursor: z.string().min(1).max(CURSOR_MAX_TOKEN_LENGTH).optional(),
-    q: z.string().trim().max(200).optional(),
-    kind: z.enum(FILM_DEVELOPMENT_KINDS).optional(),
-    status: z.enum(FILM_DEVELOPMENT_STATUSES).optional(),
-    shotId: shotId.optional(),
-    removed: z.literal('1').optional(),
-    sort: z.enum(['recent', 'largest']).optional(),
-  }),
-]);
+// Keep one object shape for OpenAPI while enforcing each view's own parameters.
+export const filmDevelopmentQuerySchema = z.strictObject({
+  view: z.enum(['summary', 'detail', 'page']).optional(),
+  artifactId: z.string().min(1).max(100).optional(),
+  cursor: z.string().min(1).max(CURSOR_MAX_TOKEN_LENGTH).optional(),
+  q: z.string().trim().max(200).optional(),
+  kind: z.enum(FILM_DEVELOPMENT_KINDS).optional(),
+  status: z.enum(FILM_DEVELOPMENT_STATUSES).optional(),
+  shotId: shotId.optional(),
+  removed: z.literal('1').optional(),
+  sort: z.enum(['recent', 'largest']).optional(),
+}).refine(({ view, artifactId, ...filters }) => {
+  if (view === 'page') return artifactId === undefined;
+  if (Object.keys(filters).length) return false;
+  return view === 'detail' ? artifactId !== undefined : artifactId === undefined;
+}, { message: 'Invalid parameters for this development view' });
 
 // Rename or relink. `draftId: null` / `shotIds: []` clear the link.
 const editFile = z.object({
