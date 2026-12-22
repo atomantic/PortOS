@@ -10,6 +10,7 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAllowlist.js';
 import { SERVER_LINT_RE } from './serverLintSurface.js';
+import { selectShellFiles } from './shellcheck.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardTestFiles, isGuardTest } from './guardScanners.js';
 import { BROWSER_SUITES } from './browserSuites.js';
@@ -39,7 +40,7 @@ export const PROMPT_STAGE_GUARD = 'scripts/generate-prompt-stage-call-sites.test
 // scripts/lib/serverLintSurface.js so the planner and the runner cannot drift,
 // and so a pregate fixture can stub the lint runner without unloading the planner.
 const CLIENT_LINT_RE = /^client\/src\/.*\.(?:js|jsx)$/i;
-export const isLintSurface = (path) => CLIENT_LINT_RE.test(path) || SERVER_LINT_RE.test(path);
+export const isLintSurface = (path) => CLIENT_LINT_RE.test(path) || SERVER_LINT_RE.test(path) || selectShellFiles([path]).length > 0;
 const EXECUTABLE_RE = /\.(?:cjs|css|html|js|jsx|json|mjs|sql|ts|tsx|ya?ml)$/i;
 export const MAX_CHANGED_CODE_FILES = 30;
 

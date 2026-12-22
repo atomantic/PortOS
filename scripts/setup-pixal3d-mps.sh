@@ -91,7 +91,8 @@ mkdir -p "$PORTOS_SOURCE"
 git archive --format=tar "$REVISION" | tar -xf - -C "$PORTOS_SOURCE"
 
 # Match the render environment. Keep tuning outside the venv rebuilt by Repair.
-export FLEX_GEMM_AUTOTUNE_CACHE_PATH="$(pwd -P)/autotune_cache.json"
+FLEX_GEMM_AUTOTUNE_CACHE_PATH="$(pwd -P)/autotune_cache.json"
+export FLEX_GEMM_AUTOTUNE_CACHE_PATH
 
 # Patch only the private build sources. Torch 2.15 headers require C++20.
 "$VPY" - "$PORTOS_SOURCE" <<'PY'
