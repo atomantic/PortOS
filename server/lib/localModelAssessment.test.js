@@ -144,7 +144,7 @@ describe('summarizePerformance', () => {
 
   // A thinking model's answer is "4" after ~70 hidden reasoning tokens.
   const thinkingSample = (contextTokens, tokensPerSecond) => ({
-    ...okSample(contextTokens, 0.2), chars: 1, completionTokens: 70, tokensPerSecond,
+    ...okSample(contextTokens, 0.2), chars: 1, completionTokens: 70, tokensPerSecond, timingSource: 'runtime',
   });
 
   it('flags a thinking model whose visible text hid its reasoning, and trends on tokens/s', () => {
@@ -374,7 +374,7 @@ describe('rankByIntent', () => {
   // chars/s is ~0.2 for each; the MTP runtime decodes 1.7x faster once warm and must rank first.
   it('ranks the faster sustained decoder first when chars/s only counted a one-character answer', () => {
     const thinking = (tokensPerSecond) => [512, 4096, 16384].map((contextTokens) => ({
-      contextTokens, ok: true, chars: 1, charsPerSecond: 0.2, completionTokens: 256, tokensPerSecond, ttftMs: 300, error: null,
+      contextTokens, ok: true, chars: 1, charsPerSecond: 0.2, completionTokens: 256, tokensPerSecond, timingSource: 'runtime', ttftMs: 300, error: null,
     }));
     const models = [
       { ...assessment('example-thinker:30b', 'fits', summarizePerformance(thinking(38.3)), { residentGb: 26 }), backend: 'ollama' },
@@ -400,6 +400,27 @@ describe('rankByIntent', () => {
     }));
     const legacy = assessment('example-thinker:30b', 'fits', { meanCharsPerSecond: 0.2, contextDegradation: 1 }, { samples });
     expect(scoreAssessment(legacy).fidelity).toBeNull();
+  });
+
+  // #25338: 38 tokens over a 5 ms stream window because the reasoning arrived hidden.
+  it('does not trust a client-timed rate for hidden reasoning in a stored record', () => {
+    const sample = (over) => ({
+      contextTokens: 512, ok: true, chars: 1, charsPerSecond: 0.2, completionTokens: 38,
+      tokensPerSecond: 7600, timingSource: 'stream-window', totalMs: 1900, error: null, ...over,
+    });
+    const stored = (over) => assessment('example-thinker:30b', 'fits',
+      { meanTokensPerSecond: 7600, peakTokensPerSecond: 7600, reasoningHidden: true }, { samples: [sample(over)] });
+
+    const [entry] = rankByIntent([stored()], 'fastest').ranked;
+    expect(entry.performance.meanTokensPerSecond).toBe(20);
+    expect(entry.scores.speed).toBeCloseTo(20 / 120);
+    expect(buildThroughputReport([stored()]).rows[0].points[0].tokensPerSecond).toBe(20);
+    expect(localPerformanceFromAssessments([{ ...stored(), backend: 'ollama' }])
+      .get('ollama:example-thinker:30b').tokensPerSecond.value).toBe(20);
+
+    expect(scoreAssessment(stored({ timingSource: 'runtime' })).speed).toBe(1);
+    expect(scoreAssessment(stored({ totalMs: null })).speed).toBeNull();
+    expect(rankByIntent([stored({ totalMs: null })]).ranked[0]?.performance.meanTokensPerSecond ?? null).toBeNull();
   });
 
   it('favors the lightest resident footprint for "lightweight"', () => {
@@ -633,6 +654,7 @@ const tokenSample = (contextTokens, tokensPerSecond, { estimated = false, prompt
   tokensPerSecond,
   promptTokensPerSecond: promptRate,
   completionTokens: 96,
+  timingSource: 'runtime',
   tokensEstimated: estimated,
 });
 

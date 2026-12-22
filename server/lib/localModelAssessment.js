@@ -134,17 +134,54 @@ function reasoningHiddenIn(samples) {
 }
 
 /**
+ * A successful sample's decode rate, or `null` when it cannot be trusted or recovered. When hidden
+ * reasoning leaves PortOS timing only the short visible answer, a client-side window can be a few
+ * ms for dozens of tokens (#25338). The runtime's own timing is authoritative; otherwise the whole
+ * request is the only window that contains every counted token.
+ *
+ * @param {object} sample
+ * @returns {number|null}
+ */
+function trustedTokenRate(sample) {
+  const stored = isMeasured(sample?.tokensPerSecond) ? sample.tokensPerSecond : null;
+  if (sampleHidesReasoning(sample) !== true || sample.timingSource === 'runtime') return stored;
+  if (!isMeasured(sample.totalMs) || sample.totalMs <= 0 || sample.completionTokens <= 0) return null;
+  return Number((sample.completionTokens / (sample.totalMs / 1000)).toFixed(2));
+}
+
+const withTrustedRate = (sample) => {
+  const rate = trustedTokenRate(sample);
+  return rate === (sample?.tokensPerSecond ?? null) ? sample : { ...sample, tokensPerSecond: rate };
+};
+
+/**
  * A stored record's performance as the current `summarizePerformance` reads it. A record saved
  * before `reasoningHidden` existed also trended `contextDegradation` on chars/s, which for a
  * thinking model is a flat near-zero answer, so its summary is recomputed from its stored samples.
+ * So is any record holding a token rate `trustedTokenRate` rejects.
  */
 function performanceOf(assessment) {
   const perf = assessment?.performance || {};
-  if (typeof perf.reasoningHidden === 'boolean' || perf.reasoningHidden === null) return perf;
   const samples = assessment?.samples;
+  const current = typeof perf.reasoningHidden === 'boolean' || perf.reasoningHidden === null;
+  if (current && !okSamples(samples).some((s) => withTrustedRate(s) !== s)) return perf;
   return Array.isArray(samples) && samples.length
     ? { ...perf, ...summarizePerformance(samples) }
     : { ...perf, reasoningHidden: null };
+}
+
+/**
+ * A stored record with untrustworthy token rates corrected on read (nothing is persisted), so every
+ * reader of its samples or summary sees the same figures. Returns the input when nothing needs it.
+ *
+ * @param {object} assessment
+ */
+export function withTrustedRates(assessment) {
+  const samples = assessment?.samples;
+  if (!Array.isArray(samples)) return assessment;
+  const trusted = samples.map(withTrustedRate);
+  if (trusted.every((sample, i) => sample === samples[i])) return assessment;
+  return { ...assessment, samples: trusted, performance: performanceOf(assessment) };
 }
 
 /**
@@ -179,7 +216,8 @@ function meanOf(samples, field) {
  *
  * @param {Array<object>} samples
  */
-export function summarizePerformance(samples) {
+export function summarizePerformance(rawSamples) {
+  const samples = Array.isArray(rawSamples) ? rawSamples.map(withTrustedRate) : rawSamples;
   const ok = okSamples(samples);
   const reasoningHidden = reasoningHiddenIn(samples);
   const rated = (field) => ok.filter((s) => isMeasured(s[field]) && s[field] > 0 && isMeasured(s.contextTokens));
@@ -308,7 +346,7 @@ export function buildThroughputReport(assessments) {
         ok: sample?.ok === true,
         // A failed sample carries its error so the cell can say WHY it is blank
         // instead of just being blank.
-        tokensPerSecond: num(sample.tokensPerSecond),
+        tokensPerSecond: trustedTokenRate(sample),
         promptTokensPerSecond: num(sample.promptTokensPerSecond),
         charsPerSecond: num(sample.charsPerSecond),
         ttftMs: num(sample.ttftMs),
@@ -974,7 +1012,8 @@ function describeSampling(assessment) {
  */
 export function localPerformanceFromAssessments(assessments, liveEnvironments = {}) {
   const best = new Map();
-  for (const assessment of Array.isArray(assessments) ? assessments : []) {
+  for (const stored of Array.isArray(assessments) ? assessments : []) {
+    const assessment = withTrustedRates(stored);
     if (!assessment?.backend || !assessment.modelId) continue;
     const staleness = compareEnvironments(assessment.environment, liveEnvironments?.[assessment.backend]);
     const rank = [staleness.stale ? 0 : 1, assessment.tuningKey ? 0 : 1, Date.parse(assessment.assessedAt || '') || 0];

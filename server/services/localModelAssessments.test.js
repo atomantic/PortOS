@@ -311,7 +311,7 @@ describe('loadAssessments / getAssessmentReport (read path)', () => {
       ? { reachable: false, models: null, error: 'ECONNREFUSED' }
       : { reachable: true, models: null, error: 'authentication required' });
     const report = await svc.getAssessmentReport();
-    expect(report.runtimes.find(({ id }) => id === 'llama')).toMatchObject({ inactive: true, modelCount: null });
+    expect(report.runtimes.find(({ id }) => id === 'llama')).toMatchObject({ inactive: true, modelCount: null, unreachable: true });
     expect(report.listErrors).not.toContain('llama');
     expect(report.listErrors).toContain('vllm');
   });
