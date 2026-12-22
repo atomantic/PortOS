@@ -193,7 +193,7 @@ export async function getMtplxServerStatus({ includeLogs } = {}) {
 
   // `models: null` means the cache could NOT be read — deliberately not the same
   // as `[]` (read, and empty). Only the latter blocks a start.
-  const cache = installed && runtimeReady ? await listMtplxCachedModels() : { models: null, error: null };
+  const cache = installed && runtimeReady ? await listMtplxCachedModels({ reuseProbe: !includeLogs }) : { models: null, error: null };
 
   // Versions are read from dist-info, never by running the binary. PortOS's private runtime follows
   // the lock exactly, so any difference offers an update. A Homebrew or pip install is the user's own:

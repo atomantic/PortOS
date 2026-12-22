@@ -50,7 +50,7 @@ export async function mtplxCachedModelIds(provider) {
   if (!binaryPath) return null;
   if (!(await describeMtplxRuntime(binaryPath)).ready) return null;
   const { listMtplxCachedModels, servableMtplxCachedModels } = await import('../lib/mtplxModels.js');
-  const { models } = await listMtplxCachedModels();
+  const { models } = await listMtplxCachedModels({ reuseProbe: true });
   if (!Array.isArray(models)) return null;
   return servableMtplxCachedModels(models).map((row) => row.repo_id);
 }

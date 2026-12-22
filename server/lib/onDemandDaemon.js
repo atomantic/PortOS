@@ -1,5 +1,6 @@
 /** Manage owned PM2 bundles and serialize on-demand launches for idle-managed daemons. */
 
+import { createForgeListCache, PROBE_REUSE_MS } from './github/forgeListCache.js';
 import { localEndpointPort } from './localEndpoint.js';
 import { isLocalEndpointBusy, localEndpointsSharePort, onLocalEndpointSettled } from './localLlmConcurrency.js';
 import { createSingleFlight } from './singleFlight.js';
@@ -59,7 +60,9 @@ export function createBundleDaemon({
     return status;
   };
 
-  const hasListener = async () => isPortInUse(port).catch((err) => {
+  const listenerProbes = createForgeListCache({ ttlMs: PROBE_REUSE_MS });
+  // `reuseProbe` is for status reads without host control; lifecycle actions always probe again.
+  const hasListener = async ({ reuseProbe = false } = {}) => listenerProbes.get(port, () => isPortInUse(port), { refresh: !reuseProbe }).catch((err) => {
     throw portCheckFailed ? portCheckFailed() : err;
   });
 

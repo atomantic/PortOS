@@ -452,6 +452,12 @@ describe('runAgentCompletionCleanup — agentOpensOwnPr mirrors the prompt gate'
     expect(opts.skipMerge).toBe(true);
   });
 
+  it('never auto-merges a review follow-up, even one that does not open its own PR', async () => {
+    const task = { id: 't', taskType: 'user', metadata: { reviewLoopFollowUp: true, openPR: false } };
+    expect(await cleanupCallFor({ providerId: 'codex', providerCommand: 'codex' }, { task }))
+      .toMatchObject({ skipMerge: true });
+  });
+
   it('a lean --bare claude session does NOT own its PR (it fumbles multi-step flows)', async () => {
     const prOpenedBy = stampFor({ providerType: 'tui', providerId: 'claude-ollama', providerCommand: 'claude', leanMode: true });
     expect(prOpenedBy).toBe('portos');

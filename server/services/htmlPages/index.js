@@ -69,7 +69,7 @@ const isMtplxCheckpoint = (backend, modelId) => backend === 'mtplx' && String(mo
 /** Downloaded MTPLX packs other than the one serving now: each can be run by switching MTPLX to it. Disk only; nothing is started. */
 async function mtplxCheckpointModels() {
   const { getMtplxServerStatus } = await import('../mtplxServerManager.js');
-  const status = await getMtplxServerStatus().catch(() => null);
+  const status = await getMtplxServerStatus({ includeLogs: false }).catch(() => null);
   const serving = status?.running ? status.config?.model : null;
   const cachedRepos = status?.cachedModelRows?.filter((row) => row.valid !== false).map((row) => row.repo)
     ?? status?.cachedModels ?? [];

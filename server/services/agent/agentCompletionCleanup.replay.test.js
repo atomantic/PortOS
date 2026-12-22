@@ -380,6 +380,54 @@ describe('durable post-ingestion cleanup replay', () => {
     expect(await readCompletionData(record, reference)).toEqual(value);
   });
 
+  const creativeTask = { ...task, metadata: { creativeDirector: { projectId: 'synthetic-project' } } };
+
+  it('retries a held checkout without repeating a failed external hand-off', async () => {
+    handleCreativeDirectorCompletion.mockRejectedValueOnce(new Error('chain write unavailable'));
+    cleanupAgentWorktree.mockResolvedValueOnce(['Original execution still owns the checkout']);
+    await expect(finish(creativeTask)).rejects.toThrow('chain write unavailable');
+    await replayAgentCompletionCleanup(await saved());
+    expect(cleanupAgentWorktree).toHaveBeenCalledTimes(2);
+    expect(handleCreativeDirectorCompletion).toHaveBeenCalledTimes(1);
+    expect((await saved()).metadata.completionCleanup.stages).toMatchObject({
+      creative: { status: 'failed' }, worktree: { status: 'done' } });
+  });
+
+  it('abandons an interrupted external hand-off instead of repeating it', async () => {
+    const record = await saved();
+    Object.assign(record.metadata.completionCleanup, {
+      startedAt: record.startedAt,
+      context: completionReplayInput({ task: creativeTask, effectiveSuccess: true }),
+      stages: { creative: { status: 'running', retryable: false } },
+    });
+    await writeFile(fixture.recordPath, JSON.stringify(record));
+    await replayAgentCompletionCleanup(await saved());
+    expect(handleCreativeDirectorCompletion).not.toHaveBeenCalled();
+    expect((await saved()).metadata.completionCleanup.stages.creative).toMatchObject({
+      status: 'abandoned', reason: 'external-handoff-unverified' });
+  });
+
+  it('does not clean the worktree while its checkout capture is pending', async () => {
+    const record = await saved();
+    record.metadata.checkoutCapture = { status: 'pending' };
+    await writeFile(fixture.recordPath, JSON.stringify(record));
+    await finish();
+    expect(cleanupAgentWorktree).not.toHaveBeenCalled();
+    expect((await saved()).metadata.completionCleanup.stages.worktree).toMatchObject({ status: 'held' });
+  });
+
+  it('abandons saved cleanup data that belongs to a different task', async () => {
+    cleanupAgentWorktree.mockResolvedValueOnce(['Original execution still owns the checkout']);
+    await finish();
+    const record = await saved();
+    record.taskId = 'task-two';
+    await writeFile(fixture.recordPath, JSON.stringify(record));
+    await replayAgentCompletionCleanup(await saved());
+    expect(cleanupAgentWorktree).toHaveBeenCalledTimes(1);
+    expect((await saved()).metadata.completionCleanup).toMatchObject({
+      status: 'abandoned', reason: 'completion-context-unavailable' });
+  });
+
   it('retains the marker if durable continuation persistence fails', async () => {
     fixture.failWrite = true;
     await expect(finish()).rejects.toThrow('synthetic durable write failure');
