@@ -293,6 +293,11 @@ export const videoGenSettingsSchema = z.object({
     apiKey: hostedApiKeySchema('Higgsfield', 400),
     parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
   }).optional(),
+  // Vivix developer API (W1.2 video); settings win over VIVIX_API_KEY.
+  vivix: z.object({
+    apiKey: hostedApiKeySchema('Vivix', 400),
+    parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
+  }).optional(),
   // Google Cloud Agent Platform: the credential is an API key or a service account
   // JSON key (settings win over GOOGLE_CLOUD_API_KEY). Project and region are plain settings.
   google: z.object({

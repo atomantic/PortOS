@@ -2,8 +2,8 @@
  * Postgres-backed round-trip for the music-artist DB adapter.
  *
  * Like the other `*.db.test.js` suites, needs a live PostgreSQL with the schema
- * applied; SKIPS cleanly when no test DB is reachable (the `query()` backstop in
- * lib/db.js refuses row writes to the real `portos` DB under the test runner, so
+ * applied; SKIPS cleanly when no test DB is reachable (the backstop in
+ * lib/db.js refuses all access to the real `portos` DB under the test runner, so
  * these DELETE/INSERT statements can NEVER corrupt real data — this suite only
  * runs via `npm run test:db` against `portos_test`).
  *

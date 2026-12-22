@@ -10,7 +10,7 @@
  * snapshot.
  *
  * Runs via `npm run test:db` (→ `portos_test`) ONLY; the guards in
- * `server/lib/db.js` refuse row writes to a non-test database. Skips cleanly
+ * `server/lib/db.js` refuse all access to a non-test database. Skips cleanly
  * when no database is reachable.
  */
 

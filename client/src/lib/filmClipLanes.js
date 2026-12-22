@@ -10,6 +10,7 @@ import { FAL_IMAGE_VIDEO_MODELS } from './falVideoModels.js';
 import { GOOGLE_VIDEO_MODELS } from './googleVideoModels.js';
 import { HIGGSFIELD_VIDEO_MODELS } from './higgsfieldVideoModels.js';
 import { RUNWAY_VIDEO_MODELS } from './runwayVideoModels.js';
+import { VIVIX_VIDEO_MODELS } from './vivixVideoModels.js';
 import { modeLabel } from './imageGenModes.js';
 
 export { FILM_CLIPS_MAX_BATCH };
@@ -26,6 +27,7 @@ export function filmClipModelOptions(lane, localModels = []) {
     case 'runway': return labelled(RUNWAY_VIDEO_MODELS);
     case 'higgsfield': return labelled(HIGGSFIELD_VIDEO_MODELS.filter((model) => model.endpoints.image));
     case 'google': return labelled(GOOGLE_VIDEO_MODELS);
+    case 'vivix': return labelled(VIVIX_VIDEO_MODELS);
     default: return null;
   }
 }

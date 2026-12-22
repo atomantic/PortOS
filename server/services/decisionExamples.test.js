@@ -42,7 +42,7 @@ import { JEV_DECISIONS } from '../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer.
 const { jevBatchGate, runUntrustedContentAnalysis } = await import('./untrustedContent.js');
 const { measureOwnTextDecision, measureOwnTextDecisions } = await import('./ownTextDecisions.js');
-const { collectDecisionExamples, correctDecisionExample, purgeMessageDecisionCorpora, settleDecisionExamples } = await import('./decisionExamples.js');
+const { collectDecisionExamples, correctDecisionExample, purgeGithubDecisionExamples, purgeMessageDecisionCorpora, removeDecisionExample, settleDecisionExamples } = await import('./decisionExamples.js');
 const { resetJevShadowCache } = await import('./jevRouter.js');
 const { resetDecisionEngineStates } = await import('./decisionEngines.js');
 const { resetEmbeddingHeadCache } = await import('./embeddingHeads.js');
@@ -214,6 +214,34 @@ describe('what a comparison keeps', () => {
     }
     // Non-message corpora remain untouched.
     expect(await kept('brain-destination')).toEqual([['Synthetic non-message note', 'ideas', 'chat']]);
+  });
+
+  it('keeps every corpus owner-only, and erases one premise or the removed GitHub accounts with collection off', async () => {
+    const SORT = 'github-notification-sort';
+    await collectDecisionExamples([
+      { decisionId: 'brain-destination', premise: 'Synthetic deleted note', label: 'ideas' },
+      { decisionId: 'brain-destination', premise: 'Synthetic other note', label: 'people' },
+      { decisionId: SORT, premise: 'Synthetic thread A', label: 'surface', accountId: 'acct-a' },
+      { decisionId: SORT, premise: 'Synthetic thread B', label: 'done', accountId: 'acct-b' },
+      { decisionId: SORT, premise: 'Synthetic untagged thread', label: 'done' },
+    ]);
+    if (process.platform !== 'win32') {
+      for (const decisionId of ['brain-destination', SORT]) {
+        expect((await stat(join(corporaDir, decisionId))).mode & 0o777).toBe(0o700);
+        for (const name of ['train.jsonl', 'gold.jsonl', 'manifest.json']) {
+          expect((await stat(join(corporaDir, decisionId, name))).mode & 0o777).toBe(0o600);
+        }
+      }
+    }
+    mocks.settings.current = { decisionClassifiers: { collectExamples: false } };
+
+    expect(await removeDecisionExample({ decisionId: 'brain-destination', premise: 'Synthetic deleted note' })).toEqual({ deleted: 1 });
+    expect(await kept('brain-destination')).toEqual([['Synthetic other note', 'people', 'chat']]);
+
+    expect(await purgeGithubDecisionExamples(['acct-b'])).toEqual({ deleted: 1 });
+    expect((await kept(SORT)).map(([premise]) => premise)).toEqual(['Synthetic thread B', 'Synthetic untagged thread']);
+    expect(await purgeGithubDecisionExamples([])).toEqual({ deleted: 2 });
+    await expect(stat(join(corporaDir, SORT))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('lets an operator correction replace the label, and never a later chat label', async () => {

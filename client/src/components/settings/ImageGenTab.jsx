@@ -379,10 +379,10 @@ export function ImageGenTab({ onDirtyStateChange }) {
   const [grokToolRegistered, setGrokToolRegistered] = useState(false);
   const [agyToolRegistered, setAgyToolRegistered] = useState(false);
 
-  // Hosted-provider keys (fal.ai, reactor.inc, Runway, Higgsfield, Google Cloud) are write-only
+  // Hosted-provider keys (fal.ai, reactor.inc, Runway, Higgsfield, Google Cloud, Vivix) are write-only
   // and entered in Settings > Credentials (#21638). This tab reads only presence + source from
   // the shared credential inventory (GET /api/settings/credentials) to show their status.
-  const [credentialRows, setCredentialRows] = useState({ fal: null, reactor: null, runway: null, higgsfield: null, 'google-cloud': null });
+  const [credentialRows, setCredentialRows] = useState({ fal: null, reactor: null, runway: null, higgsfield: null, 'google-cloud': null, vivix: null });
 
   const refreshCredentialRows = useCallback(() => {
     getCredentialInventory({ silent: true })
@@ -394,6 +394,7 @@ export function ImageGenTab({ onDirtyStateChange }) {
           runway: rows.find((row) => row.id === 'runway') || null,
           higgsfield: rows.find((row) => row.id === 'higgsfield') || null,
           'google-cloud': rows.find((row) => row.id === 'google-cloud') || null,
+          vivix: rows.find((row) => row.id === 'vivix') || null,
         });
       })
       .catch(() => {});

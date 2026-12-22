@@ -168,7 +168,7 @@ export async function processManifest(bucketId, manifestFilename) {
       producedByVersion: manifest.producedByVersion || 'unknown',
       source: manifest.source || 'unknown',
     });
-    console.error(`⚠️ sharing: bucket=${bucket.name} manifest=${manifest.id} schemaVersion=${remoteVersion} > local=${SHARING_SCHEMA_VERSION} — refusing import (peer producedBy=${manifest.producedByVersion || 'unknown'})`);
+    console.error(`⚠️ sharing: bucket=${bucket.id} manifest=${manifest.id} schemaVersion=${remoteVersion} > local=${SHARING_SCHEMA_VERSION} — refusing import (peer producedBy=${manifest.producedByVersion || 'unknown'})`);
     return { skipped: true, reason: 'incompatible-version', remoteVersion, localVersion: SHARING_SCHEMA_VERSION };
   }
   // PORTOS SCHEMA-VERSION GATE — even when the share-protocol schemaVersion
@@ -202,10 +202,7 @@ export async function processManifest(bucketId, manifestFilename) {
       producedByVersion: manifest.producedByVersion || 'unknown',
       source: manifest.source || 'unknown',
     });
-    console.log(
-      `⚠️ sharing: bucket=${bucket.name} manifest=${manifest.id} — ${formatVersionGap(portosDiff)} ` +
-      `(producedBy=${manifest.producedByVersion || 'unknown'}). Update PortOS to import — it retries after the upgrade.`,
-    );
+    console.log(`⚠️ sharing: bucket=${bucket.id} manifest=${manifest.id} — ${formatVersionGap(portosDiff)} (producedBy=${manifest.producedByVersion || 'unknown'}). Update PortOS to import — it retries after the upgrade.`);
     return {
       skipped: true,
       reason: 'portos-schema-ahead',
@@ -227,12 +224,12 @@ export async function processManifest(bucketId, manifestFilename) {
     if (outcome.missing) {
       outcome.pendingRecords = [manifest.recordIds?.[0] || manifest.senderInstanceId];
       sharingEvents.emit('manifest-processed', { bucketId, manifestId: manifest.id, manifestFilename, outcome });
-      console.log(`⏳ sharing: bucket=${bucket.name} manifest=${manifest.id} kind=media-annotations waitingForRecord=${outcome.reason}`);
+      console.log(`⏳ sharing: bucket=${bucket.id} manifest=${manifest.id} kind=media-annotations waitingForRecord=${outcome.reason}`);
       return { processed: true, pending: true, manifest, outcome };
     }
     await markProcessed(bucketId, manifestFilename, manifest.id);
     sharingEvents.emit('manifest-processed', { bucketId, manifestId: manifest.id, manifestFilename, outcome });
-    console.log(`📥 sharing: bucket=${bucket.name} manifest=${manifest.id} kind=media-annotations applied=${outcome.applied}`);
+    console.log(`📥 sharing: bucket=${bucket.id} manifest=${manifest.id} kind=media-annotations applied=${outcome.applied}`);
     return { processed: true, manifest, outcome };
   }
   const { records, missing: missingRecords } = await readReferencedRecords(bucket.path, manifest);
@@ -281,7 +278,7 @@ export async function processManifest(bucketId, manifestFilename) {
   if (collectionTombstonedUniverse && !outcome.recordImportFailures?.length) {
     await markProcessed(bucketId, manifestFilename, manifest.id);
     sharingEvents.emit('manifest-processed', { bucketId, manifestId: manifest.id, manifestFilename, outcome });
-    console.error(`⚠️ sharing: bucket=${bucket.name} manifest=${manifest.id} kind=${manifest.kind} collectionUniverse=${collectionTombstonedUniverse} is deleted locally — ${outcome.collectionItemsDeferred ?? 0} item(s) skipped; restore universe to import`);
+    console.error(`⚠️ sharing: bucket=${bucket.id} manifest=${manifest.id} kind=${manifest.kind} collectionUniverse=${collectionTombstonedUniverse} is deleted locally — ${outcome.collectionItemsDeferred ?? 0} item(s) skipped; restore universe to import`);
     return { processed: true, manifest, outcome };
   }
   // Each row is checked once for "is this still pending?", assigned onto
@@ -311,13 +308,13 @@ export async function processManifest(bucketId, manifestFilename) {
       .map(({ value, label, format }) => ` ${label}=${format === 'count' ? value.length : format === 'list' ? value.join(',') : value}`)
       .join('');
     sharingEvents.emit('manifest-processed', { bucketId, manifestId: manifest.id, manifestFilename, outcome });
-    console.log(`⏳ sharing: bucket=${bucket.name} manifest=${manifest.id} kind=${manifest.kind} mode=${bucket.mode}${suffix}`);
+    console.log(`⏳ sharing: bucket=${bucket.id} manifest=${manifest.id} kind=${manifest.kind} mode=${bucket.mode}${suffix}`);
     return { processed: true, pending: true, manifest, outcome };
   }
   await markProcessed(bucketId, manifestFilename, manifest.id);
 
   sharingEvents.emit('manifest-processed', { bucketId, manifestId: manifest.id, manifestFilename, outcome });
-  console.log(`📥 sharing: bucket=${bucket.name} manifest=${manifest.id} kind=${manifest.kind} mode=${bucket.mode} ${outcome.applied !== undefined ? `applied=${outcome.applied}` : `queued=${outcome.queued}`}`);
+  console.log(`📥 sharing: bucket=${bucket.id} manifest=${manifest.id} kind=${manifest.kind} mode=${bucket.mode} ${outcome.applied !== undefined ? `applied=${outcome.applied}` : `queued=${outcome.queued}`}`);
   return { processed: true, manifest, outcome };
 }
 

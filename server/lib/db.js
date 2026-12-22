@@ -86,8 +86,8 @@ function logCheckedOutClientError(err) {
  * explicitly a test database (ends in `_test`, or the canonical `portos_test`)
  * or the operator sets `TEST_DB_OK=1` to opt a non-standard name in.
  *
- * Consumed by `checkHealth()` (skips DB suites on a non-test DB) and by the
- * destructive-statement guard in `query()` (a hard backstop).
+ * Consumed by `checkHealth()` (skips DB suites on a non-test DB) and by pool
+ * admission (`assertTestRunnerAdmission`, a hard backstop).
  *
  * @returns {boolean}
  */
@@ -97,117 +97,26 @@ export function isTestDatabase() {
   return /_test$/.test(db) || db === 'portos_test';
 }
 
-// Guard ALL row writes — not just deletions. The original guard only blocked
-// DELETE/TRUNCATE, which let a mis-pointed suite INSERT fixtures into prod
-// (their cleanup DELETE then threw, *stranding* the rows) — exactly how test
-// series/issues/story-builder fixtures leaked into the real `portos` DB and
-// federated to peers. INSERT/UPDATE are now blocked too. Schema DDL
-// (CREATE/ALTER/DROP) is still allowed: it is idempotent, carries no row-data,
-// and ensureSchema() needs it to stand up portos_test.
-//
-// The first cut was `^`-anchored on a single leading verb, which let four
-// less-obvious write forms slip past the "absolute backstop": data-modifying
-// CTEs (`WITH … DELETE …`), `COPY … FROM` imports, `MERGE INTO`, and a write
-// hiding after a leading read in a multi-statement batch (`SELECT 1; DELETE …`).
-// No current store issues those forms, so this was latent rather than
-// exploitable — but the guard is billed as the last line of defense, so it now
-// matches a write verb ANYWHERE, after stripping comments so a keyword named in
-// a comment can't trip it (and a write after a comment can't slip past).
-//
-// Normalize the SQL before keyword-matching in a SINGLE left-to-right pass that
-// alternates over comments AND string literals, so whichever delimiter appears
-// FIRST consumes its own span. Order matters and a two-pass "mask strings, then
-// strip comments" is WRONG: an apostrophe inside a comment (`-- don't touch …`)
-// would open a spurious string mask that swallows a real write on the next line
-// (a false-negative — the exact failure this guard exists to prevent). Processing
-// left-to-right keeps a comment's apostrophe part of the comment, and keeps a
-// `/*` or `--` inside a string literal from starting a comment. Comments collapse
-// to a space; string literals collapse to `''` (Postgres's escaped-quote form),
-// so a write verb appearing only inside a literal can't trip the guard, and a
-// quote-embedded comment delimiter can't hide a write between two literals.
-// Dollar-quoted bodies (`$$…$$`, used in function definitions) are not unwrapped —
-// stores don't send them, so this test-only backstop accepts that edge.
-function normalizeSqlForMatch(text) {
-  return text.replace(
-    /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'/g,
-    (m) => (m[0] === "'" ? "''" : ' '),
-  );
-}
-
-// CREATE TABLE … AS SELECT (CTAS) and the broader DDL family (CREATE/ALTER/DROP)
-// are knowingly NOT matched: ensureSchema() needs DDL to stand up portos_test, and
-// distinguishing a row-copying CTAS from a plain `CREATE TABLE … (col … GENERATED
-// ALWAYS AS (…))` reliably needs paren-aware parsing this regex set deliberately
-// avoids. No store issues CTAS, and the worst case on a mis-pointed run is a stray
-// new table (schema pollution) rather than corruption of existing rows.
-const ROW_WRITE_PATTERNS = [
-  /\bINSERT\s+INTO\b/i,
-  /\bDELETE\s+FROM\b/i,
-  /\bMERGE\s+INTO\b/i,
-  /\bTRUNCATE\b/i,
-  // SELECT … INTO <table> creates and populates a new table (a real row write, not
-  // DDL). Reads never carry a standalone INTO, so requiring SELECT before it keeps
-  // this off ordinary queries; INSERT/MERGE INTO are caught by their own patterns.
-  /\bSELECT\b[\s\S]+?\bINTO\b/i,
-  // UPDATE … SET — the SET clause is what makes it a write, and distinguishes it
-  // from a `SELECT … FOR UPDATE` / `FOR NO KEY UPDATE` row-lock read. `[^;]+?`
-  // keeps the match inside one statement so `… FOR UPDATE; SET search_path …`
-  // (a read followed by a session command) doesn't read as an UPDATE write.
-  /\bUPDATE\b\s+[^;]+?\bSET\b/i,
-  // COPY <table> FROM — an import writes rows. `COPY (query) TO` / `COPY <table>
-  // TO` is an export (read): requiring the first non-blank token after COPY to be
-  // a non-`(` char (`[^\s(]`) rejects the subquery-export form whose inner FROM
-  // would otherwise match, and requiring FROM before the next `;` leaves `COPY
-  // <table> TO …` (no FROM) alone. `[^\s(]` (not a `(?!\()` lookahead) is load-
-  // bearing: a lookahead lets `\s+` backtrack and pass the assertion mid-whitespace
-  // on `COPY   (SELECT … FROM …) TO`, so the export would false-positive.
-  /\bCOPY\s+[^\s(][^;]*?\bFROM\b/i,
-];
-
-// True when the SQL performs a row write in any of the recognized forms.
-function isRowWriteSql(text) {
-  const sql = normalizeSqlForMatch(text);
-  return ROW_WRITE_PATTERNS.some((re) => re.test(sql));
-}
-
 /**
- * Hard backstop: under the test runner, refuse to MUTATE a non-test database.
- * Throws (fail loudly) on any row write — INSERT/UPDATE/DELETE/TRUNCATE/MERGE,
- * COPY … FROM imports, data-modifying CTEs, and a write hidden in a multi-
- * statement batch — instead of silently writing (or stranding) real data. Reads
- * (SELECT, including COPY … TO exports) and schema DDL are left alone so
- * health/version probes and ensureSchema() still work.
- *
- * Shared by BOTH the pool `query()` wrapper and the per-transaction client in
- * `withTransaction()`. The transaction path is critical: nearly every store
- * mutation (updateAuthor, deleteAuthor, mergeAuthorsFromSync, universe runs,
- * catalog, writers-room) runs its writes through `client.query()` inside a
- * transaction — which talks to the raw pg client, NOT this module's `query()`.
- * Guarding only `query()` left that path wide open: a suite under VITEST that
- * reached any transaction write path wrote straight into the real `portos` DB.
- *
- * @param {string} text - SQL query text
+ * Hard backstop: under the test runner, a non-test database gets NO statement.
+ * Row writes would corrupt real records, schema DDL would apply an unmerged
+ * branch's upgrades to the live database, and reads would pull live records into
+ * test output. Refused at pool admission, so `query()`, `withTransaction()` and
+ * `ensureSchema()` all reject before any pool checkout, including for a suite
+ * that never gates on `checkHealth()`.
  */
-export function assertWriteAllowed(text) {
-  if (
-    isTestRunner() &&
-    !isTestDatabase() &&
-    typeof text === 'string' &&
-    isRowWriteSql(text)
-  ) {
+function assertTestRunnerAdmission() {
+  if (isTestRunner() && !isTestDatabase()) {
     throw new Error(
-      `🛑 Refusing to mutate non-test database '${process.env.PGDATABASE || 'portos'}' under the test runner. ` +
-        `Point PGDATABASE at a *_test database (e.g. portos_test), gate the suite on requireDb(), or set TEST_DB_OK=1. Query: ${text.slice(0, 80)}`,
+      `🛑 Refusing to access non-test database '${process.env.PGDATABASE || 'portos'}' under the test runner. ` +
+        'Mock the database layer, point PGDATABASE at a *_test database (e.g. portos_test), or set TEST_DB_OK=1.',
     );
   }
 }
 
-// Keep pool and transaction-client calls on the same guarded and normalized
-// path while preserving pg's string, QueryConfig, and Submittable conventions.
+// Keep pool and transaction-client calls on the same normalized path while
+// preserving pg's string, QueryConfig, and Submittable conventions.
 function preparePgQueryArgs(config, rest) {
-  const sql = typeof config === 'string' ? config : config?.text;
-  assertWriteAllowed(sql);
-
   if (typeof config === 'string' && Array.isArray(rest[0])) {
     return [config, normalizePgParams(rest[0]), ...rest.slice(1)];
   }
@@ -219,13 +128,13 @@ function preparePgQueryArgs(config, rest) {
   return [config, ...rest];
 }
 
-// Proxy handler that runs a pg client's row writes through assertWriteAllowed.
+// Proxy handler that normalizes a pg client's query parameters.
 // Defined once at module scope (not per-transaction): the `get` trap receives
 // the client as `target`, so a single shared handler guards every client
 // withTransaction() wraps — no per-call handler/closure allocation. A Proxy
 // (rather than an object-spread copy) is required because pg's client methods
 // live on the prototype, which a spread would not carry.
-const GUARDED_CLIENT_HANDLER = {
+const NORMALIZING_CLIENT_HANDLER = {
   get(target, prop, receiver) {
     if (prop === 'query') {
       return (config, ...rest) => target.query(...preparePgQueryArgs(config, rest));
@@ -313,6 +222,7 @@ function databaseRestoreBusyError() {
 const restoreRecoveryContext = (store) => (store?.active ? store.restoreRecoveryId : undefined);
 
 async function databaseOperation(fn) {
+  assertTestRunnerAdmission();
   // A process-local restore context cannot bypass a durable cutover fence,
   // and a pool still naming a cutover's retired backend never reaches it.
   assertDatabaseAdmission();
@@ -391,8 +301,6 @@ export async function withDatabaseMaintenance(fn, { restoreRecoveryId } = {}) {
  * @returns {Promise<pg.QueryResult>}
  */
 export async function query(text, params) {
-  // Hard backstop: refuse row writes before pool checkout, including native
-  // node-postgres QueryConfig calls from a test suite.
   const args = preparePgQueryArgs(text, params === undefined && typeof text !== 'string' ? [] : [params]);
   return databaseOperation(() => pool.query(...args));
 }
@@ -472,7 +380,7 @@ const onceNotifications = new WeakMap();
 
 /**
  * Register a post-commit notification at most once per transaction and key.
- * The client is the per-transaction guarded proxy, so a pooled connection reused
+ * The client is the per-transaction proxy, so a pooled connection reused
  * by a later transaction starts clean and a rolled-back transaction drops its
  * callbacks along with the marker.
  */
@@ -487,21 +395,15 @@ export function afterTransactionCommitOnce(client, key, callback) {
 async function runTransaction(fn, callbacks) {
   const client = await pool.connect();
   client.on('error', logCheckedOutClientError);
-  // Guard the client's row writes with the same backstop as query(). The raw
-  // pg client bypasses query() entirely, so without this wrapper a test-runner
-  // process pointed at the real `portos` DB writes through every store's
-  // transaction path unguarded (see assertWriteAllowed). BEGIN/COMMIT/ROLLBACK
-  // below call the raw client directly (they are not row writes). pg's
-  // client.query accepts either a SQL string or a { text, values } config —
-  // GUARDED_CLIENT_HANDLER reads the SQL out of both.
-  const guardedClient = new Proxy(client, GUARDED_CLIENT_HANDLER);
+  // BEGIN/COMMIT/ROLLBACK below call the raw client directly (no parameters).
+  const txClient = new Proxy(client, NORMALIZING_CLIENT_HANDLER);
   let began = false;
   let releaseErr;
   try {
     await client.query('BEGIN');
     began = true;
-    transactionCallbacks.set(guardedClient, callbacks);
-    const result = await fn(guardedClient);
+    transactionCallbacks.set(txClient, callbacks);
+    const result = await fn(txClient);
     const commit = await client.query('COMMIT');
     // PostgreSQL reports ROLLBACK if the handler caught a failed SQL statement
     // but left the transaction aborted.
@@ -517,7 +419,7 @@ async function runTransaction(fn, callbacks) {
     if (began) await client.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
-    transactionCallbacks.delete(guardedClient);
+    transactionCallbacks.delete(txClient);
     client.removeListener('error', logCheckedOutClientError);
     client.release(releaseErr);
   }

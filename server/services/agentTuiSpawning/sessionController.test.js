@@ -19,7 +19,7 @@ import { STALL_NUDGE_IDLE_MS } from '../../test/fixtures/tuiTiming.js';
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { STALL_NUDGE_TEXT } from '../../lib/tuiHandshake.js';
+import { STALL_NUDGE_MAX_ATTEMPTS, STALL_NUDGE_TEXT } from '../../lib/tuiHandshake.js';
 
 vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn() }));
 
@@ -52,6 +52,8 @@ function makeController({
   sentinelRead = async () => sentinelSummary ?? '',
   spoolerOverrides = {},
   stallNudgeIdleMinutes,
+  task = TASK,
+  sentinelOverrides = {},
   finalizeOutcome = null,
 } = {}) {
   // A DISTINCT closer per arm: the merge-gate case below has to tell the
@@ -81,7 +83,7 @@ function makeController({
   };
   const controller = createTuiSessionController({
     agentId: 'agent-8021',
-    task: TASK,
+    task,
     runId: 'run-1',
     model: 'gpt-5-codex',
     provider,
@@ -124,6 +126,7 @@ function makeController({
       read: sentinelRead,
       remove: seams.remove,
       watch,
+      ...sentinelOverrides,
     },
     finalization: {
       finalizeAgent: seams.finalizeAgent,
@@ -352,6 +355,30 @@ describe('TUI session controller — teardown owns its own machinery (#8021)', (
     await controller.finish({ success: true, exitCode: 0, reason: 'agent-signaled-done' });
     expect(finalizeAgent).toHaveBeenCalledTimes(1);
     expect(controller.isTerminal()).toBe(true);
+  });
+
+  it.each([
+    ['promotion rejects', { promote: vi.fn().mockRejectedValue(new Error('rename failed')) }, async () => 'Recovered completion.'],
+    ['promotion is unavailable', {}, async () => 'Recovered completion.'],
+    ['the promoted file cannot be read', { promote: vi.fn().mockResolvedValue(true) },
+      vi.fn().mockResolvedValueOnce('Recovered completion.').mockRejectedValue(new Error('canonical read failed'))],
+  ])('keeps a run with a recovered completion file open and retries when %s', async (_case, overrides, sentinelRead) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { controller, watch, finalizeAgent } = makeController({
+      sentinelSummary: 'Recovered completion.',
+      sentinelRead,
+      sentinelOverrides: { resolvedPath: () => '/tmp/workspace/.agent-done-recovered', ...overrides },
+    });
+    controller.attachSession({ sessionId: 'session-abcdef12', pid: 4242 });
+
+    await controller.finish({ success: true, exitCode: 0, reason: 'agent-signaled-done' });
+
+    expect(finalizeAgent).not.toHaveBeenCalled();
+    expect(controller.isTerminal()).toBe(false);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(watch).toHaveBeenCalledTimes(2);
+    await controller.handleExit({ exitCode: 1 });
+    vi.restoreAllMocks();
   });
 
   it('does not send the merge-gate nudge for a run that finished with a failure', async () => {
@@ -589,6 +616,14 @@ describe('Codex terminal model-access rejection (#9319)', () => {
     await controller.handleExit({ exitCode: 0 });
   });
 
+  it('does not end a run on a model rejection once the completion file exists', async () => {
+    const { controller, finalizeAgent } = await submitted({ sentinelSummary: 'Done.' });
+    await controller.handleData(rejection + ended + composer);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(finalizeAgent).not.toHaveBeenCalled();
+    await controller.handleExit({ exitCode: 0 });
+  });
+
   it('discards a corroborated fixture when productive output resumes in a later chunk', async () => {
     const { controller, finalizeAgent } = await submitted();
     await controller.handleData(rejection + ended + composer);
@@ -600,6 +635,43 @@ describe('Codex terminal model-access rejection (#9319)', () => {
   });
 });
 
+
+describe('provider messages are read only in that provider\'s session', () => {
+  const prompt = 'A sufficiently long prompt for this controller test';
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const submitted = async (options, ready) => {
+    const subject = makeController({ prompt, ...options });
+    subject.controller.attachSession({ sessionId: 'session-abcdef12', pid: 4242 });
+    subject.controller.markCommandInjected();
+    await subject.controller.handleData(ready);
+    await vi.advanceTimersByTimeAsync(3000);
+    await subject.controller.handleData(prompt);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(subject.write).toHaveBeenCalledWith('session-abcdef12', '\r', { promptSubmission: true });
+    subject.write.mockClear();
+    return subject;
+  };
+
+  it('sends no keys for Claude permission-dialog text shown in a Codex session', async () => {
+    const { controller, write } = await submitted({}, '› Ask Codex to do anything\n');
+    await controller.handleData('Bash(rm -rf build)\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n');
+    expect(write).not.toHaveBeenCalled();
+    await controller.handleExit({ exitCode: 0 });
+  });
+
+  it('does not end another provider\'s run on Codex refusal text', async () => {
+    const { controller, finalizeAgent } = await submitted({
+      provider: { id: 'claude-code-tui', name: 'Claude Code TUI', type: 'tui', command: 'claude' },
+      tuiConfig: { ...TUI_CONFIG, command: 'claude', spawnCommand: 'claude', promptDelayMs: 250 },
+    }, '\x1b[?2004h');
+    await controller.handleData('\x1b[12;1Hⓘ This content can’t be shown');
+    expect(finalizeAgent).not.toHaveBeenCalled();
+    await controller.handleExit({ exitCode: 0 });
+  });
+});
 
 describe('Codex paste output settles before submission', () => {
   beforeEach(() => { vi.useFakeTimers(); });
@@ -709,6 +781,18 @@ describe('Configurable stall-nudge idle threshold', () => {
     expect(paste).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(5 * 60_000 + 5_000);
     expect(paste).toHaveBeenCalledWith(STALL_NUDGE_TEXT, expect.any(Object));
+    await controller.handleExit({ exitCode: 0 });
+  });
+
+  it('still fails a prompt that never started when the task turns the stall nudge off', async () => {
+    const { controller, finalizeAgent } = await startSilentSession({
+      task: { ...TASK, metadata: { stallNudge: false } }, stallNudgeIdleMinutes: 1,
+    });
+    await vi.advanceTimersByTimeAsync(60_000 * (STALL_NUDGE_MAX_ATTEMPTS + 2));
+    // The failure path reads the raw spool from real disk before it finalizes.
+    await vi.waitFor(() => expect(finalizeAgent).toHaveBeenCalledWith(expect.objectContaining({
+      success: false, completionReason: 'prompt-not-submitted',
+    })));
     await controller.handleExit({ exitCode: 0 });
   });
 

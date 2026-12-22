@@ -14,6 +14,8 @@ import { hostedVideoClipOptions } from '../lib/hostedVideoClipOptions.js';
 import { falFoldedPrompt } from '../lib/falVideoModels.js';
 import { peerModelRequiresInput } from '../lib/federatedMediaReadiness.js';
 
+const AVATAR_INPUTS_TITLE = 'Vivix A1 needs Image mode, a start frame and an audio clip';
+
 /**
  * `form` is `useVideoGenForm()`; the rest is the page's fetched context
  * (`remoteTarget`, the BYOV probe, the weight assets, the model-context request).
@@ -23,7 +25,8 @@ export function useVideoGenSubmitGates({
   byov, blockedAsset, modelContext, modelContextRequest, runwayCatalog,
 }) {
   const { lane, prompt: promptFields, model, sampler, frames, keyframes, extend, audio, ic, runway, higgsfield } = form;
-  const { mode, hostedLane, isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle } = lane;
+  const { mode, hostedLane, isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle, isVivix } = lane;
+  const vivixAvatar = isVivix && form.vivix.vivixAvatar;
   const { prompt, negativePrompt, stylePreset, selectedUniverse, videoCues } = promptFields;
   const { currentModel, selectedLoras } = model;
   const { sourceImageFile, sourceImageUpload, lastImageFile, lastImageUpload } = frames;
@@ -63,6 +66,7 @@ export function useVideoGenSubmitGates({
       ['the Gemini backend', isGemini],
       ['the Higgsfield backend', isHiggsfield],
       ['the Google backend', isGoogle],
+      ['the Vivix backend', isVivix],
       // Each remaining pipeline semantic has its own input listed below, but the
       // mode can be set before that input is filled — so gate the mode too
       // rather than letting an a2v render reach the peer as plain text-to-video.
@@ -90,7 +94,7 @@ export function useVideoGenSubmitGates({
       return `${targetModel?.modelName || 'The selected peer model'} renders only from a source image — add a start frame, or pick a text-to-video model.`;
     }
     return null;
-  }, [remoteTarget.isRemote, remoteTarget.model, remoteTarget.acceptsInput, isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle, mode, sourceImageFile, sourceImageUpload,
+  }, [remoteTarget.isRemote, remoteTarget.model, remoteTarget.acceptsInput, isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle, isVivix, mode, sourceImageFile, sourceImageUpload,
     lastImageFile, lastImageUpload, keyframesActive, extendFromVideoId, audioFile, icReferenceFile,
     icReferenceVideoId, icReferenceImageFiles, referenceImageFiles, selectedLoras, chunks]);
   // One reading for the Generate button, the enqueue guard and the caption.
@@ -139,7 +143,7 @@ export function useVideoGenSubmitGates({
   // model to judge, so the local selection's gate must not take away a field
   // that lane does submit.
   const negativePromptSupported = isGrok || (isFal && ['fold', 'native'].includes(falModel?.negativePrompt))
-    || isRunway || isHiggsfield || isGoogle || remoteTarget.isRemote
+    || isRunway || isHiggsfield || isGoogle || (isVivix && !vivixAvatar) || remoteTarget.isRemote
     || (!isFal && !isReactor && !isGemini && currentModel?.supportsNegativePrompt !== false);
 
   // A federated render answers to the PEER’s readiness, not to this machine’s
@@ -176,14 +180,19 @@ export function useVideoGenSubmitGates({
     keyframesBlocked: keyframes.keyframesBlocked,
     keyframesError: keyframes.keyframesError,
   });
-  const specialInputsReady = !runwaySpecial || (!!runwayInputs.video && (!runwayPerformance || !!(runwayInputs.characterVideo || sourceImageFile || sourceImageUpload)));
+  // The Vivix A1 avatar performs an uploaded audio clip over a start frame; both are required.
+  const avatarInputsReady = !vivixAvatar || (mode === 'image' && !!(sourceImageFile || sourceImageUpload) && !!audioFile);
+  const specialInputsReady = avatarInputsReady && (!runwaySpecial || (!!runwayInputs.video && (!runwayPerformance || !!(runwayInputs.characterVideo || sourceImageFile || sourceImageUpload))));
   const canEnqueue = backendCanEnqueue && specialInputsReady && (!isRunway || runwayCatalog.videoModels.some((m) => m.id === runwayModel?.id));
 
   return {
     remoteUnsupportedInputs, remoteBlocked,
     promptCap, promptCapLabel, submittedPromptLength, promptOverLimit, enhancePromptBudget,
     negativePromptSupported, showNegativePromptHint: !negativePromptSupported && !hostedLane,
-    effectiveBatchSize, canEnqueue, generateTitle, queueTitle, optionsHint,
+    effectiveBatchSize, canEnqueue,
+    generateTitle: avatarInputsReady ? generateTitle : AVATAR_INPUTS_TITLE,
+    queueTitle: avatarInputsReady ? queueTitle : AVATAR_INPUTS_TITLE,
+    optionsHint,
   };
 }
 

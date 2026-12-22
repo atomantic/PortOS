@@ -653,6 +653,39 @@ describe('broker pages that echo the searched name (#25197)', () => {
     expect(transitionCase).toHaveBeenCalledExactlyOnceWith('c1', 'confirmed_removed', expect.objectContaining({ viaRescan: true }));
   });
 
+  const filler = `<p>${'Search tips and site copy. '.repeat(30)}</p>`;
+  const repeatedSearchPages = {
+    'could not find': `<div>We could not find Jane Placeholder in Sampletown, CA</div>${filler}`,
+    'heading only': `<h1>Jane Placeholder in Sampletown, CA</h1><p>12 results found</p><h3>Alex Sample</h3>${filler}`,
+  };
+  const serving = (html) => ({ ...probeDeps, fetchImpl: async () => ({ status: 200, text: async () => html }) });
+
+  it.each(Object.entries(repeatedSearchPages))('prepares no draft after scanning a "%s" page (#25308)', async (_label, html) => {
+    const probed = await probeBroker(broker, vectors, { ...serving(html), subjectId: 'subject-1' });
+    expect(['found', 'indirect_exposure']).not.toContain(probed.verdict);
+
+    const { listScanEligibleValues } = await import('./privacyVault.js');
+    listScanEligibleValues.mockResolvedValue(SCAN_VALUES);
+    listBrokers.mockResolvedValue([broker]);
+    // An inconclusive probe records nothing, so the case stays unscanned.
+    listBrokerCases.mockResolvedValue([{ id: 'c1', brokerId: broker.id, state: probed.verdict ?? 'unscanned', evidence: {} }]);
+    await runOptOutPass({ runVerification: false });
+    expect(createDraft).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['could not find', [{ caseId: 'c1', brokerId: 'echo-broker' }]],
+    ['heading only', []],
+  ])('verifying a "%s" page confirms only an established removal (#25308)', async (label, confirmed) => {
+    const { listScanEligibleValues } = await import('./privacyVault.js');
+    listScanEligibleValues.mockResolvedValue([{ id: 'n1', version: '1', type: 'legal_name', value: 'Jane Placeholder' }, { id: 'a1', version: '1', type: 'address', value: '1 Oak Ave, Sampletown, CA 90000' }]);
+    getBroker.mockResolvedValue(broker);
+    listBrokerCases.mockResolvedValue([{ id: 'c1', brokerId: broker.id, state: 'awaiting_processing', evidence: {} }]);
+    const result = await runVerificationPass({ now: new Date('2026-01-05T00:00:00Z'), probeDeps: serving(repeatedSearchPages[label]) });
+    expect(result.confirmed).toEqual(confirmed);
+    expect(transitionCase).toHaveBeenCalledTimes(confirmed.length);
+  });
+
   it('does not confirm a removal while a second legal name is still listed (#25348)', async () => {
     const { listScanEligibleValues } = await import('./privacyVault.js');
     listScanEligibleValues.mockResolvedValue([{ id: 'n1', version: '1', type: 'legal_name', value: 'Jane Placeholder' }, { id: 'n2', version: '1', type: 'legal_name', value: 'Jane Sample' }]);

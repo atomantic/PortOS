@@ -18,6 +18,7 @@ import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, getFalVideoModel } from '../falVideoMode
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../runwayVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from '../googleVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from '../higgsfieldVideoModels.js';
+import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel } from '../video/vivixVideoModels.js';
 import { isPerformanceScene } from './musicVideoShotTiming.js';
 import { isLastFrameAnchoredRuntime } from '../runners.js';
 import { VIDEO_RUNTIME_MODES } from '../video/videoModeProfiles.js';
@@ -43,7 +44,7 @@ export const sceneActiveEndImageId = (scene) => (scene?.endFrameOff !== true && 
  * `{ endImageId, used, reason }`: `reason` names why a selected end frame is
  * ignored, and is null when it is used or absent.
  */
-export function sceneEndFramePlan(scene, { backend = null, falModelId = null, runwayModelId = null, googleModelId = null, higgsfieldModelId = null, mode = 'image', localRuntime = null } = {}) {
+export function sceneEndFramePlan(scene, { backend = null, falModelId = null, runwayModelId = null, googleModelId = null, higgsfieldModelId = null, vivixModelId = null, mode = 'image', localRuntime = null } = {}) {
   const endImageId = sceneActiveEndImageId(scene);
   if (!endImageId) return { endImageId: null, used: false, reason: null };
   const ignored = (reason) => ({ endImageId, used: false, reason });
@@ -71,6 +72,10 @@ export function sceneEndFramePlan(scene, { backend = null, falModelId = null, ru
     return model?.endFrameField
       ? { endImageId, used: true, reason: null }
       : ignored(`${model?.label || 'This Higgsfield model'} takes no end frame; choose one that does`);
+  }
+  if (backend === 'vivix') {
+    const model = getVivixVideoModel(vivixModelId || VIVIX_DEFAULT_VIDEO_MODEL);
+    return model?.endFrame ? { endImageId, used: true, reason: null } : ignored('This Vivix model takes no end frame');
   }
   if (backend === 'gemini') return { endImageId, used: true, reason: null };
   if (backend !== 'fal') return ignored('This renderer takes no end frame; choose a model that does');

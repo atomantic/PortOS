@@ -9,6 +9,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, buildHiggsfieldVideoRequest } from '../../lib/higgsfieldVideoModels.js';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
+import { VIVIX_DEFAULT_VIDEO_MODEL, buildVivixVideoRequest, getVivixVideoModel } from '../../lib/video/vivixVideoModels.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 import { musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { getProject } from '../musicVideo/projects/projects.js';
@@ -51,7 +52,7 @@ export async function hostedLaneParams({ body, prepared, backend, hosted, perfor
   // the model takes an aspect ratio, and its frames cropped to it where the
   // output follows the start frame (falFrameAspect.js). An explicit
   // visual-conditioning aspect (FableLoom) still wins.
-  const projectAspect = (backend === VIDEO_GEN_MODE.FAL || backend === VIDEO_GEN_MODE.RUNWAY || backend === VIDEO_GEN_MODE.GEMINI || backend === VIDEO_GEN_MODE.HIGGSFIELD || backend === VIDEO_GEN_MODE.GOOGLE) && body.musicVideo && !body.visualConditioning?.render?.parameters?.aspectRatio
+  const projectAspect = (backend === VIDEO_GEN_MODE.FAL || backend === VIDEO_GEN_MODE.RUNWAY || backend === VIDEO_GEN_MODE.GEMINI || backend === VIDEO_GEN_MODE.HIGGSFIELD || backend === VIDEO_GEN_MODE.GOOGLE || backend === VIDEO_GEN_MODE.VIVIX) && body.musicVideo && !body.visualConditioning?.render?.parameters?.aspectRatio
     ? await musicVideoProjectAspect(body.musicVideo.projectId)
     : null;
   // A Music Video shot animated on Grok or Gemini carries its cast sheets beside the still,
@@ -83,10 +84,16 @@ export async function hostedLaneParams({ body, prepared, backend, hosted, perfor
   const runwayModel = backend === VIDEO_GEN_MODE.RUNWAY
     ? getRunwayVideoModel(body.runwayModelId || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL) : null;
   const higgsfieldModel = backend === VIDEO_GEN_MODE.HIGGSFIELD ? getHiggsfieldVideoModel(body.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL) : null;
-  const clipReferenceModel = falModel || runwayModel || higgsfieldModel;
+  // A Vivix performance take renders on A1 (performanceParams), which takes no references.
+  const vivixModel = backend === VIDEO_GEN_MODE.VIVIX && !performanceParams ? getVivixVideoModel(body.vivixModelId || VIVIX_DEFAULT_VIDEO_MODEL) : null;
+  const clipReferenceModel = falModel || runwayModel || higgsfieldModel || vivixModel;
+  // Higgsfield and Vivix send the start frame as the first reference when the shot carries references.
+  const frameAsReferenceModel = higgsfieldModel || vivixModel;
   // A shot set to frameRoute 'image' renders plain image-to-video from its frame, leaving the sheets out.
-  const frameOnly = higgsfieldModel && body.musicVideo?.frameRoute === 'image';
-  const useClipReferences = Boolean(!frameOnly && (clipReferenceModel?.referenceImages || higgsfieldModel?.maxReferenceImages) && !(higgsfieldModel && body.referenceImageFiles?.length) && body.musicVideo && sourceImagePath && !prepared.guidanceImagePath);
+  const frameOnly = frameAsReferenceModel && body.musicVideo?.frameRoute === 'image';
+  const useClipReferences = Boolean(!frameOnly && (clipReferenceModel?.referenceImages || frameAsReferenceModel?.maxReferenceImages) && !(frameAsReferenceModel && body.referenceImageFiles?.length) && body.musicVideo && sourceImagePath && !prepared.guidanceImagePath
+    // A Vivix end frame is a keyframe, which cannot ride with references.
+    && !(vivixModel && prepared.lastImagePath));
   let clipReferences = useClipReferences
     ? await (await import('../musicVideo/clipCastReferences.js')).musicVideoClipReferences(body.musicVideo,
       (higgsfieldModel ? Infinity : musicVideoClipReferenceCapacity(backend, clipReferenceModel, { endFrame: backend === VIDEO_GEN_MODE.RUNWAY && !!prepared.lastImagePath })), { excludePath: sourceImagePath })
@@ -98,6 +105,13 @@ export async function hostedLaneParams({ body, prepared, backend, hosted, perfor
   }
   if (higgsfieldModel) buildHiggsfieldVideoRequest({
     modelId: higgsfieldModel.id, prompt: body.prompt, negativePrompt: body.negativePrompt,
+    imageUrl: sourceImagePath ? 'pending:image' : null,
+    endImageUrl: prepared.lastImagePath ? 'pending:end-image' : null,
+    audioUrls: prepared.audioFilePath ? ['pending:audio'] : [],
+    referenceImageUrls: (useClipReferences ? clipReferences : prepared.referenceImagePaths || []).map((_, i) => `pending:reference-${i}`),
+  });
+  if (vivixModel) buildVivixVideoRequest({
+    modelId: vivixModel.id, prompt: body.prompt, negativePrompt: body.negativePrompt,
     imageUrl: sourceImagePath ? 'pending:image' : null,
     endImageUrl: prepared.lastImagePath ? 'pending:end-image' : null,
     audioUrls: prepared.audioFilePath ? ['pending:audio'] : [],

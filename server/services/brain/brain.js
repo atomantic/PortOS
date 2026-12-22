@@ -60,17 +60,32 @@ export const SECOND_OPINION_CONFIDENCE_CEILING = 0.8;
  *   prefer — the verdict of an acting run, so Laya-MLX is not asked on this
  *            `accurate` decision; null on an abstention or a failure.
  *
- * The note text goes to the engine and nowhere else.
+ * The note text goes to the engine and, beside the chat answer, to the example store.
  */
-async function secondOpinionDestination(text, chatDestination) {
+async function secondOpinionDestination(entryId, text, chatDestination) {
   const mode = await resolveOwnTextMode(BRAIN_DESTINATION_DECISION_ID);
   if (mode === 'disabled') return null;
   const decision = { decisionId: BRAIN_DESTINATION_DECISION_ID, premise: text };
   const acting = mode === 'prefer' ? await askOwnTextDecision(decision) : null;
   // Not awaited: a count changes no outcome, and in shadow this is where the
   // engine runs, which can mean loading a model. The callee owns its rejections.
-  void measureOwnTextDecision({ ...decision, acting, chatValue: chatDestination });
+  void measureAndKeep(entryId, { ...decision, acting, chatValue: chatDestination })
+    .catch((error) => console.error(`❌ The decision comparison for ${entryId} failed: ${error.message}`));
   return acting?.kind === 'decided' ? acting.value : null;
+}
+
+/** Count the comparison, then erase its example if the capture was deleted or rewritten while it ran. */
+async function measureAndKeep(entryId, comparison) {
+  await measureOwnTextDecision(comparison);
+  const entry = await storage.getInboxLogById(entryId);
+  if (entry?.capturedText !== comparison.premise) await forgetDestinationExample(comparison.premise);
+}
+
+/** Erase the example kept for a capture's text, once the entry no longer holds it. Never rejects. */
+function forgetDestinationExample(capturedText) {
+  return import('../decisionExamples.js')
+    .then(({ removeDecisionExample }) => removeDecisionExample({ decisionId: BRAIN_DESTINATION_DECISION_ID, premise: capturedText }))
+    .catch((error) => console.error(`❌ The decision example store could not be loaded: ${error.message}`));
 }
 
 /**
@@ -460,7 +475,7 @@ async function classifyInBackground({ entryId, text, meta, provider, model, auto
   // compare, and the capture is already held for review.
   const secondOpinion = classification.destination === 'unknown'
     ? null
-    : await secondOpinionDestination(text, classification.destination);
+    : await secondOpinionDestination(entryId, text, classification.destination);
   const disputed = secondOpinion !== null
     && secondOpinion !== classification.destination
     && classification.confidence < SECOND_OPINION_CONFIDENCE_CEILING;
@@ -920,10 +935,12 @@ export async function markInboxSentToCatalog(ids) {
  * Update inbox entry (edit captured text)
  */
 export async function updateInboxEntry(inboxLogId, updates) {
+  const previous = await storage.getInboxLogById(inboxLogId);
   const updated = await storage.updateInboxLog(inboxLogId, updates);
   if (!updated) {
     return null;
   }
+  if (updated.capturedText !== previous?.capturedText) await forgetDestinationExample(previous?.capturedText);
 
   console.log(`🧠 Updated inbox entry text: ${inboxLogId}`);
   return updated;
@@ -933,10 +950,12 @@ export async function updateInboxEntry(inboxLogId, updates) {
  * Delete inbox entry
  */
 export async function deleteInboxEntry(inboxLogId) {
+  const entry = await storage.getInboxLogById(inboxLogId);
   const deleted = await storage.deleteInboxLog(inboxLogId);
   if (!deleted) {
     return false;
   }
+  await forgetDestinationExample(entry?.capturedText);
 
   console.log(`🧠 Deleted inbox entry: ${inboxLogId}`);
   return true;

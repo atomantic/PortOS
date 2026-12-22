@@ -28,6 +28,7 @@ import { localModelRendersCutaway, localModelRendersPerformance } from '../../li
 import { isPerformanceScene } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE, resolveVideoMode } from './modes.js';
 import { getFalVideoModel } from '../../lib/falVideoModels.js';
+import { isVivixAvatarModel } from '../../lib/video/vivixVideoModels.js';
 import { assertReactorNegativePromptSupported } from './negativePrompt.js';
 import { storyboardGuidanceRequestError } from './storyboardGuidance.js';
 import { isDefaultI2vReferenceMode } from '../../lib/video/videoReferenceModes.js';
@@ -46,12 +47,12 @@ export const unknownVideoModelMessage = (modelId) => (CLOUD_VIDEO_GEN_MODES.incl
   ? `Unknown modelId: ${modelId}. ${modelId} is a renderer: send backend: "${modelId}" instead of modelId`
   : `Unknown modelId: ${modelId}`);
 
-/** Hosted lanes cannot consume the generic reference inputs used by local models, except the image picks of Grok, Gemini, Runway, Higgsfield, Google and a fal model whose catalog entry takes reference images (hostedSubmission.js). */
+/** Hosted lanes cannot consume the generic reference inputs used by local models, except the image picks of Grok, Gemini, Runway, Higgsfield, Google, Vivix and a fal model whose catalog entry takes reference images (hostedSubmission.js). */
 export function hostedReferenceInputsError({ backend, body, uploads = {} }) {
   if (backend === VIDEO_GEN_MODE.LOCAL) return null;
   const falModel = backend === VIDEO_GEN_MODE.FAL ? getFalVideoModel(body.falModelId) : null;
   const isCastLane = backend === VIDEO_GEN_MODE.GROK || backend === VIDEO_GEN_MODE.GEMINI;
-  const takesImages = isCastLane || backend === VIDEO_GEN_MODE.RUNWAY || backend === VIDEO_GEN_MODE.HIGGSFIELD || backend === VIDEO_GEN_MODE.GOOGLE
+  const takesImages = isCastLane || backend === VIDEO_GEN_MODE.RUNWAY || backend === VIDEO_GEN_MODE.HIGGSFIELD || backend === VIDEO_GEN_MODE.GOOGLE || backend === VIDEO_GEN_MODE.VIVIX
     || !!falModel?.referenceImages;
   const uploadedImages = referenceImageUploadFiles(uploads).length;
   const hasRefImages = Boolean(body.referenceImageFiles?.length || uploadedImages);
@@ -60,7 +61,7 @@ export function hostedReferenceInputsError({ backend, body, uploads = {} }) {
   if (refusedImages || otherReferences) {
     return new ServerError(refusedImages && !otherReferences && falModel
       ? `${falModel.label} takes no reference images. Pick a fal.ai reference model such as Seedance 2.5 (reference), or drop the reference images.`
-      : 'Reference images, clips and voice clips are only used by local reference-to-video models and, for images, Grok, Gemini, Runway, Higgsfield, Veo and fal.ai models that take them.',
+      : 'Reference images, clips and voice clips are only used by local reference-to-video models and, for images, Grok, Gemini, Runway, Higgsfield, Veo, Vivix and fal.ai models that take them.',
     { status: 400, code: 'VIDEO_REFERENCE_INPUTS_LOCAL_ONLY' });
   }
   if (isCastLane && hasRefImages && !body.guidanceImageFile && !uploads.sourceImage && !body.sourceImageFile) {
@@ -513,9 +514,11 @@ export function validateDeclaredInputs({ body, uploads, backend, effectiveModel,
   }
   // A fal source-audio model (lip-sync, or audio-to-video motion) takes the frame plus an uploaded
   // audio clip (no Music Video scene needed).
-  const falSourceAudio = body.backend === VIDEO_GEN_MODE.FAL && !!getFalVideoModel(body.falModelId)?.audioInput;
+  // Vivix A1 avatar takes the same pair: a start frame and the audio the character speaks or sings.
+  const falSourceAudio = (body.backend === VIDEO_GEN_MODE.FAL && !!getFalVideoModel(body.falModelId)?.audioInput)
+    || (body.backend === VIDEO_GEN_MODE.VIVIX && isVivixAvatarModel(body.vivixModelId));
   if (falSourceAudio && !uploads.audioFile && !body.musicVideo) {
-    throw new ServerError('A fal.ai source-audio model needs an audioFile upload (the audio it follows).', { status: 400, code: 'VIDEO_GEN_AUDIO_REQUIRED' });
+    throw new ServerError(`A ${body.backend === VIDEO_GEN_MODE.VIVIX ? 'Vivix avatar' : 'fal.ai source-audio'} model needs an audioFile upload (the audio it follows).`, { status: 400, code: 'VIDEO_GEN_AUDIO_REQUIRED' });
   }
   if (uploads.audioFile && body.mode !== 'a2v' && !falSourceAudio) {
     throw new ServerError(

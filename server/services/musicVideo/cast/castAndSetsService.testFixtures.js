@@ -19,6 +19,8 @@ import { errorMiddleware } from '../../../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('mv-cast-sets-test-');
+// Record hydration reads catalog and mood-board rows lazily; answer them as absent.
+vi.mock('../../../lib/db.js', async (load) => (await import('../../../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 vi.mock('../../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../../settings.js', async () => ({ getSettings: vi.fn(async () => ({})), settingsEvents: new (await import('node:events')).EventEmitter() }));
 

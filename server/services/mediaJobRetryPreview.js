@@ -70,6 +70,10 @@ async function previewVideo(params) {
       const { higgsfieldVideoSentPrompt } = await import('./videoGen/higgsfield.js');
       return higgsfieldVideoSentPrompt({ ...inputs, aspectRatio: params.aspectRatio || frameAspect }).record;
     }
+    case VIDEO_GEN_MODE.VIVIX: {
+      const { vivixVideoSentPrompt } = await import('./videoGen/vivix.js');
+      return vivixVideoSentPrompt({ ...inputs, aspectRatio: params.aspectRatio || frameAspect }).record;
+    }
     case VIDEO_GEN_MODE.GOOGLE: {
       const { googleVideoSentPrompt } = await import('./videoGen/google.js');
       return googleVideoSentPrompt({ ...inputs, aspectRatio: params.aspectRatio || frameAspect }).record;

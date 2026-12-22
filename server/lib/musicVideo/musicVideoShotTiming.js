@@ -64,6 +64,9 @@ import {
   HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldShotRequestFields, higgsfieldVideoClipQuote, higgsfieldVideoLengths,
 } from '../higgsfieldVideoModels.js';
 import {
+  VIVIX_AVATAR_MODEL, VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel, vivixAvatarClipQuote, vivixShotRequestFields, vivixVideoClipQuote, vivixVideoLengths,
+} from '../video/vivixVideoModels.js';
+import {
   GOOGLE_DEFAULT_VIDEO_MODEL,
   getGoogleVideoModel,
   googleShotRequestFields,
@@ -193,6 +196,20 @@ export const SOURCE_AUDIO_LIPSYNC = Object.freeze({
   // the project's local LTX pick, checked at submission; 20s keeps one take
   // inside what LTX-2.5 renders well and within a Mac's memory.
   local: localAudioLane('lipsync'),
+  // Vivix A1 avatar video (lib/video/vivixVideoModels.js): start frame + the song window, the output
+  // as long as the audio, spent from the A credit ledger.
+  vivix: Object.freeze({
+    provider: 'vivix',
+    style: 'lipsync',
+    label: VIVIX_AVATAR_MODEL.label,
+    modelId: VIVIX_AVATAR_MODEL.id,
+    minAudioSec: VIVIX_AVATAR_MODEL.minAudioSec,
+    maxAudioSec: VIVIX_AVATAR_MODEL.maxAudioSec,
+    transcription: false,
+    resolutions: VIVIX_AVATAR_MODEL.resolutions,
+    defaultResolution: VIVIX_AVATAR_MODEL.defaultResolution,
+    costLabel: `${VIVIX_AVATAR_MODEL.creditsPerSec} A credits/s (~$${VIVIX_AVATAR_MODEL.usdPerSec}/s) — billed to your Vivix A credits`,
+  }),
 });
 
 // A music-driven take renders at its model's own default resolution.
@@ -242,6 +259,8 @@ export function performanceCapability(backend, { scene = null, videoSettings = n
   if (scene?.performanceStyle !== 'music') return SOURCE_AUDIO_LIPSYNC[backend];
   if (backend === 'local') return LOCAL_MUSIC_LANE;
   const lanes = SOURCE_AUDIO_MUSIC[backend];
+  // A backend with no music-driven lane renders the song through its lip-sync lane.
+  if (!lanes) return SOURCE_AUDIO_LIPSYNC[backend];
   const pinned = videoSettings?.falMusicModelId;
   return (pinned && Object.hasOwn(lanes, pinned) ? lanes[pinned] : null) || lanes[FAL_MUSIC_VIDEO_DEFAULT_MODEL];
 }
@@ -253,10 +272,11 @@ export function performanceCapability(backend, { scene = null, videoSettings = n
  */
 export function performanceBlockedReason(backend) {
   if (performanceCapability(backend)) return null;
-  if (backend === 'grok' || backend === 'runway' || backend === 'gemini' || backend === 'higgsfield' || backend === 'google') {
-    return `${{ grok: 'Grok', runway: 'Runway', gemini: 'Gemini', higgsfield: 'Higgsfield', google: 'Google' }[backend]} video is cutaway-only: it cannot synchronize a singer to the song. Pin fal.ai for performance shots, or switch this scene to Cutaway.`;
+  const cutawayOnly = { grok: 'Grok', runway: 'Runway', gemini: 'Gemini', higgsfield: 'Higgsfield', google: 'Google' };
+  if (Object.hasOwn(cutawayOnly, backend || '')) {
+    return `${cutawayOnly[backend]} video is cutaway-only: it cannot synchronize a singer to the song. Pin fal.ai or Vivix for performance shots, or switch this scene to Cutaway.`;
   }
-  return 'Performance shots need a source-audio lip-sync provider — pin fal.ai as this project\'s video backend.';
+  return 'Performance shots need a source-audio lip-sync provider — pin fal.ai or Vivix as this project\'s video backend.';
 }
 
 const round6 = (n) => Math.round(n * 1e6) / 1e6;
@@ -592,6 +612,7 @@ export function shotRequestSpanSec(scene, scenes = null) {
 export function clipLengthChoices(backend, modelId = null) {
   if (backend === 'higgsfield') return higgsfieldVideoLengths(getHiggsfieldVideoModel(modelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL));
   if (backend === 'google') return googleVideoLengths(getGoogleVideoModel(modelId || GOOGLE_DEFAULT_VIDEO_MODEL));
+  if (backend === 'vivix') return vivixVideoLengths(getVivixVideoModel(modelId || VIVIX_DEFAULT_VIDEO_MODEL));
   if (backend === 'grok') return [...GROK_VIDEO_DURATIONS];
   if (backend === 'runway') {
     return runwayVideoLengths(getRunwayVideoModel(modelId || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL));
@@ -806,12 +827,48 @@ export function higgsfieldSceneTake({ scene, videoSettings = {}, scenes = null }
   };
 }
 
+/**
+ * The Vivix take of a cutaway: the request `vivixShotRequestFields` sends for the
+ * shot's span, priced at the model's per-second rate without reference fees (a
+ * cast-sheet take adds $0.015). A shot longer than 15 s is refused at submit, so
+ * it is reported as unpriced here. A performance shot is priced as an A1 avatar take.
+ */
+export function vivixSceneTake({ scene, videoSettings = {}, songDurationSec = null, lineCues = null, scenes = null } = {}) {
+  const settings = videoSettings || {};
+  const performance = isPerformanceScene(scene);
+  if (performance) {
+    // A performance take renders on A1, as long as its planned song window.
+    const capability = SOURCE_AUDIO_LIPSYNC.vivix;
+    const plan = planPerformanceWindow({ startSec: scene.startSec, endSec: scene.endSec, songDurationSec: songDurationSec ?? Infinity, capability, lineCues });
+    const seconds = plan.ok ? plan.windowSec : null;
+    return {
+      performance: true, music: false, modelId: capability.modelId, seconds, resolution: capability.defaultResolution,
+      costUsd: seconds == null ? null : vivixAvatarClipQuote(seconds)?.costUsd ?? null,
+    };
+  }
+  let sent;
+  try {
+    sent = hostedClipRequest('vivix', vivixShotRequestFields(settings, shotRequestSpanSec(scene, scenes)));
+  } catch {
+    return { performance, modelId: settings.vivixModelId || VIVIX_DEFAULT_VIDEO_MODEL, seconds: null, resolution: null, costUsd: null };
+  }
+  const modelId = sent.modelId || VIVIX_DEFAULT_VIDEO_MODEL;
+  const model = getVivixVideoModel(modelId);
+  if (!model) return { performance, modelId, seconds: null, resolution: null, costUsd: null };
+  const resolution = model.resolutions.includes(sent.resolution) ? sent.resolution : model.defaultResolution;
+  return {
+    performance, modelId, seconds: sent.duration ?? null, resolution,
+    costUsd: vivixVideoClipQuote({ modelId, seconds: sent.duration, resolution })?.costUsd ?? null,
+  };
+}
+
 // The paid lanes a cutaway take is priced on. Each takes (scene, videoSettings, scenes).
 const METERED_SCENE_TAKES = Object.freeze({
   fal: falSceneTake,
   runway: runwaySceneTake,
   google: googleSceneTake,
   higgsfield: higgsfieldSceneTake,
+  vivix: vivixSceneTake,
 });
 
 /** The backends whose cutaway takes PortOS prices. Local and Grok are never listed: they are count-only. */
@@ -828,7 +885,7 @@ export function meteredSceneTake(backend, options = {}) {
 
 /** The label of a paid take's model, from whichever catalog holds it. */
 export const meteredModelLabel = (modelId) => getFalVideoModel(modelId)?.label || getRunwayVideoModel(modelId)?.label
-  || getHiggsfieldVideoModel(modelId)?.label || getGoogleVideoModel(modelId)?.label || null;
+  || getHiggsfieldVideoModel(modelId)?.label || getGoogleVideoModel(modelId)?.label || getVivixVideoModel(modelId)?.label || null;
 
 /** A repair needs measured complete coverage and a genuine pause between words.
  * Returned times distinguish song, excerpt and provider-clip timebases.

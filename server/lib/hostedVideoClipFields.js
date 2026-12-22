@@ -15,6 +15,7 @@ export const HOSTED_CLIP_FIELDS = Object.freeze({
   runway: fields({ modelId: 'runwayModelId', duration: 'runwayDuration', resolution: 'runwayResolution', seed: 'runwaySeed' }),
   higgsfield: fields({ modelId: 'higgsfieldModelId', duration: 'higgsfieldDuration', resolution: 'higgsfieldResolution', generateAudio: 'higgsfieldGenerateAudio', seed: 'higgsfieldSeed' }),
   google: fields({ modelId: 'googleModelId', duration: 'googleDuration', resolution: 'googleResolution', generateAudio: 'googleGenerateAudio', seed: 'googleSeed' }),
+  vivix: fields({ modelId: 'vivixModelId', duration: 'vivixDuration', resolution: 'vivixResolution', seed: 'vivixSeed' }),
   grok: fields({ duration: 'grokDuration' }),
 });
 

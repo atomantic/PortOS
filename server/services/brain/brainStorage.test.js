@@ -47,6 +47,10 @@ vi.mock('./brainSyncLog.js', async () => {
   };
 });
 
+// Peer apply erases the old text's decision example; the store has its own suite.
+const removeDecisionExample = vi.hoisted(() => vi.fn(async () => ({ deleted: 0 })));
+vi.mock('../decisionExamples.js', () => ({ removeDecisionExample }));
+
 import * as brainStorage from './brainStorage.js';
 import { getBrainProjections } from './brainSearchIndex.js';
 import * as brainSyncLog from './brainSyncLog.js';
@@ -1442,5 +1446,22 @@ describe('machine-local link fields (peer records)', () => {
     const entry = changes.find((c) => c.id === 'peer-link-log');
     expect(entry.record.title).toBe('example-org/example-repo');
     for (const field of Object.keys(hostile)) expect(entry.record).not.toHaveProperty(field);
+  });
+});
+
+describe('decision examples of a peer-changed capture', () => {
+  it('are erased when a peer deletes or rewrites the inbox entry, and kept otherwise', async () => {
+    const entry = await brainStorage.createInboxLog({ capturedText: 'Example capture', status: 'needs_review' });
+    const later = (ms) => new Date(Date.parse(entry.updatedAt) + ms).toISOString();
+    removeDecisionExample.mockClear();
+
+    await brainStorage.applyRemoteRecord('inbox', entry.id, { ...entry, status: 'done', updatedAt: later(1000) }, 'update');
+    expect(removeDecisionExample).not.toHaveBeenCalled();
+
+    await brainStorage.applyRemoteRecord('inbox', entry.id, { ...entry, capturedText: 'Rewritten capture', updatedAt: later(2000) }, 'update');
+    expect(removeDecisionExample).toHaveBeenLastCalledWith({ decisionId: 'brain-destination', premise: 'Example capture' });
+
+    await brainStorage.applyRemoteRecord('inbox', entry.id, { updatedAt: later(3000) }, 'delete');
+    expect(removeDecisionExample).toHaveBeenLastCalledWith({ decisionId: 'brain-destination', premise: 'Rewritten capture' });
   });
 });

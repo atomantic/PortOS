@@ -42,7 +42,7 @@ import * as cosAgentLifecycle from '../cos/cosAgentLifecycle.js';
 import { emitLog } from '../cos/cosEvents.js';
 import * as gitStatusService from '../git/status.js';
 import * as forgeAuthService from '../forgeAuth.js';
-import { PASTE_TO_ENTER_FALLBACK_MS, STALL_NUDGE_MAX_ATTEMPTS, UNSUBMITTED_PROMPT_ENTER_MAX_ATTEMPTS } from '../../lib/tuiHandshake.js';
+import { PASTE_DEADLINE_MS, PASTE_TO_ENTER_FALLBACK_MS, STALL_NUDGE_MAX_ATTEMPTS, UNSUBMITTED_PROMPT_ENTER_MAX_ATTEMPTS } from '../../lib/tuiHandshake.js';
 
 const gitService = { ...gitStatusService, ...forgeAuthService };
 
@@ -1472,6 +1472,43 @@ describe('spawnTuiAgent runtime', () => {
     expect(agentLifecycle.finalizeAgent).not.toHaveBeenCalled();
 
     await sessionCallbacks.onData(Buffer.from(CODEX_COMPOSER));
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushMicrotasks();
+    expect(pasteCount()).toBe(1);
+  });
+
+  it('codex folder-trust gate with no recognised yes choice: fails without pasting into it', async () => {
+    runSpawn();
+    await flushMicrotasks();
+    await sessionCallbacks.onData(Buffer.from(
+      'Do you trust the contents of this directory?\n› 1. Proceed anyway\n2. No, quit\nPress enter to continue\n',
+    ));
+    await vi.advanceTimersByTimeAsync(PASTE_DEADLINE_MS + 1000);
+    await flushMicrotasks();
+
+    expect(pasteCount()).toBe(0);
+    expect(agentLifecycle.finalizeAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ success: false, completionReason: 'tui-trust-choice-unrecognized' })
+    );
+  });
+
+  it('claude ignores paste-mode changes made before the command is injected', async () => {
+    let sendInitialCommand = null;
+    vi.mocked(shellService.createShellSession).mockImplementation((_socket, opts) => {
+      sessionCallbacks.onData = opts.onData;
+      sessionCallbacks.onExit = opts.onExit;
+      sendInitialCommand = () => opts.onInitialCommandSent?.();
+      return SESSION_ID;
+    });
+    runSpawn({ tuiConfig: claudeTuiConfig });
+    await flushMicrotasks();
+    await sessionCallbacks.onData(Buffer.from(`${PASTE_OFF}${PASTE_ON}`));
+    sendInitialCommand();
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushMicrotasks();
+    expect(pasteCount()).toBe(0);
+
+    await sessionCallbacks.onData(Buffer.from(`${PASTE_OFF}${PASTE_ON}`));
     await vi.advanceTimersByTimeAsync(2000);
     await flushMicrotasks();
     expect(pasteCount()).toBe(1);

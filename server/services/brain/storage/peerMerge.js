@@ -94,6 +94,13 @@ export async function applyRemoteRecord(type, id, record, op) {
         : (type === 'links' ? mergeIncomingLinkRecord(record, existing) : { ...record }));
     }
 
+    // A delete or rewrite made on another machine erases this machine's example of the old text too.
+    if (type === 'inbox' && existing?.capturedText && (op === 'delete' || record._deleted || record.capturedText !== existing.capturedText)) {
+      await import('../../decisionExamples.js')
+        .then(({ removeDecisionExample }) => removeDecisionExample({ decisionId: 'brain-destination', premise: existing.capturedText }))
+        .catch((error) => console.error(`❌ The decision example store could not be loaded: ${error.message}`));
+    }
+
     // Still no per-record event (that would echo back to the peer, #1077) —
     // just the local invalidation signal so derived projections re-read.
     emitRecordChanged(type, id);

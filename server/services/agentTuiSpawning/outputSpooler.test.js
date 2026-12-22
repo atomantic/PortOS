@@ -122,6 +122,21 @@ describe('createOutputSpooler', () => {
     expect(vi.mocked(appendFile).mock.calls.filter(([path]) => path === RAW_FILE)).toHaveLength(2);
   });
 
+  it.each([
+    ['parsed line', 'appendLine', OUTPUT_FILE, 250, ['first\n', 'second\n']],
+    ['raw chunk', 'pushRaw', RAW_FILE, 5000, ['first', 'second']],
+  ])('saves a %s added during a write without further output', async (_kind, add, file, windowMs, written) => {
+    const s = makeSpooler();
+    let finishAppend;
+    vi.mocked(appendFile).mockImplementationOnce(() => new Promise(resolve => { finishAppend = resolve; }));
+    s[add]('first');
+    await vi.advanceTimersByTimeAsync(windowMs);
+    s[add]('second');
+    finishAppend();
+    await vi.advanceTimersByTimeAsync(windowMs);
+    expect(vi.mocked(appendFile).mock.calls.filter(([path]) => path === file).map(([, data]) => data)).toEqual(written);
+  });
+
   it('atomically replaces the raw spool once it crosses the cap, warning + flagging once', async () => {
     const s = makeSpooler();
     s.pushRaw('a'.repeat(80)); // under cap (100) → appendFile

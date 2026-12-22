@@ -28,11 +28,13 @@ export default function SceneClipReferences({ project, scene, castMedia, backend
   const capacity = capacityOverride ?? musicVideoClipReferenceCapacity(backend, model, { startFrameLayout });
   const availableSlots = editStoredPicks
     ? MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT - chosen.length - retained.length : capacity - chosen.length;
-  const unknownModel = !backend || (['local', 'fal', 'runway', 'higgsfield', 'google'].includes(backend) && !model);
+  const unknownModel = !backend || (['local', 'fal', 'runway', 'higgsfield', 'google', 'vivix'].includes(backend) && !model);
   const locked = saveState === 'saving' || Boolean(castMedia && musicVideoSceneCastIds(project, scene).some((id) => castMedia[id] === undefined));
   // Most Runway models pin the start frame unless references go with it: their keyframe and reference modes cannot mix.
   const runwayUnpinsStart = backend === 'runway' && capacity > 0 && !!model?.referenceImages && !model.referenceImages.keepsFrames;
-  const looseStart = (backend === 'higgsfield' && (chosen.length > 0 || songAudio))
+  // Higgsfield and Vivix send the start frame as reference 1 once references or song audio go with it.
+  const frameAsReference = backend === 'higgsfield' || (backend === 'vivix' && capacity > 0);
+  const looseStart = (frameAsReference && (chosen.length > 0 || songAudio))
     || (backend === 'fal' && model?.referenceImages && !model.image)
     || (runwayUnpinsStart && chosen.length > 0)
     || (backend === 'local' && model?.fastvideoFamily === 'fasth3omni')
@@ -64,7 +66,7 @@ export default function SceneClipReferences({ project, scene, castMedia, backend
       </div>
       <p className="text-[11px] text-port-text-muted">
         {scene.referenceImageId
-          ? backend === 'higgsfield' && looseStart ? 'The reference route sends the selected references instead of the start frame.' : looseStart ? 'The selected start frame is a guide; this model does not pin the opening frame.' : 'The selected start frame is sent with the clip.'
+          ? frameAsReference && looseStart ? 'The reference route sends the selected references instead of the start frame.' : looseStart ? 'The selected start frame is a guide; this model does not pin the opening frame.' : 'The selected start frame is sent with the clip.'
           : 'Select a start frame before rendering.'}
         {!notSent && ` ${capacityNote}`}
         {songUnheard && ' This model does not hear the song, so the clip renders without song audio.'}

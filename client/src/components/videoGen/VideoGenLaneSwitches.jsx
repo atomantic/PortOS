@@ -21,6 +21,7 @@ const BACKEND_TITLES = {
   gemini: 'Render through the Gemini web app in the PortOS Browser. Counts against the signed-in Google account.',
   higgsfield: 'Render Seedance, Kling or Wan via the Higgsfield API. Billed to your Higgsfield account.',
   google: 'Render Veo through your Google Cloud Agent Platform project. Billed to your Google Cloud account.',
+  vivix: 'Render Vivix W1.2 video or A1 talking avatars via the Vivix API. Billed to your Vivix credits.',
   local: 'Render on this machine with the local runtimes.',
 };
 
@@ -43,6 +44,7 @@ export function VideoGenBackendSwitch({ laneEnabled, backend, onBackendChange, l
     ...(laneEnabled.gemini ? [{ id: 'gemini', label: GEMINI_OMNI_WEB_MODEL.label }] : []),
     ...(laneEnabled.higgsfield ? [{ id: 'higgsfield', label: 'Higgsfield' }] : []),
     ...(laneEnabled.google ? [{ id: 'google', label: 'Google' }] : []),
+    ...(laneEnabled.vivix ? [{ id: 'vivix', label: 'Vivix' }] : []),
   ];
   return (
     <div
