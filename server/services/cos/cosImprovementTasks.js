@@ -546,7 +546,9 @@ export async function generateSelfImprovementTaskForType(taskType, state, option
     emitLog('warn', `Skipping ${taskType} without a managed app target`);
     return null;
   }
-  let description = await getTaskPrompt(taskType);
+  let description = taskType === 'do-replan'
+    ? await getTaskPrompt(taskType, { deferSlashdo: true })
+    : await getTaskPrompt(taskType);
 
   const metadata = {
     analysisType: taskType,

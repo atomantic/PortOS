@@ -1214,6 +1214,34 @@ describe('buildAgentPrompt — slashdo prompt-size controls', () => {
     expect(prompt).toContain('do-review');
   });
 
+  it('resolves a scheduled replan at dispatch, staging references for file-tool hosts', async () => {
+    const task = makeTask({
+      description: 'Audit the plan\n{slashdoReplan}',
+      metadata: { analysisType: 'do-replan' },
+    });
+    const bundle = { body: 'Read lib/plan.md at the audit phase.', files: { 'plan.md': 'Plan audit procedure' } };
+    vi.mocked(loadSlashdoBundle).mockResolvedValueOnce(bundle);
+    vi.mocked(writeResolvedSlashdoBody).mockResolvedValueOnce('/install/data/cos/slashdo-resolved/replan/workflow.md');
+    const prompt = await buildAgentPrompt(task, {}, '/managed-app', null,
+      { providerType: 'tui', providerId: 'claude-code-tui', providerCommand: 'claude' });
+    expect(writeResolvedSlashdoBody).toHaveBeenCalledWith('replan', bundle.body, { files: bundle.files });
+    expect(prompt).toContain('/install/data/cos/slashdo-resolved/replan/workflow.md');
+    expect(prompt).not.toContain(bundle.body);
+    expect(prompt).not.toContain('{slashdoReplan}');
+    expect(prompt).toContain('do not invoke the separately installed command or skill');
+  });
+
+  it('keeps scheduled replan self-contained for an API provider', async () => {
+    vi.mocked(loadSlashdoFile).mockResolvedValueOnce('Complete replan procedure.');
+    const prompt = await buildAgentPrompt(makeTask({
+      description: 'Audit the plan\n{slashdoReplan}',
+      metadata: { analysisType: 'do-replan' },
+    }), {}, '/r', null, { providerType: 'api', providerId: 'test-api' });
+    expect(prompt).toContain('Complete replan procedure.');
+    expect(prompt).not.toContain('{slashdoReplan}');
+    expect(writeResolvedSlashdoBody).not.toHaveBeenCalledWith('replan', expect.anything(), expect.anything());
+  });
+
   it('stages a small deferred entrypoint so its references resolve outside the managed app', async () => {
     const body = 'Read lib/audit.md when auditing.';
     const files = { 'audit.md': 'Audit procedure' };

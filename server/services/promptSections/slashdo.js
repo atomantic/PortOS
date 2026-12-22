@@ -3,7 +3,7 @@
  */
 
 import { loadSlashdoFile, loadSlashdoBundle, writeResolvedSlashdoBody } from '../../lib/slashdoLoader.js';
-import { resolveSlashdoInvocation, buildSlashdoSection, unreachableReviewerIncludes, parseExplicitReviewWith, SLASHDO_REVIEWER_INCLUDE_NAMES, SLASHDO_INLINE_BUDGET_CHARS } from '../../lib/slashdoInvocation.js';
+import { resolveSlashdoInvocation, buildSlashdoSection, unreachableReviewerIncludes, parseExplicitReviewWith, SLASHDO_REVIEWER_INCLUDE_NAMES, SLASHDO_INLINE_BUDGET_CHARS, oversizedBodyPointer } from '../../lib/slashdoInvocation.js';
 import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
 import { DEFAULT_REVIEWER, resolveReviewerConfig, buildReviewerEffortNote, buildReviewersCsv } from '../../lib/reviewerConfig.js';
 
@@ -96,6 +96,44 @@ function resolveSlashdoReviewContract(task, { codeReviewDefaults = null, default
   return { skipIncludes, reviewWith, reviewerEffortNote, explicitReviewWith: false };
 }
 
+/** Resolve one immutable workflow entrypoint for the selected harness. */
+async function resolveManagedProcedure(command, { hasFileTools, skipIncludes = [] }) {
+  const options = { stripFrontmatter: true, skipIncludes };
+  const bundle = hasFileTools ? await loadSlashdoBundle(command, options) : null;
+  let body = hasFileTools ? bundle?.body : await loadSlashdoFile(command, options);
+  if (!body) throw new Error(`Bundled slashdo procedure unavailable: ${command}`);
+  const hasDeferredFiles = !!bundle && Object.keys(bundle.files).length > 0;
+  const overBudget = !!body && body.length > SLASHDO_INLINE_BUDGET_CHARS;
+  if (overBudget && !hasFileTools) {
+    console.warn(`⚠️ Inlining ${Math.round(body.length / 1000)}KB slashdo body for API provider (no file tools): ${command}`);
+  }
+  // A deferred body needs a stable filesystem base for relative reads; if staging
+  // fails, reload eagerly (inlining would strand its references elsewhere).
+  const bodyPath = (hasFileTools && (overBudget || hasDeferredFiles))
+    ? await writeResolvedSlashdoBody(command, body, { files: bundle.files }).catch(async (err) => {
+        console.warn(`⚠️ Could not stage slashdo body for ${command}, inlining instead: ${err.message}`);
+        body = await loadSlashdoFile(command, options);
+        if (!body) throw new Error(`Slashdo fallback body unavailable: ${command}`);
+        return null;
+      })
+    : null;
+  return { body, bodyPath };
+}
+
+/** Scheduled replan retains a placeholder until the actual provider is known. */
+async function resolveScheduledReplan(task, hasFileTools) {
+  if (currentTaskTypeName(task.metadata?.analysisType || task.metadata?.taskAnalysisType) !== 'do-replan'
+      || !task.description?.includes('{slashdoReplan}')) return task;
+  const { body, bodyPath } = await resolveManagedProcedure('replan', { hasFileTools });
+  const procedure = [
+    'Use only this PortOS-supplied procedure; do not invoke the separately installed command or skill.',
+    bodyPath
+      ? `${oversizedBodyPointer(bodyPath, body)} Resolve each supporting file relative to the containing file; read only when required.`
+      : body,
+  ].join('\n\n');
+  return { ...task, description: task.description.replaceAll('{slashdoReplan}', () => procedure) };
+}
+
 /**
  * Fold a slashdo-backed task's invocation + procedure into its description (#3089).
  *
@@ -120,6 +158,7 @@ export async function applySlashdoInvocation(task, {
   providerId = null, providerCommand = null, leanMode = false, hasFileTools = false,
   defaultReviewers = null, codeReviewDefaults = null,
 } = {}) {
+  task = await resolveScheduledReplan(task, hasFileTools);
   // Older queued release tasks lost this key in metadata sanitization; tasks
   // queued before the release-check → do-release rename still carry the old type.
   const taskType = task.metadata?.analysisType || task.metadata?.taskAnalysisType;
@@ -137,25 +176,7 @@ export async function applySlashdoInvocation(task, {
     skipIncludes, reviewWith, reviewerEffortNote, explicitReviewWith,
   } = resolveSlashdoReviewContract(task, { codeReviewDefaults, defaultReviewers });
 
-  const options = { stripFrontmatter: true, skipIncludes };
-  const bundle = hasFileTools ? await loadSlashdoBundle(command, options) : null;
-  let body = hasFileTools ? bundle?.body : await loadSlashdoFile(command, options);
-  if (!body) console.log(`⚠️ Slashdo command body unavailable, sending invocation only: ${command}`);
-  const hasDeferredFiles = !!bundle && Object.keys(bundle.files).length > 0;
-  const overBudget = !!body && body.length > SLASHDO_INLINE_BUDGET_CHARS;
-  if (overBudget && !hasFileTools) {
-    console.warn(`⚠️ Inlining ${Math.round(body.length / 1000)}KB slashdo body for API provider (no file tools): ${command}`);
-  }
-  // A deferred body needs a stable filesystem base for relative reads; if staging
-  // fails, reload eagerly (inlining would strand its references elsewhere).
-  const bodyPath = (hasFileTools && (overBudget || hasDeferredFiles))
-    ? await writeResolvedSlashdoBody(command, body, { files: bundle.files }).catch(async (err) => {
-        console.warn(`⚠️ Could not stage slashdo body for ${command}, inlining instead: ${err.message}`);
-        body = await loadSlashdoFile(command, options);
-        if (!body) throw new Error(`Slashdo fallback body unavailable: ${command}`);
-        return null;
-      })
-    : null;
+  const { body, bodyPath } = await resolveManagedProcedure(command, { hasFileTools, skipIncludes });
 
   // Plan-only supplies destination/approval flags as slashdo args, so preserve
   // the task description bridge that those flags would otherwise suppress.

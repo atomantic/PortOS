@@ -623,7 +623,7 @@ async function resolveImprovementPromptTemplate({
         forgeContext: scheduledPreflight.forgeContext,
         linkedItems: scheduledPreflight.linkedItems,
       } : { prCompletion: scheduledClaimPolicy },
-    } : { app });
+    } : { app, ...(promptKeyForBody === 'do-replan' && { deferSlashdo: true }) });
   }
   const promptComposed = typeof promptResult === 'object' && promptResult.composed;
   if (scheduledPreflight && promptComposed) {

@@ -398,9 +398,9 @@ describe('taskPromptDefaults integrity snapshot', () => {
     expect(current).not.toContain('slug-tagged title');
   });
 
-  it('do-replan v3 rejects future-only proposals', () => {
+  it('do-replan v4 rejects future-only proposals', () => {
     const current = DEFAULT_TASK_PROMPTS['do-replan'];
-    expect(PROMPT_VERSIONS['do-replan']).toBe(3);
+    expect(PROMPT_VERSIONS['do-replan']).toBe(4);
     expect(current).toContain('Issue-quality gate');
     expect(current).toContain('useful to do now');
     expect(current).toContain('let a later audit rediscover it');

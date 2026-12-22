@@ -179,11 +179,11 @@ Repository: {repoPath}
 
   'do-replan': `[Improvement: {appName}] Replan — Audit PLAN.md
 
-Run the project's \`/do:replan\` slashdo command for {appName} in autonomous (non-interactive) mode.
+Run the PortOS-bundled \`/do:replan\` procedure for {appName} in autonomous (non-interactive) mode; do not invoke a separate installed command.
 
 Repository: {repoPath}
 
-The full \`/do:replan\` command body follows. Apply it to {repoPath} exactly as written, then commit any changes. Default mode is autonomous — do NOT prompt the user; run \`--interactive\` only if the user has explicitly asked for it (they have not).
+The bundled procedure follows or is referenced below. Apply it to {repoPath} exactly as written, then commit any changes. Default mode is autonomous — do NOT prompt the user; run \`--interactive\` only if the user has explicitly asked for it (they have not).
 
 Scope: this task operates against the managed app's repository, NOT PortOS. All edits must land in {repoPath} (PLAN.md, GOALS.md, docs/, the changelog) — never write to PortOS itself.
 

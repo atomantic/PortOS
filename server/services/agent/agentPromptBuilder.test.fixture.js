@@ -72,7 +72,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
 
 vi.mock('../../lib/slashdoLoader.js', async (importOriginal) => {
   const actual = await importOriginal();
-  const loadFile = vi.fn().mockResolvedValue(null);
+  const loadFile = vi.fn().mockResolvedValue('# Bundled workflow fixture');
   return {
     ...actual,
     loadSlashdoFile: loadFile,

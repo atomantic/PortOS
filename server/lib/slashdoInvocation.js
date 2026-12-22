@@ -578,21 +578,19 @@ export function buildSlashdoSection(resolved, body = null, {
   // Without explicit args the workflow operates on the task described above.
   const target = resolved.args && !includeTaskContext ? '' : ' Apply it to the task described above.';
 
-  const lines = ['### Slashdo Workflow'];
-  if (resolved.style === SLASHDO_INVOCATION_STYLES.SKILL) {
-    lines.push(
-      `This task runs the bundled slashdo **${resolved.skillName}** workflow. ${resolved.invocation}.${target}`,
-      'Your CLI exposes slashdo as Agent Skills — selected by name, with no slash-command form to type.'
-    );
-  } else {
-    lines.push(
-      `This task runs the bundled slashdo **${resolved.skillName}** workflow.${target} If your CLI has slashdo installed you can invoke it directly:`,
-      '',
-      '```',
-      resolved.invocation,
-      '```'
-    );
-  }
+  const lines = [
+    '### Slashdo Workflow',
+    `This task runs the bundled slashdo **${resolved.skillName}** workflow.${target}`,
+    'Use only the PortOS-supplied procedure for this workflow; do not invoke or load a separately installed slash command or skill for it.',
+    '',
+    'Invocation arguments (reference only, not a command to execute):',
+    '',
+    '```',
+    resolved.style === SLASHDO_INVOCATION_STYLES.SKILL
+      ? `${resolved.skillName}${resolved.args ? ` ${resolved.args}` : ''}`
+      : resolved.invocation,
+    '```',
+  ];
   if (explicitReviewWith) {
     // Point AT the verbatim flag; restating it would duplicate each per-reviewer suffix.
     lines.push(
