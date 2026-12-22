@@ -108,7 +108,7 @@ async function loadReviewLenses() {
  * the stage prompt inside one Stage 3 body, the same footgun
  * `resolveSlashdoIncludes` documents for its own includes.
  */
-async function resolvePromptPlaceholders(prompt) {
+async function resolvePromptPlaceholders(prompt, { deferSlashdo = false } = {}) {
   // {worktreesRoot} → PortOS's shared worktrees dir (absolute). The claim flows
   // (plan-task, claim-issue, claim-issue-gitlab, claim-issue-jira) create their
   // agent worktree here rather than inside the managed app repo, so a worktree
@@ -130,7 +130,7 @@ async function resolvePromptPlaceholders(prompt) {
     const lenses = await loadReviewLenses();
     prompt = prompt.replace(/\{reviewLenses\}/g, () => lenses);
   }
-  if (prompt.includes('{slashdoReplan}')) {
+  if (!deferSlashdo && prompt.includes('{slashdoReplan}')) {
     const replan = await loadSlashdoCommandBody('replan').catch(() => '');
     prompt = prompt.replace(/\{slashdoReplan\}/g, () => replan);
   }
@@ -141,7 +141,7 @@ async function resolvePromptPlaceholders(prompt) {
  * Resolve the shipped prompt template for `taskType` without reading or mutating
  * `data/cos/task-schedule.json`.
  */
-export async function getShippedTaskPrompt(taskType, { claimFlow = false, claimIssueOptions = null, app = null } = {}) {
+export async function getShippedTaskPrompt(taskType, { claimFlow = false, claimIssueOptions = null, app = null, deferSlashdo = false } = {}) {
   let prompt = getDefaultTaskPrompt(claimFlow && taskType === 'plan-task' ? 'plan-task-claim' : taskType)
     || `[Improvement] ${taskType} analysis
 
@@ -165,7 +165,7 @@ Analyze the codebase and make improvements. Commit changes with clear descriptio
     const requirements = await readGithubPromptRequirements(app);
     prompt = prompt.replace(buildGithubRequiredCiWait(pr), () => buildGithubRequiredCiWait(pr, requirements));
   }
-  return resolvePromptPlaceholders(prompt);
+  return resolvePromptPlaceholders(prompt, { deferSlashdo });
 }
 
 /**
@@ -179,7 +179,7 @@ export async function getTaskPromptTemplate(taskType) {
   return interval.prompt || getDefaultTaskPrompt(taskType) || null;
 }
 
-export async function getTaskPrompt(taskType, { claimFlow = false, claimIssueOptions = null, withSource = false, app = null } = {}) {
+export async function getTaskPrompt(taskType, { claimFlow = false, claimIssueOptions = null, withSource = false, app = null, deferSlashdo = false } = {}) {
   taskType = auditDomainFor(taskType);
   const interval = await getTaskInterval(taskType);
   const storedDefault = claimFlow && interval.promptSource !== 'user'
@@ -188,12 +188,12 @@ export async function getTaskPrompt(taskType, { claimFlow = false, claimIssueOpt
   // Compose only a recognized shipped default. A stored user prompt remains
   // intact, including text that resembles a shipped section or phase heading.
   if (customized) {
-    const resolvedPrompt = await resolvePromptPlaceholders(interval.prompt);
+    const resolvedPrompt = await resolvePromptPlaceholders(interval.prompt, { deferSlashdo });
     return withSource ? { prompt: resolvedPrompt, composed: false } : resolvedPrompt;
   }
   const composed = Boolean(claimFlow && claimIssueOptions
     && (taskType === 'claim-issue' || taskType === 'claim-issue-gitlab'));
-  const resolvedPrompt = await getShippedTaskPrompt(taskType, { claimFlow, claimIssueOptions, app });
+  const resolvedPrompt = await getShippedTaskPrompt(taskType, { claimFlow, claimIssueOptions, app, deferSlashdo });
   return withSource ? { prompt: resolvedPrompt, composed } : resolvedPrompt;
 }
 

@@ -1099,7 +1099,7 @@ describe('buildAgentPrompt — slashdo-backed tasks', () => {
   });
 
   beforeEach(() => {
-    vi.mocked(loadSlashdoFile).mockResolvedValue(null);
+    vi.mocked(loadSlashdoFile).mockResolvedValue('# Bundled workflow fixture');
   });
 
   it('renders the Claude Code invocation for a claude-code provider', async () => {
@@ -1141,12 +1141,12 @@ describe('buildAgentPrompt — slashdo-backed tasks', () => {
     expect(vi.mocked(loadSlashdoFile)).toHaveBeenCalledWith('plan-task', { stripFrontmatter: true, skipIncludes: [] });
   });
 
-  it('still emits the invocation when the body cannot be loaded', async () => {
+  it('fails rather than loading a different installed workflow when the pinned body is unavailable', async () => {
     vi.mocked(loadSlashdoFile).mockResolvedValue(null);
-    const prompt = await buildAgentPrompt(
+    await expect(buildAgentPrompt(
       slashdoTask(), {}, '/r', null,
-      { providerType: 'cli', providerId: 'claude-code' });
-    expect(prompt).toContain('/do:plan-task');
+      { providerType: 'cli', providerId: 'claude-code' },
+    )).rejects.toThrow('Bundled slashdo procedure unavailable: plan-task');
   });
 
   it('sends no pending-merge handoff text to an app without mergeHandoffMinQueuedRuns', async () => {
@@ -1215,7 +1215,7 @@ describe('buildAgentPrompt — slashdo-backed tasks', () => {
       vi.mocked(loadSlashdoFile).mockResolvedValue('# Release\n\nCanonical release procedure.');
       const prompt = await buildAgentPrompt(
         makeTask(shape), {}, '/r', null, { providerType, providerId: providerType === 'cli' ? 'codex' : undefined });
-      vi.mocked(loadSlashdoFile).mockResolvedValue(null);
+      vi.mocked(loadSlashdoFile).mockResolvedValue('# Bundled workflow fixture');
       expect(prompt.match(/UNIQ-OPEN-PAGE/g)).toHaveLength(1);
       expect(prompt.match(/2\. click login/g)).toHaveLength(1);
     });

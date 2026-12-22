@@ -272,10 +272,11 @@ describe('buildSlashdoSection', () => {
     expect(buildSlashdoSection(null)).toBe('');
   });
 
-  it('emits the slash invocation in a code block and points at the task above', () => {
+  it('records the slash invocation as arguments, not a second execution path', () => {
     const section = buildSlashdoSection(resolveSlashdoInvocation({ command: 'review', providerId: 'claude-code' }));
     expect(section).toContain('/do:review');
     expect(section).toContain('Apply it to the task described above.');
+    expect(section).toContain('do not invoke or load a separately installed slash command or skill');
   });
 
   // PortOS only exposes slashdo as slash commands through the repo-local

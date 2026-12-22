@@ -59,6 +59,13 @@ describe('getTaskPromptTemplate', () => {
   });
 });
 
+describe('scheduled replan dispatch', () => {
+  it('can leave the replan placeholder for provider-aware dispatch', async () => {
+    getTaskInterval.mockResolvedValueOnce({ prompt: 'Audit {slashdoReplan}' });
+    expect(await getTaskPrompt('do-replan', { deferSlashdo: true })).toBe('Audit {slashdoReplan}');
+  });
+});
+
 describe('slashdo placeholder substitution', () => {
   const PR_REVIEWER_INTERVAL = {
     prompt: null,
