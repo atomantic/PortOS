@@ -119,7 +119,60 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
     const locked = await execGit(['fetch', 'origin', 'feature:feature'], repo, { ignoreExitCode: true });
     expect(locked.exitCode).not.toBe(0);
     expect(locked.stderr).not.toMatch(/fatal|rejected/);
-    expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'updated', feature: 'failed', diverged: 'failed' });
+    expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'up to date', feature: 'failed', diverged: 'failed' });
+  });
+
+  describe('checked-out branch states', () => {
+    const cloneOther = async (origin, scratch) => {
+      const other = join(scratch, 'other');
+      await execGit(['clone', origin, other], scratch);
+      await execGit(['config', 'user.email', 'agent@example.com'], other);
+      await execGit(['config', 'user.name', 'Example Agent'], other);
+      await execGit(['config', 'commit.gpgsign', 'false'], other);
+      return other;
+    };
+
+    it('reports a clean checked-out branch whose remote was deleted as skipped-gone, not failed', async () => {
+      sandbox = await makeGitSandbox({ origin: true });
+      const { repo, origin, scratch } = sandbox;
+      await execGit(['checkout', '-b', 'feature', 'main'], repo);
+      await execGit(['push', '-u', 'origin', 'feature'], repo);
+      const other = await cloneOther(origin, scratch);
+      await execGit(['push', 'origin', '--delete', 'feature'], other);
+      const before = await head(repo);
+      const results = await updateBranches(repo);
+      expect(results).toMatchObject({ currentBranch: 'feature', feature: 'skipped-gone' });
+      expect(Object.values(results)).not.toContain('failed');
+      expect(await head(repo)).toBe(before);
+    });
+
+    it('reports a clean checked-out branch with nothing to pull as up to date', async () => {
+      sandbox = await makeGitSandbox({ origin: true });
+      const { repo } = sandbox;
+      expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'up to date' });
+    });
+
+    it('fast-forwards a clean checked-out branch that is behind', async () => {
+      sandbox = await makeGitSandbox({ origin: true });
+      const { repo, origin, scratch } = sandbox;
+      const other = await cloneOther(origin, scratch);
+      await commitFile(other, 'remote.txt', 'remote change\n');
+      await execGit(['push', 'origin', 'main'], other);
+      expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'updated' });
+      expect(await head(repo)).toBe(await head(origin));
+    });
+
+    it('reports a diverged clean checked-out branch as failed and leaves its HEAD alone', async () => {
+      sandbox = await makeGitSandbox({ origin: true });
+      const { repo, origin, scratch } = sandbox;
+      const other = await cloneOther(origin, scratch);
+      await commitFile(other, 'remote.txt', 'remote change\n');
+      await execGit(['push', 'origin', 'main'], other);
+      await commitFile(repo, 'local.txt', 'local change\n');
+      const before = await head(repo);
+      expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'failed' });
+      expect(await head(repo)).toBe(before);
+    });
   });
 
   it('publishes reconciled commits and preserves dirty work while refusing concurrent mutations', async () => {
