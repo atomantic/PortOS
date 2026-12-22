@@ -30,7 +30,49 @@ import { getUserTimezone } from './userTimezone.js';
 const DATA_DIR = PATHS.cos;
 const FA_FILE = join(DATA_DIR, 'feature-agents.json');
 const FA_DIR = join(DATA_DIR, 'feature-agents');
-const withLock = createMutex();
+const withStoreLock = createMutex();
+const agentLocks = new Map();
+const pendingTaskToAgentId = new Map();
+
+/**
+ * Serialize lifecycle operations targeting the same feature agent without
+ * blocking unrelated agents. Idle entries are removed once all waiters settle.
+ *
+ * Lock ordering invariant: always acquire `withAgentLock` -> `withBackupAssetPublication` -> `withStoreLock`.
+ * Never acquire `withAgentLock` inside `withStoreLock`.
+ */
+async function withAgentLock(id, fn) {
+  let entry = agentLocks.get(id);
+  if (!entry) {
+    entry = { mutex: createMutex(), pending: 0 };
+    agentLocks.set(id, entry);
+  }
+  entry.pending += 1;
+  try {
+    return await entry.mutex(fn);
+  } finally {
+    entry.pending -= 1;
+    if (entry.pending === 0 && agentLocks.get(id) === entry) {
+      agentLocks.delete(id);
+    }
+  }
+}
+
+const withStoreMutation = (fn) => withBackupAssetPublication(() => withStoreLock(fn));
+
+function clearPendingTaskIndexForAgent(agentId, taskId) {
+  if (taskId && pendingTaskToAgentId.get(taskId) === agentId) {
+    pendingTaskToAgentId.delete(taskId);
+    return;
+  }
+  for (const [key, mappedAgentId] of pendingTaskToAgentId.entries()) {
+    if (mappedAgentId === agentId) pendingTaskToAgentId.delete(key);
+  }
+}
+
+export function _getFeatureAgentLockCountForTests() {
+  return agentLocks.size;
+}
 
 // Event name prefix
 const EVT = 'feature-agent';
@@ -97,14 +139,15 @@ async function scheduleWithTimezone(schedule) {
  */
 export async function createFeatureAgent({ startOnCreate, ...rawInput }) {
   const input = withSanitizedReview(rawInput);
-  const created = await withLock(async () => {
+  const schedule = input.schedule ? await scheduleWithTimezone(input.schedule) : undefined;
+  const created = await withStoreMutation(async () => {
     const data = await readData();
     const id = `fa-${uuidv4().slice(0, 8)}`;
     const now = new Date().toISOString();
     const agent = {
       id,
       ...input,
-      ...(input.schedule && { schedule: await scheduleWithTimezone(input.schedule) }),
+      ...(schedule && { schedule }),
       status: 'draft',
       lastRunAt: null,
       runCount: 0,
@@ -133,7 +176,7 @@ export async function createFeatureAgent({ startOnCreate, ...rawInput }) {
  */
 export async function updateFeatureAgent(id, rawUpdates) {
   const updates = withSanitizedReview(rawUpdates);
-  return withLock(async () => {
+  return withAgentLock(id, () => withStoreMutation(async () => {
     const data = await readData();
     const idx = data.agents.findIndex(a => a.id === id);
     if (idx === -1) return null;
@@ -168,31 +211,41 @@ export async function updateFeatureAgent(id, rawUpdates) {
     cosEvents.emit(`${EVT}:status`, { id, status: merged.status, name: merged.name });
     if ((updates.schedule || updates.autonomyLevel) && merged.status === 'active') requestFeatureAgentDequeue(merged);
     return merged;
-  });
+  }));
 }
 
 /**
  * Delete a feature agent and clean up resources
  */
 export async function deleteFeatureAgent(id) {
-  return withBackupAssetPublication(() => withLock(async () => {
-    const data = await readData();
-    const idx = data.agents.findIndex(a => a.id === id);
-    if (idx === -1) return false;
+  return withAgentLock(id, async () => {
+    const agent = await withStoreLock(async () => {
+      const data = await readData();
+      return data.agents.find(a => a.id === id) || null;
+    });
+    if (!agent) return false;
 
-    const agent = data.agents[idx];
     await terminateActiveFeatureAgentRun(agent);
-    data.agents.splice(idx, 1);
-    await writeData(data);
 
-    // Clean up worktree and data directory
+    const removed = await withStoreMutation(async () => {
+      const data = await readData();
+      const idx = data.agents.findIndex(a => a.id === id);
+      if (idx === -1) return null;
+      const [target] = data.agents.splice(idx, 1);
+      await writeData(data);
+      clearPendingTaskIndexForAgent(id, target.currentAgentId);
+      return target;
+    });
+    if (!removed) return false;
+
+    // Clean up worktree and data directory outside the store lock and backup lease
     const agentDir = join(FA_DIR, id);
     const worktreeDir = join(agentDir, 'worktree');
-    if (agent.git?.branchName && existsSync(worktreeDir)) {
-      const app = await getAppById(agent.appId).catch(() => null);
+    if (removed.git?.branchName && existsSync(worktreeDir)) {
+      const app = await getAppById(removed.appId).catch(() => null);
       if (app?.repoPath) {
         const { removePersistentWorktree } = await import('./worktreeManager.js');
-        await removePersistentWorktree(id, app.repoPath, agent.git.branchName).catch(err => {
+        await removePersistentWorktree(id, app.repoPath, removed.git.branchName).catch(err => {
           console.log(`⚠️ Feature agent worktree cleanup failed: ${err.message}`);
         });
       }
@@ -204,10 +257,10 @@ export async function deleteFeatureAgent(id) {
       });
     }
 
-    console.log(`🤖 Feature agent deleted: ${agent.name} (${id})`);
-    cosEvents.emit(`${EVT}:status`, { id, status: 'deleted', name: agent.name });
+    console.log(`🤖 Feature agent deleted: ${removed.name} (${id})`);
+    cosEvents.emit(`${EVT}:status`, { id, status: 'deleted', name: removed.name });
     return true;
-  }));
+  });
 }
 
 async function featureAgentRunShape(appId) {
@@ -227,28 +280,41 @@ async function featureAgentRunShape(appId) {
  * Activate scheduling. The normal task runner creates a new worktree per run.
  */
 export async function activateFeatureAgent(id, { wake = true } = {}) {
-  return withLock(async () => {
-    const data = await readData();
-    const idx = data.agents.findIndex(a => a.id === id);
-    if (idx === -1) return null;
+  return withAgentLock(id, async () => {
+    const existing = await withStoreLock(async () => {
+      const data = await readData();
+      return data.agents.find(a => a.id === id) || null;
+    });
+    if (!existing) return null;
 
-    const agent = data.agents[idx];
-    await featureAgentRunShape(agent.appId);
-    if (agent.status === 'active') {
-      if (wake) requestFeatureAgentDequeue(agent);
-      return agent;
+    await featureAgentRunShape(existing.appId);
+    if (existing.status === 'active') {
+      if (wake) requestFeatureAgentDequeue(existing);
+      return existing;
     }
 
-    agent.status = 'active';
-    agent.updatedAt = new Date().toISOString();
-    if (agent.schedule?.mode === 'cron') agent.cronStartAt = agent.updatedAt;
-    data.agents[idx] = agent;
-    await writeData(data);
+    return withStoreMutation(async () => {
+      const data = await readData();
+      const idx = data.agents.findIndex(a => a.id === id);
+      if (idx === -1) return null;
 
-    console.log(`🤖 Feature agent activated: ${agent.name} (${id})`);
-    cosEvents.emit(`${EVT}:status`, { id, status: 'active', name: agent.name });
-    if (wake) requestFeatureAgentDequeue(agent);
-    return agent;
+      const agent = data.agents[idx];
+      if (agent.status === 'active') {
+        if (wake) requestFeatureAgentDequeue(agent);
+        return agent;
+      }
+
+      agent.status = 'active';
+      agent.updatedAt = new Date().toISOString();
+      if (agent.schedule?.mode === 'cron') agent.cronStartAt = agent.updatedAt;
+      data.agents[idx] = agent;
+      await writeData(data);
+
+      console.log(`🤖 Feature agent activated: ${agent.name} (${id})`);
+      cosEvents.emit(`${EVT}:status`, { id, status: 'active', name: agent.name });
+      if (wake) requestFeatureAgentDequeue(agent);
+      return agent;
+    });
   });
 }
 
@@ -264,7 +330,7 @@ function requestFeatureAgentDequeue(agent) {
  * Pause a feature agent
  */
 export async function pauseFeatureAgent(id) {
-  return withLock(async () => {
+  return withAgentLock(id, () => withStoreMutation(async () => {
     const data = await readData();
     const idx = data.agents.findIndex(a => a.id === id);
     if (idx === -1) return null;
@@ -276,14 +342,14 @@ export async function pauseFeatureAgent(id) {
     console.log(`🤖 Feature agent paused: ${data.agents[idx].name} (${id})`);
     cosEvents.emit(`${EVT}:status`, { id, status: 'paused', name: data.agents[idx].name });
     return data.agents[idx];
-  });
+  }));
 }
 
 /**
  * Resume a paused feature agent
  */
 export async function resumeFeatureAgent(id) {
-  return withLock(async () => {
+  return withAgentLock(id, () => withStoreMutation(async () => {
     const data = await readData();
     const idx = data.agents.findIndex(a => a.id === id);
     if (idx === -1) return null;
@@ -300,28 +366,38 @@ export async function resumeFeatureAgent(id) {
     cosEvents.emit(`${EVT}:status`, { id, status: 'active', name: data.agents[idx].name });
     requestFeatureAgentDequeue(data.agents[idx]);
     return data.agents[idx];
-  });
+  }));
 }
 
 /**
  * Stop a feature agent fully
  */
 export async function stopFeatureAgent(id) {
-  return withBackupAssetPublication(() => withLock(async () => {
-    const data = await readData();
-    const idx = data.agents.findIndex(a => a.id === id);
-    if (idx === -1) return null;
+  return withAgentLock(id, async () => {
+    const agent = await withStoreLock(async () => {
+      const data = await readData();
+      return data.agents.find(a => a.id === id) || null;
+    });
+    if (!agent) return null;
 
-    await terminateActiveFeatureAgentRun(data.agents[idx]);
-    data.agents[idx].status = 'draft';
-    data.agents[idx].currentAgentId = null;
-    data.agents[idx].updatedAt = new Date().toISOString();
-    await writeData(data);
+    await terminateActiveFeatureAgentRun(agent);
 
-    console.log(`🤖 Feature agent stopped: ${data.agents[idx].name} (${id})`);
-    cosEvents.emit(`${EVT}:status`, { id, status: 'draft', name: data.agents[idx].name });
-    return data.agents[idx];
-  }));
+    return withStoreMutation(async () => {
+      const data = await readData();
+      const idx = data.agents.findIndex(a => a.id === id);
+      if (idx === -1) return null;
+
+      clearPendingTaskIndexForAgent(id, data.agents[idx].currentAgentId);
+      data.agents[idx].status = 'draft';
+      data.agents[idx].currentAgentId = null;
+      data.agents[idx].updatedAt = new Date().toISOString();
+      await writeData(data);
+
+      console.log(`🤖 Feature agent stopped: ${data.agents[idx].name} (${id})`);
+      cosEvents.emit(`${EVT}:status`, { id, status: 'draft', name: data.agents[idx].name });
+      return data.agents[idx];
+    });
+  });
 }
 
 /**
@@ -349,11 +425,15 @@ export async function triggerFeatureAgent(id) {
 }
 
 // Persist both the queued task and its pointer before dispatch can start.
-// Stop and Delete take the same lock, including while CoS is starting a process.
+// Stop and Delete take the same per-agent lock, including while CoS is starting a process.
 export async function queueFeatureAgentTask(task, { force = false } = {}) {
-  return withLock(async () => {
-    const data = await readData();
-    const agent = data.agents.find(candidate => candidate.id === task.metadata.featureAgentId);
+  const featureAgentId = task.metadata?.featureAgentId;
+  if (!featureAgentId) return null;
+  return withAgentLock(featureAgentId, async () => {
+    const agent = await withStoreLock(async () => {
+      const data = await readData();
+      return data.agents.find(candidate => candidate.id === featureAgentId) || null;
+    });
     if (!agent || agent.status !== 'active') return null;
     if (agent.currentAgentId) {
       return { reason: 'Feature agent already has a run in progress', agent, taskId: agent.currentAgentId };
@@ -362,7 +442,7 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
     const fallbackTimezone = force ? undefined : await quietHoursFallbackTimezone([agent]);
     const reason = force ? null : scheduledDispatchRefusal(agent, Date.now(), fallbackTimezone);
     if (reason) {
-      await rearmFeatureAgentWake(data.agents);
+      await withStoreLock(async () => rearmFeatureAgentWake((await readData()).agents));
       return { reason, agent, deferred: true };
     }
     const runShape = await featureAgentRunShape(agent.appId).catch(err => {
@@ -378,46 +458,77 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
     // Worktree checks may cross a quiet-hours boundary while this lock is held.
     const latestReason = !force && scheduledDispatchRefusal(agent, Date.now(), fallbackTimezone);
     if (latestReason) {
-      await rearmFeatureAgentWake(data.agents);
+      await withStoreLock(async () => rearmFeatureAgentWake((await readData()).agents));
       return { reason: latestReason, agent, deferred: true };
     }
-    const persisted = await addTask(queuedTask, 'internal', { raw: true, suppressDequeue: true });
-    if (!persisted?.id) return { reason: 'Feature agent run was not queued', agent };
-    if (persisted.duplicate && persisted.metadata?.featureAgentId !== agent.id) {
-      return { reason: 'An equivalent task already belongs to another workflow', agent };
-    }
-    if (persisted.duplicate && persisted.status !== 'pending') {
-      return { reason: `Feature agent run is already ${persisted.status}`, agent, taskId: persisted.id };
-    }
 
-    agent.currentAgentId = persisted.id;
-    if (force) agent.lastRunAt = null;
-    agent.updatedAt = new Date().toISOString();
-    await writeData(data);
+    const queued = await withBackupAssetPublication(async () => {
+      const persisted = await addTask(queuedTask, 'internal', { raw: true, suppressDequeue: true });
+      if (!persisted?.id) return { reason: 'Feature agent run was not queued', agent };
+      if (persisted.duplicate && persisted.metadata?.featureAgentId !== agent.id) {
+        return { reason: 'An equivalent task already belongs to another workflow', agent };
+      }
+      if (persisted.duplicate && persisted.status !== 'pending') {
+        return { reason: `Feature agent run is already ${persisted.status}`, agent, taskId: persisted.id };
+      }
 
+      const updatedAgent = await withStoreLock(async () => {
+        const data = await readData();
+        const target = data.agents.find(candidate => candidate.id === featureAgentId);
+        if (!target) return null;
+        target.currentAgentId = persisted.id;
+        if (force) target.lastRunAt = null;
+        target.updatedAt = new Date().toISOString();
+        await writeData(data);
+        pendingTaskToAgentId.set(persisted.id, featureAgentId);
+        return target;
+      });
+      if (!updatedAgent) return null;
+      return { persisted, agent: updatedAgent };
+    });
+    if (!queued || queued.reason) return queued;
+
+    const { persisted, agent: updatedAgent } = queued;
     if (force) {
       const { forceSpawnTask } = await import('./cos/cos.js');
       const result = await forceSpawnTask(persisted.id);
       if (result?.error) {
-        await deleteFeatureAgentTask(persisted.id);
-        agent.currentAgentId = null;
-        await writeData(data);
-        return { reason: result.error, agent, taskId: persisted.id };
+        const clearedAgent = await withBackupAssetPublication(async () => {
+          await deleteFeatureAgentTask(persisted.id);
+          return withStoreLock(async () => {
+            const data = await readData();
+            const target = data.agents.find(candidate => candidate.id === featureAgentId);
+            if (!target) return updatedAgent;
+            target.currentAgentId = null;
+            target.updatedAt = new Date().toISOString();
+            await writeData(data);
+            clearPendingTaskIndexForAgent(featureAgentId, persisted.id);
+            return target;
+          });
+        });
+        return { reason: result.error, agent: clearedAgent, taskId: persisted.id };
       }
     }
-    return { task: { ...persisted, taskType: 'internal' }, agent };
+    return { task: { ...persisted, taskType: 'internal' }, agent: updatedAgent };
   });
 }
 
-// Bind the replacement under the same lock as Stop, Delete and dispatch. The
-// previous run's completion listener only hands off a pointer it still owns.
+// Bind the replacement under the same per-agent lock as Stop, Delete and dispatch.
+// The previous run's completion listener only hands off a pointer it still owns.
 export async function queueFeatureAgentReplacement(task, pausedRun) {
   const { featureAgentId, featureAgentRun } = pausedRun.metadata;
-  return withBackupAssetPublication(() => withLock(async () => {
-    const data = await readData();
-    const agent = data.agents.find(candidate => candidate.id === featureAgentId);
+  if (!featureAgentId || !isTruthyMeta(featureAgentRun)) {
+    throw new ServerError('Resume blocked: the Feature Agent no longer owns this paused run. Open Feature Agents to manage the current run or start a new one.', {
+      status: 409, code: 'AGENT_RESUME_FEATURE_RUN_UNAVAILABLE'
+    });
+  }
+  return withAgentLock(featureAgentId, async () => {
+    const agent = await withStoreLock(async () => {
+      const data = await readData();
+      return data.agents.find(candidate => candidate.id === featureAgentId) || null;
+    });
     const originalTaskId = pausedRun.taskId || pausedRun.metadata.taskId;
-    if (!featureAgentId || !isTruthyMeta(featureAgentRun) || !agent || agent.status === 'draft'
+    if (!agent || agent.status === 'draft'
       || !agent.currentAgentId || (agent.currentAgentId !== pausedRun.id && agent.currentAgentId !== originalTaskId)) {
       throw new ServerError('Resume blocked: the Feature Agent no longer owns this paused run. Open Feature Agents to manage the current run or start a new one.', {
         status: 409, code: 'AGENT_RESUME_FEATURE_RUN_UNAVAILABLE'
@@ -435,30 +546,38 @@ export async function queueFeatureAgentReplacement(task, pausedRun) {
       if (pausedRun.metadata.prCompletionPolicy) policy.prCompletion = pausedRun.metadata.prCompletionPolicy;
     }
     const { addTask } = await import('./cos/cosTaskStore.js');
-    const replacement = await addTask({
-      ...task,
-      ...(taskWorkspace ? { app: agent.appId, ...policy } : {}),
-      metadata: {
-        ...task.metadata, featureAgentId, featureAgentRun: true,
-        ...(taskWorkspace ? { ...policy, app: agent.appId, featureAgentWorkspace: 'task', noChangeSuccess: true } : {})
+    return withBackupAssetPublication(async () => {
+      const replacement = await addTask({
+        ...task,
+        ...(taskWorkspace ? { app: agent.appId, ...policy } : {}),
+        metadata: {
+          ...task.metadata, featureAgentId, featureAgentRun: true,
+          ...(taskWorkspace ? { ...policy, app: agent.appId, featureAgentWorkspace: 'task', noChangeSuccess: true } : {})
+        }
+      }, 'internal', { suppressDequeue: true });
+      // A previous write can queue the task before the feature pointer is saved.
+      // Only that exact continuation is safe to adopt when the request retries.
+      if (replacement?.duplicate && (replacement.status !== 'pending'
+        || replacement.metadata?.resumedFromAgentId !== pausedRun.id
+        || replacement.metadata?.featureAgentId !== featureAgentId
+        || !isTruthyMeta(replacement.metadata?.featureAgentRun))) {
+        throw new ServerError('Resume blocked: an equivalent task already exists. Resolve that task in the CoS queue, then retry.', {
+          status: 409, code: 'AGENT_RESUME_FEATURE_TASK_CONFLICT'
+        });
       }
-    }, 'internal', { suppressDequeue: true });
-    // A previous write can queue the task before the feature pointer is saved.
-    // Only that exact continuation is safe to adopt when the request retries.
-    if (replacement?.duplicate && (replacement.status !== 'pending'
-      || replacement.metadata?.resumedFromAgentId !== pausedRun.id
-      || replacement.metadata?.featureAgentId !== featureAgentId
-      || !isTruthyMeta(replacement.metadata?.featureAgentRun))) {
-      throw new ServerError('Resume blocked: an equivalent task already exists. Resolve that task in the CoS queue, then retry.', {
-        status: 409, code: 'AGENT_RESUME_FEATURE_TASK_CONFLICT'
+      if (!replacement?.id) return { error: replacement?.error || 'Feature Agent replacement was not queued' };
+      await withStoreLock(async () => {
+        const data = await readData();
+        const target = data.agents.find(candidate => candidate.id === featureAgentId);
+        if (!target) return;
+        target.currentAgentId = replacement.id;
+        target.updatedAt = new Date().toISOString();
+        await writeData(data);
+        pendingTaskToAgentId.set(replacement.id, featureAgentId);
       });
-    }
-    if (!replacement?.id) return { error: replacement?.error || 'Feature Agent replacement was not queued' };
-    agent.currentAgentId = replacement.id;
-    agent.updatedAt = new Date().toISOString();
-    await writeData(data);
-    return replacement;
-  }));
+      return replacement;
+    });
+  });
 }
 
 // A sparse cron search can be expensive. Cache the result for this agent's
@@ -528,7 +647,7 @@ let nextRunDeadline = null;
 
 export async function startFeatureAgentSchedule() {
   scheduleRunning = true;
-  return withLock(async () => rearmFeatureAgentWake((await readData()).agents));
+  return withStoreLock(async () => rearmFeatureAgentWake((await readData()).agents));
 }
 
 export function stopFeatureAgentSchedule() {
@@ -565,7 +684,7 @@ function armFeatureAgentWake(deadlines, now) {
     if (Date.now() >= deadline) cosEvents.emit('cos:dequeue-requested');
     // Do not rearm for an already-due agent when blocked by capacity or pause.
     // The existing CoS capacity/resume events will pick it up.
-    withLock(async () => rearmFeatureAgentWake((await readData()).agents))
+    withStoreLock(async () => rearmFeatureAgentWake((await readData()).agents))
       .catch(err => console.warn(`⚠️ Could not rearm the Feature Agent schedule: ${err.message}`));
   }, Math.min(deadline - now, 2 ** 31 - 1));
   nextRunTimer.unref?.();
@@ -575,7 +694,7 @@ function armFeatureAgentWake(deadlines, now) {
  * Get feature agents that are due for their next run based on schedule
  */
 export async function getDueFeatureAgents() {
-  return withLock(async () => {
+  return withStoreLock(async () => {
     const { agents } = await readData();
     const fallbackTimezone = await quietHoursFallbackTimezone(agents);
     const now = Date.now();
@@ -614,30 +733,36 @@ export function generateTaskFromFeatureAgent(agent) {
  * Record run completion and update agent state
  */
 async function recordRunCompletion(id, runData, { id: agentId, taskId, metadata }) {
-  return withLock(async () => {
-    const data = await readData();
-    const idx = data.agents.findIndex(a => a.id === id);
-    if (idx === -1) return null;
+  return withAgentLock(id, async () => {
+    const completed = await withStoreMutation(async () => {
+      const data = await readData();
+      const idx = data.agents.findIndex(a => a.id === id);
+      if (idx === -1) return null;
 
-    const agent = data.agents[idx];
-    if (!agent.currentAgentId || (agent.currentAgentId !== agentId && agent.currentAgentId !== taskId)) return null;
-    agent.lastRunAt = new Date().toISOString();
-    agent.runCount = (agent.runCount || 0) + 1;
-    agent.currentAgentId = null;
-    agent.updatedAt = new Date().toISOString();
+      const agent = data.agents[idx];
+      if (!agent.currentAgentId || (agent.currentAgentId !== agentId && agent.currentAgentId !== taskId)) return null;
+      clearPendingTaskIndexForAgent(id, taskId || agent.currentAgentId);
+      agent.lastRunAt = new Date().toISOString();
+      agent.runCount = (agent.runCount || 0) + 1;
+      agent.currentAgentId = null;
+      agent.updatedAt = new Date().toISOString();
 
-    data.agents[idx] = agent;
-    await writeData(data);
+      data.agents[idx] = agent;
+      await writeData(data);
 
-    // Save run history
-    const runDir = join(FA_DIR, id, 'runs');
-    await ensureDir(runDir);
-    const runId = `run-${Date.now()}`;
-    await atomicWrite(
-      join(runDir, `${runId}.json`),
-      { id: runId, ...runData, ...(metadata?.worktreeBranch ? { branchName: metadata.worktreeBranch } : {}), completedAt: new Date().toISOString() }
-    );
+      // Save run history
+      const runDir = join(FA_DIR, id, 'runs');
+      await ensureDir(runDir);
+      const runId = `run-${Date.now()}`;
+      await atomicWrite(
+        join(runDir, `${runId}.json`),
+        { id: runId, ...runData, ...(metadata?.worktreeBranch ? { branchName: metadata.worktreeBranch } : {}), completedAt: new Date().toISOString() }
+      );
+      return { agent, runId };
+    });
+    if (!completed) return null;
 
+    const { agent, runId } = completed;
     cosEvents.emit(`${EVT}:run-complete`, { id, runId, name: agent.name, status: runData.status });
     const fallbackTimezone = await quietHoursFallbackTimezone([agent]);
     const now = Date.now();
@@ -799,8 +924,10 @@ async function terminateActiveFeatureAgentRun(agent) {
 }
 
 export async function withFeatureAgentDispatch(task, spawn) {
-  return withBackupAssetPublication(() => withLock(async () => {
-    const agent = await getFeatureAgent(task.metadata.featureAgentId);
+  const featureAgentId = task.metadata?.featureAgentId;
+  if (!featureAgentId) return null;
+  return withAgentLock(featureAgentId, async () => {
+    const agent = await withStoreLock(() => getFeatureAgent(featureAgentId));
     if (!agent?.currentAgentId) return null;
     if (agent.currentAgentId !== task.id) {
       // The continuation can reach dequeue before the completion listener has
@@ -810,36 +937,39 @@ export async function withFeatureAgentDispatch(task, spawn) {
       if (!isQueuedContinuation(previous) || previous.result.resumedTaskId !== task.id) return null;
     }
     return spawn();
-  }));
+  });
 }
 
 // Move a feature agent's pointer from the run that just handed off to the task its
 // continuation will spawn from — but ONLY while it still names that retired run.
 // See the `agent:completed` handler for the race this guards.
 async function handOffCurrentAgent(id, retiredAgentId, continuationTaskId) {
-  return withLock(async () => {
+  return withAgentLock(id, () => withStoreMutation(async () => {
     const data = await readData();
     const idx = data.agents.findIndex(a => a.id === id);
     if (idx === -1 || data.agents[idx].currentAgentId !== retiredAgentId) return;
     data.agents[idx].currentAgentId = continuationTaskId;
     data.agents[idx].updatedAt = new Date().toISOString();
     await writeData(data);
-  });
+    pendingTaskToAgentId.set(continuationTaskId, id);
+  }));
 }
 
 // Listen for agent:spawned events to update currentAgentId from the
 // temporary task ID to the real CoS agent ID (needed for output streaming).
 cosEvents.on('agent:spawned', async (agentData) => {
-  if (!agentData?.taskId || !agentData.metadata?.featureAgentRun) return;
-  await withLock(async () => {
+  const featureAgentId = agentData?.metadata?.featureAgentId;
+  if (!agentData?.taskId || !agentData.metadata?.featureAgentRun || !featureAgentId) return;
+  await withAgentLock(featureAgentId, () => withStoreMutation(async () => {
     const data = await readData();
-    const fa = data.agents.find(a => a.id === agentData.metadata.featureAgentId && a.currentAgentId === agentData.taskId);
+    const fa = data.agents.find(a => a.id === featureAgentId && a.currentAgentId === agentData.taskId);
     if (!fa) return;
     fa.currentAgentId = agentData.id;
     fa.updatedAt = new Date().toISOString();
     await writeData(data);
+    clearPendingTaskIndexForAgent(featureAgentId, agentData.taskId);
     cosEvents.emit(`${EVT}:status`, { id: fa.id, status: fa.status, name: fa.name });
-  }).catch(err => {
+  })).catch(err => {
     console.log(`⚠️ Failed to update feature agent currentAgentId: ${err.message}`);
   });
 });
@@ -898,21 +1028,43 @@ cosEvents.on('agent:completed', async (agentData) => {
   });
 });
 
-async function releasePendingTask(taskId, { retainQueued = true } = {}) {
-  if (!taskId) return;
-  return withLock(async () => {
-    const data = await readData();
-    const agent = data.agents.find(candidate => candidate.currentAgentId === taskId);
-    if (!agent) return;
+async function releasePendingTaskForAgent(featureAgentId, taskId, { retainQueued = true } = {}) {
+  return withAgentLock(featureAgentId, async () => {
+    const owned = await withStoreLock(async () => {
+      const data = await readData();
+      return data.agents.some(candidate => candidate.id === featureAgentId && candidate.currentAgentId === taskId);
+    });
+    if (!owned) {
+      clearPendingTaskIndexForAgent(featureAgentId, taskId);
+      return;
+    }
     if (retainQueued) {
       const { getTaskById } = await import('./cos/cosTaskStore.js');
       const task = await getTaskById(taskId);
       if (task?.status === 'pending') return;
     }
-    agent.currentAgentId = null;
-    agent.updatedAt = new Date().toISOString();
-    await writeData(data);
-  }).catch(err => {
+    await withStoreMutation(async () => {
+      const data = await readData();
+      const agent = data.agents.find(candidate => candidate.id === featureAgentId && candidate.currentAgentId === taskId);
+      if (!agent) return;
+      agent.currentAgentId = null;
+      agent.updatedAt = new Date().toISOString();
+      await writeData(data);
+      clearPendingTaskIndexForAgent(featureAgentId, taskId);
+    });
+  });
+}
+
+async function releasePendingTask(taskId, { retainQueued = true } = {}) {
+  if (!taskId) return;
+  const knownAgentId = pendingTaskToAgentId.get(taskId);
+  const work = knownAgentId
+    ? releasePendingTaskForAgent(knownAgentId, taskId, { retainQueued })
+    : withStoreLock(async () => {
+      const data = await readData();
+      return data.agents.find(candidate => candidate.currentAgentId === taskId)?.id || null;
+    }).then(featureAgentId => (featureAgentId ? releasePendingTaskForAgent(featureAgentId, taskId, { retainQueued }) : undefined));
+  return work.catch(err => {
     console.log(`⚠️ Failed to clear feature agent pending task: ${err.message}`);
   });
 }
