@@ -15,6 +15,8 @@ export default function useGitRepoData(repoPath) {
   const [remoteBranchesError, setRemoteBranchesError] = useState(null);
   const [remoteBranches, setRemoteBranches] = useState([]);
   const [loadingRemote, setLoadingRemote] = useState(false);
+  // The server could not reach origin, so the list is the last one it fetched.
+  const [remoteBranchesStale, setRemoteBranchesStale] = useState(false);
   const [sourceRefreshKey, setSourceRefreshKey] = useState(0);
 
   // Monotonic generation counters: a slow remote or git read that settles
@@ -31,6 +33,7 @@ export default function useGitRepoData(repoPath) {
     } else if (result) {
       setRemoteBranchesError(null);
       setRemoteBranches(result.branches || []);
+      setRemoteBranchesStale(result.fetched === false);
     }
   }, []);
 
@@ -116,6 +119,7 @@ export default function useGitRepoData(repoPath) {
     remoteBranches,
     setRemoteBranches,
     remoteBranchesError,
+    remoteBranchesStale,
     loadingRemote,
     sourceRefreshKey,
     bumpSourceRefresh,

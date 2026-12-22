@@ -477,6 +477,20 @@ describe('GitTab modal accessibility (issue #1090)', () => {
   });
 });
 
+describe('GitTab remote branches when origin is unreachable', () => {
+  it('keeps the list and says it is the last one fetched', async () => {
+    getRemoteBranches.mockResolvedValue({
+      branches: [{ name: 'feature/kept', fullRef: 'origin/feature/kept', merged: false, hasLocal: false, isDefault: false }],
+      defaultBranch: 'main',
+      fetched: false,
+    });
+    render(<GitTab appId="x" appName="App" repoPath="/repo" />);
+
+    expect(await screen.findByText('Could not reach origin. Showing the last fetched branches.')).toBeInTheDocument();
+    expect(screen.getByText('feature/kept')).toBeInTheDocument();
+  });
+});
+
 describe('GitTab merged-branch cleanup scoping', () => {
   beforeEach(() => {
     getBranches.mockResolvedValue({

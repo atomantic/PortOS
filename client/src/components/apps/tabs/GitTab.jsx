@@ -130,6 +130,7 @@ export default function GitTab({ appId, app, appName, repoPath, onRefresh }) {
           <RemoteBranchesPanel
             remoteBranches={repo.remoteBranches}
             remoteBranchesError={repo.remoteBranchesError}
+            remoteBranchesStale={repo.remoteBranchesStale}
             loadingRemote={repo.loadingRemote}
             onRefresh={() => loadRemoteBranches({ force: true })}
             localWorktreeMergedCount={branches.filter(b => b.merged && b.worktree).length}

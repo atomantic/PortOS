@@ -20,6 +20,7 @@ import {
   stageFiles,
   commit
 } from './git/status.js';
+import { fetchFailed } from './git/fetch.js';
 
 /**
  * Get submodule status for a repo.
@@ -66,7 +67,7 @@ export async function getSubmodules(repoPath) {
 }
 
 async function fetchRemoteInfo(fullPath, currentCommit) {
-  await execGitSafe(['fetch', 'origin'], fullPath, { timeout: 15000 });
+  const fetched = !fetchFailed(await execGitSafe(['fetch', 'origin'], fullPath, { timeout: 15000 }));
 
   // Resolve the remote default branch — origin/HEAD may not exist in all clones
   let remoteRef = 'origin/HEAD';
@@ -90,9 +91,12 @@ async function fetchRemoteInfo(fullPath, currentCommit) {
   ]);
 
   let latestCommit = null;
-  let behind = 0;
+  // A count taken from stale refs would read as "up to date".
+  let behind = fetched ? 0 : null;
   if (latestResult.exitCode === 0) {
     latestCommit = latestResult.stdout.trim().substring(0, 7);
+  }
+  if (fetched && latestCommit) {
     const countResult = await execGitSafe(
       ['rev-list', '--count', `${currentCommit}..${remoteRef}`],
       fullPath
@@ -101,6 +105,7 @@ async function fetchRemoteInfo(fullPath, currentCommit) {
   }
 
   return {
+    fetched,
     latestCommit,
     behind,
     latestMessage: msgResult.stdout.trim() || null
