@@ -20,6 +20,20 @@
  */
 
 import { pluralize } from './textUtils.js';
+import { isCloudVideoMode, modeLabel, normalizeRenderPinValue } from './imageGenModes.js';
+
+// Project modelId belongs to the local renderer, even when a hosted backend
+// is requested. Neither saved field is a receipt for the job that ran.
+export function creativeDirectorVideoConfiguration(project) {
+  const pin = project.renderBackend?.video;
+  const mode = normalizeRenderPinValue(pin?.mode);
+  if (isCloudVideoMode(mode)) {
+    const value = modeLabel(mode);
+    return { label: 'Requested video backend', value, summary: `${value} (requested)` };
+  }
+  const value = (mode === 'local' ? normalizeRenderPinValue(pin?.modelId) : null) || project.modelId;
+  return { label: 'Local video model', value, summary: value ? `Local model: ${value}` : null };
+}
 
 const sceneProgress = (project) => {
   const scenes = project.treatment?.scenes || [];

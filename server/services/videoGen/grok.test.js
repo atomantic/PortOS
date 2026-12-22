@@ -207,6 +207,21 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     }
   });
 
+  it('refuses the restricted text-to-video chain before starting either media tool', async () => {
+    const restore = pinPlatform('darwin');
+    try {
+      catalogProbe.version.mockReturnValue('2.0.21');
+      const input = { prompt: 'slow pan', jobId: 'blocked-text-chain' };
+      const refused = grok.generateVideo(input);
+      await expect(refused).rejects.toMatchObject({ code: 'GROK_MEDIA_OUTPUT_UNAVAILABLE' });
+      await expect(refused).rejects.toThrow(/No generation was submitted/);
+      expect(spawnCalls).toHaveLength(0);
+      expect(existsSync(scratchDirFor(input.jobId))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
   it('keeps operator, other builds and other tools running on macOS', async () => {
     const restore = pinPlatform('darwin');
     try {

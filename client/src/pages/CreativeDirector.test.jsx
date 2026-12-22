@@ -54,6 +54,17 @@ describe('CreativeDirector header action hierarchy (#3287)', () => {
     cdApi.createSmokeTestCreativeDirectorProject.mockResolvedValue({ id: 'smoke-1', name: 'CD smoke test (colored ball)', status: 'planning' });
   });
 
+  it('shows the requested provider on a project card instead of the local model', async () => {
+    cdApi.listCreativeDirectorProjects.mockResolvedValue([{
+      id: 'fictional-render', name: 'Test render', status: 'rendering', aspectRatio: '16:9',
+      quality: 'standard', modelId: 'unrelated-local-model', targetDurationSeconds: 10,
+      renderBackend: { video: { mode: 'grok' } },
+    }]);
+    await renderPage();
+    expect(await screen.findByText(/Grok \(requested\)/)).toBeVisible();
+    expect(screen.queryByText(/unrelated-local-model/)).not.toBeInTheDocument();
+  });
+
   it('keeps the smoke test out of the resting header bar', async () => {
     await renderPage();
 

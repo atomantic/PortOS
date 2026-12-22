@@ -32,7 +32,7 @@ import CreativeDirectorModelsDrawer from '../components/creative-director/Creati
 import VideoDraftDrawer from '../components/creative-director/VideoDraftDrawer.jsx';
 import ProjectLibrary from '../components/creative-director/ProjectLibrary.jsx';
 import ProjectPreview from '../components/creative-director/ProjectPreview.jsx';
-import { describeCreativeDirectorStatus } from '../lib/creativeDirectorStatus.js';
+import { creativeDirectorVideoConfiguration, describeCreativeDirectorStatus } from '../lib/creativeDirectorStatus.js';
 import { useSingleFlight } from '../hooks/useSingleFlight';
 
 const STYLE_LIMIT = 5000;
@@ -517,7 +517,7 @@ export default function CreativeDirector() {
                 <span className={`text-xs px-2 py-0.5 rounded ${STATUS_COLORS[p.status] || ''}`}>{p.status}</span>
               </div>
               <div className="text-xs text-port-text-muted">
-                {p.aspectRatio} • {p.quality} • {p.modelId} • {p.targetDurationSeconds}s target
+                {[p.aspectRatio, p.quality, creativeDirectorVideoConfiguration(p).summary, `${p.targetDurationSeconds}s target`].filter(Boolean).join(' • ')}
               </div>
               <div className="text-xs text-port-text-muted">
                 {p.sceneCount ? `${p.acceptedSceneCount}/${p.sceneCount} scenes accepted` : 'No treatment yet'}

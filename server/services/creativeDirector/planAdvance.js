@@ -24,6 +24,7 @@
  */
 
 import { maintenance } from '../../lib/maintenanceAdmission.js';
+import { GROK_OUTPUT_UNAVAILABLE_CODE } from '../../lib/grok/restrictedVideo.js';
 
 import { getProject, updateProject, updatePlanStep, recordRun, updateRun } from './local.js';
 import { enqueuePlanTask } from './agentBridge.js';
@@ -592,12 +593,21 @@ function armPlanJobListener(projectId, stepId, jobId, runId, expectedProductionR
     if (fired || job?.id !== jobId) return;
     teardown();
     const success = job.status === 'completed';
+    const grokRefusal = !success && job.errorCode === GROK_OUTPUT_UNAVAILABLE_CODE
+      ? (job.error || 'The selected Grok runner cannot save unattended video. Choose a different renderer.')
+      : null;
     // Runs outside the request lifecycle (media-queue emitter) — never throw out.
     maintenance.continueSettlement(async () => {
-      if (!await finishCurrentPlanRun(projectId, stepId, runId, success ? 'completed' : 'failed', success ? undefined : `job ${job.status}`)) return;
+      if (!await finishCurrentPlanRun(projectId, stepId, runId, success ? 'completed' : 'failed', success ? undefined : grokRefusal || `job ${job.status}`)) return;
       if (success) {
         await patchPlanStep(projectId, stepId, { status: 'done', result: { jobId } }, expectedProductionRevision);
         await advanceAfterPlanStepSettled(projectId);
+      } else if (grokRefusal) {
+        // A known runner refusal cannot be fixed by rewriting the prompt.
+        const blocked = await patchPlanStep(projectId, stepId, {
+          status: 'blocked', result: { jobId, jobStatus: job.status, reason: grokRefusal },
+        }, expectedProductionRevision);
+        if (blocked) await advanceAfterPlanStepSettled(projectId);
       } else {
         await patchPlanStep(projectId, stepId, { status: 'failed', result: { jobId, jobStatus: job.status } }, expectedProductionRevision);
         await handlePlanStepFailure(projectId, { stepId, toolName: '(long-running job)', retryCount: 0 });
