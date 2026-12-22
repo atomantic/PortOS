@@ -443,6 +443,12 @@ describe('domain validation schemas', () => {
       ['invalid uiUrl', { name: 'Test', repoPath: '/path', uiUrl: 'not-a-url' }, false],
       ['null icon', { name: 'Test', repoPath: '/path', icon: null }, true],
       ['null ports', { name: 'Test', repoPath: '/path', uiPort: null, apiPort: null }, true],
+      ['empty editorCommand', { name: 'Test', repoPath: '/path', editorCommand: '' }, true],
+      ['legacy dot editorCommand', { name: 'Test', repoPath: '/path', editorCommand: 'code .' }, true],
+      ['legacy xed dot editorCommand', { name: 'Test', repoPath: '/path', editorCommand: 'xed .' }, true],
+      ['disallowed editor binary', { name: 'Test', repoPath: '/path', editorCommand: 'sh' }, false],
+      ['editorCommand with flags', { name: 'Test', repoPath: '/path', editorCommand: 'vim -u NONE -es -S marker.vim' }, false],
+      ['editorCommand with Windows metacharacters', { name: 'Test', repoPath: '/path', editorCommand: 'code %WINDIR% ^arg' }, false],
     ])('handles %s', (_label, input, expected) => {
       expect(appSchema.safeParse(input).success).toBe(expected);
     });
