@@ -405,9 +405,9 @@ describe('runAgentCompletionCleanup — agentOpensOwnPr mirrors the prompt gate'
     // The case an id allowlist missed: a path-configured claude under a custom
     // id IS handed `/do:pr`, so PortOS must not open a second PR.
     ['cli', 'my-custom-agent', '/opt/homebrew/bin/claude'],
-  ])('a slashdo-capable claude %s opens its own PR — PortOS must not re-create it', async (providerType, providerId, providerCommand) => {
+  ])('a managed Claude %s owns its inline PR — cleanup must not re-create it', async (providerType, providerId, providerCommand) => {
     const prOpenedBy = stampFor({ providerType, providerId, providerCommand });
-    expect(prOpenedBy).toBe('agent-slashdo');
+    expect(prOpenedBy).toBe('agent-inline');
 
     // Finalize verified the claim: nothing left for cleanup to ask or create.
     expect(await cleanupCallFor(

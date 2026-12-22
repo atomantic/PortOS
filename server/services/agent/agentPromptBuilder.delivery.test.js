@@ -125,13 +125,13 @@ describe('no-code / API-action task completion (CD agents must NOT be told to /d
     expect(prompt).not.toMatch(/## Completion Workflow/);
   });
 
-  it('a normal code task on the same provider still gets the /do:push Completion Workflow', () => {
+  it('a normal code task on the same provider still gets the push Completion Workflow', () => {
     const prompt = buildLightContextPrompt(
       makeTask({ metadata: { openPR: false } }), '/repo', null,
       { providerId: 'claude-code-tui', providerCommand: 'claude' },
     );
     expect(prompt).toMatch(/## Completion Workflow/);
-    expect(prompt).toMatch(/\/do:push/);
+    expect(prompt).toMatch(/`git push`/);
     expect(prompt).not.toMatch(/## Completion \(No Code Output\)/);
   });
 });
@@ -144,7 +144,7 @@ describe('draft review delivery', () => {
     });
     expect(parts.systemPrompt).toContain('DRAFT pull request for human review');
     expect(parts.systemPrompt).toContain('gh pr create --draft');
-    expect(parts.systemPrompt).toContain('--no-merge');
+    expect(parts.systemPrompt).toContain('Do NOT push — PortOS will push and open the PR after you exit.');
     expect(parts.systemPrompt).not.toMatch(/gh pr merge|glab mr merge|--auto-merge/);
     expect(parts.userPrompt).not.toContain('## Draft pull request delivery');
   });
@@ -165,10 +165,10 @@ describe('generic own-PR delivery retains assigned scope under provider merge au
   const ADMISSION = '## Hosting-provider merge authority';
 
   it.each([
-    ['slashdo TUI', { isTui: true, providerId: 'claude-code-tui', providerCommand: 'claude' }, true],
-    ['slashdo CLI', { isTui: false, providerId: 'claude-code', providerCommand: 'claude' }, true],
-    ['inline harness', { isTui: true, providerId: 'codex-tui', providerCommand: 'codex' }, false],
-  ])('a %s run that merges its own PR gets provider policy and reports the binding decision', (_label, provider, slashdo) => {
+    ['Claude TUI', { isTui: true, providerId: 'claude-code-tui', providerCommand: 'claude' }],
+    ['Claude CLI', { isTui: false, providerId: 'claude-code', providerCommand: 'claude' }],
+    ['inline harness', { isTui: true, providerId: 'codex-tui', providerCommand: 'codex' }],
+  ])('a %s run that merges its own PR gets provider policy and reports the binding decision', (_label, provider) => {
     const promptTrace = {};
     const prompt = buildLightContextPrompt(makeTask({ metadata: { openPR: true } }), '/repo', worktree,
       { ...provider, agentId: 'agent-1', promptTrace });
@@ -188,7 +188,8 @@ describe('generic own-PR delivery retains assigned scope under provider merge au
     // Read before the workflow whose TUI form ends on the sentinel write.
     expect(prompt.indexOf(ADMISSION)).toBeLessThan(prompt.search(/^## Completion/m));
     // Keep one explicit, head-pinned merge path after delegated publication.
-    if (slashdo) expect(prompt).toContain('/do:pr --review-with none --no-merge');
+    expect(prompt).toContain('gh pr create');
+    expect(prompt).not.toContain('/do:pr --review-with none --no-merge');
   });
 
   it.each([
@@ -488,9 +489,9 @@ describe('buildLightContextPrompt', () => {
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: true });
       expect(prompt).toMatch(/## Completion Workflow/);
-      expect(prompt).toMatch(/`\/simplify`/);
-      expect(prompt).toMatch(/`\/do:pr --review-with none --no-merge`/);
-      expect(prompt).toMatch(/external review is disabled/i);
+      expect(prompt).toMatch(/review your changed code for reuse, quality, and efficiency/i);
+      expect(prompt).toMatch(/## Merge Gate/);
+      expect(prompt).toContain('Do NOT start a code review — none is configured');
       expect(prompt).not.toMatch(/Copilot review loop/i);
       expect(prompt).toMatch(/\.agent-done/);
       // The sentinel is the done signal — the agent must NOT be told to RUN
@@ -500,17 +501,17 @@ describe('buildLightContextPrompt', () => {
       expect(prompt).toMatch(/NOT run `\/quit`/);
       // Without a Review Loop nothing else will ever merge this PR, so the agent
       // merges it itself — gated on CI instead of on a review verdict.
-      expect(prompt).toMatch(/gh pr checks "<PR_URL>" --watch --fail-fast/);
+      expect(prompt).toMatch(/gh pr checks "\$PR_URL" --watch --fail-fast/);
       // A repo that disallows merge commits must not dead-end the flow.
       expect(prompt).toMatch(/mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed/);
       // "no checks reported" is ambiguous on a just-opened PR — merging on it races CI.
       expect(prompt).toMatch(/AMBIGUOUS/);
       expect(prompt).toMatch(/gh workflow list/);
-      expect(prompt).toMatch(/gh pr merge "<PR_URL>" --merge --match-head-commit <verified-head>/);
+      expect(prompt).toMatch(/gh pr merge "\$PR_URL" --merge --match-head-commit <verified-head>/);
       expect(prompt).not.toMatch(/gh pr merge[^`\n]*--auto --merge/);
       expect(prompt).toContain('mergeHandoffMinQueuedRuns');
       expect(prompt).toContain('explicit persisted PortOS pending-merge receipt');
-      expect(prompt).toMatch(/gh pr view "<PR_URL>" --json state,headRefOid/);
+      expect(prompt).toMatch(/gh pr view "\$PR_URL" --json state,headRefOid/);
       expect(prompt).toContain('If it reports `MERGED` at <verified-head>, publication succeeded even when the CLI failed during local cleanup');
       expect(prompt).toContain('Continue to the completion sentinel when this workflow requires one');
       expect(prompt).toContain('Only while the PR is still unmerged');
@@ -526,10 +527,9 @@ describe('buildLightContextPrompt', () => {
         '/r',
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: true });
-      expect(prompt).toMatch(/Leave the PR open — do NOT merge it/);
-      expect(prompt).toMatch(/tracked in JIRA/);
-      // Overrides a saved slashdo `merge: true` default.
-      expect(prompt).toMatch(/`\/do:pr --review-with none --no-merge`/);
+      expect(prompt).toMatch(/JIRA-linked human handoff/);
+      expect(prompt).not.toContain('## Merge Gate');
+      expect(prompt).not.toContain('gh pr create');
       expect(prompt).not.toMatch(/gh pr merge/);
       expect(prompt).not.toMatch(/gh pr checks/);
     });
@@ -540,8 +540,9 @@ describe('buildLightContextPrompt', () => {
         '/r',
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: true });
-      expect(prompt).toMatch(/Leave the PR open — do NOT merge it/);
-      expect(prompt).toMatch(/`\/do:pr --review-with none --no-merge`/);
+      expect(prompt).toMatch(/leave it open for inspection/);
+      expect(prompt).not.toContain('## Merge Gate');
+      expect(prompt).not.toContain('gh pr create');
       expect(prompt).not.toMatch(/gh pr merge/);
       expect(prompt).not.toMatch(/review loop/i);
     });
@@ -554,8 +555,9 @@ describe('buildLightContextPrompt', () => {
         { isTui: false, providerId: 'claude-code' });
       // `--no-merge` is required: a saved slashdo `merge: true` default would
       // otherwise merge the PR before the "leave it open" step is ever reached.
-      expect(prompt).toMatch(/`\/do:pr --review-with none --no-merge`/);
-      expect(prompt).toMatch(/Leave the PR open — do NOT merge it/);
+      expect(prompt).toMatch(/JIRA-linked PR is for human handoff; leave it open/);
+      expect(prompt).not.toContain('## Merge Gate');
+      expect(prompt).not.toContain('gh pr create');
       expect(prompt).not.toMatch(/gh pr merge/);
     });
 
@@ -673,7 +675,7 @@ describe('buildLightContextPrompt', () => {
       const prompt = buildLightContextPrompt(
         makeTask({ metadata: { simplify: true, openPR: false } }),
         '/r', null, { isTui: true });
-      expect(prompt).toMatch(/`\/do:push`/);
+      expect(prompt).toMatch(/`git push`/);
       expect(prompt).not.toMatch(/`\/do:pr`/);
       // /do:push doesn't open a PR — no merge step should be emitted.
       expect(prompt).not.toMatch(/gh pr merge/);
@@ -691,7 +693,7 @@ describe('buildLightContextPrompt', () => {
         { branchName: 'cos/task-1/agent-a', worktreePath: '/tmp/wt', baseBranch: 'main' },
         { isTui: true });
       expect(prompt).toMatch(/## Completion Workflow/);
-      expect(prompt).toMatch(/^1\. `\/simplify`/m);
+      expect(prompt).toMatch(/^1\. Before committing, review your changed code for reuse, quality, and efficiency/im);
       expect(prompt).toMatch(/^2\. Stage only the files you changed \(never `git add -A` \/ `git add \.`\) and commit with a conventional message/m);
       expect(prompt).toMatch(/Do NOT push and do NOT open a PR: PortOS merges this branch into `main` in the source checkout after you exit and deletes it/);
       expect(prompt).not.toMatch(/^\s*\d+\.\s+`\/do:push/m);
@@ -793,7 +795,7 @@ describe('buildLightContextPrompt', () => {
         { branchName: 'claim/x', worktreePath: '/tmp/wt', baseBranch: 'main' },
         { isTui: true, providerId: 'codex-tui', providerCommand: 'codex', defaultReviewers: ['copilot'] });
       expect(prompt).toMatch(/## Completion Workflow/);
-      expect(prompt).toMatch(/does NOT have slashdo/);
+      expect(prompt).toMatch(/shared PortOS completion procedure/);
       expect(prompt).not.toMatch(/`\/do:pr`/);
       expect(prompt).not.toMatch(/`\/do:push`/);
       // Plain git/gh equivalent of the whole slashdo workflow (#3733).
@@ -841,7 +843,7 @@ describe('buildLightContextPrompt', () => {
       expect(noBase).toMatch(/gh pr create --base "\$BASE_BRANCH" --head "\$PR_HEAD"/);
     });
 
-    it('a path-configured claude binary under a custom provider id gets the slashdo workflow', () => {
+    it('a path-configured Claude binary also uses the shared completion', () => {
       // The old slashdo-capability gate was an id allowlist (`claude-code` /
       // `claude-code-bedrock`), so a renamed or path-configured claude provider
       // was denied `/simplify` + `/do:pr` even though it launches claude.
@@ -851,8 +853,8 @@ describe('buildLightContextPrompt', () => {
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: false, providerId: 'my-custom-agent', providerCommand: '/opt/homebrew/bin/claude' });
       expect(prompt).toMatch(/^## Completion$/m);
-      expect(prompt).toMatch(/`\/simplify`/);
-      expect(prompt).toMatch(/`\/do:pr/);
+      expect(prompt).toMatch(/review your changed code for reuse, quality, and efficiency/i);
+      expect(prompt).toContain('gh pr create');
       expect(prompt).not.toMatch(/PortOS will push and open the PR/);
     });
 
@@ -864,19 +866,19 @@ describe('buildLightContextPrompt', () => {
         { isTui: true, providerId: 'antigravity-tui', providerCommand: 'agy' });
       expect(prompt).not.toMatch(/`\/do:push`/);
       expect(prompt).not.toMatch(/git push/);
-      expect(prompt).toMatch(/PortOS will merge it back/);
+      expect(prompt).toMatch(/PortOS merges this branch.*source checkout/);
     });
 
-    it('a non-OpenCode TUI (claude-code-tui) keeps the slashdo /do:pr workflow', () => {
+    it('Claude TUI uses the shared PR workflow', () => {
       // providerCommand is the gate — a claude TUI must NOT fall into the manual path.
       const prompt = buildLightContextPrompt(
         makeTask({ metadata: { openPR: true } }),
         '/r',
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: true, providerId: 'claude-code-tui', providerCommand: 'claude' });
-      expect(prompt).toMatch(/`\/do:pr --review-with none --no-merge`/);
-      expect(prompt).toMatch(/external review is disabled/i);
-      expect(prompt).not.toMatch(/gh pr create/);
+      expect(prompt).toMatch(/## Merge Gate/);
+      expect(prompt).toContain('Do NOT start a code review — none is configured');
+      expect(prompt).toMatch(/gh pr create/);
     });
 
     it('emits a non-TUI "Completion" block (no slashdo) for non-Claude CLI agents', () => {
@@ -956,7 +958,7 @@ describe('buildLightContextPrompt', () => {
       { isTui: true, providerId: 'claude-code-tui', providerCommand: 'claude' },
     );
 
-      expect(prompt).toMatch(/`\/do:pr/);
+      expect(prompt).toContain('gh pr create');
       expect(prompt).toMatch(/<PR URL, or "No change needed; no PR opened\." if the audit made no change>/);
     });
 
@@ -987,29 +989,29 @@ describe('buildLightContextPrompt', () => {
         '/r',
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: false });
-      expect(prompt).toMatch(/`\/simplify`/);
-      expect(prompt).toMatch(/`\/do:pr/);
+      expect(prompt).toMatch(/review your changed code for reuse, quality, and efficiency/i);
+      expect(prompt).toContain('gh pr create');
     });
 
-    it('emits a slashdo Completion block (/simplify + /do:pr) for Claude Code CLI + openPR', () => {
+    it('emits the shared Completion block for Claude Code CLI + openPR', () => {
       const prompt = buildLightContextPrompt(
         makeTask({ metadata: { mergeHandoffMinQueuedRuns: 3, openPR: true, reviewLoop: true, simplify: true } }),
         '/r',
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: false, providerId: 'claude-code' });
       expect(prompt).toMatch(/^## Completion$/m);
-      expect(prompt).toMatch(/`\/simplify`/);
-      expect(prompt).toMatch(/`\/do:pr`/);
+      expect(prompt).toMatch(/review your changed code for reuse, quality, and efficiency/i);
+      expect(prompt).toContain('gh pr create');
       expect(prompt).not.toMatch(/PortOS will NOT push/);
       expect(prompt).not.toMatch(/`\/quit`/);
       // After /do:pr drives the Copilot review loop clean, the agent must
       // merge and verify — without these steps the PR sits open after the
       // agent exits (the original "agent abandoned the PR" bug).
-      expect(prompt).toMatch(/gh pr merge "<PR_URL>" --merge --match-head-commit <verified-head>/);
+      expect(prompt).toMatch(/gh pr merge "\$PR_URL" --merge --match-head-commit <verified-head>/);
       expect(prompt).not.toMatch(/gh pr merge[^`\n]*--auto --merge/);
       expect(prompt).toContain('mergeHandoffMinQueuedRuns');
       expect(prompt).toContain('explicit persisted PortOS pending-merge receipt');
-      expect(prompt).toMatch(/gh pr view "<PR_URL>" --json state,headRefOid/);
+      expect(prompt).toMatch(/gh pr view "\$PR_URL" --json state,headRefOid/);
       expect(prompt).toMatch(/MERGED/);
     });
 
@@ -1019,26 +1021,26 @@ describe('buildLightContextPrompt', () => {
         '/r',
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: false, providerId: 'claude-code' });
-      expect(prompt).toMatch(/`\/do:pr --review-with none --no-merge`/);
-      expect(prompt).toMatch(/external review disabled/i);
+      expect(prompt).toMatch(/## Merge Gate/);
+      expect(prompt).toContain('Do NOT start a code review — none is configured');
       expect(prompt).not.toMatch(/Copilot review loop/i);
       // No review loop means nothing else merges the PR — the agent gates on CI.
-      expect(prompt).toMatch(/gh pr checks "<PR_URL>" --watch --fail-fast/);
-      expect(prompt).toMatch(/gh pr merge "<PR_URL>" --merge --match-head-commit <verified-head>/);
-      expect(prompt).toMatch(/gh pr view "<PR_URL>" --json state,headRefOid/);
+      expect(prompt).toMatch(/gh pr checks "\$PR_URL" --watch --fail-fast/);
+      expect(prompt).toMatch(/gh pr merge "\$PR_URL" --merge --match-head-commit <verified-head>/);
+      expect(prompt).toMatch(/gh pr view "\$PR_URL" --json state,headRefOid/);
       expect(prompt).not.toMatch(/review loop reports/);
     });
 
-    it('skips /simplify in the slashdo Completion block when simplify is disabled', () => {
+    it('skips the quality pass when simplify is disabled', () => {
       const prompt = buildLightContextPrompt(
         makeTask({ metadata: { openPR: true, reviewLoop: true, simplify: false } }),
         '/r',
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: false, providerId: 'claude-code' });
-      expect(prompt).toMatch(/`\/do:pr`/);
+      expect(prompt).toContain('gh pr create');
       expect(prompt).not.toMatch(/`\/simplify`/);
       // Merge guidance still applies when /simplify is skipped.
-      expect(prompt).toMatch(/gh pr merge "<PR_URL>" --merge --match-head-commit <verified-head>/);
+      expect(prompt).toMatch(/gh pr merge "\$PR_URL" --merge --match-head-commit <verified-head>/);
     });
 
     it('tells Claude Code CLI to commit only (no /do:push) when PortOS merges the worktree branch back', () => {

@@ -1446,7 +1446,7 @@ describe('stream error containment', () => {
     });
   });
 
-  it('hands a slashdo-capable harness to the dispatch as owning its PR, with the claim expected', async () => {
+  it('hands a managed Claude harness to dispatch owning its inline PR, with cleanup backstop', async () => {
     const { finalizeAgent } = await import('./agentFinalization.js');
     finalizeAgent.mockClear();
     const task = {
@@ -1473,11 +1473,11 @@ describe('stream error containment', () => {
       agentId: minimalArgs.agentId,
       task,
       success: true,
-      prOwnership: { taskOpenPR: true, prOpenedBy: 'agent-slashdo', agentOpensOwnPr: true, prClaimExpected: true },
+      prOwnership: { taskOpenPR: true, prOpenedBy: 'agent-inline', agentOpensOwnPr: true, prClaimExpected: false },
       prClaimVerified: false,
     }));
     // The claim predicate, not the ownership one, is what finalize verifies (#3358).
-    expect(finalizeAgent).toHaveBeenCalledWith(expect.objectContaining({ prExpected: true }));
+    expect(finalizeAgent).toHaveBeenCalledWith(expect.objectContaining({ prExpected: false }));
   });
 
   it('hands a read-only CLI run to PortOS using the prompt ownership stamp', async () => {
@@ -1488,7 +1488,7 @@ describe('stream error containment', () => {
     await spawnPromise;
     await vi.waitFor(() => expect(runSpawnerCompletionCleanup).toHaveBeenCalledTimes(1));
     expect(runSpawnerCompletionCleanup).toHaveBeenCalledWith(expect.objectContaining({
-      prOwnership: { taskOpenPR: true, prOpenedBy: 'portos', agentOpensOwnPr: false, prClaimExpected: true },
+      prOwnership: { taskOpenPR: true, prOpenedBy: 'portos', agentOpensOwnPr: false, prClaimExpected: false },
     }));
   });
 

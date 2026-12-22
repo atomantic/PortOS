@@ -582,7 +582,7 @@ describe('buildLightContextPrompt', () => {
     // pins no reviewer config inherits the ordered roster, usernames, optional
     // markers, and stop mode. Public PR review deliberately overrides the fifth
     // field (reviewerApplies) to false.
-    it('threads Code Review Defaults into inline /do:pr while forcing public review non-applying', () => {
+    it('threads Code Review Defaults into shared completion while forcing public review non-applying', () => {
       const codeReviewDefaults = {
         reviewers: ['codex', 'ollama'],
         usernames: ['alice'],
@@ -596,11 +596,13 @@ describe('buildLightContextPrompt', () => {
         '/r',
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: true, defaultReviewers: codeReviewDefaults.reviewers, codeReviewDefaults });
-      expect(prompt).toMatch(/--review-with ollama~opt,codex,@alice --review-stop-on-findings/);
+      expect(prompt).toMatch(/--review-with ollama~opt,codex/);
+      expect(prompt).toMatch(/--review-with @alice/);
+      expect(prompt).toContain('Stop mode (on-findings)');
       expect(prompt).not.toMatch(/--reviewer-applies/);
       // `codex` and `@alice` are still blocking, so the skip list stays whole.
-      expect(prompt).toContain('skip the gate if the loop ended `timeout`, `error`, `inconclusive`, `review-blocked`, or `guardrail`');
-      expect(prompt).not.toContain('Every configured reviewer is optional (`~opt`)');
+      expect(prompt).toContain('REQUIRED review blocks merging, not publication');
+      expect(prompt).not.toContain('All local reviewers are optional');
     });
 
     it('tells an all-optional run not to invent a blocker from a missing verdict', () => {
@@ -621,9 +623,9 @@ describe('buildLightContextPrompt', () => {
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: true, defaultReviewers: codeReviewDefaults.reviewers, codeReviewDefaults });
       // The skip list is NOT relaxed — a surviving `inconclusive` still blocks.
-      expect(prompt).toContain('skip the gate if the loop ended `timeout`, `error`, `inconclusive`, `review-blocked`, or `guardrail`');
-      expect(prompt).toContain('Every configured reviewer is optional (`~opt`), so a reviewer that timed out or returned no verdict does NOT make the loop inconclusive');
-      expect(prompt).toContain('An `inconclusive` that still appears despite that is a real blocker (fixes committed but not pushed), and stands.');
+      expect(prompt).toContain('All local reviewers are optional, so missing/inconclusive results');
+      expect(prompt).toContain('Hard errors, failed build/test, rejection, or unpushed fixes block');
+      expect(prompt).toContain('**Optional reviewers (~opt):** `@alice`');
     });
 
     it('keeps the full skip list when NO reviewer is configured', () => {
@@ -634,8 +636,9 @@ describe('buildLightContextPrompt', () => {
         '/r',
         { branchName: 'b', worktreePath: '/tmp/wt' },
         { isTui: true });
-      expect(prompt).toContain('skip the gate if the loop ended `timeout`, `error`, `inconclusive`, `review-blocked`, or `guardrail`');
-      expect(prompt).not.toContain('Every configured reviewer is optional (`~opt`)');
+      expect(prompt).toContain('## Merge Gate');
+      expect(prompt).toContain('Do NOT start a code review — none is configured');
+      expect(prompt).not.toContain('All local reviewers are optional');
     });
 
     it('threads per-reviewer ~max caps from the Code Review Defaults into the inline /do:pr', () => {
@@ -938,13 +941,15 @@ describe('buildLightContextPrompt', () => {
       expect(prompt).toMatch(/Never treat an absent or malformed response as clean/);
     });
 
-    it('threads reviewer into the TUI Completion Workflow as `/do:pr --review-with <reviewer>`', () => {
+    it('threads reviewer into the shared TUI completion workflow', () => {
       const prompt = buildLightContextPrompt(
         makeTask({ metadata: { openPR: true, reviewLoop: true, simplify: true, reviewers: ['antigravity'] } }),
         '/r',
         { branchName: 'feat', worktreePath: '/tmp/wt' },
         { isTui: true });
-      expect(prompt).toMatch(/`\/do:pr --review-with antigravity --no-merge`/);
+      expect(prompt).toContain('### Local Review Before Opening the PR/MR');
+      expect(prompt).toMatch(/--review-with antigravity/);
+      expect(prompt).toContain('## Merge Gate');
     });
 
     it('allows merging on `partial` in the completion merge step when a stop-mode is set', () => {
@@ -964,8 +969,9 @@ describe('buildLightContextPrompt', () => {
         '/r',
         { branchName: 'feat', worktreePath: '/tmp/wt' },
         { isTui: true });
-      expect(prompt).toContain('reports `clean` (or `too-large`)');
-      expect(prompt).not.toContain('reports `clean`, `partial`');
+      expect(prompt).toContain('use `partial` only for a qualifying stop');
+      expect(prompt).not.toContain('Stop mode (on-clean)');
+      expect(prompt).not.toContain('Stop mode (on-findings)');
     });
 
     it('tells the follow-up to request Copilot at its turn when copilot does NOT lead the list', () => {
@@ -999,7 +1005,8 @@ describe('buildAgentPrompt — reviewer resolution honors Code Review Defaults (
   it('threads a configured default reviewer list into --review-with when the task pins none', async () => {
     vi.mocked(getCodeReviewDefaults).mockResolvedValueOnce({ reviewers: ['claude', 'codex'] });
     const prompt = await buildAgentPrompt(reviewLoopTask(), {}, '/r', { branchName: 'b', worktreePath: '/tmp/wt' }, claudeCliOpts);
-    expect(prompt).toMatch(/`\/do:pr --review-with claude,codex --no-merge`/);
+    expect(prompt).toMatch(/--review-with claude,codex/);
+    expect(prompt).toContain('### Local Review Before Opening the PR/MR');
     // The stalling copilot default must not leak in.
     expect(prompt).not.toMatch(/--review-with copilot/);
   });
@@ -1009,7 +1016,8 @@ describe('buildAgentPrompt — reviewer resolution honors Code Review Defaults (
     const prompt = await buildAgentPrompt(reviewLoopTask(), {}, '/r', { branchName: 'b', worktreePath: '/tmp/wt' }, claudeCliOpts);
     // An empty default is suppressed from --review-with, so /do:pr runs without
     // an explicit reviewer flag.
-    expect(prompt).toMatch(/`\/do:pr`/);
+    expect(prompt).toContain('## Merge Gate');
+    expect(prompt).toContain('Do NOT start a code review — none is configured');
     expect(prompt).not.toMatch(/--review-with claude/);
   });
 
@@ -1017,14 +1025,16 @@ describe('buildAgentPrompt — reviewer resolution honors Code Review Defaults (
     vi.mocked(getCodeReviewDefaults).mockResolvedValueOnce({ reviewers: ['claude', 'codex'] });
     const task = makeTask({ metadata: { openPR: true, reviewLoop: true, simplify: false, reviewers: ['grok'] } });
     const prompt = await buildAgentPrompt(task, {}, '/r', { branchName: 'b', worktreePath: '/tmp/wt' }, claudeCliOpts);
-    expect(prompt).toMatch(/`\/do:pr --review-with grok --no-merge`/);
+    expect(prompt).toMatch(/--review-with grok/);
+    expect(prompt).toContain('### Local Review Before Opening the PR/MR');
     expect(prompt).not.toMatch(/--review-with claude/);
   });
 
   it('keeps review opt-in when the settings read fails', async () => {
     vi.mocked(getCodeReviewDefaults).mockRejectedValueOnce(new Error('settings unavailable'));
     const prompt = await buildAgentPrompt(reviewLoopTask(), {}, '/r', { branchName: 'b', worktreePath: '/tmp/wt' }, claudeCliOpts);
-    expect(prompt).toMatch(/`\/do:pr`/);
+    expect(prompt).toContain('## Merge Gate');
+    expect(prompt).toContain('Do NOT start a code review — none is configured');
     expect(prompt).not.toMatch(/--review-with claude/);
   });
 });

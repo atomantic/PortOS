@@ -68,13 +68,13 @@ export function buildCliCompletionSection({ worktreeInfo, willOpenPR, prCompleti
     }
     return lines.join('\n');
   }
-  if (canTypeSlashCommands && mode === COMPLETION_MODES.PORTOS_MERGES) {
+  if (mode === COMPLETION_MODES.PORTOS_MERGES) {
     const lines = ['## Completion', ...(noChangeSuccess ? ['', NO_CHANGE_AUDIT_GUIDANCE, ''] : []), 'When finished, run these in order:'];
     let step = 1;
     if (simplifyEnabled) {
-      lines.push(`${step++}. \`/simplify\` — review the changed code for reuse, quality, and efficiency, and fix any findings.`);
+      lines.push(`${step++}. Before committing, ${SIMPLIFY_INLINE_REVIEW} and fix any findings.`);
     }
-    // Slashdo + worktree + no PR (the PR case returned above) is the auto-merge
+    // Worktree + no PR (the PR case returned above) is the auto-merge
     // posture: PortOS lands the branch itself, so the step is a plain commit —
     // `/do:push` here only left a copy behind on origin (portosMergesBranchOnExit).
     lines.push(`${step++}. ${buildAutoMergeCommitStep(worktreeInfo.baseBranch || null)}`);
@@ -110,6 +110,7 @@ export function buildCliCompletionSection({ worktreeInfo, willOpenPR, prCompleti
   let body;
   if (worktreeInfo && willOpenPR) {
     body = 'Commit your changes (stage specific files, `feat:`/`fix:` prefix, no Co-Authored-By). Do NOT push — PortOS will push and open the PR after you exit.';
+    if (prStaysOpen) body += humanLandsPr ? ' The JIRA-linked PR is for human handoff; leave it open.' : ' The PR is for human review; leave it open.';
   } else if (worktreeInfo) {
     body = 'Commit your changes to this branch. PortOS will merge it back when the task completes.';
   } else {

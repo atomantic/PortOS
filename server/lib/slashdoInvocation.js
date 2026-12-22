@@ -467,8 +467,8 @@ export function resolvePrOpenedBy({
  * `agentOpensOwnPr` and `prClaimExpected` are deliberately separate: a harness that
  * owns the workflow but can't TYPE `/do:pr` is backstopped by cleanup, which opens
  * the PR if skipped, so finalize must not fail it for a PR about to exist (#3358).
- * `prClaimExpected` stays the raw slash-command capability, matching
- * agentLifecycle.js: "will a PR already exist when finalize looks?".
+ * `prClaimExpected` follows the recorded historical slashdo owner. The current
+ * managed inline workflow is backstopped by cleanup, even on Claude.
  *
  * @param {Object} opts
  * @param {Object} opts.task
@@ -495,7 +495,7 @@ export function resolvePrOwnership({
     taskOpenPR,
     prOpenedBy,
     agentOpensOwnPr: taskOpenPR && prOpenedBy !== PR_OPENED_BY.PORTOS,
-    prClaimExpected: taskOpenPR && canTypeSlashCommands({ providerId, providerCommand, leanMode }),
+    prClaimExpected: taskOpenPR && prOpenedBy === PR_OPENED_BY.AGENT_SLASHDO,
   };
 }
 

@@ -3,7 +3,7 @@
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
 import { isToolFreeReviewer, isCliReviewer, hasRequiredReviewer, resolveReviewPolicy } from '../../lib/reviewerConfig.js';
 import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
-import { canTypeSlashCommands, PR_OPENED_BY } from '../../lib/slashdoInvocation.js';
+import { PR_OPENED_BY } from '../../lib/slashdoInvocation.js';
 import { leavesPrForHuman, prStaysOpen } from '../../lib/prDisposition.js';
 import { repositoryCleanupMergeTarget } from '../../lib/recoveryMergeTarget.js';
 import { resolveTaskHookType } from '../taskTypeHooks.js';
@@ -92,14 +92,10 @@ function buildLightContextSections(task, workspaceDir, worktreeInfo, {
   // boundary; `reviewerApplies` survives only for non-public local review work.
   const reviewPolicy = resolveReviewPolicy(task.metadata, codeReviewDefaults, defaultReviewers, { crossesPublicForge: willOpenPR || isReviewLoopFollowUp });
   const resolvedForgeCli = manualForgeCli(forgeCli, worktreeInfo);
-  // Can this session TYPE a Claude Code slash command (`/do:pr`, `/do:push`,
-  // `/simplify`)? One predicate, both prompt paths (#3114): `canTypeSlashCommands`
-  // derives from `resolveSlashdoStyle` with the spawners' blank-command posture,
-  // replacing three inline provider-id allowlists that had already drifted apart
-  // (a codex TUI used to be told to run `/do:pr`, which it cannot; a
-  // path-configured `claude` binary under a custom provider id used to be denied
-  // the slashdo workflow).
-  const canTypeSlash = canTypeSlashCommands({ providerId, providerCommand, leanMode });
+  // Managed work uses the same PortOS completion contract on every harness.
+  // An installed Claude command may be a different revision or absent in the
+  // worktree; neither should change the owner of the PR lifecycle.
+  const canTypeSlash = false;
   // THE completion decision, made once. Every section below renders this key
   // (`mode`) plus the `canTypeSlash` capability flag; no section re-derives a
   // per-shape boolean of its own. See lib/agent/agentCompletionMode.js for the rule

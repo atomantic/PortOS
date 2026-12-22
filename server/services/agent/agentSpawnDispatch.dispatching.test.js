@@ -68,7 +68,11 @@ const updateClaimOwnership = vi.hoisted(() => vi.fn(async ({ branch }) => ({ bou
 vi.mock('../cos/cosClaimOwnership.js', () => ({ updateClaimOwnership }));
 const markAppIssueClaimed = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../appIssues.js', () => ({ markAppIssueClaimed }));
-vi.mock('./agentTuiSpawning.js', () => ({ buildTuiSpawnConfig: () => ({ command: 'codex', args: [] }), spawnTuiAgent: vi.fn(async () => 'agent-x') }));
+vi.mock('../../lib/slashdoLoader.js', async (original) => ({
+  ...await original(),
+  managedClaudeSlashdoArgs: vi.fn(async args => [...(args || []), '--settings', '{"skillOverrides":{"do:pr":"user-invocable-only"}}']),
+}));
+vi.mock('./agentTuiSpawning.js', () => ({ buildTuiSpawnConfig: vi.fn(() => ({ command: 'codex', args: [] })), spawnTuiAgent: vi.fn(async () => 'agent-x') }));
 
 import { writeFileGuarded } from '../../lib/fileUtils.js';
 import { PRIVACY_FACTS_HEADING, PRIVACY_FACTS_NOTICE } from '../../lib/privacyPrompt.js';
@@ -77,7 +81,8 @@ import { dispatchAgentRun } from './agentSpawnDispatch.js';
 import { buildAgentPrompt } from './agentPromptBuilder.js';
 import { getActiveAgentIds, protectedAgentIds, setUseRunner } from './agentState.js';
 import { buildCliSpawnConfig, spawnDirectly } from './agentCliSpawning.js';
-import { spawnTuiAgent } from './agentTuiSpawning.js';
+import { buildTuiSpawnConfig, spawnTuiAgent } from './agentTuiSpawning.js';
+import { managedClaudeSlashdoArgs } from '../../lib/slashdoLoader.js';
 import { getAccount, resolveGitHubAccountEnv } from '../github/githubAccounts.js';
 import * as notificationAuth from '../github/githubNotificationAgentAuth.js';
 import { execGh } from '../github/ghCli.js';
@@ -110,6 +115,25 @@ beforeEach(() => {
   f.resolution = {};
 });
 
+
+it.each(['cli', 'tui'])('passes managed skill visibility to the Claude %s launch only', async type => {
+  const context = newContext();
+  f.provider = { id: 'claude-custom', type, command: 'claude', args: ['--permission-mode', 'acceptEdits'] };
+  f.tui = type === 'tui';
+  expect(await dispatchAgentRun(context)).toBe(context.agentId);
+  expect(managedClaudeSlashdoArgs).toHaveBeenCalledWith(f.provider.args, expect.objectContaining({ workspaceDir: '/repos/example' }));
+  const spawnConfig = type === 'tui' ? buildTuiSpawnConfig : buildCliSpawnConfig;
+  expect(spawnConfig.mock.calls[0][0].args).toEqual([...f.provider.args, '--settings', '{"skillOverrides":{"do:pr":"user-invocable-only"}}']);
+  expect(f.provider.args).toEqual(['--permission-mode', 'acceptEdits']);
+});
+
+it('keeps discovery available for an explicit slashdo workflow with possible nested commands', async () => {
+  const context = newContext();
+  context.task = { ...task, metadata: { slashdoCommand: 'next' } };
+  f.provider = { id: 'claude-custom', type: 'cli', command: 'claude', args: [] };
+  expect(await dispatchAgentRun(context)).toBe(context.agentId);
+  expect(managedClaudeSlashdoArgs).not.toHaveBeenCalled();
+});
 
 it('records an oversized Layered Intelligence run and never launches its resolved model', async () => {
   const context = newContext();
