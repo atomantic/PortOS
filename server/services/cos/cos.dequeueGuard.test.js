@@ -10,6 +10,9 @@
  * `loadState` that rejects, and asserts each failed cycle is logged and never
  * reaches the process-level unhandled-rejection handler.
  *
+ * The same seam covers #25333: a cycle or immediate spawn triggered inside a
+ * Git mutation scope must not inherit it.
+ *
  * Lives in its own file because the `cosState.js` partial mock is module-wide
  * and cos.test.js exercises the real state helpers.
  */
@@ -18,15 +21,23 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 
 const STATE_ERROR = 'corrupt cos-state.json';
 
+// Runs inside every scheduled cycle's first state read, i.e. in its async context.
+const probe = vi.hoisted(() => ({ run: null }));
+
 vi.mock('./cosState.js', async (importOriginal) => ({
   ...(await importOriginal()),
   ensureDirectories: vi.fn(async () => {}),
   isDaemonRunning: () => true,
-  loadState: vi.fn(async () => { throw new Error(STATE_ERROR); }),
+  loadState: vi.fn(async () => {
+    await probe.run?.();
+    throw new Error(STATE_ERROR);
+  }),
 }));
 
 const { init } = await import('./cos.js');
 const { cosEvents } = await import('./cosEvents.js');
+const { withGitMutationLifetime } = await import('../../lib/gitMutationLifetime.js');
+const { execGit } = await import('../../lib/execGit.js');
 const { resolveTaskStatusTransition } = await import('../../lib/taskStatusTransition.js');
 
 // One macrotask turn is enough: the listener schedules with setImmediate and the
@@ -67,5 +78,28 @@ describe('scheduleDequeue — rejections stay inside the cycle (#5644)', () => {
       .filter(line => line.includes('CoS dequeue cycle failed'));
     expect(logged).toHaveLength(2);
     expect(logged[0]).toContain(STATE_ERROR);
+  });
+});
+
+describe('scheduled spawns leave the triggering Git scope (#25333)', () => {
+  it('lets the dequeue and the immediate spawn run Git after the scope closed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await init().catch(() => {});
+
+    const git = () => execGit(['--version'], process.cwd()).then(() => 'ran', err => err.code);
+    const results = [];
+    probe.run = async () => { results.push(await git()); };
+
+    let lateCall;
+    await withGitMutationLifetime(async () => {
+      lateCall = new Promise(resolve => setImmediate(() => resolve(git())));
+      cosEvents.emit('tasks:changed', { action: 'added', type: 'user', task: { id: 'task-resolver', status: 'pending' } });
+    });
+
+    // init() ran twice in this file, so each event reaches two listeners.
+    await vi.waitFor(() => expect(results).toHaveLength(4));
+    probe.run = null;
+    expect(results).toEqual(['ran', 'ran', 'ran', 'ran']);
+    expect(await lateCall).toBe('GIT_MUTATION_LIFETIME_CLOSED');
   });
 });

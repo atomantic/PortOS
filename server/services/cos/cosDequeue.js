@@ -4,6 +4,7 @@
 
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
+import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { drainOnDemandRequests } from '../onDemandDrain.js';
 import { useRunner, spawningTasks } from '../agent/agentState.js';
 import { loadState, isDaemonRunning } from './cosState.js';
@@ -292,10 +293,14 @@ async function spawnDequeuePriority4IdleReview(ctx, { hasPendingUserTasks, cosAu
 // `system:critical-error` to every browser, while the open slot it was meant to
 // fill stays empty until an unrelated event fires another cycle. One wrapper so
 // the guard cannot drift between the ~10 call sites.
-export const scheduleDequeue = (options = {}) => setImmediate(() => {
+//
+// `setImmediate` keeps the caller's async context, and a trigger can fire from
+// inside a spawn's Git scope (#25333). A dequeue is a new operation, so it
+// leaves that scope rather than failing once the scope closes.
+export const scheduleDequeue = (options = {}) => setImmediate(() => outsideGitMutationLifetime(() => {
   dequeueNextTask(options).catch(err =>
     console.error(`❌ CoS dequeue cycle failed: ${err?.message ?? String(err)}`));
-});
+}));
 
 /**
  * The CoS spawn engine — the only place queued tasks are admitted (#23955).
