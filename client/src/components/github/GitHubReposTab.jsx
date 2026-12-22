@@ -18,6 +18,7 @@ import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';
 import LoadFailedState from '../ui/LoadFailedState';
 import ListLoadError from '../ui/ListLoadError';
+import ToggleChip from '../ui/ToggleChip';
 
 const FILTERS = ['all', 'npm', 'secrets', 'archived'];
 const GITHUB_LOGIN_COMMAND = 'gh auth login --hostname github.com --web --clipboard';
@@ -30,8 +31,15 @@ const UNAVAILABLE_AUTH_STATUS = Object.freeze({
   githubUser: null,
 });
 
-// A sync that reached no repo, or only some, is not a success: name the first failure.
+// The NPM box owns this assignment, so it gets no per-secret chip.
+const NPM_SECRET = 'NPM_TOKEN';
+
+// A sync that reached no repo, or only some, is not a success: say which.
 function notifySecretSync(label, { synced, failed, errors = [] }) {
+  if (!failed && !synced) {
+    toast.warning(`${label}: no repo receives it yet. Select it on a repo in the Repositories list (NPM_TOKEN uses the NPM box), then Sync to Repos.`);
+    return;
+  }
   if (!failed) {
     toast.success(`${label}: synced to ${synced} repos`);
     return;
@@ -55,6 +63,8 @@ export default function GitHubReposTab() {
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('recent'); // 'recent' | 'alpha'
   const [syncingSecret, setSyncingSecret] = useState(null);
+  // Each assignment save sends the whole list, so a repo takes one edit at a time.
+  const [updatingRepos, setUpdatingRepos] = useState(() => new Set());
 
   // Add secret form
   const [newSecretName, setNewSecretName] = useState('');
@@ -116,16 +126,27 @@ export default function GitHubReposTab() {
     setSyncing(false);
   };
 
-  const handleToggleNpm = async (fullName, currentValue) => {
-    const updated = await updateGitHubRepo(fullName, {
-      flags: { npmProject: !currentValue }
-    }, { silent: true }).catch((err) => {
+  const updateRepo = async (fullName, changes) => {
+    setUpdatingRepos(prev => new Set(prev).add(fullName));
+    const updated = await updateGitHubRepo(fullName, changes, { silent: true }).catch((err) => {
       toast.error(`Update failed: ${err.message}`);
       return null;
     });
     if (updated) {
       setRepos(prev => ({ ...prev, [fullName]: updated }));
     }
+    setUpdatingRepos(prev => {
+      const next = new Set(prev);
+      next.delete(fullName);
+      return next;
+    });
+  };
+
+  const handleToggleSecret = (repo, name) => {
+    const assigned = repo.managedSecrets || [];
+    updateRepo(repo.fullName, {
+      managedSecrets: assigned.includes(name) ? assigned.filter(s => s !== name) : [...assigned, name]
+    });
   };
 
   const reloadSecrets = async () => {
@@ -464,7 +485,14 @@ export default function GitHubReposTab() {
             </div>
           ) : (
             <div className="space-y-1">
-              {repoList.map(repo => (
+              {repoList.map(repo => {
+                const assigned = repo.managedSecrets || [];
+                // Include assigned names with no saved value so they can still be unassigned.
+                const selectable = repo.isArchived
+                  ? []
+                  : [...new Set([...Object.keys(secrets), ...assigned])].filter(n => n !== NPM_SECRET).sort();
+                const editDisabled = !cachedAccountMatches || updatingRepos.has(repo.fullName);
+                return (
                 <div
                   key={repo.fullName}
                   className={`flex flex-col @xl/repos:flex-row @xl/repos:items-center gap-2 p-3 rounded border border-port-border ${
@@ -501,7 +529,7 @@ export default function GitHubReposTab() {
                       {repo.flags?.npmProject && (
                         <span className="text-xs px-1.5 py-0.5 rounded bg-red-900/50 text-red-400 border border-red-800">npm</span>
                       )}
-                      {repo.managedSecrets?.map(s => (
+                      {assigned.filter(s => !selectable.includes(s)).map(s => (
                         <span key={s} className="max-w-full [overflow-wrap:anywhere] text-xs px-1.5 py-0.5 rounded bg-port-accent/10 text-port-accent border border-port-accent/30">
                           {s}
                         </span>
@@ -509,6 +537,20 @@ export default function GitHubReposTab() {
                     </div>
                     {repo.description && (
                       <p className="text-xs text-gray-500 mt-0.5 truncate">{repo.description}</p>
+                    )}
+                    {selectable.length > 0 && (
+                      <div role="group" aria-label={`Secrets for ${repo.name}`} className="mt-2 flex flex-wrap gap-1.5 [overflow-wrap:anywhere]">
+                        {selectable.map(name => (
+                          <ToggleChip
+                            key={name}
+                            id={`secret-${repo.fullName}-${name}`}
+                            label={name}
+                            checked={assigned.includes(name)}
+                            onToggle={() => handleToggleSecret(repo, name)}
+                            disabled={editDisabled}
+                          />
+                        ))}
+                      </div>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -518,8 +560,8 @@ export default function GitHubReposTab() {
                         <input
                           type="checkbox"
                           checked={!!repo.flags?.npmProject}
-                          onChange={() => handleToggleNpm(repo.fullName, repo.flags?.npmProject)}
-                          disabled={!cachedAccountMatches}
+                          onChange={() => updateRepo(repo.fullName, { flags: { npmProject: !repo.flags?.npmProject } })}
+                          disabled={editDisabled}
                           className="w-4 h-4 rounded border-gray-600 bg-port-bg text-port-accent focus:ring-port-accent"
                         />
                         <span className="text-xs text-gray-400">NPM</span>
@@ -538,7 +580,8 @@ export default function GitHubReposTab() {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -614,8 +657,10 @@ export default function GitHubReposTab() {
             <div className="space-y-2 text-xs sm:text-sm text-gray-300">
               <p>1. Sign in above, then click "Sync Repos" to fetch repositories owned by the active GitHub account</p>
               <p>2. Toggle "NPM" on repos that publish to npm &mdash; this auto-adds NPM_TOKEN to their managed secrets</p>
-              <p>3. Add secrets (like NPM_TOKEN) with their values &mdash; values are stored locally, never in the browser</p>
-              <p>4. Click "Sync to Repos" to push secrets to all flagged repos via <code>gh secret set</code></p>
+              <p>3. Add secrets with their values &mdash; values are stored locally and never returned to the browser</p>
+              <p>4. Select on each repo which saved secrets it receives (NPM_TOKEN follows the "NPM" box)</p>
+              <p>5. Click "Sync to Repos" to push a secret to its selected repos via <code>gh secret set</code></p>
+              <p>Unselecting a secret stops later syncs. It does not delete the secret from GitHub.</p>
               <p className="text-gray-500 mt-2">
                 Uses the account authenticated in the <code>gh</code> CLI. Repository access is required to sync private repos and secrets.
               </p>
