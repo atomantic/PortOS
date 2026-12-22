@@ -225,6 +225,11 @@ export async function purgeDisabledSubcalendars(accountId) {
       await humanActivity.deleteEvents({ ...scope, source: 'calendar' });
       await deleteAutoTouchpoints(scope);
     }
+    if (removed.length > 0) {
+      const { eraseSources } = await import('./askConversations.js');
+      const askIds = new Set(removed.map(e => `calendar:${e.id}`));
+      await eraseSources((source) => askIds.has(source.id));
+    }
 
     cache.events = kept;
     const purged = removed.length;

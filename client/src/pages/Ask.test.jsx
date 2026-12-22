@@ -197,4 +197,15 @@ describe('Ask', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: /Cited record/ }));
     expect(await screen.findByRole('heading', { name: `${recordType}: note / one` })).toBeInTheDocument();
   });
+
+  it('shows an erased source as deleted, without a link', async () => {
+    getAskConversation.mockResolvedValue({
+      conversation: { id, turns: [{ id: 'a1', role: 'assistant', content: 'Answer [1]', sources: [
+        { id: 'memory:m1', kind: 'memory', title: '', snippet: '', erased: true },
+      ] }] },
+    });
+    showAsk(`/ask/${id}`);
+    expect(await screen.findByText('Source deleted')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Source deleted/ })).not.toBeInTheDocument();
+  });
 });

@@ -50,6 +50,14 @@ function SourceChip({ source, index }) {
   const meta = KIND_META[source.kind] || { icon: FileText, label: source.kind, tone: 'text-gray-400' };
   const Icon = meta.icon;
   const navigate = useNavigate();
+  if (source.erased) {
+    return (
+      <span className="inline-flex items-center min-h-[44px] gap-1.5 px-2 py-1 rounded-md bg-port-bg border border-port-border text-xs text-gray-500">
+        <span>[{index + 1}]</span>
+        <span>Source deleted</span>
+      </span>
+    );
+  }
   const onClick = () => {
     const { kind, meta } = source;
     let { href } = source;
