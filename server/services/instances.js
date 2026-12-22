@@ -23,7 +23,8 @@ export {
 export { acceptPeerSyncSecretFromPeer, pairPeerSyncSecret } from './instances/peerPairing.js';
 export {
   BACKOFF_TIERS_MS, PEER_WAKE_RATE_LIMIT_MS, __resetPeersSeenOnlineForTests, __resetPeerWakesForTests,
-  connectPeer, handleAnnounce, probeAllPeers, probePeer, wakePeerProbe,
+  __resetPendingDiscoveriesForTests, approvePendingDiscovery, connectPeer, dismissPendingDiscovery,
+  handleAnnounce, listPendingDiscoveries, probeAllPeers, probePeer, wakePeerProbe,
 } from './instances/peerProbing.js';
 export { startPolling, stopPolling } from './instances/peerPolling.js';
 export { applyReciprocalSync, enqueueReciprocalSync, requestReciprocalSync } from './instances/peerReciprocalSync.js';
