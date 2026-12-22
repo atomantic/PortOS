@@ -311,9 +311,25 @@ export default function GitHubInboxTab() {
           className={`min-w-0 overflow-hidden rounded-xl border border-port-border bg-port-card ${repoCounts.length > 1 || activeRepo !== null ? '' : '@5xl/page:col-span-2'}`}
         >
           {rows.length === 0 && !hasMore ? (
-            <p className="p-6 text-center text-sm text-gray-400">
-              {{ 'needs-you': 'Your inbox is clear.', suspect: 'Nothing suspicious.' }[view] || 'No notifications here.'}
-            </p>
+            // Without a completed sync an empty list means "never looked", not "looked and found nothing".
+            lastSyncAt ? (
+              <p className="p-6 text-center text-sm text-gray-400">
+                {{ 'needs-you': 'Your inbox is clear.', suspect: 'Nothing suspicious.' }[view] || 'No notifications here.'}
+              </p>
+            ) : (
+              <div className="flex flex-col items-center gap-3 p-6 text-center text-sm text-gray-400">
+                <p>GitHub has not been checked yet.</p>
+                <button
+                  type="button"
+                  onClick={() => refresh()}
+                  disabled={syncing}
+                  className="port-btn port-btn-secondary inline-flex min-h-[36px] items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-60"
+                >
+                  <RefreshCw size={12} className={syncing ? 'animate-spin' : ''} aria-hidden="true" />
+                  Check now
+                </button>
+              </div>
+            )
           ) : (
             <div className="min-w-0 divide-y divide-port-border">
               {rows.map((notification) => {
