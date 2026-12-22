@@ -35,13 +35,20 @@ export function RecordButton() {
   const editor = useEditorAudio();
   if (!editor) return null;
   const { voice } = editor;
+  const arming = voice.phase === 'arming';
+  const capturing = voice.capturing;
   return (
     <>
-      <button type="button" className={small + ' gap-1'} disabled={!!voice.blocked || !!voice.take || voice.phase !== 'idle'}
-        title="Record a new audio track from the playhead with the picture playing silently" onClick={voice.start}>
-        <Mic size={15} className="text-port-error" aria-hidden="true" /> Record
+      <button type="button" className={small + ' gap-1' + (capturing ? ' text-port-error' : '')}
+        disabled={!capturing && (!!voice.blocked || !!voice.take || voice.phase !== 'idle')}
+        aria-label={capturing ? (arming ? 'Cancel recording on timeline' : 'Stop recording on timeline') : undefined}
+        title={capturing ? undefined : 'Record a new audio track from the playhead with the picture playing silently'}
+        onClick={capturing ? voice.stop : voice.start}>
+        {capturing
+          ? <><Square size={12} aria-hidden="true" /> {arming ? 'Cancel recording' : 'Stop recording'}</>
+          : <><Mic size={15} className="text-port-error" aria-hidden="true" /> Record</>}
       </button>
-      {voice.blocked && !voice.take && <span className="text-xs text-port-text-muted">{voice.blocked}</span>}
+      {voice.blocked && !voice.take && !capturing && <span className="text-xs text-port-text-muted">{voice.blocked}</span>}
     </>
   );
 }
@@ -111,8 +118,9 @@ export default function VideoEditorWorkspace({ monitor, recording, ...dock }) {
       {voice.phase === 'encoding' && <div className={strip} role="status">Preparing recording…</div>}
       {voice.take && <TakeReview voice={voice} seek={recording.seek} />}
       {voice.error && <div className={strip} role="alert">{voice.error}<button type="button" className={small} onClick={voice.dismiss}>Dismiss</button></div>}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col" inert={voice.capturing || undefined}>
-        <DockWorkspace {...dock} mobileOverride={voice.capturing ? 'stage' : null} />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <DockWorkspace {...dock} interactivePanelId={voice.capturing ? 'timeline' : null}
+          mobileOverride={voice.capturing ? 'timeline' : null} />
       </div>
     </EditorAudioContext.Provider>
   );
