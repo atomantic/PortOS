@@ -171,6 +171,14 @@ describe('processAgentCompletion - cooldown handling for recovery tasks', () => 
     expect(appActivity.startAppCooldown).toHaveBeenCalledWith('example-app', 0);
   });
 
+  it('clears the active agent without a cooldown for a perpetual drain task', async () => {
+    const task = { id: 'sys-drain', description: 'Drain the sample queue', metadata: { app: 'example-app', perpetual: true } };
+    await processAgentCompletion('agent-drain', task, true, 'output');
+
+    expect(appActivity.updateAppActivity).toHaveBeenCalledWith('example-app', { activeAgentId: null });
+    expect(appActivity.startAppCooldown).not.toHaveBeenCalled();
+  });
+
   it('does NOT bump cooldown when task.metadata.isRecovery is true', async () => {
     const task = {
       id: 'task-xyz',

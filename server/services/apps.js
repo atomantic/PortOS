@@ -589,9 +589,9 @@ function commitTaskTypeOverrides(data, id, edits, apply) {
   const previous = { ...overrides };
   apply(overrides, appRecord);
   for (const taskType of new Set([...Object.keys(previous), ...Object.keys(overrides)])) {
-    if (['enabled', 'interval', 'intervalMs'].some(key => previous[taskType]?.[key] !== overrides[taskType]?.[key])) {
-      edits.push({ taskType, appId: id });
-    }
+    const changed = key => (previous[taskType]?.[key] ?? null) !== (overrides[taskType]?.[key] ?? null);
+    const recadenced = changed('interval') || changed('intervalMs');
+    if (recadenced || changed('enabled')) edits.push({ taskType, appId: id, recadenced });
   }
   appRecord.taskTypeOverrides = overrides;
   delete appRecord.disabledTaskTypes; // Remove legacy field
@@ -612,6 +612,10 @@ async function withTaskTypeWrite(write) {
   if (rescheduled.length > 0) {
     await import('./taskScheduleStore.js').then(({ clearHeldSlots }) => clearHeldSlots(rescheduled))
       .catch(err => console.error(`❌ Failed to drop waiting schedule slots after an app schedule edit: ${err.message}`));
+  }
+  const recadenced = rescheduled.filter(edit => edit.recadenced);
+  for (const appId of new Set(recadenced.map(edit => edit.appId))) {
+    await restampParks(appId, recadenced.filter(edit => edit.appId === appId).map(edit => edit.taskType));
   }
   return result;
 }
@@ -827,6 +831,21 @@ export function updateAppTaskTypeOverrides(id, patches = {}) {
 
     return { id, ...appRecord };
   });
+}
+
+/**
+ * Apply a cadence edit to this app's parked drains. Imported lazily because the
+ * park module imports this one (#17499). Best-effort: the override is already
+ * saved, so a schedule storage failure is logged rather than failing the edit.
+ */
+async function restampParks(appId, taskTypes) {
+  try {
+    const { restampAppParks } = await import('./taskSchedulePerpetual.js');
+    // The save above announced before the parks moved, so announce again.
+    if (await restampAppParks(appId, taskTypes)) cosEvents.emit('schedule:changed', { source: 'app-task-types' });
+  } catch (err) {
+    console.error(`❌ Failed to apply the new cadence to parked tasks for app ${appId}: ${err.message}`);
+  }
 }
 
 /**

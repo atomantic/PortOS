@@ -54,7 +54,7 @@ const isWeekend = (instant, timezone) => {
  * resolves it exactly the way this dispatch gate does.
  */
 async function resolveEffectiveCadence(taskType, appId, interval) {
-  if (!appId) return { type: interval.type, cronExpression: interval.cronExpression || null };
+  if (!appId) return resolveAppOverrideCadence(null, interval);
   const [appInterval, intervalMs] = await Promise.all([
     getAppTaskTypeInterval(appId, taskType), getAppTaskTypeIntervalMs(appId, taskType)
   ]);
@@ -140,7 +140,7 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
     }
   }
 
-  const { type: effectiveType, cronExpression: effectiveCron } = await resolveEffectiveCadence(taskType, appId, interval);
+  const { type: effectiveType, cronExpression: effectiveCron, inherited } = await resolveEffectiveCadence(taskType, appId, interval);
   // `perpetual` is a task-level global property — per-app rows override the
   // cadence only (see the issue's Out of Scope), so the global flag always wins.
   const isPerpetual = interval.perpetual === true;
@@ -193,15 +193,18 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   };
 
   switch (effectiveType) {
-    case INTERVAL_TYPES.ON_DEMAND:
+    case INTERVAL_TYPES.ON_DEMAND: {
       // Drain-until-done when perpetual; otherwise a manual trigger is the only
       // way this ever runs.
       // Missing autoStart preserves existing automatic drains across upgrades.
+      // An app that states On Demand itself is manual whatever autoStart says.
       // Manual drains only refill after their own successful completion.
-      result = isPerpetual && (interval.autoStart !== false || continuingPerpetualDrain)
+      const startsItself = interval.autoStart !== false && inherited;
+      result = isPerpetual && (startsItself || continuingPerpetualDrain)
         ? (perpetualParkResult() || { shouldRun: true, reason: TASK_READINESS_REASON.PERPETUAL_DRAIN })
         : { shouldRun: false, reason: TASK_READINESS_REASON.ON_DEMAND_ONLY };
       break;
+    }
 
     case INTERVAL_TYPES.CRON: {
       // A parked perpetual drain is gated by its park, not by the cron slot —

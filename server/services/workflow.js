@@ -353,6 +353,8 @@ function projectGlobalCadence(node, startMs, endMs, timezone, occurrences, windo
   const schedule = node.schedule || {};
   if (node.kind === 'task' && schedule.type === 'on-demand' && schedule.autoStart === false) return;
   if (node.kind === 'task' && schedule.perpetual) {
+    // Every enabled app is manual, so no drain or recheck will happen by itself.
+    if (node.perpetualStatus?.manualOnly) return;
     projectPerpetual(node, startMs, endMs, timezone, occurrences, windows);
     return;
   }

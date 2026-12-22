@@ -20,7 +20,7 @@ export default function PerpetualStatusSummary({ config, status }) {
       {' '}({stall.consecutive} consecutive)
     </p>
   ) : null;
-  if (p && (p.trackedAppCount > 0 || p.globalParked)) {
+  if (p && (p.manualOnly || p.trackedAppCount > 0 || p.globalParked)) {
     const allParked = p.globalParked || (p.trackedAppCount > 0 && p.parkedAppCount === p.trackedAppCount);
     if (allParked) {
       const scope = p.trackedAppCount > 0 ? `${p.trackedAppCount} app(s) parked` : 'Parked';
@@ -34,6 +34,7 @@ export default function PerpetualStatusSummary({ config, status }) {
         </>
       );
     }
+    if (p.manualOnly) return stallNote;
     const partial = p.parkedAppCount > 0 ? ` — ${p.parkedAppCount}/${p.trackedAppCount} app(s) parked` : '';
     return (
       <>

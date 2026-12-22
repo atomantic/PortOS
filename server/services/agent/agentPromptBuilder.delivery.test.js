@@ -100,6 +100,14 @@ describe('no-code / API-action task completion (CD agents must NOT be told to /d
     metadata: { context: 'PATCH /api/creative-director/x/plan with the plan', noCodeOutput: true, openPR: false },
   });
 
+  it('asks a headless reference-watch run for the outcome its review pin depends on', () => {
+    const task = cdTask();
+    task.metadata.referenceWatchPins = [];
+    const prompt = buildLightContextPrompt(task, '/repo', null, { isTui: false, providerId: 'claude-code', providerCommand: 'claude', agentId: 'agent-1' });
+    expect(prompt).toMatch(/## Completion Outcome[\s\S]*\.agent-done[\s\S]*/);
+    expect(prompt).toContain('taskOutcome');
+  });
+
   it('a no-code TUI task gets the No-Code completion section, not the /do:push Completion Workflow', () => {
     const prompt = buildLightContextPrompt(cdTask(), '/repo', null, {
       providerId: 'claude-code-tui', providerCommand: 'claude',

@@ -275,7 +275,7 @@ const RULE_REPO_RE = /^(?:\*|[A-Za-z0-9_.-]{1,100}\/(?:\*|[A-Za-z0-9_.-]{1,100})
 const REVIEW_DECISIONS = new Set(['suggest-review', 'suggest-untrusted-review', 'needs-you', 'surface']);
 const REVIEW_TRUST = new Set(['yours', 'trusted']);
 // Mirrored in CANDIDATE_SQL (githubNotificationAutopilot.js).
-const FINISHED_SUBJECT_STATES = new Set(['merged', 'closed']);
+export const FINISHED_SUBJECT_STATES = new Set(['merged', 'closed']);
 
 /** The rule kind of a thread, from its reason and subject type only. */
 export function threadAgentKind(row) {
@@ -380,10 +380,22 @@ const withDefaults = (account) => [...(Array.isArray(account?.agentRules) ? acco
 export function ruleAction({ account, row }) {
   if (!row || row.suspect || row.state !== 'open') return null;
   if (PINNED_RULES.has(row.rule ?? row.evidence?.rule) || row.reason === 'security_alert') return null;
-  const rules = withDefaults(account);
-  const action = (matchReasonRule(rules, row) || matchAgentRule(rules, threadAgentKind(row), row.repo_full_name))?.action;
+  const action = winningRuleAction(account, row);
   return action === 'done' || action === 'mute' ? action : null;
 }
+
+/** The action of the rule that wins for a thread: reason rules first, then the most specific repo. */
+function winningRuleAction(account, row) {
+  const rules = withDefaults(account);
+  return (matchReasonRule(rules, row) || matchAgentRule(rules, threadAgentKind(row), row.repo_full_name))?.action;
+}
+
+/**
+ * Whether the winning rule keeps a thread in the inbox. `ruleAction` answers
+ * null for this and for "no rule" alike, so Assist asks here before it sorts a
+ * thread or applies its fixed table.
+ */
+export const isLeftByRule = ({ account, row }) => winningRuleAction(account, row) === 'leave';
 
 /** The reason-kind rule that covers a thread, any action (it wins over the subject kind's rule). */
 export const matchReasonRule = (rules, row) => matchAgentRule(rules, threadReasonKind(row), row.repo_full_name);

@@ -1,5 +1,6 @@
 /** Perpetual drain park, dispatch, stall and reset state shared by the scheduler and its callers. */
 
+import { auditDomainFor } from '../lib/auditDomains.js';
 import { getAppById } from './apps.js';
 import { emitLog } from './cos/cosEvents.js';
 import { formatSkipCauses } from '../lib/perpetualSkipCauses.js';
@@ -9,7 +10,8 @@ import {
   DEFAULT_PERPETUAL_RECHECK_MS,
   INTERVAL_TYPES,
   isCronExpression,
-  isUserOriginRequest
+  isUserOriginRequest,
+  resolveAppOverrideCadence
 } from './taskScheduleConstants.js';
 import { ensureExecutionRecord, loadSchedule, resolveExecutionRecord, updateSchedule } from './taskScheduleStore.js';
 import { clearTaskTypeFailurePark } from './taskScheduleBackoff.js';
@@ -37,6 +39,42 @@ export async function computePerpetualRecheckAt(interval, fromMs = Date.now()) {
     ? Number(interval.recheckIntervalMs)
     : DEFAULT_PERPETUAL_RECHECK_MS;
   return new Date(fromMs + ms).toISOString();
+}
+
+/**
+ * The task config with one app's own cadence applied, for park arithmetic. An
+ * app that states no cadence (and the global scope) gets the config unchanged.
+ *
+ * Reads through `getAppById`, never `getAppTaskTypeOverrides`: that accessor
+ * takes the apps write lock, and callers here already hold the schedule lock
+ * while app writes take the two in the opposite order.
+ */
+export async function intervalForApp(taskConfig, taskType, appId) {
+  if (!appId) return taskConfig;
+  // An unreadable app registry must not stop a park: the park is the drain's brake.
+  const app = await getAppById(appId).catch(() => null);
+  const cadence = resolveAppOverrideCadence(app?.taskTypeOverrides?.[auditDomainFor(taskType)], taskConfig);
+  return cadence.inherited ? taskConfig : { ...taskConfig, type: cadence.type, cronExpression: cadence.cronExpression };
+}
+
+/**
+ * Recompute one app's unexpired parks after its cadence changed. Elapsed parks
+ * are due now and stay that way (#3590).
+ * @returns {Promise<boolean>} true when any park moved
+ */
+export async function restampAppParks(appId, taskTypes) {
+  return updateSchedule(async (schedule) => {
+    let changed = false;
+    for (const taskType of taskTypes) {
+      const task = schedule.tasks[taskType];
+      const record = schedule.executions[`task:${taskType}`]?.perApp?.[appId];
+      if (!task?.perpetual || parkedUntilMs(record) <= Date.now()) continue;
+      const interval = await intervalForApp(task, taskType, appId);
+      record.parkedUntil = boundParkedUntil(await computePerpetualRecheckAt(interval), record.parkNotLaterThan);
+      changed = true;
+    }
+    return { result: changed, changed };
+  });
 }
 
 /**
@@ -183,7 +221,7 @@ export async function parkPerpetual(taskType, appId = null, { reason = null, act
     if (taskType === 'branch-reconcile' && (!appId || !await getAppById(appId))) {
       return { result: { record: null }, changed: false };
     }
-    const interval = schedule.tasks[taskType] || {};
+    const interval = await intervalForApp(schedule.tasks[taskType] || {}, taskType, appId);
     // Bound HERE, not at the assignment: `parkedUntil` is also what the log line and
     // the schedule:perpetual-parked event publish, and a change whose whole point is
     // an honest "when will this actually run" must not report the un-shortened time.

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 import { mkdtemp, rm, writeFile, lstat, mkdir } from 'fs/promises';
 import { existsSync, realpathSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { materializeGitRepo, resetGitWorktreeSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 
 // Failure injection over REAL git and a REAL filesystem: a test opts one Git
@@ -30,6 +30,8 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('forceRemoveWorktreeDir', () => {
   let n = 0;
 
   beforeAll(async () => {
+    // An inherited GIT_DIR and friends would aim these fixtures at a real repository.
+    for (const key of Object.keys(process.env).filter(name => name.startsWith('GIT_'))) vi.stubEnv(key, undefined);
     safePath = realpathSync(await mkdtemp(join(tmpdir(), 'portos-force-remove-')));
     await materializeGitRepo(safePath, { identity: { email: 'test@example.com', name: 'Test' } });
     repo = (await execGit(['rev-parse', '--show-toplevel'], safePath)).stdout.trim() || safePath;
@@ -42,6 +44,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('forceRemoveWorktreeDir', () => {
     await resetGitWorktreeSandbox(repo, initialHead, safePath);
   });
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await rm(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
@@ -144,6 +147,19 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('forceRemoveWorktreeDir', () => {
     expect(outcome.removed).toBe(true);
     expect(existsSync(path)).toBe(false);
     expect(await registered(path)).toBe(false);
+  });
+
+  it('finishes a removal that dropped the registration but left the .git file', async () => {
+    const worktreesRoot = join(repo, 'managed');
+    const path = await addWorktree(worktreesRoot);
+    // Git then fails on the real checkout, as it does after stopping partway.
+    injected.gitFails = async args => {
+      if (args[0] === 'worktree' && args[1] === 'remove') await rm(join(repo, '.git', 'worktrees', basename(path)), { recursive: true });
+      return false;
+    };
+    const outcome = await forceRemoveWorktreeDir(repo, path, { worktreesRoot, verifyRemoval: async () => null });
+    expect(outcome).toMatchObject({ removed: true, directory: 'absent', registration: 'absent' });
+    expect(existsSync(path)).toBe(false);
   });
 
   it('preserves a locked directory and registration', async () => {
