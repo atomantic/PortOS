@@ -140,3 +140,39 @@ describe('ReferenceReposPanel saved check results', () => {
     expect(api.checkReferenceRepo).not.toHaveBeenCalled();
   });
 });
+
+describe('ReferenceReposPanel batched backlog', () => {
+  const head = 'b'.repeat(40);
+  const reviewHead = 'c'.repeat(40);
+  const saved = (extra) => ({
+    ...reference,
+    status: 'ok',
+    lastKnownGoodSnapshot: {
+      fetchedAt: '2026-08-15T00:00:00.000Z', head, commitCount: 200, truncated: true, totalCommitCount: 230,
+      commits: [{ sha: reviewHead, author: 'Alice', date: '2026-08-15T00:00:00.000Z', subject: 'batch tip' }],
+      ...extra,
+    },
+  });
+  const show = (checked) => {
+    api.listReferenceRepos.mockResolvedValue({ referenceRepos: [checked] });
+    render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
+  };
+
+  it('shows the batch size against the total and pins the listed batch', async () => {
+    const checked = saved({ reviewHead });
+    api.markReferenceRepoReviewed.mockResolvedValue({ ...checked, lastReviewedSha: reviewHead });
+    show(checked);
+
+    expect(await screen.findByText('200 of 230 new')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /mark reviewed/i }));
+
+    await waitFor(() => expect(screen.queryByText('200 of 230 new')).not.toBeInTheDocument());
+    expect(api.markReferenceRepoReviewed).toHaveBeenCalledWith('app-1', 'ref-1', reviewHead, { silent: true });
+  });
+
+  it('offers no pin for a truncated result saved without a batch head', async () => {
+    show(saved());
+    expect(await screen.findByText('200 of 230 new')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /mark reviewed/i })).not.toBeInTheDocument();
+  });
+});
