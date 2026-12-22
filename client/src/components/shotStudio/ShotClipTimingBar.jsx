@@ -24,7 +24,7 @@ export function CutWindowScrubber({
   const sourceEndRightPct = (1 - clipSec / trackTotal) * 100;
   const leftPct = (clamp(activeStart, 0, trackTotal) / trackTotal) * 100;
   const coveredEndSec = Math.min(clipSec, windowEnd);
-  const coveredRightPct = Math.min(98 - leftPct, Math.max(0, (1 - coveredEndSec / trackTotal) * 100));
+  const coveredRightPct = Math.max(0, Math.min(100 - leftPct - 2, (1 - coveredEndSec / trackTotal) * 100));
   const overhangLeftPct = (clipSec / trackTotal) * 100;
   const overhangRightPct = Math.max(0, (1 - windowEnd / trackTotal) * 100);
   const hasOverhang = windowEnd - clipSec > 0.05;

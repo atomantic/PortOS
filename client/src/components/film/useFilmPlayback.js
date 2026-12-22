@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
 import { soundtrackTrackKey } from '../../lib/filmScript.js';
 import { clipSpeedRate } from '../../lib/musicVideoLayers.js';
@@ -96,13 +96,19 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
       setError('Playback failed. Check the local media file and try again.');
     });
   }, [preview, read]);
-  const shotTiming = shot ? {
-    clipStartSec: clipStarts[shot.sceneId] ?? clipFinishes[shot.sceneId]?.clipStartSec ?? 0,
-    speedFps: clipFinishes[shot.sceneId]?.speedFps ?? 0,
-    reverse: clipFinishes[shot.sceneId]?.reverse === true,
-    shotStartSec: shot.startSec,
-    shotEndSec: shot.endSec,
-  } : null;
+  const shotIdKey = shot?.sceneId ?? null;
+  const shotStartSec = shot?.startSec ?? null;
+  const shotEndSec = shot?.endSec ?? null;
+  const shotClipStartSec = shotIdKey ? (clipStarts[shotIdKey] ?? clipFinishes[shotIdKey]?.clipStartSec ?? 0) : 0;
+  const shotSpeedFps = shotIdKey ? (clipFinishes[shotIdKey]?.speedFps ?? 0) : 0;
+  const shotReverse = shotIdKey ? clipFinishes[shotIdKey]?.reverse === true : false;
+  const shotTiming = useMemo(() => (shotIdKey ? {
+    clipStartSec: shotClipStartSec,
+    speedFps: shotSpeedFps,
+    reverse: shotReverse,
+    shotStartSec,
+    shotEndSec,
+  } : null), [shotIdKey, shotClipStartSec, shotSpeedFps, shotReverse, shotStartSec, shotEndSec]);
   const syncTrack = useCallback((media, { filename, offsetSec, stopSec = null }) => {
     sync(media, offsetSec, () => failTrack(filename), stopSec);
   }, [sync, failTrack]);
