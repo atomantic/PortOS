@@ -9,6 +9,7 @@ import {
   getAppTaskTypeIntervalMs
 } from './apps.js';
 import { getLocalParts } from '../lib/timezone.js';
+import { cronWeekdayHours } from '../lib/cronFields.js';
 import { getUserTimezone } from './userTimezone.js';
 import { parseCronToNextRun, parseCronToPrevRun } from './eventScheduler.js';
 import { INTERVAL_TYPES, isCronExpression, resolveAppOverrideCadence } from './taskScheduleConstants.js';
@@ -43,6 +44,17 @@ export async function inputsUnchangedForTask(taskType, appId, schedule) {
 const isWeekend = (instant, timezone) => {
   const { dayOfWeek } = getLocalParts(new Date(instant), timezone);
   return dayOfWeek === 0 || dayOfWeek === 6;
+};
+
+// Whether the instant falls in a weekday and hour the expression fires in. The
+// date fields are wildcarded first: a date restriction would otherwise make
+// `cronWeekdayHours` report every weekday, including ones the weekday field bars.
+const isCoveredHour = (cronExpr, instant, timezone) => {
+  if (!isCronExpression(cronExpr)) return false;
+  const [minute, hour, , , weekday] = cronExpr.trim().split(/\s+/);
+  const covered = cronWeekdayHours([minute, hour, '*', '*', weekday].join(' '));
+  const local = getLocalParts(new Date(instant), timezone);
+  return Boolean(covered?.days.includes(local.dayOfWeek) && covered.hours.includes(local.hour));
 };
 
 /**
@@ -207,12 +219,15 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
     }
 
     case INTERVAL_TYPES.CRON: {
-      // A parked perpetual drain is gated by its park, not by the cron slot —
-      // and once the park elapses it is due immediately (computePerpetualRecheckAt
-      // already derived that instant from this very expression).
+      // A parked perpetual drain is gated by its park, not by the cron slot. Once
+      // the park elapses it is due in any weekday and hour the expression covers.
+      // An overdue recheck (server off, CoS paused) waits for one: it falls
+      // through to the cron evaluation and the park record stays.
       if (isPerpetual) {
         const parked = perpetualParkResult();
-        if (parked) { result = parked; break; }
+        const overdueOutsideHours = parked?.shouldRun && !continuingPerpetualDrain
+          && !isCoveredHour(effectiveCron, now, timezone);
+        if (parked && !overdueOutsideHours) { result = parked; break; }
         if (continuingPerpetualDrain) {
           result = { shouldRun: true, reason: TASK_READINESS_REASON.PERPETUAL_DRAIN };
           break;
