@@ -579,17 +579,41 @@ function migrateTaskTypeOverrides(id) {
  * let `apply(overrides)` mutate the (possibly empty) overrides map, then clear
  * the legacy field and stamp updatedAt. Mutates `data` in place; the caller
  * saves via saveAndAnnounceTaskTypes. Every override write path goes through
- * here so none can skip the migration.
+ * here so none can skip the migration. Adds each task whose app-level schedule
+ * changed to `edits` (see withTaskTypeWrite).
  */
-async function commitTaskTypeOverrides(data, id, apply) {
+function commitTaskTypeOverrides(data, id, edits, apply) {
   migrateTaskTypeOverridesInData(data, id);
   const appRecord = ownRecord(data.apps, id);
   const overrides = appRecord.taskTypeOverrides || {};
-  await apply(overrides, appRecord);
+  const previous = { ...overrides };
+  apply(overrides, appRecord);
+  for (const taskType of new Set([...Object.keys(previous), ...Object.keys(overrides)])) {
+    if (['enabled', 'interval', 'intervalMs'].some(key => previous[taskType]?.[key] !== overrides[taskType]?.[key])) {
+      edits.push({ taskType, appId: id });
+    }
+  }
   appRecord.taskTypeOverrides = overrides;
   delete appRecord.disabledTaskTypes; // Remove legacy field
   appRecord.updatedAt = new Date().toISOString();
   return appRecord;
+}
+
+/**
+ * Run a task-type override write, then update the schedule records it affects.
+ * The schedule update waits until the apps lock is released: a schedule write
+ * reads app overrides, so taking the locks in the other order can deadlock.
+ */
+async function withTaskTypeWrite(write) {
+  const edits = [];
+  const result = await withAppsWrite(() => write(edits));
+  for (const { taskType, appId } of edits.filter(edit => edit.resetCooldown)) await resetWatcherCooldown(taskType, appId);
+  const rescheduled = edits.filter(edit => !edit.resetCooldown);
+  if (rescheduled.length > 0) {
+    await import('./taskScheduleStore.js').then(({ clearHeldSlots }) => clearHeldSlots(rescheduled))
+      .catch(err => console.error(`❌ Failed to drop waiting schedule slots after an app schedule edit: ${err.message}`));
+  }
+  return result;
 }
 
 async function saveAndAnnounceTaskTypes(data) {
@@ -754,17 +778,17 @@ function mergeTaskTypeOverride(overrides, taskType, { enabled, interval, interva
  * enable) instead of dispatching the backlog opened while it was off. See
  * prWatcher.js / cosTaskGenerator.js.
  */
-async function resetWatchersIfDisabled(appRecord, id, taskType, patch) {
+function resetWatchersIfDisabled(appRecord, id, taskType, patch, edits) {
   // Only an explicit `enabled: false` is a disable; undefined (a non-toggling
   // patch) and true must leave watcher state alone.
   if (patch?.enabled !== false) return;
   if (taskType === 'pr-watcher') {
     delete appRecord.prWatcherState;
-    await resetWatcherCooldown('pr-watcher', id);
+    edits.push({ taskType, appId: id, resetCooldown: true });
   }
   if (taskType === 'issue-watcher') {
     delete appRecord.issueWatcherState;
-    await resetWatcherCooldown('issue-watcher', id);
+    edits.push({ taskType, appId: id, resetCooldown: true });
   }
 }
 
@@ -789,14 +813,14 @@ export async function updateAppTaskTypeOverride(id, taskType, patch = {}) {
  * @returns {Promise<object|null>} The updated app record, or null when unknown
  */
 export function updateAppTaskTypeOverrides(id, patches = {}) {
-  return withAppsWrite(async () => {
+  return withTaskTypeWrite(async (edits) => {
     const data = await loadApps();
     if (!ownRecord(data.apps, id)) return null;
 
-    const appRecord = await commitTaskTypeOverrides(data, id, async (overrides, record) => {
+    const appRecord = commitTaskTypeOverrides(data, id, edits, (overrides, record) => {
       for (const [taskType, patch] of Object.entries(patches)) {
         mergeTaskTypeOverride(overrides, taskType, patch);
-        await resetWatchersIfDisabled(record, id, taskType, patch);
+        resetWatchersIfDisabled(record, id, taskType, patch, edits);
       }
     });
     await saveAndAnnounceTaskTypes(data);
@@ -870,16 +894,16 @@ export function clearAllIssueWatcherState() {
  * Bulk update a task type override for all active (non-archived) apps
  */
 export function bulkUpdateAppTaskTypeOverride(taskType, { enabled } = {}) {
-  return withAppsWrite(async () => {
+  return withTaskTypeWrite(async (edits) => {
     const data = await loadApps();
     const activeIds = Object.entries(data.apps)
       .filter(([, app]) => !app.archived)
       .map(([id]) => id);
 
     for (const id of activeIds) {
-      await commitTaskTypeOverrides(data, id, async (overrides, record) => {
+      commitTaskTypeOverrides(data, id, edits, (overrides, record) => {
         mergeTaskTypeOverride(overrides, taskType, { enabled });
-        await resetWatchersIfDisabled(record, id, taskType, { enabled });
+        resetWatchersIfDisabled(record, id, taskType, { enabled }, edits);
       });
     }
 
@@ -893,11 +917,11 @@ export function bulkUpdateAppTaskTypeOverride(taskType, { enabled } = {}) {
  * Toggle all task types for a single app to enabled or disabled
  */
 export function toggleAllAppTaskTypes(id, enabled) {
-  return withAppsWrite(async () => {
+  return withTaskTypeWrite(async (edits) => {
     const data = await loadApps();
     if (!ownRecord(data.apps, id)) return null;
 
-    const appRecord = await commitTaskTypeOverrides(data, id, async (overrides, record) => {
+    const appRecord = commitTaskTypeOverrides(data, id, edits, (overrides, record) => {
       for (const taskType of SELF_IMPROVEMENT_TASK_TYPES) {
         const existing = overrides[taskType] || {};
         overrides[taskType] = { ...existing, enabled };
@@ -905,7 +929,7 @@ export function toggleAllAppTaskTypes(id, enabled) {
       // Disabling everything disables the watchers too — same reset as any other
       // path that moves their gate, so a later re-enable baselines promptly.
       for (const watcher of ['pr-watcher', 'issue-watcher']) {
-        await resetWatchersIfDisabled(record, id, watcher, { enabled });
+        resetWatchersIfDisabled(record, id, watcher, { enabled }, edits);
       }
     });
     await saveAndAnnounceTaskTypes(data);

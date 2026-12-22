@@ -89,7 +89,8 @@ vi.mock('./userTimezone.js', () => ({
 }))
 
 vi.mock('./eventScheduler.js', () => ({
-  parseCronToNextRun: vi.fn()
+  parseCronToNextRun: vi.fn(),
+  parseCronToPrevRun: vi.fn(() => new Date(Math.floor(Date.now() / 60_000) * 60_000))
 }))
 
 // Failure-park auto-notification (#2616): recordTaskTypeFailure lazy-imports

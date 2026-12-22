@@ -449,6 +449,26 @@ export function resolveExecutionRecord(schedule, taskType, appId = null) {
   return (appId ? top.perApp?.[appId] : top) || null;
 }
 
+/** Drop the blocked clock slots of a task type, in every scope, inside a schedule write. */
+export function dropHeldSlots(schedule, taskType) {
+  const top = schedule.executions[executionKey(taskType)];
+  for (const record of top ? [top, ...Object.values(top.perApp || {})] : []) delete record.heldSlotAt;
+}
+
+/** Drop the blocked clock slots of `{ taskType, appId }` scopes whose app-level schedule was edited. */
+export async function clearHeldSlots(scopes) {
+  return updateSchedule(async (schedule) => {
+    let changed = false;
+    for (const { taskType, appId } of scopes) {
+      const record = resolveExecutionRecord(schedule, taskType, appId);
+      if (!record?.heldSlotAt) continue;
+      delete record.heldSlotAt;
+      changed = true;
+    }
+    return { result: changed, changed };
+  });
+}
+
 async function saveScheduleNow(schedule) {
   await ensureDataDir();
   schedule.lastUpdated = new Date().toISOString();
