@@ -231,6 +231,11 @@ override is paired with Transformers across the RobertaProcessing change.
 Retest real CLIP loading, saving, offsets and attention masks before advancing
 it. Keep cutoff exceptions explicit and track them in the refresh PR.
 
+Transformers 5.25 needs Hub 2.4 or newer, tokenizers 0.23.1 or newer and
+`kernels`. Move a profile only when a model or compatibility need justifies
+its own native validation. GHSA-p9cj-vqc4-6qf6 (fixed in 5.25.0) affects
+`transformers serve`, which PortOS never launches, so it alone does not.
+
 ## Selective regeneration
 
 1. Seed from the existing lock and constrain retained versions, markers and bounds.
@@ -258,6 +263,17 @@ or changed marker rebuilds both the checkout and venv. Setup checks
 `python -B convert_hf_to_gguf.py --help` before downloading the gated
 checkpoint. Run the same check in a fresh locked environment when
 refreshing the lock or source.
+
+Transformers 5.25 depends on `kernels`, a native package that loads
+executable compute kernels from the Hub by default. The converter
+environment sets `USE_HUB_KERNELS=NO`; keep it in any profile that moves to
+5.25 or newer unless that runtime deliberately reviews and pins kernels.
+The `kernels` wheel also lists Rust crates in its SBOM, so audit those along
+with the Python pins.
+
+For a change to the lock or source, also convert a tiny synthetic FP8
+checkpoint with the pinned checkpoint's config and tokenizer files under the
+old and new locks, and compare the GGUF files. No model weights are needed.
 
 ## Qwen3-TTS on Apple Silicon
 
