@@ -127,12 +127,12 @@ it.each(['cli', 'tui'])('passes managed skill visibility to the Claude %s launch
   expect(f.provider.args).toEqual(['--permission-mode', 'acceptEdits']);
 });
 
-it('keeps discovery available for an explicit slashdo workflow with possible nested commands', async () => {
+it('hides redundant discovery for explicit slashdo workflows with pinned nested commands', async () => {
   const context = newContext();
   context.task = { ...task, metadata: { slashdoCommand: 'next' } };
   f.provider = { id: 'claude-custom', type: 'cli', command: 'claude', args: [] };
   expect(await dispatchAgentRun(context)).toBe(context.agentId);
-  expect(managedClaudeSlashdoArgs).not.toHaveBeenCalled();
+  expect(managedClaudeSlashdoArgs).toHaveBeenCalled();
 });
 
 it('records an oversized Layered Intelligence run and never launches its resolved model', async () => {

@@ -13,7 +13,7 @@ vi.mock('./paths.js', async importOriginal => {
   const actual = await importOriginal();
   return { ...actual, PATHS: { ...actual.PATHS, slashdoResolved: `${fixtureRoot}/resolved` } };
 });
-import { loadSlashdoLib, loadSlashdoFile, loadSlashdoBundle, writeResolvedSlashdoBody, managedClaudeSlashdoArgs } from './slashdoLoader.js';
+import { loadSlashdoLib, loadSlashdoFile, loadSlashdoBundle, writeResolvedSlashdoBody, managedClaudeSlashdoArgs, stageSlashdoDelegateIndex } from './slashdoLoader.js';
 import { requireSlashdoSubmoduleInCi } from './testHelper.js';
 
 const source = fileURLToPath(new URL('../../lib/slashdo/src', import.meta.url));
@@ -189,5 +189,33 @@ describe('managedClaudeSlashdoArgs', () => {
   it('leaves launch arguments alone if the bundle directory is unavailable', async () => {
     const args = ['--permission-mode', 'default'];
     expect(await managedClaudeSlashdoArgs(args, { slashdoDir: join(fixtureRoot, 'nonexistent') })).toBe(args);
+  });
+});
+
+
+describe.skipIf(!hasSubmodule)('stageSlashdoDelegateIndex', () => {
+  it('stages real bundled next and its PR delegate without reading installed user workflows', async () => {
+    const indexPath = await stageSlashdoDelegateIndex('next');
+    const manifest = readFileSync(indexPath, 'utf8');
+    const prPath = manifest.match(/\/do:pr: `([^`]+)`/)[1];
+    const command = readFileSync(prPath, 'utf8');
+    expect(command).toContain('Local Code Review');
+    expect(manifest).not.toContain('Local Code Review');
+  });
+
+  it('pins the referenced command closure once, guards cycles and keeps procedure bodies out of the index', async () => {
+    write(join(fixtureRoot, 'commands/do/delegate-root.md'), 'Delegate to /do:delegate-child, not /do:unknown.');
+    write(join(fixtureRoot, 'commands/do/delegate-child.md'), 'Follow ~/.claude/commands/do/delegate-leaf.md; CHILD PROCEDURE.');
+    write(join(fixtureRoot, 'commands/do/delegate-leaf.md'), 'Do not rerun /do:delegate-root. LEAF PROCEDURE.');
+    const first = await stageSlashdoDelegateIndex('delegate-root', fixtureOptions);
+    const index = readFileSync(first, 'utf8');
+    expect(index).toContain('/do:delegate-child:');
+    expect(index).toContain('/do:delegate-leaf:');
+    expect(index).not.toContain('/do:delegate-root:');
+    expect(index).not.toContain('/do:unknown');
+    expect(index).not.toContain('CHILD PROCEDURE');
+    const childPath = index.match(/delegate-child: `([^`]+)`/)[1];
+    expect(readFileSync(childPath, 'utf8')).toContain('CHILD PROCEDURE');
+    expect(await stageSlashdoDelegateIndex('delegate-root', fixtureOptions)).toBe(first);
   });
 });

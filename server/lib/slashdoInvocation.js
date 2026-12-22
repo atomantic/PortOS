@@ -568,6 +568,7 @@ export function oversizedBodyPointer(bodyPath, body) {
  */
 export function buildSlashdoSection(resolved, body = null, {
   bodyPath = null,
+  delegatesPath = null,
   reviewWith = '',
   reviewerEffortNote = '',
   includeTaskContext = false,
@@ -591,6 +592,9 @@ export function buildSlashdoSection(resolved, body = null, {
       : resolved.invocation,
     '```',
   ];
+  if (delegatesPath) {
+    lines.push('', `If this procedure delegates another slashdo workflow, read the pinned command index at \`${delegatesPath}\` at that phase. Follow the listed procedure with the delegated arguments rather than invoking a separately installed command (including literal ~/.claude/commands paths). Do not preload the index or its procedures.`);
+  }
   if (explicitReviewWith) {
     // Point AT the verbatim flag; restating it would duplicate each per-reviewer suffix.
     lines.push(

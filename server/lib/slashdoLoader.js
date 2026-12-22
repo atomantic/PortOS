@@ -22,6 +22,7 @@ const DEFAULT_SLASHDO_DIR = fileURLToPath(new URL('../../lib/slashdo', import.me
 const commandCache = new Map();
 const libCache = new Map();
 const stagedBodies = new Set();
+const delegateIndexes = new Map();
 const isBareName = name => typeof name === 'string'
   && /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(name);
 const normalizedSkips = names => [...new Set(Array.isArray(names)
@@ -103,6 +104,68 @@ export async function writeResolvedSlashdoBody(commandName, body, { files = {} }
 }
 
 
+/** Discover only upstream commands actually shipped by this PortOS revision. */
+async function bundledCommandNames(slashdoDir) {
+  return (await readdir(join(slashdoDir, 'commands/do')))
+    .filter(name => name.endsWith('.md') && isBareName(name.slice(0, -3)))
+    .map(name => name.slice(0, -3)).sort();
+}
+
+/**
+ * A root slashdo command can delegate to another command (e.g. next → pr).
+ * Stage the referenced closure once, with each procedure's own relative library
+ * files. Only a small index is disclosed to the agent, and only when it needs
+ * another command. Nested flags are not known yet, so don't prune their roles.
+ */
+export async function stageSlashdoDelegateIndex(command, { slashdoDir = DEFAULT_SLASHDO_DIR } = {}) {
+  if (!isBareName(command)) return null;
+  const key = JSON.stringify([slashdoDir, command]);
+  if (delegateIndexes.has(key)) return delegateIndexes.get(key);
+  const work = (async () => {
+    const known = new Set(await bundledCommandNames(slashdoDir));
+    const { default: transformer } = await import(pathToFileURL(join(slashdoDir, 'src/transformer.js')).href);
+    const visited = new Set();
+    const pending = [command];
+    const enqueued = new Set(pending);
+    const entries = [];
+    while (pending.length) {
+      const name = pending.shift();
+      if (visited.has(name)) continue;
+      visited.add(name);
+      const bundle = await loadSlashdoBundle(name, { stripFrontmatter: true, slashdoDir });
+      if (!bundle?.body) throw new Error(`Bundled slashdo delegate unavailable: ${name}`);
+      for (const content of [bundle.body, ...Object.values(bundle.files)]) {
+        // Reuse the installer's canonical path and sibling-link detection.
+        // Also cover literal slashdo invocations in execution instructions.
+        const referenced = transformer.extractCommandDependencies(content, known);
+        for (const match of content.matchAll(/\bdo:([a-z0-9-]+)/g)) {
+          if (known.has(match[1])) referenced.add(match[1]);
+        }
+        for (const delegate of referenced) {
+          if (!enqueued.has(delegate)) {
+            enqueued.add(delegate);
+            pending.push(delegate);
+          }
+        }
+      }
+      if (name === command) continue;
+      const path = await writeResolvedSlashdoBody(name, bundle.body, { files: bundle.files });
+      if (!path) throw new Error(`Could not stage slashdo delegate: ${name}`);
+      entries.push(`- /do:${name}: \`${path}\``);
+    }
+    if (!entries.length) return null;
+    const index = ['# Pinned slashdo delegation entrypoints', 'Read only the selected procedure and pass the original delegated arguments. Resolve its library references relative to that procedure. Do not load installed workflow files, even when the procedure names an installed path.', ...entries.sort()].join('\n');
+    return writeResolvedSlashdoBody('slashdo-delegates', index);
+  })();
+  delegateIndexes.set(key, work);
+  try {
+    return await work;
+  } catch (err) {
+    delegateIndexes.delete(key);
+    throw err;
+  }
+}
+
 /** A managed Claude session doesn't need discovery descriptions for installed
  * slashdo commands. Keep explicit provider settings and existing skill choices
  * untouched; this is an optional launch-only optimization, not a permission gate.
@@ -114,7 +177,7 @@ export async function managedClaudeSlashdoArgs(args = [], {
   if (!Array.isArray(args)) return args;
   if (args.some(arg => ['--settings', '--bare', '--disable-slash-commands'].some(flag => arg === flag || arg.startsWith(`${flag}=`)))) return args;
   try {
-    const filenames = await readdir(join(slashdoDir, 'commands/do'));
+    const filenames = await bundledCommandNames(slashdoDir);
     const settingsPaths = [join(configDir || join(homedir(), '.claude'), 'settings.json')];
     if (workspaceDir) settingsPaths.push(join(workspaceDir, '.claude/settings.json'), join(workspaceDir, '.claude/settings.local.json'));
     const configured = new Set();
@@ -128,8 +191,7 @@ export async function managedClaudeSlashdoArgs(args = [], {
       }
       for (const name of Object.keys(JSON.parse(raw).skillOverrides || {})) configured.add(name);
     }
-    const names = filenames.filter(name => name.endsWith('.md') && isBareName(name.slice(0, -3)))
-      .map(name => `do:${name.slice(0, -3)}`).sort().filter(name => !configured.has(name));
+    const names = filenames.map(name => `do:${name}`).filter(name => !configured.has(name));
     if (!names.length) return args;
     const skillOverrides = Object.fromEntries(names.map(name => [name, 'user-invocable-only']));
     return [...args, '--settings', JSON.stringify({ skillOverrides })];

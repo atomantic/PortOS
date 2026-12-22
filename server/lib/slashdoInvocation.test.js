@@ -296,6 +296,15 @@ describe('buildSlashdoSection', () => {
     expect(section).toContain('# Example Procedure');
   });
 
+  it('points delegated slashdo commands at the immutable index rather than installed workflows', () => {
+    const section = buildSlashdoSection(resolveSlashdoInvocation({ command: 'next', providerId: 'claude-code' }), 'Root body', {
+      delegatesPath: '/install/resolved/delegate-index.md',
+    });
+    expect(section).toContain('/install/resolved/delegate-index.md');
+    expect(section).toContain('rather than invoking a separately installed command');
+    expect(section).toContain('Do not preload the index or its procedures');
+  });
+
   it('still renders a usable directive when the body could not be loaded', () => {
     const section = buildSlashdoSection(resolveSlashdoInvocation({ command: 'review', providerId: 'codex' }), null);
     expect(section).toContain('do-review');

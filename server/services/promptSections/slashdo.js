@@ -2,7 +2,7 @@
  * Slashdo invocation expansion for agent prompts.
  */
 
-import { loadSlashdoFile, loadSlashdoBundle, writeResolvedSlashdoBody } from '../../lib/slashdoLoader.js';
+import { loadSlashdoFile, loadSlashdoBundle, writeResolvedSlashdoBody, stageSlashdoDelegateIndex } from '../../lib/slashdoLoader.js';
 import { resolveSlashdoInvocation, buildSlashdoSection, unreachableReviewerIncludes, parseExplicitReviewWith, SLASHDO_REVIEWER_INCLUDE_NAMES, SLASHDO_INLINE_BUDGET_CHARS, oversizedBodyPointer } from '../../lib/slashdoInvocation.js';
 import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
 import { DEFAULT_REVIEWER, resolveReviewerConfig, buildReviewerEffortNote, buildReviewersCsv } from '../../lib/reviewerConfig.js';
@@ -177,12 +177,14 @@ export async function applySlashdoInvocation(task, {
   } = resolveSlashdoReviewContract(task, { codeReviewDefaults, defaultReviewers });
 
   const { body, bodyPath } = await resolveManagedProcedure(command, { hasFileTools, skipIncludes });
+  const delegatesPath = hasFileTools ? await stageSlashdoDelegateIndex(command) : null;
 
   // Plan-only supplies destination/approval flags as slashdo args, so preserve
   // the task description bridge that those flags would otherwise suppress.
   const includeTaskContext = isTruthyMeta(task.metadata?.planOnly);
   const section = buildSlashdoSection(resolved, body, {
     bodyPath,
+    delegatesPath,
     reviewWith,
     reviewerEffortNote,
     includeTaskContext,
