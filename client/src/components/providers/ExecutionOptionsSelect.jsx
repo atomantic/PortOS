@@ -101,7 +101,9 @@ export default function ExecutionOptionsSelect({ provider, model, value, onChang
           {compact ? <RefreshCw aria-hidden="true" size={14} /> : 'Refresh capabilities'}
         </button>
       </div>
-      {!loading && (unsupported || !descriptor?.values.length) && <p className="text-xs text-gray-500 mt-1">{capabilities?.reason || 'This saved option is unsupported or unverified for the selected route and model.'}</p>}
+      {!loading && (unsupported || !descriptor?.values.length) && <p className="text-xs text-gray-500 mt-1">{capabilities?.reason || (saved
+        ? 'This saved option is unsupported or unverified for the selected route and model.'
+        : 'No options are available for the selected route and model.')}</p>}
     </div>;
   });
 }

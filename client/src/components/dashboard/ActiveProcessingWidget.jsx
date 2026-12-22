@@ -5,7 +5,7 @@ import { AudioLines, Bot, Brain, Cpu, ExternalLink, Film, Image as ImageIcon, La
 import { GreeblePressureBank, GreebleRelayBank } from '../greebles';
 import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import { getGpuTelemetry } from '../../services/apiSystem.js';
-import { formatBytes, formatCount } from '../../lib/formatters';
+import { formatBytes, formatCount, shortAgentId } from '../../lib/formatters';
 import { sameJsonShape } from '../../lib/sameJsonShape';
 import { useTimeTick } from '../../hooks/useTimeTick';
 import { useAutoRefetch } from '../../hooks/useAutoRefetch';
@@ -222,7 +222,7 @@ function SystemWorkLanes({ imageTo3d, mind, agents, appOperations, now }) {
       ) : null}
       {(agents?.sessions ?? []).map((agent) => (
         <LaneRow key={`agent-${agent.agentId}`} to={`/cos/agents/${encodeURIComponent(agent.agentId)}`} icon={Bot}
-          label={`Agent ${String(agent.agentId).slice(0, 8)}`} shell={agent.shell} />
+          label={`Agent ${shortAgentId(agent.agentId)}`} shell={agent.shell} />
       ))}
       {activeAgents || queuedAgents ? (
         <LaneRow to="/cos/agents" icon={Bot} label="Chief of Staff agents"

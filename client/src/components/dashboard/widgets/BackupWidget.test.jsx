@@ -685,3 +685,23 @@ describe('BackupWidget status read states (#24036)', () => {
     await waitFor(() => expect(screen.queryByText(/Showing the last known status/)).not.toBeInTheDocument());
   });
 });
+
+describe('BackupWidget destination', () => {
+  const status = { status: 'ok', lastRun: '2026-08-25T11:00:00Z' };
+
+  it('explains a removed destination and disables Backup Now', async () => {
+    mockGetBackupStatus.mockResolvedValue({ ...status, destPath: null });
+    renderWidget();
+    expect(await screen.findByText('No backup destination is set.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Backup Now' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Choose a destination' })).toHaveAttribute('href', '/settings/backup');
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings/backup');
+  });
+
+  it('claims nothing when the status omits the destination', async () => {
+    mockGetBackupStatus.mockResolvedValue(status);
+    renderWidget();
+    expect(await screen.findByRole('button', { name: 'Backup Now' })).toBeEnabled();
+    expect(screen.queryByText(/No backup destination/)).not.toBeInTheDocument();
+  });
+});

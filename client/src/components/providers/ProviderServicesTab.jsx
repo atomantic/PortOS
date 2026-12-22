@@ -45,6 +45,8 @@ import { presetEditPath } from '../../lib/providers/providerHarnesses';
  */
 
 const PLAN_TONE = { free: 'success', paid: 'warning', subscription: 'accent', local: 'muted' };
+// The plan that would only restate the category pill beside it.
+const PLAN_REPEATS_CATEGORY = { local: 'local', 'paid-only': 'paid', 'free-only': 'free' };
 const CREDENTIAL_SOURCE_COPY = {
   settings: 'Key stored on this service',
   env: 'Key read from the environment',
@@ -125,7 +127,9 @@ function ServiceCard({
           <p className="mt-1 text-xs text-gray-400 flex flex-wrap items-center gap-2">
             <span>{definition?.label || service.kind}</span>
             <Pill tone="accent" size="xs">{category.label}</Pill>
-            <Pill tone={PLAN_TONE[service.plan] || 'muted'} size="xs">{service.plan}</Pill>
+            {PLAN_REPEATS_CATEGORY[category.id] !== service.plan && (
+              <Pill tone={PLAN_TONE[service.plan] || 'muted'} size="xs">{service.plan}</Pill>
+            )}
             <Pill tone={readinessCopy.tone} size="xs">{readinessCopy.label}</Pill>
             <span className={CATALOG_TONE_CLASS[summary.tone]}>{summary.text}</span>
           </p>

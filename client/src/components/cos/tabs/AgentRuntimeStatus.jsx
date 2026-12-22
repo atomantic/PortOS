@@ -1,7 +1,7 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import { Link } from '../../../lib/router/index.js';
 import { Activity, Clock, Hourglass, MessageSquare, Skull, Terminal } from '../../icons';
-import { formatDateTime, formatDurationMs, formatMonthDay, formatTimeOfDay, formatPercent } from '../../../lib/formatters';
+import { formatDateTime, formatDurationMs, formatMonthDay, formatTimeOfDay, formatPercent, shortAgentId } from '../../../lib/formatters';
 import { describeEstimateBasis } from '../../../lib/cosDurationEstimate';
 
 const ETA_PRESENTATION = {
@@ -114,7 +114,7 @@ export function AgentRuntimeStatus({
         >
           <Terminal size={14} aria-hidden="true" className="shrink-0" />
           <span>Open Shell</span>
-          <span className="font-mono text-[10px] text-port-on-success">{tuiSessionId.slice(0, 6)}</span>
+          <span className="font-mono text-[10px] text-port-on-success">{shortAgentId(tuiSessionId, 6)}</span>
         </Link>
       )}
       {!inactive && noShellReason && (

@@ -521,8 +521,14 @@ export default function GitHubReposTab() {
             <LoadFailedState title="Could not load GitHub repositories." hint="Retry the local repository read." onRetry={loadData} />
           ) : Object.keys(repos).length === 0 ? (
             <div className="text-center py-8">
-              <p className="text-gray-400">No repos loaded yet.</p>
-              <p className="text-gray-500 text-sm mt-1">Click "Sync Repos" to fetch from GitHub.</p>
+              {lastSync ? (
+                <p className="text-gray-400">No repos to show for the current GitHub account. Sync again to reload them.</p>
+              ) : (
+                <>
+                  <p className="text-gray-400">No repos loaded yet.</p>
+                  <p className="text-gray-500 text-sm mt-1">Click "Sync Repos" to fetch from GitHub.</p>
+                </>
+              )}
             </div>
           ) : repoList.length === 0 ? (
             <div className="text-center py-8">

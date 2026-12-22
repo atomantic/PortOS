@@ -224,6 +224,9 @@ const BackupWidget = memo(function BackupWidget() {
 
   const isRunning = status?.status === 'running';
   const isNever = status?.status === 'never';
+  // The status carries `destPath` only for the operator, so an absent field says
+  // nothing; a present but empty one means the server will refuse a run.
+  const noDestination = status?.destPath === null || status?.destPath === '';
 
   const header = (
     <div className="flex items-center justify-between gap-2 mb-4">
@@ -252,7 +255,7 @@ const BackupWidget = memo(function BackupWidget() {
         </div>
       </div>
       <Link
-        to="/settings"
+        to="/settings/backup"
         className="flex shrink-0 items-center gap-1 text-sm text-port-accent hover:text-port-accent/80 transition-colors min-h-[40px] px-2"
       >
         <span className="@max-xs:sr-only">Settings</span>
@@ -344,6 +347,13 @@ const BackupWidget = memo(function BackupWidget() {
         </div>
       )}
 
+      {noDestination && (
+        <div role="status" className="mb-4 p-3 rounded-lg bg-port-warning/10 border border-port-warning/20 text-xs text-port-warning">
+          No backup destination is set.{' '}
+          <Link to="/settings/backup" className="text-port-accent underline">Choose a destination</Link>
+        </div>
+      )}
+
       {/* Error message */}
       {status?.status === 'degraded' && status.error && (
         <div role="status" className="mb-4 p-3 rounded-lg bg-port-warning/10 border border-port-warning/20 flex items-start gap-2">
@@ -363,7 +373,7 @@ const BackupWidget = memo(function BackupWidget() {
         {/* Backup Now button */}
         <button
           onClick={handleBackupNow}
-          disabled={triggering || isRunning}
+          disabled={triggering || isRunning || noDestination}
           className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
         >
           {triggering ? (

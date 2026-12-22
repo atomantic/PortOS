@@ -58,6 +58,13 @@ describe('execution speed selection', () => {
     expect(onChange).toHaveBeenCalledWith({});
   });
 
+  it('does not warn about a saved option when nothing is saved', async () => {
+    request.mockResolvedValue({ options: [] });
+    render(<ExecutionOptionsSelect provider={{ id: 'other', executionOptionKeys: ['serviceTier'] }} model="unsaved-model" onChange={() => {}} />);
+    expect(await screen.findByText('No options are available for the selected route and model.')).toBeInTheDocument();
+    expect(screen.queryByText(/This saved option/)).not.toBeInTheDocument();
+  });
+
   it('shares one pending read across 30 selectors and broadcasts refresh without accepting an older response', async () => {
     const initial = Promise.withResolvers();
     request.mockReturnValueOnce(initial.promise).mockResolvedValueOnce(options('fast'));
