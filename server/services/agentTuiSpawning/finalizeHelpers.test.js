@@ -96,6 +96,15 @@ describe('finalizeHelpers', () => {
       expect(analyzeAgentFailure).not.toHaveBeenCalled();
     });
 
+    it('returns a content refusal even when the run otherwise succeeded', async () => {
+      const refusal = { category: 'content-refusal' };
+      const result = await resolveErrorAnalysis({
+        finalSuccess: true, rawFile: join(dir, 'raw.txt'), fallbackText: 'buf',
+        task: {}, model: 'm', immediateFallbackAnalysis: refusal,
+      });
+      expect(result).toBe(refusal);
+    });
+
     it('short-circuits to an immediate fallback signal when present', async () => {
       const signal = { message: 'fallback required' };
       const result = await resolveErrorAnalysis({

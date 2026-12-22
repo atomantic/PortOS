@@ -1,6 +1,7 @@
 /** Initialize the Chief of Staff service and connect queue, job and agent lifecycle events. */
 
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
+import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { cancel as cancelEvent } from '../eventScheduler.js';
 import { recordJobExecution } from '../autonomousJobs.js';
 import { addNotification, NOTIFICATION_TYPES } from '../notifications.js';
@@ -159,8 +160,9 @@ export async function init() {
       // setImmediate(tryImmediateSpawn)). dequeue fills slots in priority order
       // first; tryImmediateSpawn then handles the just-added task.
       scheduleDequeue();
-      if (data.type === 'user' && data.task) setImmediate(() => tryImmediateSpawn(data.task)
-        .catch(err => console.error(`❌ Immediate spawn for task ${data.task?.id} failed: ${err?.message ?? String(err)}`)));
+      // Like scheduleDequeue, this leaves the adding caller's Git scope.
+      if (data.type === 'user' && data.task) setImmediate(() => outsideGitMutationLifetime(() => tryImmediateSpawn(data.task)
+        .catch(err => console.error(`❌ Immediate spawn for task ${data.task?.id} failed: ${err?.message ?? String(err)}`))));
     } else if (data.action === 'approved' || data.action === 'unblocked' || data.action === 'requeued') {
       if (data.suppressDequeue) return;
       scheduleDequeue();

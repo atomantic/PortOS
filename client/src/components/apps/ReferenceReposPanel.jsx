@@ -22,6 +22,14 @@ import { useSingleFlight } from '../../hooks/useSingleFlight';
 const FIELD_LABEL_CLASS = 'block text-xs text-gray-500 mb-1';
 const FIELD_INPUT_CLASS = 'w-full px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white focus:border-port-accent focus:outline-hidden';
 
+// The newest commit a snapshot listed, the only safe "reviewed" pin. A saved
+// snapshot from before batching has a truncated list and no `reviewHead`.
+const reviewableHead = (snapshot) => snapshot?.reviewHead ?? (snapshot?.truncated ? null : snapshot?.head);
+
+const newCountLabel = (snapshot) => (snapshot.truncated
+  ? `${snapshot.commitCount} of ${snapshot.totalCommitCount}`
+  : `${snapshot.commitCount}`);
+
 /**
  * Where reference-watch records its proposals, keyed by the app's RESOLVED work
  * tracker. Mirrors the server-side {trackerInstructions} block so the UID note
@@ -156,7 +164,7 @@ export default function ReferenceReposPanel({ appId, appName }) {
       loadRefs();
       return;
     }
-    const commitMsg = `${ref.name}: ${snap.commitCount} new commit${snap.commitCount === 1 ? '' : 's'}`;
+    const commitMsg = `${ref.name}: ${newCountLabel(snap)} new commit${snap.commitCount === 1 && !snap.truncated ? '' : 's'}`;
     if (snap.analysis?.queued) {
       toast.success(`${commitMsg} — analysis task queued`);
     } else if (snap.analysis?.reason === 'duplicate') {
@@ -176,11 +184,11 @@ export default function ReferenceReposPanel({ appId, appName }) {
   const snapshotFor = (ref) => {
     if (snapshots[ref.id]) return snapshots[ref.id];
     const saved = ref.lastKnownGoodSnapshot;
-    return ref.status === 'ok' && saved && saved.head !== ref.lastReviewedSha ? saved : undefined;
+    return ref.status === 'ok' && saved && (saved.reviewHead ?? saved.head) !== ref.lastReviewedSha ? saved : undefined;
   };
 
   const handleMarkReviewed = async (ref) => {
-    const sha = snapshotFor(ref)?.head;
+    const sha = reviewableHead(snapshotFor(ref));
     if (!sha) return;
     // Only show the success toast / clear the snapshot on a successful
     // PATCH. Otherwise the UI claims the ref was reviewed while the server
@@ -305,6 +313,7 @@ function RefRow({ reference, snapshot, checking, editing, confirmingDelete, onCh
   const lastReviewedShort = reference.lastReviewedSha ? reference.lastReviewedSha.slice(0, 8) : null;
   const lastCheckedAgo = reference.lastCheckedAt ? formatDateTime(reference.lastCheckedAt) : 'never';
   const commitCount = snapshot?.commitCount;
+  const reviewHead = reviewableHead(snapshot);
 
   return (
     <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2">
@@ -315,7 +324,7 @@ function RefRow({ reference, snapshot, checking, editing, confirmingDelete, onCh
             <StatusBadge status={reference.status} lastError={reference.lastError} />
             {commitCount > 0 && (
               <span className="px-1.5 py-0.5 bg-port-warning/20 text-port-warning text-[10px] rounded">
-                {commitCount} new
+                {newCountLabel(snapshot)} new
               </span>
             )}
           </div>
@@ -337,11 +346,11 @@ function RefRow({ reference, snapshot, checking, editing, confirmingDelete, onCh
           >
             <RefreshCw size={12} className={checking ? 'animate-spin' : ''} /> Check
           </button>
-          {snapshot?.head && snapshot.head !== reference.lastReviewedSha && (
+          {reviewHead && reviewHead !== reference.lastReviewedSha && (
             <button
               onClick={onMarkReviewed}
               className="px-2 py-1 bg-port-success/20 text-port-success hover:bg-port-success/30 rounded text-xs"
-              title={`Pin lastReviewedSha = ${snapshot.head.slice(0, 8)}`}
+              title={`Pin lastReviewedSha = ${reviewHead.slice(0, 8)}`}
             >
               Mark reviewed
             </button>

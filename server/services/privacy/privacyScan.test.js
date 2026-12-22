@@ -399,6 +399,82 @@ describe('scanBroker — classify → record wiring', () => {
   });
 });
 
+describe('probeBroker — several legal names (#25348)', () => {
+  const broker = { id: 'b', urls: { search: 'https://b.example/{firstName}-{lastName}' } };
+  const FIRST = 'https://b.example/Jane-Former';
+  const SECOND = 'https://b.example/Jane-Current';
+  const vectorsFor = (...names) => buildSearchVectors(names.map((value) => ({ type: 'legal_name', value })));
+  const filler = 'Search tips and site copy. '.repeat(30);
+  const pages = {
+    empty: { status: 200, html: `<h1>0 results found</h1><p>${filler}</p>` },
+    listed: { status: 200, html: `<h1>1 result found</h1><h3>Jane Current</h3><p>${filler}</p>` },
+    walled: { status: 403, html: 'Access denied' },
+    limited: { status: 429, html: '' },
+    missing: { status: 404, html: '' },
+  };
+  const probe = async (byUrl, vectors = vectorsFor('Jane Former', 'Jane Current')) => {
+    const fetchImpl = vi.fn(async (url) => {
+      const page = pages[byUrl[url]];
+      if (!page) throw new Error('network down');
+      return { status: page.status, text: async () => page.html };
+    });
+    const probed = await probeBroker(broker, vectors, { fetchImpl, browserFetch: async () => null, urlSafe: async () => true });
+    return { probed, requested: fetchImpl.mock.calls.map(([url]) => url) };
+  };
+
+  it('finds a listing filed under the second name and cites that search', async () => {
+    const { probed, requested } = await probe({ [FIRST]: 'empty', [SECOND]: 'listed' });
+    expect(requested).toEqual([FIRST, SECOND]);
+    expect(probed).toMatchObject({ verdict: 'indirect_exposure', url: SECOND, evidence: { search_url: SECOND } });
+  });
+
+  it('reports found, with the producing URL as the listing', async () => {
+    const vectors = buildSearchVectors([
+      { type: 'legal_name', value: 'Jane Former' },
+      { type: 'legal_name', value: 'Jane Current' },
+      { type: 'address', value: '1 Oak Ave, Sampletown, CA 90000' },
+    ]);
+    const listed = { status: 200, text: async () => '<h1>1 result found</h1><p>Jane Current, Sampletown, CA</p>' };
+    const empty = { status: 200, text: async () => pages.empty.html };
+    const probed = await probeBroker(broker, vectors, { fetchImpl: async (url) => (url === SECOND ? listed : empty), urlSafe: async () => true });
+    expect(probed).toMatchObject({ verdict: 'found', evidence: { search_url: SECOND, listing_urls: [SECOND] } });
+  });
+
+  it('reports not_found only when every search came back empty', async () => {
+    expect((await probe({ [FIRST]: 'empty', [SECOND]: 'empty' })).probed.verdict).toBe('not_found');
+  });
+
+  it.each([
+    ['walled', 'blocked'],
+    ['missing', null],
+    ['dropped', undefined],
+  ])('does not report not_found when the other search is %s', async (second, verdict) => {
+    const { probed } = await probe({ [FIRST]: 'empty', [SECOND]: second });
+    expect(probed.verdict).toBe(verdict);
+  });
+
+  it.each(['walled', 'limited'])('stops searching a broker that answers %s', async (first) => {
+    const { probed, requested } = await probe({ [FIRST]: first, [SECOND]: 'listed' });
+    expect(requested).toEqual([FIRST]);
+    expect(probed).toMatchObject({ verdict: 'blocked', evidence: { search_url: FIRST } });
+  });
+
+  it.each([['dropped', 'missing'], ['missing', 'dropped']])('keeps the fetched response when one search is %s and the other %s', async (first, second) => {
+    const { probed } = await probe({ [FIRST]: first, [SECOND]: second });
+    expect(probed).toMatchObject({ skipped: true, reason: 'http_404' });
+  });
+
+  it('does not report not_found when one name cannot be searched', async () => {
+    const { probed } = await probe({ [FIRST]: 'empty' }, vectorsFor('Jane Former', ','));
+    expect(probed).toEqual({ skipped: true, reason: 'unsafe_or_unfillable_url' });
+  });
+
+  it('shares one search between records with the same first and last name', async () => {
+    const { requested } = await probe({}, vectorsFor('Jane Former', 'Jane Q Former', 'jane former Jr.', 'Former, Jane'));
+    expect(requested).toEqual([FIRST]);
+  });
+});
+
 // ─── Consent gate (issue #3658) ─────────────────────────────────────────────
 // NO CONSENT, NO ACTION. The scan pass must refuse a subject with no consent row
 // BEFORE it decrypts a single vault value or fetches a single broker page — the

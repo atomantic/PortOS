@@ -42,6 +42,8 @@ The **Data Brokers** module tracks exposure on data brokers, people-search sites
 - Direct opt-out URL shortcuts and template letters
 - Status verification dates and follow-up reminders
 
+A broker is searched once per distinct first and last name across the scan-eligible legal names (former names included). It reads as not found only when every search comes back empty; a confirmed match, wall or rate limit stops the remaining searches.
+
 **Consent is per purpose and revocable.** Each household subject holds separate grants (Household drawer), and the scan/opt-out engines refuse — on direct calls and on the automatic recheck schedule alike — without an active grant of the exact purpose:
 
 | Scope | Unlocks | Leaves this machine |

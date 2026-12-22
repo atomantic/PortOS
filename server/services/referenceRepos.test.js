@@ -1,4 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { execFileSync } from 'child_process';
+import { mkdtemp, rm } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { posixPath as toPosix } from '../lib/testHelper.js';
 
 // ─── mocks (must precede the import under test) ──────────────────────────────
@@ -362,10 +366,10 @@ describe('checkReferenceRepo', () => {
     // After rev-parse, listCommits runs `rev-list --count <range>` before
     // `log -n N <range>`. Both end with the same range arg, so checking
     // the last positional in either call confirms the SHA gets plumbed
-    // through to git as a strict <sinceSha>..<headRef> bound.
+    // through to git as a strict <sinceSha>..<fetched head> bound.
     const rangeCall = execGitMock.mock.calls[2][0];
     const range = rangeCall[rangeCall.length - 1];
-    expect(range).toBe(`${'c'.repeat(40)}..origin/main`);
+    expect(range).toBe(`${'c'.repeat(40)}..${'d'.repeat(40)}`);
   });
 
   it('persists status=error and re-throws on git failure', async () => {
@@ -426,6 +430,87 @@ describe('checkReferenceRepo', () => {
     // No clone, no fetch — first call is rev-parse on the user path
     expect(execGitMock.mock.calls[0][0]).toEqual(['rev-parse', 'main']);
     expect(execGitMock.mock.calls[0][1]).toBe('/Users/me/phosphene');
+  });
+});
+
+describe('a backlog longer than one batch (real git)', () => {
+  let dir;
+
+  // `fast-import` builds hundreds of commits in one process. `side` commits form a
+  // branch that is merged after `before` mainline commits.
+  const buildRepo = async ({ before, side = 0, after = 0 }) => {
+    const { execGit } = await vi.importActual('../lib/execGit.js');
+    execGitMock.mockImplementation((args, cwd, opts) => execGit(args, cwd, opts));
+    dir = await mkdtemp(join(tmpdir(), 'portos-ref-batch-'));
+    await execGit(['init', '-q', '-b', 'main'], dir);
+    let mark = 0;
+    let stream = '';
+    const commit = (branch, subject, parents = []) => {
+      mark += 1;
+      stream += `commit refs/heads/${branch}\nmark :${mark}\ncommitter Example <agent@example.com> ${1_700_000_000 + mark} +0000\n`
+        + `data ${subject.length}\n${subject}\n`
+        + parents.map((parent, i) => `${i ? 'merge' : 'from'} :${parent}\n`).join('');
+      return mark;
+    };
+    let tip = commit('main', 'base');
+    for (let i = 1; i <= before; i += 1) tip = commit('main', `main ${i}`, [tip]);
+    if (side) {
+      let sideTip = commit('side', 'side 1', [tip]);
+      for (let i = 2; i <= side; i += 1) sideTip = commit('side', `side ${i}`, [sideTip]);
+      tip = commit('main', 'merge side', [tip, sideTip]);
+    }
+    for (let i = 1; i <= after; i += 1) tip = commit('main', `after ${i}`, [tip]);
+    execFileSync('git', ['-C', dir, 'fast-import', '--quiet'], { input: stream });
+    const base = (await execGit(['rev-list', '--max-parents=0', 'main'], dir)).stdout.trim();
+    existsMock.mockReturnValue(true);
+    seedApp('app-1', [{ id: 'r1', name: 'up', repoUrl: dir, branch: 'main', lastReviewedSha: base, status: 'ok' }]);
+  };
+
+  const check = () => svc.checkReferenceRepo('app-1', 'r1');
+  const ref = () => mockApps.get('app-1').referenceRepos[0];
+  const deliver = (snapshot) => svc.markReferenceRepoReviewed('app-1', 'r1', svc.referenceReviewPin(ref(), snapshot).head);
+  const subjects = (snapshot) => snapshot.commits.map((c) => c.subject);
+  const range = (prefix, from, to) => Array.from({ length: to - from + 1 }, (_, i) => `${prefix} ${from + i}`);
+
+  afterEach(async () => {
+    if (dir) await rm(dir, { recursive: true, force: true });
+    dir = undefined;
+  });
+
+  it('hands over the oldest 200 first, pins the 200th, then lists the rest', async () => {
+    await buildRepo({ before: 230 });
+    const first = await check();
+    expect(first).toMatchObject({ commitCount: 200, totalCommitCount: 230, truncated: true, unlistedCommitCount: 0 });
+    expect(subjects(first)).toEqual(range('main', 1, 200).reverse());
+    expect(first.reviewHead).toBe(first.commits[0].sha);
+    expect(ref().lastKnownGoodSnapshot.reviewHead).toBe(first.reviewHead);
+    expect(svc.formatReferenceForPrompt(ref(), first)).toContain('200 of 230 new commits — this is the oldest batch');
+
+    await deliver(first);
+    const second = await check();
+    expect(second).toMatchObject({ commitCount: 30, truncated: false, reviewHead: second.head });
+    expect(subjects(second)).toEqual(range('main', 201, 230).reverse());
+  });
+
+  it('stops before a merge that does not fit, so nothing behind the pin is unlisted', async () => {
+    await buildRepo({ before: 150, side: 100, after: 5 });
+    const first = await check();
+    expect(subjects(first).sort()).toEqual(range('main', 1, 150).sort());
+    await deliver(first);
+    const second = await check();
+    expect(second).toMatchObject({ commitCount: 106, truncated: false });
+    expect(subjects(second).sort()).toEqual(['merge side', ...range('side', 1, 100), ...range('after', 1, 5)].sort());
+  });
+
+  it('states how many commits of a single oversized merge are not listed', async () => {
+    await buildRepo({ before: 0, side: 250, after: 3 });
+    const first = await check();
+    expect(first).toMatchObject({ commitCount: 200, totalCommitCount: 254, unlistedCommitCount: 51 });
+    expect(subjects(first)[0]).toBe('merge side');
+    expect(first.reviewHead).toBe(first.commits[0].sha);
+    expect(svc.formatReferenceForPrompt(ref(), first)).toContain('51 commits of that merge are not listed');
+    await deliver(first);
+    expect(subjects(await check())).toEqual(range('after', 1, 3).reverse());
   });
 });
 

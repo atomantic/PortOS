@@ -264,6 +264,7 @@ describe('taskSchedule', () => {
 
       it('an ELAPSED park makes a cron+perpetual task due immediately, without waiting for the next slot', async () => {
         cronNotDueYet()
+        getLocalParts.mockReturnValueOnce({ dayOfWeek: 3, hour: 7 })
         const past = new Date(Date.now() - 60 * 1000).toISOString()
         mockSchedule({
           tasks: {
@@ -273,6 +274,23 @@ describe('taskSchedule', () => {
           executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: {}, parkedUntil: past } }
         })
         expect(await shouldRunTask('claim-issue')).toMatchObject({ shouldRun: true, reason: 'perpetual-recheck' })
+      })
+
+      it('holds an overdue cron recheck until a weekday and hour the expression covers', async () => {
+        cronNotDueYet()
+        // UTC wall clock: 2026-01-04 is a Sunday.
+        getLocalParts.mockImplementation((date) => ({ hour: date.getUTCHours(), dayOfWeek: date.getUTCDay() }))
+        mockSchedule({
+          tasks: { 'claim-issue': { type: 'cron', cronExpression: '0 9 * * 1-5', perpetual: true, enabled: true } },
+          executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: {}, parkedUntil: '2026-01-02T09:00:00.000Z' } }
+        })
+        const at = (iso) => shouldRunTask('claim-issue', null, { now: Date.parse(iso) })
+
+        expect(await at('2026-01-04T03:00:00Z')).toMatchObject({ shouldRun: false, reason: 'cron-cooldown' })
+        expect(await at('2026-01-04T09:30:00Z')).toMatchObject({ shouldRun: false })
+        expect(await at('2026-01-05T03:00:00Z')).toMatchObject({ shouldRun: false })
+        expect(await at('2026-01-05T09:30:00Z')).toMatchObject({ shouldRun: true, reason: 'perpetual-recheck' })
+        getLocalParts.mockImplementation(() => ({ dayOfWeek: 3 }))
       })
     })
 

@@ -249,7 +249,7 @@ const fetchHead = async (ref) => {
   if (!SHA_RE.test(head)) {
     throw new ServerError(`git rev-parse returned non-SHA for ${headRef}: "${head}"`, { status: 500, code: 'REFERENCE_REPO_GIT_FAILED' });
   }
-  return { cwd, head, headRef };
+  return { cwd, head };
 };
 
 /**
@@ -257,12 +257,9 @@ const fetchHead = async (ref) => {
  * ref tip. Returned shape is JSON-friendly so the UI / agent prompt can
  * render it directly.
  */
-// Hard cap on commits returned per check. Without this, a ref left
-// unreviewed for a long time (a year of upstream activity, e.g. ~3000
-// commits) generates an oversized agent prompt, a huge UI payload, and
-// a slow git log. 200 is plenty for the agent to prioritize commits
-// against the user's notes; the user can pin lastReviewedSha forward
-// to drop older items if needed.
+// Hard cap on commits listed per check. Without this, a ref left unreviewed for
+// a long time generates an oversized agent prompt, a huge UI payload, and a slow
+// git log. A longer backlog is handed over oldest first, one batch per run.
 const COMMIT_LIST_CAP = 200;
 const LAST_KNOWN_GOOD_SNAPSHOT_VERSION = 1;
 const SNAPSHOT_AUTHOR_MAX_LENGTH = 200;
@@ -281,6 +278,7 @@ const persistableSnapshot = (snapshot, fetchedAt) => ({
   fetchedAt,
   head: snapshot.head,
   headShort: snapshot.headShort,
+  reviewHead: snapshot.reviewHead,
   sinceSha: snapshot.sinceSha,
   sinceShort: snapshot.sinceShort,
   branch: snapshot.branch,
@@ -310,27 +308,51 @@ const lastKnownGoodSnapshot = (ref) => {
 
 const staleAgeMs = (fetchedAt) => Math.max(0, Date.now() - Date.parse(fetchedAt));
 
-// Returns { commits, truncated, totalCommitCount } where:
+const countCommits = async (cwd, range) => Number(await runGit(cwd, ['rev-list', '--count', range])) || 0;
+
+// The newest first-parent commit of `head` whose range from `sinceSha` fits one
+// batch, or the oldest one when even that is a merge too large to fit. The range
+// count only grows along the first-parent chain, so a binary search finds it.
+const findBatchHead = async (cwd, sinceSha, head) => {
+  const chain = (await runGit(cwd, ['rev-list', '--first-parent', '--reverse', `${sinceSha}..${head}`])).split('\n').filter(Boolean);
+  let low = 0;
+  let high = chain.length - 1;
+  let best = 0;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    if (await countCommits(cwd, `${sinceSha}..${chain[mid]}`) <= COMMIT_LIST_CAP) {
+      best = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return chain[best];
+};
+
+// Returns { commits, reviewHead, truncated, totalCommitCount, unlistedCommitCount }:
 //   - commits.length <= COMMIT_LIST_CAP
+//   - reviewHead is the commit a review of this list may pin to
 //   - truncated is true when totalCommitCount > COMMIT_LIST_CAP
 //   - totalCommitCount is null when truncation isn't possible (no sinceSha)
-const listCommits = async (cwd, sinceSha, headRef) => {
+//   - unlistedCommitCount counts commits reachable from reviewHead but not listed
+//     (only a single merge larger than the cap)
+const listCommits = async (cwd, sinceSha, head) => {
+  const format = '--pretty=format:%H%x09%an%x09%ae%x09%aI%x09%s';
   if (!sinceSha) {
     // No prior review — surface only the most recent 25 commits to keep
     // the first-scan prompt bounded. The UI tells the user they can pin
     // a SHA manually if they want to start from a specific point.
-    const out = await runGit(cwd, ['log', '-n', '25', '--pretty=format:%H%x09%an%x09%ae%x09%aI%x09%s', headRef]);
-    return { commits: parseCommitLog(out), truncated: false, totalCommitCount: null };
+    const out = await runGit(cwd, ['log', '-n', '25', format, head]);
+    return { commits: parseCommitLog(out), reviewHead: head, truncated: false, totalCommitCount: null, unlistedCommitCount: 0 };
   }
-  // For incremental scans we DO know the total — check it cheaply with
-  // `rev-list --count` so the UI can show "showing 200 of N" honestly,
-  // then fetch only the most recent COMMIT_LIST_CAP entries.
-  const range = `${sinceSha}..${headRef}`;
-  const totalRaw = await runGit(cwd, ['rev-list', '--count', range]);
-  const totalCommitCount = Number(totalRaw) || 0;
-  const out = await runGit(cwd, ['log', '-n', String(COMMIT_LIST_CAP), '--pretty=format:%H%x09%an%x09%ae%x09%aI%x09%s', range]);
-  const commits = parseCommitLog(out);
-  return { commits, truncated: totalCommitCount > COMMIT_LIST_CAP, totalCommitCount };
+  const totalCommitCount = await countCommits(cwd, `${sinceSha}..${head}`);
+  const truncated = totalCommitCount > COMMIT_LIST_CAP;
+  const reviewHead = truncated ? await findBatchHead(cwd, sinceSha, head) : head;
+  const range = `${sinceSha}..${reviewHead}`;
+  const unlistedCommitCount = truncated ? Math.max(0, await countCommits(cwd, range) - COMMIT_LIST_CAP) : 0;
+  const out = await runGit(cwd, ['log', '-n', String(COMMIT_LIST_CAP), format, range]);
+  return { commits: parseCommitLog(out), reviewHead, truncated, totalCommitCount, unlistedCommitCount };
 };
 
 const parseCommitLog = (raw) => {
@@ -395,7 +417,8 @@ export function referenceReviewPin(ref, snapshot) {
     repoUrl: redactUrlCreds(ref.repoUrl),
     branch: snapshot.branch,
     sinceSha: snapshot.sinceSha ?? null,
-    head: snapshot.head,
+    // The newest listed commit: a pin past it would skip commits no run was shown.
+    head: snapshot.reviewHead ?? snapshot.head,
   };
 }
 
@@ -602,11 +625,13 @@ export async function checkReferenceRepo(appId, refId) {
   let nextError = null;
   let originalError = null;
   try {
-    const { cwd, head, headRef } = await fetchHead(ref);
-    const { commits, truncated, totalCommitCount } = await listCommits(cwd, ref.lastReviewedSha, headRef);
+    const { cwd, head } = await fetchHead(ref);
+    const { commits, reviewHead, truncated, totalCommitCount, unlistedCommitCount } = await listCommits(cwd, ref.lastReviewedSha, head);
     snapshot = {
       head,
       headShort: SHORT_SHA(head),
+      // Equals `head` unless the backlog is longer than one batch.
+      reviewHead,
       sinceSha: ref.lastReviewedSha,
       sinceShort: SHORT_SHA(ref.lastReviewedSha),
       // Visible-on-this-page count, capped by COMMIT_LIST_CAP.
@@ -614,6 +639,7 @@ export async function checkReferenceRepo(appId, refId) {
       // True when more commits exist upstream than we returned. UI shows
       // "X of Y new" when this is set.
       truncated,
+      unlistedCommitCount,
       // The full count (only available for incremental scans). null on
       // first scan since we don't pay for an extra rev-list there.
       totalCommitCount,
@@ -722,13 +748,13 @@ export function formatReferenceForPrompt(ref, snapshot) {
   lines.push(`- Repo: ${redactUrlCreds(ref.repoUrl)}`);
   lines.push(`- Branch: ${ref.branch || 'main'}`);
   lines.push(`- Last reviewed: ${SHORT_SHA(ref.lastReviewedSha) || '(none — first scan)'}`);
-  // When truncated, surface "showing X of Y" so the agent knows it's
-  // looking at a head-end slice (most recent COMMIT_LIST_CAP commits).
-  // Older commits are still in the upstream; user can pin a SHA forward
-  // to drop them or run another check after reviewing this batch.
-  const countLabel = snapshot.truncated
-    ? `${snapshot.commitCount} of ${snapshot.totalCommitCount} new commits — older ones omitted; review these first then pin SHA forward`
-    : `${snapshot.commitCount} new commits`;
+  let countLabel = `${snapshot.commitCount} new commits`;
+  if (snapshot.truncated) {
+    countLabel = `${snapshot.commitCount} of ${snapshot.totalCommitCount} new commits — this is the oldest batch, ending at ${SHORT_SHA(snapshot.reviewHead)}; later runs continue from there`;
+    if (snapshot.unlistedCommitCount > 0) {
+      countLabel += `. The batch ends at a merge too large to list: ${snapshot.unlistedCommitCount} commits of that merge are not listed and will not be offered again (\`git log ${ref.lastReviewedSha}..${snapshot.reviewHead}\` shows them all)`;
+    }
+  }
   lines.push(`- Current head: ${snapshot.headShort} (${countLabel})`);
   if (ref.notes) {
     lines.push('');

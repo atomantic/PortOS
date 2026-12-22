@@ -54,6 +54,7 @@ function makeController({
   stallNudgeIdleMinutes,
   task = TASK,
   sentinelOverrides = {},
+  finalizeOutcome = null,
 } = {}) {
   // A DISTINCT closer per arm: the merge-gate case below has to tell the
   // re-armed watcher apart from the one it replaced, which one shared spy
@@ -129,7 +130,7 @@ function makeController({
     },
     finalization: {
       finalizeAgent: seams.finalizeAgent,
-      finalizeRunCommon: ({ success, error }) => ({ outcome: success ? 'completed' : 'failed', finalSuccess: success, finalError: error, terminatedByUser: false }),
+      finalizeRunCommon: ({ success, error }) => (finalizeOutcome ? { outcome: finalizeOutcome } : { outcome: success ? 'completed' : 'failed', finalSuccess: success, finalError: error, terminatedByUser: false }),
       shouldAbandonRun: seams.shouldAbandonRun,
       resolveErrorAnalysis: seams.resolveErrorAnalysis,
       runCompletionCleanup: seams.runCompletionCleanup,
@@ -159,6 +160,37 @@ describe('TUI session controller — teardown owns its own machinery (#8021)', (
     // A run with no record still releases: `unregisterSpawnedAgent` is skipped
     // (no pid to unregister) but the map entry is deleted unconditionally.
     expect(releaseRunRecord).toHaveBeenCalledWith(null);
+  });
+
+  it('finalizes a killed session that exited 0 as a shell-killed failure', async () => {
+    const { controller, finalizeAgent } = makeController();
+    controller.attachSession({ sessionId: 'session-abcdef12', pid: 4242 });
+
+    await controller.handleExit({ exitCode: 0, killed: true });
+
+    expect(finalizeAgent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      success: false, completionReason: 'shell-killed',
+    }));
+  });
+
+  it('finalizes and cleans nothing when a host restart abandons the run during the output drain', async () => {
+    const { controller, finalizeAgent, runCompletionCleanup } = makeController({ finalizeOutcome: 'abandoned' });
+    controller.attachSession({ sessionId: 'session-abcdef12', pid: 4242 });
+
+    await controller.handleExit({ exitCode: 0, killed: false });
+
+    expect(finalizeAgent).not.toHaveBeenCalled();
+    expect(runCompletionCleanup).not.toHaveBeenCalled();
+  });
+
+  it('only releases the run record, once, for a paused run', async () => {
+    const { controller, finalizeAgent, releaseRunRecord } = makeController({ finalizeOutcome: 'paused' });
+    controller.attachSession({ sessionId: 'session-abcdef12', pid: 4242 });
+
+    await controller.handleExit({ exitCode: 0, killed: false });
+
+    expect(finalizeAgent).not.toHaveBeenCalled();
+    expect(releaseRunRecord).toHaveBeenCalledOnce();
   });
 
   it('does not finish until post-release retirement settles, after stopping its own writer', async () => {

@@ -332,9 +332,12 @@ export async function collectBusyOccupancies(app, { ignoreTaskTypes = [] } = {})
     } else if (config.type === INTERVAL_TYPES.CRON) {
       add(taskType, config.cronExpression, 'global');
     }
-    // `perpetual` is a task-level global property: a per-app row overrides the
-    // cadence only, so the recheck window applies either way.
-    if (config.perpetual) add(taskType, config.recheckCron, 'recheck');
+    // `recheckCron` runs only for a drain that inherits On Demand and starts
+    // itself: a cron cadence rechecks on its own expression, and an app-level
+    // On Demand or `autoStart: false` is started by hand.
+    if (config.perpetual && !perApp && config.type !== INTERVAL_TYPES.CRON && config.autoStart !== false) {
+      add(taskType, config.recheckCron, 'recheck');
+    }
   }
   return sources;
 }

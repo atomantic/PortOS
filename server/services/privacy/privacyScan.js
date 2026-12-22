@@ -292,35 +292,21 @@ async function httpFetchLane(url, fetchImpl) {
   }
 }
 
-/**
- * READ-ONLY probe of ONE broker for exposure — fetch + classify, NO ledger
- * write. Returns `{ verdict, found, evidence, url }` or `{ skipped, reason }`.
- * Shared by scanBroker (which then records) and the opt-out verification
- * re-scan (privacyOptOut.runVerificationPass) which must classify a broker's
- * CURRENT listing WITHOUT overwriting an opt-out-owned case's ledger state.
- * `deps` injectable so tests/verification never hit the network.
- */
-export async function probeBroker(broker, vectors, {
-  fetchImpl, browserFetch, urlSafe = isScanUrlSafe, subjectId, verifyingRemoval = false,
-} = {}) {
-  const template = broker?.urls?.search;
-  const name = (vectors.names || [])[0];
-  const location = (vectors.locations || [])[0];
-  if (!template || !name) {
-    return { skipped: true, reason: !template ? 'no_search_url' : 'no_name_vector' };
-  }
-  const url = fillSearchUrl(template, { name, location });
-  if (!url || !(await urlSafe(url))) {
-    return { skipped: true, reason: 'unsafe_or_unfillable_url' };
-  }
+// Which search speaks for the broker when several names were searched.
+// `not_found` ranks lowest: it stands only if every search established absence.
+const VERDICT_RANK = { found: 5, indirect_exposure: 4, blocked: 3, inconclusive: 2, unfetched: 1, not_found: 0 };
+const rankOf = ({ classified }) => VERDICT_RANK[classified ? classified.verdict ?? 'inconclusive' : 'unfetched'];
 
-  const scope = verifyingRemoval ? 'broker_optout' : 'broker_scan';
-  const dispatchRequest = start => dispatchWithSubjectConsent(subjectId, { scope, action: 'broker exposure probe' }, start);
+// One search URL through the HTTP lane (and the browser lane if walled or JS-only).
+// Returns { url, classified }, or { url, skipReason } when nothing was fetched.
+async function searchOnce(url, { broker, vectors, fetchImpl, browserFetch, urlSafe, dispatchRequest }) {
+  if (!url || !(await urlSafe(url))) return { url, skipReason: 'unsafe_or_unfillable_url' };
+
   // The pinned transport checks each hop after DNS, including redirects.
   const result = await httpFetchLane(url, (target, options) => fetchImpl
     ? dispatchRequest(() => fetchImpl(target, options))
     : fetchPublicResponse(target, { ...options, timeoutMs: HTTP_FETCH_TIMEOUT_MS, blockPrivate: true, throwOnUnsafe: false, dispatchRequest }));
-  if (!result) return { skipped: true, reason: 'fetch_failed' };
+  if (!result) return { url, skipReason: 'fetch_failed' };
 
   let classified = classifyScanResult({ ...result, vectors, broker });
   // Only the existing wall and JS rendering cases can use the browser lane.
@@ -339,6 +325,48 @@ export async function probeBroker(broker, vectors, {
       if (rendered.verdict) classified = rendered;
     }
   }
+  return { url, classified };
+}
+
+/**
+ * READ-ONLY probe of ONE broker for exposure — fetch + classify, NO ledger
+ * write. Returns `{ verdict, found, evidence, url }` or `{ skipped, reason }`.
+ * Searches once per legal name that fills a different URL: `found` wins, then
+ * `indirect_exposure`, and `not_found` needs every search to agree.
+ * Shared by scanBroker (which then records) and the opt-out verification
+ * re-scan (privacyOptOut.runVerificationPass) which must classify a broker's
+ * CURRENT listing WITHOUT overwriting an opt-out-owned case's ledger state.
+ * `deps` injectable so tests/verification never hit the network.
+ */
+export async function probeBroker(broker, vectors, {
+  fetchImpl, browserFetch, urlSafe = isScanUrlSafe, subjectId, verifyingRemoval = false,
+} = {}) {
+  const template = broker?.urls?.search;
+  const names = vectors.names || [];
+  const location = (vectors.locations || [])[0];
+  if (!template || !names.length) {
+    return { skipped: true, reason: !template ? 'no_search_url' : 'no_name_vector' };
+  }
+  // Names differing only in case or in parts the template ignores share a search.
+  const urls = new Map();
+  for (const name of names) {
+    const url = fillSearchUrl(template, { name, location });
+    // A name that cannot fill the URL (null) stays in: unsearched is not absent.
+    const key = url?.toLowerCase() ?? '';
+    if (!urls.has(key)) urls.set(key, url);
+  }
+
+  const scope = verifyingRemoval ? 'broker_optout' : 'broker_scan';
+  const dispatchRequest = start => dispatchWithSubjectConsent(subjectId, { scope, action: 'broker exposure probe' }, start);
+  let best = null;
+  for (const url of urls.values()) {
+    const attempt = await searchOnce(url, { broker, vectors, fetchImpl, browserFetch, urlSafe, dispatchRequest });
+    if (!best || rankOf(attempt) > rankOf(best)) best = attempt;
+    // Nothing outranks `found`; a wall or rate limit means stop asking this broker.
+    if (['found', 'blocked'].includes(attempt.classified?.verdict)) break;
+  }
+  const { url, classified, skipReason } = best;
+  if (skipReason) return { skipped: true, reason: skipReason };
 
   // search_url lets the UI offer "check manually in your browser" on blocked
   // cases — the human IS the sanctioned path past an antibot wall.
