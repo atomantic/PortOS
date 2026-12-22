@@ -1,7 +1,8 @@
 // Shared single-pointer reorder controls (WCAG 2.2 SC 2.5.7 / Technique G219).
-// Provides either compact directional Move buttons or a portaled OverflowMenu
-// for within-container reordering and cross-container moves, plus focus
-// restoration and polite live-region announcements.
+//
+// Provides compact directional Move buttons or a portaled OverflowMenu for
+// within-container reordering and cross-container moves, plus focus restoration
+// and polite live-region announcements.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from '../icons';
