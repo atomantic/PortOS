@@ -83,7 +83,7 @@ export default function SelfCard({ self, onUpdate, syncStatus, tailnetInfo, edit
         <button
           onClick={toggleDefaultFullSync}
           className="mt-2 pt-2 border-t border-port-border/50 flex items-start gap-2 w-full text-left group"
-          title="When on, peers you add will start in full-mirror mode automatically"
+          title="When on, peers you add will start in full-mirror mode automatically, and their Chief of Staff tasks can run on this machine"
         >
           <div className={`w-3 h-3 mt-0.5 rounded-sm border flex-shrink-0 flex items-center justify-center transition-colors ${
             defaultFullSync ? 'bg-port-accent border-port-accent' : 'border-gray-600 bg-transparent'
@@ -93,7 +93,7 @@ export default function SelfCard({ self, onUpdate, syncStatus, tailnetInfo, edit
           <Globe size={12} className={`mt-0.5 ${defaultFullSync ? 'text-port-accent' : 'text-gray-500'}`} />
           <div className="flex-1 min-w-0">
             <span className={`text-xs ${defaultFullSync ? 'text-white' : 'text-gray-400'} group-hover:text-gray-300`}>Default new peers to full mirror</span>
-            <p className="text-[10px] text-gray-600 leading-snug">Applies to peers added from now on; existing peers are unchanged.</p>
+            <p className="text-[10px] text-gray-600 leading-snug">Applies to peers added from now on; existing peers are unchanged. Also lets those peers' Chief of Staff tasks run on this machine.</p>
           </div>
         </button>
         {syncStatus?.local && (

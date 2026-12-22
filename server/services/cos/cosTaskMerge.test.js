@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mergeTaskLists } from './cosTaskMerge.js';
+import { mergeTaskClaims, mergeTaskLists } from './cosTaskMerge.js';
 import { LEASE_DURATION_MS } from './cosTaskClaim.js';
 
 const NOW = Date.parse('2026-06-25T12:00:00.000Z');
@@ -729,5 +729,40 @@ describe('mergeTaskLists', () => {
       const survivor = merged.find((t) => t.id === 'sys-a');
       expect(survivor.metadata.affectedTasks).toEqual(['task-1', 'task-2']);
     });
+  });
+});
+
+describe('mergeTaskClaims (#25249)', () => {
+  const claims = (local, remote) => mergeTaskClaims([local], [remote], { now: NOW })[0];
+  const peerContent = { description: 'peer wording', priority: 'HIGH', approvalRequired: false, autoApproved: true };
+
+  it('ignores remote-only tasks and leaves local-only ones as they are', () => {
+    const local = task('task-a');
+    expect(mergeTaskClaims([local], [task('task-b')], { now: NOW })).toEqual([local]);
+  });
+
+  it('takes the peer\'s claim and spawn accounting, never its status or content', () => {
+    const local = task('t', 'pending', { approvalRequired: true, autoApproved: false, metadata: { app: 'example' } });
+    const merged = claims(local, task('t', 'in_progress', {
+      ...peerContent, metadata: { ...liveClaim('peer'), totalSpawnCount: 2, lastSpawnedAt: past(1000), updatedAt: future(1000), prompt: 'peer prompt' },
+    }));
+    expect(merged).toEqual({ ...local, metadata: { app: 'example', ...liveClaim('peer'), totalSpawnCount: 2, lastSpawnedAt: past(1000) } });
+  });
+
+  it.each(['completed', 'blocked'])('takes a %s status without the peer\'s reason, drops the claim and settles in one pass', (status) => {
+    const local = task('t', 'in_progress', { metadata: liveClaim('self') });
+    const remote = task('t', status, { ...peerContent, metadata: { updatedAt: future(1000), blockedReason: 'peer reason' } });
+    const merged = claims(local, remote);
+    expect(merged).toEqual({ ...local, status, metadata: status === 'completed' ? { completedAt: new Date(NOW).toISOString() } : {} });
+    expect(mergeTaskClaims([merged], [remote], { now: NOW + 60_000 })).toEqual([merged]);
+  });
+
+  it('never reopens a completed task or takes a running one off this install', () => {
+    expect(claims(task('t', 'completed'), task('t', 'pending', { metadata: { updatedAt: future(1000) } })).status).toBe('completed');
+    const running = task('t', 'in_progress', { metadata: { ...liveClaim('self'), lastSpawnedAt: past(1000), totalSpawnCount: 1 } });
+    const requeued = task('t', 'pending', { metadata: { lastRequeuedAt: past(10), lastSpawnedAt: past(1000), totalSpawnCount: 1 } });
+    expect(claims(running, requeued)).toEqual(running);
+    // The other way round, a lease from before our own requeue belongs to the retired run.
+    expect(claims(requeued, { ...running, metadata: { ...running.metadata, ...liveClaim('peer') } })).toEqual(requeued);
   });
 });
