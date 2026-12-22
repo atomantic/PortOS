@@ -243,7 +243,7 @@ export default function CodeReviewersTab({ view } = {}) {
       <p className="text-sm text-gray-400">
         {activeView === 'follow-up'
           ? 'After a run ships, compare its diff with the task it was given.'
-          : 'Primary runs first. One paused reviewer skips that whole tier. Tasks with their own reviewers keep that override.'}
+          : 'Primary runs first. One paused reviewer skips that whole tier. Tap a fallback to make it Primary.'}
       </p>
 
       {loadError && <ListLoadError what="code review defaults" error={loadFailure} onRetry={retry} />}

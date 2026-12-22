@@ -3,7 +3,9 @@ import {
   DndContext, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable,
   useSensor, useSensors, arrayMove,
 } from '../../lib/dnd/index.js';
-import { GripVertical } from '../icons';
+import { Check, ChevronDown, ChevronUp, GripVertical, Pencil, Plus, Trash2 } from '../icons';
+import Pill from '../ui/Pill';
+import { reviewerLabel } from './constants';
 import ReviewerPicker from './ReviewerPicker';
 import { createFreeDroppableKeyboardCoordinates } from '../../lib/dndKeyboardCoordinates';
 import { dndTransformToCss } from '../../lib/dndTransform';
@@ -14,13 +16,14 @@ import { prioritizeToolFreeReviewers } from '../../../../server/lib/reviewerConf
 const EMPTY_HEALTH = Object.freeze({});
 const tierName = index => index === 0 ? 'Primary' : `Fallback ${index}`;
 const memberId = (group, token) => `${group}/${token}`;
-const isTarget = (active, target) => active?.kind === 'tier' ? target?.kind === 'tier' : target?.kind === 'member' || (target?.kind === 'tier' && target.empty);
+// A member lands on another member row, or on a tier whose rows aren't rendered (empty or collapsed).
+const isTarget = (active, target) => active?.kind === 'tier' ? target?.kind === 'tier' : target?.kind === 'member' || (target?.kind === 'tier' && target.acceptsMembers);
 const keyboardCoordinates = createFreeDroppableKeyboardCoordinates({
   isSkipped: ({ id, data, active }) => id === active.id || !isTarget(active.data.current, data),
 });
 const collisionDetection = args => closestCenter({
   ...args,
-  // Prefer member rows over their enclosing tier. Empty tiers remain targets.
+  // Prefer member rows over their enclosing tier. Empty and collapsed tiers remain targets.
   droppableContainers: args.droppableContainers.filter(container => isTarget(args.active.data.current, container.data.current)),
 });
 
@@ -53,6 +56,8 @@ export default function ReviewerGroupsEditor({ groups, onGroupsChange, reviewerH
   const handles = useRef(new Map());
   const pendingFocus = useRef(null);
   const [announcement, setAnnouncement] = useState('');
+  // Fallback tiers open for editing; the rest show a one-line summary.
+  const [editing, setEditing] = useState(() => new Set());
   const [now, setNow] = useState(Date.now);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -146,6 +151,18 @@ export default function ReviewerGroupsEditor({ groups, onGroupsChange, reviewerH
     if (from.kind === 'member') moveMember(from.groupId, from.token, to.groupId, to.token);
   };
 
+  const labelFor = token => reviewerLabel(token, pickerProps.modelOptions?.providers || []);
+  const pinFor = (map, token) => {
+    const key = Object.keys(map || {}).find(k => k.toLowerCase() === token.toLowerCase());
+    return key === undefined ? undefined : map[key];
+  };
+  const toggleEditing = groupId => setEditing(prev => {
+    const next = new Set(prev);
+    if (next.has(groupId)) next.delete(groupId); else next.add(groupId);
+    return next;
+  });
+  const iconBase = 'min-h-11 min-w-11 pointer-fine:sm:min-h-8 pointer-fine:sm:min-w-8 items-center justify-center rounded text-gray-400 hover:text-white hover:bg-port-bg disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400';
+
   return (
     <div className="space-y-3 min-w-0">
       <DndContext sensors={sensors} collisionDetection={collisionDetection} onDragEnd={drop}
@@ -158,74 +175,136 @@ export default function ReviewerGroupsEditor({ groups, onGroupsChange, reviewerH
             onDragCancel: () => 'Move cancelled.',
           },
         }}>
-        <div className="space-y-3">
+        <ol className="space-y-2 min-w-0">
           {groups.map((group, index) => {
             const name = tierName(index);
+            const isPrimary = index === 0;
+            const empty = !group.reviewers.length;
+            // Primary and empty drafts are always open: one is the chain that runs, the other has nothing to summarize.
+            const open = isPrimary || empty || editing.has(group.id);
             const paused = group.reviewers.filter(token => Number(reviewerHealth[token]?.pausedUntil) > now);
             const active = index === activeIndex;
             const tierFailures = group.reviewers.reduce((sum, token) => sum + (Number(reviewerHealth[token]?.failureCount) || 0), 0);
             const failureSuffix = tierFailures > 0 ? ` (${tierFailures} failure${tierFailures === 1 ? '' : 's'})` : '';
-            const tierStatus = !group.reviewers.length
+            const tierStatus = empty
               ? 'Empty draft'
               : active
                 ? paused.length ? `Selected · paused members${failureSuffix}` : 'Active tier'
                 : paused.length ? `Paused members${failureSuffix}` : `Standby${failureSuffix}`;
-            return <DraggableReviewItem key={group.id} id={group.id} data={{ kind: 'tier', groupId: group.id, label: name, empty: !group.reviewers.length }}
-              disabled={disabled} handles={handles} className="rounded-lg border border-port-border p-3 bg-port-card">
-              {handle => <section aria-label={name} className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  {handle}<Heading className="font-semibold text-sm text-white">{name}</Heading>
-                  <span className="text-xs text-gray-400">{tierStatus}</span>
-                  <button type="button" disabled={disabled || index === 0} onClick={() => moveTier(index, index - 1)} aria-label={`Move ${name} earlier`} className="min-h-11 pointer-fine:sm:min-h-8 px-2 text-xs text-port-accent disabled:opacity-40">Earlier</button>
-                  <button type="button" disabled={disabled || index === groups.length - 1} onClick={() => moveTier(index, index + 1)} aria-label={`Move ${name} later`} className="min-h-11 pointer-fine:sm:min-h-8 px-2 text-xs text-port-accent disabled:opacity-40">Later</button>
-                  <button type="button" disabled={disabled} className="min-h-11 pointer-fine:sm:min-h-8 px-2 text-xs text-port-error" aria-label={`Remove ${name}`}
-                    onClick={() => {
-                      const next = groups.filter(item => item.id !== group.id);
-                      changeGroups(next, `${name} removed.`, next[Math.min(index, next.length - 1)]?.id);
-                      onChange(pruneRemoved(next));
-                    }}>Remove tier</button>
-                </div>
-                <ReviewerPicker {...pickerProps} reviewers={group.reviewers} onChange={value => updateTier(group, value)} disabled={disabled} showUsernames={false} showRunFlags={false}
-                  renderReviewer={(token, row) => <DraggableReviewItem key={token} id={memberId(group.id, token)}
-                    data={{ kind: 'member', groupId: group.id, token, label: `${token} in ${name}` }} disabled={disabled} handles={handles}>
-                    {memberHandle => {
-                      const memberHealth = reviewerHealth[token];
-                      const isPaused = Number(memberHealth?.pausedUntil) > now;
-                      const memberFailures = Number(memberHealth?.failureCount) || 0;
-                      const failureLabel = memberFailures > 0 ? ` · ${memberFailures} failure${memberFailures === 1 ? '' : 's'}` : '';
-                      const statusText = isPaused
-                        ? `Paused until ${formatDateTime(memberHealth.pausedUntil)}${failureLabel}`
-                        : `Unpaused${failureLabel}`;
+            const statusTone = empty ? 'note' : paused.length ? 'warning' : active ? 'success' : 'muted';
+            const promote = () => changeGroups(arrayMove(groups, index, 0), `${name} is now Primary.`, group.id);
+            // A button may only hold phrasing content, so a promotable tier names itself with a span.
+            const TitleTag = isPrimary ? Heading : 'span';
+            const title = (
+              <>
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <TitleTag className="font-semibold text-sm text-white">{name}</TitleTag>
+                  <Pill tone={statusTone} size="xs">{tierStatus}</Pill>
+                  {!isPrimary && !disabled && <span className="text-xs text-gray-500 group-hover:text-port-accent group-focus-visible:text-port-accent">Make primary</span>}
+                </span>
+                {!open && (
+                  <span className="mt-1.5 flex flex-wrap gap-1.5">
+                    {group.reviewers.map(token => {
+                      const isPaused = Number(reviewerHealth[token]?.pausedUntil) > now;
+                      const failures = Number(reviewerHealth[token]?.failureCount) || 0;
+                      const detail = [pinFor(pickerProps.reviewerModels, token), pinFor(pickerProps.reviewerEfforts, token)].filter(Boolean).join(' · ');
+                      const health = [isPaused && 'paused', failures > 0 && `${failures} failure${failures === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
                       return (
-                        <div className="min-w-0 border-t border-port-border/50 py-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {memberHandle}
-                            <label htmlFor={`${id}-${group.id}-${token}-tier`} className="text-xs text-gray-500">Move to tier</label>
-                            <select id={`${id}-${group.id}-${token}-tier`} aria-label={`Tier for ${token} in ${name}`} value={group.id} disabled={disabled}
-                              onChange={event => moveMember(group.id, token, event.target.value)} className="min-w-0 max-w-full min-h-11 pointer-fine:sm:min-h-8 bg-port-bg border border-port-border rounded text-xs text-gray-300">
-                              {groups.map((target, targetIndex) => <option key={target.id} value={target.id}>{tierName(targetIndex)}</option>)}
-                            </select>
-                            <span className="text-xs text-gray-500">{statusText}</span>
-                          </div>
-                          {row}
-                        </div>
+                        <Pill key={token} tone={isPaused ? 'warning' : 'muted'} size="xs" className="max-w-full" title={[labelFor(token), detail, health].filter(Boolean).join(' · ')}>
+                          <span className="truncate">{labelFor(token)}{detail && <span className="text-gray-500 font-mono"> · {detail}</span>}{health && ` · ${health}`}</span>
+                        </Pill>
                       );
-                    }}
-                  </DraggableReviewItem>}
-                />
-              </section>}
-            </DraggableReviewItem>;
+                    })}
+                  </span>
+                )}
+              </>
+            );
+            return <li key={group.id} className="min-w-0 list-none">
+              <DraggableReviewItem id={group.id} data={{ kind: 'tier', groupId: group.id, label: name, acceptsMembers: !open || empty }}
+                disabled={disabled} handles={handles}
+                className={`rounded-lg border bg-port-card ${isPrimary ? 'border-port-accent/60 shadow-sm' : 'border-port-border'}`}>
+                {handle => <section aria-label={name} className="min-w-0">
+                  <div className="flex items-start gap-1 p-2">
+                    {handle}
+                    <span aria-hidden="true" className={`mt-2 pointer-fine:sm:mt-1 shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-mono font-semibold ${isPrimary ? 'bg-port-accent/15 text-port-accent' : 'bg-port-bg text-gray-400'}`}>
+                      {index + 1}
+                    </span>
+                    {isPrimary ? (
+                      <div className="min-w-0 flex-1 px-2 py-1.5 pointer-fine:sm:py-1">{title}</div>
+                    ) : (
+                      <button type="button" disabled={disabled} onClick={promote} aria-label={`Make ${name} primary`}
+                        title="Move this tier to the top so it runs first"
+                        className="group min-w-0 flex-1 min-h-11 pointer-fine:sm:min-h-8 px-2 py-1.5 pointer-fine:sm:py-1 rounded text-left hover:bg-port-bg focus-visible:bg-port-bg disabled:hover:bg-transparent">
+                        {title}
+                      </button>
+                    )}
+                    {/* Phones drop the one-step arrows: tapping a tier promotes it, and drag still reorders. */}
+                    <div className="flex shrink-0 items-center">
+                      <button type="button" disabled={disabled || isPrimary} onClick={() => moveTier(index, index - 1)} aria-label={`Move ${name} earlier`} title="Run earlier" className={`hidden sm:flex ${iconBase}`}><ChevronUp size={16} /></button>
+                      <button type="button" disabled={disabled || index === groups.length - 1} onClick={() => moveTier(index, index + 1)} aria-label={`Move ${name} later`} title="Run later" className={`hidden sm:flex ${iconBase}`}><ChevronDown size={16} /></button>
+                      {!isPrimary && !empty && (
+                        <button type="button" onClick={() => toggleEditing(group.id)} aria-expanded={open} aria-label={open ? `Close ${name}` : `Edit ${name}`} title={open ? 'Close' : 'Edit reviewers'}
+                          className={`flex ${iconBase} ${open ? 'text-port-accent' : ''}`}>
+                          {open ? <Check size={16} /> : <Pencil size={15} />}
+                        </button>
+                      )}
+                      <button type="button" disabled={disabled} aria-label={`Remove ${name}`} title="Remove tier" className={`flex ${iconBase} hover:text-port-error`}
+                        onClick={() => {
+                          const next = groups.filter(item => item.id !== group.id);
+                          changeGroups(next, `${name} removed.`, next[Math.min(index, next.length - 1)]?.id);
+                          onChange(pruneRemoved(next));
+                        }}><Trash2 size={15} /></button>
+                    </div>
+                  </div>
+                  {open && <div className="border-t border-port-border/60 px-3 pb-3 pt-2">
+                    <ReviewerPicker {...pickerProps} reviewers={group.reviewers} onChange={value => updateTier(group, value)} disabled={disabled} showUsernames={false} showRunFlags={false} addersLast
+                      renderReviewer={(token, row) => <DraggableReviewItem key={token} id={memberId(group.id, token)}
+                        data={{ kind: 'member', groupId: group.id, token, label: `${token} in ${name}` }} disabled={disabled} handles={handles}>
+                        {memberHandle => {
+                          const memberHealth = reviewerHealth[token];
+                          const isPaused = Number(memberHealth?.pausedUntil) > now;
+                          const memberFailures = Number(memberHealth?.failureCount) || 0;
+                          const failureLabel = `${memberFailures} failure${memberFailures === 1 ? '' : 's'}`;
+                          const statusText = isPaused
+                            ? `Paused until ${formatDateTime(memberHealth.pausedUntil)}${memberFailures > 0 ? ` · ${failureLabel}` : ''}`
+                            : memberFailures > 0 ? failureLabel : null;
+                          return (
+                            <div className="min-w-0 border-t border-port-border/40 first:border-t-0 py-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {memberHandle}
+                                <label htmlFor={`${id}-${group.id}-${token}-tier`} className="text-xs text-gray-500">Tier</label>
+                                <select id={`${id}-${group.id}-${token}-tier`} aria-label={`Tier for ${token} in ${name}`} value={group.id} disabled={disabled}
+                                  onChange={event => moveMember(group.id, token, event.target.value)} className="min-w-0 max-w-full min-h-11 pointer-fine:sm:min-h-8 px-1.5 bg-port-bg border border-port-border rounded text-xs text-gray-300">
+                                  {groups.map((target, targetIndex) => <option key={target.id} value={target.id}>{tierName(targetIndex)}</option>)}
+                                </select>
+                                {statusText && <Pill tone={isPaused ? 'warning' : 'muted'} size="xs">{statusText}</Pill>}
+                              </div>
+                              {row}
+                            </div>
+                          );
+                        }}
+                      </DraggableReviewItem>}
+                    />
+                  </div>}
+                </section>}
+              </DraggableReviewItem>
+            </li>;
           })}
-        </div>
+        </ol>
       </DndContext>
       {!allReviewers.length && <p className="text-xs text-gray-400">AI review is disabled. Forge reviewers below are preserved.</p>}
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" disabled={disabled} className="min-h-11 pointer-fine:sm:min-h-8 px-3 text-sm text-port-accent border border-port-border rounded disabled:opacity-40"
-          onClick={() => changeGroups([...groups, { id: `${id}-tier-${serial.current++}`, reviewers: [] }], 'Empty tier added.')}>Add tier</button>
-        <p className="text-xs text-gray-500">Empty tiers are drafts and are dropped when you save.</p>
-      </div>
-      <p role="status" className="text-xs text-gray-400">{announcement}</p>
-      <ReviewerPicker {...pickerProps} reviewers={allReviewers} onChange={onChange} disabled={disabled} showReviewers={false} />
+      <button type="button" disabled={disabled} title="Empty tiers are drafts and are dropped when you save."
+        className="w-full min-h-11 pointer-fine:sm:min-h-9 flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-port-border text-sm text-gray-400 hover:text-port-accent hover:border-port-accent disabled:opacity-40"
+        onClick={() => {
+          const tierId = `${id}-tier-${serial.current++}`;
+          changeGroups([...groups, { id: tierId, reviewers: [] }], 'Empty tier added. Empty tiers are dropped when you save.');
+        }}><Plus size={14} />Add tier</button>
+      <p role="status" className="text-xs text-gray-400 min-h-4">{announcement}</p>
+      <section aria-label="Forge reviewers and run options" className="rounded-lg border border-port-border bg-port-card p-3 space-y-2">
+        <Heading className="font-semibold text-sm text-white">Forge reviewers and run options</Heading>
+        <p className="text-xs text-gray-500">These apply whichever tier runs.</p>
+        <ReviewerPicker {...pickerProps} reviewers={allReviewers} onChange={onChange} disabled={disabled} showReviewers={false} />
+      </section>
     </div>
   );
 }
