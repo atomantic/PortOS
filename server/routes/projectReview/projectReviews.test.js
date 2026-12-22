@@ -219,16 +219,12 @@ describe('director review routes', () => {
     expect(store.project.directorReviews[0].status).toBe('stopping');
   });
 
-  it('allows paid renders only when the director opts in for that run', async () => {
+  it('never lets an action agent queue a paid render, even on a project that used one', async () => {
     store.project.imageProvider = 'paid-renderer';
-    const plain = (await request(app).post(base).send({ mode: 'action' })).body.review;
-    expect(plain.paidRenders).toBe(false);
-    expect(plain.prompt).toContain('Paid renders: not allowed in this run');
-    expect(plain.prompt).toContain('even when the project used a per-credit renderer before');
-    await request(app).post(`${base}/${plain.id}/cancel`).send({});
-    const paid = (await request(app).post(base).send({ mode: 'action', paidRenders: true })).body.review;
-    expect(paid.paidRenders).toBe(true);
-    expect(paid.prompt).toContain('the director allowed per-credit renderers for this run');
+    expect((await request(app).post(base).send({ mode: 'action', paidRenders: true })).status).toBe(400);
+    const { review } = (await request(app).post(base).send({ mode: 'action' })).body;
+    expect(review.prompt).toContain('Paid renders: never');
+    expect(review.prompt).toContain('even when the project used a per-credit renderer before');
   });
 
   it('validates the kind and ids', async () => {

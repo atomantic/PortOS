@@ -61,7 +61,7 @@ async function queueRun(kind, targetId, input, { sourceReviewId = null, findingI
   const pick = await resolveAgentProvider(input);
   const { name } = await target.load(targetId);
   const { review } = await target.mutate(targetId, (list) => startReviewOnList(list, {
-    mode: input.mode, ...pick, note: input.note || '', paidRenders: input.paidRenders === true, sourceReviewId, findingIds,
+    mode: input.mode, ...pick, note: input.note || '', sourceReviewId, findingIds,
   }));
   const source = sourceReviewId ? (await target.load(targetId)).reviews.find((entry) => entry.id === sourceReviewId) : null;
   const findings = source ? source.findings.filter((finding) => findingIds.includes(finding.id)) : [];

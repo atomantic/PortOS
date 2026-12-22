@@ -91,9 +91,10 @@ export function buildDirectorReviewPrompt({ target, targetId, name, review, find
       ]),
       'You may rewrite frame and clip prompts, reorder, retime, split, merge or remove shots, write or rewrite script passages, render new stills and clips, select better takes, trim and recut clips, and fix the soundtrack, titles and grade, all through the PortOS API the editors use.',
       'Renders: preview before you queue, start with one pilot shot and look at it before batching, and render on the image and video models this project already uses. Keep every earlier take; select a better one instead of deleting.',
-      review.paidRenders
-        ? 'Paid renders: the director allowed per-credit renderers for this run, but only those this project already uses. Preview each paid render\'s cost before you queue it, pilot one shot first, keep the batch to what the change needs, and list the cost of every paid render in your report. Never start an unpriced or new paid lane.'
-        : 'Paid renders: not allowed in this run. Render only on local or subscription lanes that charge nothing per render, even when the project used a per-credit renderer before. Where only a paid render would fix something, leave it and recommend it in your report, with the renderer and its previewed cost.',
+      // Spend stays the director's call: PortOS has no per-run spend gate, so
+      // the agent never queues a per-credit render and reports a priced
+      // recommendation the director starts themselves.
+      'Paid renders: never. Render only on local or subscription lanes that charge nothing per render, even when the project used a per-credit renderer before. Where only a paid render would fix something, leave it and recommend it in your report, with the renderer and its previewed cost, for the director to start.',
       'Code: when a change needs PortOS code (a missing control, a broken step), make it in your worktree with a regression test, following AGENTS.md, and deliver it as a pull request. Code must stay generic: never hard-code this project\'s characters, story, lyrics or shots.',
       'Check your work: look at every still and clip you changed, against its neighbours, before you report it as better.',
     );

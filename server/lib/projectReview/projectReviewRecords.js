@@ -74,7 +74,7 @@ function retain(list) {
  * Returns `{ list, review }`.
  */
 export function startReviewOnList(list, input, { now = new Date().toISOString(), id = `prv-${randomUUID()}` } = {}) {
-  const { mode, providerId = '', model = '', effort = '', note = '', paidRenders = false, sourceReviewId = null, findingIds = null } = input;
+  const { mode, providerId = '', model = '', effort = '', note = '', sourceReviewId = null, findingIds = null } = input;
   if (!DIRECTOR_REVIEW_MODES.includes(mode)) throw reviewError(400, 'VALIDATION_ERROR', `Unknown review mode: ${mode}`);
   if (list.some((entry) => isOpenReview(entry) && entry.mode === mode && !entry.sourceReviewId && !sourceReviewId)) {
     throw reviewError(409, 'DIRECTOR_REVIEW_RUNNING', mode === 'review'
@@ -106,7 +106,6 @@ export function startReviewOnList(list, input, { now = new Date().toISOString(),
     model,
     effort,
     note,
-    paidRenders: mode === 'action' && paidRenders === true,
     taskId: null,
     ...(sourceReviewId ? { sourceReviewId, findingIds: [...findingIds] } : {}),
     prompt: '',
