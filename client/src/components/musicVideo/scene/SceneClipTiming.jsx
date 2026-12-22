@@ -1,10 +1,10 @@
 import { stepButtonClass as STEP } from '../controlClasses.js';
 import { useState } from 'react';
-import { Minus, Plus } from '../../icons';
+import { Crosshair, Minus, Plus } from '../../icons';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipMirrored, clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 import { pluralize } from '../../../lib/textUtils.js';
 
-function Stepper({ id, label, value, range, disabled, onSet, readout, less, more }) {
+function Stepper({ id, label, value, range, disabled, onSet, readout, less, more, children = null }) {
   const [draft, setDraft] = useState(null);
   const commit = (next) => {
     setDraft(null);
@@ -27,6 +27,7 @@ function Stepper({ id, label, value, range, disabled, onSet, readout, less, more
           <Plus size={13} />
         </button>
       </span>
+      {children?.(commit)}
       <span className="tabular-nums text-port-text-muted">{readout}</span>
     </div>
   );
@@ -38,8 +39,10 @@ function Stepper({ id, label, value, range, disabled, onSet, readout, less, more
  * second over the 24 fps grid, Offset in frames against the song, Reverse, Mirror, and
  * Hold last frame for a clip shorter than its shot.
  * `onChange(patch)` saves `{ speedFps }`, `{ offsetFrames }` (0 clears it), `{ reverse }`, `{ mirror }` or `{ holdLastFrame }`.
+ * `playheadOffset()`, when given, returns the offset that opens the shot on the frame the clip
+ * player shows (or null), for the Offset row's "At playhead" button.
  */
-export default function SceneClipTiming({ fieldId, scene, disabled = false, disabledReason = null, mirrorAvailable = true, onChange }) {
+export default function SceneClipTiming({ fieldId, scene, disabled = false, disabledReason = null, mirrorAvailable = true, playheadOffset = null, onChange }) {
   const speed = Number.isInteger(scene.speedFps) ? scene.speedFps : 0;
   const offset = Number.isInteger(scene.offsetFrames) ? scene.offsetFrames : 0;
   const rate = clipSpeedRate(scene);
@@ -54,7 +57,14 @@ export default function SceneClipTiming({ fieldId, scene, disabled = false, disa
       <Stepper id={fieldId('offset')} label="Offset" value={offset} range={CLIP_OFFSET_FRAMES_RANGE} disabled={disabled}
         less="Start the clip one frame later" more="Start the clip one frame further in"
         onSet={(next) => onChange({ offsetFrames: next || null })}
-        readout={offsetText} />
+        readout={offsetText}>
+        {playheadOffset && ((commit) => (
+          <button type="button" disabled={disabled} onClick={() => commit(playheadOffset())}
+            title="Open the shot on the frame showing in the clip player" className={`${STEP} gap-1 px-2`}>
+            <Crosshair size={13} aria-hidden="true" /> At playhead
+          </button>
+        ))}
+      </Stepper>
       {/* A lip-sync performance never reverses: its mouth follows the song. */}
       {scene.shotMode !== 'performance' && (
         <label htmlFor={fieldId('reverse')} className="flex min-h-[44px] items-center gap-2 text-xs pointer-fine:sm:min-h-0">

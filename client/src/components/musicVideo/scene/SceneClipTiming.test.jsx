@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import SceneClipTiming from './SceneClipTiming.jsx';
 
 describe('SceneClipTiming', () => {
@@ -11,5 +11,18 @@ describe('SceneClipTiming', () => {
     render(<SceneClipTiming fieldId={(name) => `f-${name}`} scene={scene} mirrorAvailable={false} onChange={vi.fn()} />);
     expect(screen.queryByLabelText(/Mirror/)).toBeNull();
     expect(screen.getByLabelText(/Reverse/)).toBeInTheDocument();
+  });
+
+  it('sets the Offset from the clip player playhead', () => {
+    const onChange = vi.fn();
+    const scene = { sceneId: 's1', videoHistoryId: 'clip-a', offsetFrames: 4 };
+    render(<SceneClipTiming fieldId={(name) => `f-${name}`} scene={scene} playheadOffset={() => 37} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: /At playhead/ }));
+    expect(onChange).toHaveBeenCalledWith({ offsetFrames: 37 });
+  });
+
+  it('offers no playhead button without a clip player', () => {
+    render(<SceneClipTiming fieldId={(name) => `f-${name}`} scene={{ sceneId: 's1', videoHistoryId: 'clip-a' }} onChange={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /At playhead/ })).toBeNull();
   });
 });

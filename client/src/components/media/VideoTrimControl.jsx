@@ -1,16 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Scissors } from '../icons';
+import useVideoFrame, { videoFrameAt as frameAt, videoLastFrame as lastFrameOf } from '../../hooks/useVideoFrame.js';
 
 // Frame stepping still needs a rate when a clip recorded none; the server
 // snaps the chosen time to the clip's real frame grid either way.
 const FALLBACK_FPS = 24;
-
-// The frame on screen at `sec`: frame n spans [n, n + 1) / fps.
-const frameAt = (sec, rate) => Math.floor((Number(sec) || 0) * rate + 1e-6);
-
-// The clip's last frame index, or Infinity before its duration is known.
-const lastFrameOf = (el, rate) => (Number.isFinite(el?.duration) && el.duration > 0
-  ? Math.max(0, Math.ceil(el.duration * rate - 1e-6) - 1) : Infinity);
 
 // Pick a frame on a playing clip and keep the clip from it ("Start clip here")
 // or up to and including it ("End clip here"). Shared by every surface that
@@ -18,27 +12,13 @@ const lastFrameOf = (el, rate) => (Number.isFinite(el?.duration) && el.duration 
 // the <video> element and what a trim does, so `onTrim({ startSec })` /
 // `onTrim({ endSec })` returns a promise and this control only shows the frame,
 // steps it, and reports a failure inline. `sourceKey` names the clip on
-// screen, so a host that swaps the element re-subscribes.
-export default function VideoTrimControl({ videoRef, fps, onTrim, sourceKey, disabled = false }) {
+// screen, so a host that swaps the element re-subscribes. `showFrame={false}`
+// leaves the frame number to a host that already shows it on the player.
+export default function VideoTrimControl({ videoRef, fps, onTrim, sourceKey, disabled = false, showFrame = true }) {
   const rate = Number(fps) > 0 ? Number(fps) : FALLBACK_FPS;
-  const [frame, setFrame] = useState(0);
-  const [lastFrame, setLastFrame] = useState(Infinity);
+  const { frame, lastFrame, markFrame } = useVideoFrame(videoRef, rate, sourceKey);
   const [saving, setSaving] = useState(null);
   const [error, setError] = useState(null);
-
-  // The ref is filled at commit, so it is read here rather than during render.
-  useEffect(() => {
-    const video = videoRef?.current;
-    if (!video) return undefined;
-    const sync = () => {
-      setFrame(frameAt(video.currentTime, rate));
-      setLastFrame(lastFrameOf(video, rate));
-    };
-    sync();
-    const events = ['timeupdate', 'seeked', 'loadedmetadata', 'durationchange'];
-    for (const name of events) video.addEventListener(name, sync);
-    return () => { for (const name of events) video.removeEventListener(name, sync); };
-  }, [videoRef, rate, sourceKey]);
 
   const step = (delta) => {
     const el = videoRef?.current;
@@ -48,7 +28,7 @@ export default function VideoTrimControl({ videoRef, fps, onTrim, sourceKey, dis
     const next = Math.min(lastFrameOf(el, rate), Math.max(0, current + delta));
     // Aim at the middle of the frame so a rounding seek can't land on its neighbour.
     el.currentTime = (next + 0.5) / rate;
-    setFrame(next);
+    markFrame(next);
   };
 
   const trim = async (edge) => {
@@ -74,7 +54,7 @@ export default function VideoTrimControl({ videoRef, fps, onTrim, sourceKey, dis
         className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded bg-port-border text-white disabled:opacity-50">
         <ChevronLeft className="w-4 h-4" />
       </button>
-      <span className="text-xs text-gray-300 tabular-nums min-w-[4.5rem] text-center">Frame {frame}</span>
+      {showFrame && <span className="text-xs text-gray-300 tabular-nums min-w-[4.5rem] text-center">Frame {frame}</span>}
       <button type="button" aria-label="Next frame" disabled={busy} onClick={() => step(1)}
         className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded bg-port-border text-white disabled:opacity-50">
         <ChevronRight className="w-4 h-4" />

@@ -3,7 +3,8 @@ import { Film, Maximize2, Video } from '../../icons';
 import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import VideoTrimControl from '../../media/VideoTrimControl.jsx';
 import HandheldCameraControl from '../../media/HandheldCameraControl.jsx';
-import { clipReversed } from '../../../lib/musicVideoLayers.js';
+import { CLIP_TIMING_FPS, clipReversed } from '../../../lib/musicVideoLayers.js';
+import useVideoFrame from '../../../hooks/useVideoFrame.js';
 import { sceneFrameFit, sceneMirrorStyle } from './SceneFrameFit.jsx';
 import ShotFinalPreviewPlayer from '../shot/ShotFinalPreviewPlayer.jsx';
 
@@ -21,6 +22,8 @@ export default function SceneClipPreview({ project = null, scene, index, perform
     && Number.isFinite(scene.endSec) && scene.endSec > scene.startSec,
   );
   const showFinal = canFinalPreview && previewMode === 'final';
+  // Live while it plays, on the same 24 fps grid as the shot's clip Offset.
+  const { frame } = useVideoFrame(clipPlayerRef, CLIP_TIMING_FPS, clipId);
 
   const switchMode = (next) => {
     if (next === 'final') clipPlayerRef.current?.pause();
@@ -66,10 +69,13 @@ export default function SceneClipPreview({ project = null, scene, index, perform
               controls
               onLoadedMetadata={onLoadedMetadata}
             />
-            {/* This thumbnail plays the file as is; the player and the render play it backwards. */}
-            {clipReversed(scene) && (
-              <span className="port-media-overlay pointer-events-none absolute left-1 top-1 rounded px-1.5 py-0.5 text-[10px]">Reversed in the player</span>
-            )}
+            <div className="pointer-events-none absolute left-1 top-1 flex flex-wrap gap-1 text-[10px]">
+              <span className="port-media-overlay rounded px-1.5 py-0.5 tabular-nums" data-testid="clip-frame-counter">Frame {frame}</span>
+              {/* This thumbnail plays the file as is; the player and the render play it backwards. */}
+              {clipReversed(scene) && (
+                <span className="port-media-overlay rounded px-1.5 py-0.5">Reversed in the player</span>
+              )}
+            </div>
             {/* Keep native play/pause ownership on the video. Pause before the
                 lightbox's unmuted autoplay so both players cannot play together. */}
             <button
@@ -89,7 +95,7 @@ export default function SceneClipPreview({ project = null, scene, index, perform
       )}
       {/* Keep a frame range of the clip as a new take of this shot. */}
       {scene.videoHistoryId && scene.videoHistoryId === clipId && !performance && onTrimClip && (
-        <VideoTrimControl videoRef={clipPlayerRef} sourceKey={scene.videoHistoryId}
+        <VideoTrimControl videoRef={clipPlayerRef} sourceKey={scene.videoHistoryId} showFrame={false}
           disabled={takeBusy || !!generatingVideo}
           onTrim={(range) => onTrimClip(scene, range)} />
       )}
