@@ -5,6 +5,7 @@ import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { filmShotRange } from '../../lib/film/soundtrack/cuePicture.js';
 import { resolveSoundtrackCues, cueWindow } from '../../lib/film/soundtrack/cues.js';
+import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
@@ -204,7 +205,7 @@ const STALE_WRITE = 'This timeline was edited in Video Timeline after the cut li
  * Re-prepare a stale cut in its own timeline. Film replaces what it owns (shots, finishing, canvas and its
  * soundtrack tracks); overlays, other audio tracks and the name stay. Video Timeline stores no name on an audio
  * track, so a Film track is a music track whose file is in the new soundtrack or the soundtrack of the draft the
- * cut came from. Overlays keep their absolute times and the ones now past the end are returned.
+ * cut came from, takes that no longer play included. Overlays keep their absolute times and the ones now past the end are returned.
  */
 export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedAt, ...snapshot }) {
   const { getProject, updateProject } = await import('../videoTimeline/local.js');
@@ -217,7 +218,7 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   const { manifest } = await getWorkWithBody(workId);
   const owned = new Set([
     ...lanes.audio.tracks.map(track => track.assetFile),
-    ...(manifest.drafts.find(draft => draft.id === source.draftId)?.soundtrack?.tracks ?? []).map(track => track.filename),
+    ...(manifest.drafts.find(draft => draft.id === source.draftId)?.soundtrack?.tracks ?? []).flatMap(trackFilenames),
   ]);
   const extraAudio = existing.audio.tracks.filter(track => !(track.assetKind === 'music' && owned.has(track.assetFile)));
   const patch = {

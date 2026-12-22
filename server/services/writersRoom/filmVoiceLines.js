@@ -14,6 +14,7 @@ import { PATHS, copyFileGuarded, ensureDir } from '../../lib/fileUtils.js';
 import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
+import { removeTrackTake, selectTrackTake, takeLimitReason } from '../../lib/film/soundtrack/takes.js';
 import { FILM_DIALOGUE_LINES_MAX, filmVoiceSource } from '../../lib/film/filmVoiceLines.js';
 
 // A short breath between lines stacked in one shot.
@@ -81,6 +82,9 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
     const { checkAudioTrackGrowth } = await import('../videoTimeline/audioTrackLimit.js');
     await checkAudioTrackGrowth(tracks.length, tracks.length + 1);
   }
+  // A recorded or imported Dialogue take stays as an alternative; an earlier render is replaced.
+  const full = prior && !prior.source && takeLimitReason(prior);
+  if (full) throw refuse(full, 'FILM_VOICE_LINES_TAKES');
   const plan = filmScript(body);
   if (plan.issues.length) throw refuse(plan.issues[0], 'FILM_VOICE_LINES_SCRIPT');
   const spoken = filmSpokenLines(plan.scenes);
@@ -148,12 +152,11 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
     }
   }
 
-  const soundtrack = await saveDraftSoundtrack(workId, draftId, {
-    baseRevision,
-    tracks: [...tracks.filter(track => track.role !== 'dialogue'),
-      { role: 'dialogue', filename, label: 'Voice lines', offsetSec: 0, gain: prior?.gain ?? 1, muted: prior?.muted ?? false,
-        source: filmVoiceSource(plan.scenes, voices), lines: stored }],
-  });
+  const stem = { filename, label: 'Voice lines', origin: 'generated', durationSec: rounded(plan.duration), source: filmVoiceSource(plan.scenes, voices), lines: stored };
+  const base = { role: 'dialogue', gain: 1, muted: false, ...prior, offsetSec: 0 };
+  const keepsPrior = prior && !prior.source && prior.filename !== filename;
+  const dialogue = keepsPrior ? selectTrackTake(base, stem) : { ...removeTrackTake(base, filename), ...stem };
+  const soundtrack = await saveDraftSoundtrack(workId, draftId, { baseRevision, tracks: [...tracks.filter(track => track.role !== 'dialogue'), dialogue] });
   console.log(`🗣️ Film voice lines: ${spoken.length} lines for ${speakers.length} speakers bound as Dialogue on ${workId}`);
   return { soundtrack, filename, lineCount: spoken.length, overruns };
 }

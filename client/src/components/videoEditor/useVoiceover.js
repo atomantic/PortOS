@@ -10,7 +10,7 @@ async function decodeTake(chunks, type) {
   if (!blob.size) throw new Error('The microphone returned no sound. Try another take.');
   const decoder = new OfflineAudioContext(1, 1, 48000);
   const buffer = await decoder.decodeAudioData(await blob.arrayBuffer());
-  return new File([audioBufferToWav(buffer)], 'Voiceover.wav', { type: 'audio/wav' });
+  return { file: new File([audioBufferToWav(buffer)], 'Voiceover.wav', { type: 'audio/wav' }), durationSec: Math.round(buffer.duration * 1000) / 1000 };
 }
 
 function closeInput(session) {
@@ -25,11 +25,15 @@ function closeInput(session) {
 
 // An editor owns one take. Only this session can release its input or deliver
 // bytes, even if a permission prompt outlives the opening draft.
-export default function useVoiceover({ read, seek, duration, add, blocked, prepare, setSilent }) {
+// A recording started for a `target` (a cue the host names) starts at that cue instead of the
+// playhead and is handed back with it. `targetBlocked` gates it when it adds no new track.
+export default function useVoiceover({ read, seek, duration, add, blocked: newTrackBlocked, targetBlocked = newTrackBlocked, prepare, setSilent }) {
   const [phase, setPhase] = useState('idle');
   const [take, setTake] = useState(null);
   const [savedLayerId, setSavedLayerId] = useState(null);
   const [error, setError] = useState('');
+  const blockedFor = target => (target?.key ? targetBlocked : newTrackBlocked);
+  const blocked = blockedFor(take?.target);
   const current = useRef(null);
   const elapsed = useRef(null);
   const latest = useRef(null);
@@ -73,9 +77,9 @@ export default function useVoiceover({ read, seek, duration, add, blocked, prepa
     return () => document.removeEventListener('visibilitychange', hidden);
   }, [capturing, stop]);
 
-  const start = async () => {
-    if (current.current || blocked) return;
-    const clock = read?.();
+  const begin = async (target) => {
+    if (current.current || blockedFor(target)) return;
+    const clock = target ? { t: target.startSec } : read?.();
     if (!Number.isFinite(clock?.t) || clock.t < 0 || clock.unknownSongOffset || clock.t >= duration - 0.05) {
       setError('Open the picture preview and place the playhead inside the timeline.');
       return;
@@ -109,9 +113,9 @@ export default function useVoiceover({ read, seek, duration, add, blocked, prepa
         if (current.current !== session) return;
         closeInput(session);
         try {
-          const file = await decodeTake(chunks, recorder.mimeType);
+          const decoded = await decodeTake(chunks, recorder.mimeType);
           if (current.current !== session) return;
-          setTake({ file, startSec });
+          setTake({ ...decoded, startSec, target });
           finish(session);
         } catch (err) {
           finish(session, err.message || 'The recording could not be read.');
@@ -145,13 +149,14 @@ export default function useVoiceover({ read, seek, duration, add, blocked, prepa
       finish(session, err?.name === 'NotAllowedError' ? 'Allow microphone access in your browser, then try again.' : err.message || 'Could not open microphone.');
     }
   };
-  const save = async (name) => {
+  const save = async (name, keep = false) => {
     if (!take || phase !== 'idle' || blocked || current.current) return;
     setPhase('saving');
     setError('');
     const title = name.trim() || 'Voiceover';
     try {
-      const layer = await add(new File([take.file], title + '.wav', { type: 'audio/wav' }), take.startSec);
+      const file = new File([take.file], title + '.wav', { type: 'audio/wav' });
+      const layer = await (take.target ? add(file, take.startSec, { target: take.target, keep, durationSec: take.durationSec }) : add(file, take.startSec));
       setSavedLayerId(layer?.id);
       setTake(null);
     } catch (err) {
@@ -160,6 +165,12 @@ export default function useVoiceover({ read, seek, duration, add, blocked, prepa
       setPhase('idle');
     }
   };
-  return { phase, take, savedLayerId, error, elapsed, capturing, start, stop, save, blocked,
+  const retry = () => {
+    const target = take?.target;
+    if (!target || phase !== 'idle' || blockedFor(target)) return;
+    setTake(null);
+    void begin(target);
+  };
+  return { phase, take, savedLayerId, error, elapsed, capturing, start: () => begin(), startFor: begin, retry, stop, save, blocked, newTrackBlocked, targetBlocked,
     dismiss: () => setError(''), discard: () => { setTake(null); setError(''); } };
 }

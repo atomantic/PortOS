@@ -13,6 +13,8 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `compare/FilmCompareTransport.jsx` | Shared Film Compare clock, playback controls and timed clip panes. |
 | `FilmStillsBatch.jsx`, `FilmClipsBatch.jsx`, `FilmBatchQueue.jsx`, `FilmStoryboardPicks.jsx` | Batch shot generation and storyboard take selection. |
 | `FilmSoundtrackPanel.jsx`, `FilmLookStudioPanel.jsx`, `FilmPrevizPanel.jsx` | Soundtrack, finishing and 3D blocking. |
+| `soundtrack/FilmAudioSources.jsx`, `soundtrack/filmAudioSources.js`, `soundtrack/FilmTakes.jsx` | Source chooser for a cue, its role filter, and the takes a track keeps. |
+| `soundtrack/FilmVoiceRead.jsx`, `soundtrack/FilmCodeSource.jsx`, `soundtrack/FilmAudioCueGeneration.jsx` | Local voice reads, the code studio drawer and picture-led generation. |
 | `study/FilmSceneStudy.jsx`, `study/StudyFrames.jsx`, `study/studyFrames.js` | Scene Study from Shots or Development. Preview a single Grok or Runway render, inspect a gallery clip, and keep timecoded references without replacing takes. |
 | `FilmDevelopmentPanel.jsx`, `useFilmDevelopment.js`, `filmDevelopmentAdapter.js` | Development artifact library. |
 | `CutEffectOverlay.jsx`, `FilmReleaseLink.jsx`, `FilmSaveError.jsx` | Cut effect preview, release link and save error notice. |

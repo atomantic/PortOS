@@ -16,6 +16,7 @@ vi.mock('../../services/videoGen/history.js', async importOriginal => ({ ...awai
 const { default: router } = await import('../writersRoom.js');
 const { default: timelineRouter } = await import('../videoTimeline.js');
 const { filmLookPreset } = await import('../../lib/film/filmLook.js');
+const { selectTrackTake } = await import('../../lib/film/soundtrack/takes.js');
 const { getProject, loadProjects } = await import('../../services/videoTimeline/local.js');
 const app = express();
 app.use(express.json());
@@ -221,4 +222,31 @@ it('updates a stale cut in place: Film lanes and soundtrack are replaced, overla
   // Another film's id or an unknown timeline is a 404, and a bad body is a 400.
   expect((await request(app).post(`${base}/film-cuts/absent/update`).send({ ...update, expectedUpdatedAt: 'x' })).status).toBe(404);
   expect((await request(app).post(url).send({ ...update, target: 'film', expectedUpdatedAt: 'x' })).status).toBe(400);
+});
+
+it('exports the take that plays, and an update after a switch leaves no lane for the old take (#25167)', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example takes', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const saved = (await request(app).put(`${base}/draft`).send({ body: 'INT. ROOM\n[[SHOT a 5s]]\n[[TAKE a.png]]\nWait.' })).body;
+  const draft = saved.drafts.find(item => item.id === saved.activeDraftVersionId);
+  await Promise.all([['images', 'a.png'], ['music', 'first.wav'], ['music', 'other.wav']].map(async ([area, name]) => {
+    await mkdir(join(ROOT(), area), { recursive: true });
+    await writeFile(join(ROOT(), area, name), 'fixture');
+  }));
+  const save = (track, baseRevision) => request(app).put(`${base}/versions/${draft.id}/soundtrack`).send({ tracks: [track], baseRevision });
+  const cue = { role: 'effects', id: 'cue-1', filename: 'first.wav', label: 'First', durationSec: 4, offsetSec: 1, gain: 0.5, muted: false,
+    anchorShotId: 'a', endSec: 3, takes: [{ filename: 'other.wav', label: 'Other', durationSec: 2 }] };
+  const before = (await save(cue, null)).body;
+  const input = { draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: before.revision };
+  const cut = await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'film' });
+  expect(cut.status, JSON.stringify(cut.body)).toBe(201);
+  expect((await getProject(cut.body.id)).audio.tracks).toMatchObject([{ assetFile: 'first.wav', startSec: 1, durationSec: 3, volume: 0.5 }]);
+
+  const after = (await save(selectTrackTake(before.tracks[0], before.tracks[0].takes[0]), before.revision)).body;
+  const updated = await request(app).post(`${base}/film-cuts/${cut.body.id}/update`)
+    .send({ ...input, soundtrackRevision: after.revision, expectedUpdatedAt: cut.body.updatedAt });
+  expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+  const { tracks } = (await getProject(cut.body.id)).audio;
+  expect(tracks).toHaveLength(1);
+  expect(tracks[0]).toMatchObject({ assetFile: 'other.wav', startSec: 1, durationSec: 2, volume: 0.5 });
 });

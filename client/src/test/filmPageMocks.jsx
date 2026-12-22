@@ -39,7 +39,7 @@ vi.mock('../services/apiWritersRoom.js', () => ({
 }));
 vi.mock('../services/apiFilm.js', () => ({
   createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), listFilmCuts: vi.fn(async () => []), updateFilmCut: vi.fn(),
-  saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
+  saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(), readFilmLine: vi.fn(),
   saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(),
   listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
   cancelQueuedFilmStills: vi.fn(), retryFailedFilmStills: vi.fn(),
@@ -102,7 +102,7 @@ vi.mock('../services/apiPipeline.js', async importOriginal => ({
 }));
 
 vi.mock('../services/apiTracks.js', () => ({
-  uploadMusicLibraryFile: vi.fn(), listMusicLibrary: vi.fn(),
+  uploadMusicLibraryFile: vi.fn(), listMusicLibrary: vi.fn(), createTrack: vi.fn(),
   trackAudioUrl: (filename) => `/data/music/${filename}`,
 }));
 

@@ -3,3 +3,4 @@ export { chooseFilmTake, filmDefaultTake, filmScript, hasUsableFilmClip, hasUsab
 export { filmSrt, filmVoiceLinesStatus, filmVoiceSource, lengthenFilmShot } from '../../../server/lib/film/filmVoiceLines.js';
 export { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../../server/lib/film/filmShotStatus.js';
 export { resolveSoundtrackCues, soundtrackTrackKey } from '../../../server/lib/film/soundtrack/cues.js';
+export { keepTrackTake, removeTrackTake, selectTrackTake, takeLengthNote, takeLimitReason } from '../../../server/lib/film/soundtrack/takes.js';

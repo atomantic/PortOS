@@ -144,12 +144,13 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
   await writeFile(join(PATHS.images, 'reference.metadata.json'), JSON.stringify({ prompt: 'fictional source prompt' }));
   await writeFile(join(PATHS.music, 'score.wav'), 'fictional score');
   await writeFile(join(PATHS.music, 'dialogue.wav'), 'fictional dialogue');
+  await writeFile(join(PATHS.music, 'other-score.wav'), 'fictional other score');
   const work = await createWork({ title: 'Fictional film', kind: 'screenplay' });
   await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nFirst draft.');
   const lines = [{ shotId: 's1', speaker: 'ADA', text: 'Hello.', startSec: 0.5, durationSec: 1.25 }];
   const next = await snapshotDraft(work.id, { label: 'Revision' });
   await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nSecond draft.');
-  await saveDraftSoundtrack(work.id, next.activeDraftVersionId, { baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false },
+  await saveDraftSoundtrack(work.id, next.activeDraftVersionId, { baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false, takes: [{ filename: 'other-score.wav', label: 'Other score', origin: 'file' }] },
     { role: 'dialogue', filename: 'dialogue.wav', label: 'Voice lines', offsetSec: 0, gain: 1, muted: true, source: 'abc123', lines }], voices: { ADA: 'piper:example' } });
   const server = await startLoopbackServer(app);
   const url = `http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/film-bundle`;
@@ -225,6 +226,10 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).soundtrack.voices).toEqual({ ADA: 'piper:example' });
     expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).soundtrack.tracks.find(track => track.role === 'dialogue'))
       .toMatchObject({ muted: true, source: 'abc123', lines: [{ shotId: 's1', speaker: 'ADA', text: 'Hello.', startSec: 0.5, durationSec: 1.25 }] });
+    // A take that does not play travels with its cue.
+    const [otherScore] = reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).soundtrack.tracks.find(track => track.role === 'score').takes;
+    expect(otherScore).toMatchObject({ label: 'Other score', origin: 'file' });
+    expect(await readFile(join(PATHS.music, otherScore.filename), 'utf8')).toBe('fictional other score');
     // Blocking comes back with Catalog ids remapped to the linked identity; an id the import did not link stays for repair.
     const restoredPreviz = reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).previz;
     expect(restoredPreviz.cast.map(instance => instance.ingredientId)).toEqual(['cat-chr-canonical', 'cat-chr-unlinked']);

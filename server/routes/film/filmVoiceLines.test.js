@@ -86,7 +86,7 @@ it('speaks each speaker with their saved voice as one Dialogue stem on the Film 
   expect(wavDurationMs(stem)).toBe(5000);
   draft = await active();
   expect(draft.soundtrack).toEqual(first.body.soundtrack);
-  expect(draft.soundtrack.tracks).toEqual([{ role: 'dialogue', filename: first.body.filename, label: 'Voice lines', offsetSec: 0, gain: 1, muted: false,
+  expect(draft.soundtrack.tracks).toEqual([{ role: 'dialogue', filename: first.body.filename, label: 'Voice lines', origin: 'generated', durationSec: 5, offsetSec: 0, gain: 1, muted: false,
     source: expect.stringMatching(/^[a-f0-9]+$/), lines: [
       { shotId: 'a', speaker: 'ADA', text: 'Hello there.', startSec: 0, durationSec: 1 },
       { shotId: 'a', speaker: 'BEN', text: 'Hi.', startSec: 1.25, durationSec: 1 },
@@ -116,6 +116,37 @@ it('speaks each speaker with their saved voice as one Dialogue stem on the Film 
   expect((await render()).body.code).toBe('FILM_VOICE_LINES_STALE');
   await request(app).post(`${base}/versions`).send({});
   expect((await active()).soundtrack.voices).toEqual({ ADA: 'piper:alpha', BEN: 'piper:beta' });
+});
+
+it('keeps a recorded dialogue take beside the rendered one, and speaks a single line into the library without binding it (#25167)', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example takes', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const saved = (await request(app).put(`${base}/draft`).send({ body: script('Goodbye.') })).body;
+  const draft = saved.drafts.find(entry => entry.id === saved.activeDraftVersionId);
+  const url = `${base}/versions/${draft.id}/soundtrack`;
+  await mkdir(join(ROOT(), 'music'), { recursive: true });
+  await writeFile(join(ROOT(), 'music', 'scratch.wav'), pcmToWavBuffer(new Float32Array(24000), { sampleRate: 24000 }));
+  const scratch = { filename: 'scratch.wav', label: 'Scratch', origin: 'microphone', durationSec: 1 };
+  const bound = (await request(app).put(url).send({ tracks: [{ role: 'dialogue', ...scratch, gain: 0.7 }],
+    voices: { ADA: 'piper:alpha', BEN: 'piper:beta' }, baseRevision: null })).body;
+  const render = (baseRevision) => request(app).post(`${url}/voice-lines`).send({ contentHash: draft.contentHash, baseRevision });
+  const first = await render(bound.revision);
+  expect(first.status, JSON.stringify(first.body)).toBe(200);
+  expect(first.body.soundtrack.tracks).toEqual([expect.objectContaining({ role: 'dialogue', filename: first.body.filename, gain: 0.7, takes: [scratch] })]);
+  // Rendering again replaces the render and keeps the recording.
+  const second = await render(first.body.soundtrack.revision);
+  expect(second.body.soundtrack.tracks[0].takes).toEqual([scratch]);
+
+  const read = await request(app).post(`${base}/film/voice-read`).send({ text: 'Try this line.', voice: 'piper:alpha' });
+  expect(read.status, JSON.stringify(read.body)).toBe(201);
+  expect(read.body).toEqual({ filename: expect.stringMatching(/^film-read-.*\.wav$/), label: 'Try this line.', origin: 'generated', durationSec: 1,
+    generation: { provider: 'Local voice', model: 'piper:alpha', input: 'Try this line.' } });
+  expect(wavDurationMs(await readFile(join(ROOT(), 'music', read.body.filename)))).toBe(1000);
+  expect((await request(app).get(base)).body.drafts[0].soundtrack).toEqual(second.body.soundtrack);
+  synthesize.mockRejectedValueOnce(new Error('Voice engine stopped'));
+  const failed = await request(app).post(`${base}/film/voice-read`).send({ text: 'Another line.', voice: 'piper:alpha' });
+  expect(failed.status).toBe(422);
+  expect((await request(app).post(`${base}/film/voice-read`).send({ text: 'Hi.', voice: '../escape' })).status).toBe(400);
 });
 
 it('refuses voices that are not catalog voice ids', async () => {

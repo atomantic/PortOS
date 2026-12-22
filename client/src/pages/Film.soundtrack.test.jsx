@@ -137,7 +137,7 @@ describe('Film soundtrack', () => {
     expect(timeline.getByRole('group', { name: 'Audio layer: theme.wav' })).toBeInTheDocument();
     expect(timeline.getByRole('button', { name: 'Solo theme.wav' })).toBeEnabled();
     expect(saveWritersRoomSoundtrack).toHaveBeenLastCalledWith('example', 'one', {
-      tracks: [track('master', 'music-1.wav')].map(item => ({ ...item, label: 'theme.wav' })), baseRevision: null,
+      tracks: [track('master', 'music-1.wav')].map(item => ({ ...item, label: 'theme.wav', origin: 'file' })), baseRevision: null,
     }, { silent: true });
     expect(screen.queryByLabelText('Upload Score audio')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Upload Dialogue audio')).toBeInTheDocument();

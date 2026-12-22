@@ -9,6 +9,7 @@ import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
 import { isFilmPosterFile, writersRoomFinishingSchema, writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js';
 import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
 import { filmPrevizStoredSchema } from '../../lib/film/filmPrevizValidation.js';
+import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { DRAFT_ID_RE, WORK_ID_RE } from './_shared.js';
 import { isFilmBundleAssetName, readFilmBundleArchive } from './filmBundleArchive.js';
 import { filmBibleMedia, filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
@@ -116,7 +117,7 @@ export function planFilmBundleManifest(manifest, bytesByHash) {
   for (const item of project.collection?.items ?? []) if (item.kind === 'image') need('images', item.ref);
   for (const row of videoHistory) { need('videos', row.filename); if (row.thumbnail) need('videoThumbnails', row.thumbnail); }
   filmBibleMedia(project.bibles, filename => { need('imageRefs', filename); return filename; });
-  for (const value of project.work.drafts) for (const track of value.soundtrack?.tracks ?? []) need('music', track.filename);
+  for (const value of project.work.drafts) for (const filename of (value.soundtrack?.tracks ?? []).flatMap(trackFilenames)) need('music', filename);
   for (const retained of project.work.filmBundle?.media ?? []) {
     const current = need(retained.area, retained.localFilename);
     if (current.sha256 !== retained.sha256 || current.size !== retained.size) throw fail('Retained Film media changed');
