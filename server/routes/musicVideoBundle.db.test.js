@@ -106,6 +106,7 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
   const app = express(); app.use(express.json()); app.use('/api/music-video', routes);
   app.use('/data', (req, res, next) => express.static(fixture.root)(req, res, next)); app.use(errorMiddleware);
   const server = await startLoopbackServer(app), origin = `http://127.0.0.1:${server.address().port}`, base = `${origin}/api/music-video`;
+  const updated = [], onUpdated = event => updated.push(event.recordId);
   try {
     const exported = await fetch(`${base}/${project.id}/bundle-stream`); expect(exported.status, await exported.clone().text()).toBe(200);
     const zip = Buffer.from(await exported.arrayBuffer());
@@ -140,9 +141,9 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
     space.exhaustAfter = Infinity;
     expect(full.status).toBe(507);
     expect(await full.json()).toMatchObject({ code: 'BUNDLE_NO_SPACE', error: expect.stringContaining('stage Music Video') });
-    const subscribed = [], updated = [];
+    const subscribed = [];
     registerSubscriptionAdapter({ autoSubscribeRecordToAllPeers: async (kind, id) => subscribed.push([kind, id]) });
-    recordEvents.on('updated', event => updated.push(event.recordId));
+    recordEvents.on('updated', onUpdated);
     fixture.fail = true; expect((await upload()).status).toBe(500); fixture.fail = false;
     expect(subscribed).toEqual([]);
     expect(updated).toEqual([]);
@@ -256,5 +257,5 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
     expect(trustedImportResponse.status, JSON.stringify(trustedImport)).toBe(201); projectIds.push(trustedImport.project.id);
     expect(trustedImport.project.importedCodeInert).toBe(true);
     expect((await fetch(`${base}/${trustedImport.project.id}/code/document`)).status).toBe(409);
-  } finally { fixture.fail = false; __resetSubscriptionAdapter(); recordEvents.removeAllListeners('updated'); await closeLoopbackServer(server); }
+  } finally { fixture.fail = false; __resetSubscriptionAdapter(); recordEvents.off('updated', onUpdated); await closeLoopbackServer(server); }
 }, 120000);
