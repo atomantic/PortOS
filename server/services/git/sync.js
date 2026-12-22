@@ -5,6 +5,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { execGit, execGitSafe } from '../../lib/execGit.js';
 import { clearStaleGitLock } from '../../lib/gitStaleLock.js';
 import { assertSafeRef } from '../../lib/gitArgs.js';
+import { isBenignConcurrentFetchRefRace } from '../../lib/gitOutputParsers.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   withCheckoutMutation,
@@ -562,11 +563,14 @@ async function ensureLatestUnserialized(dir) {
   // Fetch latest refs from origin. Idempotent, so an abandoned lock (left by a
   // killed git process, shared by every worktree of this repo) is cleared and
   // retried once rather than reported as a permanent failure.
+  // Judge by exit status, not stderr wording: a ref lock reports `error:` with
+  // no `fatal`, and a terminated fetch has no exit code at all.
+  const fetchFailed = (r) => (r.exitCode !== 0 || r.terminated) && !isBenignConcurrentFetchRefRace(r.stderr);
   let fetchResult = await execGit(['fetch', 'origin'], dir, { ignoreExitCode: true });
-  if (fetchResult.stderr?.includes('fatal') && clearStaleGitLock(fetchResult.stderr)) {
+  if (fetchFailed(fetchResult) && !fetchResult.terminated && clearStaleGitLock(fetchResult.stderr)) {
     fetchResult = await execGit(['fetch', 'origin'], dir, { ignoreExitCode: true });
   }
-  if (fetchResult.stderr?.includes('fatal')) {
+  if (fetchFailed(fetchResult)) {
     return { success: false, branch: currentBranch, conflict: false, error: `fetch failed: ${fetchResult.stderr}` };
   }
   recordFetchSuccess(dir);
