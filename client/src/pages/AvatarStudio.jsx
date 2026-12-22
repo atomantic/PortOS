@@ -41,7 +41,6 @@ export default function AvatarStudio() {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(null);
   const [notice, setNotice] = useState(null);
-  const takeLines = useRef([]);
 
   useEffect(() => {
     let current = true;
@@ -59,7 +58,7 @@ export default function AvatarStudio() {
   const enabled = !catalog || catalog.bundled || !Array.isArray(catalog.available) || catalog.available.includes('vivix-a1-stream');
   const isLive = LIVE_STATES.has(live.status);
   const starting = live.status === 'preparing' || live.status === 'starting';
-  const canStart = !!portrait && persona.trim() && !isTextOverLimit(persona, PERSONA_LIMIT) && voiceId && !starting && !isLive;
+  const canStart = !live.take && !!portrait && persona.trim() && !isTextOverLimit(persona, PERSONA_LIMIT) && voiceId && !starting && !isLive;
 
   const start = () => {
     setSaved(null);
@@ -85,7 +84,6 @@ export default function AvatarStudio() {
     const said = audioFile ? `[audio: ${audioFile.name}]` : line.trim();
     const entry = [said, motionPrompt.trim() && `(motion: ${motionPrompt.trim()})`].filter(Boolean).join(' ');
     live.addTranscript({ role: 'director', text: entry });
-    if (live.recording) takeLines.current.push(entry);
     setLine('');
     setAudioFile(null);
   };
@@ -96,16 +94,16 @@ export default function AvatarStudio() {
     if (!events.length) return;
     if (!live.send(...events)) { setNotice('The avatar is not connected.'); return; }
     live.addTranscript({ role: 'you', text: chat.trim() });
-    if (live.recording) takeLines.current.push(`You: ${chat.trim()}`);
     setChat('');
   };
 
-  const saveTake = async (blob) => {
+  // Saves with the details captured when the take started, not whatever the form shows now.
+  const saveTake = async ({ blob, meta }) => {
     setBusy(true);
     setNotice(null);
     const record = await saveVivixLiveRecording(blob, {
-      sessionId: live.session?.sessionId, persona: persona.trim(), script: takeLines.current.join('\n'),
-      aspectRatio, sourceImageFile: portrait?.filename,
+      sessionId: meta.sessionId, persona: meta.persona, script: meta.lines.join('\n'),
+      aspectRatio: meta.aspectRatio, sourceImageFile: meta.sourceImageFile,
     }, QUIET).catch((err) => { setNotice(`Could not save the take: ${err.message}`); return null; });
     setBusy(false);
     // A failed save keeps the take so it can be retried.
@@ -116,14 +114,13 @@ export default function AvatarStudio() {
 
   const toggleRecording = async () => {
     if (!live.recording) {
-      takeLines.current = [];
       setSaved(null);
-      live.startRecording();
+      live.startRecording({ persona: persona.trim(), aspectRatio, sourceImageFile: portrait?.filename });
       return;
     }
-    const blob = await live.stopRecording();
-    if (!blob?.size) { setNotice('The take was empty.'); return; }
-    await saveTake(blob);
+    const finished = await live.stopRecording();
+    if (!finished) { setNotice('The take was empty.'); return; }
+    await saveTake(finished);
   };
 
   return (
@@ -192,7 +189,7 @@ export default function AvatarStudio() {
         />
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-port-text-muted">{live.status === 'live' ? (live.speaking ? 'Performing' : 'Live') : 'Connecting…'}</span>
-          <button type="button" className={`port-btn ${live.recording ? 'port-btn-danger' : 'port-btn-primary'}`} disabled={live.status !== 'live' || busy} onClick={toggleRecording}>
+          <button type="button" className={`port-btn ${live.recording ? 'port-btn-danger' : 'port-btn-primary'}`} disabled={live.status !== 'live' || busy || (!live.recording && !!live.take)} onClick={toggleRecording}>
             {live.recording ? 'Stop and save take' : 'Record take'}
           </button>
           <button type="button" className="port-btn port-btn-secondary" onClick={live.stop}>End session</button>
@@ -203,7 +200,7 @@ export default function AvatarStudio() {
       {notice && <p role="status" className="text-sm text-port-warning">{notice}</p>}
       {live.take && !live.recording && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>An unsaved take is waiting.</span>
+          <span>Save or discard this take before recording another.</span>
           <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={() => saveTake(live.take)}>{busy ? 'Saving…' : 'Save take'}</button>
           <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={live.discardTake}>Discard</button>
         </div>

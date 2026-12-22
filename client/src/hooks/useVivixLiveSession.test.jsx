@@ -78,12 +78,32 @@ describe('useVivixLiveSession', () => {
     const { result } = renderHook(() => useVivixLiveSession({ current: null }));
     await act(async () => { await result.current.start({}); });
     expect(sockets[0].url).toBe('wss://control.example.test/s?token=secret');
-    act(() => { result.current.startRecording(); });
+    act(() => { result.current.startRecording({ persona: 'A calm narrator.' }); });
     expect(result.current.recording).toBe(true);
+    act(() => { result.current.addTranscript({ role: 'director', text: 'Hello there.' }); });
     await act(async () => { await result.current.stop(); });
     expect(api.close).toHaveBeenCalledWith('sess_1', { silent: true });
-    expect(result.current.take?.size).toBeGreaterThan(0);
+    expect(result.current.take.blob.size).toBeGreaterThan(0);
+    expect(result.current.take.meta).toEqual({ persona: 'A calm narrator.', sessionId: 'sess_1', lines: ['Hello there.'] });
     act(() => { result.current.discardTake(); });
     expect(result.current.take).toBeNull();
+  });
+
+  it('refuses a new session or take while an unsaved take is pending', async () => {
+    api.start.mockResolvedValue(opened);
+    const { result } = renderHook(() => useVivixLiveSession({ current: null }));
+    await act(async () => { await result.current.start({}); });
+    act(() => { result.current.startRecording({ persona: 'first' }); });
+    let finished;
+    await act(async () => { finished = await result.current.stopRecording(); });
+    expect(finished.meta.persona).toBe('first');
+    let again;
+    act(() => { again = result.current.startRecording({ persona: 'second' }); });
+    expect(again).toBe(false);
+    expect(result.current.take.meta.persona).toBe('first');
+    await act(async () => { await result.current.stop(); });
+    await act(async () => { await result.current.start({}); });
+    expect(api.start).toHaveBeenCalledTimes(1);
+    expect(result.current.take.meta.persona).toBe('first');
   });
 });

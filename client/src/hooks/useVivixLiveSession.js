@@ -37,7 +37,9 @@ export function useVivixLiveSession(viewRef) {
   const [transcript, setTranscript] = useState([]);
   const [recording, setRecording] = useState(false);
   const live = useRef({ rtc: null, socket: null, session: null, recorder: null, chunks: [], onStop: null, resumeAudio: null, attempt: 0 });
-  const [take, setTake] = useState(null);
+  const [take, setTakeState] = useState(null);
+  // Mirrored in the ref so Start and Record can refuse synchronously while a paid take is unsaved.
+  const setTake = useCallback((value) => { live.current.take = value; setTakeState(value); }, []);
 
   const teardown = useCallback(async () => {
     const current = live.current;
@@ -67,6 +69,10 @@ export function useVivixLiveSession(viewRef) {
   }, [teardown]);
 
   const start = useCallback(async (params) => {
+    if (live.current.take) {
+      setError('Save or discard the last take first');
+      return;
+    }
     setError(null);
     setTranscript([]);
     setStatus('preparing');
@@ -131,7 +137,13 @@ export function useVivixLiveSession(viewRef) {
     return true;
   }, []);
 
-  const addTranscript = useCallback((line) => setTranscript((lines) => [...lines.slice(-49), line]), []);
+  // A directed line also joins the take being recorded, so the saved take lists what was sent during it.
+  const addTranscript = useCallback((line) => {
+    setTranscript((lines) => [...lines.slice(-49), line]);
+    if (live.current.recorder?.state === 'recording' && live.current.takeMeta) {
+      live.current.takeMeta.lines.push(line.role === 'you' ? `You: ${line.text}` : line.text);
+    }
+  }, []);
 
   const resumeAudio = useCallback(() => {
     live.current.resumeAudio?.();
@@ -139,9 +151,14 @@ export function useVivixLiveSession(viewRef) {
     setError(null);
   }, []);
 
-  const startRecording = useCallback(() => {
+  /** Start a take; `meta` is the session's details, kept with the take so a later Save describes it. */
+  const startRecording = useCallback((meta = {}) => {
     const { rtc, session: open } = live.current;
     if (!rtc || !open) return false;
+    if (live.current.take) {
+      setError('Save or discard the last take first');
+      return false;
+    }
     const tracks = [
       rtc.getVideoTrack({ userId: open.trtc.publisherUserId, streamType: 'main' }),
       rtc.getAudioTrack({ userId: open.trtc.publisherUserId }),
@@ -153,7 +170,7 @@ export function useVivixLiveSession(viewRef) {
     const mimeType = pickRecorderMime((type) => MediaRecorder.isTypeSupported(type));
     const recorder = new MediaRecorder(new MediaStream(tracks), mimeType ? { mimeType } : undefined);
     live.current.chunks = [];
-    setTake(null);
+    live.current.takeMeta = { ...meta, sessionId: open.sessionId, lines: [] };
     recorder.addEventListener('dataavailable', (event) => { if (event.data.size) live.current.chunks.push(event.data); });
     recorder.addEventListener('stop', () => {
       const blob = new Blob(live.current.chunks, { type: recorder.mimeType || 'video/webm' });
@@ -161,8 +178,8 @@ export function useVivixLiveSession(viewRef) {
       live.current.recorder = null;
       setRecording(false);
       // Kept until saved or discarded, so ending the session or hitting its cap never loses a take.
-      if (blob.size) setTake(blob);
-      live.current.onStop?.(blob);
+      if (blob.size) setTake({ blob, meta: live.current.takeMeta });
+      live.current.onStop?.(blob.size ? live.current.take : null);
       live.current.onStop = null;
     });
     recorder.start(1000);
@@ -171,7 +188,7 @@ export function useVivixLiveSession(viewRef) {
     return true;
   }, []);
 
-  /** Stop recording; resolves with the take as a Blob. */
+  /** Stop recording; resolves with the take (`{ blob, meta }`) or null. */
   const stopRecording = useCallback(() => new Promise((resolve) => {
     const recorder = live.current.recorder;
     if (recorder?.state !== 'recording') { resolve(null); return; }
@@ -179,12 +196,14 @@ export function useVivixLiveSession(viewRef) {
     recorder.stop();
   }), []);
 
+  const discardTake = useCallback(() => setTake(null), [setTake]);
+
   // Leaving the page ends the billed session; Vivix also closes it after a minute without a viewer.
   useEffect(() => () => { teardown(); }, [teardown]);
 
   return {
     status, session, error, speaking, transcript, recording, take,
-    start, stop, send, addTranscript, resumeAudio, startRecording, stopRecording, discardTake: () => setTake(null),
+    start, stop, send, addTranscript, resumeAudio, startRecording, stopRecording, discardTake,
     clearError: () => setError(null),
   };
 }
