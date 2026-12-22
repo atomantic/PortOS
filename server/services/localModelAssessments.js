@@ -724,7 +724,9 @@ export async function getAssessmentReport({ intent = 'balanced' } = {}) {
     error: listed[id].error,
     inactive: listed[id].inactive === true,
     // Ranked rows of such a runtime stay listed but cannot run until it is back.
-    unreachable: listed[id].offline === true || Boolean(listed[id].error && !listed[id].models?.length),
+    // An endpoint that answered with an auth or listing error is running, so it is not flagged.
+    unreachable: listed[id].unreachable === true || listed[id].inactive === true
+      || Boolean(MANAGED_ASSESSMENT_BACKENDS.includes(id) && listed[id].error && !listed[id].models?.length),
     tuningSpecs: tuningSpecsFor(id),
     // The tuning grid a sweep of this runtime would run — literally the same
     // call `localModelAssessmentSweep.js` makes when one starts, so the count

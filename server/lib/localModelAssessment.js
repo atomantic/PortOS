@@ -151,7 +151,8 @@ function trustedTokenRate(sample) {
 
 const withTrustedRate = (sample) => {
   const rate = trustedTokenRate(sample);
-  return rate === (sample?.tokensPerSecond ?? null) ? sample : { ...sample, tokensPerSecond: rate };
+  if (rate === (sample?.tokensPerSecond ?? null)) return sample;
+  return { ...sample, tokensPerSecond: rate, ...(rate === null ? {} : { timingSource: 'wall-clock' }) };
 };
 
 /**
@@ -338,7 +339,8 @@ export function buildThroughputReport(assessments) {
     const samples = Array.isArray(assessment?.samples) ? assessment.samples : [];
     const perf = performanceOf(assessment);
     const points = [];
-    for (const sample of samples) {
+    for (const raw of samples) {
+      const sample = withTrustedRate(raw);
       if (!isMeasured(sample?.contextTokens)) continue;
       contexts.add(sample.contextTokens);
       points.push({
@@ -346,7 +348,7 @@ export function buildThroughputReport(assessments) {
         ok: sample?.ok === true,
         // A failed sample carries its error so the cell can say WHY it is blank
         // instead of just being blank.
-        tokensPerSecond: trustedTokenRate(sample),
+        tokensPerSecond: num(sample.tokensPerSecond),
         promptTokensPerSecond: num(sample.promptTokensPerSecond),
         charsPerSecond: num(sample.charsPerSecond),
         ttftMs: num(sample.ttftMs),

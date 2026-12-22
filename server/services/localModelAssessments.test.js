@@ -314,6 +314,7 @@ describe('loadAssessments / getAssessmentReport (read path)', () => {
     expect(report.runtimes.find(({ id }) => id === 'llama')).toMatchObject({ inactive: true, modelCount: null, unreachable: true });
     expect(report.listErrors).not.toContain('llama');
     expect(report.listErrors).toContain('vllm');
+    expect(report.runtimes.find(({ id }) => id === 'vllm').unreachable).toBe(false);
   });
 
   it('falls back to the balanced intent for an unrecognized one', async () => {

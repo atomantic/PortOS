@@ -414,7 +414,7 @@ describe('rankByIntent', () => {
     const [entry] = rankByIntent([stored()], 'fastest').ranked;
     expect(entry.performance.meanTokensPerSecond).toBe(20);
     expect(entry.scores.speed).toBeCloseTo(20 / 120);
-    expect(buildThroughputReport([stored()]).rows[0].points[0].tokensPerSecond).toBe(20);
+    expect(buildThroughputReport([stored()]).rows[0].points[0]).toMatchObject({ tokensPerSecond: 20, timingSource: 'wall-clock' });
     expect(localPerformanceFromAssessments([{ ...stored(), backend: 'ollama' }])
       .get('ollama:example-thinker:30b').tokensPerSecond.value).toBe(20);
 
