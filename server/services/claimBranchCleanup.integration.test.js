@@ -161,6 +161,20 @@ describe('claim coordinator cleanup', () => {
     expect(await run()).toEqual([]);
   });
 
+  it('retains a removed checkout\'s local branch when its PR closed without merging', async () => {
+    await execGit(['worktree', 'remove', '--force', checkout], sandbox.repo);
+    fixture.probe = { readable: true, prState: 'CLOSED', prHead: 'a'.repeat(40) };
+    expect(await run()).toEqual([expect.stringContaining('unmerged work retained')]);
+    expect((await localRef()).exitCode).toBe(0);
+  });
+
+  it('retains a removed checkout\'s local branch while another live agent owns it', async () => {
+    await execGit(['worktree', 'remove', '--force', checkout], sandbox.repo);
+    fixture.owners = [{ id: 'other', status: 'running', metadata: { sourceWorkspace: sandbox.repo, claimBranches: [branch] } }];
+    expect(await run()).toEqual([expect.stringContaining('claim-owner-active')]);
+    expect((await localRef()).exitCode).toBe(0);
+  });
+
   it.each(['unowned', 'active owner'])('resolves a symlinked repository against the captured checkout and %s', async scenario => {
     const alias = join(sandbox.scratch, 'repo-alias');
     await symlink(sandbox.repo, alias, 'dir');

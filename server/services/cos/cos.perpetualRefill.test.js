@@ -118,6 +118,29 @@ describe('agent:completed → perpetual refill → dequeue', () => {
     expect(calls.log).toEqual(['refill:onDemand', 'dequeue']);
   });
 
+  it('starts waiting dependents after the finished task settles and its refill is queued', async () => {
+    const task = { id: 'task-1', status: 'completed', metadata: { app: 'app-1', analysisType: 'claim-issue' } };
+    taskSchedule.loadSchedule.mockResolvedValue({ tasks: {
+      'claim-issue': { enabled: true, perpetual: true },
+      'feature-ideas': { enabled: true, runAfter: ['claim-issue'] },
+    } });
+    cosEvents.emit('agent:completed', agentOf());
+    cosEvents.emit('tasks:changed', { type: 'internal', action: 'updated', task, previousStatus: 'in_progress' });
+    for (let i = 0; i < 2000 && queueEligibleImprovementTasks.mock.calls.length < 2; i++) await new Promise(r => setImmediate(r));
+    expect(calls.log.slice(0, 3)).toEqual(['refill:queue', 'dequeue', 'refill:queue']);
+
+    // An edit of a finished task, a requeue and an unrelated type are not a finish.
+    queueEligibleImprovementTasks.mockClear();
+    for (const change of [
+      { task, previousStatus: 'completed' },
+      { task: { ...task, status: 'pending' }, previousStatus: 'in_progress' },
+      { task: { ...task, metadata: { ...task.metadata, analysisType: 'security' } }, previousStatus: 'in_progress' },
+      { task, previousStatus: 'in_progress', suppressCompletionWake: true },
+    ]) cosEvents.emit('tasks:changed', { type: 'internal', action: 'updated', ...change });
+    for (let i = 0; i < 200; i++) await new Promise(r => setImmediate(r));
+    expect(queueEligibleImprovementTasks).not.toHaveBeenCalled();
+  });
+
   it('a refill failure is contained and dequeue still runs', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     queueEligibleImprovementTasks.mockRejectedValueOnce(new Error('boom'));

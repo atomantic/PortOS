@@ -230,6 +230,13 @@ describe('parseCronToPrevRun', () => {
     expect(prev.toISOString()).toBe('2024-01-01T00:05:00.000Z');
   });
 
+  it('skips matches that the filter rejects', () => {
+    // 2024-01-07 is a Sunday; the previous weekday slot is Friday.
+    const prev = parseCronToPrevRun('0 7 * * *', new Date('2024-01-07T12:00:00.000Z'), 'UTC',
+      instant => ![0, 6].includes(new Date(instant).getUTCDay()));
+    expect(prev.toISOString()).toBe('2024-01-05T07:00:00.000Z');
+  });
+
   it('returns the exact minute when `from` lands on a match', () => {
     const from = new Date('2024-01-01T00:05:00.000Z');
     const prev = parseCronToPrevRun('5 0 * * *', from);

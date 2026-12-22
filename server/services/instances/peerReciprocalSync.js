@@ -137,6 +137,9 @@ export async function applyReciprocalSync(instanceId, categories, { fullSync } =
     const needsOutboundAdopt = requestEnablesPushable && directions.length > 0 && !directions.includes('outbound');
     // No-op only when nothing flips AND there's no outbound to adopt — the echo guard.
     if (!fullSyncFlips && !fullSyncOffFlips && !categoriesFlip && !needsOutboundAdopt) return entry;
+    // A peer can turn the record mirror on or off, never grant itself task execution
+    // here (see peerTasksMayRunHere). Stored as an explicit false, not left absent.
+    if (fullSyncFlips || fullSyncOffFlips) entry.runsPeerTasks = false;
     if (fullSyncFlips) {
       // Adopting full mirror. fullSync alone drives gating, so the stored
       // per-category map is PRESERVED untouched — we do NOT apply the sender's

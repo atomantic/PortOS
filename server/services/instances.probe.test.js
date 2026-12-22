@@ -112,6 +112,7 @@ describe('fullSync (full-mirror) peer mode', () => {
       fetch.mockRejectedValue(new Error('not reachable'));
       const peer = await addPeer({ address: '10.0.0.10', name: 'p' });
       expect(peer.fullSync).toBe(true);
+      expect(peer.runsPeerTasks).toBe(true);
       expect(peer.syncEnabled).toBe(true);
     });
 

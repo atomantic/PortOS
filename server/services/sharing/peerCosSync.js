@@ -8,7 +8,7 @@
  *
  * Split out of the former 4,004-line peerSync.js (#1830).
  */
-import { peerLogLabel } from '../instances/peerRecord.js';
+import { peerLogLabel, peerTasksMayRunHere } from '../instances/peerRecord.js';
 import { isFederatableCosArchive, isMachineLocalCosTask } from '../../lib/cos/cosFederationPolicy.js';
 import { join } from 'path';
 import { mkdtemp, readFile, readdir, stat } from 'fs/promises';
@@ -448,6 +448,11 @@ export async function syncCosHistoryWithAllPeers() {
 // peerSync's static import chain, mirroring reconcileCosHistoryIndex's import of
 // cosAgents). The merge itself is the pure cosTaskMerge module.
 //
+// An imported task is runnable work with host privileges, and a peer can turn
+// fullSync on by itself, so fullSync only admits the peer's CLAIMS on tasks held
+// here (they prevent a double spawn). Importing its tasks also needs the operator's
+// machine-local `runsPeerTasks` grant.
+//
 // Running-agent state (state.json slots), live PTY buffers, the in-flight
 // spawningTasks guard, and worktree working dirs are deliberately NOT federated —
 // only the task RECORDS + their claim metadata.
@@ -518,7 +523,7 @@ export async function buildCosTasksPayload() {
 }
 
 // Receiver-side bookkeeping — mirrors the cos-history sweep.
-const lastCosTasksListHash = new Map(); // peerInstanceId → listHash
+const lastCosTasksListHash = new Map(); // peerInstanceId → merge mode + listHash
 const cosTasksUnchangedSkips = new Map(); // peerInstanceId → count
 const cosTasksSweepInFlight = new Set(); // peerInstanceId
 
@@ -527,8 +532,9 @@ const cosTasksSweepInFlight = new Set(); // peerInstanceId
  * Splits the entries by taskType and hands each file's tasks to
  * cosTaskStore.mergePeerTasks (which runs the pure merge under the state lock).
  * Returns changed-file count separately from successful application completion.
+ * `claimsOnly` imports no work: see cosTaskMerge.mergeTaskClaims.
  */
-async function mergeCosTasksFromPayload(tasks) {
+async function mergeCosTasksFromPayload(tasks, { claimsOnly }) {
   const mod = await import('../cos/cosTaskStore.js').catch(() => null);
   if (!mod?.mergePeerTasks) return { changed: 0, complete: false };
   const user = [];
@@ -542,11 +548,11 @@ async function mergeCosTasksFromPayload(tasks) {
   // Always merge BOTH files (even when one side is empty) so a task the peer
   // resolved/removed from a file converges — an empty list still merges (union
   // keeps local-only tasks, so it never wipes the local backlog).
-  const userRes = await mod.mergePeerTasks('user', user).catch((err) => {
+  const userRes = await mod.mergePeerTasks('user', user, { claimsOnly }).catch((err) => {
     logFailureWithStack('⚠️ peerSync: cos-tasks user merge failed', err); return null;
   });
   if (userRes?.changed) changed++;
-  const internalRes = await mod.mergePeerTasks('internal', internal).catch((err) => {
+  const internalRes = await mod.mergePeerTasks('internal', internal, { claimsOnly }).catch((err) => {
     logFailureWithStack('⚠️ peerSync: cos-tasks internal merge failed', err); return null;
   });
   if (internalRes?.changed) changed++;
@@ -556,7 +562,8 @@ async function mergeCosTasksFromPayload(tasks) {
 /**
  * Receiver-pull the live task backlog from ONE full-sync peer and merge it.
  * Best-effort + idempotent (every guard returns rather than throws), mirroring
- * syncCosHistoryFromPeer. No-op for a non-full-sync peer.
+ * syncCosHistoryFromPeer. No-op for a non-full-sync peer; claims only for one whose
+ * tasks may not run here.
  *
  * @param {object} peer  a peer entry from getPeers()
  * @returns {Promise<{ merged:number, skipped?:string }>}
@@ -585,7 +592,11 @@ export async function syncCosTasksFromPeer(peer) {
     // loss self-heals even while the REMOTE backlog stays put. Unlike cos-history
     // the merge depends on TIME (lease expiry), so the forced re-merge also lets
     // an expired remote claim become re-claimable locally without a remote change.
-    if (lastCosTasksListHash.get(peer.instanceId) === payload.listHash) {
+    // The mode is part of the key: granting task execution must import the tasks a
+    // claims-only sweep of the same backlog left behind.
+    const claimsOnly = !peerTasksMayRunHere(peer);
+    const mergeKey = `${claimsOnly ? 'claims' : 'tasks'}:${payload.listHash}`;
+    if (lastCosTasksListHash.get(peer.instanceId) === mergeKey) {
       const skips = (cosTasksUnchangedSkips.get(peer.instanceId) || 0) + 1;
       if (skips < FORCE_REVALIDATE_EVERY) {
         cosTasksUnchangedSkips.set(peer.instanceId, skips);
@@ -593,10 +604,10 @@ export async function syncCosTasksFromPeer(peer) {
       }
       cosTasksUnchangedSkips.set(peer.instanceId, 0); // forced re-merge — fall through
     }
-    const { changed, complete } = await mergeCosTasksFromPayload(payload.tasks);
+    const { changed, complete } = await mergeCosTasksFromPayload(payload.tasks, { claimsOnly });
     // A partial merge remains retryable on the very next sweep. Successful
     // files are retained and safely re-applied by the idempotent store merge.
-    if (complete) lastCosTasksListHash.set(peer.instanceId, payload.listHash);
+    if (complete) lastCosTasksListHash.set(peer.instanceId, mergeKey);
     else lastCosTasksListHash.delete(peer.instanceId);
     if (changed > 0) {
       console.log(`📥 peerSync: cos-tasks sweep from ${peerLogLabel()} — merged ${changed} task file(s)`);

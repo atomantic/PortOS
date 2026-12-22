@@ -46,3 +46,31 @@ describe('SyncCategoriesPanel reciprocation', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Peer is not ready to reciprocate sync categories'));
   });
 });
+
+describe('SyncCategoriesPanel peer task grant', () => {
+  const peer = { id: 'peer-1', name: 'Example peer', instanceId: 'remote-id' };
+  const label = /Run this peer's Chief of Staff tasks on this machine/;
+  const open = (fields) => {
+    render(<SyncCategoriesPanel peer={{ ...peer, ...fields }} onRefresh={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Sync Categories/ }));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getPeerFullSyncCoverage.mockResolvedValue({ fullyMirrored: true, total: 0, confirmed: 0, pending: 0 });
+    updatePeer.mockResolvedValue({});
+  });
+
+  it('is offered only under full mirror', () => {
+    open({ fullSync: false });
+    expect(screen.queryByRole('checkbox', { name: label })).not.toBeInTheDocument();
+  });
+
+  it.each([[undefined, true], [true, false]])('from %s saves %s', async (runsPeerTasks, next) => {
+    open({ fullSync: true, runsPeerTasks });
+    const checkbox = screen.getByRole('checkbox', { name: label });
+    expect(checkbox.checked).toBe(runsPeerTasks === true);
+    fireEvent.click(checkbox);
+    await waitFor(() => expect(updatePeer).toHaveBeenCalledWith('peer-1', { runsPeerTasks: next }));
+  });
+});

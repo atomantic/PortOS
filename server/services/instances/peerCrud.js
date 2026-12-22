@@ -54,7 +54,8 @@ function sameAuth(a, b) {
  *   sweeps `fullSync === true && enabled !== false` peers (see
  *   sharing/peerCosSync.js) — pin a task to any other peer and it never leaves
  *   this machine, while this machine skips it for being pinned elsewhere, so it
- *   sits pending forever.
+ *   sits pending forever. Whether that peer also lets our tasks run there is its
+ *   own machine-local setting (`runsPeerTasks`), which it never tells us.
  *
  * Returns only the id/name/isSelf triple the picker needs; no addresses, no
  * credentials, no sync state.
@@ -113,6 +114,9 @@ export async function addPeer({ address, port = DEFAULT_PEER_PORT, name, host, a
       // self-side default so a user who runs full-mirror node pairs doesn't have
       // to flip it on every peer by hand.
       fullSync: data.self?.defaultPeerFullSync === true,
+      // Adding a peer with that default on is a local operator action, so it also
+      // grants the peer's tasks (see peerTasksMayRunHere).
+      runsPeerTasks: data.self?.defaultPeerFullSync === true,
       syncEnabled: data.self?.defaultPeerFullSync === true,
       syncCategories: { ...DEFAULT_SYNC_CATEGORIES },
       // Consumer-side routing is explicit and machine-local. Enabling a peer
@@ -248,6 +252,9 @@ export async function updatePeer(id, updates, { probe = true } = {}) {
     // enabled — otherwise peerAllowsOutbound would gate every push off.
     if (updates.fullSync !== undefined && updates.fullSync !== peer.fullSync) {
       peer.fullSync = updates.fullSync === true;
+      // Only an operator reaches updatePeer, so turning full mirror on here also
+      // lets the peer's tasks run on this machine; turning it off revokes that.
+      peer.runsPeerTasks = peer.fullSync;
       if (peer.fullSync) {
         peer.syncEnabled = true;
         for (const [, kind] of PER_RECORD_CATEGORY_KINDS) turnedOnKinds.push(kind);
@@ -263,6 +270,9 @@ export async function updatePeer(id, updates, { probe = true } = {}) {
       // mirror in one round-trip.
       if (peer.instanceId) reciprocate = true;
     }
+    // Machine-local, so never reciprocated. Without full mirror there is nothing to
+    // grant, and storing it would pre-approve a mirror the peer turns on later.
+    if (typeof updates.runsPeerTasks === 'boolean') peer.runsPeerTasks = peer.fullSync === true && updates.runsPeerTasks;
     if (updates.syncCategories !== undefined) {
       const prev = peer.syncCategories || DEFAULT_SYNC_CATEGORIES;
       const incoming = updates.syncCategories;

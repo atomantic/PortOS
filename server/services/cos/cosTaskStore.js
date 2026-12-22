@@ -26,7 +26,7 @@ import { loadState, withStateLock, readAgentsStateForSafetyCheck } from './cosSt
 import { activeAgents, runnerAgents, hasActiveTaskOwner } from '../agent/agentState.js';
 import { cosEvents } from './cosEvents.js';
 import { CLAIM_METADATA_KEYS, getSkipReason, isLeaseLive } from './cosTaskClaim.js';
-import { mergeTaskLists } from './cosTaskMerge.js';
+import { mergeTaskClaims, mergeTaskLists } from './cosTaskMerge.js';
 import { deleteStoredTask, getCompletedTaskIds, getStoredTask } from './cosTaskRepository.js';
 import { buildQueuedTask } from './cosTaskIntake.js';
 import { createTaskChallenges } from './cosTaskChallenges.js';
@@ -808,10 +808,11 @@ export async function reviveBlockedTask(taskId, { priority, metadata } = {}, tas
  *
  * @param {'user'|'internal'} taskType  which file to merge into
  * @param {Array} remoteTasks           peer tasks for this file (wire-validated)
- * @param {{ now?: number }} [opts]     injectable clock for deterministic tests
+ * @param {{ now?: number, claimsOnly?: boolean }} [opts]  `claimsOnly` keeps the peer's claims
+ *   on tasks held here and imports no work; `now` is an injectable clock for tests
  * @returns {Promise<{ changed: boolean, count?: number }>}
  */
-export async function mergePeerTasks(taskType, remoteTasks, { now = Date.now() } = {}) {
+export async function mergePeerTasks(taskType, remoteTasks, { now = Date.now(), claimsOnly = false } = {}) {
   validateRequest(cosTaskTypeSchema, taskType);
   const { changed, count, merged } = await withStateLock(async () => {
     const localTasks = await readTaskFile(taskType);
@@ -827,7 +828,7 @@ export async function mergePeerTasks(taskType, remoteTasks, { now = Date.now() }
       : remoteTasks.filter((task) => !(task?.status === 'completed' && knownCompleted.has(task.id))))
       .map(withoutRetiredSpawnProof);
 
-    const merged = mergeTaskLists(localTasks, incoming, { now });
+    const merged = (claimsOnly ? mergeTaskClaims : mergeTaskLists)(localTasks, incoming, { now });
 
     // Nothing the peer sent changed our state — skip the write (and the event that would
     // wake the scheduler). `merged` is still returned so the post-lock LI-verdict consume

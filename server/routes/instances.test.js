@@ -303,7 +303,7 @@ describe('GET /api/instances/sync-status — forPeer scoping', () => {
 });
 
 describe('sync-category route validation', () => {
-  const instanceId = '191aaece-a492-41ee-a66d-d4661eadc132';
+  const instanceId = '11111111-1111-4111-8111-111111111111';
   const categories = Object.fromEntries(
     Object.keys(instances.DEFAULT_SYNC_CATEGORIES).map((key, index) => [key, index % 2 === 0])
   );
@@ -582,7 +582,7 @@ describe('local peer admission configuration', () => {
   });
 
   it.each([
-    ['RFC UUID', '191aaece-a492-41ee-a66d-d4661eadc132', 200],
+    ['RFC UUID', '11111111-1111-4111-8111-111111111111', 200],
     ['legacy GUID', '191aaece-a492-f1ee-666d-d4661eadc132', 200],
     ['malformed identity', 'not-a-guid', 400],
   ])('validates the %s during Basic-auth bootstrap', async (_label, instanceId, status) => {
@@ -618,7 +618,7 @@ describe('local peer admission configuration', () => {
     app.use('/api/instances', instancesRoutes);
     app.use(errorMiddleware);
     const res = await request(remoteRequestHandler(app)).post('/api/instances/peers/pair-secret')
-      .set('X-PortOS-Instance-Id', '191aaece-a492-41ee-a66d-d4661eadc132')
+      .set('X-PortOS-Instance-Id', '11111111-1111-4111-8111-111111111111')
       .send({ syncSecret: 'synthetic-pair-secret-32-characters-long' });
     expect(res.status).toBe(403);
     expect(instances.acceptPeerSyncSecretFromPeer).not.toHaveBeenCalled();
@@ -667,7 +667,7 @@ describe('local peer admission configuration', () => {
   });
 
   describe('reciprocal sync callback', () => {
-    const instanceId = '191aaece-a492-41ee-a66d-d4661eadc132';
+    const instanceId = '11111111-1111-4111-8111-111111111111';
     const path = '/api/instances/peers/sync-categories';
     const syncSecret = 'synthetic-pair-secret-32-characters-long';
     const body = { instanceId, syncCategories: { goals: true } };
@@ -707,7 +707,7 @@ describe('local peer admission configuration', () => {
     });
 
     it('refuses a peer credential reciprocating for a different instance id', async () => {
-      const otherInstance = '291aaece-a492-41ee-a66d-d4661eadc132';
+      const otherInstance = '22222222-2222-4222-8222-222222222222';
       const other = { id: 'peer-b', instanceId: otherInstance, syncCategories: {}, syncEnabled: false };
       data.peers.push(other);
       const res = await pairedCallback().send({ ...body, instanceId: otherInstance });
@@ -746,7 +746,7 @@ describe('local peer admission configuration', () => {
   });
   it('refuses anonymous reciprocal admission of discovery peers', async () => {
     const res = await request(remoteRequestHandler(buildApp())).post('/api/instances/peers/sync-categories')
-      .send({ instanceId: '191aaece-a492-41ee-a66d-d4661eadc132', syncCategories: { universe: true }, fullSync: true });
+      .send({ instanceId: '11111111-1111-4111-8111-111111111111', syncCategories: { universe: true }, fullSync: true });
     expect(res.status).toBe(403);
     expect(instances.applyReciprocalSync).not.toHaveBeenCalled();
   });

@@ -231,10 +231,11 @@ function parseCronToNextRun(cronExpr, from = new Date(), timezone = 'UTC', until
  * @param {string} cronExpr - Cron expression
  * @param {Date} from - Reference point; result will be <= from
  * @param {string} timezone - IANA timezone for matching
+ * @param {(instant: number) => boolean} [isEligible] - Optional filter for matching instants
  * @returns {Date|null} - Previous execution time (UTC), or null if invalid/no match within 2 years
  */
-function parseCronToPrevRun(cronExpr, from = new Date(), timezone = 'UTC') {
-  return walkCron(cronExpr, from, timezone, { stepMs: -MINUTE_MS })
+function parseCronToPrevRun(cronExpr, from = new Date(), timezone = 'UTC', isEligible) {
+  return walkCron(cronExpr, from, timezone, { stepMs: -MINUTE_MS, isEligible })
 }
 
 const RECURRENCE_DAY = 24 * 60 * 60 * 1000

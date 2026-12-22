@@ -16,6 +16,12 @@ vi.mock('./ghCli.js', async (importOriginal) => ({
   execGh: vi.fn(),
 }));
 
+// Row erasure runs against Postgres in githubNotifications.db.test.js.
+vi.mock('./githubNotificationPurge.js', () => ({
+  purgeNotificationRowsExcept: vi.fn(async () => {}),
+  removeAccountAuditNotice: vi.fn(async () => {}),
+}));
+
 vi.mock('./githubNotificationTriage.js', async (importOriginal) => ({
   ...(await importOriginal()),
   retriageOpenThreads: vi.fn(async () => 0),
