@@ -19,7 +19,7 @@ vi.mock('../../services/videoGen/history.js', async original => ({ ...await orig
   ['a', 'b', 'c'].map(name => ({ id: `upload-${name.repeat(8)}`, filename: `${name}.mp4`, numFrames: 96, fps: 24, width: 160, height: 90 })) }));
 const limit = vi.hoisted(() => ({ value: 300 }));
 vi.mock('../../services/settings.js', async original => ({ ...await original(), getSettings: async () => ({ videoAudioTrackLimit: limit.value }) }));
-const provider = vi.hoisted(() => ({ inspectRunwayCreative: vi.fn(), submitRunwayCreative: vi.fn(), getRunwayCreativeTask: vi.fn(), importRunwayCreativeTask: vi.fn() }));
+const provider = vi.hoisted(() => ({ inspectRunwayCreative: vi.fn(), previewRunwayCreative: vi.fn(), submitRunwayCreative: vi.fn(), getRunwayCreativeTask: vi.fn(), importRunwayCreativeTask: vi.fn() }));
 vi.mock('../../services/runwayCreative/media.js', () => provider);
 const { findFfmpeg, findFfprobe, hasAudioStream, probeVideoDuration, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
 const { withSeekableStoredZip64 } = await import('../../lib/projectBundles/seekableStoredZip64.js');
@@ -37,6 +37,7 @@ const snapshot = draft => ({ contentHash: draft.contentHash, soundtrackRevision:
 afterAll(cleanupTempDataRoots);
 beforeEach(() => {
   for (const mock of Object.values(provider)) mock.mockReset();
+  provider.previewRunwayCreative.mockResolvedValue({ credits: null });
   provider.inspectRunwayCreative.mockResolvedValue({ models: { audio: [{ id: 'seed-audio-1.5', promptLimit: 8000, videoReference: { localUpload: true, min: 4, max: 360, maxBytes: 128 * 1024 ** 2 } }] } });
 });
 beforeAll(async () => {
@@ -215,4 +216,61 @@ it.skipIf(!ffmpeg || !ffprobe)('rounds fractional shot boundaries cumulatively b
   expect(preview.body.candidate.durationSec).toBe(5.1);
   expect(preview.body.candidate.picture).toHaveLength(10);
   expect(Math.abs(preview.body.candidate.referenceDuration - 5.1)).toBeLessThan(1 / 24);
+}, 60_000);
+
+const dedicated = [
+  { id: 'effects-model', source: 'effects', promptLimit: 8000, seconds: { min: 1, max: 30 }, videoReference: { localUpload: true, min: 4, max: 360, maxBytes: 128 * 1024 ** 2 } },
+  { id: 'music-model', source: 'music', instrumental: true, promptLimit: 8000, seconds: { min: 1, max: 120 } },
+  { id: 'vocal-music-model', source: 'music', instrumental: false, promptLimit: 8000, seconds: { min: 1, max: 120 } },
+];
+
+it.skipIf(!ffmpeg || !ffprobe)('runs effects and instrumental score as separate text-only passes over a fractional range without staging picture', async () => {
+  provider.inspectRunwayCreative.mockResolvedValue({ models: { audio: dedicated } });
+  provider.previewRunwayCreative.mockResolvedValue({ credits: 7 });
+  const film = await setup();
+  const fractional = Array.from({ length: 10 }, (_, index) => `[[SHOT s${index} 0.51s]]\n[[TAKE a.mp4]]\nShot ${index}.`).join('\n');
+  await film.save(fractional);
+  const range = { startShotId: 's0', endShotId: 's9' };
+  // A tool never stands in for another: a score cannot use the effects model, a vocal model is refused, a score role cannot be effects.
+  expect((await film.preview({ ...range, source: 'music', role: 'score', model: 'effects-model' })).status).toBe(422);
+  expect((await film.preview({ ...range, source: 'music', role: 'score', model: 'vocal-music-model' })).status).toBe(422);
+  expect((await film.preview({ ...range, source: 'music', role: 'effects', model: 'music-model' })).status).toBe(400);
+  expect(provider.submitRunwayCreative).not.toHaveBeenCalled();
+
+  const effects = await film.preview({ ...range, source: 'effects', syncPicture: false, role: 'effects', model: 'effects-model', includeSoundNotes: false });
+  expect(effects.status, JSON.stringify(effects.body)).toBe(200);
+  expect(effects.body.candidate).toMatchObject({ source: 'effects', tool: 'generate_sound_effect', pictureDependent: false, durationSec: 5.1, generatedSeconds: 6, credits: 7 });
+  expect(effects.body.candidate.referenceHash).toBeUndefined();
+  expect(effects.body.candidate.prompt).toContain('No speech');
+  const { id } = effects.body.candidate;
+  provider.submitRunwayCreative.mockResolvedValueOnce({ id: 'effects-task-1', kind: 'audio' });
+  expect((await film.act(id, 'generate')).body.candidate.taskId).toBe('effects-task-1');
+  expect((await film.act(id, 'generate')).body.candidate.taskId).toBe('effects-task-1');
+  expect(provider.submitRunwayCreative).toHaveBeenCalledTimes(1);
+  const sent = provider.submitRunwayCreative.mock.calls[0][0];
+  expect(sent).toMatchObject({ kind: 'audio', model: 'effects-model', audioTool: 'generate_sound_effect', audioSeconds: 6 });
+  expect(sent.referenceFile).toBeUndefined();
+  expect(sent.uploadedReference).toBeUndefined();
+  provider.getRunwayCreativeTask.mockResolvedValueOnce({ status: 'ready', outputs: [{ index: 0, label: 'Audio 1' }] });
+  expect((await film.act(id, 'refresh')).body.candidate.status).toBe('ready');
+  provider.importRunwayCreativeTask.mockResolvedValueOnce({ trackId: 'fx-track', filename: 'candidate.wav' });
+  expect((await film.act(id, 'import', { outputIndex: 0 })).body.candidate.filename).toBe('candidate.wav');
+  expect(provider.importRunwayCreativeTask.mock.calls[0][0]).toMatchObject({ audioTool: 'generate_sound_effect' });
+  // Retiming a shot inside the range changes the picture, but a text-only cue stays attachable.
+  await film.save(fractional.replace('[[SHOT s9 0.51s]]', '[[SHOT s9 0.75s]]'));
+  const attached = await film.act(id, 'attach', { ...snapshot(await film.read()), label: 'Room tone', gain: 0.5 });
+  expect(attached.status, JSON.stringify(attached.body)).toBe(200);
+  const fx = attached.body.soundtrack.tracks.find(track => track.role === 'effects');
+  expect(fx.runwayCue).toMatchObject({ tool: 'generate_sound_effect', pictureDependent: false, generatedSeconds: 6 });
+  expect(fx.endSec).toBe(5.1);
+  const cuts = (await film.read()).soundtrack.tracks;
+  expect(cuts.filter(track => track.role === 'score')).toHaveLength(1);
+
+  // The score pass is independent of the effects cue that is already attached.
+  const score = await film.preview({ ...range, endShotId: 's8', source: 'music', role: 'score', model: 'music-model', includeSoundNotes: false });
+  expect(score.status, JSON.stringify(score.body)).toBe(200);
+  expect(score.body.candidate).toMatchObject({ tool: 'generate_music', pictureDependent: false, generatedSeconds: 5 });
+  expect(score.body.candidate.prompt).toContain('instrumental');
+  expect((await film.act(score.body.candidate.id, 'discard')).body.candidate).toBeNull();
+  expect((await film.read()).soundtrack.tracks).toEqual(cuts);
 }, 60_000);

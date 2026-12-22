@@ -180,6 +180,16 @@ within the advertised 4–360 second range before generating. Split longer cuts
 into scenes. Leave the reference blank for a standalone take; there is no
 preset voice picker for these models.
 
+**Film audio passes.** Film's *Generate audio for shot range* also offers the dedicated
+Creative `generate_sound_effect` and `generate_music` tools when the live catalog and
+schemas advertise them. Sound effects can sync to a silent shot-range reference
+(`preserveSpeech: false`, WAV when offered; only if the tool declares the speech toggle) or
+run text-only. Instrumental score is text-only: PortOS requests whole seconds that cover
+the range and trims playback to the cut, and never stages video for it. A request names its
+tool and never falls back to another tool or the Dev API. Text-only cues are flagged stale
+only if their anchor shots disappear, never for picture edits. The preview shows the model,
+exact prompt, requested seconds and Runway's estimate, or states that no estimate exists.
+
 **Check status** exposes separately downloadable audio outputs only when
 Runway returns them separately. Save each one to **Music Tracks** to play it
 or select it in the DAW or Film soundtrack picker. PortOS verifies the audio

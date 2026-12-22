@@ -8,7 +8,7 @@ export const RUNWAY_CREATIVE_SCOPE = 'api:read_write';
 
 export const CREATIVE_ESTIMATE_TOOLS = Object.freeze(['estimate_credits', 'estimate_credit', 'estimate_cost', 'estimate_generate_video']);
 
-const TOOLS = new Set(['whoami', 'list_models', 'get_model', 'generate_image', 'generate_video', 'generate_speech', 'get_task', 'init_upload', 'complete_upload', ...CREATIVE_ESTIMATE_TOOLS]);
+const TOOLS = new Set(['whoami', 'list_models', 'get_model', 'generate_image', 'generate_video', 'generate_speech', 'generate_sound_effect', 'generate_music', 'get_task', 'init_upload', 'complete_upload', ...CREATIVE_ESTIMATE_TOOLS]);
 
 export const creativeError = (message, code = 'RUNWAY_CREATIVE_ERROR', status = 502) => new ServerError(message, { status, code });
 
