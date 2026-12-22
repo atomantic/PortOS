@@ -1,5 +1,5 @@
 import { RecordButton } from '../../videoEditor/VideoEditorWorkspace.jsx';
-import { FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
+import { ChevronLeft, ChevronRight, FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { TIMELINE_ZOOM_STEP, timelineSplitAt } from '../../../lib/musicVideoTimeline.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
@@ -10,6 +10,7 @@ const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center just
 
 export default function ShotTimelineToolbar({
   playhead, effects, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot,
+  onNavigateShot, previousShot, nextShot,
   effectOptions, onEditShot, onAddAudioLayer, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
 }) {
   const { readoutRef, playing, timeRef } = playhead;
@@ -23,6 +24,18 @@ export default function ShotTimelineToolbar({
       )}
       <output ref={readoutRef} aria-label="Playhead time" className="text-sm font-medium tabular-nums text-port-text">{formatTimecode(0)}</output>
       <span className="text-xs tabular-nums text-port-text-muted">/ {formatTimecode(durationSec)}</span>
+      {onNavigateShot && savedShots.length > 0 && (
+        <div role="group" aria-label="Navigate shots" className="flex items-center gap-1">
+          <button type="button" className={zoomButtonCls} onClick={() => onNavigateShot(previousShot)} disabled={!previousShot}
+            aria-label="Previous shot" title="Go to previous shot">
+            <ChevronLeft size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className={zoomButtonCls} onClick={() => onNavigateShot(nextShot)} disabled={!nextShot}
+            aria-label="Next shot" title="Go to next shot">
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {cutDrag && draggedCut && (
         <span role="status" className={`truncate text-xs tabular-nums ${cutDrag.snapped ? 'text-port-success' : 'text-port-text-muted'}`}>
           Cut {formatTimecode(cutDrag.t)} ({cutDrag.t >= draggedCut.t ? '+' : '−'}{Math.abs(cutDrag.t - draggedCut.t).toFixed(2)}s)

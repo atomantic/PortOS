@@ -161,6 +161,25 @@ describe('ShotTimeline', () => {
     expect(screen.queryByRole('slider', { name: /^Cut after/ })).not.toBeInTheDocument();
   });
 
+  it('navigates timed shots from the playhead without reordering, even when another shot is selected', async () => {
+    const onReorder = vi.fn();
+    let t = 1;
+    const onOpenShot = vi.fn((shot) => { t = shot.startSec; });
+    render(<ShotTimeline project={project} activeSceneId="s2" shotName={shotName}
+      onOpenShot={onOpenShot} onReorder={onReorder} songClock={() => ({ t, playing: false })} />);
+    const navigation = within(screen.getByRole('group', { name: 'Navigate shots' }));
+    const previous = navigation.getByRole('button', { name: 'Previous shot' });
+    const next = navigation.getByRole('button', { name: 'Next shot' });
+    await waitFor(() => expect(clips()[0]).toHaveAttribute('aria-current', 'true'));
+    expect(previous).toBeDisabled();
+    fireEvent.click(next);
+    expect(onOpenShot).toHaveBeenLastCalledWith(project.scenes[0]);
+    await waitFor(() => expect(next).toBeDisabled());
+    fireEvent.click(previous);
+    expect(onOpenShot).toHaveBeenLastCalledWith(project.scenes[1]);
+    expect(onReorder).not.toHaveBeenCalled();
+  });
+
   it('labels reordering separately from playback and moves the selected shot in either direction', () => {
     const onReorder = vi.fn();
     const onSeek = vi.fn();
