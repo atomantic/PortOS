@@ -118,7 +118,7 @@ export default function EditorShotInspectorPanel({
         <div role="status" className="space-y-1.5 rounded border border-port-accent/40 bg-port-accent/10 p-2 text-xs">
           <div className="overflow-hidden rounded bg-black/80" style={{ aspectRatio: String(ratio) }}>
             {auditionItem.video ? (
-              <video key={auditionItem.src} src={auditionItem.src} controls muted playsInline className="h-full w-full object-contain">
+              <video key={auditionItem.src} src={auditionItem.src} controls muted playsInline aria-label={auditionItem.name} className="h-full w-full object-contain">
                 <track kind="captions" />
               </video>
             ) : (
