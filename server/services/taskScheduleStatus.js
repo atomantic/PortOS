@@ -24,6 +24,7 @@ import {
   isProgrammaticScheduledTaskType
 } from './taskScheduleRegistry.js';
 import { loadSchedule } from './taskScheduleStore.js';
+import { TASK_READINESS_REASON } from '../lib/taskReadinessReasons.js';
 import { requiresManagedAppTarget } from '../lib/taskTargetScope.js';
 import { getTaskDataInputCatalog } from '../lib/taskDataInputCatalog.js';
 import { normalizeSuggestedAfter } from '../lib/scheduleRunOrder.js';
@@ -531,7 +532,8 @@ export async function getUpcomingTasks(limit = 10) {
     // recheck boundary — re-derive status/eligibility from the park records so
     // scheduleNextImprovementCheck wakes the daemon AT the next recheck (e.g. 9am)
     // instead of only on the ≤1h fallback poll. See perpetualUpcomingEligibility.
-    if (interval.perpetual) {
+    // A park that elapsed on a weekend does not make a weekday-only task ready.
+    if (interval.perpetual && check.reason !== TASK_READINESS_REASON.WEEKDAY_ONLY) {
       const overrideByApp = new Map(activeApps.map((app, i) => [app.id, activeAppOverrides[i]?.[taskType]]));
       const enabledAppIds = new Set([...overrideByApp.keys()].filter(id => isEnabledForApp(overrideByApp.get(id))));
       const { automaticAppIds, manualOnly } = perpetualAutomation(taskType, interval, enabledAppIds, id => overrideByApp.get(id));
