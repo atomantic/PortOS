@@ -1,6 +1,7 @@
 /** Assemble the combined or split light-context prompt for CLI and TUI agents. */
 
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
+import { isClaudeCommand } from '../../lib/provider/providerModels.js';
 import { isToolFreeReviewer, isCliReviewer, hasRequiredReviewer, resolveReviewPolicy } from '../../lib/reviewerConfig.js';
 import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
 import { PR_OPENED_BY } from '../../lib/slashdoInvocation.js';
@@ -175,6 +176,9 @@ function buildLightContextSections(task, workspaceDir, worktreeInfo, {
 
   // --- Completion / review-loop ------------------------------------------
   const lightSentinelPath = () => resolveSentinelPath(worktreeInfo, workspaceDir, agentId);
+  // Only Claude's stream-json hands PortOS a final result; any other CLI must
+  // write its report-only summary to the sentinel path or the run shows none.
+  const cliSummaryFile = !isTui && !isClaudeCommand(providerCommand);
   // Both TUI modes render the same section — `buildTuiCompletionSection` takes
   // `mode` and adapts the workflow itself. Likewise the three commit/push
   // modes: `buildCliCompletionSection` already reads `worktreeInfo`/`willOpenPR`.
@@ -199,8 +203,8 @@ function buildLightContextSections(task, workspaceDir, worktreeInfo, {
     // A sandboxed review stage sets `noCodeOutput` too, but its deliverable is
     // the sentinel payload, not an API action.
     [COMPLETION_MODES.SENTINEL_PAYLOAD]: () => contractSections.push(buildProgrammaticOutputCompletionSection(lightSentinelPath())),
-    [COMPLETION_MODES.ACTION_OUTPUT]: () => contractSections.push(buildActionOutputCompletionSection({ isTui, sentinelPath: lightSentinelPath() })),
-    [COMPLETION_MODES.EXTERNAL_REPOSITORY]: () => contractSections.push(buildExternalRepositoryCompletionSection({ isTui, sentinelPath: lightSentinelPath() })),
+    [COMPLETION_MODES.ACTION_OUTPUT]: () => contractSections.push(buildActionOutputCompletionSection({ isTui, sentinelPath: lightSentinelPath(), cliSummaryFile })),
+    [COMPLETION_MODES.EXTERNAL_REPOSITORY]: () => contractSections.push(buildExternalRepositoryCompletionSection({ isTui, sentinelPath: lightSentinelPath(), cliSummaryFile })),
     // Reasoning-only task: the sentinel payload (shape set by the task-type
     // output hook) is the sole output; the worktree is discarded on exit.
     [COMPLETION_MODES.DISCARD_WORKTREE]: () => contractSections.push(buildProgrammaticOutputCompletionSection(lightSentinelPath())),
@@ -216,7 +220,7 @@ function buildLightContextSections(task, workspaceDir, worktreeInfo, {
       workflowScopeStagedPath,
       serverCheckout: isTruthyMeta(task.metadata?.claimServerCheckout),
     })),
-    [COMPLETION_MODES.READ_ONLY]: () => contractSections.push(buildReadOnlyCompletionSection({ isTui, sentinelPath: lightSentinelPath() })),
+    [COMPLETION_MODES.READ_ONLY]: () => contractSections.push(buildReadOnlyCompletionSection({ isTui, sentinelPath: lightSentinelPath(), cliSummaryFile })),
     [COMPLETION_MODES.REVIEW_LOOP_FOLLOW_UP]: () => {
       contractSections.push(buildReviewLoopFollowUpSection(reviewLoopPromptMetadata(task, worktreeInfo, reviewPolicy.reviewerCatalogs), { verbose: false, localAgentLoopBody, mergeHandoff: mergeHandoffEnabled(task), forgeCli: resolvedForgeCli }));
       if (!isTruthyMeta(task.metadata?.reviewLoopLeaveOpen)) contractSections.push(buildMergeAdmissionSection(agentId, mergeAdmissionOptions(task)));

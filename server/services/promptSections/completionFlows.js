@@ -414,6 +414,24 @@ export function buildProgrammaticOutputCompletionSection(sentinelPath) {
 }
 
 /**
+ * A CLI whose stdout carries no structured final result (every harness except
+ * Claude's stream-json) exits without PortOS capturing its closing report, so
+ * a report-only run showed "No completion summary was saved". It finalizes on
+ * process exit, not on this file, so it gets only the write step: no watcher
+ * tail and no outcome envelope. A markdown file is read as the run summary.
+ */
+function withCliSummaryFile(notice, sentinelPath) {
+  if (!sentinelPath) return notice;
+  return [
+    notice,
+    '',
+    `Before you exit, write your final report as markdown to \`${sentinelPath}\`. PortOS saves that file as this run's summary; your closing terminal message is not captured.`,
+    '',
+    SENTINEL_WRITE_PERMISSION_NOTE,
+  ].join('\n');
+}
+
+/**
  * Completion block for a **read-only** task (e.g. reference-watch, pr-reviewer's
  * scan stage). The agent must NOT commit/push/modify source; its real output is
  * recorded elsewhere DURING the run (a tracker issue, PLAN.md, a report).
@@ -423,11 +441,13 @@ export function buildProgrammaticOutputCompletionSection(sentinelPath) {
  * that ingests the run summary. Without it a read-only TUI run relies on shell
  * exit, so the resolution summary is not captured cleanly (the bug this
  * repairs). CLI/API read-only agents complete on process exit and never poll a
- * sentinel, so they get the bare notice only.
+ * sentinel; a CLI without a structured final result is asked to write its
+ * report there (`withCliSummaryFile`).
  */
-export function buildReadOnlyCompletionSection({ isTui = false, sentinelPath = null } = {}) {
+export function buildReadOnlyCompletionSection({ isTui = false, sentinelPath = null, cliSummaryFile = false } = {}) {
   const notice = '## Read-Only Task\nDo NOT commit, push, or modify any files in the repository. Read data and report findings only.';
-  if (!isTui || !sentinelPath) return notice;
+  if (!isTui) return withCliSummaryFile(notice, cliSummaryFile && sentinelPath);
+  if (!sentinelPath) return notice;
   return sentinelCompletionSection(
     notice,
     `When you have finished, write a JSON envelope summarizing what you found (and where you recorded it) to \`${sentinelPath}\`, then stop.`
@@ -445,18 +465,20 @@ export function buildReadOnlyCompletionSection({ isTui = false, sentinelPath = n
  * sentinel so the watcher finalizes it promptly instead of waiting for a runtime
  * reaper.
  */
-export function buildActionOutputCompletionSection({ isTui = false, sentinelPath = null } = {}) {
+export function buildActionOutputCompletionSection({ isTui = false, sentinelPath = null, cliSummaryFile = false } = {}) {
   const notice = '## Completion (No Code Output)\nThis task produces **no code change** — its result is delivered DURING the run by the API request or command your instructions describe (a PATCH to a PortOS endpoint, a filed tracker issue, …), not by a commit and not by this sentinel. Do NOT run `/do:push`, `/do:pr`, `/simplify`, `git commit`, `git push`, or open a pull request; there is nothing to push.';
-  if (!isTui || !sentinelPath) return notice;
+  if (!isTui) return withCliSummaryFile(notice, cliSummaryFile && sentinelPath);
+  if (!sentinelPath) return notice;
   return sentinelCompletionSection(
     notice,
     `Your task is complete once that request succeeds. Then write a short summary, including any structured report required by your task, to \`${sentinelPath}\` and stop.`
   );
 }
 
-export function buildExternalRepositoryCompletionSection({ isTui = false, sentinelPath = null } = {}) {
+export function buildExternalRepositoryCompletionSection({ isTui = false, sentinelPath = null, cliSummaryFile = false } = {}) {
   const notice = `## Completion (External Repository)\n${EXTERNAL_REPOSITORY_GUIDANCE}`;
-  if (!isTui || !sentinelPath) return notice;
+  if (!isTui) return withCliSummaryFile(notice, cliSummaryFile && sentinelPath);
+  if (!sentinelPath) return notice;
   return sentinelCompletionSection(
     notice,
     `After verifying the outcome or identifying a blocker, write a summary with evidence, PR links and remaining work to \`${sentinelPath}\` and stop.`

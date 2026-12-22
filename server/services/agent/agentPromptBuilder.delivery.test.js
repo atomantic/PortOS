@@ -120,6 +120,21 @@ describe('no-code / API-action task completion (CD agents must NOT be told to /d
     expect(prompt).not.toMatch(/## Completion Workflow/);
   });
 
+  it('asks a CLI with no structured final result to save its no-code report as the run summary', () => {
+    const opencode = buildLightContextPrompt(cdTask(), '/repo', null, {
+      isTui: false, providerId: 'opencode-local', providerCommand: 'opencode', agentId: 'agent-1',
+    });
+    expect(opencode).toContain('write your final report as markdown to `/repo/.agent-done-agent-1`');
+    // It finalizes on exit, so it is not told PortOS watches the file.
+    expect(opencode).not.toContain('PortOS watches this sentinel');
+
+    const claude = buildLightContextPrompt(cdTask(), '/repo', null, {
+      isTui: false, providerId: 'claude-code', providerCommand: 'claude', agentId: 'agent-1',
+    });
+    expect(claude).toMatch(/## Completion \(No Code Output\)/);
+    expect(claude).not.toContain('write your final report as markdown');
+  });
+
   it('recognizes a legacy CD task by its creativeDirector marker (pre-upgrade pending, no explicit flag)', () => {
     // A CD task queued before the noCodeOutput flag existed carries only the
     // creativeDirector marker — it must STILL skip the /do:push workflow.
