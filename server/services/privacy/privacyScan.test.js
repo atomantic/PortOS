@@ -459,6 +459,11 @@ describe('probeBroker — several legal names (#25348)', () => {
     expect(probed).toMatchObject({ verdict: 'blocked', evidence: { search_url: FIRST } });
   });
 
+  it.each([['dropped', 'missing'], ['missing', 'dropped']])('keeps the fetched response when one search is %s and the other %s', async (first, second) => {
+    const { probed } = await probe({ [FIRST]: first, [SECOND]: second });
+    expect(probed).toMatchObject({ skipped: true, reason: 'http_404' });
+  });
+
   it('does not report not_found when one name cannot be searched', async () => {
     const { probed } = await probe({ [FIRST]: 'empty' }, vectorsFor('Jane Former', ','));
     expect(probed).toEqual({ skipped: true, reason: 'unsafe_or_unfillable_url' });

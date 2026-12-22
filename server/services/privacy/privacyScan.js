@@ -294,8 +294,8 @@ async function httpFetchLane(url, fetchImpl) {
 
 // Which search speaks for the broker when several names were searched.
 // `not_found` ranks lowest: it stands only if every search established absence.
-const VERDICT_RANK = { found: 4, indirect_exposure: 3, blocked: 2, unreadable: 1, not_found: 0 };
-const rankOf = ({ classified }) => VERDICT_RANK[classified?.verdict ?? 'unreadable'];
+const VERDICT_RANK = { found: 5, indirect_exposure: 4, blocked: 3, inconclusive: 2, unfetched: 1, not_found: 0 };
+const rankOf = ({ classified }) => VERDICT_RANK[classified ? classified.verdict ?? 'inconclusive' : 'unfetched'];
 
 // One search URL through the HTTP lane (and the browser lane if walled or JS-only).
 // Returns { url, classified }, or { url, skipReason } when nothing was fetched.
