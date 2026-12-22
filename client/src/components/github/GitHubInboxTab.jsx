@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams } from '../../lib/router/index.js';
+import { Link, useParams } from '../../lib/router/index.js';
 import { Bot, CheckCheck, CheckCircle2, Inbox, Layers, RefreshCw, ShieldAlert } from '../icons';
 import GitHubThreadDrawer from './GitHubThreadDrawer';
 import GitHubNotificationCard from './GitHubNotificationCard';
@@ -96,6 +96,19 @@ function RepoFilter({ repos, repo, onSelect, total }) {
   );
 }
 
+// Only enabled accounts in a mode other than Disabled are checked; anything else is paused.
+const isActiveAccount = (account) => account.enabled && account.mode !== 'disabled';
+
+// Shown when every account is paused or none exists, so "Check now" would check nothing.
+function NoActiveAccounts({ hasAccounts }) {
+  return (
+    <p className="p-6 text-center text-sm text-gray-400">
+      {hasAccounts ? 'All GitHub accounts are paused, so nothing is checked.' : 'No GitHub accounts yet.'}{' '}
+      <Link to="/devtools/github/accounts" className="text-port-accent">{hasAccounts ? 'Open Accounts' : 'Add one'}</Link>
+    </p>
+  );
+}
+
 const rowKey = (row) => `${row.accountId}/${row.threadId}`;
 // Server list order: updated time, account id, thread id, all descending. Negative when `a` is listed before `b`.
 const byListOrder = (a, b) => {
@@ -108,6 +121,7 @@ const byListOrder = (a, b) => {
 export default function GitHubInboxTab() {
   const { accountId: routeAccountId, threadId } = useParams();
   const [accounts, setAccounts] = useState(null);
+  const [accountsFailed, setAccountsFailed] = useState(false);
   const [accountId, setAccountId] = useState(null);
   const [view, setView] = useState('needs-you');
   const [repo, setRepo] = useState(null);
@@ -167,10 +181,16 @@ export default function GitHubInboxTab() {
 
   useEffect(() => {
     // Accounts only label rows and add a filter; without them the inbox still works.
-    getGitHubAccounts({ silent: true }).then(setAccounts).catch(() => {});
+    getGitHubAccounts({ silent: true }).then(setAccounts).catch(() => setAccountsFailed(true));
   }, []);
 
-  useEffect(() => { refresh(true); }, [refresh]);
+  // Accounts decide whether a check can find anything, so the automatic check waits for them.
+  // A failed account read keeps the old behaviour: the state is unknown, so check anyway.
+  const accountsSettled = accounts !== null || accountsFailed;
+  const noActiveAccounts = accounts !== null && !accounts.some(isActiveAccount);
+  useEffect(() => {
+    if (accountsSettled && !noActiveAccounts) refresh(true);
+  }, [refresh, accountsSettled, noActiveAccounts]);
 
   const applyUpdate = (row, updated) => {
     if (Boolean(row.mutedInPortOS) !== Boolean(updated.mutedInPortOS)) replaceFirst();
@@ -209,7 +229,7 @@ export default function GitHubInboxTab() {
     });
   };
 
-  const enabledAccounts = (accounts || []).filter((account) => account.enabled && account.mode !== 'disabled');
+  const enabledAccounts = (accounts || []).filter(isActiveAccount);
   const labelFor = (id) => (enabledAccounts.length > 1 ? accounts.find((account) => account.id === id)?.label : null);
   const syncErrors = Object.entries(shell?.sync || {}).filter(([id, state]) => state.lastError && (!accountId || id === accountId));
   const lastSyncAt = Object.values(shell?.sync || {}).map((state) => state.lastSyncAt).filter(Boolean).sort().at(-1);
@@ -248,7 +268,7 @@ export default function GitHubInboxTab() {
         <button
           type="button"
           onClick={() => refresh()}
-          disabled={syncing}
+          disabled={syncing || noActiveAccounts}
           className="ml-auto inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-port-border bg-port-card px-3 py-1.5 text-xs text-gray-200 disabled:opacity-60"
         >
           <RefreshCw size={12} className={syncing ? 'animate-spin' : ''} aria-hidden="true" />
@@ -312,7 +332,9 @@ export default function GitHubInboxTab() {
         >
           {rows.length === 0 && !hasMore ? (
             // Without a completed sync an empty list means "never looked", not "looked and found nothing".
-            lastSyncAt ? (
+            noActiveAccounts ? (
+              <NoActiveAccounts hasAccounts={accounts.length > 0} />
+            ) : lastSyncAt ? (
               <p className="p-6 text-center text-sm text-gray-400">
                 {{ 'needs-you': 'Your inbox is clear.', suspect: 'Nothing suspicious.' }[view] || 'No notifications here.'}
               </p>

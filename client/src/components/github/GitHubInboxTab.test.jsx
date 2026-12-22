@@ -166,3 +166,55 @@ describe('GitHubInboxTab empty state before any sync', () => {
     expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull();
   });
 });
+
+describe('GitHubInboxTab with no active account', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getGitHubNotifications.mockResolvedValue({ ...list, sync: {} });
+    api.syncGitHubNotifications.mockResolvedValue([]);
+  });
+
+  it('with no accounts, says so, links to Add one, skips the check and offers no Check now', async () => {
+    api.getGitHubAccounts.mockResolvedValue([]);
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+
+    await screen.findByText('No GitHub accounts yet.');
+    expect(screen.getByRole('link', { name: 'Add one' }).getAttribute('href')).toBe('/devtools/github/accounts');
+    expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull();
+    expect(screen.queryByText('GitHub has not been checked yet.')).toBeNull();
+    expect(api.syncGitHubNotifications).not.toHaveBeenCalled();
+    expect((screen.getByRole('button', { name: /Refresh/ })).disabled).toBe(true);
+  });
+
+  it('with only paused accounts, says they are paused, links to Open Accounts and skips the check', async () => {
+    api.getGitHubAccounts.mockResolvedValue([
+      { id: 'acct-a', label: 'Account A', enabled: true, mode: 'disabled' },
+      { id: 'acct-b', label: 'Account B', enabled: false, mode: 'read' },
+    ]);
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+
+    await screen.findByText('All GitHub accounts are paused, so nothing is checked.');
+    expect(screen.getByRole('link', { name: 'Open Accounts' }).getAttribute('href')).toBe('/devtools/github/accounts');
+    expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull();
+    expect(api.syncGitHubNotifications).not.toHaveBeenCalled();
+  });
+
+  it('with an active account never checked, still checks on open and offers Check now', async () => {
+    api.getGitHubAccounts.mockResolvedValue(accounts);
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+
+    await screen.findByText('GitHub has not been checked yet.');
+    expect(api.syncGitHubNotifications).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('All GitHub accounts are paused, so nothing is checked.')).toBeNull();
+  });
+
+  it('when the account list fails to load, shows neither message and still checks on open', async () => {
+    api.getGitHubAccounts.mockRejectedValue(new Error('accounts unavailable'));
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+
+    await screen.findByText('GitHub has not been checked yet.');
+    expect(api.syncGitHubNotifications).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('No GitHub accounts yet.')).toBeNull();
+    expect(screen.queryByText('All GitHub accounts are paused, so nothing is checked.')).toBeNull();
+  });
+});
