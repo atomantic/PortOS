@@ -27,14 +27,14 @@ export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0,
       event.preventDefault();
       onDismiss?.({ restoreFocus: true });
     } else if (event.key === 'Tab') {
-      const links = ref.current?.querySelectorAll('a[href]');
-      const first = links?.[0];
-      const last = links?.[links.length - 1];
+      const focusables = ref.current?.querySelectorAll('a[href], button:not([disabled])');
+      const first = focusables?.[0];
+      const last = focusables?.[focusables.length - 1];
       if (event.shiftKey && event.target === first) {
         event.preventDefault();
         onDismiss?.({ restoreFocus: true });
       } else if (!event.shiftKey && event.target === last) {
-        // Restore the trigger before the focused link unmounts, then let the
+        // Restore the trigger before the focused control unmounts, then let the
         // browser's native Tab move to the next control in the rail.
         onDismiss?.({ restoreFocus: true });
       }
@@ -124,7 +124,7 @@ export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0,
   // A list of navigation links, not a command menu — so <nav> + <ul>/<li>,
   // NOT role="menu"/"menuitem": those roles promise arrow-key roving
   // focus between items that this flyout doesn't implement (#7265).
-  // Native Tab order reaches every link.
+  // Native Tab order reaches every link and pin button.
   return (
     <nav
       ref={ref}
