@@ -1,4 +1,4 @@
-import { PULL_REQUEST_ACTION_LABELS, PULL_REQUEST_RULE_KINDS } from '../../../../server/lib/github/pullRequestActions.js';
+import { PULL_REQUEST_ACTION_LABELS, PULL_REQUEST_ATTEMPT_CODES as CODE, PULL_REQUEST_RULE_KINDS } from '../../../../server/lib/github/pullRequestActions.js';
 
 // Display labels for the GitHub inbox's triage (server/lib/githubNotificationTriage.js).
 // `needs-you` has no chip: it is the inbox's default state.
@@ -146,6 +146,33 @@ export const AGENT_REFUSED_LABELS = {
   'no-repo': 'It names no repository for an agent to work in',
   suspect: 'Suspect threads never go to an agent',
 };
+
+// Why an automatic pull-request run left the PR alone, keyed by the stored code
+// (PULL_REQUEST_ATTEMPT_CODES). A wait is muted; a refusal the user can change is a warning.
+export const PULL_REQUEST_ATTEMPT_LABELS = {
+  [CODE.NOT_READY]: { tone: 'muted', text: 'Auto-merge is waiting for passing checks and merge readiness.' },
+  [CODE.NOT_DEPENDABOT]: { tone: 'warning', text: 'Auto-merge only takes verified Dependabot pull requests in your repositories.' },
+  [CODE.CANNOT_MERGE]: { tone: 'warning', text: 'This account cannot merge in this repository. Change its access on GitHub.' },
+  [CODE.UNTRUSTED_AUTHOR]: { tone: 'warning', text: 'Merge needs a pull request from a trusted author.' },
+  [CODE.MERGE_FAILED]: { tone: 'warning', text: 'GitHub refused the merge. Check the pull request for conflicts or branch rules.' },
+  [CODE.MERGE_UNCONFIRMED]: { tone: 'warning', text: 'GitHub did not confirm the merge, so the notification stays open.' },
+  [CODE.NOT_OPEN]: { tone: 'warning', text: 'The pull request is closed, so the rule did not run.' },
+  [CODE.REVIEW_NOT_ALLOWED]: { tone: 'warning', text: 'This account or pull request does not allow this review.' },
+  [CODE.OUTSIDE_DISCUSSION]: { tone: 'warning', text: 'The review needs trusted discussion participants. Read the outside comments on GitHub first.' },
+  [CODE.REVIEW_NOT_QUEUED]: { tone: 'warning', text: 'The review could not be queued.' },
+  [CODE.NO_MANAGED_APP]: { tone: 'warning', text: 'Untrusted:Review needs this repo added as a PortOS app.' },
+  [CODE.NO_TARGET]: { tone: 'warning', text: 'This notification does not name a pull request.' },
+  [CODE.TARGET_CHANGED]: { tone: 'warning', text: 'The notification now points at a different pull request.' },
+  [CODE.NOT_ACTIONABLE]: { tone: 'warning', text: 'This notification is no longer a pull request you can act on.' },
+  [CODE.RULE_CHANGED]: { tone: 'warning', text: 'The automation rule changed, so it did not run on this pull request.' },
+  [CODE.UNAVAILABLE]: { tone: 'warning', text: 'The current pull request could not be read from GitHub.' },
+  [CODE.ACTION_REFUSED]: { tone: 'warning', text: 'The automatic action was refused. Open the pull request on GitHub to check it.' },
+  [CODE.ACTION_FAILED]: { tone: 'warning', text: 'The automatic action failed. It will be tried again on a later run.' },
+};
+
+// The attempt's view for the card: an unknown or older code gets the general sentence.
+export const pullRequestAttemptView = attempt => attempt && (PULL_REQUEST_ATTEMPT_LABELS[attempt.reason]
+  || PULL_REQUEST_ATTEMPT_LABELS[CODE.ACTION_REFUSED]);
 
 // Why Autopilot left a thread with you instead of handing it off.
 export const HANDOFF_SKIP_LABELS = {
