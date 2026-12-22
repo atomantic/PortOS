@@ -48,7 +48,8 @@ const isWeekend = (instant, timezone) => {
 
 // Whether the instant falls in a weekday and hour the expression fires in. The
 // date fields are wildcarded first: a date restriction would otherwise make
-// `cronWeekdayHours` report every weekday, including ones the weekday field bars.
+// `cronWeekdayHours` report every weekday. Our cron walker ANDs day-of-month with
+// weekday (not Vixie cron's OR), so a weekday the field bars never fires.
 const isCoveredHour = (cronExpr, instant, timezone) => {
   if (!isCronExpression(cronExpr)) return false;
   const [minute, hour, , , weekday] = cronExpr.trim().split(/\s+/);
