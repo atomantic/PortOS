@@ -245,6 +245,33 @@ describe('real shared-source import chains', () => {
   });
 });
 
+describe('provider seed consumers in client tests (#25245)', () => {
+  // Both provider suites import the shipped catalog directly; the planner must reach
+  // each one by path reference, or a catalog change ships red to main.
+  const seed = 'data.reference/providers.json';
+  const suites = [
+    'client/src/components/ProviderModelSelector.test.jsx',
+    'client/src/lib/providers/providers.test.js',
+    'client/src/lib/providers/providers.presentation.test.js',
+  ];
+  // The seed is the diff itself, so collect its path references for that diff.
+  const inputs = collectPlanInputs({ baseSha: 'HEAD', changedFiles: [seed], cwd: REPO_ROOT });
+
+  it('selects every client suite that reads the seed, and no browser, build or Windows work', () => {
+    const plan = buildCiTestPlan([seed], inputs);
+
+    expect(plan.full).toBe(false);
+    expect(plan.client.files).toEqual(expect.arrayContaining(suites));
+    expect(plan.build).toBe(false);
+    expect(plan.browserFiles).toEqual([]);
+    expect(plan.windows).toBe(false);
+  });
+
+  it('keeps each suite reachable through the seed path, not a helper file', () => {
+    expect(inputs.pathContractTests[seed]).toEqual(expect.arrayContaining(suites));
+  });
+});
+
 // The gate-tooling suites spawn git or carry `test-memo: never`, so none can earn a
 // narrowing record and `related` selection used to fail closed into every plan (#16798).
 describe('gate-tooling tests in a related plan', () => {
