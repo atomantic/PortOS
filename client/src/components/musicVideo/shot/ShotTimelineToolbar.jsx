@@ -1,5 +1,5 @@
 import { RecordButton } from '../../videoEditor/VideoEditorWorkspace.jsx';
-import { ChevronLeft, ChevronRight, FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
+import { FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { TIMELINE_ZOOM_STEP, timelineSplitAt } from '../../../lib/musicVideoTimeline.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
@@ -27,18 +27,6 @@ export default function ShotTimelineToolbar({
         <span role="status" className={`truncate text-xs tabular-nums ${cutDrag.snapped ? 'text-port-success' : 'text-port-text-muted'}`}>
           Cut {formatTimecode(cutDrag.t)} ({cutDrag.t >= draggedCut.t ? '+' : '−'}{Math.abs(cutDrag.t - draggedCut.t).toFixed(2)}s)
         </span>
-      )}
-      {onReorder && activeIndex >= 0 && (
-        <div role="group" aria-label="Move shot" className="flex items-center gap-1">
-          <button type="button" className={zoomButtonCls} onClick={() => onReorder(activeIndex, activeIndex - 1)} disabled={activeIndex === 0}
-            aria-label="Move shot earlier" title="Move shot earlier">
-            <ChevronLeft size={14} aria-hidden="true" />
-          </button>
-          <button type="button" className={zoomButtonCls} onClick={() => onReorder(activeIndex, activeIndex + 1)} disabled={activeIndex === savedShots.length - 1}
-            aria-label="Move shot later" title="Move shot later">
-            <ChevronRight size={14} aria-hidden="true" />
-          </button>
-        </div>
       )}
       {onSplitShot && (
         <button type="button" className={zoomButtonCls} onClick={() => { const at = timelineSplitAt(savedShots, timeRef.current); if (at) onSplitShot(at.sceneId, at.atSec); }}
@@ -72,6 +60,19 @@ export default function ShotTimelineToolbar({
           onChange={(event) => addLayer(event.target.files?.[0])}>
           <FilePlus2 size={14} aria-hidden="true" />
         </FilePickerButton>
+      )}
+      {onReorder && activeIndex >= 0 && (
+        <div role="group" aria-label="Reorder shot" className="flex max-w-full flex-wrap items-center gap-1">
+          <span className="mr-1 text-xs font-medium text-port-text-muted">Reorder shot</span>
+          <button type="button" className={`${zoomButtonCls} px-2 text-xs font-medium`} onClick={() => onReorder(activeIndex, activeIndex - 1)}
+            disabled={activeIndex === 0} title="Move shot earlier in the timeline">
+            Move earlier
+          </button>
+          <button type="button" className={`${zoomButtonCls} px-2 text-xs font-medium`} onClick={() => onReorder(activeIndex, activeIndex + 1)}
+            disabled={activeIndex === savedShots.length - 1} title="Move shot later in the timeline">
+            Move later
+          </button>
+        </div>
       )}
       <div role="group" aria-label="Zoom" className="ml-auto flex items-center gap-1">
         <button type="button" className={zoomButtonCls} onClick={() => zoomBy(1 / TIMELINE_ZOOM_STEP)} disabled={atFit} aria-label="Zoom out" title="Zoom out">
