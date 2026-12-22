@@ -294,6 +294,10 @@ async function withdrawVoiceProfiles(ids, universeId) {
       // Lock out late render writers before finding and deleting provenance.
       await client.query('DELETE FROM voice_profiles WHERE id = ANY($1::text[])', [matchedIds]);
       await client.query('DELETE FROM voice_profile_renders WHERE profile_id = ANY($1::text[])', [matchedIds]);
+      // The audit trigger just copied the transcript and consent record; withdrawal erases it too.
+      await client.query(
+        "DELETE FROM record_audit WHERE table_name = 'voice_profiles' AND record_id = ANY($1::text[])", [matchedIds],
+      );
       // Keep the rows retryable when cleanup fails partway through.
       for (const directory of directories) await rm(directory, { recursive: true, force: true });
     }));
