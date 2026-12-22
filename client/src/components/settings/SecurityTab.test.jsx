@@ -188,8 +188,7 @@ describe('SecurityTab', () => {
 
     render(<SecurityTab />);
 
-    const list = await screen.findByRole('list', { name: 'Agent sessions' });
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke all agent sessions' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke all agent sessions' }));
     // First click only asks for confirmation.
     expect(revokeAllAgentSessions).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm revoke all' }));
