@@ -1,0 +1,148 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import FilmShotInlineRender from './FilmShotInlineRender.jsx';
+
+const mocks = vi.hoisted(() => ({
+  previewFilmStills: vi.fn(),
+  queueFilmStills: vi.fn(),
+  previewFilmClips: vi.fn(),
+  queueFilmClips: vi.fn(),
+  listVideoModels: vi.fn(),
+  toastSuccess: vi.fn(),
+}));
+
+vi.mock('../../../services/apiFilm', () => ({
+  previewFilmStills: mocks.previewFilmStills,
+  queueFilmStills: mocks.queueFilmStills,
+  previewFilmClips: mocks.previewFilmClips,
+  queueFilmClips: mocks.queueFilmClips,
+}));
+vi.mock('../../../services/apiImageVideo', () => ({
+  listVideoModels: mocks.listVideoModels,
+}));
+vi.mock('../../imageGen/RecordRenderPinRow', () => ({
+  default: ({ onChange }) => (
+    <button type="button" onClick={() => onChange({ imageMode: 'fal', imageModelId: 'flux-pro' })}>
+      Pick fal still
+    </button>
+  ),
+}));
+vi.mock('../../ui/Toast', () => ({ default: { success: mocks.toastSuccess, error: vi.fn() } }));
+
+const SHOT = {
+  sceneId: 'shot-18',
+  startSec: 0,
+  endSec: 4,
+  takes: [
+    { filename: 'shot18.png', name: 'Frame 1', video: false, review: null },
+    { filename: 'shot18.mp4', name: 'Clip 1', video: true, review: null },
+  ],
+};
+const REVISION = { id: 'wr-draft-1', contentHash: 'a'.repeat(64) };
+
+describe('FilmShotInlineRender', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.previewFilmStills.mockResolvedValue({
+      mode: 'fal',
+      model: 'flux-pro',
+      estimateUsd: 0.04,
+      shots: [{ shotId: 'shot-18', hasTake: true, prompt: 'Wide frame', sentPrompt: 'Wide frame', promptAdditions: [] }],
+      skipped: [],
+    });
+    mocks.queueFilmStills.mockResolvedValue({ jobs: [{ jobId: 'still-1', shotId: 'shot-18' }] });
+    mocks.previewFilmClips.mockResolvedValue({
+      lane: 'fal',
+      model: 'fal-ai/minimax/hailuo-02/standard/image-to-video',
+      estimateUsd: 0.28,
+      shots: [{ shotId: 'shot-18', hasClip: true, clipSec: 6, prompt: 'Slow push in', sentPrompt: 'Slow push in', promptAdditions: [] }],
+      skipped: [],
+    });
+    mocks.queueFilmClips.mockResolvedValue({ jobs: [{ jobId: 'clip-1', shotId: 'shot-18' }] });
+  });
+
+  it('previews and queues a single-shot still inline without leaving the Shot Studio', async () => {
+    const addStill = vi.fn();
+    render(
+      <FilmShotInlineRender
+        workId="wr-1"
+        shot={SHOT}
+        revision={REVISION}
+        stable
+        stillJobs={{ rendering: new Set(), failed: new Map(), add: addStill }}
+        clipJobs={{ rendering: new Set(), failed: new Map(), add: vi.fn() }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Render new still' }));
+    await waitFor(() => expect(mocks.previewFilmStills).toHaveBeenCalledWith(
+      'wr-1',
+      { draftVersionId: 'wr-draft-1', expectedContentHash: REVISION.contentHash, shotIds: ['shot-18'] },
+      { silent: true },
+    ));
+    expect(await screen.findByText(/About \$0\.04/)).toBeInTheDocument();
+    expect(screen.getByText('Another take')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Queue still' }));
+    await waitFor(() => expect(mocks.queueFilmStills).toHaveBeenCalledTimes(1));
+    expect(addStill).toHaveBeenCalledWith([{ jobId: 'still-1', shotId: 'shot-18' }]);
+  });
+
+  it('previews and queues another clip take inline once renderer and model are chosen', async () => {
+    const addClip = vi.fn();
+    render(
+      <FilmShotInlineRender
+        workId="wr-1"
+        shot={SHOT}
+        revision={REVISION}
+        stable
+        stillJobs={{ rendering: new Set(), failed: new Map(), add: vi.fn() }}
+        clipJobs={{ rendering: new Set(), failed: new Map(), add: addClip }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
+    expect(screen.getByText(/Starts from still:/)).toBeInTheDocument();
+    expect(mocks.previewFilmClips).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'fal' } });
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'fal-ai/minimax/hailuo-02/standard/image-to-video' } });
+
+    await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenCalledWith(
+      'wr-1',
+      expect.objectContaining({ shotIds: ['shot-18'], lane: 'fal', onlyApproved: false }),
+      { silent: true },
+    ));
+    expect(await screen.findByText(/Queue 6 s clip/)).toBeInTheDocument();
+    expect(screen.getByText(/About \$0\.28/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Queue clip' }));
+    await waitFor(() => expect(mocks.queueFilmClips).toHaveBeenCalledTimes(1));
+    expect(addClip).toHaveBeenCalledWith([{ jobId: 'clip-1', shotId: 'shot-18' }]);
+  });
+
+  it('blocks rendering when the draft has unsaved changes or the shot lacks a still for clips', () => {
+    const { rerender } = render(
+      <FilmShotInlineRender
+        workId="wr-1"
+        shot={SHOT}
+        revision={REVISION}
+        stable
+        blocked="Save the script before rendering takes."
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Render new still' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Render new clip' })).toBeDisabled();
+
+    rerender(
+      <FilmShotInlineRender
+        workId="wr-1"
+        shot={{ ...SHOT, takes: [] }}
+        revision={REVISION}
+        stable
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
+    expect(screen.getByText(/Render or attach a still take for this shot first/)).toBeInTheDocument();
+  });
+});

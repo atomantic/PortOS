@@ -64,6 +64,37 @@ describe('MusicVideo editor page', () => {
     expect(screen.getByRole('region', { name: 'Timeline' })).toBeInTheDocument();
   });
 
+  it('moves the playhead on timeline next/previous shot buttons without opening the shot drawer', async () => {
+    listMusicVideoProjects.mockResolvedValue([PROJECT]);
+    renderAt('/music-video/mv-1/editor');
+    const timeline = await screen.findByRole('region', { name: 'Timeline' });
+    const next = within(timeline).getByRole('button', { name: 'Next shot on timeline' });
+    const previous = within(timeline).getByRole('button', { name: 'Previous shot on timeline' });
+    await waitFor(() => expect(next).toBeEnabled());
+
+    await act(async () => { fireEvent.click(next); });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent(/\/music-video\/mv-1\/editor$/);
+    await waitFor(() => expect(previous).toBeEnabled());
+
+    await act(async () => { fireEvent.click(previous); });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent(/\/music-video\/mv-1\/editor$/);
+  });
+
+  it('opens the docked Shot inspector tab and launches the Shot Studio drawer from it', async () => {
+    listMusicVideoProjects.mockResolvedValue([PROJECT]);
+    renderAt('/music-video/mv-1/editor');
+    await screen.findByRole('region', { name: 'Timeline' });
+
+    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Shot' })); });
+    const openStudio = await screen.findByRole('button', { name: 'Open Shot Studio' });
+    await act(async () => { fireEvent.click(openStudio); });
+
+    const shotDialog = await screen.findByRole('dialog', { name: 'Shot 1' });
+    expect(shotDialog).toBeInTheDocument();
+  });
+
   it('reflows at the stage width and keeps the same preview mounted', async () => {
     const observers = new Map();
     vi.stubGlobal('ResizeObserver', vi.fn(function observer(callback) {

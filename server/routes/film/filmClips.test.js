@@ -381,4 +381,25 @@ describe('Film clips batch', () => {
       expect((await request(app).post(url(workId, '/retry-failed'))).body).toMatchObject({ retried: 0, changed: ['A1'] });
     });
   });
+
+  describe('explicit shotIds single-shot rendering', () => {
+    it('allows generating another clip take for a named shot that already has a clip while respecting in-flight and missing-still guards', async () => {
+      const { workId, snapshot } = await screenplay();
+      state.jobs = [videoJob('rendering', 'running', workId, snapshot, 'A5')];
+
+      const preview = await request(app).post(url(workId, '/preview')).send({ ...snapshot, shotIds: ['A3'] });
+      expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+      expect(preview.body.count).toBe(1);
+      expect(preview.body.skipped).toEqual([]);
+      expect(preview.body.shots[0]).toMatchObject({ shotId: 'A3', still: 'stairs.png', hasClip: true });
+
+      const queued = await request(app).post(url(workId)).send({ ...snapshot, shotIds: ['A3'] });
+      expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+      expect(queued.body.jobs).toEqual([{ jobId: 'clip-job-1', shotId: 'A3' }]);
+
+      const blocked = await request(app).post(url(workId)).send({ ...snapshot, shotIds: ['A5'] });
+      expect([blocked.status, blocked.body.code]).toEqual([409, 'FILM_CLIPS_EMPTY']);
+      expect(blocked.body.error).toContain('A5: a clip is already rendering');
+    });
+  });
 });

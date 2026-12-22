@@ -145,7 +145,9 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * whose styles add at the playhead, and a selected effect's controls take its
  * place there until closed; without it the controls show under the timeline.
  */
-export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, onNavigateShot = onOpenShot, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [] }) {
+export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, onNavigateShot = null, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [] }) {
+  // Stepping prev/next on the timeline moves the playhead instead of auto-opening a shot editor drawer.
+  const navigateShot = onNavigateShot ?? (onSeek ? (scene) => onSeek(scene.startSec) : onOpenShot);
   const editor = useEditorAudio();
   const recording = editor?.voice.capturing;
   const { shots: savedShots, off } = useMemo(() => timelineShots(project), [project]);
@@ -558,7 +560,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
       <div className="min-h-0 overflow-y-auto">
         <ShotTimelineToolbar recording={recording} fitLabel={fitLabel} playhead={playhead} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
           onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}
-          onNavigateShot={onNavigateShot} previousShot={previousShot?.scene} nextShot={nextShot?.scene}
+          onNavigateShot={navigateShot} previousShot={previousShot?.scene} nextShot={nextShot?.scene}
           currentShotNumber={savedShots[viewedIndex]?.number} onArrangeTracks={stack.rows.length > 1 ? stack.open : null}
           onSplitShot={onSplitShot} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
           boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard}

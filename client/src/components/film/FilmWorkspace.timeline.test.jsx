@@ -142,4 +142,14 @@ describe('Film timeline editing (#24805)', () => {
     expect(timeline.props.onSplitShot).toBeNull();
     expect(timeline.props.onReorder).toBeNull();
   });
+
+  it('navigates timeline shots without opening the shot studio drawer or altering dock sidebars', () => {
+    const onView = vi.fn();
+    const { onDockLayoutChange } = mount(body, { onView });
+    onDockLayoutChange.mockClear();
+    const secondShot = filmScript(body).scenes[1];
+    timeline.props.onNavigateShot(secondShot);
+    expect(onView).toHaveBeenLastCalledWith('b', false);
+    expect(onDockLayoutChange).not.toHaveBeenCalled();
+  });
 });
