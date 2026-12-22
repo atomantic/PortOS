@@ -178,7 +178,9 @@ function buildLightContextSections(task, workspaceDir, worktreeInfo, {
   const lightSentinelPath = () => resolveSentinelPath(worktreeInfo, workspaceDir, agentId);
   // Only Claude's stream-json hands PortOS a final result; any other CLI must
   // write its report-only summary to the sentinel path or the run shows none.
-  const cliSummaryFile = !isTui && !isClaudeCommand(providerCommand);
+  // A headless reference-watch run already gets its own sentinel outcome step
+  // below, so it is not told to write the same file twice in two formats.
+  const cliSummaryFile = !isTui && !isClaudeCommand(providerCommand) && !task.metadata?.referenceWatchPins;
   // Both TUI modes render the same section — `buildTuiCompletionSection` takes
   // `mode` and adapts the workflow itself. Likewise the three commit/push
   // modes: `buildCliCompletionSection` already reads `worktreeInfo`/`willOpenPR`.

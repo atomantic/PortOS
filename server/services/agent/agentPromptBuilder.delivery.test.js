@@ -133,6 +133,14 @@ describe('no-code / API-action task completion (CD agents must NOT be told to /d
     });
     expect(claude).toMatch(/## Completion \(No Code Output\)/);
     expect(claude).not.toContain('write your final report as markdown');
+
+    const watch = cdTask();
+    watch.metadata.referenceWatchPins = [];
+    const watchPrompt = buildLightContextPrompt(watch, '/repo', null, {
+      isTui: false, providerId: 'opencode-local', providerCommand: 'opencode', agentId: 'agent-1',
+    });
+    expect(watchPrompt).toMatch(/## Completion Outcome/);
+    expect(watchPrompt).not.toContain('write your final report as markdown');
   });
 
   it('recognizes a legacy CD task by its creativeDirector marker (pre-upgrade pending, no explicit flag)', () => {
