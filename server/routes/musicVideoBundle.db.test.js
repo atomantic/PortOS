@@ -44,6 +44,7 @@ const health = await checkHealth().catch(error => ({ connected: false, error: er
 const ready = requireDbOrSkip('Music Video bundle', health.connected, health.error);
 if (ready) await ensureSchema();
 const { PATHS } = await import('../lib/fileUtils.js');
+const { recordEvents, registerSubscriptionAdapter, __resetSubscriptionAdapter } = await import('../services/sharing/recordEvents.js');
 const projects = await import('../services/musicVideo/projects/projectsDB.js');
 const { createIngredient } = await import('../services/catalogDB/ingredients.js');
 const { linkIngredientToRef } = await import('../services/catalogDB/refs.js');
@@ -139,13 +140,21 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
     space.exhaustAfter = Infinity;
     expect(full.status).toBe(507);
     expect(await full.json()).toMatchObject({ code: 'BUNDLE_NO_SPACE', error: expect.stringContaining('stage Music Video') });
+    const subscribed = [], updated = [];
+    registerSubscriptionAdapter({ autoSubscribeRecordToAllPeers: async (kind, id) => subscribed.push([kind, id]) });
+    recordEvents.on('updated', event => updated.push(event.recordId));
     fixture.fail = true; expect((await upload()).status).toBe(500); fixture.fail = false;
+    expect(subscribed).toEqual([]);
+    expect(updated).toEqual([]);
     expect((await query('SELECT id FROM music_video_projects WHERE data->>\'name\' = $1', [project.name])).rows).toEqual([{ id: project.id }]);
     const partialImage = (await readdir(PATHS.images)).find(name => name.startsWith('film-'));
     expect(partialImage).toBeTruthy(); await writeFile(join(PATHS.images, partialImage), 'unrelated');
     expect((await upload()).status).toBe(409); expect(await readFile(join(PATHS.images, partialImage), 'utf8')).toBe('unrelated');
     await writeFile(join(PATHS.images, partialImage), png);
     const response = await upload(), imported = await response.json(); expect(response.status, JSON.stringify(imported)).toBe(201); projectIds.push(imported.project.id);
+    const expectedSubscriptions = [['musicVideoProject', imported.project.id], ['mediaCollection', musicVideoCollectionId(imported.project.id)]];
+    expect(subscribed).toEqual(expectedSubscriptions);
+    expect(updated).toContain(imported.project.id);
     expect(imported.report.catalog).toEqual([expect.objectContaining({ sourceId: oldId, targetId: canonicalId, action: 'reuse' })]);
     expect(imported.project.concept.subjects[0].ingredientId).toBe(canonicalId);
     expect(imported.project.scenes[0].referenceImageId).not.toBe(imported.project.scenes[0].videoHistoryId);
@@ -159,7 +168,10 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
     expect((await fetch(`${base}/${imported.project.id}`)).status).toBe(200);
     const poolResponse = await fetch(`${base}/${imported.project.id}/media-pool`); expect(poolResponse.status).toBe(200);
     expect((await poolResponse.json()).items).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'video', assetId: imported.project.scenes[0].videoHistoryId })]));
+    subscribed.length = 0;
     expect((await (await upload()).json()).project.id).toBe(imported.project.id);
+    // A retry asks for the same records only; subscribing them is idempotent per peer.
+    expect(subscribed).toEqual(expectedSubscriptions);
     expect((await getCollection(musicVideoCollectionId(imported.project.id))).items).toEqual(restoredPool.items);
     expect(imported.project.bundleImport.media.find(item => item.filename === 'frame.png').provenance.sidecars[0].content).toContain('fictional old frame');
     const codeForm = new FormData(); codeForm.append('file', new Blob([codeZip]), 'code-music-video.zip');
@@ -244,5 +256,5 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
     expect(trustedImportResponse.status, JSON.stringify(trustedImport)).toBe(201); projectIds.push(trustedImport.project.id);
     expect(trustedImport.project.importedCodeInert).toBe(true);
     expect((await fetch(`${base}/${trustedImport.project.id}/code/document`)).status).toBe(409);
-  } finally { fixture.fail = false; await closeLoopbackServer(server); }
+  } finally { fixture.fail = false; __resetSubscriptionAdapter(); recordEvents.removeAllListeners('updated'); await closeLoopbackServer(server); }
 }, 120000);
