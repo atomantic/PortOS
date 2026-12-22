@@ -60,7 +60,7 @@ const VISION_RE = new RegExp([
   'nemotron-?3\\.5?-bolt', 'nemotron-?3\\.5-?super',
   'ornith-?1\\.5', 'lfm3-?omni',
   'mimo-?v2\\.6', 'glm-?ocr',
-  'inkling-?2', 'qwen-?4',
+  'inkling-?2', 'qwen-?4', 'muse-?glimmer-?1\\.5', 'bonsai-?2',
 ].join('|'), 'i');
 
 // CLI providers whose CLI accepts an image file (codex `-i`, claude via a file in the working dir). CLI providers expose no capability-tagged model list,
@@ -102,7 +102,7 @@ export function isVisionModel(model) {
 const TOOL_USE_RE = new RegExp([
   'qwen',
   'llama-?3\\.[1-9]', 'llama-?4',
-  'mistral', 'mixtral', 'ministral', 'codestral', 'devstral', 'magistral',
+  'mistral', 'mixtral', 'ministral', 'codestral', 'devstral', 'magistral', 'nemochonk',
   'command-?r', 'command-?a', 'north-mini-code',
   'firefunction', 'functionary', 'watt-tool', 'hermes', 'functiongemma',
   'glm-?4',
@@ -111,7 +111,7 @@ const TOOL_USE_RE = new RegExp([
   'gpt-oss',
   'nemotron',
   'olmo-?3',
-  'lfm[23]', 'ornith', 'flint', 'muse-glimmer', 'nex-n2', 'inkling', 'mimo-?v2', 'laguna',
+  'lfm[23]', 'ornith', 'flint', 'muse-glimmer', 'nex-n2', 'inkling', 'mimo-?v2', 'laguna', 'bonsai-?2',
   'smollm2',
   'dflash',
   'deepseek-v3', 'deepseek-r1', 'deepseek-v4',
@@ -141,7 +141,7 @@ const EDITORIAL_FAMILY_RANK = [
   'llama',                                   // Llama 3.x instruct
   'gemma',                                   // Gemma 2/3/4 instruct
   'glm',                                     // GLM-4.x — strong prose, tight instruction-following
-  'mixtral', 'ministral', 'magistral', 'mistral', // Mistral family
+  'mixtral', 'ministral', 'magistral', 'mistral', 'nemochonk', // Mistral family (incl. Mistral 5 NemoChonk GGUFs)
   'granite',                                 // IBM Granite — constrained, clean structured output
   'olmo',                                    // AI2 Olmo — fully-open instruct
   'command-r-plus', 'command-r', 'command',  // Cohere Command — capable but chatty/RAG-tuned

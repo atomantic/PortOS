@@ -8,9 +8,9 @@
 /** Publisher provenance is a curation signal, never a malware-free certificate. */
 export const ESTABLISHED_MODEL_PUBLISHERS = new Set([
   'ace-step', 'allenai', 'bartowski', 'cohereforai', 'cvssp', 'facebook', 'ggml-org',
-  'fdtn-ai', 'google', 'ibm-granite', 'liquidai', 'lmstudio-community', 'meta-llama',
+  'fdtn-ai', 'google', 'ibm-granite', 'liquidai', 'lmstudio-community', 'meta-llama', 'meta-models',
   'microsoft', 'mistralai', 'mlx-community', 'mradermacher', 'nomic-ai',
-  'nvidia', 'nousresearch', 'openai', 'openbmb', 'qwen', 'ricursiveai', 'stabilityai', 'thinkingmachines', 'unsloth',
+  'nvidia', 'nousresearch', 'openai', 'openbmb', 'prism-ml', 'qwen', 'ricursiveai', 'stabilityai', 'thinkingmachines', 'unsloth',
 ]);
 
 // OrcaRouter and AtomicChat are reviewed for these exact builds, not
