@@ -50,6 +50,50 @@ describe('peerDiscoveryQueue', () => {
     expect(listPendingDiscoveries(20_000)).toHaveLength(1);
   });
 
+  it('does not merge announcements across different source IPs that claim the same instanceId', () => {
+    const sharedId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const first = recordPendingDiscovery({
+      address: '192.0.2.10',
+      port: 5555,
+      instanceId: sharedId,
+      name: 'Peer A',
+    }, 10_000);
+
+    const second = recordPendingDiscovery({
+      address: '198.51.100.20',
+      port: 7777,
+      instanceId: sharedId,
+      name: 'Peer B',
+    }, 20_000);
+
+    expect(first.queued).toBe(true);
+    expect(second.queued).toBe(true);
+    expect(second.updated).toBe(false);
+    expect(second.discovery.id).not.toBe(first.discovery.id);
+
+    // First entry must keep its original address, port, and name intact
+    expect(getPendingDiscovery(first.discovery.id, 20_000)).toMatchObject({
+      id: first.discovery.id,
+      address: '192.0.2.10',
+      port: 5555,
+      instanceId: sharedId,
+      name: 'Peer A',
+      announceCount: 1,
+    });
+
+    // Second source IP is stored separately with its own endpoint and name
+    expect(getPendingDiscovery(second.discovery.id, 20_000)).toMatchObject({
+      id: second.discovery.id,
+      address: '198.51.100.20',
+      port: 7777,
+      instanceId: sharedId,
+      name: 'Peer B',
+      announceCount: 1,
+    });
+
+    expect(listPendingDiscoveries(20_000)).toHaveLength(2);
+  });
+
   it('caps entries per source IP and globally', () => {
     for (let i = 0; i < PENDING_DISCOVERY_MAX_PER_IP; i += 1) {
       const res = recordPendingDiscovery({

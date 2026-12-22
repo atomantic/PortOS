@@ -52,19 +52,31 @@ export function recordPendingDiscovery({ address, port, instanceId, name }, now 
   const expiresAt = new Date(expiresAtMs).toISOString();
   const safeName = sanitizePendingName(name, address);
 
-  // Refresh an existing pending entry for the same instanceId or address+port
-  // without consuming an additional queue slot.
+  // Refresh an existing pending entry only for the same source address so a
+  // second source IP claiming a public instanceId can never rewrite another
+  // source's queued port or name into a mixed endpoint.
+  // Match exact (address, port) first so we never create duplicate tuples on
+  // the same IP, then fall back to same (address, instanceId).
+  let existing = null;
   for (const entry of pendingById.values()) {
-    if (entry.instanceId === instanceId || (entry.address === address && entry.port === port)) {
-      entry.instanceId = instanceId;
-      entry.port = port;
-      entry.name = safeName;
-      entry.lastSeen = nowIso;
-      entry.expiresAt = expiresAt;
-      entry.expiresAtMs = expiresAtMs;
-      entry.announceCount += 1;
-      return { queued: true, updated: true, discovery: toPublicDiscovery(entry) };
+    if (entry.address !== address) continue;
+    if (entry.port === port) {
+      existing = entry;
+      break;
     }
+    if (!existing && entry.instanceId === instanceId) {
+      existing = entry;
+    }
+  }
+  if (existing) {
+    existing.instanceId = instanceId;
+    existing.port = port;
+    existing.name = safeName;
+    existing.lastSeen = nowIso;
+    existing.expiresAt = expiresAt;
+    existing.expiresAtMs = expiresAtMs;
+    existing.announceCount += 1;
+    return { queued: true, updated: true, discovery: toPublicDiscovery(existing) };
   }
 
   let perIpCount = 0;
