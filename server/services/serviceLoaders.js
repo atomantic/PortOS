@@ -22,6 +22,7 @@ export const SERVICE_LOADERS = Object.freeze({
   managedVisitors: () => import('./managedVisitors.js'),
   musicGen: () => import('./pipeline/musicGen.js'),
   persistentMindAdapter: () => import('./persistent/persistentMindAdapter.js'),
+  taskSchedulePerpetual: () => import('./taskSchedulePerpetual.js'),
 });
 
 for (const [name, load] of Object.entries(SERVICE_LOADERS)) registerLateBoundService(name, load);

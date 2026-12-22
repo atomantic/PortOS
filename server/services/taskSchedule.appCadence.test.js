@@ -6,10 +6,13 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { registerLateBoundService } from '../lib/lateBoundServices.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-app-cadence-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
 vi.mock('./cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn(), on: vi.fn() }, emitLog: vi.fn() }));
+
+registerLateBoundService('taskSchedulePerpetual', () => import('./taskSchedulePerpetual.js'));
 
 const { queueEligibleImprovementTasks } = await import('./cos/cosImprovementTasks.js');
 const { updateTaskInterval, parkPerpetual, getPerpetualParkInfo, recordExecution, getUpcomingTasks, getScheduleStatus } = await import('./taskSchedule.js');
