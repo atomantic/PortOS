@@ -28,6 +28,9 @@ export function takeLimitReason(track, filename) {
   return `This track already keeps ${FILM_TAKES_MAX} alternatives. Remove one first.`;
 }
 
+/** Whether audio made for `role` fits this track. A spoken line also fits the film-wide Dialogue track. */
+export const trackTakesRole = (track, role) => track.role === role || (role === 'voiceover' && track.role === 'dialogue');
+
 /** Keep `take` as an alternative. The take that plays does not change. */
 export function keepTrackTake(track, take) {
   if (trackFilenames(track).includes(take.filename) || takeLimitReason(track, take.filename)) return track;

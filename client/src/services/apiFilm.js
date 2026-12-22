@@ -109,3 +109,8 @@ export const actOnFilmAudioCue = (id, draftId, data, options = {}) =>
 // Speak one line with a local voice into the audio library → a take `{ filename, label, origin, durationSec, generation }`. Binds nothing.
 export const readFilmLine = (id, { text, voice }, options = {}) =>
   request(`/writers-room/works/${enc(id)}/film/voice-read`, { method: 'POST', body: JSON.stringify({ text, voice }), ...options });
+// The operator's ElevenLabs account: `{ connected, voices, models, credits }`. Reading it spends nothing.
+export const readElevenLabsAccount = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/elevenlabs`, options);
+// One paid read of exactly `text` → a take, as `readFilmLine` returns. Binds nothing.
+export const readFilmLineWithElevenLabs = (id, { text, voiceId, modelId }, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/film/elevenlabs/read`, { method: 'POST', body: JSON.stringify({ text, voiceId, modelId }), ...options });

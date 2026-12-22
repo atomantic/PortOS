@@ -23,7 +23,8 @@ async function readConnection() {
   return getSunoStatus(OPTIONS);
 }
 
-export default function SunoMcpPanel({ title, prompt, lyrics, disabled = false }) {
+/** `onUseSong(songUrl)` adds an import action beside each submitted song, for a host that brings the finished audio back. */
+export default function SunoMcpPanel({ title, prompt, lyrics, disabled = false, onUseSong }) {
   const connection = useRef(null);
   const submitting = useRef(false);
   // Only reuse a key when intentionally replaying unchanged input after an ambiguous response.
@@ -122,7 +123,7 @@ export default function SunoMcpPanel({ title, prompt, lyrics, disabled = false }
   return (
     <section aria-label="Suno song generation" className="space-y-3 rounded-lg border border-port-border p-4">
       <h3 className="font-medium text-port-text">Suno</h3>
-      <p className="text-sm text-gray-400">Create, cover, or extend songs with your Suno account. Generation spends song credits. PortOS only links to Suno for listening and never downloads audio.</p>
+      <p className="text-sm text-gray-400">Create, cover, or extend songs with your Suno account. Generation spends song credits. {onUseSong ? 'Import a finished song to use its audio here.' : 'PortOS only links to Suno for listening and never downloads audio.'}</p>
       {error && <p role="alert" className="break-words text-sm text-port-error">{error}</p>}
       {notice && <p role="status" className="text-sm text-port-success">{notice}</p>}
       {connected === null && <p role="status" className="text-sm text-gray-400">Checking the Suno connection…</p>}
@@ -211,6 +212,7 @@ export default function SunoMcpPanel({ title, prompt, lyrics, disabled = false }
           <h4 className="text-sm font-medium text-port-text">Submitted songs</h4>
           <ul>{results.map((song, index) => <li key={song.id}>
             <a href={song.songUrl} target="_blank" rel="noreferrer" className="text-sm text-port-accent underline">Open result {index + 1} on Suno</a>
+            {onUseSong && <button type="button" className={`${GHOST_BTN} ml-2`} onClick={() => onUseSong(song.songUrl)}>Import result {index + 1}</button>}
           </li>)}</ul>
         </div>}
       </>}

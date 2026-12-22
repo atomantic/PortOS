@@ -122,6 +122,12 @@ export const CREDENTIALS = Object.freeze([
     settingsPath: 'videoGen.topaz.apiKey', configurePath: '/settings/credentials',
   }),
   Object.freeze({
+    id: 'elevenlabs', label: 'ElevenLabs', privateStore: true,
+    unlocks: 'Spoken lines for Film cues, charged to your own ElevenLabs plan.', tier: 'metered',
+    getUrl: 'https://elevenlabs.io/app/settings/api-keys', envVars: Object.freeze(['ELEVENLABS_API_KEY']),
+    settingsPath: 'elevenlabs.apiKey', configurePath: '/settings/credentials',
+  }),
+  Object.freeze({
     id: 'civitai',
     privateStore: true,
     label: 'CivitAI',

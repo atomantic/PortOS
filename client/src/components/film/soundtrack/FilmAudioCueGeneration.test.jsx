@@ -22,7 +22,7 @@ const change = vi.fn();
 function Harness({ initial = null, scenes = shots, canAddCue = true, scriptDirty = false, soundtrackError, finishingError, auditioning = false }) {
   const [candidate, setCandidate] = useState(initial);
   return <FilmAudioCueGeneration workId="film-1" draft={draft} shots={scenes} shotId="b" finishing={{ ...finishing, error: finishingError }} scriptDirty={scriptDirty} auditioning={auditioning}
-    soundtrack={{ revision: null, audioCue: candidate, canAddCue, error: soundtrackError, applyAudioCue: result => { change(result); setCandidate(result.candidate); } }}
+    soundtrack={{ tracks: [], revision: null, audioCue: candidate, canAddCue, error: soundtrackError, applyAudioCue: result => { change(result); setCandidate(result.candidate); } }}
     onAudition={audition} onStopAudition={stop} />;
 }
 
