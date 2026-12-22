@@ -764,6 +764,14 @@ describe('conflictJournal — Writers Room RESTORABLE_FIELDS parity with the res
   it('writersRoomWork restores the custom voice exemplar passages updateWork accepts', () => {
     expect(cj.RESTORABLE_FIELDS.writersRoomWork).toEqual(expect.arrayContaining(['voiceExemplars', 'voiceAntiExemplars']));
   });
+
+  it('writersRoomWork classifies every field updateWork accepts', async () => {
+    const { WORK_PATCHABLE_FIELDS } = await import('../services/writersRoom/local.js');
+    // Fields deliberately not restorable, each with its reason. None today.
+    const EXCEPTIONS = {};
+    const classified = new Set([...cj.RESTORABLE_FIELDS.writersRoomWork, ...Object.keys(EXCEPTIONS)]);
+    expect(WORK_PATCHABLE_FIELDS.filter((field) => !classified.has(field))).toEqual([]);
+  });
 });
 
 describe('conflictJournal withLiveRestore', () => {
