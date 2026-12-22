@@ -144,3 +144,65 @@ describe('Apps Launch Routes — POST /:id/open-xcode', () => {
     expect(response.body.code).toBe('NOT_FOUND');
   });
 });
+
+describe('Apps Launch Routes — POST /:id/open-editor', () => {
+  let app;
+
+  const withEditor = (editorCommand) => {
+    appsService.getAppById.mockResolvedValue({
+      id: 'app-001',
+      name: 'My Client',
+      type: 'ios-native',
+      repoPath: REPO_PATH,
+      ...(editorCommand === undefined ? {} : { editorCommand })
+    });
+  };
+
+  beforeEach(() => {
+    app = express();
+    app.use(express.json());
+    app.use('/api/apps', launchRoutes);
+    vi.clearAllMocks();
+    existingPaths(REPO_PATH);
+  });
+
+  it('refuses a command that is not in the editor allowlist and spawns nothing', async () => {
+    withEditor('sh -x');
+
+    const response = await request(app).post('/api/apps/app-001/open-editor');
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('INVALID_EDITOR');
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('refuses allowlisted arguments that carry shell metacharacters and spawns nothing', async () => {
+    withEditor('code .&calc');
+
+    const response = await request(app).post('/api/apps/app-001/open-editor');
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('INVALID_EDITOR_ARGS');
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('spawns an allowlisted editor with the app repo as cwd', async () => {
+    withEditor('code .');
+
+    const response = await request(app).post('/api/apps/app-001/open-editor');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ success: true, command: 'code .', path: REPO_PATH });
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn).toHaveBeenCalledWith('code', ['.'], expect.objectContaining({ cwd: REPO_PATH, detached: true }));
+  });
+
+  it('defaults to `code .` when the app has no editorCommand', async () => {
+    withEditor(undefined);
+
+    const response = await request(app).post('/api/apps/app-001/open-editor');
+
+    expect(response.status).toBe(200);
+    expect(spawn).toHaveBeenCalledWith('code', ['.'], expect.objectContaining({ cwd: REPO_PATH }));
+  });
+});
