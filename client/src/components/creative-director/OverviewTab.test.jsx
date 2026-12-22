@@ -28,6 +28,22 @@ const renderTab = (project, onProjectUpdate = () => {}) =>
 
 beforeEach(() => { vi.clearAllMocks(); });
 
+describe('OverviewTab render configuration', () => {
+  it('shows a requested Grok backend instead of the unrelated local fallback model', () => {
+    renderTab({ ...baseProject, modelId: 'local-fallback', renderBackend: { video: { mode: 'grok' } } });
+    expect(screen.getByText('Requested video backend')).toBeVisible();
+    expect(screen.getByText('Grok')).toBeVisible();
+    expect(screen.queryByText('local-fallback')).not.toBeInTheDocument();
+  });
+
+  it('labels the local model as such and honors an explicit local model choice', () => {
+    renderTab({ ...baseProject, renderBackend: { video: { mode: 'local', modelId: 'chosen-local-model' } } });
+    expect(screen.getByText('Local video model')).toBeVisible();
+    expect(screen.getByText('chosen-local-model')).toBeVisible();
+    expect(screen.queryByText(baseProject.modelId)).not.toBeInTheDocument();
+  });
+});
+
 describe('OverviewTab auto-cast (#1810)', () => {
   it('shows the empty-state when the project has no cast', () => {
     renderTab(baseProject);

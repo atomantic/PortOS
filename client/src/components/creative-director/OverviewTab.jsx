@@ -4,6 +4,7 @@ import { Sparkles, Loader2 } from '../icons';
 import { updateCreativeDirectorProject, applyCreativeDirectorAutoCast } from '../../services/apiCreativeDirector.js';
 import VideoGifExport from '../media/VideoGifExport.jsx';
 import { selectProjectPreview, previewAspectClass, previewMaxWidthClass } from '../../lib/creativeDirectorPreview.js';
+import { creativeDirectorVideoConfiguration } from '../../lib/creativeDirectorStatus.js';
 import { ingredientPath } from '../../lib/creativeLibraries.js';
 import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
 import MediaImage from '../MediaImage.jsx';
@@ -11,6 +12,7 @@ import ScenePreview from './ScenePreview.jsx';
 import toast from '../ui/Toast';
 
 export default function OverviewTab({ project, onProjectUpdate, onAsyncWorkQueued }) {
+  const videoConfiguration = creativeDirectorVideoConfiguration(project);
   const [disableAudio, setDisableAudio] = useState(project.disableAudio === true);
   const [saving, setSaving] = useState(false);
   const [autoCasting, setAutoCasting] = useState(false);
@@ -226,7 +228,7 @@ export default function OverviewTab({ project, onProjectUpdate, onAsyncWorkQueue
         <h2 className="text-sm font-semibold text-port-text-muted uppercase tracking-wide">Configuration</h2>
         <Field label="Aspect ratio" value={project.aspectRatio} />
         <Field label="Quality" value={project.quality} />
-        <Field label="Model" value={project.modelId} />
+        <Field label={videoConfiguration.label} value={videoConfiguration.value} />
         <Field label="Target duration" value={`${project.targetDurationSeconds}s (~${Math.round(project.targetDurationSeconds / 60)} min)`} />
         <Field label="Starting image" value={project.startingImageFile || '—'} />
         <div className="grid grid-cols-3 gap-2 text-sm">

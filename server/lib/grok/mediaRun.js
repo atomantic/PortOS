@@ -7,7 +7,7 @@ import { bufferedSpawn, prepareCliSpawn } from '../bufferedSpawn.js';
 import { ServerError } from '../errorHandler.js';
 import { GROK_BUILTIN_TOOLS, _withGrokStreamingJsonOutput } from '../grok.js';
 import { withSpawnCwdEnv } from '../spawnCwd.js';
-import { grokRestrictedVideoUnavailable } from './restrictedVideo.js';
+import { GROK_OUTPUT_UNAVAILABLE_CODE, grokRestrictedVideoUnavailable } from './restrictedVideo.js';
 
 const MEDIA_TOOLS = new Set(['GenerateImage', 'GenerateVideo', 'image_gen', 'image_edit', 'image_to_video', 'reference_to_video']);
 const IMAGE_TOOLS = new Set(['GenerateImage', 'image_gen', 'image_edit']);
@@ -104,10 +104,11 @@ function mediaEnv(grokHome) {
 // Both messages mean nothing was submitted, unlike a post-submission save failure.
 // The version/tool table is shared with the planners' capability read (restrictedVideo.js).
 const OUTPUT_UNAVAILABLE_ADVICE = 'Choose another renderer or import an existing clip; upgrading Grok has not restored this.';
-function restrictedOutputUnavailable({ version, tools, inputs }) {
-  if (!inputs.length || tools.length !== 1) return null;
-  const [tool] = tools;
-  if (!grokRestrictedVideoUnavailable({ version, tool })) return null;
+function restrictedOutputUnavailable({ version, tools }) {
+  // A text-start or guided render still uses the native video tool after its
+  // image step. Refuse before either call can spend quota on a broken path.
+  const tool = tools.find(candidate => grokRestrictedVideoUnavailable({ version, tool: candidate }));
+  if (!tool) return null;
   if (tool === 'image_to_video') {
     return `Grok ${version} on macOS cannot save a restricted image-to-video clip. No generation was submitted. ${OUTPUT_UNAVAILABLE_ADVICE}`;
   }
@@ -162,9 +163,9 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, cata
   }
   const version = assertGrokMediaInspection(result.stdout, cwd);
   const unavailable = !coding && !legacy && process.platform === 'darwin'
-    ? restrictedOutputUnavailable({ version, tools, inputs }) : null;
+    ? restrictedOutputUnavailable({ version, tools }) : null;
   if (unavailable) {
-    throw new ServerError(unavailable, { status: 503, code: 'GROK_MEDIA_OUTPUT_UNAVAILABLE' });
+    throw new ServerError(unavailable, { status: 503, code: GROK_OUTPUT_UNAVAILABLE_CODE });
   }
   const allowed = [...new Set([...tools, ...(coding ? OPERATOR_TOOLS : [])])];
   const scopedArgs = [
