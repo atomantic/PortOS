@@ -1,6 +1,6 @@
 // Stage preview and Guide panels, split out of FilmWorkspace.jsx.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { formatDurationSec } from '../../lib/formatters.js';
 import { noPointerFocusSurfaceProps } from '../../lib/a11yKeyboard.js';
 import { Box, Orbit } from '../icons';
@@ -11,6 +11,7 @@ import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
 import WipeOverlay from '../musicVideo/WipeOverlay.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
 import { ScriptLines } from './FilmScriptEditor';
+import FilmStagePicture from './stage/FilmStagePicture.jsx';
 import FilmPrevizView from './FilmPrevizView.jsx';
 
 const time = formatDurationSec;
@@ -39,14 +40,11 @@ export function FilmGuidePanel() {
 
 
 export function FilmStagePanel({
-  shot, take, src, scenes, duration, posters, position, read, onOpenEditor,
+  shot, take, src, nextShot, nextTake, nextStartSec, scenes, duration, posters, position, read, onOpenEditor,
   activeLook, lookEnabled, onToggleLook,
   videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, mirrored = false, onClipLength = null,
 }) {
   const figureRef = useRef(null);
-  const [videoReady, setVideoReady] = useState(false);
-  useEffect(() => { setVideoReady(false); }, [src]);
-  useEffect(() => { if (videoRef?.current) videoRef.current.volume = clipVolume; }, [videoRef, clipVolume, src]);
   const clock = useMemo(() => ({ read, playing: position.playing }), [read, position.playing]);
   const frameAt = useCallback(() => read().t * FILM_FPS, [read]);
   const hasAnyLook = Boolean(activeLook);
@@ -111,35 +109,12 @@ export function FilmStagePanel({
               className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
             >
               <figure ref={figureRef} data-preview-picture className="relative flex h-full w-full items-center justify-center">
-                {take.video ? (
-                  <video
-                    key={src}
-                    ref={videoRef}
-                    src={src}
-                    data-ready={videoReady ? 'true' : undefined}
-                    playsInline
-                    muted={!(clipVolume > 0)}
-                    className="h-full w-full object-contain"
-                    style={mirrored ? { transform: 'scaleX(-1)' } : undefined}
-                    aria-label={take.name}
-                    onLoadedMetadata={(e) => { e.currentTarget.volume = clipVolume; onClipLength?.(src, e.currentTarget.duration); sync(e.currentTarget, shot.startSec - clipStartSec); }}
-                    onLoadedData={() => setVideoReady(true)}
-                    onCanPlay={() => setVideoReady(true)}
-                    onSeeked={() => setVideoReady(true)}
-                    onError={() => setError('This clip could not be opened.')}
-                  >
-                    <track kind="captions" />
-                  </video>
-                ) : (
-                  <img
-                    src={src}
-                    data-shown="true"
-                    className="h-full w-full object-contain"
-                    style={mirrored ? { transform: 'scaleX(-1)' } : undefined}
-                    alt={take.name}
-                    onError={() => setError('This frame could not be opened.')}
-                  />
-                )}
+                <FilmStagePicture
+                  shot={shot} take={take} src={src} playing={position.playing}
+                  nextShot={nextShot} nextTake={nextTake} nextStartSec={nextStartSec}
+                  videoRef={videoRef} clipVolume={clipVolume} clipStartSec={clipStartSec} mirrored={mirrored}
+                  onClipLength={onClipLength} sync={sync} setError={setError}
+                />
               </figure>
               <CutEffectOverlay scenes={scenes} posters={posters} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
               <WipeOverlay scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />

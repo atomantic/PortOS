@@ -1,0 +1,79 @@
+// Keep the next take mounted across the cut and hold the outgoing picture until its replacement has a frame.
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+export default function FilmStagePicture({
+  shot, take, src, playing, nextShot, nextTake, nextStartSec, videoRef, clipVolume, clipStartSec,
+  mirrored, onClipLength, sync, setError,
+}) {
+  const imageRef = useRef(null);
+  const failedImages = useRef(new WeakSet());
+  const [shown, setShown] = useState(null);
+  const current = useMemo(() => ({
+    key: `${shot.sceneId}:${src}`, src, video: take.video, name: take.name, mirrored, end: shot.endSec,
+  }), [shot.sceneId, shot.endSec, src, take.video, take.name, mirrored]);
+  const offset = shot.startSec - clipStartSec;
+  const failed = useCallback(() => {
+    setShown(null);
+    setError(current.video ? 'This clip could not be opened.' : 'This frame could not be opened.');
+  }, [current, setError]);
+  const ready = useCallback((el) => {
+    if (current.video ? el.readyState >= 2 && !el.seeking : el.naturalWidth > 0) setShown(current);
+  }, [current]);
+  const start = useCallback((el) => {
+    onClipLength?.(current.src, el.duration);
+    sync(el, offset);
+  }, [current, offset, onClipLength, sync]);
+
+  // A preloaded clip can cross the cut without firing another metadata or data event.
+  useLayoutEffect(() => {
+    const el = current.video ? videoRef.current : imageRef.current;
+    if (!el) return;
+    if (current.video ? el.error : failedImages.current.has(el)) {
+      failed();
+      return;
+    }
+    if (current.video && el.readyState >= 1) start(el);
+    ready(el);
+    return () => { if (current.video && !el.paused) el.pause(); };
+  }, [current, videoRef, start, ready, failed]);
+  useLayoutEffect(() => {
+    if (videoRef.current) videoRef.current.volume = clipVolume;
+  }, [videoRef, clipVolume, current]);
+
+  const pictures = [current];
+  const hold = playing && shown && shown.key !== current.key && shown.end === shot.startSec;
+  if (hold) pictures.unshift(shown);
+  if (playing && nextShot && nextTake?.src && !nextTake.file) {
+    pictures.push({ key: `${nextShot.sceneId}:${nextTake.src}`, src: nextTake.src, video: nextTake.video });
+  }
+
+  return pictures.map((picture) => {
+    const active = picture === current;
+    const visible = hold ? picture === shown : active;
+    const style = {
+      visibility: visible ? 'visible' : 'hidden',
+      transform: picture.mirrored ? 'scaleX(-1)' : undefined,
+    };
+    const className = 'absolute inset-0 h-full w-full object-contain';
+    if (!picture.video) return (
+      <img key={picture.key} src={picture.src} className={className} style={style}
+        ref={active ? imageRef : null} alt={active ? current.name : ''} aria-hidden={!active || undefined}
+        data-shown={active ? 'true' : undefined} onLoad={active ? (e) => ready(e.currentTarget) : undefined}
+        onError={active ? failed : (e) => failedImages.current.add(e.currentTarget)} />
+    );
+    const decoded = active ? (e) => ready(e.currentTarget) : undefined;
+    return (
+      <video key={picture.key} src={picture.src} className={className} style={style}
+        ref={active ? videoRef : null} aria-label={active ? current.name : undefined} aria-hidden={!active || undefined}
+        playsInline preload="auto" muted={!active || !(clipVolume > 0)}
+        data-ready={active && shown?.key === current.key ? 'true' : undefined}
+        onLoadedMetadata={(e) => {
+          if (active) start(e.currentTarget);
+          else if (picture !== shown && nextStartSec > 0) e.currentTarget.currentTime = nextStartSec;
+        }}
+        onLoadedData={decoded} onCanPlay={decoded} onSeeked={decoded} onError={active ? failed : undefined}>
+        <track kind="captions" />
+      </video>
+    );
+  });
+}
