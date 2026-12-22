@@ -250,9 +250,10 @@ const musicVideoRecordStatus = (record, label, fallbackIcon) => {
   return { icon: fallbackIcon, title: label };
 };
 
-export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeMobileNav, desktopNav, onOpenVersionGuide }) {
+export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeMobileNav, desktopNav, onOpenVersionGuide, sidebarRef: externalSidebarRef }) {
   const location = useLocation();
-  const sidebarRef = useRef(null);
+  const internalSidebarRef = useRef(null);
+  const sidebarRef = externalSidebarRef || internalSidebarRef;
   const sidebarCollapsed = collapsed && !mobileOpen;
   const mobileNavActive = mobileOpen && !desktopNav;
   // Attach the focus request to the navigation so it survives a delayed commit.
