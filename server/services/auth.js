@@ -111,15 +111,17 @@ const readSessions = async (stamp) => {
     const label = typeof entry.label === 'string' ? entry.label : null;
     const id = typeof entry.id === 'string' ? entry.id
       : sessions.get(entry.tokenHash)?.id ?? randomBytes(SESSION_ID_BYTES).toString('hex');
-    sessions.set(entry.tokenHash, { expiresAt: entry.expiresAt, label, id });
+    // `createdAt` is optional: older records lack it, and it stays absent.
+    const createdAt = Number.isFinite(entry.createdAt) ? { createdAt: entry.createdAt } : {};
+    sessions.set(entry.tokenHash, { expiresAt: entry.expiresAt, label, id, ...createdAt });
   }
   sessionsFileStamp = stamp;
 };
 
 const writeSessions = async () => {
   const tokens = [];
-  for (const [tokenHash, { expiresAt, label, id }] of sessions) {
-    tokens.push({ tokenHash, expiresAt, label, id });
+  for (const [tokenHash, entry] of sessions) {
+    tokens.push({ tokenHash, ...entry });
   }
   await writeSecureJson(SESSIONS_FILE, JSON.stringify({ tokens }, null, 2) + '\n');
 };
@@ -316,9 +318,10 @@ export const verifyPassword = async (password) => {
 // credential (server/services/agent/agentApiAuth.js) passes `'agent'`.
 export const createSession = ({ label = null } = {}) => queueSessionMutation(async () => {
   const token = randomBytes(TOKEN_BYTES).toString('hex');
-  const expiresAt = now() + SESSION_TTL_MS;
+  const createdAt = now();
+  const expiresAt = createdAt + SESSION_TTL_MS;
   const id = randomBytes(SESSION_ID_BYTES).toString('hex');
-  sessions.set(hashToken(token), { expiresAt, label, id });
+  sessions.set(hashToken(token), { expiresAt, label, id, createdAt });
   await writeSessions();
   return { token, expiresAt, maxAgeMs: SESSION_TTL_MS, id };
 });
@@ -328,12 +331,7 @@ export const createSession = ({ label = null } = {}) => queueSessionMutation(asy
 export const listSessions = async () => {
   await ensureLoaded();
   const cutoff = now();
-  const list = [];
-  for (const { expiresAt, label, id } of sessions.values()) {
-    if (expiresAt <= cutoff) continue;
-    list.push({ id, label, expiresAt });
-  }
-  return list;
+  return [...sessions.values()].filter(({ expiresAt }) => expiresAt > cutoff).map((entry) => ({ ...entry }));
 };
 
 const persistTargetedRevocation = async (revoked) => {

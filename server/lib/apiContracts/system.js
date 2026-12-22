@@ -54,7 +54,7 @@ export const SYSTEM_API_CONTRACTS = {
     }),
   },
   '/api/auth/sessions': {
-    get: summarized('List live sessions', 'Session ids, labels and expiry times; never the tokens', { schema: authSessionsResponse }),
+    get: summarized('List live sessions', 'Session ids, labels, start and expiry times, and which one new agents get; never the tokens', { schema: authSessionsResponse }),
     delete: summarized('Revoke every session with a label', 'Acknowledgement and how many sessions were revoked', { schema: revokedSessionsResponse, errors: validationFailure('Invalid label') }),
   },
   '/api/auth/sessions/:id': {
