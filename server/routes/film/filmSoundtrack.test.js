@@ -13,6 +13,7 @@ vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngr
 const { default: writersRoomRoutes } = await import('../writersRoom.js');
 const { default: tracksRoutes } = await import('../tracks.js');
 const { PATHS } = await import('../../lib/fileUtils.js');
+const { selectTrackTake } = await import('../../lib/film/soundtrack/takes.js');
 
 const app = express();
 app.use(express.json());
@@ -75,6 +76,29 @@ describe('Film soundtrack bindings', () => {
     // A file that has since gone missing stays bound so the rest remains editable.
     await rm(join(PATHS.music, filename));
     expect((await bind(first, [{ ...score, gain: 0.5 }], bound.body.revision)).status).toBe(200);
+  });
+
+  it('keeps every take of a cue through reload and refuses one whose audio is absent (#25167)', async () => {
+    const [scratch, read] = [(await upload('scratch.wav')).body.filename, (await upload('read.wav')).body.filename];
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example takes', kind: 'screenplay' })).body;
+    const url = `/api/writers-room/works/${work.id}/versions/${work.activeDraftVersionId}/soundtrack`;
+    const stored = async () => (await request(app).get(`/api/writers-room/works/${work.id}`)).body.drafts[0].soundtrack;
+    const generation = { provider: 'Local voice', model: 'piper:example', input: 'Hello there.' };
+    const cue = { role: 'voiceover', id: 'cue-1', filename: read, label: 'Read', origin: 'generated', durationSec: 1.5, generation,
+      offsetSec: 2, gain: 0.5, muted: false, takes: [{ filename: scratch, label: 'Scratch', origin: 'microphone', durationSec: 2.5 }] };
+    const saved = await request(app).put(url).send({ tracks: [cue], baseRevision: null });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect((await stored()).tracks).toEqual([cue]);
+    const switched = selectTrackTake(cue, cue.takes[0]);
+    const restored = await request(app).put(url).send({ tracks: [switched], baseRevision: saved.body.revision });
+    expect(restored.status).toBe(200);
+    expect((await stored()).tracks[0]).toMatchObject({ filename: scratch, offsetSec: 2, gain: 0.5, takes: [{ filename: read, generation }] });
+
+    const send = (takes) => request(app).put(url).send({ tracks: [{ ...switched, takes }], baseRevision: restored.body.revision });
+    expect((await send([{ filename: 'absent.wav', label: '' }])).body.code).toBe('SOUNDTRACK_AUDIO_NOT_FOUND');
+    expect((await send([{ filename: scratch, label: '' }])).status).toBe(400);
+    expect((await send([{ filename: read, label: '', apiKey: 'example' }])).status).toBe(400);
+    expect((await stored()).tracks[0].filename).toBe(scratch);
   });
 
   it('refuses a master alongside stems and a path-like filename', async () => {

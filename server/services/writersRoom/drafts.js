@@ -11,6 +11,7 @@ import { cleanCameraSetups } from '../../lib/film/camera/filmCameraSetups.js';
 import { isDefaultFrame, normalizeFrame } from '../../lib/film/filmFrame.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { filmDraftSummary } from '../../lib/film/filmDraftSummary.js';
+import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
@@ -272,8 +273,8 @@ export async function saveDraftSoundtrackNow(manifest, draft, { tracks, voices, 
   }
   const { checkAudioTrackGrowth } = await import('../videoTimeline/audioTrackLimit.js');
   await checkAudioTrackGrowth(draft.soundtrack?.tracks?.length ?? 0, tracks.length);
-  const bound = new Set((draft.soundtrack?.tracks ?? []).map((track) => track.filename));
-  for (const { filename } of tracks) {
+  const bound = new Set((draft.soundtrack?.tracks ?? []).flatMap(trackFilenames));
+  for (const filename of new Set(tracks.flatMap(trackFilenames))) {
     if (!bound.has(filename) && !(await statMusicTrack(filename))) {
       throw new ServerError('Audio file not found in the music library', { status: 404, code: 'SOUNDTRACK_AUDIO_NOT_FOUND' });
     }

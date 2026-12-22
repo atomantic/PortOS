@@ -8,6 +8,7 @@ import { extname, join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
+import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { getWork } from './local.js';
 import { queueWorkWrite, wrDraftPath } from './_shared.js';
 import { listCharacters } from './characters.js';
@@ -90,7 +91,7 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
       const body = bytes.toString('utf8');
       drafts.push({ id: draft.id, body });
       references.push(...filmTakeReferences(body));
-      for (const track of draft.soundtrack?.tracks ?? []) references.push({ area: 'music', filename: track.filename });
+      for (const filename of (draft.soundtrack?.tracks ?? []).flatMap(trackFilenames)) references.push({ area: 'music', filename });
     }
     for (const ingredient of catalog.ingredients) for (const media of ingredient.media ?? []) {
       const area = filmBundleMediaAreas[media.kind];

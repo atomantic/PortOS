@@ -25,7 +25,8 @@ import {
   PSYCHOLOGY_DRIVE_AXES,
 } from './characterFramework.js';
 import { characterEvolutionSchema } from './characterEvolutionValidation.js';
-import { filmCueSourceSchema } from './film/soundtrack/cueGenerationValidation.js';
+import { filmCueSourceSchema, filmTakeGenerationSchema } from './film/soundtrack/cueGenerationValidation.js';
+import { FILM_AUDIO_ORIGINS, FILM_TAKES_MAX, trackFilenames } from './film/soundtrack/takes.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { filmCamerasSchema } from './film/camera/filmCameraValidation.js';
@@ -199,17 +200,26 @@ const dialogueLine = z.object({
   durationSec: z.number().min(0).max(36_000),
 }).strict();
 
-const soundtrackTrack = z.object({
-  role: z.enum(['master', 'score', 'effects', 'dialogue', 'voiceover']),
+// The audio of one take: the one a track plays, or an alternative it keeps (#25167).
+const soundtrackAudio = {
   filename: z.string().max(255).refine(isSafeMusicFilename, 'Invalid audio filename'),
   label: z.string().trim().max(200).default(''),
-  offsetSec: z.number().min(0).max(36_000).default(0),
-  gain: z.number().min(0).max(1).default(1),
-  muted: z.boolean().default(false),
+  origin: z.enum(FILM_AUDIO_ORIGINS).optional(),
+  durationSec: z.number().gt(0).max(36_000).optional(),
   // Dialogue only: the signature of the script and voices it was spoken from, and its lines.
   // Tracks from before these existed have neither and count as unknown, not stale.
   source: z.string().regex(/^[a-f0-9]{1,32}$/).optional(),
   lines: z.array(dialogueLine).max(600).optional(),
+  runwayCue: filmCueSourceSchema.optional(),
+  generation: filmTakeGenerationSchema.optional(),
+};
+
+const soundtrackTrack = z.object({
+  ...soundtrackAudio,
+  role: z.enum(['master', 'score', 'effects', 'dialogue', 'voiceover']),
+  offsetSec: z.number().min(0).max(36_000).default(0),
+  gain: z.number().min(0).max(1).default(1),
+  muted: z.boolean().default(false),
   // Score, effects and voiceover cues. `id` names a cue among repeated roles. `anchorShotId` makes `offsetSec` count from that
   // shot's start; `anchorAtSec` is the shot's last known film second, kept so a cue whose shot left the script stays put.
   // `endSec` is the length to play, so a cue can stop before its file ends.
@@ -217,7 +227,9 @@ const soundtrackTrack = z.object({
   anchorShotId: z.string().regex(FILM_SHOT_ID_PATTERN).optional(),
   anchorAtSec: z.number().min(0).max(36_000).optional(),
   endSec: z.number().gt(0).max(36_000).optional(),
-  runwayCue: filmCueSourceSchema.optional(),
+  // The length the user set, kept while a shorter take holds `endSec` below it.
+  fullEndSec: z.number().gt(0).max(36_000).optional(),
+  takes: z.array(z.object(soundtrackAudio).strict()).max(FILM_TAKES_MAX).optional(),
 }).strict();
 
 // Speaker (parentheticals stripped) → catalog voice for the rendered Dialogue stem.
@@ -236,6 +248,9 @@ export const writersRoomSoundtrackSchema = z.object({
     if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'Each soundtrack role can be bound once' });
     if (roles.filter((role) => role === 'master').length > 1 || roles.filter((role) => role === 'dialogue').length > 1) {
       ctx.addIssue({ code: 'custom', message: 'Each soundtrack role can be bound once' });
+    }
+    if (tracks.some((track) => new Set(trackFilenames(track)).size !== trackFilenames(track).length)) {
+      ctx.addIssue({ code: 'custom', message: 'A track keeps each audio file once' });
     }
     if (tracks.some(track => track.role === 'voiceover' && !track.id)) {
       ctx.addIssue({ code: 'custom', message: 'Each voiceover needs a cue id' });

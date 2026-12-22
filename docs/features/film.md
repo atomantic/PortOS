@@ -112,10 +112,23 @@ still auditions a temporary local file.
 
 The **Soundtrack** panel saves audio with the active draft version. Upload WAV, MP3, M4A, OGG or FLAC files up to 256 MB, or pick one already in the audio library. Bind one full-length **Master**, or independent **Score** and **Effects** tracks. A **Dialogue** track can accompany either. Each track has a start offset, level and mute.
 
-- **Cues** put music or an effect at a shot. In **Cues**, pick **Score** or **Effects**, then **Add cue at this shot** (upload, or pick from the audio library) to anchor it to the open shot. The cue's start counts from that shot's start, so retiming or reordering earlier shots moves it with its shot. The shared **Audio track limit** in **Settings → General → Video editing** defaults to 300 per project. Lowering it leaves existing tracks intact. **Length (s)** stops a cue before its file ends, with a 0.5 s fade out. Cues are listed by shot and get a marker on the Timeline. If an anchor shot is removed from the script, the cue stays at its last known time and shows **Anchor missing**. A master still replaces score and effects, so score and effects cues cannot accompany it. Prepared cuts and the OTIO export carry each cue at its shot; a chapter cut holds only the cues that sound inside the chapter, trimmed to it. A draft saved without cues loads and saves unchanged. Sync raises the `writersRoomWorks` schema version, so a peer that has not updated waits for the update instead of dropping cues.
+- **Cues** put music, an effect or a voiceover at a shot. In **Cues**, pick **Score**, **Effects** or **Voiceover**, then **Add cue at this shot** (upload, or pick from the audio library) to anchor it to the open shot. The cue's start counts from that shot's start, so retiming or reordering earlier shots moves it with its shot. The shared **Audio track limit** in **Settings → General → Video editing** defaults to 300 per project. Lowering it leaves existing tracks intact. **Length (s)** stops a cue before its file ends, with a 0.5 s fade out. Cues are listed by shot and get a marker on the Timeline. If an anchor shot is removed from the script, the cue stays at its last known time and shows **Anchor missing**. A master still replaces score and effects, so score and effects cues cannot accompany it, while voiceover cues can. Prepared cuts and the OTIO export carry each cue at its shot; a chapter cut holds only the cues that sound inside the chapter, trimmed to it. A draft saved without cues loads and saves unchanged. Sync raises the `writersRoomWorks` schema version, so a peer that has not updated waits for the update instead of dropping cues.
 - Tracks play on the picture clock. Shot durations never change. Audio stops at the end of the cut, and a short recording ends early without affecting the others.
 - Bindings save as you change them, apart from **Save script**. **New version** copies them, and switching versions in Writers Room restores that version's tracks. Drafts without a soundtrack are unchanged.
 - A file that is missing on this machine is reported on its track. Full-sync peers copy the audio library; other peers receive the bindings without the audio.
+
+### Audio sources and takes
+
+Every track keeps its **takes**, up to 24 alternatives beside the one that plays. On a track or cue, choose **Try another source**. For a new cue, choose **New cue from another source** in **Cues**. **Source** lists what fits the cue's role:
+
+- **Microphone** records from the cue's start while the picture runs silently. Review the take above the editor, then use it, record again or discard it. Recording needs HTTPS and microphone permission.
+- **Audio file** and **Audio library** work for every role.
+- **Local voice** speaks one line for dialogue and voiceover cues. It starts with the shot's first scripted line and speaks exactly the text shown, on this machine, at no cost.
+- **PortOS Synth** and **SuperCollider** open the code studio in a drawer for score, effects and master tracks. Nothing plays, renders or calls a model until you press its button. Save a take there to bring it back to the cue.
+
+Each result is a file in the audio library. Review it, then **Audition with picture and mix** to hear it where the cue plays, in place of the current take. Nothing is saved until you choose **Use this take**, **Keep as alternative** or, for a new cue, **Add to soundtrack**. Failures, cancelled recordings and late results leave the soundtrack alone.
+
+Switching takes keeps the cue's shot, start, level and mute, and never touches other tracks or the picture. If a take is shorter than the cue's length, a note says so before you apply it. The cue then stops where the take ends, and its length returns when you switch back to a longer take. Preview, **Prepare cut**, OTIO export and Film bundles use the take that plays. Bundles, versions and synced peers carry the alternatives too. Sync raises the `writersRoomWorks` schema version again, so a peer that has not updated waits instead of dropping takes.
 
 ### Generate audio for shot range
 
@@ -134,7 +147,7 @@ Refresh the task when ready, pick an audio output, and import it to the audio li
 - A render keeps the Dialogue track's mute and level. The track stores a signature of the spoken lines, their voices and shot starts, plus each line's exact start and length. When the script or a voice changes, **Voice lines are out of date** appears until you render again; tracks made before this show no warning.
 - Beside each overrun, **Lengthen shot by N s** adds that time to the shot's `[[SHOT]]` note in the script buffer. It is an unsaved edit; save the script, then render again. **Subtitles (.srt)** beside **Voice cues** exports one cue per line from the stored times, with the speaker's name only in shots that have more than one speaker. It is disabled when the track has no stored lines or is out of date.
 - A speaker without a voice, or with a voice that is not installed, is named with a link to Settings → Voice, and nothing is bound.
-- Rendering is a direct action and calls no language model. Lines whose voice and text did not change are reused from the local voice cache, so only edited lines are spoken again. A new render replaces the Dialogue binding. Earlier stems stay in the audio library, because another version may still use them.
+- Rendering is a direct action and calls no language model. Lines whose voice and text did not change are reused from the local voice cache, so only edited lines are spoken again. A new render replaces the previous render, and a recorded or imported Dialogue take stays as an alternative. Earlier stems stay in the audio library, because another version may still use them.
 
 ## 3D previz
 

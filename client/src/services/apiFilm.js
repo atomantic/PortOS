@@ -106,3 +106,6 @@ export const previewFilmAudioCue = (id, draftId, data, options = {}) =>
   request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack/audio-cue/preview`, { method: 'POST', body: JSON.stringify(data), ...options });
 export const actOnFilmAudioCue = (id, draftId, data, options = {}) =>
   request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack/audio-cue/action`, { method: 'POST', body: JSON.stringify(data), ...options });
+// Speak one line with a local voice into the audio library → a take `{ filename, label, origin, durationSec, generation }`. Binds nothing.
+export const readFilmLine = (id, { text, voice }, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/film/voice-read`, { method: 'POST', body: JSON.stringify({ text, voice }), ...options });

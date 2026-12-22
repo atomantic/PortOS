@@ -47,7 +47,7 @@ import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.js
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { chooseFilmTake, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
+import { chooseFilmTake, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
@@ -198,17 +198,26 @@ export default function FilmWorkspace({
     .filter(([, entry]) => entry?.clipStartSec > 0).map(([id, entry]) => [id, entry.clipStartSec])), [finishing.shots]);
   const [audition, setAudition] = useState(null);
   const candidate = soundtrack.audioCue;
-  const activeAudition = audition && candidate?.id === audition.candidateId && !filmCuePictureStale(candidate, plan.scenes, finishing) ? audition : null;
-  const listeningTracks = useMemo(() => activeAudition ? [...soundtrack.tracks, activeAudition.track] : soundtrack.tracks, [soundtrack.tracks, activeAudition]);
+  // A generated candidate is heard until it changes or goes stale; a take while the track it stands in for exists.
+  const auditionLives = audition && (audition.candidateId ? candidate?.id === audition.candidateId && !filmCuePictureStale(candidate, plan.scenes, finishing)
+    : !audition.replaces || soundtrack.tracks.some(track => soundtrackTrackKey(track) === audition.replaces));
+  const activeAudition = auditionLives ? audition : null;
+  const listeningTracks = useMemo(() => !activeAudition ? soundtrack.tracks
+    : activeAudition.replaces ? soundtrack.tracks.map(track => soundtrackTrackKey(track) === activeAudition.replaces ? activeAudition.track : track)
+      : [...soundtrack.tracks, activeAudition.track], [soundtrack.tracks, activeAudition]);
   // Cues sit on the picture clock where their anchor shots are now, so retiming a shot carries its cues.
-  const placedTracks = useMemo(() => resolveSoundtrackCues(plan, listeningTracks).map((track) => ({ ...track, offsetSec: track.startSec })), [plan, listeningTracks]);
-  const audio = useFilmTimelineAudio(soundtrack, activeAudition ? placedTracks.filter(track => track.id !== activeAudition.track.id) : placedTracks, audioUrl, recording, filmProject.scenes);
+  const place = useCallback((tracks) => resolveSoundtrackCues(plan, tracks).map((track) => ({ ...track, offsetSec: track.startSec })), [plan]);
+  const placedTracks = useMemo(() => place(listeningTracks), [place, listeningTracks]);
+  // The timeline keeps showing the saved soundtrack while something else is auditioned.
+  const savedTracks = useMemo(() => place(soundtrack.tracks), [place, soundtrack.tracks]);
+  const audio = useFilmTimelineAudio(soundtrack, savedTracks, audioUrl, recording, filmProject.scenes);
   const monitor = useEditorMonitor(activeDraftId, audio.keys);
-  const recordBlocked = !soundtrack.available || disabled || reading || !ready ? 'Open a saved draft in the editor to record.'
+  // A take for an existing cue adds no track, so the track limit gates only new ones.
+  const retakeBlocked = !soundtrack.available || disabled || reading || !ready ? 'Open a saved draft in the editor to record.'
     : soundtrack.error ? 'Retry the failed save in Soundtrack.'
-      : soundtrack.busy ? 'Waiting for the soundtrack to save…'
-        : soundtrack.limitReason || '';
-  const auditionEnd = activeAudition ? placedTracks.find(track => track.id === activeAudition.track.id)?.stopSec : null;
+      : soundtrack.busy ? 'Waiting for the soundtrack to save…' : '';
+  const recordBlocked = retakeBlocked || soundtrack.limitReason || '';
+  const auditionEnd = activeAudition ? placedTracks.find(track => soundtrackTrackKey(track) === soundtrackTrackKey(activeAudition.track))?.stopSec : null;
   const looping = !activeAudition && loopShot && !monitor.silent;
   const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, looping, clipStarts, auditionEnd);
   const stopAudition = () => {
@@ -224,6 +233,15 @@ export default function FilmWorkspace({
     openPanel('stage');
     playback.preview(anchor.startSec, true);
   };
+  // Hear a take where its cue plays, in place of the current one. Nothing is saved.
+  const auditionTake = (target, take) => {
+    const current = soundtrack.tracks.find((track) => soundtrackTrackKey(track) === target.key);
+    const track = current ? selectTrackTake({ ...current, takes: [] }, take)
+      : { ...take, ...target.cue, id: 'audition-take', role: target.role, offsetSec: 0, gain: 1 };
+    setAudition({ file: take.filename, replaces: current ? target.key : null, track: { ...track, muted: false, endSec: track.endSec ?? take.durationSec } });
+    openPanel('stage');
+    playback.preview(target.startSec, true);
+  };
   useEffect(() => {
     if (audition && (!activeAudition || (!playback.position.playing && playback.position.t >= auditionEnd))) {
       setAudition(null);
@@ -233,11 +251,11 @@ export default function FilmWorkspace({
   const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [soundtrackTrackKey(track), !!playback.trackErrors[track.filename]]));
   // Keep the score/effects overview. Voiceovers have their own full-length rows.
   const cueRow = useMemo(() => {
-    const cues = placedTracks.filter((track) => track.id && track.id !== activeAudition?.track.id && track.role !== 'voiceover').map((track) => ({
+    const cues = savedTracks.filter((track) => track.id && track.role !== 'voiceover').map((track) => ({
       id: track.id, startSec: track.startSec, endSec: track.stopSec ?? Math.min(plan.duration, track.startSec + 1), text: track.label || track.filename,
     }));
     return cues.length ? [{ label: 'Cues', cues }] : [];
-  }, [placedTracks, plan.duration, activeAudition]);
+  }, [savedTracks, plan.duration]);
   // #25113: one Camera row marking where the declared setup changes and which shots have none; each marker selects its shot.
   const cameraRows = useMemo(() => filmCameraRows(plan.scenes, finishing.cameras, finishing.shots), [plan.scenes, finishing.cameras, finishing.shots]);
   const cameraMarkers = useMemo(() => filmCameraMarkers(cameraRows), [cameraRows]);
@@ -900,7 +918,7 @@ export default function FilmWorkspace({
       title: 'Soundtrack',
       icon: Music,
       badge: soundtrack.tracks.length || null,
-      content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} shots={plan.scenes} shotId={shotId} generationShotId={currentShotId ?? shotId} speakers={speakers} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
+      content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} shots={plan.scenes} shotId={shotId} generationShotId={currentShotId ?? shotId} speakers={speakers} scriptDirty={dirty} cueScriptDirty={dirty || saving || disabled} workId={workId} title={title} draft={drafts.find(item => item.id === activeDraftId)} finishing={finishing} auditioning={!!activeAudition?.candidateId} auditioningFile={activeAudition?.file ?? null} brokenFiles={playback.trackErrors} onAuditionTake={auditionTake} auditionError={!!playback.trackErrors[candidate?.filename]} onAudition={startAudition} onStopAudition={stopAudition} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
     },
     {
       id: 'coverage',
@@ -957,7 +975,7 @@ export default function FilmWorkspace({
       <VideoEditorWorkspace
         key={activeDraftId}
         monitor={monitor}
-        recording={{ read: playback.read, seek: playback.preview, duration: plan.duration, blocked: recordBlocked,
+        recording={{ read: playback.read, seek: playback.preview, duration: plan.duration, blocked: recordBlocked, targetBlocked: retakeBlocked,
           prepare: () => openPanel('stage'), add: soundtrack.addLayer }}
         layout={dockLayout}
         onLayoutChange={onDockLayoutChange}

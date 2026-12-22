@@ -11,21 +11,26 @@ const strip = 'flex min-w-0 shrink-0 flex-wrap items-center gap-2 rounded border
 
 function TakeReview({ voice, seek }) {
   const id = useId();
-  const { file, startSec } = voice.take;
+  const { file, startSec, target, durationSec } = voice.take;
   const url = useFileObjectUrl(file);
   const player = useRef(null);
-  const [name, setName] = useState('Voiceover ' + formatTimecode(startSec).replaceAll(':', '-'));
+  const [name, setName] = useState((target ? 'Recording ' : 'Voiceover ') + formatTimecode(startSec).replaceAll(':', '-'));
   const saving = voice.phase === 'saving';
+  const save = (keep) => { player.current?.pause(); void voice.save(name, keep); };
+  const lengthNote = target?.lengthNote?.(durationSec);
   return (
     <div className={strip}>
-      <label htmlFor={id}>Take at {formatTimecode(startSec)}</label>
+      <label htmlFor={id}>{target ? `Take for ${target.label}` : `Take at ${formatTimecode(startSec)}`}</label>
       <input id={id} className="min-h-8 w-40 max-w-full rounded border border-port-border bg-port-bg px-2" value={name}
         disabled={saving} maxLength={110} onChange={e => setName(e.target.value)} />
       <audio ref={player} src={url || undefined} aria-label="Review recording" controls className="h-9 w-56 max-w-full"
         onPlay={() => seek(startSec, false)}><track kind="captions" /></audio>
       <button type="button" className="port-btn port-btn-primary" disabled={saving || !!voice.blocked}
-        onClick={() => { player.current?.pause(); void voice.save(name); }}>{saving ? 'Saving…' : 'Save as new track'}</button>
+        onClick={() => save(false)}>{saving ? 'Saving…' : !target ? 'Save as new track' : target.key ? 'Use this take' : 'Add to soundtrack'}</button>
+      {target?.key && <button type="button" disabled={saving || !!voice.blocked} className={small} onClick={() => save(true)}>Keep as alternative</button>}
+      {target && <button type="button" disabled={saving || !!voice.blocked} className={small} onClick={voice.retry}>Record again</button>}
       <button type="button" disabled={saving} className={small} onClick={voice.discard}>Discard take</button>
+      {lengthNote && <span role="status" className="text-port-warning">{lengthNote}</span>}
       {voice.blocked && <span role="status">{voice.blocked}</span>}
     </div>
   );
@@ -120,7 +125,7 @@ export default function VideoEditorWorkspace({ monitor, recording, ...dock }) {
         </div>
       )}
       {voice.phase === 'encoding' && <div className={strip} role="status">Preparing recording…</div>}
-      {voice.take && <TakeReview voice={voice} seek={recording.seek} />}
+      {voice.take && <TakeReview key={voice.take.startSec + (voice.take.target?.label ?? '')} voice={voice} seek={recording.seek} />}
       {voice.error && <div className={strip} role="alert">{voice.error}<button type="button" className={small} onClick={voice.dismiss}>Dismiss</button></div>}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <DockWorkspace {...dock} interactivePanelId={voice.capturing ? 'timeline' : null}

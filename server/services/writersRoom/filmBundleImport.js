@@ -157,14 +157,15 @@ export async function importFilmBundlePlan(plan, archiveHash) {
       const drafts = sourceWork.drafts.map((source, index) => {
         const id = draftIds.get(source.id);
         const body = remapFilmTakeReferences(bodies.get(source.id), published);
-        const soundtrack = source.soundtrack ? { revision: fileBackend ? randomUUID() : stableId('soundtrack', source.id), tracks: source.soundtrack.tracks.map(track => ({
-          ...track, filename: published.get(sourceKey('music', track.filename)).filename,
-          ...(track.runwayCue ? { runwayCue: { ...track.runwayCue, picture: track.runwayCue.picture.map(shot => {
+        const remapAudio = audio => ({ ...audio, filename: published.get(sourceKey('music', audio.filename)).filename,
+          ...(audio.runwayCue ? { runwayCue: { ...audio.runwayCue, picture: audio.runwayCue.picture.map(shot => {
             const match = /^\/data\/(images|videos)\/([^/]+)$/.exec(shot.take);
             const mapped = match && published.get(sourceKey(match[1], match[2]));
             return mapped ? { ...shot, take: `/data/${match[1]}/${mapped.filename}` } : shot;
-          }) } } : {}),
-        })), ...(source.soundtrack.voices ? { voices: source.soundtrack.voices } : {}) } : undefined;
+          }) } } : {}) });
+        const soundtrack = source.soundtrack ? { revision: fileBackend ? randomUUID() : stableId('soundtrack', source.id),
+          tracks: source.soundtrack.tracks.map(track => ({ ...remapAudio(track), ...(track.takes ? { takes: track.takes.map(remapAudio) } : {}) })),
+          ...(source.soundtrack.voices ? { voices: source.soundtrack.voices } : {}) } : undefined;
         return { id, label: source.label, contentFile: `drafts/${id}.md`, createdAt: fileBackend ? new Date().toISOString() : new Date(Date.parse(timestamp) + index).toISOString(),
           createdFromVersionId: source.createdFromVersionId ? draftIds.get(source.createdFromVersionId) : null,
           ...(source.referencedIngredientIds ? { referencedIngredientIds: source.referencedIngredientIds.map(item => identityMap.get(item)) } : {}),

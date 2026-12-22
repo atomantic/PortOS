@@ -13,7 +13,7 @@ import { requestHasOperatorHostControl } from '../../lib/requestOrigin.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
 import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
-import { filmCuePreviewSchema, filmCueActionSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
+import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
 import { filmChapterCutSchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../../lib/film/takeRepair/takeRepairPinValidation.js';
@@ -222,6 +222,14 @@ router.post('/works/:id/versions/:draftId/soundtrack/voice-lines', asyncHandler(
   const input = validateRequest(filmVoiceLinesRenderSchema, req.body ?? {});
   const { renderFilmVoiceLines } = await import('../../services/writersRoom/filmVoiceLines.js');
   res.json(await renderFilmVoiceLines(req.params.id, req.params.draftId, input));
+}));
+
+// Speak one line with a local voice into the audio library. Binding it is a separate soundtrack save.
+router.post('/works/:id/film/voice-read', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmVoiceReadSchema, req.body ?? {});
+  const { readFilmLine } = await import('../../services/writersRoom/film/voiceRead.js');
+  res.status(201).json(await readFilmLine(input));
 }));
 
 router.put('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, res) => {

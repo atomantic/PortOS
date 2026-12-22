@@ -6,13 +6,14 @@ import useMounted from '../../hooks/useMounted';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import useVideoAudioTrackLimit from '../../hooks/useVideoAudioTrackLimit.js';
 import { audioTrackLimitMessage } from '../../../../server/lib/video/videoTimelineConstraints.js';
-import { soundtrackTrackKey } from '../../lib/filmScript.js';
+import { keepTrackTake, removeTrackTake, selectTrackTake, soundtrackTrackKey, takeLimitReason } from '../../lib/filmScript.js';
 import { renderFilmVoiceLines, saveWritersRoomSoundtrack } from '../../services/apiFilm';
 import { uploadMusicLibraryFile } from '../../services/apiTracks';
 import toast from '../ui/Toast';
 
 const EMPTY = [];
 const NO_VOICES = {};
+const newCueId = () => `cue-${Math.random().toString(36).slice(2, 10)}`;
 
 // `plan` is the script's parsed shots: it stamps each anchored cue with its shot's film second, kept if the shot later leaves the script.
 export default function useFilmSoundtrack({ work, plan, onChange, onConflict, onCueConflict }) {
@@ -51,6 +52,17 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     }, { silent: true }),
   });
   const base = { tracks: serverTracks };
+  const audioLimit = useVideoAudioTrackLimit();
+  // A new track can lose its place while a take is being made: a master, a stem or the track limit may have arrived first.
+  const placementRefusal = (current, { role, cue }) => {
+    if (!cue && current.some((track) => track.role === role && !track.id)) return '';
+    if (audioLimit != null && current.length >= audioLimit) return audioTrackLimitMessage(audioLimit);
+    const has = (...roles) => current.some((track) => roles.includes(track.role));
+    if (role === 'master' ? has('score', 'effects') : ['score', 'effects'].includes(role) && has('master')) {
+      return 'A master track replaces score and effects. Remove one before adding the other. The audio is in your library.';
+    }
+    return '';
+  };
   // A slider drag previews here (audio and readout follow it) and commits once in `settle`.
   const [live, setLive] = useState(null);
   const liveRef = useRef(null);
@@ -61,15 +73,17 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
   });
   const update = (change) => commit((body) => ({ ...body, tracks: stampAnchors(change(body.tracks)) }), { base });
 
-  // With `cue` ({ anchorShotId }) a file is added as one more cue; otherwise it replaces the role's film-wide track.
-  const bind = (role, filename, label, cue) => update((tracks) => (cue ? [
-    ...tracks,
-    { role, id: cue.id ?? `cue-${Math.random().toString(36).slice(2, 10)}`, filename, label: label.slice(0, 200), offsetSec: cue.offsetSec ?? 0, gain: 1, muted: false,
-      ...(cue.anchorShotId ? { anchorShotId: cue.anchorShotId } : {}) },
-  ] : [
-    ...tracks.filter((track) => track.role !== role || track.id),
-    { role, filename, label: label.slice(0, 200), offsetSec: 0, gain: 1, muted: false },
-  ]));
+  // With `cue` ({ anchorShotId }) a take is added as one more cue; otherwise it plays on the role's film-wide track.
+  const placeTake = (role, take, cue) => update((tracks) => {
+    const placed = { ...take, role };
+    if (cue) {
+      return [...tracks, { ...placed, id: cue.id ?? newCueId(), offsetSec: cue.offsetSec ?? 0, gain: 1, muted: false,
+        ...(cue.anchorShotId ? { anchorShotId: cue.anchorShotId } : {}) }];
+    }
+    const current = tracks.find((track) => track.role === role && !track.id);
+    return current ? tracks.map((track) => (track === current ? selectTrackTake(track, placed) : track))
+      : [...tracks, { ...placed, offsetSec: 0, gain: 1, muted: false }];
+  });
 
   const setVoice = (speaker, voice) => commit((body) => {
     const voices = { ...(body.voices ?? serverVoices) };
@@ -79,28 +93,57 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
   }, { base });
 
   // A finished upload must bind through the latest render's `update`.
-  const bindRef = useRef(bind);
-  bindRef.current = { bind, draftId };
+  const bindRef = useRef(null);
+  bindRef.current = { draftId, placeTake, update, tracks: pending?.tracks ?? serverTracks };
 
-  const upload = async (role, file, cue) => {
+  // Put a file in the audio library and return it as a take. Null after a failure, or once this draft is no longer the open one.
+  const importTake = async (file, origin = 'file') => {
     setUploading(true);
     const result = await uploadMusicLibraryFile(file, { silent: true }).catch((err) => {
       if (mounted.current) toast.error(`Audio import failed: ${err.message}`);
       return null;
     });
-    if (!mounted.current) return;
+    if (!mounted.current) return null;
     setUploading(false);
     if (result) setLibraryEpoch((epoch) => epoch + 1);
-    if (!result || bindRef.current.draftId !== draftId) return;
-    if (role !== 'voiceover') {
-      bindRef.current.bind(role, result.filename, file.name, cue);
-      return;
+    return result && bindRef.current.draftId === draftId ? { filename: result.filename, label: file.name, origin } : null;
+  };
+  // Resolves once the change is saved, or at once when `change` returns false. A retriable failure keeps waiting for its retry.
+  const saved = (change) => new Promise((resolve) => {
+    waitingForTake.current = resolve;
+    if (change() !== false) return;
+    waitingForTake.current = null;
+    resolve(null);
+  });
+
+  /**
+   * Put a take where the source chooser was opened: `target` is `{ key }` for a track that exists, or `{ role, cue }` for a new one.
+   * With `keep` it joins the track's alternatives and the current take keeps playing. Returns whether anything was applied.
+   */
+  const applyTake = (target, take, { keep = false } = {}) => {
+    const { tracks: current, placeTake: place, update: change } = bindRef.current;
+    const refused = target.key ? '' : placementRefusal(current, target);
+    // A role's film-wide track can be filled while its chooser is open. Then the take joins that track.
+    const track = current.find((item) => soundtrackTrackKey(item) === (target.key ?? (target.cue ? null : target.role)));
+    const problem = refused || (target.key && !track ? 'That cue is gone. The audio is in your library.' : track ? takeLimitReason(track, take.filename) : '');
+    if (problem) {
+      toast.error(problem);
+      return false;
     }
-    const outcome = await new Promise(resolve => {
-      waitingForTake.current = resolve;
-      bindRef.current.bind(role, result.filename, file.name, cue);
-    });
-    if (outcome === 'saved') return { id: cue.id };
+    const named = { ...take, label: (take.label || take.filename).slice(0, 200) };
+    const add = keep ? keepTrackTake : selectTrackTake;
+    if (!track) place(target.role, named, target.cue);
+    else change((list) => list.map((item) => (soundtrackTrackKey(item) === soundtrackTrackKey(track) ? add(item, named) : item)));
+    return true;
+  };
+
+  const bind = (role, filename, label, cue) => applyTake({ role, cue }, { filename, label, origin: 'library' });
+  const upload = async (role, file, cue) => {
+    const take = await importTake(file);
+    if (!take) return;
+    const place = () => applyTake({ role, cue }, take);
+    if (role !== 'voiceover') place();
+    else if (await saved(place) === 'saved') return { id: cue.id };
   };
 
   const renderVoices = useSingleFlight(async () => {
@@ -131,7 +174,6 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     ? { ...report, overruns: report.overruns.filter((overrun) => overrun.sceneId !== sceneId) } : report));
 
   const tracks = pending?.tracks ?? serverTracks;
-  const audioLimit = useVideoAudioTrackLimit();
   const limitReason = audioLimit != null && tracks.length >= audioLimit ? audioTrackLimitMessage(audioLimit) : '';
   const preview = (key, fields) => {
     const current = liveRef.current;
@@ -183,10 +225,22 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     bind,
     upload,
     limitReason,
-    addLayer: async (file, startSec) => {
-      const layer = await upload('voiceover', file, { id: `cue-${Math.random().toString(36).slice(2, 10)}`, offsetSec: startSec });
-      if (!layer) throw new Error('Could not attach audio to this draft. Check the soundtrack and try again.');
-      return layer;
+    importTake,
+    applyTake,
+    dropTake: (key, filename) => update((list) => list.map((track) => (soundtrackTrackKey(track) === key ? removeTrackTake(track, filename) : track))),
+    // Another surface put a file in the audio library.
+    libraryChanged: () => setLibraryEpoch((epoch) => epoch + 1),
+    // A recording is a new voiceover at `startSec`, or a take for the cue it was recorded for.
+    addLayer: async (file, startSec, { target, keep, durationSec } = {}) => {
+      if (!target) {
+        const layer = await upload('voiceover', file, { id: newCueId(), offsetSec: startSec });
+        if (!layer) throw new Error('Could not attach audio to this draft. Check the soundtrack and try again.');
+        return layer;
+      }
+      const take = await importTake(file, 'microphone');
+      const outcome = take && await saved(() => applyTake(target, { ...take, label: take.label.replace(/\.wav$/, ''), ...(durationSec ? { durationSec } : {}) }, { keep }));
+      if (outcome !== 'saved') throw new Error('Could not attach this take. The current audio is unchanged.');
+      return {};
     },
     setVoice,
     renderVoices,
