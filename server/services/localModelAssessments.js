@@ -35,6 +35,7 @@ import {
   benchmarkContexts,
   benchmarkRunCount,
   buildThroughputReport,
+  withTrustedRates,
   classifyFitVerdict,
   classifySampleFailure,
   rankByIntent,
@@ -705,7 +706,7 @@ export async function getAssessmentReport({ intent = 'balanced' } = {}) {
   // already lists models from every runtime); the catalog badge path cannot, and
   // uses the free durable-fields comparison instead.
   const liveEnvironments = await captureLiveEnvironments();
-  const assessments = stored.map((a) => withStaleness(a, liveEnvironments[a?.backend] || null));
+  const assessments = stored.map((a) => withStaleness(withTrustedRates(a), liveEnvironments[a?.backend] || null));
 
   // One listing per assessable runtime. `models: null` is a FAILED read, never
   // an empty catalog — see `listRuntimeModels`.
@@ -722,6 +723,10 @@ export async function getAssessmentReport({ intent = 'balanced' } = {}) {
     modelCount: Array.isArray(listed[id].models) ? listed[id].models.length : null,
     error: listed[id].error,
     inactive: listed[id].inactive === true,
+    // Ranked rows of such a runtime stay listed but cannot run until it is back.
+    // Reachability evidence only (no answer, refused, disabled): a runtime that answered with an
+    // auth or listing error is running, and keeps its `error` without this flag.
+    unreachable: listed[id].unreachable === true || listed[id].inactive === true,
     tuningSpecs: tuningSpecsFor(id),
     // The tuning grid a sweep of this runtime would run — literally the same
     // call `localModelAssessmentSweep.js` makes when one starts, so the count
