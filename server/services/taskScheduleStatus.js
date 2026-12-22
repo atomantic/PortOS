@@ -121,7 +121,7 @@ function appsWithOwnCron(taskType, interval, activeApps, allOverrides) {
  * parse, so the time shown is the one dispatch would actually honor (per-app
  * last run, failure backoff, dependency gates and all).
  */
-async function resolveHiddenAppSchedules(taskType, interval, activeApps, allOverrides, featureEnabled, schedule) {
+async function resolveHiddenAppSchedules(taskType, interval, activeApps, allOverrides, options) {
   const globalCron = interval.type === INTERVAL_TYPES.CRON && isCronExpression(interval.cronExpression)
     ? interval.cronExpression.trim()
     : null;
@@ -133,7 +133,7 @@ async function resolveHiddenAppSchedules(taskType, interval, activeApps, allOver
   if (candidates.length === 0) return [];
 
   const checks = await mapWithConcurrency(candidates, 8, ({ app }) =>
-    shouldRunTask(taskType, app.id, { featureEnabled, schedule }));
+    shouldRunTask(taskType, app.id, options));
   return candidates.map(({ app, cronExpression }, i) => ({
     appId: app.id,
     appName: app.name || app.id,
@@ -172,6 +172,20 @@ async function nextUnparkedAppRun(taskType, appOverrides, appSchedules, failureP
 
 function scheduleTaskDisplayName(taskType, interval, auditMeta) {
   return interval.displayName || (auditMeta.displayName !== taskType ? auditMeta.displayName : (DEFAULT_TASK_INTERVALS[taskType]?.displayName || taskType));
+}
+
+/**
+ * The queueing path's `hasActiveTask` answer, for status readiness checks. It
+ * reads the task list once; one status build shares the result across checks.
+ * Loaded on demand to keep the task store out of the scheduler's import closure.
+ */
+export async function loadActiveTypeCheck() {
+  const [{ getCosTasks }, { createActiveTypeCheck }, { verifiedCleanupSwarmTaskIds }] = await Promise.all([
+    import('./cos/cosTaskStore.js'), import('./cos/cosImprovementQueuePolicy.js'), import('./swarmCleanupDelivery.js')
+  ]);
+  const { tasks = [] } = await getCosTasks();
+  const cleanupOnlyIds = await verifiedCleanupSwarmTaskIds(tasks).catch(() => new Set());
+  return createActiveTypeCheck(tasks, { cleanupOnlyIds });
 }
 
 // Queue reads need the Schedule page's park rows and labels, without checking
@@ -218,8 +232,9 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
   if (failureParksOnly) return getScheduleFailureParkStatus();
 
   // Surface the master Improve toggle so the UI can disable Run Now affordances
-  const [schedule, state] = await Promise.all([loadSchedule(), loadState()]);
+  const [schedule, state, hasActiveTask] = await Promise.all([loadSchedule(), loadState(), loadActiveTypeCheck()]);
   const featureEnabled = createFeatureGate();
+  const readinessOptions = { featureEnabled, schedule, hasActiveTask };
   const onDemandRequests = (await getAvailableOnDemandRequests(schedule, featureEnabled))
     .filter(request => getTaskTypeInvocation(request.taskType).visibility !== 'hidden');
 
@@ -245,7 +260,7 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
     const promptInfo = getTaskTypePromptInfo(taskType);
 
     // Check global shouldRun status
-    const check = await shouldRunTask(taskType, null, { featureEnabled, schedule });
+    const check = await shouldRunTask(taskType, null, readinessOptions);
 
     const appOverrides = {};
     const enabledAppIds = new Set();
@@ -277,11 +292,11 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
     // An app that inherits, or that restates the global expression, adds
     // nothing to show and is left out so the count answers "how many apps run
     // this on a schedule you can't see here".
-    const appSchedules = await resolveHiddenAppSchedules(taskType, interval, activeApps, allOverrides, featureEnabled, schedule);
+    const appSchedules = await resolveHiddenAppSchedules(taskType, interval, activeApps, allOverrides, readinessOptions);
 
     const failureParks = describeFailureParks(execution, appNames);
     const unparkedAppRun = interval.enabled && failureParks.length
-      ? await nextUnparkedAppRun(taskType, appOverrides, appSchedules, failureParks, { featureEnabled, schedule })
+      ? await nextUnparkedAppRun(taskType, appOverrides, appSchedules, failureParks, readinessOptions)
       : null;
 
     const auditMeta = getAuditScheduleMetadata(taskType);
@@ -428,10 +443,11 @@ function perpetualUpcomingEligibility(execution, now, scopes) {
 }
 
 export async function getUpcomingTasks(limit = 10) {
-  const schedule = await loadSchedule();
+  const [schedule, hasActiveTask] = await Promise.all([loadSchedule(), loadActiveTypeCheck()]);
   const now = Date.now();
   const upcoming = [];
   const featureEnabled = createFeatureGate();
+  const readinessOptions = { featureEnabled, schedule, hasActiveTask };
   // The improvement daemon queues per-app work, so its wake-up preview must
   // include app-scoped cadence overrides. In particular, an app can opt into a
   // cron expression while the global task remains on-demand; omitting that
@@ -453,7 +469,7 @@ export async function getUpcomingTasks(limit = 10) {
     if (!(await featureEnabled(interval))) continue;
     if (getTaskTypeInvocation(taskType).visibility === 'hidden') continue;
 
-    const check = await shouldRunTask(taskType, null, { featureEnabled, schedule });
+    const check = await shouldRunTask(taskType, null, readinessOptions);
     const execution = schedule.executions[`task:${taskType}`] || { lastRun: null, count: 0 };
 
     // `shouldRunTask(taskType, appId)` resolves the same effective cadence used
@@ -467,7 +483,7 @@ export async function getUpcomingTasks(limit = 10) {
       .map(candidate => candidate.app);
     const appChecks = scheduledApps.length > 0
       ? await mapWithConcurrency(scheduledApps, 8, (app) =>
-        shouldRunTask(taskType, app.id, { featureEnabled, schedule }))
+        shouldRunTask(taskType, app.id, readinessOptions))
       : [];
     const appReady = appChecks.some(appCheck => appCheck?.shouldRun);
     const futureAppTimes = appChecks.map(appCheck => Date.parse(appCheck?.nextRunAt))
