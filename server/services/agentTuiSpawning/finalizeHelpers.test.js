@@ -80,6 +80,14 @@ describe('finalizeHelpers', () => {
       expect(await readFile(p, 'utf8')).toBe(raw);
     });
 
+    it('analyzes an empty string when nothing was written after submission', async () => {
+      const p = join(dir, 'raw.txt');
+      await writeFile(p, 'prompt words only');
+      const promptProvenance = { submitted: true, suppliedPrompt: 'prompt words only', bytesSinceSubmission: 0 };
+      await resolveErrorAnalysis({ finalSuccess: false, rawFile: p, fallbackText: 'buf', task: {}, model: 'm', promptProvenance });
+      expect(analyzeAgentFailure).toHaveBeenCalledWith('', {}, 'm', expect.anything());
+    });
+
     it('returns null on success WITHOUT reading the spool or analyzing', async () => {
       const result = await resolveErrorAnalysis({
         finalSuccess: true, rawFile: join(dir, 'raw.txt'), fallbackText: 'buf', task: {}, model: 'm',
