@@ -775,9 +775,10 @@ describe('Configurable stall-nudge idle threshold', () => {
       task: { ...TASK, metadata: { stallNudge: false } }, stallNudgeIdleMinutes: 1,
     });
     await vi.advanceTimersByTimeAsync(60_000 * (STALL_NUDGE_MAX_ATTEMPTS + 2));
-    expect(finalizeAgent).toHaveBeenCalledWith(expect.objectContaining({
+    // The failure path reads the raw spool from real disk before it finalizes.
+    await vi.waitFor(() => expect(finalizeAgent).toHaveBeenCalledWith(expect.objectContaining({
       success: false, completionReason: 'prompt-not-submitted',
-    }));
+    })));
     await controller.handleExit({ exitCode: 0 });
   });
 
