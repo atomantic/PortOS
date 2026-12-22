@@ -211,6 +211,7 @@ describe('pipeline issues service', () => {
         expect(await svc.getIssue(local.id)).toMatchObject({
           title: 'Older Peer Edit',
           arcRole: 'climax',
+          updatedAt: new Date(Date.parse(updatedAt) + 1).toISOString(),
         });
       });
 

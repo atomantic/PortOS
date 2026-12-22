@@ -735,12 +735,15 @@ describe('commission BRIEF federation (#2686)', () => {
       expect(behind.remoteWins).toBe(true);
       expect(behind.next.brief.intent).toBe('ambient drone');
       expect(behind.next.brief.musicTaste).toEqual(local.brief.musicTaste);
+      expect(behind.next.briefUpdatedAt).toBe(new Date(Date.parse(REMOTE_TS) + 1).toISOString());
       // Machine-local fields still carry forward exactly as before.
       expect(behind.next.schedule.atLocalTime).toBe('02:00');
       expect(behind.next.runs).toHaveLength(1);
       expect(behind.next.assignment.providerId).toBe('claude');
 
-      expect(merge(local, remote, 4).next.brief.musicTaste).toBeUndefined();
+      const current = merge(local, remote, 4).next;
+      expect(current.brief.musicTaste).toBeUndefined();
+      expect(current.briefUpdatedAt).toBe(new Date(Date.parse(REMOTE_TS)).toISOString());
     });
 
     it('keeps the generation backend pin from a v2 sender but applies a v3 reset', () => {

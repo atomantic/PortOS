@@ -163,6 +163,8 @@ it('a remote orphan series (universeId null) preserves the local universe link i
     // Link preserved (not unlinked), and the series survived the import.
     const after = await series.getSeries(s.id);
     expect(after.universeId).toBe(u.id);
+    // Kept fields move the clock past the sender's, so it takes them back.
+    expect(after.updatedAt).toBe('2999-01-01T00:00:00.001Z');
   });
 
 it('seeds a conflict-journal base hash when a series is first imported (so its first divergence is journaled)', async () => {

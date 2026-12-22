@@ -66,6 +66,7 @@ import {
 import { isValidCron, isValidRecurrence } from '../eventScheduler.js';
 import { preserveLegacyRenderPins } from '../../lib/schemaVersions/creativeMedia.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
+import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
 import {
   contentHashForRecord,
   setSyncBaseHash,
@@ -377,7 +378,7 @@ function preserveLegacyCommissionFields(remote, local, senderVersion) {
   if (sender < 4 && !out.brief?.musicTaste && local.brief?.musicTaste) {
     out = { ...out, brief: { ...out.brief, musicTaste: local.brief.musicTaste } };
   }
-  return out;
+  return stampRestoredRecord('creativeCommission', out, remote, 'briefUpdatedAt');
 }
 
 /**

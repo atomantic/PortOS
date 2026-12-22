@@ -13,6 +13,7 @@ import {
   maybeJournalBeforeOverwrite, setSyncBaseHash, contentHashForRecord, flushBaseHashes,
   deleteSyncBaseHash, withBaseHashFlushBatch,
 } from '../../lib/conflictJournal.js';
+import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
 import { sanitizeTemplate } from './sanitize.js';
 import { isValidUniverseId } from './store.js';
 import { store } from './storeFacade.js';
@@ -156,7 +157,8 @@ export async function mergeUniversesFromSync(remoteUniverses, { source = { via: 
         // Additive fields (moodBoardId, factual, styleReferences, character and object links, ...)
         // ride the wire, but absent-on-wire is ambiguous: a version-aware sender omits one to mean
         // "cleared", a behind sender because its sanitizer strips it. Restore only the latter.
-        Object.assign(sanitized, preserveLegacyUniverseFields(sanitized, local, senderUniversesVersion));
+        const kept = preserveLegacyUniverseFields(sanitized, local, senderUniversesVersion);
+        Object.assign(sanitized, stampRestoredRecord('universe', kept, sanitized));
         // Non-blocking conflict journal: archive the about-to-be-lost local version when BOTH sides
         // diverged from the last synced base. Always advances the base hash so the next cycle doesn't
         // re-journal the same divergence. Never throws.

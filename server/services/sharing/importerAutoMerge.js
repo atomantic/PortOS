@@ -9,6 +9,7 @@ import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { getSeries, insertSeriesWithId, updateSeries } from '../pipeline/series.js';
 import { basename } from 'path';
 import { withReexportSuppressed, adoptImportedSubscription } from './subscriptions.js';
+import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
 import {
   setSyncBaseHash, contentHashForRecord, maybeJournalBeforeOverwrite, flushBaseHashes,
 } from '../../lib/conflictJournal.js';
@@ -200,14 +201,8 @@ function createRecordMerger(bucket, manifest) {
     // clock can only move further ahead, so there is nothing to apply. The
     // authoritative comparison re-runs below INSIDE the owning write queue.
     if (!remoteWins(existing.updatedAt, record.updatedAt)) return;
-    // Re-read, compare, journal, and persist inside the domain write queue so a
-    // local edit that lands after the read above can't be clobbered by this
-    // older snapshot (#10761). `updatedAt: record.updatedAt` keeps the winning
-    // SOURCE clock — a receipt-time stamp would out-rank the next delayed source
-    // revision and silently drop it once its manifest is marked processed.
-    let wrote = false;
-    await withReexportSuppressed(suppressKind, suppressId, () => updateFn(existing.id, async (latest) => {
-      if (!remoteWins(latest.updatedAt, record.updatedAt)) return null;
+    // Fields an older sender omitted, put back from the local copy.
+    const keepFieldsSenderOmitted = (latest) => {
       let incoming = record;
       // A remote series that arrived without a universe link (an orphan on the
       // sender — older peer, or a record whose link was cleared before the
@@ -226,6 +221,21 @@ function createRecordMerger(bucket, manifest) {
       if (kind === 'universe') {
         incoming = preserveLegacyUniverseFields(incoming, latest, senderUniversesVersion);
       }
+      return stampRestoredRecord(kind, incoming, record);
+    };
+    // The update reads its clock before the queued mutator runs. A local edit
+    // that lands in between makes the copy newer, and the mutator writes nothing.
+    const { updatedAt } = keepFieldsSenderOmitted(existing);
+    let wrote = false;
+    // Re-read, compare, journal, and persist inside the domain write queue so a
+    // local edit that lands after the read above can't be clobbered by this
+    // older snapshot (#10761). The update keeps the winning SOURCE clock (1 ms
+    // later when fields were kept) — a receipt-time stamp would out-rank the
+    // next delayed source revision and silently drop it once its manifest is
+    // marked processed.
+    await withReexportSuppressed(suppressKind, suppressId, () => updateFn(existing.id, async (latest) => {
+      if (!remoteWins(latest.updatedAt, record.updatedAt)) return null;
+      const incoming = keepFieldsSenderOmitted(latest);
       // Non-blocking conflict journal for every synced record kind — a
       // share-bucket import that LWW-overwrites a locally-diverged record
       // archives the losing local version first.
@@ -237,7 +247,7 @@ function createRecordMerger(bucket, manifest) {
       }
       wrote = true;
       return incoming;
-    }, { updatedAt: record.updatedAt }));
+    }, { updatedAt }));
     // Count only a write the queue actually performed — a newer local edit that
     // landed first turns this merge into a no-op.
     if (wrote) {

@@ -14,6 +14,7 @@
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
+import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
 import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import { localImageFilename, assetBasename } from '../../lib/localImageFilename.js';
 import { isVideoItemMediaKey } from '../../lib/moodBoardValidation.js';
@@ -115,7 +116,7 @@ export function mergeBoardRecord(local, remoteRaw, { senderSchemaVersions = null
   if (!local) return { next: remote, inserted: true, remoteWins: true, changed: true };
   const remoteWins = compareNewerWins(remote.updatedAt, local.updatedAt);
   const next = remoteWins
-    ? preserveVideoPinsFromPreVideoSender(remote, local, senderSchemaVersions)
+    ? stampRestoredRecord('moodBoard', preserveVideoPinsFromPreVideoSender(remote, local, senderSchemaVersions), remote)
     : local;
   const changed = JSON.stringify(next) !== JSON.stringify(local);
   return { next, inserted: false, remoteWins, changed };

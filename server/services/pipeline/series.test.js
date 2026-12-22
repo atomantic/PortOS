@@ -415,6 +415,7 @@ describe('pipeline series service', () => {
     const after = await svc.getSeries(s.id);
     expect(after.name).toBe('Linked (peer edit)'); // remote edit applied
     expect(after.universeId).toBe('uni-A');         // …but the link was preserved
+    expect(after.updatedAt).toBe('2999-01-01T00:00:00.001Z'); // newer than the sender's, so it takes the link back
   });
 
   it('round-trips the per-record render pin and preserves it across a wire-stripped merge (#3231 Phase 3)', async () => {
@@ -436,6 +437,8 @@ describe('pipeline series service', () => {
     expect(after.name).toBe('Pinned (peer edit)');
     expect(after.imageMode).toBe('codex');
     expect(after.imageModelId).toBe('gemini-3.6-flash-low');
+    // A machine-local pin never travels, so keeping it leaves the sender's clock.
+    expect(after.updatedAt).toBe('2999-01-01T00:00:00.000Z');
   });
 
   it('mergeSeriesFromSync still applies a MOVE to a different non-empty universe', async () => {
