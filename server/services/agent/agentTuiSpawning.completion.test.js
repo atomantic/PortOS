@@ -446,9 +446,9 @@ describe('spawnTuiAgent runtime', () => {
   // ── Merge Gate contract check (#5876) ────────────────────────────────────
   // A run that owns its own PR lifecycle (`openPR: true`, a TUI/CLI provider,
   // not leaned/handed-to-a-human) is told to merge its own PR before exiting.
-  // These tests drive `finish()` via the shell-exit path (same as the
-  // completion-sentinel suite above) with a `.agent-done` sentinel already on
-  // disk, and assert on the re-prompt delivery (`shellService.pasteToSession`)
+  // These tests drive `finish()` with a `.agent-done` sentinel on disk (a
+  // no-nudge case must use the watcher: a shell exit never nudges), and assert on the re-prompt
+  // delivery (`shellService.pasteToSession`)
   // and on whether `finalizeAgent` — the point of no return — was reached.
   describe('merge-gate contract check (#5876)', () => {
     const openPrTask = { id: 'task-1', description: 'ship the fix', metadata: { openPR: true } };
@@ -492,17 +492,19 @@ describe('spawnTuiAgent runtime', () => {
       vi.mocked(probePrForBranch).mockResolvedValue({
         prState: 'OPEN', prUrl: 'https://example.com/pr/1', prNumber: 1, cli: 'gh', readable: true,
       });
+      // A live session: a wrongly decided nudge would land.
+      vi.mocked(shellService.pasteToSession).mockReturnValue(999);
       withSentinel('## Summary\nFinished the analysis.');
       const spawnPromise = runSpawn({
         task: { ...openPrTask, metadata: { openPR: true, readOnly: true } },
       });
       await flushMicrotasks();
       sentinelExists = true;
-      await sessionCallbacks.onExit({ exitCode: 0, killed: false });
-      await settle();
+      await fireSentinelWatcher();
       await spawnPromise;
       expect(probePrForBranch).not.toHaveBeenCalled();
       expect(shellService.pasteToSession).not.toHaveBeenCalled();
+      expect(agentLifecycle.finalizeAgent).toHaveBeenCalledTimes(1);
       expect(runSpawnerCompletionCleanup).toHaveBeenCalledWith(expect.objectContaining({
         prOwnership: expect.objectContaining({ taskOpenPR: true, prOpenedBy: 'portos', agentOpensOwnPr: false }),
       }));
@@ -687,14 +689,15 @@ describe('spawnTuiAgent runtime', () => {
       vi.mocked(probePrForBranch).mockResolvedValue({
         prState: 'MERGED', prUrl: 'https://example.com/pr/1', prNumber: 1, cli: 'gh', readable: true,
       });
+      // A live session: a wrongly decided nudge would land.
+      vi.mocked(shellService.pasteToSession).mockReturnValue(999);
       withSentinel('## Summary\nMerged the PR.');
 
       const spawnPromise = runSpawn({ task: openPrTask, workspacePath: '/tmp/ws' });
       await flushMicrotasks(); // initial watcher arms while quiet — must not self-fire
 
       sentinelExists = true; // the agent writes .agent-done
-      await sessionCallbacks.onExit({ exitCode: 0, killed: false });
-      await settle();
+      await fireSentinelWatcher();
       await spawnPromise;
 
       expect(shellService.pasteToSession).not.toHaveBeenCalled();
@@ -705,14 +708,15 @@ describe('spawnTuiAgent runtime', () => {
       vi.mocked(probePrForBranch).mockResolvedValue({
         prState: 'OPEN', prUrl: 'https://example.com/pr/1', prNumber: 1, cli: 'gh', readable: true,
       });
+      // A live session: a wrongly decided nudge would land.
+      vi.mocked(shellService.pasteToSession).mockReturnValue(999);
       withSentinel('## Summary\nA required check is still red after two fix attempts — leaving the PR open for a human.');
 
       const spawnPromise = runSpawn({ task: openPrTask, workspacePath: '/tmp/ws' });
       await flushMicrotasks(); // initial watcher arms while quiet — must not self-fire
 
       sentinelExists = true; // the agent writes .agent-done
-      await sessionCallbacks.onExit({ exitCode: 0, killed: false });
-      await settle();
+      await fireSentinelWatcher();
       await spawnPromise;
 
       expect(shellService.pasteToSession).not.toHaveBeenCalled();
@@ -723,14 +727,15 @@ describe('spawnTuiAgent runtime', () => {
       vi.mocked(probePrForBranch).mockResolvedValue({
         prState: null, prUrl: null, prNumber: null, cli: null, readable: false,
       });
+      // A live session: a wrongly decided nudge would land.
+      vi.mocked(shellService.pasteToSession).mockReturnValue(999);
       withSentinel('## Summary\nShipped the fix and opened the PR.');
 
       const spawnPromise = runSpawn({ task: openPrTask, workspacePath: '/tmp/ws' });
       await flushMicrotasks(); // initial watcher arms while quiet — must not self-fire
 
       sentinelExists = true; // the agent writes .agent-done
-      await sessionCallbacks.onExit({ exitCode: 0, killed: false });
-      await settle();
+      await fireSentinelWatcher();
       await spawnPromise;
 
       expect(shellService.pasteToSession).not.toHaveBeenCalled();
@@ -738,6 +743,8 @@ describe('spawnTuiAgent runtime', () => {
     });
 
     it('never probes the forge or re-prompts for a run that never asked for a PR', async () => {
+      // A live session: a wrongly decided nudge would land.
+      vi.mocked(shellService.pasteToSession).mockReturnValue(999);
       withSentinel('## Summary\nDid the audit, no PR needed.');
 
       const spawnPromise = runSpawn({
@@ -746,8 +753,8 @@ describe('spawnTuiAgent runtime', () => {
       });
       await flushMicrotasks();
 
-      await sessionCallbacks.onExit({ exitCode: 0, killed: false });
-      await settle();
+      sentinelExists = true; // the agent writes .agent-done
+      await fireSentinelWatcher();
       await spawnPromise;
 
       expect(probePrForBranch).not.toHaveBeenCalled();

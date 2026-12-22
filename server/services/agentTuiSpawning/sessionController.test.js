@@ -354,6 +354,20 @@ describe('TUI session controller — teardown owns its own machinery (#8021)', (
     expect(controller.isTerminal()).toBe(true);
   });
 
+  it('does not send the merge-gate nudge for a run that finished with a failure', async () => {
+    const { controller, paste, finalizeAgent } = makeController({
+      mergeGateIsOwed: true,
+      sentinelSummary: 'Shipped the extraction. PR is open.',
+      prProbe: { prState: 'OPEN', prUrl: 'https://example.com/pr/1', readable: true },
+    });
+    controller.attachSession({ sessionId: 'session-abcdef12', pid: 4242 });
+
+    await controller.finish({ success: false, exitCode: 1, reason: 'agent-signaled-done' });
+
+    expect(paste).not.toHaveBeenCalled();
+    expect(finalizeAgent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ success: false }));
+  });
+
   it('tears down the watcher the merge-gate nudge re-armed, not the one it replaced', async () => {
     const { controller, watch, closers, remove, paste, finalizeAgent } = makeController({
       mergeGateIsOwed: true,
