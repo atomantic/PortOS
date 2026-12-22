@@ -24,9 +24,13 @@ let minting = createSingleFlight();
 // A password rotation / log-out-everywhere drops every session, including this one.
 authEvents.on('sessions:revoked-all', () => { cached = null; });
 
+const isFresh = (entry) => !!entry && entry.expiresAt - Date.now() > REFRESH_MARGIN_MS;
+
+/** Whether `id` is the session the next spawn will be handed. False until this process has minted one. */
+export const isCurrentAgentSession = (id) => isFresh(cached) && cached.id === id;
+
 /** Still valid and not about to expire; `verifySession` is a cheap Map lookup and catches a cleared session store (restored backup, hand edit). */
-const isUsable = async (entry) => !!entry
-  && entry.expiresAt - Date.now() > REFRESH_MARGIN_MS
+const isUsable = async (entry) => isFresh(entry)
   && await verifySession(entry.token);
 
 /**
@@ -44,8 +48,8 @@ export async function resolveAgentApiEnv({ safetyProfile = null } = {}) {
   if (!await isAuthEnabled()) return {};
   if (await isUsable(cached)) return { [AGENT_API_TOKEN_ENV]: cached.token };
   const minted = await minting.run(AGENT_API_TOKEN_ENV, () => createSession({ label: 'agent' })
-    .then(({ token, expiresAt }) => {
-      cached = { token, expiresAt };
+    .then(({ token, expiresAt, id }) => {
+      cached = { token, expiresAt, id };
       return cached;
     })
     // A failed mint must not take the spawn down: the agent still runs and its API calls answer 401.

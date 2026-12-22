@@ -232,8 +232,26 @@ describe('auth routes', () => {
     const res = await request(app).get('/api/auth/sessions').set('Cookie', cookie);
     expect(res.status).toBe(200);
     expect(res.body.count).toBe(1);
-    expect(res.body.sessions[0]).toEqual({ id: expect.any(String), label: null, expiresAt: expect.any(Number) });
+    expect(res.body.sessions[0]).toEqual({ id: expect.any(String), label: null, expiresAt: expect.any(Number), createdAt: expect.any(Number) });
     expect(JSON.stringify(res.body)).not.toMatch(/correct-horse/);
+  });
+
+  it('GET /api/auth/sessions marks only the session new agents are given, without its token', async () => {
+    const app = await buildApp();
+    const { createSession } = await import('../services/auth.js');
+    const { resolveAgentApiEnv } = await import('../services/agent/agentApiAuth.js');
+    const setupRes = await request(app).post('/api/auth/password').send({ newPassword: 'correct-horse' });
+    const cookie = setupRes.headers['set-cookie'];
+    const { id: olderId } = await createSession({ label: 'agent' });
+    const { PORTOS_API_TOKEN } = await resolveAgentApiEnv();
+
+    const res = await request(app).get('/api/auth/sessions').set('Cookie', cookie);
+    const current = res.body.sessions.filter((s) => s.current);
+    expect(current).toHaveLength(1);
+    expect(current[0]).toMatchObject({ label: 'agent' });
+    expect(current[0].id).not.toBe(olderId);
+    expect(JSON.stringify(res.body)).not.toContain(PORTOS_API_TOKEN);
+    expect(JSON.stringify(res.body)).not.toMatch(/tokenHash/);
   });
 
   it('DELETE /api/auth/sessions/:id revokes only the targeted session', async () => {
