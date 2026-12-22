@@ -17,9 +17,10 @@ vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: vi.fn(async () => f.updat
 vi.mock('../cos/cosAgentLifecycle.js', () => ({
   registerAgent: vi.fn(async () => { await f.registerGate; }),
   updateAgent: vi.fn(),
+  completeAgent: vi.fn(),
 }));
 vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn(), cosEvents: { emit: vi.fn() } }));
-vi.mock('./agentRunTracking.js', () => ({ createAgentRun: vi.fn(async () => ({ runId: 'run-example' })) }));
+vi.mock('./agentRunTracking.js', () => ({ createAgentRun: vi.fn(async () => ({ runId: 'run-example' })), completeAgentRun: vi.fn() }));
 vi.mock('../github/githubAccounts.js', () => ({ getAccount: vi.fn(), resolveGitHubAccountEnv: vi.fn() }));
 vi.mock('../github/ghCli.js', async (original) => ({ ...(await original()), execGh: vi.fn() }));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
@@ -91,7 +92,9 @@ import { prepareAgentWorkspace } from './agentWorkspacePrep.js';
 import { updateAppLayeredIntelligence } from '../apps.js';
 import { updateTask } from '../cos/cosTaskStore.js';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
-import { registerAgent, updateAgent } from '../cos/cosAgentLifecycle.js';
+import { completeAgent, registerAgent, updateAgent } from '../cos/cosAgentLifecycle.js';
+import { completeAgentRun } from './agentRunTracking.js';
+import { createAgentSpawnContext } from './agentSpawnPreparation.js';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
 
 const task = { id: 'task-example', taskType: 'user', description: 'example', metadata: {} };
@@ -348,24 +351,26 @@ describe('dispatchAgentRun with a server-provisioned claim checkout (#15517)', (
     expect(context.blockAndBail).not.toHaveBeenCalled();
   });
 
-  it('blocks without launching when the run cannot bind its checkout', async () => {
-    updateClaimOwnership.mockResolvedValueOnce({ bound: false, reason: 'owner-active' });
-    const context = newContext();
-    await dispatchAgentRun(context);
-    expect(context.blockAndBail).toHaveBeenCalledWith(expect.objectContaining({ reason: expect.stringContaining('owner-active'), category: 'worktree-failed' }));
-    expect(markAppIssueClaimed).not.toHaveBeenCalled();
-    expect(spawnDirectly).not.toHaveBeenCalled();
-  });
-
-  it('blocks without launching when binding the checkout rejects', async () => {
-    updateClaimOwnership.mockRejectedValueOnce(new Error('binding unavailable'));
-    const context = newContext();
+  it.each([
+    ['is refused', () => updateClaimOwnership.mockResolvedValueOnce({ bound: false, reason: 'owner-active' }), 'owner-active'],
+    ['rejects', () => updateClaimOwnership.mockRejectedValueOnce(new Error('binding unavailable')), 'binding unavailable'],
+  ])('blocks without launching and retires the registered run when the bind %s', async (_label, arrange, why) => {
+    arrange();
+    // The real blockAndBail: the record must not stay `running` holding the branch.
+    const context = Object.assign(createAgentSpawnContext(task), {
+      agentId: 'agent-x', instanceId: 'instance-example', cleanupOnError: vi.fn(async () => null),
+    });
 
     await expect(dispatchAgentRun(context)).resolves.toBeNull();
 
-    expect(context.blockAndBail).toHaveBeenCalledExactlyOnceWith({
-      category: 'worktree-failed', reason: expect.stringContaining('binding unavailable'),
-    });
+    const reason = expect.stringContaining(why);
+    expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({
+      status: 'blocked', metadata: expect.objectContaining({ blockedCategory: 'worktree-failed', blockedReason: reason }),
+    }), 'user');
+    expect(completeAgentRun).toHaveBeenCalledExactlyOnceWith('run-example', '', 1, 0, { category: 'spawn-error', message: reason }, false);
+    expect(completeAgent).toHaveBeenCalledExactlyOnceWith('agent-x', { success: false, error: reason });
+    expect(completeAgent.mock.invocationCallOrder[0]).toBeLessThan(context.cleanupOnError.mock.invocationCallOrder[0]);
+    expect(emitLog.mock.calls.filter(([, message]) => message.includes(why))).toHaveLength(1);
     expect(markAppIssueClaimed).not.toHaveBeenCalled();
     expect(spawnDirectly).not.toHaveBeenCalled();
   });
