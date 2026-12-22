@@ -86,6 +86,15 @@ describe('Writers Room federation facade — file backend', () => {
     expect((await sync.getWorkForSync(WORK)).title).toBe('Newer');
   });
 
+  it('passes the sender versions to the merge, so an older sender cannot erase a poster', async () => {
+    await sync.mergeWorksFromSync([work({ posterFile: 'poster.png' })]);
+    const rename = work({ title: 'Renamed', updatedAt: '2026-01-03T00:00:00.000Z' });
+    await sync.mergeWorksFromSync([rename], { senderSchemaVersions: { writersRoomWorks: 1 } });
+    expect(await sync.getWorkForSync(WORK)).toMatchObject({ title: 'Renamed', posterFile: 'poster.png' });
+    await sync.mergeWorksFromSync([{ ...rename, updatedAt: '2026-01-04T00:00:00.000Z' }], { senderSchemaVersions: { writersRoomWorks: 6 } });
+    expect(await sync.getWorkForSync(WORK)).not.toHaveProperty('posterFile');
+  });
+
   it('a newer tombstone overwrites a live local and hides it from live reads', async () => {
     await sync.mergeWorksFromSync([work({ updatedAt: '2026-01-02T00:00:00.000Z' })]);
     await sync.mergeWorksFromSync([work({ updatedAt: '2026-01-05T00:00:00.000Z', deleted: true, deletedAt: '2026-01-05T00:00:00.000Z' })]);

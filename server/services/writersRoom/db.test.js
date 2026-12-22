@@ -245,6 +245,10 @@ describe.skipIf(!runDb)('Writers Room DB adapter round-trip', () => {
     // The base-hash side effect landed in the temp data root, not live data/.
     const hashes = JSON.parse(await readFile(join(lazyTempDataRoot('portos-wr-db-'), 'sharing', 'sync_base_hashes.json'), 'utf-8'));
     expect(JSON.stringify(hashes)).toContain('wr-work-1');
+    // An older sender's edit keeps a field it cannot hold (#25325).
+    await db.mergeWorksFromSync([manifest('wr-work-1', { posterFile: 'poster.png', updatedAt: '2026-04-01T00:00:00.000Z' })]);
+    await db.mergeWorksFromSync([manifest('wr-work-1', { title: 'Renamed', updatedAt: '2026-05-01T00:00:00.000Z' })], { senderSchemaVersions: { writersRoomWorks: 1 } });
+    expect(await db.readWork('wr-work-1')).toMatchObject({ title: 'Renamed', posterFile: 'poster.png' });
   });
 
   it('mergeWorksFromSync and the folder/exercise merges wait for the shared write queues (#17918)', async () => {
