@@ -7,7 +7,6 @@ import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import ThemePickerPanel from '../ThemePickerPanel';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
-import { videoAudioTrackLimit } from '../../../../server/lib/video/videoTimelineConstraints.js';
 import { resolveInstanceAppIcon } from '../../../../server/lib/http/instanceAppIcons.js';
 import InstanceAppIconContext from '../InstanceAppIconContext.js';
 import { InstanceAppIconCard, refreshAppIconLinks } from './InstanceAppIconCard.jsx';
@@ -25,7 +24,6 @@ const parseCoord = (v) => {
 
 const readForm = (settings) => ({
   timezone: settings?.timezone || '',
-  videoAudioTrackLimit: String(videoAudioTrackLimit(settings)),
   instanceAppIcon: resolveInstanceAppIcon(settings?.instanceAppIcon),
   lat: settings?.location?.lat != null ? String(settings.location.lat) : '',
   lon: settings?.location?.lon != null ? String(settings.location.lon) : '',
@@ -82,12 +80,7 @@ export function GeneralTab() {
   const savingLocation = isSaving('location');
   const iconDirty = instanceAppIcon !== saved.instanceAppIcon;
   const savingIcon = isSaving('instanceAppIcon');
-  const audioKey = 'videoAudioTrackLimit';
-  const audioDirty = values[audioKey] !== saved[audioKey];
-  const savingAudio = isSaving(audioKey);
-  const limit = Number(values[audioKey]);
-  const validLimit = Number.isSafeInteger(limit) && limit > 0;
-  const hasDiscardableChanges = (audioDirty && !savingAudio) || (timezoneDirty && !savingTimezone) || (locationDirty && !savingLocation) || (iconDirty && !savingIcon);
+  const hasDiscardableChanges = (timezoneDirty && !savingTimezone) || (locationDirty && !savingLocation) || (iconDirty && !savingIcon);
 
   const handleSaveIcon = () => save({
     scope: 'instanceAppIcon',
@@ -133,7 +126,7 @@ export function GeneralTab() {
 
   const discardAndExit = () => {
     // A section whose save is still in flight keeps its submitted values: the save settles them.
-    discard([...(savingAudio ? [] : [audioKey]), ...(savingTimezone ? [] : ['timezone']), ...(savingLocation ? [] : ['lat', 'lon']), ...(savingIcon ? [] : ['instanceAppIcon'])]);
+    discard([...(savingTimezone ? [] : ['timezone']), ...(savingLocation ? [] : ['lat', 'lon']), ...(savingIcon ? [] : ['instanceAppIcon'])]);
     routeGuard.proceed();
   };
 
@@ -290,30 +283,6 @@ export function GeneralTab() {
           </p>
         )}
       </div>
-      </div>
-
-      <div className="min-w-0 rounded-xl border border-port-border bg-port-card p-4 sm:p-5">
-        <h3 className="mb-2 text-base font-semibold text-port-text">Video editing</h3>
-        <p className="mb-3 text-sm text-port-text-muted" id="audio-limit-note">
-          Applies to Film, Music Video and Video Timeline on this instance. A lower limit keeps existing tracks and only restricts new ones.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="video-audio-limit" className="text-sm">Audio track limit</label>
-          <input id="video-audio-limit" type="number" min="1" step="1" value={values[audioKey]} disabled={savingAudio}
-            className="min-h-10 w-28 rounded border border-port-border bg-port-bg px-3 text-sm"
-            aria-describedby="audio-limit-note" aria-invalid={!validLimit}
-            onChange={e => { set(audioKey, e.target.value); clearSaveError(audioKey); }} />
-          <button type="button" className="port-btn" disabled={!audioDirty || !validLimit || savingAudio}
-            onClick={() => save({
-              scope: audioKey, fields: [audioKey], patch: () => ({ videoAudioTrackLimit: limit }),
-              normalize: submitted => ({ ...submitted, videoAudioTrackLimit: String(limit) }),
-              successMessage: 'Audio track limit saved', failureLabel: 'Could not save audio track limit',
-            })}>
-            {savingAudio ? 'Saving…' : 'Save track limit'}
-          </button>
-        </div>
-        {!validLimit && <p className="mt-2 text-sm text-port-warning">Enter a positive whole number.</p>}
-        {saveErrorFor(audioKey) && <p role="alert" className="mt-2 text-sm text-port-error">{saveErrorFor(audioKey)}</p>}
       </div>
 
       <InstanceAppIconCard

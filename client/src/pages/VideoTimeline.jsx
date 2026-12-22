@@ -2,8 +2,9 @@ import MediaImage from '../components/MediaImage';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../hooks/useConfirmDelete';
 import { useCallback, useMemo, useState } from 'react';
-import { Link, useNavigate } from '../lib/router/index.js';
-import { Plus, Film, Trash2, Clock } from '../components/icons';
+import { Link, useNavigate, useSearchParams } from '../lib/router/index.js';
+import { Plus, Film, Trash2, Clock, Settings as SettingsIcon } from '../components/icons';
+import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import toast from '../components/ui/Toast';
@@ -22,6 +23,10 @@ const loadTimelineProjects = () => listTimelineProjects({ silent: true });
 export default function VideoTimeline() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const settingsOpen = searchParams.get('settings') === '1';
+  const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; });
+  const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; });
   const projectsResource = useListResource(loadTimelineProjects);
   const {
     items: projects, state: projectsState, error: projectsError, retry: retryProjects, setItems: setProjects,
@@ -71,24 +76,34 @@ export default function VideoTimeline() {
 
   return (
     <div className="space-y-4">
-      <form onSubmit={handleCreate} className="flex gap-2 items-center">
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="New project name…"
-          aria-label="New project name"
-          className="flex-1 max-w-sm px-3 py-2 bg-port-card border border-port-border rounded-md text-white text-sm placeholder-gray-500 focus:outline-none focus:border-port-accent"
-          disabled={creating}
-        />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <form onSubmit={handleCreate} className="flex flex-1 min-w-0 gap-2 items-center">
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="New project name…"
+            aria-label="New project name"
+            className="flex-1 max-w-sm px-3 py-2 bg-port-card border border-port-border rounded-md text-white text-sm placeholder-gray-500 focus:outline-none focus:border-port-accent"
+            disabled={creating}
+          />
+          <button
+            type="submit"
+            disabled={!name.trim() || creating}
+            className="port-btn port-btn-primary flex gap-2 shrink-0"
+          >
+            <Plus size={16} /> New project
+          </button>
+        </form>
         <button
-          type="submit"
-          disabled={!name.trim() || creating}
-          className="port-btn port-btn-primary flex gap-2"
+          type="button"
+          onClick={openSettings}
+          className="port-btn port-btn-secondary flex items-center gap-1.5 shrink-0"
+          title="Media settings"
         >
-          <Plus size={16} /> New project
+          <SettingsIcon className="w-3.5 h-3.5" aria-hidden="true" /> Settings
         </button>
-      </form>
+      </div>
 
       {loading && <PageSkeleton header="none" label="Loading timeline projects" layout="grid" cards={3} gridColsClass="sm:grid-cols-2 lg:grid-cols-3" />}
 
@@ -162,6 +177,8 @@ export default function VideoTimeline() {
           })}
         </div>
       )}
+
+      <MediaSettingsDrawer open={settingsOpen} onClose={closeSettings} />
     </div>
   );
 }
