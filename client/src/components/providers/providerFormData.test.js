@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { buildProviderPayload, findProviderFormError, initialProviderFormData, modelNumCtxToText, parseModelNumCtxText } from './providerFormData';
+import { buildModeSiblingUpdate, buildProviderPayload, findProviderFormError, initialModePairFormData, initialProviderFormData, modelNumCtxToText, parseModelNumCtxText, tuiModeName } from './providerFormData';
 
 describe('per-model num_ctx form field', () => {
   it('round-trips the stored map through the text editor', () => {
@@ -66,5 +66,50 @@ describe('the "never use for code review" switch', () => {
     expect(payload(cli, { codeReviewDisabled: true }).codeReviewDisabled).toBe(true);
     expect(payload({ ...cli, codeReviewDisabled: true }, { codeReviewDisabled: false }).codeReviewDisabled).toBe(false);
     expect(payload(cli)).not.toHaveProperty('codeReviewDisabled');
+  });
+});
+
+describe('one editor for a CLI/TUI pair', () => {
+  const cli = { id: 'claude-code', name: 'Claude Code', type: 'cli', command: 'claude', args: ['--print'], headlessArgs: ['--quiet'], timeout: 300000 };
+  const tui = { id: 'claude-code-tui', name: 'Claude Code TUI', type: 'tui', command: 'claude', args: ['--tui'], timeout: 900000, tuiPromptDelayMs: 4000 };
+  const ctx = { modelsText: '', showsNumCtx: false, generationControls: {} };
+  const siblingUpdate = (edit, tuiArgs = '--tui') => {
+    const initialForm = initialModePairFormData(cli, tui);
+    const formData = { ...initialForm, ...edit };
+    return buildModeSiblingUpdate({
+      sibling: tui,
+      provider: cli,
+      payload: buildProviderPayload({ provider: cli, formData, ...ctx }),
+      initialPayload: buildProviderPayload({ provider: cli, formData: initialForm, ...ctx }),
+      formData,
+      tuiArgs,
+    });
+  };
+
+  it('seeds the TUI timing from the TUI record and leaves an untouched TUI alone', () => {
+    expect(initialModePairFormData(cli, tui).tuiPromptDelayMs).toBe(4000);
+    expect(siblingUpdate({})).toBeNull();
+  });
+
+  it('keeps CLI-only argv off the TUI and sends the TUI its own', () => {
+    expect(siblingUpdate({ args: '--print --verbose', headlessArgs: '' }, '--tui --resume')).toEqual({ args: ['--tui', '--resume'] });
+  });
+
+  it('carries a changed non-shared field across without flattening an untouched one', () => {
+    const timeout = 450000;
+    expect(siblingUpdate({ timeout })).toEqual({ timeout });
+    expect(siblingUpdate({ tuiPromptDelayMs: '5000' })).toEqual({ tuiPromptDelayMs: 5000 });
+  });
+
+  it('renames the TUI after the CLI', () => {
+    expect(siblingUpdate({ name: 'Claude Work' })).toEqual({ name: 'Claude Work TUI' });
+    expect(tuiModeName('Claude Code CLI')).toBe('Claude Code TUI');
+  });
+
+  it('saves the Claude low-priority toggle on the TUI only', () => {
+    const update = siblingUpdate({ lowPriorityOnUsageLimit: true });
+    expect(update).toEqual({ lowPriorityOnUsageLimit: true });
+    const initialForm = initialModePairFormData(cli, tui);
+    expect(buildProviderPayload({ provider: cli, formData: { ...initialForm, lowPriorityOnUsageLimit: true }, ...ctx })).not.toHaveProperty('lowPriorityOnUsageLimit');
   });
 });

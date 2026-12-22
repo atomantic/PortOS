@@ -15,7 +15,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 import useDrawerTab from '../../hooks/useDrawerTab';
-import { buildProviderPayload, findProviderFormError, initialProviderFormData, liveHardwareFor, liveModelsFor } from './providerFormData';
+import { buildModeSiblingUpdate, buildProviderPayload, findProviderFormError, initialModePairFormData, initialProviderFormData, liveHardwareFor, liveModelsFor } from './providerFormData';
 import ProviderConnectionTab from './ProviderConnectionTab';
 import ProviderModelsTab from './ProviderModelsTab';
 import ProviderGenerationTab from './ProviderGenerationTab';
@@ -34,8 +34,14 @@ const PROVIDER_FORM_TABS = [
 ];
 const PROVIDER_FORM_TAB_IDS = PROVIDER_FORM_TABS.map(t => t.id);
 
-export default function ProviderForm({ provider, daemonReadiness = null, onClose, onSave, onEditProvider, allProviders = [], localModels = { ollama: [], lmstudio: [], ctxById: {}, hardwareCompatibilityByBackend: {} }, runnerAllowedCommands = null }) {
-  const [initialForm] = useState(() => initialProviderFormData(provider));
+export default function ProviderForm({ provider, modeSibling = null, daemonReadiness = null, onClose, onSave, onEditProvider, allProviders = [], localModels = { ollama: [], lmstudio: [], ctxById: {}, hardwareCompatibilityByBackend: {} }, runnerAllowedCommands = null }) {
+  // A CLI/TUI pair is one harness on one card, so it gets one editor: the CLI
+  // record is the form, and the TUI's own argv, paste delay and Claude
+  // `/low-priority` toggle sit beside it as mode-specific fields.
+  const editsModePair = Boolean(provider && modeSibling);
+  const [initialForm] = useState(() => (editsModePair
+    ? initialModePairFormData(provider, modeSibling)
+    : initialProviderFormData(provider)));
   const [modelsText, setModelsText] = useState(() => initialForm.models.join(', '));
   const [formData, setFormData] = useState(initialForm);
   const [harnessContextDraft, setHarnessContextDraft] = useState(null);
@@ -77,12 +83,14 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
   // already stored rather than from a re-submitted form.
   const canPairModes = !provider && formData.type === 'cli';
   const [alsoTui, setAlsoTui] = useState(false);
-  const [tuiArgs, setTuiArgs] = useState('');
+  const [tuiArgs, setTuiArgs] = useState(() => modeSibling?.args?.join(' ') || '');
+  const initialTuiArgs = modeSibling?.args?.join(' ') || '';
 
   // The CLI record stays the one this form edits; the TUI sibling is minted
   // from it, so `formData.type` remains a real type and every type-derived
   // control behaves exactly as it does for a plain CLI provider.
   const createsModePair = canPairModes && alsoTui;
+  const showsTuiFields = createsModePair || editsModePair;
 
   // Generation pickers (default + light/medium/heavy tiers) drop embedding-only
   // models (and internal sentinels) so an embedding can't be chosen as a model
@@ -137,9 +145,12 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
   const servedHarnessContext = daemonReadiness?.contextWindows?.[harnessTarget?.model]
     ?? daemonReadiness?.contextWindows?.[harnessTarget?.id] ?? null;
 
-  const [save, saving] = useAsyncAction(async (data) => {
+  const [save, saving] = useAsyncAction(async (data, siblingUpdate) => {
     try {
       await (provider ? updateProvider(provider.id, data) : createProvider(data));
+      // Shared settings already reached the TUI through the CLI save; this
+      // carries only its own fields and the non-shared edits.
+      if (siblingUpdate) await updateProvider(modeSibling.id, siblingUpdate);
     } catch {
       return; // The request helper toasted it; the form stays open with the edits.
     }
@@ -148,7 +159,8 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
 
   const isDirty = JSON.stringify(formData) !== JSON.stringify(initialForm)
     || modelsText !== initialForm.models.join(', ')
-    || Boolean(harnessContextDraft || newEnvKey || newEnvValue || newEnvSecret || alsoTui || tuiArgs);
+    || tuiArgs !== initialTuiArgs
+    || Boolean(harnessContextDraft || newEnvKey || newEnvValue || newEnvSecret || alsoTui);
 
   // Router exits (sidebar, Back, tab close) park behind the route guard; the
   // drawer's own exits (x, Cancel, Esc) park behind `pendingClose` — a clean
@@ -165,7 +177,7 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
   const handleSubmit = (e) => {
     e.preventDefault();
 
-    const invalid = findProviderFormError({ formData, createsModePair, showsNumCtx, generationControls });
+    const invalid = findProviderFormError({ formData, createsModePair: showsTuiFields, showsNumCtx, generationControls });
     if (invalid) {
       setActiveTab(invalid.tab);
       toast.error(invalid.message);
@@ -182,7 +194,15 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
     }
     const data = buildProviderPayload({ provider, formData, modelsText, showsNumCtx, generationControls, createsModePair, tuiArgs });
     if (editingHarnessContext) data.harnessContext = harnessContextPayload(harnessTarget, harnessContext);
-    void mutateProvider(() => save(data));
+    const siblingUpdate = editsModePair ? buildModeSiblingUpdate({
+      sibling: modeSibling,
+      provider,
+      payload: data,
+      initialPayload: buildProviderPayload({ provider, formData: initialForm, modelsText: initialForm.models.join(', '), showsNumCtx, generationControls }),
+      formData,
+      tuiArgs,
+    }) : null;
+    void mutateProvider(() => save(data, siblingUpdate));
   };
 
   return (
@@ -190,7 +210,7 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
       open
       onClose={requestClose}
       title={provider ? 'Edit Provider' : 'Add Provider'}
-      subtitle={provider ? provider.name : undefined}
+      subtitle={provider ? (editsModePair ? `${provider.name.replace(/\b(CLI|TUI)\b\s*/i, '').trim()} · CLI + TUI` : provider.name) : undefined}
       size="lg"
       tabs={PROVIDER_FORM_TABS}
       activeTab={activeTab}
@@ -249,6 +269,7 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
               alsoTui={alsoTui}
               setAlsoTui={setAlsoTui}
               createsModePair={createsModePair}
+              editsModePair={editsModePair}
               tuiArgs={tuiArgs}
               setTuiArgs={setTuiArgs}
             />

@@ -681,9 +681,17 @@ export default function AIProviders() {
   // list rather than leaving a blank editor open. `hasOwn` rather than a plain
   // lookup because the id comes straight off the URL: `/ai/edit/__proto__`
   // would otherwise resolve to `Object.prototype` and open the editor on it.
-  const editingProvider = editingProviderId && Object.hasOwn(providersById, editingProviderId)
+  const editingRecord = editingProviderId && Object.hasOwn(providersById, editingProviderId)
     ? providersById[editingProviderId]
     : null;
+  // Either mode of a CLI/TUI pair opens the one pair editor, on the CLI record,
+  // so an /ai/edit link naming the TUI id lands in the same form as the card.
+  const editingModes = (editingRecord?.executionModes || [])
+    .map(mode => providersById[mode.id]).filter(Boolean);
+  const pairCli = editingModes.length === 2 ? editingModes.find(mode => mode.type === 'cli') : null;
+  const pairTui = editingModes.length === 2 ? editingModes.find(mode => mode.type === 'tui') : null;
+  const editingProvider = pairCli && pairTui ? pairCli : editingRecord;
+  const editingSibling = pairCli && pairTui ? pairTui : null;
   const editorOpen = creatingProvider || Boolean(editingProvider);
 
   useEffect(() => {
@@ -837,6 +845,7 @@ export default function AIProviders() {
           <ProviderForm
             key={editingProvider?.id || 'new'}
             provider={editingProvider}
+            modeSibling={editingSibling}
             daemonReadiness={editingProvider?.id ? readiness[editingProvider.id] : null}
             allProviders={providers}
             localModels={localModels}

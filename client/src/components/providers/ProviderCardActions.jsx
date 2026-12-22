@@ -46,23 +46,14 @@ export default function ProviderCardActions({
     });
   }
 
-  if (unified) {
-    for (const mode of modes) {
-      menuItems.push({
-        id: `edit-${mode.id}`,
-        label: `Edit ${mode.type.toUpperCase()}`,
-        icon: Pencil,
-        onSelect: () => onEdit(mode),
-      });
-    }
-  } else {
-    menuItems.push({
-      id: 'edit',
-      label: 'Edit',
-      icon: Pencil,
-      onSelect: () => onEdit(provider),
-    });
-  }
+  // One editor for both modes of a unified card: it opens on the CLI record
+  // and carries the TUI's own fields beside it.
+  menuItems.push({
+    id: 'edit',
+    label: 'Edit',
+    icon: Pencil,
+    onSelect: () => onEdit(unified ? (modes.find(mode => mode.type === 'cli') || provider) : provider),
+  });
 
   menuItems.push({
     id: 'toggle-enabled',
