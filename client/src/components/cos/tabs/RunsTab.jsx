@@ -56,6 +56,7 @@ export default function RunsTab() {
   const [expandedId, setExpandedId] = useState(null);
   const [expandedDetails, setExpandedDetails] = useState({});
   const detailRequests = useRef(new Map());
+  const runSettled = useRef(() => false);
   const sourceFilter = RUN_SOURCES.find(filter => filter.value === searchParams.get('source'))?.value ?? 'all';
   const statusFilter = RUN_STATUSES.find(filter => filter.value === searchParams.get('status'))?.value ?? 'all';
   const setFilter = (name, value) => setSearchParams(previous => {
@@ -144,14 +145,17 @@ export default function RunsTab() {
     const pending = detailRequests.current.get(id);
     if (pending) return pending;
     const cached = expandedDetails[id];
-    if (cached && !force) return Promise.resolve(cached);
+    // A CLI run's output file is empty until the run ends, so details read
+    // while it was still running cannot serve once it has settled.
+    if (cached && !force && (cached.settled || !runSettled.current(id))) return Promise.resolve(cached);
 
+    const settled = runSettled.current(id);
     setExpandedDetails(prev => ({ ...prev, [id]: { status: 'loading' } }));
     const request = Promise.all([
       getRunPrompt(id, { silent: true }),
       getRunOutput(id, { silent: true }),
     ]).then(
-      ([prompt, output]) => ({ status: 'ready', prompt, output }),
+      ([prompt, output]) => ({ status: 'ready', prompt, output, settled }),
       error => ({ status: 'error', error }),
     ).then(detail => {
       setExpandedDetails(prev => ({ ...prev, [id]: detail }));
@@ -216,6 +220,13 @@ export default function RunsTab() {
     else if (pinLoading) pinned = { status: 'loading' };
   }
   const dropPin = () => setDismissedPin(deepLinkRunId);
+  runSettled.current = id => (runs.find(run => run.id === id) ?? (pinned?.run?.id === id ? pinned.run : null))?.success != null;
+  // Re-read the expanded run's details once it settles after they were read mid-run.
+  const expandedStale = expandedId !== null && expandedDetails[expandedId]?.status === 'ready'
+    && !expandedDetails[expandedId].settled && runSettled.current(expandedId);
+  useEffect(() => {
+    if (expandedStale) loadRunDetails(expandedId, { force: true });
+  }, [expandedStale, expandedId, loadRunDetails]);
   useEffect(() => {
     if (pinned?.status !== 'ready' || pinExpanded.current === pinned.run.id) return;
     pinExpanded.current = pinned.run.id;
