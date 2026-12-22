@@ -3,6 +3,7 @@ import ResolutionField from '../media/ResolutionField';
 import FalVideoSettings from './FalVideoSettings';
 import GoogleVideoSettings from './GoogleVideoSettings';
 import HiggsfieldVideoSettings from './HiggsfieldVideoSettings';
+import VivixVideoSettings from './VivixVideoSettings';
 import ReactorPanel from './ReactorPanel';
 import RunwayVideoSettings from './RunwayVideoSettings';
 import { GEMINI_OMNI_WEB_MODEL } from '../../../../server/lib/geminiWebVideo.js';
@@ -12,14 +13,14 @@ import { VIDEO_EDGE_BOUNDS } from '../../lib/videoGenParams.js';
 
 /**
  * Render settings for a hosted lane (Grok, fal.ai, Gemini, Higgsfield, Google
- * Veo, Runway, reactor.inc). The provider owns the model, sampler and encoder,
+ * Veo, Vivix, Runway, reactor.inc). The provider owns the model, sampler and encoder,
  * so only its own length/size/model fields show. Each provider prop is its
  * `useVideoGenForm()` group; `sampler` supplies the shared W×H.
  */
 export default function VideoGenHostedSettings({
-  lane, sampler, grok, fal, runway, higgsfield, google, reactor, runwayCatalog, reactorContinuableClips,
+  lane, sampler, grok, fal, runway, higgsfield, google, vivix, reactor, runwayCatalog, reactorContinuableClips,
 }) {
-  const { mode, isGrok, isFal, isGemini, isHiggsfield, isGoogle, isRunway, isReactor } = lane;
+  const { mode, isGrok, isFal, isGemini, isHiggsfield, isGoogle, isVivix, isRunway, isReactor } = lane;
   const { width, height, handleResolutionChange } = sampler;
   if (isGrok) {
     return (
@@ -80,6 +81,19 @@ export default function VideoGenHostedSettings({
         higgsfieldModel={higgsfield.higgsfieldModel}
         clip={higgsfield.higgsfieldClip}
         setClip={higgsfield.setHiggsfieldClip}
+        width={width}
+        height={height}
+        handleResolutionChange={handleResolutionChange}
+      />
+    );
+  }
+  if (isVivix) {
+    return (
+      <VivixVideoSettings
+        vivixModel={vivix.vivixModel}
+        vivixAvatar={vivix.vivixAvatar}
+        clip={vivix.vivixClip}
+        setClip={vivix.setVivixClip}
         width={width}
         height={height}
         handleResolutionChange={handleResolutionChange}

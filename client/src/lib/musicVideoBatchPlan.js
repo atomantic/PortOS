@@ -39,7 +39,7 @@ export function videosButtonLabel({ renderableCount, footageCount, waiting }) {
 }
 
 /** The name a confirm line gives a paid lane's backend. */
-const METERED_BACKEND_LABELS = Object.freeze({ fal: 'fal', runway: 'Runway', google: 'Google Veo', higgsfield: 'Higgsfield' });
+const METERED_BACKEND_LABELS = Object.freeze({ fal: 'fal', runway: 'Runway', google: 'Google Veo', higgsfield: 'Higgsfield', vivix: 'Vivix' });
 
 /**
  * The confirm line for a clip batch. Paid takes (METERED_TAKE_BACKENDS) are

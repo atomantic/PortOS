@@ -2,6 +2,7 @@ import { MUSIC_VIDEO_UPSCALERS, musicVideoUpscaleSettings } from '../../../../se
 import { FAL_SEEDVR2_TARGET_RESOLUTIONS } from '../../../../server/lib/video/videoGenRequestFields.js';
 import { HIGGSFIELD_VIDEO_MODELS, HIGGSFIELD_DEFAULT_VIDEO_MODEL } from '../../../../server/lib/higgsfieldVideoModels.js';
 import { GOOGLE_VIDEO_MODELS, GOOGLE_DEFAULT_VIDEO_MODEL } from '../../../../server/lib/googleVideoModels.js';
+import { VIVIX_AVATAR_MODEL, VIVIX_VIDEO_MODELS, VIVIX_DEFAULT_VIDEO_MODEL } from '../../../../server/lib/video/vivixVideoModels.js';
 import { useRunwayCatalog } from '../../hooks/useRunwayCatalog.js';
 import { GEMINI_OMNI_WEB_MODEL } from '../../../../server/lib/geminiWebVideo.js';
 import RenderPoolPicker from './RenderPoolPicker.jsx';
@@ -128,6 +129,8 @@ export default function VideoRenderSettings({ videoSettings, generating, project
             <option value="runway">Runway video (cutaway only)</option>
             <option value="higgsfield">Higgsfield video (cutaway only)</option>
             <option value="google">Google video (cutaway only)</option>
+            {/* Vivix W1.2 renders cutaways; performance shots lip-sync with the A1 avatar on A credits. */}
+            <option value="vivix">Vivix video (A1 lip-sync for performances)</option>
             {/* Drives the Gemini web app in the PortOS Browser; no audio, so cutaways only. */}
             <option value="gemini">{GEMINI_OMNI_WEB_MODEL.label} (cutaway only, PortOS Browser)</option>
           </select>
@@ -432,6 +435,17 @@ export default function VideoRenderSettings({ videoSettings, generating, project
             disabled={locked} onChange={(e) => change(newModelSettings('google', e.target.value))}
             className="bg-port-bg border border-port-border rounded px-2 py-1.5 min-h-[44px]">
             {GOOGLE_VIDEO_MODELS.map((model) => <option key={model.id} value={model.id}>{`${model.label} · ${model.priceNote}`}</option>)}
+          </select>
+        </>
+      )}
+      {settings.backend === 'vivix' && (
+        <>
+          <label htmlFor="mv-vivix-model">Vivix cutaway speed</label>
+          <select id="mv-vivix-model" value={settings.vivixModelId || VIVIX_DEFAULT_VIDEO_MODEL}
+            disabled={locked} onChange={(e) => change(newModelSettings('vivix', e.target.value))}
+            title={`Cutaways bill W credits; performance shots use ${VIVIX_AVATAR_MODEL.label} on A credits`}
+            className="bg-port-bg border border-port-border rounded px-2 py-1.5 min-h-[44px]">
+            {VIVIX_VIDEO_MODELS.map((model) => <option key={model.id} value={model.id}>{`${model.label} · ${model.priceNote}`}</option>)}
           </select>
         </>
       )}

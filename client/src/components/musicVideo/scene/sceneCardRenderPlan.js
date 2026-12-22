@@ -1,6 +1,7 @@
 import { supportsLtxDiffusionDecoder } from '../../../../../server/lib/ltxVideoDecoder.js';
 import { getHiggsfieldVideoModel, HIGGSFIELD_DEFAULT_VIDEO_MODEL } from '../../../../../server/lib/higgsfieldVideoModels.js';
 import { getGoogleVideoModel, GOOGLE_DEFAULT_VIDEO_MODEL } from '../../../../../server/lib/googleVideoModels.js';
+import { getVivixVideoModel, VIVIX_AVATAR_MODEL, VIVIX_DEFAULT_VIDEO_MODEL } from '../../../../../server/lib/video/vivixVideoModels.js';
 import { isMusicVideoSetOmitted, musicVideoGreyboxReference } from '../../../../../server/lib/musicVideo/musicVideoGreybox.js';
 import { LTX_REFERENCES_MAX_REFERENCES } from '../../../../../server/lib/musicVideo/musicVideoClipRequest.js';
 import { sceneRenderTierChoices } from '../../../../../server/lib/musicVideo/musicVideoRenderTier.js';
@@ -17,11 +18,15 @@ import { renderTargetOverrides } from './SceneRenderTarget.jsx';
 import { shotCardRenderRequest, shotCardRequestProblem } from './SceneRenderInputs.jsx';
 import { videoGenerationRefusal } from './sceneCardProps.js';
 
+export const FRAME_AS_REFERENCE_BACKENDS = new Set(['higgsfield', 'vivix']);
+
 function resolveReferenceModel(referenceBackend, { scene, renderSettings, videoModels, defaultVideoModel }) {
   if (referenceBackend === 'fal') return getFalVideoModel(falSceneTake({ scene, videoSettings: renderSettings || {} }).modelId);
   if (referenceBackend === 'runway') return getRunwayVideoModel(runwaySceneTake({ scene, videoSettings: renderSettings || {} }).modelId);
   if (referenceBackend === 'higgsfield') return getHiggsfieldVideoModel(renderSettings?.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL);
   if (referenceBackend === 'google') return getGoogleVideoModel(renderSettings?.googleModelId || GOOGLE_DEFAULT_VIDEO_MODEL);
+  // A Vivix performance shot lip-syncs on the A1 avatar, which takes no clip references.
+  if (referenceBackend === 'vivix') return isPerformanceScene(scene) ? VIVIX_AVATAR_MODEL : getVivixVideoModel(renderSettings?.vivixModelId || VIVIX_DEFAULT_VIDEO_MODEL);
   if (referenceBackend === 'local') return videoModels.find((model) => model.id === (renderSettings?.modelId || defaultVideoModel)) || null;
   return null;
 }
@@ -88,10 +93,10 @@ function computeClipConditioning({ project, scene, castMedia, referenceBackend, 
   // Grok can take the start frame as a layout reference instead of the locked opening frame,
   // so the people it shows can take the clip references' likeness.
   const startFrameLayout = referenceBackend === 'grok' && !storyboardDefault && renderInputs.startFrameLayout === true;
-  // Higgsfield sends a frame plus sheets as the first reference image; ticking this renders plain image-to-video instead.
-  const higgsfieldFrameOnly = referenceBackend === 'higgsfield' && renderInputs.frameRoute === 'image';
+  // Higgsfield and Vivix send a frame plus sheets with the frame as the first reference image; ticking this renders plain image-to-video instead.
+  const frameOnly = FRAME_AS_REFERENCE_BACKENDS.has(referenceBackend) && renderInputs.frameRoute === 'image';
   const referenceCapacity = useLtxReferences ? LTX_REFERENCES_MAX_REFERENCES
-    : higgsfieldFrameOnly ? 0 : musicVideoClipReferenceCapacity(referenceBackend, referenceModel, { endFrame: endFrameOn, startFrameLayout });
+    : frameOnly ? 0 : musicVideoClipReferenceCapacity(referenceBackend, referenceModel, { endFrame: endFrameOn, startFrameLayout });
   const castIds = referenceCapacity > 0 && castMedia ? musicVideoSceneCastIds(project, scene) : [];
   const guidesPending = castIds.some((id) => castMedia[id] === undefined);
   // A failed read (null) would otherwise send the clip without the member's guides.
@@ -109,7 +114,7 @@ function computeClipConditioning({ project, scene, castMedia, referenceBackend, 
     && scene.clipReferenceIds.some((id) => !availableReferences.some((ref) => ref.id === id));
 
   return {
-    runwayEndFrameOn, endFrameBlocksReferences, startFrameLayout, higgsfieldFrameOnly,
+    runwayEndFrameOn, endFrameBlocksReferences, startFrameLayout, frameOnly,
     referenceCapacity, guidesPending, guidesFailed, selectedClipReferences,
     referenceLabels, referenceSheetPrefix, previewRequest, missingReference,
   };
@@ -118,7 +123,7 @@ function computeClipConditioning({ project, scene, castMedia, referenceBackend, 
 function buildSceneVideoPayload({
   cardRequest, useLtxReferences, canUseLtxReferences, ltxReferencesProjectDefault,
   referenceSheetPrefix, selectedClipReferences, referenceLabels, songAudioField,
-  startFrameLayout, higgsfieldFrameOnly, renderOverrides, tier, ltxVideoDecoder,
+  startFrameLayout, frameOnly, renderOverrides, tier, ltxVideoDecoder,
 }) {
   const { endFrame, wholeLine, takeNote, castLock } = cardRequest;
   const card = {
@@ -133,7 +138,7 @@ function buildSceneVideoPayload({
     ...(useLtxReferences ? { ltxReferences: true, songAudio: false, endFrame: false, expectedClipReferenceLabels: referenceLabels }
       : canUseLtxReferences && ltxReferencesProjectDefault ? { ltxReferences: false } : {}),
     ...(startFrameLayout ? { startFrameLayout: true } : {}),
-    ...(higgsfieldFrameOnly ? { frameRoute: 'image' } : {}),
+    ...(frameOnly ? { frameRoute: 'image' } : {}),
   };
   return { ...(renderOverrides ? { target: renderOverrides } : {}), card, ...(tier ? { tier } : {}) };
 }
@@ -235,7 +240,7 @@ export function buildSceneRenderPlan({
     cardRequest, useLtxReferences, canUseLtxReferences, ltxReferencesProjectDefault,
     referenceSheetPrefix: cond.referenceSheetPrefix, selectedClipReferences: cond.selectedClipReferences,
     referenceLabels: cond.referenceLabels, songAudioField,
-    startFrameLayout: cond.startFrameLayout, higgsfieldFrameOnly: cond.higgsfieldFrameOnly, renderOverrides, tier, ltxVideoDecoder,
+    startFrameLayout: cond.startFrameLayout, frameOnly: cond.frameOnly, renderOverrides, tier, ltxVideoDecoder,
   });
 
   // The body Render posts for this card, which the server previews for the renderer it resolves.

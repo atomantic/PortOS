@@ -107,7 +107,7 @@ const DEFAULT_VIDEO_SETTINGS = Object.freeze({
 
 const OPTIONAL_VIDEO_SETTINGS = [
   'renderPool',
-  ...storedClipFields(['higgsfield', 'google']),
+  ...storedClipFields(['higgsfield', 'google', 'vivix']),
   'draftResolution', 'finalResolution', 'upscaleMethod',
 ];
 

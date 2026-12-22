@@ -159,13 +159,14 @@ const explicitSlicePartialSchemas = {
   renderDefaults: renderDefaultsSettingsSchema,
   videoGen: videoGenSettingsSchema.pick({
     mode: true, defaultModelId: true, displaySleep: true,
-    grok: true, gemini: true, fal: true, runway: true, reactor: true, higgsfield: true, google: true,
+    grok: true, gemini: true, fal: true, runway: true, reactor: true, higgsfield: true, google: true, vivix: true,
   }).partial().strict(),
   'videoGen.grok': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
   'videoGen.gemini': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
   'videoGen.fal': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
   'videoGen.runway': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
   'videoGen.higgsfield': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
+  'videoGen.vivix': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
   // The credential is write-only through PUT /api/settings/credentials/google, never this slice.
   'videoGen.google': z.object({ ...googlePlacementFields, parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
   'videoGen.reactor': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),

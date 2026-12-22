@@ -60,6 +60,12 @@ export const CREDENTIALS = Object.freeze([
     settingsPath: 'videoGen.higgsfield.apiKey', configurePath: '/settings/credentials',
   }),
   Object.freeze({
+    id: 'vivix', label: 'Vivix', privateStore: true,
+    unlocks: 'Video generation (W1.2) through Vivix\'s developer API. W1.2 spends W credits, which are separate from A (avatar) credits.', tier: 'metered',
+    getUrl: 'https://developers.vivix.ai/api-keys', envVars: Object.freeze(['VIVIX_API_KEY']),
+    settingsPath: 'videoGen.vivix.apiKey', configurePath: '/settings/credentials',
+  }),
+  Object.freeze({
     id: 'google-cloud', label: 'Google Cloud (Agent Platform)', privateStore: true,
     unlocks: 'Image (Nano Banana, Imagen) and video (Veo) generation through Google Cloud Agent Platform. Paste an Agent Platform API key or a service account JSON key.', tier: 'metered',
     getUrl: 'https://console.cloud.google.com/agent-platform/api-keys', envVars: Object.freeze(['GOOGLE_CLOUD_API_KEY']),

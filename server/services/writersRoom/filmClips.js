@@ -20,10 +20,11 @@ import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_IMAGE_VIDEO_MODELS, getFalVideoModel
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, googleShotRequestFields } from '../../lib/googleVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldShotRequestFields } from '../../lib/higgsfieldVideoModels.js';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
+import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel, vivixShotRequestFields } from '../../lib/video/vivixVideoModels.js';
 import { VIDEO_GEN_MODE } from '../../lib/generationModes.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import {
-  falSceneTake, falTakeRequestFields, googleSceneTake, grokCoverage, higgsfieldSceneTake, runwaySceneTake, runwayTakeRequestFields,
+  falSceneTake, falTakeRequestFields, googleSceneTake, grokCoverage, higgsfieldSceneTake, runwaySceneTake, vivixSceneTake, runwayTakeRequestFields,
 } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { framesCoveringShot, fpsOptionsForModel, nearestOption } from '../../lib/video/videoFrameOptions.js';
@@ -35,7 +36,7 @@ const fail = (message, status = 422, code = 'FILM_CLIPS') => new ServerError(mes
 
 const LOCAL_CLIP_FPS = 24;
 const LANE_LABELS = Object.freeze({
-  local: 'Local', grok: 'Grok', fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google Veo',
+  local: 'Local', grok: 'Grok', fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google Veo', vivix: 'Vivix',
 });
 const round4 = value => Math.round(value * 1e4) / 1e4;
 const span = shot => Math.round((shot.endSec - shot.startSec) * 1000) / 1000;
@@ -124,6 +125,11 @@ function resolveLaneModel(lane, model, installModels) {
       if (!row) throw missing(model);
       return row.id;
     }
+    case VIDEO_GEN_MODE.VIVIX: {
+      const row = getVivixVideoModel(model || VIVIX_DEFAULT_VIDEO_MODEL);
+      if (!row) throw missing(model);
+      return row.id;
+    }
     case VIDEO_GEN_MODE.LOCAL: {
       if (!model) throw fail('Choose a local video model for Film clips', 400, 'FILM_CLIPS_MODEL');
       const row = installModels.find(candidate => candidate.id === model);
@@ -171,6 +177,12 @@ function laneTake(target, seconds) {
         throw fail(`${getHiggsfieldVideoModel(target.modelId).label} takes at most ${getHiggsfieldVideoModel(target.modelId).duration.max} seconds`, 422, 'FILM_CLIPS_TOO_LONG');
       }
       return { fields: higgsfieldShotRequestFields(settings, seconds), clipSec: take.seconds, costUsd: take.costUsd };
+    }
+    case VIDEO_GEN_MODE.VIVIX: {
+      const settings = { vivixModelId: target.modelId };
+      const take = vivixSceneTake({ scene, videoSettings: settings });
+      if (take.seconds === null) throw fail(`${getVivixVideoModel(target.modelId).label} takes at most ${getVivixVideoModel(target.modelId).duration.max} seconds`, 422, 'FILM_CLIPS_TOO_LONG');
+      return { fields: vivixShotRequestFields(settings, seconds), clipSec: take.seconds, costUsd: take.costUsd };
     }
     case VIDEO_GEN_MODE.GROK: {
       const { requestSec, needsSplit } = grokCoverage(seconds);

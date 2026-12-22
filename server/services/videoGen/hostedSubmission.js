@@ -20,6 +20,7 @@ import { referenceImageUploadFiles, videoReferenceImageSlots } from './requestFi
 import { GEMINI_OMNI_WEB_MODEL } from '../../lib/geminiWebVideo.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, buildHiggsfieldVideoRequest } from '../../lib/higgsfieldVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, buildGoogleVideoRequest } from '../../lib/googleVideoModels.js';
+import { VIVIX_AVATAR_MODEL, VIVIX_DEFAULT_VIDEO_MODEL, buildVivixVideoRequest, isVivixAvatarModel } from '../../lib/video/vivixVideoModels.js';
 import { resolveGoogleConfig, googleExpressModeRefusal } from '../googleCloudApi.js';
 import { getSettings } from '../settings.js';
 import { hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
@@ -231,6 +232,48 @@ async function stageHiggsfieldInputs(ctx) {
   return { ...references, lastImagePath: endFrame.path, ...(uploadedTempPaths.length ? { uploadedTempPaths } : {}) };
 }
 
+// Vivix renders a cutaway from a prompt, keyframes (start and/or end frame) or
+// reference images. The catalog dry run refuses a combination W1.2 cannot take
+// (an end frame beside references) before anything is staged.
+async function stageVivixInputs(ctx) {
+  const { body, uploads, sourceImagePath } = ctx;
+  const refuse = (message, code = 'VALIDATION_ERROR') => {
+    throw new ServerError(message, { status: 400, code });
+  };
+  // A1 avatar: the start frame and one voice or song clip; nothing else rides along.
+  if (isVivixAvatarModel(body.vivixModelId)) {
+    if (!sourceImagePath) refuse(`${VIVIX_AVATAR_MODEL.label} needs a start frame of the character.`);
+    if (uploads.lastImage || body.lastImageFile) refuse(`${VIVIX_AVATAR_MODEL.label} takes no end frame.`);
+    if ((body.referenceImageFiles || []).length || referenceImageUploadFiles(uploads).length) refuse(`${VIVIX_AVATAR_MODEL.label} takes no reference images; its start frame is the character.`);
+    const audioFilePath = ctx.falSourceAudio ? await stageFalSourceAudio(ctx) : null;
+    return audioFilePath ? { audioFilePath, uploadedTempPaths: [audioFilePath] } : {};
+  }
+  if (uploads.audioFile) refuse('Use the shot’s Song audio control for a Vivix song reference.');
+  const hasEndFrame = !!uploads.lastImage || !!body.lastImageFile;
+  const pickedReferences = body.referenceImageFiles || [];
+  const totalReferences = pickedReferences.length + referenceImageUploadFiles(uploads).length;
+  try {
+    buildVivixVideoRequest({
+      modelId: body.vivixModelId || VIVIX_DEFAULT_VIDEO_MODEL, prompt: body.prompt, negativePrompt: body.negativePrompt,
+      imageUrl: sourceImagePath ? 'pending:image' : null, endImageUrl: hasEndFrame ? 'pending:end-image' : null,
+      referenceImageUrls: Array.from({ length: totalReferences }, (_, i) => `pending:reference-${i + 1}`),
+    });
+  } catch (err) {
+    refuse(err.message, err.code);
+  }
+  const { paths: referenceImagePaths, uploadedTempPaths: refTempPaths } = await stageHostedReferenceImages({
+    galleryFiles: pickedReferences,
+    uploads,
+    stageUploadDurable: ctx.stageUploadDurable,
+    onMissing: (file) => refuse(`The reference image ${file} could not be found in the gallery.`),
+  });
+  const references = referenceImagePaths.length ? { referenceImagePaths } : {};
+  if (!hasEndFrame) return { ...references, ...(refTempPaths.length ? { uploadedTempPaths: refTempPaths } : {}) };
+  const endFrame = await stageEndFrame(ctx);
+  const uploadedTempPaths = [...refTempPaths, ...(endFrame.owned ? [endFrame.path] : [])];
+  return { ...references, lastImagePath: endFrame.path, ...(uploadedTempPaths.length ? { uploadedTempPaths } : {}) };
+}
+
 export function googleVideoProjectError(settings, modelId) {
   const config = resolveGoogleConfig(settings);
   const model = getGoogleVideoModel(modelId || GOOGLE_DEFAULT_VIDEO_MODEL);
@@ -290,7 +333,9 @@ async function stageFalSourceAudio({ body, uploads, sourceImagePath, stageUpload
   const audioPath = await stageUploadDurable(uploads.audioFile, 'audio');
   // A paid route: refuse a clip fal would reject (unreadable, or outside the model's window)
   // before anything is submitted.
-  const window = getFalVideoModel(body.falModelId)?.audioInput || {};
+  const window = body.backend === VIDEO_GEN_MODE.VIVIX
+    ? { minSec: VIVIX_AVATAR_MODEL.minAudioSec, maxSec: VIVIX_AVATAR_MODEL.maxAudioSec }
+    : getFalVideoModel(body.falModelId)?.audioInput || {};
   const clipSec = await probeVideoDuration(audioPath).catch(() => null);
   if (clipSec == null) {
     throw new ServerError('Could not read the voice clip\'s duration. Upload a valid WAV, MP3, M4A, AAC, FLAC, OGG or WebM file.',
@@ -462,6 +507,23 @@ export const HOSTED_VIDEO_SUBMISSIONS = {
     // The model, length, size and audio flag are resolved against the catalog by videoGen/google.js.
     buildParams: (body, prepared) => ({
       ...clipJobParams(VIDEO_GEN_MODE.GOOGLE, body),
+      ...(prepared.lastImagePath ? { lastImagePath: prepared.lastImagePath } : {}),
+      ...(prepared.referenceImagePaths?.length ? { referenceImagePaths: prepared.referenceImagePaths } : {}),
+      ...(prepared.uploadedTempPaths?.length ? { uploadedTempPaths: prepared.uploadedTempPaths } : {}),
+      aspectRatio: body.visualConditioning?.render?.parameters?.aspectRatio,
+      width: body.width,
+      height: body.height,
+    }),
+  },
+  [VIDEO_GEN_MODE.VIVIX]: {
+    prepare: (settings) => ({ usable: isVideoModeUsable(settings, VIDEO_GEN_MODE.VIVIX), extras: {} }),
+    stageInputs: stageVivixInputs,
+    validateRetry: (params) => assertAnchoredReference(VIDEO_GEN_MODE.VIVIX, params),
+    errorCode: 'VIVIX_NOT_CONFIGURED',
+    errorMessage: 'No Vivix API key configured — add it in Settings → Credentials (or the VIVIX_API_KEY env var) first',
+    // The model, length and size are resolved against the catalog by videoGen/vivix.js.
+    buildParams: (body, prepared) => ({
+      ...clipJobParams(VIDEO_GEN_MODE.VIVIX, body),
       ...(prepared.lastImagePath ? { lastImagePath: prepared.lastImagePath } : {}),
       ...(prepared.referenceImagePaths?.length ? { referenceImagePaths: prepared.referenceImagePaths } : {}),
       ...(prepared.uploadedTempPaths?.length ? { uploadedTempPaths: prepared.uploadedTempPaths } : {}),

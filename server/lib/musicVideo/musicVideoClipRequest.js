@@ -2,6 +2,7 @@
 
 import { higgsfieldShotRequestFields } from '../higgsfieldVideoModels.js';
 import { googleShotRequestFields } from '../googleVideoModels.js';
+import { vivixShotRequestFields } from '../video/vivixVideoModels.js';
 import { shotActionContractProblem } from './musicVideoActionContract.js';
 import { musicVideoClipConditioningReferences } from './musicVideoConditioning.js';
 import { shotWantsClipSound } from './musicVideoClipSound.js';
@@ -64,6 +65,7 @@ function backendFields({ scene, project, settings, target, ltx }) {
     case 'runway': return runwayTakeRequestFields(runwaySceneTake({ scene, scenes, videoSettings: settings }));
     case 'higgsfield': return higgsfieldShotRequestFields(settings, shotRequestSpanSec(scene, scenes));
     case 'google': return googleShotRequestFields(settings, shotRequestSpanSec(scene, scenes));
+    case 'vivix': return vivixShotRequestFields(settings, shotRequestSpanSec(scene, scenes));
     case 'gemini': return {};
     case 'local': return {
       modelId: settings.modelId || undefined,
@@ -115,7 +117,7 @@ export function buildSceneClipRequest({ scene, project, card = {}, target, tier,
   const fields = backendFields({ scene, project, settings, target, ltx });
   const endFrame = ltx || card.endFrame === false || songAudio ? {} : sceneEndFrameRequestFields(scene, {
     backend: settings.backend, falModelId: fields.falModelId, runwayModelId: fields.runwayModelId, googleModelId: fields.googleModelId,
-    higgsfieldModelId: settings.higgsfieldModelId, mode, localRuntime: model?.runtime ?? null,
+    higgsfieldModelId: settings.higgsfieldModelId, vivixModelId: settings.vivixModelId, mode, localRuntime: model?.runtime ?? null,
   });
   const expectedFiles = ltx?.files ?? card.expectedClipReferenceFiles;
   return { body: {

@@ -35,6 +35,7 @@ import { nearestReactorAspect } from '../../lib/reactorVideoClip.js';
 import { getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
 import { getHiggsfieldVideoModel } from '../../lib/higgsfieldVideoModels.js';
 import { getGoogleVideoModel } from '../../lib/googleVideoModels.js';
+import { getVivixVideoModel } from '../../lib/video/vivixVideoModels.js';
 import { GEMINI_WEB_ASPECTS, geminiWebRendersCanvas } from '../../lib/geminiWebVideo.js';
 import { VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../../lib/generationModes.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
@@ -47,6 +48,7 @@ const PIN_MODEL_BY_MODE = Object.freeze({
   [VIDEO_GEN_MODE.RUNWAY]: id => getRunwayVideoModel(id)?.id ?? null,
   [VIDEO_GEN_MODE.HIGGSFIELD]: id => getHiggsfieldVideoModel(id)?.id ?? null,
   [VIDEO_GEN_MODE.GOOGLE]: id => getGoogleVideoModel(id)?.id ?? null,
+  [VIDEO_GEN_MODE.VIVIX]: id => getVivixVideoModel(id)?.id ?? null,
 });
 
 /**

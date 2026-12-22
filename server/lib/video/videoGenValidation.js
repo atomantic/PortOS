@@ -36,6 +36,7 @@ import { VIDEO_TILING_MODES } from './videoTiling.js';
 import { RUNWAY_SPECIAL_VIDEO_MODES, RUNWAY_ACT_TWO_RATIOS, RUNWAY_ALEPH_ASPECTS } from '../runwaySpecialVideoModels.js';
 import { HIGGSFIELD_VIDEO_MODEL_IDS, HIGGSFIELD_VIDEO_RESOLUTIONS } from '../higgsfieldVideoModels.js';
 import { GOOGLE_VIDEO_MODEL_IDS, GOOGLE_VIDEO_RESOLUTIONS } from '../googleVideoModels.js';
+import { VIVIX_AVATAR_MODEL, VIVIX_VIDEO_MODEL_IDS, VIVIX_VIDEO_RESOLUTIONS } from './vivixVideoModels.js';
 import { hostedClipFieldSchemas } from '../hostedVideoClipFields.js';
 
 // Multipart bodies arrive as strings; coerce numerics in the schema. The
@@ -162,6 +163,7 @@ const HOSTED_CLIP_REQUEST_FIELDS = hostedClipFieldSchemas(REQUEST_CLIP_SCHEMAS, 
     modelId: { ids: GOOGLE_VIDEO_MODEL_IDS }, duration: CLIP_SECONDS, resolution: { values: GOOGLE_VIDEO_RESOLUTIONS },
     generateAudio: {}, seed: { max: 4294967295 },
   },
+  vivix: { modelId: { ids: [...VIVIX_VIDEO_MODEL_IDS, VIVIX_AVATAR_MODEL.id] }, duration: CLIP_SECONDS, resolution: { values: VIVIX_VIDEO_RESOLUTIONS }, seed: { max: 2147483647 } },
 });
 
 // Short caption for one `referenceImageN` upload (what the image shows).
@@ -207,7 +209,7 @@ export const generateBodySchema = z.object({
     grokVideoLengthSchema.optional(),
   ),
   // Model, length, output size, provider audio and seed for fal.ai, Runway,
-  // Higgsfield and Google Veo, named per provider (lib/hostedVideoClipFields.js).
+  // Higgsfield, Google Veo and Vivix, named per provider (lib/hostedVideoClipFields.js).
   // Each provider resolves its own model, rounds the length to one the model
   // delivers and falls back to the model's default size, so free-text ids and
   // sizes are bounded loosely; provider audio is off unless asked for.

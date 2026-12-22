@@ -134,13 +134,13 @@ export default function VideoGen() {
     models, modelContext, availableLoras: loraLibrary.items,
     grokEnabled: laneEnabled.grok, falEnabled: laneEnabled.fal, reactorEnabled: laneEnabled.reactor,
     runwayEnabled: laneEnabled.runway, geminiEnabled: laneEnabled.gemini,
-    higgsfieldEnabled: laneEnabled.higgsfield, googleEnabled: laneEnabled.google,
+    higgsfieldEnabled: laneEnabled.higgsfield, googleEnabled: laneEnabled.google, vivixEnabled: laneEnabled.vivix,
     remoteSubmissionFields: remoteTarget.isRemote ? remoteTarget.submissionFields : null,
     displaySleepEnabled,
   });
   const {
     lane, prompt: promptFields, model, sampler, frames, keyframes, extend, audio, ic, references, actions,
-    grok, fal, runway, higgsfield, google, reactor,
+    grok, fal, runway, higgsfield, google, vivix, reactor,
   } = form;
   const { mode, hostedLane } = lane;
   const { currentModel } = model;
@@ -361,6 +361,7 @@ export default function VideoGen() {
                   fal={fal}
                   runway={runway}
                   higgsfield={higgsfield}
+                  vivix={vivix}
                   google={google}
                   visibleHistory={history.visibleHistory}
                   rendersOffMachine={rendersOffMachine}
@@ -370,7 +371,7 @@ export default function VideoGen() {
               </section>
               <VideoGenRenderSettingsPanel
                 lane={lane}
-                providers={{ grok, fal, runway, higgsfield, google, reactor }}
+                providers={{ grok, fal, runway, higgsfield, google, vivix, reactor }}
                 model={model}
                 sampler={sampler}
                 promptFields={promptFields}
