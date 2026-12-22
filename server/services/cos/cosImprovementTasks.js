@@ -182,6 +182,7 @@ export async function queueDueInstallWideImprovementTasks({
     const taskKey = taskType;
     if (existingTaskTypes.has(taskKey)) {
       if (blockedTaskTypes.has(taskKey)) {
+        onSkip?.(taskType);
         emitLog('info', `⏸️ Skipping install-wide ${taskType}: blocked task ${blockedTaskTypes.get(taskKey)} already exists — resolve or delete it to resume`, { analysisType: taskType });
       } else {
         emitLog('debug', `Install-wide improvement task ${taskType} already queued`);
@@ -493,6 +494,8 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
       }
       if (existingTaskTypes.has(taskKey)) {
         if (blockedTaskTypes.has(taskKey)) {
+          // A refused slot is over, so tasks that run after this one stop waiting.
+          if (cronTasks.length > 0) skippedSlots.push({ taskType: nextType, appId: app.id });
           emitLog('info', `⏸️ Skipping ${nextType} for ${app.name}: blocked task ${blockedTaskTypes.get(taskKey)} of this type already exists — resolve or delete it to resume`, { appId: app.id });
         } else {
           emitLog('debug', `Improvement task ${nextType} for ${app.name} already queued`);

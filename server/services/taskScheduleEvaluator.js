@@ -61,17 +61,26 @@ async function resolveEffectiveCadence(taskType, appId, interval) {
   return resolveAppOverrideCadence({ interval: appInterval, intervalMs }, interval);
 }
 
+// When the failure backoff (#2616) of a record lifts, or 0 if it never failed.
+const failureCooldownEndsAt = record => (record?.lastFailureAt
+  ? new Date(record.lastFailureAt).getTime() + computeFailureBackoffMs(record.consecutiveFailures)
+  : 0);
+
 /**
- * List the runAfter dependencies that are not finished for their latest slot.
+ * List the runAfter dependencies that still have a turn to take.
  *
- * A dependency is finished once its turn at that slot is over (it ran, its
- * dispatch found nothing to run, its drain is parked, or its inputs did not
- * change) and no run of it is still in flight.
+ * A dependency is pending while a run of it is queued or in flight, while its
+ * clock slot is due this minute and not yet spent (run, or nothing to run), or
+ * while it holds that slot for its own dependencies. Otherwise its turn is over:
+ * a missed slot is never replayed, so waiting for one would block the dependent
+ * until the dependency's next slot, or for ever if it keeps being refused.
  *
- * Dependencies that are disabled or on-demand are skipped, since they will not
- * run automatically and would otherwise block the dependent task indefinitely.
+ * Dependencies that are disabled, on-demand, failure-parked or in failure
+ * cooldown will not be dispatched and do not block. Neither does a parked drain
+ * or a task with unchanged inputs.
  */
 async function pendingRunAfterDeps(schedule, runAfter, appId, { featureEnabled, hasActiveTask, timezone, now }) {
+  const minuteStart = Math.floor(now / 60_000) * 60_000;
   const pending = [];
   for (const dep of runAfter) {
     const depConfig = schedule.tasks[dep];
@@ -89,11 +98,13 @@ async function pendingRunAfterDeps(schedule, runAfter, appId, { featureEnabled, 
       continue;
     }
 
-    const slot = parseCronToPrevRun(cronExpression, new Date(now), timezone,
-      depConfig.weekdaysOnly ? instant => !isWeekend(instant, timezone) : undefined);
-    if (!slot) continue;
+    if (depConfig.weekdaysOnly && isWeekend(now, timezone)) continue;
     const record = resolveExecutionRecord(schedule, dep, appId);
-    if (Math.max(safeDate(record?.lastRun), safeDate(record?.lastSkipAt)) >= slot.getTime()) continue;
+    if (record?.failureParkedAt || now < failureCooldownEndsAt(record)) continue;
+    const slot = parseCronToPrevRun(cronExpression, new Date(now), timezone)?.getTime();
+    if (!slot) continue;
+    const dueNow = slot >= minuteStart && Math.max(safeDate(record?.lastRun), safeDate(record?.lastSkipAt)) < slot;
+    if (!dueNow && safeDate(record?.heldSlotAt) !== slot) continue;
     if (parkedUntilMs(record) > now) continue;
     if (await inputsUnchangedForTask(dep, appId, schedule)) continue;
     pending.push(dep);
@@ -267,24 +278,18 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   // of re-queuing every tick. Applies to every cadence type. Gated on
   // `lastFailureAt` so a never-failed type is unaffected; a success resets the
   // ledger via recordTaskTypeSuccess so the backoff lifts immediately.
-  if (result.shouldRun) {
+  const cooldownEndsAt = failureCooldownEndsAt(appExecution);
+  if (result.shouldRun && now < cooldownEndsAt) {
     const consecutiveFailures = Number(appExecution.consecutiveFailures) || 0;
-    const lastFailure = appExecution.lastFailureAt ? new Date(appExecution.lastFailureAt).getTime() : 0;
-    if (consecutiveFailures > 0 && lastFailure) {
-      const backoffMs = computeFailureBackoffMs(consecutiveFailures);
-      const sinceFailure = now - lastFailure;
-      if (sinceFailure < backoffMs) {
-        result = {
-          shouldRun: false,
-          reason: TASK_READINESS_REASON.FAILURE_COOLDOWN,
-          consecutiveFailures,
-          failureBackoffMs: backoffMs,
-          nextRunIn: backoffMs - sinceFailure,
-          nextRunAt: new Date(lastFailure + backoffMs).toISOString(),
-          lastErrorCategory: appExecution.lastErrorCategory || null
-        };
-      }
-    }
+    result = {
+      shouldRun: false,
+      reason: TASK_READINESS_REASON.FAILURE_COOLDOWN,
+      consecutiveFailures,
+      failureBackoffMs: computeFailureBackoffMs(consecutiveFailures),
+      nextRunIn: cooldownEndsAt - now,
+      nextRunAt: new Date(cooldownEndsAt).toISOString(),
+      lastErrorCategory: appExecution.lastErrorCategory || null
+    };
   }
 
   if (result.shouldRun && interval.runAfter?.length > 0) {

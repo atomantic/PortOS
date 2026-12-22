@@ -47,10 +47,10 @@ const at = time => vi.setSystemTime(new Date(`2026-06-${time}:00Z`));
 const daily = hour => ({ type: 'cron', cronExpression: `0 ${hour} * * *`, enabled: true });
 
 /** Every other shipped task type stays disabled, so a tick reads only these. */
-function install(tasks) {
+function install(tasks, executions = {}) {
   const disabled = Object.fromEntries(Object.keys(taskSchedule.DEFAULT_TASK_INTERVALS).map(type => [type, { enabled: false }]));
   mkdirSync(dataPath('cos'), { recursive: true });
-  writeFileSync(schedulePath(), JSON.stringify({ version: 2, executions: {}, tasks: { ...disabled, ...tasks } }));
+  writeFileSync(schedulePath(), JSON.stringify({ version: 2, executions, tasks: { ...disabled, ...tasks } }));
   writeFileSync(dataPath('apps.json'), JSON.stringify({ apps: { [APP]: {
     name: 'Example App', repoPath: '/tmp/example-app',
     taskTypeOverrides: Object.fromEntries(Object.keys(tasks).map(type => [type, { enabled: true }])),
@@ -62,7 +62,7 @@ const tick = async (time) => {
   at(time);
   await queueEligibleImprovementTasks(f.state, { tasks: structuredClone(f.tasks) });
 };
-const active = () => f.tasks.filter(task => task.status !== 'completed').map(task => task.metadata.analysisType);
+const active = () => f.tasks.filter(task => ['pending', 'in_progress'].includes(task.status)).map(task => task.metadata.analysisType);
 /** Finish the active run of a type at `time`, then let the store event wake its dependents. */
 const finish = async (type, time) => {
   at(time);
@@ -132,6 +132,74 @@ describe('a scheduled task that runs after another task', () => {
       expect(record(dependent).count).toBe(4);
       expect(record(dependency).count).toBe(4);
     });
+
+  it('runs once a day at its own slot after a weekly dependency misses its slot', async () => {
+    install({
+      'do-replan': { type: 'cron', cronExpression: '0 7 * * 1', enabled: true, runAfter: [] },
+      'feature-ideas': { ...daily(8), runAfter: ['do-replan'] },
+    });
+
+    // Nothing checks at 07:00 on Monday 06-01.
+    for (const day of ['01', '02', '03', '04', '05', '06', '07']) {
+      await tick(`${day}T08:00`);
+      expect(active()).toEqual(['feature-ideas']);
+      await finish('feature-ideas', `${day}T08:30`);
+      await tick(`${day}T09:00`);
+      expect(active()).toEqual([]);
+    }
+
+    await tick('08T07:00');
+    await tick('08T08:00');
+    expect(active()).toEqual(['do-replan']);
+    await finish('do-replan', '08T09:20');
+    expect(active()).toEqual(['feature-ideas']);
+    await finish('feature-ideas', '08T09:40');
+    await tick('08T10:00');
+    expect(active()).toEqual([]);
+    expect(record('feature-ideas').count).toBe(8);
+  });
+
+  const block = () => f.tasks.push({ id: 'blocked-replan', status: 'blocked', metadata: { app: APP, analysisType: 'do-replan' } });
+
+  it.each([
+    ['is failure-parked', () => {}, { 'task:do-replan': { perApp: { [APP]: { failureParkedAt: '2026-05-31T00:00:00.000Z' } } } }],
+    ['is in failure cooldown', async day => {
+      at(`${day}T06:30`);
+      await taskSchedule.recordTaskTypeFailure('do-replan', APP);
+    }, {}],
+    ['is held by a blocked task', day => { if (day === '01') block(); }, {}],
+  ])('starts at a shared slot when the dependency %s', async (_name, fail, executions) => {
+    install({ 'do-replan': { ...daily(7), runAfter: [] }, 'feature-ideas': { ...daily(7), runAfter: ['do-replan'] } }, executions);
+    for (const day of ['01', '02', '03']) {
+      await fail(day);
+      await tick(`${day}T07:00`);
+      expect(active()).toEqual(['feature-ideas']);
+      await finish('feature-ideas', `${day}T07:30`);
+      await tick(`${day}T08:00`);
+      expect(active()).toEqual([]);
+    }
+    expect(record('feature-ideas').count).toBe(3);
+  });
+
+  it('runs a chain of three tasks in order', async () => {
+    install({
+      'do-replan': { ...daily(7), runAfter: [] },
+      'feature-ideas': { ...daily(8), runAfter: ['do-replan'] },
+      'plan-feature': { ...daily(9), runAfter: ['feature-ideas'] },
+    });
+    for (const day of ['01', '02']) {
+      for (const hour of ['07', '08', '09']) await tick(`${day}T${hour}:00`);
+      expect(active()).toEqual(['do-replan']);
+      await finish('do-replan', `${day}T09:20`);
+      expect(active()).toEqual(['feature-ideas']);
+      await finish('feature-ideas', `${day}T09:40`);
+      expect(active()).toEqual(['plan-feature']);
+      await finish('plan-feature', `${day}T10:00`);
+      await tick(`${day}T11:00`);
+      expect(active()).toEqual([]);
+    }
+    expect(record('plan-feature').count).toBe(2);
+  });
 
   it('owes at most one run when the dependency outlasts several slots', async () => {
     install({ 'do-replan': { ...daily(7), runAfter: [] }, 'feature-ideas': { ...daily(8), runAfter: ['do-replan'] } });

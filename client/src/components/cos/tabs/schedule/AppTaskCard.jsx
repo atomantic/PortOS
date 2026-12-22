@@ -98,7 +98,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
               "Run first:" chips in TaskHeader above. Spelling out the
               difference here keeps the two lines from reading as one. */}
           {config.runAfter?.length > 0 && (
-            <div className="truncate" title={`Blocked until these run: ${config.runAfter.join(', ')}`}>waits for: {config.runAfter.join(', ')}</div>
+            <div className="truncate" title={`Waits while these are queued, running or due: ${config.runAfter.join(', ')}`}>waits for: {config.runAfter.join(', ')}</div>
           )}
           {/* The code-quality lane's triage output (#12085): the ranked audits
               its last run said would find the most. */}
