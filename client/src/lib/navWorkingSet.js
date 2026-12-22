@@ -22,11 +22,23 @@ export const RECENT_CAP = 5;
 const asList = (list) => (Array.isArray(list) ? list : []);
 const isPath = (p) => typeof p === 'string' && /^\/(?!\/)/.test(p);
 
+// App detail tabs share a record identity. Keep the latest actual destination so
+// opening a recent app returns to the tab the user last visited.
+export const recentNavIdentity = (path) => (
+  typeof path === 'string' ? (/^(\/apps\/[^/?#]+)(?:\/[^/?#]+)?\/?$/.exec(path)?.[1] ?? path) : path
+);
+
 // Move/insert `path` to the front of the MRU list, dedup, cap at RECENT_CAP.
 export const recordVisit = (path, list) => {
   const current = asList(list);
   if (!isPath(path)) return current;
-  return [path, ...current.filter((p) => p !== path)].slice(0, RECENT_CAP);
+  const seen = new Set();
+  return [path, ...current].filter((p) => {
+    const identity = recentNavIdentity(p);
+    if (seen.has(identity)) return false;
+    seen.add(identity);
+    return true;
+  }).slice(0, RECENT_CAP);
 };
 
 // Add `path` if absent, remove it if present.
@@ -96,8 +108,9 @@ export const resolveRecentNavEntries = (paths, commands, {
     // A page that has MOVED still sits in storage under its old path; resolve
     // that to where it lives now so the destination survives the update.
     const path = migrateLegacyNavPath(stored, commandList);
-    if (!isPath(path) || path === currentPath || seenPaths.has(path)) continue;
-    seenPaths.add(path);
+    const identity = recentNavIdentity(path);
+    if (!isPath(path) || identity === recentNavIdentity(currentPath) || seenPaths.has(identity)) continue;
+    seenPaths.add(identity);
 
     const match = longestParentMatch(path, commandList);
 
