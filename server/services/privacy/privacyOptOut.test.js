@@ -653,6 +653,20 @@ describe('broker pages that echo the searched name (#25197)', () => {
     expect(transitionCase).toHaveBeenCalledExactlyOnceWith('c1', 'confirmed_removed', expect.objectContaining({ viaRescan: true }));
   });
 
+  it('does not confirm a removal while the person is still listed under a middle initial (#25307)', async () => {
+    const { listScanEligibleValues } = await import('./privacyVault.js');
+    listScanEligibleValues.mockResolvedValue(SCAN_VALUES.map((v) => (v.type === 'legal_name' ? { ...v, value: 'Jane Placeholder' } : v.type === 'address' ? { ...v, value: '1 Oak Ave, Sampletown, CA 90000' } : v)));
+    getBroker.mockResolvedValue(broker);
+    listBrokerCases.mockResolvedValue([{ id: 'c1', brokerId: broker.id, state: 'awaiting_processing', evidence: {} }]);
+    const listed = '<h1>1 result found</h1><div><h3>Jane Q Placeholder</h3><p>Sampletown, CA</p></div>';
+    const result = await runVerificationPass({
+      now: new Date('2026-01-05T00:00:00Z'),
+      probeDeps: { ...probeDeps, fetchImpl: async () => ({ status: 200, text: async () => listed }) },
+    });
+    expect(result.confirmed).toEqual([]);
+    expect(transitionCase).toHaveBeenCalledExactlyOnceWith('c1', 'awaiting_processing', expect.anything());
+  });
+
   it('does not reopen a confirmed_removed case from the echoing empty-results page', async () => {
     const { listScanEligibleValues } = await import('./privacyVault.js');
     listScanEligibleValues.mockResolvedValue(SCAN_VALUES.map((v) => (v.type === 'legal_name' ? { ...v, value: 'Jane Placeholder' } : v)));

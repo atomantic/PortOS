@@ -31,10 +31,10 @@ import { fetchUrlMainText } from '../catalog/catalogIngestSources.js';
 import { listScanEligibleValues } from './privacyVault.js';
 import { listBrokers, listBrokerCases, recordScanVerdict } from './privacyBrokers.js';
 import { resolveSubjectId, assertSubjectConsent, dispatchWithSubjectConsent } from './privacySubjects.js';
-import { parseCityState } from '../../lib/cityState.js';
+import { parseCityState, US_STATE_NAMES } from '../../lib/cityState.js';
 import { htmlToText } from '../../lib/htmlToText.js';
-import { US_STATE_NAMES } from '../../lib/cityState.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
+import { CELL_BREAK, findNameHits, namePatterns, parseName } from './privacyNameMatch.js';
 
 // Case states a scan pass may (re)touch: no case yet, or a settled SCAN verdict.
 // Cases mid-opt-out (optout_in_progress…awaiting_processing), confirmed_removed,
@@ -64,13 +64,6 @@ const ANTIBOT_MARKERS = [
 
 // ─── Search vectors (pure) ──────────────────────────────────────────────────
 
-function splitName(fullName) {
-  const tokens = String(fullName).trim().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return { firstName: '', lastName: '' };
-  if (tokens.length === 1) return { firstName: tokens[0], lastName: '' };
-  return { firstName: tokens[0], lastName: tokens[tokens.length - 1] };
-}
-
 /**
  * Build broker search vectors from scan-eligible vault values (the output of
  * privacyVault.listScanEligibleValues). Pure — testable without a DB. Includes
@@ -86,7 +79,7 @@ export function buildSearchVectors(scanValues = []) {
   for (const v of scanValues) {
     if (!v || typeof v.value !== 'string' || !v.value.trim()) continue;
     if (v.type === 'legal_name') {
-      names.push({ full: v.value.trim(), ...splitName(v.value) });
+      names.push({ full: v.value.trim(), ...parseName(v.value) });
       sources.push({ id: v.id, version: v.version });
     } else if (v.type === 'email') emails.push(v.value.trim());
     else if (v.type === 'phone') phones.push(v.value.trim());
@@ -125,8 +118,13 @@ export function fillSearchUrl(template, { name, location } = {}) {
 // body or echo the query, and htmlToText only drops them inside <head>. Tags are
 // padded with a space because htmlToText joins adjacent inline elements
 // ("Jane Placeholder" + "Sampletown" would read "Jane PlaceholderSampletown").
+// Block tags also start a line, so minified markup keeps separate names apart.
+// Table cells stay on their row's line, behind a break.
 function visibleText(html) {
-  const padded = html.replace(/<(title|textarea)\b[^>]*>[^<]*<\/\1>/gi, '').replace(/<[^<>]+>/g, ' $& ');
+  const padded = html.replace(/<(title|textarea)\b[^>]*>[^<]*<\/\1>/gi, '')
+    .replace(/<\/?(?:address|article|aside|div|dl|dt|dd|footer|h[1-6]|header|li|main|nav|ol|p|section|table|tr|ul)\b/gi, '\n$&')
+    .replace(/<t[dh]\b/gi, ` ${CELL_BREAK} $&`)
+    .replace(/<[^<>]+>/g, ' $& ');
   return htmlToText(padded, { collapseSpaces: true });
 }
 
@@ -154,9 +152,8 @@ function locationIn(text, { city, state }) {
 function findListing(text, names, locations) {
   let nameOnly = null;
   for (const n of names) {
-    if (!n.full) continue;
-    for (const hit of text.matchAll(wholeWord(n.full, 'giu'))) {
-      const near = text.slice(Math.max(0, hit.index - LOCATION_NEAR_CHARS), hit.index + hit[0].length + LOCATION_NEAR_CHARS);
+    for (const hit of findNameHits(text, n)) {
+      const near = text.slice(Math.max(0, hit.index - LOCATION_NEAR_CHARS), hit.end + LOCATION_NEAR_CHARS);
       for (const loc of locations) {
         const label = locationIn(near, loc);
         if (label) return { name: n.full, location: label };
@@ -165,6 +162,30 @@ function findListing(text, names, locations) {
     }
   }
   return nameOnly;
+}
+
+// Results-count copy repeats the query ("3 results found for <name> in <city>"),
+// which is never evidence of a listing. Only that phrase and its echo are cut: a
+// rendered result card often shares the line.
+function queryEchoStripper(names, locations) {
+  const name = names.flatMap((n) => Object.values(namePatterns(n))).join('|');
+  const places = locations
+    .flatMap(({ city, state }) => [city, state, US_STATE_NAMES[state?.toUpperCase()]])
+    .filter(Boolean).map(escapeRegExp).join('|');
+  const where = places ? `(?:\\s+(?:in|near)\\s+(?:${places})(?:,?\\s*(?:${places}))?${WORD_EDGE_AFTER})?` : '';
+  const countOf = (nouns) => `\\b(?:no|\\d+)\\s+(?:matching\\s+)?(?:${nouns})(?:\\s+(?:(?:were|was)\\s+)?found)?`;
+  const results = countOf('results?');
+  const count = countOf('results?|records?|matches|profiles|listings');
+  const connector = '(?:\\s+(?:matching\\s+)?your\\s+search)?\\s+(?:for|on|matching|match)';
+  // The echoed name may sit in the next table cell.
+  const toName = `[\\s${CELL_BREAK}]+(?:the\\s+name\\s+)?["'“‘]?`;
+  const patterns = [
+    // "<name>: 3 results found"
+    name && `(?:${name})${where}\\s*[:|–—-]\\s*(?=${results})`,
+    name && `${count}${connector}${toName}(?:${name})["'”’]?${where}`,
+    `${results}${where}`,
+  ].filter(Boolean).map((source) => new RegExp(source, 'giu'));
+  return (text) => patterns.reduce((out, pattern) => out.replace(pattern, ' '), text);
 }
 
 function containsAntibot(html) {
@@ -176,13 +197,16 @@ function containsAntibot(html) {
  * Classify a fetched broker page against the search vectors. Pure.
  *  - HTTP 403/429 or an antibot wall → `blocked`.
  *  - Other statuses without a complete result body → inconclusive.
- *  - Matching runs on visible text only, and a results-count line ("No results
- *    found for <name>") never counts as a name occurrence (it echoes the query).
+ *  - Matching runs on visible text only, and a results-count phrase never counts
+ *    the query it repeats ("No results found for <name>") as a name occurrence.
+ *  - name is the legal name, with or without a middle name or initial, in either
+ *    order (privacyNameMatch.js).
  *  - name + a whole-word city, upper-case state token or state name within
  *    LOCATION_NEAR_CHARS of it → `found`.
  *  - name alone → `indirect_exposure` (a listing may exist but the match is
  *    weaker — namesake risk).
  *  - an empty-results message plus the name elsewhere on the page → inconclusive.
+ *    "no records" after a listing on the same line is that listing's field.
  *  - unreadable JS shell → inconclusive (blocked for a known antibot broker).
  *  - readable search results without a match → `not_found`.
  */
@@ -195,16 +219,18 @@ export function classifyScanResult({ status, html = '', vectors = {}, broker = {
   if (status !== 200) return { verdict: null, inconclusive: true, evidence: { match_basis: `http_${status ?? 'unknown'}` } };
 
   const h = html.toLowerCase();
-  const names = vectors.names || [];
+  const names = (vectors.names || []).map((n) => ({ full: n.full, ...parseName(n.full || '') }))
+    .filter((n) => n.firstName);
   const locations = vectors.locations || [];
   // Visible copy only: scripts, attributes, the title and search inputs never match.
   const lines = visibleText(html).split('\n').map((l) => l.trim()).filter(Boolean);
-  const hasEmptyMessage = lines.some((l) => EMPTY_RESULTS.test(l));
+  const stripEchoes = queryEchoStripper(names, locations);
+  const hasEmptyMessage = lines.some((line) => {
+    const at = line.search(EMPTY_RESULTS);
+    return at >= 0 && !findListing(stripEchoes(line.slice(0, at)), names, []);
+  });
   const hasResults = hasEmptyMessage || lines.some((l) => SEARCH_RESULTS.test(l));
-  // A results-count line ("No results found for <name>", "3 results found for <name>")
-  // echoes the query, so it is never evidence of a listing.
-  const listingText = lines.filter((l) => !EMPTY_RESULTS.test(l) && !SEARCH_RESULTS.test(l)).join('\n');
-  const match = findListing(listingText, names, locations);
+  const match = findListing(stripEchoes(lines.join('\n')), names, locations);
   if (match && hasEmptyMessage) {
     // The page says there are no results yet names the person elsewhere: it can
     // establish neither a listing nor a removal.
@@ -307,7 +333,9 @@ export async function probeBroker(broker, vectors, {
       ? browserFetch(url)
       : fetchUrlMainText(url, { dispatchRequest, disposableContext: true })).catch(onBrokerFetchFailure);
     if (browsed) {
-      const rendered = classifyScanResult({ status: browsed.status, html: browsed.text, vectors, broker });
+      // innerText separates table cells with a tab.
+      const text = browsed.text?.replaceAll('\t', ` ${CELL_BREAK} `);
+      const rendered = classifyScanResult({ status: browsed.status, html: text, vectors, broker });
       if (rendered.verdict) classified = rendered;
     }
   }
