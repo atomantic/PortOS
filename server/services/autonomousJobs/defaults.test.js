@@ -140,7 +140,9 @@ describe('Wiki Maintenance shipped default', () => {
 
 describe('Automation Schedule Optimizer shipped default', () => {
   const shipped = DEFAULT_JOBS.find(j => j.id === 'job-automation-optimizer')
-  const retired = shipped.promptTemplate
+  const beforeSelfStarting = shipped.promptTemplate
+    .replace(' A catalog task marked `selfStarting` starts itself at any hour when an app inherits its cadence, so while either preference is set, never enable it that way: send a cron `interval` that fits with the change.', '')
+  const retired = beforeSelfStarting
     .replace(' Verify the configured path is a Git worktree first; if not, leave that app unchanged, note it as skipped, and continue. Do not substitute zero activity for missing evidence.', '')
     .replace('including agent-spawning System tasks and other apps', 'including System tasks and other apps')
     .replace(' Ignore tracks with `spawnsAgents: false`. Treat a minimum gap of zero as no spacing preference.', '')
@@ -153,6 +155,10 @@ describe('Automation Schedule Optimizer shipped default', () => {
     const job = mergedOptimizer(retired)
     expect(job).toMatchObject({ enabled: true, scheduledTime: '06:30', promptTemplate: shipped.promptTemplate })
     expect(job._shippedDefaults.promptTemplate).toBe(shipped.promptTemplate)
+  })
+
+  it('upgrades the unchanged prompt that did not mention self-starting tasks', () => {
+    expect(mergedOptimizer(beforeSelfStarting).promptTemplate).toBe(shipped.promptTemplate)
   })
 
   it('preserves a customized version of the retired prompt', () => {
