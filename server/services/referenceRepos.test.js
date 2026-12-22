@@ -19,6 +19,7 @@ vi.mock('../lib/uuid.js', () => ({
 // through the full apps registry / file I/O.
 const mockApps = new Map();
 vi.mock('./apps.js', () => ({
+  getAllApps: vi.fn(async () => [...mockApps.values()]),
   getAppById: vi.fn(async (id) => mockApps.get(id) || null),
   updateApp: vi.fn(async (id, patch) => {
     const cur = mockApps.get(id) || { id };
