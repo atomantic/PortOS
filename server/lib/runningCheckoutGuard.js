@@ -20,17 +20,23 @@ const RUNNING_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 function commonDirectoryOf(path) {
   for (let dir = realpathSync.native(path); ; dir = dirname(dir)) {
     const dotGit = join(dir, '.git');
-    if (existsSync(dotGit)) {
-      // A linked worktree's `.git` is a pointer file, and its git dir names the shared one.
-      const gitDir = statSync(dotGit).isDirectory()
-        ? dotGit
-        : resolve(dir, readFileSync(dotGit, 'utf8').replace(/^gitdir:/, '').trim());
+    if (!existsSync(dotGit)) {
+      if (dir === dirname(dir)) return null;
+      continue;
+    }
+    // A linked worktree's `.git` is a pointer file, and its git dir names the shared one.
+    const isDirectory = statSync(dotGit).isDirectory();
+    const target = isDirectory ? dotGit : resolve(dir, readFileSync(dotGit, 'utf8').replace(/^gitdir:/, '').trim());
+    if (existsSync(join(target, 'HEAD'))) {
+      // Canonical first: a relative `commondir` is relative to the real directory, not a symlink to it.
+      const gitDir = realpathSync.native(target);
       const pointer = join(gitDir, 'commondir');
       const common = existsSync(pointer) ? resolve(gitDir, readFileSync(pointer, 'utf8').trim()) : gitDir;
-      // A stale worktree pointer is no checkout: git cannot write through it, and
-      // the caller's own git probe reports it.
       return existsSync(common) ? realpathSync.native(common) : null;
     }
+    // A dead pointer is no checkout, and git reports it. Git skips an invalid
+    // `.git` directory and keeps climbing, so the guard does too.
+    if (!isDirectory) return null;
     if (dir === dirname(dir)) return null;
   }
 }
@@ -43,7 +49,12 @@ function commonDirectoryOf(path) {
  */
 export function runningCheckoutRefusal(repoPath, runningRoot = RUNNING_ROOT) {
   if (!isTestRunner() || !repoPath || !existsSync(repoPath)) return null;
-  const running = commonDirectoryOf(runningRoot);
-  if (!running || commonDirectoryOf(repoPath) !== running) return null;
+  // A repository that cannot be identified is not provably safe, so it is refused too.
+  try {
+    const running = commonDirectoryOf(runningRoot);
+    if (!running || commonDirectoryOf(repoPath) !== running) return null;
+  } catch (error) {
+    return `refused under the test runner: could not identify the repository, so no git command was run (${error.message})`;
+  }
   return 'refused under the test runner: this repository holds the running PortOS code, so no git command was run — point the test at a throwaway repository';
 }
