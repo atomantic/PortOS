@@ -754,6 +754,7 @@ export default function FilmWorkspace({
           onSeek={playback.preview}
           onPreview={playback.preview}
           onOpenShot={next => next.sceneId === currentShotId ? reviewShot(next) : select(next)}
+          onNavigateShot={select}
           shotName={shotName}
           effectOptions={FILM_EFFECT_OPTIONS}
           onEditShot={finishing.available ? finishing.patchShot : null}

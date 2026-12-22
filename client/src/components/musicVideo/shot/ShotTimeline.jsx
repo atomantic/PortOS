@@ -144,7 +144,7 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * whose styles add at the playhead, and a selected effect's controls take its
  * place there until closed; without it the controls show under the timeline.
  */
-export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [] }) {
+export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, onNavigateShot = onOpenShot, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [] }) {
   const editor = useEditorAudio();
   const recording = editor?.voice.capturing;
   const { shots: savedShots, off } = useMemo(() => timelineShots(project), [project]);
@@ -260,6 +260,13 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     savedShots, onReorder,
   });
   const activeIndex = savedShots.findIndex((shot) => shot.sceneId === activeSceneId);
+  // Navigation follows the viewed shot, not the shot selected for editing.
+  // In a gap, browse the nearest shot on either side of the playhead.
+  const viewedIndex = savedShots.findIndex((shot) => shot.sceneId === onScreenId);
+  const previousShot = viewedIndex >= 0 ? savedShots[viewedIndex - 1]
+    : savedShots.findLast((shot) => shot.endSec <= timeRef.current);
+  const nextShot = viewedIndex >= 0 ? savedShots[viewedIndex + 1]
+    : savedShots.find((shot) => shot.startSec >= timeRef.current);
   const effects = useTimelineEffectSelection({
     savedShots, shots, onScreenId, onPreview, playing, onEditShot, timeRef, effectOptions, durationSec, loopRef, libraryEl, onOpenEffects,
   });
@@ -531,6 +538,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
       <div className="min-h-0 overflow-y-auto">
         <ShotTimelineToolbar fitLabel={fitLabel} playhead={playhead} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
           onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}
+          onNavigateShot={onNavigateShot} previousShot={previousShot?.scene} nextShot={nextShot?.scene}
           onSplitShot={onSplitShot} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
           boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard}
           addingLayer={addingLayer || !!editor?.voice.take} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />

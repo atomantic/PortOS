@@ -10,6 +10,7 @@ const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center just
 
 export default function ShotTimelineToolbar({
   playhead, effects, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot,
+  onNavigateShot, previousShot, nextShot,
   effectOptions, onEditShot, onAddAudioLayer, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
 }) {
   const { readoutRef, playing, timeRef } = playhead;
@@ -23,22 +24,22 @@ export default function ShotTimelineToolbar({
       )}
       <output ref={readoutRef} aria-label="Playhead time" className="text-sm font-medium tabular-nums text-port-text">{formatTimecode(0)}</output>
       <span className="text-xs tabular-nums text-port-text-muted">/ {formatTimecode(durationSec)}</span>
+      {onNavigateShot && savedShots.length > 0 && (
+        <div role="group" aria-label="Timeline shot navigation" className="flex items-center gap-1">
+          <button type="button" className={zoomButtonCls} onClick={() => onNavigateShot(previousShot)} disabled={!previousShot}
+            aria-label="Previous shot on timeline" title="Previous shot on timeline">
+            <ChevronLeft size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className={zoomButtonCls} onClick={() => onNavigateShot(nextShot)} disabled={!nextShot}
+            aria-label="Next shot on timeline" title="Next shot on timeline">
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {cutDrag && draggedCut && (
         <span role="status" className={`truncate text-xs tabular-nums ${cutDrag.snapped ? 'text-port-success' : 'text-port-text-muted'}`}>
           Cut {formatTimecode(cutDrag.t)} ({cutDrag.t >= draggedCut.t ? '+' : '−'}{Math.abs(cutDrag.t - draggedCut.t).toFixed(2)}s)
         </span>
-      )}
-      {onReorder && activeIndex >= 0 && (
-        <div role="group" aria-label="Move shot" className="flex items-center gap-1">
-          <button type="button" className={zoomButtonCls} onClick={() => onReorder(activeIndex, activeIndex - 1)} disabled={activeIndex === 0}
-            aria-label="Move shot earlier" title="Move shot earlier">
-            <ChevronLeft size={14} aria-hidden="true" />
-          </button>
-          <button type="button" className={zoomButtonCls} onClick={() => onReorder(activeIndex, activeIndex + 1)} disabled={activeIndex === savedShots.length - 1}
-            aria-label="Move shot later" title="Move shot later">
-            <ChevronRight size={14} aria-hidden="true" />
-          </button>
-        </div>
       )}
       {onSplitShot && (
         <button type="button" className={zoomButtonCls} onClick={() => { const at = timelineSplitAt(savedShots, timeRef.current); if (at) onSplitShot(at.sceneId, at.atSec); }}
@@ -72,6 +73,19 @@ export default function ShotTimelineToolbar({
           onChange={(event) => addLayer(event.target.files?.[0])}>
           <FilePlus2 size={14} aria-hidden="true" />
         </FilePickerButton>
+      )}
+      {onReorder && activeIndex >= 0 && (
+        <div role="group" aria-label="Reorder shot" className="flex max-w-full flex-wrap items-center gap-1">
+          <span className="mr-1 text-xs font-medium text-port-text-muted">Reorder shot</span>
+          <button type="button" className={`${zoomButtonCls} px-2 text-xs font-medium`} onClick={() => onReorder(activeIndex, activeIndex - 1)}
+            disabled={activeIndex === 0} title="Move shot earlier in the timeline">
+            Move earlier
+          </button>
+          <button type="button" className={`${zoomButtonCls} px-2 text-xs font-medium`} onClick={() => onReorder(activeIndex, activeIndex + 1)}
+            disabled={activeIndex === savedShots.length - 1} title="Move shot later in the timeline">
+            Move later
+          </button>
+        </div>
       )}
       <div role="group" aria-label="Zoom" className="ml-auto flex items-center gap-1">
         <button type="button" className={zoomButtonCls} onClick={() => zoomBy(1 / TIMELINE_ZOOM_STEP)} disabled={atFit} aria-label="Zoom out" title="Zoom out">

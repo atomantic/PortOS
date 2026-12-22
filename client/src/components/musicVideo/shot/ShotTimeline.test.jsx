@@ -161,14 +161,50 @@ describe('ShotTimeline', () => {
     expect(screen.queryByRole('slider', { name: /^Cut after/ })).not.toBeInTheDocument();
   });
 
-  // Uniquely catches reorder sending the wrong song-order indexes, and a drag's release opening the clip.
-  it('moves the open shot earlier or later, and a clip dragged onto another with a mouse', () => {
+  it('navigates timed shots from the playhead without reordering, even when another shot is selected', async () => {
+    const onReorder = vi.fn();
+    let t = 1;
+    const onOpenShot = vi.fn((shot) => { t = shot.startSec; });
+    render(<ShotTimeline project={project} activeSceneId="s2" shotName={shotName}
+      onOpenShot={onOpenShot} onReorder={onReorder} songClock={() => ({ t, playing: false })} />);
+    const navigation = within(screen.getByRole('group', { name: 'Timeline shot navigation' }));
+    const previous = navigation.getByRole('button', { name: 'Previous shot on timeline' });
+    const next = navigation.getByRole('button', { name: 'Next shot on timeline' });
+    await waitFor(() => expect(clips()[0]).toHaveAttribute('aria-current', 'true'));
+    expect(previous).toBeDisabled();
+    fireEvent.click(next);
+    expect(onOpenShot).toHaveBeenLastCalledWith(project.scenes[0]);
+    await waitFor(() => expect(next).toBeDisabled());
+    fireEvent.click(previous);
+    expect(onOpenShot).toHaveBeenLastCalledWith(project.scenes[1]);
+    expect(onReorder).not.toHaveBeenCalled();
+  });
+
+  it('labels reordering separately from playback and moves the selected shot in either direction', () => {
+    const onReorder = vi.fn();
+    const onSeek = vi.fn();
+    const onOpenShot = vi.fn();
+    const props = { project, shotName, onOpenShot, onSeek, onReorder, onPreview: vi.fn() };
+    const { rerender } = render(<ShotTimeline {...props} activeSceneId="s2" />);
+    const controls = within(screen.getByRole('group', { name: 'Reorder shot' }));
+    expect(controls.getByText('Reorder shot')).toBeVisible();
+    expect(controls.getByRole('button', { name: 'Move later' })).toBeDisabled();
+    fireEvent.click(controls.getByRole('button', { name: 'Move earlier' }));
+    expect(onReorder).toHaveBeenLastCalledWith(1, 0);
+
+    rerender(<ShotTimeline {...props} activeSceneId="s1" />);
+    expect(controls.getByRole('button', { name: 'Move earlier' })).toBeDisabled();
+    fireEvent.click(controls.getByRole('button', { name: 'Move later' }));
+    expect(onReorder).toHaveBeenLastCalledWith(0, 1);
+    expect(onSeek).not.toHaveBeenCalled();
+    expect(onOpenShot).not.toHaveBeenCalled();
+    expect(props.onPreview).not.toHaveBeenCalled();
+  });
+
+  it('reorders a clip dragged onto another without opening it', () => {
     const onReorder = vi.fn();
     const onOpenShot = vi.fn();
-    render(<ShotTimeline project={project} activeSceneId="s2" shotName={shotName} onOpenShot={onOpenShot} onSeek={() => {}} onReorder={onReorder} />);
-    expect(screen.getByRole('button', { name: 'Move shot later' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Move shot earlier' }));
-    expect(onReorder).toHaveBeenLastCalledWith(1, 0);
+    render(<ShotTimeline project={project} shotName={shotName} onOpenShot={onOpenShot} onSeek={() => {}} onReorder={onReorder} />);
     const [first] = clips();
     fireEvent.pointerDown(first, { clientX: 40, pointerId: 3, button: 0, pointerType: 'mouse' });
     fireEvent.pointerMove(first, { clientX: 200, pointerId: 3, pointerType: 'mouse' });
@@ -180,7 +216,7 @@ describe('ShotTimeline', () => {
     fireEvent.pointerDown(first, { clientX: 40, pointerId: 4, button: 0, pointerType: 'touch' });
     fireEvent.pointerMove(first, { clientX: 200, pointerId: 4, pointerType: 'touch' });
     fireEvent.pointerUp(first, { clientX: 200, pointerId: 4, pointerType: 'touch' });
-    expect(onReorder).toHaveBeenCalledTimes(2);
+    expect(onReorder).toHaveBeenCalledTimes(1);
   });
 
   // Uniquely catches an effect drawn off its moment, a drag saving song seconds or losing the shot's other effects, and a tap that stops opening the controls.
