@@ -98,7 +98,9 @@ export async function previewRunwayCreative(request) {
         model: request.model,
         prompt: args.text,
         settings: {
-          mode: request.referenceTaskId || request.uploadedReference ? 'soundtrack' : 'voice',
+          mode: request.audioTool === 'generate_sound_effect' ? 'effects' : request.audioTool === 'generate_music' ? 'music'
+            : request.referenceTaskId || request.uploadedReference ? 'soundtrack' : 'voice',
+          ...(request.audioSeconds ? { seconds: request.audioSeconds } : {}),
           ...(request.referenceTaskId ? { referenceTaskId: request.referenceTaskId } : {}),
           ...(request.uploadedReference ? { uploadedReference: true, note: 'plus the uploaded reference video' } : {}),
         },
@@ -134,7 +136,7 @@ function assertStageable(stills, limits) {
 export async function submitRunwayCreative(request) {
   const stills = await readStills(request);
   return withClient(async (client) => {
-    const { tool, args, videoReference, imageReference, frames, frameArg, acceptsArgs } = await verifyCreativeSubmission(client, request);
+    const { tool, args, videoReference, imageReference, frames, frameArg, acceptsArgs, setReference } = await verifyCreativeSubmission(client, request);
     if (stills.length) {
       assertStageable(stills, imageReference ?? frames);
       const { uploadCreativeImages } = await import('./referenceUpload.js');
@@ -147,7 +149,7 @@ export async function submitRunwayCreative(request) {
     }
     if (request.referenceFile) {
       const { uploadCreativeReference } = await import('./referenceUpload.js');
-      args.seedAudio.referenceVideo = await uploadCreativeReference(client, request.referenceFile, videoReference, payload);
+      setReference(args, await uploadCreativeReference(client, request.referenceFile, videoReference, payload));
       if (!acceptsArgs(args)) throw creativeError('Runway did not accept the uploaded reference shape. No generation was started.');
     } else if (videoReference) {
       let reference;
@@ -203,8 +205,11 @@ export async function getRunwayCreativeTask({ id, kind }) {
 }
 
 /** The remote result URL is never accepted from a caller, exposed, or sent an OAuth header. */
+const audioTitle = (tool, referenced) => tool === 'generate_sound_effect' ? 'Runway sound effects'
+  : tool === 'generate_music' ? 'Runway instrumental score' : referenced ? 'Runway soundtrack' : 'Runway voice take';
+
 export async function importRunwayCreativeTask({
-  id, kind, prompt, model, outputIndex = 0, referenceTaskId, uploadedReference, ratio, referenceImages, duration, resolution, audio, startFrame, endFrame,
+  id, kind, prompt, model, outputIndex = 0, audioTool, referenceTaskId, uploadedReference, ratio, referenceImages, duration, resolution, audio, startFrame, endFrame,
 }) {
   const result = await withClient((client) => readTask(client, id, kind));
   if (result.status !== 'ready') throw creativeError('The Runway result is not ready to import.', 'RUNWAY_CREATIVE_NOT_READY', 409);
@@ -220,7 +225,7 @@ export async function importRunwayCreativeTask({
   if (kind === 'audio') {
     const { saveCreativeAudio } = await import('./audioImport.js');
     const title = result.outputs.length === 1
-      ? referenceTaskId || uploadedReference ? 'Runway soundtrack' : 'Runway voice take'
+      ? audioTitle(audioTool, referenceTaskId || uploadedReference)
       : `Runway · ${output.label}`;
     return saveCreativeAudio(file.buffer, { title, model, prompt, referenceTaskId, ...(uploadedReference ? { uploadedReference } : {}) });
   }

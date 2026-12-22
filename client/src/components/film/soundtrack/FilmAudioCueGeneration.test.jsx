@@ -51,7 +51,7 @@ it('defaults to the current shot, extends short ranges, and displays the paid in
   fireEvent.click(screen.getByRole('button', { name: 'Preview reference and prompt' }));
   expect(await screen.findByLabelText('Exact prompt')).toHaveValue(source.prompt);
   expect(api.previewFilmAudioCue).toHaveBeenCalledWith('film-1', 'draft-1', expect.objectContaining({ startShotId: 'b', endShotId: 'c', prompt: 'Footsteps', includeSoundNotes: true }), expect.anything());
-  expect(screen.getByText(/Cost unknown/)).toBeTruthy();
+  expect(screen.getByText(/Price unavailable/)).toBeTruthy();
   expect(screen.getByText(/b\.mp4/)).toBeTruthy();
   expect(api.actOnFilmAudioCue).not.toHaveBeenCalled();
   const generate = screen.getByRole('button', { name: 'Generate with Runway credits' });
@@ -100,4 +100,29 @@ it('blocks paid generation and attachment on failed saves while keeping an activ
   expect(stopButton).toBeEnabled();
   fireEvent.click(stopButton);
   expect(stop).toHaveBeenCalledTimes(1);
+});
+
+it('offers effects and instrumental score as separate text-only passes with an explicit price state', async () => {
+  api.runwayCreativeModels.mockResolvedValue({ catalog: { status: 'ready' }, models: { audio: [
+    { id: 'seed-audio-1.5', label: 'Seed Audio 1.5', promptLimit: 8000, videoReference: { min: 4, max: 360, localUpload: true } },
+    { id: 'sfx-model', label: 'SFX model', source: 'effects', promptLimit: 8000, seconds: { min: 1, max: 30 }, videoReference: { min: 4, max: 60, localUpload: true } },
+    { id: 'music-model', label: 'Music model', source: 'music', instrumental: true, promptLimit: 8000, seconds: { min: 3, max: 120 } },
+    { id: 'vocal-model', label: 'Vocal model', source: 'music', instrumental: false, promptLimit: 8000, seconds: { min: 3, max: 120 } },
+  ] } });
+  api.previewFilmAudioCue.mockResolvedValue({ candidate: { ...source, status: 'preview', model: 'music-model', role: 'score', size: undefined, credits: null, generatedSeconds: 4, pictureDependent: false } });
+  render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: 'Generate audio for shot range' }));
+  await screen.findByRole('option', { name: 'Seed Audio 1.5' });
+  fireEvent.change(screen.getByLabelText('Audio pass'), { target: { value: 'score' } });
+  expect(screen.getByRole('option', { name: 'Music model' })).toBeTruthy();
+  expect(screen.queryByRole('option', { name: 'Vocal model' })).toBeNull();
+  expect(screen.queryByLabelText('Audio role')).toBeNull();
+  expect(screen.getByText('Sends the prompt only. Price is shown after preview; it stays unavailable if Runway offers no estimate.')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('End shot'), { target: { value: 'c' } });
+  fireEvent.change(screen.getByLabelText('Audio prompt'), { target: { value: 'Strings' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Preview reference and prompt' }));
+  await screen.findByLabelText('Exact prompt');
+  expect(api.previewFilmAudioCue).toHaveBeenCalledWith('film-1', 'draft-1', expect.objectContaining({ role: 'score', source: 'music', syncPicture: false, model: 'music-model' }), expect.anything());
+  expect(screen.getByText(/text only/)).toBeTruthy();
+  expect(screen.queryByText(/silent picture reference/)).toBeNull();
 });

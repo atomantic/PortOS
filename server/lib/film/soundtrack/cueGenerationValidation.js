@@ -1,6 +1,7 @@
 /** Validate Film's Runway audio preview, candidate actions and bound picture provenance. */
 import { z } from '../../schema/index.js';
 import { FILM_SHOT_ID_PATTERN } from '../filmPrevizVocabulary.js';
+import { runwayCreativeModelIdSchema } from '../../runwayCreativeValidation.js';
 
 const shotId = z.string().regex(FILM_SHOT_ID_PATTERN);
 const id = z.string().uuid();
@@ -9,10 +10,15 @@ const revision = z.string().max(128).nullable();
 const snapshot = {
   contentHash: z.string().regex(/^[a-f0-9]{64}$/), finishingRevision: revision, soundtrackRevision: revision,
 };
+/** `seed` keeps the picture-synced Seed Audio pass; `effects` and `music` are the dedicated Creative tools. */
+export const FILM_CUE_SOURCES = ['seed', 'effects', 'music'];
+export const FILM_CUE_TOOLS = ['generate_speech', 'generate_sound_effect', 'generate_music'];
 export const filmCuePreviewSchema = z.object({
   ...snapshot, startShotId: shotId, endShotId: shotId, role: z.enum(['score', 'effects']),
-  model: z.literal('seed-audio-1.5'), prompt, includeSoundNotes: z.boolean(),
-}).strict();
+  model: runwayCreativeModelIdSchema, prompt, includeSoundNotes: z.boolean(),
+  source: z.enum(FILM_CUE_SOURCES).default('seed'), syncPicture: z.boolean().default(true),
+}).strict().refine(value => value.source !== 'effects' || value.role === 'effects', 'Sound effects generate an effects cue')
+  .refine(value => value.source !== 'music' || value.role === 'score', 'Instrumental music generates a score cue');
 export const filmCueActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('generate'), id }).strict(),
   z.object({ action: z.literal('refresh'), id }).strict(),
@@ -21,8 +27,9 @@ export const filmCueActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('attach'), id, ...snapshot, label: z.string().trim().min(1).max(200), gain: z.number().min(0).max(1) }).strict(),
 ]);
 export const filmCueSourceSchema = z.object({
-  model: z.literal('seed-audio-1.5'), prompt, durationSec: z.number().positive().max(360),
-  picture: z.array(z.object({ shotId, take: z.string().max(512), durationSec: z.number().positive(),
+  model: runwayCreativeModelIdSchema, prompt, durationSec: z.number().positive().max(360),
+  tool: z.enum(FILM_CUE_TOOLS).optional(), pictureDependent: z.boolean().optional(), generatedSeconds: z.number().int().positive().max(360).optional(),
+  picture: z.array(z.object({ shotId, take: z.string().max(512).nullable(), durationSec: z.number().positive(),
     clipStartSec: z.number().min(0), holdLastFrame: z.boolean(), mirror: z.boolean() }).strict()).min(1).max(3600),
   taskId: z.string().regex(/^[a-zA-Z0-9_-]{8,120}$/),
 }).strict();

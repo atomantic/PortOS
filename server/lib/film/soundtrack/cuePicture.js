@@ -25,6 +25,9 @@ export function filmCuePictureStale(source, scenes, finishing) {
   const first = source.picture[0]?.shotId;
   const last = source.picture.at(-1)?.shotId;
   const current = filmCuePicture(scenes, finishing, first, last);
+  // A text-only cue never saw the picture: only its anchored shots must still exist, in order.
+  if (source.pictureDependent === false) return current.length !== source.picture.length
+    || current.some((shot, index) => shot.shotId !== source.picture[index]?.shotId);
   return current.length !== source.picture.length || current.some((shot, index) =>
     Object.entries(shot).some(([key, value]) => source.picture[index]?.[key] !== value));
 }
