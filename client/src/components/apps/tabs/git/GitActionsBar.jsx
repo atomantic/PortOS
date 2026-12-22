@@ -50,7 +50,7 @@ export default function GitActionsBar({
       const outcomes = Object.entries(result).filter(([key]) => key !== 'currentBranch').map(([, value]) => value);
       const message = `Branch update results — ${parts.join(', ')}`;
       if (outcomes.includes('failed')) toast.error(message);
-      else if (outcomes.includes('skipped-dirty')) toast(message);
+      else if (outcomes.some(value => typeof value === 'string' && value.startsWith('skipped-'))) toast(message);
       else toast.success(message);
     }
     await loadGitData({ includeRemote: true });

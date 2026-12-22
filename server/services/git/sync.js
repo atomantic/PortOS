@@ -5,6 +5,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { execGit, execGitSafe } from '../../lib/execGit.js';
 import { clearStaleGitLock } from '../../lib/gitStaleLock.js';
 import { assertSafeRef } from '../../lib/gitArgs.js';
+import { branchUpdateSkipReason } from '../../lib/gitOutputParsers.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
   withCheckoutMutation,
@@ -33,17 +34,16 @@ export async function updateBranches(dir) {
 }
 
 async function updateBranchesAdmitted(dir) {
-  await fetchOrigin(dir);
-
+  await fetchOrigin(dir, { prune: true }); // a branch deleted on origin then reads as gone
   const status = await getStatus(dir);
   const currentBranch = await getBranch(dir);
-  const allBranches = await getBranches(dir);
-  const trackBranches = allBranches.filter(b => b.tracking).map(b => b.name);
+  const tracked = new Map((await getBranches(dir)).filter(b => b.tracking).map(b => [b.name, b]));
+  const trackBranches = [...tracked.keys()], results = { currentBranch };
 
-  const results = { currentBranch };
-
-  // Update non-current branches via fetch refspec (no checkout needed)
+  // Update non-current branches via fetch refspec (no checkout needed); skip states git refuses harmlessly
   for (const branch of trackBranches.filter(b => b !== currentBranch)) {
+    const skipped = branchUpdateSkipReason(tracked.get(branch));
+    if (skipped) { results[branch] = skipped; continue; }
     const r = await execGit(['fetch', 'origin', `${branch}:${branch}`], dir, { ignoreExitCode: true });
     results[branch] = r.exitCode === 0 && !r.terminated ? 'updated' : 'failed';
   }

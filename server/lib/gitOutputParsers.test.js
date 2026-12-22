@@ -52,13 +52,13 @@ describe('parseDiffStat', () => {
 describe('parseBranchVerboseLine', () => {
   it('parses a current branch with ahead/behind tracking', () => {
     expect(parseBranchVerboseLine('*\0main\0origin/main\0ahead 2, behind 1')).toEqual({
-      name: 'main', tip: null, current: true, tracking: 'origin/main', ahead: 2, behind: 1
+      name: 'main', tip: null, current: true, tracking: 'origin/main', ahead: 2, behind: 1, gone: false
     });
   });
 
   it('parses a non-current branch with no tracking', () => {
     expect(parseBranchVerboseLine(' \0feature\0\0')).toEqual({
-      name: 'feature', tip: null, current: false, tracking: null, ahead: 0, behind: 0
+      name: 'feature', tip: null, current: false, tracking: null, ahead: 0, behind: 0, gone: false
     });
   });
 
@@ -74,6 +74,7 @@ describe('parseBranchVerboseLine', () => {
   it('parses ahead-only and behind-only tracking', () => {
     expect(parseBranchVerboseLine(' \0dev\0origin/dev\0ahead 3')).toMatchObject({ ahead: 3, behind: 0 });
     expect(parseBranchVerboseLine(' \0dev\0origin/dev\0behind 4')).toMatchObject({ ahead: 0, behind: 4 });
+    expect(parseBranchVerboseLine(' \0dev\0origin/dev\0[gone]')).toMatchObject({ gone: true });
   });
 });
 

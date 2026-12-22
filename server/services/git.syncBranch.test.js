@@ -58,6 +58,35 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
     return repo;
   };
 
+  it('does not report worktree-held, ahead-only or upstream-deleted branches as failed, and still fast-forwards behind ones', async () => {
+    sandbox = await makeGitSandbox({ origin: true });
+    const { repo, origin, scratch } = sandbox;
+    for (const branch of ['held', 'ahead', 'gone', 'behind']) {
+      await execGit(['checkout', '-b', branch, 'main'], repo);
+      await execGit(['push', '-u', 'origin', branch], repo);
+    }
+    await execGit(['checkout', 'ahead'], repo);
+    await commitFile(repo, 'ahead.txt', 'local\n');
+    await execGit(['checkout', 'main'], repo);
+    await execGit(['worktree', 'add', join(scratch, 'held-wt'), 'held'], repo);
+    const other = join(scratch, 'other');
+    await execGit(['clone', origin, other], scratch);
+    await execGit(['config', 'user.email', 'agent@example.com'], other);
+    await execGit(['config', 'user.name', 'Example Agent'], other);
+    await execGit(['config', 'commit.gpgsign', 'false'], other);
+    for (const branch of ['held', 'behind']) {
+      await execGit(['checkout', branch], other);
+      await commitFile(other, `${branch}.txt`, 'remote\n');
+      await execGit(['push', 'origin', branch], other);
+    }
+    await execGit(['push', 'origin', '--delete', 'gone'], other);
+    const results = await updateBranches(repo);
+    expect(results).toMatchObject({
+      currentBranch: 'main', held: 'skipped-worktree', ahead: 'up to date', gone: 'skipped-gone', behind: 'updated'
+    });
+    expect(Object.values(results)).not.toContain('failed');
+  });
+
   it('reports locked and non-fast-forward branches as failed while retaining up-to-date branches', async () => {
     sandbox = await makeGitSandbox({ origin: true });
     const { repo, origin, scratch } = sandbox;
