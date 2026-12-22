@@ -1,5 +1,5 @@
 /**
- * `useSceneClipPlayback(scene)` owns the native clip ref, filename resolution, clip-ID-keyed metadata,
+ * `useSceneClipPlayback(scene)` owns the native clip ref, filename resolution, the source in/out `edit`, clip-ID-keyed metadata,
  * dimensions, legacy loop state and speed/offset-adjusted coverage.
  *
  * Returns those values and `onLoadedMetadata`. Use when: Keep unconditional in SceneCard so hiding
@@ -51,5 +51,5 @@ export default function useSceneClipPlayback(scene, scenes = null) {
     if (Number.isFinite(sec) && sec > 0) setClipMeta({ id: clipId, sec, width, height });
   };
 
-  return { clipPlayerRef, clipId, clipSrc, clipSec, clipSize, canLoop, loops, spanSec, spanExtraSec, playedSec, underCovered, onLoadedMetadata };
+  return { clipPlayerRef, clipId, clipSrc, edit, clipSec, clipSize, canLoop, loops, spanSec, spanExtraSec, playedSec, underCovered, onLoadedMetadata };
 }

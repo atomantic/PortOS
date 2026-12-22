@@ -14,6 +14,8 @@ import { formatUsd } from '../../../lib/formatters.js';
 import { LTX_REFERENCES_MIN_FRAMES } from '../../../lib/musicVideoLtxReferences.js';
 import { isLowResVideo } from '../../../lib/videoResolution.js';
 import { sceneTakeList } from '../../../lib/musicVideoTakes.js';
+import { clipReversed } from '../../../lib/musicVideoLayers.js';
+import { offsetFramesAtPlayhead } from '../../../lib/musicVideoClipPlayhead.js';
 import CastGuidesRetry from '../cast/CastGuidesRetry.jsx';
 import PerformanceEvidence from './PerformanceEvidence.jsx';
 import SceneCameraControls from './SceneCameraControls.jsx';
@@ -44,6 +46,14 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON } from './sceneCardProps.js';
 const VideoEraseDrawer = lazyWithReload(() => import('../../media/VideoEraseDrawer.jsx'));
 const VideoUpscaleDrawer = lazyWithReload(() => import('../../media/VideoUpscaleDrawer.jsx'));
 const SceneClipRefinement = lazyWithReload(() => import('./SceneClipRefinement.jsx'));
+
+// The Offset that opens `scene` on the frame its source clip player shows; pauses the player so the frame stays put.
+function clipOffsetAtPlayhead(scene, { clipPlayerRef, edit }) {
+  const el = clipPlayerRef.current;
+  if (!el) return null;
+  el.pause();
+  return offsetFramesAtPlayhead({ timeSec: el.currentTime, inSec: edit?.inSec ?? 0, durationSec: el.duration, reversed: clipReversed(scene) });
+}
 
 function SceneClipMediaPreview({
   scene, project, layer, posterSrc, index, aspect, sourceWindow,
@@ -88,7 +98,8 @@ function SceneClipMediaPreview({
       {/* The Blender film is seeked from its own renders and never reads a shot's clip flip, so Mirror is not offered there. */}
       {scene.videoHistoryId && layer === 'footage' && (
         <SceneClipTiming fieldId={fieldId} scene={scene} onChange={applyPatch} disabled={takes.busy || takes.pending?.size > 0}
-          mirrorAvailable={project?.composition?.mode !== 'blender'} />
+          mirrorAvailable={project?.composition?.mode !== 'blender'}
+          playheadOffset={clipId && !performance ? () => clipOffsetAtPlayhead(scene, clipPlayback) : null} />
       )}
       {/* A clip of another shape (a 3:2 local render) zooms to fill, or keeps its ratio with covered edges. */}
       {clipId && (

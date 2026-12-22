@@ -142,3 +142,16 @@ describe('SceneClipPreview final-look clip toggle', () => {
     expect(screen.queryByTestId('shot-final-preview-stale')).toBeNull();
   });
 });
+
+describe('SceneClipPreview frame counter', () => {
+  it('shows the source clip frame on the player and follows seeks', () => {
+    api.getMusicVideoShotFinalPreview.mockResolvedValue({ available: false });
+    const playback = makePlayback();
+    render(<SceneClipPreview project={baseProject} scene={baseScene} index={1} performance={false} playback={playback} />);
+    expect(screen.getByTestId('clip-frame-counter')).toHaveTextContent('Frame 0');
+    const video = screen.getByLabelText('Scene clip preview video');
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 37.5 / 24 });
+    fireEvent(video, new Event('seeked'));
+    expect(screen.getByTestId('clip-frame-counter')).toHaveTextContent('Frame 37');
+  });
+});
