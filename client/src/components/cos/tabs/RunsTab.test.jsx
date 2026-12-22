@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 import { Toaster, toast } from '../../ui/Toast';
 import { getRuns, deleteRun, deleteFailedRuns, getRunPrompt, getRunOutput } from '../../../services/apiRuns.js';
+import socket from '../../../services/socket';
 import RunsTab, { runLogProcessName } from './RunsTab';
 
 vi.mock('../../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
@@ -242,6 +243,49 @@ describe('RunsTab accessibility', () => {
     expectPressed(within(screen.getByRole('group', { name: 'Filter runs by status' })), statusButtons, 'Failed');
     expect(screen.getByTestId('run-row-failed-example')).toBeVisible();
     expect(screen.queryByTestId('run-row-running-example')).not.toBeInTheDocument();
+  });
+});
+
+describe('RunsTab running-to-finished details', () => {
+  const finishedRun = { ...runningRun, success: true };
+  const openRunning = async () => {
+    const user = userEvent.setup();
+    const handlers = [];
+    socket.on.mockImplementation((event, handler) => { if (event === 'system:activity') handlers.push(handler); });
+    let finished = false;
+    getRuns.mockImplementation(async () => ({ runs: [finished ? finishedRun : runningRun], total: 1 }));
+    getRunOutput.mockClear();
+    getRunOutput.mockImplementation(async () => (finished ? 'Real output' : ''));
+    renderTab();
+    const row = within(await screen.findByTestId('run-row-running-example'));
+    await user.click(row.getByRole('button', { expanded: false }));
+    await screen.findByText('Full prompt');
+    const finish = async () => {
+      finished = true;
+      await act(async () => { handlers.forEach(handler => handler()); });
+    };
+    return { user, row, finish };
+  };
+
+  it('shows the real output when an expanded run finishes', async () => {
+    const { finish } = await openRunning();
+    await finish();
+    expect(await screen.findByText('Real output')).toBeVisible();
+    expect(getRunOutput).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-reads on reopen after finishing while collapsed, then caches settled details', async () => {
+    const { user, row, finish } = await openRunning();
+    await user.click(row.getByRole('button', { expanded: true }));
+    await finish();
+    await screen.findByText('Succeeded');
+    await user.click(row.getByRole('button', { expanded: false }));
+    expect(await screen.findByText('Real output')).toBeVisible();
+    const reads = getRunOutput.mock.calls.length;
+    await user.click(row.getByRole('button', { expanded: true }));
+    await user.click(row.getByRole('button', { expanded: false }));
+    expect(await screen.findByText('Real output')).toBeVisible();
+    expect(getRunOutput).toHaveBeenCalledTimes(reads);
   });
 });
 
