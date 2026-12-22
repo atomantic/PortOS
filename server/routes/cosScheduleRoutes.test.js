@@ -34,6 +34,7 @@ vi.mock('../services/taskSchedule.js', () => ({
   getUpcomingTasks: vi.fn(),
   getTaskInterval: vi.fn(),
   shouldRunTask: vi.fn(),
+  loadActiveTypeCheck: vi.fn().mockResolvedValue('active-check'),
   updateTaskInterval: vi.fn(),
   triggerOnDemandTask: vi.fn(),
   clearTaskTypeFailurePark: vi.fn(),
@@ -447,7 +448,7 @@ describe('CoS Schedule Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body.status).toEqual(status);
-      expect(taskSchedule.shouldRunTask).toHaveBeenCalledWith('do-release');
+      expect(taskSchedule.shouldRunTask).toHaveBeenCalledWith('do-release', null, { hasActiveTask: 'active-check' });
     });
 
     it('should return 400 for invalid enabled type', async () => {

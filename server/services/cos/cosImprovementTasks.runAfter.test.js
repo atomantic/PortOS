@@ -34,6 +34,7 @@ vi.mock('./cosManagedAppPreparation.js', async original => ({
 }));
 
 const { queueEligibleImprovementTasks, generateIdleReviewTask } = await import('./cosImprovementTasks.js');
+const { getCosTasks } = await import('./cosTaskStore.js');
 const { queueDependentsOfFinishedTask } = await import('./cosJobScheduler.js');
 const taskSchedule = await import('../taskSchedule.js');
 const { invalidateCache, updateAppTaskTypeOverride } = await import('../apps.js');
@@ -154,6 +155,23 @@ describe('a scheduled task that runs after another task', () => {
     expect(await taskSchedule.shouldRunTask('feature-ideas', APP, { hasActiveTask: () => true })).toMatchObject({
       reason: 'waiting-on-dependencies', pendingDeps: ['do-replan'], nextRunAt: '2026-06-02T08:00:00.000Z',
     });
+  });
+
+  it('reports the dependent as waiting in status while the dependency runs', async () => {
+    install({ 'do-replan': { ...daily(7), runAfter: [] }, 'feature-ideas': { ...daily(8), runAfter: ['do-replan'] } });
+    await updateAppTaskTypeOverride(APP, 'feature-ideas', { interval: '0 8 * * 1-5' });
+    await tick('01T07:00');
+    at('01T08:00');
+    getCosTasks.mockClear();
+
+    const { tasks } = await taskSchedule.getScheduleStatus();
+
+    expect(getCosTasks).toHaveBeenCalledTimes(1);
+    const waiting = { shouldRun: false, reason: 'waiting-on-dependencies' };
+    expect(tasks['feature-ideas'].status).toMatchObject(waiting);
+    expect(tasks['feature-ideas'].appSchedules).toMatchObject([{ appId: APP, ...waiting }]);
+    const upcoming = await taskSchedule.getUpcomingTasks();
+    expect(upcoming.find(entry => entry.taskType === 'feature-ideas')).toMatchObject({ status: 'scheduled' });
   });
 
   it.each([

@@ -106,6 +106,8 @@ vi.mock('./notifications.js', () => ({
 
 // Use the real isImprovementEnabled implementation; only stub loadState.
 // Mocking the helper would let regressions in production logic slip through.
+vi.mock('./cos/cosTaskStore.js', () => ({ getCosTasks: vi.fn(async () => ({ tasks: [] })) }));
+
 vi.mock('./cos/cosState.js', async () => {
   const actual = await vi.importActual('./cos/cosState.js')
   return {

@@ -82,7 +82,8 @@ router.put('/schedule/task/:taskType', asyncHandler(async (req, res) => {
   // needs. `status.nextRunAt` is derived from the cron expression and the
   // user's timezone, so return its post-write value instead of making the
   // client keep the old countdown after a schedule edit.
-  const status = await taskSchedule.shouldRunTask(taskType);
+  const hasActiveTask = await taskSchedule.loadActiveTypeCheck();
+  const status = await taskSchedule.shouldRunTask(taskType, null, { hasActiveTask });
   await logCosScheduleUpdate({
     target: taskType,
     patch: settings,
