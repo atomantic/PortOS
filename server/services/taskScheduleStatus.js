@@ -494,8 +494,15 @@ export async function getUpcomingTasks(limit = 10) {
     // scheduleNextImprovementCheck wakes the daemon AT the next recheck (e.g. 9am)
     // instead of only on the ≤1h fallback poll. See perpetualUpcomingEligibility.
     if (interval.perpetual) {
+      // An app stating On Demand is never started by the scheduler, so its
+      // unparked record must not read as due.
       const enabledAppIds = new Set(activeApps
-        .filter((_, i) => isEnabledForApp(activeAppOverrides[i]?.[taskType]))
+        .filter((_, i) => {
+          const override = activeAppOverrides[i]?.[taskType];
+          if (!isEnabledForApp(override)) return false;
+          const cadence = resolveAppOverrideCadence(override, interval);
+          return cadence.inherited || cadence.type !== INTERVAL_TYPES.ON_DEMAND;
+        })
         .map(app => app.id));
       const perpetual = perpetualUpcomingEligibility(execution, now, perpetualScopes(taskType, enabledAppIds));
       if (perpetual) {

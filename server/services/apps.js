@@ -788,14 +788,19 @@ export async function updateAppTaskTypeOverride(id, taskType, patch = {}) {
  * @param {Record<string, object>} patches - Task type → override patch
  * @returns {Promise<object|null>} The updated app record, or null when unknown
  */
-export function updateAppTaskTypeOverrides(id, patches = {}) {
-  return withAppsWrite(async () => {
+export async function updateAppTaskTypeOverrides(id, patches = {}) {
+  const recadenced = [];
+  const updated = await withAppsWrite(async () => {
     const data = await loadApps();
     if (!ownRecord(data.apps, id)) return null;
 
     const appRecord = await commitTaskTypeOverrides(data, id, async (overrides, record) => {
       for (const [taskType, patch] of Object.entries(patches)) {
+        const key = auditDomainFor(taskType);
+        const before = ownRecord(overrides, key);
         mergeTaskTypeOverride(overrides, taskType, patch);
+        const after = ownRecord(overrides, key);
+        if (before?.interval !== after?.interval || before?.intervalMs !== after?.intervalMs) recadenced.push(key);
         await resetWatchersIfDisabled(record, id, taskType, patch);
       }
     });
@@ -803,6 +808,24 @@ export function updateAppTaskTypeOverrides(id, patches = {}) {
 
     return { id, ...appRecord };
   });
+  // Outside the apps lock: the restamp takes the schedule lock and reads apps.
+  if (recadenced.length > 0) await restampParks(id, recadenced);
+  return updated;
+}
+
+/**
+ * Apply a cadence edit to this app's parked drains. Imported lazily because the
+ * park module imports this one (#17499). Best-effort: the override is already
+ * saved, so a schedule storage failure is logged rather than failing the edit.
+ */
+async function restampParks(appId, taskTypes) {
+  try {
+    const { restampAppParks } = await import('./taskSchedulePerpetual.js');
+    // The save above announced before the parks moved, so announce again.
+    if (await restampAppParks(appId, taskTypes)) cosEvents.emit('schedule:changed', { source: 'app-task-types' });
+  } catch (err) {
+    console.error(`❌ Failed to apply the new cadence to parked tasks for app ${appId}: ${err.message}`);
+  }
 }
 
 /**
