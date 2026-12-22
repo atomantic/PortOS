@@ -230,7 +230,7 @@ function TimelineRow({ node, occurrences, windows, timeline, hours, timezone, se
             aria-expanded={expanded}
             aria-label={`${expanded ? 'Hide' : 'Show'} per-app options for ${node.label}`}
             title={countTitle}
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute left-3 top-1/2 z-30 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-gray-500 hover:bg-white/10 hover:text-gray-300"
+            className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute left-3 top-1/2 z-30 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-gray-500 hover:bg-white/10 hover:text-gray-300"
           >
             <ChevronRight className={`h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-90' : ''}`} />
           </button>
@@ -488,7 +488,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
                   aria-expanded={expandedIds.has(node.id)}
                   aria-label={`${expandedIds.has(node.id) ? 'Hide' : 'Show'} per-app options for ${node.label}`}
                   title={`${node.enabledAppCount || 0} of ${node.totalAppCount} apps enabled`}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex h-full items-center border-l border-port-border/60 px-1.5 text-gray-500 hover:bg-white/10 hover:text-gray-300"
+                  className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex h-full items-center border-l border-port-border/60 px-1.5 text-gray-500 hover:bg-white/10 hover:text-gray-300"
                 >
                   <ChevronRight className={`h-3.5 w-3.5 transition-transform ${expandedIds.has(node.id) ? 'rotate-90' : ''}`} />
                 </button>
