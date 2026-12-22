@@ -18,6 +18,24 @@ export function isFileBackend() {
   return process.env.MEMORY_BACKEND === 'file' || isTestRunner();
 }
 
+/** Codes from a failed health check that carry their own user-facing message (restore in progress, broken extension library). */
+const OWN_MESSAGE_HEALTH_CODES = new Set(['DATABASE_MAINTENANCE', 'DB_EXTENSION_UNAVAILABLE']);
+
+/**
+ * The 503 a lazily selected store throws when its PostgreSQL health check fails. Matches what `withDatabaseMaintenance` and
+ * the query path answer, so the first call after an outage gets the same status and code as a later call. Unknown failures
+ * fall back to the store's requirement text under `DATABASE_UNAVAILABLE`.
+ *
+ * @param {{ code?: string, error?: string }} health  Result of `checkHealth()` with `connected: false`.
+ * @param {string} requirement  The store's "requires PostgreSQL" message.
+ */
+export function pgUnavailableError(health, requirement) {
+  if (OWN_MESSAGE_HEALTH_CODES.has(health?.code)) {
+    return Object.assign(new Error(health.error), { status: 503, code: health.code });
+  }
+  return Object.assign(new Error(requirement), { status: 503, code: 'DATABASE_UNAVAILABLE' });
+}
+
 /**
  * Bring the PostgreSQL backend up and build it. Fail-fast on a missing DB; self-sufficient (an early warm or sync pull can call before the boot gate ran ensureSchema): health-check, idempotent schema bring-up,
  * the marker-gated one-time file→DB import, import the leaf-I/O db module, hand it to `makePg`.
@@ -30,7 +48,7 @@ export function isFileBackend() {
  */
 export async function resolvePgBackend({ requirement, migrate, loadDb, makePg }) {
   const health = await checkHealth();
-  if (!health.connected) throw new Error(requirement);
+  if (!health.connected) throw pgUnavailableError(health, requirement);
   await ensureSchema();
   if (migrate) await migrate();
   const db = await loadDb();
