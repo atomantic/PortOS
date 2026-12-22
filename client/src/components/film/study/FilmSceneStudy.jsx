@@ -16,6 +16,7 @@ const wrap = 'flex flex-wrap items-center gap-2';
 
 function rangeFor(shots, index) {
   const row = shots[index];
+  if (!row) return [0, 0];
   let start = index;
   let end = index;
   while (start > 0 && shots[start - 1].heading === row.heading && index - start < 63) start--;
@@ -111,7 +112,7 @@ export default function FilmSceneStudy({ shots, shotId, draftId, worldStyle, dev
     footer={<div className={wrap}>
       <button className={btn} disabled={pending} onClick={() => setReview(!review)}>{review ? 'Back to scene' : 'Review frames'}</button>
       {!review && <><button className={btn} disabled={!built.fields || pending} onClick={() => copyToClipboard(built.fields.prompt)}>Copy direction</button>
-        <button className="port-btn port-btn-primary" disabled={!!blocked || !draftId || !built.fields || pending || running || development.busy}
+        <button className="port-btn port-btn-primary" disabled={!!blocked || !rows.length || !draftId || !built.fields || pending || running || development.busy}
           onClick={ready ? render : () => run(async () => {
             const data = await previewVideoPrompt(built.fields, { silent: true });
             if (built.fields.grokOpening && !data.sentPrompt?.includes('Do not set first_frame')) {
@@ -189,7 +190,7 @@ export default function FilmSceneStudy({ shots, shotId, draftId, worldStyle, dev
           </div>)}
         </div>
       </fieldset>
-      {(built.problem || blocked || !draftId) && <p role="alert" className="text-port-warning">{built.problem || 'Save the draft before rendering.'}</p>}
+      {(!rows.length || built.problem || blocked || !draftId) && <p role="alert" className="text-port-warning">{!rows.length ? 'Add a saved shot before starting a scene study.' : built.problem || 'Save the draft before rendering.'}</p>}
       {ready && <SentPromptPanel prompt={built.fields.prompt} sentPrompt={preview.data.sentPrompt} additions={preview.data.promptAdditions} alwaysShowFull initiallyExpanded />}
     </>}
   </Drawer>;

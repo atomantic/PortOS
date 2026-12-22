@@ -114,6 +114,7 @@ export default function FilmWorkspace({
   const [editRequest, setEditRequest] = useState(null);
   useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
   const [studying, setStudying] = useState(false);
+  const studyShots = useMemo(() => linkableShots(plan), [plan]);
   const startStudy = () => setStudying(true);
   const [reviewing, setReviewing] = useState(false);
   // The saved clip take Refine clip is open for (#25120).
@@ -622,7 +623,7 @@ export default function FilmWorkspace({
           onEdit={editShot}
           onAdd={disabled ? null : addShot}
           onOpenEditor={reviewShot}
-          onStudy={development.library ? startStudy : null}
+          onStudy={development.library && studyShots.length ? startStudy : null}
           rendering={stillJobs.rendering}
           checklist={{ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: openPanel }}
           stills={{
@@ -926,7 +927,7 @@ export default function FilmWorkspace({
       content: (
         <FilmDevelopmentPanel
           workId={workId}
-          onStudy={startStudy}
+          onStudy={studyShots.length ? startStudy : null}
           title={title}
           development={development}
           plan={plan}
@@ -952,8 +953,8 @@ export default function FilmWorkspace({
         ariaLabel="Film editor workspace"
         className="flex-1 min-h-0"
       />
-      {studying && <Suspense fallback={<p role="status">Opening Scene Study…</p>}>
-        <FilmSceneStudy key={activeDraftId} shots={linkableShots(plan)} shotId={shot?.sceneId ?? shotId} draftId={activeDraftId}
+      {studying && studyShots.length > 0 && <Suspense fallback={<p role="status">Opening Scene Study…</p>}>
+        <FilmSceneStudy key={activeDraftId} shots={studyShots} shotId={shot?.sceneId ?? shotId} draftId={activeDraftId}
           worldStyle={worldStyle} moodBoardId={moodBoardId} development={development}
           onClose={() => setStudying(false)} blocked={dirty || saving || disabled} />
       </Suspense>}

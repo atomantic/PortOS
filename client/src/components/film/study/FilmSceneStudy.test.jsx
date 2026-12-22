@@ -17,6 +17,12 @@ const shots = ['a', 'b', 'c'].map((sceneId, i) => ({
 }));
 
 describe('Scene study', () => {
+  it('does not submit anything without a saved shot range', () => {
+    render(<FilmSceneStudy shots={[]} draftId="draft-1" development={{ artifacts: [] }} onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Scene'), { target: { value: 'A new scene.' } });
+    expect(screen.getByRole('button', { name: 'Preview exact prompt' })).toBeDisabled();
+    expect(screen.getByText('Add a saved shot before starting a scene study.')).toBeVisible();
+  });
   it('keeps the chosen excerpt independent, re-previews edits and links to the saved range without filing a take', async () => {
     const upload = vi.fn().mockResolvedValue({ artifact: { id: 'study1' } });
     previewVideoPrompt.mockResolvedValue({ sentPrompt: 'Final directions' });
