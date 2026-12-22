@@ -51,10 +51,10 @@ function clipSize({ width, height }) {
 const omitReferences = ({ referenceFiles, references, ...shot }) => shot;
 
 /** Why a shot is not queued, or null when it is. `stillOf` is its default still take. */
-function skipReason(shot, { stable, rendering, onlyApproved }) {
+function skipReason(shot, { stable, rendering, onlyApproved, allowExistingClip = false }) {
   if (!stable.has(shot.sceneId)) return 'needs its own [[SHOT]] note before a clip can be filed under it';
   if (rendering.has(shot.sceneId)) return 'a clip is already rendering';
-  if (hasUsableFilmClip(shot)) return 'already has a clip';
+  if (!allowExistingClip && hasUsableFilmClip(shot)) return 'already has a clip';
   const still = filmDefaultTake(shot, { kind: 'still' });
   if (!still) return shot.takes.some(take => !take.video) ? 'its still is rejected' : 'no still yet';
   if (onlyApproved && still.review !== 'approved') return 'its still is not approved';
@@ -64,28 +64,43 @@ function skipReason(shot, { stable, rendering, onlyApproved }) {
 
 /**
  * The shots a batch queues and the ones it leaves out with the reason, in script order, checked against the
- * saved draft the dialog read. `fromShot`/`toShot` bound an inclusive range of the script's shots (shots outside
- * it are not mentioned); past FILM_CLIPS_MAX_BATCH eligible shots the rest are skipped for a second batch.
+ * saved draft the dialog read. `shotIds` targets specific shots (allowing another clip take on shots that
+ * already have a clip); otherwise `fromShot`/`toShot` bound an inclusive range of the script's shots (shots
+ * outside it are not mentioned). Past FILM_CLIPS_MAX_BATCH eligible shots the rest are skipped for a second batch.
  */
 export function filmClipsPlan(work, body, input, { characters = [], places = [], inFlight = new Set() } = {}) {
   const { active, plan, stable } = checkedFilmScript(work, body, input);
-  const order = plan.scenes.map(shot => shot.sceneId);
-  const bound = (id, fallback) => {
-    if (id === undefined) return fallback;
-    const at = order.indexOf(id);
-    if (at < 0) throw fail(`Shot ${id} is no longer in the saved script.`, 409, 'FILM_STILLS_STALE');
-    return at;
-  };
-  const from = bound(input.fromShot, 0);
-  const to = bound(input.toShot, order.length - 1);
-  if (from > to) throw fail('The To shot comes before the From shot. Choose a To shot at or after it.', 422, 'FILM_CLIPS_RANGE');
   const eligible = [];
   const skipped = [];
-  for (const [index, shot] of plan.scenes.entries()) {
-    if (index < from || index > to) continue;
-    const reason = skipReason(shot, { stable, rendering: inFlight, onlyApproved: input.onlyApproved !== false });
-    if (reason) skipped.push({ shotId: shot.sceneId, reason });
-    else eligible.push(shot);
+  const onlyApproved = input.onlyApproved !== false;
+  if (input.shotIds) {
+    const byId = new Map(plan.scenes.map(shot => [shot.sceneId, shot]));
+    const named = [...new Set(input.shotIds)].map((id) => {
+      if (!byId.has(id)) throw fail(`Shot ${id} is no longer in the saved script.`, 409, 'FILM_STILLS_STALE');
+      return byId.get(id);
+    });
+    for (const shot of named) {
+      const reason = skipReason(shot, { stable, rendering: inFlight, onlyApproved, allowExistingClip: true });
+      if (reason) skipped.push({ shotId: shot.sceneId, reason });
+      else eligible.push(shot);
+    }
+  } else {
+    const order = plan.scenes.map(shot => shot.sceneId);
+    const bound = (id, fallback) => {
+      if (id === undefined) return fallback;
+      const at = order.indexOf(id);
+      if (at < 0) throw fail(`Shot ${id} is no longer in the saved script.`, 409, 'FILM_STILLS_STALE');
+      return at;
+    };
+    const from = bound(input.fromShot, 0);
+    const to = bound(input.toShot, order.length - 1);
+    if (from > to) throw fail('The To shot comes before the From shot. Choose a To shot at or after it.', 422, 'FILM_CLIPS_RANGE');
+    for (const [index, shot] of plan.scenes.entries()) {
+      if (index < from || index > to) continue;
+      const reason = skipReason(shot, { stable, rendering: inFlight, onlyApproved });
+      if (reason) skipped.push({ shotId: shot.sceneId, reason });
+      else eligible.push(shot);
+    }
   }
   const over = eligible.slice(FILM_CLIPS_MAX_BATCH);
   skipped.push(...over.map(shot => ({ shotId: shot.sceneId, reason: `beyond the ${FILM_CLIPS_MAX_BATCH}-clip batch limit; queue another batch` })));
@@ -95,6 +110,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
     skipped,
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
       ...omitReferences(composeFilmShot(work, active, shot, { characters, places, clip: true })),
+      hasClip: hasUsableFilmClip(shot),
       seconds: span(shot),
       still: filmDefaultTake(shot, { kind: 'still' }).filename,
     })),
@@ -254,7 +270,10 @@ export async function previewFilmClips(workId, input) {
 /** Queue one tagged clip per shot. A batch the queue cannot hold, or an unpriced one nobody accepted, is refused before any clip is queued. */
 export async function queueFilmClips(workId, input) {
   const { plan, target } = await loadClipsInput(workId, input);
-  if (!plan.shots.length) throw fail('No shot has an approved still waiting for a clip.', 409, 'FILM_CLIPS_EMPTY');
+  if (!plan.shots.length) {
+    const single = input.shotIds && plan.skipped.length === 1 ? plan.skipped[0] : null;
+    throw fail(single ? `Shot ${single.shotId}: ${single.reason}.` : 'No shot has an approved still waiting for a clip.', 409, 'FILM_CLIPS_EMPTY');
+  }
   if (totalUsd(plan.shots) === null && input.acceptUnpriced !== true) {
     throw fail(`${LANE_LABELS[target.lane]} has no price for these clips. Confirm that you accept an unpriced batch.`, 409, 'FILM_CLIPS_PRICE_UNKNOWN');
   }

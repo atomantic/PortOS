@@ -23,6 +23,7 @@ import ShotClipTimingBar from '../shotStudio/ShotClipTimingBar.jsx';
 import ShotPreviewPlayer from '../shotStudio/ShotPreviewPlayer.jsx';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
+import FilmShotInlineRender from './render/FilmShotInlineRender.jsx';
 import { ShotNotes, ShotPrompt, TakeTravel } from './FilmShotPrompt.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
@@ -212,7 +213,7 @@ export default function FilmShotEditor({
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
   onTrimTake = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
   posterFile = '', onGenerate = null, generateBlocked = false, promptContext = null,
-  onAddNote = null, onDoneNote = null,
+  onAddNote = null, onDoneNote = null, inlineRender = null,
 }) {
   const [group, setGroup] = useState('all');
   const [candidate, setCandidate] = useState(null);
@@ -449,6 +450,18 @@ export default function FilmShotEditor({
               {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
               {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit unless you keep them.</p>}
             </div>
+
+            {workId && inlineRender && (
+              <FilmShotInlineRender
+                workId={workId}
+                shot={shot}
+                revision={inlineRender.revision}
+                stable={inlineRender.stable}
+                blocked={inlineRender.blocked}
+                stillJobs={inlineRender.stillJobs}
+                clipJobs={inlineRender.clipJobs}
+              />
+            )}
 
             {onGenerate && promptContext && (
               <ShotPrompt key={shot.sceneId} idPrefix="film-studio" shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />

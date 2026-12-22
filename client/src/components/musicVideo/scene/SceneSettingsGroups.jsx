@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from '../../icons';
+import TabPills from '../../ui/TabPills.jsx';
 import { normalizeShotSheet, shotSheetPromptLines } from '../../../../../server/lib/musicVideo/musicVideoShotSheet.js';
 import { MUSIC_VIDEO_MEDIUM_LABELS } from '../../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
 import { clipSoundSummary } from '../../../../../server/lib/musicVideo/musicVideoClipSound.js';
@@ -258,82 +259,115 @@ export default function SceneSettingsGroups({
   const detailsSummary = fromSheet
     ? shotSheetPromptLines(project, scene).map((line) => line.label.toLowerCase()).join(', ') || 'none set'
     : 'not in the prompts';
+  const [section, setSection] = useState('all');
+  const sectionPrefix = useId();
+  const sectionTabs = [
+    { id: `${sectionPrefix}-all`, label: 'All' },
+    { id: `${sectionPrefix}-timing`, label: 'Timing & Sound' },
+    { id: `${sectionPrefix}-look`, label: 'Look & FX' },
+    { id: `${sectionPrefix}-details`, label: 'Details' },
+  ];
+  const showTiming = section === 'all' || section === 'timing';
+  const showLook = section === 'all' || section === 'look';
+  const showDetails = section === 'all' || section === 'details';
 
   return (
     <div className="min-w-0 space-y-2">
-      {codeShot && !preMusic && <SceneTimingPlan timing={renderPlan.timing} lipSyncBackend={renderPlan.renderLane} />}
-      {codeShot && (
-        <SceneSpeakerField scene={scene} performance={renderPlan.performance} fieldId={fieldId}
+      <TabPills
+        variant="filter"
+        size="xs"
+        ariaLabel="Shot settings sections"
+        tabs={sectionTabs}
+        activeTab={`${sectionPrefix}-${section}`}
+        onChange={(id) => setSection(id.slice(sectionPrefix.length + 1))}
+      />
+      <div className={showTiming ? 'space-y-2' : 'hidden'}>
+        {codeShot && !preMusic && <SceneTimingPlan timing={renderPlan.timing} lipSyncBackend={renderPlan.renderLane} />}
+        {codeShot && (
+          <SceneSpeakerField scene={scene} performance={renderPlan.performance} fieldId={fieldId}
+            onEditLocal={actions.onEditLocal} onSave={actions.onSave}
+            setSpeakerDirty={setSpeakerDirty} setSpeakerSaving={setSpeakerSaving} />
+        )}
+      </div>
+      <div className={showDetails ? 'space-y-2' : 'hidden'}>
+        {!codeShot && layer !== 'card' && (
+          <ShotEditorGroup title="Shot details" summary={detailsSummary} defaultOpen testId="shot-group-details">
+            <label htmlFor={fieldId('from-sheet')} className="flex items-center gap-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
+              <input id={fieldId('from-sheet')} type="checkbox" checked={fromSheet}
+                onChange={(e) => applyPatch({ shotSheet: normalizeShotSheet({ ...scene.shotSheet, promptFromSheet: e.target.checked }) })} />
+              Use these details in the prompts
+            </label>
+            <p className="text-[11px] text-port-text-muted">
+              {fromSheet
+                ? 'Each detail is added to the still prompt and the clip prompt as its own labeled part (shown under each prompt). The prompt boxes hold only what the details don\'t cover.'
+                : 'Off: this shot\'s hand-written prompts are sent as they are. To move a long prompt into these details, use Split frame prompts into details on the shot sheet.'}
+            </p>
+            <ShotSheetFields project={project} scene={scene} onChange={applyPatch} />
+          </ShotEditorGroup>
+        )}
+      </div>
+      <div className={showTiming ? 'space-y-2' : 'hidden'}>
+        <SceneTimelineActions
+          scene={scene} layer={layer} preMusic={preMusic} loops={loops}
+          performance={renderPlan.performance} timing={renderPlan.timing} renderLane={renderPlan.renderLane} project={project}
+          position={position} composition={composition} actions={actions} fieldId={fieldId}
+          applyPatch={applyPatch} markDirty={markDirty} saveIfDirty={saveIfDirty}
+          moveStart={moveStart} moveEnd={moveEnd}
+        />
+        {preMusic && (
+          <ShotEditorGroup title="Sound" summary={preMusicSoundSummary(scene.preMusic).toLowerCase()} testId="shot-group-sound">
+            <PreMusicSound fieldId={fieldId} scene={scene} onChange={applyPatch} />
+          </ShotEditorGroup>
+        )}
+        {!preMusic && layer === 'footage' && (
+          <ShotEditorGroup title="Sound" summary={(clipSoundSummary(scene) || 'silent under the song').toLowerCase()} testId="shot-group-sound">
+            <SceneClipSound fieldId={fieldId} scene={scene} onChange={applyPatch} documentComposition={documentComposition}
+              hasSelectedTake={Boolean(sourceWindow?.videoHistoryId || scene.videoHistoryId)} />
+          </ShotEditorGroup>
+        )}
+      </div>
+      <div className={showLook ? 'space-y-2' : 'hidden'}>
+        <ShotEditorGroup title="Transitions & effects" summary={effectsSummary} testId="shot-group-effects">
+          {/* A glitch or a wipe on the cut into or out of this shot; never moves the cut. */}
+          <SceneTransitions fieldId={fieldId} scene={scene} defaults={sheetCamera?.cuts || null} onChange={applyPatch} isLast={!!position.isLast}
+            onVaryWipes={actions.onVaryWipes ? (count) => actions.onVaryWipes(scene.sceneId, count) : null} />
+          {/* How this shot hands over to the next: a cut, beat toggle, dissolve or fade, as its storyboard row plans until one is picked. */}
+          <SceneCutEffect fieldId={fieldId} scene={scene} isLast={!!position.isLast} onChange={applyPatch} planned={planned.get(scene.sceneId)} />
+          {/* Glitches at moments inside the shot, set and moved on a slider; they add no time. */}
+          <SceneGlitches fieldId={fieldId} scene={scene} onChange={applyPatch} onPreview={onPreviewGlitches} />
+        </ShotEditorGroup>
+        <SceneImageTreatments key={scene.sceneId} project={project} scene={scene} onSave={saveShot} />
+        {/* Where the lyrics over this shot sit, their style and size, whenever the render draws lyrics (a card draws its own text). */}
+        {lyricType && (
+          <ShotEditorGroup title="Lyrics" testId="shot-group-lyrics">
+            <SceneLyricType fieldId={fieldId} scene={scene} onChange={applyPatch} />
+          </ShotEditorGroup>
+        )}
+      </div>
+      <div className={showTiming ? 'space-y-2' : 'hidden'}>
+        {/* What the shot is: its layer, a footage shot's mode, a still's move, a card's text, a non-footage shot's camera. */}
+        <SceneShotTypeGroup
+          scene={scene} layer={layer} performance={renderPlan.performance}
+          layered={layered} documentComposition={documentComposition} fieldId={fieldId}
+          applyPatch={applyPatch} markDirty={markDirty} saveIfDirty={saveIfDirty}
           onEditLocal={actions.onEditLocal} onSave={actions.onSave}
-          setSpeakerDirty={setSpeakerDirty} setSpeakerSaving={setSpeakerSaving} />
-      )}
-      {!codeShot && layer !== 'card' && (
-        <ShotEditorGroup title="Shot details" summary={detailsSummary} defaultOpen testId="shot-group-details">
-          <label htmlFor={fieldId('from-sheet')} className="flex items-center gap-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
-            <input id={fieldId('from-sheet')} type="checkbox" checked={fromSheet}
-              onChange={(e) => applyPatch({ shotSheet: normalizeShotSheet({ ...scene.shotSheet, promptFromSheet: e.target.checked }) })} />
-            Use these details in the prompts
-          </label>
-          <p className="text-[11px] text-port-text-muted">
-            {fromSheet
-              ? 'Each detail is added to the still prompt and the clip prompt as its own labeled part (shown under each prompt). The prompt boxes hold only what the details don\'t cover.'
-              : 'Off: this shot\'s hand-written prompts are sent as they are. To move a long prompt into these details, use Split frame prompts into details on the shot sheet.'}
-          </p>
-          <ShotSheetFields project={project} scene={scene} onChange={applyPatch} />
-        </ShotEditorGroup>
-      )}
-      <SceneTimelineActions
-        scene={scene} layer={layer} preMusic={preMusic} loops={loops}
-        performance={renderPlan.performance} timing={renderPlan.timing} renderLane={renderPlan.renderLane} project={project}
-        position={position} composition={composition} actions={actions} fieldId={fieldId}
-        applyPatch={applyPatch} markDirty={markDirty} saveIfDirty={saveIfDirty}
-        moveStart={moveStart} moveEnd={moveEnd}
-      />
-      {preMusic && (
-        <ShotEditorGroup title="Sound" summary={preMusicSoundSummary(scene.preMusic).toLowerCase()} testId="shot-group-sound">
-          <PreMusicSound fieldId={fieldId} scene={scene} onChange={applyPatch} />
-        </ShotEditorGroup>
-      )}
-      {!preMusic && layer === 'footage' && (
-        <ShotEditorGroup title="Sound" summary={(clipSoundSummary(scene) || 'silent under the song').toLowerCase()} testId="shot-group-sound">
-          <SceneClipSound fieldId={fieldId} scene={scene} onChange={applyPatch} documentComposition={documentComposition}
-            hasSelectedTake={Boolean(sourceWindow?.videoHistoryId || scene.videoHistoryId)} />
-        </ShotEditorGroup>
-      )}
-      <ShotEditorGroup title="Transitions & effects" summary={effectsSummary} testId="shot-group-effects">
-        {/* A glitch or a wipe on the cut into or out of this shot; never moves the cut. */}
-        <SceneTransitions fieldId={fieldId} scene={scene} defaults={sheetCamera?.cuts || null} onChange={applyPatch} isLast={!!position.isLast}
-          onVaryWipes={actions.onVaryWipes ? (count) => actions.onVaryWipes(scene.sceneId, count) : null} />
-        {/* How this shot hands over to the next: a cut, beat toggle, dissolve or fade, as its storyboard row plans until one is picked. */}
-        <SceneCutEffect fieldId={fieldId} scene={scene} isLast={!!position.isLast} onChange={applyPatch} planned={planned.get(scene.sceneId)} />
-        {/* Glitches at moments inside the shot, set and moved on a slider; they add no time. */}
-        <SceneGlitches fieldId={fieldId} scene={scene} onChange={applyPatch} onPreview={onPreviewGlitches} />
-      </ShotEditorGroup>
-      <SceneImageTreatments key={scene.sceneId} project={project} scene={scene} onSave={saveShot} />
-      {/* Where the lyrics over this shot sit, their style and size, whenever the render draws lyrics (a card draws its own text). */}
-      {lyricType && (
-        <ShotEditorGroup title="Lyrics" testId="shot-group-lyrics">
-          <SceneLyricType fieldId={fieldId} scene={scene} onChange={applyPatch} />
-        </ShotEditorGroup>
-      )}
-      {/* What the shot is: its layer, a footage shot's mode, a still's move, a card's text, a non-footage shot's camera. */}
-      <SceneShotTypeGroup
-        scene={scene} layer={layer} performance={renderPlan.performance}
-        layered={layered} documentComposition={documentComposition} fieldId={fieldId}
-        applyPatch={applyPatch} markDirty={markDirty} saveIfDirty={saveIfDirty}
-        onEditLocal={actions.onEditLocal} onSave={actions.onSave}
-      />
-      {/* This shot's piece of the composed final render: cached or not, Render shot, its film look. */}
-      {project?.composition?.mode === 'document' && (
-        <>
-          <ShotColorMatch project={project} scene={scene} fieldId={fieldId} onApplied={applySaved} />
-          <ShotFilmLook project={project} scene={scene} onChange={applyPatch} fieldId={fieldId} />
-        </>
-      )}
-      {project?.composition?.mode === 'composed' && (
-        <ShotFinalRender project={project} scene={scene} onChange={applyPatch} onLocal={applySaved} fieldId={fieldId} />
-      )}
-      <SceneDirectionGroup project={project} scene={scene} />
+        />
+      </div>
+      <div className={showLook ? 'space-y-2' : 'hidden'}>
+        {/* This shot's piece of the composed final render: cached or not, Render shot, its film look. */}
+        {project?.composition?.mode === 'document' && (
+          <>
+            <ShotColorMatch project={project} scene={scene} fieldId={fieldId} onApplied={applySaved} />
+            <ShotFilmLook project={project} scene={scene} onChange={applyPatch} fieldId={fieldId} />
+          </>
+        )}
+        {project?.composition?.mode === 'composed' && (
+          <ShotFinalRender project={project} scene={scene} onChange={applyPatch} onLocal={applySaved} fieldId={fieldId} />
+        )}
+      </div>
+      <div className={showDetails ? 'space-y-2' : 'hidden'}>
+        <SceneDirectionGroup project={project} scene={scene} />
+      </div>
     </div>
   );
 }
