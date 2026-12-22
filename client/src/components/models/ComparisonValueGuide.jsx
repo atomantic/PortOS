@@ -18,9 +18,12 @@ export default function ComparisonValueGuide({ rows, onConfigureResearch }) {
     .map(row => [`${row.model}:${row.effort}:${row.quality.value}:${row.costPerTask.value}`, row])).values()], [rows]);
   const models = [...new Set(rows.map(row => row.model))].sort();
   const byCost = [...eligible].sort((a, b) => a.costPerTask.value - b.costPerTask.value || b.quality.value - a.quality.value || label(a).localeCompare(label(b)));
-  const alternative = row => byCost.find(other => other.model !== row.model && other.costPerTask.value < row.costPerTask.value && other.quality.value >= row.quality.value - tolerance);
+  const sameBenchmark = (a, b) => a.quality.benchmark === b.quality.benchmark;
+  const alternative = row => byCost.find(other => sameBenchmark(other, row) && other.model !== row.model && other.costPerTask.value < row.costPerTask.value && other.quality.value >= row.quality.value - tolerance);
   const guide = models.map(model => {
-    const points = byCost.filter(row => row.model === model);
+    const modelPoints = byCost.filter(row => row.model === model);
+    const newest = modelPoints.map(row => row.quality.benchmark || '').sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0];
+    const points = modelPoints.filter(row => (row.quality.benchmark || '') === newest);
     const best = points.reduce((result, row) => !result || row.quality.value > result.quality.value ? row : result, null);
     const pick = best && points.find(row => row.quality.value >= best.quality.value - tolerance);
     const pricing = [...rows.filter(row => row.model === model && (row.inputPerMillion || row.outputPerMillion)).reduce((groups, row) => {
@@ -46,7 +49,7 @@ export default function ComparisonValueGuide({ rows, onConfigureResearch }) {
   return <section className="min-w-0 rounded-xl border border-port-border bg-port-card p-4 space-y-3" aria-label="Effort value guide">
     <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="font-semibold">Which efforts are worth the cost?</h3><p className="text-sm text-port-text-muted">Cheapest effort within your tolerance of each model’s best selected score.</p></div>
       <div><label className="block text-xs mb-1" htmlFor="comparison-tolerance">Acceptable intelligence difference</label><select id="comparison-tolerance" className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" value={tolerance} onChange={event => setTolerance(Number(event.target.value))}>{[0, 0.5, 1, 2, 3, 5].map(value => <option key={value} value={value}>{number(value)} index points</option>)}</select></div></div>
-    <p className="text-xs text-port-text-muted">Uses sourced Intelligence Index task costs across the selected models and efforts, regardless of the chart’s token-price axis. Estimates are excluded. A near match is a score tradeoff, not proof of equal ability; latency, coding, tools, context and reliability can still favor another choice. These API reference costs may differ from your endpoint or subscription.</p>
+    <p className="text-xs text-port-text-muted">Uses sourced Intelligence Index task costs across the selected models and efforts, regardless of the chart’s token-price axis. Recommendations use a single index version at a time and exclude estimates. A near match is a score tradeoff, not proof of equal ability; latency, coding, tools, context and reliability can still favor another choice. These API reference costs may differ from your endpoint or subscription.</p>
     {guide.some(item => !item.pick) && <p className="text-xs text-port-text-muted">Research uses the saved research provider or the CoS default and may use its quota. The agent investigates all efforts, updates this instance, and proposes public evidence as shipped data in a PortOS PR. <button type="button" className="inline-flex items-center rounded-lg border border-port-border bg-port-bg/50 px-2.5 py-1 pointer-coarse:min-h-11 text-xs text-port-text transition-colors hover:bg-port-border/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-port-accent" onClick={onConfigureResearch}>Research settings</button></p>}
     <div className="grid grid-cols-1 gap-3 @3xl:grid-cols-2">{guide.slice(0, limit).map(({ model, points, best, pick, pricing, peer }) => <article key={model} className="min-w-0 rounded-lg border border-port-border p-3">
       <h4 className="font-medium break-all">{model}</h4>
@@ -70,8 +73,8 @@ export default function ComparisonValueGuide({ rows, onConfigureResearch }) {
         <p className="text-xs text-port-text-muted">{points.length === 1 ? 'Only one measured effort selected; no effort optimum established.' : `${number(best.quality.value - pick.quality.value)} points below best selected (${best.effort}); ${savings(best.costPerTask.value, pick.costPerTask.value)} compared with that effort.`}</p>
         {peer ? <p className="mt-2 text-sm break-words">Cheaper peer: <strong>{label(peer)}</strong> · {cost(peer.costPerTask.value)}/task · {savings(pick.costPerTask.value, peer.costPerTask.value)} · {number(peer.quality.value - pick.quality.value)} points difference.</p> : <p className="mt-2 text-xs text-port-text-muted">No cheaper measured peer within your tolerance among the selected configurations.</p>}
         <details className="mt-2"><summary className="cursor-pointer text-sm">Effort tradeoffs ({formatCount(points.length)})</summary><ul className="mt-2 space-y-2 text-xs">{points.map(row => {
-          const cheaper = byCost.find(other => other.id !== row.id && other.costPerTask.value <= row.costPerTask.value && other.quality.value >= row.quality.value && (other.costPerTask.value < row.costPerTask.value || other.quality.value > row.quality.value));
-          const near = !cheaper && byCost.find(other => other.costPerTask.value < row.costPerTask.value && other.quality.value >= row.quality.value - tolerance);
+          const cheaper = byCost.find(other => sameBenchmark(other, row) && other.id !== row.id && other.costPerTask.value <= row.costPerTask.value && other.quality.value >= row.quality.value && (other.costPerTask.value < row.costPerTask.value || other.quality.value > row.quality.value));
+          const near = !cheaper && byCost.find(other => sameBenchmark(other, row) && other.costPerTask.value < row.costPerTask.value && other.quality.value >= row.quality.value - tolerance);
           return <li key={row.id} className="break-words"><strong>{row.effort}</strong>: {number(row.quality.value)} points, {cost(row.costPerTask.value)}/task. {cheaper ? `Better measured cost/performance: ${label(cheaper)} at ${cost(cheaper.costPerTask.value)}/task.` : near ? `Near match for less: ${label(near)} at ${cost(near.costPerTask.value)}/task (${number(row.quality.value - near.quality.value)} points lower).` : 'On the measured cost/performance frontier of this selection.'}</li>;
         })}</ul></details>
       </>}

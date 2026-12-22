@@ -150,6 +150,41 @@ it('shows like-version public reference scores without claiming local speed', as
   }
 });
 
+it('overlays the newest available score per effort and keeps task costs tied to its version', async () => {
+  await mkdir(join(dir, 'data.reference'));
+  const oldAnchor = 'Artificial Analysis Intelligence Index v4.3.2';
+  const futureAnchor = 'Artificial Analysis Intelligence Index v5.10';
+  const model = 'invented-model';
+  providers[0].models = [model, 'older-only-model'];
+  const metric = (value, date = '2026-09-01') => ({ value, source: { url: 'https://example.com/result', methodology: 'Published', retrievedAt: date + 'T00:00:00.000Z' } });
+  const row = (id, benchmark, score, cost, effort = 'high', name = model, date) => ({
+    ...observation, id, model: name, benchmark, effort, quality: metric(score, date),
+    costPerTask: cost == null ? null : metric(cost),
+  });
+  await writeFile(join(dir, 'data.reference/model-comparison.json'), JSON.stringify({ schemaVersion: 1, observations: [
+    row('newest', futureAnchor, 43, null),
+    row('previous-version', aa51Anchor, 40, 1),
+    { ...row('other-configuration', futureAnchor, 45, 8, 'high', model, '2026-08-01'), configuration: 'Different inference route' },
+    row('old-later-retrieval', oldAnchor, 30, 2, 'high', model, '2026-10-01'),
+    row('same-version-older-retrieval', futureAnchor, 44, null, 'high', model, '2026-08-01'),
+    row('older-effort', astraAnchor, 24, 0.2, 'low'),
+    row('older-only', oldAnchor, 20, 0.3, 'high', 'older-only-model'),
+    row('not-an-aa-index', 'Terminal-Bench 4.1', 90, 9),
+  ] }));
+  PATHS.root = dir;
+  const chart = await request(app).get('/comparison?view=chart&anchor=latest');
+  expect(chart.status).toBe(200);
+  expect(chart.body.composite.rows).toEqual(expect.arrayContaining([
+    expect.objectContaining({ model, effort: 'high', quality: { value: 43, benchmark: futureAnchor, methodId: expect.any(Number) } }),
+    expect.objectContaining({ model, effort: 'low', quality: expect.objectContaining({ value: 24, benchmark: astraAnchor }), costPerTask: expect.objectContaining({ value: 0.2 }) }),
+    expect.objectContaining({ model: 'older-only-model', quality: expect.objectContaining({ value: 20, benchmark: oldAnchor }), costPerTask: expect.objectContaining({ value: 0.3 }) }),
+  ]));
+  expect(chart.body.composite.rows.find(item => item.model === model && item.effort === 'high')).not.toHaveProperty('costPerTask');
+  const evidence = await request(app).get('/comparison?view=evidence&anchor=latest');
+  expect(evidence.body.rows['example-provider:invented-model:high'].quality.map(index => evidence.body.sources[index].retrievedAt))
+    .toEqual(['2026-09-01T00:00:00.000Z']);
+});
+
 it('reuses the same composite for concurrent and repeated requests with unchanged inputs', async () => {
   const [first, concurrent] = await Promise.all([request(app).get(summaryPath), request(app).get(summaryPath)]);
   const repeat = await request(app).get(summaryPath);

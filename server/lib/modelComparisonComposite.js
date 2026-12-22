@@ -11,6 +11,9 @@ import { catalogSlugForProviderModel } from './comparisonModelScope.js';
 
 export const COMPARISON_ANCHOR = 'Artificial Analysis Intelligence Index v4.3.2';
 export const CURRENT_COMPARISON_ANCHOR = 'Artificial Analysis Intelligence Index v5.0.1';
+export const LATEST_COMPARISON_ANCHOR = 'latest';
+const AA_INTELLIGENCE_INDEX = /^Artificial Analysis Intelligence Index v\d+\.\d+(?:\.\d+)?$/;
+const newestIndexFirst = (a, b) => b.localeCompare(a, 'en', { numeric: true });
 export const COMPARISON_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const effortKey = effort => effort === 'non-reasoning' ? 'none' : effort;
 const slug = model => catalogSlugForProviderModel(model.replace(/:(free|batch)$/, '')) || model.replace(/^opencode\//, '');
@@ -219,10 +222,17 @@ export function buildModelComparisonComposite(observations, inventory, anchor = 
     if (anchor === COMPARISON_ANCHOR && row.quality && row.benchmark === 'PortOS Research Index v1 (AA v4.3.2 scale)') keepNewestQuality(researchByIdentity, identity(row), row);
   }
   const scored = observations.filter(row => row.quality && !row.id.startsWith('portos:'));
+  const mixed = anchor === LATEST_COMPARISON_ANCHOR;
   const anchors = new Map();
-  for (const row of scored.filter(row => row.benchmark === anchor)) keepNewestQuality(anchors, identity(row), row);
+  // A late import of an older index must not replace a newer measurement.
+  const measuredRows = mixed ? scored.filter(row => AA_INTELLIGENCE_INDEX.test(row.benchmark))
+    .sort((a, b) => newestIndexFirst(a.benchmark, b.benchmark)) : scored.filter(row => row.benchmark === anchor);
+  for (const row of measuredRows) {
+    const key = identity(row);
+    if (!anchors.has(key) || anchors.get(key).benchmark === row.benchmark) keepNewestQuality(anchors, key, row);
+  }
   const families = new Map();
-  for (const row of scored) {
+  for (const row of mixed ? [] : scored) {
     if (!families.has(row.benchmark)) families.set(row.benchmark, new Map());
     keepNewestQuality(families.get(row.benchmark), identity(row), row);
   }
@@ -233,14 +243,18 @@ export function buildModelComparisonComposite(observations, inventory, anchor = 
   }
   const qualityFor = (model, effort) => {
     const key = identity({ model, effort });
-    if (anchors.has(key)) return evidenceMetric(anchors.get(key), 'quality', anchor);
+    const published = anchors.get(key);
+    if (published) {
+      const metric = evidenceMetric(published, 'quality', published.benchmark);
+      return mixed ? { ...metric, benchmark: published.benchmark } : metric;
+    }
     const research = researchByIdentity.get(key);
     if (research) return evidenceMetric(research, 'quality', research.quality.source.methodology, true);
     const metrics = calibrated.get(key) || [];
     return metrics.length ? derived(median(metrics.map(metric => metric.value)), metrics, 'Median of calibrated public evaluations. ' + metrics.map(metric => metric.method).join(' ')) : null;
   };
   const familyAnchors = new Map();
-  for (const row of anchors.values()) {
+  for (const row of mixed ? [] : anchors.values()) {
     const family = familyKey(row.model);
     if (family) pushTo(familyAnchors, family, row);
   }
@@ -248,7 +262,10 @@ export function buildModelComparisonComposite(observations, inventory, anchor = 
   for (const provider of inventory) for (const entry of provider.models) {
     const incomparableReason = incomparableReasonFor(entry.model);
     const modelRows = byModel.get(modelSlug(entry.model)) || [];
-    const knownEfforts = [...new Set(modelRows.filter(row => row.quality).map(row => effortKey(row.effort)))];
+    const knownEfforts = [...new Set(modelRows.filter(row => row.quality && (!mixed || AA_INTELLIGENCE_INDEX.test(row.benchmark))).map(row => effortKey(row.effort)))];
+    const benchmarkAt = effort => anchors.get(identity({ model: entry.model, effort }))?.benchmark;
+    const fallbackBenchmark = mixed ? knownEfforts.map(benchmarkAt).filter(Boolean).sort(newestIndexFirst)[0] : null;
+    const fallbackEfforts = mixed ? knownEfforts.filter(effort => benchmarkAt(effort) === fallbackBenchmark) : knownEfforts;
     const efforts = entry.efforts.length ? entry.efforts : knownEfforts.length ? knownEfforts : ['unspecified'];
     const family = familyKey(modelSlug(entry.model));
     const familyRows = familyAnchors.get(family) || [];
@@ -278,22 +295,27 @@ export function buildModelComparisonComposite(observations, inventory, anchor = 
       return evidenceMetric(row, field, row ? `API reference from ${row.provider}: ${row[field].source.methodology}` : '', false) || baseline(field, familyRows);
     };
     for (const effort of efforts) {
-      let quality = qualityFor(entry.model, effort) || sameModelEffortQuality(effort, knownEfforts, level => qualityFor(entry.model, level));
-      if (!quality) {
+      let quality = qualityFor(entry.model, effort) || sameModelEffortQuality(effort, fallbackEfforts, level => qualityFor(entry.model, level));
+      if (mixed && quality && !quality.benchmark) quality = { ...quality, benchmark: fallbackBenchmark };
+      if (!quality && !mixed) {
         const sameEffort = familyRows.filter(row => effortKey(row.effort) === effort);
         quality = baseline('quality', sameEffort.length ? sameEffort : familyRows);
       }
       if (quality && isLocalBuild(provider, entry.model)) {
-        quality = derived(quality.value, [quality], 'Public base-model reference for a local build; quantization and runtime differences have not been measured. ' + quality.method);
+        quality = { ...quality, ...derived(quality.value, [quality], 'Public base-model reference for a local build; quantization and runtime differences have not been measured. ' + quality.method) };
       }
       if (incomparableReason) quality = null;
       const input = price('inputPerMillion'), output = price('outputPerMillion');
       const blended = input && output ? { ...derived((3 * input.value + output.value) / 4, [input, output], provider.localInference ? input.method : '3:1 uncached input/output token mix; USD per 1M total tokens. API reference, not subscription or local operating cost.'), estimated: input.estimated || output.estimated } : null;
-      const taskRow = latest(modelRows.filter(row => effortKey(row.effort) === effort && row.benchmark === anchor), 'costPerTask');
+      const published = mixed ? anchors.get(identity({ model: entry.model, effort })) : null;
+      const taskBenchmark = mixed ? published?.benchmark : anchor;
+      const taskRow = taskBenchmark && latest(modelRows.filter(row =>
+        effortKey(row.effort) === effort && row.benchmark === taskBenchmark &&
+        (!published || (row.provider === published.provider && row.configuration === published.configuration))), 'costPerTask');
       rows.push({ id: `${provider.id}:${entry.model}:${effort}`, providerId: provider.id, provider: provider.name,
         model: entry.model, comparisonModel: modelSlug(entry.model), modelKey: `${provider.id}:${entry.model}`, effort, quality, incomparableReason,
         inputPerMillion: input, outputPerMillion: output, blendedPerMillion: blended,
-        costPerTask: incomparableReason ? null : provider.localInference ? localCost() : evidenceMetric(taskRow, 'costPerTask', `${anchor} task cost; API reference`, false),
+        costPerTask: incomparableReason ? null : provider.localInference ? localCost() : evidenceMetric(taskRow, 'costPerTask', `${taskBenchmark} task cost; API reference`, false),
         tokensPerSecond: speedFor(provider, entry, effort, modelRows, localPerformance),
         prefillTokensPerSecond: provider.localInference ? localMeasured(provider, entry, localPerformance, 'prefillTokensPerSecond') : null,
         ttftMs: provider.localInference ? localMeasured(provider, entry, localPerformance, 'ttftMs') : null,

@@ -23,7 +23,8 @@ export function PlotAxis({ axis, direction, bounds, ticks, grid }) {
     {ticks.map(({ value, pos }, i) => <Fragment key={i}>
       {grid && <line className="port-chart-grid" x1={isX ? pos : left} x2={isX ? pos : right} y1={isX ? top : pos} y2={isX ? bottom : pos} stroke={grid.stroke ?? 'rgb(var(--port-border))'} strokeDasharray={grid.strokeDasharray} />}
       <text x={isX ? pos : edge + (opposite ? 4 : -4)} y={isX ? bottom + 14 : pos + 3}
-        textAnchor={isX ? i === ticks.length - 1 && ticks.length > 1 ? 'end' : i === 0 && pos === left ? 'start' : 'middle' : opposite ? 'start' : 'end'}>
+        transform={isX && axis.tickAngle ? 'rotate(' + axis.tickAngle + ' ' + pos + ' ' + (bottom + 14) + ')' : undefined}
+        textAnchor={isX ? axis.tickAngle || (i === ticks.length - 1 && ticks.length > 1) ? 'end' : i === 0 && pos === left ? 'start' : 'middle' : opposite ? 'start' : 'end'}>
         {axis.tickFormatter ? axis.tickFormatter(value) : value}{axis.unit}
       </text>
     </Fragment>)}

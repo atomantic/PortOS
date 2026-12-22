@@ -67144,6 +67144,166 @@
       "quota": null,
       "notes": "Raw evaluation score for the named workload as published in the v5.1 comparison table. Workload-specific task cost and latency are unavailable in this table.",
       "benchmark": "Terminal-Bench-Science 0.1"
+    },
+    {
+      "id": "aa-v5.1-openai-gpt-6-3-astra-max-launch",
+      "provider": "OpenAI",
+      "model": "gpt-6.3-astra",
+      "effort": "max",
+      "configuration": "max reasoning effort; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 61,
+        "source": {
+          "url": "https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1",
+          "retrievedAt": "2026-12-22T00:05:36.000Z",
+          "methodology": "Artificial Analysis v5.1 launch result, displayed whole index points for this model and effort."
+        }
+      },
+      "costPerTask": {
+        "value": 8.06,
+        "source": {
+          "url": "https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1",
+          "retrievedAt": "2026-12-22T00:05:36.000Z",
+          "methodology": "Artificial Analysis v5.1 launch result, weighted average USD per Intelligence Index task, displayed to cents."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published v5.1 launch measurement, not a conversion of earlier index results or a PortOS run.",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1"
+    },
+    {
+      "id": "aa-v5.1-anthropic-claude-fable-5-2-max-launch",
+      "provider": "Anthropic",
+      "model": "claude-fable-5.2",
+      "effort": "max",
+      "configuration": "max reasoning effort; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 62,
+        "source": {
+          "url": "https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1",
+          "retrievedAt": "2026-12-22T00:05:36.000Z",
+          "methodology": "Artificial Analysis v5.1 launch result, displayed whole index points for this model and effort."
+        }
+      },
+      "costPerTask": {
+        "value": 32.63,
+        "source": {
+          "url": "https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1",
+          "retrievedAt": "2026-12-22T00:05:36.000Z",
+          "methodology": "Artificial Analysis v5.1 launch result, weighted average USD per Intelligence Index task, displayed to cents."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published v5.1 launch measurement, not a conversion of earlier index results or a PortOS run.",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1"
+    },
+    {
+      "id": "aa-v5.1-anthropic-claude-fable-5-2-medium-launch",
+      "provider": "Anthropic",
+      "model": "claude-fable-5.2",
+      "effort": "medium",
+      "configuration": "medium reasoning effort; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 54,
+        "source": {
+          "url": "https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1",
+          "retrievedAt": "2026-12-22T00:05:36.000Z",
+          "methodology": "Artificial Analysis v5.1 launch result, displayed whole index points for this model and effort."
+        }
+      },
+      "costPerTask": {
+        "value": 4.61,
+        "source": {
+          "url": "https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1",
+          "retrievedAt": "2026-12-22T00:05:36.000Z",
+          "methodology": "Artificial Analysis v5.1 launch result, weighted average USD per Intelligence Index task, displayed to cents."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published v5.1 launch measurement, not a conversion of earlier index results or a PortOS run.",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1"
+    },
+    {
+      "id": "aa-v5.1-openai-gpt-6-2-sol-max-launch",
+      "provider": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "effort": "max",
+      "configuration": "max reasoning effort; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 54,
+        "source": {
+          "url": "https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1",
+          "retrievedAt": "2026-12-22T00:05:36.000Z",
+          "methodology": "Artificial Analysis v5.1 launch result, displayed whole index points for this model and effort."
+        }
+      },
+      "costPerTask": {
+        "value": 1.14,
+        "source": {
+          "url": "https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1",
+          "retrievedAt": "2026-12-22T00:05:36.000Z",
+          "methodology": "Artificial Analysis v5.1 launch result, weighted average USD per Intelligence Index task, displayed to cents."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published v5.1 launch measurement, not a conversion of earlier index results or a PortOS run.",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1"
+    },
+    {
+      "id": "aa-v5.1-google-gemini-4-neon-xhigh-launch",
+      "provider": "Google",
+      "model": "gemini-4-neon",
+      "effort": "xhigh",
+      "configuration": "xhigh reasoning effort; Artificial Analysis independent API evaluation",
+      "billing": "api",
+      "quality": {
+        "value": 59,
+        "source": {
+          "url": "https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1",
+          "retrievedAt": "2026-12-22T00:05:36.000Z",
+          "methodology": "Artificial Analysis v5.1 launch result, displayed whole index points for this model and effort."
+        }
+      },
+      "costPerTask": {
+        "value": 7.52,
+        "source": {
+          "url": "https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5-1",
+          "retrievedAt": "2026-12-22T00:05:36.000Z",
+          "methodology": "Artificial Analysis v5.1 launch result, weighted average USD per Intelligence Index task, displayed to cents."
+        }
+      },
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published v5.1 launch measurement, not a conversion of earlier index results or a PortOS run.",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1"
     }
   ]
 }

@@ -42,14 +42,15 @@ const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ul
 const AXES = [
   { id: 'costPerTask', label: 'Cost per benchmark task (recommended)', axis: 'USD / Intelligence Index task', kind: 'money', better: 'lower' },
   { id: 'blendedPerMillion', label: 'Blended token price (3:1 input/output)', axis: 'USD / 1M total tokens', kind: 'money', better: 'lower' },
+  { id: 'scoreOnly', label: 'All scored models (no cost or speed required)', axis: 'Model', kind: 'coverage', better: null },
   { id: 'inputPerMillion', label: 'Input token price', axis: 'USD / 1M input tokens', kind: 'money', better: 'lower' },
   { id: 'outputPerMillion', label: 'Output token price', axis: 'USD / 1M output tokens', kind: 'money', better: 'lower' },
   { id: 'tokensPerSecond', label: 'Output (decode) speed (tokens/s)', axis: 'Output tokens / second', kind: 'speed', better: 'higher' },
   { id: 'prefillTokensPerSecond', label: 'Prefill speed (tokens/s, measured locally)', axis: 'Prompt tokens / second', kind: 'speed', better: 'higher', localOnly: true },
   { id: 'ttftMs', label: 'Time to first token (ms, measured locally)', axis: 'Milliseconds to first token', kind: 'latency', better: 'lower', localOnly: true },
 ];
-const AXIS_NOUN = { money: 'cost', speed: 'speed', latency: 'latency' };
-const AXIS_TITLE = { money: 'Cost', speed: 'Speed', latency: 'Latency' };
+const AXIS_NOUN = { money: 'cost', speed: 'speed', latency: 'latency', coverage: 'model' };
+const AXIS_TITLE = { money: 'Cost', speed: 'Speed', latency: 'Latency', coverage: 'Model' };
 const buttonClass = 'rounded-lg border border-port-border bg-port-bg/50 px-3 py-1.5 pointer-coarse:min-h-11 text-xs text-port-text transition-colors hover:bg-port-border/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50';
 const activeButtonClass = 'rounded-lg border border-port-accent bg-port-accent/15 px-3 py-1.5 pointer-coarse:min-h-11 text-xs font-medium text-port-accent transition-colors hover:bg-port-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50';
 const toggleButtonClass = active => (active ? activeButtonClass : buttonClass);
@@ -78,7 +79,7 @@ function ComparisonTooltip({ active, payload, axis }) {
   if (!active || !row) return null;
   return <div className="max-w-xs rounded-lg border border-port-border bg-port-card p-3 text-sm shadow-lg">
     <strong>{row.model} ({row.effort})</strong><p>{row.provider}</p>{row.endpointModel !== row.model && <p className="text-xs break-all">{row.endpointModel}</p>}
-    <p>{valueText(row.quality)} PortOS index</p><p>{valueText(row[axis.id], axis, row)}{axisUnit(axis)}</p>
+    <p>{valueText(row.quality)} · {row.quality?.benchmark || 'Intelligence index'}</p>{axis.id !== 'scoreOnly' && <p>{valueText(row[axis.id], axis, row)}{axisUnit(axis)}</p>}
     <MeasurementNote metric={row[axis.id]} />
     <p className="mt-1 text-xs text-port-text-muted">{row.quality?.method}</p>
     <p className="mt-1 text-xs text-port-text-muted">{row[axis.id]?.method}</p>
@@ -110,12 +111,13 @@ function GenerationDelta({ rows, axis }) {
   };
   return <section className="rounded-xl border border-port-border bg-port-card p-4" aria-label="Pair comparison">
     <h3 className="font-semibold break-words">{models[1]} compared with {models[0]}</h3>
-    <p className="text-xs text-port-text-muted">Matched effort levels. Differences with estimates carry ≈. Multiple provider prices require a narrower provider selection.</p>
+    <p className="text-xs text-port-text-muted">Matched effort levels. Differences with estimates carry ≈. Index and task-cost differences require the same benchmark version. Multiple provider prices require a narrower provider selection.</p>
     <div className="overflow-x-auto"><table className="mt-2 w-full text-left text-sm"><thead><tr><th className="p-2">Effort</th><th className="p-2">Intelligence change</th><th className="p-2">{AXIS_TITLE[axis.kind]} change</th></tr></thead><tbody>{efforts.map(effort => {
       const before = metricFor(models[0], effort, 'quality'), after = metricFor(models[1], effort, 'quality');
       const oldCost = metricFor(models[0], effort, priceId), newCost = metricFor(models[1], effort, priceId);
-      const delta = before && after ? after.value - before.value : null;
-      const costChange = oldCost && newCost && oldCost.value > 0 ? (newCost.value - oldCost.value) / oldCost.value * 100 : null;
+      const sameBenchmark = before?.benchmark === after?.benchmark;
+      const delta = before && after && sameBenchmark ? after.value - before.value : null;
+      const costChange = oldCost && newCost && oldCost.value > 0 && (priceId !== 'costPerTask' || sameBenchmark) ? (newCost.value - oldCost.value) / oldCost.value * 100 : null;
       return <tr key={effort} className="border-t border-port-border"><td className="p-2">{effort}</td><td className="p-2">{delta === null ? 'Not comparable' : `${before.estimated || after.estimated ? '≈ ' : ''}${delta > 0 ? '+' : ''}${formatCount(delta, { maximumFractionDigits: 2 })} points`}</td><td className="p-2">{costChange === null ? 'Not comparable' : `${oldCost.estimated || newCost.estimated ? '≈ ' : ''}${costChange > 0 ? '+' : ''}${formatPercent(costChange, { decimals: 1 })}`}</td></tr>;
     })}</tbody></table></div>
   </section>;
@@ -176,7 +178,7 @@ function SelectedEvidence({ selected, axis, onOpen }) {
           <tbody>{selected.slice(0, evidenceLimit).map(row => <tr key={row.id} className="border-t border-port-border">
             <td className="p-2">{row.model}<span className="block text-xs text-port-text-muted">{row.provider}{row.endpointModel !== row.model ? ` · ${row.endpointModel}` : ''}</span></td>
             <td className="p-2">{row.effort}</td>
-            <td className="p-2">{valueText(row.quality)}</td>
+            <td className="p-2">{valueText(row.quality)}{row.quality?.benchmark && <span className="block text-xs text-port-text-muted">{row.quality.benchmark}</span>}</td>
             <td className="p-2">{valueText(row[axis.id], axis, row)}</td>
             <td className="p-2">{row.incomparableReason ? <p className="max-w-sm whitespace-normal">{row.incomparableReason}</p> : <MetricEvidence metric={row.quality} />}</td>
             <td className="p-2"><AxisEvidence row={row} axis={axis} /></td>
@@ -199,7 +201,6 @@ export default function ModelComparison() {
       models: Array.isArray(saved?.models) ? saved.models : null,
       efforts: Array.isArray(saved?.efforts) ? saved.efforts : null,
       provider: typeof saved?.provider === 'string' ? saved.provider : '',
-      anchor: typeof saved?.anchor === 'string' ? saved.anchor : '',
       // Upgrade the old token-rate default once, retaining model/effort filters.
       axisVersion: 2,
       priceId: saved?.axisVersion !== 2 && saved?.priceId === 'blendedPerMillion'
@@ -221,24 +222,23 @@ export default function ModelComparison() {
     let active = true;
     setLoading(true);
     setError('');
-    getModelComparison(settings.anchor, { silent: true }).then(data => { if (active) setCatalog(data); })
+    getModelComparison('latest', { silent: true }).then(data => { if (active) setCatalog(data); })
       .catch(err => { if (active) setError(err.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [settings.anchor, attempt]);
+  }, [attempt]);
   const composite = catalog?.composite;
-  const anchors = catalog?.anchors || [];
   // The lean chart view omits evidence references; they load once, when the evidence table first opens.
-  const [evidence, setEvidence] = useState(null);
+  const [evidenceResult, setEvidenceResult] = useState(null);
+  const evidence = evidenceResult?.composite === composite ? evidenceResult?.data : null;
   const [evidenceRequested, setEvidenceRequested] = useState(false);
   const lean = composite?.view === 'chart';
   const evidenceAnchor = composite?.anchor;
-  useEffect(() => { setEvidence(null); setEvidenceRequested(false); }, [evidenceAnchor]);
   useEffect(() => {
     if (!lean || !evidenceRequested) return undefined;
     let active = true;
-    getModelComparisonEvidence(evidenceAnchor, { silent: true }).then(data => { if (active) setEvidence(data); }).catch(() => {});
+    getModelComparisonEvidence(evidenceAnchor, { silent: true }).then(data => { if (active) setEvidenceResult({ composite, data }); }).catch(() => {});
     return () => { active = false; };
-  }, [lean, evidenceRequested, evidenceAnchor]);
+  }, [composite, lean, evidenceRequested, evidenceAnchor]);
   const rows = useMemo(() => (composite?.rows || []).map(row => {
     const id = row.id ?? `${row.providerId}:${row.model}:${row.effort}`;
     const result = { ...row, id, modelKey: row.modelKey ?? `${row.providerId}:${row.model}`,
@@ -286,20 +286,26 @@ export default function ModelComparison() {
   const efforts = useMemo(() => [...new Set(scoped.map(row => row.effort))].sort((a, b) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b)), [scoped]);
   const selected = useMemo(() => scoped.filter(row => (settings.models === null || settings.models.includes(row.model)) && (settings.efforts === null || settings.efforts.includes(row.effort))), [scoped, settings.models, settings.efforts]);
   const axis = AXES.find(({ id }) => id === settings.priceId) || AXES[0];
-  const astraAnchor = anchors.find(anchor => anchor === 'Artificial Analysis Intelligence Index v5.0.2');
-  const offerAstraCosts = axis.id === 'costPerTask' && astraAnchor && composite?.anchor !== astraAnchor
-    && selected.some(row => row.model === 'gpt-6.3-astra' && !row.costPerTask);
+  const scoreOnly = axis.id === 'scoreOnly';
+  const log = !scoreOnly && settings.log;
+  const scoredModels = useMemo(() => scoreOnly ? [...new Set(selected.filter(row => row.quality &&
+    (showEstimates || !row.quality.estimated)).map(row => row.model))].sort() : [], [selected, scoreOnly, showEstimates]);
+  const modelPositions = useMemo(() => new Map(scoredModels.map((model, i) => [model, i])), [scoredModels]);
   const money = axis.kind === 'money';
   const axisNoun = AXIS_NOUN[axis.kind];
   const axisTitle = AXIS_TITLE[axis.kind];
-  const unmeasuredLocalCount = selected.filter(row => isUnmeasuredLocal(row, axis)).length;
-  const plotCandidates = useMemo(() => selected.filter(row => row.quality && row[axis.id] && (showEstimates || (!row.quality.estimated && !row[axis.id].estimated)) && (!settings.log || row[axis.id].value > 0))
-    .map(row => ({ ...row, x: row[axis.id].value, y: row.quality.value, label: `${row.model} (${row.effort})${row.quality.estimated || row[axis.id].estimated ? ' ≈' : ''}` })), [selected, axis, showEstimates, settings.log]);
+  const unmeasuredLocalCount = !scoreOnly && selected.filter(row => isUnmeasuredLocal(row, axis)).length;
+  const plotCandidates = useMemo(() => selected.flatMap(row => {
+    const x = scoreOnly ? modelPositions.get(row.model) : row[axis.id]?.value;
+    const estimated = row.quality?.estimated || row[axis.id]?.estimated;
+    if (!row.quality || x == null || (!showEstimates && estimated) || (log && x <= 0)) return [];
+    return [{ ...row, x, y: row.quality.value, label: `${row.model} (${row.effort})${estimated ? ' ≈' : ''}` }];
+  }), [selected, axis, showEstimates, scoreOnly, modelPositions, log]);
   // Identical points of one model combine across providers AND efforts: a single
   // published score with no effort split is carried to every effort as an
   // estimate, and N stacked dots read like N measurements that agree.
   const plotted = useMemo(() => [...plotCandidates.reduce((unique, row) => {
-    const key = `${row.model}:${row.x}:${row.y}:${row.quality.estimated}:${row[axis.id].estimated}`;
+    const key = `${row.model}:${row.quality.benchmark}:${row.x}:${row.y}:${row.quality.estimated}:${row[axis.id]?.estimated}`;
     const prior = unique.get(key);
     if (prior) {
       if (!prior.providers.includes(row.provider)) prior.providers.push(row.provider);
@@ -313,7 +319,7 @@ export default function ModelComparison() {
     // A range only when no effort between them scored differently; otherwise list them.
     const contiguous = efforts.every((e, i) => !i || EFFORTS.indexOf(e) - EFFORTS.indexOf(efforts[i - 1]) === 1);
     const effort = contiguous ? `${efforts[0]}–${efforts.at(-1)}` : efforts.join(', ');
-    return { ...point, effort, label: `${point.model} (${effort}, same score)${point.quality.estimated || point[axis.id].estimated ? ' ≈' : ''}` };
+    return { ...point, effort, label: `${point.model} (${effort}, same score)${point.quality.estimated || point[axis.id]?.estimated ? ' ≈' : ''}` };
   }), [plotCandidates, axis]);
   const excludedCount = selected.length - plotCandidates.length;
   const groups = useMemo(() => {
@@ -377,18 +383,10 @@ export default function ModelComparison() {
     </div>}
     <section className="min-w-0 rounded-xl border border-port-border bg-port-card p-3 space-y-2.5" aria-label="Comparison controls">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 w-56 max-w-full"><label htmlFor="comparison-anchor" className="block text-xs mb-1">Intelligence index</label><select className="w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-anchor" disabled={anchors.length < 2} value={loading && anchors.includes(settings.anchor) ? settings.anchor : composite?.anchor ?? ''} onChange={event => {
-          const anchor = event.target.value;
-          if (anchor === settings.anchor) reload();
-          else update({ anchor });
-        }}>
-          {anchors.length ? anchors.map(anchor => <option key={anchor} value={anchor}>{anchor}</option>)
-            : <option value={composite?.anchor ?? ''}>{composite?.anchor ?? (loading ? 'Loading…' : 'Unavailable')}</option>}
-        </select></div>
         <div className="min-w-0"><label htmlFor="comparison-price" className="block text-xs mb-1">X axis</label><select className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-price" value={axis.id} onChange={event => update({ priceId: event.target.value })}>{AXES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select></div>
         <div className="min-w-0 w-48 max-w-full"><label htmlFor="comparison-provider" className="block text-xs mb-1">Provider filter</label><select className="w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-provider" value={settings.provider} onChange={event => update({ provider: event.target.value })}><option value="">All providers</option>{providers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></div>
         <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11"><input type="checkbox" checked={showEstimates} onChange={event => setShowEstimates(event.target.checked)} />Include estimates</label>
-        <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11"><input type="checkbox" checked={settings.log} onChange={event => update({ log: event.target.checked })} />Log {axisNoun} scale</label>
+        {!scoreOnly && <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11"><input type="checkbox" checked={settings.log} onChange={event => update({ log: event.target.checked })} />Log {axisNoun} scale</label>}
       </div>
       {/* Reserve room for the standard efforts before the catalog supplies its available toggles. */}
       <div className="flex flex-wrap items-center gap-1.5" aria-label="Effort toggles"><span className="text-xs font-medium text-port-text-muted mr-1">Effort</span><button type="button" className={toggleButtonClass(settings.efforts === null)} aria-pressed={settings.efforts === null} onClick={() => update({ efforts: null })}>All efforts</button>{[...efforts, ...EFFORTS.filter(effort => !efforts.includes(effort))].map(effort => {
@@ -398,41 +396,40 @@ export default function ModelComparison() {
       })}</div>
       <ModelPicker models={models} selectedModels={settings.models} modelProvider={modelProvider} providerColorMap={providerColorMap}
         onSelect={models => update({ models })} onToggleModel={model => toggle('models', model, models)} />
-      {offerAstraCosts && <button type="button" className={buttonClass} disabled={loading} onClick={() => update({ anchor: astraAnchor })}>
-        Show GPT-6.3 Astra task costs on v5.0.2
-      </button>}
     </section>
     <section className="min-w-0 rounded-xl border border-port-border bg-port-card p-3" aria-label={`${axisTitle} versus intelligence chart`}>
-      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">PortOS intelligence index vs. {axis.label.toLowerCase()}</h3><div className="flex flex-wrap gap-2"><button type="button" className={toggleButtonClass(zoom)} aria-pressed={zoom} onClick={() => setZoom(value => !value)}>{zoom ? 'Reset axes' : 'Fit visible'}</button>{[420, 600, 720].map(height => <button key={height} type="button" className={toggleButtonClass(settings.height === height)} aria-pressed={settings.height === height} onClick={() => update({ height })}>{height}px</button>)}</div></div>
-      {plotted.length ? <div style={{ height: settings.height }} className="w-full min-w-0">
-        <ResponsiveContainer width="100%" height="100%"><ScatterChart title={`PortOS intelligence versus ${axisNoun}`} desc={`Scatter plot of PortOS intelligence against ${axisNoun}; ${axis.better} ${axisNoun} and higher intelligence are preferred. Exact values are in the table below.`} margin={{ top: 35, right: 30, bottom: 35, left: 20 }}>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Artificial Analysis intelligence index vs. {axis.label.toLowerCase()}</h3><div className="flex flex-wrap gap-2"><button type="button" className={toggleButtonClass(zoom)} aria-pressed={zoom} onClick={() => setZoom(value => !value)}>{zoom ? 'Reset axes' : 'Fit visible'}</button>{[420, 600, 720].map(height => <button key={height} type="button" className={toggleButtonClass(settings.height === height)} aria-pressed={settings.height === height} onClick={() => update({ height })}>{height}px</button>)}</div></div>
+      {plotted.length ? <div className={scoreOnly ? 'w-full min-w-0 overflow-x-auto' : 'w-full min-w-0'}>
+        <div style={{ height: settings.height, minWidth: scoreOnly ? scoredModels.length * 30 + 104 : undefined }}>
+        <ResponsiveContainer width="100%" height="100%"><ScatterChart title={`Intelligence index versus ${axisNoun}`} desc={scoreOnly ? 'Intelligence scores grouped by model. Exact values and versions are in the table below.' : `Scatter plot of Artificial Analysis intelligence scores against ${axisNoun}; ${axis.better} ${axisNoun} and higher intelligence are preferred. Exact values are in the table below.`} margin={{ top: 35, right: 30, bottom: scoreOnly ? 150 : 35, left: 20 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--port-border))" />
-          <XAxis tick={{ fill: 'rgb(var(--port-text-muted))' }} type="number" dataKey="x" scale={settings.log ? 'log' : 'auto'} domain={settings.log || zoom ? ['dataMin', 'dataMax'] : [0, 'auto']} tickFormatter={value => money ? formatUsd(value, { maximumFractionDigits: 4 }) : formatCount(value, { maximumFractionDigits: 0 })} label={{ value: `${axis.axis} (${axis.better} is better)`, fill: 'rgb(var(--port-text-muted))', position: 'insideBottom', offset: -20 }} />
-          <YAxis tick={{ fill: 'rgb(var(--port-text-muted))' }} type="number" dataKey="y" domain={zoom ? [dataMin => Number.isFinite(dataMin) ? Math.max(0, Math.floor(dataMin - 2)) : 0, dataMax => Number.isFinite(dataMax) ? Math.ceil(dataMax + 2) : 'auto'] : [0, 'auto']} tickFormatter={value => formatCount(value, { maximumFractionDigits: 1 })} label={{ value: 'PortOS intelligence index', fill: 'rgb(var(--port-text-muted))', angle: -90, position: 'insideLeft' }} />
+          <XAxis tick={{ fill: 'rgb(var(--port-text-muted))' }} type="number" dataKey="x" tickAngle={scoreOnly ? -90 : undefined} ticks={scoreOnly ? [...modelPositions.values()] : undefined} scale={log ? 'log' : 'auto'} domain={scoreOnly ? [-0.5, scoredModels.length - 0.5] : log || zoom ? ['dataMin', 'dataMax'] : [0, 'auto']} tickFormatter={value => scoreOnly ? (scoredModels[value].length > 23 ? scoredModels[value].slice(0, 22) + '…' : scoredModels[value]) : money ? formatUsd(value, { maximumFractionDigits: 4 }) : formatCount(value, { maximumFractionDigits: 0 })} label={scoreOnly ? undefined : { value: `${axis.axis} (${axis.better} is better)`, fill: 'rgb(var(--port-text-muted))', position: 'insideBottom', offset: -20 }} />
+          <YAxis tick={{ fill: 'rgb(var(--port-text-muted))' }} type="number" dataKey="y" domain={zoom ? [dataMin => Number.isFinite(dataMin) ? Math.max(0, Math.floor(dataMin - 2)) : 0, dataMax => Number.isFinite(dataMax) ? Math.ceil(dataMax + 2) : 'auto'] : [0, 'auto']} tickFormatter={value => formatCount(value, { maximumFractionDigits: 1 })} label={{ value: 'Artificial Analysis intelligence index', fill: 'rgb(var(--port-text-muted))', angle: -90, position: 'insideLeft' }} />
           <Tooltip content={<ComparisonTooltip axis={axis} />} />
           {groups.map(({ key, points }) => {
             const firstPoint = points[0];
             const providerId = firstPoint?.providerId;
             const color = providerColorMap.get(providerId) || getProviderColor(providerId, firstPoint?.provider, models.indexOf(firstPoint?.model));
-            return <Scatter key={key} name={key} data={points} fill={color} line={points.length > 1 ? { strokeDasharray: '4 4', strokeWidth: 2 } : false}>{plotted.length <= 30 && <LabelList className="hidden @xl:block" dataKey="label" position="top" fontSize={11} fill="rgb(var(--port-text))" />}</Scatter>;
+            return <Scatter key={key} name={key} data={points} fill={color} line={points.length > 1 && points.every(point => point.quality.benchmark === firstPoint.quality.benchmark) ? { strokeDasharray: '4 4', strokeWidth: 2 } : false}>{!scoreOnly && plotted.length <= 30 && <LabelList className="hidden @xl:block" dataKey="label" position="top" fontSize={11} fill="rgb(var(--port-text))" />}</Scatter>;
           })}
         </ScatterChart></ResponsiveContainer>
+        </div>
       </div> : loading ? <p style={{ height: settings.height }} className="grid place-items-center text-center text-sm text-port-text-muted">Loading comparison…</p>
-        : <p className="p-10 text-center text-sm text-port-text-muted">{money ? 'No points match these choices. Plotting requires both an intelligence score and the selected cost metric. Available token prices appear in the effort value guide below even when benchmark results are missing.' : `No points match these choices. Plotting requires both an intelligence score and a measured ${axis.label.toLowerCase()}. Measure a local model in Models › Performance to plot it here.`}</p>}
+        : <p className="p-10 text-center text-sm text-port-text-muted">{scoreOnly ? 'No intelligence scores match these filters.' : money ? 'No points match these choices. Plotting requires both an intelligence score and the selected cost metric. Available token prices appear in the effort value guide below even when benchmark results are missing.' : `No points match these choices. Plotting requires both an intelligence score and a measured ${axis.label.toLowerCase()}. Measure a local model in Models › Performance to plot it here.`}</p>}
       <p className="text-xs text-port-text-muted">{formatCount(plotted.length)} plotted / {formatCount(selected.length)} selected configurations · {formatCount(excludedCount)} missing this metric or excluded · {formatCount(plotCandidates.length - plotted.length)} identical provider or effort points combined. ≈ identifies estimates.{money && ' Zero prices remain visible on the linear scale.'}</p>
-      {anchors.length > 1 && <p className="text-xs text-port-text-muted">Newer indexes can have fewer historical task-cost measurements. Select an earlier index to compare its published results.</p>}
+      <p className="text-xs text-port-text-muted">Each point uses its latest available Artificial Analysis score. Versions share this chart but use different workloads, so treat cross-version comparisons as approximate.</p>
       <div className="flex flex-wrap gap-3 text-xs" aria-label="Chart legend">{[...new Set(plotted.map(row => row.model))].map(model => {
         const info = modelProvider.get(model);
         const color = info ? (providerColorMap.get(info.providerId) || getProviderColor(info.providerId, info.provider, 0)) : COLORS[0];
         return <span key={model} className="break-all inline-flex items-center gap-1 text-port-text"><span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: color }} />{model}</span>;
       })}</div>
       {!money && unmeasuredLocalCount > 0 && <p className="mt-3 text-xs text-port-text-muted">{formatCount(unmeasuredLocalCount)} selected local configuration{unmeasuredLocalCount === 1 ? ' is' : 's are'} not measured on this axis and stay unplotted. <Link className="text-port-accent underline" to="/models/performance/tuning">Benchmark local models side by side</Link> to fill it.</p>}
-      <p className="mt-3 text-xs text-port-text-muted">{axis.localOnly
+      <p className="mt-3 text-xs text-port-text-muted">{scoreOnly ? 'Every selected model with a score can plot here, even without published task costs or measured speed.' : axis.localOnly
         ? `${axis.label.replace(/ \(.*\)$/, '')} is measured only on this machine, by Models › Performance assessments (the backend-defaults reading of the current machine state wins). API routes publish no comparable figure, so only local runtimes plot here.`
         : !money
         ? 'API speeds are published output tokens per second for that provider route. Local speeds are measured on this machine (mean across the runs of its latest Models › Performance assessment) and stay unplotted until a model is assessed; public figures for other hardware are never used for a local build.'
         : axis.id === 'costPerTask'
-        ? `Task cost includes the token usage of each model and effort on ${composite?.anchor || 'the selected benchmark'}. It is an API reference cost, not a quote for your workload or subscription. Missing task costs stay unplotted until researched; token rates are never substituted.`
+        ? 'Task cost includes the token usage of each model and effort on the benchmark version used for that point. It is an API reference cost, not a quote for your workload or subscription. Missing task costs stay unplotted until researched; token rates are never substituted.'
         : 'Token price is the rate per token, not cost per task. Higher effort can use more reasoning tokens at the same rate, so vertical effort curves do not mean equal task cost. Choose Cost per benchmark task to compare reasoning expense.'}</p>
     </section>
     {money && <p className="text-xs text-port-text-muted">Local inference shows $0 API charges; hardware and electricity are excluded. Local quality references are estimates until measured on your build. Zero-cost points are hidden on the log cost scale.</p>}
@@ -440,8 +437,8 @@ export default function ModelComparison() {
       setResearchScope('all'); setResearchOpen(true);
       requestAnimationFrame(() => researchPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     }} />
-    <GenerationDelta rows={selected} axis={axis} />
-    <details className="rounded-xl border border-port-border bg-port-card p-4"><summary className="cursor-pointer font-medium">Methodology and confidence</summary><p className="mt-2 text-sm text-port-text-muted">PortOS index v1 uses {composite?.anchor || 'the versioned reference index'} as its scale. Exact results take priority. Other evaluations are calibrated using at least three shared model/effort configurations, then combined by their median. Uncalibrated benchmark scores are never mixed directly. Missing effort levels use interpolation or a low-confidence nearest-effort estimate for the same model. Unknown members of a recognized family receive a low-confidence median family baseline with source range. No improvement is assumed for a new generation without evidence. Each estimate retains its method and source dates below; missing models stay in the coverage list for research.</p></details>
-    <SelectedEvidence selected={selected} axis={axis} onOpen={() => setEvidenceRequested(true)} />
+    {!scoreOnly && <GenerationDelta rows={selected} axis={axis} />}
+    <details className="rounded-xl border border-port-border bg-port-card p-4"><summary className="cursor-pointer font-medium">Methodology and confidence</summary><p className="mt-2 text-sm text-port-text-muted">The newest published index version takes priority for each exact model and effort. Older scores fill gaps without being converted to a newer scale. If a model lacks results for a particular effort, PortOS estimates from that model’s available efforts within a single version. Local builds use estimates from the public base model. Hover over a point or open the evidence table to inspect the benchmark version and source. Missing scores remain available for research.</p></details>
+    <SelectedEvidence selected={selected} axis={scoreOnly ? AXES[0] : axis} onOpen={() => setEvidenceRequested(true)} />
   </div>;
 }
