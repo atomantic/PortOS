@@ -256,7 +256,9 @@ export async function getRemote(dir) {
  * as given (a SHA, tag or full ref).
  */
 async function resolveComparisonRef(dir, name) {
-  for (const ref of [`refs/heads/${name}`, `refs/remotes/origin/${name}`, name]) {
+  // `HEAD` is the checkout's own; origin/HEAD is a different commit.
+  const candidates = /^HEAD([~^@]|$)/.test(name) ? [name] : [`refs/heads/${name}`, `refs/remotes/origin/${name}`, name];
+  for (const ref of candidates) {
     const { exitCode, stderr } = await execGit(
       ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], dir, { ignoreExitCode: true }
     );

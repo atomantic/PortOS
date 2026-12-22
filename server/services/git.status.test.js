@@ -44,6 +44,8 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('Git tab reads', () => {
       commits: [{ message: 'unreleased' }],
       stats: { files: 1, insertions: 1 }
     });
+    await git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+    expect(await getBranchComparison(repo, 'main', 'HEAD')).toMatchObject({ ahead: 1 });
     await expect(getBranchComparison(repo, 'nope', 'dev')).rejects.toMatchObject({
       status: 404, code: 'GIT_REF_NOT_FOUND', message: expect.stringContaining('nope')
     });
