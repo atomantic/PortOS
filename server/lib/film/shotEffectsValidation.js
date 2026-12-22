@@ -4,6 +4,7 @@ import { z } from '../schema/index.js';
 import { filmLookSchema } from './filmLookValidation.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 import { shotCameraSchema } from './camera/filmCameraValidation.js';
+import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
 import {
   MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC,
   MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS,
@@ -76,6 +77,10 @@ export const shotFinishingSchema = z.object({
   // The default video take's own sound (0 to 1) and where the clip starts, in seconds. Film-only; null clears.
   clipVolume: z.number().min(0).max(1).nullable().optional(),
   clipStartSec: z.number().min(0).max(3600).nullable().optional(),
+  // Hand-set playback speed delta in frames/sec around 24 fps (shared with Music Video); 0/null clears.
+  speedFps: z.number().int().min(CLIP_SPEED_FPS_RANGE.min).max(CLIP_SPEED_FPS_RANGE.max).nullable().optional(),
+  // Play the clip backwards over its window (shared with Music Video); false/null clears.
+  reverse: z.boolean().nullable().optional(),
   // A take shorter than its shot holds its last frame for the rest of it (Prepare cut and the OTIO export); false/null clears it.
   holdLastFrame: z.boolean().nullable().optional(),
   // Flip the shot's picture left to right in the cut and rehearsal (Music Video's Mirror); false/null clears it.

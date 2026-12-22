@@ -3,6 +3,7 @@
 import { normalizeFilmLook } from './filmLook.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 import { cleanShotCamera } from './camera/filmCameraSetups.js';
+import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
 
 /** Keep only the finishing fields a shot may carry; null when none remain. */
 export function cleanShotFinishing(entry) {
@@ -26,6 +27,10 @@ export function cleanShotFinishing(entry) {
   // Absent means 0 (or off) for these, so a zero or false is dropped rather than stored.
   if (Number.isFinite(entry.clipVolume) && entry.clipVolume > 0) cleaned.clipVolume = Math.min(1, entry.clipVolume);
   if (Number.isFinite(entry.clipStartSec) && entry.clipStartSec > 0) cleaned.clipStartSec = entry.clipStartSec;
+  if (Number.isInteger(entry.speedFps) && entry.speedFps !== 0) {
+    cleaned.speedFps = Math.min(CLIP_SPEED_FPS_RANGE.max, Math.max(CLIP_SPEED_FPS_RANGE.min, entry.speedFps));
+  }
+  if (entry.reverse === true) cleaned.reverse = true;
   if (entry.holdLastFrame === true) cleaned.holdLastFrame = true;
   if (entry.mirror === true) cleaned.mirror = true;
   if (Array.isArray(entry.glitches) && entry.glitches.length > 0) cleaned.glitches = entry.glitches;

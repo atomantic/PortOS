@@ -94,7 +94,7 @@ describe('Film', () => {
     const hint = "The cut uses each shot's default take.";
     fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
     expect(screen.queryByText(hint)).not.toBeInTheDocument();
-    fireEvent.change(await screen.findByLabelText('Take'), { target: { value: '1' } });
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /Motion/ }));
     expect(screen.getByLabelText('Motion')).toHaveAttribute('src', '/data/videos/test.mp4');
     expect(screen.getByText(hint)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save script' })).toBeDisabled();
@@ -147,7 +147,7 @@ describe('Film', () => {
 
     it('keeps "Use as default" when the next keystroke lands in the open editor', async () => {
       const field = await openShotEditor();
-      fireEvent.change(screen.getByLabelText('Take'), { target: { value: '1' } });
+      fireEvent.click(within(screen.getByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /Motion/ }));
       fireEvent.click(screen.getByRole('button', { name: 'Use as default' }));
       expect(screen.getByLabelText('Shot pier text')).toBe(field);
       typeOne(field);
@@ -165,25 +165,25 @@ describe('Film', () => {
         expect(dialog.queryByRole('region', { name: 'Right take' })).not.toBeInTheDocument();
         fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
       } else {
-        fireEvent.change(screen.getByLabelText('Take'), { target: { value: '1' } });
+        fireEvent.click(within(screen.getByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /Motion/ }));
         fireEvent.click(screen.getByRole('button', { name: 'Remove from shot' }));
       }
       expect(screen.getByLabelText('Shot pier text')).toBe(field);
-      expect(screen.getByLabelText('Take')).not.toHaveTextContent('Motion');
+      expect(screen.getByRole('region', { name: 'Shot takes' })).not.toHaveTextContent('Motion');
       typeOne(field);
       expect(await savedBody()).toBe(typed(draft.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]\n', '')));
     });
 
     it('undoes a take removal with the shortcut outside a text field, and leaves typing to the field', async () => {
       await openShotEditor();
-      fireEvent.change(screen.getByLabelText('Take'), { target: { value: '1' } });
+      fireEvent.click(within(screen.getByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /Motion/ }));
       fireEvent.click(screen.getByRole('button', { name: 'Remove from shot' }));
-      expect(screen.getByLabelText('Take')).not.toHaveTextContent('Motion');
+      expect(screen.getByRole('region', { name: 'Shot takes' })).not.toHaveTextContent('Motion');
       const undoKey = (target) => fireEvent.keyDown(target, { key: 'z', metaKey: true });
       undoKey(screen.getByLabelText('Shot pier text'));
       expect(screen.getByLabelText('Shot pier text').value).not.toContain('test.mp4');
       undoKey(document.body);
-      await waitFor(() => expect(screen.getByLabelText('Take')).toHaveTextContent('Motion'));
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Shot takes' })).toHaveTextContent('Motion'));
       expect(screen.getByRole('button', { name: 'Save script' })).toBeDisabled();
     });
 
@@ -216,7 +216,7 @@ describe('Film', () => {
       const field = await openShotEditor();
       typeOne(field);
       expect(screen.getByLabelText('Shot pier text')).toBe(field);
-      fireEvent.change(screen.getByLabelText('Take'), { target: { value: '1' } });
+      fireEvent.click(within(screen.getByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /Motion/ }));
       fireEvent.click(screen.getByRole('button', { name: 'Use as default' }));
       expect(screen.getByLabelText('Shot pier text')).toHaveValue(field.value);
       expect(field.value).toContain('My return!');
@@ -285,12 +285,12 @@ describe('Film', () => {
     snapshotWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'three', drafts: [baseDraft, { id: 'three', label: 'Draft 3' }] });
     fireEvent.click(screen.getByRole('button', { name: 'New version' }));
     await waitFor(() => expect(screen.getByLabelText('Active version')).toHaveValue('three'));
-    expect(screen.getByRole('option', { name: 'later.mp4' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /later\.mp4/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove voice.webm' })).toBeInTheDocument();
     setWritersRoomActiveDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'one' });
     fireEvent.change(screen.getByLabelText('Active version'), { target: { value: 'one' } });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove voice.webm' })).not.toBeInTheDocument());
-    expect(screen.queryByRole('option', { name: 'later.mp4' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Shot takes' })).queryByRole('button', { name: /later\.mp4/ })).not.toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 
@@ -643,7 +643,7 @@ describe('Film', () => {
     fireEvent.click(await screen.findByRole('link', { name: /^A Journey/ }));
     expect(await screen.findByText('A boat drifts.')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Frame' })).toHaveAttribute('src', '/data/images/pier.png');
-    fireEvent.change(screen.getByLabelText('Take'), { target: { value: '1' } });
+    fireEvent.click(within(screen.getByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /Motion/ }));
     expect(screen.getByLabelText('Motion')).toHaveAttribute('src', '/data/videos/test.mp4');
     fireEvent.click(screen.getByRole('button', { name: 'Cast' }));
     expect(await screen.findByText('A long white beard.')).toBeInTheDocument();
@@ -705,7 +705,7 @@ describe('Film', () => {
     getWritersRoomWork.mockResolvedValue(draft);
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:narration', revokeObjectURL: () => {} }));
     open('/film/example');
-    fireEvent.change(await screen.findByLabelText('Take'), { target: { value: '1' } });
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /Motion/ }));
     const video = screen.getByLabelText('Motion');
     const seek = vi.fn(value => { if (!Number.isFinite(value)) throw new TypeError('The provided double value is non-finite'); });
     Object.defineProperties(video, {
@@ -737,7 +737,7 @@ describe('Film', () => {
     getWritersRoomWork.mockResolvedValue(work);
     open('/film/example');
     const button = name => screen.getByRole('button', { name });
-    fireEvent.change(await screen.findByLabelText('Take'), { target: { value: '1' } });
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /Motion/ }));
     fireEvent.click(button('Read & edit script'));
     fireEvent.click(button('Edit shot pier'));
     const text = screen.getByLabelText('Shot pier text');

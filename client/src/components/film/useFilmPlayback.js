@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
 import { soundtrackTrackKey } from '../../lib/filmScript.js';
+import { clipSpeedRate } from '../../lib/musicVideoLayers.js';
 
 // Elapsed editorial time keeps advancing over missing footage and short takes.
 // Narration, the saved soundtrack and the current picture all follow that clock.
 const NO_TRACKS = [];
 const NO_STARTS = {};
+const NO_FINISH = {};
 
 // With `loopShot`, playback reaching the current shot's cut starts that shot again.
-export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false, clipStarts = NO_STARTS, stopAt = null) {
+export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false, clipStarts = NO_STARTS, stopAt = null, clipFinishes = NO_FINISH) {
   const { scenes, duration } = plan;
   const start = scenes.find(scene => scene.sceneId === shotId)?.startSec ?? 0;
   const [position, setPosition] = useState({ t: start, playing: false });
@@ -60,17 +62,33 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
     return () => cancelAnimationFrame(frame);
   }, [position, read, preview, duration, shot, soundtrack, loopShot, stopAt]);
 
-  const sync = useCallback((media, offset, onFail, stopAt = null) => {
+  const sync = useCallback((media, offset, onFail, stopAt = null, timing = null) => {
     if (!media?.readyState) return;
     const { t, playing } = read();
-    const at = t - offset;
-    const time = Math.max(0, at);
-    // MediaRecorder WebM and streaming takes can report a NaN/Infinity duration.
+    const rate = timing ? clipSpeedRate(timing) : 1;
+    const reversed = timing?.reverse === true;
     const finiteDuration = Number.isFinite(media.duration) && media.duration > 0;
+    let at;
+    if (timing && timing.shotStartSec != null) {
+      const start = timing.clipStartSec ?? 0;
+      const elapsed = Math.max(0, t - timing.shotStartSec) * rate;
+      if (reversed) {
+        const spanEnd = start + Math.max(0, (timing.shotEndSec - timing.shotStartSec) * rate);
+        const top = finiteDuration ? Math.min(media.duration - 0.001, spanEnd) : spanEnd;
+        at = Math.max(start, top - elapsed);
+      } else {
+        at = start + elapsed;
+      }
+    } else {
+      at = t - offset;
+    }
+    const time = Math.max(0, at);
     const target = finiteDuration ? Math.min(media.duration, time) : time;
-    if (Number.isFinite(target) && Math.abs(media.currentTime - target) > (playing ? 0.15 : 0.001)) media.currentTime = target;
-    // Silent before its start offset and after a short recording ends.
-    if (!playing || at < 0 || (finiteDuration && at >= media.duration) || (stopAt !== null && t >= stopAt)) media.pause();
+    if (Number.isFinite(rate) && media.playbackRate !== rate) media.playbackRate = rate;
+    const tolerance = playing && !reversed ? 0.15 : 0.001;
+    if (Number.isFinite(target) && Math.abs(media.currentTime - target) > tolerance) media.currentTime = target;
+    // Browsers cannot natively play backwards, so reversed clips stay paused and are stepped on animation frames.
+    if (!playing || reversed || at < 0 || (finiteDuration && at >= media.duration) || (stopAt !== null && t >= stopAt)) media.pause();
     else if (media.paused) media.play().catch(err => {
       if (!media.isConnected || err.name === 'AbortError') return;
       if (onFail) return onFail();
@@ -78,14 +96,31 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
       setError('Playback failed. Check the local media file and try again.');
     });
   }, [preview, read]);
+  const shotTiming = shot ? {
+    clipStartSec: clipStarts[shot.sceneId] ?? clipFinishes[shot.sceneId]?.clipStartSec ?? 0,
+    speedFps: clipFinishes[shot.sceneId]?.speedFps ?? 0,
+    reverse: clipFinishes[shot.sceneId]?.reverse === true,
+    shotStartSec: shot.startSec,
+    shotEndSec: shot.endSec,
+  } : null;
   const syncTrack = useCallback((media, { filename, offsetSec, stopSec = null }) => {
     sync(media, offsetSec, () => failTrack(filename), stopSec);
   }, [sync, failTrack]);
   useEffect(() => {
+    if (!position.playing || !shotTiming?.reverse) return undefined;
+    let raf;
+    const stepReverse = () => {
+      sync(video.current, 0, undefined, null, shotTiming);
+      raf = requestAnimationFrame(stepReverse);
+    };
+    raf = requestAnimationFrame(stepReverse);
+    return () => cancelAnimationFrame(raf);
+  }, [position.playing, shotTiming, sync]);
+  useEffect(() => {
     sync(voice.current, 0);
     // A clip starting at `clipStartSec` reads that far into the file when the shot begins.
-    if (shot) sync(video.current, shot.startSec - (clipStarts[shot.sceneId] ?? 0));
+    if (shot) sync(video.current, shot.startSec - (clipStarts[shot.sceneId] ?? 0), undefined, null, shotTiming);
     for (const track of soundtrack) syncTrack(trackMedia.current.get(soundtrackTrackKey(track)), track);
-  }, [position, shot, sync, soundtrack, syncTrack, clipStarts]);
+  }, [position, shot, sync, soundtrack, syncTrack, clipStarts, shotTiming]);
   return { read, preview, clipStarts, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, clearTrackError, syncTrack };
 }

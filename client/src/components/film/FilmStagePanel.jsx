@@ -42,7 +42,7 @@ export function FilmGuidePanel() {
 export function FilmStagePanel({
   shot, take, src, nextShot, nextTake, nextStartSec, scenes, duration, posters, position, read, onOpenEditor,
   activeLook, lookEnabled, onToggleLook,
-  videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, mirrored = false, onClipLength = null,
+  videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, speedFps = 0, reversed = false, mirrored = false, onClipLength = null,
 }) {
   const figureRef = useRef(null);
   const clock = useMemo(() => ({ read, playing: position.playing }), [read, position.playing]);
@@ -112,7 +112,7 @@ export function FilmStagePanel({
                 <FilmStagePicture
                   shot={shot} take={take} src={src} playing={position.playing}
                   nextShot={nextShot} nextTake={nextTake} nextStartSec={nextStartSec}
-                  videoRef={videoRef} clipVolume={clipVolume} clipStartSec={clipStartSec} mirrored={mirrored}
+                  videoRef={videoRef} clipVolume={clipVolume} clipStartSec={clipStartSec} speedFps={speedFps} reversed={reversed} mirrored={mirrored}
                   onClipLength={onClipLength} sync={sync} setError={setError}
                 />
               </figure>
