@@ -108,4 +108,4 @@ export const coverageTranscribeSchema = z.object({
   window: z.object({ startSec: sec, endSec: sec }).strict().refine((w) => w.endSec > w.startSec, { message: 'The range must end after it starts' }),
 }).strict();
 
-export const coverageContactSheetSchema = z.object(coverageMediaSchema).strict();
+export const coverageContactSheetSchema = z.object({ ...coverageMediaSchema, study: z.boolean().optional() }).strict();

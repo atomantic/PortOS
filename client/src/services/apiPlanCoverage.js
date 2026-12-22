@@ -10,4 +10,4 @@ export const checkCoveragePlan = (input, plan, options = {}) => request('/plan-c
 
 export const transcribeCoverageTake = ({ filename, syncSec, window }, options = {}) => request('/plan-coverage/transcribe', { method: 'POST', body: JSON.stringify({ filename, syncSec, window }), ...options });
 
-export const coverageContactSheet = ({ filename, syncSec }, options = {}) => request('/plan-coverage/contact-sheet', { method: 'POST', body: JSON.stringify({ filename, syncSec }), ...options });
+export const coverageContactSheet = ({ filename, syncSec, study }, options = {}) => request('/plan-coverage/contact-sheet', { method: 'POST', body: JSON.stringify({ filename, syncSec, study }), ...options });

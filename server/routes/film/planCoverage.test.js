@@ -98,6 +98,16 @@ describe('/api/plan-coverage', () => {
     expect((await request(app).post('/api/plan-coverage/contact-sheet').send({ filename: '../take.mp4', syncSec: 0 })).status).toBe(400);
   });
 
+  it('separates the sensitive study scan from ordinary coverage', async () => {
+    const { inspectVideoVisuals } = await import('../../services/videoInspection.js');
+    const answer = await request(app).post('/api/plan-coverage/contact-sheet').send({ filename: 'take.mp4', syncSec: 0, study: true });
+    expect(answer.status).toBe(200);
+    expect(inspectVideoVisuals).toHaveBeenLastCalledWith('/gallery/take.mp4', expect.objectContaining({
+      cachePrefix: 'study-sheet', detectCuts: expect.any(Function),
+    }));
+    expect(answer.body.cuts).toEqual([3.5]);
+  });
+
   it('returns a timecoded contact sheet of a take on the timeline clock', async () => {
     const answer = await request(app).post('/api/plan-coverage/contact-sheet').send({ filename: 'take.mp4', syncSec: 10 });
     expect(answer.status).toBe(200);

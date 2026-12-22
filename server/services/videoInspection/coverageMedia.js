@@ -61,11 +61,16 @@ export async function transcribeCoverageTake({ filename, syncSec, window }) {
  * A timecoded contact sheet of take `filename` (source 0 at timeline `syncSec`): the sheet image, its grid,
  * each tile's source and timeline time, and the hard cuts ffmpeg measured (null when that pass failed).
  */
-export async function coverageContactSheet({ filename, syncSec }) {
+export async function coverageContactSheet({ filename, syncSec, study = false }) {
   const path = galleryVideo(filename);
   const { inspectVideoVisuals, videoThumbnailUrl } = await import('../videoInspection.js');
+  // Cuts in the same small room score well below the normal scene-change threshold.
+  // Keep this more sensitive candidate list out of the normal coverage cache.
+  const { detectVideoSceneCuts } = await import('../../lib/video/videoSceneCuts.js');
   const { meta, sheetName } = await inspectVideoVisuals(path, {
-    cachePrefix: 'coverage-sheet', keyframeFractions: [], unreadableCode: 'VIDEO_UNREADABLE', unreadableMessage: `Could not read ${filename}`,
+    cachePrefix: study ? 'study-sheet' : 'coverage-sheet',
+    ...(study && { detectCuts: (file, options) => detectVideoSceneCuts(file, { ...options, threshold: 0.095 }) }),
+    keyframeFractions: [], unreadableCode: 'VIDEO_UNREADABLE', unreadableMessage: `Could not read ${filename}`,
   });
   return {
     sheetUrl: videoThumbnailUrl(sheetName),
