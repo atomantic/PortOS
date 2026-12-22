@@ -25,11 +25,9 @@ import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv
 import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 import { notifyJevChanged } from './jevEvents.js';
 import { existsSync } from 'node:fs';
-import { homedir, platform } from 'node:os';
 import { dirname, join } from 'node:path';
-import { promisify } from 'node:util';
-import { execFile, spawn } from '../lib/childProcess.js';
-import { ensureDir, PATHS, safeJSONParse } from '../lib/fileUtils.js';
+import { spawn } from '../lib/childProcess.js';
+import { PATHS, safeJSONParse } from '../lib/fileUtils.js';
 import { findCachedRepoFiles, getHfCacheRoot } from '../lib/hfCache.js';
 import { isHostShuttingDown } from '../lib/hostShutdown.js';
 import {
@@ -49,41 +47,22 @@ import {
 } from '../lib/jev.js';
 import { PORTS } from '../lib/ports.js';
 import { createChildStopTracker } from '../lib/childStopTracker.js';
+import { buildOfflinePythonEnv } from '../lib/offlinePythonRuntime.js';
 import { safeChildProcessOptions } from '../lib/processEnv.js';
-import { diagnosePythonRuntimeText } from '../lib/pythonRuntimeDiagnosis.js';
-import { createVenv, detectVenvBasePythonSync, installLockedRuntime, isBasePythonSupported } from '../lib/pythonSetup.js';
+import { detectVenvBasePythonSync, isBasePythonSupported } from '../lib/pythonSetup.js';
 import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
-import { downloadHfRepo } from './hfDownload.js';
+import { createOfflinePythonRuntime } from './offlinePythonRuntime.js';
 // One path helper, from the leaf that owns the directory. Re-deriving
 // `data/jev/heads` here is how the sidecar's `--heads-dir` and the store's
 // writes end up pointing at two different directories — and taking it from the
 // STORE instead would drag the head schema into this module's static closure.
 import { jevHeadsDir } from '../lib/jevPaths.js';
 
-const execFileAsync = promisify(execFile);
-const IS_WIN = platform() === 'win32';
-// A SEPARATE virtualenv from Prompt Guard's, on purpose: two independent
-// boundaries must not share one dependency resolution, and repairing one must
-// never be able to break the other.
-const JEV_VENV_DIR = join(PATHS.data, 'python', 'venv-jev');
-const JEV_PYTHON = IS_WIN
-  ? join(JEV_VENV_DIR, 'Scripts', 'python.exe')
-  : join(JEV_VENV_DIR, 'bin', 'python3');
-const FALLBACK_JEV_PYTHON = IS_WIN
-  ? join(homedir(), '.portos', 'venv-jev', 'Scripts', 'python.exe')
-  : join(homedir(), '.portos', 'venv-jev', 'bin', 'python3');
 const HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'run_jev.py');
 const SIDECAR_ORIGIN = `http://127.0.0.1:${PORTS.JEV}`;
 const RUNTIME_PROBE_TIMEOUT_MS = 30_000;
-const MAX_INSTALL_EVENT_CHARS = 300;
 const HEALTH_POLL_INTERVAL_MS = 1_000;
 const HEALTH_PROBE_TIMEOUT_MS = 5_000;
-
-let cachedRuntime = null;
-let installInFlight = null;
-let installKill = null;
-let runtimeIssue = null;
-let lastInstallFailure = null;
 
 // Sidecar state. `startInFlight` is the single-start guard: two concurrent
 // first-callers must produce exactly ONE process, not two competing 9 GB loads.
@@ -100,51 +79,51 @@ const sidecarStops = createChildStopTracker();
 
 const failure = (code, extra = {}) => ({ ok: false, code, ...extra });
 
-const setupIssue = (text, fallback = 'runtime-check-failed') => diagnosePythonRuntimeText(text, {
+// A SEPARATE virtualenv from Prompt Guard's, on purpose: two independent
+// boundaries must not share one dependency resolution, and repairing one must
+// never be able to break the other.
+const runtime = createOfflinePythonRuntime({
+  venvName: 'venv-jev',
+  timeoutMs: RUNTIME_PROBE_TIMEOUT_MS,
+  imports: JEV_PYTHON_IMPORTS,
+  packages: JEV_PYTHON_PACKAGES,
   subject: 'scorer',
   repairLabel: 'jev',
-  imports: JEV_PYTHON_IMPORTS,
-  fallback,
+  timeoutAction: 'Let local workloads finish, then refresh jev status.',
+  model: {
+    repository: JEV_MODEL.repository,
+    revision: JEV_MODEL.revision,
+    requiredFiles: JEV_REQUIRED_FILES,
+  },
+  codes: {
+    pythonUnavailable: 'jev-python-unavailable',
+    runtimeInstallFailed: 'jev-runtime-install-failed',
+    modelDownloadFailed: 'jev-model-download-failed',
+    installIncomplete: 'jev-install-incomplete',
+    installFailed: 'jev-install-failed',
+  },
+  messages: {
+    venvStage: 'Preparing the dedicated jev runtime…',
+    packagesStart: 'Installing the fixed scorer runtime packages…',
+    packagesReady: 'Scorer runtime packages are ready.',
+    packagesError: 'Scorer runtime package installation failed.',
+    packagesProgress: 'Installing scorer runtime packages…',
+    modelStart: 'Downloading the pinned jev model snapshot…',
+    modelError: 'jev model download failed.',
+    modelProgressFallback: 'Downloading jev…',
+    modelComplete: 'Pinned jev model snapshot downloaded.',
+    installComplete: 'jev is ready for closed-set scoring.',
+  },
+  // No token stage: openjev is ungated and MIT-licensed.
+  async verifyInstall({ failInstall, getRuntimeIssue }) {
+    const status = await getJevStatus();
+    if (!status.ready) return failInstall('jev-install-incomplete', getRuntimeIssue() || undefined);
+    return { ok: true, ...status };
+  },
+  onInstallFinally: () => notifyJevChanged('status'),
 });
 
-const emitInstall = (onEvent, event, message, stage) => {
-  if (typeof onEvent !== 'function') return;
-  onEvent({
-    event,
-    message: String(message || '').slice(0, MAX_INSTALL_EVENT_CHARS),
-    ...(stage ? { stage } : {}),
-  });
-};
-
-/**
- * Build the sidecar's environment.
- *
- * Deliberately not the normal CLI environment builder: that one carries
- * forge/provider auth so an agent can work. jev must receive no API keys,
- * GitHub tokens, MCP/Codex variables, provider settings, or arbitrary
- * PYTHONPATH — and must never reach the network.
- */
-export function buildJevEnv(source = process.env) {
-  const keys = ['PATH', 'Path', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL'];
-  const env = Object.fromEntries(keys
-    .filter((key) => source?.[key] != null)
-    .map((key) => [key, String(source[key])]));
-  return {
-    ...env,
-    PYTHONNOUSERSITE: '1',
-    HF_HUB_OFFLINE: '1',
-    TRANSFORMERS_OFFLINE: '1',
-    HF_HUB_DISABLE_TELEMETRY: '1',
-    TOKENIZERS_PARALLELISM: 'false',
-    PYTHONWARNINGS: 'ignore',
-  };
-}
-
-function availableJevPython() {
-  if (existsSync(JEV_PYTHON)) return JEV_PYTHON;
-  if (existsSync(FALLBACK_JEV_PYTHON)) return FALLBACK_JEV_PYTHON;
-  return null;
-}
+export { buildOfflinePythonEnv as buildJevEnv } from '../lib/offlinePythonRuntime.js';
 
 /**
  * How to run Python inside the dedicated jev venv, or null when it is absent.
@@ -160,48 +139,17 @@ function availableJevPython() {
  * other describing a process that is not the one running.
  */
 export function jevVenvSpawnTarget(overrides = {}) {
-  const pythonPath = availableJevPython();
+  const pythonPath = runtime.availablePython();
   if (!pythonPath) return null;
   const cwd = dirname(pythonPath);
   return {
     pythonPath,
     options: safeChildProcessOptions({
       cwd,
-      env: withSpawnCwdEnv(buildJevEnv(), cwd),
+      env: withSpawnCwdEnv(buildOfflinePythonEnv(), cwd),
       ...overrides,
     }),
   };
-}
-
-function probeScript() {
-  const imports = JEV_PYTHON_IMPORTS.map((name) => `import ${name}`).join('; ');
-  const expected = Object.fromEntries(JEV_PYTHON_PACKAGES.map((spec) => spec.split('==')));
-  return `${imports}; import importlib.metadata as metadata; expected = ${JSON.stringify(expected)}; ready = all(metadata.version(name).split('+')[0] == version for name, version in expected.items()); print('{"ready":true}' if ready else '{"ready":false}')`;
-}
-
-async function isRuntimeReady(pythonPath, { reuseFailure = false } = {}) {
-  if (!pythonPath) { runtimeIssue = null; return false; }
-  const cached = cachedRuntime?.pythonPath === pythonPath && Date.now() - cachedRuntime.checkedAt < 60_000 ? cachedRuntime : null;
-  if (cached?.ready) return true;
-  // A failed probe is retried on every read so a repair shows at once. A caller that
-  // only reports state reuses the recent verdict, and its `runtimeIssue`, instead.
-  if (cached && reuseFailure) return false;
-  runtimeIssue = null;
-  const importsReady = await execFileAsync(
-    pythonPath,
-    ['-c', probeScript()],
-    safeChildProcessOptions({ env: buildJevEnv(), timeout: RUNTIME_PROBE_TIMEOUT_MS, maxBuffer: 4_000 }),
-  ).then(({ stdout }) => stdout.trim().split(/\r?\n/).pop() === '{"ready":true}')
-    .catch((error) => { runtimeIssue = setupIssue(error.stderr || error.message); return false; });
-  if (!importsReady && !runtimeIssue) {
-    runtimeIssue = {
-      code: 'package-version-mismatch',
-      message: 'Installed scorer package versions do not match the pinned runtime.',
-      action: 'Repair jev to install the expected versions.',
-    };
-  }
-  cachedRuntime = { pythonPath, checkedAt: Date.now(), ready: importsReady };
-  return importsReady;
 }
 
 /**
@@ -220,14 +168,14 @@ export async function getJevStatus({ reuseProbe = false } = {}) {
   const files = await findCachedRepoFiles(JEV_MODEL.repository, JEV_REQUIRED_FILES, {
     revision: JEV_MODEL.revision,
   });
-  const pythonPath = availableJevPython();
+  const pythonPath = runtime.availablePython();
   const modelCached = Array.isArray(files);
   const venvReady = Boolean(pythonPath);
-  const pythonAvailable = await isBasePythonSupported(detectVenvBasePythonSync(), { env: buildJevEnv(), cache: reuseProbe });
-  const runtimeReady = await isRuntimeReady(pythonPath, { reuseFailure: reuseProbe });
+  const pythonAvailable = await isBasePythonSupported(detectVenvBasePythonSync(), { env: buildOfflinePythonEnv(), cache: reuseProbe });
+  const runtimeReady = await runtime.isRuntimeReady(pythonPath, { reuseFailure: reuseProbe });
   const { stages, ready } = jevStageReadiness({ pythonAvailable, venvReady, runtimeReady, modelCached });
-  const installationPresent = modelCached || venvReady || existsSync(JEV_VENV_DIR)
-    || existsSync(dirname(dirname(FALLBACK_JEV_PYTHON)))
+  const installationPresent = modelCached || venvReady || existsSync(runtime.paths.venvDir)
+    || existsSync(runtime.paths.fallbackVenvDir)
     || existsSync(join(getHfCacheRoot(), `models--${JEV_MODEL.repository.replaceAll('/', '--')}`));
   return {
     ...JEV_MODEL,
@@ -237,8 +185,8 @@ export async function getJevStatus({ reuseProbe = false } = {}) {
     venvReady,
     stages,
     ready,
-    runtimeIssue,
-    lastInstallFailure,
+    runtimeIssue: runtime.getRuntimeIssue(),
+    lastInstallFailure: runtime.getLastInstallFailure(),
     resident: sidecar !== null,
     port: PORTS.JEV,
     expectedPackages: [...JEV_PYTHON_PACKAGES],
@@ -252,91 +200,11 @@ export async function getJevStatus({ reuseProbe = false } = {}) {
  * are owned by the static contract in `lib/jev.js`.
  */
 export function installJev({ onEvent } = {}) {
-  if (installInFlight) return installInFlight;
-  lastInstallFailure = null;
-  let activeStage = 'python';
-  const failInstall = (code, diagnostic = setupIssue('', code)) => {
-    lastInstallFailure = { ...diagnostic, stage: activeStage };
-    return failure(code, { diagnostic: lastInstallFailure });
-  };
-  installInFlight = (async () => {
-    // No token stage: openjev is ungated and MIT-licensed.
-    const cachedFiles = await findCachedRepoFiles(JEV_MODEL.repository, JEV_REQUIRED_FILES, { revision: JEV_MODEL.revision });
-    const basePython = detectVenvBasePythonSync();
-    if (!await isBasePythonSupported(basePython, { env: buildJevEnv() })) return failInstall('jev-python-unavailable');
-
-    activeStage = 'venv';
-    await ensureDir(dirname(JEV_VENV_DIR));
-    emitInstall(onEvent, 'stage', 'Preparing the dedicated jev runtime…', 'venv');
-    const clear = existsSync(JEV_PYTHON) && !await isBasePythonSupported(JEV_PYTHON, { env: buildJevEnv() });
-    const pythonPath = await createVenv(basePython, JEV_VENV_DIR, { clear });
-    cachedRuntime = null;
-
-    activeStage = 'packages';
-    let packageIssue = null;
-    emitInstall(onEvent, 'stage', 'Installing the fixed scorer runtime packages…', 'packages');
-    const packageRun = installLockedRuntime(pythonPath, 'guard-runtime', ({ type, message }) => {
-      const issue = setupIssue(message);
-      if (issue.code !== 'runtime-check-failed' && !packageIssue) {
-        packageIssue = issue;
-        emitInstall(onEvent, 'stage', `${issue.message} ${issue.action}`, 'packages');
-      }
-      if (type === 'complete') emitInstall(onEvent, 'stage', 'Scorer runtime packages are ready.', 'packages');
-      else if (type === 'error') emitInstall(onEvent, 'error', 'Scorer runtime package installation failed.', 'packages');
-      else if (message && /install|uninstall/i.test(message)) emitInstall(onEvent, 'stage', 'Installing scorer runtime packages…', 'packages');
-    }, { preferUv: true });
-    installKill = packageRun.kill;
-    const packageResult = await packageRun.promise;
-    installKill = null;
-    if (!packageResult?.ok) {
-      return failInstall('jev-runtime-install-failed', {
-        ...(packageIssue || setupIssue('', 'package-install-failed')),
-        ...(Number.isInteger(packageResult?.code) ? { exitCode: packageResult.code } : {}),
-      });
-    }
-
-    activeStage = 'model';
-    if (!cachedFiles) {
-      emitInstall(onEvent, 'stage', 'Downloading the pinned jev model snapshot…', 'model');
-      // `only` keeps this in single-file mode: the repository also carries a
-      // 35B variant, trained MLP heads, and a `code/` directory, none of which
-      // are ever fetched and none of which are ever executed.
-      const download = downloadHfRepo({
-        repo: JEV_MODEL.repository,
-        revision: JEV_MODEL.revision,
-        only: [...JEV_REQUIRED_FILES],
-        pythonPath,
-        onEvent: (event) => {
-          if (event?.type === 'error') emitInstall(onEvent, 'error', 'jev model download failed.', 'model');
-          else if (event?.type === 'progress') emitInstall(onEvent, 'progress', event.stage || 'Downloading jev…', 'model');
-          else if (event?.type === 'complete') emitInstall(onEvent, 'stage', 'Pinned jev model snapshot downloaded.', 'model');
-        },
-      });
-      installKill = download.kill;
-      const downloadResult = await download.promise;
-      installKill = null;
-      if (!downloadResult?.ok) {
-        return failInstall('jev-model-download-failed', setupIssue(downloadResult?.errorMessage, 'model-download-failed'));
-      }
-    }
-
-    activeStage = 'verification';
-    const status = await getJevStatus();
-    if (!status.ready) return failInstall('jev-install-incomplete', runtimeIssue || undefined);
-    emitInstall(onEvent, 'complete', 'jev is ready for closed-set scoring.');
-    return { ok: true, ...status };
-  })()
-    .catch((error) => failInstall('jev-install-failed', setupIssue(error.stderr || error.message)))
-    .finally(() => {
-      installKill = null;
-      installInFlight = null;
-      notifyJevChanged('status');
-    });
-  return installInFlight;
+  return runtime.install({ onEvent });
 }
 
 export function cancelJevInstall() {
-  if (typeof installKill === 'function') installKill();
+  runtime.cancelInstall();
 }
 
 // ── Sidecar lifecycle ─────────────────────────────────────────────────────
