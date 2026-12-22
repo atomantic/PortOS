@@ -13,7 +13,7 @@
  */
 
 import { existsSync } from 'fs';
-import { ABSENT_MEANS_FALSE_FIELDS, conflictJournalStore, RESTORABLE_FIELDS, WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND } from '../lib/conflictJournal.js';
+import { ABSENT_RESTORE_VALUES, conflictJournalStore, RESTORABLE_FIELDS, WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND } from '../lib/conflictJournal.js';
 import { updateUniverse, ERR_NOT_FOUND as UNIVERSE_NOT_FOUND } from './universeBuilder.js';
 import { updateSeries, ERR_NOT_FOUND as SERIES_NOT_FOUND } from './pipeline/series.js';
 import { updateCollection, getCollection, ERR_NOT_FOUND as COLLECTION_NOT_FOUND } from './mediaCollections.js';
@@ -41,14 +41,13 @@ export const ERR_TARGET_GONE = 'CONFLICT_TARGET_GONE';
 
 // RESTORABLE_FIELDS is owned by conflictJournal.js so diffSummary and this validator stay in lockstep.
 
-// `kind` is needed for ABSENT_MEANS_FALSE_FIELDS: a field persisted only when true (universe `factual`)
-// is ABSENT when false, so an `in` check alone would make the clear-direction restore a silent no-op.
+// `kind` selects ABSENT_RESTORE_VALUES: an `in` check alone would make restoring "no value" a silent no-op.
 const pick = (obj, fields, kind) => {
-  const falseWhenAbsent = ABSENT_MEANS_FALSE_FIELDS[kind] || [];
+  const whenAbsent = ABSENT_RESTORE_VALUES[kind] || {};
   const out = {};
   for (const f of fields) {
     if (obj && f in obj) out[f] = obj[f];
-    else if (falseWhenAbsent.includes(f)) out[f] = false;
+    else if (Object.hasOwn(whenAbsent, f)) out[f] = whenAbsent[f];
   }
   return out;
 };

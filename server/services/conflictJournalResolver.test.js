@@ -14,7 +14,7 @@ vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
 let uuidCounter = 0;
 vi.mock('crypto', async () => {
   const actual = await vi.importActual('crypto');
-  return { ...actual, randomUUID: () => `uuid-${String(++uuidCounter).padStart(8, '0')}` };
+  return { ...actual, randomUUID: () => `00000000-${String(++uuidCounter).padStart(8, '0')}` }; // hex, so Writers Room ids validate
 });
 
 const resolver = await import('./conflictJournalResolver.js');
@@ -55,7 +55,7 @@ describe('conflictJournalResolver', () => {
     // a fiction snapshot simply has no key. `pick`'s plain `in` check dropped it,
     // which made the true→fiction restore a silent no-op while the fiction→true
     // direction worked — the user hit Restore, saw success, and the universe
-    // stayed misclassified as real. ABSENT_MEANS_FALSE_FIELDS fills the explicit
+    // stayed misclassified as real. ABSENT_RESTORE_VALUES fills the explicit
     // false; the sanitizer drops that back to absent on write.
     const setOn = await universeSvc.createUniverse({ name: 'Reality', factual: true });
     const clearEntry = await seedEntry(setOn.id, { id: setOn.id, name: 'Reality' });
@@ -398,5 +398,55 @@ describe('conflictJournalResolver', () => {
     const entryId = await seedCollectionEntry('ghost-collection', { id: 'ghost-collection', name: 'Ghost', description: 'x', coverKey: null });
     await expect(resolver.resolveConflict(entryId, { action: 'restore-all' }))
       .rejects.toMatchObject({ code: resolver.ERR_TARGET_GONE });
+  });
+});
+
+describe('conflictJournalResolver — Writers Room work poster and release link (#25326)', () => {
+  const LOCAL = { posterFile: 'local.png', releaseUrl: 'https://example.com/local' };
+  const PEER = { posterFile: 'peer.png', releaseUrl: 'https://example.com/peer' };
+  let works;
+
+  beforeEach(async () => {
+    rmSync(TEST_DATA_ROOT, { recursive: true, force: true });
+    mkdirSync(TEST_DATA_ROOT, { recursive: true });
+    cj.__resetBaseHashCacheForTests();
+    works = await import('./writersRoom/local.js');
+  });
+
+  const seedWork = async (localFields) => {
+    const work = await works.createWork({ title: 'Film' });
+    await works.updateWork(work.id, PEER);
+    const entryId = await seedEntry(work.id, { id: work.id, title: 'Film', ...localFields }, 'writersRoomWork');
+    return { id: work.id, entryId };
+  };
+
+  it('lists a poster/release-link-only difference', async () => {
+    const entryId = await cj.journalConflict({
+      kind: 'writersRoomWork', id: 'wr-work-1',
+      local: { id: 'wr-work-1', title: 'Film', ...LOCAL },
+      remote: { id: 'wr-work-1', title: 'Film', ...PEER },
+    });
+    const { diffSummary } = await resolver.getConflict(entryId);
+    expect(diffSummary.map((d) => d.field).sort()).toEqual(['posterFile', 'releaseUrl']);
+  });
+
+  it('restore-all brings back both local values', async () => {
+    const { id, entryId } = await seedWork(LOCAL);
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    expect(await works.getWork(id)).toMatchObject(LOCAL);
+  });
+
+  it.each(Object.keys(LOCAL))('merge-fields restores %s on its own', async (field) => {
+    const { id, entryId } = await seedWork(LOCAL);
+    await resolver.resolveConflict(entryId, { action: 'merge-fields', fields: [field] });
+    expect(await works.getWork(id)).toMatchObject({ ...PEER, [field]: LOCAL[field] });
+  });
+
+  it('restore-all clears values the local record did not have', async () => {
+    const { id, entryId } = await seedWork({});
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    const fresh = await works.getWork(id);
+    expect(fresh).not.toHaveProperty('posterFile');
+    expect(fresh).not.toHaveProperty('releaseUrl');
   });
 });

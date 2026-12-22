@@ -298,12 +298,15 @@ export function resolveLiveMode(manifest) {
 }
 
 
+// Fields updateWork takes key by key from a patch. Each must also be classified
+// for conflict restore (see the guard in lib/conflictJournal.test.js).
+export const WORK_PATCHABLE_FIELDS = Object.freeze(['title', 'folderId', 'kind', 'status', 'imageStyle', 'releaseUrl', 'posterFile', 'moodBoardId', 'universeId']);
+
 export async function updateWork(id, patch) {
   return queueWorkWrite(id, async () => {
     const manifest = await getWork(id);
-    const allowed = ['title', 'folderId', 'kind', 'status', 'imageStyle', 'releaseUrl', 'posterFile', 'moodBoardId', 'universeId'];
     const next = { ...manifest, updatedAt: nowIso() };
-    for (const key of allowed) {
+    for (const key of WORK_PATCHABLE_FIELDS) {
       if (patch[key] === undefined) continue;
       if (key === 'kind' && !WORK_KINDS.includes(patch.kind)) throw badRequest(`Invalid kind: ${patch.kind}`);
       if (key === 'status' && !WORK_STATUSES.includes(patch.status)) throw badRequest(`Invalid status: ${patch.status}`);
