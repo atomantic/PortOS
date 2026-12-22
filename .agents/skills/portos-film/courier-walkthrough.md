@@ -21,7 +21,7 @@ The courier leaves empty-handed.
 
 ```bash
 node scripts/portos-api.js post /api/continuity/film/<workId>/entities \
-  '{"name":"Parcel","type":"prop","description":"A small parcel wrapped in brown paper, held by the courier until the clerk takes it","dimensions":"","negatives":[],"referenceImages":[],"side":{"frame":"anatomical","value":"right"}}'
+  '{"name":"Parcel","type":"prop","description":"A parcel, held by the courier until the clerk takes it","dimensions":"","negatives":[],"referenceImages":[],"side":{"frame":"anatomical","value":"right"}}'
 node scripts/portos-api.js put /api/continuity/film/<workId>/shots/approach/bindings/<parcelId> \
   '{"range":{"kind":"through","shotId":"handover"},"fromSeconds":null,"muted":false,"override":null}'
 node scripts/portos-api.js post /api/continuity/film/<workId>/entities \
@@ -30,7 +30,7 @@ node scripts/portos-api.js put /api/continuity/film/<workId>/shots/handover/bind
   '{"range":{"kind":"onward"},"fromSeconds":2.5,"muted":false,"override":null}'
 ```
 
-The side check across the reverse: in `approach` the courier's back is to the camera, so their right hand is screen right. In `handover` they face it, so the same hand is screen **left**. A guess such as the parcel's size stays `"status":"suggested"`.
+The side check across the reverse: in `approach` the courier's back is to the camera, so their right hand is screen right. In `handover` they face it, so the same hand is screen **left**. The script says nothing about its size or wrapping: file a guess about either as a separate entity with `"status":"suggested"`.
 
 **Step 4, pilot (still).** `handover` is the one pilot: it has both the reverse and the changing hand. `shot-tests/suggest` names `approach` for this script (its handoff pattern does not recognise "parcel"), so choose `handover` yourself. Preview, then submit the same body if the operator wants the render:
 
@@ -41,7 +41,14 @@ node scripts/portos-api.js post /api/writers-room/works/<workId>/film/shot-tests
   '{...same body...}'
 ```
 
-Open the take it files. If the parcel is in the screen-right hand, that is the courier's left: record `violated`, [replace the still](SKILL.md#replacing-a-bad-default) and fix the fact or prompt before step 5 renders the other shots.
+Open the take it files and record what you saw, `met`, `violated` or `unseen` (the requirement id is in the preview's `spec`):
+
+```bash
+node scripts/portos-api.js post /api/writers-room/works/<workId>/film/shot-tests/<testId>/record \
+  '{"coverage":"still","media":"<take>.png","observations":[{"requirementId":"prop-side","result":"met"}]}'
+```
+
+A parcel in the screen-right hand is in the courier's left: record `violated`, [replace the still](SKILL.md#replacing-a-bad-default) and fix the fact or prompt before step 5 renders the other shots.
 
 ## From a draft with a stale still
 
@@ -56,6 +63,8 @@ A clip already made from the old still is rejected too. Either way, the wrong ha
 ## Then, for both
 
 **Step 5.** Preview the stills batch and check that `continuity-*` additions name the parcel on `approach` and `handover` and the handover on `handover` and `leave`. Queue only when asked.
+
+**Step 6.** Look at each new still and mark the good ones `approved`; the clip preview and batch skip unapproved stills.
 
 **Step 7.** Check the three stills side by side: parcel in the right hand (screen right, then screen left), then no parcel. Preview the clips and read `still`, `sentPrompt`, `referenceImages` and price. These entities have no reference images, so only their text travels.
 

@@ -35,7 +35,7 @@ Work top to bottom: check facts, try one risky shot, then batch. The checks are 
    - `referenceImages` on each addition: the reference files that travel. An empty list means only the text goes. Room differs by lane and model, and a batch clip never carries cast reference sheets.
    - `clipSec`, `costUsd`, then `estimateUsd`, `unpriced` and `skipped` for the batch.
 
-   **Handing a shot over by hand** (a provider's own site or app) inherits nothing. Copy `sentPrompt`, upload the `still` and every listed reference file yourself, and check that the provider shows them before submitting. `GET /api/continuity/film/:id/shots/:shotId` lists the shot's labelled facts. The app's **Open Image Gen** and **Open Video Gen** links add the facts; Video Gen starts from the still without cast sheets.
+   **Handing a shot over by hand** (a provider's own site or app) inherits nothing. Copy `sentPrompt` and `sentNegativePrompt` (say so if the provider has no field for the latter), upload the `still` and every listed reference file yourself, and check that the provider shows them before submitting. `GET /api/continuity/film/:id/shots/:shotId` lists the shot's labelled facts. The app's **Open Image Gen** and **Open Video Gen** links add the facts; Video Gen starts from the still without cast sheets.
 
    Now pilot one clip (step 4, route `clip`), and watch it before batching the rest.
 
@@ -56,7 +56,7 @@ Work top to bottom: check facts, try one risky shot, then batch. The checks are 
 12. **Cuts made.** `GET .../works/:id/film-cuts` lists the cuts prepared from this film, newest first, with `projectId`, `chapterId`, the `contentHash` it was cut from and its latest rendered MP4 (`lastRender`) and, once one was started, that render's export review (`review`: open items, `partial`, file `state`).
 13. **Review the export.** A good take does not show the cut is good. Verify the actual rendered file by following [portos-review-cut](../portos-review-cut/SKILL.md) steps 1 to 7.
 
-All paths above start `/api/writers-room`.
+Above, paths starting `/works` or `...` are under `/api/writers-room`; continuity paths are written in full.
 
 To match a reference frame's lighting and color on a shot (Develop look), follow [portos-look-development](../portos-look-development/SKILL.md): preview the plan, then adopt checked Film Look fields through the finishing save above.
 
