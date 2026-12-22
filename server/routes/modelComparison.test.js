@@ -164,6 +164,7 @@ it('overlays the newest available score per effort and keeps task costs tied to 
   await writeFile(join(dir, 'data.reference/model-comparison.json'), JSON.stringify({ schemaVersion: 1, observations: [
     row('newest', futureAnchor, 43, null),
     row('previous-version', aa51Anchor, 40, 1),
+    { ...row('other-configuration', futureAnchor, 45, 8, 'high', model, '2026-08-01'), configuration: 'Different inference route' },
     row('old-later-retrieval', oldAnchor, 30, 2, 'high', model, '2026-10-01'),
     row('same-version-older-retrieval', futureAnchor, 44, null, 'high', model, '2026-08-01'),
     row('older-effort', astraAnchor, 24, 0.2, 'low'),

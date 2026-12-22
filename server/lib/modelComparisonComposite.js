@@ -307,8 +307,11 @@ export function buildModelComparisonComposite(observations, inventory, anchor = 
       if (incomparableReason) quality = null;
       const input = price('inputPerMillion'), output = price('outputPerMillion');
       const blended = input && output ? { ...derived((3 * input.value + output.value) / 4, [input, output], provider.localInference ? input.method : '3:1 uncached input/output token mix; USD per 1M total tokens. API reference, not subscription or local operating cost.'), estimated: input.estimated || output.estimated } : null;
-      const taskBenchmark = mixed ? benchmarkAt(effort) : anchor;
-      const taskRow = taskBenchmark && latest(modelRows.filter(row => effortKey(row.effort) === effort && row.benchmark === taskBenchmark), 'costPerTask');
+      const published = mixed ? anchors.get(identity({ model: entry.model, effort })) : null;
+      const taskBenchmark = mixed ? published?.benchmark : anchor;
+      const taskRow = taskBenchmark && latest(modelRows.filter(row =>
+        effortKey(row.effort) === effort && row.benchmark === taskBenchmark &&
+        (!published || (row.provider === published.provider && row.configuration === published.configuration))), 'costPerTask');
       rows.push({ id: `${provider.id}:${entry.model}:${effort}`, providerId: provider.id, provider: provider.name,
         model: entry.model, comparisonModel: modelSlug(entry.model), modelKey: `${provider.id}:${entry.model}`, effort, quality, incomparableReason,
         inputPerMillion: input, outputPerMillion: output, blendedPerMillion: blended,
