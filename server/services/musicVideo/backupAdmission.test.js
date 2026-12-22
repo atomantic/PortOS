@@ -11,6 +11,8 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
+// Render cleanup retires files under a mood-board lock; no boards here.
+vi.mock('../../lib/db.js', async (load) => (await import('../../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-mv-backup-admission-'),
 }));

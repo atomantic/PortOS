@@ -12,6 +12,8 @@ import { join } from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { lazyTempDataRoot, makePathsProxy, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 
+// Poster cleanup looks up sibling jobs; answer that there are none.
+vi.mock('../../lib/db.js', async (load) => (await import('../../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 vi.mock('../../lib/paths.js', async importOriginal =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('code-animation-backup-') }));
 vi.mock('../../lib/databaseMaintenanceJournal.js', async importOriginal => ({

@@ -312,7 +312,7 @@ export async function ensureDirs(dirs) {
  * await atomicWrite(LOG_FILE, 'raw string content');
  */
 export async function atomicWrite(filePath, data, { onStage, mode, dirMode, bestEffortMode, createParent = true } = {}) {
-  // #6176 — the filesystem analogue of db.js's row-write backstop. Refuses
+  // #6176 — the filesystem analogue of db.js's pool-admission backstop. Refuses
   // before any bytes are produced, so a leaking suite cannot even leave a temp
   // file behind in the real tree.
   if (isVitestRunner()) (await loadGuard()).assertNotRealDataWrite(filePath, 'atomicWrite');

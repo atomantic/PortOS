@@ -45,6 +45,8 @@ const mocks = vi.hoisted(() => ({
 const DEFAULT_HUMAN_NAME = 'portos-8e9b660b05fb';
 const loopbackFetch = globalThis.fetch;
 
+// World sources summarize database tables; answer them as empty.
+vi.mock('../../lib/db.js', async (load) => (await import('../../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 // CoS config reads create their directories; keep them off the checkout's data/.
 vi.mock('../../lib/paths.js', async (importActual) => {
   const { lazyTempDataRoot, makePathsProxy } = await import('../../lib/mockPathsDataRoot.js');

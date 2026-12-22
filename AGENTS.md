@@ -49,7 +49,7 @@ Test at the highest practical public boundary. Use unit tests for behavior that 
 
 **Free, non-monetary API keys are exempt from security findings.** Keep all keys out of commits and logs. Paid, money-bearing and destructive keys remain in scope.
 
-**DB tests run only via `npm run test:db` against `portos_test`.** Preserve the `NODE_ENV=test` or `VITEST` gate and refuse every test-runner row write to other databases.
+**DB tests run only via `npm run test:db` against `portos_test`.** Preserve the `NODE_ENV=test` or `VITEST` gate and refuse every test-runner read, row write and schema statement on other databases.
 
 ## AI Provider Usage Policy
 

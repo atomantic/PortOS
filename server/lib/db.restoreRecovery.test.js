@@ -99,6 +99,8 @@ const begin = () => databaseRestoreRecovery.begin({
 const FENCED = { status: 503, code: 'DATABASE_RESTORE_RECOVERY' };
 
 beforeEach(() => {
+  // pg is stubbed; a test database name passes the test-runner admission gate.
+  vi.stubEnv('PGDATABASE', 'portos_test');
   rmSync(databaseRestoreRecovery.path, { force: true });
   fixture.releaseFault = null;
   fixture.releaseJournalUnlinked = false;
