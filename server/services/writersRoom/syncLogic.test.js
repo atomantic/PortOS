@@ -398,7 +398,7 @@ describe('fields an older sender cannot hold (#25325)', () => {
 
   it('keeps the poster, both links and the soundtrack through a version 1 title edit', () => {
     const { next } = mergeWorkRecord(withSoundtrack(cued, newer), edit(), from(1));
-    expect(next).toMatchObject({ title: 'Renamed', ...newer });
+    expect(next).toMatchObject({ title: 'Renamed', ...newer, updatedAt: '2026-01-05T00:00:00.001Z' });
     expect(next.drafts[0].soundtrack).toEqual(cued);
   });
 
@@ -414,6 +414,7 @@ describe('fields an older sender cannot hold (#25325)', () => {
     expect(next).not.toHaveProperty('moodBoardId');
     expect(next).not.toHaveProperty('universeId');
     expect(next.drafts[0]).not.toHaveProperty('soundtrack');
+    expect(next.updatedAt).toBe('2026-01-05T00:00:00.000Z');
   });
 
   it('keeps only the links for a version 2 sender, which can clear the poster', () => {
@@ -432,6 +433,7 @@ describe('fields an older sender cannot hold (#25325)', () => {
     const deleted = mergeWorkRecord(withSoundtrack(cued, newer), edit(undefined, tombstone), from(1)).next;
     expect(deleted).not.toHaveProperty('posterFile');
     expect(deleted.drafts[0]).not.toHaveProperty('soundtrack');
+    expect(deleted.updatedAt).toBe('2026-01-05T00:00:00.000Z');
     const revived = mergeWorkRecord(withSoundtrack(cued, { ...newer, ...tombstone }), edit(), from(1)).next;
     expect(revived).not.toHaveProperty('posterFile');
     expect(revived.drafts[0]).not.toHaveProperty('soundtrack');

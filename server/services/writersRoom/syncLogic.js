@@ -14,6 +14,7 @@
  */
 
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
+import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
 import { sanitizeSoftDeleteFields, stripLocalFilmAudioCandidates } from '../../lib/syncWire.js';
 import { WORK_ID_RE, DRAFT_ID_RE, FOLDER_ID_RE, EXERCISE_ID_RE } from './_shared.js';
 import { isStr } from '../../lib/textUtils.js';
@@ -77,7 +78,8 @@ export function sanitizeWorkForSync(raw) {
  * `changed` is false when the winner is byte-identical to local. Whole-manifest
  * overwrite, hashed in full by `contentHashForRecord`, except that a live win
  * over a live local keeps what the sender's wire version cannot hold
- * (`keepFieldsSenderOmitted`; no version counts as 0).
+ * (`keepFieldsSenderOmitted`; no version counts as 0) and is then stamped past
+ * the sender.
  */
 export function mergeWorkRecord(local, remoteRaw, { senderSchemaVersions = null } = {}) {
   const remote = sanitizeWorkForSync(stripLocalFilmAudioCandidates(remoteRaw));
@@ -87,10 +89,12 @@ export function mergeWorkRecord(local, remoteRaw, { senderSchemaVersions = null 
   // The remote arrives wire-stripped of `liveMode.usage`/`renderUsage` (local-only
   // daily budgets, see sanitizeRecordForWire). When the remote wins, carry the
   // RECEIVER's counters onto it so a peer's edit doesn't reset this machine's budget.
-  const next = remoteWins ? preserveLocalLiveCounters(remote, local) : local;
+  let next = remoteWins ? preserveLocalLiveCounters(remote, local) : local;
   if (remoteWins) {
     if (!local.deleted && !next.deleted) {
+      const received = { ...next };
       keepFieldsSenderOmitted(next, remoteRaw, local, Number(senderSchemaVersions?.writersRoomWorks) || 0);
+      next = stampRestoredRecord('writersRoomWork', next, received);
     }
     // A peer edit must never restore a consumed preview or clear a running local task.
     const candidates = new Map((local.drafts ?? []).filter(draft => draft.audioCue).map(draft => [draft.id, draft.audioCue]));
