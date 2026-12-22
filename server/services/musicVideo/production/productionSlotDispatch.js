@@ -1,7 +1,6 @@
 /** Reserve and submit a generation slot for Music Video production. */
 
 import { selectedVideoTake } from '../../../lib/musicVideo/musicVideoFinalApproval.js';
-import { grokUnattendedClipsMessage } from '../../../lib/grok/restrictedVideo.js';
 import { requireProject } from '../requireProject.js';
 import { PRODUCTION_PROCESS_ID as PROCESS_ID } from '../processPins.js';
 import { quoteProductionSpend, findProductionRun } from './productionRun.js';
@@ -57,13 +56,6 @@ export async function dispatchSlot(projectId, runId, { stepKind, sceneId, revisi
   const env = await deps.loadEnv();
   const choice = await deps.chooseRoute(run, requirement, env);
   if (!choice?.route) {
-    // Grok clips this build cannot save: one line naming every shot still waiting on a clip (#24727).
-    const grok = stepKind === 'clip' ? env.grokRestrictedVideo : null;
-    if (grok?.imageToVideo === 'unavailable' && (run.pool || []).some((r) => r.kind === 'video' && r.mode === 'grok')
-      && (choice?.reasons || []).some((reason) => reason.startsWith(`Grok ${grok.version} on this Mac`))) {
-      const shots = (project.scenes || []).filter((s) => s.referenceImageId && !selectedVideoTake(s)).length || 1;
-      return { halt: { status: 'blocked', code: 'GROK_UNATTENDED_CLIPS_UNAVAILABLE', reason: grokUnattendedClipsMessage({ version: grok.version, shots }) } };
-    }
     return { halt: { status: 'blocked', reason: `No allowed route can generate the ${stepKind} for "${scene.label || sceneId}": ${(choice?.reasons || []).join('; ')}` } };
   }
   // Enforced for ANY chooser — a model's pick outside the pool never reaches the queue.

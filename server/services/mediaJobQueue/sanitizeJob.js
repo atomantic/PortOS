@@ -1,4 +1,3 @@
-import { GROK_OUTPUT_UNAVAILABLE_CODE } from '../../lib/grok/restrictedVideo.js';
 import { retryPromptParts } from './retryPrompt.js';
 import { videoCanvasSchema } from '../../lib/mediaModels/videoCanvas.js';
 import { sanitizeContinuation } from '../../lib/video/videoContinuationProvenance.js';
@@ -163,8 +162,6 @@ export function sanitizeJob(job) {
     // Owning app/project/shot, ids only. `owner` above stays an internal reconcile key.
     ...(jobOrigin(job) ? { origin: jobOrigin(job) } : {}),
     status: job.status,
-    // The one failure code the board acts on: a refusal a retry would repeat (#24727).
-    ...(job.errorCode === GROK_OUTPUT_UNAVAILABLE_CODE ? { errorCode: job.errorCode } : {}),
     // This flag describes an in-flight request. Archived terminal jobs can
     // retain the internal marker, and remote recovery may resume as queued.
     cancelRequested: (job.status === 'queued' || job.status === 'running') && job.cancelRequested === true,

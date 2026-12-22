@@ -18,16 +18,8 @@ vi.mock('./clipCastReferences.js', () => ({
   musicVideoClipReferences: async ({ sceneId }) => castRefs[sceneId] || [],
 }));
 
-// Grok: settings, and the CLI version the unattended-clip preflight (#24727) reads (platform pinned to macOS).
 let grokSettings = { enabled: true, grokPath: '/opt/grok/bin/grok' };
-let grokVersion = '2.0.30';
 vi.mock('../settings.js', () => ({ getSettings: async () => ({ imageGen: { grok: grokSettings } }) }));
-vi.mock('../imageGen/grokCatalog.js', async (importOriginal) => ({ ...(await importOriginal()), detectGrokVersion: async () => grokVersion }));
-vi.mock('../imageGen/grokCapability.js', async (importOriginal) => {
-  const real = await importOriginal();
-  return { ...real, assertGrokUnattendedClipAllowed: (options) => real.assertGrokUnattendedClipAllowed({ ...options, platform: 'darwin' }) };
-});
-
 const { sequenceTake } = await import('./sequenceTakes.js');
 
 const H3 = 'minimax/h3-max/reference-to-video';
@@ -185,12 +177,7 @@ describe('sequenceTake', () => {
       }
     });
 
-    it('refuses a build that cannot save unattended clips, and a disabled Grok, without queueing', async () => {
-      grokVersion = '2.0.21';
-      await expect(sequenceTake('p1', { sceneIds: ['a', 'b'] })).rejects.toMatchObject({
-        code: 'GROK_UNATTENDED_CLIPS_UNAVAILABLE', message: expect.stringMatching(/cannot save clips for unattended runs.*2 shots/),
-      });
-      grokVersion = '2.0.30';
+    it('refuses a disabled Grok without queueing', async () => {
       grokSettings = { enabled: false };
       await expect(sequenceTake('p1', { sceneIds: ['a', 'b'] })).rejects.toMatchObject({ code: 'GROK_IMAGEGEN_DISABLED' });
       expect(enqueueJob).not.toHaveBeenCalled();
