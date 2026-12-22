@@ -148,6 +148,7 @@ export default function CatalogAlbum({
                     ingredient={it}
                     getType={getType}
                     selected={selectedIds.has(it.id)}
+                    selectionActive={selectedIds.size > 0}
                     onToggleSelect={onToggleSelect}
                     armed={armedId === it.id}
                     onArm={onArm}
