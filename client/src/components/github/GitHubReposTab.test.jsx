@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import GitHubReposTab from './GitHubReposTab';
 
@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   getGitHubStatus: vi.fn(),
   updateGitHubRepo: vi.fn(),
   syncGitHubSecret: vi.fn(),
+  deleteGitHubSecret: vi.fn(),
   removeGitHubRepo: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }));
@@ -65,6 +66,29 @@ describe('GitHubReposTab secret assignment', () => {
 
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Repositories list')));
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe('GitHubReposTab secret deletion', () => {
+  it('deletes only after the inline confirm and applies the returned repos', async () => {
+    api.deleteGitHubSecret.mockResolvedValue({
+      name: 'NPM_TOKEN',
+      repos: { 'example/demo': { ...repo([]), flags: { npmProject: false } } },
+    });
+    await renderTab(['NPM_TOKEN']);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1]);
+    const confirm = within(screen.getByRole('group', { name: 'Delete secret NPM_TOKEN?' }));
+    expect(confirm.getByText(/Repositories using it: 1\. NPM is turned off/)).toBeTruthy();
+    expect(confirm.getByText(/Copies already on GitHub stay there/)).toBeTruthy();
+    expect(api.deleteGitHubSecret).not.toHaveBeenCalled();
+
+    fireEvent.click(confirm.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen.queryByText('NPM_TOKEN', { selector: 'span.font-mono' })).toBeNull());
+    expect(api.deleteGitHubSecret).toHaveBeenCalledWith('NPM_TOKEN', { silent: true });
+    expect(screen.getByRole('checkbox', { name: 'NPM' }).checked).toBe(false);
+    expect(screen.getAllByRole('button', { name: 'Sync to Repos' })).toHaveLength(1);
   });
 });
 

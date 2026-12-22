@@ -7,6 +7,7 @@ const mock = vi.hoisted(() => ({
   spawn: vi.fn(),
   getSettings: vi.fn(async () => ({ secrets: { EXAMPLE_SECRET: 'fake-value' } })),
   updateSettings: vi.fn(async () => ({})),
+  updateSettingsWith: vi.fn(),
 }));
 
 vi.mock('../../lib/childProcess.js', async (importOriginal) => {
@@ -24,6 +25,7 @@ vi.mock('../settings.js', () => {
   return {
     getSettings: mock.getSettings,
     updateSettings: mock.updateSettings,
+    updateSettingsWith: mock.updateSettingsWith,
   };
 });
 
@@ -42,6 +44,7 @@ import {
   getRepos,
   setRepoArchived,
   setSecret,
+  deleteSecret,
   syncRepos,
   syncSecretToRepos,
   updateRepoFlags,
@@ -1355,6 +1358,37 @@ describe('GitHub repository sync account selection', () => {
 
     expect(Object.keys(persistedRepos().repos)).toEqual(['example-user/here']);
     expect(mock.spawn).not.toHaveBeenCalled();
+  });
+
+  it('deletes a saved secret from settings, metadata and every repo without calling GitHub', async () => {
+    seedOwned(
+      cachedRepo('npm', { flags: { npmProject: true }, managedSecrets: ['NPM_TOKEN', 'EXAMPLE_SECRET'] }),
+      { ...cachedRepo('other', { managedSecrets: ['NPM_TOKEN'] }), fullName: 'legacy-owner/other' },
+    );
+    seedRepos({ ...persistedRepos(), secrets: { NPM_TOKEN: { hasValue: true }, EXAMPLE_SECRET: { hasValue: true } } });
+    let settings = { theme: 'dark', secrets: { NPM_TOKEN: 'fake-npm-value', EXAMPLE_SECRET: 'fake-value' } };
+    mock.getSettings.mockResolvedValueOnce(settings);
+    mock.updateSettingsWith.mockImplementation(async (mutate) => { settings = await mutate(settings); });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    const result = await deleteSecret('NPM_TOKEN');
+
+    expect(settings).toEqual({ theme: 'dark', secrets: { EXAMPLE_SECRET: 'fake-value' } });
+    const persisted = persistedRepos();
+    expect(Object.keys(persisted.secrets)).toEqual(['EXAMPLE_SECRET']);
+    expect(persisted.repos['example-user/npm']).toMatchObject({ flags: { npmProject: false }, managedSecrets: ['EXAMPLE_SECRET'] });
+    expect(persisted.repos['legacy-owner/other'].managedSecrets).toEqual([]);
+    expect(Object.keys(result.repos)).toEqual(['example-user/npm']);
+    expect(JSON.stringify([result, log.mock.calls])).not.toContain('fake-npm-value');
+    expect(mock.spawn).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it('answers 404 for an unknown secret name and writes nothing', async () => {
+    seedOwned(cachedRepo('here'));
+
+    await expect(deleteSecret('UNKNOWN_SECRET')).rejects.toMatchObject({ status: 404, code: 'SECRET_NOT_FOUND' });
+    expect(mock.updateSettingsWith).not.toHaveBeenCalled();
   });
 
   it('rejects an unparseable repository listing instead of throwing a bare SyntaxError', async () => {

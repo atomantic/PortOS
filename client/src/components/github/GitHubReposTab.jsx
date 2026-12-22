@@ -9,6 +9,7 @@ import {
   getGitHubSecrets,
   setGitHubSecret,
   syncGitHubSecret,
+  deleteGitHubSecret,
   archiveGitHubRepo,
   unarchiveGitHubRepo,
   removeGitHubRepo,
@@ -68,6 +69,7 @@ export default function GitHubReposTab() {
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('recent'); // 'recent' | 'alpha'
   const [syncingSecret, setSyncingSecret] = useState(null);
+  const [deletingSecret, setDeletingSecret] = useState(null);
   // Each assignment save sends the whole list, so a repo takes one edit at a time.
   const [updatingRepos, setUpdatingRepos] = useState(() => new Set());
 
@@ -193,6 +195,28 @@ export default function GitHubReposTab() {
     }
     setSyncingSecret(null);
   };
+
+  const handleDeleteSecret = async (name) => {
+    setDeletingSecret(name);
+    const result = await deleteGitHubSecret(name, { silent: true }).catch((err) => {
+      toast.error(`Delete failed: ${err.message}`);
+      return null;
+    });
+    if (result) {
+      setSecrets(prev => {
+        const next = { ...prev };
+        delete next[name];
+        return next;
+      });
+      setRepos(result.repos);
+      toast.success(`Deleted ${name} from PortOS`);
+    }
+    setDeletingSecret(null);
+  };
+
+  const secretUseCount = (name) => Object.values(repos).filter(
+    r => r.managedSecrets?.includes(name) || (name === NPM_SECRET && r.flags?.npmProject)
+  ).length;
 
   const handleArchiveClick = (fullName, isArchived) => {
     setArchiveConfirm({ fullName, action: isArchived ? 'unarchive' : 'archive' });
@@ -657,13 +681,35 @@ export default function GitHubReposTab() {
                         </span>
                       )}
                     </div>
-                    <button
-                      onClick={() => handleSyncSecret(name)}
-                      disabled={syncingSecret === name || !meta.hasValue || !cachedAccountMatches}
-                      className="port-btn port-btn-primary self-start"
-                    >
-                      {syncingSecret === name ? 'Syncing...' : 'Sync to Repos'}
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => handleSyncSecret(name)}
+                        disabled={syncingSecret === name || deletingSecret === name || !meta.hasValue || !cachedAccountMatches}
+                        className="port-btn port-btn-primary"
+                      >
+                        {syncingSecret === name ? 'Syncing...' : 'Sync to Repos'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => requestDelete(`secret:${name}`)}
+                        disabled={deletingSecret === name}
+                        className="port-btn port-btn-danger pointer-coarse:min-h-11"
+                      >
+                        {deletingSecret === name ? 'Deleting...' : 'Delete'}
+                      </button>
+                    </div>
+                    {isConfirming(`secret:${name}`) && (
+                      <InlineConfirmRow
+                        stacked
+                        autoFocus
+                        dismissOnEscape
+                        aria-label={`Delete secret ${name}?`}
+                        question={`Delete ${name}? Repositories using it: ${secretUseCount(name)}.${name === NPM_SECRET ? ' NPM is turned off on them.' : ''}`}
+                        description="This removes the saved value from PortOS. Copies already on GitHub stay there; delete those in each repository's settings."
+                        onConfirm={() => confirmDelete(() => handleDeleteSecret(name))}
+                        onCancel={cancelDelete}
+                      />
+                    )}
                   </div>
                 ))}
               </div>

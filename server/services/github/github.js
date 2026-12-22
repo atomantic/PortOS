@@ -17,6 +17,7 @@ export {
   updateRepoFlags,
   removeMissingRepo,
   setSecret,
+  deleteSecret,
   syncSecretToRepos,
   setRepoArchived,
   getSecrets,
