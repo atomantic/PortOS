@@ -306,6 +306,8 @@ describe('JobsTab / JobCard Run Now disable behavior (#4036)', () => {
 
     await act(async () => read.resolve({ jobs: [mockJob, remote] }));
 
+    // The remote job is enabled, so the disabled section is collapsed; open it to reach the toggled job.
+    fireEvent.click(screen.getByRole('button', { name: 'Disabled (1)' }));
     expect(screen.getByText('Remote job')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enable job Test Job', pressed: false })).toBeInTheDocument();
     expect(api.getCosJobs).toHaveBeenCalledTimes(3);
@@ -383,6 +385,7 @@ describe('maintenance job disabled notice', () => {
       ],
     });
     render(<JobsTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Disabled (1)' }));
 
     const notice = await screen.findByTestId('maintenance-disabled-notice');
     expect(notice).toHaveTextContent('Completed agent data older than 7 days and merged or orphaned agent worktrees are not automatically removed.');
@@ -409,5 +412,66 @@ describe('built-in structural field locks', () => {
     await openEditor({ ...mockJob, builtIn: false, lockedFields: [] });
     expect(await screen.findByLabelText('Job type')).not.toBeDisabled();
     expect(screen.queryByTestId('locked-job-type')).not.toBeInTheDocument();
+  });
+});
+
+describe('enabled and disabled grouping (#25217)', () => {
+  const enabledA = { ...mockJob, id: 'job-a', name: 'Enabled A' };
+  const enabledC = { ...mockJob, id: 'job-c', name: 'Enabled C' };
+  const disabledB = { ...mockJob, id: 'job-b', name: 'Disabled B', enabled: false };
+  const disabledD = { ...mockJob, id: 'job-d', name: 'Disabled D', enabled: false };
+
+  it('lists enabled jobs first and collapses disabled ones under a count label', async () => {
+    api.getCosJobs.mockResolvedValue({ jobs: [disabledB, enabledA, disabledD, enabledC] });
+    render(<JobsTab apps={[]} providers={[]} />);
+    await screen.findByText('Enabled A');
+
+    const header = screen.getByRole('button', { name: 'Disabled (2)' });
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Disabled B')).not.toBeInTheDocument();
+
+    const names = [...document.querySelectorAll('[data-job-id]')].map(el => el.dataset.jobId);
+    expect(names).toEqual(['job-a', 'job-c']);
+
+    fireEvent.click(header);
+    expect(screen.getByText('Disabled B')).toBeInTheDocument();
+    const allNames = [...document.querySelectorAll('[data-job-id]')].map(el => el.dataset.jobId);
+    expect(allNames).toEqual(['job-a', 'job-c', 'job-b', 'job-d']);
+  });
+
+  it('opens the disabled section when no job is enabled', async () => {
+    api.getCosJobs.mockResolvedValue({ jobs: [{ ...disabledB, enabled: false }] });
+    render(<JobsTab apps={[]} providers={[]} />);
+    expect(await screen.findByRole('button', { name: 'Disabled (1)' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Disabled B')).toBeInTheDocument();
+  });
+
+  it('moves a card to the other group on toggle and keeps focus on the toggle', async () => {
+    api.getCosJobs.mockResolvedValue({ jobs: [enabledA, enabledC, disabledB] });
+    api.toggleCosJob.mockResolvedValueOnce({ job: { ...enabledA, enabled: false } });
+    render(<JobsTab apps={[]} providers={[]} />);
+    await screen.findByText('Enabled A');
+
+    const toggle = screen.getByRole('button', { name: 'Enable job Enabled A', pressed: true });
+    toggle.focus();
+    fireEvent.click(toggle);
+
+    // The card leaves the enabled list, so the closed disabled section takes focus.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Disabled (2)' })).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Disabled (2)' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Enabled A')).not.toBeInTheDocument();
+  });
+
+  it('keeps focus on a card that moves into an open section', async () => {
+    api.getCosJobs.mockResolvedValue({ jobs: [enabledA, disabledB] });
+    api.toggleCosJob.mockResolvedValueOnce({ job: { ...disabledB, enabled: true } });
+    render(<JobsTab apps={[]} providers={[]} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Disabled (1)' }));
+
+    const toggle = screen.getByRole('button', { name: 'Enable job Disabled B', pressed: false });
+    toggle.focus();
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Enable job Disabled B', pressed: true })).toHaveFocus());
   });
 });
