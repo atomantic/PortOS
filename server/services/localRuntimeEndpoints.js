@@ -74,7 +74,7 @@ export async function durableRuntimeModels(runtime) {
     // Homebrew wrapper earlier can trigger a large bootstrap download.
     const binaryPath = resolveMtplxBinary();
     if (!binaryPath || !(await describeMtplxRuntime(binaryPath)).ready) return [];
-    const { models } = await listMtplxCachedModels();
+    const { models } = await listMtplxCachedModels({ reuseProbe: true });
     return (models || []).map((m) => m?.repo_id).filter(Boolean).map((id) => ({ id, params: null, quantization: null }));
   }
   if (runtime === 'slotstream') {

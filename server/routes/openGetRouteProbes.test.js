@@ -118,6 +118,13 @@ const doubleRequests = vi.hoisted(() => async (importOriginal) => {
 vi.mock('node:http', (importOriginal) => doubleRequests(importOriginal));
 vi.mock('node:https', (importOriginal) => doubleRequests(importOriginal));
 
+// Optional runtimes read as installed, so the verdict does not depend on what this host has (#25359).
+vi.mock('../lib/mtplxRuntime.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  resolveMtplxBinary: () => '/fixture/bin/mtplx',
+  describeMtplxRuntime: async () => ({ ready: true }),
+}));
+
 const { listApiRouteMounts, getApiRouteCatalog } = await import('../lib/apiRouteGraph.js');
 const { isHostControlRoute } = await import('../lib/hostControlRoutes.js');
 
