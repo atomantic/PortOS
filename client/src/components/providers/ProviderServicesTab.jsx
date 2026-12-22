@@ -20,7 +20,7 @@ import {
 import { invalidateProviderCatalog } from '../../hooks/useProviderCatalog';
 import {
   SERVICE_CATEGORIES, catalogSummary, classifyServiceCategory, draftFromTransports, serviceCategoryById,
-  serviceMatchesQuery, servicePresetAction, serviceReadinessCopy, sortServices, transportsFromDraft,
+  localServiceReadinessCopy, serviceMatchesQuery, servicePresetAction, serviceReadinessCopy, sortServices, transportsFromDraft,
 } from '../../lib/providerManagement';
 import { pluralize } from '../../lib/textUtils';
 import { formatCount } from '../../lib/formatters';
@@ -87,10 +87,12 @@ function ServiceCard({
   const setTransport = (protocol) => (e) => setDraft((prev) => ({ ...prev, transports: { ...prev.transports, [protocol]: e.target.value } }));
 
   const summary = catalogSummary(service.catalog);
-  const readinessCopy = serviceReadinessCopy(service.readiness);
   const slug = serviceRef(service);
   const definition = service.definition;
   const category = serviceCategoryById(classifyServiceCategory(service));
+  const readinessCopy = category.id === 'local'
+    ? localServiceReadinessCopy(service.readiness, readiness)
+    : serviceReadinessCopy(service.readiness);
   const presetAction = servicePresetAction(service);
   // Only a hosted-API service running on a key (stored or env) can pool keys.
   const poolable = definition?.family === 'api-key' && (service.credentialVia === 'stored' || service.credentialVia === 'env');
