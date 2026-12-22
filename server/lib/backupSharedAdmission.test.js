@@ -380,4 +380,54 @@ describe('shared snapshot admission between real server and runner processes', (
     expect(admission.tryPublication()).toBe(null);
     expect(admission.status().cut).toMatchObject({ unreadable: true });
   });
+
+  it('acquires, releases, and marks leases uncertain via async fs/promises without sync syscalls', async () => {
+    const path = await root();
+    const directory = join(path, 'data/backup-admission');
+    const fsPromises = await import('node:fs/promises');
+    const synced = [];
+    const ioPromises = {
+      ...fsPromises,
+      async open(filePath, ...args) {
+        const handle = await fsPromises.open(filePath, ...args);
+        const origSync = handle.sync.bind(handle);
+        handle.sync = async () => { synced.push(filePath); return origSync(); };
+        return handle;
+      },
+    };
+    const syncSpy = vi.fn(() => { throw new Error('unexpected sync syscall'); });
+    const io = {
+      ...syncFs,
+      promises: ioPromises,
+      lstatSync: syncSpy,
+      mkdirSync: syncSpy,
+      openSync: syncSpy,
+      writeFileSync: syncSpy,
+      fsyncSync: syncSpy,
+      unlinkSync: syncSpy,
+      rmdirSync: syncSpy,
+    };
+    const admission = createBackupSharedAdmission(directory, { io, ioPromises });
+    expect(await admission.cutPendingAsync()).toBe(false);
+    const lease = await admission.tryPublicationAsync();
+    expect(lease.active).toBe(true);
+    expect((await admission.statusAsync()).publications).toHaveLength(1);
+    await lease.releaseAsync();
+    expect(lease.active).toBe(false);
+    expect((await admission.statusAsync()).publications).toHaveLength(0);
+
+    // Durable markUncertainAsync syncs the marker file and parent directory ancestry
+    const uncertainLease = await admission.tryPublicationAsync();
+    synced.length = 0;
+    await uncertainLease.markUncertainAsync();
+    const nativeWindows = hostOsType() === 'Windows_NT';
+    expect(synced).toEqual([
+      join(uncertainLease.path, 'uncertain'),
+      ...(nativeWindows ? [] : [uncertainLease.path, leasesDir(path), directory, join(path, 'data')]),
+    ]);
+    expect((await admission.statusAsync()).publications).toEqual([
+      expect.objectContaining({ id: uncertainLease.owner.id, uncertain: true }),
+    ]);
+    expect(syncSpy).not.toHaveBeenCalled();
+  });
 });

@@ -8,6 +8,7 @@
  * Operator recovery: docs/STORAGE.md#workflow-maintenance-journal.
  */
 import * as fs from 'node:fs';
+import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PATHS } from './paths.js';
@@ -51,7 +52,13 @@ export function syncMaintenanceDirectory(path, io = fs) {
   try { io.fsyncSync(fd); } finally { io.closeSync(fd); }
 }
 
-export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, assertWrite = assertNotRealDataWrite,
+export async function syncMaintenanceDirectoryAsync(path, ioPromises = fsPromises) {
+  if (process.platform === 'win32') return;
+  const handle = await ioPromises.open(path, 'r');
+  try { await handle.sync(); } finally { await handle.close(); }
+}
+
+export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, ioPromises = io.promises ?? fsPromises, assertWrite = assertNotRealDataWrite,
   makeId = randomUUID, validate = parseJournal, changed = () => {}, lockRetryAttempts = 100, lockRetryDelayMs = 5 } = {}) {
   const directory = join(dataDir, 'workflow-maintenance');
   const file = join(directory, 'state.json');
@@ -70,12 +77,25 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, assert
   const exists = path => {
     try { io.lstatSync(path); return true; } catch (err) { if (err.code === 'ENOENT') return false; throw err; }
   };
+  const existsAsync = async path => {
+    try { await ioPromises.lstat(path); return true; } catch (err) { if (err.code === 'ENOENT') return false; throw err; }
+  };
   const read = () => {
     if (uncertain) throw unavailable();
     try {
       if (!exists(file)) return empty();
       if (!io.lstatSync(file).isFile()) throw unavailable();
       return validate(JSON.parse(io.readFileSync(file, 'utf8')));
+    } catch (err) { throw unavailable(err); }
+  };
+  const readAsync = async () => {
+    if (uncertain) throw unavailable();
+    try {
+      let stats;
+      try { stats = await ioPromises.lstat(file); }
+      catch (err) { if (err.code === 'ENOENT') return empty(); throw err; }
+      if (!stats.isFile()) throw unavailable();
+      return validate(JSON.parse(await ioPromises.readFile(file, 'utf8')));
     } catch (err) { throw unavailable(err); }
   };
   // Repeated status()/held() checks (e.g. spawn gates) used to re-parse a
@@ -95,37 +115,64 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, assert
     if (statusCache?.key !== key) statusCache = { key, state: read() };
     return statusCache.state;
   };
+  const readForStatusAsync = async () => {
+    if (uncertain) throw unavailable();
+    let stats;
+    try { stats = await ioPromises.lstat(file); }
+    catch (err) { if (err.code === 'ENOENT') return empty(); throw unavailable(err); }
+    if (!stats.isFile()) throw unavailable();
+    const key = `${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`;
+    if (statusCache?.key !== key) statusCache = { key, state: await readAsync() };
+    return statusCache.state;
+  };
+  // Tracks an in-flight same-process transactionAsync() that currently owns the
+  // on-disk `transaction` lock. If a synchronous transaction() is invoked in this
+  // process while an async transaction is suspended at an await, Atomics.wait
+  // would freeze the event loop and self-deadlock; instead, sync transaction()
+  // piggybacks on the already-owned lock and coordinates state publication.
+  let activeAsyncTx = null;
+  const publishSyncState = state => {
+    const pending = join(directory, `pending-${makeId()}.json`);
+    const fd = io.openSync(pending, 'wx', 0o600);
+    try { io.writeFileSync(fd, JSON.stringify(state) + '\n'); io.fsyncSync(fd); } finally { io.closeSync(fd); }
+    io.renameSync(pending, file);
+    syncMaintenanceDirectory(directory, io);
+  };
   // Synchronous mkdir + read/replace is the shared linearization point. Never
   // steal this lock by age/PID: a crash or failed fsync stays fail-closed.
   const transaction = change => {
     assertWrite(directory, 'workflow maintenance transaction');
     if (uncertain) throw unavailable();
-    try {
-      io.mkdirSync(directory, { recursive: true, mode: 0o700 });
-      // Writers do no async work while holding this lock. Same-process calls
-      // cannot contend; briefly yield the CPU to a competing server/runner.
-      // A crashed writer remains closed, rather than stealing its lock.
-      const waitBuffer = lockRetryDelayMs > 0 ? new Int32Array(new SharedArrayBuffer(4)) : null;
-      for (let attempt = 0; ; attempt++) {
-        try { io.mkdirSync(lock, { mode: 0o700 }); break; }
-        catch (err) {
-          if (err.code !== 'EEXIST' || attempt >= lockRetryAttempts - 1) throw err;
-          if (waitBuffer) Atomics.wait(waitBuffer, 0, 0, lockRetryDelayMs);
+    const piggyback = activeAsyncTx;
+    if (!piggyback) {
+      try {
+        io.mkdirSync(directory, { recursive: true, mode: 0o700 });
+        // Writers do no async work while holding this lock. Same-process calls
+        // cannot contend; briefly yield the CPU to a competing server/runner.
+        // A crashed writer remains closed, rather than stealing its lock.
+        const waitBuffer = lockRetryDelayMs > 0 ? new Int32Array(new SharedArrayBuffer(4)) : null;
+        for (let attempt = 0; ; attempt++) {
+          try { io.mkdirSync(lock, { mode: 0o700 }); break; }
+          catch (err) {
+            if (err.code !== 'EEXIST' || attempt >= lockRetryAttempts - 1) throw err;
+            if (waitBuffer) Atomics.wait(waitBuffer, 0, 0, lockRetryDelayMs);
+          }
         }
-      }
-    } catch (err) { reportFailure(err); throw unavailable(); }
+      } catch (err) { reportFailure(err); throw unavailable(); }
+    }
     let published = false;
     let result;
     try {
-      const state = read();
+      const state = piggyback?.state ? structuredClone(piggyback.state) : read();
       result = change(state);
       state.revision++;
       validate(state);
-      const pending = join(directory, `pending-${makeId()}.json`);
-      const fd = io.openSync(pending, 'wx', 0o600);
-      try { io.writeFileSync(fd, JSON.stringify(state) + '\n'); io.fsyncSync(fd); } finally { io.closeSync(fd); }
-      io.renameSync(pending, file);
-      syncMaintenanceDirectory(directory, io);
+      publishSyncState(state);
+      if (piggyback) {
+        if (piggyback.stage === 'reading') piggyback.reread = true;
+        else if (piggyback.stage === 'writing') { piggyback.state = state; piggyback.superseded = true; }
+        else if (piggyback.stage === 'renaming') { piggyback.state = state; piggyback.republishAfterRename = true; }
+      }
       published = true;
     } catch (err) {
       // Refused admission/stale requests didn't attempt a publication.
@@ -133,7 +180,7 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, assert
       else { uncertain = true; reportFailure(err); }
       throw err.code?.startsWith('MAINTENANCE_') ? err : unavailable();
     } finally {
-      if (published) {
+      if (published && !piggyback) {
         try { io.rmdirSync(lock); syncMaintenanceDirectory(directory, io); }
         catch (err) { uncertain = true; reportFailure(err); }
       }
@@ -142,5 +189,86 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, assert
     changed();
     return result;
   };
-  return { directory, lock, read, readForStatus, transaction, exists, unavailable, isUncertain: () => uncertain, markUncertain: () => { uncertain = true; } };
+  const publishAsyncState = async state => {
+    const pending = join(directory, `pending-${makeId()}.json`);
+    const handle = await ioPromises.open(pending, 'wx', 0o600);
+    try {
+      await handle.writeFile(JSON.stringify(state) + '\n');
+      await handle.sync();
+    } finally { await handle.close(); }
+    return pending;
+  };
+  // In-process FIFO queue prevents local callers from contending on the shared
+  // directory lock; cross-process contention yields via async setTimeout backoff.
+  let txQueue = Promise.resolve();
+  const runTransactionAsync = async change => {
+    assertWrite(directory, 'workflow maintenance transaction');
+    if (uncertain) throw unavailable();
+    try {
+      await ioPromises.mkdir(directory, { recursive: true, mode: 0o700 });
+      for (let attempt = 0; ; attempt++) {
+        try { await ioPromises.mkdir(lock, { mode: 0o700 }); break; }
+        catch (err) {
+          if (err.code !== 'EEXIST' || attempt >= lockRetryAttempts - 1) throw err;
+          if (lockRetryDelayMs > 0) await new Promise(resolve => setTimeout(resolve, lockRetryDelayMs));
+        }
+      }
+    } catch (err) { reportFailure(err); throw unavailable(); }
+    const tx = { stage: 'reading', state: null, reread: false, superseded: false, republishAfterRename: false };
+    activeAsyncTx = tx;
+    let published = false;
+    let result;
+    try {
+      let state = await readAsync();
+      while (tx.reread) {
+        tx.reread = false;
+        state = await readAsync();
+      }
+      result = await change(state);
+      state.revision++;
+      validate(state);
+      tx.state = state;
+      tx.stage = 'writing';
+      const pending = await publishAsyncState(state);
+      if (tx.superseded) {
+        // A same-process sync transaction already durably published our state + its own.
+        await ioPromises.unlink(pending).catch(() => {});
+      } else {
+        tx.stage = 'renaming';
+        await ioPromises.rename(pending, file);
+        if (tx.republishAfterRename) {
+          // Ensure a sync transaction that ran during rename cannot be clobbered.
+          const latest = await publishAsyncState(tx.state);
+          await ioPromises.rename(latest, file);
+        }
+      }
+      tx.stage = 'post-rename';
+      tx.state = null;
+      await syncMaintenanceDirectoryAsync(directory, ioPromises);
+      published = true;
+    } catch (err) {
+      if (['MAINTENANCE_HELD', 'MAINTENANCE_STALE'].includes(err.code)) published = true;
+      else { uncertain = true; reportFailure(err); }
+      throw err.code?.startsWith('MAINTENANCE_') ? err : unavailable();
+    } finally {
+      activeAsyncTx = null;
+      if (published && !uncertain) {
+        try { await ioPromises.rmdir(lock); await syncMaintenanceDirectoryAsync(directory, ioPromises); }
+        catch (err) { uncertain = true; reportFailure(err); }
+      }
+    }
+    if (uncertain) throw unavailable();
+    changed();
+    return result;
+  };
+  const transactionAsync = change => {
+    const next = txQueue.then(() => runTransactionAsync(change));
+    txQueue = next.catch(() => {});
+    return next;
+  };
+  return {
+    directory, lock, read, readAsync, readForStatus, readForStatusAsync,
+    transaction, transactionAsync, exists, existsAsync, unavailable,
+    isUncertain: () => uncertain, markUncertain: () => { uncertain = true; },
+  };
 }

@@ -174,4 +174,47 @@ describe('backup snapshot publication admission', () => {
     release();
     expect(await later).toBe('late');
   });
+
+  it('keeps parent lease alive until runOutsideBackupAssetPublication listener finishes delayed async tryPublicationAsync', async () => {
+    const { backupSharedAdmission } = await import('./backupSharedAdmission.js');
+    const origTryPub = backupSharedAdmission.tryPublicationAsync.bind(backupSharedAdmission);
+    const releaseListenerReg = deferred();
+    let callCount = 0;
+    const spy = vi.spyOn(backupSharedAdmission, 'tryPublicationAsync').mockImplementation(async (opts) => {
+      callCount += 1;
+      if (callCount === 2) await releaseListenerReg.promise;
+      return origTryPub(opts);
+    });
+    const listenerWork = deferred();
+    let listenerEntered = false;
+    let listener;
+    try {
+      const parent = withBackupAssetPublication(async () => {
+        runOutsideBackupAssetPublication(() => {
+          listener = withBackupAssetPublication(async () => {
+            listenerEntered = true;
+            return listenerWork.promise;
+          });
+        });
+      });
+      let cutReady = false;
+      const cut = acquireBackupSnapshotCut().then(rel => { cutReady = true; return rel; });
+      // Parent callback returned, but listener's tryPublicationAsync is still pending:
+      // neither parent nor cut may drain until listener finishes registering.
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(cutReady).toBe(false);
+      expect(listenerEntered).toBe(false);
+      releaseListenerReg.resolve();
+      await parent;
+      await vi.waitFor(() => expect(listenerEntered).toBe(true));
+      expect(cutReady).toBe(false);
+      listenerWork.resolve('listener-done');
+      expect(await listener).toBe('listener-done');
+      const release = await cut;
+      expect(cutReady).toBe(true);
+      release();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

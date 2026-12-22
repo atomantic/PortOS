@@ -9,6 +9,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { sameReservation, releaseObservedOperations, markObservedOperationsUncertain, reconcileReservations } from './maintenance/reservationTransitions.js';
 import * as fs from 'node:fs';
+import * as fsPromises from 'node:fs/promises';
 import { z } from './schema/index.js';
 import { dirname } from 'node:path';
 import { PATHS } from './paths.js';
@@ -59,19 +60,25 @@ const adopt = op => {
 const recoverySnapshot = op => Object.freeze({ id: op.id, kind: op.kind, resource: op.resource, pid: op.pid, startedAt: op.startedAt,
   unsettled: op.unsettled === true, uncertaintyStamp: op.uncertaintyStamp });
 
-export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, assertWrite = assertNotRealDataWrite,
+export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, ioPromises = io.promises ?? fsPromises, assertWrite = assertNotRealDataWrite,
   makeId = randomUUID, now = Date.now, verifyExclusiveReceipt = () => false, harnessAbsent, harnessOwnerPresent, harnessParentPid,
   lockRetryAttempts, lockRetryDelayMs } = {}) {
   const context = new AsyncLocalStorage();
   const events = new EventEmitter();
   const localOwners = new Map();
   const locallyFinished = new Map();
-  const { directory, lock, read, readForStatus, transaction, exists, unavailable, isUncertain, markUncertain } = createMaintenanceJournal(dataDir, {
-    io, assertWrite, makeId, validate: value => maintenanceJournalSchema.parse(value), lockRetryAttempts, lockRetryDelayMs,
+  const { directory, lock, read, readForStatus, readForStatusAsync, transaction, transactionAsync, exists, existsAsync, unavailable, isUncertain, markUncertain } = createMaintenanceJournal(dataDir, {
+    io, ioPromises, assertWrite, makeId, validate: value => maintenanceJournalSchema.parse(value), lockRetryAttempts, lockRetryDelayMs,
     // Listener errors must not turn a committed reservation into failed admission.
-    changed: () => queueMicrotask(() => { for (const listener of events.listeners('changed')) {
-      try { listener(status()); } catch (err) { console.error(`❌ Maintenance notification failed: ${err.message}`); }
-    } }),
+    changed: () => queueMicrotask(() => {
+      const listeners = events.listeners('changed');
+      if (!listeners.length) return;
+      void statusAsync().then(current => {
+        for (const listener of listeners) {
+          try { listener(current); } catch (err) { console.error(`❌ Maintenance notification failed: ${err.message}`); }
+        }
+      });
+    }),
   });
   const project = state => ({
     state: state.hold ? (state.operations.length || state.exclusive ? 'draining' : 'ready') : 'normal',
@@ -110,6 +117,28 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
         error: 'Maintenance state needs recovery. New work is held; readiness is unknown.' };
     }
   };
+  const statusAsync = async () => {
+    let cause = 'unreadable-journal';
+    let since;
+    try {
+      if (await existsAsync(lock)) {
+        cause = 'interrupted-transaction';
+        const lockedAt = (await ioPromises.lstat(lock)).mtime;
+        since = lockedAt.toISOString();
+        if (!isUncertain() && Math.abs(now() - lockedAt.getTime()) < LIVE_TRANSACTION_GRACE_MS) {
+          const committed = await readForStatusAsync();
+          if (!committed.hold) return project(committed);
+        }
+        throw unavailable();
+      }
+      if (isUncertain()) { cause = 'process-uncertain'; throw unavailable(); }
+      return project(await readForStatusAsync());
+    } catch {
+      return { state: 'unavailable', revision: null, hold: null, blockers: [],
+        cause, ...(since ? { since } : {}),
+        error: 'Maintenance state needs recovery. New work is held; readiness is unknown.' };
+    }
+  };
   const exclusive = createMaintenanceExclusive({ transaction, read, lockExists: () => exists(lock), makeId, error, now,
     verifyReceipt: verifyExclusiveReceipt });
   const deferredUpdate = createDeferredUpdateAdmission({ transaction, read: readForStatus, makeId, error, now, directory, io,
@@ -134,24 +163,38 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
       }
     }
   };
+  const agentDiskPressureAsync = async () => {
+    // The journal directory may live on a separate mount. Before first use,
+    // measure the nearest existing parent where the journal will be created.
+    let path = directory;
+    for (;;) {
+      try {
+        const { bavail, bsize } = await ioPromises.statfs(path);
+        const free = Number(bavail) * Number(bsize);
+        if (!Number.isFinite(free) || free < 0 || Number(bsize) <= 0) return 'unavailable';
+        return free < AGENT_DISK_HEADROOM_BYTES ? 'low' : null;
+      } catch (err) {
+        const parent = dirname(path);
+        if (err.code !== 'ENOENT' || parent === path) return 'unavailable';
+        path = parent;
+      }
+    }
+  };
   const assertOpen = () => {
     const { state } = status();
     if (state !== 'normal') throw error(state === 'unavailable' ? 'MAINTENANCE_UNAVAILABLE' : 'MAINTENANCE_HELD');
   };
   const currentId = () => context.getStore()?.id ?? null;
-  const admit = (kind, resource = '', { continuation = false, parentId = null, parentKinds = null, reconnect = false, reconnectFinished = false, refuseIf } = {}) => {
-    if (kind === 'agent' || kind === 'runner') {
-      const pressure = agentDiskPressure();
-      if (pressure) throw error('MAINTENANCE_HELD', pressure === 'low'
-        ? 'New agents are paused until the maintenance journal volume has at least 1 GiB free.'
-        : 'New agents are paused because maintenance journal free space could not be checked.');
-    }
+  const assertDiskHeadroom = pressure => {
+    if (pressure) throw error('MAINTENANCE_HELD', pressure === 'low'
+      ? 'New agents are paused until the maintenance journal volume has at least 1 GiB free.'
+      : 'New agents are paused because maintenance journal free space could not be checked.');
+  };
+  const prepareAdmit = (kind, resource, { continuation = false, parentId = null, parentKinds = null, reconnect = false, reconnectFinished = false, refuseIf } = {}) => {
     const inheritedId = parentId ?? (continuation ? currentId() : null);
     const inheritedOwner = !parentId && continuation ? context.getStore()?.owner : null;
-    let id = makeId();
-    let recovery;
-    let owner;
-    transaction(state => {
+    const result = { id: makeId(), recovery: undefined, owner: undefined };
+    const mutate = state => {
       // An implicit continuation whose ambient parent already settled (a completion
       // hook still running in the finished job's async context) is detached work,
       // like work with no ambient operation: it is admitted fresh and must pass the
@@ -168,14 +211,29 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
       const existing = (reconnect || reconnectFinished) && state.operations.find(op => op.kind === kind && op.resource === resource
         && (!reconnectFinished || isLocallyFinished(op)));
       if (existing) {
-        id = existing.id; owner = adopt(existing); recovery = recoverySnapshot(existing); return;
+        result.id = existing.id; result.owner = adopt(existing); result.recovery = recoverySnapshot(existing); return;
       }
-      const operation = { id, kind, resource, pid: process.pid, startedAt: new Date().toISOString() };
-      state.operations.push(operation); owner = ownerFor(operation);
-    });
-    localOwners.set(id, owner);
-    locallyFinished.delete(id);
-    return permitFor(id, recovery, owner);
+      const operation = { id: result.id, kind, resource, pid: process.pid, startedAt: new Date().toISOString() };
+      state.operations.push(operation); result.owner = ownerFor(operation);
+    };
+    const commit = () => {
+      localOwners.set(result.id, result.owner);
+      locallyFinished.delete(result.id);
+      return permitFor(result.id, result.recovery, result.owner);
+    };
+    return { mutate, commit };
+  };
+  const admit = (kind, resource = '', options = {}) => {
+    if (kind === 'agent' || kind === 'runner') assertDiskHeadroom(agentDiskPressure());
+    const { mutate, commit } = prepareAdmit(kind, resource, options);
+    transaction(mutate);
+    return commit();
+  };
+  const admitAsync = async (kind, resource = '', options = {}) => {
+    if (kind === 'agent' || kind === 'runner') assertDiskHeadroom(await agentDiskPressureAsync());
+    const { mutate, commit } = prepareAdmit(kind, resource, options);
+    await transactionAsync(mutate);
+    return commit();
   };
   const completeRecovery = expected => {
     if (expected.unsettled && !expected.uncertaintyStamp) return false;
@@ -196,6 +254,9 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
     isCurrent: () => localOwners.get(id) === owner && read().operations.some(op => op.id === id && sameOwner(op, owner)),
     markUnsettled: () => {
       if (localOwners.get(id) === owner) markUnsettled(op => op.id === id && sameOwner(op, owner));
+    },
+    markUnsettledAsync: async () => {
+      if (localOwners.get(id) === owner) await markUnsettledAsync(op => op.id === id && sameOwner(op, owner));
     },
     identify: resource => transaction(state => {
       const op = state.operations.find(op => op.id === id);
@@ -230,14 +291,15 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
   const finish = (id, owner = localOwners.get(id), { observed = false } = {}) => {
     const existing = finishing.get(id);
     if (existing?.owner === owner) return existing.pending;
-    materializeInflight(id, owner);
     // A runner and server can finish in the same millisecond. Contention is
     // retried; never lose a completion solely because another writer owns mkdir.
     const settle = async () => {
+      await waitForPendingAmbient(id, owner);
+      await materializeInflightAsync(id, owner);
       for (let attempt = 0; attempt < 10; attempt++) {
         try {
           if (owner && !observed && localOwners.get(id) !== owner) return false;
-          const result = transaction(state => {
+          const result = await transactionAsync(state => {
             const operation = state.operations.find(op => op.id === id);
             if (owner && operation && !sameOwner(operation, owner)) return { stale: true };
             state.operations = state.operations.filter(op => op.id !== id || op.unsettled);
@@ -250,7 +312,7 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
           }
           return true;
         } catch {
-          if (isUncertain() || !exists(lock)) break;
+          if (isUncertain() || !(await existsAsync(lock))) break;
           await new Promise(resolve => { const timer = setTimeout(resolve, 50); timer.unref?.(); });
         }
       }
@@ -279,33 +341,42 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
     const owner = operation && local && sameOwner(operation, local) ? local : operation && ownerFor(operation);
     return operation ? context.run({ id: operation.id, owner }, fn) : fn();
   };
-  const markUnsettled = matches => {
-    try {
-      const updates = transaction(state => {
-        const changed = [];
-        for (const op of state.operations) if (matches(op)) {
-          op.unsettled = true;
-          op.uncertaintyStamp = randomUUID();
-          changed.push({ id: op.id, pid: op.pid, startedAt: op.startedAt, generation: op.uncertaintyStamp });
-        }
-        return changed;
-      });
-      for (const update of updates) {
-        const owner = localOwners.get(update.id);
-        if (owner && owner.pid === update.pid && owner.startedAt === update.startedAt)
-          owner.generation = update.generation;
-        const active = context.getStore();
-        if (active?.id === update.id && active.owner?.pid === update.pid && active.owner.startedAt === update.startedAt)
-          active.owner.generation = update.generation;
-        locallyFinished.delete(update.id);
-      }
+  const applyUnsettledUpdates = updates => {
+    for (const update of updates) {
+      const owner = localOwners.get(update.id);
+      if (owner && owner.pid === update.pid && owner.startedAt === update.startedAt)
+        owner.generation = update.generation;
+      const active = context.getStore();
+      if (active?.id === update.id && active.owner?.pid === update.pid && active.owner.startedAt === update.startedAt)
+        active.owner.generation = update.generation;
+      locallyFinished.delete(update.id);
     }
+  };
+  const markUnsettledMutate = matches => state => {
+    const changed = [];
+    for (const op of state.operations) if (matches(op)) {
+      op.unsettled = true;
+      op.uncertaintyStamp = randomUUID();
+      changed.push({ id: op.id, pid: op.pid, startedAt: op.startedAt, generation: op.uncertaintyStamp });
+    }
+    return changed;
+  };
+  const markUnsettled = matches => {
+    try { applyUnsettledUpdates(transaction(markUnsettledMutate(matches))); }
+    catch { markUncertain(); console.error('❌ Maintenance recovery record could not be saved; readiness remains unknown.'); }
+  };
+  const markUnsettledAsync = async matches => {
+    try { applyUnsettledUpdates(await transactionAsync(markUnsettledMutate(matches))); }
     catch { markUncertain(); console.error('❌ Maintenance recovery record could not be saved; readiness remains unknown.'); }
   };
   const markResourceUnsettled = (kind, resource) => markUnsettled(op => op.kind === kind && op.resource === resource);
   const markCurrentUnsettled = () => {
     const { id, owner } = context.getStore() ?? {};
     if (id && owner) markUnsettled(op => op.id === id && sameOwner(op, owner));
+  };
+  const markCurrentUnsettledAsync = async () => {
+    const { id, owner } = context.getStore() ?? {};
+    if (id && owner) await markUnsettledAsync(op => op.id === id && sameOwner(op, owner));
   };
   // A publication boundary may prove its callback never started. Keep the
   // reservation while it waits, but do not mistake refused admission for an
@@ -321,33 +392,42 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
   // finishes while a publication is still in flight (the row then outlives it), or when a
   // started write fails (the unsettled marker needs a row of its own).
   const inflightLazy = new Map();
+  const pendingAmbient = new Map();
   const lazyKey = (id, owner) => `${id}:${owner?.pid}:${owner?.startedAt}`;
-  const ambientOperationKind = () => {
-    const { id, owner } = context.getStore() ?? {};
-    return id ? read().operations.find(op => op.id === id && sameOwner(op, owner))?.kind : undefined;
+  const waitForPendingAmbient = async (id, owner) => {
+    const key = lazyKey(id, owner);
+    while (pendingAmbient.has(key)) {
+      await new Promise(resolve => pendingAmbient.get(key).waiters.push(resolve));
+    }
   };
-  const materializeInflight = (id, owner) => {
+  const ambientOperationKindAsync = async () => {
+    const { id, owner } = context.getStore() ?? {};
+    if (!id) return undefined;
+    return (await readForStatusAsync()).operations.find(op => op.id === id && sameOwner(op, owner))?.kind;
+  };
+  const materializeInflightAsync = async (id, owner) => {
     const entry = inflightLazy.get(lazyKey(id, owner));
     if (!entry || entry.permit || entry.count === 0) return;
-    try { entry.permit = admit('settlement', 'Output publication', { parentId: id }); }
-    catch (err) { console.log(`⚠️ Deferred output publication could not reserve a settlement row: ${err.message}`); markCurrentUnsettled(); }
+    try { entry.permit = await admitAsync('settlement', 'Output publication', { parentId: id }); }
+    catch (err) { console.log(`⚠️ Deferred output publication could not reserve a settlement row: ${err.message}`); await markCurrentUnsettledAsync(); }
   };
-  const runLazy = async (fn, hasStarted) => {
+  const runLazy = async (fn, hasStarted, onRegistered) => {
     const { id, owner } = context.getStore();
     const key = lazyKey(id, owner);
     const entry = inflightLazy.get(key) ?? { count: 0, permit: null };
     inflightLazy.set(key, entry);
     entry.count += 1;
+    onRegistered?.();
     try { return await fn(); }
     catch (err) {
       let started = true;
       try { started = hasStarted?.() !== false; } catch { /* Missing proof remains uncertain. */ }
       if (started) {
         try {
-          const permit = admit('settlement', 'Output publication', { continuation: true });
-          permit.markUnsettled();
+          const permit = await admitAsync('settlement', 'Output publication', { continuation: true });
+          await permit.markUnsettledAsync();
           await permit.finish();
-        } catch { markCurrentUnsettled(); }
+        } catch { await markCurrentUnsettledAsync(); }
       }
       throw err;
     } finally {
@@ -359,19 +439,41 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
     }
   };
   const continueSettlement = (fn, { hasStarted, lazyWhenOwnedBy } = {}) => {
-    const kind = ambientOperationKind();
-    if (!kind) return fn();
-    return lazyWhenOwnedBy?.includes(kind) ? runLazy(fn, hasStarted)
-      : run('settlement', 'Output publication', fn, { continuation: true, hasStarted });
+    const ambient = context.getStore();
+    if (!ambient?.id) return fn();
+    const key = lazyKey(ambient.id, ambient.owner);
+    const pending = pendingAmbient.get(key) ?? { count: 0, waiters: [] };
+    pending.count += 1;
+    pendingAmbient.set(key, pending);
+    let released = false;
+    const releasePending = () => {
+      if (released) return;
+      released = true;
+      pending.count -= 1;
+      if (pending.count === 0) {
+        if (pendingAmbient.get(key) === pending) pendingAmbient.delete(key);
+        for (const resolve of pending.waiters.splice(0)) resolve();
+      }
+    };
+    return (async () => {
+      let kind;
+      try { kind = await ambientOperationKindAsync(); }
+      catch (err) { releasePending(); throw err; }
+      if (!kind) { releasePending(); return fn(); }
+      if (lazyWhenOwnedBy?.includes(kind)) return runLazy(fn, hasStarted, releasePending);
+      return run('settlement', 'Output publication', fn, { continuation: true, hasStarted, onAdmitted: releasePending });
+    })();
   };
   const run = async (kind, resource, fn, options) => {
-    const permit = admit(kind, resource, options);
+    let permit;
+    try { permit = await admitAsync(kind, resource, options); }
+    finally { options?.onAdmitted?.(); }
     try { return await permit.run(fn); }
     catch (err) {
       if (kind === 'settlement') {
         let started = true;
         try { started = options?.hasStarted?.() !== false; } catch { /* Missing proof remains uncertain. */ }
-        if (started) permit.markUnsettled();
+        if (started) await permit.markUnsettledAsync();
       }
       throw err;
     }
@@ -431,7 +533,7 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
       throw error('MAINTENANCE_HELD', 'Existing work ownership is no longer current.');
   };
   const { observeIdle, claimReady, getExclusive, transitionExclusive, settleExclusive, issueExecutionCapability } = exclusive;
-  return { deferredUpdate, harnessActions, directory, status, held, agentDiskPressure, assertOpen, admit, tryAdmit, recoverOwned, operations, transferObservedOperation, releaseOperations, markOperationsUncertain, run, currentId, finish, finishResource, withResource, markResourceUnsettled, markCurrentUnsettled, continueSettlement, begin, resume, events,
+  return { deferredUpdate, harnessActions, directory, status, statusAsync, held, agentDiskPressure, agentDiskPressureAsync, assertOpen, admit, admitAsync, tryAdmit, recoverOwned, operations, transferObservedOperation, releaseOperations, markOperationsUncertain, run, currentId, finish, finishResource, withResource, markResourceUnsettled, markCurrentUnsettled, continueSettlement, begin, resume, events,
     observeIdle, claimReady, getExclusive, transitionExclusive, settleExclusive, issueExecutionCapability, reconcileInactiveReservations, isLocallyFinished, assertCurrent };
 }
 
