@@ -126,6 +126,11 @@ const PER_REQUEST_BY_DESIGN = {
   // Live memory pressure, which peer probes read.
   'GET /api/system/health/details': ['spawned vm_stat'],
 };
+// Reads answered from the last known value. The refresh a first read starts outlives its response,
+// so finish it before the repeat, or a slow host counts its work against a later read (#25296).
+const BACKGROUND_REFRESHES = {
+  'GET /api/shell/bootstrap': async () => (await import('../services/installState.js')).refreshInstallState(),
+};
 // Routers server/index.js builds from a factory rather than a default export.
 const ROUTER_FACTORIES = {
   'providers.js': 'createPortOSProviderRoutes',
@@ -283,6 +288,7 @@ describe('open GET routes', () => {
       const route = `GET ${path}`;
       const first = await get(fixturePath(path));
       if (first.status === null || (first.status === 404 && first.text.includes('Cannot GET'))) unexercised.push(route);
+      await BACKGROUND_REFRESHES[route]?.();
       const spawned = work.spawns.length;
       const sent = credentialSends().length;
       await get(fixturePath(path));
