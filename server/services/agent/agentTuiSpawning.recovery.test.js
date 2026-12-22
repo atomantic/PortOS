@@ -30,6 +30,7 @@ import {
 import { describe, it, expect, vi } from 'vitest';
 import { spawnTuiSessionViaRunner } from '../cos/cosRunnerClient.js';
 import * as shellService from '../shell.js';
+import { execFile } from '../../lib/childProcess.js';
 import * as agentLifecycle from './agentFinalization.js';
 import * as cosAgentLifecycle from '../cos/cosAgentLifecycle.js';
 import { activeAgents, userTerminatedAgents } from './agentState.js';
@@ -175,6 +176,53 @@ describe('spawnTuiAgent runtime', () => {
         error: expect.stringContaining('account eligibility')
       })
     );
+  });
+
+  // ── agy quit to its launch shell: relaunch, then tell it to continue ───────
+  const AGY_CONVERSATION = '81c97d96-72b6-4c1e-9a3f-0d5e6f7a8b9c';
+  const RESUME_COMMAND = `agy --conversation=${AGY_CONVERSATION}\r`;
+
+  // The liveness probe lists parent pids: the shell has a child while agy runs.
+  const reportAgyProcess = (running) => vi.mocked(execFile).mockImplementation(
+    (_file, _args, _opts, cb) => cb(null, running ? '1\n4242\n' : '1\n999\n'),
+  );
+
+  const paintResumeCommand = async ({ agyRunning }) => {
+    vi.mocked(shellService.getSessionProcess).mockReturnValue({ pid: 4242 });
+    reportAgyProcess(true);
+    await driveAgyToSubmittedPrompt();
+    vi.mocked(shellService.writeToSession).mockClear();
+    vi.mocked(shellService.pasteToSession).mockClear();
+
+    reportAgyProcess(agyRunning);
+    await sessionCallbacks.onData(Buffer.from(`Resume with -c (or command below):\nagy --conversation=${AGY_CONVERSATION}\n`));
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(2 * SIGNAL_POLL_MS);
+    await flushMicrotasks();
+  };
+
+  it.each([
+    ['in one chunk', [AGY_COMPOSER_FOOTER]],
+    ['split across two chunks', ['? for short', 'cuts']],
+  ])('relaunches an exited agy and sends one continue message when the footer arrives %s', async (_shape, chunks) => {
+    await paintResumeCommand({ agyRunning: false });
+    expect(shellService.writeToSession).toHaveBeenCalledWith(SESSION_ID, RESUME_COMMAND);
+    expect(shellService.pasteToSession).not.toHaveBeenCalled();
+
+    // The second round is a footer repaint, which must not ask again.
+    for (const chunk of [...chunks, ...chunks]) {
+      await sessionCallbacks.onData(Buffer.from(chunk));
+      await flushMicrotasks();
+    }
+
+    expect(shellService.pasteToSession).toHaveBeenCalledTimes(1);
+    expect(shellService.pasteToSession).toHaveBeenCalledWith(SESSION_ID, STALL_NUDGE_TEXT, expect.anything());
+  });
+
+  it('types nothing when the resume text only scrolls past a running agy', async () => {
+    await paintResumeCommand({ agyRunning: true });
+
+    expect(shellService.writeToSession).not.toHaveBeenCalled();
   });
 
   // ── Local-runtime GPU OOM: a nudge, not a verdict ──────────────────────────
