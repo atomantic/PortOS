@@ -918,6 +918,14 @@ describe('Runway Creative workspace credits', () => {
     expect(await usage()).toMatchObject({ used: 0, count: 0, ...counts });
   });
 
+  it('holds the quote as unconfirmed while the paid call is out, so a lost process still leaves a trace', async () => {
+    let during;
+    await workspace({ generate: async () => { during = await usage(); return { structuredContent: { taskId: task.id } }; } });
+    await post('generate', video);
+    expect(during).toMatchObject({ used: 0, unconfirmed: 1 });
+    expect(await usage()).toMatchObject({ used: 40, count: 1, unconfirmed: 0 });
+  });
+
   it('keeps a submission Runway did not quote as unpriced rather than free', async () => {
     await workspace({ quote: null });
     await post('generate', video);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import FilmSpend from './FilmSpend.jsx';
 
 const socketListeners = vi.hoisted(() => new Map());
@@ -23,15 +23,15 @@ const push = (payload) => act(() => { (socketListeners.get('writers-room:work-ch
 afterEach(() => { socketListeners.clear(); getFilmSpend.mockReset(); });
 
 describe('FilmSpend', () => {
-  it('names the film\'s Runway credits in the total and re-reads when opened', async () => {
-    const runwayCredits = { used: 65, count: 2, unquoted: 0, refunded: 0, unconfirmed: 0 };
-    getFilmSpend.mockResolvedValue({ ...summary(0.5), runwayCredits });
+  it('names the film\'s Runway credits in the total and re-reads when its takes change', async () => {
+    const credits = (used) => ({ ...summary(0.5), runwayCredits: { used, count: 2, unquoted: 0, refunded: 0, unconfirmed: 0 } });
+    getFilmSpend.mockResolvedValueOnce(credits(65)).mockResolvedValueOnce(credits(105)).mockResolvedValueOnce(credits(65));
     render(<FilmSpend workId="wr-a" />);
-    const total = await screen.findByText('Spent $0.50 · 65 Runway credits');
-    const details = total.closest('details');
-    details.open = true;
-    fireEvent(details, new Event('toggle'));
-    await waitFor(() => expect(getFilmSpend).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Spent $0.50 · 65 Runway credits')).toBeTruthy();
+    push({ workId: 'wr-a', draftId: 'd1', part: 'body' });
+    await waitFor(() => expect(screen.getByText('Spent $0.50 · 105 Runway credits')).toBeTruthy());
+    push({ workId: 'wr-a', draftId: 'd1', part: 'soundtrack' });
+    await waitFor(() => expect(screen.getByText('Spent $0.50 · 65 Runway credits')).toBeTruthy());
   });
 
   it('shows the film total with its unpriced count and re-reads when a render is recorded', async () => {
@@ -42,7 +42,7 @@ describe('FilmSpend', () => {
     expect(screen.queryByText('Save')).toBeNull();
 
     push({ workId: 'wr-other', draftId: null, part: 'spend' });
-    push({ workId: 'wr-a', draftId: null, part: 'body' });
+    push({ workId: 'wr-a', draftId: null, part: 'finishing' });
     expect(getFilmSpend).toHaveBeenCalledTimes(1);
     push({ workId: 'wr-a', draftId: 'd1', part: 'spend' });
     await waitFor(() => expect(screen.getByText('Spent $1.25 (1 unpriced)')).toBeTruthy());

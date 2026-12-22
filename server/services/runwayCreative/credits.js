@@ -36,13 +36,18 @@ export const recordRunwayCreativeSubmission = ({ taskId = null, kind, model, cre
   id: entryId(taskId || randomUUID()), entryKind: 'credits', projectId: LEDGER, taskId, mediaKind: kind, model, credits, status, owner, assetIds: [], at: new Date().toISOString(),
 }));
 
-/** Run one paid call and record what became of its quote; `outcome` reads `{ taskId, status }` from the reply. */
+/**
+ * Run one paid call and record what became of its quote; `outcome` reads `{ taskId, status }` from
+ * the reply. The entry is written `unconfirmed` first, so a process lost mid-call still leaves it.
+ */
 export async function chargeRunwayCreative(details, call, outcome) {
+  const held = await recordRunwayCreativeSubmission({ ...details, status: 'unconfirmed' });
+  const close = (change) => held && bestEffort(change.taskId, () => write({ ...held, ...change }));
   const result = await call().catch(async (error) => {
-    await recordRunwayCreativeSubmission({ ...details, status: error?.refused ? 'refunded' : 'unconfirmed' });
+    if (error?.refused) await close({ status: 'refunded' });
     throw error;
   });
-  await recordRunwayCreativeSubmission({ ...details, ...outcome(result) });
+  await close(outcome(result));
   return result;
 }
 

@@ -57,6 +57,23 @@ describe('Media Gen Runway Creative', () => {
     expect(screen.getByText(/gen-4\.5 · video · Refunded/)).toBeInTheDocument();
   });
 
+  it('keeps the newest credit total when an older read finishes last', async () => {
+    const total = (used) => ({ connected: true, credits: { used, count: 1, unquoted: 0, refunded: 0, unconfirmed: 0, recent: [{ id: 'a', kind: 'video', model: 'gen-4.5', status: 'submitted', credits: used, at: '2026-12-01T00:00:00.000Z' }] } });
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ ...task, status: 'running' }, { ...task, id: 'synthetic-second', status: 'running' }]));
+    let finishOlder;
+    const reads = [total(10), new Promise((resolve) => { finishOlder = resolve; }), total(30)];
+    api.mockImplementation(async (path) => (path.endsWith('/status') ? reads.shift() : { status: 'ready' }));
+    page();
+    await screen.findByRole('heading', { name: 'Credits used on this computer 10 credits' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Check status' })[0]);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Check status' })).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check status' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    await screen.findByRole('heading', { name: 'Credits used on this computer 30 credits' });
+    await act(async () => finishOlder(total(20)));
+    expect(screen.getByRole('heading', { name: 'Credits used on this computer 30 credits' })).toBeInTheDocument();
+  });
+
   it('finds the model, sends one generation and saves the result to the standard history link', async () => {
     api.mockImplementation(async (path) => ({
       status: { connected: true },

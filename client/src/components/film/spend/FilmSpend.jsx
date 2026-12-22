@@ -5,18 +5,19 @@ import { formatCount, formatUsd } from '../../../lib/formatters';
 import ProjectSpendPanel from '../../musicVideo/ProjectSpendPanel.jsx';
 
 const EVENTS = ['writers-room:work-changed'];
+// A render records spend; a draft's takes decide which Runway Creative clips count toward it.
+const PARTS = ['spend', 'body', 'soundtrack'];
 
-/** Film Project popover › what this film's paid stills and clips cost (#24999); re-read when the server records a render. */
+/** Film Project popover › what this film's paid stills and clips cost (#24999); re-read when a render is recorded or its takes change. */
 export default function FilmSpend({ workId }) {
-  const { data, refetch } = useSocketResource(
+  const { data } = useSocketResource(
     ({ signal }) => getFilmSpend(workId, { signal, silent: true }),
-    { events: EVENTS, resourceKey: workId, matchesEvent: (payload) => payload?.workId === workId && payload.part === 'spend' },
+    { events: EVENTS, resourceKey: workId, matchesEvent: (payload) => payload?.workId === workId && PARTS.includes(payload.part) },
   );
   if (!data) return null;
   const spend = projectSpend({ renderSpend: data });
   return (
-    // A clip added to a shot changes which Runway credits count without a render event, so opening re-reads.
-    <details className="text-xs" onToggle={(event) => { if (event.currentTarget.open) refetch(); }}>
+    <details className="text-xs">
       <summary className="port-studio-btn cursor-pointer">
         Spent {formatUsd(spend.spentUsd)}{spend.unpriced > 0 ? ` (${spend.unpriced} unpriced)` : ''}
         {spend.runwayCredits ? ` · ${formatCount(spend.runwayCredits.used, { fallback: '0' })} Runway credits` : ''}

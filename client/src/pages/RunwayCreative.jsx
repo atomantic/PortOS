@@ -56,8 +56,13 @@ export default function RunwayCreative() {
   const [stillError, setStillError] = useState(null);
   const [tasks, setTasks] = useState(loadTasks);
   const [usage, setUsage] = useState(null);
-  // Re-read after this page's own paid calls; a failed read hides the total rather than leave a stale one.
-  const refreshUsage = () => runwayCreativeStatus(OPTIONS).then((status) => setUsage(status.credits ?? null), () => setUsage(null));
+  const usageRead = useRef(0);
+  // Re-read after this page's own paid calls. Only the newest read lands, and a failed one hides the total rather than leave a stale one.
+  const refreshUsage = () => {
+    const read = ++usageRead.current;
+    const land = (value) => { if (read === usageRead.current) setUsage(value); };
+    return runwayCreativeStatus(OPTIONS).then((status) => land(status.credits ?? null), () => land(null));
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const pending = useRef(false);
