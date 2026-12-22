@@ -3,7 +3,7 @@
  *
  * Every write carries the export's `mediaRevision`; a write against a replaced or unreadable export
  * answers 409, and a range outside the export answers 422. Reads never run ffmpeg; starting a review,
- * a listening sample and the contact sheet do.
+ * a listening sample, the contact sheet, a motion scan and its stills do.
  */
 
 import { Router } from '../../lib/http/index.js';
@@ -11,10 +11,10 @@ import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import {
-  exportReviewAddItemSchema, exportReviewListQuerySchema, exportReviewStartSchema, exportReviewTimingSchema, exportReviewVerdictSchema,
+  exportReviewAddItemSchema, exportReviewListQuerySchema, exportReviewMotionScanSchema, exportReviewStartSchema, exportReviewTimingSchema, exportReviewVerdictSchema,
 } from '../../lib/video/exportReviewValidation.js';
 import {
-  addItem, exportReviewContactSheet, exportReviewListeningSample, listExportReviews, readExportReview, recordVerdict, setItemTiming, startExportReview,
+  addItem, exportReviewContactSheet, exportReviewListeningSample, exportReviewMotionFrames, listExportReviews, readExportReview, recordVerdict, scanReviewMotion, setItemTiming, startExportReview,
 } from '../../services/exportReview/exportReviewService.js';
 
 const router = Router();
@@ -58,6 +58,16 @@ router.post('/:id/items/:itemId/listen', asyncHandler(async (req, res) => {
 router.post('/:id/contact-sheet', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   res.json(await exportReviewContactSheet(req.params.id));
+}));
+
+router.post('/:id/motion-scan', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await scanReviewMotion(req.params.id, validateRequest(exportReviewMotionScanSchema, req.body)));
+}));
+
+router.post('/:id/items/:itemId/frames', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await exportReviewMotionFrames(req.params.id, req.params.itemId));
 }));
 
 export default router;

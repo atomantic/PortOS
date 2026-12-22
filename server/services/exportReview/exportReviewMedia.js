@@ -21,7 +21,7 @@ import { getHistoryItem } from '../videoGen/history.js';
 export const QUIET_PEAK_DB = -50;
 // Measurements per review are bounded; a long film's remaining items stay for the reviewer.
 const MAX_MEASURED_ITEMS = 60;
-const MAX_MEASURE_SEC = 30;
+export const MAX_MEASURE_SEC = 30;
 
 const revisionCache = new Map();
 

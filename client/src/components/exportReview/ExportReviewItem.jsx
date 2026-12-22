@@ -2,20 +2,24 @@
 import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 
-const KIND_LABEL = { action: 'Action', cue: 'Cue', hold: 'Hold', join: 'Join', silence: 'Quiet' };
+const KIND_LABEL = { action: 'Action', cue: 'Cue', hold: 'Hold', join: 'Join', silence: 'Quiet', motion: 'Motion' };
 const EVIDENCE_LABEL = { measurement: 'Measured', visual: 'Seen', listening: 'Heard' };
 // What a reviewer must do to mark the item observed (server: OBSERVED_NEEDS).
-const NEEDS = { action: 'visual', hold: 'visual', join: 'visual', cue: 'listening', silence: 'listening' };
+const NEEDS = { action: 'visual', hold: 'visual', join: 'visual', motion: 'visual', cue: 'listening', silence: 'listening' };
 const PLACEMENT = {
   mapped: 'Plays once', partial: 'Partly trimmed', repeated: 'Plays more than once', ambiguous: 'Take loops or reverses',
   manual: 'Timed by hand', edit: 'From the edit', 'trimmed-out': 'Trimmed out of the export', 'not-in-edit': 'Take not in the export',
-  unmapped: 'No edit map recorded',
+  unmapped: 'No edit map recorded', measured: 'Found by the motion scan',
 };
 const UNPLACED = new Set(['trimmed-out', 'not-in-edit', 'unmapped']);
-const sec = (value) => `${Number(value).toFixed(2)} s`;
+// A motion candidate is not an expected event: watching it either clears it or asks for a fix.
+const VERDICT_LABEL = { observed: 'Observed', missing: 'Missing', unverified: 'Unverified' };
+const MOTION_VERDICT_LABEL = { observed: 'Looks right', missing: 'Needs a fix', unverified: 'Unverified' };
+const ROLE_LABEL = { before: 'Before', during: 'During', after: 'After' };
+const sec = (value, digits = 2) => `${Number(value).toFixed(digits)} s`;
 const round = (value) => Math.round(value * 1000) / 1000;
 
-export default function ExportReviewItem({ item, durationSec, writable, playheadSec, onPlay, onListen, onVerdict, onTiming }) {
+export default function ExportReviewItem({ item, durationSec, writable, playheadSec, onPlay, onListen, onFrames, onVerdict, onTiming }) {
   const formId = useId();
   const range = item.verdict ?? item.mapping.ranges[0] ?? null;
   const [form, setForm] = useState(() => ({
@@ -25,6 +29,11 @@ export default function ExportReviewItem({ item, durationSec, writable, playhead
   const [saving, setSaving] = useState(false);
   // The export's own audio over this item, cut on request: `{ status, clips }` or `{ error }`.
   const [sample, setSample] = useState(null);
+  // Stills around a motion candidate, cut on request: `{ status, frames }` or `{ error }`.
+  const [stills, setStills] = useState(null);
+  const verdictLabel = item.kind === 'motion' ? MOTION_VERDICT_LABEL : VERDICT_LABEL;
+  // A single frame lasts about 0.04 s, so motion times keep their milliseconds.
+  const digits = item.kind === 'motion' ? 3 : 2;
   const unplaced = UNPLACED.has(item.mapping.status);
   const set = (patch) => setForm((previous) => ({ ...previous, ...patch }));
   const number = (key) => (event) => set({ [key]: Number(event.target.value) });
@@ -42,16 +51,19 @@ export default function ExportReviewItem({ item, durationSec, writable, playhead
           <p className="font-semibold">{KIND_LABEL[item.kind]}{item.shotId ? ` · ${item.shotId}` : ''}: {item.label}</p>
           <p className="text-port-text-muted">
             {PLACEMENT[item.mapping.status] ?? item.mapping.status}
-            {item.mapping.ranges.map((r) => ` · ${sec(r.startSec)}–${sec(r.endSec)}`).join('')}
+            {item.mapping.ranges.map((r) => ` · ${sec(r.startSec, digits)}–${sec(r.endSec, digits)}`).join('')}
             {item.window?.cutBeforeSec != null && ` · cuts at ${sec(item.window.cutBeforeSec)} and ${sec(item.window.cutAfterSec)}`}
           </p>
         </div>
-        <span className={verdictTone}>{item.verdict ? `${item.verdict.value}${item.verdict.deliberate ? ' (deliberate)' : ''}` : 'unverified'}</span>
+        <span className={verdictTone}>{item.verdict ? `${item.kind === 'motion' ? verdictLabel[item.verdict.value] : item.verdict.value}${item.verdict.deliberate ? ' (deliberate)' : ''}` : 'unverified'}</span>
       </div>
       <div className="flex flex-wrap gap-1">
         {item.window && <button type="button" className="port-btn port-btn-secondary" onClick={() => onPlay(item.window)}>Play window</button>}
         {item.window && (item.kind === 'cue' || item.kind === 'silence') && onListen && (
           <button type="button" className="port-btn port-btn-secondary" onClick={() => onListen(item.id).then(setSample, (failure) => setSample({ error: failure.message }))}>Listening sample</button>
+        )}
+        {item.motion && onFrames && (
+          <button type="button" className="port-btn port-btn-secondary" onClick={() => onFrames(item.id).then(setStills, (failure) => setStills({ error: failure.message }))}>Show frames</button>
         )}
         {item.links?.shot && <Link className="text-port-accent" to={item.links.shot}>Shot</Link>}
         {item.links?.take && <Link className="text-port-accent" to={item.links.take}>Take</Link>}
@@ -61,12 +73,24 @@ export default function ExportReviewItem({ item, durationSec, writable, playhead
       {sample && !sample.clips?.[0] && (
         <p role="alert" className="text-port-warning">{sample.error || (sample.status === 'absent' ? 'The export has no audio stream.' : 'A listening sample is unavailable for this export.')}</p>
       )}
+      {item.motion?.recurs && <p className="break-words text-port-text-muted">At {item.motion.recurs.times.map((at) => sec(at, digits)).join(', ')}{item.motion.recurs.count > item.motion.recurs.times.length && ` and ${item.motion.recurs.count - item.motion.recurs.times.length} more`}</p>}
+      {stills?.frames?.length > 0 && (
+        <ul className="flex flex-wrap gap-2" aria-label={`Frames around ${sec(item.mapping.ranges[0].startSec, digits)}`}>
+          {stills.frames.map((frame) => (
+            <li key={frame.atSec} className="w-40 max-w-full">
+              <img src={frame.url} alt={`${ROLE_LABEL[frame.role]}, ${sec(frame.atSec, digits)}`} className="w-full rounded border border-port-border" />
+              <span className={frame.role === 'during' ? 'text-port-warning' : 'text-port-text-muted'}>{ROLE_LABEL[frame.role]} · {sec(frame.atSec, digits)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {stills && !stills.frames?.length && <p role="alert" className="text-port-warning">{stills.error || 'The frames could not be read from this export.'}</p>}
       {item.evidence.length > 0 && (
         <ul className="space-y-0.5">
           {item.evidence.map((evidence, n) => (
             <li key={`${evidence.kind}-${evidence.at}-${n}`}>
               <span className="font-medium">{EVIDENCE_LABEL[evidence.kind]}</span>
-              {evidence.startSec != null && <span className="text-port-text-muted"> {sec(evidence.startSec)}–{sec(evidence.endSec)}</span>}: {evidence.note}
+              {evidence.startSec != null && <span className="text-port-text-muted"> {sec(evidence.startSec, digits)}–{sec(evidence.endSec, digits)}</span>}: {evidence.note}
             </li>
           ))}
         </ul>
@@ -84,9 +108,7 @@ export default function ExportReviewItem({ item, durationSec, writable, playhead
           onSubmit={(event) => submit(event, () => onVerdict(item.id, { ...form, startSec: round(form.startSec), endSec: round(form.endSec), observation: form.observation.trim(), ...(item.kind === 'join' ? { deliberate: form.deliberate } : {}) }))}>
           <label htmlFor={`${formId}-verdict`} className="sr-only">Verdict</label>
           <select id={`${formId}-verdict`} value={form.verdict} onChange={(event) => set({ verdict: event.target.value })} className="rounded border border-port-border bg-port-bg p-1">
-            <option value="observed">Observed</option>
-            <option value="missing">Missing</option>
-            <option value="unverified">Unverified</option>
+            {Object.entries(verdictLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
           <label htmlFor={`${formId}-kind`} className="sr-only">Evidence</label>
           <select id={`${formId}-kind`} value={form.evidenceKind} onChange={(event) => set({ evidenceKind: event.target.value })} className="rounded border border-port-border bg-port-bg p-1">

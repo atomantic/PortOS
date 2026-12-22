@@ -10,6 +10,8 @@ vi.mock('../../services/apiExportReview.js', () => ({
   setExportItemTiming: vi.fn(),
   addExportReviewItem: vi.fn(),
   getExportReviewContactSheet: vi.fn(),
+  scanExportMotion: vi.fn(),
+  getExportMotionFrames: vi.fn(),
 }));
 
 const api = await import('../../services/apiExportReview.js');
@@ -88,4 +90,52 @@ it('names an export it cannot play and offers a retry', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('The exported file is missing');
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByText(/revision aaaaaaaaaaaa/)).toBeInTheDocument();
+});
+
+const motion = {
+  id: 'motion:repeat:1500', kind: 'motion', label: 'A frame repeats during movement, with a jump', shotId: 's1', links, motion: { kind: 'repeat', frames: [] },
+  mapping: { status: 'measured', ranges: [{ startSec: 1.5, endSec: 1.542 }] }, window: { startSec: 1, endSec: 2.042, cutBeforeSec: 0, cutAfterSec: 2 }, verdict: null,
+  evidence: [{ kind: 'measurement', note: 'It can be deliberate: watch it before judging.', startSec: 1.5, endSec: 1.542 }],
+};
+
+it('scans motion on request, shows partial coverage and inspects the frames around a candidate', async () => {
+  api.startExportReview.mockResolvedValue(reviewOf([action]));
+  api.scanExportMotion.mockResolvedValueOnce({ review: reviewOf([motion, action], { motionScan: { status: 'partial', reason: 'scan-limit', covered: [{ startSec: 0, endSec: 5 }] } }) });
+  api.scanExportMotion.mockResolvedValueOnce({ review: reviewOf([motion, action], { motionScan: { status: 'complete', reason: null, covered: [{ startSec: 0, endSec: 7.5 }] } }) });
+  api.getExportMotionFrames.mockResolvedValue({ status: 'ready', frames: [
+    { role: 'before', atSec: 1.458, url: '/f1.jpg' }, { role: 'during', atSec: 1.5, url: '/f2.jpg' }, { role: 'after', atSec: 1.542, url: '/f3.jpg' },
+  ] });
+  renderPanel();
+  expect(await screen.findByText('Not scanned for brief frame repeats or stray frames.')).toBeInTheDocument();
+  expect(api.scanExportMotion).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Scan motion' }));
+  expect(await screen.findByText(/only partly scanned \(0\.00–5\.00 s of 7\.50 s\): 1 motion candidate to watch there/)).toBeInTheDocument();
+  expect(api.scanExportMotion).toHaveBeenCalledWith('review-1', { mediaRevision: REVISION }, { silent: true });
+
+  const row = document.querySelector('[data-item-id="motion:repeat:1500"]');
+  expect(row).toHaveTextContent('Motion · s1: A frame repeats during movement, with a jump');
+  expect(row).toHaveTextContent('Found by the motion scan · 1.500 s–1.542 s');
+  expect(within(row).getByRole('link', { name: 'Shot' })).toHaveAttribute('href', links.shot);
+  expect(within(row).getByRole('option', { name: 'Needs a fix' })).toHaveValue('missing');
+  expect(row).toHaveTextContent('unverified');
+  fireEvent.click(within(row).getByRole('button', { name: 'Show frames' }));
+  expect(await within(row).findByRole('img', { name: 'Before, 1.458 s' })).toHaveAttribute('src', '/f1.jpg');
+  expect(within(row).getByRole('img', { name: 'During, 1.500 s' })).toBeInTheDocument();
+  expect(within(row).getByRole('img', { name: 'After, 1.542 s' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Scan the rest' }));
+  expect(await screen.findByText('Motion scanned for all 7.50 s: 1 motion candidate to watch.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Scan/ })).not.toBeInTheDocument();
+});
+
+it('never shows an unavailable or refused motion scan as clean', async () => {
+  api.startExportReview.mockResolvedValue(reviewOf([action]));
+  api.scanExportMotion.mockResolvedValueOnce({ review: reviewOf([action], { motionScan: { status: 'unavailable', reason: 'ffmpeg-missing', covered: [] } }) });
+  api.scanExportMotion.mockRejectedValueOnce(new Error('The export was replaced after this review started.'));
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: 'Scan motion' }));
+  expect(await screen.findByText(/Motion scan unavailable: nothing was checked\. ffmpeg was not found/)).toBeInTheDocument();
+  expect(screen.queryByText(/nothing flagged/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Scan motion' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The export was replaced');
 });

@@ -5,7 +5,7 @@ import { Link } from '../../lib/router/index.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { formatDateTime } from '../../lib/formatters.js';
 import {
-  addExportReviewItem, getExportListeningSample, getExportReview, getExportReviewContactSheet, listExportReviews, recordExportVerdict, setExportItemTiming, startExportReview,
+  addExportReviewItem, getExportListeningSample, getExportMotionFrames, getExportReview, getExportReviewContactSheet, listExportReviews, recordExportVerdict, scanExportMotion, setExportItemTiming, startExportReview,
 } from '../../services/apiExportReview.js';
 import ExportReviewItem from './ExportReviewItem.jsx';
 
@@ -15,12 +15,32 @@ const STATE_COPY = {
   unavailable: 'The exported file cannot be read, so it cannot be played or judged. Re-render it, then review the new export.',
 };
 
+const SCAN_REASON = {
+  'ffmpeg-missing': 'ffmpeg was not found. Install it, then scan again.',
+  'scan-limit': 'One scan reads up to 10 minutes.',
+  'time-limit': 'The scan ran out of time.',
+  unreadable: 'Part of the picture could not be read.',
+  'many-findings': 'There are many candidates; the scan stopped after the ones listed.',
+};
+
+/** What the motion scan covered, so an unread stretch never looks like a clean one. */
+function motionScanStatus({ motionScan: scan, durationSec, items }) {
+  if (!scan) return { text: 'Not scanned for brief frame repeats or stray frames.' };
+  if (scan.status === 'unavailable') return { warn: true, text: `Motion scan unavailable: nothing was checked. ${SCAN_REASON[scan.reason] ?? ''}` };
+  const found = items.filter((item) => item.kind === 'motion').length;
+  const flagged = found ? `${found} motion ${found === 1 ? 'candidate' : 'candidates'} to watch` : 'nothing flagged';
+  if (scan.status === 'complete') return { text: `Motion scanned for all ${durationSec.toFixed(2)} s: ${flagged}.` };
+  const ranges = scan.covered.map((range) => `${range.startSec.toFixed(2)}–${range.endSec.toFixed(2)} s`).join(', ');
+  return { warn: true, text: `Motion only partly scanned (${ranges} of ${durationSec.toFixed(2)} s): ${flagged} there. ${SCAN_REASON[scan.reason] ?? ''}` };
+}
+
 export default function ExportReviewPanel({ open, onClose, historyId, title, onReviewChange }) {
   const [review, setReview] = useState(null);
   const [history, setHistory] = useState([]);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [sheet, setSheet] = useState(null);
+  const [scanning, setScanning] = useState(false);
   const [playhead, setPlayhead] = useState(0);
   const [playbackFailed, setPlaybackFailed] = useState(false);
   const [adding, setAdding] = useState({ kind: 'action', label: '' });
@@ -43,7 +63,8 @@ export default function ExportReviewPanel({ open, onClose, historyId, title, onR
   }, [open, historyId, attempt]);
 
   const apply = ({ review: next }) => {
-    setReview(next);
+    // A motion scan can finish after another review was opened; it must not take its place.
+    setReview((shown) => (shown?.id === next.id ? next : shown));
     setHistory((previous) => previous.map((entry) => (entry.id === next.id ? next : entry)));
     onReviewChange?.(next);
   };
@@ -75,6 +96,12 @@ export default function ExportReviewPanel({ open, onClose, historyId, title, onR
   };
   const openEarlier = (id) => getExportReview(id, { silent: true }).then(setReview).catch((failure) => setError(failure.message));
 
+  const scanMotion = () => {
+    setScanning(true);
+    write(() => scanExportMotion(review.id, base(), { silent: true })).then(() => setScanning(false));
+  };
+
+  const scan = review && motionScanStatus(review);
   const writable = review?.state === 'current' && !playbackFailed;
   const summary = review?.summary;
   return (
@@ -114,6 +141,12 @@ export default function ExportReviewPanel({ open, onClose, historyId, title, onR
             <button type="button" className="port-btn port-btn-secondary" onClick={() => { loopRef.current = null; }}>Stop looping</button>
             <button type="button" className="port-btn port-btn-secondary" disabled={review.state !== 'current'}
               onClick={() => getExportReviewContactSheet(review.id, { silent: true }).then(setSheet).catch((failure) => setSheet({ error: failure.message }))}>Contact sheet</button>
+            {review.motionScan?.status !== 'complete' && (
+              <button type="button" className="port-btn port-btn-secondary" disabled={scanning || review.state !== 'current'} onClick={scanMotion}>
+                {scanning ? 'Scanning motion…' : review.motionScan?.status === 'partial' ? 'Scan the rest' : 'Scan motion'}
+              </button>
+            )}
+            <span role="status" className={scan.warn ? 'text-port-warning' : 'text-port-text-muted'}>{scan.text}</span>
           </div>
           {sheet?.error && <p role="alert" className="text-xs text-port-warning">Contact sheet unavailable: {sheet.error}</p>}
           {sheet?.url && <img src={sheet.url} alt="Contact sheet of the export" className="w-full rounded border border-port-border" />}
@@ -122,6 +155,7 @@ export default function ExportReviewPanel({ open, onClose, historyId, title, onR
             {review.items.map((item) => (
               <ExportReviewItem key={`${review.id}:${item.id}`} item={item} durationSec={review.durationSec} writable={writable} playheadSec={playhead} onPlay={play}
                 onListen={review.state === 'current' ? (itemId) => getExportListeningSample(review.id, itemId, { silent: true }) : null}
+                onFrames={review.state === 'current' ? (itemId) => getExportMotionFrames(review.id, itemId, { silent: true }) : null}
                 onVerdict={(itemId, body) => write(() => recordExportVerdict(review.id, itemId, { ...base(), ...body }, { silent: true }))}
                 onTiming={(itemId, body) => write(() => setExportItemTiming(review.id, itemId, { ...base(), ...body }, { silent: true }))} />
             ))}
