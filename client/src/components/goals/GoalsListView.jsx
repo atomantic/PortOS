@@ -7,6 +7,7 @@ import {
 import toast from '../ui/Toast';
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, useDraggable, useDroppable } from '../../lib/dnd/index.js';
 import { createFreeDroppableKeyboardCoordinates, keyboardAwareCollisionDetection } from '../../lib/dndKeyboardCoordinates';
+import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
 import { updateGoal } from '../../services/apiGoals.js';
 import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL } from './GoalDetailPanel';
 import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath } from './goalConstants';
@@ -63,7 +64,15 @@ function GoalRowContent({ goal, isDragOverlay }) {
   );
 }
 
-function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onAddChild, draggedId }) {
+function collectDescendantIds(goal, out = new Set()) {
+  for (const child of goal.children || []) {
+    out.add(child.id);
+    collectDescendantIds(child, out);
+  }
+  return out;
+}
+
+function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onAddChild, draggedId, allGoals, onReparent, registerControl }) {
   const cat = CATEGORY_CONFIG[goal.category] || CATEGORY_CONFIG.mastery;
   const CatIcon = cat.icon;
   const expanded = expandedIds.has(goal.id);
@@ -80,6 +89,29 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
     id: `drop-${goal.id}`,
     data: { goal }
   });
+
+  const parentDestinations = useMemo(() => {
+    const blocked = collectDescendantIds(goal);
+    blocked.add(goal.id);
+    const items = [
+      {
+        id: 'root',
+        label: 'Top level (root)',
+        disabled: !goal.parentId,
+        onSelect: () => onReparent(goal, null, null),
+      },
+    ];
+    for (const candidate of allGoals || []) {
+      if (blocked.has(candidate.id)) continue;
+      items.push({
+        id: candidate.id,
+        label: candidate.title,
+        disabled: goal.parentId === candidate.id,
+        onSelect: () => onReparent(goal, candidate.id, candidate.title),
+      });
+    }
+    return items;
+  }, [goal, allGoals, onReparent]);
 
   return (
     <>
@@ -180,6 +212,16 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
           )}
         </button>
 
+        {parentDestinations.length > 1 && (
+          <ReorderControls
+            itemLabel={goal.title}
+            destinationsLabel="Move under"
+            destinations={parentDestinations}
+            controlRef={registerControl(goal.id)}
+            stopPropagation
+          />
+        )}
+
         <button
           type="button"
           onClick={() => onAddChild(goal.id)}
@@ -202,6 +244,9 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
           selectedId={selectedId}
           onAddChild={onAddChild}
           draggedId={draggedId}
+          allGoals={allGoals}
+          onReparent={onReparent}
+          registerControl={registerControl}
         />
       ))}
     </>
@@ -232,6 +277,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
   const { isCreating, createGoal, quickAddGoal } = useGoalCreate(onRefresh);
   const { organizing, orgSuggestion, applyingOrg, requestOrganize, applySuggestion, dismiss, organizeButtonRef } = useGoalOrganize(onRefresh);
   const [draggedGoal, setDraggedGoal] = useState(null);
+  const { announcement, registerControl, announceMove } = useReorderFeedback();
   const defaultModel = useDefaultModel();
   const selection = defaultModelSelection(defaultModel);
 
@@ -319,6 +365,26 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
     setDraggedGoal(event.active.data.current?.goal || null);
   }, []);
 
+  const reparentGoal = useCallback(async (goal, newParentId, targetTitle, { focus = false } = {}) => {
+    const normalized = newParentId ?? null;
+    if (normalized === goal.id) return;
+    if ((goal.parentId ?? null) === normalized) return;
+
+    const result = await updateGoal(goal.id, { parentId: normalized }, { silent: true }).catch(err => {
+      toast.error(err?.message || 'Failed to move goal');
+      return null;
+    });
+    if (!result) return;
+    const message = `Moved "${goal.title}" ${normalized ? `under "${targetTitle}"` : 'to root'}`;
+    toast.success(message);
+    announceMove(`${message}.`, focus ? goal.id : null);
+    onRefresh();
+  }, [onRefresh, announceMove]);
+
+  const handleReparentFromControl = useCallback((goal, newParentId, targetTitle) => {
+    reparentGoal(goal, newParentId, targetTitle, { focus: true });
+  }, [reparentGoal]);
+
   const handleDragEnd = useCallback(async (event) => {
     const { active, over } = event;
     setDraggedGoal(null);
@@ -340,14 +406,8 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
       if (!dragGoal.parentId) return; // already a root goal
     }
 
-    const result = await updateGoal(dragGoal.id, { parentId: newParentId }, { silent: true }).catch(err => {
-      toast.error(err?.message || 'Failed to move goal');
-      return null;
-    });
-    if (!result) return;
-    toast.success(`Moved "${dragGoal.title}" ${newParentId ? `under "${dropGoal.title}"` : 'to root'}`);
-    onRefresh();
-  }, [onRefresh]);
+    await reparentGoal(dragGoal, newParentId, dropGoal?.title);
+  }, [reparentGoal]);
 
   const handleDragCancel = useCallback(() => setDraggedGoal(null), []);
 
@@ -539,6 +599,9 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
                   selectedId={selectedGoalId}
                   onAddChild={handleAddChild}
                   draggedId={draggedGoal?.id}
+                  allGoals={data?.flat}
+                  onReparent={handleReparentFromControl}
+                  registerControl={registerControl}
                 />
               ))
             )}
@@ -546,6 +609,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
           <DragOverlay>
             {draggedGoal && <GoalRowContent goal={draggedGoal} isDragOverlay />}
           </DragOverlay>
+          <ReorderLiveRegion announcement={announcement} />
         </DndContext>
       </div>
 
