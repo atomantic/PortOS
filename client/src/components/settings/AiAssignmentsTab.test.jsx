@@ -451,6 +451,55 @@ describe('AiAssignmentsTab assignment management', () => {
   });
 });
 
+describe('AiAssignmentsTab unusable providers', () => {
+  const MISSING = /This provider no longer exists/;
+  const OFF = /This provider is switched off/;
+  const providers = [...PROVIDERS, { id: 'off', name: 'Old Provider', type: 'api', enabled: false, models: [] }];
+  const renderRows = (assignments, url = '/') => {
+    getAiAssignments.mockResolvedValue({ providers, activeProvider: 'openai', assignments });
+    render(<MemoryRouter initialEntries={[url]}><AiAssignmentsTab /></MemoryRouter>);
+  };
+  const rowOf = (label) => screen.getByText(label).closest('[data-assignment-row]');
+
+  it('warns on unknown and switched-off providers without opening the row, and filters to them', async () => {
+    renderRows([
+      entry({ id: 'a', label: 'Gone task', providerId: 'retired', missingProviderUsesDefault: true }),
+      entry({ id: 'b', label: 'Off row', providerId: 'off' }),
+      entry({ id: 'c', label: 'Fine row', providerId: 'openai' }),
+      entry({ id: 'd', label: 'Unset row' }),
+      entry({ id: 'e', label: 'Composite row', providerId: 'claude.cli@anthropic' }),
+      entry({ id: 'f', label: 'Gone feature', providerId: 'retired' }),
+    ]);
+    const chip = await screen.findByRole('button', { name: /Needs attention\s*3/ });
+
+    expect(rowOf('Gone task').textContent).toMatch(MISSING);
+    expect(rowOf('Gone task').textContent).toMatch(/Runs use the system default instead/);
+    expect(rowOf('Gone feature').textContent).toMatch(MISSING);
+    expect(rowOf('Gone feature').textContent).not.toMatch(/system default/);
+    expect(rowOf('Off row').textContent).toMatch(OFF);
+    expect(screen.getByRole('link', { name: 'Manage providers' })).toHaveAttribute('href', '/ai/presets');
+    for (const label of ['Fine row', 'Unset row', 'Composite row']) {
+      expect(rowOf(label).textContent).not.toMatch(MISSING);
+      expect(rowOf(label).textContent).not.toMatch(OFF);
+    }
+
+    await userEvent.click(chip);
+    expect(screen.queryByText('Fine row')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unset row')).not.toBeInTheDocument();
+    expect(screen.queryByText('Composite row')).not.toBeInTheDocument();
+    for (const label of ['Gone task', 'Off row', 'Gone feature']) expect(screen.getByText(label)).toBeInTheDocument();
+
+    await openRow('Off row');
+    expect(rowOf('Off row').textContent).toMatch(OFF);
+  });
+
+  it('drops the chip and ignores a stale attention link when nothing is affected', async () => {
+    renderRows([entry({ id: 'c', label: 'Fine row', providerId: 'openai' })], '/?provider=__attention__');
+    expect(await screen.findByText('Fine row')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Needs attention/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('AiAssignmentsTab deferred row editors', () => {
   const rows = [
     entry({ id: 'a', label: 'Alpha row', providerId: 'ollama', model: 'gemma2:9b' }),
