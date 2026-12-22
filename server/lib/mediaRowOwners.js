@@ -5,6 +5,27 @@
  * `[]` means unknowable.
  */
 
+// filename -> ordered peer ids, built once per hostedIndex object. `listHostedEntries()` returns one
+// frozen object per file revision, so the index never needs invalidating; a mutated plain object
+// passed directly would see stale results, so callers must treat the index as immutable.
+const filenameIndexes = new WeakMap();
+
+function peersByFilename(hostedIndex) {
+  let index = filenameIndexes.get(hostedIndex);
+  if (index) return index;
+  index = new Map();
+  for (const [key, entry] of Object.entries(hostedIndex)) {
+    const peerId = entry?.peerId;
+    if (typeof peerId !== 'string' || !peerId) continue;
+    const filename = key.slice(key.indexOf(':') + 1);
+    const ids = index.get(filename);
+    if (!ids) index.set(filename, [peerId]);
+    else if (!ids.includes(peerId)) ids.push(peerId);
+  }
+  filenameIndexes.set(hostedIndex, index);
+  return index;
+}
+
 /**
  * Candidate instances that may hold a media row's bytes, most authoritative first.
  * `hostedIndex` is the peer-hosted-media entries map: `{ '<kind>:<filename>': { peerId } }`.
@@ -16,9 +37,7 @@ export function rowOwnerCandidates(row, hostedIndex) {
   if (!row || typeof row !== 'object') return out;
   add(row.originInstanceId);
   if (typeof row.filename === 'string' && row.filename && hostedIndex && typeof hostedIndex === 'object') {
-    for (const [key, entry] of Object.entries(hostedIndex)) {
-      if (key.slice(key.indexOf(':') + 1) === row.filename) add(entry?.peerId);
-    }
+    for (const id of peersByFilename(hostedIndex).get(row.filename) || []) add(id);
   }
   add(row.suppliedByInstanceId);
   return out;
