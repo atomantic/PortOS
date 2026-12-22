@@ -303,7 +303,10 @@ describe('loadAssessments / getAssessmentReport (read path)', () => {
     listManagedBackendModels.mockImplementation(async (backend) => (backend === 'ollama'
       ? managedModels(null, 'Ollama unreachable')
       : managedModels([])));
-    expect((await svc.getAssessmentReport()).listErrors).toEqual(['ollama']);
+    const report = await svc.getAssessmentReport();
+    expect(report.listErrors).toEqual(['ollama']);
+    // A listing error alone is not evidence the daemon is down.
+    expect(report.runtimes.find(({ id }) => id === 'ollama').unreachable).toBe(false);
   });
 
   it('does not warn about a stopped runtime but still warns about an auth error', async () => {
