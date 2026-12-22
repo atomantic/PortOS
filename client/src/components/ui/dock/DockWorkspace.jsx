@@ -37,6 +37,7 @@ export default function DockWorkspace({
   ariaLabel = 'Dockable workspace',
   mobileBreakpoint = 768,
   mobileOverride = null,
+  interactivePanelId = null,
   gap = DOCK_GAP_PX,
   headerSize = DOCK_HEADER_PX,
   railSize = DOCK_RAIL_PX,
@@ -266,6 +267,8 @@ export default function DockWorkspace({
     onLayoutChange((prev) => focusDockPanel(prev, panelId));
   }, [onLayoutChange]);
 
+  // Freeze dock controls without unmounting players or locking the one live panel.
+  const locked = interactivePanelId != null;
   const activeDrag = drag?.active ? drag : null;
   const draggingPanel = activeDrag ? panelMap.get(activeDrag.panelId) : null;
   const dropTarget = activeDrag?.dropTarget ?? null;
@@ -285,7 +288,8 @@ export default function DockWorkspace({
       <div ref={canvasRef} className={isMobile ? 'flex min-h-0 flex-1 flex-col gap-1.5' : 'port-dock-canvas'}>
       {isMobile ? (
         <>
-          <TabPills
+          <div className="shrink-0" inert={locked || undefined}>
+            <TabPills
             variant="pills"
             size="xs"
             tabs={mobileTabs}
@@ -293,8 +297,8 @@ export default function DockWorkspace({
             onChange={setMobilePanelId}
             ariaLabel={`${ariaLabel} panels`}
             controlsIdPrefix={mobileIdPrefix}
-            className="shrink-0"
-          />
+            />
+          </div>
           <div className="relative min-h-0 flex-1 overflow-auto rounded-lg border border-port-border bg-port-card">
             {panels.map((panel) => {
               const active = panel.id === mobilePanelId;
@@ -306,6 +310,7 @@ export default function DockWorkspace({
                   id={tabPanelId(mobileIdPrefix, panel.id)}
                   aria-labelledby={tabButtonId(mobileIdPrefix, panel.id)}
                   hidden={!active}
+                  inert={(locked && panel.id !== interactivePanelId) || undefined}
                   className={panel.padless ? 'min-h-full' : 'p-2.5'}
                 >
                   {panel.headerActions && active && (
@@ -321,6 +326,7 @@ export default function DockWorkspace({
         </>
       ) : (
         <>
+          <div className="contents" inert={locked || undefined}>
           {/* 1) Pane chrome frames (tabs + fold/collapse/arrange actions) */}
           {[...rects.panes.values()].map((rect) => (
             <DockPaneChrome
@@ -369,6 +375,7 @@ export default function DockWorkspace({
             </div>
           ))}
 
+          </div>
           {/* 3) Flat non-unmounting panel layers positioned over their active pane's body */}
           {panels.map((panel) => {
             const rect = panelRectById.get(panel.id);
@@ -381,6 +388,7 @@ export default function DockWorkspace({
                 id={tabPanelId(idPrefix, panel.id)}
                 aria-labelledby={tabButtonId(idPrefix, panel.id)}
                 hidden={!visible}
+                inert={(locked && panel.id !== interactivePanelId) || undefined}
                 className={`port-dock-layer ${panel.className || ''}`}
                 style={visible ? {
                   left: rect.bodyX,
@@ -397,6 +405,7 @@ export default function DockWorkspace({
           })}
 
           {/* 4) Resize splitters inside gaps */}
+          <div className="contents" inert={locked || undefined}>
           {rects.splitters.map((splitter) => (
             <DockSplitter
               key={splitter.id}
@@ -406,6 +415,7 @@ export default function DockWorkspace({
             />
           ))}
 
+          </div>
           {/* 5) Live drop preview overlay */}
           {dropTarget && dropTarget.kind !== 'tab' && dropTarget.previewRect && (
             <div
