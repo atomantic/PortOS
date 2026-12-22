@@ -10,12 +10,12 @@ describe('HOSTED_CLIP_FIELDS', () => {
     for (const field of tabled) expect(generateBodySchema.shape, field).toHaveProperty(field);
     // Every provider-named clip option the schema has is in the table (no hand-added field outside it).
     const clipShaped = Object.keys(generateBodySchema.shape)
-      .filter((key) => /^(fal|runway|higgsfield|google|grok)(ModelId|Duration|Resolution|GenerateAudio|Seed)$/.test(key));
+      .filter((key) => /^(fal|runway|higgsfield|google|vivix|grok)(ModelId|Duration|Resolution|GenerateAudio|Seed)$/.test(key));
     expect(clipShaped.sort()).toEqual([...tabled].sort());
   });
 
   it('lists the catalog-backed providers', () => {
-    expect(HOSTED_CLIP_BACKENDS).toEqual(['fal', 'runway', 'higgsfield', 'google']);
+    expect(HOSTED_CLIP_BACKENDS).toEqual(['fal', 'runway', 'higgsfield', 'google', 'vivix']);
     expect(hostedClipField('grok', 'duration')).toBe('grokDuration');
     expect(hostedClipField('grok', 'modelId')).toBeNull();
     expect(hostedClipField('local', 'duration')).toBeNull();

@@ -188,6 +188,15 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
       referenceCount: totalFormRefCount,
     }).record };
   }
+  if (backend === VIDEO_GEN_MODE.VIVIX) {
+    const { vivixVideoSentPrompt } = await import('./vivix.js');
+    return { backend, ...vivixVideoSentPrompt({
+      modelId: clip.modelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
+      seconds: clip.duration, width: body.width, height: body.height, resolution: clip.resolution, seed: clip.seed, promptAdditions,
+      hasImage: hasSourceImage, hasEndImage: !!uploads.lastImage || !!body.lastImageFile,
+      referenceCount: totalFormRefCount,
+    }).record };
+  }
   if (backend === VIDEO_GEN_MODE.GOOGLE) {
     const projectError = googleVideoProjectError(settings, clip.modelId);
     if (projectError) throw projectError;

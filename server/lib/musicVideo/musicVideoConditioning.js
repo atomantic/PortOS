@@ -43,6 +43,8 @@ export function musicVideoClipReferenceCapacity(backend, model = null, { endFram
   if (backend === 'gemini') return GEMINI_WEB_CLIP_REFERENCE_LIMIT - (endFrame ? 1 : 0);
   if (backend === 'higgsfield') return model?.maxReferenceImages || 0;
   if (backend === 'google') return 0;
+  // Vivix keyframes cannot mix with references; otherwise the start frame takes reference slot 1.
+  if (backend === 'vivix') return endFrame ? 0 : Math.max(0, Math.min(MUSIC_VIDEO_MAX_REFERENCE_CHOICES, (model?.maxReferenceImages || 0) - 1));
   if (backend === 'fal') {
     const max = Number(model?.referenceImages?.max) || 0;
     return Math.max(0, Math.min(MUSIC_VIDEO_MAX_REFERENCE_CHOICES, max - (model?.image ? 0 : 1)));

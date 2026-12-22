@@ -7,6 +7,7 @@ import { PATHS, atomicWrite, ensureDir, resolveGalleryImage } from '../../lib/fi
 import { ServerError } from '../../lib/errorHandler.js';
 import { getFalVideoModel } from '../../lib/falVideoModels.js';
 import { getHiggsfieldVideoModel } from '../../lib/higgsfieldVideoModels.js';
+import { getVivixVideoModel } from '../../lib/video/vivixVideoModels.js';
 import { getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
 import { musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { getSettings } from '../settings.js';
@@ -38,7 +39,7 @@ export const continuityAnchorAddition = (frame) => ({
 function acceptsAnchor(backend, body, model) {
   if (backend === 'local') return Boolean(model?.supportedModes?.includes('image'));
   if (backend === 'fal') return Boolean(model?.image);
-  return ['grok', 'gemini', 'runway', 'higgsfield', 'google'].includes(backend)
+  return ['grok', 'gemini', 'runway', 'higgsfield', 'google', 'vivix'].includes(backend)
     && !body.runwayTargetAspect && !body.runwayBodyControl;
 }
 
@@ -51,6 +52,7 @@ export async function prepareContinuityVideo(body, uploads, { preview = false, s
   const clipModelId = hostedClipRequest(backend, body).modelId;
   const model = backend === 'fal' ? getFalVideoModel(clipModelId)
     : backend === 'higgsfield' ? getHiggsfieldVideoModel(clipModelId)
+      : backend === 'vivix' ? getVivixVideoModel(clipModelId)
       : backend === 'runway' ? getRunwayVideoModel(clipModelId)
         : backend === 'local' ? (await resolveVideoRequestModel({ backend, body, uploads, settings })).effectiveModel : null;
   const previousFrame = continuity.settings ? await verifiedPreviousFrame(continuity.previousShot) : null;
@@ -60,7 +62,7 @@ export async function prepareContinuityVideo(body, uploads, { preview = false, s
     && acceptsAnchor(backend, body, model) ? previousFrame : null;
   const sourceImageFile = anchor ? preview ? `continuity-${anchor.filename}` : await installVerifiedAnchor(anchor) : body.sourceImageFile;
   const supportsNamed = (!body.musicVideo || (body.referenceImageFiles?.length ?? 0) > 0)
-    && ['local', 'fal', 'higgsfield', 'runway'].includes(backend) && !body.mediaProviderPeerId && !body.guidanceImageFile;
+    && ['local', 'fal', 'higgsfield', 'runway', 'vivix'].includes(backend) && !body.mediaProviderPeerId && !body.guidanceImageFile;
   const existing = body.referenceImageFiles ?? [];
   const available = supportsNamed && (sourceImageFile || uploads.sourceImage) && !(body.chunks > 1)
     ? musicVideoClipReferenceCapacity(backend, model, { endFrame: Boolean(body.lastImageFile || uploads.lastImage) }) - existing.length : 0;

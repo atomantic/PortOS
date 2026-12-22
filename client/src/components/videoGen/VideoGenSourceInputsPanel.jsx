@@ -18,9 +18,9 @@ import ReferenceImagesPanel from './ReferenceImagesPanel';
  */
 export default function VideoGenSourceInputsPanel({
   lane, model, sampler, frames, keyframes, extend, audio, ic, references,
-  fal, runway, higgsfield, google, visibleHistory, rendersOffMachine, onBrowse, weights,
+  fal, runway, higgsfield, google, vivix, visibleHistory, rendersOffMachine, onBrowse, weights,
 }) {
-  const { mode, isGrok, isRunway, isFal, isGemini, isHiggsfield, isGoogle } = lane;
+  const { mode, isGrok, isRunway, isFal, isGemini, isHiggsfield, isGoogle, isVivix } = lane;
   const { currentModel, visibleModels } = model;
   const { numFrames, fps, width, height, i2vReferenceMode, referenceModeSupported } = sampler;
   const {
@@ -39,6 +39,7 @@ export default function VideoGenSourceInputsPanel({
   const { runwayModel, runwaySpecial, runwayPerformance, runwayInputs } = runway;
   const { higgsfieldModel } = higgsfield;
   const { googleModel } = google;
+  const { vivixModel, vivixAvatar } = vivix || {};
   const { icWeightStatus, modelDownload } = weights;
   const browseReference = (index) => onBrowse('reference', index);
 
@@ -300,6 +301,41 @@ export default function VideoGenSourceInputsPanel({
           />
           <p className="text-xs text-port-text-muted">
             Optional. With references, {higgsfieldModel.label} renders from them instead of from text alone. Switch to Image mode to pin a start frame instead.
+          </p>
+        </div>
+      )}
+
+      {isVivix && vivixAvatar && mode === 'image' && (
+        <AudioPanel
+          audioFile={audioFile}
+          numFrames={numFrames}
+          fps={fps}
+          hasCompatibleModel
+          label="Audio (the avatar speaks or sings it)"
+          note={`${vivixModel.minAudioSec}–${vivixModel.maxAudioSec} s of speech or vocals. The clip runs as long as the audio and bills A credits per second.`}
+          onDurationChange={setAudioDurationSec}
+          onPick={setAudioFile}
+          onClear={() => setAudioFile(null)}
+        />
+      )}
+      {isVivix && vivixAvatar && mode === 'text' && (
+        <p className="text-xs text-port-warning">Vivix A1 animates a start frame: switch to Image mode and add a face plus an audio clip.</p>
+      )}
+
+      {isVivix && !vivixAvatar && vivixModel.maxReferenceImages > 0 && (
+        <div className="space-y-1">
+          <ReferenceImagesPanel
+            maxImages={vivixModel.maxReferenceImages - (mode === 'image' ? 1 : 0)}
+            withInputImage={false}
+            files={referenceImageFiles}
+            onAdd={addReferenceImage}
+            onBrowse={browseReference}
+            onUpload={updateReferenceImage}
+            onUploadFiles={addReferenceImageFiles}
+            onRemove={removeReferenceImage}
+          />
+          <p className="text-xs text-port-text-muted">
+            Optional. {vivixModel.label} keeps the subjects of these images.{mode === 'image' ? ' Your start frame goes first.' : ''} Image references add a small per-request fee.
           </p>
         </div>
       )}

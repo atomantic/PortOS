@@ -1,0 +1,82 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn() }));
+vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn() } }));
+const { fetchWithTimeout } = await import('../../lib/fetchWithTimeout.js');
+const { maintenance } = await import('../../lib/maintenanceAdmission.js');
+const { resolveVivixApiKey, submitVivixAvatarJob, submitVivixVideoJob, uploadVivixAudio, uploadVivixFile, vivixGet } = await import('./vivixApi.js');
+
+const json = (status, payload) => ({ ok: status >= 200 && status < 300, status, json: async () => payload });
+
+beforeEach(() => {
+  fetchWithTimeout.mockReset();
+  maintenance.markCurrentUnsettled.mockReset();
+});
+
+describe('resolveVivixApiKey', () => {
+  it('prefers the stored key over the env var', () => {
+    vi.stubEnv('VIVIX_API_KEY', 'env-key');
+    expect(resolveVivixApiKey({ videoGen: { vivix: { apiKey: ' stored ' } } })).toBe('stored');
+    expect(resolveVivixApiKey({})).toBe('env-key');
+    vi.unstubAllEnvs();
+  });
+});
+
+describe('vivixGet', () => {
+  it('unwraps the envelope and names a nonzero code with its remedy', async () => {
+    fetchWithTimeout.mockResolvedValueOnce(json(200, { code: 0, message: 'ok', data: { models: [] } }));
+    await expect(vivixGet({ apiKey: 'k', path: '/v1/models' })).resolves.toEqual({ models: [] });
+    expect(fetchWithTimeout.mock.calls[0][1].headers.Authorization).toBe('Bearer k');
+    fetchWithTimeout.mockResolvedValueOnce(json(402, { code: 10005, message: 'Insufficient credits', data: null }));
+    await expect(vivixGet({ apiKey: 'k', path: '/v1/balance' })).rejects.toThrow(/code 10005: not enough credits on this ledger/);
+  });
+});
+
+describe('submitVivixVideoJob', () => {
+  it('returns the job id, and leaves the run settled on a 4xx refusal', async () => {
+    fetchWithTimeout.mockResolvedValueOnce(json(200, { code: 0, data: { results: [{ job_id: 'j1' }] } }));
+    await expect(submitVivixVideoJob({ apiKey: 'k', body: { model: 'vivix-w1.2', jobs: [] } })).resolves.toEqual({ jobId: 'j1' });
+    fetchWithTimeout.mockResolvedValueOnce(json(400, { code: 20004, message: 'keyframes cannot mix with refs' }));
+    await expect(submitVivixVideoJob({ apiKey: 'k', body: {} })).rejects.toThrow(/HTTP 400 — code 20004: keyframes/);
+    expect(maintenance.markCurrentUnsettled).not.toHaveBeenCalled();
+  });
+
+  it('marks the run unsettled when the POST response is lost', async () => {
+    fetchWithTimeout.mockRejectedValueOnce(new Error('socket hang up'));
+    await expect(submitVivixVideoJob({ apiKey: 'k', body: {} })).rejects.toThrow('socket hang up');
+    expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('submitVivixAvatarJob', () => {
+  it('treats a nonzero data.error_code on HTTP 200 as a refusal', async () => {
+    fetchWithTimeout.mockResolvedValueOnce(json(200, { code: 0, data: { video_id: '', error_code: 10005, message: 'no credits' } }));
+    await expect(submitVivixAvatarJob({ apiKey: 'k', body: {} })).rejects.toThrow(/code 10005/);
+    fetchWithTimeout.mockResolvedValueOnce(json(200, { code: 0, data: { video_id: 'v1', error_code: 0 } }));
+    await expect(submitVivixAvatarJob({ apiKey: 'k', body: {} })).resolves.toEqual({ videoId: 'v1' });
+  });
+});
+
+describe('uploadVivixFile', () => {
+  it('refuses a file over 10 MB before any request', async () => {
+    await expect(uploadVivixFile({ apiKey: 'k', kind: 'audios', bytes: Buffer.alloc(11 * 1024 * 1024), contentType: 'audio/wav', filename: 'a.wav' }))
+      .rejects.toThrow(/up to 10 MB/);
+    expect(fetchWithTimeout).not.toHaveBeenCalled();
+  });
+
+  it('accepts only an https url back', async () => {
+    fetchWithTimeout.mockResolvedValueOnce(json(200, { code: 0, data: { url: 'http://insecure' } }));
+    await expect(uploadVivixFile({ apiKey: 'k', kind: 'images', bytes: Buffer.from('x'), contentType: 'image/png', filename: 'r.png' })).rejects.toThrow(/upload failed/);
+  });
+});
+
+describe('uploadVivixAudio', () => {
+  it('names the upload by its bytes, not its temp path, and refuses other formats', async () => {
+    fetchWithTimeout.mockResolvedValue(json(200, { code: 0, data: { url: 'https://cdn.example/a' } }));
+    const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(20)]);
+    await expect(uploadVivixAudio({ apiKey: 'k', bytes: mp3, name: 'voice' })).resolves.toBe('https://cdn.example/a');
+    expect(fetchWithTimeout.mock.calls[0][1].body.get('file').type).toBe('audio/mpeg');
+    expect(fetchWithTimeout.mock.calls[0][1].body.get('file').name).toBe('voice.mp3');
+    await expect(uploadVivixAudio({ apiKey: 'k', bytes: Buffer.from('OggS0000000000000000') })).rejects.toThrow(/WAV, MP3 or M4A/);
+  });
+});

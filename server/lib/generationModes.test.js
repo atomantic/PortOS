@@ -29,19 +29,19 @@ describe('generation mode alphabets', () => {
     expect(Object.entries(GENERATION_MODE_LABELS)).toEqual([
       ['local', 'Local'], ['codex', 'Codex'], ['grok', 'Grok'], ['agy', 'Agy'],
       ['external', 'External'], ['fal', 'fal.ai'], ['reactor', 'Reactor.inc'],
-      ['runway', 'Runway'], ['gemini', 'Gemini'], ['higgsfield', 'Higgsfield'], ['google', 'Google'],
+      ['runway', 'Runway'], ['gemini', 'Gemini'], ['higgsfield', 'Higgsfield'], ['google', 'Google'], ['vivix', 'Vivix'],
     ]);
     expect(METERED_IMAGE_GEN_MODES).toEqual(['fal', 'runway', 'higgsfield', 'google']);
     expect([GENERATION_MODE_LABELS, HOSTED_MEDIA_BACKENDS, ...HOSTED_MEDIA_BACKENDS].every(Object.isFrozen)).toBe(true);
   });
 
-  it('keeps the video backend alphabet in the image discriminator namespace, plus reactor as a video-only extra', () => {
+  it('keeps the video backend alphabet in the image discriminator namespace, plus reactor and vivix as video-only extras', () => {
     expect(VIDEO_GEN_MODE).toEqual({
       LOCAL: IMAGE_GEN_MODE.LOCAL, GROK: IMAGE_GEN_MODE.GROK, FAL: IMAGE_GEN_MODE.FAL, REACTOR: 'reactor', RUNWAY: 'runway',
-      GEMINI: 'gemini', HIGGSFIELD: IMAGE_GEN_MODE.HIGGSFIELD, GOOGLE: IMAGE_GEN_MODE.GOOGLE,
+      GEMINI: 'gemini', HIGGSFIELD: IMAGE_GEN_MODE.HIGGSFIELD, GOOGLE: IMAGE_GEN_MODE.GOOGLE, VIVIX: 'vivix',
     });
-    expect(VIDEO_GEN_MODES).toEqual(['local', 'grok', 'fal', 'reactor', 'runway', 'gemini', 'higgsfield', 'google']);
-    expect(CLOUD_VIDEO_GEN_MODES).toEqual(['grok', 'fal', 'reactor', 'runway', 'gemini', 'higgsfield', 'google']);
+    expect(VIDEO_GEN_MODES).toEqual(['local', 'grok', 'fal', 'reactor', 'runway', 'gemini', 'higgsfield', 'google', 'vivix']);
+    expect(CLOUD_VIDEO_GEN_MODES).toEqual(['grok', 'fal', 'reactor', 'runway', 'gemini', 'higgsfield', 'google', 'vivix']);
     expect([VIDEO_GEN_MODE, VIDEO_GEN_MODES, CLOUD_VIDEO_GEN_MODES].every(Object.isFrozen)).toBe(true);
   });
 });

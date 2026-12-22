@@ -244,7 +244,7 @@ async function dispatchClip({ project, scene, route, tag }) {
   // A style-break end frame (#11173), when this fal or local model takes one.
   const endFrame = tag.songAudio === true || ltxReferences ? {} : sceneEndFrameRequestFields(scene, {
     backend: route.mode, falModelId: byBackend.fal?.falModelId, runwayModelId: byBackend.runway?.runwayModelId,
-    googleModelId: byBackend.google?.googleModelId, higgsfieldModelId: byBackend.higgsfield?.higgsfieldModelId, mode: byBackend[route.mode]?.mode || 'image', localRuntime,
+    googleModelId: byBackend.google?.googleModelId, higgsfieldModelId: byBackend.higgsfield?.higgsfieldModelId, vivixModelId: byBackend.vivix?.vivixModelId, mode: byBackend[route.mode]?.mode || 'image', localRuntime,
   });
   // A production clip ending on an out-of-date frame would land unselected (#20700).
   const endTake = tag.productionRunId && endFrame.lastImageFile

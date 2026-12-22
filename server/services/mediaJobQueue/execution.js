@@ -69,6 +69,7 @@ const MEDIA_JOB_RUNTIME = Object.freeze({
       [VIDEO_GEN_MODE.GEMINI]: () => loadMediaRuntimeModule('videoGemini'),
       [VIDEO_GEN_MODE.HIGGSFIELD]: () => loadMediaRuntimeModule('videoHiggsfield'),
       [VIDEO_GEN_MODE.GOOGLE]: () => loadMediaRuntimeModule('videoGoogle'),
+      [VIDEO_GEN_MODE.VIVIX]: () => loadMediaRuntimeModule('videoVivix'),
       default: () => loadMediaRuntimeModule('videoLocal'),
     },
     invoke: (mod, request, { chunks }) => (chunks > 1 ? mod.generateChainedVideo(request) : mod.generateVideo(request)),

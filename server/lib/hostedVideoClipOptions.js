@@ -1,9 +1,10 @@
-/** Reads clip lengths, output sizes and audio switches from the four hosted video catalogs. */
+/** Reads clip lengths, output sizes and audio switches from the hosted video catalogs. */
 
 import { getFalVideoModel, falVideoResolutions } from './falVideoModels.js';
 import { getRunwayVideoModel, runwayVideoResolutions } from './runwayVideoModels.js';
 import { getHiggsfieldVideoModel } from './higgsfieldVideoModels.js';
 import { getGoogleVideoModel } from './googleVideoModels.js';
+import { getVivixVideoModel } from './video/vivixVideoModels.js';
 import { coverOrLongest, durationLengths, matchResolution } from './hostedVideoClipRules.js';
 
 function clipOptions(model, rule, resolutions, defaultResolution = null, hasAudioSwitch = false) {
@@ -37,6 +38,10 @@ export function hostedVideoClipOptions(backend, modelId, { mode } = {}) {
     case 'google': {
       const model = getGoogleVideoModel(modelId);
       return model && clipOptions(model, { kind: 'enum', values: model.lengths, defaultSec: model.defaultSec }, [...model.resolutions], model.defaultResolution, true);
+    }
+    case 'vivix': {
+      const model = getVivixVideoModel(modelId);
+      return model && clipOptions(model, model.duration, [...model.resolutions], model.defaultResolution);
     }
     default:
       return null;

@@ -27,6 +27,7 @@ import { GROK_VIDEO_DURATIONS } from '../grokVideoClip.js';
 import { hostedClipFieldSchemas } from '../hostedVideoClipFields.js';
 import { HIGGSFIELD_VIDEO_RESOLUTIONS } from '../higgsfieldVideoModels.js';
 import { GOOGLE_VIDEO_RESOLUTIONS } from '../googleVideoModels.js';
+import { VIVIX_VIDEO_RESOLUTIONS } from '../video/vivixVideoModels.js';
 import { knownFilmStyleIdSchema } from '../film/filmStyleGrammars.js';
 import { NARRATIVE_EVENT_KINDS } from './musicVideoNarrativeEvents.js';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, MUSIC_VIDEO_FRAME_FITS, MUSIC_VIDEO_LYRIC_ROLES, MUSIC_VIDEO_LYRIC_SIZES, MUSIC_VIDEO_STILL_MOVES, MUSIC_VIDEO_TEXT_ZONES, MUSIC_VIDEO_VISUAL_LAYERS } from './musicVideoLayers.js';
@@ -107,10 +108,11 @@ const STORED_CLIP_SCHEMAS = {
   resolution: ({ max, values }) => (values ? z.enum(values) : z.string().min(1).max(max)).nullable().optional(),
 };
 
-// Higgsfield and Veo clip pins; a shot's render-target override takes the same fields.
+// Higgsfield, Veo and Vivix clip pins; a shot's render-target override takes the same fields.
 export const MUSIC_VIDEO_TIERED_CLIP_SETTINGS = hostedClipFieldSchemas(STORED_CLIP_SCHEMAS, {
   higgsfield: { modelId: { max: 100 }, duration: { min: 2, max: 30, int: true }, resolution: { values: HIGGSFIELD_VIDEO_RESOLUTIONS } },
   google: { modelId: { max: 100 }, duration: { min: 1, max: 60, int: true }, resolution: { values: GOOGLE_VIDEO_RESOLUTIONS } },
+  vivix: { modelId: { max: 100 }, duration: { min: 5, max: 15, int: true }, resolution: { values: VIVIX_VIDEO_RESOLUTIONS } },
 });
 
 // fal.ai and Runway ids and sizes are loosely validated: a peer on a newer
@@ -136,7 +138,7 @@ export const musicVideoVideoSettingsSchema = z.object({
   // #8968) — image-to-video only here; the audio-reactive lane stays local-only
   // (see generationMode below). 'runway' is Runway's developer API
   // (services/videoGen/runway.js), cutaways only.
-  backend: z.enum(['local', 'grok', 'fal', 'runway', 'gemini', 'higgsfield', 'google']).nullable().optional(),
+  backend: z.enum(['local', 'grok', 'fal', 'runway', 'gemini', 'higgsfield', 'google', 'vivix']).nullable().optional(),
   modelId: z.string().max(64).nullable().optional(),
   grokDuration: z.union(GROK_VIDEO_DURATIONS.map((d) => z.literal(d))).optional(),
   // Cutaway model, clip length and output size per hosted provider

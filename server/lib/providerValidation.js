@@ -158,7 +158,7 @@ export const privateCredentialParamsSchema = z.object({ id: z.enum(CREDENTIALS.f
 const privateCredentialInputSchema = z.object({ value: z.string().trim().max(GOOGLE_CREDENTIAL_MAX_LENGTH) }).strict();
 
 // Private-store ids whose value is sent verbatim in an HTTP header (label for the message).
-const HEADER_CREDENTIAL_LABELS = Object.freeze({ fal: 'fal.ai', reactor: 'reactor.inc', runway: 'Runway', higgsfield: 'Higgsfield', 'google-cloud': 'Google' });
+const HEADER_CREDENTIAL_LABELS = Object.freeze({ fal: 'fal.ai', reactor: 'reactor.inc', runway: 'Runway', higgsfield: 'Higgsfield', vivix: 'Vivix', 'google-cloud': 'Google' });
 
 /**
  * PUT body for one private credential. Header-bound hosted keys are validated

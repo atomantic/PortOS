@@ -2,7 +2,7 @@
  * VideoGen render-lane state: the Local/hosted backend switch, each hosted provider's fields, and their per-model resets.
  *
  * Use when: Internal slice composed by `useVideoGenForm`. Each hosted provider (Grok, fal.ai,
- * reactor.inc, Runway, Gemini, Higgsfield, Google Veo) returns its own named group, so a new
+ * reactor.inc, Runway, Gemini, Higgsfield, Google Veo, Vivix) returns its own named group, so a new
  * provider adds a group here rather than more fields on the form's return.
  */
 
@@ -15,11 +15,12 @@ import {
 } from '../../lib/runwayVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from '../../lib/higgsfieldVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from '../../lib/googleVideoModels.js';
+import { VIVIX_AVATAR_MODEL, VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel, isVivixAvatarModel } from '../../lib/vivixVideoModels.js';
 import { RUNWAY_SPECIAL_VIDEO_MODES, getRunwaySpecialVideoModel } from '../../../../server/lib/runwaySpecialVideoModels.js';
 import { HOSTED_CLIP_BACKENDS, hostedClipField } from '../../lib/hostedVideoClipFields.js';
 
 // Hosted video lanes that only support text/image modes (plus Runway's special modes).
-export const HOSTED_VIDEO_BACKENDS = new Set(['grok', 'fal', 'reactor', 'runway', 'gemini', 'higgsfield', 'google']);
+export const HOSTED_VIDEO_BACKENDS = new Set(['grok', 'fal', 'reactor', 'runway', 'gemini', 'higgsfield', 'google', 'vivix']);
 
 // The queue discriminator a hosted job is restored under, and the semantic
 // video mode it rendered in (only text and image-to-video exist there).
@@ -98,8 +99,12 @@ export function useVideoGenBackendCaps({ enabled, mode }) {
   const isGemini = hostedLane === 'gemini';
   const isHiggsfield = hostedLane === 'higgsfield';
   const isGoogle = hostedLane === 'google';
+  const isVivix = hostedLane === 'vivix';
   const higgsfieldModel = getHiggsfieldVideoModel(clips.higgsfield.modelId) || getHiggsfieldVideoModel(HIGGSFIELD_DEFAULT_VIDEO_MODEL);
   const googleModel = getGoogleVideoModel(clips.google.modelId) || getGoogleVideoModel(GOOGLE_DEFAULT_VIDEO_MODEL);
+  // The A1 avatar is a Vivix pick of its own: a start frame plus the audio it performs.
+  const vivixAvatar = isVivixAvatarModel(clips.vivix.modelId);
+  const vivixModel = vivixAvatar ? VIVIX_AVATAR_MODEL : getVivixVideoModel(clips.vivix.modelId) || getVivixVideoModel(VIVIX_DEFAULT_VIDEO_MODEL);
   const falModel = getFalVideoModel(clips.fal.modelId);
   const runwayModelId = clips.runway.modelId;
   const falResolutions = falVideoResolutions(falModel);
@@ -142,6 +147,11 @@ export function useVideoGenBackendCaps({ enabled, mode }) {
       restoreClip('google', p, getGoogleVideoModel(p.modelId)?.id);
       return imageOrText(p);
     }
+    if (p.mode === 'vivix') {
+      setBackend('vivix');
+      restoreClip('vivix', p, isVivixAvatarModel(p.modelId) ? p.modelId : getVivixVideoModel(p.modelId)?.id);
+      return imageOrText(p);
+    }
     if (p.mode === 'gemini') {
       setBackend('gemini');
       return imageOrText(p);
@@ -165,7 +175,7 @@ export function useVideoGenBackendCaps({ enabled, mode }) {
 
   return {
     backend, setBackend, hostedLane, applyResumedLane,
-    isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle,
+    isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle, isVivix,
     grok: { grokDuration, setGrokDuration },
     // Every provider's picks, for the request body (buildVideoGenPayload).
     hostedClips: clips,
@@ -178,6 +188,7 @@ export function useVideoGenBackendCaps({ enabled, mode }) {
     },
     higgsfield: { higgsfieldModel, higgsfieldClip: clips.higgsfield, setHiggsfieldClip: setters.higgsfield },
     google: { googleModel, googleClip: clips.google, setGoogleClip: setters.google },
+    vivix: { vivixModel, vivixAvatar, vivixClip: clips.vivix, setVivixClip: setters.vivix },
     reactor: {
       reactorClipId, setReactorClipId,
       reactorSeconds, setReactorSeconds,

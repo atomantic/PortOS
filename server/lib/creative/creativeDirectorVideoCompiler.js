@@ -20,6 +20,7 @@ import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL } from '../
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL } from '../runwayVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL } from '../higgsfieldVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL } from '../googleVideoModels.js';
+import { VIVIX_DEFAULT_VIDEO_MODEL } from '../video/vivixVideoModels.js';
 import { normalizeRenderPinValue } from '../renderTargets.js';
 
 export function videoShotClipOptions(pin, hasImage = false) {
@@ -29,6 +30,7 @@ export function videoShotClipOptions(pin, hasImage = false) {
     runway: RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL,
     higgsfield: HIGGSFIELD_DEFAULT_VIDEO_MODEL,
     google: GOOGLE_DEFAULT_VIDEO_MODEL,
+    vivix: VIVIX_DEFAULT_VIDEO_MODEL,
   };
   return hostedVideoClipOptions(mode, normalizeRenderPinValue(modelId) || defaults[mode]);
 }

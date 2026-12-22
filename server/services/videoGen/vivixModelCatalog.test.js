@@ -1,0 +1,57 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { _createVivixModelCatalog, parseVivixBalances, parseVivixModels } from './vivixModelCatalog.js';
+
+describe('parseVivixModels', () => {
+  it('enables every W1.2 speed from the bare family, A1 only by name, and lists the rest as unsupported', () => {
+    const out = parseVivixModels({ models: [{ name: 'vivix-w1.2' }, { name: 'vivix-a1-stream' }, { name: 'vivix-w1.2', tag: 'preview' }] });
+    expect(out.available).toEqual(['vivix-w1.2', 'vivix-w1.2-auto', 'vivix-w1.2-fast', 'vivix-w1.2-ultrafast']);
+    expect(out.unsupported).toEqual([{ id: 'vivix-a1-stream', reason: expect.stringMatching(/Streaming Avatar/) }]);
+    expect(parseVivixModels({ models: [{ name: 'vivix-a1' }] }).available).toEqual(['vivix-a1']);
+    expect(() => parseVivixModels({})).toThrow(/Malformed/);
+  });
+});
+
+describe('parseVivixBalances', () => {
+  it('reads both ledgers and marks a missing one unknown', () => {
+    expect(parseVivixBalances({ balances: [{ scope: 'A', available: 1200 }] })).toEqual([{ scope: 'A', available: 1200 }, { scope: 'W', available: null }]);
+  });
+});
+
+describe('_createVivixModelCatalog', () => {
+  let dir;
+  beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'vivix-catalog-')); });
+  afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
+
+  const make = (key, fetchData) => _createVivixModelCatalog({ resolveKey: async () => key.current, fetchData, cachePath: join(dir, 'catalog.json') });
+  const answers = (path) => (path === '/v1/models'
+    ? { models: [{ name: 'vivix-a1' }] } : { balances: [{ scope: 'A', available: 1200 }, { scope: 'W', available: 0 }] });
+
+  it('reads models and balances once, then refetches when the key changes', async () => {
+    const key = { current: 'k1' };
+    const fetchData = vi.fn(async (_key, path) => answers(path));
+    const catalog = make(key, fetchData);
+    const first = await catalog.get();
+    expect(first.available).toEqual(['vivix-a1']);
+    expect(first.balances).toEqual([{ scope: 'A', available: 1200 }, { scope: 'W', available: 0 }]);
+    expect(first.keyConfigured).toBe(true);
+    await catalog.get();
+    expect(fetchData).toHaveBeenCalledTimes(2);
+    key.current = 'k2';
+    await catalog.get();
+    expect(fetchData).toHaveBeenCalledTimes(4);
+    expect(fetchData.mock.calls.at(-1)[0]).toBe('k2');
+  });
+
+  it('shows a list read under another key as bundled on the submit check', async () => {
+    const key = { current: 'k1' };
+    const catalog = make(key, async (_key, path) => answers(path));
+    await catalog.get();
+    key.current = 'k2';
+    const view = await catalog.cached();
+    expect(view.bundled).toBe(true);
+    expect(view.available).toContain('vivix-w1.2');
+  });
+});

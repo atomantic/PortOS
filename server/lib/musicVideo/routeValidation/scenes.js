@@ -98,7 +98,7 @@ export const musicVideoSceneReorderSchema = z.object({
 // Split an over-long shot on lyric/phrase boundaries (#8977). `backend` is
 // the lane the director will render with; omitted/null = the project's pin.
 export const musicVideoSceneSplitSchema = z.object({
-  backend: z.enum(['local', 'grok', 'fal', 'runway', 'gemini', 'higgsfield', 'google']).nullable().optional(),
+  backend: z.enum(['local', 'grok', 'fal', 'runway', 'gemini', 'higgsfield', 'google', 'vivix']).nullable().optional(),
   // Split the shot in two at this song time instead of by the backend's longest take.
   atSec: z.number().finite().nonnegative().optional(),
 }).strict();
@@ -167,7 +167,7 @@ const musicVideoClipCardSchema = z.object({
 }).strict();
 
 const musicVideoClipTargetSchema = z.object({
-  backend: z.enum(['local', 'grok', 'fal', 'runway', 'gemini', 'higgsfield', 'google']).optional(),
+  backend: z.enum(['local', 'grok', 'fal', 'runway', 'gemini', 'higgsfield', 'google', 'vivix']).optional(),
   modelId: z.string().max(300).optional(),
   generationMode: z.string().max(80).optional(),
   ...MUSIC_VIDEO_TIERED_CLIP_SETTINGS,

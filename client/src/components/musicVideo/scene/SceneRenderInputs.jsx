@@ -1,4 +1,5 @@
 import { getHiggsfieldVideoModel, HIGGSFIELD_DEFAULT_VIDEO_MODEL } from '../../../../../server/lib/higgsfieldVideoModels.js';
+import { getVivixVideoModel, VIVIX_DEFAULT_VIDEO_MODEL } from '../../../../../server/lib/video/vivixVideoModels.js';
 import { falHearsAudioReference, getFalVideoModel } from '../../../lib/falVideoModels.js';
 import { hostedVideoClipOptions } from '../../../lib/hostedVideoClipOptions.js';
 import { falSceneTake, runwaySceneTake } from '../../../lib/musicVideoShotTiming.js';
@@ -56,7 +57,8 @@ export function shotCardRenderRequest({
 
   let songAudio;
   if (performance) songAudio = { state: 'required', note: `Song ${span}` };
-  else if ((localModel && localModelTakesSongAudio(localModel)) || (settings.backend === 'higgsfield' && getHiggsfieldVideoModel(settings.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL)?.maxReferenceAudio)) {
+  else if ((localModel && localModelTakesSongAudio(localModel)) || (settings.backend === 'higgsfield' && getHiggsfieldVideoModel(settings.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL)?.maxReferenceAudio)
+    || (settings.backend === 'vivix' && getVivixVideoModel(settings.vivixModelId || VIVIX_DEFAULT_VIDEO_MODEL)?.maxReferenceAudio)) {
     const on = inputs.songAudio ?? settings.generationMode === 'suppliedAudio';
     songAudio = { state: on ? 'on' : 'off', note: `Song ${span}` };
   } else songAudio = { state: 'unavailable', note: 'This model hears no audio' };
