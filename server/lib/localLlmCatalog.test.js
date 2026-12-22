@@ -76,15 +76,30 @@ describe('localLlmCatalog', () => {
       expect(gemmaLms.id).toBe('lmstudio-community/gemma-4-12B-it-GGUF');
     });
 
-    it('offers Muse Glimmer 1.5 as an optional Ollama coding model', () => {
+    it('offers Muse Glimmer 1.5 as an optional Ollama and LM Studio coding model', () => {
       const glimmer = getCatalog('ollama', []).find(entry => entry.key === 'muse-glimmer-1.5-30b');
       expect(glimmer).toMatchObject({
-        id: 'muse-glimmer-1.5:30b', category: 'coding', contextLength: 1048576, installed: false,
+        id: 'muse-glimmer-1.5:30b',
+        category: 'coding',
+        contextLength: 1048576,
+        capabilities: expect.arrayContaining(['code', 'tools', 'vision', 'reasoning']),
+        publisherReview: 'established-publisher',
+        installed: false,
       });
       expect(glimmer.note).toContain('Ollama 0.40.25');
       expect(findCatalogEntryForInstalledModel('ollama', 'muse-glimmer-1.5:latest')).toMatchObject({
         key: glimmer.key, installed: true,
       });
+      const glimmerLms = getCatalog('lmstudio', []).find(entry => entry.key === 'muse-glimmer-1.5-30b');
+      expect(glimmerLms).toMatchObject({
+        id: 'lmstudio-community/Muse-Glimmer-1.5-30B-GGUF',
+        category: 'coding',
+        publisherReview: 'established-publisher',
+      });
+      expect(mapModelToBackend('ollama', 'muse-glimmer-1.5:30b', 'lmstudio'))
+        .toEqual({ targetId: 'lmstudio-community/Muse-Glimmer-1.5-30B-GGUF', exact: true });
+      expect(mapModelToBackend('lmstudio', 'unsloth/Muse-Glimmer-1.5-30B-GGUF', 'ollama'))
+        .toEqual({ targetId: 'muse-glimmer-1.5:30b', exact: true });
     });
 
     it('retires the original Muse Glimmer from install suggestions without losing its exact migration mapping', () => {
@@ -92,7 +107,8 @@ describe('localLlmCatalog', () => {
       const lmstudio = 'lmstudio-community/Muse-Glimmer-30B-GGUF';
       expect(searchCatalog('ollama', 'muse-glimmer', [ollama]).map(model => model.id))
         .toEqual(['muse-glimmer-1.5:30b']);
-      expect(searchCatalog('lmstudio', 'muse-glimmer', [lmstudio])).toEqual([]);
+      expect(searchCatalog('lmstudio', 'muse-glimmer', [lmstudio]).map(model => model.id))
+        .toEqual(['lmstudio-community/Muse-Glimmer-1.5-30B-GGUF']);
       expect(mapModelToBackend('ollama', ollama, 'lmstudio')).toEqual({ targetId: lmstudio, exact: true });
       expect(mapModelToBackend('lmstudio', lmstudio, 'ollama')).toEqual({ targetId: ollama, exact: true });
     });
@@ -366,6 +382,35 @@ describe('localLlmCatalog', () => {
         id: 'embeddinggemma-2:270m',
         contextLength: 8192,
       });
+      expect(ollama.find((m) => m.key === 'mistral-5-nano-95b-a7b')).toMatchObject({
+        id: 'mistral-5-nano:95b-a7b',
+        category: 'general',
+        featured: null,
+        size: '53 GB',
+        contextLength: 1048576,
+        publisherReview: 'established-publisher',
+      });
+      expect(ollama.find((m) => m.key === 'bonsai-2-27b')).toMatchObject({
+        id: 'bonsai-2:27b',
+        category: 'lightweight',
+        size: '8.3 GB',
+        contextLength: 262144,
+        publisherReview: 'established-publisher',
+      });
+      expect(ollama.find((m) => m.key === 'qwen3-embedding-0.6b')).toMatchObject({
+        id: 'qwen3-embedding:0.6b',
+        category: 'embedding',
+        size: '639 MB',
+        contextLength: 32768,
+        publisherReview: 'established-publisher',
+      });
+      expect(ollama.find((m) => m.key === 'qwen3-embedding-8b')).toMatchObject({
+        id: 'qwen3-embedding:8b',
+        category: 'embedding',
+        size: '4.7 GB',
+        contextLength: 40960,
+        publisherReview: 'established-publisher',
+      });
       expect(ollama.some((m) => m.key === 'llama3.2-vision-11b')).toBe(false);
     });
   });
@@ -455,6 +500,18 @@ describe('localLlmCatalog', () => {
         .toEqual({ targetId: null, exact: false });
       expect(mapModelToBackend('ollama', 'embeddinggemma-2:270m', 'lmstudio'))
         .toEqual({ targetId: 'ggml-org/embeddinggemma-2-GGUF', exact: true });
+      expect(mapModelToBackend('ollama', 'mistral-5-nano:95b-a7b', 'lmstudio'))
+        .toEqual({ targetId: 'lmstudio-community/NemoChonk-Nano-95B-A7B-Preview-GGUF', exact: true });
+      expect(mapModelToBackend('lmstudio', 'unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF', 'ollama'))
+        .toEqual({ targetId: 'mistral-5-nano:95b-a7b', exact: true });
+      expect(mapModelToBackend('ollama', 'bonsai-2:27b', 'lmstudio'))
+        .toEqual({ targetId: 'prism-ml/Ternary-Bonsai-2-27B-gguf', exact: true });
+      expect(mapModelToBackend('ollama', 'qwen3-embedding:0.6b', 'lmstudio'))
+        .toEqual({ targetId: 'Qwen/Qwen3-Embedding-0.6B-GGUF', exact: true });
+      expect(mapModelToBackend('ollama', 'qwen3-embedding:8b', 'lmstudio'))
+        .toEqual({ targetId: 'Qwen/Qwen3-Embedding-8B-GGUF', exact: true });
+      expect(mapModelToBackend('lmstudio', 'Qwen/Qwen3-Embedding-8B-GGUF', 'ollama'))
+        .toEqual({ targetId: 'qwen3-embedding:8b', exact: true });
     });
 
     it('still maps models retired from the suggested-install catalog', () => {

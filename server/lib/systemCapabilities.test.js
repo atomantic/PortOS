@@ -140,6 +140,8 @@ describe('systemCapabilities', () => {
     });
     expect(hardwareRequirementsForLocalLlm({ key: 'qwen3.8-27b' })).toMatchObject({ minMemoryGb: 32 });
     expect(hardwareRequirementsForLocalLlm({ key: 'qwen4-35b-a3b' })).toMatchObject({ minMemoryGb: 64 });
+    expect(hardwareRequirementsForLocalLlm({ key: 'muse-glimmer-1.5-30b' })).toMatchObject({ minMemoryGb: 32 });
+    expect(hardwareRequirementsForLocalLlm({ key: 'mistral-5-nano-95b-a7b' })).toMatchObject({ minMemoryGb: 64 });
     expect(hardwareRequirementsForLocalLlm({ key: 'gpt-oss-120b' })).toMatchObject({ minMemoryGb: 96 });
     expect(hardwareRequirementsForLocalLlm({ key: 'nemotron-3-super-120b' })).toMatchObject({ minMemoryGb: 96 });
     expect(hardwareRequirementsForLocalLlm({ key: 'nemotron-3.5-super-120b' })).toMatchObject({ minMemoryGb: 128 });

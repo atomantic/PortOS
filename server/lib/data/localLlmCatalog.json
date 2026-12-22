@@ -493,6 +493,35 @@
       ]
     },
     {
+      "key": "bonsai-2-27b",
+      "name": "Bonsai 2 27B (ternary)",
+      "category": "lightweight",
+      "recommendedFor": [
+        "lightweight",
+        "general",
+        "vision",
+        "reasoning"
+      ],
+      "params": "27B (ternary)",
+      "size": "8.3 GB",
+      "family": "bonsai",
+      "description": "Prism ML's Apache-2.0 ternary-weight multimodal model built on Qwen3.8 27B — vision, tools, thinking, and a 256K context compressed into an ~8 GB footprint for 16 GB machines.",
+      "note": "Uses ternary weights (Q2_0); requires an up-to-date Ollama or LM Studio runtime (llama.cpp b11556 or newer).",
+      "repository": "prism-ml/Ternary-Bonsai-2-27B-gguf",
+      "capabilities": [
+        "chat",
+        "reasoning",
+        "tools",
+        "vision"
+      ],
+      "context": 262144,
+      "ollama": "bonsai-2:27b",
+      "ollamaAliases": [
+        "bonsai-2:27b-q2_0"
+      ],
+      "lmstudio": "prism-ml/Ternary-Bonsai-2-27B-gguf"
+    },
+    {
       "key": "lfm2.5-8b-a1b",
       "name": "LFM2.5 8B-A1B",
       "category": "general",
@@ -960,11 +989,12 @@
       "params": "30B",
       "size": "19 GB",
       "family": "muse-glimmer",
-      "description": "Meta’s Apache-2.0 dense coding and tool-use model. The Ollama build supports tool calling, adjustable reasoning and image input.",
-      "note": "Requires Ollama 0.40.25 or newer. Start with 64K context and increase only if memory permits. The 1M context is a model limit, not a hardware recommendation.",
+      "description": "Meta’s Apache-2.0 dense coding and tool-use model with tool calling, adjustable reasoning, image input, and a 1M context window.",
+      "note": "Requires Ollama 0.40.25 or newer (or a current LM Studio llama.cpp build). Start with 64K context and increase only if memory permits. The 1M context is a model limit, not a hardware recommendation.",
       "repository": "meta-models/Muse-Glimmer-1.5-30B",
       "capabilities": [
         "chat",
+        "code",
         "reasoning",
         "tools",
         "vision"
@@ -972,7 +1002,15 @@
       "context": 1048576,
       "ollama": "muse-glimmer-1.5:30b",
       "ollamaAliases": [
-        "muse-glimmer-1.5"
+        "muse-glimmer-1.5",
+        "muse-glimmer-1.5:30b-q4_K",
+        "muse-glimmer-1.5:30b-nvfp4"
+      ],
+      "lmstudio": "lmstudio-community/Muse-Glimmer-1.5-30B-GGUF",
+      "lmstudioAliases": [
+        "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+        "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+        "ggml-org/Muse-Glimmer-1.5-30B-GGUF"
       ],
       "benchmarkModel": "muse-glimmer-1.5"
     },
@@ -1141,6 +1179,40 @@
       "context": 1048576,
       "ollama": "nemotron-3.5-lightning:30b",
       "lmstudio": "lmstudio-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF"
+    },
+    {
+      "key": "mistral-5-nano-95b-a7b",
+      "name": "Mistral 5 Nano 95B-A7B",
+      "category": "general",
+      "recommendedFor": [
+        "general",
+        "coding",
+        "reasoning"
+      ],
+      "params": "95B / 6.7B active",
+      "size": "53 GB",
+      "family": "mistral",
+      "description": "Mistral and NVIDIA's open-weight MoE (6.7B active) with a 1M context window, tunable reasoning effort, coding, and tool calling — runs on 64GB+ unified memory or an 80GB GPU.",
+      "note": "Preview build (NemoChonk-Nano-95B-A7B). Start with a conservative context size on 64 GB hosts; LM Studio's GGUF includes the vision mmproj while Ollama's current build is text-only.",
+      "repository": "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+      "capabilities": [
+        "chat",
+        "code",
+        "reasoning",
+        "tools"
+      ],
+      "context": 1048576,
+      "ollama": "mistral-5-nano:95b-a7b",
+      "ollamaAliases": [
+        "mistral-5-nano",
+        "mistral-5-nano:95b-a7b-q4_K_M",
+        "mistral-5-nano:95b-a7b-nvfp4"
+      ],
+      "lmstudio": "lmstudio-community/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+      "lmstudioAliases": [
+        "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+        "ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF"
+      ]
     },
     {
       "key": "gpt-oss-120b",
@@ -1859,6 +1931,52 @@
       "lmstudioAliases": [
         "unsloth/embeddinggemma-2-GGUF"
       ]
+    },
+    {
+      "key": "qwen3-embedding-0.6b",
+      "name": "Qwen3 Embedding 0.6B",
+      "category": "embedding",
+      "recommendedFor": [
+        "embedding"
+      ],
+      "params": "0.6B",
+      "size": "639 MB",
+      "family": "embedding",
+      "description": "Alibaba's compact Apache-2.0 text and code embedding model with a 32K context window across 100+ languages — fast long-document indexing on any machine.",
+      "repository": "Qwen/Qwen3-Embedding-0.6B-GGUF",
+      "capabilities": [
+        "embeddings",
+        "multilingual"
+      ],
+      "context": 32768,
+      "ollama": "qwen3-embedding:0.6b",
+      "ollamaAliases": [
+        "qwen3-embedding:0.6b-q8_0"
+      ],
+      "lmstudio": "Qwen/Qwen3-Embedding-0.6B-GGUF"
+    },
+    {
+      "key": "qwen3-embedding-8b",
+      "name": "Qwen3 Embedding 8B",
+      "category": "embedding",
+      "recommendedFor": [
+        "embedding"
+      ],
+      "params": "8B",
+      "size": "4.7 GB",
+      "family": "embedding",
+      "description": "Alibaba's flagship Apache-2.0 text and code embedding model with a 40K context window and 100+ languages — high-accuracy local retrieval for large documents and codebases.",
+      "repository": "Qwen/Qwen3-Embedding-8B-GGUF",
+      "capabilities": [
+        "embeddings",
+        "multilingual"
+      ],
+      "context": 40960,
+      "ollama": "qwen3-embedding:8b",
+      "ollamaAliases": [
+        "qwen3-embedding"
+      ],
+      "lmstudio": "Qwen/Qwen3-Embedding-8B-GGUF"
     },
     {
       "key": "nomic-embed-text",

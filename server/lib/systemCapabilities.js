@@ -64,6 +64,8 @@ const LOCAL_LLM_HARDWARE_REQUIREMENTS = Object.freeze({
   'qwen4-35b-a3b': Object.freeze({ minMemoryGb: 64 }),
   'gemma4-26b-a4b': Object.freeze({ minMemoryGb: 32 }),
   'muse-glimmer-30b': Object.freeze({ minMemoryGb: 32 }),
+  'muse-glimmer-1.5-30b': Object.freeze({ minMemoryGb: 32 }),
+  'mistral-5-nano-95b-a7b': Object.freeze({ minMemoryGb: 64 }),
   'glm-4.7-flash': Object.freeze({ minMemoryGb: 32 }),
   'olmo-3.1-32b': Object.freeze({ minMemoryGb: 32 }),
   'gemma4-31b': Object.freeze({ minMemoryGb: 64 }),
@@ -113,6 +115,9 @@ const LOCAL_MODEL_HARDWARE_REQUIREMENTS = Object.freeze({
   'flint-1.1': Object.freeze({ minMemoryGb: 32 }),
   'flint': Object.freeze({ minMemoryGb: 32 }),
   'qwen4': Object.freeze({ minMemoryGb: 64 }),
+  'muse-glimmer-1.5': Object.freeze({ minMemoryGb: 32 }),
+  'mistral-5-nano': Object.freeze({ minMemoryGb: 64 }),
+  'nemochonk-nano-95b-a7b': Object.freeze({ minMemoryGb: 64 }),
   'qwen3.8-27b-mlx': Object.freeze({
     platforms: ['darwin'],
     requiresAppleSilicon: true,

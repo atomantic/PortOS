@@ -38,6 +38,10 @@ describe('localModelHeuristics', () => {
         'flint:40b',
         'flint-1.1:40b-a2b',
         'muse-glimmer:30b',
+        'muse-glimmer-1.5:30b',
+        'mistral-5-nano:95b-a7b',
+        'lmstudio-community/NemoChonk-Nano-95B-A7B-Preview-GGUF',
+        'bonsai-2:27b',
         'inkling-2-mini:26b-a5b-nvfp4',
         'lmstudio-community/Inkling-2-Mini-GGUF',
         'north-mini-code-1.0',
@@ -99,6 +103,9 @@ describe('localModelHeuristics', () => {
         // marker alone misses it — it must never be offered for generation.
         'embeddinggemma:300m',
         'embeddinggemma-2:270m',
+        'qwen3-embedding:0.6b',
+        'qwen3-embedding:8b',
+        'Qwen/Qwen3-Embedding-0.6B-GGUF',
         'lmstudio-community/embeddinggemma-300m-qat-GGUF',
         'ggml-org/embeddinggemma-2-GGUF',
         // No `embed` marker anywhere in the id — matched by FAMILY, or the
@@ -194,6 +201,8 @@ describe('localModelHeuristics', () => {
         'lfm3-omni',
         'inkling2-mini',
         'qwen4-35b-a3b',
+        'muse-glimmer-1.5:30b',
+        'bonsai-2:27b',
       ]) {
         expect(isVisionModel(id), id).toBe(true);
       }
@@ -335,6 +344,14 @@ describe('localModelHeuristics', () => {
         { id: 'qwen3.6:35b', params: '35B' },
       ]);
       expect(rec?.id).toBe('qwen3.6:35b');
+    });
+
+    it('ranks LM Studio NemoChonk builds in the Mistral editorial tier ahead of Command R+', () => {
+      const rec = recommendEditorialModel([
+        { id: 'command-r-plus:latest', params: '104B' },
+        { id: 'lmstudio-community/NemoChonk-Nano-95B-A7B-Preview-GGUF', params: '95B' },
+      ]);
+      expect(rec?.id).toBe('lmstudio-community/NemoChonk-Nano-95B-A7B-Preview-GGUF');
     });
 
     it('returns null when nothing is suitable', () => {
