@@ -18,7 +18,9 @@ or its network address does not authorize record ingestion.
    categories. Category and full-mirror changes are sent to the other machine
    to mirror on its matching peer record. The reciprocal route accepts an
    operator or the paired peer's own credential and refuses unauthenticated
-   remote callbacks.
+   remote callbacks. A callback mirrors records only: it never lets the peer's
+   Chief of Staff tasks run here (see
+   [Running a peer's tasks](#running-a-peers-tasks)).
 4. Use **Sync now** to retry pending records. A missing or mismatched secret
    returns `PEER_SYNC_AUTH_REQUIRED`; pair the peer from its **Instances** page.
    Disabled peers, non-inbound peers, sync-off peers, and disabled categories
@@ -36,6 +38,27 @@ stripped from client/socket and announcement payloads, and never travel in recor
 bodies. The sender attaches `X-PortOS-Peer-Sync-Token` only to
 `/api/peer-sync/push`, alongside the scoped peer credential. Use the existing
 private transport (Tailscale or HTTPS) to protect credentials in transit.
+
+### Running a peer's tasks
+
+`runsPeerTasks` on the local peer record decides whether a full-mirror peer's
+Chief of Staff tasks are imported and run on this machine.
+
+- An operator turning on **Full mirror** here, or adding a peer while **Default
+  new peers to full mirror** is on, sets it. **Run this peer's Chief of Staff
+  tasks on this machine** on the peer card changes it afterwards.
+- When the peer turns on full mirror through the reciprocal callback, it stays
+  off until an operator here turns it on.
+- Turning full mirror off from either side clears it, and turning it back on
+  from the peer does not restore it.
+- While it is off, the task sweep applies only the peer's claims, spawn counts
+  and completed or blocked status to tasks this machine already holds, so the
+  two machines still do not run the same task twice. Tasks that exist only on
+  the peer, and its edits to shared ones, are ignored.
+
+The setting is machine-local. It is never sent to a peer or accepted from one,
+so each machine is set separately. Peers that were already in full mirror when
+this setting was added keep running each other's tasks.
 
 ## Peer destinations must serve endpoints directly
 
