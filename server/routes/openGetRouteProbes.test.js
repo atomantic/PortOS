@@ -218,6 +218,8 @@ const writeFixtures = async (dataDir) => {
 };
 
 beforeAll(async () => {
+  // The entry point's late bindings, so routes behind them answer as they do in the server.
+  await import('../services/serviceLoaders.js');
   harness = await import('../test/helpers/hostControlTestHarness.js');
   loopback = await import('../lib/testHelper.js');
   const dataDir = dataRoot();
