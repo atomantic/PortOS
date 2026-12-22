@@ -3,7 +3,7 @@
  *
  * `normalizeSuggestedAfter` drops blanks, duplicates and self-references and caps at `SUGGESTED_AFTER_MAX`; the shipped default is `auditCatalog.AUDIT_SUGGESTED_AFTER`, layered at read time in `getScheduleStatus`. Pure.
  *
- * Advisory only: nothing gates dispatch (the ENFORCED field is `runAfter`, `taskSchedule.js` `checkRunAfterDeps`; a user wanting a hard gate promotes the entry there; `suggestedAfter` only orders the page and labels cards). The 1-based STEP is derived where rendered (client/src/components/cos/tabs/schedule/scheduleConstants.js): a property of the whole visible graph, so a per-task wire field would go stale when another task is edited.
+ * Advisory only: nothing gates dispatch (the ENFORCED field is `runAfter`, `taskScheduleEvaluator.js` `pendingRunAfterDeps`; a user wanting a hard gate promotes the entry there; `suggestedAfter` only orders the page and labels cards). The 1-based STEP is derived where rendered (client/src/components/cos/tabs/schedule/scheduleConstants.js): a property of the whole visible graph, so a per-task wire field would go stale when another task is edited.
  */
 
 import { auditDomainFor } from './auditDomains.js';

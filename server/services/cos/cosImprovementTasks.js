@@ -316,11 +316,8 @@ async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, prepareTas
 
 /**
  * Queue eligible self-improvement and app improvement tasks as system tasks.
- * Called by evaluation (`maybeQueueImprovementTasks`) only when no user tasks
- * are pending and COS auto-run is `execute`, by `runImprovementCheckOnce`, by
- * the post-startup queue in `cos.js`, and by `refillPerpetualForCompletedAgent`.
- * The latter three gate on `canQueueImprovementTasks` before allowing this
- * COS-TASKS.md write.
+ * Callers gate on CoS auto-run being `execute` before allowing this task-store
+ * write.
  * Tasks are picked up in Priority 2.
  */
 export async function queueEligibleImprovementTasks(state, cosTaskData, {
