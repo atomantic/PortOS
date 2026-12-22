@@ -354,6 +354,10 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     await syncAccountNotifications(account.id);
     expect(merges).toEqual([]);
     expect(await getNotification(account.id, '2011')).toMatchObject({ state: 'open' });
+    // Only the code is stored, and it names the refusal the user can act on.
+    const refused = (await getNotification(account.id, '2011')).evidence.pullRequestAttempt;
+    expect(refused).toMatchObject({ action: 'merge', reason: 'GITHUB_PR_NOT_DEPENDABOT' });
+    expect(Object.keys(refused).sort()).toEqual(['action', 'at', 'reason']);
     verifiedBot = true;
     await lapseCooldown();
     await syncAccountNotifications(account.id);

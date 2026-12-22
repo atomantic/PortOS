@@ -44,6 +44,31 @@ describe('GitHubNotificationCard on your PR into another repo', () => {
   });
 });
 
+describe('GitHubNotificationCard automatic merge refusals', () => {
+  const refusedPr = (attempt, extra = {}) => ({
+    ...upstreamPr({ mergeState: 'clean', canMerge: true }),
+    pullRequest: { number: 1701, mergeEligible: true, doReviewEligible: true, reviewEligible: false },
+    pullRequestAttempt: { action: 'merge', at: new Date(Date.now() - 60_000).toISOString(), ...attempt },
+    ...extra,
+  });
+
+  it('shows why an auto-merge was refused on a pull request that is not from Dependabot', () => {
+    renderCard(refusedPr({ reason: 'GITHUB_PR_NOT_DEPENDABOT' }));
+    expect(screen.getByText(/only takes verified Dependabot pull requests/)).toBeTruthy();
+  });
+
+  it('shows the general sentence for an old general code', () => {
+    renderCard(refusedPr({ reason: 'GITHUB_PR_ACTION_REFUSED' }));
+    expect(screen.getByText(/The automatic action was refused/)).toBeTruthy();
+  });
+
+  it('hides the refusal once a later action succeeded', () => {
+    renderCard(refusedPr({ reason: 'GITHUB_PR_NOT_DEPENDABOT', at: '2026-12-01T10:00:00Z' },
+      { pullRequestAction: { action: 'do-review', at: '2026-12-02T10:00:00Z' } }));
+    expect(screen.queryByText(/only takes verified Dependabot pull requests/)).toBeNull();
+  });
+});
+
 describe('GitHubNotificationCard merge button visibility', () => {
   const mergeablePr = (subjectStatus) => ({
     ...upstreamPr(subjectStatus),
