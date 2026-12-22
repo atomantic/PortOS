@@ -20,6 +20,7 @@ function pendingModule(path) {
   };
 }
 
+vi.mock('../services/apiAgents.js', pendingModule('../services/apiAgents.js'));
 vi.mock('../services/apiCore.js', pendingModule('../services/apiCore.js'));
 vi.mock('../services/apiCatalog.js', pendingModule('../services/apiCatalog.js'));
 vi.mock('../services/apiCatalogTypes.js', pendingModule('../services/apiCatalogTypes.js'));
@@ -105,8 +106,10 @@ describe('page loading states reserve their layout', () => {
       // One entry per `<PageSkeleton …>` element, self-closing or not.
       const calls = source.match(/<PageSkeleton\b[\s\S]*?\/?>/g) || [];
       calls.forEach((call) => {
-        const label = /label="([^"]*)"/.exec(call);
-        if (!label || label[1].trim() === '' || label[1] === 'Loading') offenders.push(`${file}: ${call.split('\n')[0]}`);
+        const literal = /label="([^"]*)"/.exec(call);
+        const template = /label=\{`([^`]+)`\}/.exec(call);
+        const text = (literal?.[1] ?? template?.[1] ?? '').trim();
+        if (!text || text === 'Loading') offenders.push(`${file}: ${call.split('\n')[0]}`);
       });
     });
     expect(offenders).toEqual([]);
@@ -140,6 +143,8 @@ const RENDERED = [
   ['PromptManager', () => import('./PromptManager'), '/prompts/:tab', '/prompts/stages', 'Loading prompts'],
   ['QuotaBurn', () => import('./QuotaBurn'), '/devtools/quota-burn', '/devtools/quota-burn', 'Loading burn plan'],
   ['RoundEditor', () => import('./RoundEditor'), '/rounds/:id', '/rounds/r1', 'Loading round'],
+  ['ScheduleTab', () => import('../components/cos/tabs/ScheduleTab'), '/cos/schedule', '/cos/schedule', 'Loading task schedule'],
+  ['Settings (GeneralTab)', () => import('./Settings'), '/settings/:tab?', '/settings/general', 'Loading general settings'],
   ['SongBookViewer', () => import('./SongBookViewer'), '/songbook/:id', '/songbook/s1', 'Loading song'],
   ['Templates', () => import('./Templates'), '/templates', '/templates', 'Loading app templates'],
   ['VideoTimelineEditor', () => import('./VideoTimelineEditor'), '/media/timeline/:projectId', '/media/timeline/p1', 'Loading timeline project'],

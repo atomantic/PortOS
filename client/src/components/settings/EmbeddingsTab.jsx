@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { RefreshCw, AlertTriangle, Check, Database, X } from '../icons';
-import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
@@ -167,7 +167,7 @@ export default function EmbeddingsTab() {
     refreshStats();
   };
 
-  if (state === 'loading') return <BrailleSpinner text="Loading embeddings settings" />;
+  if (state === 'loading') return <PageSkeleton header="none" label="Loading embeddings settings" layout="grid" gridColsClass="lg:grid-cols-2" cards={2} sidebar={false} />;
   if (state === 'load-failed') {
     return (
       <ListLoadError
