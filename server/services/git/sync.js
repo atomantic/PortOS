@@ -19,7 +19,7 @@ import { getStatus, getBranch, getBranches, getDefaultBranch, getRemote } from '
 import { prepareSharedCheckoutDirt, reportSharedCheckoutMergeFailure } from './sharedCheckoutDirt.js';
 import { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches } from './fetch.js';
 
-export { recordFetchSuccess, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches };
+export { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches };
 
 const SUBMODULE_UPDATE_TIMEOUT_MS = 60000;
 
