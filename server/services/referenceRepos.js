@@ -154,8 +154,8 @@ const assertGitArgsSafe = ({ repoUrl, branch }) => {
 const GIT_USER_ERROR_PATTERNS = [
   { pattern: /authentication failed|could not read username|terminal prompts disabled/i, code: 'REFERENCE_REPO_AUTH_FAILED', status: 400 },
   { pattern: /could not resolve host|repository not found|not found\.\s*$/i, code: 'REFERENCE_REPO_NOT_FOUND_REMOTE', status: 400 },
-  { pattern: /unknown revision|bad revision|unknown ref/i, code: 'REFERENCE_REPO_BAD_REF', status: 400 },
-  { pattern: /not a git repository/i, code: 'REFERENCE_REPO_NOT_A_REPO', status: 400 },
+  { pattern: /unknown revision|bad revision|unknown ref|couldn't find remote ref/i, code: 'REFERENCE_REPO_BAD_REF', status: 400 },
+  { pattern: /not a git repository|does not appear to be a git repository/i, code: 'REFERENCE_REPO_NOT_A_REPO', status: 400 },
 ];
 
 // Wrap the shared execGit helper so the rest of this module gets the same
@@ -230,22 +230,30 @@ const ensureClone = async (ref) => {
 };
 
 /**
- * Fetch the latest commits for a ref's branch (or its remote-tracking
- * default if no branch was set). Returns the head SHA after fetch.
+ * Fetch the latest commits for a ref's branch (an unset branch means `main`).
+ * Returns the head SHA after fetch.
  */
 const fetchHead = async (ref) => {
   const cwd = await ensureClone(ref);
   assertGitArgsSafe(ref);
   const branch = ref.branch || 'main';
-  // For URL-based refs, fetch the latest from origin so rev-parse picks
-  // up new commits. Local-path refs are the user's own working tree —
-  // skip fetch (the user manages their tree directly) and read the
-  // branch tip in place.
-  if (!isLocalPath(ref.repoUrl)) {
-    await runGit(cwd, ['fetch', '--prune', 'origin', '--', branch]);
-  }
   const headRef = isLocalPath(ref.repoUrl) ? branch : `origin/${branch}`;
-  const head = await runGit(cwd, ['rev-parse', headRef]);
+  let head;
+  try {
+    // For URL-based refs, fetch the latest from origin so rev-parse picks
+    // up new commits. Local-path refs are the user's own working tree —
+    // skip fetch (the user manages their tree directly) and read the
+    // branch tip in place.
+    if (!isLocalPath(ref.repoUrl)) {
+      await runGit(cwd, ['fetch', '--prune', 'origin', '--', branch]);
+    }
+    head = await runGit(cwd, ['rev-parse', headRef]);
+  } catch (err) {
+    if (err instanceof ServerError && err.code === 'REFERENCE_REPO_BAD_REF') {
+      throw new ServerError(`Branch "${branch}" was not found in this repository. Edit the reference and set its branch.`, { status: err.status, code: err.code });
+    }
+    throw err;
+  }
   if (!SHA_RE.test(head)) {
     throw new ServerError(`git rev-parse returned non-SHA for ${headRef}: "${head}"`, { status: 500, code: 'REFERENCE_REPO_GIT_FAILED' });
   }
