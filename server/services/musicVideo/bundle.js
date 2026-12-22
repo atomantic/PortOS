@@ -17,7 +17,7 @@ import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { getCollection, musicVideoCollectionId, musicVideoCollectionNameFor, ERR_NOT_FOUND } from '../mediaCollections.js';
 import { sanitizeCollection } from '../mediaCollections/collectionStore.js';
 import { HISTORY_UNCHANGED, mutateVideoHistory, readHistorySnapshot } from '../videoGen/history.js';
-import { emitRecordInvalidated } from '../sharing/recordEvents.js';
+import { autoSubscribeRecordToAllPeers, emitRecordInvalidated, emitRecordUpdated } from '../sharing/recordEvents.js';
 import { isFilmBundleAssetName } from '../writersRoom/filmBundleArchive.js';
 import { publishFilmBundleAssets } from '../writersRoom/filmBundleAssets.js';
 import { catalogMediaPlan } from '../writersRoom/filmBundleImport.js';
@@ -245,7 +245,11 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
       if (refs.images.size) return (await import('../mediaAssetIndex/db.js')).queueMediaIndexRefresh(() => withTransaction(commit));
       return withTransaction(commit);
     });
+    // The invalidation carries no write origin, so the importing tab refetches its list too.
     emitRecordInvalidated('musicVideoProject', id);
+    emitRecordUpdated('musicVideoProject', id);
+    autoSubscribeRecordToAllPeers('musicVideoProject', id).catch(() => {});
+    autoSubscribeRecordToAllPeers('mediaCollection', musicVideoCollectionId(id)).catch(() => {});
     return answer;
   });
 }

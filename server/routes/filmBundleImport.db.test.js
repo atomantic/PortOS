@@ -55,6 +55,7 @@ vi.mock('../services/writersRoom/local.js', async original => {
     return { manifest, body };
   } };
 });
+const subscribed = [];
 const health = await checkHealth().catch(error => ({ connected: false, error: error.message }));
 const ready = requireDbOrSkip('Film bundle import API', health.connected, health.error);
 if (ready) await ensureSchema();
@@ -64,6 +65,7 @@ const [oldId, canonicalId, otherId] = ids;
 const mergeId = `film-test-${randomUUID()}`;
 const workIds = [];
 const { PATHS } = await import('../lib/fileUtils.js');
+const { registerSubscriptionAdapter, __resetSubscriptionAdapter } = await import('../services/sharing/recordEvents.js');
 const { sanitizeCharacter } = await import('../lib/story/storyBible.js');
 const { createWork, ensureWorkMediaCollection, saveDraftBody, snapshotDraft } = await import('../services/writersRoom/local.js');
 const { addItem, getCollection, updateCollection } = await import('../services/mediaCollections.js');
@@ -82,6 +84,7 @@ const { default: routes } = await import('./writersRoom.js');
 const { createImageGalleryHandlers } = await import('./imageGalleryRead.js');
 
 afterAll(async () => {
+  __resetSubscriptionAdapter();
   if (ready) {
     await query("DELETE FROM media_assets WHERE data->>'filmImportWorkId' = ANY($1)", [workIds]);
     await query('DELETE FROM writers_room_draft_versions WHERE work_id = ANY($1)', [workIds]);
@@ -346,11 +349,14 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       fixture.root = destinationRoot;
       fixture.importPg = true;
       const upload = () => { const form = new FormData(); form.append('file', new Blob([zip]), 'film.zip'); return fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form }); };
+      subscribed.length = 0;
+      registerSubscriptionAdapter({ autoSubscribeRecordToAllPeers: async (kind, id) => subscribed.push([kind, id]) });
       fixture.failWork = true;
       expect((await upload()).status).toBe(500);
       expect((await query('SELECT id FROM catalog_ingredients WHERE id = $1', [item.id])).rows).toEqual([]);
       expect((await query('SELECT id FROM writers_room_works WHERE title = $1', [source.title])).rows).toEqual([]);
       expect((await query('SELECT ref_id FROM catalog_ingredient_refs WHERE ingredient_id = $1', [item.id])).rows).toEqual([]);
+      expect(subscribed).toEqual([]);
       fixture.failWork = false;
       const worksDir = join(PATHS.data, 'writers-room', 'works');
       const [partialWork] = await readdir(worksDir);
@@ -371,6 +377,8 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       expect(await readFile(join(abandoned, 'partial'), 'utf8')).toBe('fictional interrupted scratch');
       const collection = await getCollection(result.work.mediaCollectionId);
       expect(collection.id).not.toBe(sourceCollection.id);
+      const expectedSubscriptions = [['writersRoomWork', result.work.id], ['mediaCollection', collection.id]];
+      expect(subscribed).toEqual(expectedSubscriptions);
       expect(new Set(collection.items.map(item => item.ref)).size).toBe(2);
       for (const entry of collection.items) expect(await readFile(join(PATHS.images, entry.ref), 'utf8')).toBe('fictional collection image');
       expect(result.work.filmBundle.sourceCollection).toEqual(originalCollection);
@@ -383,11 +391,14 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       expect(reused.work.id).toBe(result.work.id);
       expect(reused.work.mediaCollectionId).toBe(collection.id);
       expect(reused.report.reusedImport).toBe(true);
+      // A retry asks for the same records only; subscribing them is idempotent per peer.
+      expect(subscribed).toEqual([...expectedSubscriptions, ...expectedSubscriptions]);
       expect((await query('SELECT id FROM writers_room_works WHERE title = $1', [source.title])).rows).toEqual([{ id: result.work.id }]);
       expect((await query('SELECT ref_id FROM catalog_ingredient_refs WHERE ingredient_id = $1 AND deleted = false', [item.id])).rows).toEqual([{ ref_id: result.work.id }]);
     } finally {
       fixture.importPg = false;
       fixture.failWork = false;
+      __resetSubscriptionAdapter();
       await closeLoopbackServer(server);
     }
   });
