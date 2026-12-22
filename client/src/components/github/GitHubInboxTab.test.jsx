@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
@@ -147,8 +147,9 @@ describe('GitHubInboxTab empty state before any sync', () => {
     api.syncGitHubNotifications.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
     render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
 
-    // The mount sync owns the button until it finishes.
-    expect((await screen.findByRole('button', { name: 'Check now' })).disabled).toBe(true);
+    // The mount sync (which waits for the account list) owns the button until it finishes.
+    const mountCheck = await screen.findByRole('button', { name: 'Check now' });
+    await waitFor(() => expect(mountCheck.disabled).toBe(true));
     await act(async () => { first.resolve([]); });
     fireEvent.click(await screen.findByRole('button', { name: 'Check now' }));
     expect(api.syncGitHubNotifications).toHaveBeenCalledTimes(2);
