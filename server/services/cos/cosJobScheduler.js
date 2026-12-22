@@ -36,6 +36,7 @@ import { remainingActionBudget } from '../../lib/domainBudgets.js';
 import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
 import { cosEvents, emitLog } from './cosEvents.js';
 import { getCosTasks } from './cosTaskStore.js';
+import { improvementTaskType } from './cosImprovementQueuePolicy.js';
 import { generateTaskFromJob, recordJobGateSkip, recordJobBlockedConfig, clearJobBlockedConfig, setJobUnreachableRetryStep, isScriptJob, executeScriptJob, isShellJob, executeShellJob, getJob, getEnabledJobs, getAllJobs } from '../autonomousJobs.js';
 
 // Preflight, the incident ledger and the retry-ladder rules are only needed when a job fires or fails, so they load
@@ -670,21 +671,35 @@ let improvementCheckInputUnavailable = false;
 async function runImprovementCheckOnce() {
   if (!isDaemonRunning()) return;
   try {
-    const paused = (await loadState()).paused || false;
-    if (paused) return;
-
-    const state = await loadState();
-    // Gate on the CoS auto-run domain (see canQueueImprovementTasks): off/
-    // dry-run are planning postures that withhold the COS-TASKS.md mutation.
-    if (canQueueImprovementTasks(state)) {
-      const cosTaskData = await getCosTasks();
-      const { queueEligibleImprovementTasks } = await import('./cosImprovementTasks.js');
-      await queueEligibleImprovementTasks(state, cosTaskData);
-      cosEvents.emit('cos:dequeue-requested');
-    }
+    await queueDueImprovements();
   } finally {
     await scheduleNextImprovementCheck();
   }
+}
+
+async function queueDueImprovements() {
+  const state = await loadState();
+  // Gate on the CoS auto-run domain (see canQueueImprovementTasks): off/
+  // dry-run are planning postures that withhold the COS-TASKS.md mutation.
+  if (state.paused || !canQueueImprovementTasks(state)) return;
+  const cosTaskData = await getCosTasks();
+  const { queueEligibleImprovementTasks } = await import('./cosImprovementTasks.js');
+  await queueEligibleImprovementTasks(state, cosTaskData);
+  cosEvents.emit('cos:dequeue-requested');
+}
+
+/**
+ * Start tasks that were waiting for a finished task, instead of leaving them to
+ * the hourly check. Does nothing unless an enabled task names the finished
+ * task's type in `runAfter`. The armed improvement check keeps its deadline.
+ */
+export async function queueDependentsOfFinishedTask(task) {
+  const taskType = improvementTaskType(task);
+  if (!taskType) return;
+  const { loadSchedule } = await import('../taskSchedule.js');
+  const { tasks } = await loadSchedule();
+  if (!Object.values(tasks).some(config => config.enabled && config.runAfter?.includes(taskType))) return;
+  await queueDueImprovements();
 }
 
 /**

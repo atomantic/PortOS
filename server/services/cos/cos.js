@@ -11,8 +11,9 @@ import { reconcileCompletedReviewInvestigation } from '../reviewInfrastructureFa
 import { handBackBlockedPrRemediation } from '../blockedPrRemediation.js';
 import { notifyCriticalHealth, clearCriticalHealthIfRecovered } from '../healthCriticalNotifier.js';
 import { initializeAgentFeedback } from './cosAgentFeedback.js';
-import { scheduleNextImprovementCheck, registerSingleJobSchedule, clearSpawningJob, handleJobSpawnFailed, handleJobAgentCompleted } from './cosJobScheduler.js';
+import { scheduleNextImprovementCheck, queueDependentsOfFinishedTask, registerSingleJobSchedule, clearSpawningJob, handleJobSpawnFailed, handleJobAgentCompleted } from './cosJobScheduler.js';
 import { dequeueNextTask, scheduleDequeue, tryImmediateSpawn } from './cosDequeue.js';
+import { isActiveTaskStatus } from './cosImprovementQueuePolicy.js';
 import { resetOrphanedTasks } from './cosOrphanReset.js';
 import { agentScheduledType, perpetualRefillPlan, refillPerpetualForCompletedAgent } from './cosPerpetualRefill.js';
 import { start } from './cosDaemonLifecycle.js';
@@ -32,13 +33,16 @@ export async function init() {
   await ensureDirectories();
   initializeAgentFeedback();
 
+  // Settles once every completion continuation started so far is done.
+  let completionWork = Promise.resolve();
+
   // When an agent completes, refill perpetual work then dequeue the next task
   cosEvents.on('agent:completed', (agent) => {
     // Settle deterministic cleanup even for one-shot/failed runs. Then refill
     // before dequeue so unrelated idle work cannot take the newly freed slot.
     // Each phase owns its rejection because this is an event boundary.
-    setImmediate(() => {
-      Promise.resolve()
+    const continuation = new Promise(resolve => setImmediate(() => {
+      resolve(Promise.resolve()
         .then(async () => {
           if (agent?.metadata?.recoveryOrigin?.subsystem === 'repository-cleanup') {
             const { settleRetirementReviewRun } = await import('../branchReconcileCompletion.js');
@@ -63,8 +67,9 @@ export async function init() {
         // task's `updateTask` settles it, so the idle tier's generator must
         // exclude it from any in-flight tally (#3179).
         .then(() => dequeueNextTask({ ignoreTaskId: agent?.taskId }))
-        .catch(err => console.error(`❌ Dequeue after ${agent?.id} completion failed: ${err.message}`));
-    });
+        .catch(err => console.error(`❌ Dequeue after ${agent?.id} completion failed: ${err.message}`)));
+    }));
+    completionWork = Promise.all([completionWork, continuation]).then(() => {});
 
     handleJobAgentCompleted(agent).catch(err =>
       console.error(`❌ Failed to record job incident for agent ${agent?.id}: ${err.message}`));
@@ -177,6 +182,17 @@ export async function init() {
           .catch(err => console.error(`❌ Unpark after investigation ${data.task?.id} failed: ${err.message}`)));
       }
     }
+  });
+
+  // A task that left the queue can be the dependency another task waits for.
+  // Let the completion continuation go first: it queues the next hop of a drain,
+  // and a dependent waits for the whole drain.
+  cosEvents.on('tasks:changed', (data) => {
+    if (!isDaemonRunning() || data?.suppressCompletionWake || !data?.task) return;
+    if (!isActiveTaskStatus(data.previousStatus) || isActiveTaskStatus(data.task.status)) return;
+    completionWork
+      .then(() => (isHostShuttingDown() ? null : queueDependentsOfFinishedTask(data.task)))
+      .catch(err => console.error(`❌ Starting the tasks that wait for ${data.task.id} failed: ${err.message}`));
   });
 
   // A delivery follow-up owns a parent continuation, not a new cron obligation.

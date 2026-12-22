@@ -17,6 +17,7 @@ vi.mock('./cosTaskStore.js', async (original) => ({
 }));
 vi.mock('./cosState.js', async original => ({ ...(await original()), loadState: vi.fn() }));
 vi.mock('../perpetualWork.js', async original => ({ ...(await original()), detectActionableWork: vi.fn() }));
+vi.mock('./cosHeldScheduleSlots.js', () => ({ holdBlockedSlots: vi.fn(async () => {}), settleCheckedSlots: vi.fn(async () => {}) }));
 vi.mock('./cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () => []) }));
 
 import { queueEligibleImprovementTasks } from './cosImprovementTasks.js';
@@ -26,6 +27,7 @@ import { getActiveApps, getAppTaskTypeOverrides } from '../apps.js';
 import { cosEvents, emitLog } from './cosEvents.js';
 import { getTaskById, getTaskView, updateTask } from './cosTaskStore.js';
 import { getAgentsWithArchive } from './cosAgentHistory.js';
+import { settleCheckedSlots } from './cosHeldScheduleSlots.js';
 import { loadState } from './cosState.js';
 import { detectActionableWork } from '../perpetualWork.js';
 import * as workTracker from '../../lib/workTracker.js';
@@ -430,6 +432,9 @@ describe('scheduled managed-app queue admission', () => {
     await run();
     expect(recordExecution).not.toHaveBeenCalled();
     expect(cosEvents.emit).not.toHaveBeenCalled();
+    // Only the declined dispatch had nothing to run, so only its slot is finished for its dependents.
+    expect(settleCheckedSlots).toHaveBeenCalledExactlyOnceWith(
+      { released: [], skipped: [{ taskType: 'do-release', appId: 'example-app' }] }, expect.any(Number));
   });
 
   describe('multi-app tick', () => {
