@@ -15,6 +15,7 @@ import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { selectedPerformanceInstruction } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
+import { takePreviewLink } from '../../lib/video/exportReviewItems.js';
 import { loadHistory } from '../videoGen/history.js';
 
 const LABEL_MAX = 200;
@@ -22,7 +23,6 @@ const clip = (text) => {
   const flat = String(text || '').replace(/\s+/g, ' ').trim();
   return flat.length > LABEL_MAX ? `${flat.slice(0, LABEL_MAX - 1)}…` : flat;
 };
-const previewLink = (historyId) => (historyId ? `/media/history?preview=${encodeURIComponent(`video:${historyId}`)}` : null);
 // A spoken line's length when only its start is authored: about 15 characters a second, 1 to 15 s.
 const spokenSec = (text) => Math.min(15, Math.max(1, String(text).length / 15));
 
@@ -49,7 +49,7 @@ async function filmIntents(project) {
     const source = { takeFile, startSec: round3(startSec), endSec: round3(startSec + shot.endSec - shot.startSec) };
     const base = {
       shotId: shot.sceneId, takeFile, takeHistoryId, source,
-      links: { shot: `/film/${encodeURIComponent(project.source.workId)}/shot/${encodeURIComponent(shot.sceneId)}`, take: previewLink(takeHistoryId), edit: `/media/timeline/${encodeURIComponent(project.id)}` },
+      links: { shot: `/film/${encodeURIComponent(project.source.workId)}/shot/${encodeURIComponent(shot.sceneId)}`, take: takePreviewLink(takeHistoryId), edit: `/media/timeline/${encodeURIComponent(project.id)}` },
     };
     const action = clip(shot.direction || shot.action);
     if (action) intents.push({ ...base, id: `action:${shot.sceneId}`, kind: 'action', label: action });
@@ -72,7 +72,7 @@ async function musicVideoIntents(projectId, leadSec) {
     const takeHistoryId = scene.videoHistoryId || null;
     const takeFile = takeHistoryId ? byId.get(takeHistoryId)?.filename ?? null : null;
     const editIn = selectedPerformanceInstruction(scene)?.edit?.inSec || 0;
-    const links = { shot: `/music-video/${encodeURIComponent(project.id)}/scene/${encodeURIComponent(scene.sceneId)}`, take: previewLink(takeHistoryId), edit: `/music-video/${encodeURIComponent(project.id)}` };
+    const links = { shot: `/music-video/${encodeURIComponent(project.id)}/scene/${encodeURIComponent(scene.sceneId)}`, take: takePreviewLink(takeHistoryId), edit: `/music-video/${encodeURIComponent(project.id)}` };
     for (const [key, word] of [['actions', 'action'], ['reactions', 'reaction']]) {
       for (const [n, event] of (contract?.[key] || []).entries()) {
         // A shot without a clip plays its picture on the song clock; a clip plays its own seconds.

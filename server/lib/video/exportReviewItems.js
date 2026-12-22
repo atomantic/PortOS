@@ -40,6 +40,9 @@ export function reviewWindow(editMap, range, durationSec) {
   return { startSec: round3(Math.max(0, startSec)), endSec: round3(Math.min(durationSec, endSec)), cutBeforeSec, cutAfterSec };
 }
 
+/** The Media History preview of a take, or null for a take without an entry. */
+export const takePreviewLink = (historyId) => (historyId ? `/media/history?preview=${encodeURIComponent(`video:${historyId}`)}` : null);
+
 const placed = (item) => item.mapping.ranges[0]?.startSec ?? Infinity;
 
 /**
@@ -197,14 +200,16 @@ export function addMotionItems(review, findings, { at }) {
     const related = segment ? review.items.filter((item) => item.shotId && (segment.shotId ? item.shotId === segment.shotId : segment.takeFile && item.takeFile === segment.takeFile)) : [];
     const shotIds = new Set(related.map((item) => item.shotId));
     const shotId = segment?.shotId ?? (shotIds.size === 1 ? related[0].shotId : null);
-    const links = shotId ? related.find((item) => item.links)?.links : null;
+    // A shot can have several takes, so the take link is the one this segment plays.
+    const take = takePreviewLink(segment?.takeHistoryId) ?? related.find((item) => item.takeFile && item.takeFile === segment.takeFile)?.links?.take ?? null;
+    const links = { ...(shotId ? related.find((item) => item.links)?.links : {}), take };
     const range = { startSec, endSec };
     const { label, note } = describeMotion(finding);
     // A recurring one plays from its first to its last occurrence, as far as a window goes.
     const playTo = Math.min((recurs?.endSec ?? endSec) + MOTION_WINDOW_PAD_SEC, startSec + MAX_WINDOW_SEC, review.durationSec);
     return {
       id: `motion:${kind}:${Math.round(startSec * 1000)}`, kind: 'motion', label, shotId,
-      takeFile: segment?.takeFile ?? null, takeHistoryId: segment?.takeHistoryId ?? null, ...(links ? { links } : {}),
+      takeFile: segment?.takeFile ?? null, takeHistoryId: segment?.takeHistoryId ?? null, links,
       motion: { kind, frames, ...(recurs ? { recurs } : {}) },
       mapping: { status: 'measured', ranges: [{ ...range, ...(segment ? { segmentIndex: segment.index } : {}) }] },
       window: { startSec: round3(Math.max(0, startSec - MOTION_WINDOW_PAD_SEC)), endSec: round3(playTo), ...adjacentCuts(review.editMap, range) },

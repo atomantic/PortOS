@@ -54,6 +54,9 @@ describe('findMotionGlitches', () => {
     // The same rhythm on both sides of an edit cut is two findings, one per shot.
     const split = find(pan(96, (n) => picture(n % 12 === 6 ? n - 1 : n)), { cutsSec: [2] });
     expect(split.map((entry) => entry.recurs?.count)).toEqual([4, 4]);
+    // Bright and dark flashes alternating in step are two rhythms, not one.
+    const flashes = find(pan(120, (n) => picture(0, n % 24 === 6 ? { gain: 0.5, lift: 120 } : n % 24 === 18 ? { gain: 0.5 } : {})));
+    expect(flashes.map((entry) => [entry.kind, entry.brighter, entry.recurs?.count])).toEqual([['flash', true, 5], ['flash', false, 5]]);
     // A strobe is one finding too, however long it runs.
     const [strobe, ...rest] = find(pan(120, (n) => picture(0, { look: n % 2 ? 3 : 1 })));
     expect(rest).toEqual([]);

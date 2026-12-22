@@ -201,11 +201,13 @@ const motionScans = new Map();
 export async function scanReviewMotion(id, { mediaRevision }) {
   const review = await requireReview(id);
   assertReviewWritable(review, { mediaRevision, current: await exportFileState(review) });
-  if (!motionScans.has(id)) motionScans.set(id, runMotionScan(review).finally(() => motionScans.delete(id)));
+  if (!motionScans.has(id)) motionScans.set(id, runMotionScan(id).finally(() => motionScans.delete(id)));
   return motionScans.get(id);
 }
 
-async function runMotionScan(review) {
+async function runMotionScan(id) {
+  // Read again now that no other scan is running: one may have finished since the caller's read.
+  const review = await requireReview(id);
   const path = await reviewedFile(review, 'a motion scan');
   const { findings, ...scan } = await scanExportMotion(path, {
     durationSec: review.durationSec, covered: review.motionScan?.covered,

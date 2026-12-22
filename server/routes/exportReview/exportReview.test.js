@@ -144,7 +144,7 @@ beforeAll(async () => {
   h.history.push(
     { id: MOTION_EXPORT, filename: 'motion.mp4', timelineProjectId: projectId, createdAt: '2026-01-01T00:00:00.000Z', exportEditMap: { version: 1, durationSec: 10, segments: [
       { index: 0, kind: 'clip', takeFile: 'take-a.mp4', takeHistoryId: TAKE.a, rate: 1, outStartSec: 0, outEndSec: 2, sourceInSec: 0, sourceOutSec: 2 },
-      { index: 1, kind: 'clip', shotId: 's2', takeFile: 'take-b.mp4', takeHistoryId: TAKE.b, rate: 1, outStartSec: 2, outEndSec: 4, sourceInSec: 0, sourceOutSec: 2 },
+      { index: 1, kind: 'clip', shotId: 's2', takeFile: 'take-c.mp4', takeHistoryId: TAKE.c, rate: 1, outStartSec: 2, outEndSec: 4, sourceInSec: 0, sourceOutSec: 2 },
       { index: 2, kind: 'still', takeFile: null, takeHistoryId: null, rate: 1, outStartSec: 4, outEndSec: 10, sourceInSec: 0, sourceOutSec: 6 },
     ] } },
     { id: LONG_EXPORT, filename: 'long.mp4', timelineProjectId: projectId, createdAt: '2026-01-01T00:00:00.000Z' },
@@ -310,6 +310,8 @@ describe.skipIf(!ffmpeg)('export review of a rendered Film cut', () => {
     // The shot comes from the take (Film) or from the edit map itself (Music Video).
     expect(found.map((entry) => entry.shotId)).toEqual(['s1', 's2']);
     expect(found[0].links.shot).toBe('/film/work-1/shot/s1');
+    // The second shot plays another take than its script names: the link is the take in the edit.
+    expect(found[1].links).toMatchObject({ shot: '/film/work-1/shot/s2', take: `/media/history?preview=${encodeURIComponent(`video:${TAKE.c}`)}` });
     // Candidates only: open, unjudged, in the handoff.
     expect(found.every((entry) => entry.verdict === null && entry.evidence[0].kind === 'measurement')).toBe(true);
     expect(res.body.review.handoff.items.map((entry) => entry.itemId)).toEqual(expect.arrayContaining(found.map((entry) => entry.id)));
@@ -322,8 +324,9 @@ describe.skipIf(!ffmpeg)('export review of a rendered Film cut', () => {
 
     const judged = await verdict(motion, found[0].id, { verdict: 'missing', evidenceKind: 'visual', observation: 'The pan stutters', startSec: 1.4, endSec: 1.6 });
     expect(judged.body.review.handoff.items.find((entry) => entry.itemId === found[0].id).reason).toBe('needs a fix: The pan stutters');
-    // Scanning again keeps the verdict and adds nothing.
+    // Scanning again keeps the verdict and the coverage, and adds nothing.
     const again = await scan(motion);
+    expect(again.body.review.motionScan.covered).toEqual(res.body.review.motionScan.covered);
     expect(motionItems(again.body.review).map((entry) => entry.verdict?.value)).toEqual(['missing', undefined]);
   });
 

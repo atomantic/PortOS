@@ -146,15 +146,18 @@ function insertAt(samples, i) {
 /** The usual time between frames, or 0 for fewer than two. */
 export const medianFrameSec = (times) => (times.length > 1 ? median(times.slice(1).map((time, i) => time - times[i])) : 0);
 
+/** What must match for findings to be one recurring defect: its kind, length in frames and flash direction. */
+const sameDefect = ({ kind, brighter, frames }) => `${kind} ${brighter} ${frames.filter((frame) => frame.role === 'during').length}`;
+
 /**
- * Fold three or more findings of one kind at an even spacing into the first, with its count and first
+ * Fold three or more findings of the same defect at an even spacing into the first, with its count and first
  * times. A group never crosses one of the edit's cuts: each shot's rhythm is judged on its own.
  */
 export function groupRecurringGlitches(findings, frameSec, cutsSec = []) {
   const shotOf = (finding) => cutsSec.filter((cut) => cut <= finding.startSec + frameSec / 2).length;
   const grouped = [];
-  for (const kind of new Set(findings.map((finding) => finding.kind))) {
-    const list = findings.filter((finding) => finding.kind === kind);
+  for (const defect of new Set(findings.map(sameDefect))) {
+    const list = findings.filter((finding) => sameDefect(finding) === defect);
     for (let i = 0; i < list.length;) {
       const spacing = i + 1 < list.length ? list[i + 1].startSec - list[i].startSec : 0;
       const shot = shotOf(list[i]);
