@@ -43,7 +43,7 @@ describe('PortOS Codex chat archive', () => {
     const request = requestFor([different, root]);
     expect(await archive(request)).toBe(id);
     expect(request.mock.calls).toEqual([
-      ['thread/list', { cwd, sourceKinds: ['exec'], limit: 25 }],
+      ['thread/list', { cwd, sourceKinds: ['exec'], limit: 25, useStateDbOnly: true }],
       ['thread/read', { threadId: id, includeTurns: false }],
       ['thread/archive', { threadId: id }],
     ]);
@@ -68,7 +68,7 @@ describe('PortOS Codex chat archive', () => {
   it('archives a unique match on a later native page', async () => {
     const request = requestFor([root]).mockResolvedValueOnce({ data: [different], nextCursor: 'page-two' });
     expect(await archive(request)).toBe(id);
-    expect(request).toHaveBeenCalledWith('thread/list', { cwd, sourceKinds: ['exec'], limit: 25, cursor: 'page-two' });
+    expect(request).toHaveBeenCalledWith('thread/list', { cwd, sourceKinds: ['exec'], limit: 25, useStateDbOnly: true, cursor: 'page-two' });
   });
 
   it('fails closed on a duplicate marker across native pages', async () => {

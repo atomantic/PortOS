@@ -38,7 +38,8 @@ export async function archiveMarkedCodexThread({ request, binding, startedAt, co
   let cursor;
   let match = null;
   for (let page = 0; page < MAX_THREAD_PAGES; page++) {
-    const found = await request('thread/list', { cwd: binding.cwd, sourceKinds: [binding.sourceKind], limit: THREAD_PAGE_SIZE, ...(cursor && { cursor }) });
+    // Indexed lookup only: without it Codex rescans every session file on disk, which outlasts the request deadline on a busy install.
+    const found = await request('thread/list', { cwd: binding.cwd, sourceKinds: [binding.sourceKind], limit: THREAD_PAGE_SIZE, useStateDbOnly: true, ...(cursor && { cursor }) });
     if (!Array.isArray(found?.data)) return null;
     for (const row of found.data) {
       if (typeof row.preview !== 'string' || row.preview.split(/\s/, 1)[0] !== codexRunMarker(binding.token)) continue;
