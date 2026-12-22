@@ -141,7 +141,8 @@ describe.skipIf(!runDb)('Film continuity ledger', () => {
     expect(depart[0].fromSeconds).toBeNull();
 
     const ledger = (await request(app).get(ledgerPath(workId, '?shotId=depart'))).body;
-    expect(ledger).toMatchObject({ shotIds: ['front', 'reverse', 'setdown', 'depart'], rangeIssues: [] });
+    // The bag's range ends mid-scene, and the set-down that names it explains why.
+    expect(ledger).toMatchObject({ shotIds: ['front', 'reverse', 'setdown', 'depart'], rangeIssues: [], coverageGaps: [] });
     expect(ledger.entities.find(row => row.name === 'Umbrella').status).toBe('suggested');
   });
 
@@ -224,6 +225,37 @@ describe.skipIf(!runDb)('Film continuity ledger', () => {
       WHERE project_kind = 'film' AND project_id = $1 AND shot_id = 'front'`, [workId]);
     expect((await request(app).get(ledgerPath(workId))).body.rangeIssues)
       .toEqual(expect.arrayContaining([{ entityId: bag.id, shotId: 'front', endShotId: 'reverse', reason: 'end-before-start' }]));
+  });
+
+  it('warns when a prop stops partway through a scene, and the reported range closes the gap', async () => {
+    const { workId } = await film([
+      '[[SHOT title 2s | Title card]]', 'A plain title.',
+      'INT. DISPATCH OFFICE - DAY',
+      '[[SHOT enter 4s | The courier enters]]', 'The courier carries a parcel to the counter.',
+      '[[SHOT wait 4s | The courier waits]]', 'They look at the clock.',
+      'EXT. STREET - DAY',
+      '[[SHOT van 4s | The van outside]]', 'A van idles.',
+      'INT. DISPATCH OFFICE - DAY', 'A provisional shot with no SHOT note.',
+      '[[SHOT sign 4s | The clerk signs]]', 'The clerk signs a form.',
+    ].join('\n'));
+    const parcel = await entity(workId, { name: 'Parcel', type: 'prop', ...details('A brown parcel') });
+    expect((await bind(workId, 'enter', parcel.id, { override: { description: 'Still wet' } })).status).toBe(200);
+    const read = async () => (await request(app).get(ledgerPath(workId))).body;
+    const office = 'INT. DISPATCH OFFICE - DAY';
+    const ledger = await read();
+    // Neither the shot before any heading nor the provisional one has a scene to be missing from.
+    expect(ledger.shotScenes).toEqual([null, office, office, 'EXT. STREET - DAY', null, office]);
+    expect(ledger.rangeIssues).toEqual([]);
+    expect(ledger.coverageGaps).toEqual([
+      { entityId: parcel.id, shotId: 'enter', endShotId: 'wait', missingShotIds: ['wait'] },
+      { entityId: parcel.id, shotId: 'sign', endShotId: 'sign', missingShotIds: ['sign'] },
+    ]);
+    for (const gap of ledger.coverageGaps) {
+      expect((await bind(workId, gap.shotId, parcel.id, { range: { kind: 'through', shotId: gap.endShotId } })).status).toBe(200);
+    }
+    expect((await read()).coverageGaps).toEqual([]);
+    expect((await chipsFor(workId, 'sign')).map(chip => chip.id)).toEqual([parcel.id]);
+    expect(await chipsFor(workId, 'van')).toEqual([]);
   });
 
   it('refuses unrelated works, unknown drafts and non-Film draft ids, and removes everything with its work', async () => {
