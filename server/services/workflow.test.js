@@ -387,6 +387,16 @@ describe('projectWorkflowTimeline', () => {
     expect(timeline.occurrences[0]).toMatchObject({ nodeId: 'task:drain', kind: 'recheck' });
   });
 
+  it('projects no drain or recheck when every enabled app is manual', () => {
+    const timeline = projectWorkflowTimeline([{
+      id: 'task:drain', kind: 'task', enabled: true, shouldRun: true,
+      perpetualStatus: { manualOnly: true, trackedAppCount: 1, parkedAppCount: 0 },
+      schedule: { type: 'on-demand', perpetual: true, recheckCron: '0 9 * * *' }
+    }], range);
+    expect(timeline.windows).toEqual([]);
+    expect(timeline.occurrences).toEqual([]);
+  });
+
   // Nothing enforces a minimum recheck cadence, so a sub-hourly one would stack
   // 200 overlapping bars — the endless band this change exists to remove.
   it('skips a recurrence whose bar the preceding one already covers', () => {

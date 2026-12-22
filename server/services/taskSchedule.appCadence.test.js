@@ -12,7 +12,7 @@ vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../l
 vi.mock('./cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn(), on: vi.fn() }, emitLog: vi.fn() }));
 
 const { queueEligibleImprovementTasks } = await import('./cos/cosImprovementTasks.js');
-const { updateTaskInterval, parkPerpetual, getPerpetualParkInfo, recordExecution, getUpcomingTasks } = await import('./taskSchedule.js');
+const { updateTaskInterval, parkPerpetual, getPerpetualParkInfo, recordExecution, getUpcomingTasks, getScheduleStatus } = await import('./taskSchedule.js');
 const { updateAppTaskTypeOverride, invalidateCache } = await import('./apps.js');
 const { updateSchedule } = await import('./taskScheduleStore.js');
 const { parseCronToNextRun } = await import('./eventScheduler.js');
@@ -58,6 +58,23 @@ describe('an app stating On Demand on a perpetual task', () => {
     for (let tick = 0; tick < 2; tick++) expect(await queuedApps()).toEqual(expected);
   });
 
+  it.each([
+    ['another app drains by itself', true],
+    ['every app is manual', false],
+  ])('keeps its park from promising a recheck when %s', async (_name, heirEnabled) => {
+    await setGlobal({ type: 'cron', cronExpression: YEARLY });
+    await updateAppTaskTypeOverride(HEIR, TASK, { enabled: heirEnabled });
+    await setAppCadence('on-demand');
+    await parkPerpetual(TASK, OWN, { reason: 'no-actionable-issues' });
+
+    const { perpetualStatus } = (await getScheduleStatus()).tasks[TASK];
+
+    expect(perpetualStatus.nextRecheckAt).toBeNull();
+    expect(perpetualStatus).toMatchObject(heirEnabled
+      ? { trackedAppCount: 0, parkedAppCount: 0 }
+      : { manualOnly: true, parkedAppCount: 1, parkReason: 'no-actionable-issues' });
+  });
+
   it('does not report the app\'s unparked record as due now', async () => {
     await setGlobal({ type: 'cron', cronExpression: YEARLY });
     await updateAppTaskTypeOverride(HEIR, TASK, { enabled: false });
@@ -66,7 +83,7 @@ describe('an app stating On Demand on a perpetual task', () => {
 
     const upcoming = await getUpcomingTasks(100);
 
-    expect(upcoming.find(row => row.taskType === TASK)?.status).not.toBe('ready');
+    expect(upcoming.find(row => row.taskType === TASK)).toBeUndefined();
   });
 
   it('still drains a run the user started until the work runs out', async () => {
