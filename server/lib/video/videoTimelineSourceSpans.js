@@ -17,7 +17,9 @@ const knownSeconds = (value) => (Number.isFinite(value) && value > 0 ? value : n
 
 /** Length of a video-history entry's clip in seconds, or null when unknown. */
 export function historySourceDuration(entry) {
-  return entry?.numFrames && entry?.fps ? knownSeconds(entry.numFrames / entry.fps) : null;
+  const fromFrames = entry?.numFrames && entry?.fps ? knownSeconds(entry.numFrames / entry.fps) : null;
+  // Uploaded and downloaded videos carry no frame metadata, only a probed length.
+  return fromFrames ?? knownSeconds(entry?.durationSec);
 }
 
 /** The trim a clip segment actually plays: `outSec` clamped to the source length (when known) and the fade pair refit to what's left, so a fade authored for the stored trim can't outlast a shortened clip (ffmpeg renders a negative-start fade as an all-black segment). `duration` is the trim alone and never negative: an `inSec` past the end resolves to 0 and the caller decides (export rejects, preview skips). A segment's `holdSec` (its last frame held after the trim) is not in `duration`, but the fades fit the held span. */
