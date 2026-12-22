@@ -4,6 +4,7 @@ import { AUTOMATION, EXPRESSION, GROUP_CONTROLS } from '../../../../../server/li
 import { automationValue } from '../../../../../server/lib/songSynth/songSynthEngine.js';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import { barIndex, barTime } from './scoreLanes';
+import DraftNumber from '../../ui/DraftNumber';
 import { defaultValue } from './SynthControls';
 
 export function playheadBar(score, controls) {
@@ -65,8 +66,9 @@ export default function MotionEditor({ data = {}, onChange, score, playing, cont
     return [i / 1.6, height(v)].join(',');
   });
   const number = (label, v, low, high, change) => <label key={label} className="min-w-0">{prefix}{label}
-    <input className={FIELD_CLASS} type="number" step="any" min={low} max={high} value={v}
-      onChange={(e) => change(Math.max(low, Math.min(high, Number(e.target.value))))} /></label>;
+    <DraftNumber value={v} min={low} max={high} onCommit={change}>
+      {(field) => <input className={FIELD_CLASS} type="number" step="any" {...field} />}
+    </DraftNumber></label>;
   return <details className="space-y-2 rounded border border-port-border p-2">
     <summary className="cursor-pointer">{group ? prefix + 'automation' : master ? 'Master automation' : expression ? 'Note expression · bend, pressure, brightness' : 'Timed automation · draw or record'} · {Object.keys(data).length}</summary>
     <div className="grid grid-cols-2 gap-2">

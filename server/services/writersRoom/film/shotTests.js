@@ -23,6 +23,7 @@ import { inFlightFilmShots } from '../filmShotJobs.js';
 import { WORK_ID_RE } from '../_shared.js';
 
 const fail = (message, status = 422, code = 'FILM_SHOT_TEST') => new ServerError(message, { status, code });
+const REFERENCE_LANE = 'runway-creative';
 const withWrite = createKeyCachedQueue();
 const FALLBACK = {
   clip: 'If the test is inconclusive, re-test with the action reworded or judge a still of the starting positions; no follow-up render is queued for you.',
@@ -57,14 +58,16 @@ async function loadScript(workId, input) {
 }
 
 /** Everything a shot's result depends on: camera, references, motion (the composed prompt), model, timing, a clip's start still and continuity facts. */
-async function shotBasisInputs(script, shot, { route, lane = null, mode = null, model = null }) {
-  const clip = route === 'clip';
+async function shotBasisInputs(script, shot, { route, lane = null, mode = null, model = null, reference = null }) {
+  // A motion reference starts from no still, so it depends on its own files instead.
+  const clip = route === 'clip' && !reference;
   const composed = composeFilmShot(script.manifest, script.active, shot, { ...script.cast, clip });
   const continuity = await continuityForRender({ kind: 'film', id: script.manifest.id, draftId: script.active.id, shotId: shot.sceneId });
   return {
     still: clip ? filmDefaultTake(shot, { kind: 'still' })?.filename : null,
     continuity: continuity?.chips.length ? continuityFactsHash(continuity.chips) : null,
     camera: filmShotCamera(script.active.finishing, shot.sceneId), references: composed.referenceFiles || [], motion: composed.prompt,
+    ...(reference ? { reference: await (await import('./referenceTake.js')).referenceTestBasis(shot, reference) } : {}),
     model, lane: route === 'clip' ? lane : mode, seconds: Math.round((shot.endSec - shot.startSec) * 1000) / 1000,
   };
 }
@@ -91,9 +94,13 @@ async function buildPlan(workId, input) {
   const built = buildShotTestSpec(input, { shotSeconds: seconds });
   if (built.problem) throw fail(built.problem);
   const planned = planShotTestRoute(built.spec.requirements);
-  const route = input.route ?? planned.route;
+  // The approval belongs to one submission, not to what the test depends on.
+  const { expectedRevision: _revision, expectedCredits: _credits, ...reference } = input.reference ?? {};
+  const route = input.reference ? 'clip' : input.route ?? planned.route;
   // `model` names a video model: a still test renders on the image route, which has its own catalog.
-  const request = { route, lane: input.lane ?? null, mode: input.mode ?? null, model: route === 'clip' ? input.model ?? null : null };
+  const request = input.reference
+    ? { route, lane: REFERENCE_LANE, mode: null, model: reference.model, reference }
+    : { route, lane: input.lane ?? null, mode: input.mode ?? null, model: route === 'clip' ? input.model ?? null : null };
   const basis = shotTestBasis(await shotBasisInputs(script, shot, request));
   const tests = await readTests(workId);
   const order = script.plan.scenes.map((item) => item.sceneId);
@@ -104,6 +111,13 @@ async function buildPlan(workId, input) {
 
 async function renderPreview(workId, input, ctx) {
   const base = { draftVersionId: input.draftVersionId, expectedContentHash: input.expectedContentHash };
+  if (input.reference) {
+    const { previewFilmReferenceTake } = await import('./referenceTake.js');
+    const plan = await previewFilmReferenceTake(workId, input.shotId, { ...base, ...input.reference });
+    // Priced in workspace credits, so there is no dollar estimate.
+    return { shots: [plan], skipped: plan.blockers.map(({ message }) => ({ shotId: input.shotId, reason: message })), model: input.reference.model,
+      estimateUsd: null, unpriced: 0, credits: plan.cost.credits };
+  }
   if (ctx.route === 'clip') {
     if (!input.lane) throw fail('Choose a video renderer for the clip test.', 400, 'FILM_CLIPS_LANE');
     const { previewFilmClips } = await import('../filmClips.js');
@@ -128,8 +142,9 @@ export async function previewFilmShotTest(workId, input) {
   return {
     draftId: ctx.script.active.id, shotId: input.shotId, spec: ctx.spec, route: ctx.route, routeWhy: ctx.planned.why,
     evidenceFor: shotTestEvidenceFor({ model: ctx.request.model, productionModel: input.productionModel ?? null }),
-    seconds: ctx.seconds, lane: input.lane ?? null, model: preview?.model ?? ctx.request.model, count: sent ? 1 : 0,
-    estimateUsd: preview ? preview.estimateUsd : 0, unpriced: preview?.unpriced ?? 0, shot: sent, blockers,
+    seconds: ctx.seconds, lane: ctx.request.lane, model: preview?.model ?? ctx.request.model, count: sent ? 1 : 0,
+    estimateUsd: preview ? preview.estimateUsd : 0, unpriced: preview?.unpriced ?? 0,
+    ...(input.reference ? { credits: preview?.credits ?? null } : {}), shot: sent, blockers,
     dependents: ctx.dependents, fallback: FALLBACK[ctx.route], basis: ctx.basis,
     reusable: reusable && { testId: reusable.id, outcome: reusable.outcome, recordedAt: reusable.recordedAt },
   };
@@ -145,7 +160,14 @@ export async function submitFilmShotTest(workId, input) {
   if ((await inFlightFilmShots(workId, kind)).has(input.shotId)) throw fail('A render for this shot is already queued or running.', 409, 'FILM_SHOT_TEST_RENDERING');
   const base = { draftVersionId: input.draftVersionId, expectedContentHash: input.expectedContentHash };
   let queued;
-  if (ctx.route === 'clip') {
+  if (input.reference) {
+    if (input.reference.expectedRevision === undefined || input.reference.expectedCredits === undefined) {
+      throw fail('Preview this request first, then send its revision and credits.', 400, 'FILM_REFERENCE_APPROVAL');
+    }
+    const { submitFilmReferenceTake } = await import('./referenceTake.js');
+    const { draftId, run } = await submitFilmReferenceTake(workId, input.shotId, { ...base, ...input.reference });
+    queued = { draftId, lane: REFERENCE_LANE, model: run.model, jobs: [{ jobId: run.id, shotId: input.shotId }], run };
+  } else if (ctx.route === 'clip') {
     if (!input.lane) throw fail('Choose a video renderer for the clip test.', 400, 'FILM_CLIPS_LANE');
     const { queueFilmClips } = await import('../filmClips.js');
     queued = await queueFilmClips(workId, { ...base, lane: input.lane, model: input.model ?? null, onlyApproved: false,
@@ -158,13 +180,13 @@ export async function submitFilmShotTest(workId, input) {
     id: `fst-${randomUUID()}`, shotId: input.shotId, draftId: queued.draftId, spec: ctx.spec, route: ctx.route,
     lane: queued.lane ?? queued.mode ?? null, model: queued.model ?? null, productionModel: input.productionModel ?? null,
     evidenceFor: shotTestEvidenceFor({ model: queued.model ?? null, productionModel: input.productionModel ?? null }),
-    seconds: ctx.seconds, basis: ctx.basis, request: ctx.request, jobs: queued.jobs, status: 'queued', outcome: null, createdAt: new Date().toISOString(),
+    seconds: ctx.seconds, basis: ctx.basis, request: ctx.request, jobs: queued.jobs, ...(queued.run ? { inputs: queued.run.inputs } : {}), status: 'queued', outcome: null, createdAt: new Date().toISOString(),
   };
   await mutateTests(workId, (tests) => ({
     tests: [...tests.map((item) => (item.shotId === test.shotId && item.status === 'queued' ? { ...item, status: 'superseded' } : item)), test], result: test,
   }));
   console.log(`🧪 Film shot test ${workId}: ${test.shotId} route=${test.route}`);
-  return test;
+  return queued.run ? { ...test, run: queued.run } : test;
 }
 
 /**

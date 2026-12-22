@@ -6,7 +6,7 @@ import { getTimelineProject, getVideoHistoryByIds, getGalleryImages, updateTimel
 import { listMusicLibrary } from '../services/apiTracks.js';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
-import { laneKey, timelinePatch, withKeys } from '../lib/videoTimelineModel';
+import { historySourceDuration, laneKey, timelinePatch, withKeys } from '../lib/videoTimelineModel';
 import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 
 const EMPTY_LANES = { segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] } };
@@ -384,7 +384,7 @@ export function useTimelineProjectData(projectId) {
   }, [lanes, updateLanes]);
 
   const addClip = useCallback((clip) => {
-    const fullDur = clip.numFrames && clip.fps ? clip.numFrames / clip.fps : 4;
+    const fullDur = historySourceDuration(clip) ?? 4;
     const added = addToLane('segment', {
       _key: laneKey(clip.id, 0),
       type: 'clip',

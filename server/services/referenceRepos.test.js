@@ -19,6 +19,7 @@ vi.mock('../lib/uuid.js', () => ({
 // through the full apps registry / file I/O.
 const mockApps = new Map();
 vi.mock('./apps.js', () => ({
+  getAllApps: vi.fn(async () => [...mockApps.values()]),
   getAppById: vi.fn(async (id) => mockApps.get(id) || null),
   updateApp: vi.fn(async (id, patch) => {
     const cur = mockApps.get(id) || { id };
@@ -183,6 +184,17 @@ describe('updateReferenceRepo', () => {
     expect(updated.branch).toBe('develop');
     expect(updated.repoUrl).toBe('https://x/y.git');
     expect(updated.notes).toBe('some notes');
+  });
+
+  it('drops saved results when the URL or branch changes, and the reviewed SHA only with the URL', async () => {
+    const sha = 'a'.repeat(40);
+    const saved = { id: 'r1', name: 'p', repoUrl: 'u', branch: 'main', lastReviewedSha: sha, status: 'stale', lastError: 'boom', lastKnownGoodSnapshot: { head: sha } };
+    seedApp('app-1', [saved]);
+    expect(await svc.updateReferenceRepo('app-1', 'r1', { notes: 'n' })).toMatchObject({ status: 'stale', lastReviewedSha: sha });
+    expect(await svc.updateReferenceRepo('app-1', 'r1', { branch: 'dev' }))
+      .toMatchObject({ status: 'needs-clone', lastError: null, lastKnownGoodSnapshot: null, lastReviewedSha: sha });
+    expect(await svc.updateReferenceRepo('app-1', 'r1', { repoUrl: 'https://example.com/other.git' }))
+      .toMatchObject({ lastReviewedSha: null });
   });
 
   it('does not bump lastCheckedAt when lastReviewedSha is cleared to null', async () => {

@@ -145,6 +145,9 @@ export function normalizeVideo(v) {
     previewUrl: v.thumbnail ? `/data/video-thumbnails/${v.thumbnail}` : null,
     downloadUrl: `/data/videos/${v.filename}`,
     prompt: v.prompt || '(no prompt)',
+    // Uploaded/downloaded videos have a name but no prompt; display-only, never a prompt.
+    title: typeof v.title === 'string' && v.title.trim() ? v.title : null,
+    durationSec: Number.isFinite(v.durationSec) && v.durationSec > 0 ? v.durationSec : null,
     negativePrompt: v.negativePrompt || v.negative_prompt || null,
     ...sentPromptFields(v),
     modelId: v.modelId,

@@ -419,9 +419,19 @@ describe('CI-selection cuts stay cut (#12285)', () => {
     expect(barrel).not.toContain(dbRunner);
 
     // Positive controls: the restore orchestrators do reach the runners, so an
-    // empty or truncated walk cannot pass the assertions above.
-    expect(reach('server/services/backup/restore.js')).toContain(fileRunner);
-    expect(reach('server/services/backup/dbRestore.js')).toContain(dbRunner);
+    // empty or truncated walk cannot pass the assertions above. Stop at the
+    // target; a full closure here walks every historical migration.
+    const findsTarget = (entry, target) => {
+      const seen = new Set([entry]);
+      // A Set iterator also visits members added during the loop, in insertion order.
+      for (const file of seen) {
+        if (file === target) return true;
+        for (const next of graph.testDependencies(file).dependencies) seen.add(next);
+      }
+      return false;
+    };
+    expect(findsTarget('server/services/backup/restore.js', fileRunner)).toBe(true);
+    expect(findsTarget('server/services/backup/dbRestore.js', dbRunner)).toBe(true);
   });
 
   it('still sees the processPins.js edge a project read keeps (#17576)', () => {

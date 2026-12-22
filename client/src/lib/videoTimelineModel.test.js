@@ -18,7 +18,9 @@ import {
   projectSummary,
   canvasAspectRatio,
   resolvePlaybackLanes,
+  historySourceDuration,
 } from './videoTimelineModel';
+import { resolveClipSpan } from '../../../server/lib/video/videoTimelineSourceSpans.js';
 
 const clip = (inSec, outSec) => ({ type: 'clip', clipId: 'c', inSec, outSec });
 const still = (durationSec) => ({ type: 'still', assetKind: 'images', assetFile: 'a.png', durationSec });
@@ -408,5 +410,16 @@ describe('a held last frame in the preview model', () => {
     // 3 s trim + 2 s hold fits a 5 s fade, so the patch leaves it alone; without the hold it must shrink.
     expect(clampTrim({ ...clip(0, 4), holdSec: 2, fadeOutSec: 5 }, { outSec: 3 }, 10, 24)).toEqual({ inSec: 0, outSec: 3 });
     expect(clampTrim({ ...clip(0, 4), fadeOutSec: 5 }, { outSec: 3 }, 10, 24).fadeOutSec).toBeLessThan(5);
+  });
+});
+
+describe('historySourceDuration for uploads', () => {
+  it('falls back to the stored durationSec and keeps frame-based length for generated clips', () => {
+    expect(historySourceDuration({ durationSec: 3 })).toBe(3);
+    expect(historySourceDuration({ numFrames: 48, fps: 24, durationSec: 9 })).toBe(2);
+    expect(historySourceDuration({})).toBeNull();
+    expect(historySourceDuration({ durationSec: 0 })).toBeNull();
+    // An 8 s upload resolves to an 8 s span, not a made-up 4 s.
+    expect(resolveClipSpan({ inSec: 0, outSec: 8 }, historySourceDuration({ durationSec: 8 })).duration).toBe(8);
   });
 });

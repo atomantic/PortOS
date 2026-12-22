@@ -123,7 +123,7 @@ export function recordSearchText(kind, data) {
 const COMPACT_FIELDS = ['id', 'filename', 'path', 'thumbnail', 'createdAt', 'hidden', 'width', 'height',
   'appId', 'model', 'modelId', 'mode', 'seed', 'steps', 'numFrames', 'fps', 'fileSizeBytes', 'renderMs', 'loraFilenames',
   'lora_filenames', 'loraPaths', 'lora_paths', 'stitchedFrom', 'upscaledFrom', 'trimmedFrom', 'extractedFromVideoId',
-  'cleanedFrom', 'autoCleaned', 'regenerated', 'watermarkRemoved', 'pendingDelete'];
+  'cleanedFrom', 'autoCleaned', 'title', 'durationSec', 'regenerated', 'watermarkRemoved', 'pendingDelete'];
 export const COMPACT_PROMPT_CHARS = 240;
 // The compact source keeps filter scalars so gallery predicates match the
 // full record. compactSourceToRow drops them from the card response.

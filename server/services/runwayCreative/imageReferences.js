@@ -7,8 +7,8 @@ import { creativeError } from './client.js';
 
 const refuse = message => creativeError(message, 'RUNWAY_CREATIVE_REFERENCE', 400);
 
-async function readReference(filename) {
-  const path = resolveGalleryImage(filename);
+/** Check one still's bytes and size. `path` is the caller's own resolved file; by default the gallery's. */
+export async function readCreativeImageReference(filename, path = resolveGalleryImage(filename)) {
   if (!path) throw refuse(`Gallery image ${filename} is no longer available. Choose the references again.`);
   const handle = await open(path, 'r').catch(() => null);
   if (!handle) throw refuse(`Gallery image ${filename} could not be read.`);
@@ -28,4 +28,4 @@ async function readReference(filename) {
 }
 
 /** Ordered `{ filename, path, size, mimeType }` rows; `path` stays server-side and is never sent or saved. */
-export const readCreativeImageReferences = filenames => Promise.all(filenames.map(readReference));
+export const readCreativeImageReferences = filenames => Promise.all(filenames.map(name => readCreativeImageReference(name)));

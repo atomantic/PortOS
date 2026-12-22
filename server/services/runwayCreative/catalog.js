@@ -45,6 +45,8 @@ const settings = z.object({
   ratio: stringLimit.optional(),
   resolution: stringLimit.optional(),
   referenceImages: z.union([z.literal(true), countRange]).optional(),
+  // Read by motionReference.js, which checks its shape against the live tool.
+  referenceVideo: z.unknown().optional(),
   // Optional frame and audio controls; presence (true or an object) means the model advertises them.
   startFrame: z.union([z.boolean(), z.object({}).passthrough()]).optional(),
   endFrame: z.union([z.boolean(), z.object({}).passthrough()]).optional(),
@@ -55,15 +57,15 @@ const settings = z.object({
 // Identity, availability and freshness are validated first; `settings` stays raw so one unsupported
 // capability shape is isolated to its model instead of failing identity or freshness checks.
 const detailSchema = z.object({ ...availability, model: modelRow.extend({ settings: z.unknown().optional() }) });
-const UNSUPPORTED_DETAIL = 'RUNWAY_CREATIVE_MODEL_DETAIL_UNSUPPORTED';
-const UNSUPPORTED_DETAIL_REASON = 'Runway reported capabilities PortOS cannot represent for this model.';
+export const UNSUPPORTED_DETAIL = 'RUNWAY_CREATIVE_MODEL_DETAIL_UNSUPPORTED';
+export const UNSUPPORTED_DETAIL_REASON = 'Runway reported capabilities PortOS cannot represent for this model.';
 
-const catalogState = (result) => {
+export const catalogState = (result) => {
   if (result.availabilityFreshness === 'recent') return 'stale';
   return result.availabilityKnown && result.availabilityFreshness === 'fresh' ? 'ready' : 'unavailable';
 };
 
-function readStructured(result, schema) {
+export function readStructured(result, schema) {
   if (result.structuredContent !== undefined) return schema.safeParse(result.structuredContent);
   for (const block of result.content ?? []) {
     if (block?.type !== 'text' || typeof block.text !== 'string') continue;
@@ -73,7 +75,7 @@ function readStructured(result, schema) {
   return schema.safeParse(undefined);
 }
 
-function supportsCall(tool, args) {
+export function supportsCall(tool, args) {
   const schema = tool?.inputSchema;
   const props = schema?.properties;
   const required = schema?.required ?? [];
@@ -95,20 +97,20 @@ function supportsCall(tool, args) {
     });
 }
 
-function requireTool(tools, name, args) {
+export function requireTool(tools, name, args) {
   if (!supportsCall(tools.find(tool => tool.name === name), args)) {
     throw creativeError('Runway did not advertise the expected Creative model or task lookup tools.');
   }
 }
 
-async function listModels(client, tools, args = {}) {
+export async function listModels(client, tools, args = {}) {
   requireTool(tools, 'list_models', args);
   const parsed = readStructured(await client.call('list_models', args), catalogSchema);
   if (!parsed.success) throw creativeError('Runway returned an invalid Creative model catalog.');
   return parsed.data;
 }
 
-const eligible = (row, kind) => Object.hasOwn(generationTools, kind)
+export const eligible = (row, kind) => Object.hasOwn(generationTools, kind)
   && row.modality === kind && (kind === 'audio' ? AUDIO_TOOL_NAMES.includes(row.tool) : row.tool === generationTools[kind]) && row.availability === 'available'
   && row.operations.includes('generate') && row.inputs?.includes('text')
   && (kind !== 'audio' || RUNWAY_SEED_AUDIO_MODELS.includes(row.id) || row.tool in AUDIO_SOURCE_BY_TOOL);
@@ -173,7 +175,7 @@ function referenceLimits(speechTool) {
 const uploadReference = { url: 'https://media.runwayml.com/reference.mp4', durationSeconds: RUNWAY_VIDEO_AUDIO_SECONDS.min };
 // Stands in for a provider asset URL until the operator's still is uploaded; never sent to a paid tool.
 const imagePlaceholder = 'https://media.runwayml.com/reference.png';
-function canUploadFile(tools, mimeType, fileSize = 1) {
+export function canUploadFile(tools, mimeType, fileSize = 1) {
   const find = name => tools.find(tool => tool.name === name);
   const filename = RUNWAY_CREATIVE_UPLOAD_FILENAMES[mimeType];
   return supportsCall(find('init_upload'), { filename, fileSize, mimeType, rationale })
@@ -215,7 +217,7 @@ function audioArgs(tool, model, text, reference, seconds) {
 }
 
 /** The advertised reference item key: the tool takes `referenceImages: [{ uri }]` or `[{ url }]`, nothing else. */
-function referenceKey(tool) {
+export function referenceKey(tool) {
   const field = tool?.inputSchema?.properties?.referenceImages;
   const item = field?.type === 'array' && field.items?.type === 'object' ? field.items.properties : null;
   return item ? ['uri', 'url'].find(key => item[key]?.type === 'string') ?? null : null;
@@ -260,14 +262,14 @@ function frameValue(tool, name, url) {
   const key = item ? ['uri', 'url'].find(entry => item[entry]?.type === 'string') : null;
   return key ? { [key]: url } : undefined;
 }
-const audioField = tool => ['generateAudio', 'audio'].find(name => tool?.inputSchema?.properties?.[name]?.type === 'boolean');
+export const audioField = tool => ['generateAudio', 'audio'].find(name => tool?.inputSchema?.properties?.[name]?.type === 'boolean');
 
 /**
  * Video controls come from the live generate_video schema and the model detail together.
  * Ratios, resolutions and durations are offered only when both agree; start/end frames
  * only when the model takes image input, the tool declares them and Runway can stage the file type.
  */
-function videoControls(tools, tool, model) {
+export function videoControls(tools, tool, model) {
   const limits = model.settings;
   const props = tool?.inputSchema?.properties ?? {};
   const base = generationArgs('video', model.id, 'PortOS model discovery');
@@ -300,7 +302,7 @@ function modelDefaults(kind, model) {
   return { duration: 5, ratio: '16:9', ...(model === 'seedance-2.5' ? { resolution: '720p' } : {}) };
 }
 
-function generationArgs(kind, model, promptText, reference, audioTool, seconds) {
+export function generationArgs(kind, model, promptText, reference, audioTool, seconds) {
   if (kind === 'audio') return audioArgs(audioTool, model, promptText, reference, seconds);
   return {
     model, promptText, rationale,
@@ -308,7 +310,8 @@ function generationArgs(kind, model, promptText, reference, audioTool, seconds) 
   };
 }
 
-async function verifyModel(client, tools, row, args, frames = false) {
+/** One model's current capabilities, or a refusal when Runway cannot confirm them. */
+export async function readModelDetail(client, tools, row) {
   const lookup = { model: row.id };
   requireTool(tools, 'get_model', lookup);
   const detail = readStructured(await client.call('get_model', lookup), detailSchema);
@@ -320,7 +323,11 @@ async function verifyModel(client, tools, row, args, frames = false) {
   }
   const capabilities = settings.default({}).safeParse(detail.data.model.settings);
   if (!capabilities.success) throw creativeError(UNSUPPORTED_DETAIL_REASON, UNSUPPORTED_DETAIL);
-  const model = { ...detail.data.model, settings: capabilities.data };
+  return { ...detail.data.model, settings: capabilities.data };
+}
+
+async function verifyModel(client, tools, row, args, frames = false) {
+  const model = await readModelDetail(client, tools, row);
   return eligible(model, row.modality) && acceptsSettings(model, args, frames) ? model : null;
 }
 
@@ -469,8 +476,8 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt, au
 }
 
 // Only a tool whose name says it estimates is called: a dry-run or preview tool could still bill.
-const ESTIMATE_TOOLS = new Set(CREATIVE_ESTIMATE_TOOLS);
-const estimateSchema = z.object({ credits: z.number().min(0).finite() });
+export const ESTIMATE_TOOLS = new Set(CREATIVE_ESTIMATE_TOOLS);
+export const estimateSchema = z.object({ credits: z.number().min(0).finite() });
 
 /** Workspace credits Runway estimates for these args, or null when no estimator is advertised or it declines. */
 async function estimateCredits(client, tools, { startFrame, endFrame, referenceImages, ...args }) {

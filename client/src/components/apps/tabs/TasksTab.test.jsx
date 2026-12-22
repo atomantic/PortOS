@@ -121,3 +121,18 @@ describe('TasksTab outcomes', () => {
     expect(screen.getByText('Success Rate').previousSibling).toHaveTextContent('-');
   });
 });
+
+describe('TasksTab run labels', () => {
+  it('names each run by its topic and saved result', async () => {
+    getProviders.mockResolvedValue({ providers: [] });
+    getApps.mockResolvedValue([]);
+    const run = (id, taskSummary) => ({
+      ...AGENT, id, metadata: { taskDescription: '# ⚡ SWARM MODE — claim issues\n\nBody', taskSummary },
+    });
+    getAppAgents.mockResolvedValue({ agents: [run('agent-a', '## Summary\nShipped the export'), run('agent-b')] });
+    renderTab();
+
+    expect(await screen.findAllByRole('link', { name: 'claim issues' })).toHaveLength(2);
+    expect(screen.getByText('Shipped the export')).toBeInTheDocument();
+  });
+});

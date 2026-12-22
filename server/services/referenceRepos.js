@@ -27,15 +27,18 @@
  */
 
 import { existsSync, statSync } from 'fs';
-import { join } from 'path';
+import { readdir, rm } from 'fs/promises';
+import { join, relative, resolve, sep } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { ensureDir, expandHome, PATHS } from '../lib/fileUtils.js';
+import { UUID_RE } from '../lib/fileCore.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { applyAppPlaceholders } from '../lib/appPromptPlaceholders.js';
 import { execGit } from '../lib/execGit.js';
 import { isSafeGitRef } from '../lib/gitArgs.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import {
+  getAllApps,
   getAppById,
   updateApp,
 } from './apps.js';
@@ -492,6 +495,16 @@ async function buildReferenceRepoUpdate(ref, patch) {
         : patch[key];
     }
   }
+  // Results saved for the old URL or branch say nothing about the new one.
+  const branchChanging = (updated.branch || 'main') !== (ref.branch || 'main');
+  if (repoUrlChanging || branchChanging) {
+    updated.status = 'needs-clone';
+    updated.lastError = null;
+    updated.lastKnownGoodSnapshot = null;
+    // A SHA pinned in another repository would fail every later `git log`.
+    // A branch change keeps it: the commit is still in the same clone.
+    if (repoUrlChanging && patch.lastReviewedSha === undefined) updated.lastReviewedSha = null;
+  }
   // Manual SHA pin counts as a review — record the time so "last reviewed"
   // doesn't silently lie. Skip the bump when the SHA is being CLEARED
   // (lastReviewedSha=null), otherwise "last checked" would look fresh
@@ -503,14 +516,47 @@ async function buildReferenceRepoUpdate(ref, patch) {
 }
 
 export async function deleteReferenceRepo(appId, refId) {
+  let removed;
   await mutateReferenceRepos(appId, (refs) => {
-    findReferenceRepo(refs, refId);
+    removed = findReferenceRepo(refs, refId);
     return refs.filter((r) => r.id !== refId);
   });
-  // Clone is best-effort to leave on disk — user might re-add the ref by
-  // URL and we'd save them the re-clone. UI offers a "purge clones" action
-  // separately if disk pressure becomes a thing.
+  await removeUnusedClones(removed).catch((err) => {
+    console.log(`⚠️ Reference clone cleanup skipped: ${err.message}`);
+  });
   return { ok: true };
+}
+
+/**
+ * Delete the removed ref's managed clone, plus UUID-named clone folders left by
+ * earlier removals and deleted apps. Only ever deletes direct children of
+ * REFERENCE_REPOS_ROOT that no app's ref owns by id or points into by local
+ * path. A failed app read throws before anything is deleted.
+ */
+async function removeUnusedClones(removed) {
+  const entries = await readdir(REFERENCE_REPOS_ROOT, { withFileTypes: true }).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
+  // Apps are read AFTER the listing: a ref is saved before its first clone, so
+  // every listed folder that is in use already has its record.
+  const refs = (await getAllApps({ fresh: true })).flatMap((app) => app.referenceRepos || []);
+  const owned = new Set(refs.map((ref) => ref.id));
+  // A user-supplied local path is never deleted, even one inside the managed root.
+  for (const ref of [...refs, removed]) {
+    if (ref.repoUrl && isLocalPath(ref.repoUrl)) {
+      owned.add(relative(REFERENCE_REPOS_ROOT, resolve(expandHome(ref.repoUrl))).split(sep)[0]);
+    }
+  }
+  const stale = entries
+    .filter((entry) => entry.isDirectory() && !owned.has(entry.name))
+    .map((entry) => entry.name)
+    .filter((name) => name === removed.id || UUID_RE.test(name));
+  for (const name of stale) {
+    await rm(cloneDir(name), { recursive: true, force: true })
+      .then(() => console.log(`🗑️ Removed reference clone ${name}`))
+      .catch((err) => console.log(`⚠️ Failed to remove reference clone ${name}: ${err.message}`));
+  }
 }
 
 /**

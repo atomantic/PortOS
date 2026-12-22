@@ -14,12 +14,12 @@ import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
 import { formatDurationSec } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
-import { assetUrl, segmentDuration } from '../../lib/videoTimelineModel';
+import { assetUrl, historySourceDuration, segmentDuration } from '../../lib/videoTimelineModel';
 
 const segmentLabel = (segment, meta) => {
   if (!segment) return 'clip';
   if (segment.type === 'still') return segment.assetFile || 'still';
-  return meta?.prompt?.trim().slice(0, 40) || 'clip';
+  return meta?.prompt?.trim().slice(0, 40) || meta?.title?.trim().slice(0, 40) || 'clip';
 };
 
 // Black wedge over the head or tail of a block, sized to the fade's share of
@@ -222,23 +222,26 @@ export const FloatingLane = memo(function FloatingLane({
 // Click-to-add-at-end is simpler than DnD here and equally functional;
 // reordering on the timeline itself uses sortable.
 export const LibraryTile = memo(function LibraryTile({ clip, onAdd }) {
-  const dur = clip.numFrames && clip.fps ? clip.numFrames / clip.fps : 0;
+  const dur = historySourceDuration(clip);
+  const label = clip.prompt || clip.title || '';
   return (
     <div className="bg-port-card border border-port-border rounded-md overflow-hidden hover:border-port-accent/50 transition-colors">
       <div className="aspect-video bg-port-bg relative">
         {clip.thumbnail ? (
-          <MediaImage thumbnail src={assetUrl('video-thumbnails', clip.thumbnail)} alt={clip.prompt} className="w-full h-full object-cover" loading="lazy" />
+          <MediaImage thumbnail src={assetUrl('video-thumbnails', clip.thumbnail)} alt={label} className="w-full h-full object-cover" loading="lazy" />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-gray-600">
             <Film className="w-6 h-6" />
           </div>
         )}
-        <span className="absolute bottom-1 right-1 text-[9px] px-1 py-0.5 port-media-overlay-strong rounded">
-          {dur.toFixed(1)}s
-        </span>
+        {dur != null && (
+          <span className="absolute bottom-1 right-1 text-[9px] px-1 py-0.5 port-media-overlay-strong rounded">
+            {dur.toFixed(1)}s
+          </span>
+        )}
       </div>
       <div className="p-1.5 space-y-1">
-        <p className="text-[10px] text-gray-300 line-clamp-2" title={clip.prompt}>{clip.prompt}</p>
+        <p className="text-[10px] text-gray-300 line-clamp-2" title={label}>{label}</p>
         <button
           type="button"
           onClick={() => onAdd(clip)}
