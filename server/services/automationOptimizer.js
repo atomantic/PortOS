@@ -77,6 +77,9 @@ function globalCadence(interval = {}) {
   return 'on-demand';
 }
 
+/** An inherited perpetual on-demand row drains on its own, at any hour, unless `autoStart` is off. */
+const startsItself = (task) => task?.type === 'on-demand' && task.perpetual === true && task.autoStart !== false;
+
 async function readScope() {
   const [store, apps] = await Promise.all([loadStore(), getActiveApps()]);
   const overridesByApp = await readOverridesByApp(apps);
@@ -160,6 +163,7 @@ export async function buildOptimizerInventory() {
       globalEnabled: schedule.tasks[type].enabled !== false,
       globalCadence: globalCadence(schedule.tasks[type]),
       perpetual: schedule.tasks[type].perpetual === true,
+      selfStarting: startsItself(schedule.tasks[type]),
     })),
     apps: inventoryApps,
     timeline,
@@ -197,7 +201,8 @@ export async function submitOptimizerPlan({ summary, changes = [], notes = [], d
   const scopeMap = new Map(scope.map(entry => [entry.id, entry]));
   const taskTypes = new Set(SELF_IMPROVEMENT_TASK_TYPES.filter(type => schedule.tasks?.[type]));
   const globalInterval = (taskType) => globalCadence(schedule.tasks?.[taskType]);
-  const effectiveInterval = (appId, taskType) => overrideFor(overridesByApp, appId, taskType)?.interval || globalInterval(taskType);
+  const appInterval = (appId, taskType) => overrideFor(overridesByApp, appId, taskType)?.interval || null;
+  const selfStarting = (taskType) => startsItself(schedule.tasks?.[taskType]);
   const appNames = new Map(apps.map(app => [app.id, app.name || app.id]));
 
   const seen = new Set();
@@ -205,7 +210,7 @@ export async function submitOptimizerPlan({ summary, changes = [], notes = [], d
     const changeKey = `${change.appId}:${auditDomainFor(change.taskType)}`;
     const verdict = seen.has(changeKey)
       ? { ok: false, reason: 'duplicate change for the same automation in this plan', patch: null }
-      : validatePlanChange(change, { scope: scopeMap, taskTypes, settings: store.settings, effectiveInterval, globalInterval });
+      : validatePlanChange(change, { scope: scopeMap, taskTypes, settings: store.settings, appInterval, globalInterval, selfStarting });
     seen.add(changeKey);
     const before = describeOverride(overrideFor(overridesByApp, change.appId, change.taskType));
     const after = verdict.ok ? { ...before, ...verdict.patch } : null;

@@ -47,7 +47,7 @@ function RunWindowControl({ runWindow, onChange }) {
     <div className="flex min-h-24 flex-col justify-between gap-3 rounded-lg border border-port-border bg-port-card p-3.5">
       <div>
         <p className="text-sm font-medium text-port-text">Allowed hours</p>
-        <p className="mt-1 text-xs leading-relaxed text-port-text-muted">Optimized automations launch only inside this window, in your timezone. Overnight windows wrap.</p>
+        <p className="mt-1 text-xs leading-relaxed text-port-text-muted">Optimized automations launch only inside this window, in your timezone. Overnight windows wrap. Work already started inside the window continues until it is done.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <button
