@@ -495,6 +495,31 @@ describe('QuotaBurn page', () => {
     expect(screen.getByLabelText('Remove step 1')).toBeInTheDocument();
   });
 
+  const off = { code: 'disabled', reason: 'custom scheduled job "Nightly changelog" is disabled' };
+  const customStep = (extra) => step({ taskRef: { kind: 'custom', jobId: 'job-a' }, ...extra });
+  const withGrokJobs = (jobs) => getQuotaBurn.mockResolvedValue({
+    config: { ...config, families: { ...config.families, grok: { ...config.families.grok, jobs } } },
+    status,
+  });
+
+  it('refuses Burn now on a closed card whose steps cannot run', async () => {
+    withGrokJobs([customStep({ unavailable: off })]);
+    renderPage();
+    expect(await screen.findByText(/1 cannot run/)).toBeInTheDocument();
+    const burn = screen.getAllByRole('button', { name: 'Burn now' });
+    expect(burn[0]).toBeDisabled();
+    expect(screen.getByTitle('None of this family\'s jobs can run right now')).toBeDisabled();
+  });
+
+  it('keeps Burn now for a partly runnable plan and links a custom step to System Tasks', async () => {
+    withGrokJobs([customStep({ unavailable: off }), step({ id: 'j2' })]);
+    renderPage('/devtools/quota-burn/grok');
+    expect(await screen.findByText(/1 cannot run/)).toBeInTheDocument();
+    expect(screen.getByTitle('Force-run this family\'s next available job now')).toBeEnabled();
+    expect(screen.getByText(/"Nightly changelog" is disabled/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'System Tasks' })).toHaveAttribute('href', '/cos/jobs');
+  });
+
   it('gates Run Now on the SAVED plan, not the form input', async () => {
     // Every run control reads server-side config, so a run fired between the
     // keystroke and the PUT would burn with the previous settings.

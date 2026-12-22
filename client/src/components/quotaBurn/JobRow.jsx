@@ -15,6 +15,7 @@ import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRi
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import StepSettings from './StepSettings';
 import TaskRefPicker from './TaskRefPicker';
+import { Link } from '../../lib/router/index.js';
 import { quotaBurnJobIsSpent } from '../../lib/quotaBurnPatch';
 import { findTaskEntry, stepFromTaskEntry, taskEntryNeedsApp, taskRefKey } from '../../lib/quotaBurnTasks';
 import { timeAgo } from '../../lib/formatters';
@@ -69,6 +70,13 @@ export default function JobRow({
   // task was deleted, disabled, or pointed at an app it may not target keeps its
   // place in the plan and states WHY it cannot run, rather than disappearing.
   const unavailable = job.unavailable || null;
+  // Where the cause is fixed: the master Improve switch lives in CoS Config,
+  // custom jobs in System Tasks, everything else in Scheduled Tasks.
+  const fix = unavailable?.code === 'improvement-disabled'
+    ? { href: '/cos/config', label: 'CoS Config' }
+    : job.taskRef?.kind === 'custom'
+      ? { href: '/cos/jobs', label: 'System Tasks' }
+      : { href: '/cos/schedule', label: 'Scheduled Tasks' };
   const actionButtonClass = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center';
   const providers = providersForFamily(catalog.providers, familyId);
   const summary = entry?.label || job.taskRef?.taskType || job.taskRef?.jobId || job.jobType || 'unreferenced step';
@@ -184,7 +192,8 @@ export default function JobRow({
         <p role="status" className="flex flex-wrap items-start gap-1 text-[11px] text-amber-300">
           <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span className="break-words">
-            Cannot run — {unavailable.reason || unavailable.code}. Pick another scheduled task below, or fix it in Scheduled Tasks.
+            Cannot run — {unavailable.reason || unavailable.code}. Pick another scheduled task below, or fix it in{' '}
+            <Link to={fix.href} className="text-port-accent underline">{fix.label}</Link>.
           </span>
         </p>
       )}

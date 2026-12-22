@@ -65,6 +65,15 @@ describe('resolveQuotaBurnStepAvailability', () => {
     expect(code({ kind: 'custom', jobId: 'job-2' })).toBe(QUOTA_BURN_UNAVAILABLE.DISABLED);
   });
 
+  it('names a custom job by its name, and by id only once it is gone', () => {
+    const reason = (jobId) => resolveQuotaBurnStepAvailability(
+      step({ kind: 'custom', jobId }),
+      { custom: { 'job-2': { name: 'Nightly changelog', enabled: false } } },
+    ).reason;
+    expect(reason('job-2')).toBe('custom scheduled job "Nightly changelog" is disabled');
+    expect(reason('job-gone')).toContain('"job-gone" no longer exists');
+  });
+
   it('withholds every catalog-dependent verdict when the catalog is missing', () => {
     // A caller reading the plan before the schedule store is up must not
     // declare every step dangling and wipe the page's plan.

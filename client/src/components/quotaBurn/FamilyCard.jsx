@@ -25,7 +25,6 @@ export default function FamilyCard({
   onToggleExpand, onPatch, onStartSequence, onRunFamily, onRunJob, onRearm, onRetryCatalog,
 }) {
   const jobs = config.jobs || [];
-  const hasEnabledJobs = jobs.some((job) => job.enabled !== false);
   const [expandedJobIds, setExpandedJobIds] = useState(() => new Set());
   // Pending counts and `run once` completions stay on the STATUS side and are
   // passed to JobRow as their own props — merging them into the job objects
@@ -36,7 +35,13 @@ export default function FamilyCard({
   // debounce), and a linear `find` ran three times per job — the count below
   // plus both props on every row.
   const statusById = new Map((status?.jobs || []).map((row) => [row.id, row]));
-  const spentCount = jobs.filter((job) => quotaBurnJobIsSpent(job, statusById.get(job.id)?.ranAt)).length;
+  const isSpent = (job) => quotaBurnJobIsSpent(job, statusById.get(job.id)?.ranAt);
+  const spentCount = jobs.filter(isSpent).length;
+  const enabledJobs = jobs.filter((job) => job.enabled !== false);
+  // `unavailable` is the server's live-catalog verdict: the runner declines these.
+  const pendingJobs = enabledJobs.filter((job) => !isSpent(job));
+  const blockedCount = pendingJobs.filter((job) => job.unavailable).length;
+  const hasRunnableJobs = pendingJobs.length > blockedCount;
 
   // Serialized on the way OUT, in one place, because the PUT's job schema is
   // strict and the GET hands back more than it accepts as input — including the
@@ -160,17 +165,20 @@ export default function FamilyCard({
             dispatch again. */}
         <span className="text-[11px] text-gray-500">
           {jobs.length
-            ? `${jobs.length} job${jobs.length === 1 ? '' : 's'} · ${jobs.filter((job) => job.enabled !== false).length} enabled${spentCount ? ` · ${spentCount} ${config.sequence ? 'completed' : 'ran once'}` : ''}`
+            ? `${jobs.length} job${jobs.length === 1 ? '' : 's'} · ${enabledJobs.length} enabled${spentCount ? ` · ${spentCount} ${config.sequence ? 'completed' : 'ran once'}` : ''}`
             : 'no jobs'}
+          {blockedCount > 0 && <span className="text-port-warning"> · {blockedCount} cannot run</span>}
         </span>
 
         <div className="ml-auto flex items-center gap-2 pointer-coarse:gap-3">
           <button
             type="button"
             className="inline-flex items-center rounded border border-port-accent/50 px-2.5 py-1 text-xs text-port-accent hover:bg-port-accent/10 disabled:opacity-40 pointer-coarse:min-h-11"
-            disabled={actionsBusy || !hasEnabledJobs}
+            disabled={actionsBusy || !hasRunnableJobs}
             onClick={() => onRunFamily(familyId)}
-            title={hasEnabledJobs ? 'Force-run this family\'s next available job now' : 'Add an enabled job before running this family'}
+            title={hasRunnableJobs
+              ? 'Force-run this family\'s next available job now'
+              : enabledJobs.length ? 'None of this family\'s jobs can run right now' : 'Add an enabled job before running this family'}
           >
             Burn now
           </button>
