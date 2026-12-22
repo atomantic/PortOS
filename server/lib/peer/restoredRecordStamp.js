@@ -12,8 +12,8 @@
  */
 
 import { isDeepStrictEqual } from 'node:util';
-import { parseTsMs } from './lwwTimestamp.js';
-import { sanitizeRecordForWire, stripMusicVideoLocalRenderPins } from './syncWire.js';
+import { parseTsMs } from '../lwwTimestamp.js';
+import { sanitizeRecordForWire, stripMusicVideoLocalRenderPins } from '../syncWire.js';
 
 // What another machine can see of a record. Restoring a machine-local field is
 // not a difference. The JSON round trip drops `undefined`-valued keys.

@@ -34,7 +34,7 @@ import {
 import { DECK_CARD_IMAGE_REFS_MAX, DECK_SAMPLES_MAX } from '../lib/deckTemplates.js';
 import { recordRenderPin } from '../lib/renderTargets.js';
 import { createRecordWriteQueue } from '../lib/fileWriteQueue.js';
-import { stampRestoredRecord } from '../lib/restoredRecordStamp.js';
+import { stampRestoredRecord } from '../lib/peer/restoredRecordStamp.js';
 import {
   contentHashForRecord, setSyncBaseHash, deleteSyncBaseHash, flushBaseHashes,
   withBaseHashFlushBatch, maybeJournalBeforeOverwrite,

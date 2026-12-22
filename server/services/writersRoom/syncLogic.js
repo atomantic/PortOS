@@ -14,7 +14,7 @@
  */
 
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
-import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import { sanitizeSoftDeleteFields, stripLocalFilmAudioCandidates } from '../../lib/syncWire.js';
 import { WORK_ID_RE, DRAFT_ID_RE, FOLDER_ID_RE, EXERCISE_ID_RE } from './_shared.js';
 import { isStr } from '../../lib/textUtils.js';

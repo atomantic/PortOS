@@ -9,7 +9,7 @@ import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { getSeries, insertSeriesWithId, updateSeries } from '../pipeline/series.js';
 import { basename } from 'path';
 import { withReexportSuppressed, adoptImportedSubscription } from './subscriptions.js';
-import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import {
   setSyncBaseHash, contentHashForRecord, maybeJournalBeforeOverwrite, flushBaseHashes,
 } from '../../lib/conflictJournal.js';

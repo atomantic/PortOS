@@ -56,7 +56,7 @@
 
 import { MUSIC_CODE_MAX, SYNTH_WAV_MAX_SECONDS } from '../../lib/musicCodeLimits.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
-import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import { sanitizeChiptuneScore } from '../../lib/chiptuneScore.js';
 import { normalizeWaveSketch } from '../../lib/waveSketch.js';
 import { normalizeSunoSongId } from '../../lib/sunoSong.js';

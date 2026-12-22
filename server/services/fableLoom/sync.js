@@ -4,7 +4,7 @@
  */
 
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
-import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import { contentHashForRecord, deleteSyncBaseHash, flushBaseHashes, maybeJournalBeforeOverwrite, setSyncBaseHash, withBaseHashFlushBatch } from '../../lib/conflictJournal.js';
 import { deleteRaw, isValidLoomId, listTombstoneIdsBefore, queueLoomWrite, readRaw, writeRaw } from './store.js';
 import { preserveLegacyReplayEvidence, preserveLegacyVisualProduction } from './legacySyncPreserve.js';

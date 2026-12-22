@@ -14,7 +14,7 @@
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
-import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import { localImageFilename, assetBasename } from '../../lib/localImageFilename.js';
 import { isVideoItemMediaKey } from '../../lib/moodBoardValidation.js';

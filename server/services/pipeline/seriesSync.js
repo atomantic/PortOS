@@ -7,7 +7,7 @@
 
 import { sanitizeArc } from '../../lib/story/storyArc.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
-import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import {
   maybeJournalBeforeOverwrite, setSyncBaseHash, contentHashForRecord, flushBaseHashes,
   deleteSyncBaseHash, withBaseHashFlushBatch,

@@ -15,7 +15,7 @@ import {
 } from '../../lib/conflictJournal.js';
 import { store, queueInboundIssueWrites, queueIssueIdsWrite, saveIssuesNow, renumberInline, sanitizeIssue, STAGE_IDS } from './issuesShared.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
-import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 
 /**
  * Sync-orchestrator entry point. Merges a remote peer's issues array into

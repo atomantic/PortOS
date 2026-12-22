@@ -66,7 +66,7 @@ import {
 import { isValidCron, isValidRecurrence } from '../eventScheduler.js';
 import { preserveLegacyRenderPins } from '../../lib/schemaVersions/creativeMedia.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
-import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import {
   contentHashForRecord,
   setSyncBaseHash,

@@ -17,7 +17,7 @@ import {
   musicVideoMidiTranscriptionSchema,
 } from '../../../lib/musicVideo/musicVideoValidation.js';
 import { compareNewerWins } from '../../../lib/lwwTimestamp.js';
-import { stampRestoredRecord } from '../../../lib/restoredRecordStamp.js';
+import { stampRestoredRecord } from '../../../lib/peer/restoredRecordStamp.js';
 import { audioRevisionOf } from '../../../lib/musicVideo/musicVideoSongAudio.js';
 import { stripMusicVideoLocalRenderPins } from '../../../lib/syncWire.js';
 import { persistedRenderPinFields } from '../../../lib/renderTargets.js';

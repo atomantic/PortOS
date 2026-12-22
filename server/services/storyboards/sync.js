@@ -13,7 +13,7 @@
  */
 
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
-import { stampRestoredRecord } from '../../lib/restoredRecordStamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import {
   contentHashForRecord,
   deleteSyncBaseHash,
