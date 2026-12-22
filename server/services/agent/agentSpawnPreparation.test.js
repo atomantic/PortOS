@@ -291,6 +291,17 @@ describe('createAgentSpawnContext — failed bookkeeping writes', () => {
     expect(emitLog).toHaveBeenCalledWith('warn', expect.stringContaining('agent store down'), expect.anything());
   });
 
+  it.each([
+    ['rejects', () => updateTask.mockRejectedValueOnce(new Error('store down'))],
+    ['returns an error', () => updateTask.mockResolvedValueOnce({ error: 'store refused' })],
+  ])('leaves a registered run for the orphan sweep when the blocked write %s (#25331)', async (_label, arrange) => {
+    const context = registeredContext();
+    arrange();
+    await context.blockAndBail({ reason: 'bind refused', category: 'worktree-failed' });
+    expect(completeAgentRun).not.toHaveBeenCalled();
+    expect(completeAgent).not.toHaveBeenCalled();
+  });
+
   it('leaves a registered run for the orphan sweep on an unpersisted hold (#25331)', async () => {
     const context = registeredContext();
     await context.blockAndBail({ reason: 'setup error', persist: false });

@@ -88,7 +88,7 @@ export function createAgentSpawnContext(task) {
     // line is its only record; without it the lane cycles silently (#16177).
     if (!persist) emitLog('info', `⏸️ Task ${context.task.id} stays pending: ${reason}`, { taskId: context.task.id });
     if (persist) {
-      await updateTask(context.task.id, {
+      const blocked = await updateTask(context.task.id, {
         status: 'blocked',
         metadata: {
           ...context.task.metadata,
@@ -98,10 +98,14 @@ export function createAgentSpawnContext(task) {
         },
       }, context.task.taskType || 'user').catch((err) => {
         emitLog('warn', `Failed to persist blocked state for task ${context.task.id}: ${err.message}`, { taskId: context.task.id });
+        return { error: err.message };
       });
       // Only for a blocked task: a pending one would be redispatched at once by
-      // `agent:completed`, so there the sweep's delay stays as the backoff.
-      await retireRegisteredRun(reason);
+      // `agent:completed`, so there the sweep's delay stays as the backoff. An
+      // unpersisted scheduled job has no queued task to redispatch.
+      if (!blocked?.error || isExpectedUnpersistedMiss(context.task, blocked.error)) {
+        await retireRegisteredRun(reason);
+      }
     }
     await context.cleanupOnError(reason);
     if (emit === 'agent:error'
