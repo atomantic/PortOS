@@ -1,93 +1,82 @@
-# Release v8.2.0 - Cut to the Chase
+# Release v8.3.0 - Picture and Sound
 
-Released: 2026-12-21
+Released: 2026-12-22
 
 ## Highlights
 
-- Edit Film shots directly on the timeline, compare and correct takes, and turn rehearsals into persistent cuts with dialogue, effects, shot-anchored sound and editable timeline exports.
-- Direct Film and Music Video motion with screen-travel checks, render multi-shot sequences with Grok, and preserve creative context when remixing or continuing a take.
-- Keep creative projects connected from idea to release with searchable scripts and lyrics, Brain threads, Mood Boards, project links and next steps.
-- Give the Persistent Mind feedback on wakes and research, and use new optional local coding configurations with managed Splash and Muse Glimmer.
+- Record voiceovers, audition alternative audio takes and mix dialogue, sound effects and music in the Film and Music Video editors.
+- Plan camera coverage, develop the look of a shot from a reference, test difficult actions before a batch and preserve continuity across revisions.
+- Review the finished cut against the actions and sounds it needs to contain, inspect suspected stray frames and compare takes across adjoining shots.
+- Manage larger Film productions with searchable development files, on-demand version history, reusable scene-study frames and configurable audio track limits.
 
 ## Added
 
-### Film
+### Film and shot planning
 
-- Add, reorder, split and retime shots from the timeline, step between shots with keys, and undo timeline edits and take actions.
-- Seek and remove previsualization keys from a clickable keyframe strip, and focus shot effects from the timeline.
-- Compare, remove, mirror and trim takes, detect clips that travel against the intended screen direction, and start a shot from the previous shot's last frame.
-- Render stills and clips in batches without duplicating work already underway, retry or cancel failed jobs, and promote waiting renders with Run next.
-- Pick Storyboard pictures as takes, include silent characters in the shot's cast prompt, and keep screenplay notes out of generation prompts.
-- Hold a short clip's last frame through the shot, set per-shot clip sound and start time, and render fades, glitches, dissolves and individual shot looks into the cut.
-- Anchor score and sound effects to shots, retain Dialogue mute, flag stale voice lines, lengthen shots for dialogue overruns and export subtitles.
-- Save cuts with Open and Stale indicators, update a stale cut while keeping overlays and extra audio, and export an editable OTIO timeline for a film or chapter.
-- Review outstanding production work and generation spending, choose a poster, copy chapter times, rename or remove chapters, and see runtime and shot coverage in the library.
-- Link films to a Mood Board and universe, edit picture style from Film Look, and delete archived films from the Project menu.
+- Save named camera setups with framing, viewpoint, support and movement, assign them to shots or ranges, and see where the camera changes on the timeline.
+- Edit the motion prompt for a clip made from a still separately from the prompt that creates the still.
+- Preview and check frame-accurate coverage plans in Film and Music Video, refine timing and take selections, export plans and apply supported edits after confirmation.
+- Use local transcription and timecoded contact sheets to mark observed cues for coverage planning.
+- Open Scene Study from Shots or Development, preview its generation prompt or examine an existing video, and keep selected frames as a reusable reference sheet.
+- Track Film continuity facts by draft version, carry accepted facts and references into generation, and check inherited states, exceptions and affected shots.
+- Test a difficult action in one Film or Music Video shot before rendering a batch, and record what the test established.
+- Pin a take as a repair baseline, compare the next generation request with the saved request and check that each protected detail survives a repair.
+- Compare Film takes across adjacent cuts, including the frames on either side of a repair.
+- Add side-lying poses and independent hand gestures when blocking Film shots.
 
-### Music Video and media
+### Look development and review
 
-- Choose the production medium and preview stepped animation holds, select restrained camera energy, and lock the people in frame for clip generation.
-- Render a multi-shot Grok sequence and flag builds that refuse unattended Grok clip requests before queueing.
-- Split, duplicate and isolate the voice of audio layers, and use Board Undo directly in the Editor.
-- See cold opens and endings on the Editor timeline, in chapters and in exported timeline notes.
-- Keep hand-set lyric word timing during alignment and song retimes, and retain uncertain lyric lines on the listen list after a sheet check.
-- Preview cover art, release copy and promotion prompts with their additions before submitting them.
-- Remix, Continue or Send to Video from a shot take to produce a candidate take, and remix Runway Creative results into Runway Creative.
-- Compare two Media History generations with their settings differences and use Run next to promote a queued job.
+- Develop a lighting and color plan in Film Look from a Gallery image, video frame or Mood Board reference, then apply selected changes to a project or shot.
+- Compare a take, target and optional candidate over the length of a trim in Film Look Studio.
+- Refine a Film or Music Video clip with a lighting-only edit, including a preview of the exact prompt, source range, attachments and price before submission.
+- Opt in to Look and Motion cues when generating video.
+- Review exported Film and Music Video cuts against required actions, words and sound cues with looped playback, listening samples, contact sheets and correction handoffs.
+- Scan export reviews for brief frame repeats and stray inserts.
 
-### Creative studio
+### Audio and editing
 
-- Find films by screenplay text and Music Videos by lyrics, and search more creative libraries with ⌘K.
-- Develop kept Idea Workbench drafts into screenplays or Music Videos, link to existing projects, and develop ideas into Story Builder or Storyboards.
-- Keep tags, universe and Catalog links when developing ideas, and surface related Brain threads on project pages.
-- Track creative next steps, pinned items, Pipeline issues, Code Animation films and Storyboards in Creative in progress, and see finished projects' release links on their cards.
-- Compare two versions of a development file side by side, pick Gallery, Catalog and Mood Board images through the same picker, and launch interactive HTML pages without playback controls.
+- Record and audition voiceovers in the shared dockable Film and Music Video editor.
+- Generate and audition audio cues across Film shot ranges, keep multiple takes for each cue and switch between recorded, imported, local voice and synthesis sources.
+- Use supported ElevenLabs, Runway, Suno and music-model sources for Film cues, including separate sound-effects and instrumental music passes through Runway Creative.
+- Reorder timeline tracks, open their controls from track labels and apply optional voice enhancement to individual Music Video audio layers.
+- Configure the audio track limit for Film, Music Video and Video Timeline, with a default of 300 tracks per project.
+- See the current shot number beside the playhead.
 
 ### AI and system
 
-- Rate Mind wakes and research drafts so owner feedback reaches the next Mind turn, configure wake audit batch sizes, and let Mind use exact update and task evidence.
-- Opt in to quiet-wake local image drafts and a managed Splash Glimmer companion, use Muse Glimmer on managed Splash, and choose named local coding presets.
-- Remember ignored Homebrew upgrades per PortOS instance.
-- Surface oversized images and large responses in live audits, and explore developer modules by feature area, socket and directory.
+- Set the primary Splash runtime's persistent SSD cache quota for its next start or leave it on Automatic.
+- Edit paired CLI and TUI providers in one form, including their mode-specific arguments.
+- Configure the hosted Claude auto-compaction window from supported provider presets.
+- Discover updated local model options including Mistral 5 Nano, Bonsai 2, Qwen3 Embedding and Muse Glimmer 1.5 GGUF.
+- View updated model intelligence scores, including comparison evidence for Claude Opus 5.6 and Sonnet 5.6.
 
 ## Changed
 
-- Load media libraries and project pages with smaller cover and thumbnail images, compact search results, deferred asset reads and review history loaded on demand.
-- Reduce repeated requests for Catalog, Brain, navigation, system activity and peer integrity checks, and speed up song analysis.
-- Show waiting and provider-held media jobs on Image Gen and the Music Video Board.
-- Offer the newer Muse Glimmer in install suggestions while retaining migration mappings for the original model.
-- Use Splash-native output allowances for coding presets and keep saved-video style studies code-first or local.
-- Make developer audits and validation faster with better-balanced client and browser test shards, leaner test discovery and reusable guard runs.
+- Search and page Film development files, load version history on demand and restore removed items without production-wide artifact or version count limits.
+- Keep the picture visible across Film stage cuts while preparing the next take for playback.
+- Keep timeline controls within reach as tracks scroll, present gain in dB and make the Music Video editor layout more compact.
+- Follow a Film preflight walkthrough for continuity, stills and a pilot clip before committing to batch generation.
+- Use the updated Gemma GGUF conversion runtime with Hub kernels disabled.
+- Run managed Claude coding tasks through the shared completion workflow, with streamlined command discovery and pinned bundled slashdo delegation.
+- Load scheduled Replan procedures when needed and update the bundled slashdo workflows to 4.9.0.
 
 ## Fixed
 
-### Film
-
-- Preserve chosen takes and unsaved screenplay text when rendering, saving, peer syncing or creating a new draft version.
-- Keep cut staleness accurate after version changes, flush pending shot and finishing edits before renders, and refresh cut lists when cuts change.
-- Keep job origin and shot selection through media handoffs, warn before deleting media a shot still uses, and explain when render results cannot be filed.
-- Use the correct film frame, cast references and shot prompts for batch stills, skip shots changed since queueing and retain terminal job events that arrive early.
-- Keep take, fade and blocking settings across shot splits, avoid reusing deleted shot IDs, retain cast on unrelated shots and preserve the right default take.
-- Fix detached soundtrack references, stale dialogue and audio-track errors, and report Blender shots with shadow-pool overflows as needing attention.
-
-### Music Video
-
-- Preserve the song clock in draft excerpts with missing images, use the final video's cold-open offset for publish-kit clips, captions and thumbnails, and exclude festival variants from previous master finals.
-- Apply shot mirroring consistently to cover frames, thumbnails, contact sheets and take comparisons, and retain the previous picture when a new render fails.
-- Keep new edits and approvals through Board Undo, refuse incompatible storyboard timing changes, and preserve newer revisions received during editing.
-- Recheck shot identity, allowance and production run before retries or extensions, count billed failed and canceled renders, and allow production limits to be raised from the run panel.
-- Carry the right shot and frame size through Image Gen and Video Gen handoffs, preserve candidate prompts as typed, and protect in-use assets from deletion.
-- Mix audio layers and sound beds in Blender, code and Eidoverse renders, sync isolated audio originals to peers, and prevent invalid editable-timeline exports.
-- Preserve pending publish-copy and storyboard edits, warn before repeating a YouTube upload after a failed fill, and find and select the correct Suno song, including Hook tracks and titles with leading articles.
-
-### Other creative work and system
-
-- Keep creative links and open project pages current when records change, protect unsaved IdeaLoom and Writers Room edits, and offer recovery for conflicting drafts.
-- Retain library filters, improve record titles and shot labels, warn about look-alike cast sheets, and clear removed Mood Boards from open views.
-- Preserve failed-read states in media and creative libraries, correctly handle seeded image batches, and reuse untouched code sketches.
-- Clean up related image derivatives with their originals, keep generated previews out of backups, and reconcile already-delivered CoS claims more accurately.
-- Keep the self-update page exclusive to PortOS and improve audit report retention and scheduled-job time handling.
+- Keep each shot's camera in Music Video sequence takes and honor the authored viewpoint and shot size when adding camera moves.
+- Preserve Film framing and mirrored screen travel when saving finishing settings and generating batches.
+- Flag Seedance image references that do not correspond to an attached image and retain Seed Audio when the model supports optional audio.
+- Accept verified CloudFront MP4 completions for Runway reference media.
+- Keep Film stills coverage and shot prompts aligned when handing work between generation tools.
+- Mark shot tests stale when their starting still, motion text or continuity facts change, and judge each test against its own generation route.
+- Avoid treating a hand resting on a prop as a prop handoff during continuity checks.
+- Keep export motion scan results on the reviewed revision, within shot boundaries and linked to the appropriate take.
+- Keep Film audio cue timing and references consistent and refuse generation after a failed save.
+- Play nearby and overlapping timeline audio with the correct trim points, and stabilize Music Video preview sizing during timeline resizing.
+- Stop or cancel voiceover recording from the timeline toolbar, and navigate Film shots independently of reordering them.
+- Block incompatible unattended Grok video runs before submission and show the actual requested backend.
+- Ignore saved speed preferences on unsupported provider dispatch routes while retaining validation for explicit requests.
+- Include PortOS Actions issues in collaborator claims and align model scores and task costs with the configurations measured.
 
 ## Full Changelog
 
-**Full Diff**: https://github.com/atomantic/PortOS/compare/v8.1.0...v8.2.0
+**Full Diff**: https://github.com/atomantic/PortOS/compare/v8.2.0...v8.3.0
