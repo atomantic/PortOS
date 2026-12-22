@@ -5,7 +5,7 @@ import Pill from '../ui/Pill';
 import { formatDateTime } from '../../lib/formatters';
 import { getGitHubNotification } from '../../services/apiGithub.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { AI_SKIP_LABELS, DECISION_VIEW, HANDOFF_SKIP_LABELS, LANE_VIEW, notificationAudienceLabel, RULE_LABELS, SIGNAL_LABELS, TRUST_VIEW } from './githubTriageLabels';
+import { AGENT_REFUSED_LABELS, AI_SKIP_LABELS, DECISION_VIEW, HANDOFF_SKIP_LABELS, LANE_VIEW, notificationAudienceLabel, RULE_LABELS, SIGNAL_LABELS, TRUST_VIEW } from './githubTriageLabels';
 
 const THREAD_EVENTS = ['github:notifications:changed'];
 
@@ -39,7 +39,7 @@ function HandoffLine({ handoff }) {
   if (handoff.skipped) {
     return (
       <p className="text-xs text-gray-400">
-        Autopilot left it with you: {HANDOFF_SKIP_LABELS[handoff.skipped] || handoff.skipped}{handoff.error ? ` (${handoff.error})` : ''}
+        Autopilot left it with you: {HANDOFF_SKIP_LABELS[handoff.skipped] || AGENT_REFUSED_LABELS[handoff.skipped] || handoff.skipped}{handoff.error ? ` (${handoff.error})` : ''}
       </p>
     );
   }
