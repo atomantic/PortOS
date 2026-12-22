@@ -149,6 +149,7 @@ async function canonicalPreview() {
   await cp(new URL('../documentTemplates/shared', import.meta.url), directory, { recursive: true });
   await cp(new URL('../../../lib/musicVideo/cameraRig.js', import.meta.url), join(directory, 'cameraRig.js'));
   await cp(new URL('../../../lib/musicVideo/musicVideoImageEffects.js', import.meta.url), join(directory, 'musicVideoImageEffects.js'));
+  await cp(new URL('../../../lib/musicVideo/musicVideoDocumentPainters.js', import.meta.url), join(directory, 'musicVideoDocumentPainters.js'));
   value.project.composition.document = { directory: value.plan.directory };
   return value;
 }
