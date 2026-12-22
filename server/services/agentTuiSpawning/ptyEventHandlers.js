@@ -109,6 +109,8 @@ export function createPtyEventHandlers({
   // agy and finish through handleExit instead.
   const agyResumeGate = shapeHasLoginShell(launchShape) && isAntigravityCommand(tuiConfig.command) ? createAgyResumeGate() : null;
   let agyResumeAwaitingComposer = false;
+  // Whitespace-free, as AGY_INPUT_READY_PATTERN expects; carries a footer split across chunks.
+  let agyResumeComposerTail = '';
   // A request the TUI keeps retrying and the provider never answers. Every
   // reaper reads such a session as busy (the retry ladder repaints the screen),
   // so without this the run holds its lane until the max-runtime ceiling — see
@@ -359,10 +361,15 @@ export function createPtyEventHandlers({
         agyResumeGate.observe(stripped);
         // A relaunched agy is up once its composer footer paints; only then is the
         // completion request a message to the model rather than boot keystrokes.
-        if (agyResumeAwaitingComposer && AGY_INPUT_READY_PATTERN.test(stripped)) {
-          agyResumeAwaitingComposer = false;
-          if (delivery.resubmit({ text: STALL_NUDGE_TEXT, label: 'agy resume nudge' })) {
-            appendLine(LIFECYCLE_LINES.agyResumedNudged());
+        if (agyResumeAwaitingComposer) {
+          // Test before truncating: more than a tail's worth can follow the footer in one chunk.
+          const composerText = agyResumeComposerTail + stripped.replace(/\s+/g, '');
+          agyResumeComposerTail = composerText.slice(-64);
+          if (AGY_INPUT_READY_PATTERN.test(composerText)) {
+            agyResumeAwaitingComposer = false;
+            if (delivery.resubmit({ text: STALL_NUDGE_TEXT, label: 'agy resume nudge' })) {
+              appendLine(LIFECYCLE_LINES.agyResumedNudged());
+            }
           }
         }
       }
@@ -523,6 +530,7 @@ export function createPtyEventHandlers({
           if (wrote === false) return;
           agyResumeGate.recordRelaunch();
           agyResumeAwaitingComposer = true;
+          agyResumeComposerTail = '';
           appendLine(LIFECYCLE_LINES.agyRelaunched({ conversation: resumeId.slice(0, 8), attempt: agyResumeGate.attempts, max: AGY_RESUME_MAX_ATTEMPTS }));
         }).catch((err) => emitLog('error', `TUI agent ${agentId} agy resume failed: ${err?.message || err}`, { agentId }));
         return;
