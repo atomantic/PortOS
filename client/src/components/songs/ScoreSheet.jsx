@@ -22,6 +22,7 @@
 import { useMemo, useState, useRef, useEffect, useId } from 'react';
 import { parseScore } from '../../lib/scoreNotation.js';
 import { createScorePlayer, DEFAULT_BPM } from '../../lib/scorePlayback.js';
+import DraftNumber from '../ui/DraftNumber';
 
 // --- Geometry (all in internal SVG units; the <svg> scales via viewBox) ------
 const WIDTH = 720;          // internal coordinate width — viewBox scales to fit
@@ -347,18 +348,16 @@ export default function ScoreSheet({ text, className = '', controls = true, acti
           </button>
           <label htmlFor={`${uid}-tempo`} className="ml-auto flex items-center gap-1">
             <span>Tempo</span>
-            <input
-              id={`${uid}-tempo`}
-              type="number"
-              min={20}
-              max={300}
-              value={tempo}
-              onChange={(e) => {
-                const next = Number(e.target.value);
-                if (Number.isFinite(next) && next > 0) setTempo(next);
-              }}
-              className="w-16 rounded-md border border-port-border bg-port-card px-2 py-1 text-white"
-            />
+            <DraftNumber min={20} max={300} value={tempo} onCommit={setTempo}>
+              {(field) => (
+                <input
+                  id={`${uid}-tempo`}
+                  type="number"
+                  {...field}
+                  className="w-16 rounded-md border border-port-border bg-port-card px-2 py-1 text-white"
+                />
+              )}
+            </DraftNumber>
             <span>BPM</span>
           </label>
         </div>

@@ -3,6 +3,7 @@ import { Save } from '../icons';
 import { AUTONOMY_OPTIONS, PRIORITY_OPTIONS } from './constants';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
+import DraftNumber from '../ui/DraftNumber';
 import { createFeatureAgent, updateFeatureAgent } from '../../services/apiAgents.js';
 import useProviderModels from '../../hooks/useProviderModels';
 import useSettingsForm from '../../hooks/useSettingsForm';
@@ -208,12 +209,16 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
             </FormField>
             {form.schedule.mode === 'interval' && (
               <FormField label="Interval (minutes)">
-                <input type="number" value={Math.round((form.schedule.intervalMs || 3600000) / 60000)} onChange={e => { const v = parseInt(e.target.value); if (!Number.isNaN(v) && v > 0) set('schedule', { ...form.schedule, intervalMs: v * 60000 }); }} className={inputCls} min={1} />
+                <DraftNumber integer min={1} value={Math.round((form.schedule.intervalMs || 3600000) / 60000)} onCommit={v => set('schedule', { ...form.schedule, intervalMs: v * 60000 })}>
+                  {(field) => <input type="number" aria-label="Interval (minutes)" {...field} className={inputCls} />}
+                </DraftNumber>
               </FormField>
             )}
             {form.schedule.mode === 'continuous' && (
               <FormField label="Pause Between Runs (seconds)">
-                <input type="number" value={Math.round((form.schedule.pauseBetweenRunsMs || 60000) / 1000)} onChange={e => { const v = parseInt(e.target.value); if (!Number.isNaN(v) && v >= 0) set('schedule', { ...form.schedule, pauseBetweenRunsMs: v * 1000 }); }} className={inputCls} min={0} />
+                <DraftNumber integer min={0} value={Math.round((form.schedule.pauseBetweenRunsMs || 60000) / 1000)} onCommit={v => set('schedule', { ...form.schedule, pauseBetweenRunsMs: v * 1000 })}>
+                  {(field) => <input type="number" aria-label="Pause Between Runs (seconds)" {...field} className={inputCls} />}
+                </DraftNumber>
               </FormField>
             )}
           </div>
