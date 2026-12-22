@@ -294,6 +294,18 @@ describe('MusicVideo editor page', () => {
       await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-1', { audioLayers: [] }, expect.anything()));
     });
 
+    it('opens voice controls from the track name and saves enhancement only on the layer', async () => {
+      listMusicVideoProjects.mockResolvedValue([{ ...PROJECT, audioLayers: [VOICE] }]);
+      renderAt('/music-video/mv-1/editor?play=animatic');
+      fireEvent.click(await screen.findByRole('button', { name: 'Adjust level for sky line' }));
+      const mixer = within(screen.getByRole('region', { name: 'Audio layer sky line' }));
+      expect(mixer.getByRole('slider', { name: /^Gain/ })).toBeVisible();
+      fireEvent.click(mixer.getByRole('checkbox', { name: 'Enhance voice' }));
+      await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-1', expect.objectContaining({
+        audioLayers: [expect.objectContaining({ id: VOICE.id, voiceEnhance: true })],
+      }), expect.anything()));
+    });
+
     it('cancels a pending microphone request and stops the stream even if permission arrives late', async () => {
       listMusicVideoProjects.mockResolvedValue([PROJECT]);
       const { container } = renderAt('/music-video/mv-1/editor?play=animatic');

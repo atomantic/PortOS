@@ -1,5 +1,5 @@
 import { RecordButton } from '../../videoEditor/VideoEditorWorkspace.jsx';
-import { ChevronLeft, ChevronRight, FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
+import { ArrowUpDown, ChevronLeft, ChevronRight, FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { TIMELINE_ZOOM_STEP, timelineSplitAt } from '../../../lib/musicVideoTimeline.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
@@ -10,7 +10,7 @@ const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center just
 
 export default function ShotTimelineToolbar({
   playhead, effects, recording, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot,
-  onNavigateShot, previousShot, nextShot, currentShotNumber,
+  onNavigateShot, previousShot, nextShot, currentShotNumber, onArrangeTracks,
   effectOptions, onEditShot, onAddAudioLayer, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
 }) {
   const { readoutRef, playing, timeRef } = playhead;
@@ -94,6 +94,12 @@ export default function ShotTimelineToolbar({
             Move later
           </button>
         </div>
+      )}
+      {onArrangeTracks && (
+        <button type="button" className={`${zoomButtonCls} gap-1 px-2 text-xs`} onClick={onArrangeTracks}
+          aria-haspopup="dialog" title="Arrange timeline tracks">
+          <ArrowUpDown size={14} aria-hidden="true" /> Track order
+        </button>
       )}
       <div role="group" aria-label="Zoom" className="ml-auto flex items-center gap-1">
         <button type="button" className={zoomButtonCls} onClick={() => zoomBy(1 / TIMELINE_ZOOM_STEP)} disabled={atFit} aria-label="Zoom out" title="Zoom out">

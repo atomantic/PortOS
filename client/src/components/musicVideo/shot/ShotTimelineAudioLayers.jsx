@@ -4,6 +4,8 @@ import { formatTimecode } from '../../../lib/formatters.js';
 import { clipSoundSummary, songClipSound } from '../../../../../server/lib/musicVideo/musicVideoClipSound.js';
 import { clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 import { AUDIO_LAYER_MIN_SPAN_SEC, audioLayerTrim } from '../../../../../server/lib/musicVideo/musicVideoAudioLayerTrim.js';
+import { MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME } from '../../../../../server/lib/musicVideo/musicVideoLimits.js';
+import { voiceoverDbToGain } from '../../../../../server/lib/musicVideo/musicVideoVoiceover.js';
 
 // A dragged layer is pulled onto a beat, lyric line or the song's start within this many pixels.
 const SNAP_PX = 6;
@@ -13,8 +15,9 @@ const DRAG_PX = 3;
 const LAYER_MIN_PX = 10;
 // A layer at least this wide shows its name.
 const LABEL_MIN_PX = 40;
-// The loudest a layer may be set (the server's MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME): 200%, +6 dB.
-export const AUDIO_LAYER_MAX_VOLUME = 2;
+const GAIN_OFF_DB = -41;
+const layerGainDb = (gain) => gain > 0 ? Math.max(-40, 20 * Math.log10(gain)) : GAIN_OFF_DB;
+const formatGainDb = (db) => db === GAIN_OFF_DB ? '−∞ dB' : `${db > 0 ? '+' : ''}${Math.round(db * 10) / 10} dB`;
 export const AUDIO_LAYER_ROW_H = 'h-8 pointer-coarse:h-12';
 // Formats the upload route takes (isSupportedMusicUpload on the server).
 export const AUDIO_LAYER_ACCEPT = 'audio/*,.mp3,.wav,.m4a,.ogg,.flac';
@@ -172,7 +175,7 @@ const buttonCls = 'flex min-h-[44px] items-center gap-1 rounded border border-po
 
 /**
  * The selected audio layer's controls: its name, where it starts, its level
- * (0–200% of the file), mute, move it to the playhead, undo a trim (Full
+ * (dB relative to file level), mute, move it to the playhead, undo a trim (Full
  * length), and remove it. Each
  * change saves through `onChange(patch)`; a slider saves once let go.
  *
@@ -180,7 +183,7 @@ const buttonCls = 'flex min-h-[44px] items-center gap-1 rounded border border-po
  * and isolates the voice in its file ("Use original" switches back; `tools.isolation` is the job slot).
  * A layer playing its isolated stem is marked "voice only".
  */
-export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove, onClose, tools = null, maxVolume = AUDIO_LAYER_MAX_VOLUME }) {
+export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove, onClose, tools = null, maxVolume = MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME, showVoiceEnhance = false }) {
   const controls = useRef(null);
   useEffect(() => { controls.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
   const [volume, setVolume] = useState(layer.volume);
@@ -198,6 +201,8 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
   const isolating = Boolean(isolation?.active && isolation.context?.layerId === layer.id);
   const otherJobRunning = Boolean(isolation?.active && !isolating);
   const commitVolume = () => { if (volume !== layer.volume) onChange({ volume }); };
+  const gainDb = layerGainDb(volume);
+  const gainText = formatGainDb(gainDb);
   const commitLabel = () => {
     const next = label.trim();
     if (next && next !== layer.label) onChange({ label: next });
@@ -222,11 +227,23 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={`${fieldCls} w-24 tabular-nums`} />
       </div>
       <div>
-        <label htmlFor={`${id}-volume`} className="block text-[10px] text-port-text-muted">Level ({Math.round(volume * 100)}%)</label>
-        <input id={`${id}-volume`} type="range" min={0} max={maxVolume} step={0.05} value={volume}
-          onChange={(e) => setVolume(Number(e.target.value))} onPointerUp={commitVolume} onKeyUp={commitVolume} onBlur={commitVolume}
+        <label htmlFor={`${id}-volume`} className="block text-[10px] text-port-text-muted">Gain ({gainText})</label>
+        <input id={`${id}-volume`} type="range" min={GAIN_OFF_DB} max={Math.floor(layerGainDb(maxVolume))} step={1}
+          value={Math.round(gainDb)} aria-valuetext={gainText}
+          onChange={(e) => {
+            const db = Number(e.target.value);
+            setVolume(db === GAIN_OFF_DB ? 0 : roundMs(voiceoverDbToGain(db)));
+          }} onPointerUp={commitVolume} onKeyUp={commitVolume} onBlur={commitVolume}
           className="w-32" />
       </div>
+      {showVoiceEnhance && (
+        <label className={buttonCls} title="Reduce low rumble and lift quiet speech without changing the source recording or music">
+          <input type="checkbox" checked={layer.voiceEnhance === true}
+            onChange={(event) => onChange({ voiceEnhance: event.target.checked })}
+            className="accent-port-accent" />
+          Enhance voice
+        </label>
+      )}
       <button type="button" className={buttonCls} aria-pressed={layer.muted} onClick={() => onChange({ muted: !layer.muted })}>
         {layer.muted ? <VolumeX size={13} aria-hidden="true" /> : <Volume2 size={13} aria-hidden="true" />}
         {layer.muted ? 'Unmute' : 'Mute'}

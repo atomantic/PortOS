@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ShotTimeline from './ShotTimeline.jsx';
 
@@ -52,6 +52,33 @@ describe('ShotTimeline', () => {
   });
 
   // Uniquely catches the ruler seeking to the wrong song time at a zoom, and a zoom that loses the playhead.
+  it('moves named tracks as a saved display order without editing the project', () => {
+    const fixture = { ...project, id: 'track-order-fixture' };
+    const onReorder = vi.fn();
+    const onEditAudioLayers = vi.fn();
+    const trackIds = () => [...document.querySelectorAll('[data-timeline-track-label]')].map(row => row.dataset.timelineTrackLabel);
+    const props = { project: fixture, onReorder, onEditAudioLayers };
+    const { unmount } = render(<ShotTimeline {...props} />);
+    expect(trackIds()).toEqual(['time', 'sections', 'shots', 'cue:Lyrics:0']);
+    fireEvent.click(screen.getByRole('button', { name: 'Track order' }));
+    const drawer = within(screen.getByRole('dialog', { name: 'Arrange timeline tracks' }));
+    expect(drawer.queryByText('Time')).not.toBeInTheDocument();
+    fireEvent.click(drawer.getByRole('button', { name: 'Move Shots up' }));
+    expect(trackIds()).toEqual(['time', 'shots', 'sections', 'cue:Lyrics:0']);
+    expect(drawer.getByRole('button', { name: 'Move Shots up' })).toHaveAttribute('aria-disabled', 'true');
+    expect(onReorder).not.toHaveBeenCalled();
+    expect(onEditAudioLayers).not.toHaveBeenCalled();
+    fireEvent.click(drawer.getByRole('button', { name: 'Done' }));
+    unmount();
+
+    render(<ShotTimeline {...props} />);
+    expect(trackIds()).toEqual(['time', 'shots', 'sections', 'cue:Lyrics:0']);
+    fireEvent.click(screen.getByRole('button', { name: 'Track order' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset track order' }));
+    expect(trackIds()).toEqual(['time', 'sections', 'shots', 'cue:Lyrics:0']);
+    cleanup();
+  });
+
   it('flips a mirrored shot\'s picture on its filmstrip tile, as the render does', () => {
     const mirrored = { ...project, scenes: project.scenes.map((scene) => (scene.sceneId === 's1' ? { ...scene, mirror: true } : scene)) };
     render(<ShotTimeline project={mirrored} activeSceneId="s2" shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} />);

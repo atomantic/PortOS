@@ -46,7 +46,7 @@ const LABEL_MAX = 120;
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
 const clampStart = (v) => (finite(v) ? round3(Math.min(AUDIO_LAYER_MAX_START_SEC, Math.max(0, v))) : 0);
-const clampVolume = (v) => (finite(v) ? Math.round(Math.min(AUDIO_LAYER_MAX_VOLUME, Math.max(0, v)) * 100) / 100 : 1);
+const clampVolume = (v) => (finite(v) ? round3(Math.min(AUDIO_LAYER_MAX_VOLUME, Math.max(0, v))) : 1);
 const cleanLabel = (v, fallback) => (isNonBlankStr(v) ? v.trim().slice(0, LABEL_MAX) : fallback);
 /** One stored layer, or null when it names no usable file. */
 export function normalizeAudioLayer(raw) {
@@ -60,6 +60,7 @@ export function normalizeAudioLayer(raw) {
     startSec: clampStart(raw.startSec),
     durationSec,
     volume: clampVolume(raw.volume),
+    ...(raw.voiceEnhance === true ? { voiceEnhance: true } : {}),
     muted: raw.muted === true,
     ...(isSafeMusicFilename(raw.originalFilename) && finite(raw.originalDurationSec) && raw.originalDurationSec > 0
       ? { originalFilename: raw.originalFilename, originalDurationSec: round3(raw.originalDurationSec) } : {}),
@@ -104,6 +105,7 @@ export function applyAudioLayersPatch(stored, patch) {
       ...current,
       ...('startSec' in entry ? { startSec: entry.startSec } : {}),
       ...('volume' in entry ? { volume: entry.volume } : {}),
+      ...('voiceEnhance' in entry ? { voiceEnhance: entry.voiceEnhance } : {}),
       ...('muted' in entry ? { muted: entry.muted } : {}),
       ...('label' in entry ? { label: entry.label } : {}),
       ...('inSec' in entry ? { inSec: entry.inSec } : {}),
@@ -216,7 +218,8 @@ export async function audioLayerBeds(project, { songSec = null, resolvePath, dur
     if (!(length > 0)) continue;
     const durationSec = songSec != null ? Math.min(length, songSec - layer.startSec) : length;
     if (!(durationSec > 0)) continue;
-    beds.push({ layerId: layer.id, assetPath, offsetSec: inSec, startSec: layer.startSec, durationSec: round3(durationSec), volume: layer.volume });
+    beds.push({ layerId: layer.id, assetPath, offsetSec: inSec, startSec: layer.startSec, durationSec: round3(durationSec), volume: layer.volume,
+      ...(layer.voiceEnhance ? { voiceEnhance: true } : {}) });
   }
   return beds;
 }

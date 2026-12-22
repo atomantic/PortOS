@@ -73,6 +73,27 @@ describe('clip sound fades', () => {
       .toMatchObject({ fadeInSec: 1, fadeOutSec: 1 });
   });
 
+  it.skipIf(!ffmpeg)('boosts a quiet audio layer in the final mix without changing the master', async () => {
+    const master = join(dir, 'voice-master.wav');
+    const line = join(dir, 'quiet-voice.wav');
+    writeFileSync(master, wav(8, 0.005));
+    writeFileSync(line, wav(2, 0.04));
+    const render = async voiceEnhance => {
+      const layers = [{ assetPath: line, offsetSec: 0, startSec: 2, durationSec: 2, volume: 1, voiceEnhance }];
+      const built = buildSongAudioMix({ mainLabel: '[0:a]', soundBed: { layers }, firstInputIdx: 1, durationSec: 8, outLabel: '[mixa]' });
+      const out = join(dir, `voice-enhance-${voiceEnhance}.wav`);
+      const result = await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error', '-i', master,
+        ...built.inputs, '-filter_complex', built.filters.join(';'), '-map', '[mixa]', '-y', out] });
+      expect(result.ok).toBe(true);
+      return out;
+    };
+    const plain = await render(false);
+    const enhanced = await render(true);
+    expect(await meanDb(enhanced, 2.4, 3.6)).toBeGreaterThan((await meanDb(plain, 2.4, 3.6)) + 5);
+    expect(await meanDb(enhanced, 0.5, 1.5)).toBeCloseTo(await meanDb(plain, 0.5, 1.5), 0);
+    expect(await meanDb(enhanced, 4.5, 5.5)).toBeCloseTo(await meanDb(plain, 4.5, 5.5), 0);
+  });
+
   it.skipIf(!ffmpeg)('ramps the clip sound in and out over its fades', async () => {
     const out = await mix({ volume: 1, musicLevel: 1, fadeInSec: 2, fadeOutSec: 1 }, { songAmp: 0, clipAmp: 0.5 });
     const early = await meanDb(out, 2.05, 2.4);

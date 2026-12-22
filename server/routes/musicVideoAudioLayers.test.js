@@ -109,6 +109,20 @@ describe.skipIf(!ffmpeg)('music-video audio layer routes', () => {
     expect((await projects.getProject(project.id)).audioLayers).toEqual(saved.audioLayers);
   });
 
+  it('saves gain above the old cap and a reversible voice filter on just the selected layer', async () => {
+    const { layer } = (await uploadLayer(project.id, wav(1))).body;
+    const path = `/api/music-video/${project.id}`;
+    for (const voiceEnhance of [true, false]) {
+      const response = await request(app).patch(path).send({ audioLayers: [{ id: layer.id, volume: 3.981, voiceEnhance }] });
+      expect(response.status).toBe(200);
+      const saved = await projects.getProject(project.id);
+      const { layers } = await resolveSoundBedPath(saved);
+      expect(saved.audioLayers[0]).toMatchObject({ filename: layer.filename, volume: 3.981 });
+      expect(saved.audioLayers[0].voiceEnhance).toBe(voiceEnhance || undefined);
+      expect(layers[0].voiceEnhance).toBe(voiceEnhance || undefined);
+    }
+  });
+
   it('checks the default and configured limits on additions without truncating a large saved mix', async () => {
     const { layer } = (await uploadLayer(project.id, wav(1))).body;
     const full = Array.from({ length: 300 }, (_, i) => ({ ...layer, id: `clip-${i}` }));

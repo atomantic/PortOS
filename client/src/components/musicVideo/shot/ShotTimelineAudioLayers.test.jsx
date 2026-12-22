@@ -56,12 +56,12 @@ describe('ShotTimeline audio layers', () => {
     fireEvent.pointerDown(block, { clientX: 90, pointerId: 1, button: 0 });
     fireEvent.pointerUp(block, { clientX: 90, pointerId: 1 });
 
-    const level = screen.getByLabelText('Level (100%)');
-    fireEvent.change(level, { target: { value: '1.5' } });
+    const level = screen.getByLabelText('Gain (0 dB)');
+    fireEvent.change(level, { target: { value: '12' } });
     // The level saves once the slider is let go, not at every step.
     expect(onEditAudioLayers).not.toHaveBeenCalled();
     fireEvent.pointerUp(level);
-    expect(onEditAudioLayers).toHaveBeenLastCalledWith([{ ...voice, volume: 1.5 }]);
+    expect(onEditAudioLayers).toHaveBeenLastCalledWith([{ ...voice, volume: 3.981 }]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
     expect(onEditAudioLayers).toHaveBeenLastCalledWith([{ ...voice, muted: true }]);
@@ -270,6 +270,35 @@ describe('useAudioLayerPlayback', () => {
     act(() => { vi.advanceTimersByTime(210); });
     expect([first.paused, next.paused, song.volume]).toEqual([true, false, 1]);
     expect(next.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies voice cleanup and gain to this layer without ducking the song', () => {
+    const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+    const source = node();
+    const gain = { ...node(), gain: { value: 0 } };
+    const filter = { ...node(), frequency: { value: 0 } };
+    const compressor = { ...node(), threshold: {}, knee: {}, ratio: {}, attack: {}, release: {} };
+    vi.stubGlobal('AudioContext', function Context() {
+      this.destination = node();
+      this.createMediaElementSource = () => source;
+      this.createGain = () => gain;
+      this.createBiquadFilter = () => filter;
+      this.createDynamicsCompressor = () => compressor;
+    });
+    const songRef = { current: null };
+    const { rerender } = render(<Dock songRef={songRef} layers={[{ ...voice, voiceEnhance: true }]} />);
+    const song = songRef.current;
+    song.volume = 0.8;
+    songAt(song, 4.3, true);
+    expect([filter.type, filter.frequency.value, compressor.ratio.value]).toEqual(['highpass', 85, 3]);
+    expect(source.connect).toHaveBeenLastCalledWith(filter);
+    // The compressor already supplies 9.6 dB of the intended 12 dB makeup.
+    expect(gain.gain.value).toBeCloseTo(1.318);
+    expect(song.volume).toBe(0.8);
+    rerender(<Dock songRef={songRef} layers={[voice]} />);
+    expect(source.connect).toHaveBeenLastCalledWith(gain);
+    expect(gain.gain.value).toBe(1);
+    expect(song.volume).toBe(0.8);
   });
 
   it('plays a trimmed layer from its in point for its trimmed span', () => {

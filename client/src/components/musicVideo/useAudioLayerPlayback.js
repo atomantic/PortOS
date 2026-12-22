@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { VOICEOVER_ENHANCE, voiceoverDbToGain } from '../../../../server/lib/musicVideo/musicVideoVoiceover.js';
 
 // How far a sound may drift from the song before it is re-cued: tight on a
 // play or seek, looser on the player's periodic time updates so a sound is not
@@ -6,6 +7,9 @@ import { useEffect, useRef } from 'react';
 const CUE_TOLERANCE_SEC = 0.05;
 const DRIFT_TOLERANCE_SEC = 0.25;
 const PRELOAD_AHEAD_SEC = 1.5;
+// Web Audio adds 60% of the compressor's full-scale gain reduction as makeup.
+const WEB_AUDIO_MAKEUP_DB = -0.6 * VOICEOVER_ENHANCE.thresholdDb * (1 - 1 / VOICEOVER_ENHANCE.ratio);
+const VOICE_PREVIEW_GAIN = voiceoverDbToGain(VOICEOVER_ENHANCE.makeupDb - WEB_AUDIO_MAKEUP_DB);
 const SONG_EVENTS = ['play', 'playing', 'pause', 'seeked', 'ended', 'ratechange', 'timeupdate'];
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -78,12 +82,13 @@ export default function useAudioLayerPlayback(rootRef, entries, enabled) {
       if (envelope < 1 || (entry.musicLevel != null && entry.musicLevel < 1)) moving = true;
       audio.playbackRate = rate;
       if (audio.paused || Math.abs(audio.currentTime - source) > tolerance) audio.currentTime = source;
+      if (audio.paused && !player.gain) routeThroughGain(player, audioContext);
+      setVoiceEnhance(player, audioContext.current, entry.voiceEnhance === true);
+      applyLevel(player, envelope);
       if (audio.paused) {
-        if (!player.gain) routeThroughGain(player, audioContext);
         audioContext.current?.resume?.().catch(() => {});
         audio.play().catch(() => {});
       }
-      applyLevel(player, envelope);
     }
     // A trim can fall between timeupdate events. Wake at the nearest boundary
     // and leave already playing layers alone through ordinary clock jitter.
@@ -162,15 +167,53 @@ function routeThroughGain(player, contextRef) {
     if (!contextRef.current) contextRef.current = new Ctx();
     const ctx = contextRef.current;
     const gain = ctx.createGain();
-    ctx.createMediaElementSource(player.audio).connect(gain).connect(ctx.destination);
+    const source = ctx.createMediaElementSource(player.audio);
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    player.source = source;
     player.gain = gain;
   } catch {
     // No Web Audio routing: the element's own volume still applies, capped at 100%.
   }
 }
 
+// Switch only this layer's signal path. The song and other layers never enter it.
+function setVoiceEnhance(player, ctx, enabled) {
+  if (!player.source || enabled === Boolean(player.voiceEnhanced)) return;
+  if (!enabled) {
+    player.source.disconnect();
+    player.source.connect(player.gain);
+    player.voiceEnhanced = false;
+    return;
+  }
+  if (!player.voiceInput) {
+    try {
+      const filter = ctx.createBiquadFilter();
+      const compressor = ctx.createDynamicsCompressor();
+      const settings = VOICEOVER_ENHANCE;
+      filter.type = 'highpass';
+      filter.frequency.value = settings.highpassHz;
+      compressor.threshold.value = settings.thresholdDb;
+      compressor.knee.value = 0;
+      compressor.ratio.value = settings.ratio;
+      compressor.attack.value = settings.attackSec;
+      compressor.release.value = settings.releaseSec;
+      filter.connect(compressor);
+      compressor.connect(player.gain);
+      player.voiceInput = filter;
+      player.voiceCompressor = compressor;
+    } catch {
+      return; // Keep the original audio path if voice processing is unavailable.
+    }
+  }
+  player.source.disconnect();
+  player.source.connect(player.voiceInput);
+  player.voiceEnhanced = true;
+}
+
 function applyLevel(player, envelope = 1) {
-  const level = (player.entry?.volume ?? 1) * envelope;
+  const level = (player.entry?.volume ?? 1) * envelope
+    * (player.voiceEnhanced ? VOICE_PREVIEW_GAIN : 1);
   if (player.gain) {
     player.audio.volume = 1;
     player.gain.gain.value = level;
@@ -183,5 +226,8 @@ function disposePlayer(player) {
   player.audio.pause();
   player.audio.removeAttribute('src');
   player.audio.load?.();
+  player.source?.disconnect();
+  player.voiceInput?.disconnect();
+  player.voiceCompressor?.disconnect();
   player.gain?.disconnect?.();
 }

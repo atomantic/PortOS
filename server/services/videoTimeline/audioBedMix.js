@@ -13,6 +13,7 @@
  */
 
 import { atempoChain, AUDIO_NORM, fmtSec } from '../../lib/ffmpeg/audioFilters.js';
+import { VOICEOVER_ENHANCE, voiceoverDbToGain } from '../../lib/musicVideo/musicVideoVoiceover.js';
 
 // Preserve these imports for the existing video and music-video mix callers.
 export { atempoChain, AUDIO_NORM, fmtSec } from '../../lib/ffmpeg/audioFilters.js';
@@ -22,7 +23,7 @@ export const PEAK_CEILING_LINEAR = 0.8414;
 
 /**
  * @param {object} opts
- * @param {Array<{assetPath:string, offsetSec:number, durationSec:number, rate?:number, startSec?:number, volume?:number, fadeInSec?:number, fadeOutSec?:number}>} opts.beds
+ * @param {Array<{assetPath:string, offsetSec:number, durationSec:number, rate?:number, startSec?:number, volume?:number, fadeInSec?:number, fadeOutSec?:number, voiceEnhance?:boolean}>} opts.beds
  * @param {number} opts.firstInputIdx  ffmpeg input index the first bed will take
  * @param {string} opts.mainLabel      the main audio's filter label, e.g. `[ca]`
  * @param {string} opts.outLabel       the mixed output label, e.g. `[outa]`
@@ -46,6 +47,11 @@ export function buildAudioBedMix({ beds, firstInputIdx, mainLabel, outLabel, lim
     ];
     const tempo = atempoChain(rate);
     if (tempo) parts.push(tempo, `atrim=duration=${fmtSec(tr.durationSec)}`);
+    if (tr.voiceEnhance === true) {
+      const { highpassHz, thresholdDb, ratio, attackSec, releaseSec, makeupDb } = VOICEOVER_ENHANCE;
+      parts.push(`highpass=f=${highpassHz}`,
+        `acompressor=threshold=${voiceoverDbToGain(thresholdDb)}:ratio=${ratio}:attack=${attackSec * 1000}:release=${releaseSec * 1000}:makeup=${voiceoverDbToGain(makeupDb)}:knee=1`);
+    }
     const volume = tr.volume == null ? 1 : tr.volume;
     if (volume !== 1) parts.push(`volume=${fmtSec(volume)}`);
     if (tr.fadeInSec > 0) parts.push(`afade=t=in:st=0:d=${fmtSec(tr.fadeInSec)}`);
