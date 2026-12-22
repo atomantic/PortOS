@@ -281,9 +281,11 @@ export const runnerForTest = (path) => {
 };
 
 // Server-owned JSON seeds under `data.reference/` (provider catalog, prompt
-// defaults, shipped hashes, starter configs). Neither client production code nor
-// native Windows contracts consume them, so updates stay scoped to server
-// contract tests + boot smoke rather than forcing a full matrix (#18220).
+// defaults, shipped hashes, starter configs). Client production code and native
+// Windows contracts do not consume them, so updates stay scoped to server contract
+// tests + boot smoke rather than forcing a full matrix (#18220). Client test suites
+// do read some seeds directly; they are selected by path reference
+// (collectPathContractTests), so each must import the seed by its path, not a helper.
 const SERVER_SEED_RE = /^data\.reference\/.+\.json$/i;
 export const isServerSeed = (path) => SERVER_SEED_RE.test(path);
 

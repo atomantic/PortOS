@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { Copy } from '../icons';
 
 const PROMPT_MAX = 8000;
+// A title names an uploaded/downloaded video that has no prompt; display-only.
+const shownText = (item) => (item.prompt === '(no prompt)' && item.title ? item.title : item.prompt);
 const savedPromptOf = (item) => (item.prompt === '(no prompt)' ? '' : (item.prompt || ''));
 
 // The prompt block: a read-only preview while a compact list item hydrates,
@@ -31,7 +33,7 @@ export default function LightboxPromptSection({ item, onPromptChange, copy }) {
     return (
       <div>
         <span className="block mb-1 text-gray-500 uppercase tracking-wide">Prompt</span>
-        <p className="text-gray-400 whitespace-pre-wrap">{item.prompt}</p>
+        <p className="text-gray-400 whitespace-pre-wrap">{shownText(item)}</p>
         {item.detailError
           ? <p role="alert" className="mt-1 text-port-error">Full details could not be loaded. Close and reopen to retry.</p>
           : <p role="status" className="mt-1 text-gray-500">Loading full details…</p>}
@@ -73,7 +75,7 @@ export default function LightboxPromptSection({ item, onPromptChange, copy }) {
           <Copy className="w-3 h-3" />
         </button>
       </div>
-      <p className="text-gray-200 whitespace-pre-wrap">{item.prompt}</p>
+      <p className="text-gray-200 whitespace-pre-wrap">{shownText(item)}</p>
     </div>
   );
 }

@@ -190,15 +190,18 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   };
 
   switch (effectiveType) {
-    case INTERVAL_TYPES.ON_DEMAND:
+    case INTERVAL_TYPES.ON_DEMAND: {
       // Drain-until-done when perpetual; otherwise a manual trigger is the only
       // way this ever runs.
       // Missing autoStart preserves existing automatic drains across upgrades.
+      // An app that states On Demand itself is manual whatever autoStart says.
       // Manual drains only refill after their own successful completion.
-      result = isPerpetual && (interval.autoStart !== false || continuingPerpetualDrain)
+      const startsItself = interval.autoStart !== false && appCadence?.inherited !== false;
+      result = isPerpetual && (startsItself || continuingPerpetualDrain)
         ? (perpetualParkResult() || { shouldRun: true, reason: TASK_READINESS_REASON.PERPETUAL_DRAIN })
         : { shouldRun: false, reason: TASK_READINESS_REASON.ON_DEMAND_ONLY };
       break;
+    }
 
     case INTERVAL_TYPES.CRON: {
       // A parked perpetual drain is gated by its park, not by the cron slot —
@@ -344,7 +347,9 @@ export async function getNextTaskType(appId = null, { perpetualOnly = false, con
   // A user-pinned wall-clock schedule outranks a drain: a 9 AM cron must fire at
   // 9 AM even while a perpetual task is mid-backlog. A cron+perpetual task is
   // already gated by its own park, so it can sit in either bucket safely.
-  const cronDue = dueTasks.filter(t => t.interval.type === INTERVAL_TYPES.CRON);
+  // Read the readiness reason, not the global cadence: an app's own cron can
+  // drive a globally on-demand task, and a draining cron task is not cron-due.
+  const cronDue = dueTasks.filter(t => t.reason === TASK_READINESS_REASON.CRON_DUE);
   if (cronDue.length > 0) {
     return { taskType: cronDue[0].taskType, reason: 'cron-due' };
   }

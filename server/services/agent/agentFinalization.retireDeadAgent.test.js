@@ -40,6 +40,9 @@ vi.mock('./agentCompletionCleanup.js', async importOriginal => {
   return { removeCompletionSentinel: vi.fn(async () => undefined) };
 });
 vi.mock('./agentWorktreeCleanup.js', () => ({ releaseRetryHold: vi.fn(async () => ({})) }));
+vi.mock('./agentSecurityScan.js', () => ({
+  settleAgentSecurityScan: vi.fn(async () => ({ status: 'refused' })),
+}));
 vi.mock('../reviewFollowUpCompletion.js', () => ({
   verifyMergedReviewFollowUp: vi.fn(async () => null),
 }));
@@ -359,6 +362,16 @@ describe('retireDeadAgent (#8440)', () => {
       }
     },
   );
+
+  it('retires a cleanly exited runner security agent as failed when its scan was refused', async () => {
+    const result = await retireDeadAgent({
+      agent: { ...AGENT, metadata: { taskAnalysisType: 'security', useRunner: true } },
+      task: TASK, success: true, exitCode: 0, duration: 100,
+    });
+
+    expect(result.success).toBe(false);
+    expect(completeAgent).toHaveBeenCalledWith(AGENT.id, expect.objectContaining({ success: false }));
+  });
 
   it('merges caller-specific extra fields into the agent-record result without leaking them into the run record', async () => {
     await retireDeadAgent({

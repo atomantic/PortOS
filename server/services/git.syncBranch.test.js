@@ -87,6 +87,15 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch Sync', () => {
     expect(Object.values(results)).not.toContain('failed');
   });
 
+  it('skips the dirty current branch and leaves its HEAD and untracked work untouched', async () => {
+    const repo = await prepare({ localCommit: false });
+    const before = await head(repo);
+    await writeFile(join(repo, 'untracked.txt'), 'another agent work\n');
+    expect(await updateBranches(repo)).toMatchObject({ currentBranch: 'main', main: 'skipped-dirty' });
+    expect(await head(repo)).toBe(before);
+    expect(await readFile(join(repo, 'untracked.txt'), 'utf8')).toBe('another agent work\n');
+  });
+
   it('reports locked and non-fast-forward branches as failed while retaining up-to-date branches', async () => {
     sandbox = await makeGitSandbox({ origin: true });
     const { repo, origin, scratch } = sandbox;

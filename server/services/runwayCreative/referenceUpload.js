@@ -91,7 +91,7 @@ async function stageCreativeFile(client, file, mimeType, rationale, readPayload)
   return { url: assetReference(assetUrl, mimeType), ...(assetId ? { assetId } : {}) };
 }
 
-export async function uploadCreativeReference(client, file, bounds, readPayload) {
+export async function uploadCreativeReference(client, file, bounds, readPayload, rationale = videoRationale) {
   const inputOptions = ['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0'];
   const [durationSeconds, video] = await Promise.all([
     probeVideoDuration(file.path, { inputOptions }), probeVideoStreamInfo(file.path, { inputOptions }),
@@ -99,7 +99,7 @@ export async function uploadCreativeReference(client, file, bounds, readPayload)
   if (!video?.width || !(durationSeconds >= bounds.min && durationSeconds <= bounds.max)) {
     throw creativeError(`Choose a readable MP4 between ${bounds.min} and ${bounds.max} seconds. Split longer cuts into scenes.`, 'RUNWAY_CREATIVE_REFERENCE', 400);
   }
-  const { url, assetId } = await stageCreativeFile(client, file, 'video/mp4', videoRationale, readPayload);
+  const { url, assetId } = await stageCreativeFile(client, file, 'video/mp4', rationale, readPayload);
   return { url, durationSeconds, ...(assetId ? { assetId } : {}) };
 }
 

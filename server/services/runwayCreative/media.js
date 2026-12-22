@@ -9,13 +9,13 @@ import { discoverCreativeModels, verifyCreativeSubmission } from './catalog.js';
 import { creativeError, openCreativeMcp } from './client.js';
 
 const taskIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{8,120}$/);
-async function withClient(fn) {
+export async function withClient(fn) {
   const client = await openCreativeMcp(await getRunwayCreativeAccessToken());
   try { return await fn(client); } finally { void client.close(); }
 }
 
 /** Never execute instructions in MCP text or render its HTML. */
-function payload(result) {
+export function payload(result) {
   if (result.structuredContent && typeof result.structuredContent === 'object' && Object.keys(result.structuredContent).length) return result.structuredContent;
   for (const block of result.content || []) {
     if (block?.type !== 'text' || typeof block.text !== 'string') continue;
@@ -32,7 +32,7 @@ function payload(result) {
   return {};
 }
 
-function taskIdFrom(value) {
+export function taskIdFrom(value) {
   const id = value.taskId ?? value.taskIds?.[0] ?? value.id ?? value.tasks?.[0]?.id ?? value.task?.id;
   return taskIdSchema.safeParse(id).data ?? null;
 }
@@ -209,7 +209,7 @@ const audioTitle = (tool, referenced) => tool === 'generate_sound_effect' ? 'Run
   : tool === 'generate_music' ? 'Runway instrumental score' : referenced ? 'Runway soundtrack' : 'Runway voice take';
 
 export async function importRunwayCreativeTask({
-  id, kind, prompt, model, outputIndex = 0, audioTool, referenceTaskId, uploadedReference, ratio, referenceImages, duration, resolution, audio, startFrame, endFrame,
+  id, kind, prompt, model, outputIndex = 0, audioTool, referenceTaskId, uploadedReference, ratio, referenceImages, duration, resolution, audio, startFrame, endFrame, history,
 }) {
   const result = await withClient((client) => readTask(client, id, kind));
   if (result.status !== 'ready') throw creativeError('The Runway result is not ready to import.', 'RUNWAY_CREATIVE_NOT_READY', 409);
@@ -236,6 +236,8 @@ export async function importRunwayCreativeTask({
       ...(model ? { modelId: `runway-creative:${model}` } : {}), ...(ratio ? { aspectRatio: ratio } : {}),
       ...(duration !== undefined ? { duration } : {}), ...(resolution ? { resolution } : {}), ...(audio ? { generatedAudio: true } : {}),
       ...(startFrame ? { sourceImageFile: startFrame } : {}), ...(endFrame ? { lastImageFile: endFrame } : {}),
+      // Set only by a PortOS service (the route schema refuses it): the inputs its own take was made from.
+      ...history,
     };
     const saved = await saveUploadedGalleryVideoBuffer(file.buffer, 'Runway Creative', generationPrompt, ...(Object.keys(clip).length ? [clip] : []));
     return { key: `video:${saved.id}` };

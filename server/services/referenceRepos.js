@@ -27,15 +27,18 @@
  */
 
 import { existsSync, statSync } from 'fs';
-import { join } from 'path';
+import { readdir, rm } from 'fs/promises';
+import { join, relative, resolve, sep } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { ensureDir, expandHome, PATHS } from '../lib/fileUtils.js';
+import { UUID_RE } from '../lib/fileCore.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { applyAppPlaceholders } from '../lib/appPromptPlaceholders.js';
 import { execGit } from '../lib/execGit.js';
 import { isSafeGitRef } from '../lib/gitArgs.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import {
+  getAllApps,
   getAppById,
   updateApp,
 } from './apps.js';
@@ -385,12 +388,37 @@ export async function addReferenceRepo(appId, { name, repoUrl, branch, notes }) 
   return ref;
 }
 
-export async function updateReferenceRepo(appId, refId, patch) {
+/** What an analysis run was handed, recorded on its task so completion can advance the pin. */
+export function referenceReviewPin(ref, snapshot) {
+  return {
+    refId: ref.id,
+    repoUrl: redactUrlCreds(ref.repoUrl),
+    branch: snapshot.branch,
+    sinceSha: snapshot.sinceSha ?? null,
+    head: snapshot.head,
+  };
+}
+
+const matchesReviewPin = (ref, pin) => (
+  redactUrlCreds(ref.repoUrl) === pin.repoUrl
+  && (ref.branch || 'main') === pin.branch
+  && (ref.lastReviewedSha ?? null) === pin.sinceSha
+);
+
+// `expected` (a referenceReviewPin) makes the write conditional: it returns null,
+// changing nothing, when the ref was retargeted or re-pinned since dispatch.
+export async function updateReferenceRepo(appId, refId, patch, { expected = null } = {}) {
+  let skipped = false;
   const next = await mutateReferenceRepos(appId, async (refs) => {
-    const updated = await buildReferenceRepoUpdate(findReferenceRepo(refs, refId), patch);
+    const current = findReferenceRepo(refs, refId);
+    if (expected && !matchesReviewPin(current, expected)) {
+      skipped = true;
+      return refs;
+    }
+    const updated = await buildReferenceRepoUpdate(current, patch);
     return refs.map((ref) => ref.id === refId ? updated : ref);
   });
-  return findReferenceRepo(next, refId);
+  return skipped ? null : findReferenceRepo(next, refId);
 }
 
 async function buildReferenceRepoUpdate(ref, patch) {
@@ -485,12 +513,26 @@ async function buildReferenceRepoUpdate(ref, patch) {
   }
   const TRIMMED_KEYS = new Set(['name', 'repoUrl', 'branch', 'notes']);
   const updated = { ...ref };
+  // A saved snapshot describes the old target; offering it for review would pin the wrong history.
+  if (repoUrlChanging || (typeof patch.branch === 'string' && patch.branch.trim() !== ref.branch)) {
+    updated.lastKnownGoodSnapshot = null;
+  }
   for (const key of ['name', 'repoUrl', 'branch', 'notes', 'lastReviewedSha']) {
     if (patch[key] !== undefined) {
       updated[key] = (TRIMMED_KEYS.has(key) && typeof patch[key] === 'string')
         ? patch[key].trim()
         : patch[key];
     }
+  }
+  // Results saved for the old URL or branch say nothing about the new one.
+  const branchChanging = (updated.branch || 'main') !== (ref.branch || 'main');
+  if (repoUrlChanging || branchChanging) {
+    updated.status = 'needs-clone';
+    updated.lastError = null;
+    updated.lastKnownGoodSnapshot = null;
+    // A SHA pinned in another repository would fail every later `git log`.
+    // A branch change keeps it: the commit is still in the same clone.
+    if (repoUrlChanging && patch.lastReviewedSha === undefined) updated.lastReviewedSha = null;
   }
   // Manual SHA pin counts as a review — record the time so "last reviewed"
   // doesn't silently lie. Skip the bump when the SHA is being CLEARED
@@ -503,14 +545,47 @@ async function buildReferenceRepoUpdate(ref, patch) {
 }
 
 export async function deleteReferenceRepo(appId, refId) {
+  let removed;
   await mutateReferenceRepos(appId, (refs) => {
-    findReferenceRepo(refs, refId);
+    removed = findReferenceRepo(refs, refId);
     return refs.filter((r) => r.id !== refId);
   });
-  // Clone is best-effort to leave on disk — user might re-add the ref by
-  // URL and we'd save them the re-clone. UI offers a "purge clones" action
-  // separately if disk pressure becomes a thing.
+  await removeUnusedClones(removed).catch((err) => {
+    console.log(`⚠️ Reference clone cleanup skipped: ${err.message}`);
+  });
   return { ok: true };
+}
+
+/**
+ * Delete the removed ref's managed clone, plus UUID-named clone folders left by
+ * earlier removals and deleted apps. Only ever deletes direct children of
+ * REFERENCE_REPOS_ROOT that no app's ref owns by id or points into by local
+ * path. A failed app read throws before anything is deleted.
+ */
+async function removeUnusedClones(removed) {
+  const entries = await readdir(REFERENCE_REPOS_ROOT, { withFileTypes: true }).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
+  // Apps are read AFTER the listing: a ref is saved before its first clone, so
+  // every listed folder that is in use already has its record.
+  const refs = (await getAllApps({ fresh: true })).flatMap((app) => app.referenceRepos || []);
+  const owned = new Set(refs.map((ref) => ref.id));
+  // A user-supplied local path is never deleted, even one inside the managed root.
+  for (const ref of [...refs, removed]) {
+    if (ref.repoUrl && isLocalPath(ref.repoUrl)) {
+      owned.add(relative(REFERENCE_REPOS_ROOT, resolve(expandHome(ref.repoUrl))).split(sep)[0]);
+    }
+  }
+  const stale = entries
+    .filter((entry) => entry.isDirectory() && !owned.has(entry.name))
+    .map((entry) => entry.name)
+    .filter((name) => name === removed.id || UUID_RE.test(name));
+  for (const name of stale) {
+    await rm(cloneDir(name), { recursive: true, force: true })
+      .then(() => console.log(`🗑️ Removed reference clone ${name}`))
+      .catch((err) => console.log(`⚠️ Failed to remove reference clone ${name}: ${err.message}`));
+  }
 }
 
 /**
@@ -600,18 +675,18 @@ export async function checkReferenceRepo(appId, refId) {
 }
 
 /**
- * Mark a ref as reviewed up to the given SHA — called after a CoS
- * sub-agent finishes recording proposals (PLAN.md items / GitHub|GitLab
- * issues / JIRA tickets) for the new commits, or by
+ * Mark a ref as reviewed up to the given SHA — called when a reference-watch
+ * run delivers (referenceWatchCompletion.js, which passes `expected`) or by
  * the UI's "mark as reviewed" button. SHA must match a real commit visible from
  * the ref's working tree (verified via `git cat-file -e <sha>^{commit}`
  * against the managed clone or the user-supplied local path).
  */
-export async function markReferenceRepoReviewed(appId, refId, sha) {
+export async function markReferenceRepoReviewed(appId, refId, sha, { expected = null } = {}) {
   if (!SHA_RE.test(sha || '')) {
     throw new ServerError(`Invalid SHA: ${sha}`, { status: 400, code: 'REFERENCE_REPO_BAD_SHA' });
   }
   const ref = findReferenceRepo(await listReferenceRepos(appId), refId);
+  if (expected && !matchesReviewPin(ref, expected)) return null;
   // Make sure the clone exists, then verify the SHA resolves to a real
   // commit object. `cat-file -e <sha>^{commit}` exits non-zero (and our
   // execGit wrapper rejects) if the object is missing or not a commit.
@@ -624,7 +699,7 @@ export async function markReferenceRepoReviewed(appId, refId, sha) {
       { status: 400, code: 'REFERENCE_REPO_SHA_NOT_FOUND' },
     );
   }
-  return updateReferenceRepo(appId, refId, { lastReviewedSha: sha });
+  return updateReferenceRepo(appId, refId, { lastReviewedSha: sha }, { expected });
 }
 
 /**
@@ -633,9 +708,10 @@ export async function markReferenceRepoReviewed(appId, refId, sha) {
  * (not in the prompt template) so we can iterate the format without
  * touching cos.js.
  */
-// Generous cap: COMMIT_LIST_CAP subjects at typical length fit; a crafted flood cannot dominate the prompt.
-const COMMIT_LIST_FENCE_CHARS = 20000;
 const COMMIT_SUBJECT_CHARS = 200;
+// Every listed commit must reach the agent: a delivered run pins past all of them.
+// 360 covers one line with both clamped fields at their maximum.
+const COMMIT_LIST_FENCE_CHARS = COMMIT_LIST_CAP * 360;
 
 export function formatReferenceForPrompt(ref, snapshot) {
   const lines = [];
@@ -737,6 +813,7 @@ export async function triggerReferenceAnalysis(app, ref, snapshot) {
       appName: app.name,
       repoPath: app.repoPath,
       analysisType: 'reference-watch',
+      referenceWatchPins: [referenceReviewPin(ref, snapshot)],
       autoGenerated: true,
       // Resolved work tracker the prompt told the agent to file proposals into
       // (PLAN.md / GitHub / GitLab / JIRA) — recorded for traceability.

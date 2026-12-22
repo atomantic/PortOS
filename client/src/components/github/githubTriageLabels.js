@@ -87,14 +87,14 @@ export const LANE_VIEW = {
 export const AGENT_RULE_KINDS = [
   { value: 'review-request', label: 'Review requests', hint: 'A review request starts a review-only Do:Review run that publishes an inline review. An outside pull request in one of your apps goes to Untrusted:Review instead.' },
   { value: 'security-alert', label: 'Security alerts', hint: 'A security alert starts a run that updates the vulnerable dependencies, opens a pull request and merges it when checks pass. A rule never marks one done or mutes it.' },
-  { value: 'issue-activity', label: 'Issue activity', hint: 'Outside activity on an issue in one of your apps goes to its issue watcher.' },
+  { value: 'issue-activity', label: 'Issue activity', hint: 'Outside activity on an issue in one of your apps goes to its issue watcher. This includes mentions on an issue.' },
   { value: 'ci-activity', label: 'CI activity', hint: 'A workflow run or check suite notice. By default Autopilot and Assist mark these done. An agent looks into a failure only in a repo of yours.' },
   { value: 'own-pr', label: 'Your pull requests', hint: 'Activity on a pull request you opened. An agent takes it only when everyone in the thread is you or trusted.' },
   { value: 'dependabot-pr', label: 'Dependabot pull requests', hint: 'Verified Dependabot pull requests. Merge when checks pass rechecks the current head, CI and review requirements every scheduled run, then merges directly without an AI call.' },
   { value: 'pull-request', label: 'Other pull requests', hint: 'Subscribed pull-request activity. Run Do:Review or the screened Untrusted:Review task used by your apps.' },
-  { value: 'mention', label: 'Mentions', hint: 'You or your team were mentioned. An agent takes it only when everyone in the thread is you or trusted.' },
-  { value: 'release', label: 'Releases', hint: 'A new release in a repo you watch.' },
-  { value: 'other', label: 'Everything else', hint: 'Any notification no other kind names: discussions, commits and the like. An agent takes it only when everyone in the thread is you or trusted.' },
+  { value: 'mention', label: 'Mentions', hint: 'You or your team were mentioned outside an issue; a mention on an issue follows the Issue activity rule. An agent takes it only when everyone in the thread is you or trusted.' },
+  { value: 'release', label: 'Releases', hint: 'A new release in a repo you watch. Release notes are outside text, so a rule cannot start an agent.' },
+  { value: 'other', label: 'Everything else', hint: 'Any notification no other kind names: discussions, commits and the like. GitHub names no trusted author for these, so a rule cannot start an agent.' },
   // By GitHub's own reason, on any issue, pull request or discussion. They only
   // mark done, mute or leave, and a matching one wins over the kinds above.
   { value: 'reason-comment', label: 'Comments on threads you follow', hint: 'GitHub reason "comment": someone commented on a thread you follow. Wins over Issue activity and Other pull requests for these threads, and never starts an agent.' },
@@ -116,11 +116,16 @@ export const RULE_ACTIONS = [
   { value: 'leave', label: 'Leave in the inbox' },
 ];
 
+// Kinds the server always refuses an agent as outside content (genericRefusal).
+// A rule saved with one still loads; it is shown as never running.
+export const agentNeverRuns = kind => kind === 'release' || kind === 'other';
+
 // Security alerts are never marked done or muted by a rule.
 export const actionsForKind = kind => RULE_ACTIONS.filter(({ value }) => {
   if (kind === 'security-alert') return value === 'agent' || value === 'leave';
   if (REASON_RULE_KIND_VALUES.includes(kind)) return value === 'done' || value === 'mute' || value === 'leave';
   if (value === 'merge') return kind === 'dependabot-pr';
+  if (value === 'agent' && agentNeverRuns(kind)) return false;
   return !['do-review', 'untrusted-review'].includes(value) || PULL_REQUEST_RULE_KINDS.includes(kind);
 });
 
@@ -148,6 +153,11 @@ export const HANDOFF_SKIP_LABELS = {
   'no-managed-app': 'No PortOS app manages this repo',
   'lane-unavailable': 'The lane would not take it',
 };
+
+// A learned Mark done or Mute applies only once seen this often
+// (LEARN_QUIET_AFTER on the server); Show me applies at once.
+const LEARN_QUIET_AFTER = 2;
+export const learnedRulePending = rule => rule.decision !== 'surface' && !(rule.hits >= LEARN_QUIET_AFTER);
 
 export const LEARNED_DECISION_LABELS = {
   surface: 'Show me',

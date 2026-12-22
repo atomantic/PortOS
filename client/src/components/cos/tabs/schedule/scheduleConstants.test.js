@@ -308,6 +308,17 @@ describe('describeNextRun', () => {
     });
     expect(out.text).toMatch(/draining/);
   });
+
+  it('claims no drain when every enabled app is manual', () => {
+    const out = describeNextRun({
+      enabled: true,
+      type: 'cron',
+      perpetual: true,
+      status: { reason: 'perpetual-drain' },
+      perpetualStatus: { manualOnly: true, parkedAppCount: 0, trackedAppCount: 0, nextRecheckAt: null }
+    });
+    expect(out.text).toBe('Manual trigger only');
+  });
 });
 
 describe('coverageTone', () => {

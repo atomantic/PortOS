@@ -23,11 +23,16 @@ import {
   processAgentCompletion as processAgentCompletionMock,
   resolveFailedTaskDecision as resolveFailedTaskDecisionMock,
   resolveFailedTaskUpdate as resolveFailedTaskUpdateMock,
+  resolveTaskHookType as resolveTaskHookTypeMock,
+  resolveTypeFailureSignal as resolveTypeFailureSignalMock,
   resolveUndeliveredTaskUpdate as resolveUndeliveredTaskUpdateMock,
   updateTask as updateTaskMock,
 } from './agentFinalization.test.fixture.js';
 
 vi.mock('../cos/cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () => []) }));
+
+const settleAgentSecurityScanMock = vi.fn();
+vi.mock('./agentSecurityScan.js', () => ({ settleAgentSecurityScan: (...args) => settleAgentSecurityScanMock(...args) }));
 
 const getAppDataForTaskMock = vi.fn(async () => null);
 vi.mock('./agentAppWorkspace.js', () => ({ getAppDataForTask: (...args) => getAppDataForTaskMock(...args) }));
@@ -37,6 +42,13 @@ vi.mock('../github/githubNotificationAgentAuth.js', () => ({ resolveNotification
 
 const releaseAppIssueClaimMock = vi.fn(async () => ({ released: true }));
 vi.mock('../appIssues.js', () => ({ releaseAppIssueClaim: (...args) => releaseAppIssueClaimMock(...args) }));
+
+const recordTaskTypeFailureMock = vi.fn(async () => {});
+const recordTaskTypeSuccessMock = vi.fn(async () => {});
+vi.mock('../taskSchedule.js', () => ({
+  recordTaskTypeFailure: (...args) => recordTaskTypeFailureMock(...args),
+  recordTaskTypeSuccess: (...args) => recordTaskTypeSuccessMock(...args),
+}));
 
 const observePrClaimMock = vi.fn();
 vi.mock('./agentPrVerification.js', async (importOriginal) => {
@@ -120,6 +132,7 @@ function baseInput(overrides = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   committedDuringRunMock.mockResolvedValue(true);
+  resolveTaskHookTypeMock.mockReturnValue(null);
   resolveFailedTaskDecisionMock.mockReturnValue({ status: 'pending' });
   resolveFailedTaskUpdateMock.mockResolvedValue({ status: 'pending', metadata: {} });
   resolveUndeliveredTaskUpdateMock.mockImplementation(async (_task, outcome) => ({ status: 'pending', metadata: { taskOutcome: outcome } }));
@@ -188,6 +201,17 @@ describe('resolveForgeOutcome', () => {
 
     expect(outcome.verdictEvidence.drift).toEqual({ drifted: false });
     expect(outcome.judgedVerdict.success).toBe(true);
+  });
+
+  it('turns a refused security scan into a content refusal even when the run claimed success', async () => {
+    resolveTaskHookTypeMock.mockReturnValue('security');
+    settleAgentSecurityScanMock.mockResolvedValue({ status: 'refused' });
+
+    const outcome = await resolveForgeOutcome(createCompletionContext(baseInput()));
+
+    expect(settleAgentSecurityScanMock).toHaveBeenCalledWith('agent-stage-1');
+    expect(outcome.executionInterruption).toEqual({ category: 'content-refusal', source: 'security-scanner' });
+    expect(outcome.judgedVerdict.success).toBe(false);
   });
 });
 
@@ -462,6 +486,59 @@ describe('recordCompletionArtifacts', () => {
       taskUpdate: { status: 'completed', metadata: { taskOutcome: { status: 'completed' } } },
     });
     forgeOutcome.prEvidence.cleanupEvidence = { ok: true, prs: [{ number: 100 }] };
+
+    await recordCompletionArtifacts(ctx, forgeOutcome, settlement);
+    expect(releaseAppIssueClaimMock).not.toHaveBeenCalled();
+  });
+
+  describe('while waiting for GitHub checks', () => {
+    async function recordCiWait() {
+      const app = { id: 'app-1', name: 'Widget', repoPath: '/repo' };
+      getAppDataForTaskMock.mockResolvedValue(app);
+      // The default `skip` signal records nothing, which would hide a missing guard.
+      resolveTypeFailureSignalMock.mockReturnValueOnce({ record: 'failure' });
+      const verdict = { success: false, source: 'reported', errorAnalysis: null };
+      const { ctx, forgeOutcome, settlement } = sampleStageInputs({
+        task: {
+          id: 'claim-ci', taskType: 'user',
+          metadata: { app: 'app-1', analysisType: 'claim-issue', claimFlow: true, claimTarget: '42', claimServerCheckout: true },
+        },
+      }, {
+        verdict,
+        deliveryVerdict: verdict,
+        deliverySuccess: false,
+        taskOutcome: { status: 'no-action-needed' },
+        taskUpdate: { status: 'blocked', metadata: {
+          githubCiWait: { sourceAgentId: 'agent-stage-1' },
+          taskOutcome: { status: 'blocked', recovery: { mode: 'github-ci' } },
+        } },
+      });
+      await recordCompletionArtifacts(ctx, forgeOutcome, settlement);
+    }
+
+    it('records neither a scheduled-task success nor a failure', async () => {
+      await recordCiWait();
+      expect(recordTaskTypeFailureMock).not.toHaveBeenCalled();
+      expect(recordTaskTypeSuccessMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the issue claim', async () => {
+      await recordCiWait();
+      expect(releaseAppIssueClaimMock).not.toHaveBeenCalled();
+    });
+  });
+
+  // Each case would qualify for release but for the one condition it names.
+  it.each([
+    ['the run has a PR', { status: 'no-action-needed' }, 'completed', { cleanupEvidence: { ok: true, prs: [{ number: 100 }] } }],
+    ['the task is retrying', { status: 'no-action-needed' }, 'pending', {}],
+    ['the blocked branch is not proven empty', { status: 'blocked' }, 'blocked', { branchProvenEmpty: false }],
+  ])('keeps the issue claim when %s', async (_label, taskOutcome, status, evidence) => {
+    getAppDataForTaskMock.mockResolvedValue({ id: 'app-1', name: 'Widget', repoPath: '/repo' });
+    const { ctx, forgeOutcome, settlement } = sampleStageInputs({
+      task: { id: 'claim-3', taskType: 'user', metadata: { app: 'app-1', claimFlow: true, claimTarget: '42', claimServerCheckout: true } },
+    }, { taskOutcome, taskUpdate: { status, metadata: { taskOutcome } } });
+    Object.assign(forgeOutcome.prEvidence, evidence);
 
     await recordCompletionArtifacts(ctx, forgeOutcome, settlement);
     expect(releaseAppIssueClaimMock).not.toHaveBeenCalled();

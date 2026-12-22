@@ -18,7 +18,7 @@ import { safeJSONParse } from '../../lib/fileUtils.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { repoApiPath } from '../../lib/githubNotificationParse.js';
 import {
-  AGENT_RULE_KINDS, ASSIST_VERDICTS, KIND_SQL, PINNED_TRIAGE_RULES, REASON_KIND_SQL, REASON_RULE_KINDS, reasonRuledFilter, agentRuleScopeSql, assistAction, decisionFromVerdict, ruleAction, ruleActionScope, selectNotificationProvider, pullRequestAutomationFilter,
+  AGENT_RULE_KINDS, ASSIST_VERDICTS, KIND_SQL, PINNED_TRIAGE_RULES, REASON_KIND_SQL, REASON_RULE_KINDS, reasonRuledFilter, agentRuleScopeSql, assistAction, decisionFromVerdict, FINISHED_SUBJECT_STATES, isLeftByRule, ruleAction, ruleActionScope, selectNotificationProvider, pullRequestAutomationFilter,
 } from '../../lib/githubNotificationTriage.js';
 import { resolveUntrustedContentPolicy } from '../../lib/untrustedContent.js';
 import { decisionExampleKey } from '../../lib/decisionExamples.js';
@@ -38,6 +38,8 @@ const ASSIST_GH_CONCURRENCY = 5;
 // Autopilot includes everything Assist does.
 const ASSIST_MODES = new Set(['assist', 'autopilot']);
 const ACTIONABLE_DECISIONS = ['handled-by-pr-workflow', 'suggest-mark-read', 'duplicate', 'suggest-done', 'suggest-mute'];
+// Closed threads and repeats still clear under a "leave" rule.
+const CLEARS_WHEN_LEFT = new Set(['suggest-mark-read', 'duplicate']);
 // A skipped sort is retried an hour later (a provider added, a timeout), except
 // when the text itself was refused; new activity re-triages either way.
 const RETRY_SKIPPED_MS = 60 * 60 * 1000;
@@ -128,14 +130,16 @@ export function presentNotificationEvidence(evidence) {
 
 async function sortUndecided(account, env) {
   const prActions = pullRequestAutomationFilter(account.mode === 'autopilot' ? account.agentRules : [], 2);
-  const { rows } = await query(
+  const { rows: candidates } = await query(
     `SELECT * FROM github_notifications WHERE account_id = $1 AND state = 'open' AND NOT suspect
        AND decision = 'needs-you' AND evidence->>'rule' = 'default'
        AND NOT (${prActions.sql})
        AND (NOT (evidence ? 'ai') OR (evidence->'ai'->>'retryAfter')::timestamptz <= NOW())
-     ORDER BY gh_updated_at DESC LIMIT ${MAX_SORTS_PER_RUN}`,
+     ORDER BY gh_updated_at DESC`,
     [account.id, ...prActions.params],
   );
+  // Capped here, not in SQL, so a thread the operator's rule keeps takes no slot.
+  const rows = candidates.filter((row) => !isLeftByRule({ account, row })).slice(0, MAX_SORTS_PER_RUN);
   if (!rows.length) return 0;
   const state = await readSettingsStrict();
   const policy = state.corrupt ? null : resolveUntrustedContentPolicy(state.settings.untrustedContent, 'github-notification');
@@ -196,6 +200,20 @@ async function sortAndRecord(account, env, row, selection, retryAfterOf) {
   return wrote && Boolean(decided);
 }
 
+/** The one write Assist makes for a thread, or null to leave it for the operator. */
+function actionFor(account, row) {
+  // An automation rule is the operator's own choice, so it needs no trusted
+  // actor; `agent` falls back to the fixed table (a closed thread is still
+  // done). `leave` does too, only for what is finished.
+  const byRule = ruleAction({ account, row });
+  if (byRule) return byRule;
+  if (!ACTIONABLE_DECISIONS.includes(row.decision)) return null;
+  // A merged PR of your own is `handled-by-pr-workflow`, not `suggest-mark-read`.
+  const finished = CLEARS_WHEN_LEFT.has(row.decision) || FINISHED_SUBJECT_STATES.has(row.evidence?.subjectState);
+  if (!finished && isLeftByRule({ account, row })) return null;
+  return assistAction(row);
+}
+
 async function stillAsRead(accountId, row) {
   const { rowCount } = await query(
     `SELECT 1 FROM github_notifications WHERE account_id = $1 AND thread_id = $2 AND state = 'open'
@@ -232,15 +250,13 @@ export async function assistAccountNotifications(account, env, { act }) {
        AND NOT (COALESCE(evidence->>'subjectState', '') NOT IN ('closed', 'merged') AND (${prActions.sql}))
        AND (decision = ANY($2::text[])
          OR (reason <> 'security_alert' AND NOT (COALESCE(evidence->>'rule', '') = ANY($3::text[])) AND (${ruleSql})))
-     ORDER BY gh_updated_at DESC LIMIT ${MAX_ACTIONS_PER_RUN}`,
+     ORDER BY gh_updated_at DESC`,
     [account.id, ACTIONABLE_DECISIONS, PINNED_TRIAGE_RULES, ...scopes.flatMap(({ all, except, only }) => [all, except, only]), ...reasonRuled.params, ...prActions.params],
   );
-  const outcomes = await mapWithConcurrency(rows, ASSIST_GH_CONCURRENCY, async (row) => {
-    // An automation rule is the operator's own choice, so it needs no trusted
-    // actor; `leave` and `agent` fall back to the fixed table (a closed thread
-    // is still done).
-    const action = ruleAction({ account, row }) || (ACTIONABLE_DECISIONS.includes(row.decision) ? assistAction(row) : null);
-    if (!action) return false;
+  // Capped after deciding: a thread left alone is never marked `assisted`, so it
+  // would otherwise hold a slot on every run.
+  const planned = rows.map((row) => ({ row, action: actionFor(account, row) })).filter((plan) => plan.action).slice(0, MAX_ACTIONS_PER_RUN);
+  const outcomes = await mapWithConcurrency(planned, ASSIST_GH_CONCURRENCY, async ({ row, action }) => {
     // The batch was read before earlier GitHub writes in this loop; an operator
     // hand-off or manual decision since then must not be marked done over.
     if (!(await stillAsRead(account.id, row))) return false;

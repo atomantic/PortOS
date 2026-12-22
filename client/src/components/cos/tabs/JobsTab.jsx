@@ -1,6 +1,7 @@
 import { cardRecordLabels } from '../cardRecordLabels';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Plus, RefreshCw } from '../../icons';
+import CollapsibleSection from '../../ui/CollapsibleSection';
 import toast from '../../ui/Toast';
 import { getApps } from '../../../services/apiApps.js';
 import { createCosJob } from '../../../services/apiAgents.js';
@@ -62,6 +63,56 @@ export default function JobsTab() {
 
   const jobLabels = cardRecordLabels(jobs.map(job => [job.id, job.name?.trim() || job.id]));
 
+  const { enabledJobs, disabledJobs } = useMemo(() => ({
+    enabledJobs: jobs.filter(job => job.enabled),
+    disabledJobs: jobs.filter(job => !job.enabled),
+  }), [jobs]);
+  // Disabled jobs collapse under their header while any job is enabled. null means the user has not chosen.
+  const [disabledOpenChoice, setDisabledOpenChoice] = useState(null);
+  const disabledOpen = disabledOpenChoice ?? enabledJobs.length === 0;
+  const rootRef = useRef(null);
+  const disabledSectionRef = useRef(null);
+  // Moving a card between groups unmounts it and drops focus, so restore focus once the move lands.
+  const focusAfterMoveRef = useRef(null);
+  useEffect(() => {
+    const pending = focusAfterMoveRef.current;
+    if (!pending) return;
+    const job = jobs.find(j => j.id === pending.id);
+    if (!job) { focusAfterMoveRef.current = null; return; }
+    if (Boolean(job.enabled) === pending.wasEnabled) return;
+    focusAfterMoveRef.current = null;
+    const card = [...(rootRef.current?.querySelectorAll('[data-job-id]') || [])].find(el => el.dataset.jobId === pending.id);
+    const target = card?.querySelector('button[aria-pressed]') ?? disabledSectionRef.current?.querySelector('button');
+    target?.focus();
+  }, [jobs]);
+
+  const handleToggle = (jobId) => {
+    const job = jobs.find(j => j.id === jobId);
+    if (job) focusAfterMoveRef.current = { id: jobId, wasEnabled: Boolean(job.enabled) };
+    return toggle(jobId);
+  };
+
+  const renderJobCard = (job) => (
+    <div key={job.id} data-job-id={job.id}>
+      <JobCard
+        fixedAppId={job.portosOnly || job.lockedFields?.includes('appId') ? job.appId : undefined}
+        fixedType={job.portosOnly ? 'agent' : job.lockedFields?.includes('type') ? job.type : undefined}
+        job={job}
+        recordLabel={jobLabels.get(job.id)}
+        apps={apps}
+        providers={job.usesProvider ? rawProviders : providers}
+        activeProviderId={activeProviderId}
+        timezone={timezone}
+        dataInputCatalog={dataInputCatalog}
+        onToggle={handleToggle}
+        onTrigger={trigger}
+        triggering={triggering.has(job.id)}
+        onDelete={remove}
+        onUpdate={fetchJobs}
+      />
+    </div>
+  );
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12 text-gray-500">
@@ -71,7 +122,7 @@ export default function JobsTab() {
   }
 
   return (
-    <div className="space-y-6">
+    <div ref={rootRef} className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold text-white">System Tasks</h2>
@@ -149,25 +200,21 @@ export default function JobsTab() {
         </div>
       ) : (
         <div className="space-y-2">
-          {jobs.map(job => (
-            <JobCard
-              fixedAppId={job.portosOnly || job.lockedFields?.includes('appId') ? job.appId : undefined}
-              fixedType={job.portosOnly ? 'agent' : job.lockedFields?.includes('type') ? job.type : undefined}
-              key={job.id}
-              job={job}
-              recordLabel={jobLabels.get(job.id)}
-              apps={apps}
-              providers={job.usesProvider ? rawProviders : providers}
-              activeProviderId={activeProviderId}
-              timezone={timezone}
-              dataInputCatalog={dataInputCatalog}
-              onToggle={toggle}
-              onTrigger={trigger}
-              triggering={triggering.has(job.id)}
-              onDelete={remove}
-              onUpdate={fetchJobs}
-            />
-          ))}
+          {enabledJobs.map(renderJobCard)}
+          {disabledJobs.length > 0 && (
+            <div ref={disabledSectionRef}>
+              <CollapsibleSection
+                id="system-tasks-disabled"
+                label={`Disabled (${formatCount(disabledJobs.length)})`}
+                size="bar"
+                open={disabledOpen}
+                onOpenChange={setDisabledOpenChoice}
+                bodyClassName="space-y-2 pt-2"
+              >
+                {disabledJobs.map(renderJobCard)}
+              </CollapsibleSection>
+            </div>
+          )}
         </div>
       )}
     </div>

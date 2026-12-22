@@ -1,4 +1,4 @@
-import { SHIPPED_PROVIDERS } from './providers.test.fixture.js';
+import SHIPPED_PROVIDERS from '../../../../data.reference/providers.json';
 import { apiGenerationOptions } from '../../../../server/lib/aiToolkit/internal/generationOptions.js';
 import { LOCAL_RUNTIME_MANAGE_URLS } from '../../../../server/lib/modelPinMembership.js';
 import { PROVIDER_GATEWAY_IDS } from '../../../../server/lib/provider/providerGateways.js';

@@ -485,6 +485,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   const referenceWatch = await resolveReferenceWatchBlock(app, taskType);
   if (referenceWatch.skip) return skipped('reference-watch');
   const referenceDataBlock = referenceWatch.block;
+  if (referenceWatch.pins) metadata.referenceWatchPins = referenceWatch.pins;
 
   // Tracker-filing types (reference-watch, or an audit type with fileIssues):
   // the {trackerInstructions} block for the app's resolved work tracker.

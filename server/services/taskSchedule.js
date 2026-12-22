@@ -48,7 +48,7 @@ import { recordUserAction } from './userActions.js';
 import { isManualOnDemandRequest, normalizeQuotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
 import { enabledAppIdsByTaskType, evaluateOnDemandEligibility } from '../lib/quota/quotaBurnTaskRef.js';
 import { clearFailureLedgerFields, publishTaskTypeFailureUnpark } from './taskScheduleBackoff.js';
-import { boundParkedUntil, computePerpetualRecheckAt, parkedUntilMs } from './taskSchedulePerpetual.js';
+import { boundParkedUntil, computePerpetualRecheckAt, intervalForApp, parkedUntilMs } from './taskSchedulePerpetual.js';
 import { createFeatureGate, getAvailableOnDemandRequests, inputsUnchangedForTask, shouldRunTask } from './taskScheduleEvaluator.js';
 
 export { PROMPT_VERSIONS, REFERENCE_WATCH_AUDITED_VERSION } from './taskPromptDefaults.js';
@@ -108,7 +108,7 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
   const { task, unparkedScopes } = await updateSchedule(async (schedule) => {
     if (!ownRecord(schedule.tasks, taskType)) {
       if (existingOnly) throw new ServerError('Task type not found', { status: 404, code: 'NOT_FOUND' });
-      schedule.tasks[taskType] = { type: INTERVAL_TYPES.ON_DEMAND, perpetual: false, enabled: false, providerId: null, model: null, createdAt: new Date().toISOString() };
+      schedule.tasks[taskType] = { type: INTERVAL_TYPES.ON_DEMAND, perpetual: false, enabled: false, providerId: null, model: null };
     }
 
     // The description is display-only schedule metadata. Keep it separate from
@@ -167,7 +167,9 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
     // from the new cadence — otherwise an already-parked task keeps waiting out
     // its old timestamp and the cadence control appears to do nothing until then.
     // Only recompute existing parks (never create one), and compute from now so a
-    // shortened cadence takes effect on the next slot. A park whose timestamp has
+    // shortened cadence takes effect on the next slot. An app stating its own
+    // cadence is restamped on that one, so a global edit cannot move it.
+    // A park whose timestamp has
     // ALREADY elapsed is left alone (#3590): an elapsed park is not cleared when it
     // expires — shouldRunTask reports `perpetual-recheck` and the dispatch gate
     // clears it — so it is a record that is DUE RIGHT NOW. Restamping it from a
@@ -177,10 +179,11 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
       const exec = schedule.executions[`task:${taskType}`];
       if (exec) {
         const nowMs = Date.now();
-        const records = [exec, ...Object.values(exec.perApp || {})];
-        for (const rec of records) {
+        const records = [[null, exec], ...Object.entries(exec.perApp || {})];
+        for (const [appId, rec] of records) {
           if (parkedUntilMs(rec) > nowMs) {
-            rec.parkedUntil = boundParkedUntil(await computePerpetualRecheckAt(merged), rec.parkNotLaterThan);
+            const interval = await intervalForApp(merged, taskType, appId);
+            rec.parkedUntil = boundParkedUntil(await computePerpetualRecheckAt(interval), rec.parkNotLaterThan);
           }
         }
       }

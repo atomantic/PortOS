@@ -7,7 +7,7 @@ vi.mock('../cos/cosState.js', () => ({ getConfig: vi.fn().mockResolvedValue({ au
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: vi.fn().mockResolvedValue('fixture-local'), UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../cos/cosTaskStore.js', () => ({ addTask: vi.fn(), updateTask: vi.fn(), getAllTasks: vi.fn() }));
 
-import { analyzeAgentFailure, failureAnalysisTail, COMPLETION_REASON_ANALYSES, ERROR_PATTERNS, SNIPPET_RAW_MAX_CHARS, resolveFailedTaskDecision, resolveUndeliveredTaskUpdate, resolveTypeFailureSignal, maybeCreateInvestigationTask, createInvestigationTask, redactFailureSnippet, endsAwaitingUserInput, AWAITING_INPUT_TAIL_CHARS, MAX_TASK_RETRIES } from './agentErrorAnalysis.js';
+import { analyzeAgentFailure, failureAnalysisTail, COMPLETION_REASON_ANALYSES, ERROR_PATTERNS, SNIPPET_RAW_MAX_CHARS, resolveFailedTaskDecision, resolveFailedTaskUpdate, resolveUndeliveredTaskUpdate, resolveTypeFailureSignal, maybeCreateInvestigationTask, createInvestigationTask, redactFailureSnippet, endsAwaitingUserInput, AWAITING_INPUT_TAIL_CHARS, MAX_TASK_RETRIES } from './agentErrorAnalysis.js';
 import { INVESTIGATION_CIRCUIT_WINDOW_MS, INVESTIGATION_CIRCUIT_MAX_CREATIONS } from '../../lib/investigationTasks.js';
 import { __resetInvestigationCircuit } from '../investigationTaskProducer.js';
 // The pure policy + fingerprint moved to the shared leaf so every failure-driven
@@ -762,6 +762,24 @@ describe('resolveFailedTaskDecision', () => {
       expect(decision.metadataUpdates.retryPendingCleanup).toBeUndefined();
       expect(decision.metadataUpdates.retryPendingSince).toBeUndefined();
     });
+  });
+});
+
+describe('resolveFailedTaskUpdate private assessments', () => {
+  beforeEach(() => {
+    addTask.mockReset();
+    addTask.mockResolvedValue({ id: 'investigation-1' });
+    mockEmptyStore();
+    __resetInvestigationCircuit();
+  });
+
+  it('blocks a failed private assessment without filing an investigation', async () => {
+    const task = { id: 'task-1', description: 'assess the sample app', metadata: { analysisType: 'private-security-assessment' } };
+
+    const update = await resolveFailedTaskUpdate(task, { category: 'model-not-found', message: 'Model not found', actionable: true }, 'agent-1');
+
+    expect(update).toMatchObject({ status: 'blocked', metadata: { blockedCategory: 'private-security-assessment-failed' } });
+    expect(addTask).not.toHaveBeenCalled();
   });
 });
 

@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
+// A completed sync: an empty list reads as clear only once the inbox has been checked.
+const SYNCED = { 'github-com': { lastSyncAt: '2026-10-01T09:00:00.000Z', lastError: null } };
+
 const mock = vi.hoisted(() => ({
   getGitHubRepos: vi.fn(),
   getGitHubSecrets: vi.fn(),
@@ -305,7 +308,7 @@ describe('GitHub inbox tab', () => {
     const deployment = { runId: 4242, name: 'Deploy (prod)', headBranch: 'main', displayTitle: 'Example change', htmlUrl: 'https://github.com/octocat/hello/actions/runs/4242' };
     mock.getGitHubNotifications.mockResolvedValue({
       notifications: [{ ...NOTIFICATION, reason: 'approval_requested', subjectType: 'WorkflowRun', decision: 'surface-high', htmlUrl: deployment.htmlUrl, deployment }],
-      sync: {},
+      sync: SYNCED,
     });
     mock.getGitHubDeploymentReview.mockResolvedValue({
       runId: 4242,
@@ -326,7 +329,7 @@ describe('GitHub inbox tab', () => {
     const deployment = { runId: 4242, name: 'Deploy (prod)', headBranch: 'main', displayTitle: 'Example change', htmlUrl: 'https://github.com/octocat/hello/actions/runs/4242' };
     mock.getGitHubNotifications.mockResolvedValue({
       notifications: [{ ...NOTIFICATION, reason: 'approval_requested', subjectType: 'WorkflowRun', decision: 'surface-high', htmlUrl: deployment.htmlUrl, deployment }],
-      sync: {},
+      sync: SYNCED,
     });
     mock.getGitHubDeploymentReview.mockResolvedValue({
       runId: 4242,
@@ -449,6 +452,7 @@ describe('GitHub inbox tab', () => {
   });
 
   it('marks a thread done and takes it out of the inbox', async () => {
+    mock.getGitHubNotifications.mockResolvedValue({ notifications: [NOTIFICATION], sync: SYNCED });
     mock.applyGitHubNotificationAction.mockResolvedValue({ ...NOTIFICATION, state: 'done', unread: false });
     await renderInbox();
     fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
@@ -494,26 +498,26 @@ describe('GitHub inbox tab', () => {
     const changed = () => act(async () => socket.emit('github:notifications:changed', { accountId: 'github-com' }));
 
     it('removes a row the server no longer lists, and an emptied view reads as clear', async () => {
-      mock.getGitHubNotifications.mockResolvedValue({ notifications: [newest, middle], nextCursor: null, sync: {} });
+      mock.getGitHubNotifications.mockResolvedValue({ notifications: [newest, middle], nextCursor: null, sync: SYNCED });
       await renderInbox();
       expect(await screen.findByText('Middle change')).toBeTruthy();
-      mock.getGitHubNotifications.mockResolvedValue({ notifications: [newest], nextCursor: null, sync: {} });
+      mock.getGitHubNotifications.mockResolvedValue({ notifications: [newest], nextCursor: null, sync: SYNCED });
       await changed();
       await waitFor(() => expect(screen.queryByText('Middle change')).toBeNull());
-      mock.getGitHubNotifications.mockResolvedValue({ notifications: [], nextCursor: null, sync: {} });
+      mock.getGitHubNotifications.mockResolvedValue({ notifications: [], nextCursor: null, sync: SYNCED });
       await changed();
       expect(await screen.findByText('Your inbox is clear.')).toBeTruthy();
     });
 
     it('empties the list after Mark finished or read done, which only the changed event refreshes', async () => {
       mock.getGitHubNotifications.mockResolvedValue({
-        notifications: [newest, middle], nextCursor: null, counts: { clearable: 2 }, sync: {},
+        notifications: [newest, middle], nextCursor: null, counts: { clearable: 2 }, sync: SYNCED,
       });
       mock.clearFinishedGitHubNotifications.mockResolvedValue({ cleared: 2, failed: 0 });
       await renderInbox();
       fireEvent.click(await screen.findByRole('button', { name: 'Mark 2 finished or read done' }));
       await waitFor(() => expect(mock.clearFinishedGitHubNotifications).toHaveBeenCalled());
-      mock.getGitHubNotifications.mockResolvedValue({ notifications: [], nextCursor: null, counts: { clearable: 0 }, sync: {} });
+      mock.getGitHubNotifications.mockResolvedValue({ notifications: [], nextCursor: null, counts: { clearable: 0 }, sync: SYNCED });
       await changed();
       expect(await screen.findByText('Your inbox is clear.')).toBeTruthy();
     });

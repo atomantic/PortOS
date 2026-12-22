@@ -19,6 +19,7 @@ vi.mock('../lib/uuid.js', () => ({
 // through the full apps registry / file I/O.
 const mockApps = new Map();
 vi.mock('./apps.js', () => ({
+  getAllApps: vi.fn(async () => [...mockApps.values()]),
   getAppById: vi.fn(async (id) => mockApps.get(id) || null),
   updateApp: vi.fn(async (id, patch) => {
     const cur = mockApps.get(id) || { id };
@@ -43,8 +44,10 @@ vi.mock('../lib/execGit.js', () => ({
 
 // Stubs for CoS task queuing — used by triggerReferenceAnalysis.
 const addTaskMock = vi.fn(async (task) => task);
+const getTaskByIdMock = vi.fn();
 vi.mock('./cos/cosTaskStore.js', () => ({
   addTask: (...args) => addTaskMock(...args),
+  getTaskById: (...args) => getTaskByIdMock(...args),
 }));
 const getTaskPromptMock = vi.fn(async () => 'Analyze {appName} at {repoPath} for {appId} reviewer={reviewers}\n{referenceData}\n{planConstraint}\nTRACKER: {trackerInstructions}');
 vi.mock('./taskPromptService.js', () => ({
@@ -183,6 +186,17 @@ describe('updateReferenceRepo', () => {
     expect(updated.branch).toBe('develop');
     expect(updated.repoUrl).toBe('https://x/y.git');
     expect(updated.notes).toBe('some notes');
+  });
+
+  it('drops saved results when the URL or branch changes, and the reviewed SHA only with the URL', async () => {
+    const sha = 'a'.repeat(40);
+    const saved = { id: 'r1', name: 'p', repoUrl: 'u', branch: 'main', lastReviewedSha: sha, status: 'stale', lastError: 'boom', lastKnownGoodSnapshot: { head: sha } };
+    seedApp('app-1', [saved]);
+    expect(await svc.updateReferenceRepo('app-1', 'r1', { notes: 'n' })).toMatchObject({ status: 'stale', lastReviewedSha: sha });
+    expect(await svc.updateReferenceRepo('app-1', 'r1', { branch: 'dev' }))
+      .toMatchObject({ status: 'needs-clone', lastError: null, lastKnownGoodSnapshot: null, lastReviewedSha: sha });
+    expect(await svc.updateReferenceRepo('app-1', 'r1', { repoUrl: 'https://example.com/other.git' }))
+      .toMatchObject({ lastReviewedSha: null });
   });
 
   it('does not bump lastCheckedAt when lastReviewedSha is cleared to null', async () => {
@@ -625,5 +639,60 @@ describe('triggerReferenceAnalysis', () => {
     addTaskMock.mockResolvedValueOnce({ id: 'dup-1', duplicate: true });
     const result = await svc.triggerReferenceAnalysis(app, ref, snapshot);
     expect(result).toEqual({ queued: false, reason: 'duplicate', taskId: 'dup-1' });
+  });
+});
+
+describe('review pin after a reference-watch run', () => {
+  const OLD = 'a'.repeat(40);
+  const HEAD = 'b'.repeat(40);
+  const delivered = { taskId: 't1', result: { success: true, taskOutcome: { status: 'completed', reason: 'Reviewed.' } } };
+  const pinOf = () => mockApps.get('app-1').referenceRepos[0]?.lastReviewedSha;
+  let complete;
+
+  // Dispatch through the Check path, then hand its recorded task to the completion handler.
+  const dispatch = async () => {
+    seedApp('app-1', [{ id: 'r1', name: 'up', repoUrl: 'https://example.com/x/y.git', branch: 'main', lastReviewedSha: OLD }]);
+    await svc.triggerReferenceAnalysis(mockApps.get('app-1'), mockApps.get('app-1').referenceRepos[0], {
+      head: HEAD, sinceSha: OLD, branch: 'main', commitCount: 1, cwd: '/mock/clone',
+      commits: [{ sha: HEAD, subject: 's', author: 'a', date: '2026-01-01T00:00:00Z' }],
+    });
+    const task = addTaskMock.mock.calls[0][0];
+    getTaskByIdMock.mockResolvedValue({ ...task, id: 't1' });
+    ({ onReferenceWatchAgentCompleted: complete } = await import('./cos/referenceWatchCompletion.js'));
+  };
+
+  it('moves the pin to the dispatched head on delivery', async () => {
+    await dispatch();
+    await complete(delivered);
+    expect(pinOf()).toBe(HEAD);
+  });
+
+  it.each([
+    ['failed', { success: false }],
+    ['blocked', { success: true, taskOutcome: { status: 'blocked', reason: 'no tracker access' } }],
+    ['unreported', { success: true }],
+  ])('leaves the pin when the run is %s', async (_label, result) => {
+    await dispatch();
+    await complete({ taskId: 't1', result });
+    expect(pinOf()).toBe(OLD);
+  });
+
+  it.each([
+    ['pin', { lastReviewedSha: 'c'.repeat(40) }],
+    ['URL', { repoUrl: 'https://example.com/other.git' }],
+    ['branch', { branch: 'next' }],
+  ])('does not overwrite a ref whose %s changed during the run', async (_label, change) => {
+    await dispatch();
+    const [ref] = mockApps.get('app-1').referenceRepos;
+    seedApp('app-1', [{ ...ref, ...change }]);
+    await complete(delivered);
+    expect(pinOf()).toBe(change.lastReviewedSha ?? OLD);
+  });
+
+  it('ignores a ref removed during the run', async () => {
+    await dispatch();
+    seedApp('app-1', []);
+    await complete(delivered);
+    expect(mockApps.get('app-1').referenceRepos).toEqual([]);
   });
 });

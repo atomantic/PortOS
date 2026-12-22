@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import { Link } from '../../lib/router/index.js';
 import { GitBranch, Plus, RefreshCw, Trash2, CheckCircle, AlertCircle, Edit3, X } from '../icons';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
@@ -16,9 +17,10 @@ import { getAppWorkTracker } from '../../services/apiApps.js';
 import { formatDateTime, formatDurationMs } from '../../lib/formatters';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 
-// The add-reference form is dense, so its labels sit a step below FormField's
+// The reference form is dense, so its labels sit a step below FormField's
 // default size rather than the config-page default.
 const FIELD_LABEL_CLASS = 'block text-xs text-gray-500 mb-1';
+const FIELD_INPUT_CLASS = 'w-full px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white focus:border-port-accent focus:outline-hidden';
 
 /**
  * Where reference-watch records its proposals, keyed by the app's RESOLVED work
@@ -51,7 +53,7 @@ export default function ReferenceReposPanel({ appId, appName }) {
   //     that, even on subsequent refreshes.
   //   - `refreshing` is true during post-mutation re-fetches. The panel
   //     keeps the list visible during refresh so per-row state (an
-  //     unsaved notes draft, an expanded commit list <details>) doesn't
+  //     unsaved edit draft, an expanded commit list <details>) doesn't
   //     get unmounted and lost every time the user clicks Check or
   //     Mark-reviewed.
   const [initialLoading, setInitialLoading] = useState(true);
@@ -64,7 +66,7 @@ export default function ReferenceReposPanel({ appId, appName }) {
   // rows can both spin without one row's completion clearing the other's
   // spinner. RefRow reads checking via `checkingIds.has(ref.id)`.
   const [checkingIds, setCheckingIds] = useState(() => new Set());
-  const [editingNotesId, setEditingNotesId] = useState(null);
+  const [editingId, setEditingId] = useState(null);
   // Resolved work tracker so the description tells the truth about WHERE
   // reference-watch records proposals — PLAN.md vs the app's issue tracker.
   // Read-only; null until loaded (falls back to the generic PLAN.md wording).
@@ -169,13 +171,17 @@ export default function ReferenceReposPanel({ appId, appName }) {
     loadRefs();
   };
 
+  // This visit's check, else the saved result of a healthy earlier one (e.g. a
+  // scheduled run) that still holds unreviewed commits.
+  const snapshotFor = (ref) => {
+    if (snapshots[ref.id]) return snapshots[ref.id];
+    const saved = ref.lastKnownGoodSnapshot;
+    return ref.status === 'ok' && saved && saved.head !== ref.lastReviewedSha ? saved : undefined;
+  };
+
   const handleMarkReviewed = async (ref) => {
-    const snap = snapshots[ref.id];
-    const sha = snap?.head;
-    if (!sha) {
-      toast.error('Run "Check now" first to fetch the latest head SHA.');
-      return;
-    }
+    const sha = snapshotFor(ref)?.head;
+    if (!sha) return;
     // Only show the success toast / clear the snapshot on a successful
     // PATCH. Otherwise the UI claims the ref was reviewed while the server
     // still has the old lastReviewedSha — which gets confusing fast since
@@ -188,15 +194,20 @@ export default function ReferenceReposPanel({ appId, appName }) {
     setSnapshots((prev) => { const n = { ...prev }; delete n[ref.id]; return n; });
   };
 
-  const handleSaveNotes = async (ref, nextNotes) => {
+  const handleSaveEdit = async (ref, draft) => {
     // Keep the editor open on a failed PATCH — losing the user's draft on
     // a transient network blip is the worst possible outcome here. They
     // can re-click Save, or click Cancel to discard.
-    const updated = await updateReferenceRepo(appId, ref.id, { notes: nextNotes }, { silent: true })
+    const updated = await updateReferenceRepo(appId, ref.id, draft, { silent: true })
       .catch((e) => { toast.error(e.message || 'Update failed'); return null; });
     if (!updated) return;
     applyRef(updated);
-    setEditingNotesId(null);
+    // A commit list fetched from the old URL or branch must not stay
+    // available to "Mark reviewed".
+    if (updated.repoUrl !== ref.repoUrl || updated.branch !== ref.branch) {
+      setSnapshots((prev) => { const n = { ...prev }; delete n[ref.id]; return n; });
+    }
+    setEditingId(null);
   };
 
   if (initialLoading) {
@@ -212,7 +223,7 @@ export default function ReferenceReposPanel({ appId, appName }) {
             {refreshing && <RefreshCw size={11} className="animate-spin text-gray-500" />}
           </h3>
           <p className="text-xs text-gray-500 mt-0.5">
-            Upstream repos {appName} watches for clean-room reimplementation. The <code className="text-port-accent">reference-watch</code> task fetches each weekly, runs a security screen, and — for adoption-worthy commits — records slug-tagged <code>[ref-watch-…]</code> proposals in {refWatchDestination(workTracker)}. No source-code edits, no separate review file.
+            Upstream repos {appName} watches for clean-room reimplementation. The <code className="text-port-accent">reference-watch</code> task runs on demand unless you schedule it in <Link to={`/apps/${encodeURIComponent(appId)}/automation`} className="text-port-accent hover:underline">Automation</Link>. Each run fetches each one, runs a security screen, and — for adoption-worthy commits — records slug-tagged <code>[ref-watch-…]</code> proposals in {refWatchDestination(workTracker)}. No source-code edits, no separate review file.
           </p>
         </div>
         <button
@@ -244,18 +255,18 @@ export default function ReferenceReposPanel({ appId, appName }) {
             <CollapsibleListItem key={ref.id} removing={removingIds.has(ref.id)} onExited={() => handleRowExited(ref.id)}>
             <RefRow
               reference={ref}
-              snapshot={snapshots[ref.id]}
+              snapshot={snapshotFor(ref)}
               checking={checkingIds.has(ref.id)}
-              editingNotes={editingNotesId === ref.id}
+              editing={editingId === ref.id}
               onCheck={() => handleCheck(ref)}
               onMarkReviewed={() => handleMarkReviewed(ref)}
               confirmingDelete={confirmingDeleteId === ref.id}
               onDelete={() => setConfirmingDeleteId(ref.id)}
               onConfirmDelete={() => handleDelete(ref)}
               onCancelDelete={() => setConfirmingDeleteId(null)}
-              onEditNotes={() => setEditingNotesId(ref.id)}
-              onCancelNotes={() => setEditingNotesId(null)}
-              onSaveNotes={(notes) => handleSaveNotes(ref, notes)}
+              onEdit={() => setEditingId(ref.id)}
+              onCancelEdit={() => setEditingId(null)}
+              onSaveEdit={(draft) => handleSaveEdit(ref, draft)}
             />
             </CollapsibleListItem>
           ))}
@@ -290,15 +301,7 @@ function StatusBadge({ status, lastError }) {
   );
 }
 
-function RefRow({ reference, snapshot, checking, editingNotes, confirmingDelete, onCheck, onMarkReviewed, onDelete, onConfirmDelete, onCancelDelete, onEditNotes, onCancelNotes, onSaveNotes }) {
-  // Seed the draft when the user enters edit mode. Don't depend on
-  // `reference.notes` — a parent re-fetch produces a new ref object every
-  // poll and would clobber whatever the user is mid-typing.
-  const [notesDraft, setNotesDraft] = useState(reference.notes || '');
-  useEffect(() => {
-    if (editingNotes) setNotesDraft(reference.notes || '');
-  }, [editingNotes]);
-
+function RefRow({ reference, snapshot, checking, editing, confirmingDelete, onCheck, onMarkReviewed, onDelete, onConfirmDelete, onCancelDelete, onEdit, onCancelEdit, onSaveEdit }) {
   const lastReviewedShort = reference.lastReviewedSha ? reference.lastReviewedSha.slice(0, 8) : null;
   const lastCheckedAgo = reference.lastCheckedAt ? formatDateTime(reference.lastCheckedAt) : 'never';
   const commitCount = snapshot?.commitCount;
@@ -344,9 +347,9 @@ function RefRow({ reference, snapshot, checking, editingNotes, confirmingDelete,
             </button>
           )}
           <button
-            onClick={onEditNotes}
+            onClick={onEdit}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-1 text-gray-400 hover:text-white rounded"
-            title="Edit notes" aria-label="Edit notes"
+            title="Edit reference" aria-label="Edit reference"
           >
             <Edit3 size={12} />
           </button>
@@ -370,31 +373,8 @@ function RefRow({ reference, snapshot, checking, editingNotes, confirmingDelete,
         </div>
       </div>
 
-      {editingNotes ? (
-        <div className="space-y-1">
-          <textarea
-            aria-label="Repo notes"
-            value={notesDraft}
-            onChange={(e) => setNotesDraft(e.target.value)}
-            rows={4}
-            placeholder="What features rely on this repo? The watch agent reads this to know which commits matter."
-            className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-white focus:border-port-accent focus:outline-hidden"
-          />
-          <div className="flex gap-1">
-            <button
-              onClick={() => onSaveNotes(notesDraft.trim())}
-              className="px-2 py-1 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded text-xs"
-            >
-              Save
-            </button>
-            <button
-              onClick={onCancelNotes}
-              className="px-2 py-1 text-gray-400 hover:text-white rounded text-xs inline-flex items-center gap-1"
-            >
-              <X size={12} /> Cancel
-            </button>
-          </div>
-        </div>
+      {editing ? (
+        <EditRefForm reference={reference} onSave={onSaveEdit} onCancel={onCancelEdit} />
       ) : reference.notes ? (
         <div className="text-xs text-gray-400 whitespace-pre-wrap border-l-2 border-port-border pl-2">
           {reference.notes}
@@ -429,6 +409,83 @@ function RefRow({ reference, snapshot, checking, editingNotes, confirmingDelete,
   );
 }
 
+// Fields shared by the add and edit forms.
+function RefFields({ form, setForm, autoFocusName = false }) {
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  return (
+    <>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <FormField label="Display name" labelClassName={FIELD_LABEL_CLASS}>
+          <input
+            autoFocus={autoFocusName}
+            value={form.name}
+            onChange={set('name')}
+            placeholder="Display name (e.g. phosphene)"
+            className={FIELD_INPUT_CLASS}
+          />
+        </FormField>
+        <FormField label="Branch" labelClassName={FIELD_LABEL_CLASS}>
+          <input
+            value={form.branch}
+            onChange={set('branch')}
+            placeholder="Branch (default: main)"
+            className={FIELD_INPUT_CLASS}
+          />
+        </FormField>
+      </div>
+      <FormField label="Repo URL or local path" labelClassName={FIELD_LABEL_CLASS}>
+        <input
+          value={form.repoUrl}
+          onChange={set('repoUrl')}
+          placeholder="Repo URL (https://github.com/owner/repo.git) or local path"
+          className={FIELD_INPUT_CLASS}
+        />
+      </FormField>
+      <textarea
+        aria-label="Repo notes"
+        value={form.notes}
+        onChange={set('notes')}
+        rows={3}
+        placeholder="Notes — what features in our app use this repo? (Helps the watch agent prioritize.)"
+        className={FIELD_INPUT_CLASS}
+      />
+    </>
+  );
+}
+
+// Mounted only while editing, so the draft is seeded once and a parent
+// refresh cannot clobber what the user is typing.
+function EditRefForm({ reference, onSave, onCancel }) {
+  const [form, setForm] = useState({
+    name: reference.name,
+    repoUrl: reference.repoUrl,
+    branch: reference.branch || 'main',
+    notes: reference.notes || '',
+  });
+  const submit = (e) => {
+    e.preventDefault();
+    onSave({
+      name: form.name.trim(),
+      repoUrl: form.repoUrl.trim(),
+      branch: form.branch.trim() || 'main',
+      notes: form.notes.trim(),
+    });
+  };
+  return (
+    <form onSubmit={submit} className="space-y-2">
+      <RefFields form={form} setForm={setForm} />
+      <div className="flex gap-1">
+        <button type="submit" className="px-2 py-1 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded text-xs">
+          Save
+        </button>
+        <button type="button" onClick={onCancel} className="px-2 py-1 text-gray-400 hover:text-white rounded text-xs inline-flex items-center gap-1">
+          <X size={12} /> Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function AddRefForm({ onSubmit, onCancel }) {
   const [form, setForm] = useState({ name: '', repoUrl: '', branch: 'main', notes: '' });
   const submit = (e) => {
@@ -443,41 +500,7 @@ function AddRefForm({ onSubmit, onCancel }) {
   };
   return (
     <form onSubmit={submit} className="bg-port-card border border-port-accent/40 rounded-lg p-3 space-y-2">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <FormField label="Display name" labelClassName={FIELD_LABEL_CLASS}>
-          <input
-            autoFocus
-            value={form.name}
-            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-            placeholder="Display name (e.g. phosphene)"
-            className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white focus:border-port-accent focus:outline-hidden"
-          />
-        </FormField>
-        <FormField label="Branch" labelClassName={FIELD_LABEL_CLASS}>
-          <input
-            value={form.branch}
-            onChange={(e) => setForm((f) => ({ ...f, branch: e.target.value }))}
-            placeholder="Branch (default: main)"
-            className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white focus:border-port-accent focus:outline-hidden"
-          />
-        </FormField>
-      </div>
-      <FormField label="Repo URL or local path" labelClassName={FIELD_LABEL_CLASS}>
-        <input
-          value={form.repoUrl}
-          onChange={(e) => setForm((f) => ({ ...f, repoUrl: e.target.value }))}
-          placeholder="Repo URL (https://github.com/owner/repo.git) or local path"
-          className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white focus:border-port-accent focus:outline-hidden"
-        />
-      </FormField>
-      <textarea
-        aria-label="Repo notes"
-        value={form.notes}
-        onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-        rows={3}
-        placeholder="Notes — what features in our app use this repo? (Helps the watch agent prioritize.)"
-        className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white focus:border-port-accent focus:outline-hidden"
-      />
+      <RefFields form={form} setForm={setForm} autoFocusName />
       <div className="flex gap-2">
         <button type="submit" className="port-studio-btn port-studio-btn-primary">Add</button>
         <button type="button" onClick={onCancel} className="px-3 py-1.5 text-gray-400 hover:text-white text-xs">Cancel</button>
