@@ -69,6 +69,10 @@ export function parseBranchVerboseLine(line) {
   };
 }
 
+/** Why a refspec fetch of a tracked, non-current branch is pointless or refused by git (null = fetch it). */
+export const branchUpdateSkipReason = b =>
+  (b.worktree ? 'skipped-worktree' : b.gone ? 'skipped-gone' : b.behind === 0 ? 'up to date' : null);
+
 export const SUBMODULE_STATUS_RE = /^([+ \-U])([0-9a-f]+)\s+(\S+)/;
 
 /**
