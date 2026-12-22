@@ -2,6 +2,7 @@
 
 import { auditDomainFor } from '../lib/auditDomains.js';
 import { getAppById } from './apps.js';
+import { registerParkRestamper } from './appRuntime/cadenceHook.js';
 import { emitLog } from './cos/cosEvents.js';
 import { formatSkipCauses } from '../lib/perpetualSkipCauses.js';
 import { getUserTimezone } from './userTimezone.js';
@@ -76,6 +77,7 @@ export async function restampAppParks(appId, taskTypes) {
     return { result: changed, changed };
   });
 }
+registerParkRestamper(restampAppParks);
 
 /**
  * Shorten a computed park so it cannot sleep past a moment the caller already
