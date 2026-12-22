@@ -26,7 +26,7 @@ import VoiceSetupGuide from './voice/VoiceSetupGuide';
 
 const SERVICE_LABELS = {
   whisper: 'Whisper (STT)',
-  'web-speech': 'Web Speech API (STT)',
+  'web-speech': 'Browser speech (STT)',
   piper: 'Piper (TTS)',
   llm: 'LLM provider',
   facetime: 'FaceTime Audio',
@@ -66,7 +66,7 @@ function reconciliationOutcome(rec, enable) {
       : `Setup still needs ${rec.setupRequired}. Retry setup to finish installing it.` };
   }
   if (rec.error) return { error: `Saved, but reconcile failed: ${rec.error}` };
-  if (rec.skipped === 'web-speech') return { success: 'Voice settings saved — using Web Speech API for STT' };
+  if (rec.skipped === 'web-speech') return { success: 'Voice settings saved — using browser speech for STT' };
   if (rec.skipped === true) return { success: 'Voice settings saved (disabled)' };
   if (rec.stopped) return { success: 'Voice settings saved — whisper stopped' };
   if (rec.host) return { success: `Voice settings saved — whisper up on ${rec.host}:${rec.port}` };
@@ -165,17 +165,22 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
   const savedFacetime = savedConfig?.facetime || {};
   const savedTts = savedConfig?.tts;
 
+  // A first-time guided setup starts on local Whisper; an install that has used Voice keeps its engine.
+  const guidePreset = savedConfig?.stt?.engine === 'web-speech' && !savedConfig.enabled && !savedConfig.everEnabled ? [['stt.engine', 'whisper']] : [];
+  const applyPaths = (config, entries) => entries.reduce((current, [path, value]) => patchVoiceDraft(current, path.split('.'), value), config);
+  const guideBase = applyPaths(savedConfig, guidePreset);
+
   const patchGuide = (path, value) => {
     guideChanges.current.set(path, value);
-    setGuideDraft((prev) => patchVoiceDraft(prev || savedConfig, path.split('.'), value));
+    setGuideDraft((prev) => patchVoiceDraft(prev || guideBase, path.split('.'), value));
   };
 
   const saveVoice = async ({ enable = false } = {}) => {
     setSetupError('');
     // Guided setup sends only the fields the guide edited (plus `enabled`); only those top-level
     // sections join the saved snapshot, so pending edits in the advanced form stay dirty.
-    const guided = [...guideChanges.current, ['enabled', true]];
-    const guidedPatch = () => guided.reduce((current, [path, value]) => patchVoiceDraft(current, path.split('.'), value), {});
+    const guided = [...guidePreset, ...guideChanges.current, ['enabled', true]];
+    const guidedPatch = () => applyPaths({}, guided);
     await save({
       ...(enable ? {
         patch: guidedPatch,
@@ -237,7 +242,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
 
   const ready = state === 'ready';
   const sttEngine = cfg?.stt?.engine || 'whisper';
-  const shownCfg = guided ? (guideDraft || savedConfig) : cfg;
+  const shownCfg = guided ? (guideDraft || guideBase) : cfg;
   const ttsEngine = shownCfg?.tts?.engine || 'piper';
   const ttsDirty = JSON.stringify(shownCfg?.tts) !== JSON.stringify(savedTts);
   const piperNeedsInstall = ttsEngine === 'piper' && (
@@ -406,7 +411,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
                     )}
                   </>
                 ) : (
-                  <div>STT: <em>Web Speech API (browser-native — no server binaries required)</em></div>
+                  <div>STT: <em>Browser speech (no server binaries required)</em></div>
                 )}
                 {ttsEngine === 'piper' && (
                   <div>piper: {status?.binaries?.piper || <em className="text-port-error">not found</em>}</div>

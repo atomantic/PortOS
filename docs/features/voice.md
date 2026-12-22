@@ -22,6 +22,14 @@ On Apple Silicon, **Voice Call → Realtime voice** runs a local full-duplex voi
 - It runs on the same GPU as your Voice model and AvatarForcing. Stop AvatarForcing during realtime calls for the fastest replies.
 - The sidecar (`scripts/ml/sophon/portos_sophon.py`) listens on loopback port 5569 only, behind a per-launch token.
 
+## Where microphone audio goes
+
+- **Whisper** sends recordings to your PortOS install, which transcribes them on that computer.
+- **Browser speech** (Web Speech API) may send recordings to the browser maker's speech service. PortOS asks the browser for on-device recognition (`SpeechRecognition.available` with `processLocally: true`) and uses it when an on-device language pack is ready. Settings → Voice shows which applies to the current browser and offers **Install on-device speech** when a pack can be downloaded. Nothing downloads without that click.
+- The Brain inbox microphone button always uses browser speech, whatever the engine setting, with the same on-device preference.
+
+A first-time guided setup starts with Whisper selected. An install that has used Voice keeps its engine.
+
 ## Local speech models
 
 The guided setup prepares the selected Whisper model and installs Piper when requested. Advanced settings still offer **Save & Reconcile**. Managed Whisper models live in `~/.portos/voice/models/` and Piper voices in `~/.portos/voice/voices/`. A Piper voice needs both its ONNX and its companion JSON. If Settings reports **Incomplete**, use **Save & Reconcile** or re-download from the voice picker. Boot only checks what's present. Keep hand-installed files in their own directory.

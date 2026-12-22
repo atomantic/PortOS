@@ -44,7 +44,7 @@ export default function VoiceFastPathSection({ fastPathCfg, sttEngine, patch, in
         Triage each turn through fast tiers before the server LLM: instant trigger commands →
         on-device browser model (Gemini Nano) → your server provider above. Common turns
         ("go to tasks", quick questions) skip the slow model entirely. Uses browser speech
-        recognition, so set the STT engine to Web Speech.
+        recognition, so set the STT engine to Browser speech.
       </p>
 
       <label className="flex items-start gap-3 cursor-pointer">
@@ -65,7 +65,7 @@ export default function VoiceFastPathSection({ fastPathCfg, sttEngine, patch, in
           {sttEngine !== 'web-speech' && (
             <p className="text-xs text-port-warning">
               Fast resolution needs browser speech recognition. Set the STT engine to
-              “Web Speech API” above, or spoken turns fall back to the server.
+              “Browser speech” above, or spoken turns fall back to the server.
             </p>
           )}
 

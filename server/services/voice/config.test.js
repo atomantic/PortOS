@@ -92,6 +92,14 @@ it('persists retirement acknowledgement without removing customized TTS settings
   expect(await getVoiceConfig()).toBe(saved);
 });
 
+it('remembers that Voice was enabled after it is turned off again', async () => {
+  expect((await getVoiceConfig()).everEnabled).toBe(false);
+  await updateVoiceConfig({ enabled: true });
+  const off = await updateVoiceConfig({ enabled: false, everEnabled: false });
+  expect(off.everEnabled).toBe(true);
+  expect((await readPersistedSettings()).voice.everEnabled).toBe(true);
+});
+
 it('strips the retired voice.trigger key on read and on save', async () => {
   await seedSettings({ voice: { enabled: true, trigger: 'hotword' } });
   expect(VOICE_DEFAULTS).not.toHaveProperty('trigger');

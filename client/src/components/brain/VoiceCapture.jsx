@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { Mic, Square } from '../icons';
 import toast from '../ui/Toast';
+import { getSpeechRecognition, startPreferringOnDevice } from '../../lib/onDeviceSpeech.js';
 
 export default function VoiceCapture({ onTranscript, disabled }) {
   const [listening, setListening] = useState(false);
@@ -9,13 +10,12 @@ export default function VoiceCapture({ onTranscript, disabled }) {
   // Resolve the Web Speech API lazily inside the component. Reading `window`
   // at module scope throws a ReferenceError when this file is imported in an
   // SSR/Node test context; the lazy initializer only runs in the browser.
-  const [SpeechRecognition] = useState(() => (
-    typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : undefined
-  ));
+  const [SpeechRecognition] = useState(() => getSpeechRecognition());
   const supported = !!SpeechRecognition;
 
   const stop = useCallback(() => {
     recognitionRef.current?.stop();
+    recognitionRef.current = null;
     setListening(false);
     setInterimText('');
   }, []);
@@ -24,6 +24,7 @@ export default function VoiceCapture({ onTranscript, disabled }) {
   useEffect(() => {
     return () => {
       recognitionRef.current?.stop();
+      recognitionRef.current = null;
     };
   }, []);
 
@@ -78,8 +79,17 @@ export default function VoiceCapture({ onTranscript, disabled }) {
     };
 
     recognitionRef.current = recognition;
-    recognition.start();
     setListening(true);
+    startPreferringOnDevice(recognition, SpeechRecognition, () => {
+      // Stopped or unmounted while the on-device check was pending.
+      if (recognitionRef.current !== recognition) return;
+      try {
+        recognition.start();
+      } catch (err) {
+        toast.error(`Speech error: ${err?.name || err}`);
+        setListening(false);
+      }
+    });
   }, [listening, supported, stop, onTranscript, SpeechRecognition]);
 
   if (!supported) return null;
@@ -95,7 +105,7 @@ export default function VoiceCapture({ onTranscript, disabled }) {
             ? 'bg-port-error hover:bg-port-error/80 text-white'
             : 'bg-port-card border border-port-border hover:border-port-accent text-gray-400 hover:text-white'
         } disabled:opacity-50 disabled:cursor-not-allowed`}
-        title={listening ? 'Stop recording' : 'Voice capture'}
+        title={listening ? 'Stop recording' : 'Voice capture (browser speech, may send audio to your browser\'s maker)'}
       >
         {listening ? (
           <>
