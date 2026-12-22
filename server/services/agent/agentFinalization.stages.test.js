@@ -26,6 +26,7 @@ import {
   resolveTaskHookType as resolveTaskHookTypeMock,
   resolveTypeFailureSignal as resolveTypeFailureSignalMock,
   resolveUndeliveredTaskUpdate as resolveUndeliveredTaskUpdateMock,
+  updateAgent as updateAgentMock,
   updateTask as updateTaskMock,
 } from './agentFinalization.test.fixture.js';
 
@@ -212,6 +213,18 @@ describe('resolveForgeOutcome', () => {
     expect(settleAgentSecurityScanMock).toHaveBeenCalledWith('agent-stage-1');
     expect(outcome.executionInterruption).toEqual({ category: 'content-refusal', source: 'security-scanner' });
     expect(outcome.judgedVerdict.success).toBe(false);
+  });
+
+  it.each([
+    ['never saves a private security assessment summary', { analysisType: 'private-security-assessment' }, false],
+    ['saves an ordinary task summary (control)', {}, true],
+  ])('%s on the agent record', async (_case, metadata, saved) => {
+    const finalSummary = 'SYNTHETIC-FINDING-SUMMARY';
+    const task = { id: 'task-1', taskType: 'internal', metadata };
+
+    await resolveForgeOutcome(createCompletionContext(baseInput({ task, finalSummary })));
+
+    expect(JSON.stringify(updateAgentMock.mock.calls).includes(finalSummary)).toBe(saved);
   });
 });
 
