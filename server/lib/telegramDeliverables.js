@@ -297,7 +297,7 @@ export async function collectNotificationDeliverables(notification, opts = {}) {
   for (const { spec, raw } of requests.slice(0, MAX_RESOLVE_ATTEMPTS)) {
     const result = await resolveDeliverable(spec, flags);
     if (!result.ok) {
-      console.log(`📎 Telegram: skipping attachment ${basename(spec.path)} — ${result.reason}`);
+      console.log(`📎 Telegram: skipping an attachment for notification=${notification?.id} — ${result.reason}`);
       continue;
     }
     // A repeat of an accepted file only contributes its prose token, so the
@@ -305,7 +305,7 @@ export async function collectNotificationDeliverables(notification, opts = {}) {
     let entry = byPath.get(result.attachment.path);
     if (!entry) {
       if (byPath.size >= MAX_ATTACHMENTS_PER_MESSAGE) {
-        console.log(`📎 Telegram: attachment cap (${MAX_ATTACHMENTS_PER_MESSAGE}) reached — skipping ${result.attachment.filename}`);
+        console.log(`📎 Telegram: attachment cap (${MAX_ATTACHMENTS_PER_MESSAGE}) reached — skipping ${result.attachment.size} bytes for notification=${notification?.id}`);
         continue;
       }
       entry = { ...result.attachment, rawTokens: [] };

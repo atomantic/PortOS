@@ -164,7 +164,7 @@ router.post('/:id/practice', asyncHandler(async (req, res) => {
   const timezone = await getUserTimezone();
   const song = requireSong(await brainStorage.updateWith('songs', req.params.id,
     (fresh) => applySongPractice(fresh, quality, new Date(), timezone)));
-  console.log(`🎸 Practice logged: "${song.title}" quality=${quality} → ${song.stage}, next review in ${song.practice.intervalDays}d`);
+  console.log(`🎸 Practice logged: song=${song.id} quality=${quality} → ${song.stage}, next review in ${song.practice.intervalDays}d`);
   res.json(song);
 }));
 
@@ -184,7 +184,7 @@ router.post('/:id/attachments', asyncHandler(async (req, res) => {
   const { filename, data, label } = validateRequest(songAttachmentUploadSchema, req.body);
 
   const { saved, attachment } = await withBackupAssetPublication(() => saveSongAttachment(song.id, { filename, data, label }));
-  console.log(`🎸 Song attachment saved: ${saved.filename} (${saved.size} bytes)`);
+  console.log(`🎸 Song attachment saved: song=${song.id} attachment=${attachment.id} (${saved.size} bytes)`);
   res.status(201).json({ attachment });
 }));
 
