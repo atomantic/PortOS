@@ -58,6 +58,21 @@ export const SERVICE_READINESS_COPY = Object.freeze({
 export const serviceReadinessCopy = (readiness) => SERVICE_READINESS_COPY[readiness]
   || { tone: 'muted', label: readiness || 'Unknown', reason: readiness ? `is ${readiness}` : 'has an unknown readiness' };
 
+/**
+ * The Services card badge for a local service. The server's `ready` only means
+ * configured, so a configuration problem wins and otherwise the daemon probe
+ * decides. `daemon` is one `GET /api/providers/readiness` entry, or null when
+ * there is no result (or no preset to probe through).
+ */
+export const localServiceReadinessCopy = (readiness, daemon) => {
+  if (readiness !== 'ready') return serviceReadinessCopy(readiness);
+  const passed = (id) => daemon?.checks?.find((check) => check.id === id)?.ok;
+  if (passed('server') === true) return SERVICE_READINESS_COPY.ready;
+  if (passed('runtime') === false) return { tone: 'warning', label: 'Not installed' };
+  if (passed('server') === false) return { tone: 'warning', label: 'Not running' };
+  return { tone: 'muted', label: 'Configured' };
+};
+
 /** A service's `transports` map as flat text a form edits, and back to the wire shape (blank = not declared). */
 export const draftFromTransports = (transports) => Object.fromEntries(
   Object.entries(transports || {}).map(([protocol, value]) => [protocol, value?.baseUrl || '']),

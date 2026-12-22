@@ -77,7 +77,7 @@ const Probe = () => <pre data-testid="location">{useLocation().pathname}</pre>;
 // composition catalog after a service write without being told.
 const PickerProbe = () => { useProviderCatalog(); return null; };
 
-function Host({ presets = PRESETS, onChanged = vi.fn(), onCreatePreset }) {
+function Host({ presets = PRESETS, readiness = {}, onChanged = vi.fn(), onCreatePreset }) {
   const { serviceSlug } = useParams();
   const { pathname } = useLocation();
   return (
@@ -86,7 +86,7 @@ function Host({ presets = PRESETS, onChanged = vi.fn(), onCreatePreset }) {
         selectedServiceSlug={serviceSlug || null}
         creating={pathname.endsWith('/new')}
         presets={presets}
-        readiness={{}}
+        readiness={readiness}
         readinessActions={{}}
         onChanged={onChanged}
         onCreatePreset={onCreatePreset}
@@ -134,6 +134,19 @@ describe('ProviderServicesTab', () => {
     expect(card).toHaveTextContent('Not refreshed yet');
     expect(screen.getByRole('article', { name: /Ollama/ })).toHaveTextContent('2 models');
     expect(api.refreshProviderServiceCatalog).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no probe result', {}, 'Configured'],
+    ['a passing probe', { 'claude-ollama': { checks: [{ id: 'server', ok: true }] } }, 'Ready'],
+    ['a failing probe', { 'claude-ollama': { checks: [{ id: 'server', ok: false }] } }, 'Not running'],
+  ])('badges a closed local card from the daemon, with %s', async (_name, readiness, label) => {
+    api.getProviderServices.mockResolvedValue({ services: [{ ...nvidia, readiness: 'ready' }, ollama] });
+    renderTab('/ai/services', { readiness });
+    const card = await screen.findByRole('article', { name: /Ollama/ });
+    expect(within(card).getByText(label)).toBeInTheDocument();
+    if (label !== 'Ready') expect(card).not.toHaveTextContent('Ready');
+    expect(screen.getByRole('article', { name: /NVIDIA NIM/ })).toHaveTextContent('Ready');
   });
 
   it('opens the card the URL names, links a key source, and lists the presets on it', async () => {

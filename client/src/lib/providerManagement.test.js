@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   catalogSummary, classifyServiceCategory, draftFromTransports, serviceMatchesQuery, servicePresetAction,
-  serviceReadinessCopy, sortServices, transportsFromDraft,
+  localServiceReadinessCopy, serviceReadinessCopy, sortServices, transportsFromDraft,
 } from './providerManagement.js';
 
 describe('catalogSummary', () => {
@@ -22,6 +22,20 @@ describe('serviceReadinessCopy', () => {
   it('names a readiness this build does not know rather than calling it "no definition"', () => {
     expect(serviceReadinessCopy('needs-credential').label).toBe('Needs a credential');
     expect(serviceReadinessCopy('quota-exhausted')).toEqual({ tone: 'muted', label: 'quota-exhausted', reason: 'is quota-exhausted' });
+  });
+});
+
+describe('localServiceReadinessCopy', () => {
+  const daemon = (runtime, server) => ({ checks: [{ id: 'runtime', ok: runtime }, { id: 'server', ok: server }] });
+
+  it.each([
+    ['ready', daemon(true, true), 'Ready', 'success'],
+    ['ready', daemon(true, false), 'Not running', 'warning'],
+    ['ready', daemon(false, false), 'Not installed', 'warning'],
+    ['ready', null, 'Configured', 'muted'],
+    ['disabled', daemon(true, true), 'Switched off', 'muted'],
+  ])('reads %s with that daemon result as %s', (readiness, result, label, tone) => {
+    expect(localServiceReadinessCopy(readiness, result)).toMatchObject({ label, tone });
   });
 });
 
