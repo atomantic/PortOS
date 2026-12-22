@@ -21,7 +21,7 @@ export const SHOT_TEST_LIMITS = Object.freeze({ condition: 400, constraint: 300,
 // Cues in a condition or a shot's description. Each yields one requirement the director can edit.
 const CUES = Object.freeze([
   { id: 'approach', kind: 'motion', weight: 2, re: /\b(approach(?:es|ing)?|walks? (?:up )?to(?:ward)?s?|moves? toward|closes? in)\b/i, text: 'The approach is visible from start to finish.' },
-  { id: 'handoff', kind: 'motion', weight: 3, re: /\b(hand(?:s|ed|ing)? ?(?:off|over)?|handoff|passes|passing|swaps?|exchanges?|gives?|takes?)\b.*\b(bag|prop|object|letter|key|cup|phone|envelope|package|parcel|box|folder|it)\b|\bhand-?off\b/i, text: 'The handoff is visible, including the moment the prop changes hands.' },
+  { id: 'handoff', kind: 'motion', weight: 3, re: /\b((?<!(?:'s|\b(?:left|right|a|an|the|his|her|their|its)) )hand(?:s|ed|ing)? ?(?:off|over)?|handoff|passes|passing|swaps?|exchanges?|gives?|takes?)\b.*\b(bag|prop|object|letter|key|cup|phone|envelope|package|parcel|box|folder|it)\b|\bhand-?off\b/i, text: 'The handoff is visible, including the moment the prop changes hands.' },
   { id: 'reaction', kind: 'reaction', weight: 2, re: /\b(reacts?|reaction|flinch(?:es)?|startled?|reply|responds?)\b/i, text: 'The reaction is visible and follows the event that causes it.' },
   { id: 'angle', kind: 'angle', weight: 2, re: /\b(rear three-quarter|three-quarter|rear view|from behind|over-the-shoulder|profile|low angle|high angle|top-down|dutch)\b/i, text: 'The requested camera angle is the one shown.' },
   { id: 'prop-side', kind: 'prop-side', weight: 2, re: /\b(left|right) (?:shoulder|hand|side|arm)\b|\bslung\b|\bcarr(?:ies|ying)\b/i, text: 'The prop is on the requested side.' },
