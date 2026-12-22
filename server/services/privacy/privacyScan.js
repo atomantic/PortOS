@@ -50,6 +50,14 @@ const JS_SHELL_MAX_LEN = 600;
 const JS_WALL_MARKERS = ['enable javascript', 'please enable js', 'noscript', '__next_data__'];
 const EMPTY_RESULTS = /\b(?:no (?:matching )?(?:results|records|matches|profiles|listings)|0 (?:matching )?results?(?: found)?)\b/i;
 const SEARCH_RESULTS = /\b(?:no (?:matching )?(?:results|records|matches|profiles|listings)|\d+ (?:matching )?results? found)\b/i;
+// A record category printed with no value of its own ("Criminal / no records").
+const BARE_NO_RECORDS = /^no records\.?$/i;
+// A label of at most three record-category words. A closed list: a generic
+// heading or a repeated query under "no records" is not evidence of a listing.
+const LABEL_WORD = '(?:criminal|civil|court|public|traffic|arrests?|warrants?|offen[cs]es?|felon(?:y|ies)'
+  + '|misdemeanou?rs?|bankruptc(?:y|ies)|liens?|judge?ments?|evictions?|foreclosures?|marriages?|divorces?'
+  + '|records?|filings?|history|and|&)';
+const FIELD_LABEL = new RegExp(`^${LABEL_WORD}(?: ${LABEL_WORD}){0,2}$`, 'i');
 // A location counts as part of a listing only within this many characters of the name.
 const LOCATION_NEAR_CHARS = 240;
 // Antibot / hard-challenge markers — record `blocked`, never solve. Challenge-
@@ -164,6 +172,17 @@ function findListing(text, names, locations) {
   return nameOnly;
 }
 
+// Whether the "no records" at `at` in lines[i] is the value of a record-category
+// label: on the line above, or ahead of it behind a colon or table cell break.
+function isEmptyFieldValue(lines, i, at) {
+  if (!BARE_NO_RECORDS.test(lines[i].slice(at))) return false;
+  const parts = (text) => text.split(new RegExp(`[:${CELL_BREAK}]`)).map((p) => p.trim()).filter(Boolean);
+  const before = lines[i].slice(0, at).trim();
+  const own = parts(before).at(-1);
+  if (own && !before.endsWith(':') && !before.endsWith(CELL_BREAK)) return false;
+  return FIELD_LABEL.test(own ?? parts(lines[i - 1] ?? '').at(-1) ?? '');
+}
+
 // Results-count copy repeats the query ("3 results found for <name> in <city>"),
 // which is never evidence of a listing. Only that phrase and its echo are cut: a
 // rendered result card often shares the line.
@@ -206,7 +225,8 @@ function containsAntibot(html) {
  *  - name alone → `indirect_exposure` (a listing may exist but the match is
  *    weaker — namesake risk).
  *  - an empty-results message plus the name elsewhere on the page → inconclusive.
- *    "no records" after a listing on the same line is that listing's field.
+ *    "no records" after a listing on the same line, or under a record-category
+ *    label below one, is that listing's field.
  *  - unreadable JS shell → inconclusive (blocked for a known antibot broker).
  *  - readable search results without a match → `not_found`.
  */
@@ -225,9 +245,15 @@ export function classifyScanResult({ status, html = '', vectors = {}, broker = {
   // Visible copy only: scripts, attributes, the title and search inputs never match.
   const lines = visibleText(html).split('\n').map((l) => l.trim()).filter(Boolean);
   const stripEchoes = queryEchoStripper(names, locations);
-  const hasEmptyMessage = lines.some((line) => {
+  // Scanned once: an unlisted field value ends the search below, and a listing
+  // found above one field is also above every later one.
+  let listedAbove = false;
+  const hasEmptyMessage = lines.some((line, i) => {
     const at = line.search(EMPTY_RESULTS);
-    return at >= 0 && !findListing(stripEchoes(line.slice(0, at)), names, []);
+    if (at < 0 || findListing(stripEchoes(line.slice(0, at)), names, [])) return false;
+    if (!isEmptyFieldValue(lines, i, at)) return true;
+    listedAbove ||= !!findListing(stripEchoes(lines.slice(0, i).join('\n')), names, []);
+    return !listedAbove;
   });
   const hasResults = hasEmptyMessage || lines.some((l) => SEARCH_RESULTS.test(l));
   const match = findListing(stripEchoes(lines.join('\n')), names, locations);
