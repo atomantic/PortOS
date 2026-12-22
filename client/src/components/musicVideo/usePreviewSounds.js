@@ -39,6 +39,7 @@ export default function usePreviewSounds(project, monitor) {
         return {
           id: `layer:${layer.id}`, src: trackAudioUrl(layer.filename), startSec: layer.startSec,
           durationSec: audioLayerSpanSec(layer) ?? layer.durationSec, volume: layer.volume,
+          voiceEnhance: layer.voiceEnhance === true,
           ...(inSec > 0 ? { sourceAt: (t) => inSec + (t - layer.startSec) } : {}),
         };
       });

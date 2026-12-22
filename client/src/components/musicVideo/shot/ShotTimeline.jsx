@@ -1,6 +1,6 @@
 import { useEditorAudio } from '../../../hooks/useEditorMonitor.js';
 import { TrackHeader } from '../../videoEditor/VideoEditorWorkspace.jsx';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import useKeyCapture from '../../../hooks/useKeyCapture.js';
 import { imageThumbnailSrc } from '../../../lib/imageThumbnailSrc.js';
@@ -16,6 +16,7 @@ import useTimelinePlayheadLoop from './useTimelinePlayheadLoop.js';
 import useTimelinePointerInteractions from './useTimelinePointerInteractions.js';
 import ShotTimelineToolbar from './ShotTimelineToolbar.jsx';
 import useTimelineEffectSelection from './useTimelineEffectSelection.js';
+import ShotTimelineTrackOrder, { useShotTimelineTrackOrder } from './ShotTimelineTrackOrder.jsx';
 
 // About the width of a ruler label ("12:30") at its 10px size.
 const TICK_LABEL_PX = 30;
@@ -294,30 +295,175 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     },
   });
   const effectRows = timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, selectedFx, selectEffects, selectEffect, onEditShot, snapPoints });
-  const rowLabels = [
-    ['Time', RULER_ROW_H], ...(sections.length ? [[sectionLabel, 'h-4']] : []), ['Shots', 'h-14'],
-    ...effectRows.map((row) => [row.label, FX_ROW_H]), ...textRows.map(row => [row.label, textRowHeight(row)]),
-    ...(hasSong ? [['Song', AUDIO_LAYER_ROW_H, 'song']] : []),
-    ...audioLayers.map((layer) => [layer.label || 'Audio', AUDIO_LAYER_ROW_H, 'layer:' + layer.id, layer]),
-    ...(clipSoundRow.length ? [['Clip sound', AUDIO_LAYER_ROW_H, 'clips']] : []),
-    ...monitorRows.map(row => [row.label, AUDIO_LAYER_ROW_H, row.id]),
-  ];
-
   const stepSec = rulerStepSec(pxPerSec);
   const ticks = useMemo(() => rulerTicks(durationSec, stepSec), [durationSec, stepSec]);
   const atFit = pxPerSec <= fit * 1.001;
   const atMax = pxPerSec >= TIMELINE_MAX_PX_PER_SEC;
 
+  // The same ordered descriptors render both halves of every track; the
+  // playhead, ruler and horizontal positions are independent of stack order.
+  const cueNameCounts = new Map();
+  const defaultRows = [
+    ...(sections.length ? [{
+      id: 'sections', label: sectionLabel, height: 'h-4', content: (
+        <div className={`${ROW_CLS} h-4`} aria-hidden="true">
+          {sections.map((section, i) => (
+            <span key={`${section.startSec}-${i}`} className="absolute inset-y-0 border-l border-port-border/70 text-[10px] leading-4 text-port-text-muted"
+              style={{ left: section.startSec * pxPerSec, width: Math.max(2, (section.endSec - section.startSec) * pxPerSec) }}>
+              {/* The name stays in view while any of its section is. */}
+              <span className="sticky left-0 inline-block max-w-full truncate px-1 align-top">{section.label}</span>
+            </span>
+          ))}
+        </div>
+      ),
+    }] : []),
+    { id: 'shots', label: 'Shots', height: 'h-14', content: (
+      <div role="group" aria-label="Shots" className={`${ROW_CLS} h-14`}>
+        {bands.lead.map((block, i) => (
+          <button key={block.sceneId} type="button" data-band="cold-open" onClick={() => onOpenShot?.(block.scene)}
+            aria-label={`Open ${shotName ? shotName(block.scene) : `cold open shot ${i + 1}`}, cold open ${formatTimecode(block.startSec)} to ${formatTimecode(block.endSec)}`}
+            title={`${shotName ? shotName(block.scene) : `Cold open ${i + 1}`} · before the song · ${(block.endSec - block.startSec).toFixed(2)}s`}
+            className={`absolute inset-y-1 overflow-hidden rounded-sm border border-dashed bg-port-card/60 px-1 pointer-coarse:min-h-11 text-left text-[10px] leading-4 text-port-text-muted ${block.sceneId === activeSceneId ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'}`}
+            style={{ left: (block.startSec - leadSec) * pxPerSec, width: Math.max(2, (block.endSec - block.startSec) * pxPerSec) }}>
+            {(block.endSec - block.startSec) * pxPerSec >= NUMBER_MIN_PX ? `Cold open ${i + 1}` : null}
+          </button>
+        ))}
+        {bands.tail.map((block) => (
+          <span key={block.kind} data-band="ending" role="img" aria-label={`${block.label}, ${formatTimecode(block.startSec)} to ${formatTimecode(block.endSec)} after the song`}
+            title={`${block.label} · after the song · ${(block.endSec - block.startSec).toFixed(2)}s`}
+            className="absolute inset-y-1 overflow-hidden rounded-sm border border-dashed border-port-border bg-port-card/60 px-1 text-[10px] leading-4 text-port-text-muted"
+            style={{ left: (durationSec + block.startSec) * pxPerSec, width: Math.max(2, (block.endSec - block.startSec) * pxPerSec) }}>
+            {(block.endSec - block.startSec) * pxPerSec >= NUMBER_MIN_PX ? block.label : null}
+          </span>
+        ))}
+        {shots.map((shot, index) => {
+          const width = Math.max(2, (shot.endSec - shot.startSec) * pxPerSec);
+          const moving = reorder?.from === index;
+          const target = reorder && reorder.to === index && !moving;
+          const poster = posters?.get(shot.sceneId) ?? scenePosterSrc(shot.scene, project.scenes);
+          // A shot's own picture is flipped when mirrored; an override (a Blender poster) is already the film's frame.
+          const mirror = posters?.get(shot.sceneId) ? undefined : sceneMirrorStyle(shot.scene);
+          const active = shot.sceneId === activeSceneId;
+          return (
+            <button key={shot.sceneId} type="button" data-scene-id={shot.sceneId}
+              onClick={() => { if (!suppressClick.current) onOpenShot?.(shot.scene); }}
+              onPointerDown={(event) => onClipDown(event, index)} onPointerMove={onClipMove}
+              onPointerUp={onClipUp} onPointerCancel={(event) => onClipUp(event, true)}
+              aria-pressed={active} aria-current={shot.sceneId === onScreenId ? 'true' : undefined}
+              aria-label={`Open ${shotName ? shotName(shot.scene) : `shot ${shot.number}`}, ${formatTimecode(shot.startSec)} to ${formatTimecode(shot.endSec)}`}
+              title={`${shotName ? shotName(shot.scene) : `Shot ${shot.number}`} · ${(shot.endSec - shot.startSec).toFixed(2)}s`}
+              className={`absolute inset-y-1 overflow-hidden rounded-sm border bg-port-card text-left ${moving ? 'z-30 opacity-70' : ''} ${target ? 'ring-2 ring-port-warning' : ''} ${active ? 'z-10 border-port-accent ring-2 ring-port-accent' : shot.sceneId === onScreenId ? 'border-port-text' : shot.scene.shotSheet?.checked ? 'border-port-success' : 'border-port-border'}`}
+              style={{ left: shot.startSec * pxPerSec, width, transform: moving ? `translateX(${reorder.dx}px)` : undefined }}>
+              {poster && <ShotTileImage key={poster} src={poster} style={mirror} />}
+              {width >= NUMBER_MIN_PX && (
+                <span className="port-media-overlay-strong absolute left-0.5 top-0.5 rounded px-1 text-[10px] font-medium leading-4 tabular-nums">{shot.number}</span>
+              )}
+            </button>
+          );
+        })}
+        {cuts.map((cut) => {
+          const shot = shots[cut.index];
+          const across = shots[cut.index + (cut.edge === 'end' ? 1 : -1)];
+          // Too tight to grab without covering the clips beside it: zoom in to move this cut.
+          if ([shot, across].some((side) => side && (side.endSec - side.startSec) * pxPerSec < CUT_MIN_CLIP_PX)) return null;
+          const t = cut.edge === 'end' ? shot.endSec : shot.startSec;
+          const dragging = cutDrag?.id === cut.id;
+          const name = shotName ? shotName(shot.scene) : `shot ${shot.number}`;
+          return (
+            <div key={cut.id} role="slider" tabIndex={0} aria-orientation="horizontal"
+              aria-label={cut.edge === 'end' ? `Cut after ${name}` : `Start of ${name}`}
+              aria-valuemin={round2(cut.minSec)} aria-valuemax={round2(cut.maxSec)} aria-valuenow={round2(t)} aria-valuetext={formatTimecode(t)}
+              title="Drag to move this cut"
+              onPointerDown={(event) => onCutDown(event, cut)} onPointerMove={onCutMove}
+              onPointerUp={onCutUp} onPointerCancel={(event) => onCutUp(event, true)}
+              onKeyDown={(event) => nudgeCut(event, cut)}
+              className="group absolute inset-y-0 z-20 flex w-5 -translate-x-1/2 cursor-ew-resize touch-none select-none justify-center focus:outline-none pointer-coarse:w-8"
+              style={{ left: t * pxPerSec }}>
+              <span className={`my-1 w-1 rounded-full ${dragging ? (cutDrag.snapped ? 'bg-port-success' : 'bg-port-accent') : 'bg-port-text/50 group-hover:bg-port-accent group-focus-visible:bg-port-accent'}`} />
+            </div>
+          );
+        })}
+      </div>
+    ) },
+    ...effectRows.map(row => ({
+      id: 'effect:' + row.id, label: row.label, height: FX_ROW_H,
+      content: <div role="group" aria-label={row.label} className={`${ROW_CLS} ${FX_ROW_H}`}>{row.content}</div>,
+    })),
+    ...textRows.map(row => {
+      const name = row.id || row.label;
+      const occurrence = cueNameCounts.get(name) || 0;
+      cueNameCounts.set(name, occurrence + 1);
+      return { id: `cue:${name}:${occurrence}`, label: row.label, height: textRowHeight(row), content: (
+        // A row whose cues can be selected is a labelled group of buttons; a plain text row stays hidden from assistive tech.
+        <div key={row.label} className={`${ROW_CLS} ${textRowHeight(row)}`} {...(selectableRow(row) ? { role: 'group', 'aria-label': row.label } : { 'aria-hidden': true })}>
+          {row.cues.map((cue) => {
+            const width = Math.max(2, (cue.endSec - cue.startSec) * pxPerSec);
+            if (cue.onSelect) {
+              return (
+                <button key={cue.id} type="button" title={cue.label ?? cue.text} aria-label={cue.label ?? cue.text} onClick={cue.onSelect}
+                  className={`absolute inset-y-0.5 min-w-3 pointer-coarse:min-h-11 overflow-hidden truncate rounded-sm border px-1 text-left text-[10px] leading-4 text-port-text focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${CUE_TONES[cue.tone] ?? CUE_TONES.default}`}
+                  style={{ left: cue.startSec * pxPerSec, width }}>
+                  {width >= CUE_TEXT_MIN_PX ? cue.text : null}
+                </button>
+              );
+            }
+            return (
+              <span key={cue.id} title={cue.text}
+                className="absolute inset-y-0.5 overflow-hidden truncate rounded-sm border border-port-warning/40 bg-port-warning/15 px-1 text-[10px] leading-4 text-port-text"
+                style={{ left: cue.startSec * pxPerSec, width }}>
+                {width >= CUE_TEXT_MIN_PX ? cue.text : null}
+              </span>
+            );
+          })}
+        </div>
+      ) };
+    }),
+    ...(hasSong ? [{
+      id: 'song', label: 'Song', height: AUDIO_LAYER_ROW_H, monitorKey: 'song',
+      content: wave ? (
+        <svg aria-hidden="true" data-testid="shot-timeline-waveform" className={`${ROW_CLS} block ${AUDIO_LAYER_ROW_H} text-port-accent/60`} width={durationSec * pxPerSec}
+          viewBox={`0 0 ${durationSec} 1`} preserveAspectRatio="none">
+          <path d={wave} fill="currentColor" />
+        </svg>
+      ) : <div className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H}`} />,
+    }] : []),
+    ...audioLayers.map(layer => ({
+      id: 'layer:' + layer.id, label: layer.label || 'Audio', height: AUDIO_LAYER_ROW_H, monitorKey: 'layer:' + layer.id, layer,
+      content: (
+        <div key={layer.id} role="group" aria-label={`Audio layer: ${layer.label || 'Audio'}`} className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H}`}>
+          <TimelineAudioLayerRow layer={layer} pxPerSec={pxPerSec} durationSec={durationSec} snapPoints={snapPoints}
+            selected={layer.id === audioLayerId} onSelect={(id, toggle = true) => setAudioLayerId((current) => (toggle && current === id ? null : id))}
+            onMove={onEditAudioLayers ? (id, startSec) => editLayer(id, { startSec }) : null}
+            onTrim={onEditAudioLayers && !soundtrack ? (id, patch) => editLayer(id, patch) : null} />
+        </div>
+      ),
+    })),
+    ...(clipSoundRow.length ? [{
+      id: 'clips', label: 'Clip sound', height: AUDIO_LAYER_ROW_H, monitorKey: 'clips', content: (
+        <div role="group" aria-label="Clip sound" className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H}`}>
+          <TimelineClipSoundRow shots={clipSoundRow} pxPerSec={pxPerSec} shotName={shotName} activeSceneId={activeSceneId} onOpen={onOpenShot} />
+        </div>
+      ),
+    }] : []),
+    ...monitorRows.map(row => ({
+      id: 'monitor:' + row.id, label: row.label, height: AUDIO_LAYER_ROW_H, monitorKey: row.id,
+      content: <div className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H} flex items-center px-2 text-xs text-port-text-muted truncate`}>{row.detail}</div>,
+    })),
+  ];
+  const stack = useShotTimelineTrackOrder(soundtrack ? 'film' : 'music-video', project.id, defaultRows);
+  const rowLabels = [{ id: 'time', label: 'Time', height: RULER_ROW_H }, ...stack.rows];
+
   const tracks = (
     <div role="group" aria-label="Timeline tracks" inert={recording || undefined} className="min-h-[min(4rem,50%)] flex-1 overflow-y-auto border-t border-port-border">
       <div className="flex min-w-0 bg-port-bg">
       {/* Each row's name, beside the row; it stays put while the rows scroll. */}
-      <div className={'shrink-0 border-r border-port-border bg-port-card ' + (editor && rowLabels.some(row => row[2]) ? 'w-36 sm:w-48 pointer-coarse:w-52' : 'w-[4.5rem] sm:w-24')}>
-        {rowLabels.map(([label, height, key, layer]) => (
-          <div aria-hidden={!(key && editor)} key={key || label} className={`${ROW_CLS} ${height} flex items-center px-1.5 text-[10px] font-medium leading-3 text-port-text-muted`}>
-            {key && editor ? <TrackHeader name={label} trackKey={key} layer={layer}
+      <div className={'shrink-0 border-r border-port-border bg-port-card ' + (editor && rowLabels.some(row => row.monitorKey) ? 'w-36 sm:w-48 pointer-coarse:w-52' : 'w-[4.5rem] sm:w-24')}>
+        {rowLabels.map(({ id, label, height, monitorKey, layer }) => (
+          <div aria-hidden={!(monitorKey && editor)} data-timeline-track-label={id} key={id} className={`${ROW_CLS} ${height} flex items-center px-1.5 text-[10px] font-medium leading-3 text-port-text-muted`}>
+            {monitorKey && editor ? <TrackHeader name={label} trackKey={monitorKey} layer={layer}
               onMute={layer && onEditAudioLayers ? () => editLayer(layer.id, { muted: !layer.muted }) : null}
-              onRemove={layer && onEditAudioLayers ? () => removeLayer(layer.id) : null} />
+              onRemove={layer && onEditAudioLayers ? () => removeLayer(layer.id) : null}
+              onEdit={layer && onEditAudioLayers ? () => setAudioLayerId(layer.id) : null} />
               : <span className="line-clamp-2 [overflow-wrap:anywhere]">{label}</span>}
           </div>
         ))}
@@ -354,140 +500,14 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
             </div>
             {onRangeChange && <TimelineRangeMarks range={range} valid={validRange} limit={rangeLimit} pxPerSec={pxPerSec} onChange={setRangePoint} />}
           </div>
-          {sections.length > 0 && (
-            <div className={`${ROW_CLS} h-4`} aria-hidden="true">
-              {sections.map((section, i) => (
-                <span key={`${section.startSec}-${i}`} className="absolute inset-y-0 border-l border-port-border/70 text-[10px] leading-4 text-port-text-muted"
-                  style={{ left: section.startSec * pxPerSec, width: Math.max(2, (section.endSec - section.startSec) * pxPerSec) }}>
-                  {/* The name stays in view while any of its section is. */}
-                  <span className="sticky left-0 inline-block max-w-full truncate px-1 align-top">{section.label}</span>
-                </span>
-              ))}
-            </div>
-          )}
-          <div role="group" aria-label="Shots" className={`${ROW_CLS} h-14`}>
-            {bands.lead.map((block, i) => (
-              <button key={block.sceneId} type="button" data-band="cold-open" onClick={() => onOpenShot?.(block.scene)}
-                aria-label={`Open ${shotName ? shotName(block.scene) : `cold open shot ${i + 1}`}, cold open ${formatTimecode(block.startSec)} to ${formatTimecode(block.endSec)}`}
-                title={`${shotName ? shotName(block.scene) : `Cold open ${i + 1}`} · before the song · ${(block.endSec - block.startSec).toFixed(2)}s`}
-                className={`absolute inset-y-1 overflow-hidden rounded-sm border border-dashed bg-port-card/60 px-1 pointer-coarse:min-h-11 text-left text-[10px] leading-4 text-port-text-muted ${block.sceneId === activeSceneId ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'}`}
-                style={{ left: (block.startSec - leadSec) * pxPerSec, width: Math.max(2, (block.endSec - block.startSec) * pxPerSec) }}>
-                {(block.endSec - block.startSec) * pxPerSec >= NUMBER_MIN_PX ? `Cold open ${i + 1}` : null}
-              </button>
-            ))}
-            {bands.tail.map((block) => (
-              <span key={block.kind} data-band="ending" role="img" aria-label={`${block.label}, ${formatTimecode(block.startSec)} to ${formatTimecode(block.endSec)} after the song`}
-                title={`${block.label} · after the song · ${(block.endSec - block.startSec).toFixed(2)}s`}
-                className="absolute inset-y-1 overflow-hidden rounded-sm border border-dashed border-port-border bg-port-card/60 px-1 text-[10px] leading-4 text-port-text-muted"
-                style={{ left: (durationSec + block.startSec) * pxPerSec, width: Math.max(2, (block.endSec - block.startSec) * pxPerSec) }}>
-                {(block.endSec - block.startSec) * pxPerSec >= NUMBER_MIN_PX ? block.label : null}
-              </span>
-            ))}
-            {shots.map((shot, index) => {
-              const width = Math.max(2, (shot.endSec - shot.startSec) * pxPerSec);
-              const moving = reorder?.from === index;
-              const target = reorder && reorder.to === index && !moving;
-              const poster = posters?.get(shot.sceneId) ?? scenePosterSrc(shot.scene, project.scenes);
-              // A shot's own picture is flipped when mirrored; an override (a Blender poster) is already the film's frame.
-              const mirror = posters?.get(shot.sceneId) ? undefined : sceneMirrorStyle(shot.scene);
-              const active = shot.sceneId === activeSceneId;
-              return (
-                <button key={shot.sceneId} type="button" data-scene-id={shot.sceneId}
-                  onClick={() => { if (!suppressClick.current) onOpenShot?.(shot.scene); }}
-                  onPointerDown={(event) => onClipDown(event, index)} onPointerMove={onClipMove}
-                  onPointerUp={onClipUp} onPointerCancel={(event) => onClipUp(event, true)}
-                  aria-pressed={active} aria-current={shot.sceneId === onScreenId ? 'true' : undefined}
-                  aria-label={`Open ${shotName ? shotName(shot.scene) : `shot ${shot.number}`}, ${formatTimecode(shot.startSec)} to ${formatTimecode(shot.endSec)}`}
-                  title={`${shotName ? shotName(shot.scene) : `Shot ${shot.number}`} · ${(shot.endSec - shot.startSec).toFixed(2)}s`}
-                  className={`absolute inset-y-1 overflow-hidden rounded-sm border bg-port-card text-left ${moving ? 'z-30 opacity-70' : ''} ${target ? 'ring-2 ring-port-warning' : ''} ${active ? 'z-10 border-port-accent ring-2 ring-port-accent' : shot.sceneId === onScreenId ? 'border-port-text' : shot.scene.shotSheet?.checked ? 'border-port-success' : 'border-port-border'}`}
-                  style={{ left: shot.startSec * pxPerSec, width, transform: moving ? `translateX(${reorder.dx}px)` : undefined }}>
-                  {poster && <ShotTileImage key={poster} src={poster} style={mirror} />}
-                  {width >= NUMBER_MIN_PX && (
-                    <span className="port-media-overlay-strong absolute left-0.5 top-0.5 rounded px-1 text-[10px] font-medium leading-4 tabular-nums">{shot.number}</span>
-                  )}
-                </button>
-              );
-            })}
-            {cuts.map((cut) => {
-              const shot = shots[cut.index];
-              const across = shots[cut.index + (cut.edge === 'end' ? 1 : -1)];
-              // Too tight to grab without covering the clips beside it: zoom in to move this cut.
-              if ([shot, across].some((side) => side && (side.endSec - side.startSec) * pxPerSec < CUT_MIN_CLIP_PX)) return null;
-              const t = cut.edge === 'end' ? shot.endSec : shot.startSec;
-              const dragging = cutDrag?.id === cut.id;
-              const name = shotName ? shotName(shot.scene) : `shot ${shot.number}`;
-              return (
-                <div key={cut.id} role="slider" tabIndex={0} aria-orientation="horizontal"
-                  aria-label={cut.edge === 'end' ? `Cut after ${name}` : `Start of ${name}`}
-                  aria-valuemin={round2(cut.minSec)} aria-valuemax={round2(cut.maxSec)} aria-valuenow={round2(t)} aria-valuetext={formatTimecode(t)}
-                  title="Drag to move this cut"
-                  onPointerDown={(event) => onCutDown(event, cut)} onPointerMove={onCutMove}
-                  onPointerUp={onCutUp} onPointerCancel={(event) => onCutUp(event, true)}
-                  onKeyDown={(event) => nudgeCut(event, cut)}
-                  className="group absolute inset-y-0 z-20 flex w-5 -translate-x-1/2 cursor-ew-resize touch-none select-none justify-center focus:outline-none pointer-coarse:w-8"
-                  style={{ left: t * pxPerSec }}>
-                  <span className={`my-1 w-1 rounded-full ${dragging ? (cutDrag.snapped ? 'bg-port-success' : 'bg-port-accent') : 'bg-port-text/50 group-hover:bg-port-accent group-focus-visible:bg-port-accent'}`} />
-                </div>
-              );
-            })}
-          </div>
-          {effectRows.map((row) => (
-            <div key={row.id} role="group" aria-label={row.label} className={`${ROW_CLS} ${FX_ROW_H}`}>{row.content}</div>
-          ))}
-          {textRows.map((row) => (
-            // A row whose cues can be selected is a labelled group of buttons; a plain text row stays hidden from assistive tech.
-            <div key={row.label} className={`${ROW_CLS} ${textRowHeight(row)}`} {...(selectableRow(row) ? { role: 'group', 'aria-label': row.label } : { 'aria-hidden': true })}>
-              {row.cues.map((cue) => {
-                const width = Math.max(2, (cue.endSec - cue.startSec) * pxPerSec);
-                if (cue.onSelect) {
-                  return (
-                    <button key={cue.id} type="button" title={cue.label ?? cue.text} aria-label={cue.label ?? cue.text} onClick={cue.onSelect}
-                      className={`absolute inset-y-0.5 min-w-3 pointer-coarse:min-h-11 overflow-hidden truncate rounded-sm border px-1 text-left text-[10px] leading-4 text-port-text focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${CUE_TONES[cue.tone] ?? CUE_TONES.default}`}
-                      style={{ left: cue.startSec * pxPerSec, width }}>
-                      {width >= CUE_TEXT_MIN_PX ? cue.text : null}
-                    </button>
-                  );
-                }
-                return (
-                  <span key={cue.id} title={cue.text}
-                    className="absolute inset-y-0.5 overflow-hidden truncate rounded-sm border border-port-warning/40 bg-port-warning/15 px-1 text-[10px] leading-4 text-port-text"
-                    style={{ left: cue.startSec * pxPerSec, width }}>
-                    {width >= CUE_TEXT_MIN_PX ? cue.text : null}
-                  </span>
-                );
-              })}
-            </div>
-          ))}
-          {hasSong && !wave && <div className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H}`} />}
-          {wave && (
-            <svg aria-hidden="true" data-testid="shot-timeline-waveform" className={`${ROW_CLS} block ${AUDIO_LAYER_ROW_H} text-port-accent/60`} width={durationSec * pxPerSec}
-              viewBox={`0 0 ${durationSec} 1`} preserveAspectRatio="none">
-              <path d={wave} fill="currentColor" />
-            </svg>
-          )}
-          {audioLayers.map((layer) => (
-            <div key={layer.id} role="group" aria-label={`Audio layer: ${layer.label || 'Audio'}`} className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H}`}>
-              <TimelineAudioLayerRow layer={layer} pxPerSec={pxPerSec} durationSec={durationSec} snapPoints={snapPoints}
-                selected={layer.id === audioLayerId} onSelect={(id, toggle = true) => setAudioLayerId((current) => (toggle && current === id ? null : id))}
-                onMove={onEditAudioLayers ? (id, startSec) => editLayer(id, { startSec }) : null}
-                onTrim={onEditAudioLayers && !soundtrack ? (id, patch) => editLayer(id, patch) : null} />
-            </div>
-          ))}
-          {clipSoundRow.length > 0 && (
-            <div role="group" aria-label="Clip sound" className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H}`}>
-              <TimelineClipSoundRow shots={clipSoundRow} pxPerSec={pxPerSec} shotName={shotName} activeSceneId={activeSceneId} onOpen={onOpenShot} />
-            </div>
-          )}
-          {monitorRows.map(row => (
-            <div key={row.id} className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H} flex items-center px-2 text-xs text-port-text-muted truncate`}>{row.detail}</div>
-          ))}
+          {stack.rows.map(row => <Fragment key={row.id}>{row.content}</Fragment>)}
           <div ref={playheadRef} data-testid="shot-timeline-playhead" aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 z-20 w-px bg-port-error" />
          </div>
         </div>
       </div>
       </div>
       {selectedLayer && onEditAudioLayers && (
-        <TimelineAudioLayerPanel maxVolume={soundtrack ? 1 : undefined} key={selectedLayer.id} layer={selectedLayer} playheadSec={() => timeRef.current}
+        <TimelineAudioLayerPanel showVoiceEnhance={!soundtrack} maxVolume={soundtrack ? 1 : undefined} key={selectedLayer.id} layer={selectedLayer} playheadSec={() => timeRef.current}
           onChange={(patch) => editLayer(selectedLayer.id, patch)}
           tools={audioLayerTools} onRemove={() => removeLayer(selectedLayer.id)} onClose={() => setAudioLayerId(null)} />
       )}
@@ -539,7 +559,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
         <ShotTimelineToolbar recording={recording} fitLabel={fitLabel} playhead={playhead} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
           onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}
           onNavigateShot={onNavigateShot} previousShot={previousShot?.scene} nextShot={nextShot?.scene}
-          currentShotNumber={savedShots[viewedIndex]?.number}
+          currentShotNumber={savedShots[viewedIndex]?.number} onArrangeTracks={stack.rows.length > 1 ? stack.open : null}
           onSplitShot={onSplitShot} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
           boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard}
           addingLayer={addingLayer || !!editor?.voice.take} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />
@@ -549,6 +569,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
           onChange={onRangeChange} excerpts={excerpts} draftUnavailable={draftUnavailable} projectId={project.id} /></div>}
       </div>
       {tracks}
+      <ShotTimelineTrackOrder stack={stack} recording={recording} />
     </section>
   );
 }

@@ -486,6 +486,7 @@ const musicVideoAudioLayerPatchSchema = z.object({
   id: z.string().min(1).max(64),
   startSec: z.number().min(0).max(MUSIC_VIDEO_AUDIO_LAYER_MAX_START_SEC).optional(),
   volume: z.number().min(0).max(MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME).optional(),
+  voiceEnhance: z.boolean().optional(),
   muted: z.boolean().optional(),
   label: z.string().trim().min(1).max(120).optional(),
   // The trim on the layer's file, in seconds of the file; null clears it to the file's edge.

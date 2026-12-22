@@ -55,7 +55,7 @@ const panelIds = ['stage', 'timeline', 'effects', 'look'];
 
 // What a PATCH of `audioLayers` may carry: the server keeps each layer's file and length.
 // An untrimmed edge is sent as null, which clears a trim the layer had.
-const layerPatch = ({ id, startSec, volume, muted, label, inSec, outSec }) => ({ id, startSec, volume, muted, label, inSec: inSec ?? null, outSec: outSec ?? null });
+const layerPatch = ({ id, startSec, volume, voiceEnhance, muted, label, inSec, outSec }) => ({ id, startSec, volume, muted, label, inSec: inSec ?? null, outSec: outSec ?? null, ...(voiceEnhance != null ? { voiceEnhance } : {}) });
 
 /**
  * The height that takes `el` from where it sits to the bottom of the page's

@@ -7,8 +7,8 @@
 export const MUSIC_VIDEO_MAX_SUBJECTS = 500;
 export const MUSIC_VIDEO_MAX_VISUAL_REFERENCES = 500;
 
-// Maximum gain (2 = +6 dB) and latest start on the song for each layer.
-export const MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME = 2;
+// Maximum gain (8 ≈ +18 dB) and latest start on the song for each layer.
+export const MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME = 8;
 export const MUSIC_VIDEO_AUDIO_LAYER_MAX_START_SEC = 6 * 60 * 60;
 
 export const MUSIC_VIDEO_DIRECTOR_NOTE_MAX = 2000;

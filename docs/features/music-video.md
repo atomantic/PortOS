@@ -287,6 +287,9 @@ Document source to keep the authored sections and add wipe rendering.
 Drag panel tabs and dividers to arrange the Editor. **Layout** restores the default
 or opens the **Audio editing** preset on wide screens. The browser remembers
 the arrangement separately for wide and compact layouts.
+Use **Track order** in the Timeline toolbar to move rows up or down. This
+changes only the layout for that project in this browser, not shot order or
+the audio mix.
 
 Choose a live preview such as **Animatic**, cue the timeline and press **Record**.
 Allow microphone access over HTTPS. The picture plays silently until you press
@@ -301,7 +304,11 @@ To switch performances, mute the old layer and unmute the new one.
 Removing a layer asks for confirmation. An existing render has a fixed mix.
 
 Keep each spoken line on its own audio layer over the song to replace it
-independently. Select a layer to move, trim, level, mute or remove it.
+independently. Click a track name to open its controls. **Gain** uses dB
+relative to the file, so 0 dB preserves the original level. **Enhance voice**
+filters low rumble, compresses peaks and lifts a quiet voice in preview and
+future renders. It does not alter the source file or the music. Switch it off
+to hear the unprocessed file again.
 
 **Settings → General → Video editing → Audio track limit** defaults to 300
 per project on this instance. Film, Music Video and Video Timeline share the

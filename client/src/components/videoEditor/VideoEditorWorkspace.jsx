@@ -72,7 +72,7 @@ export function RemoveTrack({ name, disabled, onRemove, compact = false, childre
   );
 }
 
-export function TrackHeader({ name, trackKey, layer, onMute, onRemove }) {
+export function TrackHeader({ name, trackKey, layer, onMute, onRemove, onEdit }) {
   const { monitor } = useEditorAudio();
   const muted = layer ? layer.muted : monitor.muted.includes(trackKey);
   const solo = monitor.solo === trackKey;
@@ -93,7 +93,11 @@ export function TrackHeader({ name, trackKey, layer, onMute, onRemove }) {
   );
   return (
     <div className="flex min-w-0 flex-1 items-center gap-0.5">
-      <span title={name} className="min-w-0 flex-1 truncate">{name}</span>
+      {onEdit ? (
+        <button type="button" aria-label={`Adjust level for ${name}`} title={`${name} · adjust level`}
+          className="min-h-7 min-w-0 flex-1 truncate rounded text-left hover:text-port-accent pointer-coarse:min-h-11"
+          onClick={onEdit}>{name}</button>
+      ) : <span title={name} className="min-w-0 flex-1 truncate">{name}</span>}
       {onRemove ? <RemoveTrack compact name={name} onRemove={onRemove}>{controls}</RemoveTrack> : controls}
     </div>
   );
