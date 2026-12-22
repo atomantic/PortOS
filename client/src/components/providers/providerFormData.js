@@ -394,8 +394,10 @@ export const buildModeSiblingUpdate = ({ sibling, provider, payload, initialPayl
     if (!sameValue(value, initialPayload[key])) update[key] = value;
   }
   if (!sameValue(payload.name, initialPayload.name)) update.name = tuiModeName(payload.name);
-  const args = argList(tuiArgs);
-  if (!sameValue(args, sibling.args || [])) update.args = args;
+  // Gate on the TEXT, not the parsed list: a stored argument holding a space
+  // ("Editing Profile") does not survive the join/split round trip, so an
+  // untouched field must not be re-parsed and written back.
+  if (tuiArgs !== modeArgsText(sibling)) update.args = argList(tuiArgs);
   const delay = parseInt(formData.tuiPromptDelayMs, 10);
   if (Number.isFinite(delay) && delay !== (sibling.tuiPromptDelayMs || 2500)) update.tuiPromptDelayMs = delay;
   if (isClaudeCommandProvider({ ...provider, ...payload, id: provider?.id })
@@ -404,6 +406,9 @@ export const buildModeSiblingUpdate = ({ sibling, provider, payload, initialPayl
   }
   return Object.keys(update).length > 0 ? update : null;
 };
+
+/** The text a TUI Arguments field starts from. */
+export const modeArgsText = (record) => record?.args?.join(' ') || '';
 
 /** The form's starting values for a pair: the CLI record, with the TUI's own timing and toggle. */
 export const initialModePairFormData = (provider, sibling) => ({

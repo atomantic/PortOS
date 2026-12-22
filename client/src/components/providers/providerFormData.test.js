@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { buildModeSiblingUpdate, buildProviderPayload, findProviderFormError, initialModePairFormData, initialProviderFormData, modelNumCtxToText, parseModelNumCtxText, tuiModeName } from './providerFormData';
+import { buildModeSiblingUpdate, buildProviderPayload, findProviderFormError, initialModePairFormData, initialProviderFormData, modeArgsText, modelNumCtxToText, parseModelNumCtxText, tuiModeName } from './providerFormData';
 
 describe('per-model num_ctx form field', () => {
   it('round-trips the stored map through the text editor', () => {
@@ -99,6 +99,20 @@ describe('one editor for a CLI/TUI pair', () => {
     const timeout = 450000;
     expect(siblingUpdate({ timeout })).toEqual({ timeout });
     expect(siblingUpdate({ tuiPromptDelayMs: '5000' })).toEqual({ tuiPromptDelayMs: 5000 });
+  });
+
+  it('leaves a stored TUI argument containing a space alone on an unrelated save', () => {
+    const spaced = { ...tui, args: ['--name', 'Editing Profile'] };
+    const initialForm = initialModePairFormData(cli, spaced);
+    const formData = { ...initialForm, name: 'Claude Work' };
+    expect(buildModeSiblingUpdate({
+      sibling: spaced,
+      provider: cli,
+      payload: buildProviderPayload({ provider: cli, formData, ...ctx }),
+      initialPayload: buildProviderPayload({ provider: cli, formData: initialForm, ...ctx }),
+      formData,
+      tuiArgs: modeArgsText(spaced),
+    })).toEqual({ name: 'Claude Work TUI' });
   });
 
   it('renames the TUI after the CLI', () => {

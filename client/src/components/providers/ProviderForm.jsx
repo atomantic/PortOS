@@ -15,7 +15,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 import useDrawerTab from '../../hooks/useDrawerTab';
-import { buildModeSiblingUpdate, buildProviderPayload, findProviderFormError, initialModePairFormData, initialProviderFormData, liveHardwareFor, liveModelsFor } from './providerFormData';
+import { buildModeSiblingUpdate, buildProviderPayload, findProviderFormError, initialModePairFormData, initialProviderFormData, liveHardwareFor, liveModelsFor, modeArgsText } from './providerFormData';
 import ProviderConnectionTab from './ProviderConnectionTab';
 import ProviderModelsTab from './ProviderModelsTab';
 import ProviderGenerationTab from './ProviderGenerationTab';
@@ -83,8 +83,8 @@ export default function ProviderForm({ provider, modeSibling = null, daemonReadi
   // already stored rather than from a re-submitted form.
   const canPairModes = !provider && formData.type === 'cli';
   const [alsoTui, setAlsoTui] = useState(false);
-  const [tuiArgs, setTuiArgs] = useState(() => modeSibling?.args?.join(' ') || '');
-  const initialTuiArgs = modeSibling?.args?.join(' ') || '';
+  const initialTuiArgs = modeArgsText(modeSibling);
+  const [tuiArgs, setTuiArgs] = useState(initialTuiArgs);
 
   // The CLI record stays the one this form edits; the TUI sibling is minted
   // from it, so `formData.type` remains a real type and every type-derived
