@@ -27,6 +27,7 @@ import { fresherHealth } from './constants';
 import useCosAvatarState from './useCosAvatarState';
 import useCosSocketSync from './useCosSocketSync';
 import useCosDaemonActions from './useCosDaemonActions';
+import { createCosLiveStore } from './cosLiveStore';
 
 export { SPEAKING_MS } from './useCosAvatarState';
 
@@ -731,8 +732,10 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
 
 export default function useCosPageData({ activeTab, selectedTask }) {
   useSocketSubscription('cos', { payload: COS_PAGE_SUBSCRIBE, releasePayload: COS_PAGE_RELEASE });
+  const [liveStore] = useState(createCosLiveStore);
+  useEffect(() => () => liveStore.destroy(), [liveStore]);
   const { page, socketSync, daemon } = useCosPageSnapshot({ activeTab, selectedTask });
-  const socketState = useCosSocketSync(socketSync);
+  const socketState = useCosSocketSync({ ...socketSync, liveStore });
   const daemonActions = useCosDaemonActions(daemon);
-  return { ...page, ...socketState, ...daemonActions };
+  return { ...page, ...socketState, ...daemonActions, liveStore };
 }

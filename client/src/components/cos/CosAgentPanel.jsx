@@ -123,13 +123,12 @@ function MobilePanelToggle({ status, agentState, collapsed, onToggle, controls, 
 }
 
 function TerminalPanel({ cos, desktopCollapsed, onToggleDesktop, desktopToggleRef, mobileCollapsed, onToggleMobile }) {
-  const { status, agentState, speaking, statusMessage, eventLogs } = cos;
+  const { status, agentState, speaking, statusMessage } = cos;
   const terminal = (
     <TerminalCoSPanel
       state={agentState}
       speaking={speaking}
       statusMessage={statusMessage}
-      eventLogs={eventLogs}
       running={status?.running}
       paused={status?.paused}
       onStart={cos.handleStart}
@@ -195,7 +194,7 @@ function CollapsedPanel({ cos, mobileCollapsed, onToggleMobile }) {
 }
 
 function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobileCollapsed, onToggleMobile }) {
-  const { status, agentState, speaking, statusMessage, eventLogs, avatarStyle } = cos;
+  const { status, agentState, speaking, statusMessage, avatarStyle } = cos;
   const hasCanvasAvatar = CANVAS_AVATAR_STYLES.has(avatarStyle) || isRiggedAvatarStyle(avatarStyle);
   const avatar = (background) => (
     <Avatar avatarStyle={avatarStyle} agentState={agentState} speaking={speaking} riggedAvatars={riggedAvatars} background={background} />
@@ -280,7 +279,7 @@ function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobi
 
           {status?.running && (
             <div className="hidden cos-wide:flex flex-1 min-h-0 w-full min-w-0 flex-col">
-              <EventLog logs={eventLogs} />
+              <EventLog />
             </div>
           )}
         </div>

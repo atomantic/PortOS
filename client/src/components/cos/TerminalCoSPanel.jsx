@@ -4,6 +4,52 @@ import { formatClockTime } from '../../lib/formatters';
 import { chipColors } from '../../lib/chipContrast';
 import { useThemeContext } from '../ThemeContext';
 import { daemonStatusLabel } from './StatusIndicator';
+import { useCosEventLogs } from './cosLiveStore';
+
+const TERM_TEXT = 'text-[var(--port-terminal-text)]';
+const TERM_TEXT_DIM = 'text-[var(--port-terminal-text)]/75';
+const TERM_TEXT_MUTED = 'text-[var(--port-terminal-text)]/55';
+const TERM_TEXT_FAINT = 'text-[var(--port-terminal-text)]/40';
+
+const LEVEL_COLORS = {
+  info: 'text-port-accent',
+  warn: 'text-port-warning',
+  error: 'text-port-error',
+  success: 'text-port-success',
+  debug: TERM_TEXT_MUTED,
+};
+
+const LEVEL_PREFIXES = {
+  info: 'ℹ️',
+  warn: '⚠️',
+  error: '❌',
+  success: '✅',
+  debug: '🔍',
+};
+
+function TerminalEventLogList({ eventLogs: eventLogsProp }) {
+  const eventLogs = useCosEventLogs(eventLogsProp);
+  return (
+    <div className="hidden lg:flex flex-1 min-w-0 mb-4 flex-col min-h-0">
+      <div className={`${TERM_TEXT_MUTED} text-xs mb-1`}>// event_log</div>
+      <div className="flex-1 min-w-0 bg-[var(--port-terminal-text)]/5 rounded p-2 overflow-y-auto scrollbar-hide">
+        {(!eventLogs || eventLogs.length === 0) ? (
+          <div className={`${TERM_TEXT_FAINT} text-xs`}>waiting for events...</div>
+        ) : (
+          eventLogs.slice(-20).reverse().map((log, i) => (
+            <div key={i} className={`text-xs break-all ${LEVEL_COLORS[log.level] || TERM_TEXT_DIM} leading-relaxed`}>
+              <span className={TERM_TEXT_FAINT}>{formatClockTime(log.timestamp, { hour12: false })}</span>
+              {' '}
+              <span className={LEVEL_COLORS[log.level]}>{LEVEL_PREFIXES[log.level] || '[LOG]'}</span>
+              {' '}
+              <span className={TERM_TEXT_DIM}>{log.message}</span>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function TerminalCoSPanel({ state, speaking, statusMessage, eventLogs, running, paused = false, onStart, onStop, stats }) {
   const stateConfig = AGENT_STATES[state] || AGENT_STATES.sleeping;
@@ -85,26 +131,10 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
   // legible whether the active theme's terminal surface is dark or light. Each
   // tier is written as a full literal class string (not built via concatenation)
   // so Tailwind's source scanner can find and generate it.
-  const termText = 'text-[var(--port-terminal-text)]';
-  const termTextDim = 'text-[var(--port-terminal-text)]/75';
-  const termTextMuted = 'text-[var(--port-terminal-text)]/55';
-  const termTextFaint = 'text-[var(--port-terminal-text)]/40';
-
-  const levelColors = {
-    info: 'text-port-accent',
-    warn: 'text-port-warning',
-    error: 'text-port-error',
-    success: 'text-port-success',
-    debug: termTextMuted
-  };
-
-  const levelPrefixes = {
-    info: 'ℹ️',
-    warn: '⚠️',
-    error: '❌',
-    success: '✅',
-    debug: '🔍'
-  };
+  const termText = TERM_TEXT;
+  const termTextDim = TERM_TEXT_DIM;
+  const termTextMuted = TERM_TEXT_MUTED;
+  const termTextFaint = TERM_TEXT_FAINT;
 
   return (
     // Background + foreground are re-themed together onto the dedicated
@@ -210,24 +240,7 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
       )}
 
       {/* Event logs as terminal output - desktop only */}
-      <div className="hidden lg:flex flex-1 min-w-0 mb-4 flex-col min-h-0">
-        <div className={`${termTextMuted} text-xs mb-1`}>// event_log</div>
-        <div className="flex-1 min-w-0 bg-[var(--port-terminal-text)]/5 rounded p-2 overflow-y-auto scrollbar-hide">
-          {(!eventLogs || eventLogs.length === 0) ? (
-            <div className={`${termTextFaint} text-xs`}>waiting for events...</div>
-          ) : (
-            eventLogs.slice(-20).reverse().map((log, i) => (
-              <div key={i} className={`text-xs break-all ${levelColors[log.level] || termTextDim} leading-relaxed`}>
-                <span className={termTextFaint}>{formatClockTime(log.timestamp, { hour12: false })}</span>
-                {' '}
-                <span className={levelColors[log.level]}>{levelPrefixes[log.level] || '[LOG]'}</span>
-                {' '}
-                <span className={termTextDim}>{log.message}</span>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+      <TerminalEventLogList eventLogs={eventLogs} />
 
       {/* Control buttons as terminal commands - desktop only */}
       <div className="hidden lg:block mt-auto pt-3 border-t border-port-border">

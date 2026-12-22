@@ -64,7 +64,7 @@ function QueueSectionHeader({ section, count, expanded, onToggle }) {
   </div>;
 }
 
-export default function TasksTab({ completedRevision = 0, tasks, tasksError, onRetryTasks, agents = [], agentsLoaded = true, agentsError = null, liveOutputs = {}, onRefresh, onTaskAdded, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, apps, durations }) {
+export default function TasksTab({ completedRevision = 0, tasks, tasksError, onRetryTasks, agents = [], agentsLoaded = true, agentsError = null, onRefresh, onTaskAdded, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, apps, durations }) {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const focusTaskDescription = searchParams.get('new') === 'task' ? location.key : null;
@@ -140,7 +140,7 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
   const queueCtx = useMemo(() => createTaskQueueContext({
     agents, agentsLoaded, agentsError, identity: { selfInstanceId, assignableInstances, instancesError },
   }), [agents, agentsLoaded, agentsError, selfInstanceId, assignableInstances, instancesError]);
-  const { runningAgentByTaskId, isSpawning, taskAgent, unconfirmedReason } = queueCtx;
+  const { isSpawning, taskAgent, unconfirmedReason } = queueCtx;
 
   // One function sorts every task into exactly one section (taskQueueSection.js), so a
   // status can never fall between sections and the header count agrees with this tab.
@@ -289,7 +289,7 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
       const { task, section } = entry;
       const spawning = agentsLoaded && !agentsError && isSpawning(task);
       const agent = section !== 'unconfirmed' && (task.status === 'in_progress' || spawning) ? taskAgent(task) : null;
-      const props = { task, recordLabel: taskLabels.get(task.id), agent, spawning, liveOutput: liveOutputs[runningAgentByTaskId.get(task.id)?.id],
+      const props = { task, recordLabel: taskLabels.get(task.id), agent, spawning,
         waiting: section === 'pending' && task.status === 'in_progress',
         unconfirmed: section === 'unconfirmed' ? unconfirmedReason(task) : null,
         retryIdentity: section === 'unconfirmed' && agentsLoaded && !agentsError && !selfInstanceId

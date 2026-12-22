@@ -18,6 +18,7 @@ import StatusIndicator from '../components/cos/StatusIndicator';
 import ActionableInsightsBanner from '../components/cos/ActionableInsightsBanner';
 import CosAgentPanel, { CosStatusPlaceholder } from '../components/cos/CosAgentPanel';
 import CosStatsCards from '../components/cos/CosStatsCards';
+import { CosLiveStoreProvider } from '../components/cos/cosLiveStore';
 import useCosPageData from '../components/cos/useCosPageData';
 
 const TAB_LOADERS = {
@@ -97,10 +98,10 @@ export default function ChiefOfStaff() {
   }, [activeTab]);
   const cos = useCosPageData({ activeTab, selectedTask });
   const {
-    status, statusReadFailed, loading, agentState, insights, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
+    status, statusReadFailed, loading, agentState, insights, tasks, tasksError, agents, agentsLoaded, agentsError,
     providers, providersLoaded, activeProviderId, apps, appsStatus, readApps, learningDurations,
     completedRevision, taskHistoryRevision, configAvatarStyle, avatarStyle, fetchData, fetchQueue,
-    setAvatarStyle, handleForceEvaluate, handleTaskUnblocked, handleTaskDeleted, handleUserTaskAdded,
+    setAvatarStyle, handleForceEvaluate, handleTaskUnblocked, handleTaskDeleted, handleUserTaskAdded, liveStore,
   } = cos;
   const [desktopPanelCollapsed, setDesktopPanelCollapsed] = useLocalStorageBool(
     'cos-panel-collapsed',
@@ -182,6 +183,7 @@ export default function ChiefOfStaff() {
     : desktopPanelCollapsed ? 'cos-wide:grid-cols-[0px_1fr]' : 'cos-wide:grid-cols-[320px_1fr]';
 
   return (
+    <CosLiveStoreProvider store={liveStore}>
     <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
       header={<PageHeader icon={Brain} title="Chief of Staff" />}
       navigation={navigation}
@@ -246,13 +248,13 @@ export default function ChiefOfStaff() {
             <>
               <ActionableInsightsBanner insights={insights} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
               <Suspense fallback={<TabLoadFallback label="tasks" />}>
-                <TasksTab completedRevision={taskHistoryRevision} tasks={tasks} tasksError={tasksError} onRetryTasks={fetchQueue} agents={agents} agentsLoaded={agentsLoaded} agentsError={agentsError} liveOutputs={liveOutputs} onRefresh={fetchData} onTaskAdded={handleUserTaskAdded} onTaskUnblocked={handleTaskUnblocked} onTaskDeleted={handleTaskDeleted} providers={providers} providersLoaded={providersLoaded} apps={apps} durations={learningDurations} />
+                <TasksTab completedRevision={taskHistoryRevision} tasks={tasks} tasksError={tasksError} onRetryTasks={fetchQueue} agents={agents} agentsLoaded={agentsLoaded} agentsError={agentsError} onRefresh={fetchData} onTaskAdded={handleUserTaskAdded} onTaskUnblocked={handleTaskUnblocked} onTaskDeleted={handleTaskDeleted} providers={providers} providersLoaded={providersLoaded} apps={apps} durations={learningDurations} />
               </Suspense>
             </>
           )}
           {activeTab === 'agents' && (
             <Suspense fallback={<TabLoadFallback label="agents" />}>
-              <AgentsTab agentsLoaded={agentsLoaded} agentsError={agentsError} onRetryAgents={fetchQueue} completedRevision={completedRevision} agents={agents} onRefresh={fetchData} liveOutputs={liveOutputs} providers={providers} providersLoaded={providersLoaded} apps={apps} durations={learningDurations} />
+              <AgentsTab agentsLoaded={agentsLoaded} agentsError={agentsError} onRetryAgents={fetchQueue} completedRevision={completedRevision} agents={agents} onRefresh={fetchData} providers={providers} providersLoaded={providersLoaded} apps={apps} durations={learningDurations} />
             </Suspense>
           )}
           {activeTab === 'jobs' && (
@@ -320,5 +322,6 @@ export default function ChiefOfStaff() {
       </div>
     </div>
     </PageLayout>
+    </CosLiveStoreProvider>
   );
 }
