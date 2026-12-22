@@ -288,7 +288,9 @@ export default function ModelComparison() {
   const axis = AXES.find(({ id }) => id === settings.priceId) || AXES[0];
   const scoreOnly = axis.id === 'scoreOnly';
   const log = !scoreOnly && settings.log;
-  const modelPositions = useMemo(() => new Map([...new Set(selected.map(row => row.model))].map((model, i) => [model, i])), [selected]);
+  const scoredModels = useMemo(() => scoreOnly ? [...new Set(selected.filter(row => row.quality &&
+    (showEstimates || !row.quality.estimated)).map(row => row.model))].sort() : [], [selected, scoreOnly, showEstimates]);
+  const modelPositions = useMemo(() => new Map(scoredModels.map((model, i) => [model, i])), [scoredModels]);
   const money = axis.kind === 'money';
   const axisNoun = AXIS_NOUN[axis.kind];
   const axisTitle = AXIS_TITLE[axis.kind];
@@ -397,19 +399,21 @@ export default function ModelComparison() {
     </section>
     <section className="min-w-0 rounded-xl border border-port-border bg-port-card p-3" aria-label={`${axisTitle} versus intelligence chart`}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Artificial Analysis intelligence index vs. {axis.label.toLowerCase()}</h3><div className="flex flex-wrap gap-2"><button type="button" className={toggleButtonClass(zoom)} aria-pressed={zoom} onClick={() => setZoom(value => !value)}>{zoom ? 'Reset axes' : 'Fit visible'}</button>{[420, 600, 720].map(height => <button key={height} type="button" className={toggleButtonClass(settings.height === height)} aria-pressed={settings.height === height} onClick={() => update({ height })}>{height}px</button>)}</div></div>
-      {plotted.length ? <div style={{ height: settings.height }} className="w-full min-w-0">
-        <ResponsiveContainer width="100%" height="100%"><ScatterChart title={`Intelligence index versus ${axisNoun}`} desc={scoreOnly ? 'Intelligence scores grouped by model. Exact values and versions are in the table below.' : `Scatter plot of Artificial Analysis intelligence scores against ${axisNoun}; ${axis.better} ${axisNoun} and higher intelligence are preferred. Exact values are in the table below.`} margin={{ top: 35, right: 30, bottom: 35, left: 20 }}>
+      {plotted.length ? <div className={scoreOnly ? 'w-full min-w-0 overflow-x-auto' : 'w-full min-w-0'}>
+        <div style={{ height: settings.height, minWidth: scoreOnly ? scoredModels.length * 30 + 104 : undefined }}>
+        <ResponsiveContainer width="100%" height="100%"><ScatterChart title={`Intelligence index versus ${axisNoun}`} desc={scoreOnly ? 'Intelligence scores grouped by model. Exact values and versions are in the table below.' : `Scatter plot of Artificial Analysis intelligence scores against ${axisNoun}; ${axis.better} ${axisNoun} and higher intelligence are preferred. Exact values are in the table below.`} margin={{ top: 35, right: 30, bottom: scoreOnly ? 150 : 35, left: 20 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--port-border))" />
-          <XAxis tick={{ fill: 'rgb(var(--port-text-muted))' }} type="number" dataKey="x" tickLine={!scoreOnly} tickCount={scoreOnly ? 0 : undefined} scale={log ? 'log' : 'auto'} domain={scoreOnly ? [-1, modelPositions.size] : log || zoom ? ['dataMin', 'dataMax'] : [0, 'auto']} tickFormatter={value => scoreOnly ? '' : money ? formatUsd(value, { maximumFractionDigits: 4 }) : formatCount(value, { maximumFractionDigits: 0 })} label={{ value: scoreOnly ? axis.axis : `${axis.axis} (${axis.better} is better)`, fill: 'rgb(var(--port-text-muted))', position: 'insideBottom', offset: -20 }} />
+          <XAxis tick={{ fill: 'rgb(var(--port-text-muted))' }} type="number" dataKey="x" tickAngle={scoreOnly ? -90 : undefined} ticks={scoreOnly ? [...modelPositions.values()] : undefined} scale={log ? 'log' : 'auto'} domain={scoreOnly ? [-0.5, scoredModels.length - 0.5] : log || zoom ? ['dataMin', 'dataMax'] : [0, 'auto']} tickFormatter={value => scoreOnly ? (scoredModels[value].length > 23 ? scoredModels[value].slice(0, 22) + '…' : scoredModels[value]) : money ? formatUsd(value, { maximumFractionDigits: 4 }) : formatCount(value, { maximumFractionDigits: 0 })} label={scoreOnly ? undefined : { value: `${axis.axis} (${axis.better} is better)`, fill: 'rgb(var(--port-text-muted))', position: 'insideBottom', offset: -20 }} />
           <YAxis tick={{ fill: 'rgb(var(--port-text-muted))' }} type="number" dataKey="y" domain={zoom ? [dataMin => Number.isFinite(dataMin) ? Math.max(0, Math.floor(dataMin - 2)) : 0, dataMax => Number.isFinite(dataMax) ? Math.ceil(dataMax + 2) : 'auto'] : [0, 'auto']} tickFormatter={value => formatCount(value, { maximumFractionDigits: 1 })} label={{ value: 'Artificial Analysis intelligence index', fill: 'rgb(var(--port-text-muted))', angle: -90, position: 'insideLeft' }} />
           <Tooltip content={<ComparisonTooltip axis={axis} />} />
           {groups.map(({ key, points }) => {
             const firstPoint = points[0];
             const providerId = firstPoint?.providerId;
             const color = providerColorMap.get(providerId) || getProviderColor(providerId, firstPoint?.provider, models.indexOf(firstPoint?.model));
-            return <Scatter key={key} name={key} data={points} fill={color} line={points.length > 1 && points.every(point => point.quality.benchmark === firstPoint.quality.benchmark) ? { strokeDasharray: '4 4', strokeWidth: 2 } : false}>{plotted.length <= 30 && <LabelList className="hidden @xl:block" dataKey="label" position="top" fontSize={11} fill="rgb(var(--port-text))" />}</Scatter>;
+            return <Scatter key={key} name={key} data={points} fill={color} line={points.length > 1 && points.every(point => point.quality.benchmark === firstPoint.quality.benchmark) ? { strokeDasharray: '4 4', strokeWidth: 2 } : false}>{!scoreOnly && plotted.length <= 30 && <LabelList className="hidden @xl:block" dataKey="label" position="top" fontSize={11} fill="rgb(var(--port-text))" />}</Scatter>;
           })}
         </ScatterChart></ResponsiveContainer>
+        </div>
       </div> : loading ? <p style={{ height: settings.height }} className="grid place-items-center text-center text-sm text-port-text-muted">Loading comparison…</p>
         : <p className="p-10 text-center text-sm text-port-text-muted">{scoreOnly ? 'No intelligence scores match these filters.' : money ? 'No points match these choices. Plotting requires both an intelligence score and the selected cost metric. Available token prices appear in the effort value guide below even when benchmark results are missing.' : `No points match these choices. Plotting requires both an intelligence score and a measured ${axis.label.toLowerCase()}. Measure a local model in Models › Performance to plot it here.`}</p>}
       <p className="text-xs text-port-text-muted">{formatCount(plotted.length)} plotted / {formatCount(selected.length)} selected configurations · {formatCount(excludedCount)} missing this metric or excluded · {formatCount(plotCandidates.length - plotted.length)} identical provider or effort points combined. ≈ identifies estimates.{money && ' Zero prices remain visible on the linear scale.'}</p>

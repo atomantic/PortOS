@@ -17,7 +17,7 @@ vi.mock('../ui/charts', () => ({
   ResponsiveContainer: ({ children }) => <div>{children}</div>, ScatterChart: vi.fn(({ children }) => <div>{children}</div>),
   Scatter: ({ name, data }) => <div data-testid={`scatter-${name}`} data-values={JSON.stringify(data?.map(({ x, y }) => [x, y]))} data-labels={JSON.stringify(data?.map(({ label }) => label))} />,
   CartesianGrid: () => null, Tooltip: () => null, LabelList: () => null,
-  XAxis: ({ label }) => <div data-testid="xaxis" data-label={label?.value} />, YAxis: () => null,
+  XAxis: ({ label, ticks, tickFormatter }) => <div data-testid="xaxis" data-label={label?.value}>{ticks?.map(tick => <span key={tick}>{tickFormatter(tick)}</span>)}</div>, YAxis: () => null,
 }));
 const metric = (value, estimated = false) => ({ value, estimated, method: 'Example source', sources: [{ url: 'https://example.com', retrievedAt: '2026-09-01T00:00:00Z', methodology: 'Published' }] });
 const row = (model, effort, quality, price, estimated = false) => ({ id: `${model}:${effort}`, providerId: 'example', provider: 'Example', model, modelKey: `example:${model}`, effort, quality: quality === null ? null : metric(quality, estimated), blendedPerMillion: metric(price), inputPerMillion: metric(price / 2), outputPerMillion: metric(price * 2), costPerTask: metric(price * (effort === 'high' ? 3 : 1)), needsResearch: quality === null || estimated });
@@ -130,6 +130,7 @@ it('overlays models from different index versions and ignores the old saved sele
     measuredRow('newer-model', 56.4, 2, current),
     measuredRow('older-model', 30, 0.5, historical),
     { ...measuredRow('score-only-model', 42, 1, historical), costPerTask: null },
+    row('unscored-model', 'high', null, 1),
   ] } });
   render(<ModelComparison />);
   await screen.findByTestId('scatter-example:newer-model');
@@ -143,6 +144,11 @@ it('overlays models from different index versions and ignores the old saved sele
   fireEvent.change(screen.getByLabelText('X axis'), { target: { value: 'scoreOnly' } });
   expect(screen.getByTestId('scatter-example:score-only-model')).toBeInTheDocument();
   expect(screen.queryByLabelText('Log model scale')).not.toBeInTheDocument();
+  const labels = within(screen.getByTestId('xaxis'));
+  expect(labels.getByText('score-only-model')).toBeInTheDocument();
+  expect(labels.getByText('older-model')).toBeInTheDocument();
+  expect(labels.queryByText('unscored-model')).not.toBeInTheDocument();
+  expect(screen.getByTestId('scatter-example:score-only-model')).toHaveAttribute('data-values', '[[2,42]]');
 });
 
 it('preserves empty selections across reload, handles zero costs and switches axes', async () => {
