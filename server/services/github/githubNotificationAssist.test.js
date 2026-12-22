@@ -153,6 +153,8 @@ describe('Assist sorting on the classifier rung', () => {
     const premise = mocks.scan.mock.calls[0][0].content;
     const value = (row) => JEV_DECISIONS[SORT].options[row.label].value;
     expect((await examples()).map((row) => [row.context, value(row), row.source])).toEqual([[premise, 'done', 'chat']]);
+    // Tagged with the account, so removing it can erase the example.
+    expect((await examples())[0].accountId).toBe(account.id);
 
     // A reversal of a sort that is not `done` or `suggest-mute`, or by an action that does not undo one, changes nothing.
     learnSortReversal({ evidence: { rule: 'ai-surface', ai } }, 'reopen');

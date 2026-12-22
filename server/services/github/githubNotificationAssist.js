@@ -93,6 +93,8 @@ async function sortThread(account, env, row, selection) {
     // three labels. The source's mode decides whether it answers or is only
     // compared with the chat model; an abstention is never a verdict.
     jev: {
+      // Tags the example kept from this sort, so removing the account erases it.
+      accountId: account.id,
       decisions: [{ id: SORT_DECISION, premise: content }],
       toValue: (choices) => ({ verdict: choices[SORT_DECISION] }),
       fromValue: (value) => ({ [SORT_DECISION]: value.verdict }),
