@@ -87,14 +87,26 @@ function canonicalPath(p) {
 async function gitMarkerAbsentOrStale(repo, marker) {
   const stats = await lstat(marker).catch(error => error.code === 'ENOENT' ? null : false);
   if (stats === null) return true;
-  if (!stats?.isFile()) return false;
+  const adminDir = await missingGitPointerTarget(marker);
+  if (!adminDir) return false;
+  const commonDir = await readGitCommonDirectory(repo);
+  return Boolean(commonDir) && pathsEqual(canonicalPath(dirname(adminDir)), join(commonDir, 'worktrees'));
+}
+
+/**
+ * The admin directory a checkout's `.git` file points at when that directory is
+ * gone (the leftover of a failed `git worktree remove`), or null when the marker
+ * is not a gitdir file, its pointer is unrecognized, or its target exists or
+ * cannot be read. Pure evidence: it never decides that a checkout may be removed.
+ */
+export async function missingGitPointerTarget(marker) {
+  const stats = await lstat(marker).catch(() => null);
+  if (!stats?.isFile()) return null;
   const content = await readFile(marker, 'utf8').catch(() => '');
   const pointer = content.match(/^gitdir: ([^\r\n]+)\r?\n?$/)?.[1];
-  if (!pointer) return false;
+  if (!pointer) return null;
   const adminDir = resolve(dirname(marker), pointer);
-  const commonDir = await readGitCommonDirectory(repo);
-  if (!commonDir || !pathsEqual(canonicalPath(dirname(adminDir)), join(commonDir, 'worktrees'))) return false;
-  return lstat(adminDir).then(() => false, error => error.code === 'ENOENT');
+  return lstat(adminDir).then(() => null, error => error.code === 'ENOENT' ? adminDir : null);
 }
 
 /**

@@ -215,6 +215,35 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('external orphan cleanup recovery policy
     expect(existsSync(unreadable)).toBe(true);
   });
 
+  // A failed `git worktree remove` can drop the registration and leave the .git
+  // pointer behind: the sweep must keep the tree and say so once, not stay silent.
+  it('keeps and reports a checkout whose registration was dropped and whose .git pointer is stale', async () => {
+    const path = await addTree('agent-stale-pointer');
+    const adminDir = (await readFile(join(path, '.git'), 'utf8')).replace(/^gitdir: /, '').trim();
+    await rm(adminDir, { recursive: true, force: true });
+    const log = vi.spyOn(console, 'log');
+    try {
+      expect(await cleanupOrphanedWorktrees(primary, new Set(), NO_OWNERS)).toBe(0);
+      const kept = log.mock.calls.map(([line]) => String(line)).filter(line => line.includes('missing admin directory'));
+      expect(kept).toEqual([expect.stringMatching(/^⏭️ Kept external worktree .*agent-stale-pointer: .git points at missing admin directory .*; sweep leaves it for review$/)]);
+    } finally {
+      log.mockRestore();
+    }
+    expect(existsSync(path)).toBe(true);
+    expect(existsSync(join(path, '.git'))).toBe(true);
+  });
+
+  it('logs nothing new for a live checkout whose hold is unrelated to a stale pointer', async () => {
+    await addTree('agent-live-unmerged', { committed: true });
+    const log = vi.spyOn(console, 'log');
+    try {
+      expect(await cleanupOrphanedWorktrees(primary, new Set(), NO_OWNERS)).toBe(0);
+      expect(log.mock.calls.some(([line]) => String(line).includes('missing admin directory'))).toBe(false);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('preserves recovery when the status read fails', async () => {
     const path = await addTree('agent-read-failure');
     fault.command = 'status';
