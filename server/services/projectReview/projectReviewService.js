@@ -147,7 +147,16 @@ export async function cancelDirectorReview(kind, targetId, reviewId) {
   const target = reviewTarget(kind);
   const { review } = await target.mutate(targetId, (list) => requestReviewStop(list, reviewId));
   announce(kind, targetId, reviewId);
-  const task = review.taskId ? await deps.getTaskById(review.taskId).catch(() => null) : null;
+  // A failed lookup is unknown, not missing: stay stopping and try the known agent.
+  const lookup = review.taskId
+    ? await deps.getTaskById(review.taskId).then((task) => ({ task }), (error) => ({ error }))
+    : { task: null };
+  if (lookup.error) {
+    console.log(`⚠️ Could not read director review task ${review.taskId}: ${lookup.error.message}`);
+    if (review.agentId) await stopAgent(review.agentId);
+    return { review };
+  }
+  const { task } = lookup;
   let live = task?.status === 'in_progress';
   if (task?.status === 'pending') {
     const removed = await deps.deleteTask(review.taskId, 'user').then((result) => !result?.error, () => false);

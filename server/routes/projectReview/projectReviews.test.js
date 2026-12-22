@@ -208,6 +208,17 @@ describe('director review routes', () => {
     expect((await request(app).post(`${base}/${review.id}/cancel`).send({})).body.review.status).toBe('canceled');
   });
 
+  it('stays stopping when the task lookup fails, and still stops the known agent', async () => {
+    const { review } = (await request(app).post(base).send({ mode: 'action' })).body;
+    tasks[0].status = 'in_progress';
+    await onReviewAgentSpawned({ id: 'agent-3', taskId: 'task-1' });
+    deps.getTaskById = vi.fn(async () => { throw new Error('read failed'); });
+    const res = await request(app).post(`${base}/${review.id}/cancel`).send({});
+    expect(res.body.review.status).toBe('stopping');
+    expect(deps.killAgent).toHaveBeenCalledWith('agent-3');
+    expect(store.project.directorReviews[0].status).toBe('stopping');
+  });
+
   it('allows paid renders only when the director opts in for that run', async () => {
     store.project.imageProvider = 'paid-renderer';
     const plain = (await request(app).post(base).send({ mode: 'action' })).body.review;
