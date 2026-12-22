@@ -16,6 +16,7 @@ import { getWork, readDraftFile, saveManifest, announceWorkChanged } from '../wo
 import { contentHash } from '../textIndex.js';
 import { saveDraftSoundtrackNow } from '../drafts.js';
 import { withFilmCueReference } from './audioCueReference.js';
+import { filmSpendOwner } from '../../../lib/musicVideo/musicVideoSpend.js';
 
 const operations = createRecordWriteQueue();
 const invalid = (message, status = 422) => new ServerError(message, { status, code: 'FILM_AUDIO_CUE' });
@@ -142,7 +143,7 @@ async function generate(workId, draftId, candidate) {
   });
   const submit = async referenceFile => {
     await persist({ status: 'submitting' });
-    const result = await submitRunwayCreative({ ...creativeRequest(candidate), ...(referenceFile ? { referenceFile } : {}) }).catch(() => null);
+    const result = await submitRunwayCreative({ ...creativeRequest(candidate), ...(referenceFile ? { referenceFile } : {}) }, { owner: filmSpendOwner(workId) }).catch(() => null);
     return persist(result ? { status: 'running', taskId: result.id } : { status: 'unknown' });
   };
   // Text-only passes never render or stage picture.

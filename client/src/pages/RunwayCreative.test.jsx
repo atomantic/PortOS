@@ -37,6 +37,26 @@ describe('Media Gen Runway Creative', () => {
     expect(api).toHaveBeenCalledExactlyOnceWith(`${root}/status`, { silent: true });
   });
 
+  it('totals the credits PortOS was quoted and refreshes them when Runway fails a task', async () => {
+    const usage = (used, refunded, status, credits) => ({ connected: true, credits: {
+      used, count: used ? 1 : 0, unquoted: 0, refunded, unconfirmed: 0,
+      recent: [{ id: 'runway-creative:synthetic-task', kind: 'video', model: 'gen-4.5', status, credits, at: '2026-12-01T00:00:00.000Z' }],
+    } });
+    let status = usage(40, 0, 'submitted', 40);
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ ...task, status: 'running' }]));
+    api.mockImplementation(async (path) => {
+      if (path.endsWith('/status')) return status;
+      status = usage(0, 1, 'refunded', 0);
+      return { status: 'failed' };
+    });
+    page();
+    expect(await screen.findByRole('heading', { name: 'Credits used on this computer 40 credits' })).toBeInTheDocument();
+    expect(screen.getByText(/billing page is the source of truth/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check status' }));
+    expect(await screen.findByRole('heading', { name: 'Credits used on this computer 0 credits' })).toBeInTheDocument();
+    expect(screen.getByText(/gen-4\.5 · video · Refunded/)).toBeInTheDocument();
+  });
+
   it('finds the model, sends one generation and saves the result to the standard history link', async () => {
     api.mockImplementation(async (path) => ({
       status: { connected: true },

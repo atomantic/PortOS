@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import FilmSpend from './FilmSpend.jsx';
 
 const socketListeners = vi.hoisted(() => new Map());
@@ -23,6 +23,17 @@ const push = (payload) => act(() => { (socketListeners.get('writers-room:work-ch
 afterEach(() => { socketListeners.clear(); getFilmSpend.mockReset(); });
 
 describe('FilmSpend', () => {
+  it('names the film\'s Runway credits in the total and re-reads when opened', async () => {
+    const runwayCredits = { used: 65, count: 2, unquoted: 0, refunded: 0, unconfirmed: 0 };
+    getFilmSpend.mockResolvedValue({ ...summary(0.5), runwayCredits });
+    render(<FilmSpend workId="wr-a" />);
+    const total = await screen.findByText('Spent $0.50 · 65 Runway credits');
+    const details = total.closest('details');
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    await waitFor(() => expect(getFilmSpend).toHaveBeenCalledTimes(2));
+  });
+
   it('shows the film total with its unpriced count and re-reads when a render is recorded', async () => {
     getFilmSpend.mockResolvedValueOnce(summary(0.5, 1)).mockResolvedValueOnce(summary(1.25, 1));
     render(<FilmSpend workId="wr-a" />);

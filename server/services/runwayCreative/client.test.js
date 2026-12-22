@@ -39,4 +39,20 @@ describe('Runway Creative MCP wire protocol', () => {
     await expect(openCreativeMcp('expired')).rejects.toMatchObject({ code: 'RUNWAY_CREATIVE_RECONNECT' });
     expect(remote).toHaveBeenCalledTimes(1);
   });
+
+  // The credit ledger refunds a quote only for an answer Runway definitely did not act on.
+  it.each([
+    ['a tool rejection', () => ({ isError: true }), true],
+    ['a server error', () => new Response(null, { status: 502 }), false],
+  ])('marks whether %s refused the call', async (_label, reply, refused) => {
+    vi.stubGlobal('fetch', vi.fn(async (_url, request) => {
+      const { id, method } = JSON.parse(request.body);
+      if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+      if (method === 'initialize') return Response.json({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} } } });
+      const result = reply();
+      return result instanceof Response ? result : Response.json({ jsonrpc: '2.0', id, result });
+    }));
+    const client = await openCreativeMcp('test-bearer');
+    await expect(client.call('generate_video', {})).rejects.toMatchObject({ refused });
+  });
 });

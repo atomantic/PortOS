@@ -31,6 +31,7 @@ import { checkedFilmScript, composeFilmShot } from '../filmStills.js';
 import { loadWorkCast } from '../workCast.js';
 import { getWorkWithBody } from '../workManifest.js';
 import { OPEN_STATUSES, patchReferenceRun, readReferenceRuns, releaseReferenceRun, reserveReferenceRun } from './referenceRuns.js';
+import { filmSpendOwner } from '../../../lib/musicVideo/musicVideoSpend.js';
 
 const fail = (message, status = 422, code = 'FILM_REFERENCE_TAKE') => new ServerError(message, { status, code });
 const stale = (message) => fail(message, 409, 'FILM_REFERENCE_STALE');
@@ -217,6 +218,7 @@ export async function submitFilmReferenceTake(workId, shotId, input) {
   try {
     const { id: taskId } = await submitMotionReference(plan.request, {
       expectedCredits: run.credits,
+      owner: filmSpendOwner(workId),
       beforeCharge: async () => { await patchReferenceRun(workId, run.id, { status: 'submitting' }); charging = true; },
     });
     const running = await patchReferenceRun(workId, run.id, { status: 'running', taskId });

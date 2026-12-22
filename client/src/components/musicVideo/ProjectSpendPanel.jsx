@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Trash2 } from '../icons';
-import { SPEND_ADJUSTMENT_LANES, failedBilledLabel, projectSpend, spendLaneLabel } from '../../lib/musicVideoStages.js';
+import { SPEND_ADJUSTMENT_LANES, failedBilledLabel, projectSpend, runwayCreditsDetail, spendLaneLabel } from '../../lib/musicVideoStages.js';
 import { addMusicVideoSpendAdjustment, deleteMusicVideoSpendAdjustment } from '../../services/apiMusicVideo.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
 import { formatCount, formatDateTime, formatUsd } from '../../lib/formatters.js';
@@ -59,7 +59,7 @@ export default function ProjectSpendPanel({ project, onProjectUpdated, spend: sp
         )}
       </div>
 
-      {spend.lanes.length ? (
+      {spend.lanes.length || spend.runwayCredits ? (
         <ul className="divide-y divide-port-border rounded border border-port-border text-sm">
           {spend.lanes.map((row) => (
             <li key={row.lane} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2">
@@ -73,10 +73,22 @@ export default function ProjectSpendPanel({ project, onProjectUpdated, spend: sp
               </span>
             </li>
           ))}
+          {spend.runwayCredits && (
+            <li className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2">
+              <span className="min-w-0 font-medium">Runway Creative</span>
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-port-text-muted">
+                <span>{runwayCreditsDetail(spend.runwayCredits)}</span>
+                <span className="text-sm text-port-text">{formatCount(spend.runwayCredits.used, { fallback: '0' })} credits</span>
+              </span>
+            </li>
+          )}
         </ul>
       ) : (
         <p className="text-xs text-port-text-muted">No paid renders recorded for this {readOnly ? 'film' : 'video'} on this machine yet.</p>
       )}
+      {spend.runwayCredits && <p className="text-xs text-port-text-muted">
+        Runway credits are the quotes received at submit, not dollars, and are outside the total above. Runway&apos;s billing page is the source of truth.
+      </p>}
       {!readOnly && <p className="text-xs text-port-text-muted">
         Autopilot {formatUsd(spend.autopilot)} · shot takes and tests {formatUsd(spend.manual)} · auto-review {formatUsd(spend.autoReview)}
         {spend.adjustmentsUsd !== 0 ? ` · adjustments ${formatUsd(spend.adjustmentsUsd, { signed: true })}` : ''}

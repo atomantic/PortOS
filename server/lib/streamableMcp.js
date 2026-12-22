@@ -58,8 +58,9 @@ export async function openStreamableMcp({ resource, token, allowedTools, error, 
       },
       body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
     }, timeoutMs).catch(() => { throw error(`Could not reach ${label}. Check the provider before resubmitting a generation.`); });
-    if (response.status === 401 || response.status === 403) throw error(`Reconnect ${label}.`, reconnectCode, 409);
-    if (!response.ok) throw error(`${label} returned HTTP ${response.status}.`);
+    // `refused` marks an answer the server definitely did not act on; anything else may have been billed.
+    if (response.status === 401 || response.status === 403) throw Object.assign(error(`Reconnect ${label}.`, reconnectCode, 409), { refused: true });
+    if (!response.ok) throw Object.assign(error(`${label} returned HTTP ${response.status}.`), { refused: response.status < 500 && response.status !== 408 });
     if (notification) return null;
     const reply = await readReply(response, id, error).catch(() => null);
     if (reply?.id !== id || reply?.jsonrpc !== '2.0' || !reply.result || reply.error) {
@@ -90,7 +91,7 @@ export async function openStreamableMcp({ resource, token, allowedTools, error, 
     async call(name, args) {
       if (!allowedTools.has(name)) throw error(`Unsupported ${label} tool.`);
       const result = await message('tools/call', { name, arguments: args });
-      if (result.isError) throw error(`${label} rejected the request. Check the provider before trying again.`);
+      if (result.isError) throw Object.assign(error(`${label} rejected the request. Check the provider before trying again.`), { refused: true });
       return result;
     },
     async close() {

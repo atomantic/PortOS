@@ -11,6 +11,11 @@ import {
 
 const router = Router();
 
+async function withCredits(status) {
+  const { runwayCreativeCreditUsage } = await import('../services/runwayCreative/credits.js');
+  return { ...status, credits: await runwayCreativeCreditUsage() };
+}
+
 function checkOrigin(req, origin) {
   const parsed = parseBrowserOrigin(origin);
   const observed = req.headers.origin || requestOriginFrom(req);
@@ -21,7 +26,7 @@ function checkOrigin(req, origin) {
 
 router.get('/status', asyncHandler(async (_req, res) => {
   const { runwayCreativeStatus } = await import('../services/runwayCreative/auth.js');
-  res.json(await runwayCreativeStatus());
+  res.json(await withCredits(await runwayCreativeStatus()));
 }));
 
 router.post('/connect', asyncHandler(async (req, res) => {
@@ -35,7 +40,7 @@ router.post('/callback', asyncHandler(async (req, res) => {
   const input = validateRequest(runwayCreativeCallbackSchema, req.body);
   checkOrigin(req, input.origin);
   const { completeRunwayCreativeAuth } = await import('../services/runwayCreative/auth.js');
-  res.json(await completeRunwayCreativeAuth(input));
+  res.json(await withCredits(await completeRunwayCreativeAuth(input)));
 }));
 
 router.post('/disconnect', asyncHandler(async (_req, res) => {

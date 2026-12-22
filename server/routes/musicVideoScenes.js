@@ -49,7 +49,7 @@ import { requireProject } from '../services/musicVideo/requireProject.js';
 import { approveFinal, upgradeApproved } from '../services/musicVideo/finalUpgrade.js';
 import { renderSceneClips, renderSceneFrames } from '../services/musicVideo/sceneCardRender.js';
 import { takeAssetExists } from '../services/musicVideo/takeAsset.js';
-import { renderedTakeCost } from '../services/musicVideo/render/renderSpend.js';
+import { announceRunwayTakeSpend, renderedTakeCost } from '../services/musicVideo/render/renderSpend.js';
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../lib/film/takeRepair/takeRepairPinValidation.js';
 import { compareTakeRepairPin, readTakeRepairPins, recordTakeRepairCheck, writeTakeRepairPin } from '../services/musicVideo/shots/takeRepairPins.js';
 
@@ -306,6 +306,10 @@ router.post('/:id/scenes/:sceneId/end', asyncHandler(async (req, res) => {
   res.json({ scene, next, edit });
 }));
 
+// The take is already saved; a spend push that fails only leaves the panel to the next read.
+const pushRunwayTakeSpend = (projectId, assetIds) => void announceRunwayTakeSpend(projectId, assetIds)
+  .catch((err) => console.error(`❌ Runway credit spend push failed for ${projectId}: ${err.message}`));
+
 // Add one candidate take to a scene: the synchronous image lane's inline
 // render, or an asset the director imports from the gallery.
 router.post('/:id/scenes/:sceneId/takes', asyncHandler(async (req, res) => {
@@ -321,6 +325,7 @@ router.post('/:id/scenes/:sceneId/takes', asyncHandler(async (req, res) => {
     ...(await renderedTakeCost(req.params.id, kind, assetId)),
   }]);
   res.status(201).json({ scene, take: appended[0], edit });
+  pushRunwayTakeSpend(req.params.id, [assetId, sourceImageId]);
 }));
 
 // Continuing shot: the previous shot's last on-screen frame becomes this scene's start frame.
@@ -346,6 +351,7 @@ router.post('/:id/scenes/:sceneId/takes/use', asyncHandler(async (req, res) => {
     }
   }
   res.json(await placeMediaPoolItem(req.params.id, req.params.sceneId, { kind, assetId, withAssetId }));
+  pushRunwayTakeSpend(req.params.id, [assetId, withAssetId]);
 }));
 
 router.post('/:id/scenes/:sceneId/takes/:takeId/select', asyncHandler(async (req, res) => {
