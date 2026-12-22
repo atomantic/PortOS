@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getRecordTitles } from '../lib/recordTitles.js';
 
 const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../services/socket', () => ({
@@ -411,6 +412,7 @@ describe('HtmlPages', () => {
     expect(launched.srcdoc).toContain("default-src 'none'");
     expect(launched.srcdoc).toContain('Plant a seed');
     expect(launched.srcdoc).not.toContain(PLAYER_BRIDGE_SOURCE);
+    expect(getRecordTitles()[href]).toBe('Example garden');
     expect(listHtmlPageRuns).not.toHaveBeenCalled();
   });
 

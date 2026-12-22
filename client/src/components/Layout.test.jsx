@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { lazy } from 'react';
+import { lazy, useState } from 'react';
 import { render, screen, within, act, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, createMemoryRouter, createRoutesFromElements, RouterProvider, useLocation } from '../lib/router/index.js';
@@ -126,6 +126,7 @@ import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
 import { NAV_COMMANDS } from '../../../server/lib/navManifest.js';
 import Layout from './Layout';
 import useDocumentTitle from '../hooks/useDocumentTitle.js';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 import { FullWidthMain, PaddedMain } from './PageShell';
 import { RECONNECTING_PILL_DELAY_MS } from './SocketReconnectingPill.jsx';
 import {
@@ -657,7 +658,8 @@ it('announces the new document title on Push and Back, leaving tab replacements 
     initialEntries: ['/brain/inbox'],
   });
   const { container } = render(<RouterProvider router={router} />);
-  const announcement = container.querySelector('[aria-live="polite"][aria-atomic="true"]');
+  const announcement = container.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]');
+  expect(announcement).toBeInTheDocument();
   await act(async () => {});
   expect(announcement).toBeEmptyDOMElement();
 
@@ -673,6 +675,55 @@ it('announces the new document title on Push and Back, leaving tab replacements 
   await act(async () => router.navigate(-1));
   expect(announcement).toHaveTextContent(/Inbox/);
   expect(announcement.textContent).toBe(document.title);
+});
+
+it('announces async record titles and re-announces identical consecutive route titles', async () => {
+  let setRecordName;
+  let bumpUnrelated;
+  function TitledLayout() {
+    const documentTitle = useDocumentTitle();
+    const [name, setName] = useState();
+    const [, setTick] = useState(0);
+    setRecordName = setName;
+    bumpUnrelated = () => setTick((n) => n + 1);
+    useRecordTitle(name);
+    return <Layout documentTitle={documentTitle} />;
+  }
+  const router = createMemoryRouter([{ path: '*', element: <TitledLayout /> }], {
+    initialEntries: ['/brain/inbox'],
+  });
+  const { container } = render(<RouterProvider router={router} />);
+  const announcement = container.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]');
+  await act(async () => {});
+
+  const observed = [];
+  const observer = new MutationObserver(() => {
+    observed.push(announcement.textContent);
+  });
+  observer.observe(announcement, { childList: true, characterData: true, subtree: true });
+
+  await act(async () => router.navigate('/mood-boards/b-1'));
+  const baseTitle = document.title;
+  expect(baseTitle).toMatch(/Mood Boards/);
+  expect(announcement.textContent).toBe(baseTitle);
+
+  // Unrelated re-render with the same (location.key, documentTitle) must not re-announce.
+  observed.length = 0;
+  await act(async () => bumpUnrelated());
+  expect(observed).toEqual([]);
+
+  // Consecutive push to another record route with the same initial title clears before re-applying.
+  await act(async () => router.navigate('/mood-boards/b-2'));
+  await waitFor(() => expect(announcement.textContent).toBe(baseTitle));
+  expect(observed).toEqual(['', baseTitle]);
+
+  // Async record title resolution on the current navigated route announces the updated title.
+  observed.length = 0;
+  await act(async () => setRecordName('Autumn palette'));
+  expect(document.title).toMatch(/^Autumn palette · /);
+  expect(announcement.textContent).toBe(document.title);
+  expect(observed).toEqual([document.title]);
+  observer.disconnect();
 });
 
 describe('Layout — section destinations', () => {
