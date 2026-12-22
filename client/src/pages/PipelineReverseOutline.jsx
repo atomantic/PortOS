@@ -13,6 +13,7 @@ import { Link, useParams, useNavigate } from '../lib/router/index.js';
 import { Loader2, RefreshCw, X, ArrowLeft, BookOpen, AlertTriangle, Compass } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 import {
   getPipelineSeries,
@@ -149,41 +150,45 @@ export default function PipelineReverseOutline() {
 
   return (
     <div className="h-full overflow-y-auto p-4 md:p-6">
-      <header className="flex flex-wrap items-center gap-2 mb-4">
-        <Link
-          to={`/pipeline/series/${seriesId}`}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
-          title="Back to series"
-        >
-          <ArrowLeft size={12} /> Series
-        </Link>
-        <h1 className="text-lg font-semibold text-white flex items-center gap-2">
-          <Compass size={18} className="text-port-accent" /> Reverse Outline
-        </h1>
-        {series?.name ? <span className="text-sm text-gray-400 truncate">— {series.name}</span> : null}
-        <div className="ml-auto flex items-center gap-2">
-          {active ? (
+      <PageHeader
+        className="mb-4 -mx-4 md:-mx-6 -mt-4 md:-mt-6"
+        leading={
+          <Link
+            to={`/pipeline/series/${seriesId}`}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-port-text-muted hover:text-port-text border border-port-border bg-port-card shrink-0"
+            title="Back to series"
+          >
+            <ArrowLeft size={12} /> Series
+          </Link>
+        }
+        icon={Compass}
+        title="Reverse Outline"
+        subtitle={series?.name || undefined}
+        actions={
+          <>
+            {active ? (
+              <button
+                type="button"
+                onClick={run.cancel}
+                disabled={Boolean(run.cancelState)}
+                className="port-btn port-btn-secondary"
+              >
+                <X size={14} /> {run.cancelState ? 'Canceling…' : 'Cancel'}
+              </button>
+            ) : null}
             <button
               type="button"
-              onClick={run.cancel}
-              disabled={Boolean(run.cancelState)}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-port-border bg-port-card text-sm text-gray-300 hover:text-white disabled:opacity-50"
+              onClick={() => handleGenerate(hasOutline)}
+              disabled={busy}
+              className="port-btn port-btn-primary gap-2"
+              title={hasOutline ? 'Re-segment the current manuscript' : 'Segment the manuscript into a reverse outline'}
             >
-              <X size={14} /> {run.cancelState ? 'Canceling…' : 'Cancel'}
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+              {busy ? 'Generating…' : hasOutline ? 'Regenerate' : 'Generate outline'}
             </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => handleGenerate(hasOutline)}
-            disabled={busy}
-            className="port-btn port-btn-primary gap-2"
-            title={hasOutline ? 'Re-segment the current manuscript' : 'Segment the manuscript into a reverse outline'}
-          >
-            {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-            {busy ? 'Generating…' : hasOutline ? 'Regenerate' : 'Generate outline'}
-          </button>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       <RunRecoveryBanner
         recovery={run.recovery}

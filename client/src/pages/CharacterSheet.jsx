@@ -9,6 +9,7 @@ import {
 import { birthDateCta } from '../lib/characterXp';
 import BrailleSpinner from '../components/BrailleSpinner';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import PageHeader from '../components/PageHeader';
 import MediaImage from '../components/MediaImage';
 import GoalsCard from '../components/character/GoalsCard';
 import toast from '../components/ui/Toast';
@@ -424,19 +425,20 @@ export default function CharacterSheet() {
   return (
     <div className="h-full flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-port-border bg-port-card">
-        <div className="flex items-center gap-3">
-          <UserRound className="w-6 h-6 text-port-accent" />
-          <h1 className="text-xl font-semibold text-white">Character</h1>
-        </div>
-        <button
-          onClick={() => { setLoading(true); load(); }}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 rounded-lg text-gray-400 hover:text-white hover:bg-port-border/50"
-          title="Refresh" aria-label="Refresh"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-        </button>
-      </div>
+      <PageHeader
+        icon={UserRound}
+        title="Character"
+        className="bg-port-card"
+        actions={
+          <button
+            onClick={() => { setLoading(true); load(); }}
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 rounded-lg text-gray-400 hover:text-port-text hover:bg-port-border/50"
+            title="Refresh" aria-label="Refresh"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        }
+      />
 
       <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
         {/* Character Identity & Stats */}

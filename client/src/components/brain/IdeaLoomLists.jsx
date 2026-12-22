@@ -264,7 +264,7 @@ export default function IdeaLoomLists() {
         </div>}
         {exchangeResult && <p role="status" className="mb-3 text-xs text-gray-400">Last exchange: {RESULT_KEYS.map((key) => `${exchangeResult[key] || 0} ${key}`).join(' · ')}</p>}
         <div className="space-y-1">
-          {lists.map((list) => <button key={list.id} type="button" onClick={() => select(list.id)} aria-current={selected?.id === list.id ? 'true' : undefined} className={`w-full rounded p-3 text-left ${selected?.id === list.id ? 'bg-port-accent/20 text-white' : 'text-gray-300 hover:bg-port-border/50'}`}>
+          {lists.map((list) => <button key={list.id} type="button" onClick={() => select(list.id)} aria-current={selected?.id === list.id ? 'true' : undefined} className={`w-full rounded p-3 text-left ${selected?.id === list.id ? 'bg-port-accent/20 text-port-text' : 'text-gray-300 hover:bg-port-border/50'}`}>
             <span className="block truncate text-sm font-medium">{list.title}</span><span className="text-xs text-gray-500">{list.status === 'completed' ? 'Completed' : 'Draft'} · {(list.ideas || []).length} ideas</span>
           </button>)}
           {listsState === 'error' && <ListLoadError what="IdeaLoom lists" error={listsError} onRetry={refreshLists} />}

@@ -29,6 +29,7 @@ import Modal from '../components/ui/Modal';
 import OverflowMenu from '../components/ui/OverflowMenu';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import PageHeader from '../components/PageHeader';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
@@ -643,56 +644,61 @@ export default function FableLoomStory({ view = 'graph' }) {
         onUpdate={handleMediaJobUpdate}
         onTerminal={handleMediaJobTerminal}
       />
-      <header className="border-b border-port-border px-3 py-2 sm:px-4 sm:py-2.5 space-y-1.5 sm:space-y-2">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <Link to="/fableloom" className="shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-port-text-muted hover:text-port-text" aria-label="Back to FableLoom">
-            <ArrowLeft size={18} />
-          </Link>
-          <h1 className="font-semibold flex items-center gap-2 min-w-0 flex-1">
-            <Waypoints size={16} className="text-port-accent shrink-0" />
-            <span className="truncate">{loom.name}</span>
-          </h1>
-          {linkedSeries ? (
-            <Link
-              to={`/pipeline/series/${encodeURIComponent(linkedSeries.id)}`}
-              className="flex min-w-0 shrink items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-port-text-muted hover:border-port-accent hover:text-port-text"
-              title="Open the series this branching narrative is linked to"
-            >
-              <WorkflowIcon size={12} className="shrink-0" />
-              <span className="truncate max-w-[5rem] sm:max-w-[12rem]">{linkedSeries.name || 'Untitled series'}</span>
+      <div className="shrink-0">
+        <PageHeader
+          compact
+          leading={
+            <Link to="/fableloom" className="shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-port-text-muted hover:text-port-text" aria-label="Back to FableLoom">
+              <ArrowLeft size={18} />
             </Link>
-          ) : null}
-          <div className="flex shrink-0 items-center gap-2">
-            <div className="hidden items-center gap-2 sm:flex">
-              {headerActions.map((action) => (
-                <button
-                  key={action.id}
-                  type="button"
-                  onClick={action.onSelect}
-                  aria-label={action.label}
-                  title={action.hint || action.label}
-                  className={headerActionClass}
+          }
+          icon={Waypoints}
+          title={loom.name}
+          actions={
+            <>
+              {linkedSeries ? (
+                <Link
+                  to={`/pipeline/series/${encodeURIComponent(linkedSeries.id)}`}
+                  className="flex min-w-0 shrink items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-port-text-muted hover:border-port-accent hover:text-port-text"
+                  title="Open the series this branching narrative is linked to"
                 >
-                  <action.icon size={13} /> {action.short || action.label}
-                </button>
-              ))}
-            </div>
-            <AddToThreadButton kind="fableloom" id={loom.id} label={loom.name} size="sm" />
-            <OverflowMenu label="Story actions" items={headerActions} className="sm:hidden" />
-            {episode && (
-              <button
-                type="button"
-                onClick={() => setPlayOpen(true)}
-                aria-label="Play"
-                title="Play this episode"
-                className={headerPlayClass}
-              >
-                <BookOpenText size={13} /> Play
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                  <WorkflowIcon size={12} className="shrink-0" />
+                  <span className="truncate max-w-[5rem] sm:max-w-[12rem]">{linkedSeries.name || 'Untitled series'}</span>
+                </Link>
+              ) : null}
+              <div className="flex shrink-0 items-center gap-2">
+                <div className="hidden items-center gap-2 sm:flex">
+                  {headerActions.map((action) => (
+                    <button
+                      key={action.id}
+                      type="button"
+                      onClick={action.onSelect}
+                      aria-label={action.label}
+                      title={action.hint || action.label}
+                      className={headerActionClass}
+                    >
+                      <action.icon size={13} /> {action.short || action.label}
+                    </button>
+                  ))}
+                </div>
+                <AddToThreadButton kind="fableloom" id={loom.id} label={loom.name} size="sm" />
+                <OverflowMenu label="Story actions" items={headerActions} className="sm:hidden" />
+                {episode && (
+                  <button
+                    type="button"
+                    onClick={() => setPlayOpen(true)}
+                    aria-label="Play"
+                    title="Play this episode"
+                    className={headerPlayClass}
+                  >
+                    <BookOpenText size={13} /> Play
+                  </button>
+                )}
+              </div>
+            </>
+          }
+        />
+        <div className="border-b border-port-border px-3 py-1.5 sm:px-4 flex items-center gap-1.5 sm:gap-2 flex-wrap">
           <TabPills
             variant="pills"
             size="sm"
@@ -733,7 +739,7 @@ export default function FableLoomStory({ view = 'graph' }) {
             />
           )}
         </div>
-      </header>
+      </div>
 
       <TabPanel prefix="loom-episode-panel" tabId={seriesPlanOpen ? 'plan' : episodeId} className="contents">
       {seriesPlanOpen ? (

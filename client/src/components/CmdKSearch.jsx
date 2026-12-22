@@ -45,7 +45,7 @@ function Highlight({ text, query }) {
     <span>
       {parts.map((part, i) =>
         part.toLowerCase() === query.toLowerCase()
-          ? <mark key={i} className="bg-port-accent/30 text-white rounded px-0.5 not-italic">{part}</mark>
+          ? <mark key={i} className="bg-port-accent/30 text-port-text rounded px-0.5 not-italic">{part}</mark>
           : <span key={i}>{part}</span>
       )}
     </span>

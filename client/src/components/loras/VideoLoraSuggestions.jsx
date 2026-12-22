@@ -187,7 +187,7 @@ function VideoSearchSection({ installedHfKeys, installingVideoKey, installingVid
         <button
           type="submit"
           disabled={loading}
-          className="min-h-11 bg-port-accent/90 text-white px-3 rounded text-xs font-medium hover:bg-port-accent disabled:opacity-50"
+          className="port-btn port-btn-primary min-h-11 px-3 text-xs"
         >
           {loading ? 'Searching…' : 'Search'}
         </button>

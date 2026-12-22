@@ -18,6 +18,7 @@ import Kbd from '../components/ui/Kbd';
 import { useLocation } from '../lib/router/index.js';
 import ShellSourceSwitch from '../components/shell/ShellSourceSwitch';
 import ItermShellView from '../components/shell/ItermShellView';
+import PageHeader from '../components/PageHeader';
 import { QUICK_COMMANDS } from '../components/shell/quickCommands';
 
 // `/shell` + `/shell/:sessionId` are PortOS PTY shells; `/shell/iterm` +
@@ -141,85 +142,89 @@ function PortosShellView() {
       {appFoldersError && <ListLoadError what="app folders" error={appFoldersError} onRetry={retryAppFolders} />}
       {/* Header (hidden in fullscreen — the compact bottom bar takes over) */}
       {!isFullscreen && (
-      // Phones give actions their own row. Metadata and actions can wrap
-      // independently; wider containers share a row whenever both groups fit.
-      <div className="flex flex-wrap items-center gap-2 min-w-0 shrink-0">
-        <h1 className="text-xl font-semibold text-white min-w-0 truncate">Shell</h1>
-        <ShellSourceSwitch source="portos" />
-        <div
-          role="status"
-          aria-live="polite"
-          className={`flex items-center gap-2 shrink-0 text-sm px-2 py-1 rounded ${
-            connected ? 'text-port-success sm:bg-port-success/20' : 'text-gray-400 sm:bg-gray-500/20'
-          }`}
-        >
-          <div aria-hidden="true" className={`w-2 h-2 rounded-full ${connected ? 'bg-port-success' : 'bg-gray-500'}`} />
-          {/* The sr-only twin keeps the state announced when only the dot shows. */}
-          <span className="hidden sm:inline">{statusLabel}</span>
-          <span className="sr-only sm:hidden">{statusLabel}</span>
-        </div>
-        {interactiveCount > 0 && (
-          <span className="hidden sm:inline text-xs text-gray-500 font-mono shrink-0">{interactiveCount}/{MAX_SESSIONS}</span>
-        )}
-        {liveRunCount > 0 && (
-          <span className="flex items-center gap-1 text-xs shrink-0">
-            <span className="flex items-center gap-1 text-port-accent font-mono">
-              <Bot size={12} />
-              {liveRunCount} live
-            </span>
-            {/* The only surviving home for the live-run explainer the banner used
-                to carry — a `title` tooltip is unreachable by touch and keyboard,
-                which is most of this page's audience. Costs no vertical space, and
-                sits outside the `font-mono` span so the prose isn't monospaced.
-                Opens downward: this row is at the top of a clipped full-width main. */}
-            <InfoTooltip label="About live TUI runs" align="end" placement="below" width={240}>
-              {liveRunCount} live TUI run{liveRunCount > 1 ? 's' : ''}. Open one to watch it — you can type to
-              answer or correct it, or Stop to end it. It won't idle-close while you have it open.
-            </InfoTooltip>
-          </span>
-        )}
-        <div role="group" aria-label="Session controls" className="flex flex-wrap items-center gap-2 w-full max-w-full sm:w-auto sm:ml-auto">
-          <button
-            onClick={() => setIsFullscreen(true)}
-            ref={toggleRef}
-            className="flex items-center gap-1.5 px-2.5 py-2 bg-port-card hover:bg-port-border text-gray-300 hover:text-white rounded-lg text-sm transition-colors border border-port-border min-h-[44px] min-w-[44px] shrink-0"
-            title="Fullscreen terminal"
-            aria-label="Fullscreen terminal"
-          >
-            <Maximize2 size={16} />
-            <span className="hidden sm:inline">Fullscreen</span>
-          </button>
-          {/* Restart (kill + new shell) is meaningless for a TUI-run view. */}
-          {connected && !isLiveRun && (
-            <button
-              onClick={restartSession}
-              className="flex items-center gap-1.5 px-2.5 py-2 bg-port-card hover:bg-port-border text-gray-300 hover:text-white rounded-lg text-sm transition-colors border border-port-border min-h-[44px] min-w-[44px] shrink-0"
-              title="Restart session (kill + new)"
-            >
-              <RefreshCw size={16} />
-              <span className="max-sm:sr-only">Restart</span>
-            </button>
-          )}
-          {connected && (
-            <button
-              onClick={stopSession}
-              className="flex items-center gap-1.5 px-2.5 py-2 bg-port-error/20 hover:bg-port-error/30 text-port-error rounded-lg text-sm transition-colors min-h-[44px] min-w-[44px] shrink-0"
-              title={isLiveRun ? 'Stop this TUI run' : 'Kill current session'}
-            >
-              <PowerOff size={16} />
-              <span className="max-sm:sr-only">Stop</span>
-            </button>
-          )}
-          <button
-            onClick={startNewSession}
-            className="port-btn port-btn-primary flex gap-1.5 min-h-[44px] min-w-[44px] shrink-0"
-            title="Start new session"
-          >
-            <Power size={16} />
-            <span className="max-sm:sr-only">New</span>
-          </button>
-        </div>
-      </div>
+        <PageHeader
+          compact
+          title="Shell"
+          className="-mx-2 md:-mx-6 -mt-2 md:-mt-6"
+          actions={
+            <>
+              <ShellSourceSwitch source="portos" />
+              <div
+                role="status"
+                aria-live="polite"
+                className={`flex items-center gap-2 shrink-0 text-sm px-2 py-1 rounded ${
+                  connected ? 'text-port-success sm:bg-port-success/20' : 'text-gray-400 sm:bg-gray-500/20'
+                }`}
+              >
+                <div aria-hidden="true" className={`w-2 h-2 rounded-full ${connected ? 'bg-port-success' : 'bg-gray-500'}`} />
+                {/* The sr-only twin keeps the state announced when only the dot shows. */}
+                <span className="hidden sm:inline">{statusLabel}</span>
+                <span className="sr-only sm:hidden">{statusLabel}</span>
+              </div>
+              {interactiveCount > 0 && (
+                <span className="hidden sm:inline text-xs text-gray-500 font-mono shrink-0">{interactiveCount}/{MAX_SESSIONS}</span>
+              )}
+              {liveRunCount > 0 && (
+                <span className="flex items-center gap-1 text-xs shrink-0">
+                  <span className="flex items-center gap-1 text-port-accent font-mono">
+                    <Bot size={12} />
+                    {liveRunCount} live
+                  </span>
+                  {/* The only surviving home for the live-run explainer the banner used
+                      to carry — a `title` tooltip is unreachable by touch and keyboard,
+                      which is most of this page's audience. Costs no vertical space, and
+                      sits outside the `font-mono` span so the prose isn't monospaced.
+                      Opens downward: this row is at the top of a clipped full-width main. */}
+                  <InfoTooltip label="About live TUI runs" align="end" placement="below" width={240}>
+                    {liveRunCount} live TUI run{liveRunCount > 1 ? 's' : ''}. Open one to watch it — you can type to
+                    answer or correct it, or Stop to end it. It won't idle-close while you have it open.
+                  </InfoTooltip>
+                </span>
+              )}
+              <div role="group" aria-label="Session controls" className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => setIsFullscreen(true)}
+                  ref={toggleRef}
+                  className="flex items-center gap-1.5 px-2.5 py-2 bg-port-card hover:bg-port-border text-gray-300 hover:text-white rounded-lg text-sm transition-colors border border-port-border min-h-[44px] min-w-[44px] shrink-0"
+                  title="Fullscreen terminal"
+                  aria-label="Fullscreen terminal"
+                >
+                  <Maximize2 size={16} />
+                  <span className="hidden sm:inline">Fullscreen</span>
+                </button>
+                {/* Restart (kill + new shell) is meaningless for a TUI-run view. */}
+                {connected && !isLiveRun && (
+                  <button
+                    onClick={restartSession}
+                    className="flex items-center gap-1.5 px-2.5 py-2 bg-port-card hover:bg-port-border text-gray-300 hover:text-white rounded-lg text-sm transition-colors border border-port-border min-h-[44px] min-w-[44px] shrink-0"
+                    title="Restart session (kill + new)"
+                  >
+                    <RefreshCw size={16} />
+                    <span className="max-sm:sr-only">Restart</span>
+                  </button>
+                )}
+                {connected && (
+                  <button
+                    onClick={stopSession}
+                    className="flex items-center gap-1.5 px-2.5 py-2 bg-port-error/20 hover:bg-port-error/30 text-port-error rounded-lg text-sm transition-colors min-h-[44px] min-w-[44px] shrink-0"
+                    title={isLiveRun ? 'Stop this TUI run' : 'Kill current session'}
+                  >
+                    <PowerOff size={16} />
+                    <span className="max-sm:sr-only">Stop</span>
+                  </button>
+                )}
+                <button
+                  onClick={startNewSession}
+                  className="port-btn port-btn-primary flex gap-1.5 min-h-[44px] min-w-[44px] shrink-0"
+                  title="Start new session"
+                >
+                  <Power size={16} />
+                  <span className="max-sm:sr-only">New</span>
+                </button>
+              </div>
+            </>
+          }
+        />
       )}
 
       {/* Session tabs */}

@@ -13,6 +13,7 @@ import {FileText,
 
 import { getApps } from '../services/apiApps.js';
 import BrailleSpinner from '../components/BrailleSpinner';
+import PageHeader from '../components/PageHeader';
 import { pluralize } from '../lib/textUtils';
 import { copyToClipboard } from '../lib/clipboard';
 
@@ -224,42 +225,43 @@ export default function JiraReports() {
 
   return (
     <div className="p-4 max-w-5xl mx-auto">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-2">
-          <FileText size={20} className="text-port-accent" />
-          <h1 className="text-lg font-bold text-white">Weekly Status Reports</h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {apps.length > 1 && (
-            <select
-              aria-label="Filter by app"
-              value={filterAppId}
-              onChange={e => handleFilterApp(e.target.value)}
-              className="bg-port-card border border-port-border rounded px-2 py-1.5 text-sm text-white"
+      <PageHeader
+        icon={FileText}
+        title="Weekly Status Reports"
+        className="mb-4"
+        actions={
+          <>
+            {apps.length > 1 && (
+              <select
+                aria-label="Filter by app"
+                value={filterAppId}
+                onChange={e => handleFilterApp(e.target.value)}
+                className="bg-port-card border border-port-border rounded px-2 py-1.5 text-sm text-port-text"
+              >
+                <option value="">All Projects</option>
+                {apps.map(app => (
+                  <option key={app.id} value={app.id}>{app.name}</option>
+                ))}
+              </select>
+            )}
+            <Link
+              to="/devtools/jira"
+              className="port-btn port-btn-secondary text-sm"
             >
-              <option value="">All Projects</option>
-              {apps.map(app => (
-                <option key={app.id} value={app.id}>{app.name}</option>
-              ))}
-            </select>
-          )}
-          <Link
-            to="/devtools/jira"
-            className="px-3 py-1.5 border border-port-border hover:border-port-accent text-gray-300 hover:text-white rounded text-sm transition-colors"
-          >
-            JIRA Instances
-          </Link>
-          <button
-            onClick={() => handleGenerate(filterAppId || null)}
-            disabled={generating || noJiraApps}
-            aria-describedby={noJiraApps ? 'jira-reports-setup' : undefined}
-            className="port-btn port-btn-primary flex gap-1.5"
-          >
-            {generating ? <BrailleSpinner /> : <RefreshCw size={14} />}
-            {generating ? 'Generating...' : 'Generate Report'}
-          </button>
-        </div>
-      </div>
+              JIRA Instances
+            </Link>
+            <button
+              onClick={() => handleGenerate(filterAppId || null)}
+              disabled={generating || noJiraApps}
+              aria-describedby={noJiraApps ? 'jira-reports-setup' : undefined}
+              className="port-btn port-btn-primary flex gap-1.5"
+            >
+              {generating ? <BrailleSpinner /> : <RefreshCw size={14} />}
+              {generating ? 'Generating...' : 'Generate Report'}
+            </button>
+          </>
+        }
+      />
 
       {noJiraApps && (
         <p id="jira-reports-setup" className="text-sm text-gray-400 mb-4">

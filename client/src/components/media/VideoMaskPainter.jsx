@@ -10,7 +10,7 @@ import { paintMaskShape, useMaskShapes } from '../../hooks/useMaskShapes.js';
 import { Pause, Play, RotateCcw, Trash2 } from '../icons';
 
 const TOOL_BUTTON = 'px-2.5 py-1 text-xs rounded border transition-colors';
-const TOOL_ACTIVE = `${TOOL_BUTTON} bg-port-accent/20 border-port-accent text-white`;
+const TOOL_ACTIVE = `${TOOL_BUTTON} bg-port-accent/20 border-port-accent text-port-text`;
 const TOOL_IDLE = `${TOOL_BUTTON} border-port-border text-gray-300 hover:text-white hover:border-port-accent/60`;
 
 const VideoMaskPainter = forwardRef(function VideoMaskPainter({

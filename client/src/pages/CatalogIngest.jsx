@@ -722,11 +722,11 @@ export default function CatalogIngest() {
                 have their own input rows. */}
             <div hidden={babble} className={babble ? 'hidden' : 'flex flex-wrap items-center gap-2'}>
               <button type="button" onClick={() => setSourceMode('paste')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border ${sourceMode === 'paste' ? 'border-port-accent text-white bg-port-accent/10' : 'border-port-border text-gray-300 hover:text-white'}`}>
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border ${sourceMode === 'paste' ? 'border-port-accent text-port-text bg-port-accent/10' : 'border-port-border text-gray-300 hover:text-white'}`}>
                 <Sparkles size={14} aria-hidden="true" /> Paste
               </button>
               <button type="button" onClick={() => setSourceMode('url')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border ${sourceMode === 'url' ? 'border-port-accent text-white bg-port-accent/10' : 'border-port-border text-gray-300 hover:text-white'}`}>
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border ${sourceMode === 'url' ? 'border-port-accent text-port-text bg-port-accent/10' : 'border-port-border text-gray-300 hover:text-white'}`}>
                 <Link2 size={14} aria-hidden="true" /> URL
               </button>
               <FilePickerButton accept=".txt,.md,.markdown,text/plain,text/markdown"

@@ -37,8 +37,8 @@ export default function PageHeader({
   const barPadding = compact ? 'px-3 py-1 sm:px-4' : 'px-3 py-1.5 sm:px-4 sm:py-2';
   const iconSize = compact ? 'w-4 h-4' : 'w-5 h-5 sm:w-6 sm:h-6';
   const titleCls = compact
-    ? 'text-sm sm:text-base font-semibold text-white leading-tight truncate'
-    : 'text-base sm:text-lg font-bold text-white leading-tight';
+    ? 'text-sm sm:text-base font-semibold text-port-text leading-tight truncate'
+    : 'text-base sm:text-lg font-bold text-port-text leading-tight';
 
   return (
     <div className={`shrink-0 ${barPadding} border-b border-port-border ${compact ? 'port-studio-bar' : ''} ${className}`}>

@@ -33,6 +33,7 @@ import {
 } from '../components/icons';
 import { formatManuscript } from '../lib/manuscriptFormat';
 import toast from '../components/ui/Toast';
+import PageHeader from '../components/PageHeader';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
@@ -850,100 +851,99 @@ function SeriesManuscriptEditor() {
       <div className="flex-1 flex flex-col lg:grid min-h-0" style={{ gridTemplateColumns: 'minmax(0, 1fr) 380px' }}>
         {/* Manuscript pane */}
         <section className="flex flex-col min-h-0 lg:overflow-y-auto p-4 md:p-6 space-y-5">
-          <header className="flex items-center gap-3 flex-wrap">
-            <Link to={`/pipeline/series/${seriesId}`} className="inline-flex items-center gap-1 text-sm text-gray-400 hover:text-white">
-              <ArrowLeft size={14} /> Series
-            </Link>
-            <FileText className="w-5 h-5 shrink-0 text-port-accent ml-2" />
-            <h1
-              className="min-w-0 line-clamp-2 break-words text-xl font-bold text-white"
-              title={series?.name || 'Manuscript'}
-            >
-              {series?.name || 'Manuscript'}
-            </h1>
+          <PageHeader
+            compact
+            leading={(
+              <Link to={`/pipeline/series/${seriesId}`} className="inline-flex items-center gap-1 text-sm text-gray-400 hover:text-white">
+                <ArrowLeft size={14} /> Series
+              </Link>
+            )}
+            icon={FileText}
+            title={series?.name || 'Manuscript'}
+            actions={(
+              <>
+                {/* View-mode toggle: Live (Grammarly) vs Review (annotated). */}
+                <div className="inline-flex rounded-lg border border-port-border overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('live')}
+                    title="Live editing with inline underlines (Grammarly-style)"
+                    className={`px-2.5 py-1.5 text-sm font-medium inline-flex items-center gap-1 ${viewMode === 'live' ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400 hover:text-white'}`}
+                  >
+                    <PencilLine size={13} /> Live
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setViewMode('review'); setEditingIssueId(null); }}
+                    title="Annotated read-through with click-to-expand notes"
+                    className={`px-2.5 py-1.5 text-sm font-medium inline-flex items-center gap-1 ${viewMode === 'review' ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400 hover:text-white'}`}
+                  >
+                    <BookOpen size={13} /> Review
+                  </button>
+                </div>
 
-            <div className="ml-auto flex items-center gap-2 flex-wrap">
-              {/* View-mode toggle: Live (Grammarly) vs Review (annotated). */}
-              <div className="inline-flex rounded-lg border border-port-border overflow-hidden">
                 <button
                   type="button"
-                  onClick={() => setViewMode('live')}
-                  title="Live editing with inline underlines (Grammarly-style)"
-                  className={`px-2.5 py-1.5 text-sm font-medium inline-flex items-center gap-1 ${viewMode === 'live' ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400 hover:text-white'}`}
+                  onClick={() => setShowReadAloud(true)}
+                  disabled={!activeSection}
+                  title="Read this section aloud (TTS) with synced highlighting to catch clunky rhythm by ear"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-medium border bg-port-bg text-gray-300 border-port-border hover:border-port-accent/40 disabled:opacity-40"
                 >
-                  <PencilLine size={13} /> Live
+                  <Volume2 size={13} /> Read aloud
                 </button>
+
                 <button
                   type="button"
-                  onClick={() => { setViewMode('review'); setEditingIssueId(null); }}
-                  title="Annotated read-through with click-to-expand notes"
-                  className={`px-2.5 py-1.5 text-sm font-medium inline-flex items-center gap-1 ${viewMode === 'review' ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400 hover:text-white'}`}
+                  onClick={() => setShowImpact(true)}
+                  title="Preview how the selected fixes change the whole manuscript"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-medium border bg-port-bg text-gray-300 border-port-border hover:border-port-accent/40"
                 >
-                  <BookOpen size={13} /> Review
+                  <GitCompare size={13} /> Impact preview
                 </button>
-              </div>
 
-              <button
-                type="button"
-                onClick={() => setShowReadAloud(true)}
-                disabled={!activeSection}
-                title="Read this section aloud (TTS) with synced highlighting to catch clunky rhythm by ear"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-medium border bg-port-bg text-gray-300 border-port-border hover:border-port-accent/40 disabled:opacity-40"
-              >
-                <Volume2 size={13} /> Read aloud
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowImpact(true)}
-                title="Preview how the selected fixes change the whole manuscript"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-medium border bg-port-bg text-gray-300 border-port-border hover:border-port-accent/40"
-              >
-                <GitCompare size={13} /> Impact preview
-              </button>
-
-              {/* Format switcher — span the full story in any of the three formats. */}
-              <div className="inline-flex rounded-lg border border-port-border overflow-hidden">
-                {MANUSCRIPT_TYPES.map((t) => {
-                  const active = t.id === viewType;
-                  const has = availableTypes.includes(t.id);
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => changeView(t.id)}
-                      disabled={switching}
-                      title={has ? `View the ${t.label.toLowerCase()} manuscript` : `No ${t.label.toLowerCase()} drafted yet — open to start one`}
-                      className={`px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${
-                        active ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400 hover:text-white'
-                      }`}
-                    >
-                      {t.label}
-                      {t.id === pinnedPrimary ? <span className="ml-1 text-[10px]" title="Primary source format">★</span> : null}
-                      {!has ? <span className="ml-1 text-[10px] opacity-60">·</span> : null}
-                    </button>
-                  );
-                })}
-              </div>
-              {switching ? <Loader2 size={14} className="animate-spin text-gray-500" /> : null}
-              {viewType && viewType !== pinnedPrimary ? (
-                <button
-                  type="button"
-                  onClick={pinPrimary}
-                  disabled={pinning}
-                  title="Mark this format as the series' primary manuscript — the source the other formats are generated from"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-medium border bg-port-bg text-gray-300 border-port-border hover:border-port-accent/40 disabled:opacity-50"
-                >
-                  {pinning ? <Loader2 size={12} className="animate-spin" /> : <Star size={12} />}
-                  Set as primary
-                </button>
-              ) : (
-                <span className="text-[11px] uppercase tracking-wider text-gray-500 inline-flex items-center gap-1">
-                  <Star size={11} className="text-port-warning" /> primary
-                </span>
-              )}
-            </div>
-          </header>
+                {/* Format switcher — span the full story in any of the three formats. */}
+                <div className="inline-flex rounded-lg border border-port-border overflow-hidden">
+                  {MANUSCRIPT_TYPES.map((t) => {
+                    const active = t.id === viewType;
+                    const has = availableTypes.includes(t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => changeView(t.id)}
+                        disabled={switching}
+                        title={has ? `View the ${t.label.toLowerCase()} manuscript` : `No ${t.label.toLowerCase()} drafted yet — open to start one`}
+                        className={`px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${
+                          active ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        {t.label}
+                        {t.id === pinnedPrimary ? <span className="ml-1 text-[10px]" title="Primary source format">★</span> : null}
+                        {!has ? <span className="ml-1 text-[10px] opacity-60">·</span> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+                {switching ? <Loader2 size={14} className="animate-spin text-gray-500" /> : null}
+                {viewType && viewType !== pinnedPrimary ? (
+                  <button
+                    type="button"
+                    onClick={pinPrimary}
+                    disabled={pinning}
+                    title="Mark this format as the series' primary manuscript — the source the other formats are generated from"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-medium border bg-port-bg text-gray-300 border-port-border hover:border-port-accent/40 disabled:opacity-50"
+                  >
+                    {pinning ? <Loader2 size={12} className="animate-spin" /> : <Star size={12} />}
+                    Set as primary
+                  </button>
+                ) : (
+                  <span className="text-[11px] uppercase tracking-wider text-gray-500 inline-flex items-center gap-1">
+                    <Star size={11} className="text-port-warning" /> primary
+                  </span>
+                )}
+              </>
+            )}
+          />
 
           {reviewError && (
             <ListLoadError what="editorial notes" error={reviewError} onRetry={retryReview} />

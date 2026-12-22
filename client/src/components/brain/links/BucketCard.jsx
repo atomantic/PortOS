@@ -218,7 +218,7 @@ export default function BucketCard({
         <button
           type="submit"
           disabled={adding || !addUrl.trim()}
-          className="shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] bg-port-accent/80 hover:bg-port-accent text-white rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          className="port-btn port-btn-primary shrink-0 min-h-[44px] min-w-[44px] items-center justify-center p-0"
           title="Add link to bucket" aria-label="Add link to bucket"
         >
           {adding ? <BrailleSpinner /> : <Plus size={14} />}

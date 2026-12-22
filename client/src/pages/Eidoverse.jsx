@@ -538,21 +538,21 @@ export default function Eidoverse() {
   // without a top-level navigation to /eidoverse-host/ (Safari stuck-splash).
   if (solo) {
     return (
-      <div className="flex h-dvh flex-col bg-port-bg text-white">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-port-border px-4 py-3">
-          <div>
-            <h1 className="font-semibold">Eidoverse · world only</h1>
-            <p className="text-sm text-gray-400">Fullscreen inside PortOS · same renderer path as the Eidoverse page</p>
-          </div>
-          <Link
-            to="/eidoverse"
-            aria-label="Back to Eidoverse controls"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 transition-colors hover:border-port-accent hover:text-white"
-          >
-            <ArrowLeft size={15} aria-hidden="true" />
-            Controls
-          </Link>
-        </header>
+      <div className="flex h-dvh flex-col bg-port-bg text-port-text">
+        <PageHeader
+          title="Eidoverse · world only"
+          subtitle="Fullscreen inside PortOS · same renderer path as the Eidoverse page"
+          actions={
+            <Link
+              to="/eidoverse"
+              aria-label="Back to Eidoverse controls"
+              className="port-btn port-btn-secondary min-h-10"
+            >
+              <ArrowLeft size={15} aria-hidden="true" />
+              Controls
+            </Link>
+          }
+        />
         <main id="main-content" className="flex min-h-0 flex-1 flex-col">{frameStage}</main>
         {worldDrawer}
       </div>
