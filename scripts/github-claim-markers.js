@@ -81,11 +81,12 @@ async function markClaim(host, repo, issueNumber) {
     }
     return { after };
   };
+  const forget = () => git('config', '--unset', markedKey).catch(() => null);
   // Undo our own write, but only while a fresh read still shows this account alone.
   const release = async () => {
     if (!soleOwner(await readIssue())) return false;
     await edit('--remove-assignee', '@me', '--remove-label', IN_PROGRESS_LABEL);
-    await git('config', '--unset', markedKey).catch(() => null);
+    await forget();
     return true;
   };
 
@@ -94,7 +95,11 @@ async function markClaim(host, repo, issueNumber) {
   if (unread && !await release().catch(() => false)) {
     return `${reason}; claim markers left in place, release unconfirmed`;
   }
-  if (reason) return reason;
+  if (reason) {
+    // Another worker is involved: a later run must not treat their markers as ours.
+    if (!unread) await forget();
+    return reason;
+  }
 
   // Invitations are independent of ownership and are retired only after verification.
   for (const label of CONTRIBUTOR_LABELS) {

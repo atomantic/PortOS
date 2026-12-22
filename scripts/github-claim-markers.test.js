@@ -127,8 +127,8 @@ git push`], {
       if (scenario === 'rerun') expectedMutations.push('--remove-label help wanted');
       const released = ['failed-refs', 'failed-pr', 'release-failed'].includes(scenario);
       if (released) expectedMutations.push('--remove-assignee @me --remove-label in-progress');
-      // Only a confirmed release forgets that this checkout wrote the markers.
-      expect(existsSync(flag)).toBe(scenario !== 'shared-login' && !['failed-refs', 'failed-pr'].includes(scenario));
+      // Ownership is remembered only while nothing has released or contested the markers.
+      expect(existsSync(flag)).toBe(['clear', 'rerun', 'invitation-removal-failed', 'failed-read', 'release-failed'].includes(scenario));
       const edits = existsSync(mutations) ? readFileSync(mutations, 'utf8').trim().split('\n') : [];
       expect(edits).toEqual(expectedMutations);
     } finally {
