@@ -750,6 +750,59 @@ describe('ProviderForm model access', () => {
   });
 });
 
+describe('Claude auto-compact window editor', () => {
+  const native = {
+    id: 'claude-code', name: 'Claude Code', type: 'cli', command: 'claude',
+    defaultModel: 'claude-opus-5-6', envVars: { KEEP: 'unchanged' },
+  };
+  const variable = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW';
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.updateProvider.mockResolvedValue({});
+  });
+
+  it('sets the native hosted window for the CLI and its TUI sibling', async () => {
+    renderForm({ provider: native, modeSibling: { ...native, id: 'claude-code-tui', type: 'tui', name: 'Claude Code TUI' } });
+    switchTab('Generation');
+    expect(screen.getByLabelText('Claude auto-compact window')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Claude auto-compact window'), { target: { value: '1000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateProvider).toHaveBeenCalledWith('claude-code-tui', expect.objectContaining({
+      envVars: { KEEP: 'unchanged', [variable]: '1000000' },
+    })));
+    expect(api.updateProvider).toHaveBeenCalledWith('claude-code', expect.objectContaining({
+      envVars: { KEEP: 'unchanged', [variable]: '1000000' },
+    }));
+  });
+
+  it('removes only the optional pin when switching back to Claude default', async () => {
+    renderForm({ provider: { ...native, envVars: { ...native.envVars, [variable]: '1000000' } } });
+    switchTab('Generation');
+    expect(screen.getByLabelText('Claude auto-compact window')).toHaveValue('1000000');
+    fireEvent.change(screen.getByLabelText('Claude auto-compact window'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateProvider).toHaveBeenCalledWith('claude-code', expect.objectContaining({
+      envVars: { KEEP: 'unchanged' },
+    })));
+  });
+
+  it('uses the same route-owned environment value on a derived native preset', async () => {
+    renderForm({ provider: { ...native, presetKind: 'derived', serviceId: 'claude-subscription' } });
+    switchTab('Generation');
+    fireEvent.change(screen.getByLabelText('Claude auto-compact window'), { target: { value: '1000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateProvider).toHaveBeenCalledWith('claude-code', expect.objectContaining({
+      envVars: { KEEP: 'unchanged', [variable]: '1000000' },
+    })));
+  });
+
+  it('does not offer a hosted window on a local Claude gateway', () => {
+    renderForm({ provider: { ...native, id: 'claude-splash', splashBacked: true, envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' } } });
+    switchTab('Generation');
+    expect(screen.queryByLabelText('Claude auto-compact window')).not.toBeInTheDocument();
+  });
+});
+
 describe('harness context editor', () => {
   const claude = {
     id: 'claude-splash', name: 'Claude Code Splash', type: 'cli', command: 'claude',

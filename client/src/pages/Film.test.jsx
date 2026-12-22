@@ -44,7 +44,9 @@ describe('Film', () => {
     getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftBody: draft.activeDraftBody + '\n[[SHOT end 4s]]\nFade out.' });
     open('/film/example/shot/pier');
     await screen.findByRole('button', { name: 'Review takes for shot 2' });
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    // The rows render before the passive effect that listens for arrows. Press until one is claimed
+    // (preventDefault); an unheard press does nothing, so the shot still steps exactly once.
+    await waitFor(() => expect(fireEvent.keyDown(window, { key: 'ArrowRight' })).toBe(false));
     fireEvent.click(await screen.findByRole('button', { name: 'Shot editor' }));
     expect(await screen.findByText('Shot editor · cabin')).toBeVisible();
     fireEvent.keyDown(within(screen.getByRole('dialog', { name: 'Shot editor' })).getByRole('button', { name: 'Close' }), { key: 'ArrowLeft' });
