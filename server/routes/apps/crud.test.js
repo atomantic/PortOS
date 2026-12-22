@@ -56,6 +56,7 @@ vi.mock('../../services/apps.js', () => ({
   archiveApp: vi.fn(),
   unarchiveApp: vi.fn(),
   updateAppLayeredIntelligence: vi.fn(),
+  updateAppTaskTypeOverrides: vi.fn(),
   notifyAppsChanged: vi.fn(),
   PORTOS_APP_ID: 'portos-default'
 }));
@@ -683,6 +684,20 @@ describe('Apps CRUD Routes', () => {
       // …it goes through the preserving merge helper instead.
       expect(appsService.updateAppLayeredIntelligence).toHaveBeenCalledWith('app-001', { enabled: true });
       expect(response.body.layeredIntelligence.enabled).toBe(true);
+    });
+
+    it('merges taskTypeOverrides through the per-task write path, and only when sent', async () => {
+      appsService.updateApp.mockResolvedValue({ id: 'app-001', name: 'App' });
+      appsService.updateAppTaskTypeOverrides.mockResolvedValue({ id: 'app-001', taskTypeOverrides: { 'claim-issue': { enabled: true } } });
+
+      expect((await request(app).put('/api/apps/app-001').send({ name: 'App' })).status).toBe(200);
+      expect(appsService.updateAppTaskTypeOverrides).not.toHaveBeenCalled();
+
+      const response = await request(app).put('/api/apps/app-001').send({ taskTypeOverrides: { 'claim-issue': { interval: '0 12 * * *' } } });
+      expect(response.status).toBe(200);
+      expect(appsService.updateApp).toHaveBeenLastCalledWith('app-001', {});
+      expect(appsService.updateAppTaskTypeOverrides).toHaveBeenCalledExactlyOnceWith('app-001', { 'claim-issue': { interval: '0 12 * * *' } });
+      expect(response.body.taskTypeOverrides).toEqual({ 'claim-issue': { enabled: true } });
     });
 
     it('writes changed ports back to the ecosystem config (source of truth)', async () => {
