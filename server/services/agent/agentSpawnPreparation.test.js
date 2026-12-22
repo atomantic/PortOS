@@ -293,6 +293,7 @@ describe('createAgentSpawnContext — failed bookkeeping writes', () => {
 
   it.each([
     ['rejects', () => updateTask.mockRejectedValueOnce(new Error('store down'))],
+    ['rejects without a message', () => updateTask.mockRejectedValueOnce(new Error(''))],
     ['returns an error', () => updateTask.mockResolvedValueOnce({ error: 'store refused' })],
   ])('leaves a registered run for the orphan sweep when the blocked write %s (#25331)', async (_label, arrange) => {
     const context = registeredContext();

@@ -98,7 +98,7 @@ export function createAgentSpawnContext(task) {
         },
       }, context.task.taskType || 'user').catch((err) => {
         emitLog('warn', `Failed to persist blocked state for task ${context.task.id}: ${err.message}`, { taskId: context.task.id });
-        return { error: err.message };
+        return { error: err.message || 'blocked write failed' };
       });
       // Only for a blocked task: a pending one would be redispatched at once by
       // `agent:completed`, so there the sweep's delay stays as the backoff. An
