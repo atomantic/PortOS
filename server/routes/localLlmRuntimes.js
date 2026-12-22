@@ -4,7 +4,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js'
 import { validateRequest } from '../lib/validateRequest.js'
 import {
   localLlmLlamaAutoStartSchema, localLlmLlamaServerStartSchema, localLlmMtplxStartSchema, localLlmSlotstreamStartSchema,
-  managedInklingActionSchema, managedInklingCancelSchema, mkserveInstallSchema, splashContextSchema, splashModelSchema, localLlmSpecModelDownloadSchema,
+  managedInklingActionSchema, managedInklingCancelSchema, mkserveInstallSchema, splashContextSchema, splashCacheDiskSchema, splashModelSchema, localLlmSpecModelDownloadSchema,
   localLlmMtplxSearchSchema, localLlmMtplxPullSchema, localLlmMtplxRemoveSchema, localLlmSlotstreamDownloadSchema, localLlmSlotstreamRemoveSchema,
 } from '../lib/mediaValidation.js'
 import {
@@ -20,7 +20,7 @@ import { setLlamaServerAutoStart } from '../services/llamaServerAutoStart.js'
 import { onDemandRuntimeAppNames } from '../lib/managedRuntimeApps.js'
 import { getMtplxServerStatus, startMtplxServer, stopMtplxServer, installMtplx, uninstallMtplx, waitForMtplxReady } from '../services/mtplxServerManager.js'
 import { getSplashRuntimeStatus } from '../services/splashRuntimeStatus.js'
-import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, installSplashRuntime, saveSplashContextWindow, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
+import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, installSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
 import { getMkserveRuntimeStatus, installMkserve, startMkserveServer, stopMkserveServer, uninstallMkserve } from '../services/mkserveRuntimeManager.js'
 import { getSlotstreamServerStatus, startSlotstreamServer, stopSlotstreamServer, installSlotstream, uninstallSlotstream, waitForSlotstreamReady } from '../services/slotstreamServerManager.js'
 import { cancelSlotstreamModelDownload, downloadSlotstreamModel, removeSlotstreamModel } from '../services/slotstreamModelManager.js'
@@ -323,6 +323,14 @@ router.put('/splash/context', asyncHandler(async (req, res) => {
     throw new ServerError('Splash already has an operation in progress.', { status: 409 })
   }
   res.json(await saveSplashContextWindow(contextWindow))
+}))
+
+router.put('/splash/cache-disk', asyncHandler(async (req, res) => {
+  const { cacheDiskGib } = validateRequest(splashCacheDiskSchema, req.body ?? {})
+  if (bundleOperations.has('splash')) {
+    throw new ServerError('Splash already has an operation in progress.', { status: 409 })
+  }
+  res.json(await saveSplashCacheDisk(cacheDiskGib))
 }))
 
 router.put('/splash/model', asyncHandler(async (req, res) => {

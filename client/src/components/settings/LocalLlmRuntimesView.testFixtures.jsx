@@ -25,6 +25,7 @@ vi.mock('../../services/apiLocalLlm.js', () => ({
   uninstallMtplx: vi.fn(),
   getManagedInklingRuntimeStatus: vi.fn(),
   saveSplashContextWindow: vi.fn(),
+  saveSplashCacheDisk: vi.fn(),
   saveSplashModel: vi.fn(),
   controlManagedInklingRuntime: vi.fn(),
   getSlotstreamServerStatus: vi.fn().mockResolvedValue({ installed: false, running: false, supported: true, cachedModels: [], memoryPlan: { targetGb: 22, expectedPeakGb: 22, expectedWarmDecodeToks: 8, auto: true } }),

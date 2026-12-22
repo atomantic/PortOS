@@ -2,7 +2,7 @@
 
 import os from 'node:os';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
-import { isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN, splashModelById,
+import { isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN, splashModelById,
   SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MEMORY_GIB, SPLASH_COMPANION_MIN_HOST_GIB, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN } from '../lib/splashRuntime.js';
 import { MANAGED_RUNTIME_APPS, SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { createBundleDaemon } from '../lib/managedDaemon.js';
@@ -30,6 +30,14 @@ async function configuredContextWindow({ forStart = false } = {}) {
   const value = settings?.localLlm?.splash?.contextWindow;
   // Nothing saved: serve the window this machine's memory supports, not the 64K floor (the same table guided setup recommends).
   return isSplashContextWindow(value) ? value : recommendedSplashContext(os.totalmem() / 2 ** 30);
+}
+
+async function configuredCacheDiskGib({ forStart = false } = {}) {
+  const { readSettingsStrict } = await settingsService();
+  const { settings, corrupt } = await readSettingsStrict();
+  if (corrupt && forStart) throw fail('Splash SSD cache settings could not be read.', 503, 'SPLASH_SETTINGS_UNAVAILABLE');
+  const value = settings?.localLlm?.splash?.cacheDiskGib;
+  return isSplashCacheDiskGib(value) ? value : 'auto';
 }
 
 /** The chosen Splash model's served id; nothing saved, or an id no longer reviewed, means the default. */
@@ -82,7 +90,7 @@ export const getSplashOperation = () => daemon.operation();
 
 export async function getSplashManagedState({ includeLogs = false } = {}) {
   if (!usesInstallSidecars()) return { managed: false, recentLogs: [], reason: ISOLATED_SIDECARS_REASON };
-  const [version, requestedContextWindow, selectedModel] = await Promise.all([readInstalledSplashVersion(), configuredContextWindow(), configuredSplashModel()]);
+  const [version, requestedContextWindow, selectedModel, requestedCacheDiskGib] = await Promise.all([readInstalledSplashVersion(), configuredContextWindow(), configuredSplashModel(), configuredCacheDiskGib()]);
   const [status, preparedModels] = version
     ? await Promise.all([daemon.read(version), readPreparedSplashModels(version).catch(() => [])])
     : [{ owned: false }, []];
@@ -92,6 +100,7 @@ export async function getSplashManagedState({ includeLogs = false } = {}) {
     installed: Boolean(version),
     canUninstall: Boolean(version && !daemon.operation() && (app?.status === 'not_found' || repairRecommended)),
     requestedContextWindow,
+    requestedCacheDiskGib,
     selectedModel,
     preparedModels,
     selectedModelPrepared: preparedModels.includes(selectedModel),
@@ -164,6 +173,25 @@ export function saveSplashContextWindow(contextWindow) {
   });
 }
 
+export function saveSplashCacheDisk(cacheDiskGib) {
+  return withSplashOperation('cache-disk', async () => {
+    if (!isSplashCacheDiskGib(cacheDiskGib)) throw fail('Choose a supported Splash SSD cache quota.', 400, 'SPLASH_INVALID_CACHE_DISK');
+    const { active } = await daemon.requireStatus();
+    if (active || await daemon.hasListener()) {
+      throw fail('Stop Splash before changing its SSD cache quota. PortOS will not stop an external server.');
+    }
+    const { updateSettingsWith } = await settingsService();
+    await updateSettingsWith((settings) => ({
+      ...settings,
+      localLlm: {
+        ...settings.localLlm,
+        splash: { ...settings.localLlm?.splash, cacheDiskGib },
+      },
+    }), { actor: 'user' });
+    return { requestedCacheDiskGib: cacheDiskGib };
+  });
+}
+
 export function saveSplashModel(modelId) {
   return withSplashOperation('model', async () => {
     const model = requireSplashModel(modelId);
@@ -226,11 +254,11 @@ export function startSplashServer({ onProgress = () => {}, expectedModel } = {})
     if (status.owned && status.active) throw fail('PortOS-managed Splash is already running or starting.');
     daemon.assertNameAvailable(status);
     await daemon.assertPortFree();
-    const contextWindow = await configuredContextWindow({ forStart: true });
+    const [contextWindow, cacheDiskGib] = await Promise.all([configuredContextWindow({ forStart: true }), configuredCacheDiskGib({ forStart: true })]);
     if (status.owned) await daemon.remove(status);
     guardedProgress(onProgress)(`Starting Splash with cached ${model.label} weights.`);
     startTimedOut = false;
-    await daemon.launch(splashLaunchArgs(version, model.id, contextWindow, PORT), { killTimeoutMs: 10_000, force: true });
+    await daemon.launch(splashLaunchArgs(version, model.id, contextWindow, PORT, cacheDiskGib), { killTimeoutMs: 10_000, force: true });
     await daemon.waitUntilReady({
       identity: version,
       probe: async () => {

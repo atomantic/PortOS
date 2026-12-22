@@ -6,7 +6,7 @@
  * snapshot config/query, media-collection bulk add/remove and media sketch saves.
  */
 import { z } from './schema/index.js';
-import { isSplashContextWindow, splashModelById } from './splashRuntime.js';
+import { isSplashCacheDiskGib, isSplashContextWindow, splashModelById } from './splashRuntime.js';
 import { PORTS } from './ports.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from './localAgentBenchmarkTargets.js';
 import { ASSESSABLE_RUNTIMES } from './localProviderRuntime.js';
@@ -126,6 +126,10 @@ export const localLlmLmStudioServiceSchema = z.object({ action: z.enum(['start',
 export const managedInklingActionSchema = z.strictObject({});
 export const mkserveInstallSchema = z.strictObject({ repair: z.boolean().optional() });
 export const managedInklingCancelSchema = z.strictObject({ operationId: z.uuid().optional() });
+
+export const splashCacheDiskSchema = z.strictObject({
+  cacheDiskGib: z.union([z.literal('auto'), z.number()]).refine(isSplashCacheDiskGib, 'Choose a supported Splash SSD cache quota'),
+});
 
 export const splashContextSchema = z.strictObject({
   contextWindow: z.number().refine(isSplashContextWindow, 'Choose a supported Splash context window'),

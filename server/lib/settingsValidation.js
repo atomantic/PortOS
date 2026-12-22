@@ -11,7 +11,7 @@ import { CREATIVE_PROVIDER_POLICIES } from './codeAnimation/benchmarkParams.js';
 import { z } from './schema/index.js';
 import { HHMM_STRICT_RE } from './timezone.js';
 import { deepMerge, isPlainObject } from './objects.js';
-import { isSplashContextWindow, splashModelById } from './splashRuntime.js';
+import { isSplashCacheDiskGib, isSplashContextWindow, splashModelById } from './splashRuntime.js';
 import { tuningSpecsFor } from './localModelTuning.js';
 import {
   AUTO_UPDATE_CHANNELS, AUTO_UPDATE_MIN_INTERVAL_HOURS_MIN, AUTO_UPDATE_MIN_INTERVAL_HOURS_MAX,
@@ -409,6 +409,7 @@ const mtplxLaunchTuningSchema = z.object(Object.fromEntries(
 export const localLlmSettingsSchema = z.object({
   splash: z.object({
     contextWindow: z.number().refine(isSplashContextWindow).optional(),
+    cacheDiskGib: z.union([z.literal('auto'), z.number()]).refine(isSplashCacheDiskGib).optional(),
     model: z.string().refine((id) => splashModelById(id) !== null).optional(),
     apiPresetOffered: z.boolean().optional(),
   }).strict().optional(),

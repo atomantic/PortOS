@@ -65,6 +65,8 @@ export function collapseSplashModelAliases(models, selectedModel) {
   }
   return hidden.size ? models.filter(model => !hidden.has(idOf(model))) : models;
 }
+export const SPLASH_CACHE_DISK_GIB_OPTIONS = Object.freeze(['auto', 16, 32, 64, 128, 256, 512]);
+export const isSplashCacheDiskGib = value => SPLASH_CACHE_DISK_GIB_OPTIONS.includes(value);
 export const SPLASH_CONTEXT = 65536;
 
 export const SPLASH_CONTEXT_WINDOWS = Object.freeze([SPLASH_CONTEXT, 131072, 262144, 524288, 1000000]);

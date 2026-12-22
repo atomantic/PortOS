@@ -1,7 +1,7 @@
 import { installTestHooks, renderRuntimes, RoutedRuntimes } from './LocalLlmRuntimesView.testFixtures.jsx';
 import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { getLocalLlmStatus, getLocalLlmCatalog, migrateLocalLlmBackend, getManagedInklingRuntimeStatus, saveSplashContextWindow, saveSplashModel, controlManagedInklingRuntime, switchLocalLlmBackend, getMtplxServerStatus } from '../../services/apiLocalLlm.js';
+import { getLocalLlmStatus, getLocalLlmCatalog, migrateLocalLlmBackend, getManagedInklingRuntimeStatus, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, controlManagedInklingRuntime, switchLocalLlmBackend, getMtplxServerStatus } from '../../services/apiLocalLlm.js';
 import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 import { patchSettingsSlice } from '../../services/apiSystem.js';
 import socket from '../../services/socket';
@@ -266,6 +266,27 @@ describe('runtime selection workflow', () => {
     expect(await screen.findByText('Currently serving: 512K tokens')).toBeVisible();
     expect(context).toBeDisabled();
     expect(context).toHaveValue('1000000');
+    expect(controlManagedInklingRuntime).not.toHaveBeenCalled();
+  });
+
+  it('saves the Splash SSD cache quota while stopped and disables it while running', async () => {
+    const status = { supported: true, state: 'stopped', installed: true, requestedCacheDiskGib: 'auto' };
+    getManagedInklingRuntimeStatus.mockResolvedValue(status);
+    let finishSave;
+    saveSplashCacheDisk.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve; }));
+    await renderRuntimes('splash');
+    const quota = screen.getByRole('combobox', { name: 'Splash SSD cache quota' });
+    expect(quota).toHaveValue('auto');
+    fireEvent.change(quota, { target: { value: '64' } });
+    expect(saveSplashCacheDisk).toHaveBeenCalledWith(64);
+    expect(quota).toBeDisabled();
+    expect(screen.getByTitle('Start the local Splash server')).toBeDisabled();
+    getManagedInklingRuntimeStatus.mockResolvedValue({ ...status, requestedCacheDiskGib: 64 });
+    await act(async () => finishSave({ requestedCacheDiskGib: 64 }));
+    expect(quota).toHaveValue('64');
+    getManagedInklingRuntimeStatus.mockResolvedValueOnce({ ...status, state: 'running', managed: true, requestedCacheDiskGib: 64 });
+    fireEvent.click(screen.getByRole('button', { name: 'Check Splash status' }));
+    await waitFor(() => expect(quota).toBeDisabled());
     expect(controlManagedInklingRuntime).not.toHaveBeenCalled();
   });
 

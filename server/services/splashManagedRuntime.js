@@ -15,7 +15,7 @@ import { atomicWrite, dirSize } from '../lib/fileCore.js';
 import { PATHS } from '../lib/paths.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { assessDownloadPreflight, assertDownloadFits, createDownloadSlot, streamResumableDownload } from '../lib/downloadPreflight.js';
-import { SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../lib/splashRuntime.js';
+import { isSplashCacheDiskGib, SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../lib/splashRuntime.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 export { probeSplashEndpoint } from '../lib/splashProbe.js';
 
@@ -111,12 +111,14 @@ export function splashLaunchPrefix(version) {
   return ['-i', ...assignments, python(directory), splashLauncher(version), 'serve'];
 }
 
-export function splashLaunchArgs(version, modelId, context, port) {
+export function splashLaunchArgs(version, modelId, context, port, cacheDiskGib = 'auto') {
+  if (!isSplashCacheDiskGib(cacheDiskGib)) throw new ServerError('Choose a supported Splash SSD cache quota.', { status: 400, code: 'SPLASH_INVALID_CACHE_DISK' });
   const model = requireSplashModel(modelId);
   return [
     ...splashLaunchPrefix(version), ...modelArgs(model),
     '--host', '127.0.0.1', '--port', String(port), '--served-model-name', model.id,
     '--announce-served-name', '--max-context', String(context), '--offline', '--persistent-cache',
+    ...(cacheDiskGib === 'auto' ? [] : ['--max-cache-disk', `${cacheDiskGib}G`]),
   ];
 }
 
