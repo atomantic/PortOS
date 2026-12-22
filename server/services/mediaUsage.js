@@ -324,11 +324,6 @@ export async function getMediaUsageIndex() {
   return promise;
 }
 
-/** The records using one media file (`image:<filename>` / `video:<id>`). */
-export async function getMediaUsages(key) {
-  return (await getMediaUsageIndex())[key] || [];
-}
-
 const describe = (u) => [u.title ? `${u.label} "${u.title}"` : u.label, u.role].filter(Boolean).join(' ');
 
 /**
