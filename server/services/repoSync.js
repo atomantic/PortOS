@@ -56,6 +56,7 @@ import { findActiveAgentInWorkspace } from './git/cleanup.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { countWords } from '../lib/textUtils.js';
+import { runningCheckoutRefusal } from '../lib/git/runningCheckoutGuard.js';
 import { DEFAULT_REPO_SYNC_VERIFY_MODE, REPO_SYNC_ACTION_KEYS, REPO_SYNC_VERIFY_MODES, sanitizeTaskMetadata } from '../lib/cos/cosTaskMetadata.js';
 import { stripManagedAgentOptionsFromOverride } from './taskScheduleRegistry.js';
 
@@ -775,6 +776,13 @@ export async function syncRepo(repo, { activeAgentIds = new Set() } = {}) {
 
   if (!repoPath || !existsSync(repoPath)) {
     return { ...base, missing: true, escalations: [{ kind: ESCALATION_KINDS.SCAN_FAILED, detail: `repo path does not exist: ${repoPath || '(unset)'}` }] };
+  }
+
+  // Ahead of the snapshot, whose fetch already writes refs.
+  const refusal = runningCheckoutRefusal(repoPath);
+  if (refusal) {
+    console.log(`⏭️ Repo sync skipped ${name}: ${refusal}`);
+    return { ...base, escalations: [{ kind: ESCALATION_KINDS.SCAN_FAILED, detail: refusal }] };
   }
 
   let state = await collectRepoState(repoPath).catch((err) => ({ repoPath, isRepo: true, scanError: err.message }));
