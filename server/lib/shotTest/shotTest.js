@@ -21,7 +21,7 @@ export const SHOT_TEST_LIMITS = Object.freeze({ condition: 400, constraint: 300,
 // Cues in a condition or a shot's description. Each yields one requirement the director can edit.
 const CUES = Object.freeze([
   { id: 'approach', kind: 'motion', weight: 2, re: /\b(approach(?:es|ing)?|walks? (?:up )?to(?:ward)?s?|moves? toward|closes? in)\b/i, text: 'The approach is visible from start to finish.' },
-  { id: 'handoff', kind: 'motion', weight: 3, re: /\b(hand(?:s|ed|ing)? ?(?:off|over)?|handoff|passes|passing|swaps?|exchanges?|gives?|takes?)\b.*\b(bag|prop|object|letter|key|cup|phone|envelope|package|it)\b|\bhand-?off\b/i, text: 'The handoff is visible, including the moment the prop changes hands.' },
+  { id: 'handoff', kind: 'motion', weight: 3, re: /\b(hand(?:s|ed|ing)? ?(?:off|over)?|handoff|passes|passing|swaps?|exchanges?|gives?|takes?)\b.*\b(bag|prop|object|letter|key|cup|phone|envelope|package|parcel|box|folder|it)\b|\bhand-?off\b/i, text: 'The handoff is visible, including the moment the prop changes hands.' },
   { id: 'reaction', kind: 'reaction', weight: 2, re: /\b(reacts?|reaction|flinch(?:es)?|startled?|reply|responds?)\b/i, text: 'The reaction is visible and follows the event that causes it.' },
   { id: 'angle', kind: 'angle', weight: 2, re: /\b(rear three-quarter|three-quarter|rear view|from behind|over-the-shoulder|profile|low angle|high angle|top-down|dutch)\b/i, text: 'The requested camera angle is the one shown.' },
   { id: 'prop-side', kind: 'prop-side', weight: 2, re: /\b(left|right) (?:shoulder|hand|side|arm)\b|\bslung\b|\bcarr(?:ies|ying)\b/i, text: 'The prop is on the requested side.' },
@@ -118,8 +118,10 @@ function sentenceFor(cues, text) {
 }
 
 const basisInputs = (input) => ({ camera: input.camera ?? null, references: [...(input.references || [])].sort(), motion: input.motion ?? null,
-  model: input.model ?? null, lane: input.lane ?? null, seconds: input.seconds ?? null });
-/** Fingerprint of the inputs a result depends on: camera, references, motion, model and timing. Nothing else. */
+  model: input.model ?? null, lane: input.lane ?? null, seconds: input.seconds ?? null,
+  // Keyed only when given, so a caller without them keeps the fingerprints it has on disk.
+  ...(input.still ? { still: input.still } : {}), ...(input.continuity ? { continuity: input.continuity } : {}) });
+/** Fingerprint of the inputs a result depends on: camera, references, motion, model, timing, start still and continuity facts. */
 export const shotTestBasis = (input) => canonicalSnapshotChecksum(basisInputs(input));
 
 const SETTLED = new Set(['pass', 'fail', 'inconclusive']);

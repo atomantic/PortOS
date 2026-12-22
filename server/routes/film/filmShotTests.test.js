@@ -7,7 +7,11 @@ import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { PATHS } from '../../lib/fileUtils.js';
 
-const state = vi.hoisted(() => ({ submit: vi.fn(), preview: vi.fn(), room: vi.fn(), jobs: [], settings: {}, linked: [] }));
+const state = vi.hoisted(() => ({ submit: vi.fn(), preview: vi.fn(), room: vi.fn(), jobs: [], settings: {}, linked: [], chips: {} }));
+// The continuity ledger lives in Postgres; a test names the facts in effect per shot.
+vi.mock('../../services/continuityAudit/renderInputs.js', async (original) => ({
+  ...await original(), continuityForRender: async (shot) => ({ chips: state.chips[shot.shotId] ?? [] }),
+}));
 // Both modules: the gallery resolver reads `paths.js`, the stores read `fileUtils.js`.
 vi.mock('../../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-shot-tests-') }));
@@ -81,6 +85,7 @@ beforeEach(async () => {
   state.jobs = [];
   state.settings = {};
   state.linked = [];
+  state.chips = {};
   await mkdir(PATHS.images, { recursive: true });
   for (const file of ['lamp', 'keeper', 'stairs', 'rain', 'boat']) await writeFile(join(PATHS.images, `${file}.png`), 'png');
   let next = 0;
@@ -185,5 +190,69 @@ describe('Film shot tests', () => {
     const moved = await list(SCRIPT.replace('[[SHOT A1 4s |', '[[SHOT A1 6s |'));
     expect(moved.tests[0].current).toBe(false);
     expect(moved.stale).toEqual([{ testId: test.id, shotId: 'A1' }]);
+  });
+
+  const currentSnapshot = async (workId) => {
+    const saved = (await request(app).get(`/api/writers-room/works/${workId}`)).body;
+    const draft = saved.drafts.find((item) => item.id === saved.activeDraftVersionId);
+    return { draftVersionId: draft.id, expectedContentHash: draft.contentHash };
+  };
+  const listTests = async (workId) => {
+    const { draftVersionId, expectedContentHash } = await currentSnapshot(workId);
+    return (await request(app).get(`${url(workId)}?draftVersionId=${draftVersionId}&expectedContentHash=${expectedContentHash}`)).body;
+  };
+  const recordedTest = async (workId, body) => {
+    const test = (await request(app).post(url(workId)).send(body)).body;
+    const res = await request(app).post(url(workId, `/${test.id}/record`)).send({ coverage: 'clip', media: 'lamp.png', observations: [] });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    return test;
+  };
+  const saveScript = (workId, body) => request(app).put(`/api/writers-room/works/${workId}/draft`).send({ body });
+
+  it('marks a clip test stale when its start still is replaced, but not when another shot\'s is', async () => {
+    const { workId, snapshot } = await screenplay();
+    await recordedTest(workId, clipTest(snapshot));
+    await saveScript(workId, SCRIPT.replace('boat.png', 'keeper.png'));
+    expect((await listTests(workId)).tests[0].current).toBe(true);
+    await saveScript(workId, SCRIPT.replace('lamp.png', 'keeper.png'));
+    expect((await listTests(workId)).tests[0].current).toBe(false);
+    const preview = await request(app).post(url(workId, '/preview')).send(clipTest({ ...snapshot, ...await currentSnapshot(workId) }));
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.reusable).toBeNull();
+  });
+
+  it('marks a clip test stale when its saved motion text is edited, but not when another shot\'s is', async () => {
+    const { workId, snapshot } = await screenplay();
+    let revision = null;
+    const saveMotion = async (a1, a5) => {
+      const res = await request(app).put(`/api/writers-room/works/${workId}/versions/${snapshot.draftVersionId}/finishing`)
+        .send({ baseRevision: revision, shots: { A1: { motionMode: true, motionPrompt: a1 }, A5: { motionMode: true, motionPrompt: a5 } } });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      revision = res.body.revision;
+    };
+    await saveMotion('The keeper walks to the door.', 'The boat drifts.');
+    await recordedTest(workId, clipTest(snapshot));
+    await saveMotion('The keeper walks to the door.', 'The boat stops.');
+    expect((await listTests(workId)).tests[0].current).toBe(true);
+    await saveMotion('The keeper runs to the door.', 'The boat stops.');
+    expect((await listTests(workId)).tests[0].current).toBe(false);
+  });
+
+  it('marks a test stale when a continuity fact on its shot changes, but not one on another shot', async () => {
+    const { workId, snapshot } = await screenplay();
+    const fact = (text) => [{ id: 'bag', text, referenceImages: [], invariants: [], fromSeconds: null }];
+    state.chips = { A1: fact('Bag in the left hand.') };
+    await recordedTest(workId, clipTest(snapshot));
+    state.chips.A2 = fact('Lamp is off.');
+    expect((await listTests(workId)).tests[0].current).toBe(true);
+    state.chips.A1 = fact('Bag in the right hand.');
+    expect((await listTests(workId)).tests[0].current).toBe(false);
+  });
+
+  it('suggests a parcel handoff', async () => {
+    const { workId, snapshot } = await screenplay({ script: '[[SHOT C1 4s]]\nThe courier hands the parcel to the clerk.' });
+    const { draftVersionId, expectedContentHash } = snapshot;
+    const res = await request(app).post(url(workId, '/suggest')).send({ draftVersionId, expectedContentHash });
+    expect(res.body.suggestion).toMatchObject({ shotId: 'C1', reasons: ['a prop changing hands'] });
   });
 });
