@@ -22,6 +22,7 @@
 
 import { ownRecord, POLLUTING_KEYS } from '../lib/objects.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
+import { findRunAfterLoop } from '../lib/scheduleRunOrder.js';
 import { usesParallelClaimBatches } from '../lib/cos/scheduledClaimBatches.js';
 import { taskExecutionKey } from '../lib/scheduledTaskTypes.js';
 import { scheduleExecutionFieldsSchema } from '../lib/scheduleExecutionFieldsValidation.js';
@@ -124,6 +125,12 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
     }
     if ('prompt' in settings) {
       Object.assign(settings, stampPromptWrite(settings.prompt, taskType));
+    }
+
+    // Tasks that wait on each other never run (#25291).
+    const loop = findRunAfterLoop(schedule.tasks, taskType, settings.runAfter);
+    if (loop) {
+      throw new ServerError(`Run-after dependencies would form a loop: ${loop.join(' waits for ')}`, { status: 400, code: 'VALIDATION_ERROR' });
     }
 
     const previous = schedule.tasks[taskType];

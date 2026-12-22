@@ -654,6 +654,39 @@ describe('taskSchedule', () => {
     });
   });
 
+  describe('runAfter loops (#25291)', () => {
+    const save = async (taskType, settings) => {
+      await updateTaskInterval(taskType, settings);
+      mockSchedule(JSON.parse(writeFile.mock.calls.at(-1)[1]));
+    };
+    const rejected = (loop) => ({ status: 400, code: 'VALIDATION_ERROR', message: expect.stringContaining(loop) });
+
+    it('refuses a dependency that closes a two-task or longer loop and names it', async () => {
+      await save('security', { runAfter: ['documentation-content'] });
+      await expect(updateTaskInterval('documentation-content', { runAfter: ['security'] }))
+        .rejects.toMatchObject(rejected('documentation-content waits for security waits for documentation-content'));
+
+      await save('code-simplification', { runAfter: ['security'] });
+      await expect(updateTaskInterval('documentation-content', { runAfter: ['code-simplification'] }))
+        .rejects.toMatchObject(rejected('documentation-content waits for code-simplification waits for security waits for documentation-content'));
+      expect((await loadSchedule()).tasks['documentation-content'].runAfter ?? null).toBeNull();
+    });
+
+    it('keeps an already-stored loop loadable and editable', async () => {
+      mockSchedule({
+        tasks: {
+          security: { runAfter: ['documentation-content', 'code-simplification'] },
+          'documentation-content': { runAfter: ['security'] },
+        },
+      });
+      expect((await loadSchedule()).tasks.security.runAfter).toContain('documentation-content');
+
+      await save('security', { runAfter: ['documentation-content', 'code-simplification'], enabled: false });
+      await save('security', { runAfter: ['code-simplification'] });
+      expect((await loadSchedule()).tasks.security.runAfter).toEqual(['code-simplification']);
+    });
+  });
+
   describe('getTaskPrompt', () => {
     it('should return default prompt when no custom prompt set', async () => {
       const prompt = await getTaskPrompt('security')
