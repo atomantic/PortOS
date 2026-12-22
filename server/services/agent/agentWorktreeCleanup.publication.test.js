@@ -31,6 +31,20 @@ describe('cleanupAgentWorktree - PR-creation path', () => {
     expect(git.push).not.toHaveBeenCalled();
   });
 
+  it('preserves the checkout while its own branch waits for GitHub checks, even when discard is requested', async () => {
+    const startedAt = '2026-01-01T00:00:00.000Z';
+    const agent = mockWorktreeAgent();
+    const recovery = { mode: 'github-ci', targets: [{ branch: agent.metadata.worktreeBranch }] };
+    getAgent.mockResolvedValue({ ...agent, taskId: 'ci-task', startedAt,
+      result: { success: false, taskOutcome: { status: 'blocked', recovery } } });
+    getTaskById.mockResolvedValue({ id: 'ci-task', metadata: {
+      githubCiWait: { sourceAgentId: 'ci-agent', sourceStartedAt: startedAt },
+      taskOutcome: { status: 'blocked', recovery },
+    } });
+    await cleanupAgentWorktree('ci-agent', false, { originalTask: { id: 'ci-task', metadata: { discardWorktree: true } } });
+    expect(removeWorktree).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['waiting', 'blocked', true], ['ready', 'pending', true], ['ready', 'in_progress', true],
     ['waiting', 'blocked', false], ['ready', 'completed', true],

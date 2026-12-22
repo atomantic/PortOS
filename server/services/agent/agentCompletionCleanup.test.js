@@ -11,7 +11,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -127,6 +127,25 @@ describe('handlePipelineProgression', () => {
     expect(updateTask).toHaveBeenCalledTimes(1);
     expect(updateTask.mock.calls[0][1].metadata.pipeline.status).toBe('completed');
     expect(addTask).not.toHaveBeenCalled();
+  });
+
+  it('deletes precondition files after the last stage, but never outside the repository', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'completion-precondition-'));
+    const repoPath = join(root, 'repo');
+    await mkdir(repoPath);
+    await writeFile(join(repoPath, 'REVIEW.md'), 'previous review');
+    await writeFile(join(root, 'outside.txt'), 'keep');
+    const stages = [
+      { name: 'stage-0', precondition: { fileNotExists: 'REVIEW.md' } },
+      { name: 'stage-1', precondition: { fileNotExists: '../outside.txt' } },
+    ];
+    const task = { id: 't', taskType: 'user', metadata: { repoPath, pipeline: runningPipeline({ currentStage: 1, stages }) } };
+
+    await handlePipelineProgression(task, 'agent-1', true);
+
+    await expect(readFile(join(repoPath, 'REVIEW.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(join(root, 'outside.txt'), 'utf8')).toBe('keep');
+    await rm(root, { recursive: true, force: true });
   });
 
   it('enqueues the next stage task when advancing', async () => {
