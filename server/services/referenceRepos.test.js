@@ -383,6 +383,46 @@ describe('checkReferenceRepo', () => {
     expect(persisted.lastError).toMatch(/bad branch/);
   });
 
+  it('answers 400 REFERENCE_REPO_BAD_REF naming the branch when the upstream branch is missing', async () => {
+    seedApp('app-1', [{ id: 'r1', name: 'p', repoUrl: 'https://github.com/x/y.git', branch: 'trunk', lastReviewedSha: null }]);
+    existsMock.mockImplementation((p) => String(p).endsWith('/.git'));
+    execGitMock.mockReturnValueOnce({ error: new Error("Command failed: git fetch --prune origin -- trunk\nfatal: couldn't find remote ref trunk") });
+
+    await expect(svc.checkReferenceRepo('app-1', 'r1')).rejects.toMatchObject({
+      status: 400,
+      code: 'REFERENCE_REPO_BAD_REF',
+      message: expect.stringContaining('Branch "trunk" was not found in this repository'),
+    });
+    expect(mockApps.get('app-1').referenceRepos[0].lastError).toContain('Branch "trunk" was not found');
+  });
+
+  it('answers 400 REFERENCE_REPO_NOT_A_REPO when the URL is not a repository', async () => {
+    seedApp('app-1', [{ id: 'r1', name: 'p', repoUrl: 'https://example.com/not-a-repo', branch: 'main', lastReviewedSha: null }]);
+    existsMock.mockImplementation((p) => String(p).endsWith('/.git'));
+    execGitMock.mockReturnValueOnce({ error: new Error("Command failed: git fetch\nfatal: 'https://example.com/not-a-repo' does not appear to be a git repository") });
+
+    await expect(svc.checkReferenceRepo('app-1', 'r1')).rejects.toMatchObject({
+      status: 400,
+      code: 'REFERENCE_REPO_NOT_A_REPO',
+    });
+  });
+
+  it('succeeds on the next check once the branch is corrected', async () => {
+    const sha = 'c'.repeat(40);
+    seedApp('app-1', [{ id: 'r1', name: 'p', repoUrl: 'https://github.com/x/y.git', branch: 'master', lastReviewedSha: null }]);
+    existsMock.mockImplementation((p) => String(p).endsWith('/.git'));
+    execGitMock
+      .mockReturnValueOnce({ error: new Error("fatal: couldn't find remote ref master") })
+      .mockReturnValueOnce({ stdout: '' })
+      .mockReturnValueOnce({ stdout: sha })
+      .mockReturnValueOnce({ stdout: '' });
+    await expect(svc.checkReferenceRepo('app-1', 'r1')).rejects.toMatchObject({ code: 'REFERENCE_REPO_BAD_REF' });
+
+    await svc.updateReferenceRepo('app-1', 'r1', { branch: 'main' });
+    const snapshot = await svc.checkReferenceRepo('app-1', 'r1');
+    expect(snapshot).toMatchObject({ head: sha, branch: 'main', stale: false });
+  });
+
   it('returns a stale last-known-good snapshot after a failed refresh', async () => {
     const savedSnapshot = {
       schemaVersion: 1,
