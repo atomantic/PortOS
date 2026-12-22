@@ -138,10 +138,13 @@ export default function ShotTakeBin({
   const group = controlledGroup ?? internalGroup;
   const setGroup = onGroupChange ?? setInternalGroup;
   const visible = takes.filter((item) => matchesGroup(item, group));
+  const hasFrames = takes.some((item) => !item.video);
+  const hasClips = takes.some((item) => item.video);
+  const showFilters = !compact || (takes.length > 2 && hasFrames && hasClips);
 
   return (
     <section aria-label={ariaLabel} className="min-w-0 space-y-2">
-      {takes.length > 0 && (
+      {takes.length > 0 && showFilters && (
         <div role="group" aria-label="Media type" className="flex flex-wrap gap-1">
           {GROUPS.map(([id, label]) => (
             <button
@@ -151,7 +154,7 @@ export default function ShotTakeBin({
               className={`port-studio-btn ${group === id ? 'port-studio-btn-primary' : ''}`}
               onClick={() => setGroup(id)}
             >
-              {label} · {formatCount(takes.filter((item) => matchesGroup(item, id)).length, { fallback: '0' })}
+              {compact && id === 'all' ? 'All takes' : label} · {formatCount(takes.filter((item) => matchesGroup(item, id)).length, { fallback: '0' })}
             </button>
           ))}
         </div>
