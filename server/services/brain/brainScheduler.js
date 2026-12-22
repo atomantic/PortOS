@@ -181,6 +181,9 @@ async function checkSchedule() {
     dailyRunning = true;
     if (isCatchUp) dailyCatchUpAttempted = true;
     runDailyDigest()
+      // A completed run recorded lastDailyDigest/SkippedAt, so the missed check
+      // cannot loop; only a failure keeps the no-retry-until-restart latch.
+      .then(() => { if (isCatchUp) dailyCatchUpAttempted = false; })
       .catch(err => {
         if (isMaintenanceHold(err)) {
           if (isCatchUp) dailyCatchUpAttempted = false;
@@ -201,6 +204,7 @@ async function checkSchedule() {
     weeklyRunning = true;
     if (isCatchUp) weeklyCatchUpAttempted = true;
     runWeeklyReview()
+      .then(() => { if (isCatchUp) weeklyCatchUpAttempted = false; })
       .catch(err => {
         if (isMaintenanceHold(err)) {
           if (isCatchUp) weeklyCatchUpAttempted = false;
