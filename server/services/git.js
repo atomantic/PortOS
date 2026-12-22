@@ -34,6 +34,7 @@ export {
 export {
   recordFetchSuccess,
   isFetchFresh,
+  fetchFailed,
   clearFetchCache,
   fetchOrigin,
   getRemoteBranches,

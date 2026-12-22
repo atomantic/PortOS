@@ -18,9 +18,9 @@ import {
 import { execGitMutation, throwMergeRefusal } from './mutationRefusal.js';
 import { getStatus, getBranch, getBranches, getDefaultBranch, getRemote } from './status.js';
 import { prepareSharedCheckoutDirt, reportSharedCheckoutMergeFailure } from './sharedCheckoutDirt.js';
-import { recordFetchSuccess, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches } from './fetch.js';
+import { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches } from './fetch.js';
 
-export { recordFetchSuccess, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches };
+export { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches };
 
 const SUBMODULE_UPDATE_TIMEOUT_MS = 60000;
 
@@ -563,10 +563,10 @@ async function ensureLatestUnserialized(dir) {
   // killed git process, shared by every worktree of this repo) is cleared and
   // retried once rather than reported as a permanent failure.
   let fetchResult = await execGit(['fetch', 'origin'], dir, { ignoreExitCode: true });
-  if (fetchResult.stderr?.includes('fatal') && clearStaleGitLock(fetchResult.stderr)) {
+  if (fetchFailed(fetchResult) && clearStaleGitLock(fetchResult.stderr)) {
     fetchResult = await execGit(['fetch', 'origin'], dir, { ignoreExitCode: true });
   }
-  if (fetchResult.stderr?.includes('fatal')) {
+  if (fetchFailed(fetchResult)) {
     return { success: false, branch: currentBranch, conflict: false, error: `fetch failed: ${fetchResult.stderr}` };
   }
   recordFetchSuccess(dir);
