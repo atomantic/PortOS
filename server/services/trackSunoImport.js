@@ -254,7 +254,7 @@ export async function startSunoImport(url) {
   const jobId = randomUUID();
   const job = { id: jobId, status: 'running', clients: [], canceled: false, abort: new AbortController() };
   importJobs.set(jobId, job);
-  console.log(`🎶 Suno import ${shortId(jobId)} — ${url}`);
+  console.log(`🎶 Suno import ${shortId(jobId)} — host=${URL.parse(url)?.hostname}`);
 
   (async () => {
     let dir = null;
@@ -337,7 +337,7 @@ export async function startSunoImport(url) {
           }],
         });
 
-        console.log(`🎶 Suno import ${shortId(jobId)} complete — track=${shortId(track.id)} "${track.title}"`);
+        console.log(`🎶 Suno import ${shortId(jobId)} complete — track=${shortId(track.id)}`);
         broadcastSse(job, { type: 'complete', trackId: track.id, track, source: 'suno' });
       } finally {
         releaseSong();

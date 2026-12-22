@@ -48,7 +48,7 @@ import { isSafeRecordId } from '../../lib/zodCompat.js';
  */
 async function pruneAfterExport(bucket, senderInstanceId) {
   await pruneBucketManifests(bucket, { localInstanceId: senderInstanceId }).catch((err) => {
-    console.log(`⚠️ sharing.exporter: pruneBucketManifests failed for bucket=${bucket.name}: ${err.message}`);
+    console.log(`⚠️ sharing.exporter: pruneBucketManifests failed for bucket=${bucket.id}: ${err.code || err.message}`);
   });
 }
 
@@ -130,7 +130,7 @@ async function copyAssetIfPresent(filename, kind, bucketPath, cache) {
   const sourcePath = join(sourceDir, base);
   const info = await stat(sourcePath).catch(() => null);
   if (!info) {
-    console.log(`⚠️ sharing.exporter: asset not found locally, skipping: ${sourcePath}`);
+    console.log(`⚠️ sharing.exporter: asset not found locally, skipping: kind=${kind}`);
     return null;
   }
   const cacheKey = `${sourcePath}:${info.mtimeMs}:${info.size}`;

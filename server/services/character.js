@@ -521,7 +521,7 @@ export async function addEvent(event) {
     character.events.push(logEntry);
   });
 
-  console.log(`📝 Custom event: ${event.description}`);
+  console.log(`📝 Custom event ${logEntry.id}: xp=${logEntry.xp} damage=${logEntry.damage}`);
   return { character: saved, event: logEntry, leveledUp: false };
 }
 

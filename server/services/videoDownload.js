@@ -328,7 +328,7 @@ export async function startVideoDownload(url, { onSettled } = {}) {
   const jobId = randomUUID();
   const job = { id: jobId, url, status: 'running', clients: [], process: null, canceled: false, finalizing: false };
   downloadJobs.set(jobId, job);
-  console.log(`📥 Video download ${shortId(jobId)} — ${url}`);
+  console.log(`📥 Video download ${shortId(jobId)} — host=${URL.parse(url)?.hostname}`);
 
   const settle = (outcome) => {
     job.outcome = outcome;

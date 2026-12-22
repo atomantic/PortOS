@@ -489,7 +489,7 @@ it('retries a blob-index write after a transient failure instead of poisoning la
       expect(r.pending).toBe(true);
       expect(r.outcome.pendingReviews).toContain(s.id);
       expect(pendingLine).toBe(
-        `⏳ sharing: bucket=${bucket.name} manifest=${exp.manifestId} kind=series mode=auto-merge ` +
+        `⏳ sharing: bucket=${bucket.id} manifest=${exp.manifestId} kind=series mode=auto-merge ` +
         `waitingForAssets=0 waitingForRecords=0 waitingForReviews=1`,
       );
 

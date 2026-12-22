@@ -108,7 +108,7 @@ export async function applyInbox(bucket, manifest, manifestFilename, records) {
           const createdMs = it.createdAt ? Date.parse(it.createdAt) : NaN;
           if (!Number.isFinite(createdMs)) return true;
           if (createdMs >= cullThresholdMs) return true;
-          console.log(`🧹 sharing: bucket=${bucket.name} culled rotation-orphan inbox row from ${peerLogLabel()} recordKind=${sub.recordKind} recordId=${sub.recordId}`);
+          console.log(`🧹 sharing: bucket=${bucket.id} culled rotation-orphan inbox row from ${peerLogLabel()} recordKind=${sub.recordKind} recordId=${sub.recordId}`);
           return false;
         });
         if (inbox.items.length !== beforeLen) inboxMutatedPreWrite = true;
@@ -218,7 +218,7 @@ export async function pruneSelfAuthoredInbox(bucket, localInstanceId) {
       await writeInbox(bucket.id, inbox);
       if (pruned > 0 || orphaned > 0) {
         sharingEvents.emit('inbox-updated', { bucketId: bucket.id });
-        console.log(`🧹 sharing: bucket=${bucket.name} pruned ${pruned} self-authored + ${orphaned} orphan inbox item(s)`);
+        console.log(`🧹 sharing: bucket=${bucket.id} pruned ${pruned} self-authored + ${orphaned} orphan inbox item(s)`);
       }
     }
     return { pruned, orphaned };
