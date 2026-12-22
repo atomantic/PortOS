@@ -38,6 +38,7 @@ import { updateAgent } from '../cos/cosAgentLifecycle.js';
 import { getAgentRecord } from '../cos/cosAgentRecord.js';
 import { getConfig } from '../cos/cosState.js';
 import { extractAndStoreMemories } from '../memory/memoryExtractor.js';
+import { finalizeMalwareScan } from '../malwareScanReports.js';
 
 describe('processAgentCompletion - memory extraction', () => {
   const agentId = 'agent-memory-test';
@@ -108,6 +109,12 @@ describe('processAgentCompletion - memory extraction', () => {
     await processAgentCompletion(agentId, { ...task, metadata: { ...task.metadata, ...metadata } }, true, 'transcript '.repeat(30));
     expect(extractAndStoreMemories).not.toHaveBeenCalled();
     expect(appActivity.startAppCooldown).toHaveBeenCalledWith('example-app', 1800000);
+  });
+
+  it('finalizes a malware scan run with its agent, task and outcome', async () => {
+    const scanTask = { ...task, metadata: { malwareScan: { linkId: 'link-1', reportId: '11111111-1111-4111-8111-111111111111' } } };
+    await processAgentCompletion(agentId, scanTask, true, output);
+    expect(finalizeMalwareScan).toHaveBeenCalledExactlyOnceWith({ agentId, task: scanTask, success: true });
   });
 
   it('does not extract memories from a failed run with long output', async () => {

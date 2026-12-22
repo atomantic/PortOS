@@ -188,6 +188,15 @@ describe('LinksTab socket updates', () => {
     expect(getBrainLinks).toHaveBeenCalledTimes(1);
   });
 
+  it('flags a completed scan whose verdict could not be read instead of showing a plain report link', async () => {
+    getBrainLinks.mockResolvedValue({ links: [
+      link('a', 'cloned', { malwareScan: { reportId: '11111111-1111-4111-8111-111111111111', status: 'completed', verdict: null } }),
+    ] });
+    await renderTab();
+    expect(screen.getByText('Verdict unreadable')).toBeTruthy();
+    expect(screen.queryByText('Scan report')).toBeNull();
+  });
+
   it('retains failed records, removes deleted records and merges only clone progress', async () => {
     getBrainLinks.mockResolvedValue({ links: [
       link('a', 'cloning'), link('b', 'cloning'),
