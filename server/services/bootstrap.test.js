@@ -227,6 +227,7 @@ vi.mock('./tribePurge.js', () => ({ startTribePurge: noop }));
 vi.mock('./screenshotsGc.js', () => ({ startScreenshotsGc: noop }));
 vi.mock('./continuityAudit/reportFrameGc.js', () => ({ startContinuityReportFrameGc: noop }));
 vi.mock('./brain/brainMemoryBridge.js', () => ({ initBridge: noop, replayPersistedResync: asyncNoop }));
+vi.mock('./brain/brainAskSources.js', () => ({ initBrainAskErasure: noop }));
 vi.mock('./idealoomAutoSync.js', () => ({ flushAutoSync: steps.flushIdeaLoom }));
 vi.mock('./meatspace/meatspacePostDrillCache.js', () => ({ initDrillCache: asyncNoop }));
 vi.mock('./meatspace/meatspacePostReminder.js', () => ({ registerPostReminderSchedule: asyncNoop }));

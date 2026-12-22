@@ -370,7 +370,7 @@ export async function updateGoal(goalId, updates) {
 }
 
 export async function deleteGoal(goalId) {
-  return editGoals(async goals => {
+  const deleted = await editGoals(async goals => {
     normalizeGoals(goals);
     const longevity = await loadLongevityFor(goals);
     if (longevity.timeHorizons) goals.timeHorizons = longevity.timeHorizons;
@@ -394,6 +394,12 @@ export async function deleteGoal(goalId) {
     goals.updatedAt = now;
     return true;
   });
+  // Outside the goals write queue: sweeping Ask history must not stall goal edits.
+  if (deleted) {
+    const { eraseSourceIds } = await import('../askConversations.js');
+    await eraseSourceIds([`goal:${goalId}`]);
+  }
+  return deleted;
 }
 
 export async function getGoalsTree(options) {
