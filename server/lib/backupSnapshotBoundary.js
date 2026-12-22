@@ -33,8 +33,18 @@ const DEFAULT_DRAIN_TIMEOUT_MS = 120_000;
 let admitted = 0;
 let cutRequested = false;
 let cutActive = false;
+let localDrainingCutId = null;
+let localCutOwner = null;
 let drainWaiters = [];
 let publicationWaiters = [];
+
+function releaseAdmitted() {
+  admitted -= 1;
+  if (admitted === 0 && drainWaiters.length) {
+    const waiters = drainWaiters.splice(0);
+    for (const resolve of waiters) resolve();
+  }
+}
 
 const busyError = message => Object.assign(new Error(message), { status: 503, code: 'BACKUP_SNAPSHOT_BUSY' });
 
@@ -72,41 +82,69 @@ const DEFAULT_WAIT_NOTICE_MS = 60_000;
  * say why it is waiting; only a wait that started no writes is retried.
  */
 export async function withBackupAssetPublication(work, { timeoutMs = DEFAULT_DRAIN_TIMEOUT_MS, onWait = null, waitNoticeMs = DEFAULT_WAIT_NOTICE_MS } = {}) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    let started = false;
-    const attemptMs = onWait ? Math.max(0, Math.min(waitNoticeMs, deadline - Date.now())) : timeoutMs;
-    try {
-      return await maintenance.continueSettlement(() => withAdmittedBackupAssetPublication(() => {
-        started = true;
-        return work();
-      }, attemptMs), { hasStarted: () => started, lazyWhenOwnedBy: AGENT_OWNER_KINDS });
-    } catch (error) {
-      if (!onWait || started || error?.code !== 'BACKUP_SNAPSHOT_BUSY' || Date.now() >= deadline) throw error;
-      onWait(error);
+  // Track pending synchronous fan-out registrations BEFORE the first await so a
+  // parent lease cannot drain before a listener from runOutsideBackupAssetPublication() registers.
+  const scope = publicationScope.getStore();
+  const pendingParent = !scope?.active && scope?.spawnedBy?.acceptingChildren === true ? scope.spawnedBy : null;
+  let pendingReleased = false;
+  if (pendingParent) pendingParent.pendingChildren += 1;
+  const releasePendingChild = () => {
+    if (!pendingParent || pendingReleased) return;
+    pendingReleased = true;
+    pendingParent.pendingChildren -= 1;
+    if (pendingParent.pendingChildren === 0 && pendingParent.childWaiters.length) {
+      const waiters = pendingParent.childWaiters.splice(0);
+      for (const resolve of waiters) resolve();
     }
+  };
+  const deadline = Date.now() + timeoutMs;
+  try {
+    for (;;) {
+      let started = false;
+      const attemptMs = onWait ? Math.max(0, Math.min(waitNoticeMs, deadline - Date.now())) : timeoutMs;
+      try {
+        return await maintenance.continueSettlement(() => withAdmittedBackupAssetPublication(() => {
+          started = true;
+          return work();
+        }, attemptMs, pendingParent, releasePendingChild), { hasStarted: () => started, lazyWhenOwnedBy: AGENT_OWNER_KINDS });
+      } catch (error) {
+        if (!onWait || started || error?.code !== 'BACKUP_SNAPSHOT_BUSY' || Date.now() >= deadline) throw error;
+        onWait(error);
+      }
+    }
+  } finally {
+    releasePendingChild();
   }
 }
 
-function publicationTimeoutError() {
-  let owner;
-  try { owner = backupSharedAdmission.status().cut; }
-  catch (error) { owner = { unreadable: true, error: error.message }; }
+function buildPublicationTimeoutError(owner) {
   return Object.assign(busyError(`Timed out waiting for backup publication admission${owner?.path ? ` at ${owner.path}` : ''}. No publication writes started. Reconcile the interrupted backup or restore before retiring its exact ownership record; do not remove it by age or PID.`), {
     owner, ...(owner?.path ? { recoveryPath: owner.path } : {}),
   });
 }
 
+async function publicationTimeoutError() {
+  if (localCutOwner) return buildPublicationTimeoutError(localCutOwner);
+  let owner;
+  try { owner = (await backupSharedAdmission.statusAsync()).cut; }
+  catch (error) { owner = { unreadable: true, error: error.message }; }
+  return buildPublicationTimeoutError(owner);
+}
+
 async function waitForLocalCut(deadline) {
   const remaining = deadline - Date.now();
-  if (remaining <= 0) throw publicationTimeoutError();
+  if (remaining <= 0) throw localCutOwner ? buildPublicationTimeoutError(localCutOwner) : await publicationTimeoutError();
   await new Promise((resolve, reject) => {
     const clear = () => {
       clearTimeout(timer);
       publicationWaiters = publicationWaiters.filter(waiter => waiter !== resumed);
     };
     const resumed = () => { clear(); resolve(); };
-    const timer = setTimeout(() => { clear(); reject(publicationTimeoutError()); }, remaining);
+    const timer = setTimeout(() => {
+      clear();
+      if (localCutOwner) reject(buildPublicationTimeoutError(localCutOwner));
+      else publicationTimeoutError().then(reject, reject);
+    }, remaining);
     publicationWaiters.push(resumed);
   });
 }
@@ -121,9 +159,10 @@ function retainUncertainPublication(scope, error) {
   } catch { /* The shared lease remains the recovery authority. */ }
 }
 
-async function withAdmittedBackupAssetPublication(work, timeoutMs) {
+async function withAdmittedBackupAssetPublication(work, timeoutMs, joiningParent = null, onRegistered = null) {
   const scope = publicationScope.getStore();
   if (scope?.active) {
+    onRegistered?.();
     try { return await work(); }
     catch (error) {
       retainUncertainPublication(scope, error);
@@ -133,41 +172,57 @@ async function withAdmittedBackupAssetPublication(work, timeoutMs) {
   if (!Number.isFinite(timeoutMs) || timeoutMs < 0) throw new TypeError('Publication timeoutMs must be a non-negative finite number');
   const deadline = Date.now() + timeoutMs;
   // Work spawned by a still-admitted lease joins it: the cut already waits for that lease.
-  const joinsAdmitted = scope?.spawnedBy?.active === true;
-  while (!joinsAdmitted && (cutRequested || cutActive)) {
-    await waitForLocalCut(deadline);
-  }
+  const joinsAdmitted = joiningParent !== null;
   let sharedLease;
-  while (!(sharedLease = backupSharedAdmission.tryPublication({ parent: joinsAdmitted ? scope.spawnedBy.sharedLease : null }))) {
+  for (;;) {
+    while (!joinsAdmitted && (cutRequested || cutActive)) {
+      await waitForLocalCut(deadline);
+    }
+    // Claim a local admission slot synchronously before the async filesystem
+    // registration so a same-process acquireBackupSnapshotCut() drains this
+    // publication instead of racing ahead of it.
+    admitted += 1;
+    try {
+      sharedLease = await backupSharedAdmission.tryPublicationAsync({
+        parent: joinsAdmitted ? joiningParent.sharedLease : null,
+        allowCutId: () => (cutRequested ? localDrainingCutId : null),
+      });
+    } catch (error) {
+      releaseAdmitted();
+      throw error;
+    }
+    if (sharedLease) break;
+    releaseAdmitted();
     if (await recoverDeadBackupCut()) continue;
     const remaining = deadline - Date.now();
-    if (remaining <= 0) throw publicationTimeoutError();
+    if (remaining <= 0) throw await publicationTimeoutError();
     await new Promise(resolve => setTimeout(resolve, Math.min(25, remaining)));
   }
-  admitted += 1;
-  const lease = { active: true, sharedLease };
+  onRegistered?.();
+  const lease = { active: true, acceptingChildren: true, sharedLease, pendingChildren: 0, childWaiters: [] };
   try {
     return await publicationScope.run(lease, work);
   } catch (error) {
     retainUncertainPublication(lease, error);
     throw error;
   } finally {
+    lease.acceptingChildren = false;
+    // Wait for any synchronous fan-out children to finish registering their own
+    // leases before relinquishing the parent lease.
+    while (lease.pendingChildren > 0) {
+      await new Promise(resolve => lease.childWaiters.push(resolve));
+    }
     lease.active = false;
     try {
       if (lease.uncertain) {
         // Keep the shared lease if persisting the recovery marker fails.
-        try { sharedLease.markUncertain(); }
+        try { await sharedLease.markUncertainAsync(); }
         catch (error) { console.error(`❌ Backup publication recovery marker failed at ${sharedLease.path}: ${error.message}`); }
-      } else sharedLease.release();
+      } else await sharedLease.releaseAsync();
     } finally {
       // Settled local callbacks no longer count as running. The retained
       // shared owner supplies concrete diagnostics to the next refused cut.
-      admitted -= 1;
-      if (admitted === 0) {
-        const waiters = drainWaiters;
-        drainWaiters = [];
-        for (const resolve of waiters) resolve();
-      }
+      releaseAdmitted();
     }
   }
 }
@@ -253,6 +308,8 @@ export async function acquireBackupSnapshotCut({ timeoutMs = DEFAULT_DRAIN_TIMEO
   if (backupSharedAdmission.cutPending()) await recoverDeadBackupCut();
   const sharedCut = backupSharedAdmission.reserveCut(purpose);
   cutRequested = true;
+  localDrainingCutId = sharedCut.owner.id;
+  localCutOwner = { ...sharedCut.owner, path: sharedCut.path };
   const deadline = Date.now() + timeoutMs;
   let reclaimed = [];
   try {
@@ -282,17 +339,21 @@ export async function acquireBackupSnapshotCut({ timeoutMs = DEFAULT_DRAIN_TIMEO
   } catch (error) {
     sharedCut.release();
     cutRequested = false;
+    localDrainingCutId = null;
+    localCutOwner = null;
     resumeWaitingPublications();
     throw error;
   }
   cutActive = true;
   cutRequested = false;
+  localDrainingCutId = null;
   let released = false;
   const release = () => {
     if (released) return;
     sharedCut.release();
     released = true;
     cutActive = false;
+    localCutOwner = null;
     resumeWaitingPublications();
   };
   // Leases retired at this cut, for the backup manifest.

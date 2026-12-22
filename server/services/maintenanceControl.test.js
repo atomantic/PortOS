@@ -74,13 +74,13 @@ describe('maintenance notifications', () => {
     const running = maintenance.admit('agent', 'resource-that-must-not-leak');
     maintenance.begin({ reason: 'Service work', owner: 'Operator' });
     await notifyJournalChange();
-    expect(count('maintenance:readiness')).toBe(1);
+    await vi.waitFor(() => expect(count('maintenance:readiness')).toBe(1));
     expect(sent.find(e => e.name === 'maintenance:readiness').payload).toEqual({ state: 'draining', blockerCount: 1 });
 
     // Settling the blocker moves to ready (count no longer displayed).
     expect(await running.finish()).toBe(true);
     await notifyJournalChange();
-    expect(count('maintenance:readiness')).toBe(2);
+    await vi.waitFor(() => expect(count('maintenance:readiness')).toBe(2));
     expect(sent.filter(e => e.name === 'maintenance:readiness')[1].payload).toEqual({ state: 'ready', blockerCount: 0 });
 
     // A separate journal writer releases the hold without this process's event bus.
@@ -91,8 +91,8 @@ describe('maintenance notifications', () => {
       separateAdmission.resume({ id: hold.id, revision: hold.revision });
       expect(wake).not.toHaveBeenCalled();
       await notifyJournalChange();
+      await vi.waitFor(() => expect(count('maintenance:readiness')).toBe(3));
       expect(wake).toHaveBeenCalledOnce();
-      expect(count('maintenance:readiness')).toBe(3);
     } finally {
       wake.mockRestore();
     }
@@ -102,16 +102,33 @@ describe('maintenance notifications', () => {
 
     // External disk changes are observable even with no journal mutations.
     const journalEvents = count('maintenance:changed');
-    const measureDisk = vi.spyOn(maintenance, 'agentDiskPressure').mockReturnValue('low');
+    const measureDisk = vi.spyOn(maintenance, 'agentDiskPressureAsync').mockResolvedValue('low');
     await vi.advanceTimersByTimeAsync(15_000);
-    expect(sent.at(-1)).toEqual({ name: 'maintenance:readiness', payload: { state: 'normal', blockerCount: 0, agentDiskPressure: 'low' } });
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ name: 'maintenance:readiness', payload: { state: 'normal', blockerCount: 0, agentDiskPressure: 'low' } }));
+    const callsAfterFirst = measureDisk.mock.calls.length;
     await vi.advanceTimersByTimeAsync(15_000);
+    await vi.waitFor(() => expect(measureDisk.mock.calls.length).toBeGreaterThan(callsAfterFirst));
+    await maintenance.statusAsync();
     expect(count('maintenance:readiness')).toBe(4);
-    measureDisk.mockReturnValue(null);
+    measureDisk.mockResolvedValue(null);
     await vi.advanceTimersByTimeAsync(15_000);
-    expect(sent.at(-1)).toEqual({ name: 'maintenance:readiness', payload: { state: 'normal', blockerCount: 0 } });
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ name: 'maintenance:readiness', payload: { state: 'normal', blockerCount: 0 } }));
     expect(count('maintenance:changed')).toBe(journalEvents);
     await vi.waitFor(() => expect(resumeWork.queue).toHaveBeenCalledOnce());
+
+    // In-flight overlap guard skips subsequent 15s ticks while a disk check is pending.
+    let resolvePending;
+    measureDisk.mockClear().mockImplementation(() => new Promise(resolve => { resolvePending = resolve; }));
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(measureDisk).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(measureDisk).toHaveBeenCalledTimes(1);
+    resolvePending(null);
+    await maintenance.statusAsync();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(measureDisk).toHaveBeenCalledTimes(2);
+    resolvePending(null);
+    await maintenance.statusAsync();
     measureDisk.mockRestore();
   });
 

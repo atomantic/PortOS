@@ -4,6 +4,7 @@
  * Cross-process publication leases and durable backup cuts, with fail-closed owner recovery.
  */
 import * as fs from 'node:fs';
+import * as fsPromises from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { type as hostOsType, uptime } from 'node:os';
@@ -27,12 +28,16 @@ const BOOT_MARGIN_MS = 60_000;
  * when its directory predates this boot or its recorded process is provably gone.
  * Uncertain publications and cut owners survive a reboot for manual recovery.
  */
-export function createBackupSharedAdmission(directory, { io = fs, makeId = randomUUID, assertWrite = assertNotRealDataWrite, syncDirectories = hostOsType() !== 'Windows_NT', liveness = processLiveness, startedAt = processStartedAt } = {}) {
+export function createBackupSharedAdmission(directory, { io = fs, ioPromises = io.promises ?? fsPromises, makeId = randomUUID, assertWrite = assertNotRealDataWrite, syncDirectories = hostOsType() !== 'Windows_NT', liveness = processLiveness, startedAt = processStartedAt } = {}) {
   const readers = join(directory, 'publications');
   const cutPath = join(directory, 'cut');
   const generation = makeId();
   const exists = path => {
     try { io.lstatSync(path); return true; }
+    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  };
+  const existsAsync = async path => {
+    try { await ioPromises.lstat(path); return true; }
     catch (error) { if (error.code === 'ENOENT') return false; throw error; }
   };
   const syncDir = path => {
@@ -41,6 +46,11 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
     if (!syncDirectories) return;
     const fd = io.openSync(path, 'r');
     try { io.fsyncSync(fd); } finally { io.closeSync(fd); }
+  };
+  const syncDirAsync = async path => {
+    if (!syncDirectories) return;
+    const handle = await ioPromises.open(path, 'r');
+    try { await handle.sync(); } finally { await handle.close(); }
   };
   const prepare = () => {
     assertWrite(directory, 'backup publication admission');
@@ -54,35 +64,46 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
       if (path === highest || dirname(path) === path) break;
     }
   };
+  const prepareAsync = async () => {
+    assertWrite(directory, 'backup publication admission');
+    const firstCreated = await ioPromises.mkdir(readers, { recursive: true, mode: 0o700 });
+    if (!firstCreated) return;
+    const highest = dirname(firstCreated);
+    for (let path = readers; ; path = dirname(path)) {
+      await syncDirAsync(path);
+      if (path === highest || dirname(path) === path) break;
+    }
+  };
+  const validateOwner = owner => {
+    if (owner.version !== 1 || typeof owner.id !== 'string' || typeof owner.generation !== 'string'
+      || !Number.isInteger(owner.pid) || !['publication', 'snapshot'].includes(owner.kind)) throw new Error('Invalid ownership record');
+    return owner;
+  };
   const describe = path => {
     let uncertain = false;
     try {
       uncertain = exists(join(path, 'uncertain'));
-      const owner = JSON.parse(io.readFileSync(join(path, 'owner.json'), 'utf8'));
-      if (owner.version !== 1 || typeof owner.id !== 'string' || typeof owner.generation !== 'string'
-        || !Number.isInteger(owner.pid) || !['publication', 'snapshot'].includes(owner.kind)) throw new Error('Invalid ownership record');
+      const owner = validateOwner(JSON.parse(io.readFileSync(join(path, 'owner.json'), 'utf8')));
+      return { ...owner, path, ...(uncertain ? { uncertain: true } : {}) };
+    } catch { return { path, unreadable: true, ...(uncertain ? { uncertain: true } : {}) }; }
+  };
+  const describeAsync = async path => {
+    let uncertain = false;
+    try {
+      uncertain = await existsAsync(join(path, 'uncertain'));
+      const owner = validateOwner(JSON.parse(await ioPromises.readFile(join(path, 'owner.json'), 'utf8')));
       return { ...owner, path, ...(uncertain ? { uncertain: true } : {}) };
     } catch { return { path, unreadable: true, ...(uncertain ? { uncertain: true } : {}) }; }
   };
   // Resolved once per instance: the probe spawns a process and our own start never changes.
   let ownStart;
   const ownProcessStart = () => (ownStart === undefined ? (ownStart = startedAt(process.pid)) : ownStart);
-  const writeOwner = (path, kind, purpose) => {
-    const durable = kind === 'snapshot';
+  const makeOwner = (kind, purpose) => {
     const processStart = ownProcessStart();
-    const owner = { version: 1, id: makeId(), generation, pid: process.pid, kind, ...(purpose ? { purpose } : {}), startedAt: new Date().toISOString(),
+    return { version: 1, id: makeId(), generation, pid: process.pid, kind, ...(purpose ? { purpose } : {}), startedAt: new Date().toISOString(),
       ...(Number.isFinite(processStart) ? { processStartedAt: processStart } : {}) };
-    const fd = io.openSync(join(path, 'owner.json'), 'wx', 0o600);
-    try {
-      io.writeFileSync(fd, JSON.stringify(owner) + '\n');
-      if (durable) io.fsyncSync(fd);
-    }
-    finally { io.closeSync(fd); }
-    if (durable) {
-      syncDir(path);
-      syncDir(directory);
-      syncDir(dirname(directory));
-    }
+  };
+  const makeLease = (path, owner, durable) => {
     let active = true;
     return {
       owner, path,
@@ -98,6 +119,19 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
         syncDir(directory);
         syncDir(dirname(directory));
       },
+      async markUncertainAsync() {
+        const marker = join(path, 'uncertain');
+        const handle = await ioPromises.open(marker, 'wx', 0o600);
+        try {
+          await handle.writeFile('Publication rollback failed; reconcile both stores before retiring this owner.\n');
+          await handle.sync();
+        } finally { await handle.close(); }
+        await syncDirAsync(path);
+        // The plain lease entry and its control ancestry might still be buffered.
+        if (!durable) await syncDirAsync(readers);
+        await syncDirAsync(directory);
+        await syncDirAsync(dirname(directory));
+      },
       release() {
         if (!active) return;
         if (describe(path).id !== owner.id) throw busy(`Backup admission ownership changed at ${path}; reconcile the recorded owner before retrying.`, { recoveryPath: path });
@@ -107,7 +141,47 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
         if (durable) syncDir(directory);
         active = false;
       },
+      async releaseAsync() {
+        if (!active) return;
+        if ((await describeAsync(path)).id !== owner.id) throw busy(`Backup admission ownership changed at ${path}; reconcile the recorded owner before retrying.`, { recoveryPath: path });
+        // Only our nonce-checked directory. Failure leaves an explicit blocker.
+        await ioPromises.unlink(join(path, 'owner.json'));
+        await ioPromises.rmdir(path);
+        if (durable) await syncDirAsync(directory);
+        active = false;
+      },
     };
+  };
+  const writeOwner = (path, kind, purpose) => {
+    const durable = kind === 'snapshot';
+    const owner = makeOwner(kind, purpose);
+    const fd = io.openSync(join(path, 'owner.json'), 'wx', 0o600);
+    try {
+      io.writeFileSync(fd, JSON.stringify(owner) + '\n');
+      if (durable) io.fsyncSync(fd);
+    }
+    finally { io.closeSync(fd); }
+    if (durable) {
+      syncDir(path);
+      syncDir(directory);
+      syncDir(dirname(directory));
+    }
+    return makeLease(path, owner, durable);
+  };
+  const writeOwnerAsync = async (path, kind, purpose) => {
+    const durable = kind === 'snapshot';
+    const owner = makeOwner(kind, purpose);
+    const handle = await ioPromises.open(join(path, 'owner.json'), 'wx', 0o600);
+    try {
+      await handle.writeFile(JSON.stringify(owner) + '\n');
+      if (durable) await handle.sync();
+    } finally { await handle.close(); }
+    if (durable) {
+      await syncDirAsync(path);
+      await syncDirAsync(directory);
+      await syncDirAsync(dirname(directory));
+    }
+    return makeLease(path, owner, durable);
   };
   const tryPublication = ({ parent } = {}) => {
     // Avoid registration churn while a long snapshot owns the gate.
@@ -122,6 +196,27 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
     // Registration completes before the parent can relinquish its own lease.
     if (!joinsParent && exists(cutPath)) {
       lease.release();
+      return null;
+    }
+    return lease;
+  };
+  const cutBlocksAsync = async allowCutId => {
+    if (!(await existsAsync(cutPath))) return false;
+    const allowedId = allowCutId?.();
+    if (!allowedId) return true;
+    return (await describeAsync(cutPath)).id !== allowedId;
+  };
+  const tryPublicationAsync = async ({ parent, allowCutId } = {}) => {
+    const joinsParent = Boolean(parent?.active) && await existsAsync(parent.path);
+    if (!joinsParent && await cutBlocksAsync(allowCutId)) return null;
+    await prepareAsync();
+    const path = join(readers, makeId());
+    await ioPromises.mkdir(path, { mode: 0o700 });
+    const lease = await writeOwnerAsync(path, 'publication');
+    // Register-before-check protocol: re-check cut after registration so a
+    // racing writer either drains or sees the cut and releases its lease.
+    if (!joinsParent && await cutBlocksAsync(allowCutId)) {
+      await lease.releaseAsync();
       return null;
     }
     return lease;
@@ -201,8 +296,20 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
     }
     return reclaimed;
   };
-  return { deadBackupCut, retireDeadBackupCut, tryPublication, reserveCut, assertCutAvailable, publications, reclaimDeadPublications, cutPending: () => exists(cutPath),
-    status: () => ({ cut: exists(cutPath) ? describe(cutPath) : null, publications: publications() }) };
+  const publicationsAsync = async () => {
+    try {
+      const names = await ioPromises.readdir(readers);
+      return await Promise.all(names.map(name => describeAsync(join(readers, name))));
+    } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  };
+  return {
+    deadBackupCut, retireDeadBackupCut, tryPublication, tryPublicationAsync, reserveCut, assertCutAvailable,
+    publications, publicationsAsync, reclaimDeadPublications,
+    cutPending: () => exists(cutPath),
+    cutPendingAsync: () => existsAsync(cutPath),
+    status: () => ({ cut: exists(cutPath) ? describe(cutPath) : null, publications: publications() }),
+    statusAsync: async () => ({ cut: await existsAsync(cutPath) ? await describeAsync(cutPath) : null, publications: await publicationsAsync() }),
+  };
 }
 
 let shared;
