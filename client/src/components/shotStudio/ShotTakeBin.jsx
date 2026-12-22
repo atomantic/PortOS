@@ -1,0 +1,191 @@
+// Shared visual take grid/bin with media-type filters, hover video preview, and consistent Active/Review badges for Film and Music Video.
+
+import { useRef, useState } from 'react';
+import { formatCount, formatDurationSec } from '../../lib/formatters.js';
+import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import { Check, Film, Image as ImageIcon } from '../icons';
+import MediaImage from '../MediaImage.jsx';
+
+const GROUPS = [
+  ['all', 'All'],
+  ['frame', 'Frames'],
+  ['clip', 'Clips'],
+];
+
+const matchesGroup = (item, group) => group === 'all' || Boolean(item.video) === (group === 'clip');
+
+function TakeThumbMedia({ item, playing }) {
+  const localUrl = useFileObjectUrl(item.file);
+  const src = item.thumbSrc || item.src || localUrl;
+  const videoSrc = item.src || localUrl;
+  const [failed, setFailed] = useState(null);
+  const videoRef = useRef(null);
+
+  if (!src) return null;
+  if (failed === src) {
+    return <span role="status" className="px-1 text-center text-[10px] text-port-warning">Unavailable</span>;
+  }
+
+  if (!item.video) {
+    if (item.file) {
+      return <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" onError={() => setFailed(src)} />;
+    }
+    return <MediaImage thumbnail src={src} alt="" loading="lazy" className="h-full w-full object-cover" onError={() => setFailed(src)} />;
+  }
+
+  return (
+    <video
+      ref={videoRef}
+      src={videoSrc}
+      muted
+      loop
+      playsInline
+      autoPlay={playing}
+      preload="metadata"
+      tabIndex={-1}
+      className="h-full w-full object-cover"
+      onError={() => setFailed(src)}
+    >
+      <track kind="captions" />
+    </video>
+  );
+}
+
+function ShotTakeCard({ item, aspect, compact, onPreview, onUse, useDisabled, renderMeta }) {
+  const [hoverPlaying, setHoverPlaying] = useState(false);
+  const rejected = item.review === 'rejected';
+  const approved = item.review === 'approved';
+  const canCommit = Boolean(onUse && !useDisabled);
+
+  return (
+    <button
+      type="button"
+      aria-pressed={Boolean(item.previewing)}
+      onClick={() => onPreview?.(item)}
+      onDoubleClick={() => { if (canCommit) onUse(item); }}
+      onMouseEnter={() => { if (item.video) setHoverPlaying(true); }}
+      onMouseLeave={() => setHoverPlaying(false)}
+      onFocus={() => { if (item.video) setHoverPlaying(true); }}
+      onBlur={() => setHoverPlaying(false)}
+      title={canCommit ? `${item.name} — click to preview, double-click to use in cut` : item.name}
+      className={`group relative flex min-w-0 flex-col rounded-lg border p-1 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-port-accent ${
+        item.previewing
+          ? 'border-port-accent bg-port-accent/10 ring-1 ring-port-accent'
+          : item.active
+            ? 'border-port-accent/70 bg-port-bg/60 hover:bg-port-bg'
+            : 'border-port-border bg-port-bg/30 hover:bg-port-bg'
+      } ${rejected ? 'opacity-60' : ''}`}
+    >
+      <span
+        style={{ aspectRatio: aspect }}
+        className="pointer-events-none relative grid w-full grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded bg-black"
+      >
+        <TakeThumbMedia item={item} playing={hoverPlaying} />
+        {item.active && (
+          <span className="absolute left-1 top-1 inline-flex items-center gap-0.5 rounded bg-port-accent px-1.5 py-0.5 text-[10px] font-semibold leading-none text-port-on-accent shadow">
+            <Check size={10} aria-hidden="true" /> Active
+          </span>
+        )}
+        {item.poster && (
+          <span className="port-media-overlay-strong absolute right-1 top-1 rounded px-1 py-0.5 text-[10px] leading-none">
+            Poster
+          </span>
+        )}
+        <span className="port-media-overlay-strong absolute bottom-1 left-1 inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] leading-none">
+          {item.video ? <Film size={9} aria-hidden="true" /> : <ImageIcon size={9} aria-hidden="true" />}
+          {item.video ? 'Clip' : 'Frame'}
+          {Number.isFinite(item.durationSec) && item.durationSec > 0 ? ` · ${formatDurationSec(item.durationSec)}` : ''}
+        </span>
+      </span>
+
+      <span className={`mt-1 block truncate px-0.5 font-medium text-port-text ${compact ? 'text-[11px]' : 'text-xs'}`}>
+        {item.name}
+      </span>
+
+      {renderMeta?.(item)}
+
+      <span className={`block px-0.5 text-[10px] ${
+        item.active ? 'text-port-accent' : approved ? 'text-port-success' : rejected ? 'text-port-warning' : 'text-port-text-muted'
+      }`}>
+        {item.video ? 'Clip' : 'Frame'}
+        {item.active ? ' · In draft' : item.local ? ' · Local' : ''}
+        {approved ? ' · Approved' : rejected ? ' · Rejected' : ''}
+        {item.tierLabel ? ` · ${item.tierLabel}` : ''}
+      </span>
+    </button>
+  );
+}
+
+/**
+ * Filterable visual take bin shared across Shot Studio drawers and docked Shot Inspectors.
+ * Single-click previews a take; double-click promotes it when `onUse` is provided.
+ */
+export default function ShotTakeBin({
+  takes = [],
+  group: controlledGroup,
+  onGroupChange,
+  aspect = 16 / 9,
+  compact = false,
+  ariaLabel = 'Shot takes',
+  onPreview,
+  onUse = null,
+  isUseDisabled = null,
+  renderMeta = null,
+  emptyMessage = 'No takes linked to this shot.',
+  emptyFilteredMessage = 'No takes in this view.',
+}) {
+  const [internalGroup, setInternalGroup] = useState('all');
+  const group = controlledGroup ?? internalGroup;
+  const setGroup = onGroupChange ?? setInternalGroup;
+  const visible = takes.filter((item) => matchesGroup(item, group));
+  const hasFrames = takes.some((item) => !item.video);
+  const hasClips = takes.some((item) => item.video);
+  const showFilters = !compact || (takes.length > 2 && hasFrames && hasClips);
+
+  return (
+    <section aria-label={ariaLabel} className="min-w-0 space-y-2">
+      {takes.length > 0 && showFilters && (
+        <div role="group" aria-label="Media type" className="flex flex-wrap gap-1">
+          {GROUPS.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={group === id}
+              className={`port-studio-btn ${group === id ? 'port-studio-btn-primary' : ''}`}
+              onClick={() => setGroup(id)}
+            >
+              {compact && id === 'all' ? 'All takes' : label} · {formatCount(takes.filter((item) => matchesGroup(item, id)).length, { fallback: '0' })}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {visible.length > 0 ? (
+        <div
+          className={`grid gap-2 overflow-y-auto p-0.5 ${
+            compact
+              ? 'max-h-56 grid-cols-[repeat(auto-fill,minmax(min(6.75rem,100%),1fr))]'
+              : 'max-h-96 grid-cols-[repeat(auto-fit,minmax(min(8rem,100%),1fr))]'
+          }`}
+        >
+          {visible.map((item) => (
+            <ShotTakeCard
+              key={item.key}
+              item={item}
+              aspect={aspect}
+              compact={compact}
+              onPreview={onPreview}
+              onUse={onUse}
+              useDisabled={isUseDisabled ? isUseDisabled(item) : false}
+              renderMeta={renderMeta}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="rounded border border-dashed border-port-border p-3 text-center text-xs text-port-text-muted">
+          {takes.length ? emptyFilteredMessage : emptyMessage}
+        </p>
+      )}
+    </section>
+  );
+}

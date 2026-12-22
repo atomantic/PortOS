@@ -33,6 +33,7 @@ import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '
 import { findFfmpeg, hasAudioStream, safeUnder, generateThumbnail, probeVideoDuration, BT709_CONTAINER_ARGS, bt709TagFilter } from '../../lib/ffmpeg.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
+import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { attachFfmpegProgress } from '../../lib/ffmpegRenderGuard.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
@@ -237,7 +238,7 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
     // lane from one erases every layered field it cannot express — a still
     // outright, and a clip's fades and volume back to their neutral defaults.
     const wouldDrop = (project.segments || []).filter((s) => s.type !== 'clip'
-      || s.fadeInSec > 0 || s.fadeOutSec > 0 || (s.volume != null && s.volume !== 1) || s.filmLook || s.mirror || Object.keys(segmentEffects(s)).length > 0);
+      || s.fadeInSec > 0 || s.fadeOutSec > 0 || (s.volume != null && s.volume !== 1) || s.filmLook || s.mirror || s.speedFps || s.reverse || Object.keys(segmentEffects(s)).length > 0);
     if (wouldDrop.length > 0) {
       throw new ServerError('Project uses the layered timeline — a clips-only save would drop its stills, fades, volume, shot looks or shot effects', {
         status: 409,
@@ -350,9 +351,13 @@ export async function resolveTimeline(rawProject, { pictureOnly = false } = {}) 
     }
     // A hold appends the last frame after the trim (the fades already fit the held span).
     const holdSec = seg.holdSec > 0 ? seg.holdSec : 0;
+    const rate = clipSpeedRate(seg);
+    const outDuration = rate !== 1 ? duration / rate : duration;
     prepared.push({
-      kind: 'clip', i, seg, entry, videoPath, inSec, outSec, duration: duration + holdSec,
+      kind: 'clip', i, seg, entry, videoPath, inSec, outSec, duration: outDuration + holdSec,
       fades: { fadeInSec, fadeOutSec }, ...(holdSec > 0 ? { holdSec } : {}),
+      ...(seg.speedFps ? { speedFps: seg.speedFps } : {}),
+      ...(seg.reverse ? { reverse: true } : {}),
     });
   }
 
@@ -424,6 +429,8 @@ export async function resolveTimeline(rawProject, { pictureOnly = false } = {}) 
       fadeOutSec: p.fades.fadeOutSec,
       volume: p.seg.volume,
       ...(p.holdSec ? { holdSec: p.holdSec } : {}),
+      ...(p.speedFps ? { speedFps: p.speedFps } : {}),
+      ...(p.reverse ? { reverse: true } : {}),
       sourceSec: historySourceDuration(p.entry),
       ...(p.seg.mirror ? { mirror: true } : {}),
       ...segmentEffects(p.seg),
@@ -517,6 +524,9 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     // 30fps one) or holds a still alongside them.
     // A held clip freezes its last frame (and pads its audio with silence) for `holdSec` after the trim.
     const holdSec = !isStill && seg.holdSec > 0 ? seg.holdSec : 0;
+    const rate = !isStill ? clipSpeedRate(seg) : 1;
+    const reverseVideo = !isStill && seg.reverse ? ',reverse' : '';
+    const speedVideo = !isStill && rate !== 1 ? `,setpts=PTS/${fmt(rate)},fps=${fps}` : '';
     const holdVideo = holdSec > 0 ? `,tpad=stop_mode=clone:stop_duration=${fmt(holdSec)}` : '';
     const trim = isStill
       ? `trim=start=0:end=${fmt(duration)}`
@@ -524,7 +534,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     // The silent Film reference uses cumulative editorial frame counts. Bound rounding padding to two frames.
     const frameFit = pictureOnly && pictureFrameCounts[i] ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${pictureFrameCounts[i]}` : '';
     filters.push(
-      `[${vIdx}:v]${seg.mirror ? 'hflip,' : ''}${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${holdVideo}${frameFit}${fadeChain('fade', seg, duration)}[v${i}]`
+      `[${vIdx}:v]${seg.mirror ? 'hflip,' : ''}${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${reverseVideo}${speedVideo}${holdVideo}${frameFit}${fadeChain('fade', seg, duration)}[v${i}]`
     );
 
     if (pictureOnly) {
@@ -538,8 +548,18 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     if (!isStill && seg.hasAudio) {
       const vol = clipVolume * (seg.volume == null ? 1 : seg.volume);
       const lead = vol === 1 ? [] : [`volume=${fmt(vol)}`];
+      const reverseAudio = seg.reverse ? ',areverse' : '';
+      let speedAudio = '';
+      if (rate !== 1) {
+        const factors = [];
+        let rem = rate;
+        while (rem > 2) { factors.push(2); rem /= 2; }
+        while (rem < 0.5) { factors.push(0.5); rem /= 0.5; }
+        factors.push(rem);
+        speedAudio = factors.map((f) => `,atempo=${fmt(f)}`).join('');
+      }
       filters.push(
-        `[${vIdx}:a]${AUDIO_NORM},atrim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)},asetpts=PTS-STARTPTS${holdSec > 0 ? `,apad=pad_dur=${fmt(holdSec)}` : ''}${fadeChain('afade', seg, duration, lead)}[a${i}]`
+        `[${vIdx}:a]${AUDIO_NORM},atrim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)},asetpts=PTS-STARTPTS${reverseAudio}${speedAudio}${holdSec > 0 ? `,apad=pad_dur=${fmt(holdSec)}` : ''}${fadeChain('afade', seg, duration, lead)}[a${i}]`
       );
     } else {
       // -t bounds the otherwise-infinite anullsrc to the segment's duration so

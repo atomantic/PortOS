@@ -1,0 +1,143 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import ShotTakeBin from './ShotTakeBin.jsx';
+import ShotClipTimingBar from './ShotClipTimingBar.jsx';
+import ShotPreviewPlayer from './ShotPreviewPlayer.jsx';
+
+describe('ShotTakeBin', () => {
+  const takes = [
+    { key: 'f1', name: 'Opening frame', src: '/data/images/f1.png', video: false, active: true, previewing: true, review: 'approved', raw: { id: 'f1' } },
+    { key: 'c1', name: 'Wide clip', src: '/data/videos/c1.mp4', video: true, active: false, previewing: false, review: null, durationSec: 6, raw: { id: 'c1' } },
+    { key: 'c2', name: 'Bad clip', src: '/data/videos/c2.mp4', video: true, active: false, previewing: false, review: 'rejected', raw: { id: 'c2' } },
+  ];
+
+  it('filters by All/Frames/Clips, badges Active, previews on click, and commits on double-click', () => {
+    const onPreview = vi.fn();
+    const onUse = vi.fn();
+    render(
+      <ShotTakeBin
+        takes={takes}
+        onPreview={onPreview}
+        onUse={onUse}
+        isUseDisabled={(item) => item.review === 'rejected'}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /All · 3/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Active')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: /Clips · 2/ }));
+    expect(screen.queryByRole('button', { name: /Opening frame/ })).not.toBeInTheDocument();
+
+    const clipBtn = screen.getByRole('button', { name: /Wide clip/ });
+    fireEvent.click(clipBtn);
+    expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ key: 'c1' }));
+
+    fireEvent.doubleClick(clipBtn);
+    expect(onUse).toHaveBeenCalledWith(expect.objectContaining({ key: 'c1' }));
+
+    // Rejected take cannot be committed on double-click when disabled.
+    const badBtn = screen.getByRole('button', { name: /Bad clip/ });
+    fireEvent.doubleClick(badBtn);
+    expect(onUse).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ShotClipTimingBar', () => {
+  it('supports frame stepping, Set In here, Speed, Reverse, and shortfall overhang detection', () => {
+    const onChangeStartSec = vi.fn();
+    const onChangeSpeedFps = vi.fn();
+    const onChangeReverse = vi.fn();
+    const onChangeMirror = vi.fn();
+    const onChangeHoldLastFrame = vi.fn();
+
+    render(
+      <ShotClipTimingBar
+        clipSec={5}
+        shotSec={4}
+        startSec={2}
+        speedFps={0}
+        reverse={false}
+        mirror={false}
+        holdLastFrame={false}
+        playheadSec={1.5}
+        onChangeStartSec={onChangeStartSec}
+        onChangeSpeedFps={onChangeSpeedFps}
+        onChangeReverse={onChangeReverse}
+        onChangeMirror={onChangeMirror}
+        onChangeHoldLastFrame={onChangeHoldLastFrame}
+      />,
+    );
+
+    expect(screen.getByTestId('clip-window-scrubber')).toBeInTheDocument();
+    expect(screen.getByTestId('clip-window-overhang')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Starting at 2 s, the clip runs out 1 s before the shot ends');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Step clip start forward 1 frame' }));
+    expect(onChangeStartSec).toHaveBeenLastCalledWith(2.042);
+
+    fireEvent.click(screen.getByRole('button', { name: /Set In here/ }));
+    expect(onChangeStartSec).toHaveBeenLastCalledWith(1.5);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play clip faster' }));
+    expect(onChangeSpeedFps).toHaveBeenCalledWith(1);
+
+    fireEvent.click(screen.getByLabelText('Reverse'));
+    expect(onChangeReverse).toHaveBeenCalledWith(true);
+
+    fireEvent.click(screen.getByLabelText('Mirror'));
+    expect(onChangeMirror).toHaveBeenCalledWith(true);
+
+    fireEvent.click(screen.getByLabelText('Hold last frame'));
+    expect(onChangeHoldLastFrame).toHaveBeenCalledWith(true);
+  });
+
+  it('scales source requirement by speed when computing shortfall', () => {
+    // At 36 fps (1.5x), a 4s shot consumes 6s of a 5s source clip -> short by 1/1.5 = 0.67s.
+    render(
+      <ShotClipTimingBar
+        clipSec={5}
+        shotSec={4}
+        startSec={0}
+        speedFps={12}
+        onChangeStartSec={vi.fn()}
+        onChangeSpeedFps={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('clip-speed-readout')).toHaveTextContent('36 fps (1.5×)');
+    expect(screen.getByRole('status')).toHaveTextContent('runs out 0.67 s before the shot ends');
+  });
+});
+
+describe('ShotPreviewPlayer', () => {
+  const clip = { name: 'Chase', src: '/data/videos/chase.mp4', video: true };
+
+  it('switches between Cut window and Full source, applies mirror/reverse visuals, and renders audition banner', () => {
+    const onUse = vi.fn();
+    const onBackToActive = vi.fn();
+    render(
+      <ShotPreviewPlayer
+        take={clip}
+        shotSec={3}
+        startSec={1}
+        mirror
+        reverse
+        audition={{ previewName: 'Chase', activeName: 'Still', onUse, onBackToActive }}
+      />,
+    );
+
+    const video = screen.getByLabelText('Chase');
+    expect(video).not.toHaveAttribute('controls');
+    expect(video.style.transform).toBe('scaleX(-1)');
+    expect(screen.getByText('Reversed')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: /Full source/ }));
+    expect(video).toHaveAttribute('controls');
+
+    expect(screen.getByRole('status')).toHaveTextContent('Previewing Chase · Active in cut: Still');
+    fireEvent.click(screen.getByRole('button', { name: 'Use in cut' }));
+    expect(onUse).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to active' }));
+    expect(onBackToActive).toHaveBeenCalledTimes(1);
+  });
+});

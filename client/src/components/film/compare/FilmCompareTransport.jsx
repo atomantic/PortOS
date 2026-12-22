@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatTimecode } from '../../../lib/formatters.js';
+import { clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 
 const clamp = (time, start, end) => Math.max(start, Math.min(end, time));
 
@@ -99,21 +100,28 @@ export function FilmCompareVideo({ shot, settings, clock, muted, onDuration, sou
   const [duration, setDuration] = useState(null);
   const [playFailed, setPlayFailed] = useState(false);
   const offset = settings?.clipStartSec ?? 0;
+  const rate = clipSpeedRate(settings);
+  const reversed = settings?.reverse === true;
   const outsideCut = sourceTime === null ? cutMessage(shot, clock) : null;
-  const local = sourceTime ?? (offset + clamp(clock.time, shot.startSec, shot.endSec - 0.001) - shot.startSec);
-  const exhausted = duration !== null && local >= duration;
-  const gap = sourceTime === null ? duration !== null && (offset >= duration || exhausted && !settings?.holdLastFrame) : exhausted;
+  const elapsedSource = (clamp(clock.time, shot.startSec, shot.endSec - 0.001) - shot.startSec) * rate;
+  const spanSourceEnd = offset + Math.max(0, (shot.endSec - shot.startSec) * rate);
+  const local = sourceTime ?? (reversed
+    ? Math.max(offset, (duration !== null ? Math.min(duration - 0.001, spanSourceEnd) : spanSourceEnd) - elapsedSource)
+    : offset + elapsedSource);
+  const exhausted = duration !== null && (reversed ? offset >= duration : local >= duration);
+  const gap = sourceTime === null ? duration !== null && (offset >= duration || (!reversed && exhausted && !settings?.holdLastFrame)) : exhausted;
   const wantsPlayback = clock.playing && !outsideCut && !exhausted && !playFailed && !document.hidden;
   const { setMediaWaiting } = clock;
   const sync = () => {
     const video = ref.current;
     if (!video) return;
+    if (video.playbackRate !== rate) video.playbackRate = rate;
     // Seek inside the last frame, and never let an inactive pane run past its cut.
     const target = duration === null ? local : Math.min(local, Math.max(0, duration - 0.001));
-    if (video.readyState >= 1 && Math.abs(video.currentTime - target) > (wantsPlayback && !video.paused ? 0.12 : 0.001)) video.currentTime = target;
-    const blocked = wantsPlayback && (video.readyState < 3 || video.seeking);
+    if (video.readyState >= 1 && Math.abs(video.currentTime - target) > (wantsPlayback && !reversed && !video.paused ? 0.12 : 0.001)) video.currentTime = target;
+    const blocked = wantsPlayback && !reversed && (video.readyState < 3 || video.seeking);
     setMediaWaiting(video, blocked);
-    if (!wantsPlayback || blocked || clock.waiting) {
+    if (!wantsPlayback || reversed || blocked || clock.waiting) {
       if (!video.paused) video.pause();
     } else if (video.paused) {
       video.play().catch(error => {

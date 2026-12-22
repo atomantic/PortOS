@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 export default function FilmStagePicture({
   shot, take, src, playing, nextShot, nextTake, nextStartSec, videoRef, clipVolume, clipStartSec,
-  mirrored, onClipLength, sync, setError,
+  speedFps = 0, reversed = false, mirrored, onClipLength, sync, setError,
 }) {
   const imageRef = useRef(null);
   const failedImages = useRef(new WeakSet());
@@ -21,8 +21,14 @@ export default function FilmStagePicture({
   }, [current]);
   const start = useCallback((el) => {
     onClipLength?.(current.src, el.duration);
-    sync(el, offset);
-  }, [current, offset, onClipLength, sync]);
+    if (speedFps !== 0 || reversed) {
+      sync(el, offset, undefined, null, {
+        clipStartSec, speedFps, reverse: reversed, shotStartSec: shot.startSec, shotEndSec: shot.endSec,
+      });
+    } else {
+      sync(el, offset);
+    }
+  }, [current, offset, onClipLength, sync, clipStartSec, speedFps, reversed, shot.startSec, shot.endSec]);
 
   // A preloaded clip can cross the cut without firing another metadata or data event.
   useLayoutEffect(() => {

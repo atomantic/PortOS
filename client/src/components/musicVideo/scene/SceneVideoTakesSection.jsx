@@ -97,8 +97,13 @@ function SceneClipMediaPreview({
       {/* Speed and offset by hand, from the same clip file, in the player and the final render. */}
       {/* The Blender film is seeked from its own renders and never reads a shot's clip flip, so Mirror is not offered there. */}
       {scene.videoHistoryId && layer === 'footage' && (
-        <SceneClipTiming fieldId={fieldId} scene={scene} onChange={applyPatch} disabled={takes.busy || takes.pending?.size > 0}
+        <SceneClipTiming fieldId={fieldId} scene={scene} clipSec={clipPlayback.clipSec} shotSec={clipPlayback.spanSec}
+          onChange={applyPatch} disabled={takes.busy || takes.pending?.size > 0}
           mirrorAvailable={project?.composition?.mode !== 'blender'}
+          onPreviewOffsetSec={(sec) => {
+            const el = clipPlayback.clipPlayerRef.current;
+            if (el && Number.isFinite(sec)) el.currentTime = sec;
+          }}
           playheadOffset={clipId && !performance ? () => clipOffsetAtPlayhead(scene, clipPlayback) : null} />
       )}
       {/* A clip of another shape (a 3:2 local render) zooms to fill, or keeps its ratio with covered edges. */}

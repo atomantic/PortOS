@@ -213,3 +213,10 @@ it('carries a shot\'s Mirror onto its segment and leaves unmirrored shots unchan
   const plain = filmChapterCutPlan(heldWork({ mirror: false }), body, { ...snapshot, target: 'film' }, long);
   expect(plain.segments[1]).not.toHaveProperty('mirror');
 });
+
+it('carries a shot\'s speedFps and reverse onto its segment and scales source trim by speed rate', () => {
+  const long = [{ ...history[0], numFrames: 480 }];
+  // Shot b is 2s; at +12 fps (1.5x) starting at 1s it needs 3s of source -> outSec 4.
+  const cut = filmChapterCutPlan(heldWork({ clipStartSec: 1, speedFps: 12, reverse: true }), body, { ...snapshot, target: 'film' }, long);
+  expect(cut.segments[1]).toMatchObject({ type: 'clip', inSec: 1, outSec: 4, speedFps: 12, reverse: true });
+});

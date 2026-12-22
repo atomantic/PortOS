@@ -464,4 +464,12 @@ describe('buildFfmpegArgs — an overlay clamped by the timeline end', () => {
     expect(filter).toContain('tpad=stop_mode=clone:stop_duration=1,fade=t=out:st=4:d=1');
     expect(args.join(' ')).toContain('-t 5 -i anullsrc');
   });
+
+  it('applies reverse and speedFps filters to both video and audio streams', () => {
+    const timed = baseClip({ outSec: 6, speedFps: 12, reverse: true, duration: 4 });
+    const { args } = buildFfmpegArgs(lane([timed]), '/out.mp4');
+    const filter = args[args.indexOf('-filter_complex') + 1];
+    expect(filter).toContain('trim=start=0:end=6,setpts=PTS-STARTPTS,reverse,setpts=PTS/1.5,fps=24[v0]');
+    expect(filter).toContain('atrim=start=0:end=6,asetpts=PTS-STARTPTS,areverse,atempo=1.5[a0]');
+  });
 });

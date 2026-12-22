@@ -7,6 +7,7 @@ import { filmShotRange } from '../../lib/film/soundtrack/cuePicture.js';
 import { resolveSoundtrackCues, cueWindow } from '../../lib/film/soundtrack/cues.js';
 import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
+import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
@@ -92,12 +93,17 @@ export function filmChapterCutPlan(work, body, input, history) {
     if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...finish };
     const entry = byFilename.get(filename);
     if (!entry) throw invalid(`Shot ${shot.sceneId} needs its first video take in Media History.`);
-    const { clipStartSec: inSec = 0, clipVolume: volume = 0, holdLastFrame = false } = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
+    const { clipStartSec: inSec = 0, clipVolume: volume = 0, holdLastFrame = false, speedFps = 0, reverse = false } = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
+    const rate = clipSpeedRate({ speedFps });
+    const sourceNeed = durationSec * rate;
     const available = historySourceDuration(entry);
-    const clip = { type: 'clip', clipId: entry.id, inSec: rounded(inSec), outSec: rounded(inSec + durationSec), volume };
+    const clip = {
+      type: 'clip', clipId: entry.id, inSec: rounded(inSec), outSec: rounded(inSec + sourceNeed), volume,
+      ...(speedFps ? { speedFps } : {}), ...(reverse ? { reverse: true } : {}),
+    };
     if (holdLastFrame) held.push(shotIndex);
-    if (available !== null && available + 0.001 < inSec + durationSec) {
-      const shortSec = inSec + durationSec - available;
+    if (available !== null && available + 0.001 < inSec + sourceNeed) {
+      const shortSec = (inSec + sourceNeed - available) / rate;
       if (!holdLastFrame) {
         shorts.push({ sceneId: shot.sceneId, shortSec, startSec: inSec, takeSec: available, shotSec: durationSec });
       } else if (available - inSec < 0.05) {
@@ -171,13 +177,14 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions } = {}
     const duration = durations.get(segment.videoPath);
     if (duration == null) throw invalid(`Could not read the length of the video take for shot ${sceneId} in this cut.`);
     if (duration + 0.05 >= segment.outSec) continue;
+    const rate = clipSpeedRate(segment);
     if (!held.includes(segment.index)) {
-      shorts.push({ sceneId, shortSec: segment.outSec - duration, startSec: segment.inSec, takeSec: duration, shotSec: segment.outSec - segment.inSec });
+      shorts.push({ sceneId, shortSec: (segment.outSec - duration) / rate, startSec: segment.inSec, takeSec: duration, shotSec: (segment.outSec - segment.inSec) / rate });
     } else if (duration - segment.inSec < 0.05) {
       throw startPastTake(sceneId, segment.inSec, duration);
     } else {
       // The file is shorter than Media History said: the hold covers the difference, in the preview lanes and the saved cut alike.
-      const holdSec = rounded((segment.holdSec ?? 0) + segment.outSec - duration);
+      const holdSec = rounded((segment.holdSec ?? 0) + (segment.outSec - duration) / rate);
       if (holdSec > MAX_HOLD_SEC) throw holdTooLong(sceneId, holdSec);
       Object.assign(lanes.segments[segment.index], { outSec: rounded(duration), holdSec });
       Object.assign(segment, { outSec: duration, holdSec });

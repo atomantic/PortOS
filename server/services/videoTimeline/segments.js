@@ -36,6 +36,7 @@ import { clamp } from '../../lib/vectorMath.js';
 import { fitFades } from '../../lib/video/videoTimelineFades.js';
 import { normalizeFilmLook, isFilmLookNeutral } from '../../lib/film/filmLook.js';
 import { shotGlitchSchema } from '../../lib/film/shotEffectsValidation.js';
+import { CLIP_SPEED_FPS_RANGE, clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
@@ -124,6 +125,14 @@ const holdFields = (raw) => {
   return holdSec > 0 ? { holdSec } : {};
 };
 
+// Hand-set playback speed (`speedFps` around 24 fps) and reverse play; omitted when default so untouched clips round-trip identically.
+const clipTimingFields = (raw) => {
+  const speed = Number.isInteger(raw?.speedFps)
+    ? clamp(raw.speedFps, CLIP_SPEED_FPS_RANGE.min, CLIP_SPEED_FPS_RANGE.max)
+    : 0;
+  return { ...(speed !== 0 ? { speedFps: speed } : {}), ...(raw?.reverse === true ? { reverse: true } : {}) };
+};
+
 const num = (value, fallback = 0) => {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
@@ -185,13 +194,16 @@ const validateClipSegment = (raw, label) => {
     throw bad(`${label}: inSec/outSec invalid (need 0 ≤ inSec < outSec)`);
   }
   const hold = holdFields(raw);
-  const { fadeInSec, fadeOutSec } = clampFades(raw.fadeInSec, raw.fadeOutSec, outSec - inSec + (hold.holdSec ?? 0), label);
+  const timing = clipTimingFields(raw);
+  const rate = clipSpeedRate(timing);
+  const { fadeInSec, fadeOutSec } = clampFades(raw.fadeInSec, raw.fadeOutSec, (outSec - inSec) / rate + (hold.holdSec ?? 0), label);
   return {
     type: 'clip',
     clipId,
     inSec,
     outSec,
     ...hold,
+    ...timing,
     fadeInSec,
     fadeOutSec,
     volume: clamp(num(raw.volume, 1), 0, MAX_VOLUME),
@@ -328,7 +340,7 @@ const reconcileLegacyMirror = (segments, storedClips) => {
   const effectsById = new Map();
   for (const s of segments) {
     if (!effectsById.has(s.clipId)) effectsById.set(s.clipId, []);
-    effectsById.get(s.clipId).push({ fadeInSec: s.fadeInSec, fadeOutSec: s.fadeOutSec, volume: s.volume, ...holdFields(s), ...segmentFinish(s) });
+    effectsById.get(s.clipId).push({ fadeInSec: s.fadeInSec, fadeOutSec: s.fadeOutSec, volume: s.volume, ...holdFields(s), ...clipTimingFields(s), ...segmentFinish(s) });
   }
   return mirror.map((c) => {
     const effects = effectsById.get(c.clipId)?.shift();
@@ -336,8 +348,9 @@ const reconcileLegacyMirror = (segments, storedClips) => {
     // old trim would then be longer than the segment, which validateSegments
     // refuses — leaving the layered editor unable to save until the user
     // repaired it by hand.
-    const fades = fitFades(effects?.fadeInSec, effects?.fadeOutSec, c.outSec - c.inSec + (effects?.holdSec ?? 0));
-    return { type: 'clip', ...c, ...holdFields(effects), volume: effects?.volume ?? 1, ...fades, ...segmentFinish(effects) };
+    const timing = clipTimingFields(effects);
+    const fades = fitFades(effects?.fadeInSec, effects?.fadeOutSec, (c.outSec - c.inSec) / clipSpeedRate(timing) + (effects?.holdSec ?? 0));
+    return { type: 'clip', ...c, ...holdFields(effects), ...timing, volume: effects?.volume ?? 1, ...fades, ...segmentFinish(effects) };
   });
 };
 
@@ -371,6 +384,7 @@ export function normalizeProject(project) {
         inSec,
         outSec,
         ...holdFields(entry),
+        ...clipTimingFields(entry),
         fadeInSec: clamp(num(entry.fadeInSec, 0), 0, MAX_FADE_SEC),
         fadeOutSec: clamp(num(entry.fadeOutSec, 0), 0, MAX_FADE_SEC),
         volume: clamp(num(entry.volume, 1), 0, MAX_VOLUME),
@@ -447,7 +461,7 @@ export function normalizeProject(project) {
 /** Project-time duration of the video lane. */
 export const segmentDuration = (segment) => (segment.type === 'still'
   ? segment.durationSec
-  : Math.max(0, segment.outSec - segment.inSec) + (segment.holdSec || 0));
+  : Math.max(0, segment.outSec - segment.inSec) / clipSpeedRate(segment) + (segment.holdSec || 0));
 
 /**
  * The `{ filmLook, scenes }` shape the film-look pass reads, built from the
