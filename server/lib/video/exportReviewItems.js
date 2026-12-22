@@ -200,12 +200,14 @@ export function addMotionItems(review, findings, { at }) {
     const links = shotId ? related.find((item) => item.links)?.links : null;
     const range = { startSec, endSec };
     const { label, note } = describeMotion(finding);
+    // A recurring one plays from its first to its last occurrence, as far as a window goes.
+    const playTo = Math.min((recurs?.endSec ?? endSec) + MOTION_WINDOW_PAD_SEC, startSec + MAX_WINDOW_SEC, review.durationSec);
     return {
       id: `motion:${kind}:${Math.round(startSec * 1000)}`, kind: 'motion', label, shotId,
       takeFile: segment?.takeFile ?? null, takeHistoryId: segment?.takeHistoryId ?? null, ...(links ? { links } : {}),
       motion: { kind, frames, ...(recurs ? { recurs } : {}) },
       mapping: { status: 'measured', ranges: [{ ...range, ...(segment ? { segmentIndex: segment.index } : {}) }] },
-      window: { startSec: round3(Math.max(0, startSec - MOTION_WINDOW_PAD_SEC)), endSec: round3(Math.min(review.durationSec, endSec + MOTION_WINDOW_PAD_SEC)), ...adjacentCuts(review.editMap, range) },
+      window: { startSec: round3(Math.max(0, startSec - MOTION_WINDOW_PAD_SEC)), endSec: round3(playTo), ...adjacentCuts(review.editMap, range) },
       verdict: null,
       evidence: [{ kind: 'measurement', note: `${note} It can be deliberate: watch it before judging.`, ...range, at, metric: { motion: kind, ...finding.measured } }],
     };

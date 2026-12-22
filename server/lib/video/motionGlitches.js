@@ -26,6 +26,8 @@ const STILL_LEVEL = 1;
 const STILL_SHARE = 0.15;
 // A longer still is a freeze or a hold, which `freezedetect` measures from 0.1 s.
 const MAX_REPEAT_SEC = 0.1;
+// Timestamps are fractions of a second in floating point.
+const TIME_EPS = 0.001;
 // Each side of a repeat needs this many steps of steady movement before another still one.
 const ISOLATED_STEPS = 3;
 // The step that makes up for the repeat, against the movement around it (twice it for one frame, less
@@ -105,7 +107,7 @@ function repeatAt(samples, times, i, isCut) {
   let next = i + 1;
   while (next < samples.length && still(samples[next])) next++;
   // `next` is the first frame that moves again; the still frames run i..next-1.
-  if (next >= samples.length || times[next] - times[i] > MAX_REPEAT_SEC) return null;
+  if (next >= samples.length || times[next] - times[i] > MAX_REPEAT_SEC + TIME_EPS) return null;
   const after = stepsIn(samples, next, next + MOTION_CONTEXT_FRAMES - 1);
   if (medianOf(after, 'active') < MIN_MOVING) return null;
   const near = [...before.slice(-ISOLATED_STEPS), ...after.slice(0, ISOLATED_STEPS)];
@@ -144,18 +146,23 @@ function insertAt(samples, i) {
 /** The usual time between frames, or 0 for fewer than two. */
 export const medianFrameSec = (times) => (times.length > 1 ? median(times.slice(1).map((time, i) => time - times[i])) : 0);
 
-/** Fold three or more findings of one kind at an even spacing into the first, with its count and first times. */
-export function groupRecurringGlitches(findings, frameSec) {
+/**
+ * Fold three or more findings of one kind at an even spacing into the first, with its count and first
+ * times. A group never crosses one of the edit's cuts: each shot's rhythm is judged on its own.
+ */
+export function groupRecurringGlitches(findings, frameSec, cutsSec = []) {
+  const shotOf = (finding) => cutsSec.filter((cut) => cut <= finding.startSec + frameSec / 2).length;
   const grouped = [];
   for (const kind of new Set(findings.map((finding) => finding.kind))) {
     const list = findings.filter((finding) => finding.kind === kind);
     for (let i = 0; i < list.length;) {
       const spacing = i + 1 < list.length ? list[i + 1].startSec - list[i].startSec : 0;
+      const shot = shotOf(list[i]);
       let end = i + 1;
-      while (end < list.length && Math.abs(list[end].startSec - list[end - 1].startSec - spacing) <= 1.5 * frameSec) end++;
+      while (end < list.length && shotOf(list[end]) === shot && Math.abs(list[end].startSec - list[end - 1].startSec - spacing) <= 1.5 * frameSec) end++;
       if (end - i >= RECURS_AT_LEAST) {
         const times = list.slice(i, end).map((finding) => finding.startSec);
-        grouped.push({ ...list[i], recurs: { count: times.length, times: times.slice(0, MAX_LISTED_TIMES), everySec: round3((times.at(-1) - times[0]) / (times.length - 1)) } });
+        grouped.push({ ...list[i], recurs: { count: times.length, times: times.slice(0, MAX_LISTED_TIMES), everySec: round3((times.at(-1) - times[0]) / (times.length - 1)), endSec: list[end - 1].endSec } });
         i = end;
       } else {
         grouped.push(list[i]);

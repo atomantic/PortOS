@@ -11,11 +11,12 @@
 import { access, rename, unlink } from 'fs/promises';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
+import { ServerError } from '../../lib/errorHandler.js';
 import { findFfmpeg, FFMPEG_FRAME_TIMEOUT_MS, runFfmpegProcess, vfrSyncArgs } from '../../lib/ffmpeg.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { createFrameComparer, findMotionGlitches, groupRecurringGlitches, medianFrameSec, MOTION_FRAME } from '../../lib/video/motionGlitches.js';
-import { MAX_MEASURE_SEC } from './exportReviewMedia.js';
+import { MAX_MEASURE_SEC, mediaRevisionOf } from './exportReviewMedia.js';
 
 const MOTION_SCAN_MAX_SEC = 600;
 const MOTION_SCAN_BUDGET_MS = FFMPEG_FRAME_TIMEOUT_MS;
@@ -26,12 +27,16 @@ const WINDOW_SEC = MAX_MEASURE_SEC - 2 * CONTEXT_SEC;
 // The picture may end a little before the file does (its sound runs on).
 const TAIL_SEC = 0.25;
 const EPS = 0.0005;
+const TIME_ROUNDING_SEC = 0.001;
 const FRAME_BYTES = MOTION_FRAME.width * MOTION_FRAME.height;
 // `showinfo` writes about 300 bytes a frame; this holds a 30 s window at over 200 fps.
 const FRAME_LOG_BYTES = 4 * 1024 * 1024;
 
 /** ffmpeg must hand over every decoded frame once: its default would repeat or drop frames to even out the rate. */
 const everyFrame = async (ffmpeg) => [(await vfrSyncArgs(ffmpeg))[0], 'passthrough'];
+
+/** The presentation times `showinfo` logged, in seconds from where decoding started. */
+const loggedTimes = (stderr) => [...stderr.matchAll(/\bn:\s*\d+ pts:\s*\S+ pts_time:(\S+)/g)].map((match) => Number(match[1]));
 
 /** `covered` with `range` added, as sorted ranges that neither touch nor overlap. */
 function addCovered(covered, range) {
@@ -98,7 +103,7 @@ async function scanWindow(ffmpeg, path, window, { durationSec, cutsSec, timeoutM
     },
   });
   if (!result.ok) return { failed: /^timed out/.test(result.reason) ? 'time-limit' : 'unreadable' };
-  const times = [...result.stderr.matchAll(/\bn:\s*\d+ pts:\s*\S+ pts_time:(\S+)/g)].map((match) => fromSec + Number(match[1]));
+  const times = loggedTimes(result.stderr).map((time) => fromSec + time);
   // A finding is only as good as its timestamp: unmatched frames and times are not evidence.
   if (!times.length || times.length !== comparer.samples.length || !times.every(Number.isFinite)) return { failed: 'unreadable' };
   const frameSec = medianFrameSec(times);
@@ -118,10 +123,10 @@ async function scanWindow(ffmpeg, path, window, { durationSec, cutsSec, timeoutM
  */
 export async function scanExportMotion(path, { durationSec, covered = [], cutsSec = [] }) {
   const ffmpeg = await findFfmpeg();
-  let read = covered;
   let reason = ffmpeg ? null : 'ffmpeg-missing';
   let frameSec = 0;
-  const found = [];
+  let ranges = [];
+  let found = [];
   if (ffmpeg) {
     const syncArgs = await everyFrame(ffmpeg);
     const deadline = Date.now() + MOTION_SCAN_BUDGET_MS;
@@ -131,19 +136,21 @@ export async function scanExportMotion(path, { durationSec, covered = [], cutsSe
       const scanned = await scanWindow(ffmpeg, path, window, { durationSec, cutsSec, timeoutMs, syncArgs });
       if (scanned.failed) { reason = scanned.failed; continue; }
       if (scanned.covered.endSec < window.endSec) reason = 'unreadable';
-      read = addCovered(read, scanned.covered);
+      ranges.push(scanned.covered);
       frameSec = Math.max(frameSec, scanned.frameSec);
       found.push(...scanned.findings);
     }
   }
-  let findings = groupRecurringGlitches(found, frameSec);
+  let findings = groupRecurringGlitches(found, frameSec, cutsSec);
   if (findings.length > MAX_FINDINGS) {
     // Coverage stops where the list does, so the rest is found by the next scan instead of lost.
     const stopSec = findings[MAX_FINDINGS].startSec;
-    findings = findings.slice(0, MAX_FINDINGS);
-    read = read.filter((range) => range.startSec < stopSec).map((range) => ({ ...range, endSec: Math.min(range.endSec, stopSec) }));
+    found = found.filter((finding) => finding.startSec < stopSec);
+    findings = groupRecurringGlitches(found, frameSec, cutsSec);
+    ranges = ranges.filter((range) => range.startSec < stopSec).map((range) => ({ ...range, endSec: Math.min(range.endSec, stopSec) }));
     reason = 'many-findings';
   }
+  const read = ranges.reduce(addCovered, covered);
   const complete = read.length > 0 && uncoveredRanges(read, durationSec).length === 0;
   return {
     status: complete ? 'complete' : read.length ? 'partial' : 'unavailable',
@@ -160,17 +167,24 @@ export async function motionFrameStills(path, { mediaRevision, frames }) {
   const names = frames.map((_, n) => `${key}-${n + 1}.jpg`);
   const at = (name) => join(PATHS.videoThumbnails, name);
   if ((await Promise.all(names.map((name) => access(at(name)).then(() => true, () => false)))).every(Boolean)) return names;
-  // Seek a little before the first frame's time, so rounding cannot skip it.
-  const stepSec = frames[1].atSec - frames[0].atSec;
+  // Frame times are kept to the millisecond: start one before, so rounding cannot skip the first frame.
+  const fromSec = Math.max(0, frames[0].atSec - TIME_ROUNDING_SEC);
   const staging = `.${key}-${randomUUID()}`;
   const staged = names.map((_, n) => at(`${staging}-${n + 1}.jpg`));
   try {
     const result = await runFfmpegProcess({
-      bin: ffmpeg, timeoutMs: FFMPEG_FRAME_TIMEOUT_MS,
-      args: ['-hide_banner', '-loglevel', 'error', '-ss', Math.max(0, frames[0].atSec - stepSec / 4).toFixed(4), '-i', path, '-map', '0:v:0', '-an',
-        '-frames:v', String(frames.length), '-vf', 'scale=480:-2', '-q:v', '3', ...(await everyFrame(ffmpeg)), '-y', at(`${staging}-%d.jpg`)],
+      bin: ffmpeg, timeoutMs: FFMPEG_FRAME_TIMEOUT_MS, returnStderr: true, stderrTailBytes: FRAME_LOG_BYTES,
+      args: ['-hide_banner', '-nostats', '-ss', fromSec.toFixed(3), '-i', path, '-map', '0:v:0', '-an',
+        '-frames:v', String(frames.length), '-vf', 'showinfo,scale=480:-2', '-q:v', '3', ...(await everyFrame(ffmpeg)), '-y', at(`${staging}-%d.jpg`)],
     });
     if (!result.ok) return null;
+    // Each still is shown under a time, so it must be the frame at that time.
+    const times = loggedTimes(result.stderr).slice(0, frames.length);
+    if (times.length !== frames.length || frames.some((frame, n) => Math.abs(fromSec + times[n] - frame.atSec) > 2 * TIME_ROUNDING_SEC)) return null;
+    // The stills are cached under this revision, so the file must still be it after they were cut.
+    if ((await mediaRevisionOf(path)) !== mediaRevision) {
+      throw new ServerError('The export changed while its frames were read, so they would not match this review.', { status: 409, code: 'EXPORT_REVIEW_STALE' });
+    }
     for (const [n, file] of staged.entries()) await rename(file, at(names[n]));
     return names;
   } catch (error) {

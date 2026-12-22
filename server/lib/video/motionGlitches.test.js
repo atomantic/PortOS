@@ -9,11 +9,11 @@ const picture = (shift, { look = 1, gain = 1, lift = 0 } = {}) => Uint8Array.fro
   const y = Math.floor(i / width);
   return Math.max(0, Math.min(255, (128 + 60 * Math.sin(x / (5 + look)) + 50 * Math.sin((x * look) / 17 + y / (3 * look))) * gain + lift));
 });
-const find = (frames, options) => {
+const find = (frames, options = {}) => {
   const comparer = createFrameComparer();
   frames.forEach((frame) => comparer.push(frame));
   const times = frames.map((_, n) => n / FPS);
-  return groupRecurringGlitches(findMotionGlitches(comparer.samples, times, options), 1 / FPS);
+  return groupRecurringGlitches(findMotionGlitches(comparer.samples, times, options), 1 / FPS, options.cutsSec);
 };
 const pan = (count, draw = (n) => picture(n)) => Array.from({ length: count }, (_, n) => draw(n));
 
@@ -51,6 +51,9 @@ describe('findMotionGlitches', () => {
     expect(only).toMatchObject({ kind: 'repeat', startSec: 0.25, recurs: { everySec: 0.5 } });
     expect(only.recurs.count).toBeGreaterThanOrEqual(7);
     expect(only.recurs.times.slice(0, 2)).toEqual([0.25, 0.75]);
+    // The same rhythm on both sides of an edit cut is two findings, one per shot.
+    const split = find(pan(96, (n) => picture(n % 12 === 6 ? n - 1 : n)), { cutsSec: [2] });
+    expect(split.map((entry) => entry.recurs?.count)).toEqual([4, 4]);
     // A strobe is one finding too, however long it runs.
     const [strobe, ...rest] = find(pan(120, (n) => picture(0, { look: n % 2 ? 3 : 1 })));
     expect(rest).toEqual([]);
