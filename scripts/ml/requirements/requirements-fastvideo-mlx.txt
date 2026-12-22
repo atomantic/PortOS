@@ -23,7 +23,7 @@ filelock==4.3.2
 # Transformers 5.22.x uses positional arguments; validated with actual CLIP
 # load/save, offsets and attention masks (see docs/internal/RUNTIME_LOCKS.md#held-back-pins).
 tokenizers==0.23.3
-transformers==5.22.2
+transformers==5.25.0
 huggingface-hub[hf_xet]==2.4.0
 safetensors==0.8.0
 sentencepiece==0.2.3

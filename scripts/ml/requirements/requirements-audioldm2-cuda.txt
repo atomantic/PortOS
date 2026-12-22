@@ -5,7 +5,7 @@
 # uses DDIMScheduler, so scipy is omitted.
 torch==2.14.1+cu126
 diffusers==0.42.1
-transformers==5.22.2
+transformers==5.25.0
 huggingface-hub[hf_xet]==2.4.0
 sentencepiece==0.2.3
 accelerate==1.15.0

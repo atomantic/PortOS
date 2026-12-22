@@ -11,7 +11,7 @@ sentencepiece>=0.2
 soundfile
 tokenizers
 tqdm>=4.67.1
-transformers[chat-template]>=5.14
+transformers[chat-template]>=5.25.0
 
 # Compile separately with --no-deps to omit live microphone/playback.
 mlx-audio==0.6.5

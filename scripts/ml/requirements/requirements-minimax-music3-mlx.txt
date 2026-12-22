@@ -14,7 +14,7 @@ mlx==0.32.4
 mlx-metal==0.32.4
 numpy==2.5.4
 tqdm==4.70.1
-transformers==5.22.2
+transformers==5.25.0
 huggingface-hub[hf_xet]==2.4.0
 
 # Hash-pin this wheel with --no-deps (see lock header).

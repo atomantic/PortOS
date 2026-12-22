@@ -21,7 +21,7 @@ soxr
 # the pins in the lock.
 torch>=2.13
 torchvision>=0.28
-transformers>=5.10
+transformers>=5.25.0
 omegaconf>=2.3.0
 safetensors
 huggingface_hub

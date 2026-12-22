@@ -5,7 +5,7 @@
 # hf-transfer, sentencepiece, and protobuf that FLUX.3 MLX inference never uses.
 mlx==0.32.4
 mlx-metal==0.32.4
-transformers==5.22.2
+transformers==5.25.0
 tokenizers==0.23.3
 huggingface-hub==1.33.0
 pillow==13.0.0

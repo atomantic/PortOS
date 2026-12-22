@@ -3,7 +3,7 @@ mlx>=0.29
 mlx-lm>=0.28
 numpy
 websockets
-transformers>=4.57
+transformers>=5.25.0
 huggingface-hub
 
 # The Qwen3-TTS import eagerly loads the MiMo codec and its SciPy resampler.
