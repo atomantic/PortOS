@@ -12,7 +12,7 @@ import { Music, Trash2 } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft';
 import { clamp } from '../../lib/formatters';
 import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
-import { assetUrl, clampTrim, fitFadePatch, MAX_FADE_SEC, segmentDuration } from '../../lib/videoTimelineModel';
+import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, MAX_FADE_SEC, segmentDuration } from '../../lib/videoTimelineModel';
 
 /**
  * Commit-on-blur numeric input. The draft buffer is what lets the user type
@@ -110,7 +110,7 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
   const selectedMeta = selectedSegment?.type === 'clip' ? metaFor(selectedSegment.clipId) : null;
-  const selectedSourceDur = selectedMeta?.numFrames && selectedMeta?.fps ? selectedMeta.numFrames / selectedMeta.fps : null;
+  const selectedSourceDur = historySourceDuration(selectedMeta);
 
   // Committing a duration also has to refit the fades that were sized against
   // the old one, so the three lanes share one commit path.
@@ -136,9 +136,13 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
           {selectedMeta?.thumbnail && (
             <img src={assetUrl('video-thumbnails', selectedMeta.thumbnail)} alt="" className="w-full aspect-video object-cover rounded" />
           )}
-          <div className="text-[11px] text-gray-300 line-clamp-3" title={selectedMeta?.prompt}>{selectedMeta?.prompt}</div>
+          <div className="text-[11px] text-gray-300 line-clamp-3" title={selectedMeta?.prompt || selectedMeta?.title}>{selectedMeta?.prompt || selectedMeta?.title}</div>
           <div className="text-[10px] text-gray-500">
-            source: {selectedSourceDur?.toFixed(2) ?? '?'}s · {selectedMeta?.width}×{selectedMeta?.height} · {selectedMeta?.fps}fps
+            source: {[
+              selectedSourceDur != null ? `${selectedSourceDur.toFixed(2)}s` : null,
+              selectedMeta?.width && selectedMeta?.height ? `${selectedMeta.width}×${selectedMeta.height}` : null,
+              selectedMeta?.fps ? `${selectedMeta.fps}fps` : null,
+            ].filter(Boolean).join(' · ') || 'unknown'}
           </div>
           <ContinuityReportBadge assetId={selectedSegment.clipId} />
           <NumberField

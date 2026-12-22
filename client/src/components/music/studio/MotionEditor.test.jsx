@@ -57,3 +57,14 @@ it('commits Note fraction on Enter without touching other expression points', as
   await user.type(field, '0.75{Enter}');
   expect(times()).toEqual([0, 0.25, 0.75, 1]);
 });
+
+it('keeps a typed negative point value instead of clamping it on each keystroke', async () => {
+  const user = userEvent.setup();
+  open({ points: [[0, 0.5], [16, 0.5]] });
+  await user.selectOptions(screen.getByLabelText('Timed destination'), 'lfopitch');
+  const field = screen.getByLabelText('lfopitch point');
+  await user.clear(field);
+  await user.type(field, '-6');
+  expect(field).toHaveValue(-6);
+  expect(latest.lfopitch.points[0][1]).toBe(-6);
+});

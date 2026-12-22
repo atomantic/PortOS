@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render as baseRender, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   listReferenceRepos: vi.fn(),
@@ -19,6 +20,9 @@ vi.mock('../../services/apiApps.js', () => ({ getAppWorkTracker: api.getAppWorkT
 vi.mock('../ui/Toast');
 
 import ReferenceReposPanel from './ReferenceReposPanel';
+import toast from '../ui/Toast';
+
+const render = (ui) => baseRender(ui, { wrapper: MemoryRouter });
 
 const reference = {
   id: 'ref-1',
@@ -70,12 +74,32 @@ describe('ReferenceReposPanel mutations apply in place', () => {
     api.updateReferenceRepo.mockResolvedValue({ ...reference, notes: 'Watch the parser' });
     render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
     await screen.findByText('Example upstream');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit reference' }));
     fireEvent.change(screen.getByLabelText('Repo notes'), { target: { value: 'Watch the parser' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByLabelText('Repo notes')).toBeNull());
     expect(screen.getByText('Watch the parser')).toBeInTheDocument();
     expect(api.listReferenceRepos).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a rejected edit open, then saves name, URL and branch', async () => {
+    const draft = { name: 'Renamed', repoUrl: 'https://example.com/fixed.git', branch: 'master', notes: '' };
+    api.updateReferenceRepo
+      .mockRejectedValueOnce(new Error('branch is not a valid git branch name'))
+      .mockResolvedValue({ ...reference, ...draft });
+    render(<ReferenceReposPanel appId="app-1" appName="Example App" />);
+    await screen.findByText('Example upstream');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit reference' }));
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: draft.name } });
+    fireEvent.change(screen.getByLabelText('Repo URL or local path'), { target: { value: draft.repoUrl } });
+    fireEvent.change(screen.getByLabelText('Branch'), { target: { value: draft.branch } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('branch is not a valid git branch name'));
+    expect(screen.getByLabelText('Branch')).toHaveValue('master');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByLabelText('Branch')).toBeNull());
+    expect(api.updateReferenceRepo).toHaveBeenLastCalledWith('app-1', 'ref-1', draft, { silent: true });
+    expect(screen.getByText('Renamed')).toBeInTheDocument();
   });
 
   it('confirms removal inline, then drops the row without re-listing', async () => {

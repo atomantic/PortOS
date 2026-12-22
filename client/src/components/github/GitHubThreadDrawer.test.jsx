@@ -9,6 +9,8 @@ vi.mock('../../services/socket', async () => {
   return { default: new EventEmitter() };
 });
 
+import { AGENT_REFUSED_LABELS } from './githubTriageLabels';
+
 const GitHubThreadDrawer = (await import('./GitHubThreadDrawer')).default;
 
 const thread = (evidence, decision = 'suggest-done') => ({
@@ -41,5 +43,14 @@ describe('GitHubThreadDrawer Assist evidence', () => {
     await open(thread({ rule: 'default', ai: { skipped: 'untrusted-content-jev-abstained' } }, 'needs-you'));
     expect(screen.getByText('Assist did not sort it: The local classifier could not tell, and this source is set to never ask a chat model')).toBeInTheDocument();
     expect(screen.queryByText(CLASSIFIER_LINE)).not.toBeInTheDocument();
+  });
+});
+
+describe('GitHubThreadDrawer Autopilot skip reason', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('falls back to the refusal text for a code with no hand-off wording', async () => {
+    await open(thread({ handoff: { lane: 'notification-resolve', skipped: 'comment-unchecked' } }, 'needs-you'));
+    expect(screen.getByText(`Autopilot left it with you: ${AGENT_REFUSED_LABELS['comment-unchecked']}`)).toBeInTheDocument();
   });
 });

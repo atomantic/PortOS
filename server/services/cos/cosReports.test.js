@@ -63,6 +63,16 @@ describe('getWhileAwayActivity', () => {
 
   afterEach(() => vi.clearAllMocks());
 
+  it('labels each card by topic and carries the saved result line', async () => {
+    const run = agentAt('a1', { msAgo: 60000, desc: '[Improvement: ExampleApp] Privacy audit\n\nAudit it.' });
+    run.metadata.taskSummary = '## Summary\n**Fixed** the export';
+    mock.state = stateWith([run]);
+
+    const { accomplishments: [card] } = await getWhileAwayActivity();
+
+    expect(card).toMatchObject({ description: 'Privacy audit', resultLine: 'Fixed the export' });
+  });
+
   it('returns only completed agents within the since-window', async () => {
     const recent = agentAt('a1', { msAgo: 60 * 60000 });   // 1h ago — in window
     const old = agentAt('a2', { msAgo: 5 * 3600000 });     // 5h ago — out of window

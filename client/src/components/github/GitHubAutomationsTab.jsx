@@ -18,7 +18,7 @@ import {
   undoGitHubAutomationAction,
   updateGitHubAccount,
 } from '../../services/apiGithub.js';
-import { ACTION_LABELS, AGENT_RULE_KINDS, LEARNED_DECISION_LABELS } from './githubTriageLabels';
+import { ACTION_LABELS, AGENT_RULE_KINDS, LEARNED_DECISION_LABELS, learnedRulePending } from './githubTriageLabels';
 import GitHubAgentRules from './GitHubAgentRules';
 import GitHubAgentPinForm, { describeAgentPin } from './GitHubAgentPinForm';
 import useRunWithPicker from '../../hooks/useRunWithPicker';
@@ -217,6 +217,7 @@ function RuleList({ rules, onDelete }) {
             <span className="font-mono">{rule.repoFullName}</span> · {rule.reason}{rule.actor ? <> · <span className="font-mono">@{rule.actor}</span></> : null}
             {' → '}<span className="text-white">{LEARNED_DECISION_LABELS[rule.decision] || rule.decision}</span>
             {rule.hits > 1 ? ` (${rule.hits}×)` : ''}
+            {learnedRulePending(rule) && <span className="text-port-warning"> · after one more</span>}
           </p>
           <button type="button" onClick={() => onDelete(rule.id)} className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-gray-400 hover:text-white" aria-label={`Forget rule for ${rule.repoFullName}`}>
             <X size={14} aria-hidden="true" />
@@ -366,7 +367,7 @@ export default function GitHubAutomationsTab() {
           </button>
         </div>
         <p className="text-xs text-gray-500">
-          Each check applies fixed rules first. Only accounts in Assist use AI, and only for notifications no rule decided.
+          Each check applies fixed rules first. Only accounts in Assist or Autopilot use AI, and only for notifications no rule decided.
           {overview.lastSummary ? ` Last run: ${overview.lastSummary}.` : ''}
         </p>
       </section>

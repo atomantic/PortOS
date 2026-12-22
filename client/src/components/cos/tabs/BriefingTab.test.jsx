@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   getCosBriefing: vi.fn(),
   triggerCosJob: vi.fn(),
 }));
+vi.mock('../../../services/apiSystem.js', () => ({ getSettings: vi.fn().mockResolvedValue({ timezone: 'UTC' }) }));
 const toast = vi.hoisted(() => ({ error: vi.fn() }));
 
 const socket = vi.hoisted(() => {
@@ -328,4 +329,67 @@ it('reloads when a briefing is saved by anything other than the job run', async 
 
   await act(async () => socket.receive('cos:briefing:changed', { date: '2026-09-12' }));
   expect(await screen.findByRole('button', { name: 'Focus' })).toBeInTheDocument();
+});
+
+describe('BriefingTab stale latest briefing', () => {
+  const OLD = { date: '2026-04-05', content: '# Old\n## Focus Areas for Today\nStale priorities' };
+  const TODAY = '2026-12-22';
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${TODAY}T12:00:00Z`));
+    api.getCosBriefings.mockResolvedValue({ briefings: [{ date: '2026-04-05' }] });
+    api.getCosLatestBriefing.mockResolvedValue(OLD);
+  });
+
+  it('says how old the briefing is, offers Generate and the job link, and sends no trigger on load', async () => {
+    renderTab();
+    expect(await screen.findByText(/Latest briefing is from .*Apr 5, 2026.*no briefing for today yet/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate today’s briefing' })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'Open Daily Briefing job' })).toHaveAttribute('href', '/cos/jobs');
+    expect(screen.getByText('Stale priorities')).toBeInTheDocument();
+    expect(api.triggerCosJob).not.toHaveBeenCalled();
+  });
+
+  it('shows progress, then replaces the old briefing when the new one is saved', async () => {
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate today’s briefing' }));
+    await act(async () => {});
+    expect(api.triggerCosJob).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Generating today’s briefing…' })).toBeDisabled();
+    expect(screen.getByText('Stale priorities')).toBeInTheDocument();
+
+    api.getCosLatestBriefing.mockResolvedValue({ date: TODAY, content: '# New\n## Focus\nFresh priorities' });
+    await act(async () => socket.receive('cos:agent:completed', { metadata: { jobId: 'job-daily-briefing' }, result: { success: true } }));
+    expect(await screen.findByText('Fresh priorities')).toBeInTheDocument();
+    expect(screen.queryByText(/Latest briefing is from/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Generat/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['failed run', { success: false }],
+    ['green run that saved nothing', { success: true }],
+  ])('reports a %s with Retry while the older briefing stays visible', async (_name, result) => {
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate today’s briefing' }));
+    await act(async () => {});
+    await act(async () => socket.receive('cos:agent:completed', { metadata: { jobId: 'job-daily-briefing' }, result }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The Daily Briefing job ended without producing a briefing.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(screen.getByText('Stale priorities')).toBeInTheDocument();
+  });
+
+  it('shows no banner for today\'s briefing or an explicitly selected date', async () => {
+    api.getCosLatestBriefing.mockResolvedValue({ date: TODAY, content: '# Today\n## Focus\nFresh' });
+    const view = renderTab();
+    expect(await screen.findByText('Fresh')).toBeInTheDocument();
+    expect(screen.queryByText(/Latest briefing is from/)).not.toBeInTheDocument();
+    view.unmount();
+
+    api.getCosBriefing.mockResolvedValue(OLD);
+    renderTab('/cos/briefing?date=2026-04-05');
+    expect(await screen.findByText('Stale priorities')).toBeInTheDocument();
+    expect(screen.queryByText(/Latest briefing is from/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Generat/ })).not.toBeInTheDocument();
+  });
 });

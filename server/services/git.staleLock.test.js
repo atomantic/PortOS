@@ -135,7 +135,7 @@ describe('ensureLatest', () => {
   // `fetch` is idempotent, so a lock here is cleared and retried once rather
   // than reported as a permanent failure.
   it('clears an abandoned fetch lock and retries once', async () => {
-    withGit({ 'fetch origin': fail("fatal: Unable to create '/repo/.git/refs/remotes/origin/main.lock': File exists") });
+    withGit({ 'fetch origin': fail("error: cannot lock ref 'refs/remotes/origin/main': Unable to create '/repo/.git/refs/remotes/origin/main.lock': File exists.") });
     let fetches = 0;
     const scripted = execGitMock.getMockImplementation();
     execGitMock.mockImplementation(async (args, cwd, options) => {
@@ -153,13 +153,38 @@ describe('ensureLatest', () => {
   });
 
   it('surfaces the fetch lock failure without retrying when the lock is too young', async () => {
-    withGit({ 'fetch origin': fail("fatal: Unable to create '/repo/.git/refs/remotes/origin/main.lock': File exists") });
+    withGit({ 'fetch origin': fail("error: cannot lock ref 'refs/remotes/origin/main': Unable to create '/repo/.git/refs/remotes/origin/main.lock': File exists.") });
 
     const result = await ensureLatest('/repo');
 
     expect(result).toMatchObject({ success: false, branch: 'main' });
     expect(result.error).toContain('Unable to create');
     expect(commands().filter((c) => c === 'fetch origin')).toHaveLength(1);
+  });
+
+  it('never reports a non-zero fetch without `fatal` in stderr as up to date', async () => {
+    withGit({ 'fetch origin': fail('error: some other failure') });
+
+    const result = await ensureLatest('/repo');
+
+    expect(result).toMatchObject({ success: false, branch: 'main' });
+    expect(result.error).toContain('fetch failed');
+  });
+
+  it('treats a terminated fetch as failed', async () => {
+    withGit({ 'fetch origin': { stdout: '', stderr: '', exitCode: null, terminated: true } });
+    expect(await ensureLatest('/repo')).toMatchObject({ success: false, error: expect.stringContaining('fetch failed') });
+  });
+
+  it('still counts a benign concurrent-fetch ref race as success', async () => {
+    withGit({ 'fetch origin': fail([
+      "error: cannot lock ref 'refs/remotes/origin/main': is at " + 'b'.repeat(40) + ' but expected ' + 'c'.repeat(40),
+      ' ! ' + 'c'.repeat(7) + '..' + 'b'.repeat(7) + '  main       -> origin/main  (unable to update local ref)'
+    ].join('\n')) });
+
+    const result = await ensureLatest('/repo');
+
+    expect(result).toMatchObject({ success: true, branch: 'main' });
   });
 
   it('clears an abandoned merge lock without falling through to rebase', async () => {

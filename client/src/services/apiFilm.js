@@ -92,6 +92,21 @@ export const previewFilmClipRefinement = (id, shotId, body, options = {}) => req
 export const queueFilmClipRefinement = (id, shotId, body, options = {}) => request(refinePath(id, shotId), {
   ...options, method: 'POST', body: JSON.stringify(body),
 });
+// Borrow a take's motion with identity stills through Runway Creative (#25205): local choices, live models (free), a dry run,
+// one paid submit with the previewed `expectedRevision` and `expectedCredits`, then `act` on its run ('check' | 'dismiss').
+const referencePath = (id, shotId) => `${refinePath(id, shotId)}/reference`;
+export const getFilmReferenceOptions = (id, shotId, source, options = {}) =>
+  request(`${referencePath(id, shotId)}?source=${enc(source)}`, options);
+export const listFilmReferenceModels = (id, shotId, options = {}) => request(`${referencePath(id, shotId)}/models`, { ...options, method: 'POST', body: '{}' });
+export const previewFilmReferenceTake = (id, shotId, body, options = {}) => request(`${referencePath(id, shotId)}/preview`, {
+  ...options, method: 'POST', body: JSON.stringify(body),
+});
+export const submitFilmReferenceTake = (id, shotId, body, options = {}) => request(referencePath(id, shotId), {
+  ...options, method: 'POST', body: JSON.stringify(body),
+});
+export const actOnFilmReferenceRun = (id, shotId, runId, action, options = {}) => request(`${referencePath(id, shotId)}/runs/${enc(runId)}`, {
+  ...options, method: 'POST', body: JSON.stringify({ action }),
+});
 // Film "Test this shot first" (#25125): suggest the riskiest shot, preview one test (queues nothing), queue only it, record what was seen.
 const filmShotTestsPath = (id) => `/writers-room/works/${enc(id)}/film/shot-tests`;
 export const listFilmShotTests = (id, { draftVersionId, expectedContentHash }, options = {}) =>

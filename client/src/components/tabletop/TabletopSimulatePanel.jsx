@@ -11,6 +11,7 @@ import { useRef, useState } from 'react';
 import { AlertTriangle, FlaskConical, Pause } from '../icons';
 import { createTabletopSimulation, TABLETOP_BOT_LABELS, TABLETOP_BOTS, TABLETOP_LIMITS, TABLETOP_SIM_LIMITS } from '../../lib/tabletop.js';
 import useMounted from '../../hooks/useMounted.js';
+import DraftNumber from '../ui/DraftNumber';
 import { NoEngine, playerRange, useTabletopEngine } from './TabletopPlayPanel.jsx';
 
 const SLICE_MATCHES = 10;
@@ -89,20 +90,15 @@ export default function TabletopSimulatePanel({ game }) {
           </div>
           <div>
             <label htmlFor="tabletop-sim-matches" className="mb-1 block text-xs text-gray-400">Matches</label>
-            <input
-              id="tabletop-sim-matches"
-              type="number"
-              min={1}
-              max={TABLETOP_SIM_LIMITS.MATCHES_MAX}
-              value={matches}
-              disabled={running}
-              onChange={(e) => setMatches(Math.max(1, Math.min(TABLETOP_SIM_LIMITS.MATCHES_MAX, Number(e.target.value) || 1)))}
-              className={INPUT}
-            />
+            <DraftNumber value={matches} min={1} max={TABLETOP_SIM_LIMITS.MATCHES_MAX} integer onCommit={setMatches}>
+              {(field) => <input id="tabletop-sim-matches" type="number" disabled={running} className={INPUT} {...field} />}
+            </DraftNumber>
           </div>
           <div>
             <label htmlFor="tabletop-sim-seed" className="mb-1 block text-xs text-gray-400">First seed</label>
-            <input id="tabletop-sim-seed" type="number" min={1} value={seed} disabled={running} onChange={(e) => setSeed(Math.max(1, Number(e.target.value) || 1))} className={INPUT} />
+            <DraftNumber value={seed} min={1} integer onCommit={setSeed}>
+              {(field) => <input id="tabletop-sim-seed" type="number" disabled={running} className={INPUT} {...field} />}
+            </DraftNumber>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">

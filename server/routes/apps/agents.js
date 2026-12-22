@@ -11,6 +11,7 @@ import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { limitQuerySchema, parsePagination } from '../../lib/queryValidation.js';
 import { toAgentListItems } from '../../lib/cos/cosAgentListProjection.js';
+import { isAgentHandoff } from '../../lib/agent/agentOutcome.js';
 import { loadApp } from './shared.js';
 
 const router = Router();
@@ -53,9 +54,18 @@ router.get('/:id/agents', loadApp, asyncHandler(async (req, res) => {
     }
   }
 
-  const running = combined.filter(a => a.status === 'running' || a.status === 'spawning').length;
-  const succeeded = combined.filter(a => a.status === 'completed').length;
-  const failed = combined.filter(a => a.status === 'failed' || a.status === 'error').length;
+  // `completed` only means the process ended; the verdict is `result.success`. Handoffs
+  // (resume/relaunch retirements) are neither outcome, matching cosReports.js.
+  const isLive = (a) => a.status === 'running' || a.status === 'spawning';
+  const running = combined.filter(isLive).length;
+  const settled = combined.filter(a => a.status === 'completed' && !isAgentHandoff(a));
+  const failed = settled.filter(a => a.result?.success === false).length
+    + combined.filter(a => a.status === 'failed' || a.status === 'error').length;
+  const succeeded = settled.length - settled.filter(a => a.result?.success === false).length;
+
+  // Running first, then newest finish (or start) first; live and archived rows interleave otherwise.
+  const stamp = (a) => Date.parse(a.completedAt || a.startedAt) || 0;
+  combined.sort((a, b) => (isLive(b) - isLive(a)) || (stamp(b) - stamp(a)));
 
   // Same listing projection as `GET /api/cos/agents`: no transcripts, and a
   // bounded task description. This response can carry up to 500 records, and the

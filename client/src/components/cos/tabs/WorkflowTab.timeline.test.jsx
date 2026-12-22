@@ -101,14 +101,14 @@ describe('WorkflowTab timeline defaults and layout', () => {
   it('uses one named track selector and exposes each launch without hovering', async () => {
     const [task] = SAMPLE_GRAPH.nodes;
     const [launch] = SAMPLE_GRAPH.timeline.occurrences;
-    const catchUpTime = formatWeekdayTime(NOW, { timeZone: 'UTC' });
+    const dueNowTime = formatWeekdayTime(NOW, { timeZone: 'UTC' });
     const regularTime = formatWeekdayTime(launch.at, { timeZone: 'UTC' });
     api.getCosWorkflow.mockResolvedValue({
       ...SAMPLE_GRAPH,
       timeline: {
         ...SAMPLE_GRAPH.timeline,
         occurrences: [
-          { ...launch, id: 'catch-up', at: NOW.toISOString(), dueNow: true, reason: 'cron-catch-up', collision: true, apps: ['example-app'] },
+          { ...launch, id: 'due-now', at: NOW.toISOString(), dueNow: true, reason: 'cron-due', collision: true, apps: ['example-app'] },
           launch,
         ],
       },
@@ -131,9 +131,9 @@ describe('WorkflowTab timeline defaults and layout', () => {
     const queue = screen.getByRole('button', { name: /^Review/, pressed: false });
     for (const button of screen.getAllByRole('button')) expect(button).toHaveAccessibleName();
     expect(track).toHaveAccessibleDescription(
-      /2 scheduled events.*for Example App.*due now.*Catch-up.*another task launches within 15 minutes.*Waiting on 2 dependencies/,
+      /2 scheduled events.*for Example App.*due now.*First run.*another task launches within 15 minutes.*Waiting on 2 dependencies/,
     );
-    expect(track).toHaveAccessibleDescription(expect.stringContaining(`Next: Launch ${catchUpTime}`));
+    expect(track).toHaveAccessibleDescription(expect.stringContaining(`Next: Launch ${dueNowTime}`));
 
     track.focus();
     await user.keyboard('{Enter}');

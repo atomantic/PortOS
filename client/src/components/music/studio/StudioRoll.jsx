@@ -3,6 +3,7 @@ import { SONG_SYNTH_WAVES, SONG_SYNTH_DRUMS, SONG_SYNTH_VOICE_CONTROLS, SONG_SYN
 import { readStudio, writeStudio, STUDIO_CURVE_NAMES } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import { vocalNotes } from '../../../../../server/lib/songSynth/songSynthVocal.js';
 import { midiNoteName } from '../../../lib/pianoKeyboard';
+import DraftNumber from '../../ui/DraftNumber';
 import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 import MotionEditor from './MotionEditor';
 import { MidiCapture, Sampler } from './StudioInputs';
@@ -150,10 +151,12 @@ function LayerEditor({ score, performed, layer, patch, settings, apply, playing,
       </div>
       {performed.sections && <p>Notes and MIDI capture edit the source of all repeats. Section transpose is applied on playback.</p>}
       {phrase && <div className="flex flex-wrap items-end gap-2">
-        <label>Source start<input className={FIELD_CLASS + ' w-20'} type="number" min={1} max={phrase.to} value={phrase.from + 1}
-          onChange={(e) => fit({ ...phrase, from: Math.max(0, Math.min(phrase.to - 1, Math.floor(Number(e.target.value)) - 1)) })} /></label>
-        <label>Source end<input className={FIELD_CLASS + ' w-20'} type="number" min={phrase.from + 1} max={score.bars} value={phrase.to}
-          onChange={(e) => fit({ ...phrase, to: Math.min(score.bars, Math.max(phrase.from + 1, Math.floor(Number(e.target.value)))) })} /></label>
+        <label>Source start<DraftNumber value={phrase.from + 1} min={1} max={phrase.to} integer onCommit={(bar) => fit({ ...phrase, from: bar - 1 })}>
+          {(field) => <input className={FIELD_CLASS + ' w-20'} type="number" {...field} />}
+        </DraftNumber></label>
+        <label>Source end<DraftNumber value={phrase.to} min={phrase.from + 1} max={score.bars} integer onCommit={(to) => fit({ ...phrase, to })}>
+          {(field) => <input className={FIELD_CLASS + ' w-20'} type="number" {...field} />}
+        </DraftNumber></label>
         <label>Steps per beat<select className={FIELD_CLASS} value={grid} onChange={(e) => snap(Number(e.target.value))}>
           {[1, 2, 3, 4, 6, 8].map((v) => <option key={v}>{v}</option>)}
         </select></label>

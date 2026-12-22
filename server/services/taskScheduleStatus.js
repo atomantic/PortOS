@@ -123,8 +123,7 @@ async function resolveHiddenAppSchedules(taskType, interval, activeApps, allOver
     cronExpression,
     nextRunAt: checks[i]?.nextRunAt || null,
     shouldRun: checks[i]?.shouldRun === true,
-    reason: checks[i]?.reason || null,
-    missedSlot: checks[i]?.missedSlot || null
+    reason: checks[i]?.reason || null
   }));
 }
 
@@ -516,7 +515,6 @@ export async function getUpcomingTasks(limit = 10) {
       lastRun: execution.lastRun,
       lastRunFormatted: execution.lastRun ? formatRelativeTime(new Date(execution.lastRun).getTime()) : 'never',
       runCount: execution.count,
-      successRate: check.successRate ?? null,
       description: interval.description || getTaskTypeDescription(taskType)
     });
   }

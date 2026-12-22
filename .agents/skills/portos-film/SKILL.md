@@ -51,6 +51,12 @@ Work top to bottom: check facts, try one risky shot, then batch. The checks are 
    ```
 
    The preview uploads and queues nothing; it returns `effectivePrompt`, `attachments` (the source clip only unless `referenceImages` names shot stills), `source.sentRange` (the whole file is always sent; a narrower `range` needs `acceptWholeFile:true`), `outputAudio`, `cost` and `blockers`. Seedance (`fal`) is unpriced and needs `acceptUnpriced:true`, from the operator. `includeAudio:true` keeps the source sound on Kling only. A free-form edit sends `"prompt"` instead of `intent`/`lighting`. The result is filed after the shot's takes and never becomes the default.
+   **Borrow a take's motion instead** (Runway Creative) when a rehearsal has the right blocking and the wrong people. This makes a new clip; it does not edit the source. Under `.../film/shots/:shotId/refine/reference`:
+   - `GET ?source=<take>.mp4` returns `draft`, `motionTakes`, `guides` (files with `role` and `name`), `facts`, `suggestedPrompt` and `runs`. `POST /models` lists the models that can take and quote a motion clip with images, with their limits; it is free.
+   - `POST /preview` with `{...draft,"source","model","prompt","duration","ratio"?,"resolution"?,"audio"?,"images":[{"filename","role"?,"name"?}]}` uploads nothing. Read `attachments`, `facts`, `omissions`, `effectivePrompt`, `cost.credits` and `blockers`. Give `role` (`cast`, `set`, `still`, `continuity`) and `name` for an image that is not a listed guide.
+   - `POST` the same body plus `"expectedRevision":"<preview revision>","expectedCredits":<cost.credits>` only when the operator approves that charge. It uploads the files to Runway and spends workspace credits. A `409` means an input or the price changed: preview again and ask again. Never resend after an `unknown` run; the operator checks Runway's task history first.
+   - `POST /runs/:runId` with `{"action":"check"}` files a finished clip after the shot's takes. Then check it as in [Checking blocking against the cut](#checking-blocking-against-the-cut).
+   - To record it as a shot test, send `"reference":{...}` (the fields after `draft`) to the step 4 preview and submit routes instead of `lane`, `mode` and `model`.
 10. **Soundtrack and voices.** `PUT .../works/:id/versions/:draftId/soundtrack` with `{"baseRevision","tracks":[{"role","filename",...}],"voices"?}` binds tracks (roles `master`, `score`, `effects`, `dialogue`; `master` replaces score and effects). A track's optional `takes` holds alternatives (`{"filename","label",...}`); resend them with every save or they are dropped. `POST .../works/:id/film/voice-read` with `{"text","voice"}` speaks one line into the audio library and returns a take without binding it. `POST .../film/elevenlabs/read` with `{"text","voiceId","modelId"}` does so on the operator's ElevenLabs plan: list choices with `GET .../film/elevenlabs`, and send it only when the operator asked for that paid read. `POST .../versions/:draftId/soundtrack/voice-lines` with `{"contentHash","baseRevision"}` speaks the saved lines with each speaker's local voice and binds a Dialogue stem. Finishing (`.../finishing`) and previz (`.../previz`) are saved the same way.
 11. **Cut.** `POST .../works/:id/film-chapter-cut` with `{"target":"film"|"chapter","chapterId"?,"draftId","contentHash","soundtrackRevision","finishingRevision"?}` builds an editable Video Timeline project (201); nothing is uploaded. `POST .../film-otio-export` takes the same body and streams a ZIP of `timeline.otio` and `media/`; its body is a ZIP, not JSON, so the `portos-api.js` text output is not a usable file: use it only to check the refusal messages, and leave the download to the Film page. Both refuse a missing take or a video shorter than its shot.
 12. **Cuts made.** `GET .../works/:id/film-cuts` lists the cuts prepared from this film, newest first, with `projectId`, `chapterId`, the `contentHash` it was cut from and its latest rendered MP4 (`lastRender`) and, once one was started, that render's export review (`review`: open items, `partial`, file `state`).
@@ -85,6 +91,18 @@ ffmpeg -sseof -0.1 -i <clip>.mp4 -frames:v 1 <tmp>/end.png
 ```
 
 Three frames can show a wrong hand, not smooth motion or timing. Watch the clip for those, and say so if you cannot.
+
+### Checking blocking against the cut
+
+Use this for a take made from a rehearsal, and for any shot with several people or a reverse. **Refine clip › Borrow its motion › Compare with the rehearsal** lines up the same frames. At the start, action and end, compare the rehearsal, the take, the previous shot's last frame and the next shot's first frame:
+
+1. **Count the people**, including those partly hidden. Name an extra, missing or duplicated person.
+2. **Check every mark.** For rows of seats, list who sits where, row by row. An empty seat in the rehearsal stays empty.
+3. **Screen direction.** Note which way each person faces and moves on screen. A mirrored shot plays flipped, so judge the flipped picture.
+4. **Eyelines.** Two people looking at each other look in opposite screen directions across the cut. In a reverse, the camera has crossed to face the other way: near and far rows swap, a person's own left hand stays their left, and each keeps the same mark.
+5. **Identity.** Match faces, wardrobe and surfaces to the photographs, not to the rehearsal's stand-ins.
+
+Open the frame and look at it before you use it anywhere else: as a start still, a **Start from previous shot** frame, a reference or an approved take. One wrong count or swapped seat carries into every shot made from it. If a check fails, mark the take `rejected` and say which check failed.
 
 ## Replacing a bad default
 
@@ -130,6 +148,6 @@ Stills, clips and Image/Video Gen handoffs add the facts in effect for the shot 
 
 ## Where things live
 
-Routes: `server/routes/writersRoom.js`. Services: `server/services/writersRoom/` (`filmStills.js`, `filmClips.js`, `film/clipRefinement.js`, `filmVoiceLines.js`, `filmChapterCut.js`, `filmOtioExport.js`) and `server/services/film/filmTakeHook.js`. Script parser: `server/lib/film/filmScript.js`. Find helpers with `node scripts/lib-catalog.js --area film`.
+Routes: `server/routes/writersRoom.js`. Services: `server/services/writersRoom/` (`filmStills.js`, `filmClips.js`, `film/clipRefinement.js`, `film/referenceTake.js`, `filmVoiceLines.js`, `filmChapterCut.js`, `filmOtioExport.js`) and `server/services/film/filmTakeHook.js`. Script parser: `server/lib/film/filmScript.js`. Find helpers with `node scripts/lib-catalog.js --area film`.
 
 Details: [Film guide](../../../docs/features/film.md) and [implementation notes](../../../docs/internal/film-implementation.md).

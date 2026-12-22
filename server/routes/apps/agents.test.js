@@ -82,4 +82,21 @@ describe('GET /api/apps/:id/agents', () => {
     expect(selectArchivedCompletions).toHaveBeenCalledWith(expect.objectContaining({ app: APP.id }));
     expect(readArchivedAgentMetadata).toHaveBeenCalledTimes(2);
   });
+
+  it('counts a completed run by result.success, skips handoffs, and orders running first then newest', async () => {
+    getAgents.mockResolvedValue([
+      agentFor('old-ok', { completedAt: '2026-07-12T10:00:00Z', result: { success: true } }),
+      agentFor('run', { status: 'running', startedAt: '2026-07-01T00:00:00Z' }),
+    ]);
+    getAgentDates.mockResolvedValue([{ date: '2026-07-13', count: 3 }]);
+    archive(
+      agentFor('new-bad', { completedAt: '2026-07-13T10:00:00Z', result: { success: false } }),
+      agentFor('swap', { completedAt: '2026-07-13T11:00:00Z', result: { success: false, resumed: true } }),
+    );
+
+    const response = await request(app).get('/api/apps/app-001/agents');
+
+    expect(response.body.agents.map(a => a.id)).toEqual(['run', 'swap', 'new-bad', 'old-ok']);
+    expect(response.body.summary).toMatchObject({ running: 1, succeeded: 1, failed: 1 });
+  });
 });

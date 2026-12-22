@@ -189,13 +189,10 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date(), c
       blocked: info.status?.reason === TASK_READINESS_REASON.WAITING_ON_DEPENDENCIES ? info.status.reason : null,
       statusReason: info.status?.shouldRun === false ? info.status.reason : null,
       shouldRun: info.status?.shouldRun === true,
-      // Why the task is due right now (e.g. 'weekly-due', 'cron-catch-up',
-      // 'once-first-run'). Surfaced only for shouldRun=true so the timeline can
-      // explain a NOW marker that sits far from the task's next cadence slot —
-      // a catch-up or first run reads as a bug otherwise (issue: NOW markers on
-      // weekly/Sunday tasks). `missedSlot` is the cron slot catch-up recovers.
+      // Why the task is due right now. Surfaced only for shouldRun=true so the
+      // timeline can explain a NOW marker that sits far from the task's next
+      // cadence slot, which reads as a bug otherwise.
       runReason: info.status?.shouldRun === true ? (info.status.reason || null) : null,
-      missedSlot: info.status?.missedSlot || null,
       pendingDeps: info.status?.pendingDeps || [],
       nextRunAt: info.status?.nextRunAt || info.perpetualStatus?.nextRecheckAt || null,
       perpetualStatus: info.perpetualStatus || null,
@@ -475,7 +472,6 @@ function mergeOccurrences(items) {
     if (item.dueNow && !held.dueNow) {
       merged.dueNow = true;
       merged.reason = item.reason ?? null;
-      merged.missedSlot = item.missedSlot ?? null;
     }
     return merged;
   });
@@ -731,18 +727,18 @@ function makeOccurrence(node, atMs, kind, extra = {}) {
 }
 
 // A launch pinned to the window start (NOW) fires because the scheduler already
-// considers the task due — a catch-up, first run, or elapsed interval — NOT
+// considers the task due — a first run or elapsed interval — NOT
 // because a cadence slot happens to land now. Tag it so the UI can distinguish
 // it from an on-cadence launch (a NOW marker next to "Sun at 07:00" otherwise
 // reads as a bug). Future cadence slots never carry this flag.
-function dueNowExtra({ reason = null, missedSlot = null } = {}, extra = {}) {
-  return { dueNow: true, reason: reason || null, missedSlot: missedSlot || null, ...extra };
+function dueNowExtra({ reason = null } = {}, extra = {}) {
+  return { dueNow: true, reason: reason || null, ...extra };
 }
 
 // A node's global cadence reports its due-now reason on the node itself; a
 // per-app one reports it on the app's own schedule entry. Same shape, two
 // sources — named so the call sites read as "why is THIS due".
-const nodeDueNow = node => dueNowExtra({ reason: node?.runReason, missedSlot: node?.missedSlot });
+const nodeDueNow = node => dueNowExtra({ reason: node?.runReason });
 
 // A collision is two launches competing for agent slots; an automation that runs no agent
 // (a backup, a sync) shares the machine but not the slots, so it never rings.

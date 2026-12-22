@@ -16,6 +16,12 @@ export function recordFetchSuccess(dir) {
   if (dir) lastFetchTimes.set(dir, Date.now());
 }
 
+// Judge by exit status, not stderr wording: a ref lock reports `error:` with no
+// `fatal`, and a terminated fetch has no exit code at all.
+export function fetchFailed(r) {
+  return (r.exitCode !== 0 || r.terminated) && !isBenignConcurrentFetchRefRace(r.stderr);
+}
+
 export function isFetchFresh(dir, windowMs = FETCH_FRESHNESS_MS) {
   if (!dir) return false;
   const last = lastFetchTimes.get(dir);
