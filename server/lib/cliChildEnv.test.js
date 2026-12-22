@@ -33,6 +33,19 @@ const expectedCompilerCache = (cwd = process.cwd()) => process.platform === 'win
   ? { TORCHINDUCTOR_CACHE_DIR: join(resolve(cwd), '.cache', 'torchinductor') } : {};
 
 describe('buildCliChildEnv — layering', () => {
+  it('forwards the hosted Claude auto-compact pin to both CLI and TUI launches without changing their context cap', () => {
+    const key = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW';
+    for (const type of ['cli', 'tui']) {
+      const provider = { command: 'claude', type, envVars: { [key]: '1000000' } };
+      const delta = composeProviderEnv({ provider });
+      const env = buildCliChildEnv({ baseEnv: {}, provider });
+      expect(delta[key]).toBe('1000000');
+      expect(env[key]).toBe('1000000');
+      expect(env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBeUndefined();
+      expect(buildCliChildEnv({ baseEnv: {}, provider: { ...provider, envVars: {} } })[key]).toBeUndefined();
+    }
+  });
+
   it('layers baseEnv < before < provider.envVars < extra', () => {
     const env = buildCliChildEnv({
       baseEnv: { PATH: '/base/bin', HOME: '/home/example' },

@@ -20,6 +20,8 @@ Any **compatible** combination of enabled parts is runnable without a stored rec
 
 ### Presets (`/ai/presets`)
 
+For native hosted Claude CLI/TUI presets, **Generation → Claude auto-compact window** selects Claude's own default or an explicit 400K/1M-token window for future launches. This changes when Claude summarizes a conversation, not the model's context capacity or output limit. Larger windows can increase token usage. Local/custom endpoints retain their own context controls. The setting uses Claude Code's documented `CLAUDE_CODE_AUTO_COMPACT_WINDOW` environment option.
+
 The stored records, **grouped by harness** and ordered within a group by readiness (what can run first, what you switched on but cannot run yet second, what is switched off last). Readiness is still on every card as its color and badge; it no longer decides which section a card lands in. A record this machine's hardware cannot run is parked in a collapsed *Unavailable on this machine* section — kept, because the file is shared with your other machines.
 
 - **Compatibility matrix** — harness rows × service columns, each cell the server's verdict on that pair (computed by the server): **offered** (click for a prefilled "New preset"), **blocked** with its reason (a side switched off, a missing key or endpoint), or **unreachable**.
