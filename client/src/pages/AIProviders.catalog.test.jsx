@@ -307,7 +307,7 @@ describe('CoS Agent Runner allowlist warning', () => {
 
   it('does not badge a provider whose command IS on the allowlist', async () => {
     api.getProviders.mockResolvedValue({
-      providers: [cliProvider('/usr/local/bin/claude')],
+      providers: [cliProvider('claude')],
       activeProvider: 'p1',
       runnerAllowedCommands: ['claude', 'codex'],
     });
@@ -316,6 +316,18 @@ describe('CoS Agent Runner allowlist warning', () => {
 
     expect(await screen.findByText('Custom Agent')).toBeInTheDocument();
     expect(screen.queryByText('NO AGENT RUNNER')).not.toBeInTheDocument();
+  });
+
+  it('badges a provider whose command includes a path prefix', async () => {
+    api.getProviders.mockResolvedValue({
+      providers: [cliProvider('/usr/local/bin/claude')],
+      activeProvider: 'p1',
+      runnerAllowedCommands: ['claude', 'codex'],
+    });
+
+    await renderPage();
+
+    expect(await screen.findByText('NO AGENT RUNNER')).toBeInTheDocument();
   });
 
   // A server that predates #4143 omits `runnerAllowedCommands`; an unfetchable
