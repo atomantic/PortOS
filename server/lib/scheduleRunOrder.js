@@ -1,5 +1,5 @@
 /**
- * Advisory run order for scheduled tasks: storage rules for a task's `suggestedAfter` list (which OTHER scheduled tasks to run first).
+ * Run order for scheduled tasks: storage rules for the advisory `suggestedAfter` list, and the loop check for the enforced `runAfter` gate.
  *
  * `normalizeSuggestedAfter` drops blanks, duplicates and self-references and caps at `SUGGESTED_AFTER_MAX`; the shipped default is `auditCatalog.AUDIT_SUGGESTED_AFTER`, layered at read time in `getScheduleStatus`. Pure.
  *
