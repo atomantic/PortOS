@@ -2,6 +2,7 @@ import { join } from 'path';
 import { stat } from 'fs/promises';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { appsEvents } from './socket/appsEvents.js';
+import { restampRegisteredParks } from './appRuntime/cadenceHook.js';
 import { atomicWrite, ensureDir, readJSONFile, pathExists, PATHS } from '../lib/fileUtils.js';
 import {
   containsPortosRootToken,
@@ -22,7 +23,6 @@ import { prReviewerRepositoryKey } from '../lib/prReviewerAuthors.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { PORTS } from '../lib/ports.js';
 import { getHttpsEnabledAtBoot } from '../lib/httpsState.js';
-import { loadLateBoundService } from '../lib/lateBoundServices.js';
 import { certPaths } from '../../lib/certPaths.js';
 
 const DATA_DIR = PATHS.data;
@@ -835,16 +835,14 @@ export function updateAppTaskTypeOverrides(id, patches = {}) {
 }
 
 /**
- * Apply a cadence edit to this app's parked drains. Late-bound because the park
- * module imports this one (#17499), and a literal import() here would put the
- * scheduler in every suite that reaches apps.js. Best-effort: the override is
- * already saved, so a schedule storage failure is logged rather than failing the edit.
+ * Apply a cadence edit to this app's parked drains. Best-effort: the override is
+ * already saved, so a schedule storage failure is logged rather than failing the
+ * edit.
  */
 async function restampParks(appId, taskTypes) {
   try {
-    const { restampAppParks } = await loadLateBoundService('taskSchedulePerpetual');
     // The save above announced before the parks moved, so announce again.
-    if (await restampAppParks(appId, taskTypes)) cosEvents.emit('schedule:changed', { source: 'app-task-types' });
+    if (await restampRegisteredParks(appId, taskTypes)) cosEvents.emit('schedule:changed', { source: 'app-task-types' });
   } catch (err) {
     console.error(`❌ Failed to apply the new cadence to parked tasks for app ${appId}: ${err.message}`);
   }

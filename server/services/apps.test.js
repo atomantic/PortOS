@@ -38,11 +38,7 @@ vi.mock('../lib/gitRemote.js', async (importOriginal) => ({
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { clearHeldSlots, resetExecutionHistory } from './taskScheduleStore.js';
 import { cosEvents } from './cos/cosEvents.js';
-import { registerLateBoundService } from '../lib/lateBoundServices.js';
 import { bulkUpdateAppTaskTypeOverride, createApp, deleteApp, getAllApps, getAppTaskTypeOverrides, getReservedPorts, invalidateCache, PORTOS_APP_ID, updateApp, updateAppTaskTypeOverride } from './apps.js';
-
-// The park restamp has its own suite (taskSchedule.appCadence); only the call matters here.
-registerLateBoundService('taskSchedulePerpetual', async () => ({ restampAppParks: vi.fn(async () => false) }));
 
 it('binds an explicit PR author list to the live origin and can clear it without GitHub', async () => {
   invalidateCache();

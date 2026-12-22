@@ -37,8 +37,6 @@ const { queueEligibleImprovementTasks, generateIdleReviewTask } = await import('
 const { queueDependentsOfFinishedTask } = await import('./cosJobScheduler.js');
 const taskSchedule = await import('../taskSchedule.js');
 const { invalidateCache, updateAppTaskTypeOverride } = await import('../apps.js');
-const { registerLateBoundService } = await import('../../lib/lateBoundServices.js');
-registerLateBoundService('taskSchedulePerpetual', () => import('../taskSchedulePerpetual.js'));
 
 const APP = 'example-app';
 const dataPath = (...parts) => join(lazyTempDataRoot('run-after-'), ...parts);
