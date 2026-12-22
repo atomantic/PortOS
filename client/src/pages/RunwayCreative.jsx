@@ -5,7 +5,7 @@ import { loadTasks, makeRoom, saveTasks, TASKS_KEY } from '../lib/runwayCreative
 import { parseRunwayCreativeRemix, runwayCreativeRemixForm } from '../lib/runwayCreativeRemix.js';
 import { fetchMediaRecord } from '../components/media/mediaDetail.js';
 import RunwayCreativeTaskCard from './RunwayCreativeTaskCard.jsx';
-import RunwayCreditUsage from './RunwayCreditUsage.jsx';
+import RunwayCreativeCreditUsage from './RunwayCreativeCreditUsage.jsx';
 import {
   runwayCreativeStatus, runwayCreativeConnect, runwayCreativeCallback, runwayCreativeDisconnect,
   runwayCreativeModels, runwayCreativeGenerate, runwayCreativePreview,
@@ -457,7 +457,7 @@ export default function RunwayCreative() {
           ))}
         </>
       )}
-      <RunwayCreditUsage usage={usage} />
+      <RunwayCreativeCreditUsage usage={usage} />
     </section>
   );
 }

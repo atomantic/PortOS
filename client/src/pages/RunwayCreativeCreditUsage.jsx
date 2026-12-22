@@ -5,7 +5,7 @@ const STATUS_LABELS = { submitted: 'Submitted', succeeded: 'Finished', refunded:
 const creditsText = (credits) => (credits == null ? 'Not quoted' : `${formatCount(credits, { fallback: '0' })} credits`);
 
 /** What this machine's Runway Creative generations were quoted; Runway's own billing page is authoritative. */
-export default function RunwayCreditUsage({ usage }) {
+export default function RunwayCreativeCreditUsage({ usage }) {
   if (!usage?.recent?.length) return null;
   return (
     <section aria-labelledby="runway-credits-heading" className="space-y-2 rounded border border-port-border p-3 text-sm">
