@@ -207,10 +207,10 @@ function ContextDetail({ appId }) {
 
         <div>
           <div className="flex items-center gap-1.5 text-xs text-gray-500 mb-1">
-            <ListChecks size={13} /> Tasks ({ctx.tasks.length})
+            <ListChecks size={13} /> Open tasks ({ctx.tasks.length})
           </div>
           {ctx.tasks.length === 0
-            ? <div className="text-sm text-gray-600">No tasks scoped to this project</div>
+            ? <div className="text-sm text-gray-600">No open tasks scoped to this project</div>
             : (
               <ul className="space-y-1">
                 {ctx.tasks.slice(0, 12).map(t => (
@@ -292,7 +292,7 @@ function ContextList() {
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 mb-2">
             <StatChip icon={SquareTerminal} singular="shell" value={row.shellSessionCount} />
-            <StatChip icon={ListChecks} singular="task" value={row.taskCount} />
+            <StatChip icon={ListChecks} singular="open task" value={row.taskCount} />
           </div>
           <div className="text-xs text-gray-500">
             {row.savedAt

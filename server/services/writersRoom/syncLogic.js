@@ -19,6 +19,7 @@ import { WORK_ID_RE, DRAFT_ID_RE, FOLDER_ID_RE, EXERCISE_ID_RE } from './_shared
 import { isStr } from '../../lib/textUtils.js';
 import { isSafeHref } from '../../lib/isSafeHref.js';
 import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
+import { soundtrackWireVersion } from '../../lib/film/soundtrack/wireVersion.js';
 
 // The peer-sync record kind + the asset kind its draft bodies ride. Exported so
 // peerSync.js / sync.js reference one source of truth instead of bare strings.
@@ -72,13 +73,15 @@ export function sanitizeWorkForSync(raw) {
  * `mergeProjectRecord` in creativeDirector/projectsLogic.js): the remote is
  * sanitized (malformed → `next: null`); no local → insert verbatim; both present →
  * newer `updatedAt` wins (`compareNewerWins`: unparseable-loses, tie → local),
- * tombstones included. The winner's manifest is taken whole except for its draft
- * versions, which combine by id (`combineDraftVersions`). Returns
- * `{ next, inserted, remoteWins, combined, changed }`: `combined` means `next` holds
- * versions one side lacked, so the caller must push it back; `changed` is false when
- * `next` is byte-identical to local, and can be true when local wins.
+ * tombstones included. The winner's manifest is taken whole, with two exceptions when
+ * both copies are live: a remote win keeps what the sender's wire version cannot hold
+ * (`keepFieldsSenderOmitted`; no version counts as 0), and draft versions combine by id
+ * (`combineDraftVersions`). Returns `{ next, inserted, remoteWins, combined, changed }`:
+ * `combined` means `next` holds versions one side lacked, so the caller must push it
+ * back; `changed` is false when `next` is byte-identical to local, and can be true when
+ * local wins.
  */
-export function mergeWorkRecord(local, remoteRaw) {
+export function mergeWorkRecord(local, remoteRaw, { senderSchemaVersions = null } = {}) {
   const remote = sanitizeWorkForSync(stripLocalFilmAudioCandidates(remoteRaw));
   if (!remote) return { next: null, inserted: false, remoteWins: false, changed: false };
   if (!local) return { next: remote, inserted: true, remoteWins: true, changed: true };
@@ -88,6 +91,9 @@ export function mergeWorkRecord(local, remoteRaw) {
   // RECEIVER's counters onto it so a peer's edit doesn't reset this machine's budget.
   const winner = remoteWins ? preserveLocalLiveCounters(remote, local) : local;
   if (remoteWins) {
+    if (!local.deleted && !winner.deleted) {
+      keepFieldsSenderOmitted(winner, remoteRaw, local, Number(senderSchemaVersions?.writersRoomWorks) || 0);
+    }
     // A peer edit must never restore a consumed preview or clear a running local task.
     const candidates = new Map((local.drafts ?? []).filter(draft => draft.audioCue).map(draft => [draft.id, draft.audioCue]));
     winner.drafts = winner.drafts.map(draft => candidates.has(draft.id) ? { ...draft, audioCue: candidates.get(draft.id) } : draft);
@@ -132,6 +138,25 @@ function combineDraftVersions(winner, local, remote) {
       Math.max(parseTsMs(local.updatedAt) ?? 0, parseTsMs(remote.updatedAt) ?? 0) + 1 + Math.floor(Math.random() * 1000),
     ).toISOString(),
   };
+}
+
+// Per work key, the writersRoomWorks wire version from which a sender's omission means "cleared".
+const WORK_KEPT_WHEN_OMITTED = { posterFile: 2, moodBoardId: 3, universeId: 3 };
+
+/**
+ * Put back onto a winning remote what its sender could not have held: the newer
+ * work keys it omitted (`raw` is the work as received) and each draft soundtrack
+ * that needs a newer version than the sender's. Drafts match by id; one the
+ * remote lacks is added back by `combineDraftVersions`.
+ */
+function keepFieldsSenderOmitted(next, raw, local, senderVersion) {
+  for (const [key, clearsFrom] of Object.entries(WORK_KEPT_WHEN_OMITTED)) {
+    if (senderVersion < clearsFrom && !Object.hasOwn(raw, key) && Object.hasOwn(local, key)) next[key] = local[key];
+  }
+  const newer = new Map((local.drafts ?? [])
+    .filter((draft) => draft.soundtrack && soundtrackWireVersion(draft.soundtrack) > senderVersion)
+    .map((draft) => [draft.id, draft.soundtrack]));
+  next.drafts = next.drafts.map((draft) => (newer.has(draft.id) ? { ...draft, soundtrack: newer.get(draft.id) } : draft));
 }
 
 /** Re-attach the receiver's local-only live-mode counters onto a winning remote. */

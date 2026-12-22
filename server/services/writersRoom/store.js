@@ -192,13 +192,13 @@ function makeFileBackend() {
       const now = new Date().toISOString();
       await saveManifest(id, { ...manifest, deleted: true, deletedAt: now, updatedAt: now });
     },
-    mergeWorksFromSync: async (remoteWorks, { source = { via: 'sync', peerId: null } } = {}) => {
+    mergeWorksFromSync: async (remoteWorks, { source = { via: 'sync', peerId: null }, senderSchemaVersions = null } = {}) => {
       if (!Array.isArray(remoteWorks)) return { applied: false, count: 0 };
       const changedWorks = [];
       for (const remote of remoteWorks) {
         const applied = await queueWorkWrite(remote?.id, async () => {
           const local = await loadManifest(remote?.id).catch(() => null);
-          const { next, inserted, remoteWins, combined, changed: didChange } = mergeWorkRecord(local, remote);
+          const { next, inserted, remoteWins, combined, changed: didChange } = mergeWorkRecord(local, remote, { senderSchemaVersions });
           if (!next || !didChange) return false;
           if (!inserted && remoteWins) {
             await maybeJournalBeforeOverwrite({ kind: WRITERS_ROOM_WORK_KIND, id: next.id, local, remote: next, source });

@@ -175,6 +175,13 @@ describe('draft versions only one machine has (#25324)', () => {
     expect(merged.next.drafts).toEqual([version(DRAFT, 1), version(D2, 3)]);
   });
 
+  it('keeps both the local version and the fields an older sender cannot hold', () => {
+    const local = at(3, { posterFile: 'poster.png', drafts: [version(DRAFT, 1), version(D2, 3)] });
+    const { next } = mergeWorkRecord(local, at(4, { title: 'Renamed' }), { senderSchemaVersions: { writersRoomWorks: 1 } });
+    expect(next).toMatchObject({ title: 'Renamed', posterFile: 'poster.png' });
+    expect(ids(next)).toEqual([DRAFT, D2]);
+  });
+
   it('dates the combined record just after both sides, so a later edit elsewhere still wins', () => {
     const local = at(3, { drafts: [version(DRAFT, 1), version(D2, 3)] });
     for (const peerDay of [2, 4]) {
@@ -474,4 +481,58 @@ it('keeps consumed Film audio previews local and cannot restore one from a peer 
   remote.drafts[0].audioCue = { revision: 'preview', candidate: { id: 'preview', status: 'preview' } };
   expect(mergeWorkRecord(local, remote).next.drafts[0].audioCue).toEqual(local.drafts[0].audioCue);
   expect(mergeWorkRecord(null, remote).next.drafts[0]).not.toHaveProperty('audioCue');
+});
+
+describe('fields an older sender cannot hold (#25325)', () => {
+  const basic = { revision: 'r1', tracks: [{ role: 'score', filename: 'score.wav', label: '', offsetSec: 0, gain: 1, muted: false }] };
+  const cued = { revision: 'r2', tracks: [{ ...basic.tracks[0], id: 'cue-1', anchorShotId: 'shot-1' }] };
+  const newer = { posterFile: 'poster.png', moodBoardId: 'board-1', universeId: 'universe-1' };
+  const withSoundtrack = (soundtrack, extra = {}) => {
+    const record = work(extra);
+    record.drafts[0] = { ...record.drafts[0], ...(soundtrack ? { soundtrack } : {}) };
+    return record;
+  };
+  const edit = (soundtrack, extra = {}) => withSoundtrack(soundtrack, { title: 'Renamed', updatedAt: '2026-01-05T00:00:00.000Z', ...extra });
+  const from = (version) => ({ senderSchemaVersions: { writersRoomWorks: version } });
+
+  it('keeps the poster, both links and the soundtrack through a version 1 title edit', () => {
+    const { next } = mergeWorkRecord(withSoundtrack(cued, newer), edit(), from(1));
+    expect(next).toMatchObject({ title: 'Renamed', ...newer });
+    expect(next.drafts[0].soundtrack).toEqual(cued);
+  });
+
+  it('treats a sender with no version as older than every field', () => {
+    const { next } = mergeWorkRecord(withSoundtrack(cued, newer), edit());
+    expect(next).toMatchObject(newer);
+    expect(next.drafts[0].soundtrack).toEqual(cued);
+  });
+
+  it('lets a current sender clear them by omission', () => {
+    const { next } = mergeWorkRecord(withSoundtrack(cued, newer), edit(), from(6));
+    expect(next).not.toHaveProperty('posterFile');
+    expect(next).not.toHaveProperty('moodBoardId');
+    expect(next).not.toHaveProperty('universeId');
+    expect(next.drafts[0]).not.toHaveProperty('soundtrack');
+  });
+
+  it('keeps only the links for a version 2 sender, which can clear the poster', () => {
+    const { next } = mergeWorkRecord(work(newer), edit(), from(2));
+    expect(next).toMatchObject({ moodBoardId: 'board-1', universeId: 'universe-1' });
+    expect(next).not.toHaveProperty('posterFile');
+  });
+
+  it('lets the newer record replace a soundtrack the sender can represent', () => {
+    const remote = { revision: 'r3', tracks: [{ ...basic.tracks[0], filename: 'other.wav' }] };
+    expect(mergeWorkRecord(withSoundtrack(basic), edit(remote), from(1)).next.drafts[0].soundtrack).toEqual(remote);
+  });
+
+  it('restores nothing into a tombstone or over one', () => {
+    const tombstone = { deleted: true, deletedAt: '2026-01-05T00:00:00.000Z' };
+    const deleted = mergeWorkRecord(withSoundtrack(cued, newer), edit(undefined, tombstone), from(1)).next;
+    expect(deleted).not.toHaveProperty('posterFile');
+    expect(deleted.drafts[0]).not.toHaveProperty('soundtrack');
+    const revived = mergeWorkRecord(withSoundtrack(cued, { ...newer, ...tombstone }), edit(), from(1)).next;
+    expect(revived).not.toHaveProperty('posterFile');
+    expect(revived.drafts[0]).not.toHaveProperty('soundtrack');
+  });
 });

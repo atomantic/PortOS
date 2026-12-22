@@ -559,7 +559,7 @@ export async function deleteWork(id) {
  * extra draft versions, nothing is overwritten and the base hash stays: the peer has
  * not seen the local edits, so a later divergence must still be journaled. Returns `{ applied, count }`.
  */
-export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', peerId: null } } = {}) {
+export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', peerId: null }, senderSchemaVersions = null } = {}) {
   if (!Array.isArray(remoteWorks)) return { applied: false, count: 0 };
   const changedWorks = [];
   for (const remote of remoteWorks) {
@@ -575,7 +575,7 @@ export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', 
         );
         local = rowsToManifest(sel.rows[0], draftRows.rows);
       }
-      const { next, inserted, remoteWins, combined, changed: didChange } = mergeWorkRecord(local, remote);
+      const { next, inserted, remoteWins, combined, changed: didChange } = mergeWorkRecord(local, remote, { senderSchemaVersions });
       if (!next) return false; // malformed remote → dropped
       if (inserted) {
         await persistWorkTx(client, next);
