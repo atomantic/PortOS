@@ -311,6 +311,12 @@ describe('ProviderServicesTab', () => {
     expect(screen.getByRole('article', { name: /Claude/ })).toHaveTextContent('Subscriptions');
     expect(screen.getByRole('article', { name: /Hand-rolled/ })).toHaveTextContent('Other/legacy');
 
+    // A plan pill that only restates the category is dropped.
+    const localCard = screen.getByRole('article', { name: /Ollama/ });
+    expect(within(localCard).getByText('Local')).toBeInTheDocument();
+    expect(within(localCard).queryByText('local')).not.toBeInTheDocument();
+    expect(within(paidCard).getByText('paid')).toBeInTheDocument();
+
     fireEvent.click(within(filters).getByRole('button', { name: /Free \+ paid/ }));
     expect(screen.getByText('Showing 2 services in Free + paid')).toBeInTheDocument();
     expect(screen.queryByRole('article', { name: /Ollama/ })).not.toBeInTheDocument();

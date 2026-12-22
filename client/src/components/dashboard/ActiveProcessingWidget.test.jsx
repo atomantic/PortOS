@@ -228,8 +228,8 @@ describe('ActiveProcessingWidget', () => {
       activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
     });
     renderWidget();
-    expect(await screen.findByRole('link', { name: 'Open the Shell session for Agent agent-ex' })).toHaveAttribute('href', '/shell?session=tui-1');
-    expect(screen.getByRole('link', { name: /^Agent agent-ex/ })).toHaveAttribute('href', '/cos/agents/agent-example-1');
+    expect(await screen.findByRole('link', { name: 'Open the Shell session for Agent example-' })).toHaveAttribute('href', '/shell?session=tui-1');
+    expect(screen.getByRole('link', { name: /^Agent example-/ })).toHaveAttribute('href', '/cos/agents/agent-example-1');
   });
 
   it('shows LLM model/source, elapsed time, a run deep link and Ollama residency', async () => {
