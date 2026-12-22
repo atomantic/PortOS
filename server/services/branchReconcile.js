@@ -35,7 +35,7 @@ import { getOriginInfo } from '../lib/gitRemote.js';
 import { githubRepoSpec, githubApiHost } from '../lib/workTracker.js';
 import { safeJSONParse, PATHS } from '../lib/fileUtils.js';
 import { PROTECTED_BRANCHES } from '../lib/gitArgs.js';
-import { runningCheckoutRefusal } from '../lib/runningCheckoutGuard.js';
+import { runningCheckoutRefusal } from '../lib/git/runningCheckoutGuard.js';
 import { sameCheckoutPath } from '../lib/pathContainment.js';
 import { readVerdictLedger, partitionSuperseded } from './supersededLedger.js';
 import { claimCheckoutOwnerReason } from '../lib/claimContinuation.js';

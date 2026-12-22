@@ -56,7 +56,7 @@ import { findActiveAgentInWorkspace } from './git/cleanup.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { countWords } from '../lib/textUtils.js';
-import { runningCheckoutRefusal } from '../lib/runningCheckoutGuard.js';
+import { runningCheckoutRefusal } from '../lib/git/runningCheckoutGuard.js';
 import { DEFAULT_REPO_SYNC_VERIFY_MODE, REPO_SYNC_ACTION_KEYS, REPO_SYNC_VERIFY_MODES, sanitizeTaskMetadata } from '../lib/cos/cosTaskMetadata.js';
 import { stripManagedAgentOptionsFromOverride } from './taskScheduleRegistry.js';
 

@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { execGit } from './execGit.js';
-import { destroyGitSandbox, makeGitSandbox } from './gitTestRepo.js';
+import { execGit } from '../execGit.js';
+import { destroyGitSandbox, makeGitSandbox } from '../gitTestRepo.js';
 import { runningCheckoutRefusal } from './runningCheckoutGuard.js';
 
 describe('runningCheckoutRefusal', () => {

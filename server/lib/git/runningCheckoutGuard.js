@@ -12,9 +12,9 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isTestRunner } from './runtimeEnv.js';
+import { isTestRunner } from '../runtimeEnv.js';
 
-const RUNNING_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const RUNNING_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /** Canonical git common directory for the checkout containing `path`, or null outside one. */
 function commonDirectoryOf(path) {
