@@ -99,7 +99,7 @@ export default function CatalogCard({
         <span
           aria-hidden="true"
           className={`flex h-5 w-5 items-center justify-center rounded-full border-2 shadow transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-port-accent ${
-            selected ? 'border-port-accent bg-port-accent text-white' : 'port-media-overlay border-gray-400'
+            selected ? 'border-port-accent bg-port-accent text-port-on-accent' : 'port-media-overlay border-gray-400'
           }`}
         >
           {selected && <Check size={12} strokeWidth={3} />}
