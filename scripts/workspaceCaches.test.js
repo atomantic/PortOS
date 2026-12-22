@@ -38,26 +38,26 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
     }
   });
 
-  it('saves Vitest transform caches only outside pull requests', () => {
-    // A PR-saved entry is scoped to its merge ref, so nothing reads it again.
+  it('saves Vitest transform caches only on default-branch non-PR runs', () => {
+    // A cache saved on a PR or feature branch is private to its ref, so non-default runs only restore.
     const jobs = readCiJobs();
     const cachePairs = ['client', 'server', 'database', 'browser', 'windows-server', 'macos-native'].map(id => vitestCacheSteps(jobs[id]));
     for (const steps of cachePairs) {
       expect(steps).toHaveLength(2);
       const restore = steps.find(step => step.includes('actions/cache/restore@'));
       const save = steps.find(step => step.includes('actions/cache@'));
-      expect(restore).toContain("github.event_name == 'pull_request'");
-      expect(save).toContain("github.event_name != 'pull_request'");
+      expect(restore).toContain("github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)");
+      expect(save).toContain("github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
     }
   });
 
-  it('restores the APT cache everywhere and saves it only from the designated writer outside pull requests', () => {
+  it('restores the APT cache everywhere and saves it only from the designated writer on default-branch non-PR runs', () => {
     const dbTools = readFileSync(new URL('../.github/actions/db-tools/action.yml', import.meta.url), 'utf8');
     const [restore, save] = ['Restore', 'Save'].map(verb => dbTools.split(/\n\s*- name: /).find(step => step.startsWith(`${verb} APT package`)));
     expect(restore).toContain('uses: actions/cache/restore@');
     expect(restore).not.toContain('if:');
     expect(save).toContain('uses: actions/cache/save@');
-    expect(save).toContain("inputs.save-cache == 'true' && github.event_name != 'pull_request'");
+    expect(save).toContain("inputs.save-cache == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
     const jobs = readCiJobs();
     expect(jobs.database).toContain("save-cache: 'true'");
     expect(jobs.browser).toContain('save-cache: ${{ matrix.shard == fromJSON(needs.impact.outputs.browser_shards)[0] }}');
@@ -72,7 +72,7 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
       const saves = body.split(/\n {4}- name: /).filter(step => step.includes('uses: actions/cache/save@'));
       expect(saves.length, action).toBeGreaterThan(0);
       for (const save of saves) {
-        expect(save, action).toContain("inputs.save-cache == 'true' && github.event_name != 'pull_request'");
+        expect(save, action).toContain("inputs.save-cache == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
         expect(save, action).toContain('continue-on-error: true');
       }
     }

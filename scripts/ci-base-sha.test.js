@@ -354,7 +354,7 @@ describe('ci.yml node_modules restore/save separation', () => {
 
       const saveStep = steps[saveIndex];
       expect(saveStep, id).toContain(
-        `\n        if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.${workspace}-modules.outputs.cache-hit != 'true'\n`,
+        `\n        if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.${workspace}-modules.outputs.cache-hit != 'true'\n`,
       );
       expect(saveStep, id).toContain('\n        uses: actions/cache/save@');
       expect(saveStep, id).toContain(`\n          path: ${workspace}/node_modules\n`);
@@ -454,7 +454,7 @@ describe('ci.yml npm download caches', () => {
       expect(restore, id).toContain(`\n          restore-keys: ${prefix}\n`);
       expect(steps.indexOf(restore), id).toBeGreaterThan(lookupIndex);
       expect(steps.indexOf(restore), id).toBeLessThan(installIndex);
-      expect(save, id).toContain(`if: ${installCondition} && inputs.save-cache == 'true' && github.event_name != 'pull_request'`);
+      expect(save, id).toContain(`if: ${installCondition} && inputs.save-cache == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)`);
       expect(save, id).toContain('\n        uses: actions/cache/save@');
       expect(steps.indexOf(save), id).toBeGreaterThan(installIndex);
       for (const step of [restore, save]) {
