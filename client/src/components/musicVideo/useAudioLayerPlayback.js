@@ -7,6 +7,9 @@ import { VOICEOVER_ENHANCE, voiceoverDbToGain } from '../../../../server/lib/mus
 const CUE_TOLERANCE_SEC = 0.05;
 const DRIFT_TOLERANCE_SEC = 0.25;
 const PRELOAD_AHEAD_SEC = 1.5;
+// Web Audio adds 60% of the compressor's full-scale gain reduction as makeup.
+const WEB_AUDIO_MAKEUP_DB = -0.6 * VOICEOVER_ENHANCE.thresholdDb * (1 - 1 / VOICEOVER_ENHANCE.ratio);
+const VOICE_PREVIEW_GAIN = voiceoverDbToGain(VOICEOVER_ENHANCE.makeupDb - WEB_AUDIO_MAKEUP_DB);
 const SONG_EVENTS = ['play', 'playing', 'pause', 'seeked', 'ended', 'ratechange', 'timeupdate'];
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -210,7 +213,7 @@ function setVoiceEnhance(player, ctx, enabled) {
 
 function applyLevel(player, envelope = 1) {
   const level = (player.entry?.volume ?? 1) * envelope
-    * (player.voiceEnhanced ? voiceoverDbToGain(VOICEOVER_ENHANCE.makeupDb) : 1);
+    * (player.voiceEnhanced ? VOICE_PREVIEW_GAIN : 1);
   if (player.gain) {
     player.audio.volume = 1;
     player.gain.gain.value = level;

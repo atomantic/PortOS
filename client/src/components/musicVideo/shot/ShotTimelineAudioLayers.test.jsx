@@ -292,7 +292,8 @@ describe('useAudioLayerPlayback', () => {
     songAt(song, 4.3, true);
     expect([filter.type, filter.frequency.value, compressor.ratio.value]).toEqual(['highpass', 85, 3]);
     expect(source.connect).toHaveBeenLastCalledWith(filter);
-    expect(gain.gain.value).toBeCloseTo(3.981);
+    // The compressor already supplies 9.6 dB of the intended 12 dB makeup.
+    expect(gain.gain.value).toBeCloseTo(1.318);
     expect(song.volume).toBe(0.8);
     rerender(<Dock songRef={songRef} layers={[voice]} />);
     expect(source.connect).toHaveBeenLastCalledWith(gain);
