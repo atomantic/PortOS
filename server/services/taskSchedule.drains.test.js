@@ -535,8 +535,7 @@ describe('taskSchedule', () => {
           cronExpression: '15 9 * * *',
           nextRunAt: '2026-01-01T17:15:00.000Z',
           shouldRun: false,
-          reason: 'cron-cooldown',
-          missedSlot: null
+          reason: 'cron-cooldown'
         }])
       })
 
