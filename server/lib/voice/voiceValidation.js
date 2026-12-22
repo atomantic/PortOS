@@ -80,6 +80,8 @@ export const voiceConfigQuerySchema = z.object({ reconcile: z.literal('setup').o
 
 export const voiceConfigPatchSchema = z.object({
   enabled: z.boolean().optional(),
+  // Round-tripped by Save & Reconcile; the server derives the stored value.
+  everEnabled: z.boolean().optional(),
   hotkey: z.string().max(32).optional(),
   facetime: z.object({
     maxCallMinutes: z.number().int().min(1).max(120).optional(),

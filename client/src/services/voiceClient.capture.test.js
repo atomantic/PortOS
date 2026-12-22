@@ -48,6 +48,45 @@ describe('voice playback cancellation', () => {
     expect(recognition.lang).toBe(expected);
   });
 
+  it.each([
+    ['an available on-device pack', 'ga', async () => 'available', true],
+    ['a pack that is only downloadable', 'gl', async () => 'downloadable', undefined],
+    ['a failing availability check', 'gd', async () => { throw new Error('nope'); }, undefined],
+  ])('prefers on-device recognition with %s, before start()', async (_name, language, answer, expected) => {
+    FakeSpeechRecognition.available = vi.fn(answer);
+    const seen = [];
+    vi.spyOn(FakeSpeechRecognition.prototype, 'start').mockImplementation(function start() {
+      seen.push(this.processLocally);
+    });
+    try {
+      voiceClient.startWebSpeechCapture({ language });
+      await vi.waitFor(() => expect(seen).toEqual([expected]));
+      expect(FakeSpeechRecognition.available).toHaveBeenCalledWith({ langs: [language], processLocally: true });
+      // A later turn uses the cached answer and starts without waiting.
+      if (_name !== 'a failing availability check') {
+        voiceClient.startWebSpeechCapture({ language });
+        expect(seen).toEqual([expected, expected]);
+      }
+    } finally {
+      delete FakeSpeechRecognition.available;
+    }
+  });
+
+  it('does not start a recognizer that was stopped while the on-device check was pending', async () => {
+    let answer;
+    FakeSpeechRecognition.available = () => new Promise((resolve) => { answer = resolve; });
+    try {
+      voiceClient.startWebSpeechCapture({ language: 'cy' });
+      voiceClient.stopWebSpeechCapture();
+      await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+      answer('available');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(recognition.startCalls).toBe(0);
+    } finally {
+      delete FakeSpeechRecognition.available;
+    }
+  });
+
   it('suppresses Web Speech during playback and the 700ms tail, and clears the tail on cancellation', async () => {
     let now = 1000;
     vi.spyOn(performance, 'now').mockImplementation(() => now);

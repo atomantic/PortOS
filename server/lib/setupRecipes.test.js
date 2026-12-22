@@ -28,7 +28,7 @@ describe('broader setup recipe states', () => {
   ])('Voice Call: %s', (_label, facts, state) => expect(row('voice-call', facts).state).toBe(state));
 
   it('notes that browser speech may need the network', () => {
-    expect(row('voice-call', voice({ sttEngine: 'web-speech', binaries: { whisper: null } })).detail).toMatch(/network/);
+    expect(row('voice-call', voice({ sttEngine: 'web-speech', binaries: { whisper: null } })).detail).toMatch(/browser's maker/);
   });
 
   it.each([

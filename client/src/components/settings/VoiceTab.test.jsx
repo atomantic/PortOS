@@ -161,7 +161,7 @@ describe('VoiceTab TTS engine registry', () => {
 
     await act(async () => fireEvent.click(within(guide).getByRole('button', { name: 'Install Piper & enable Voice' })));
     expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith({
-      enabled: true, llm: { model: 'test-brain' },
+      enabled: true, stt: { engine: 'whisper' }, llm: { model: 'test-brain' },
       tts: { piper: { voice: selectedVoice, voicePath, speakerId: null } },
       realtime: { enabled: true }, avatar: { autoStart: false },
     }, { silent: true, setup: true });
@@ -854,7 +854,7 @@ describe('VoiceTab fast-path and footer refresh', () => {
     await within(guide).findByRole('option', { name: 'test-brain' });
     fireEvent.change(within(guide).getByLabelText('LLM model'), { target: { value: 'test-brain' } });
     await act(async () => fireEvent.click(within(guide).getByRole('button', { name: 'Enable Voice' })));
-    expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith({ enabled: true, llm: { model: 'test-brain' } }, { silent: true, setup: true });
+    expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith({ stt: { engine: 'whisper' }, enabled: true, llm: { model: 'test-brain' } }, { silent: true, setup: true });
     fireEvent.click(within(guide).getByRole('button', { name: 'Advanced settings' }));
     expect(await screen.findByLabelText('System prompt')).toHaveValue('unsaved prompt');
     voiceApi.updateVoiceConfig.mockClear();
@@ -881,4 +881,30 @@ describe('VoiceTab fast-path and footer refresh', () => {
     expect(voiceApi.updateVoiceConfig.mock.calls[0][0].hotkey).toBe('F8');
   });
 
+  it.each([
+    ['a first-time setup', {}, 'whisper'],
+    ['an enabled install', { enabled: true }, 'web-speech'],
+    ['an install that disabled Voice after using it', { everEnabled: true }, 'web-speech'],
+  ])('selects the guided STT engine for %s', async (_name, saved, engine) => {
+    voiceApi.getVoiceConfig.mockResolvedValue({ ...structuredClone(config), ...saved });
+    render(<MemoryRouter><VoiceTab startGuided /></MemoryRouter>);
+    const guide = await screen.findByRole('region', { name: 'Guided Voice setup' });
+    expect(within(guide).getByRole('combobox', { name: 'STT engine' })).toHaveValue(engine);
+    expect(await within(guide).findByText(engine === 'whisper'
+      ? /transcribed there by Whisper/
+      : /sends recordings to its maker's speech service/)).toBeInTheDocument();
+  });
+
+  it('offers an on-device speech install and reports the result', async () => {
+    let status = 'downloadable';
+    const Recognition = function Recognition() {};
+    Recognition.available = vi.fn(async () => status);
+    Recognition.install = vi.fn(async () => { status = 'available'; return true; });
+    vi.stubGlobal('SpeechRecognition', Recognition);
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Install on-device speech' }));
+    expect(Recognition.install).toHaveBeenCalledWith({ langs: ['en-US'], processLocally: true });
+    expect(await screen.findByText('Speech stays on this device.')).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
 });

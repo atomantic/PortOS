@@ -29,6 +29,8 @@ export const DEFAULT_VOICE_BACKEND = 'ollama';
 
 export const VOICE_DEFAULTS = Object.freeze({
   enabled: false,
+  // Sticky once Voice has been enabled, so guided setup never switches an existing user's engine.
+  everEnabled: false,
   hotkey: 'Space',
 
   // FaceTime control-plane configuration is machine-local.  It is deliberately
@@ -54,10 +56,11 @@ export const VOICE_DEFAULTS = Object.freeze({
   },
 
   stt: {
-    // 'web-speech' (browser-native, zero-latency, no server process needed) is the
-    // default. Falls back to 'whisper' (local whisper.cpp) for browsers without
-    // SpeechRecognition support (Firefox, older Safari) or when the user wants
-    // consistent offline STT across clients.
+    // 'web-speech' (the browser's SpeechRecognition, no server process needed) is
+    // the default. It may send audio to the browser maker's speech service unless
+    // the browser has an on-device pack. 'whisper' (local whisper.cpp) keeps audio
+    // on the user's own machines, covers browsers without SpeechRecognition, and is
+    // preselected by the first guided setup.
     engine: 'web-speech', // 'whisper' | 'web-speech'
     // 5562 keeps whisper inside PortOS's own 55xx port band. Avoid 8080 —
     // IPFS, Supabase Studio, Tomcat, etc. commonly squat on it.
@@ -218,6 +221,7 @@ export const getVoiceConfig = async () => {
   const settings = await getSettings();
   cachedConfig = deepMerge(VOICE_DEFAULTS, stripRetiredKeys(settings.voice));
   cachedConfig.tts = migrateRetiredTtsConfig(cachedConfig.tts);
+  cachedConfig.everEnabled = Boolean(cachedConfig.everEnabled || cachedConfig.enabled);
   return cachedConfig;
 };
 
@@ -232,6 +236,7 @@ export const updateVoiceConfig = async (patch, { onPrevious } = {}) => {
     onPrevious?.(current);
     const next = deepMerge(current, stripRetiredKeys(patch));
     next.tts = migrateRetiredTtsConfig(next.tts);
+    next.everEnabled = Boolean(current.everEnabled || current.enabled || next.enabled);
     if (next.tts.retiredEngine === null) delete next.tts.retiredEngine;
     return { ...settings, voice: next };
   });
