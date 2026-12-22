@@ -1,4 +1,5 @@
 /** Disposition of inactive admission records; it never rewrites work outcomes. */
+import { readCosRunnerAuthToken } from '../lib/cos/cosRunnerAuth.js';
 import { isPidAlive, isPidConfirmedDead } from '../lib/processLiveness.js';
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -176,21 +177,22 @@ export function assertInactiveActivity(activity, runnerAgents, { waitingUpdate =
 }
 
 /** Bind the activity read to the held install and fail closed on missing slices. */
-export async function inspectLiveActivity({ hold, apiOrigin, runnerOrigin, token, fetcher = fetch }) {
+export async function inspectLiveActivity({ hold, apiOrigin, runnerOrigin, token, runnerToken, fetcher = fetch }) {
   const api = loopbackOrigin(apiOrigin);
   const runner = loopbackOrigin(runnerOrigin);
-  const read = async (url, authenticated) => {
+  const resolvedRunnerToken = runnerToken ?? readCosRunnerAuthToken();
+  const read = async (url, bearerToken) => {
     const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(5000),
-      headers: authenticated && token ? { Authorization: `Bearer ${token}` } : {} });
+      headers: bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {} });
     if (!response.ok) refuse('The local activity service could not be read.');
     return response.json();
   };
   const sameHold = status => status?.hold?.id === hold.id && status.hold.revision === hold.revision;
-  if (!sameHold(await read(`${api}/api/system/maintenance`, true))) refuse('The running service does not own this maintenance hold.');
-  const activity = await read(`${api}/api/system/processing`, true);
-  const runnerAgents = await read(`${runner}/agents`, false);
+  if (!sameHold(await read(`${api}/api/system/maintenance`, token))) refuse('The running service does not own this maintenance hold.');
+  const activity = await read(`${api}/api/system/processing`, token);
+  const runnerAgents = await read(`${runner}/agents`, resolvedRunnerToken);
   assertInactiveActivity(activity, runnerAgents);
-  if (!sameHold(await read(`${api}/api/system/maintenance`, true))) refuse('The maintenance hold changed during the activity check.');
+  if (!sameHold(await read(`${api}/api/system/maintenance`, token))) refuse('The maintenance hold changed during the activity check.');
   return activity;
 }
 

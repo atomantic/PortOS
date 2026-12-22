@@ -83,6 +83,7 @@ const runnerCommandBaseName = (command) => {
 export const isRunnerAllowedCommand = (command, allowedCommands) => {
   if (!Array.isArray(allowedCommands) || allowedCommands.length === 0) return null;
   if (typeof command !== 'string' || command.trim() === '') return null;
+  if (/[/\\]|^[a-zA-Z]:/.test(command)) return false;
   return allowedCommands.includes(runnerCommandBaseName(command));
 };
 

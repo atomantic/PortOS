@@ -1,4 +1,5 @@
-import { isBrowserRequest, isLoopbackHostname } from '../../lib/portosAuthCore.js';
+import { constantEqual, hashToken, isBrowserRequest, isLoopbackHostname } from '../../lib/portosAuthCore.js';
+import { readCosRunnerAuthToken } from '../lib/cos/cosRunnerAuth.js';
 
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '*']);
 
@@ -11,20 +12,46 @@ const hostname = (value) => {
   return match ? (match[1] || match[2]).toLowerCase() : null;
 };
 
-export const runnerRequestRefusal = (req, { host = process.env.HOST } = {}) => {
-  if (isBrowserRequest(req)) return 'BROWSER_REQUEST_REJECTED';
-  const requestedHost = hostname(req.headers?.host);
-  const configuredHost = hostname(host);
-  if (requestedHost && (isLoopbackHostname(requestedHost)
-    || (configuredHost && !WILDCARD_HOSTS.has(configuredHost) && requestedHost === configuredHost))) return null;
-  return 'HOST_NOT_ALLOWED';
+const extractBearerToken = (req) => {
+  const authHeader = req?.headers?.authorization;
+  // RFC 6750: the Bearer scheme name is case-insensitive.
+  if (typeof authHeader !== 'string' || authHeader.length <= 7) return null;
+  if (authHeader.slice(0, 7).toLowerCase() !== 'bearer ') return null;
+  const token = authHeader.slice(7).trim();
+  return token.length > 0 ? token : null;
 };
 
-// Express and Engine.IO share this boundary; neither browser pages nor DNS
-// rebinding names may borrow the runner's unauthenticated native-client access.
-export const runnerRequestGuard = (req, res, next) => {
-  const code = runnerRequestRefusal(req);
-  if (!code) return next();
-  res.writeHead(403, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ error: 'Runner accepts only trusted native clients', code }));
+const hasValidBearerToken = (req, expectedToken) => {
+  if (typeof expectedToken !== 'string' || expectedToken.length === 0) return false;
+  const provided = extractBearerToken(req);
+  if (!provided) return false;
+  return constantEqual(hashToken(provided), hashToken(expectedToken));
 };
+
+export const runnerRequestRefusal = (req, { host = process.env.HOST, authToken } = {}) => {
+  if (isBrowserRequest(req)) return 'BROWSER_REQUEST_REJECTED';
+  const requestedHost = hostname(req?.headers?.host);
+  const configuredHost = hostname(host);
+  if (!requestedHost || !(isLoopbackHostname(requestedHost)
+    || (configuredHost && !WILDCARD_HOSTS.has(configuredHost) && requestedHost === configuredHost))) {
+    return 'HOST_NOT_ALLOWED';
+  }
+  const expectedToken = authToken === undefined ? readCosRunnerAuthToken() : authToken;
+  if (!hasValidBearerToken(req, expectedToken)) return 'UNAUTHORIZED';
+  return null;
+};
+
+// Express and Engine.IO share this boundary; browser pages, DNS rebinding
+// names, and unauthenticated local clients must all fail closed.
+export const createRunnerRequestGuard = (options = {}) => (req, res, next) => {
+  const code = runnerRequestRefusal(req, options);
+  if (!code) return next();
+  const status = code === 'UNAUTHORIZED' ? 401 : 403;
+  const error = code === 'UNAUTHORIZED'
+    ? 'Runner authentication required'
+    : 'Runner accepts only trusted native clients';
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ error, code }));
+};
+
+export const runnerRequestGuard = createRunnerRequestGuard();

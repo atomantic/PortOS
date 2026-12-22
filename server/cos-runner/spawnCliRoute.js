@@ -9,6 +9,7 @@ import {
 import { prepareCliPrompt as defaultPrepareCliPrompt } from '../lib/cliProviderArgs.js';
 import { createCliAgentOutputParser as defaultCreateCliAgentOutputParser } from '../lib/cliAgentOutputParser.js';
 import { bodyErrorMessage, spawnBodySchema } from './requestSchemas.js';
+import { sanitizeRunnerEnvVars } from './sanitizeEnvVars.js';
 
 const CLI_OUTPUT_CAP_BYTES = 4 * 1024 * 1024;
 const CLI_OUTPUT_TRUNCATED = '[Earlier CLI output truncated]\n';
@@ -80,7 +81,8 @@ export function registerSpawnCliRoute(app, {
     // The pin is the path #3193 was reported through: the log line above named the
     // app's workspace correctly while every OpenCode agent still ran in the PortOS
     // folder. No `guard` — this separate process has never carried the pm2 shim.
-    const childEnv = buildCliChildEnv({ before: envVars, provider: providerAuth, cwd });
+    const safeEnvVars = sanitizeRunnerEnvVars(envVars);
+    const childEnv = buildCliChildEnv({ before: safeEnvVars, provider: providerAuth, cwd });
 
     // Resolve a bare npm-installed CLI (opencode/codex/claude/… — a .cmd/.bat
     // shim on Windows) to its real path and wrap a shim as `cmd.exe /c <path>` so

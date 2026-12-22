@@ -50,6 +50,7 @@ describe('cos-runner /spawn survives a failed CLI launch (#11761)', () => {
   let runner;
   let dataRoot;
   let base;
+  let authHeaders;
   let socket;
   let exited = false;
   let checkoutFixtureBefore;
@@ -71,12 +72,19 @@ describe('cos-runner /spawn survives a failed CLI launch (#11761)', () => {
       stdio: 'ignore',
     });
     runner.once('exit', () => { exited = true; });
+    const tokenPath = join(dataRoot, 'data/cos/.runner-auth-token');
     for (let attempt = 0; attempt < 100 && !exited; attempt += 1) {
-      const ready = await fetch(`${base}/health`).then((res) => res.ok, () => false);
-      if (ready) break;
+      if (existsSync(tokenPath)) {
+        const token = readFileSync(tokenPath, 'utf8').trim();
+        if (token) {
+          authHeaders = { Authorization: `Bearer ${token}` };
+          const ready = await fetch(`${base}/health`, { headers: authHeaders }).then((res) => res.ok, () => false);
+          if (ready) break;
+        }
+      }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    socket = connect(base, { transports: ['websocket'] });
+    socket = connect(base, { transports: ['websocket'], extraHeaders: authHeaders });
     await new Promise((resolve) => socket.once('connect', resolve));
   }, 30_000);
 
@@ -108,7 +116,7 @@ describe('cos-runner /spawn survives a failed CLI launch (#11761)', () => {
     // CLI is installed, so this is deterministic on any machine.
     const response = await fetch(`${base}/spawn`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...authHeaders },
       body: JSON.stringify({
         agentId: 'agent-spawn-failure',
         taskId: 'task-spawn-failure',
@@ -131,7 +139,7 @@ describe('cos-runner /spawn survives a failed CLI launch (#11761)', () => {
       });
     expect(snapshotTree(join(CHECKOUT_ROOT, 'data/cos/agents/agent-spawn-failure')))
       .toEqual(checkoutFixtureBefore);
-    const health = await fetch(`${base}/health`).then((res) => res.json());
+    const health = await fetch(`${base}/health`, { headers: authHeaders }).then((res) => res.json());
     expect(health).toMatchObject({ status: 'ok', activeAgents: 0 });
   }, 20_000);
 });

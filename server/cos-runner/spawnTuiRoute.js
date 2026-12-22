@@ -10,6 +10,7 @@ import {
 } from '../lib/ptySpawnDiagnostics.js';
 import { createTuiExitHandler } from './tuiExit.js';
 import { bodyErrorMessage, spawnTuiBodySchema } from './requestSchemas.js';
+import { sanitizeRunnerEnvVars } from './sanitizeEnvVars.js';
 import { parseSentinelPayload } from '../lib/agent/agentSentinel.js';
 import { createAgentSentinelAccess as defaultCreateAgentSentinelAccess } from '../services/agent/agentSentinelWatcher.js';
 import { SENTINEL_COMPLETION_MARKER } from '../lib/agent/agentOutputMarkers.js';
@@ -91,8 +92,9 @@ export function registerSpawnTuiRoute(app, {
     }
     // On Windows node-pty's name is not the child's TERM. Inherit neither
     // a service's TERM=dumb nor a provider override for this managed PTY.
+    const safeEnvVars = sanitizeRunnerEnvVars(envVars);
     const childEnv = buildCliChildEnv({
-      before: envVars, provider: providerAuth, cwd,
+      before: safeEnvVars, provider: providerAuth, cwd,
       extra: { TERM: 'xterm-256color', COLORTERM: 'truecolor' },
     });
     // node-pty reports a missing executable as an immediate exit with no data.

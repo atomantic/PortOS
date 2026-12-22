@@ -62,10 +62,8 @@ describe('runner allowlist client mirror', () => {
     expect(isRunnerAllowedCommand(null, allowlist)).toBeNull();
   });
 
-  it('treats a backslash as a separator even where POSIX path.basename would not', () => {
-    // Client-only behavior, by design: this drives an informational warning,
-    // and a false warning about a Windows path on a Windows install would be
-    // worse than a missing one for a path shape POSIX cannot spawn anyway.
-    expect(isRunnerAllowedCommand(`C:\\bin\\${sampleAllowed}.exe`, allowlist)).toBe(true);
+  it('rejects Windows path-prefixed commands just like the runner', () => {
+    expect(isRunnerAllowedCommand(`C:\\bin\\${sampleAllowed}.exe`, allowlist)).toBe(false);
+    expect(isAllowedCommand(`C:\\bin\\${sampleAllowed}.exe`)).toBe(false);
   });
 });

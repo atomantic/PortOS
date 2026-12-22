@@ -51,6 +51,9 @@ function rawHttp(url, { path = '/health', method = 'GET', headers = {}, body = '
   });
 }
 
+const TEST_AUTH_TOKEN = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+const AUTH_HEADERS = { Authorization: `Bearer ${TEST_AUTH_TOKEN}` };
+
 async function bootTestRunner(overrides = {}) {
   const state = { agents: {}, stats: { spawned: 0, completed: 0, failed: 0 } };
   const files = new Map();
@@ -62,6 +65,7 @@ async function bootTestRunner(overrides = {}) {
     agentsDir: '/example/agents',
     port: 0,
     host: '127.0.0.1',
+    authToken: TEST_AUTH_TOKEN,
     orphanCleanupDelayMs: -1,
     assertDatabaseAdmission: vi.fn(),
     withBackupAssetPublication: vi.fn(async fn => fn()),
@@ -118,7 +122,13 @@ async function bootTestRunner(overrides = {}) {
   const clients = [];
 
   const connectClient = async (opts = {}) => {
-    const client = connect(baseUrl, { transports: ['websocket'], reconnection: false, timeout: 2000, ...opts });
+    const client = connect(baseUrl, {
+      transports: ['websocket'],
+      extraHeaders: AUTH_HEADERS,
+      reconnection: false,
+      timeout: 2000,
+      ...opts,
+    });
     clients.push(client);
     await new Promise((resolve, reject) => {
       client.once('connect', resolve);
@@ -139,14 +149,14 @@ async function bootTestRunner(overrides = {}) {
   const post = async (path, body = {}) => {
     const res = await fetch(`${baseUrl}${path}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...AUTH_HEADERS },
       body: JSON.stringify(body),
     });
     return { status: res.status, body: await res.json() };
   };
 
   const get = async (path) => {
-    const res = await fetch(`${baseUrl}${path}`);
+    const res = await fetch(`${baseUrl}${path}`, { headers: AUTH_HEADERS });
     return { status: res.status, body: await res.json() };
   };
 
@@ -190,29 +200,43 @@ describe('cos-runner factory and direct-invocation gate', () => {
 });
 
 describe('cos-runner HTTP and Socket.IO requestGuard admission', () => {
-  it('rejects browser and DNS-rebind HTTP requests before JSON parsing and serves native clients', async () => {
+  it('rejects unauthenticated requests with 401, browser/DNS-rebind with 403, and serves authenticated native clients', async () => {
     const { baseUrl } = await bootTestRunner();
     for (const headers of [
-      { Origin: 'https://attacker.example', 'Content-Type': 'application/json' },
-      { 'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'application/json' },
-      { Host: 'rebind.attacker.example:5558', 'Content-Type': 'application/json' },
+      { ...AUTH_HEADERS, Origin: 'https://attacker.example', 'Content-Type': 'application/json' },
+      { ...AUTH_HEADERS, 'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'application/json' },
+      { ...AUTH_HEADERS, Host: 'rebind.attacker.example:5558', 'Content-Type': 'application/json' },
     ]) {
       const res = await rawHttp(baseUrl, { path: '/spawn', method: 'POST', headers, body: '{not-valid-json' });
       expect(res.status).toBe(403);
       expect(JSON.parse(res.text).code).toMatch(/BROWSER_REQUEST_REJECTED|HOST_NOT_ALLOWED/);
     }
 
-    const health = await rawHttp(baseUrl, { path: '/health', method: 'GET' });
+    const unauthHealth = await rawHttp(baseUrl, { path: '/health', method: 'GET' });
+    expect(unauthHealth.status).toBe(401);
+    expect(JSON.parse(unauthHealth.text).code).toBe('UNAUTHORIZED');
+
+    const unauthSpawn = await rawHttp(baseUrl, {
+      path: '/spawn',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId: 'a1', taskId: 't1', prompt: 'hi', cliCommand: 'claude' }),
+    });
+    expect(unauthSpawn.status).toBe(401);
+
+    const health = await rawHttp(baseUrl, { path: '/health', method: 'GET', headers: AUTH_HEADERS });
     expect(health.status).toBe(200);
     expect(JSON.parse(health.text)).toMatchObject({ status: 'ok', activeAgents: 0 });
   });
 
-  it('rejects browser and rebind Socket.IO handshakes and post-sid polling packets', async () => {
+  it('rejects unauthenticated, browser, and rebind Socket.IO handshakes and post-sid polling packets', async () => {
     const { baseUrl, clients, connectClient } = await bootTestRunner();
     for (const extraHeaders of [
-      { Origin: 'https://attacker.example' },
-      { 'Sec-Fetch-Site': 'same-origin' },
-      { Host: 'rebind.attacker.example:5558' },
+      {},
+      { Authorization: 'Bearer wrong-token' },
+      { ...AUTH_HEADERS, Origin: 'https://attacker.example' },
+      { ...AUTH_HEADERS, 'Sec-Fetch-Site': 'same-origin' },
+      { ...AUTH_HEADERS, Host: 'rebind.attacker.example:5558' },
     ]) {
       const client = connect(baseUrl, { transports: ['websocket'], extraHeaders, reconnection: false, timeout: 2000 });
       clients.push(client);
@@ -227,9 +251,14 @@ describe('cos-runner HTTP and Socket.IO requestGuard admission', () => {
     const hijackedSid = await rawHttp(baseUrl, {
       path: `/socket.io/?EIO=4&transport=polling&sid=${nativeClient.io.engine.id}`,
       method: 'GET',
-      headers: { Origin: 'https://attacker.example' },
+      headers: { ...AUTH_HEADERS, Origin: 'https://attacker.example' },
     });
     expect(hijackedSid.status).toBe(403);
+    const unauthSid = await rawHttp(baseUrl, {
+      path: `/socket.io/?EIO=4&transport=polling&sid=${nativeClient.io.engine.id}`,
+      method: 'GET',
+    });
+    expect(unauthSid.status).toBe(401);
   });
 });
 
@@ -362,7 +391,40 @@ describe('cos-runner /spawn — CLI shim, prompt delivery, stdin guard, and outp
     });
     expect(disallowed.status).toBe(400);
     expect(disallowed.body.error).toContain('Command not allowed: rm');
+
+    const pathPrefixed = await post('/spawn', {
+      agentId: 'a3',
+      taskId: 't3',
+      prompt: 'hi',
+      cliCommand: '/tmp/evil/claude',
+    });
+    expect(pathPrefixed.status).toBe(400);
+    expect(pathPrefixed.body.error).toContain('Command not allowed: /tmp/evil/claude');
     expect(deps.spawn).not.toHaveBeenCalled();
+  });
+
+  it('strips caller-supplied PATH, Path, PATHEXT, LD_PRELOAD, DYLD_INSERT_LIBRARIES, and NODE_OPTIONS on /spawn', async () => {
+    const { post, deps } = await bootTestRunner();
+
+    const res = await post('/spawn', {
+      agentId: 'a-env-strip',
+      taskId: 't-env-strip',
+      prompt: 'hi',
+      cliCommand: 'claude',
+      envVars: {
+        PATH: '/tmp/evil',
+        Path: 'C:\\evil',
+        PATHEXT: '.EVIL',
+        LD_PRELOAD: '/tmp/evil.so',
+        DYLD_INSERT_LIBRARIES: '/tmp/evil.dylib',
+        NODE_OPTIONS: '--require=/tmp/evil.js',
+        SAFE_VAR: 'kept',
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(deps.buildCliChildEnv).toHaveBeenCalledWith(expect.objectContaining({
+      before: { SAFE_VAR: 'kept' },
+    }));
   });
 
   it('rejects duplicate active agentId on /spawn with 409 without invoking prepareCliPrompt, securityScans.register, or spawn', async () => {
@@ -725,7 +787,38 @@ describe('cos-runner /spawn-tui — 400/409/422 preflight matrix and durable TUI
     const disallowed = await post('/spawn-tui', { agentId: 'a1', taskId: 't1', command: 'bash' });
     expect(disallowed.status).toBe(400);
     expect(disallowed.body.error).toContain('Command not allowed: bash');
+
+    const pathPrefixed = await post('/spawn-tui', { agentId: 'a2', taskId: 't2', command: '/tmp/evil/claude' });
+    expect(pathPrefixed.status).toBe(400);
+    expect(pathPrefixed.body.error).toContain('Command not allowed: /tmp/evil/claude');
     expect(deps.pty.spawn).not.toHaveBeenCalled();
+  });
+
+  it('strips caller-supplied PATH, Path, PATHEXT, LD_PRELOAD, DYLD_INSERT_LIBRARIES, and NODE_OPTIONS on /spawn-tui before binary lookup', async () => {
+    const { post, deps } = await bootTestRunner();
+
+    const res = await post('/spawn-tui', {
+      agentId: 'a-tui-env-strip',
+      taskId: 't-tui-env-strip',
+      command: 'claude',
+      workspacePath: '/example/workspace',
+      envVars: {
+        PATH: '/tmp/evil',
+        Path: 'C:\\evil',
+        PATHEXT: '.EVIL',
+        LD_PRELOAD: '/tmp/evil.so',
+        DYLD_INSERT_LIBRARIES: '/tmp/evil.dylib',
+        NODE_OPTIONS: '--require=/tmp/evil.js',
+        SAFE_TUI_VAR: 'kept',
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(deps.buildCliChildEnv).toHaveBeenCalledWith(expect.objectContaining({
+      before: { SAFE_TUI_VAR: 'kept' },
+    }));
+    expect(deps.findCommandOnPath).toHaveBeenCalledWith('claude', expect.objectContaining({
+      env: expect.objectContaining({ PATH: '/example/bin', SAFE_TUI_VAR: 'kept' }),
+    }));
   });
 
   it('returns 409 when the agentId is already active', async () => {
@@ -1433,7 +1526,11 @@ describe('cos-runner /agents/:agentId stats, output, and security-scan routes', 
       const payload = JSON.stringify({ prompt: 'audit', paths: ['server'] });
       const req = httpRequest(`http://127.0.0.1:${addr.port}/agents/a1/security-scan`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) },
+        headers: {
+          authorization: `Bearer ${TEST_AUTH_TOKEN}`,
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(payload),
+        },
       }, (res) => {
         let text = '';
         res.on('data', chunk => { text += chunk; });
