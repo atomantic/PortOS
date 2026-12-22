@@ -124,6 +124,31 @@ describe('resolvePgBackend', () => {
     expect(ensureSchema).not.toHaveBeenCalled();
   });
 
+  it('answers an unreachable DB with a 503 DATABASE_UNAVAILABLE carrying the store requirement', async () => {
+    checkHealth.mockResolvedValue({ connected: false, code: 'DATABASE_UNAVAILABLE', error: 'PostgreSQL is not reachable' });
+    const error = await resolvePgBackend({ requirement: 'need pg', loadDb: async () => ({}), makePg: () => ({}) }).catch((e) => e);
+    expect(error.status).toBe(503);
+    expect(error.code).toBe('DATABASE_UNAVAILABLE');
+    expect(error.message).toBe('need pg');
+  });
+
+  it('answers a restore in progress with 503 DATABASE_MAINTENANCE and no setup advice', async () => {
+    checkHealth.mockResolvedValue({ connected: false, code: 'DATABASE_MAINTENANCE', error: 'Database restore in progress; retry after it finishes.' });
+    const error = await resolvePgBackend({ requirement: 'need pg — run `npm run setup:db`', loadDb: async () => ({}), makePg: () => ({}) }).catch((e) => e);
+    expect(error.status).toBe(503);
+    expect(error.code).toBe('DATABASE_MAINTENANCE');
+    expect(error.message).toBe('Database restore in progress; retry after it finishes.');
+    expect(error.message).not.toMatch(/setup:db/);
+  });
+
+  it('keeps a broken extension library as 503 DB_EXTENSION_UNAVAILABLE with its fix message', async () => {
+    checkHealth.mockResolvedValue({ connected: false, code: 'DB_EXTENSION_UNAVAILABLE', error: 'PostgreSQL cannot load the "vector" extension library; run: npm run setup:db' });
+    const error = await resolvePgBackend({ requirement: 'need pg', loadDb: async () => ({}), makePg: () => ({}) }).catch((e) => e);
+    expect(error.status).toBe(503);
+    expect(error.code).toBe('DB_EXTENSION_UNAVAILABLE');
+    expect(error.message).toMatch(/run: npm run setup:db/);
+  });
+
   it('brings the schema up, runs the migration, then builds from the db module', async () => {
     checkHealth.mockResolvedValue({ connected: true });
     const order = [];

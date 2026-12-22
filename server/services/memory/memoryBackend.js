@@ -14,6 +14,7 @@
 
 import { isTestRunner } from '../../lib/runtimeEnv.js';
 import { checkHealth, ensureSchema } from '../../lib/db.js';
+import { pgUnavailableError } from '../../lib/pgFileFacade.js';
 import { DEFAULT_MEMORY_CONFIG } from './memoryConfig.js';
 
 export { DEFAULT_MEMORY_CONFIG };
@@ -80,10 +81,12 @@ async function getBackend() {
   // Production / normal install with no DB and no escape hatch: this is an
   // error condition, not a fallback. Log loudly and point at setup. Startup
   // (server/index.js) fails fast on the same condition.
+  const requirement = 'PostgreSQL is required for the memory backend — run `npm run setup:db`';
   console.error(`❌ Memory backend unavailable: PostgreSQL is required but ${health.connected ? 'the schema is missing' : `unreachable (${health.error || 'connection failed'})`}`);
   console.error('   PostgreSQL is a mandatory dependency for PortOS. Set it up with: npm run setup:db');
   console.error('   Dev/test only: set PGMODE=file in .env (the launcher maps it to MEMORY_BACKEND=file) to use the (unsupported) file backend.');
-  throw new Error('PostgreSQL is required for the memory backend — run `npm run setup:db`');
+  // A missing schema is a setup fault: keep the setup message. An unreachable DB is an outage: answer as the query path does.
+  throw health.connected ? new Error(requirement) : pgUnavailableError(health, requirement);
 }
 
 /**
