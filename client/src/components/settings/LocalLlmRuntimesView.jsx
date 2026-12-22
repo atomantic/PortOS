@@ -18,6 +18,7 @@ import {
   cancelMtplxModelPull,
   removeMtplxModel,
   saveSplashContextWindow,
+  saveSplashCacheDisk,
   saveSplashModel,
   downloadSlotstreamModel,
   cancelSlotstreamModelDownload,
@@ -240,6 +241,15 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       return result;
     },
     'Saved Splash context for its next start',
+  );
+  const updateSplashCacheDisk = (cacheDiskGib) => runAction(
+    'runtime-cache-disk-splash',
+    async () => {
+      const result = await saveSplashCacheDisk(cacheDiskGib);
+      mergeRuntimeStatus('splash', result);
+      return result;
+    },
+    'Saved Splash SSD cache quota for its next start',
   );
   const updateSplashModel = (model) => runAction(
     'runtime-model-splash',
@@ -562,6 +572,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
           onRefresh={() => loadRuntime(selectedRuntime)}
           onAction={runtimeAction}
           onSaveContext={updateSplashContext}
+          onSaveCacheDisk={updateSplashCacheDisk}
           onSaveModel={updateSplashModel}
         />
       )}

@@ -72,6 +72,7 @@ vi.mock('../services/splashServerManager.js', () => ({
   stopSplashCompanion: vi.fn(),
   installSplashRuntime: vi.fn(),
   saveSplashContextWindow: vi.fn(),
+  saveSplashCacheDisk: vi.fn(),
   saveSplashModel: vi.fn(),
   startSplashServer: vi.fn(),
   stopSplashServer: vi.fn(),
@@ -833,6 +834,24 @@ it('validates and saves the Splash context only while the runtime is idle', asyn
   expect(response.status).toBe(200);
   expect(response.body).toEqual(result);
   expect(splash.saveSplashContextWindow).toHaveBeenCalledExactlyOnceWith(contextWindow);
+});
+
+it('validates cache quota and refuses changes during a managed operation', async () => {
+  const { post, put } = makeApp();
+  const save = (cacheDiskGib) => put('splash/cache-disk', { cacheDiskGib });
+  for (const value of [0, -1, 64.5, '64G', null]) expect((await save(value)).status).toBe(400);
+  const work = Promise.withResolvers();
+  splash.installSplashRuntime.mockReturnValue(work.promise);
+  try {
+    expect((await post('splash/install')).status).toBe(202);
+    expect((await save(64)).status).toBe(409);
+    expect(splash.saveSplashCacheDisk).not.toHaveBeenCalled();
+  } finally {
+    work.resolve();
+  }
+  splash.saveSplashCacheDisk.mockResolvedValue({ requestedCacheDiskGib: 64 });
+  expect((await save(64)).body).toEqual({ requestedCacheDiskGib: 64 });
+  expect(splash.saveSplashCacheDisk).toHaveBeenCalledExactlyOnceWith(64);
 });
 
 it('refuses a Splash model change while a Splash operation is running, without saving it', async () => {

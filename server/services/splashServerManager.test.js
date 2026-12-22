@@ -51,7 +51,7 @@ vi.mock('./splashManagedRuntime.js', async (original) => ({
   probeSplashEndpoint: mocks.probe,
 }));
 
-import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, getSplashManagedState, installSplashRuntime, saveSplashContextWindow, saveSplashModel, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
+import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, getSplashManagedState, installSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
 import { SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { SPLASH_VERSION, splashRoot } from './splashManagedRuntime.js';
 import { getSplashRuntimeStatus } from './splashRuntimeStatus.js';
@@ -350,6 +350,25 @@ it('saves a per-machine next-start context and does not alter a running or exter
   await expect(saveSplashContextWindow(1000000)).rejects.toThrow('external server');
   await expect(saveSplashContextWindow(1010000)).rejects.toMatchObject({ code: 'SPLASH_INVALID_CONTEXT' });
   expect(mocks.saveSettings).toHaveBeenCalledTimes(1);
+});
+
+it('defaults the cache to automatic and saves a primary-only SSD quota for the next start', async () => {
+  expect(await getSplashManagedState()).toMatchObject({ requestedCacheDiskGib: 'auto' });
+  await expect(saveSplashCacheDisk(64)).resolves.toEqual({ requestedCacheDiskGib: 64 });
+  expect(mocks.settings).toEqual({ localLlm: { backend: 'ollama', splash: { cacheDiskGib: 64 } }, theme: 'dark' });
+  expect(await getSplashManagedState()).toMatchObject({ requestedCacheDiskGib: 64 });
+  await installSplashRuntime();
+  await startSplashServer();
+  expect(mocks.pm2.args).toEqual(expect.arrayContaining(['--max-cache-disk', '64G']));
+  await expect(saveSplashCacheDisk('auto')).rejects.toThrow('Stop Splash');
+  await stopSplashServer();
+  mocks.portUsed.mockResolvedValue(true);
+  await expect(saveSplashCacheDisk('auto')).rejects.toThrow('external server');
+  await expect(saveSplashCacheDisk(0)).rejects.toMatchObject({ code: 'SPLASH_INVALID_CACHE_DISK' });
+  mocks.portUsed.mockResolvedValue(false);
+  await expect(saveSplashCacheDisk('auto')).resolves.toEqual({ requestedCacheDiskGib: 'auto' });
+  await startSplashServer();
+  expect(mocks.pm2.args).not.toContain('--max-cache-disk');
 });
 
 it('uninstalls a stopped Splash release but keeps the private model cache and settings', async () => {

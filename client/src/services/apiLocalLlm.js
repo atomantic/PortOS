@@ -241,6 +241,8 @@ export const getManagedInklingRuntimeStatus = (runtime, options) =>
 
 export const saveSplashContextWindow = (contextWindow, options) =>
   request('/local-llm/splash/context', { ...options, method: 'PUT', body: JSON.stringify({ contextWindow }) });
+export const saveSplashCacheDisk = (cacheDiskGib, options) =>
+  request('/local-llm/splash/cache-disk', { ...options, method: 'PUT', body: JSON.stringify({ cacheDiskGib }) });
 export const saveSplashModel = (model, options) =>
   request('/local-llm/splash/model', { ...options, method: 'PUT', body: JSON.stringify({ model }) });
 

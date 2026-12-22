@@ -5,7 +5,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import ContextWindowSelect from '../ui/ContextWindowSelect.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 import { formatContextTokens, formatCount } from '../../lib/formatters';
-import { SPLASH_CONTEXT, SPLASH_CONTEXT_WINDOWS, SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../../../../server/lib/splashRuntime.js';
+import { SPLASH_CACHE_DISK_GIB_OPTIONS, SPLASH_CONTEXT, SPLASH_CONTEXT_WINDOWS, SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../../../../server/lib/splashRuntime.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 
 /**
@@ -528,6 +528,30 @@ function SplashContextPicker({ status, busy, onSave }) {
   );
 }
 
+function SplashCacheDiskPicker({ status, busy, onSave }) {
+  const editable = ['stopped', 'missing'].includes(status.state) && !status.operation;
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor="splash-cache-disk" className="block text-sm font-medium text-gray-300">Splash SSD cache quota</label>
+      <select
+        id="splash-cache-disk"
+        value={status.requestedCacheDiskGib}
+        disabled={busy || !editable}
+        onChange={(event) => onSave(event.target.value === 'auto' ? 'auto' : Number(event.target.value))}
+        aria-describedby="splash-cache-disk-help"
+        className="w-full max-w-md bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white disabled:opacity-50"
+      >
+        {SPLASH_CACHE_DISK_GIB_OPTIONS.map(value => (
+          <option key={value} value={value}>{value === 'auto' ? 'Automatic (runtime default)' : `${value} GiB`}</option>
+        ))}
+      </select>
+      <p id="splash-cache-disk-help" className="text-xs text-gray-400">
+        Larger quotas retain more reusable conversation checkpoints on disk. Splash limits the cache to protect free space. {editable ? 'Applies at the next start.' : 'Stop Splash before changing its quota.'}
+      </p>
+    </div>
+  );
+}
+
 function SplashModelPicker({ status, busy, onSave }) {
   const selected = splashModelById(status.selectedModel) ?? splashModelById(SPLASH_MODEL);
   const editable = ['stopped', 'missing'].includes(status.state) && !status.operation;
@@ -560,7 +584,7 @@ function SplashModelPicker({ status, busy, onSave }) {
   );
 }
 
-export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInProgress, onAction, onRefresh, onSaveContext, onSaveModel }) {
+export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInProgress, onAction, onRefresh, onSaveContext, onSaveCacheDisk, onSaveModel }) {
   const { id, label, copy: { requirement, download, model, provider } } = descriptor;
   const operation = status?.operation;
   const cancellable = ['install', 'upgrade', 'repair'].includes(operation?.action);
@@ -584,6 +608,9 @@ export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInPro
       )}
       {id === 'splash' && status?.supported && status.requestedContextWindow != null && (
         <SplashContextPicker status={status} busy={busy} onSave={onSaveContext} />
+      )}
+      {id === 'splash' && status?.supported && status.requestedCacheDiskGib != null && (
+        <SplashCacheDiskPicker status={status} busy={busy} onSave={onSaveCacheDisk} />
       )}
       {id === 'splash' && status?.supported && status.selectedModel != null && (
         <SplashModelPicker status={status} busy={busy} onSave={onSaveModel} />
