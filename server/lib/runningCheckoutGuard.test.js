@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execGit } from './execGit.js';
 import { destroyGitSandbox, makeGitSandbox } from './gitTestRepo.js';
@@ -28,6 +28,13 @@ describe('runningCheckoutRefusal', () => {
     expect(runningCheckoutRefusal(linked, sandbox.repo)).toBeTruthy();
     expect(runningCheckoutRefusal(sandbox.repo, linked)).toBeTruthy();
     expect(runningCheckoutRefusal(nested, sandbox.repo)).toBeTruthy();
+  });
+
+  it('does not throw on a stale worktree pointer', async () => {
+    const stale = join(sandbox.scratch, 'stale');
+    await mkdir(stale);
+    await writeFile(join(stale, '.git'), `gitdir: ${join(sandbox.scratch, 'deleted')}\n`);
+    expect(runningCheckoutRefusal(stale, sandbox.repo)).toBeNull();
   });
 
   it('allows an independent repository and stays inert in production', () => {

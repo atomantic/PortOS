@@ -26,7 +26,10 @@ function commonDirectoryOf(path) {
         ? dotGit
         : resolve(dir, readFileSync(dotGit, 'utf8').replace(/^gitdir:/, '').trim());
       const pointer = join(gitDir, 'commondir');
-      return realpathSync.native(existsSync(pointer) ? resolve(gitDir, readFileSync(pointer, 'utf8').trim()) : gitDir);
+      const common = existsSync(pointer) ? resolve(gitDir, readFileSync(pointer, 'utf8').trim()) : gitDir;
+      // A stale worktree pointer is no checkout: git cannot write through it, and
+      // the caller's own git probe reports it.
+      return existsSync(common) ? realpathSync.native(common) : null;
     }
     if (dir === dirname(dir)) return null;
   }
