@@ -23,11 +23,15 @@ import {
   processAgentCompletion as processAgentCompletionMock,
   resolveFailedTaskDecision as resolveFailedTaskDecisionMock,
   resolveFailedTaskUpdate as resolveFailedTaskUpdateMock,
+  resolveTaskHookType as resolveTaskHookTypeMock,
   resolveUndeliveredTaskUpdate as resolveUndeliveredTaskUpdateMock,
   updateTask as updateTaskMock,
 } from './agentFinalization.test.fixture.js';
 
 vi.mock('../cos/cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () => []) }));
+
+const settleAgentSecurityScanMock = vi.fn();
+vi.mock('./agentSecurityScan.js', () => ({ settleAgentSecurityScan: (...args) => settleAgentSecurityScanMock(...args) }));
 
 const getAppDataForTaskMock = vi.fn(async () => null);
 vi.mock('./agentAppWorkspace.js', () => ({ getAppDataForTask: (...args) => getAppDataForTaskMock(...args) }));
@@ -120,6 +124,7 @@ function baseInput(overrides = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   committedDuringRunMock.mockResolvedValue(true);
+  resolveTaskHookTypeMock.mockReturnValue(null);
   resolveFailedTaskDecisionMock.mockReturnValue({ status: 'pending' });
   resolveFailedTaskUpdateMock.mockResolvedValue({ status: 'pending', metadata: {} });
   resolveUndeliveredTaskUpdateMock.mockImplementation(async (_task, outcome) => ({ status: 'pending', metadata: { taskOutcome: outcome } }));
@@ -188,6 +193,17 @@ describe('resolveForgeOutcome', () => {
 
     expect(outcome.verdictEvidence.drift).toEqual({ drifted: false });
     expect(outcome.judgedVerdict.success).toBe(true);
+  });
+
+  it('turns a refused security scan into a content refusal even when the run claimed success', async () => {
+    resolveTaskHookTypeMock.mockReturnValue('security');
+    settleAgentSecurityScanMock.mockResolvedValue({ status: 'refused' });
+
+    const outcome = await resolveForgeOutcome(createCompletionContext(baseInput()));
+
+    expect(settleAgentSecurityScanMock).toHaveBeenCalledWith('agent-stage-1');
+    expect(outcome.executionInterruption).toEqual({ category: 'content-refusal', source: 'security-scanner' });
+    expect(outcome.judgedVerdict.success).toBe(false);
   });
 });
 
