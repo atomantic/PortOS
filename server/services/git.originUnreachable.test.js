@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { rename } from 'fs/promises';
 import { join } from 'path';
 import { execGit } from '../lib/execGit.js';
@@ -6,11 +6,25 @@ import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../li
 import { getRemoteBranches, updateBranches, rebaseAndPushDefaultBranch, clearFetchCache } from './git.js';
 import { getSubmodules } from './gitSubmodules.js';
 
+// Real Git, except a command matched here times out as it would against an origin that hangs.
+const stall = vi.hoisted(() => ({ matches: null }));
+
+vi.mock('../lib/execGit.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    execGit: (args, ...rest) => (stall.matches?.(args)
+      ? Promise.reject(Object.assign(new Error('git command timed out after 30s'), { code: 'GIT_TIMEOUT' }))
+      : actual.execGit(args, ...rest)),
+  };
+});
+
 // Real Git: each surface answers from local tracking refs after a fetch, so it
 // has to say when that fetch could not reach origin.
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('unreachable origin', () => {
   let sandbox;
   afterEach(async () => {
+    stall.matches = null;
     clearFetchCache();
     if (sandbox) await destroyGitSandbox(sandbox.scratch);
     sandbox = null;
@@ -60,5 +74,21 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('unreachable origin', () => {
     const { repo, origin } = await setup();
     await moveAway(origin);
     await expect(operation(repo)).rejects.toMatchObject({ status: 502, code: 'GIT_FETCH_FAILED' });
+  });
+
+  it.each([
+    ['update branches', 'the first fetch', updateBranches, args => args.join(' ') === 'fetch --prune origin'],
+    ['update branches', 'a later branch fetch', updateBranches, args => args.join(' ') === 'fetch origin topic:topic'],
+    ['rebase and push', 'the fetch', rebaseAndPushDefaultBranch, args => args.join(' ') === 'fetch origin'],
+    ['rebase and push', 'the push', rebaseAndPushDefaultBranch, args => args[0] === 'push'],
+  ])('answers 504 to %s when %s times out', async (_name, _command, operation, matches) => {
+    const { repo } = await setup();
+    await execGit(['branch', 'topic'], repo);
+    await execGit(['push', '-u', 'origin', 'topic'], repo);
+    await execGit(['commit', '--allow-empty', '-m', 'Local work'], repo);
+    await execGit(['push', 'origin', 'main:topic'], repo); // topic is now behind, so it gets its own fetch
+    stall.matches = matches;
+
+    await expect(operation(repo)).rejects.toMatchObject({ status: 504, code: 'GIT_TIMEOUT' });
   });
 });
