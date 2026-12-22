@@ -403,6 +403,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
       setInterimTranscript('');
       startWebSpeechCapture({
         language: sttLanguage,
+        endOfSpeechMs: vadRef.current?.endOfSpeechMs,
         onInterim: (text) => {
           if (!disposedRef.current) setInterimTranscript(text);
         },
