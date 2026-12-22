@@ -368,6 +368,10 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/services/apiFilm.js',
       'server/services/filmLook/**',
       'client/src/services/apiFilmStyles.js',
+      // Request review on Film and Music Video projects.
+      'server/{routes,lib,services}/projectReview/**',
+      'client/src/components/projectReview/**',
+      'client/src/services/apiProjectReviews.js',
     ],
   }),
   area({

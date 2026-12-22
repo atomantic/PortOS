@@ -7,6 +7,7 @@ import { hasUnsavedDefaultTake } from '../filmTakes.js';
 import { FILM_LAYOUT_PRESETS } from '../filmDockLayout.js';
 import FilmProjectMenu from './FilmProjectMenu.jsx';
 import FilmBundleMenu from './FilmBundleMenu.jsx';
+import ProjectReviewButton from '../../projectReview/ProjectReviewButton.jsx';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
 import {
   Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap,
@@ -104,6 +105,7 @@ export default function FilmDraftActions({
       <FilmChapters key={revision?.id} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
         revision={revision} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
         onChange={onReplaceBody} onJump={(id) => onView(id, script)} onHoldShots={finishing.available ? finishing.holdShots : null} />
+      <ProjectReviewButton kind="film" targetId={workId} title={title} />
       <FilmBundleMenu workId={workId} developmentCount={developmentCount} disabled={slotsBusy} />
       <Link to={editPath(workId)} className="port-studio-btn max-lg:hidden" title="Edit in Writers Room">
         Writers Room

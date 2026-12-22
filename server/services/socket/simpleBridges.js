@@ -15,6 +15,7 @@ import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { musicVideoEvents } from '../musicVideo/events.js';
 import { withoutReviewHistory } from '../musicVideo/projects/withoutReviewHistory.js';
 import { nativeUsageEvents } from '../nativeUsageEvents.js';
+import { projectReviewEvents } from '../projectReview/projectReviewEvents.js';
 import { providerQuotaEvents } from '../provider/providerQuotaEvents.js';
 import { quotaBurnEvents } from '../provider/quotaBurnEvents.js';
 import { settingsEvents } from './settingsEvents.js';
@@ -72,6 +73,8 @@ export const SIMPLE_BRIDGES = [
   { emitter: catalogIdentityEvents, event: 'changed', channel: 'catalog:identity-changed' },
   // A GitHub notification inbox sync, triage or action changed stored rows.
   { emitter: githubNotificationEvents, event: 'changed', channel: 'github:notifications:changed' },
+  // A director review of a Film or Music Video project changed (identity only; the drawer refetches).
+  { emitter: projectReviewEvents, event: 'changed', channel: 'project-review:changed' },
   { emitter: aiStatusEvents, event: 'status', channel: 'ai:status' },
   // The call-host tab already gets `voice:call:state` from its own socket
   // handler (server/sockets/voice.js); this fans it out to every OTHER tab.
