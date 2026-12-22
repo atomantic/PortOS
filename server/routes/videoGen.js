@@ -25,6 +25,7 @@ import upscale from './videoGenUpscale.js';
 import erase from './videoGenErase.js';
 import render from './videoGenRender.js';
 import runwayCreative from './runwayCreative.js';
+import vivixLive from './videoGen/vivixLive.js';
 
 const router = Router();
 
@@ -191,6 +192,7 @@ router.get('/model-context', asyncHandler(async (_req, res) => {
 }));
 
 router.use('/runway-creative', runwayCreative);
+router.use('/vivix-live', vivixLive);
 router.use(downloads);
 router.use(render);
 router.use(history);

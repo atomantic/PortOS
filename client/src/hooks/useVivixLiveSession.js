@@ -1,0 +1,171 @@
+/**
+ * One Vivix live avatar session in the browser: shows, directs and records the avatar.
+ *
+ * Loads the TRTC player on first use, joins the session's room to show the avatar, drives it over
+ * the control socket and records what it receives. The server opens and closes the billed session; this hook only ever holds that
+ * session's own credentials. Leaving the page closes the session.
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { controlSocketUrl, pickRecorderMime } from '../lib/vivixLiveControl.js';
+import {
+  VIVIX_LIVE_PLAYER_URL, closeVivixLiveSession, prepareVivixLivePlayer, startVivixLiveSession,
+} from '../services/apiVivixLive.js';
+
+const QUIET = { silent: true };
+let playerLoad = null;
+
+// The player is a self-contained script that sets window.TRTC.
+function loadPlayer() {
+  if (window.TRTC) return Promise.resolve(window.TRTC);
+  playerLoad ??= prepareVivixLivePlayer(QUIET).then(() => new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = VIVIX_LIVE_PLAYER_URL;
+    script.async = true;
+    script.addEventListener('load', () => (window.TRTC ? resolve(window.TRTC) : reject(new Error('The live avatar player did not load'))));
+    script.addEventListener('error', () => reject(new Error('The live avatar player did not load')));
+    document.head.appendChild(script);
+  })).catch((err) => { playerLoad = null; throw err; });
+  return playerLoad;
+}
+
+export function useVivixLiveSession(viewRef) {
+  const [status, setStatus] = useState('idle');
+  const [session, setSession] = useState(null);
+  const [error, setError] = useState(null);
+  const [speaking, setSpeaking] = useState(false);
+  const [transcript, setTranscript] = useState([]);
+  const [recording, setRecording] = useState(false);
+  const live = useRef({ rtc: null, socket: null, session: null, recorder: null, chunks: [], onStop: null, resumeAudio: null });
+
+  const teardown = useCallback(async () => {
+    const current = live.current;
+    const { rtc, socket, session: open } = current;
+    if (current.recorder?.state === 'recording') current.recorder.stop();
+    current.rtc = null;
+    current.socket = null;
+    current.session = null;
+    socket?.close();
+    if (rtc) await rtc.exitRoom().catch(() => {}).finally(() => rtc.destroy());
+    if (open) await closeVivixLiveSession(open.sessionId, QUIET).catch(() => {});
+  }, []);
+
+  const handleServerEvent = useCallback((event) => {
+    if (event.type === 'response.render.started') setSpeaking(true);
+    else if (event.type === 'response.render.stopped' || event.type === 'response.done') setSpeaking(false);
+    else if (event.type === 'response.output_text.done' && typeof event.text === 'string') {
+      setTranscript((lines) => [...lines.slice(-49), { role: 'avatar', text: event.text }]);
+    } else if (event.type === 'session.closed') {
+      setStatus('closed');
+      teardown();
+    } else if (event.type === 'error') {
+      setError(event.error?.message || event.message || 'The avatar reported an error');
+    }
+  }, [teardown]);
+
+  const start = useCallback(async (params) => {
+    setError(null);
+    setTranscript([]);
+    setStatus('preparing');
+    try {
+      const TRTC = await loadPlayer();
+      setStatus('starting');
+      const opened = await startVivixLiveSession(params, QUIET);
+      live.current.session = opened;
+      setSession(opened);
+      const rtc = TRTC.create();
+      live.current.rtc = rtc;
+      rtc.on(TRTC.EVENT.REMOTE_VIDEO_AVAILABLE, ({ userId, streamType }) => {
+        if (userId === opened.trtc.publisherUserId) rtc.startRemoteVideo({ userId, streamType, view: viewRef.current });
+      });
+      rtc.on(TRTC.EVENT.FIRST_VIDEO_FRAME, () => setStatus('live'));
+      rtc.on(TRTC.EVENT.AUTOPLAY_FAILED, ({ resume }) => {
+        live.current.resumeAudio = resume;
+        setError('Tap the video to hear the avatar');
+      });
+      await rtc.enterRoom({
+        sdkAppId: opened.trtc.sdkAppId, userId: opened.trtc.userId, userSig: opened.trtc.userSig,
+        strRoomId: opened.trtc.roomId, scene: TRTC.TYPE.SCENE_RTC, autoReceiveVideo: false,
+      });
+      const socket = new WebSocket(controlSocketUrl(opened.control));
+      live.current.socket = socket;
+      socket.addEventListener('message', (message) => {
+        try { handleServerEvent(JSON.parse(message.data)); } catch { /* a non-JSON frame carries nothing for the studio */ }
+      });
+      socket.addEventListener('close', () => { if (live.current.socket === socket) setError('The control connection closed'); });
+      setStatus((current) => (current === 'live' ? current : 'connecting'));
+    } catch (err) {
+      setError(err.message);
+      setStatus('error');
+      await teardown();
+    }
+  }, [handleServerEvent, teardown, viewRef]);
+
+  const stop = useCallback(async () => {
+    setStatus('closing');
+    await teardown();
+    setSpeaking(false);
+    setRecording(false);
+    setStatus('closed');
+  }, [teardown]);
+
+  /** Send control events; false when the socket is not open. */
+  const send = useCallback((...events) => {
+    const socket = live.current.socket;
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    for (const event of events) socket.send(JSON.stringify(event));
+    return true;
+  }, []);
+
+  const addTranscript = useCallback((line) => setTranscript((lines) => [...lines.slice(-49), line]), []);
+
+  const resumeAudio = useCallback(() => {
+    live.current.resumeAudio?.();
+    live.current.resumeAudio = null;
+    setError(null);
+  }, []);
+
+  const startRecording = useCallback(() => {
+    const { rtc, session: open } = live.current;
+    if (!rtc || !open) return false;
+    const tracks = [
+      rtc.getVideoTrack({ userId: open.trtc.publisherUserId, streamType: 'main' }),
+      rtc.getAudioTrack({ userId: open.trtc.publisherUserId }),
+    ].filter(Boolean);
+    if (!tracks.length) {
+      setError('The avatar stream is not playing yet');
+      return false;
+    }
+    const mimeType = pickRecorderMime((type) => MediaRecorder.isTypeSupported(type));
+    const recorder = new MediaRecorder(new MediaStream(tracks), mimeType ? { mimeType } : undefined);
+    live.current.chunks = [];
+    recorder.addEventListener('dataavailable', (event) => { if (event.data.size) live.current.chunks.push(event.data); });
+    recorder.addEventListener('stop', () => {
+      const blob = new Blob(live.current.chunks, { type: recorder.mimeType || 'video/webm' });
+      live.current.chunks = [];
+      setRecording(false);
+      live.current.onStop?.(blob);
+      live.current.onStop = null;
+    });
+    recorder.start(1000);
+    live.current.recorder = recorder;
+    setRecording(true);
+    return true;
+  }, []);
+
+  /** Stop recording; resolves with the take as a Blob. */
+  const stopRecording = useCallback(() => new Promise((resolve) => {
+    const recorder = live.current.recorder;
+    if (recorder?.state !== 'recording') { resolve(null); return; }
+    live.current.onStop = resolve;
+    recorder.stop();
+  }), []);
+
+  // Leaving the page ends the billed session; Vivix also closes it after a minute without a viewer.
+  useEffect(() => () => { teardown(); }, [teardown]);
+
+  return {
+    status, session, error, speaking, transcript, recording,
+    start, stop, send, addTranscript, resumeAudio, startRecording, stopRecording, clearError: () => setError(null),
+  };
+}
