@@ -21,19 +21,20 @@ router.get('/:id/agents', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
   const { limit } = parsePagination(validateRequest(limitQuerySchema, req.query), { defaultLimit: 50, maxLimit: 500 });
 
-  const runningAgents = await getAgents().catch(() => []);
+  const runningAgents = await getAgents();
   const appRunning = runningAgents.filter(a =>
     a.metadata?.app === app.id || a.metadata?.taskApp === app.id
   );
 
+  // A failed history read must reach the central error middleware, not return 200 with an empty list.
   // Last 14 archive days for this app: the matching ids come from the completion-order projection,
   // newest first, and metadata is read only until `limit` rows are filled (#17309).
-  const dates = await getAgentDates().catch(() => []);
+  const dates = await getAgentDates();
   const matches = await selectArchivedCompletions({
     dates: dates.slice(0, 14).map(({ date }) => date),
     app: app.id,
     includeIncomplete: true,
-  }).catch(() => []);
+  });
 
   const isLive = (a) => a.status === 'running' || a.status === 'spawning';
   const stamp = (a) => Date.parse(a.completedAt || a.startedAt) || 0;
