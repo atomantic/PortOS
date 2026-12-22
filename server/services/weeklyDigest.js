@@ -15,6 +15,7 @@ import { getAgentDates, getAgentsByDate } from './cos/cosAgentIndex.js';
 import { atomicWrite, ensureDir, readJSONFile, formatDuration, PATHS } from '../lib/fileUtils.js';
 import { getWeekId, weekStartFromWeekId } from '../lib/isoWeek.js';
 import { isAgentHandoff } from '../lib/agent/agentOutcome.js';
+import { taskResultLine, taskTopicLabel } from '../lib/agent/agentTaskLabel.js';
 
 const DIGESTS_DIR = PATHS.digests;
 
@@ -141,7 +142,8 @@ export async function generateWeeklyDigest(weekId = null) {
     .map(a => ({
       id: a.id,
       taskId: a.taskId,
-      description: truncateDescription(a.metadata?.taskDescription || a.taskId),
+      description: truncateDescription(taskTopicLabel(a.metadata?.taskDescription) || a.taskId),
+      resultLine: taskResultLine(a.metadata?.taskSummary),
       taskType: a.metadata?.analysisType || a.metadata?.taskType || 'task',
       duration: a.result?.duration || 0,
       completedAt: a.completedAt
@@ -159,7 +161,7 @@ export async function generateWeeklyDigest(weekId = null) {
     errorPatterns[error].count++;
     errorPatterns[error].tasks.push({
       id: agent.taskId,
-      description: truncateDescription(agent.metadata?.taskDescription, 50)
+      description: truncateDescription(taskTopicLabel(agent.metadata?.taskDescription) || agent.taskId, 50)
     });
   }
 
@@ -462,7 +464,7 @@ export async function getCurrentWeekProgress() {
         id: a.id,
         taskId: a.taskId,
         success: a.result?.success,
-        description: truncateDescription(a.metadata?.taskDescription, 60),
+        description: truncateDescription(taskTopicLabel(a.metadata?.taskDescription) || a.taskId, 60),
         completedAt: a.completedAt
       }))
   };

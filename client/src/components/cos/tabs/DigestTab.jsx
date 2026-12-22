@@ -387,6 +387,7 @@ export default function DigestTab() {
                     <div key={idx} className="p-3 flex items-start justify-between gap-3">
                       <div className="flex-1 min-w-0">
                         <div className="text-sm text-white truncate">{item.description}</div>
+                        {item.resultLine && <div className="text-xs text-gray-400 truncate">{item.resultLine}</div>}
                         <div className="text-xs text-gray-500 mt-1">
                           <span className="px-1.5 py-0.5 bg-port-bg rounded">{item.taskType}</span>
                         </div>

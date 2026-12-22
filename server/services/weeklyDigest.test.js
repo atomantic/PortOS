@@ -228,10 +228,10 @@ describe('generateWeeklyDigest — summary assembly', () => {
 
     expect(issues).toHaveLength(3);
     expect(issues[0]).toMatchObject({ error: 'timeout', count: 2 });
-    // Issue-level descriptions truncate at 50 chars, and a missing one reads
-    // as the explicit 'No description' placeholder.
+    // Issue-level descriptions truncate at 50 chars, and a missing one falls
+    // back to the task id.
     expect(issues[0].tasks[0]).toEqual({ id: 'task-e1', description: `${'y'.repeat(47)}...` });
-    expect(issues[0].tasks[1]).toEqual({ id: 'task-e2', description: 'No description' });
+    expect(issues[0].tasks[1]).toEqual({ id: 'task-e2', description: 'task-e2' });
     expect(issues.map(i => i.error)).toEqual(['timeout', 'lint', 'unknown']);
   });
 

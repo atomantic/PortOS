@@ -8,6 +8,7 @@ import TaskAddForm from '../../cos/TaskAddForm';
 import { getProviders } from '../../../services/apiProviders.js';
 import { getApps, getAppAgents } from '../../../services/apiApps.js';
 import { formatDurationMs, formatTime } from '../../../lib/formatters';
+import { taskResultLine, taskTopicLabel } from '../../../lib/agentTaskLabel';
 
 const STATUS_CONFIG = {
   running: { color: 'bg-port-accent', text: 'Running' },
@@ -125,7 +126,8 @@ export default function TasksTab({ appId }) {
                   ? new Date(agent.completedAt) - new Date(agent.startedAt)
                   : null;
                 const taskType = agent.metadata?.taskType || agent.metadata?.type || '-';
-                const description = agent.metadata?.taskDescription || agent.metadata?.description || agent.id;
+                const description = taskTopicLabel(agent.metadata?.taskDescription || agent.metadata?.description) || agent.taskId || agent.id;
+                const resultLine = taskResultLine(agent.metadata?.taskSummary);
 
                 return (
                   <tr key={agent.id} className="border-b border-port-border/50 hover:bg-white/5">
@@ -136,6 +138,7 @@ export default function TasksTab({ appId }) {
                       >
                         {description}
                       </Link>
+                      {resultLine && <div className="text-xs text-gray-500 line-clamp-2 break-words mt-0.5">{resultLine}</div>}
                     </td>
                     <td className="px-4 py-3">
                       <span className="text-xs text-gray-400 font-mono truncate block">{taskType}</span>

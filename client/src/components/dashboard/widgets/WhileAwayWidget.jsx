@@ -52,6 +52,7 @@ function ActivityRow({ item, kind }) {
       <Icon size={14} className={`mt-0.5 shrink-0 ${tone}`} />
       <div className="min-w-0 flex-1">
         <div className="text-sm text-gray-200 truncate">{item.description}</div>
+        {item.resultLine && <div className="text-xs text-gray-400 truncate">{item.resultLine}</div>}
         <div className="flex items-center gap-2 text-xs text-gray-500 mt-0.5">
           <span className="truncate">{item.taskType}</span>
           {item.app && <span className="truncate text-gray-600">· {item.app}</span>}
