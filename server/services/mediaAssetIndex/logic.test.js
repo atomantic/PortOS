@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { imageToRow, videoToRow, extractImageProvenanceRefs } from './logic.js';
+import { imageToRow, videoToRow, extractImageProvenanceRefs, compactGalleryRecord, COMPACT_SOURCE_FIELDS } from './logic.js';
 
 describe('imageToRow', () => {
   it('builds an image:<filename> row with the metadata stored verbatim', () => {
@@ -78,5 +78,14 @@ describe('extractImageProvenanceRefs', () => {
 
   it('is attached by imageToRow', () => {
     expect(imageToRow({ filename: 'x.png', cleanedFrom: 'src.png' }).provenanceRefs).toEqual(['src.png']);
+  });
+});
+
+describe('compact video rows keep the upload name and length', () => {
+  it('carries title and durationSec so list views can label uploads', () => {
+    const row = compactGalleryRecord({ id: 'v1', filename: 'v1.mp4', title: 'beach.mp4', durationSec: 3, prompt: '' });
+    expect(row.title).toBe('beach.mp4');
+    expect(row.durationSec).toBe(3);
+    expect(COMPACT_SOURCE_FIELDS).toEqual(expect.arrayContaining(['title', 'durationSec']));
   });
 });

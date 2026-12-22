@@ -331,7 +331,10 @@ function MediaCard({
   // `onDelete(item, { force: true })`.
   usages = null,
 }) {
-  const { kind, prompt, downloadUrl } = item;
+  const { kind, downloadUrl } = item;
+  // A title names a video that has no prompt (upload/download); it is display-only.
+  const { prompt: rawPrompt, title } = item;
+  const prompt = rawPrompt === '(no prompt)' && title ? title : rawPrompt;
   const isVideo = kind === 'video';
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pickingVertical, setPickingVertical] = useState(false);

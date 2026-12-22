@@ -181,14 +181,6 @@ const UpcomingTasksWidget = memo(function UpcomingTasksWidget() {
                 </span>
                 <span>|</span>
                 <span>{getIntervalLabel(task.intervalType)}</span>
-                {task.successRate !== null && (
-                  <>
-                    <span>|</span>
-                    <span className={task.successRate >= 70 ? 'text-port-success' : task.successRate >= 40 ? 'text-port-warning' : 'text-port-error'}>
-                      {task.successRate}%
-                    </span>
-                  </>
-                )}
               </div>
             </div>
           </div>

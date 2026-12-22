@@ -123,3 +123,46 @@ describe('GitHubInboxTab paging and repository filter', () => {
     expect(api.getGitHubNotifications).toHaveBeenCalledWith(expect.objectContaining({ repo: 'example/other', cursor: null }), expect.anything());
   });
 });
+
+describe('GitHubInboxTab empty state before any sync', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getGitHubAccounts.mockResolvedValue(accounts);
+    api.syncGitHubNotifications.mockResolvedValue([]);
+  });
+
+  it('says GitHub has not been checked and offers Check now instead of an all-clear', async () => {
+    api.getGitHubNotifications.mockResolvedValue({ ...list, sync: {} });
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+
+    await screen.findByText('GitHub has not been checked yet.');
+    expect(screen.queryByText('Your inbox is clear.')).toBeNull();
+    expect(screen.queryByText('Nothing suspicious.')).toBeNull();
+  });
+
+  it('runs the same refresh as the header button from Check now, disabled while syncing', async () => {
+    const first = deferred();
+    const second = deferred();
+    api.getGitHubNotifications.mockResolvedValue({ ...list, sync: {} });
+    api.syncGitHubNotifications.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+
+    // The mount sync owns the button until it finishes.
+    expect((await screen.findByRole('button', { name: 'Check now' })).disabled).toBe(true);
+    await act(async () => { first.resolve([]); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Check now' }));
+    expect(api.syncGitHubNotifications).toHaveBeenCalledTimes(2);
+    expect((await screen.findByRole('button', { name: 'Check now' })).disabled).toBe(true);
+    await act(async () => { second.resolve([]); });
+    expect((await screen.findByRole('button', { name: 'Check now' })).disabled).toBe(false);
+  });
+
+  it('shows the normal messages once a sync has completed with nothing to show', async () => {
+    api.getGitHubNotifications.mockResolvedValue({ ...list, sync: { 'acct-a': { lastSyncAt: '2026-12-22T10:00:00Z' } } });
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+
+    await screen.findByText('Your inbox is clear.');
+    expect(screen.queryByText('GitHub has not been checked yet.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull();
+  });
+});

@@ -70,7 +70,6 @@ describe('UpcomingTasksWidget', () => {
           description: 'Docs sweep',
           intervalType: 'cron',
           eligibleInFormatted: '3h',
-          successRate: null,
         },
       ],
       loading: false,

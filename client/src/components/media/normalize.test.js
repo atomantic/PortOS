@@ -349,3 +349,13 @@ describe('render duration normalization', () => {
     expect(getRenderConfigForItem(image)).not.toHaveProperty('renderMs');
   });
 });
+
+describe('normalizeVideo upload title', () => {
+  it('keeps the title separate from the prompt so Remix still sees no prompt', () => {
+    const v = normalizeVideo({ id: 'v1', filename: 'v1.mp4', title: 'beach.mp4', durationSec: 3 });
+    expect(v.title).toBe('beach.mp4');
+    expect(v.durationSec).toBe(3);
+    expect(v.prompt).toBe('(no prompt)');
+    expect(normalizeVideo({ id: 'v2', filename: 'v2.mp4', prompt: 'a cat' }).title).toBeNull();
+  });
+});

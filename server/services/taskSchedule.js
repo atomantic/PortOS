@@ -112,7 +112,7 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
   const { task, unparkedScopes } = await updateSchedule(async (schedule) => {
     if (!ownRecord(schedule.tasks, taskType)) {
       if (existingOnly) throw new ServerError('Task type not found', { status: 404, code: 'NOT_FOUND' });
-      schedule.tasks[taskType] = { type: INTERVAL_TYPES.ON_DEMAND, perpetual: false, enabled: false, providerId: null, model: null, createdAt: new Date().toISOString() };
+      schedule.tasks[taskType] = { type: INTERVAL_TYPES.ON_DEMAND, perpetual: false, enabled: false, providerId: null, model: null };
     }
 
     // The description is display-only schedule metadata. Keep it separate from

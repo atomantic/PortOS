@@ -104,6 +104,22 @@ function renameList(list, renameTaskType) {
   return unchanged ? null : renamed;
 }
 
+// Rename + dedupe the ordering lists of every task config. A list that does not
+// name `from` is left alone. A task never depends on itself: the gate could not
+// be satisfied, so the entry the rename would turn into one is dropped.
+function renameOrderingLists(tasks, { from, to, renameTaskType }) {
+  let changed = false;
+  for (const [taskType, config] of Object.entries(tasks)) {
+    if (!isObject(config)) continue;
+    for (const field of ORDERING_FIELDS) {
+      if (!Array.isArray(config[field]) || !config[field].includes(from)) continue;
+      config[field] = renameList(config[field], renameTaskType).filter((dep) => !(dep === to && taskType === to));
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function migrateSchedule(schedule, { from, to, renameTaskType }) {
   const fromExecution = `task:${from}`;
   const toExecution = `task:${to}`;
@@ -117,17 +133,7 @@ function migrateSchedule(schedule, { from, to, renameTaskType }) {
       delete schedule.tasks[from];
       changed = true;
     }
-    for (const config of Object.values(schedule.tasks)) {
-      if (!isObject(config)) continue;
-      for (const field of ORDERING_FIELDS) {
-        if (!Array.isArray(config[field])) continue;
-        const renamed = renameList(config[field], renameTaskType);
-        if (renamed) {
-          config[field] = renamed;
-          changed = true;
-        }
-      }
-    }
+    if (renameOrderingLists(schedule.tasks, { from, to, renameTaskType })) changed = true;
   }
 
   if (isObject(schedule.executions) && hasOwn(schedule.executions, fromExecution)) {
@@ -204,6 +210,15 @@ export async function renameScheduledTaskType({ rootDir, from, to }) {
   }
 
   return { schedules, pendingRequests, migratedApps };
+}
+
+/** Rewrite only the saved run-order lists that still name a retired task type. */
+export async function renameScheduledTaskDependencies({ rootDir, from, to }) {
+  const stored = await readJson(rootDir, SCHEDULE_PATH);
+  const names = { from, to, renameTaskType: (taskType) => (taskType === from ? to : taskType) };
+  if (!isObject(stored?.value?.tasks) || !renameOrderingLists(stored.value.tasks, names)) return { schedules: 0 };
+  await writeJson(stored.fullPath, stored.value);
+  return { schedules: 1 };
 }
 
 /**

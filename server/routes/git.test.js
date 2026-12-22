@@ -111,6 +111,35 @@ describe('git routes — workspace root validation', () => {
     });
   });
 
+  describe('path outside allowed roots → 403 and no service call', () => {
+    it.each([
+      ['/stage', { path: '/etc', files: ['a.txt'] }, gitStatusService.stageFiles],
+      ['/unstage', { path: '/etc', files: ['a.txt'] }, gitStatusService.unstageFiles],
+      ['/commit', { path: '/etc', message: 'msg' }, gitStatusService.commit],
+      ['/update-branches', { path: '/etc' }, gitSyncService.updateBranches],
+      ['/branch-comparison', { path: '/etc', base: 'main', head: 'dev' }, gitStatusService.getBranchComparison],
+      ['/push-all', { path: '/etc' }, gitSyncService.pushAll],
+      ['/checkout', { path: '/etc', branch: 'main' }, gitSyncService.checkout],
+      ['/sync', { path: '/etc' }, gitSyncService.syncBranch],
+      ['/remote-branches', { path: '/etc' }, gitSyncService.getRemoteBranches],
+      ['/merge', { path: '/etc', branch: 'feature' }, gitSyncService.mergeBranch],
+      ['/checkout-remote', { path: '/etc', branch: 'feature' }, gitSyncService.checkoutRemoteBranch],
+      ['/reset-to-default', { path: '/etc' }, gitCleanupService.resetToDefaultBranch],
+      ['/cleanup-merged', { path: '/etc' }, gitCleanupService.deleteMergedBranches],
+      ['/delete-branch', { path: '/etc', branch: 'feature/x', local: true }, gitCleanupService.deleteBranch]
+    ])('POST %s', async (route, body, service) => {
+      existsSync.mockReturnValue(true);
+      statSync.mockReturnValue({ isDirectory: () => true });
+      realpathSync.mockReturnValue(OUTSIDE_PATH);
+
+      const res = await request(makeApp()).post(`/api/git${route}`).send(body);
+
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('FORBIDDEN');
+      expect(service).not.toHaveBeenCalled();
+    });
+  });
+
   describe('path within allowed roots → handler reached (200)', () => {
     it.each([
       ['POST /status', '/status', { path: '/Users/me/project' }],

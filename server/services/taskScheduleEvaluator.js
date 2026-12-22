@@ -368,7 +368,9 @@ export async function getNextTaskType(appId = null, { perpetualOnly = false, con
   // A user-pinned wall-clock schedule outranks a drain: a 9 AM cron must fire at
   // 9 AM even while a perpetual task is mid-backlog. A cron+perpetual task is
   // already gated by its own park, so it can sit in either bucket safely.
-  const cronDue = dueTasks.filter(t => t.interval.type === INTERVAL_TYPES.CRON);
+  // Read the readiness reason, not the global cadence: an app's own cron can
+  // drive a globally on-demand task, and a draining cron task is not cron-due.
+  const cronDue = dueTasks.filter(t => t.reason === TASK_READINESS_REASON.CRON_DUE);
   if (cronDue.length > 0) {
     return { taskType: cronDue[0].taskType, reason: 'cron-due' };
   }
