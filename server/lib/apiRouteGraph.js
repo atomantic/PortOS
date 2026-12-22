@@ -223,6 +223,12 @@ const parseTopLevelMounts = ({ source, filePath }) => {
   return mounts;
 };
 
+/** `[{ mountPath, filePath }]` for every `/api` router server/index.js mounts, in mount order. */
+export const listApiRouteMounts = ({ repoRoot = DEFAULT_REPO_ROOT } = {}) => {
+  const indexPath = join(repoRoot, INDEX_RELATIVE_PATH);
+  return parseTopLevelMounts({ source: readFileSync(indexPath, 'utf8'), filePath: indexPath });
+};
+
 /**
  * Walk the mounted route graph and return everything the scan learned,
  * including the `declarationKeys` that never reach the catalog —

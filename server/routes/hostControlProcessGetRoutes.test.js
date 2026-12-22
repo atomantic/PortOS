@@ -282,7 +282,7 @@ describe('process-spawning and host-mutating GET routes', () => {
       [PEER_AUTH_HEADER]: derivePeerAuthToken(peer.syncSecret, peer.instanceId),
     });
     expect(response.status).toBe(200);
-    expect(effects.readFleetHostStatus).toHaveBeenCalledWith({ refresh: false });
+    expect(effects.readFleetHostStatus).toHaveBeenCalledWith({ refresh: false, reuseProbe: true });
   });
 
   it.each([false, true])('refuses originless cross-site browser requests (auth enabled: %s)', async (enabled) => {

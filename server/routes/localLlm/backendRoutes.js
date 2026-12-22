@@ -76,8 +76,9 @@ router.post('/persistent-mind-setup/apply', asyncHandler(async (req, res) => {
 
 // GET /api/local-llm/status — both backends + active marker
 router.get('/status', asyncHandler(async (req, res) => {
-  const status = await getStatus()
-  if (requestHasHostControl(req) || !status.ollama) return res.json(status)
+  const hostControl = requestHasHostControl(req)
+  const status = await getStatus({ reuseProbe: !hostControl })
+  if (hostControl || !status.ollama) return res.json(status)
   const { ollama } = status
   res.json({
     ...status,

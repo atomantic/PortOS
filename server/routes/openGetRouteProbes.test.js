@@ -1,0 +1,370 @@
+// test-memo: never — mounts every router server/index.js serves, read from disk.
+/**
+ * Runtime guard for open reads that work the host once per request (#25250).
+ *
+ * Every mounted GET that host control leaves open is called twice by a remote caller on a
+ * password-free install, behind the real gates, with child processes, PTYs, PostgreSQL and
+ * outbound HTTP doubled. The second call must spawn nothing and send no credential: gate the
+ * route in lib/hostControlRoutes.js, or reuse the last probe for callers without host control
+ * (`reuseProbe: !requestHasHostControl(req)`). A source scan cannot see this class, which was
+ * fixed route by route (#21919, #23136, #24006, #24184, #24476, #24478) and kept returning.
+ *
+ * It lives outside test/guards/ because mounting every router exceeds the always-run guard
+ * budget; scripts/lib/ciPlanRules.js selects it for every server source change.
+ */
+import { EventEmitter } from 'node:events';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+
+const SECRET = 'fixture-secret-0123456789-abcdefghij';
+const PEER_ID = 'fixture-peer-instance';
+
+const work = vi.hoisted(() => ({ spawns: [], sends: [] }));
+
+const dataRoot = () => lazyTempDataRoot('portos-open-get-');
+vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot }));
+// Some services read `dataPath()` from the leaf, which the fileUtils proxy does not reach.
+vi.mock('../lib/paths.js', async (importOriginal) => {
+  const { join: joinPath } = await import('node:path');
+  return makePathsProxy(await importOriginal(), { dataRoot, overrides: { dataPath: (...segments) => joinPath(dataRoot(), ...segments) } });
+});
+const auth = vi.hoisted(() => ({ enabled: false }));
+vi.mock('../services/auth.js', async (importOriginal) => ({
+  ...await importOriginal(), isAuthEnabled: vi.fn(async () => auth.enabled),
+}));
+
+// Every child "succeeds" with no output, so a probe chain runs as far as it can.
+vi.mock('node:child_process', async (importOriginal) => {
+  const { promisify } = await import('node:util');
+  const child = () => {
+    const proc = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+      pid: undefined, exitCode: null, signalCode: null, kill: () => true, unref() {}, ref() {},
+    });
+    setImmediate(() => {
+      proc.stdout.end();
+      proc.stderr.end();
+      proc.exitCode = 0;
+      proc.emit('exit', 0, null);
+      proc.emit('close', 0, null);
+    });
+    return proc;
+  };
+  const note = (command, args) => work.spawns.push([command, ...(Array.isArray(args) ? args : [])].join(' '));
+  const spawned = (command, args) => { note(command, args); return child(); };
+  const executed = (command, ...rest) => {
+    note(command, rest[0]);
+    const callback = rest.findLast((value) => typeof value === 'function');
+    if (callback) setImmediate(callback, null, '', '');
+    return child();
+  };
+  executed[promisify.custom] = async (command, args) => { note(command, args); return { stdout: '', stderr: '' }; };
+  const overrides = {
+    spawn: spawned,
+    fork: spawned,
+    exec: executed,
+    execFile: executed,
+    execSync: (command) => { note(command); return ''; },
+    execFileSync: (command, args) => { note(command, args); return ''; },
+    spawnSync: (command, args) => { note(command, args); return { status: 0, stdout: '', stderr: '', output: [] }; },
+  };
+  const actual = await importOriginal();
+  return { ...actual, ...overrides, default: { ...actual, ...overrides } };
+});
+
+vi.mock('node-pty', () => {
+  const spawn = (command, args = []) => {
+    work.spawns.push([command, ...args].join(' '));
+    return { pid: undefined, onData() {}, onExit(done) { setImmediate(done, { exitCode: 0 }); }, on() {}, kill() {}, write() {}, resize() {} };
+  };
+  return { spawn, default: { spawn } };
+});
+
+// PM2's own client talks to the daemon socket without a spawn; answer it as an idle daemon.
+vi.mock('pm2', () => {
+  const done = (callback) => setImmediate(callback, null);
+  function custom() {
+    return {
+      connect: done,
+      disconnect: done,
+      Client: { launchRPC: done, client: { call: (_method, _args, callback) => setImmediate(callback, null, []) } },
+    };
+  }
+  return { default: { custom } };
+});
+
+vi.mock('pg', () => {
+  const answer = async () => ({ rows: [], rowCount: 0 });
+  const client = { query: answer, release() {}, on() {}, off() {} };
+  function Pool() { return { ...client, connectionParameters: {}, connect: async () => client, end: async () => {} }; }
+  const pg = { Pool, Client: Pool, types: { setTypeParser() {} } };
+  return { ...pg, default: pg };
+});
+
+// node:http(s) carries peer and pinned requests; `createServer` stays real for the test server.
+const doubleRequests = vi.hoisted(() => async (importOriginal) => {
+  const { PassThrough: Sink } = await import('node:stream');
+  const actual = await importOriginal();
+  const request = (...args) => {
+    const options = args.find((value) => value && typeof value === 'object' && !(value instanceof URL));
+    work.sends.push({ url: String(args[0]?.href ?? args[0]?.host ?? args[0]), headers: options?.headers ?? {} });
+    const pending = Object.assign(new Sink(), { setTimeout() {}, abort() {}, setHeader() {} });
+    setImmediate(() => pending.emit('error', new Error('outbound requests are doubled')));
+    return pending;
+  };
+  const overrides = { request, get: request };
+  return { ...actual, ...overrides, default: { ...actual, ...overrides } };
+});
+vi.mock('node:http', (importOriginal) => doubleRequests(importOriginal));
+vi.mock('node:https', (importOriginal) => doubleRequests(importOriginal));
+
+const { listApiRouteMounts, getApiRouteCatalog } = await import('../lib/apiRouteGraph.js');
+const { isHostControlRoute } = await import('../lib/hostControlRoutes.js');
+
+// Reviewed work a read may repeat on every request: only the named command, with why.
+const PER_REQUEST_BY_DESIGN = {
+  // Live memory pressure, which peer probes read.
+  'GET /api/system/health/details': ['spawned vm_stat'],
+};
+// Routers server/index.js builds from a factory rather than a default export.
+const ROUTER_FACTORIES = {
+  'providers.js': 'createPortOSProviderRoutes',
+  'runs.js': 'createPortOSRunsRoutes',
+  'prompts.js': 'createPortOSPromptsRoutes',
+};
+const CREDENTIAL_HEADER = /authorization|api-?key|token|cookie|secret|peer-auth/i;
+const HANG_MS = 5_000;
+
+// Operator-only since #25250, and the open reads that reuse a probe for everyone else.
+const GATED = [
+  '/api/writers-room/works/fixture-id/film/elevenlabs',
+  '/api/image-gen/agy/models',
+  '/api/providers/fixture-api/vision-health',
+];
+// Each with a command one probe of it runs.
+const REUSED = {
+  '/api/image-gen/status': 'codex --version',
+  '/api/local-llm/status': 'ollama --version',
+  '/api/eidoverse/travel/federation/capabilities': 'bun --version',
+  '/api/providers/fleet-host': 'which docker',
+};
+// The provider's response shapes, so an authorized listing answers in full.
+const ELEVENLABS_ANSWERS = {
+  '/v2/voices': { voices: [], has_more: false },
+  '/v1/models': [],
+  '/v1/user/subscription': { tier: 'example', character_count: 0, character_limit: 10 },
+};
+
+const realFetch = globalThis.fetch;
+const servers = [];
+let mounts;
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+const serve = async (address) => {
+  const { hostControlApp } = await import('../test/helpers/hostControlTestHarness.js');
+  const { startLoopbackServer } = await import('../lib/testHelper.js');
+  const server = await startLoopbackServer(await hostControlApp(address, mounts));
+  servers.push(server);
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  return async (path, headers = {}) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), HANG_MS);
+    try {
+      const response = await realFetch(`${origin}${path}`, { headers, signal: controller.signal, redirect: 'manual' });
+      if (response.headers.get('content-type')?.includes('text/event-stream')) {
+        await settle();
+        controller.abort();
+        return { status: response.status, text: '' };
+      }
+      return { status: response.status, text: await response.text() };
+    } catch (err) {
+      if (controller.signal.aborted) return { status: null, text: '' };
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      await settle();
+    }
+  };
+};
+
+const credentialed = ({ url, headers }) => {
+  const entries = Object.entries(headers instanceof Headers ? Object.fromEntries(headers) : headers);
+  return url.includes(SECRET) || entries.some(([name, value]) => value && (CREDENTIAL_HEADER.test(name) || String(value).includes(SECRET)));
+};
+const credentialSends = () => work.sends.filter(credentialed);
+
+const writeFixtures = async (dataDir) => {
+  await mkdir(dataDir, { recursive: true });
+  const write = (name, value) => writeFile(join(dataDir, name), JSON.stringify(value));
+  await write('settings.json', {
+    elevenlabs: { apiKey: SECRET },
+    imageGen: { mode: 'codex', codex: { enabled: true }, agy: { enabled: true } },
+    instanceFeatures: { eidoverse: { enabled: true } },
+  });
+  await write('providers.json', {
+    activeProvider: 'fixture-api',
+    providers: {
+      'fixture-api': {
+        id: 'fixture-api', name: 'Fixture API', type: 'api', enabled: true, apiKey: SECRET,
+        endpoint: 'https://api.openai.com/v1', models: ['fixture-model'], defaultModel: 'fixture-model',
+      },
+    },
+  });
+  await write('instances.json', {
+    self: { instanceId: 'fixture-self', name: 'Fixture' },
+    peers: [{ id: 'fixture-peer', name: 'Fixture Peer', instanceId: PEER_ID, address: '192.0.2.20', port: 5555, enabled: true, syncSecret: SECRET }],
+  });
+};
+
+beforeAll(async () => {
+  const dataDir = dataRoot();
+  await writeFixtures(dataDir);
+  // Host accounts and keys must not stand in for the fixtures.
+  vi.stubEnv('HOME', dataDir);
+  vi.stubEnv('USERPROFILE', dataDir);
+  vi.stubEnv('ELEVENLABS_API_KEY', '');
+  vi.stubEnv('PORTOS_API_TOKEN', '');
+  vi.stubGlobal('fetch', async (input, init) => {
+    const url = String(input?.url ?? input);
+    work.sends.push({ url, headers: init?.headers ?? input?.headers ?? {} });
+    const answer = Object.entries(ELEVENLABS_ANSWERS).find(([path]) => url.startsWith(`https://api.elevenlabs.io${path}`));
+    return new Response(JSON.stringify(answer?.[1] ?? {}), { status: 200, headers: { 'content-type': 'application/json' } });
+  });
+
+  const { createAIToolkit } = await import('../lib/aiToolkit/index.js');
+  const { Router } = await import('../lib/http/index.js');
+  const { asyncHandler, ServerError } = await import('../lib/errorHandler.js');
+  const aiToolkit = createAIToolkit({
+    dataDir, providersFile: 'providers.json', runsDir: 'runs', promptsDir: 'prompts',
+    screenshotsDir: join(dataDir, 'screenshots'), asyncHandler, ServerError, Router,
+  });
+  (await import('../services/provider/providers.js')).setAIToolkit(aiToolkit);
+  (await import('../services/provider/providerStatus.js')).setAIToolkit(aiToolkit);
+  (await import('../services/runner.js')).setAIToolkit(aiToolkit, { dataDir });
+  (await import('../services/promptService.js')).setAIToolkit(aiToolkit);
+
+  mounts = [];
+  for (const { mountPath, filePath } of listApiRouteMounts()) {
+    const module = await import(/* @vite-ignore */ filePath);
+    const factory = ROUTER_FACTORIES[relative(import.meta.dirname, filePath)];
+    const router = factory ? module[factory](aiToolkit) : module.default;
+    if (!router) throw new Error(`Cannot mount ${mountPath}: add its factory to ROUTER_FACTORIES`);
+    mounts.push([mountPath, router]);
+  }
+}, 180_000);
+
+afterAll(async () => {
+  const { closeLoopbackServer } = await import('../lib/testHelper.js');
+  await Promise.all(servers.map((server) => { server.closeAllConnections(); return closeLoopbackServer(server); }));
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  cleanupTempDataRoots();
+});
+
+beforeEach(() => { auth.enabled = false; });
+
+const fixturePath = (path) => path
+  .replace(/^\/api\/providers\/:id(?=\/|$)/, '/api/providers/fixture-api')
+  .replace(/[{}]/g, '')
+  .replace(/[:*][A-Za-z]+\??/g, 'fixture-id');
+
+describe('open GET routes', () => {
+  it('spawn nothing and send no credential on a repeated remote read', async () => {
+    const { REMOTE_ADDRESS } = await import('../test/helpers/hostControlTestHarness.js');
+    const get = await serve(REMOTE_ADDRESS);
+    const open = getApiRouteCatalog().routes
+      .filter(({ method, path }) => method === 'GET' && !isHostControlRoute('GET', fixturePath(path)));
+    const offenders = [];
+    const unexercised = [];
+    for (const { path } of open) {
+      const route = `GET ${path}`;
+      const first = await get(fixturePath(path));
+      if (first.status === null) unexercised.push(route);
+      else if (first.status === 404 && first.text.includes('Cannot GET')) unexercised.push(route);
+      const spawned = work.spawns.length;
+      const sent = credentialSends().length;
+      await get(fixturePath(path));
+      const repeated = [
+        ...work.spawns.slice(spawned).map((command) => `spawned ${command}`),
+        ...credentialSends().slice(sent).map(({ url }) => `sent a credential to ${url}`),
+      ];
+      const unreviewed = repeated.filter((entry) => !PER_REQUEST_BY_DESIGN[route]?.includes(entry));
+      if (unreviewed.length) offenders.push(`${route}: ${unreviewed.join('; ')}`);
+    }
+    expect(open.length).toBeGreaterThan(500);
+    // A route listed here is not covered: it never answered, or its mount did not serve it.
+    expect({ unexercised, offenders }).toEqual({ unexercised: [], offenders: [] });
+  }, 300_000);
+
+  const workDone = () => work.spawns.length + work.sends.length;
+  const peerCredential = async () => {
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../lib/peer/peerHttpClient.js');
+    return { [PEER_INSTANCE_HEADER]: PEER_ID, [PEER_AUTH_HEADER]: derivePeerAuthToken(SECRET, PEER_ID) };
+  };
+
+  it('refuses the operator-only reads to a remote caller and a paired peer before any work', async () => {
+    const { REMOTE_ADDRESS } = await import('../test/helpers/hostControlTestHarness.js');
+    const get = await serve(REMOTE_ADDRESS);
+    const callers = [[false, {}], [false, await peerCredential()], [true, await peerCredential()]];
+    for (const [enabled, headers] of callers) {
+      auth.enabled = enabled;
+      for (const path of GATED) {
+        const before = workDone();
+        const answer = await get(path, headers);
+          expect(answer.status, path).toBe(403);
+        expect(workDone(), path).toBe(before);
+      }
+    }
+  });
+
+  it('answers all seven reads for a local caller, an operator session and an agent session', async () => {
+    const { REMOTE_ADDRESS } = await import('../test/helpers/hostControlTestHarness.js');
+    const { createSession } = await import('../services/auth.js');
+    const sessions = [await createSession(), await createSession({ label: 'agent' })];
+    const local = await serve('127.0.0.1');
+    const remote = await serve(REMOTE_ADDRESS);
+    for (const path of [...GATED, ...Object.keys(REUSED)]) expect((await local(path)).status, path).toBe(200);
+    auth.enabled = true;
+    for (const { token } of sessions) {
+      for (const path of [...GATED, ...Object.keys(REUSED)]) {
+        expect((await remote(path, { Authorization: `Bearer ${token}` })).status, path).toBe(200);
+      }
+    }
+  });
+
+  it('runs one probe set a minute for remote readers, a paired peer included, and probes fresh for the operator', async () => {
+    const { REMOTE_ADDRESS } = await import('../test/helpers/hostControlTestHarness.js');
+    const local = await serve('127.0.0.1');
+    const remote = await serve(REMOTE_ADDRESS);
+    const peer = await peerCredential();
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    for (const [path, command] of Object.entries(REUSED)) {
+      const cost = async (read) => {
+        const before = work.spawns.length;
+        await read();
+        return work.spawns.slice(before).filter((entry) => entry === command).length;
+      };
+      await local(path);
+      now += 61_000;
+      const fresh = await cost(() => local(path));
+      expect(fresh, path).toBeGreaterThan(0);
+      now += 61_000;
+      const burst = await cost(() => Promise.all(Array.from({ length: 5 }, () => remote(path))));
+      expect(burst, path).toBe(fresh);
+      expect(await cost(async () => {
+        for (let i = 0; i < 3; i += 1) await remote(path);
+      }), path).toBe(0);
+      expect(await cost(() => local(path)), path).toBe(fresh);
+    }
+    auth.enabled = true;
+    for (const path of ['/api/providers/fleet-host', '/api/eidoverse/travel/federation/capabilities']) {
+      expect((await remote(path, peer)).status, path).toBe(200);
+    }
+    clock.mockRestore();
+  });
+});
