@@ -365,6 +365,9 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     const result = await getNotification(account.id, '2011');
     expect(result).toMatchObject({ state: 'done', pullRequest: null, pullRequestAction: { merged: true, headSha: head } });
     expect(result.events.map(event => event.kind)).toEqual(expect.arrayContaining(['merged', 'done']));
+    // The merge is one Recent actions entry with no Undo; its follow-up mark-done is listed too.
+    const automated = (await listAutomationActivity()).filter((entry) => entry.accountId === account.id && entry.threadId === '2011');
+    expect(automated.filter((entry) => entry.action === 'merged')).toEqual([expect.objectContaining({ undoable: false })]);
     await syncAccountNotifications(account.id);
     expect(merges).toHaveLength(1);
     expect(runUntrustedContentAnalysis).not.toHaveBeenCalled();

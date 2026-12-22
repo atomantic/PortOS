@@ -5,7 +5,7 @@ import Pill from '../ui/Pill';
 import { formatDateTime } from '../../lib/formatters';
 import { getGitHubNotification } from '../../services/apiGithub.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { AGENT_REFUSED_LABELS, AI_SKIP_LABELS, DECISION_VIEW, HANDOFF_SKIP_LABELS, LANE_VIEW, notificationAudienceLabel, RULE_LABELS, SIGNAL_LABELS, TRUST_VIEW } from './githubTriageLabels';
+import { AGENT_REFUSED_LABELS, AI_SKIP_LABELS, DECISION_VIEW, handoffTargetLabel, HANDOFF_SKIP_LABELS, LANE_VIEW, notificationAudienceLabel, RULE_LABELS, SIGNAL_LABELS, TRUST_VIEW } from './githubTriageLabels';
 
 const THREAD_EVENTS = ['github:notifications:changed'];
 
@@ -18,11 +18,21 @@ const EVENT_LABELS = {
   unsubscribe: 'Unsubscribed',
   resubscribe: 'Resubscribed',
   'handed-off': 'Handed off',
+  merged: 'Merged the pull request',
+  'agent-failed': 'Agent run failed',
+  'deployment-approved': 'Approved the deployment',
+  'deployment-rejected': 'Rejected the deployment',
 };
+
+// Kinds Autopilot writes on its own. Everything else automated is Assist's sorting.
+const AUTOPILOT_KINDS = new Set(['handed-off', 'merged', 'agent-failed']);
 
 function describeEvent(event) {
   const label = EVENT_LABELS[event.kind] || event.kind;
-  if (event.kind === 'handed-off') return `${label} to ${LANE_VIEW[event.detail?.lane]?.label || event.detail?.lane}`;
+  if (event.kind === 'handed-off') {
+    const target = handoffTargetLabel(event.detail);
+    return target ? `${label} to ${target}` : label;
+  }
   if (event.kind !== 'triaged') return label;
   const decision = DECISION_VIEW[event.detail?.decision]?.label || 'Needs you';
   return `${label}: ${decision}${event.detail?.mode ? ` (${event.detail.mode})` : ''}`;
@@ -31,7 +41,7 @@ function describeEvent(event) {
 const eventActorSuffix = (event) => {
   if (event.actor !== 'automation') return ' by you';
   if (event.kind === 'triaged') return '';
-  return event.kind === 'handed-off' ? ' by Autopilot' : ' by Assist';
+  return AUTOPILOT_KINDS.has(event.kind) ? ' by Autopilot' : ' by Assist';
 };
 
 function HandoffLine({ handoff }) {
