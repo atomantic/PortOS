@@ -17,7 +17,7 @@ import StepSettings from './StepSettings';
 import TaskRefPicker from './TaskRefPicker';
 import { Link } from '../../lib/router/index.js';
 import { quotaBurnJobIsSpent } from '../../lib/quotaBurnPatch';
-import { findTaskEntry, stepFromTaskEntry, taskEntryNeedsApp, taskRefKey } from '../../lib/quotaBurnTasks';
+import { findTaskEntry, stepFromTaskEntry, taskEntryNeedsApp, taskRefKey, taskSourceHref } from '../../lib/quotaBurnTasks';
 import { timeAgo } from '../../lib/formatters';
 import { familyForProvider, isProcessProvider } from '../../lib/providers/providerTypes';
 import { inputClass } from './fields';
@@ -71,12 +71,10 @@ export default function JobRow({
   // place in the plan and states WHY it cannot run, rather than disappearing.
   const unavailable = job.unavailable || null;
   // Where the cause is fixed: the master Improve switch lives in CoS Config,
-  // custom jobs in System Tasks, everything else in Scheduled Tasks.
+  // anything else at the referenced task's own source.
   const fix = unavailable?.code === 'improvement-disabled'
     ? { href: '/cos/config', label: 'CoS Config' }
-    : job.taskRef?.kind === 'custom'
-      ? { href: '/cos/jobs', label: 'System Tasks' }
-      : { href: '/cos/schedule', label: 'Scheduled Tasks' };
+    : { href: taskSourceHref(job.taskRef), label: job.taskRef?.kind === 'custom' ? 'System Tasks' : 'Scheduled Tasks' };
   const actionButtonClass = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center';
   const providers = providersForFamily(catalog.providers, familyId);
   const summary = entry?.label || job.taskRef?.taskType || job.taskRef?.jobId || job.jobType || 'unreferenced step';
