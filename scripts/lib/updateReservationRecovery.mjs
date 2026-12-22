@@ -1,4 +1,5 @@
 /** Inspect the running install from a fresh updater, including older servers. */
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { PORTS } from '../../server/lib/ports.js';
 import { certPaths } from '../../lib/certPaths.js';
@@ -54,12 +55,21 @@ export async function createUpdateReservationRecovery({ directory, root, signal,
     if (!Array.isArray(rows) || !rows.some(row => row.pid === process.pid)) refuse('The local process inventory could not be verified.');
     return rows;
   };
+  const readRunnerToken = () => {
+    const fromEnv = (env.PORTOS_COS_RUNNER_TOKEN || dotenv.PORTOS_COS_RUNNER_TOKEN || '').trim();
+    if (fromEnv) return fromEnv;
+    try { return readFileSync(join(data, 'cos', '.runner-auth-token'), 'utf8').trim() || null; }
+    catch { return null; }
+  };
   const read = async (path, optional = false, runnerRead = false) => {
     checkSignal();
-    const request = () => fetcher(`${runnerRead ? runner : api}${path}`, {
-      redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
-      headers: !runnerRead && token ? { Authorization: `Bearer ${token}` } : {},
-    });
+    const request = () => {
+      const bearer = runnerRead ? readRunnerToken() : token;
+      return fetcher(`${runnerRead ? runner : api}${path}`, {
+        redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
+        headers: bearer ? { Authorization: `Bearer ${bearer}` } : {},
+      });
+    };
     let response = await request();
     if (!runnerRead && response.status === 401) {
       // Local update scripts are host operators. Use the existing supported
