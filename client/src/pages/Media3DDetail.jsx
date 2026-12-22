@@ -278,8 +278,8 @@ function Media3DDetailContent({ id }) {
           ) : (
             <div className="flex aspect-square items-center justify-center rounded-xl border border-dashed border-port-border bg-port-bg text-center text-sm text-gray-500">
               {isGenerating ? (
-                <span className="inline-flex items-center gap-2 text-port-accent">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Rendering{percent !== null ? ` ${percent}%` : '…'}
+                <span role="status" className="inline-flex items-center gap-2 text-port-accent">
+                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Rendering{percent !== null ? ` ${percent}%` : '…'}
                   <StopRunButton onStop={() => cancelImageTo3dModel(id, { silent: true })} />
                 </span>
               ) : (

@@ -16,6 +16,7 @@ import {
 } from '../lib/dnd/index.js';
 import { GripVertical, Play } from './icons';
 import toast from './ui/Toast';
+import InlineStatus from './ui/InlineStatus';
 import { createJiraTicketTask } from '../services/apiAgents.js';
 
 import { FALLBACK_COLUMNS, ticketInColumn, bucketTickets } from '../lib/kanbanColumns.js';
@@ -536,9 +537,9 @@ export default function KanbanBoard({ tickets: initialTickets = [], instanceId, 
         {activeTicket ? <TicketCard ticket={activeTicket} isDragOverlay /> : null}
       </DragOverlay>
       {transitioning && (
-        <div className="text-xs text-gray-400 text-center mt-2 animate-pulse">
+        <InlineStatus as="div" icon={null} className="block text-xs text-gray-400 text-center mt-2 animate-pulse">
           Transitioning {transitioning}...
-        </div>
+        </InlineStatus>
       )}
     </DndContext>
   );

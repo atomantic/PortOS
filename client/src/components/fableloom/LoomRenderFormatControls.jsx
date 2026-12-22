@@ -44,7 +44,12 @@ export default function LoomRenderFormatControls({
               </option>
             ))}
           </select>
-          {savingRenderFormat && <Loader2 size={11} className="animate-spin text-port-text-muted" aria-label="Saving output format" />}
+          {savingRenderFormat && (
+            <span role="status" className="inline-flex items-center">
+              <Loader2 size={11} aria-hidden="true" className="animate-spin text-port-text-muted" />
+              <span className="sr-only">Saving output format</span>
+            </span>
+          )}
           <span className="text-[10px] text-port-text-muted">
             {mode === 'exact_inputs'
               ? 'Exact-input mode preserves each asset’s recorded dimensions.'

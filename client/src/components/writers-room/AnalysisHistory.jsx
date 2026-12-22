@@ -98,7 +98,7 @@ export default function AnalysisHistory({ work, activeHash, onApplyFormat }) {
                 <div className="border-t border-port-border bg-port-bg/40 p-2 space-y-2">
                   {!full && <BrailleSpinner text="Loading…" />}
                   {full?.status === 'failed' && (
-                    <div className="text-port-error text-[11px] whitespace-pre-wrap">{full.error || 'Unknown error'}</div>
+                    <div role="status" className="text-port-error text-[11px] whitespace-pre-wrap">{full.error || 'Unknown error'}</div>
                   )}
                   {full?.status === 'succeeded' && full.kind === 'evaluate' && (
                     <EvaluateResult result={full.result} />

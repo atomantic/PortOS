@@ -35,7 +35,7 @@ export default function DeliveryStatus({ agent, ownerId, taskId, onRefresh }) {
   const id = agent?.id || ownerId;
 
   return <div className="mb-2 space-y-1 text-sm text-port-text-muted [overflow-wrap:anywhere]" aria-label="Delivery activity">
-    <p className="flex items-center gap-2 text-port-warning">
+    <p role="status" className="flex items-center gap-2 text-port-warning">
       {activity ? <Loader2 size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none shrink-0" />
         : <Clock size={14} aria-hidden="true" className="shrink-0" />}
       {activity ? activity.label : 'Execution ended; delivery or cleanup still needs repair'}

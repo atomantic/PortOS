@@ -275,10 +275,15 @@ export default function PersonaMasterDetail({
               <Field compact label={portrait.fieldLabel} hint={portrait.hint}>
                 <div className="flex items-start gap-3">
                   {isGenerating ? (
-                    <div className="relative w-20 h-20 rounded border border-port-border bg-port-bg overflow-hidden flex items-center justify-center shrink-0">
+                    <div role="status" className="relative w-20 h-20 rounded border border-port-border bg-port-bg overflow-hidden flex items-center justify-center shrink-0">
                       {generation.currentImage ? (
                         <img src={`data:image/png;base64,${generation.currentImage}`} alt={`Generating ${portrait.label.toLowerCase()} preview`} className="w-full h-full object-cover opacity-70" />
-                      ) : <Loader2 size={20} className="animate-spin text-port-accent" aria-hidden="true" />}
+                      ) : (
+                        <>
+                          <Loader2 size={20} className="animate-spin text-port-accent" aria-hidden="true" />
+                          <span className="sr-only">Generating {portrait.label.toLowerCase()}…</span>
+                        </>
+                      )}
                       {generation.totalSteps ? <div className="absolute bottom-0 inset-x-0 port-media-overlay text-[9px] text-center py-0.5 font-mono">{Math.round((generation.step / generation.totalSteps) * 100)}%</div> : null}
                     </div>
                   ) : form[portrait.imageKey] ? (

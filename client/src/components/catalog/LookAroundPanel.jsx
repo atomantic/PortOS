@@ -163,7 +163,7 @@ export default function LookAroundPanel({ ingredientId, media, readOnly = false,
       {info?.pending?.length > 0 && (
         <ul className="text-xs text-gray-400 space-y-1" aria-label="Look-around renders in progress">
           {info.pending.map((job) => (
-            <li key={job.jobId} className="flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> {job.motion || 'Look-around'} clip {job.status}</li>
+            <li key={job.jobId} role="status" className="flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> {job.motion || 'Look-around'} clip {job.status}</li>
           ))}
         </ul>
       )}

@@ -22,6 +22,7 @@ import { timeAgo } from '../../lib/formatters';
 import { createLoom, listLooms } from '../../services/apiFableLoom.js';
 import { fieldClass, labelClass } from '../fableloom/fieldStyles';
 import { LOOM_LIMITS } from '../../../../server/lib/fableLoom/fableLoomLimits.js';
+import InlineStatus from '../ui/InlineStatus';
 
 const NEW_LOOM_SUFFIX = ' — branching narrative';
 
@@ -129,10 +130,7 @@ export default function SeriesLoomsPanel({ series }) {
       )}
 
       {state === 'loading' ? (
-        <div className="flex items-center gap-2 text-xs text-gray-500">
-          <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-          Loading branching narratives…
-        </div>
+        <InlineStatus as="div" iconSize={12} className="flex items-center gap-2 text-xs text-gray-500">Loading branching narratives…</InlineStatus>
       ) : state === 'error' ? (
         <ListLoadError what="branching narratives" error={error} onRetry={retry} />
       ) : looms.length === 0 ? (

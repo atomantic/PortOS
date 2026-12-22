@@ -97,7 +97,7 @@ export default function ProviderCardDetails({
       />
 
       {provider.enabled && status?.available === false && (
-        <div className="max-w-3xl text-xs rounded border border-port-error/40 bg-port-error/10 px-3 py-2 text-port-error space-y-1">
+        <div role="status" className="max-w-3xl text-xs rounded border border-port-error/40 bg-port-error/10 px-3 py-2 text-port-error space-y-1">
           <p className="break-words">
             <span className="font-semibold">Benched ({status?.reason || 'unknown'})</span>
             {status?.timeUntilRecovery ? ` — auto-retries in ${status.timeUntilRecovery}` : ''}
@@ -142,7 +142,7 @@ export default function ProviderCardDetails({
       )}
 
       {testResult && !testResult.testing && (
-        <div className={`text-sm ${testResult.success ? 'text-port-success' : 'text-port-error'}`}>
+        <div role={testResult.success ? 'status' : 'alert'} className={`text-sm ${testResult.success ? 'text-port-success' : 'text-port-error'}`}>
           {testResult.success
             ? `✓ Available${testResult.version ? ` (${testResult.version})` : ''}`
             : `✗ ${testResult.error}`

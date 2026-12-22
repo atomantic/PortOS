@@ -346,10 +346,15 @@ export default function AlbumsManager() {
                 {/* Cover art */}
                 <div className="shrink-0">
                   {isGenerating ? (
-                    <div className="relative w-28 h-28 rounded border border-port-border bg-port-bg overflow-hidden flex items-center justify-center">
+                    <div role="status" className="relative w-28 h-28 rounded border border-port-border bg-port-bg overflow-hidden flex items-center justify-center">
                       {gen.currentImage ? (
                         <img src={`data:image/png;base64,${gen.currentImage}`} alt="Generating cover preview" className="w-full h-full object-cover opacity-70" />
-                      ) : <Loader2 size={22} className="animate-spin text-port-accent" />}
+                      ) : (
+                        <>
+                          <Loader2 size={22} aria-hidden="true" className="animate-spin text-port-accent" />
+                          <span className="sr-only">Generating cover…</span>
+                        </>
+                      )}
                       {gen.totalSteps ? (
                         <div className="absolute bottom-0 inset-x-0 port-media-overlay text-[9px] text-center py-0.5 font-mono">{Math.round((gen.step / gen.totalSteps) * 100)}%</div>
                       ) : null}

@@ -1,5 +1,6 @@
-import { Loader2 } from '../icons';
+
 import { stageStatusIcon } from '../../hooks/useImporterProgress';
+import InlineStatus from '../ui/InlineStatus';
 
 // Live checklist of the analyze phase's AI passes. `stages` is null until the
 // server's first `importer:progress` frame arrives — show a generic spinner in
@@ -7,10 +8,7 @@ import { stageStatusIcon } from '../../hooks/useImporterProgress';
 export default function ImporterProgress({ stages, message = 'Analyzing source — this runs several AI passes and can take a minute or two.' }) {
   return (
     <div className="bg-port-bg border border-port-border rounded-lg p-4 space-y-2">
-      <p className="text-sm font-medium flex items-center gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-port-accent" />
-        {message}
-      </p>
+      <InlineStatus as="p" iconClassName="w-4 h-4 text-port-accent" className="text-sm font-medium flex items-center gap-2">{message}</InlineStatus>
       {Array.isArray(stages) && stages.length > 0 ? (
         <ul className="space-y-1.5 mt-2">
           {stages.map((s) => {

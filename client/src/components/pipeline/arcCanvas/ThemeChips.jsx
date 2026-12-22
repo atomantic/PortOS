@@ -155,7 +155,12 @@ export default function ThemeChips({ series, arc, onSeriesUpdate }) {
           <Plus size={10} /> Add theme
         </button>
       ) : null}
-      {saving ? <Loader2 size={10} className="animate-spin text-gray-500 ml-1" /> : null}
+      {saving ? (
+        <span role="status" className="inline-flex items-center ml-1">
+          <Loader2 size={10} aria-hidden="true" className="animate-spin text-gray-500" />
+          <span className="sr-only">Saving themes…</span>
+        </span>
+      ) : null}
     </>
   );
 }

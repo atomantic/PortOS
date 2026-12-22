@@ -268,7 +268,7 @@ function ToastItem({ t, toastOptions }) {
   // A caller-supplied `icon` still wins over the spinner — it's an explicit
   // override, and the type only picks the default.
   const showSpinner = t.type === 'loading' && !t.icon;
-  const iconNode = showSpinner ? <Loader2 size={14} className="animate-spin" /> : iconStr;
+  const iconNode = showSpinner ? <Loader2 size={14} aria-hidden="true" className="animate-spin" /> : iconStr;
   const iconClass = t.type !== 'default' ? TYPE_CLASS[t.type] : '';
   // The icon is 14px; centering it on the `text-sm` line box keeps it level
   // with the first line of the message rather than riding above it.

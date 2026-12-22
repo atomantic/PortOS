@@ -925,7 +925,12 @@ function SeriesManuscriptEditor() {
                   );
                 })}
               </div>
-              {switching ? <Loader2 size={14} className="animate-spin text-gray-500" /> : null}
+              {switching ? (
+                <span role="status" className="inline-flex items-center">
+                  <Loader2 size={14} aria-hidden="true" className="animate-spin text-gray-500" />
+                  <span className="sr-only">Switching view…</span>
+                </span>
+              ) : null}
               {viewType && viewType !== pinnedPrimary ? (
                 <button
                   type="button"

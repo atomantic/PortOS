@@ -86,7 +86,7 @@ export default function AskScope({ scope, setScope, disabled }) {
               <input className={field} type="date" value={scope.endDate || ''} min={scope.startDate} max="9999-12-31"
                 onChange={(event) => update({ endDate: event.target.value })} />
             </label>
-            {!validAskScope(scope) && <p className="w-full text-xs text-gray-400">Choose a start and end date in order.</p>}
+            {!validAskScope(scope) && <p role="alert" className="w-full text-xs text-gray-400">Choose a start and end date in order.</p>}
           </div>
         )}
       </fieldset>

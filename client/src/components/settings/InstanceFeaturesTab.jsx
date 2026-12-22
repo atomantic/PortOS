@@ -359,7 +359,7 @@ export function InstanceFeaturesTab() {
                   </p>
                 )}
                 {setup?.registryAvailable === false && (
-                  <p className="text-port-error">The managed-app registry could not be read. Repair that before installing to avoid a duplicate app record.</p>
+                  <p role="alert" className="text-port-error">The managed-app registry could not be read. Repair that before installing to avoid a duplicate app record.</p>
                 )}
                 {setup?.registryAvailable === false && (
                   <button

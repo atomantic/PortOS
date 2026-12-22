@@ -5,6 +5,7 @@ import toast from '../ui/Toast';
 import { formatCount } from '../../lib/formatters';
 import { saveCatalogLookAroundAngles, scoreCatalogLookAroundClip } from '../../services/apiCatalog';
 import { lookAroundAngleLabel } from '../../../../server/lib/catalog/catalogLookAround.js';
+import InlineStatus from '../ui/InlineStatus';
 
 const FIELD = 'rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-white min-h-[44px] pointer-fine:sm:min-h-0';
 const BUTTON = 'inline-flex items-center gap-1 rounded border border-port-border px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50';
@@ -63,7 +64,7 @@ export default function LookAroundFramePicker({ ingredientId, clip, readOnly = f
   };
 
   if (error) return <p role="alert" className="text-xs text-port-error">{error}</p>;
-  if (!analysis) return <p className="text-xs text-gray-400 flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Scoring the clip&apos;s frames…</p>;
+  if (!analysis) return <InlineStatus as="p" iconSize={12} className="text-xs text-gray-400 flex items-center gap-1">Scoring the clip&apos;s frames…</InlineStatus>;
   const here = nearest(analysis.frames, atSec);
   const turnNote = analysis.directionSource === 'frames' && analysis.requestedDirection && analysis.direction !== analysis.requestedDirection
     ? `The camera turned ${analysis.direction}, not ${analysis.requestedDirection} as asked; angles are labelled from the frames.`

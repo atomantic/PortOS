@@ -16,6 +16,7 @@ import {
 } from '../services/apiAsk.js';
 import { getGoals } from '../services/apiGoals.js';
 import BrailleSpinner from '../components/BrailleSpinner';
+import InlineStatus from '../components/ui/InlineStatus';
 import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
@@ -345,7 +346,7 @@ const Turn = memo(function Turn({ turn, sources, context, conversationId, goals,
         ) : turn.content ? (
           <MarkdownOutput content={turn.content} preserveLineBreaks allowImages={false} />
         ) : (
-          <span className="text-sm text-gray-500"><Loader2 size={14} className="inline animate-spin mr-1" />thinking…</span>
+          <InlineStatus className="text-sm text-gray-500 gap-1">thinking…</InlineStatus>
         )}
         {!isUser && turn.id !== 'streaming' && turn.content && (
           <button type="button" onClick={() => copyToClipboard(turn.content, 'Answer copied')}

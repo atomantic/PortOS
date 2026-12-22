@@ -334,7 +334,7 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
         <div className="bg-port-card border border-port-border rounded-lg p-4 space-y-2">
           <p className="text-sm text-gray-300">{trainingFeedback.feedback}</p>
           {trainingFeedback.invalidItems?.length > 0 && (
-            <p className="text-xs text-port-error">Invalid: {trainingFeedback.invalidItems.join(', ')}</p>
+            <p role="status" className="text-xs text-port-error">Invalid: {trainingFeedback.invalidItems.join(', ')}</p>
           )}
           {trainingFeedback.duplicateItems?.length > 0 && (
             <p className="text-xs text-gray-500">Duplicates: {trainingFeedback.duplicateItems.join(', ')}</p>

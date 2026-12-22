@@ -74,7 +74,7 @@ export default function CreateWikiPage({ vaultId, folders, defaultFolder, onClos
             {folders.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
           </select>
           {path && <p className="break-all text-xs text-gray-400">{path}</p>}
-          {trimmedTitle && !validSlug && <p className="text-xs text-port-error">Choose a shorter title with letters or numbers and a valid filename.</p>}
+          {trimmedTitle && !validSlug && <p role="alert" className="text-xs text-port-error">Choose a shorter title with letters or numbers and a valid filename.</p>}
         </div>
         {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">

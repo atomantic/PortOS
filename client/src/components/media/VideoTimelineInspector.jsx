@@ -125,7 +125,7 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
       )}
 
       {selectedSegment && isSegmentMissing(selectedSegment) && (
-        <div className="text-xs text-port-error space-y-2">
+        <div role="alert" className="text-xs text-port-error space-y-2">
           <p>Source missing — it may have been deleted from the gallery. Remove this block from the timeline.</p>
           <RemoveButton label="Remove" onClick={() => removeFromLane('segment', selectedSegment._key)} />
         </div>

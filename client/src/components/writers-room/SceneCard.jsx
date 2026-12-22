@@ -392,8 +392,8 @@ const SceneCard = forwardRef(function SceneCard({
           </a>
         )}
         {view === 'spinner' && (
-          <div className="text-gray-500 text-[11px] flex flex-col items-center gap-2 px-3 text-center">
-            <Loader2 size={20} className="animate-spin text-port-accent" />
+          <div role="status" className="text-gray-500 text-[11px] flex flex-col items-center gap-2 px-3 text-center">
+            <Loader2 size={20} aria-hidden="true" className="animate-spin text-port-accent" />
             <span className="font-medium text-gray-300">
               {progress?.step != null && progress?.totalSteps
                 ? `Step ${progress.step}/${progress.totalSteps}`

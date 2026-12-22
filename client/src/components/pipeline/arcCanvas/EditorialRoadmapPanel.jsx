@@ -5,6 +5,7 @@ import { dominant } from '../../../lib/editorialRoadmap';
 import ArcRoadmapChart from './ArcRoadmapChart.jsx';
 import RoadmapMetric from './RoadmapMetric.jsx';
 import ListLoadError from '../../ui/ListLoadError';
+import InlineStatus from '../../ui/InlineStatus';
 
 export default function EditorialRoadmapPanel({ series, seasons, issues }) {
   const seasonCount = seasons.length;
@@ -48,9 +49,7 @@ export default function EditorialRoadmapPanel({ series, seasons, issues }) {
 
       <div className="h-48 rounded border border-port-border bg-port-bg/70 p-3">
         {loading ? (
-          <div className="h-full flex items-center justify-center text-xs text-gray-500">
-            <Loader2 size={14} className="animate-spin mr-1.5" /> Loading roadmap…
-          </div>
+          <InlineStatus as="div" className="h-full flex items-center justify-center text-xs text-gray-500">Loading roadmap…</InlineStatus>
         ) : hasData ? (
           <ArcRoadmapChart points={analyzedPoints} />
         ) : (

@@ -13,6 +13,7 @@ import { Loader2, Sparkles, Users, AlertTriangle, Scale, Split, ArrowRight } fro
 import { PANEL_PERSONA_IDS, PANEL_QUESTIONS, personaLabel } from '../../../../server/lib/editorial/panelDisagreement.js';
 import { useReaderPanel } from './useReaderPanel';
 import ListLoadError from '../ui/ListLoadError';
+import InlineStatus from '../ui/InlineStatus';
 
 const PERSONA_ORDER = PANEL_PERSONA_IDS;
 const IssueTags = ({ issues }) => (
@@ -179,7 +180,7 @@ export default function ReaderPanelView({ seriesId, hasContent }) {
       {loadError ? <ListLoadError what="the reader panel" error={loadError} onRetry={reload} /> : null}
 
       {loading ? (
-        <div className="text-xs text-gray-500 flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> Loading panel…</div>
+        <InlineStatus as="div" iconSize={12} className="text-xs text-gray-500 flex items-center gap-1.5">Loading panel…</InlineStatus>
       ) : !hasPanel && loadError ? null : !hasPanel ? (
         <div className="border border-dashed border-port-border rounded-lg p-6 text-center">
           <Users size={20} className="text-gray-600 mx-auto mb-2" />

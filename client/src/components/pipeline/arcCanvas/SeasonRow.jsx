@@ -19,6 +19,7 @@ import VolumeCoversPanel from './VolumeCoversPanel.jsx';
 import SeasonEditor from './SeasonEditor.jsx';
 import SeasonActions from './SeasonActions.jsx';
 import IssueRow from './IssueRow.jsx';
+import InlineStatus from '../../ui/InlineStatus';
 
 export default function SeasonRow(props) {
   return <SeasonRowContent key={JSON.stringify([props.series.id, props.season.id])} {...props} />;
@@ -277,10 +278,7 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
                 </>
               )}
               {deleteMode === 'deleting' && (
-                <span className="flex items-center gap-1.5 text-xs text-gray-400">
-                  <Loader2 size={12} className="animate-spin" />
-                  Deleting…
-                </span>
+                <InlineStatus iconSize={12} className="flex items-center gap-1.5 text-xs text-gray-400">Deleting…</InlineStatus>
               )}
             </div>
           </div>

@@ -327,8 +327,9 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
 
   if (board === undefined) {
     return (
-      <div className={`flex items-center justify-center text-gray-500 ${embedded ? 'py-10' : 'h-full'}`}>
-        <Loader2 className="w-5 h-5 animate-spin" aria-label="Loading storyboard" />
+      <div role="status" className={`flex items-center justify-center text-gray-500 ${embedded ? 'py-10' : 'h-full'}`}>
+        <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin" />
+        <span className="sr-only">Loading storyboard</span>
       </div>
     );
   }

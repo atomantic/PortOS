@@ -10,12 +10,13 @@
  */
 
 import { useEffect, useState, useCallback } from 'react';
-import { Loader2 } from '../icons';
+
 import { listUniverseDuplicates, listSeriesDuplicates } from '../../services/apiSyncReview.js';
 import { useRecordMerge } from '../../hooks/useRecordMerge';
 import LoadFailedState from '../ui/LoadFailedState';
 import DuplicateGroup from './DuplicateGroup';
 import MergeModal from './MergeModal';
+import InlineStatus from '../ui/InlineStatus';
 
 export default function DuplicatesTab() {
   const [loading, setLoading] = useState(true);
@@ -47,7 +48,7 @@ export default function DuplicatesTab() {
   const groupKey = (kind, normalizedName, scope = '') => `${kind}:${scope}:${normalizedName}`;
 
   if (loading) {
-    return <div className="flex items-center gap-2 text-gray-400 text-sm py-8"><Loader2 className="animate-spin" size={16} /> Scanning for duplicates…</div>;
+    return <InlineStatus as="div" iconSize={16} className="flex items-center gap-2 text-gray-400 text-sm py-8">Scanning for duplicates…</InlineStatus>;
   }
 
   const visibleUniverse = (universeGroups || []).filter((g) => !dismissed.has(groupKey('universe', g.normalizedName)));
