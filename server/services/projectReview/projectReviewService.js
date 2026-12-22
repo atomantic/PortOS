@@ -18,7 +18,7 @@ import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
 import { isQueuedContinuation } from '../../lib/agent/agentOutcome.js';
 import {
-  attachReviewTask, decidableFinding, markReviewRunning, recordReviewReport,
+  attachReviewTask, decidableFinding, markReviewRunning, recordReviewReport, requestReviewStop,
   reviewForTask, setFindingStatus, settleReview, startReviewOnList,
 } from '../../lib/projectReview/projectReviewRecords.js';
 import { isDirectEdit, reviewTarget } from './projectReviewTargets.js';
@@ -31,6 +31,7 @@ export const deps = {
   addTask: async (...args) => (await import('../cos/cosTaskStore.js')).addTask(...args),
   getTaskById: async (...args) => (await import('../cos/cosTaskViews.js')).getTaskById(...args),
   deleteTask: async (...args) => (await import('../cos/cosTaskStore.js')).deleteTask(...args),
+  killAgent: async (...args) => (await import('../agent/agentOrchestrator.js')).killAgent(...args),
 };
 
 const announce = (kind, targetId, reviewId) => projectReviewEvents.emit('changed', { kind, targetId, reviewId });
@@ -60,7 +61,7 @@ async function queueRun(kind, targetId, input, { sourceReviewId = null, findingI
   const pick = await resolveAgentProvider(input);
   const { name } = await target.load(targetId);
   const { review } = await target.mutate(targetId, (list) => startReviewOnList(list, {
-    mode: input.mode, ...pick, note: input.note || '', sourceReviewId, findingIds,
+    mode: input.mode, ...pick, note: input.note || '', paidRenders: input.paidRenders === true, sourceReviewId, findingIds,
   }));
   const source = sourceReviewId ? (await target.load(targetId)).reviews.find((entry) => entry.id === sourceReviewId) : null;
   const findings = source ? source.findings.filter((finding) => findingIds.includes(finding.id)) : [];
@@ -134,38 +135,57 @@ export async function decideFinding(kind, targetId, reviewId, findingId, decisio
   return { review, finding };
 }
 
-/** Cancel an open run. A task that has not started is removed; a running agent is stopped from Chief of Staff. */
+/**
+ * Cancel an open run. It goes to `stopping` first, so no second run can start
+ * and its findings stay with it while an agent may still be editing. A task
+ * that has not started is removed and the run closes as canceled; a running
+ * agent is killed and the run closes when Chief of Staff reports it ended. A
+ * second Cancel on a stopping run re-checks the task, so a run whose end was
+ * missed (a restart) still closes.
+ */
 export async function cancelDirectorReview(kind, targetId, reviewId) {
   const target = reviewTarget(kind);
-  const { review, changed } = await target.mutate(targetId, (list) => {
-    if (!list.some((entry) => entry.id === reviewId)) throw new ServerError('Review not found', { status: 404, code: 'NOT_FOUND' });
-    return settleReview(list, reviewId, { status: 'canceled' });
-  });
-  if (!changed) throw new ServerError(`This review is already ${review.status}`, { status: 409, code: 'DIRECTOR_REVIEW_CLOSED' });
-  let stillRunning = false;
-  if (review.taskId) {
-    const task = await deps.getTaskById(review.taskId).catch(() => null);
-    if (task?.status === 'pending') await deps.deleteTask(review.taskId, 'user').catch((error) => console.log(`⚠️ Could not remove queued review task ${review.taskId}: ${error.message}`));
-    else stillRunning = task?.status === 'in_progress';
-  }
+  const { review } = await target.mutate(targetId, (list) => requestReviewStop(list, reviewId));
   announce(kind, targetId, reviewId);
-  return { review, stillRunning };
+  const task = review.taskId ? await deps.getTaskById(review.taskId).catch(() => null) : null;
+  let live = task?.status === 'in_progress';
+  if (task?.status === 'pending') {
+    const removed = await deps.deleteTask(review.taskId, 'user').then((result) => !result?.error, () => false);
+    // Not removed: it was claimed in between, so treat it as running.
+    if (!removed) live = true;
+  }
+  if (live) {
+    // No agent id yet: the spawn listener kills it when it records one.
+    if (review.agentId) await stopAgent(review.agentId);
+    return { review };
+  }
+  const { review: settled } = await target.mutate(targetId, (list) => settleReview(list, reviewId, { status: 'canceled' }));
+  announce(kind, targetId, reviewId);
+  return { review: settled };
+}
+
+async function stopAgent(agentId) {
+  await deps.killAgent(agentId).then(
+    () => console.log(`🛑 Director review agent ${agentId} stopped`),
+    (error) => console.log(`⚠️ Could not stop director review agent ${agentId}: ${error.message}`),
+  );
 }
 
 // ---- agent lifecycle -------------------------------------------------------
 
 async function updateFromTask(task, transform, label) {
   const marker = task?.metadata?.projectReview;
-  if (!marker?.reviewId || !marker.kind || !marker.targetId) return;
+  if (!marker?.reviewId || !marker.kind || !marker.targetId) return null;
   const target = reviewTarget(marker.kind);
   const outcome = await target.mutate(marker.targetId, (list) => {
     const review = reviewForTask(list, task.id);
-    return review ? transform(list, review.id) : { list, changed: false };
+    return review ? transform(list, review) : { list, review: null, changed: false };
   }).catch((error) => {
     console.error(`❌ Director review ${marker.reviewId.slice(0, 12)} ${label} update failed: ${error.message}`);
     return null;
   });
   if (outcome?.changed) announce(marker.kind, marker.targetId, marker.reviewId);
+  return outcome;
 }
 
 async function taskFor(event) {
@@ -175,10 +195,13 @@ async function taskFor(event) {
   return task?.metadata?.projectReview ? task : null;
 }
 
-/** `agent:spawned`: the run is now running. */
+/** `agent:spawned`: the run is now running. An agent that starts on a canceled run is stopped. */
 export async function onReviewAgentSpawned(agent) {
   const task = await taskFor(agent);
-  if (task) await updateFromTask(task, (list, id) => markReviewRunning(list, id), 'spawn');
+  if (!task) return;
+  const outcome = await updateFromTask(task, (list, review) => markReviewRunning(list, review.id, { agentId: agent?.id || null }), 'spawn');
+  const status = outcome?.review?.status;
+  if (agent?.id && (status === 'stopping' || status === 'canceled')) await stopAgent(agent.id);
 }
 
 /** `agent:completed` / `agent:error`: a run that never reported failed. */
@@ -188,7 +211,9 @@ export async function onReviewAgentFinished(agent) {
   const task = await taskFor(agent);
   if (!task) return;
   const reason = agent?.error || agent?.result?.error || 'The agent finished without submitting its report';
-  await updateFromTask(task, (list, id) => settleReview(list, id, { status: 'failed', error: reason, failure: 'agent' }), 'finish');
+  await updateFromTask(task, (list, review) => (review.status === 'stopping'
+    ? settleReview(list, review.id, { status: 'canceled' })
+    : settleReview(list, review.id, { status: 'failed', error: reason, failure: 'agent' })), 'finish');
 }
 
 let listening = false;

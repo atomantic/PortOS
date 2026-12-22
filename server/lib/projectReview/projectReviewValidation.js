@@ -18,6 +18,8 @@ export const directorReviewIdSchema = z.string().regex(/^prv-[0-9a-f-]{36}$/, 'I
 export const findingIdSchema = z.string().regex(/^f\d{1,3}$/, 'Invalid finding id');
 
 const sceneId = z.string().trim().min(1).max(80);
+// Per-run consent to spend on per-credit renderers. Off unless the director ticks it.
+const paidRenders = z.boolean().optional();
 const modelPick = {
   // Empty means the active provider and its own default model and effort.
   providerId: z.string().trim().max(256).optional(),
@@ -28,12 +30,14 @@ const modelPick = {
 export const startDirectorReviewSchema = z.object({
   mode: z.enum(DIRECTOR_REVIEW_MODES),
   note: z.string().trim().max(2000).optional(),
+  paidRenders,
   ...modelPick,
 }).strict();
 
 export const applyFindingsWithAgentSchema = z.object({
   findingIds: z.array(z.string().trim().min(1).max(16)).min(1).max(MAX_REVIEW_FINDINGS),
   note: z.string().trim().max(2000).optional(),
+  paidRenders,
   ...modelPick,
 }).strict();
 

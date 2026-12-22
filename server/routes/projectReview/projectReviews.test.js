@@ -62,6 +62,7 @@ beforeEach(() => {
   deps.addTask = vi.fn(async (task) => { const stored = { ...task, id: `task-${tasks.length + 1}`, status: 'pending' }; tasks.push(stored); return stored; });
   deps.getTaskById = vi.fn(async (id) => tasks.find((task) => task.id === id) || null);
   deps.deleteTask = vi.fn(async () => ({}));
+  deps.killAgent = vi.fn(async () => ({ success: true }));
 });
 
 const base = '/api/project-reviews/music-video/mv-1';
@@ -166,11 +167,57 @@ describe('director review routes', () => {
   it('cancels a queued run and removes its task, and refuses a late report', async () => {
     const { review } = (await request(app).post(base).send({ mode: 'action' })).body;
     const res = await request(app).post(`${base}/${review.id}/cancel`).send({});
-    expect(res.body).toMatchObject({ review: { status: 'canceled' }, stillRunning: false });
+    expect(res.body).toMatchObject({ review: { status: 'canceled' } });
     expect(deps.deleteTask).toHaveBeenCalledWith('task-1', 'user');
     expect((await report(`${base}/${review.id}`, { summary: 'late' })).status).toBe(409);
     await onReviewAgentFinished({ taskId: 'task-1' });
     expect(store.project.directorReviews[0].status).toBe('canceled');
+  });
+
+  it('keeps a canceled running agent run busy until its agent has ended', async () => {
+    const { review } = (await request(app).post(base).send({ mode: 'review' })).body;
+    await report(`${base}/${review.id}`, { findings: [{ area: 'edit', severity: 'medium', title: 'Recut', recommendation: 'R' }] });
+    const action = (await request(app).post(`${base}/${review.id}/apply`).send({ findingIds: ['f1'] })).body.review;
+    tasks[1].status = 'in_progress';
+    await onReviewAgentSpawned({ id: 'agent-7', taskId: 'task-2' });
+    const res = await request(app).post(`${base}/${action.id}/cancel`).send({});
+    expect(res.body.review).toMatchObject({ status: 'stopping', agentId: 'agent-7' });
+    expect(deps.killAgent).toHaveBeenCalledWith('agent-7');
+    const source = () => store.project.directorReviews.find((entry) => entry.id === review.id);
+    // Still the agent's: its finding stays queued, no second pass on it, no report.
+    expect(source().findings[0].status).toBe('queued');
+    expect((await request(app).post(`${base}/${review.id}/apply`).send({ findingIds: ['f1'] })).status).toBe(409);
+    expect((await report(`${base}/${action.id}`, { summary: 'late' })).status).toBe(409);
+    await onReviewAgentFinished({ id: 'agent-7', taskId: 'task-2' });
+    expect(store.project.directorReviews.find((entry) => entry.id === action.id).status).toBe('canceled');
+    expect(source().findings[0].status).toBe('open');
+  });
+
+  it('stops an agent that a canceled pending run started in between', async () => {
+    const { review } = (await request(app).post(base).send({ mode: 'action' })).body;
+    // Chief of Staff claimed the task between the status read and the delete.
+    deps.deleteTask = vi.fn(async () => ({ error: 'Task not found' }));
+    const res = await request(app).post(`${base}/${review.id}/cancel`).send({});
+    expect(res.body.review.status).toBe('stopping');
+    expect((await request(app).post(base).send({ mode: 'action' })).status).toBe(409);
+    await onReviewAgentSpawned({ id: 'agent-9', taskId: 'task-1' });
+    expect(deps.killAgent).toHaveBeenCalledWith('agent-9');
+    expect(store.project.directorReviews[0]).toMatchObject({ status: 'stopping', agentId: 'agent-9' });
+    // A missed end (a restart) is settled by asking again once the task is no longer running.
+    tasks[0].status = 'failed';
+    expect((await request(app).post(`${base}/${review.id}/cancel`).send({})).body.review.status).toBe('canceled');
+  });
+
+  it('allows paid renders only when the director opts in for that run', async () => {
+    store.project.imageProvider = 'paid-renderer';
+    const plain = (await request(app).post(base).send({ mode: 'action' })).body.review;
+    expect(plain.paidRenders).toBe(false);
+    expect(plain.prompt).toContain('Paid renders: not allowed in this run');
+    expect(plain.prompt).toContain('even when the project used a per-credit renderer before');
+    await request(app).post(`${base}/${plain.id}/cancel`).send({});
+    const paid = (await request(app).post(base).send({ mode: 'action', paidRenders: true })).body.review;
+    expect(paid.paidRenders).toBe(true);
+    expect(paid.prompt).toContain('the director allowed per-credit renderers for this run');
   });
 
   it('validates the kind and ids', async () => {

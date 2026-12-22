@@ -19,7 +19,9 @@ import { ServerError } from '../errorHandler.js';
 
 export const DIRECTOR_REVIEW_MODES = Object.freeze(['review', 'action']);
 export const DIRECTOR_REVIEW_KINDS = Object.freeze(['music-video', 'film']);
-export const DIRECTOR_REVIEW_STATUSES = Object.freeze(['queued', 'running', 'reported', 'failed', 'canceled']);
+// `stopping`: the director canceled a run whose agent may still be editing; it
+// stays open (busy, findings held) until Chief of Staff confirms the agent ended.
+export const DIRECTOR_REVIEW_STATUSES = Object.freeze(['queued', 'running', 'stopping', 'reported', 'failed', 'canceled']);
 export const FINDING_STATUSES = Object.freeze(['open', 'applied', 'dismissed', 'queued', 'skipped']);
 export const FINDING_AREAS = Object.freeze([
   'story', 'script', 'shots', 'pacing', 'edit', 'camera', 'performance', 'continuity', 'visual', 'sound', 'titles', 'prompts', 'workflow',
@@ -38,7 +40,7 @@ export const MAX_REVIEW_FINDINGS = 30;
 export const MAX_REVIEW_CHANGES = 40;
 export const MAX_REVIEW_LINKS = 20;
 
-const OPEN_STATUSES = new Set(['queued', 'running']);
+const OPEN_STATUSES = new Set(['queued', 'running', 'stopping']);
 
 // A run whose agent stopped without reporting can still take its report from a
 // retried agent; a canceled or reported run cannot.
@@ -72,7 +74,7 @@ function retain(list) {
  * Returns `{ list, review }`.
  */
 export function startReviewOnList(list, input, { now = new Date().toISOString(), id = `prv-${randomUUID()}` } = {}) {
-  const { mode, providerId = '', model = '', effort = '', note = '', sourceReviewId = null, findingIds = null } = input;
+  const { mode, providerId = '', model = '', effort = '', note = '', paidRenders = false, sourceReviewId = null, findingIds = null } = input;
   if (!DIRECTOR_REVIEW_MODES.includes(mode)) throw reviewError(400, 'VALIDATION_ERROR', `Unknown review mode: ${mode}`);
   if (list.some((entry) => isOpenReview(entry) && entry.mode === mode && !entry.sourceReviewId && !sourceReviewId)) {
     throw reviewError(409, 'DIRECTOR_REVIEW_RUNNING', mode === 'review'
@@ -104,6 +106,7 @@ export function startReviewOnList(list, input, { now = new Date().toISOString(),
     model,
     effort,
     note,
+    paidRenders: mode === 'action' && paidRenders === true,
     taskId: null,
     ...(sourceReviewId ? { sourceReviewId, findingIds: [...findingIds] } : {}),
     prompt: '',
@@ -123,14 +126,33 @@ export function attachReviewTask(list, reviewId, { taskId, prompt }, { now = new
 }
 
 /**
- * The agent's process started: queued → running. A run that failed because its
- * agent stopped comes back when Chief of Staff retries the same task.
+ * The agent's process started: queued → running, recording its agent id. A run
+ * that failed because its agent stopped comes back when Chief of Staff retries
+ * the same task. A stopping run only records the id, so it can be stopped.
  */
-export function markReviewRunning(list, reviewId, { now = new Date().toISOString() } = {}) {
+export function markReviewRunning(list, reviewId, { now = new Date().toISOString(), agentId = null } = {}) {
   const review = list.find((entry) => entry.id === reviewId);
+  if (review?.status === 'stopping' && agentId && review.agentId !== agentId) {
+    const next = { ...review, agentId, updatedAt: now };
+    return { list: replaceReview(list, next), review: next, changed: true };
+  }
   if (!review || !(review.status === 'queued' || isRetryable(review))) return { list, review: review || null, changed: false };
   const { error: _error, settledAt: _settledAt, ...rest } = review;
-  const next = { ...rest, status: 'running', updatedAt: now };
+  const next = { ...rest, status: 'running', updatedAt: now, ...(agentId ? { agentId } : {}) };
+  return { list: replaceReview(list, next), review: next, changed: true };
+}
+
+/**
+ * The director canceled an open run: queued or running → stopping. The run
+ * stays open (no second run of its mode, its findings stay queued) until the
+ * agent is confirmed gone and `settleReview` closes it as canceled. Asking
+ * again while stopping returns it unchanged, so the caller can re-check.
+ */
+export function requestReviewStop(list, reviewId, { now = new Date().toISOString() } = {}) {
+  const review = findReview(list, reviewId);
+  if (review.status === 'stopping') return { list, review, changed: false };
+  if (!isOpenReview(review)) throw reviewError(409, 'DIRECTOR_REVIEW_CLOSED', `This review is already ${review.status}`);
+  const next = { ...review, status: 'stopping', updatedAt: now };
   return { list: replaceReview(list, next), review: next, changed: true };
 }
 
@@ -159,8 +181,8 @@ function settleSourceFindings(list, run, results, now) {
  */
 export function recordReviewReport(list, reviewId, report, { now = new Date().toISOString() } = {}) {
   const review = findReview(list, reviewId);
-  if (!isOpenReview(review) && !isRetryable(review)) {
-    throw reviewError(409, 'DIRECTOR_REVIEW_CLOSED', `This review is ${review.status}; it no longer takes a report`);
+  if (review.status === 'stopping' || (!isOpenReview(review) && !isRetryable(review))) {
+    throw reviewError(409, 'DIRECTOR_REVIEW_CLOSED', `This review is ${review.status === 'stopping' ? 'canceled' : review.status}; it no longer takes a report`);
   }
   if (review.mode === 'review' && !report.findings?.length && !report.summary) {
     throw reviewError(400, 'VALIDATION_ERROR', 'A review report needs a summary or findings');

@@ -11,6 +11,7 @@ import { Bot, Copy, ExternalLink } from '../icons';
 const STATUS = {
   queued: { label: 'Queued', tone: 'muted' },
   running: { label: 'Working', tone: 'accent' },
+  stopping: { label: 'Stopping', tone: 'warning' },
   reported: { label: 'Done', tone: 'success' },
   failed: { label: 'Failed', tone: 'error' },
   canceled: { label: 'Canceled', tone: 'note' },
@@ -87,7 +88,7 @@ export default function ProjectReviewCard({ review, onDecide, onApply, onCancel 
   const [busy, setBusy] = useState(false);
   const status = STATUS[review.status] || STATUS.queued;
   const openFindings = review.findings.filter((finding) => finding.status === 'open');
-  const live = review.status === 'queued' || review.status === 'running';
+  const live = review.status === 'queued' || review.status === 'running' || review.status === 'stopping';
   const run = (work) => {
     setBusy(true);
     return Promise.resolve(work()).finally(() => setBusy(false));
@@ -107,11 +108,11 @@ export default function ProjectReviewCard({ review, onDecide, onApply, onCancel 
         <span className="min-w-0 truncate text-[11px] text-gray-500">{[review.providerId, review.model, review.effort].filter(Boolean).join(' · ')}</span>
         <span className="ml-auto flex items-center gap-2">
           {review.taskId && live && <Link className="text-xs text-port-accent hover:underline" to="/cos/agents">Watch agent</Link>}
-          {live && <button type="button" className="text-xs text-port-error hover:underline" disabled={busy} onClick={() => run(() => onCancel(review))}>Cancel</button>}
+          {live && <button type="button" className="text-xs text-port-error hover:underline" disabled={busy} onClick={() => run(() => onCancel(review))}>{review.status === 'stopping' ? 'Check again' : 'Cancel'}</button>}
         </span>
       </header>
       {review.note && <p className="mt-1 text-xs text-gray-500">Focus: {review.note}</p>}
-      {live && <p className="mt-2 text-xs text-gray-400" role="status">{review.status === 'queued' ? 'Waiting for a Chief of Staff slot…' : review.mode === 'review' ? 'The agent is reviewing the project…' : 'The agent is working on the project…'}</p>}
+      {live && <p className="mt-2 text-xs text-gray-400" role="status">{review.status === 'queued' ? 'Waiting for a Chief of Staff slot…' : review.status === 'stopping' ? 'Stopping the agent. Its findings stay with it until it has ended.' : review.mode === 'review' ? 'The agent is reviewing the project…' : 'The agent is working on the project…'}</p>}
       {review.error && <p className="mt-2 text-xs text-port-error" role="status">{review.error}</p>}
       {review.summary && <p className="mt-2 whitespace-pre-wrap text-sm text-gray-200">{review.summary}</p>}
       {review.findings.length > 0 && (

@@ -27,6 +27,8 @@ export default function ProjectReviewDrawer({ open, onClose, kind, targetId, tit
   const ids = useId();
   const [mode, setMode] = useState('review');
   const [note, setNote] = useState('');
+  // Per-run consent to per-credit renders; never remembered between runs.
+  const [paidRenders, setPaidRenders] = useState(false);
   const [starting, setStarting] = useState(false);
   const model = useDefaultModel();
   const { data, error, updateData } = useSocketResource(
@@ -34,7 +36,7 @@ export default function ProjectReviewDrawer({ open, onClose, kind, targetId, tit
     { events: EVENTS, resourceKey: `${kind}:${targetId}`, enabled: open, matchesEvent: (payload) => payload?.kind === kind && payload?.targetId === targetId },
   );
   const reviews = data?.reviews || [];
-  const busyMode = reviews.some((review) => review.mode === mode && !review.sourceReviewId && (review.status === 'queued' || review.status === 'running'));
+  const busyMode = reviews.some((review) => review.mode === mode && !review.sourceReviewId && ['queued', 'running', 'stopping'].includes(review.status));
 
   // Put a run the server answered with in place, ahead of the event's refetch.
   const upsert = (review) => updateData((current) => {
@@ -45,23 +47,21 @@ export default function ProjectReviewDrawer({ open, onClose, kind, targetId, tit
 
   const start = async () => {
     setStarting(true);
-    const body = { mode, ...(note.trim() ? { note: note.trim() } : {}), ...defaultModelSelection(model) };
+    const body = { mode, ...(note.trim() ? { note: note.trim() } : {}), ...(mode === 'action' && paidRenders ? { paidRenders: true } : {}), ...defaultModelSelection(model) };
     const result = await requestProjectReview(kind, targetId, body).catch(() => null);
     setStarting(false);
     if (!result) return;
     upsert(result.review);
     setNote('');
+    setPaidRenders(false);
     toast.success(mode === 'review' ? 'Review requested' : 'Agent started');
   };
   const decide = (review, findingId, decision) => decideProjectReviewFinding(kind, targetId, review.id, findingId, decision)
     .then(({ review: next }) => upsert(next), () => {});
-  const apply = (review, findingIds) => applyProjectReviewFindings(kind, targetId, review.id, { findingIds, ...defaultModelSelection(model) })
-    .then(({ review: next }) => { upsert(next); toast.success(`An agent is making ${findingIds.length} edit${findingIds.length === 1 ? '' : 's'}`); }, () => {});
+  const apply = (review, findingIds) => applyProjectReviewFindings(kind, targetId, review.id, { findingIds, ...(paidRenders ? { paidRenders: true } : {}), ...defaultModelSelection(model) })
+    .then(({ review: next }) => { upsert(next); setPaidRenders(false); toast.success(`An agent is making ${findingIds.length} edit${findingIds.length === 1 ? '' : 's'}`); }, () => {});
   const cancel = (review) => cancelProjectReview(kind, targetId, review.id)
-    .then(({ review: next, stillRunning }) => {
-      upsert(next);
-      if (stillRunning) toast('The agent is still running. Stop it from Chief of Staff › Agents.');
-    }, () => {});
+    .then(({ review: next }) => upsert(next), () => {});
 
   const hint = MODES.find((entry) => entry.id === mode).hint;
   return (
@@ -85,6 +85,10 @@ export default function ProjectReviewDrawer({ open, onClose, kind, targetId, tit
             placeholder="Anything to look at first, or leave alone"
             className="mt-1 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm" />
         </div>
+        <label className="flex items-start gap-2 text-xs text-gray-400">
+          <input type="checkbox" checked={paidRenders} onChange={(event) => setPaidRenders(event.target.checked)} className="mt-0.5" />
+          <span>Allow paid renders for this agent run, on renderers the project already uses. Off: it renders only on free or subscription models and recommends any paid render instead.</span>
+        </label>
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className="port-btn port-btn-primary min-h-[44px] pointer-fine:min-h-0" disabled={starting || busyMode || model.status === 'loading' || isTextOverLimit(note, NOTE_LIMIT)} onClick={start}>
             {starting ? 'Starting…' : mode === 'review' ? 'Request review' : 'Start agent'}
