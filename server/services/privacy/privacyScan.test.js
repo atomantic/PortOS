@@ -43,7 +43,7 @@ describe('buildSearchVectors — excludes non-scan types', () => {
       { type: 'passport', value: 'P123' },
       { type: 'financial_account', value: 'acct-9' },
     ]);
-    expect(v.names).toEqual([{ full: 'Jane Q Doe', firstName: 'Jane', lastName: 'Doe' }]);
+    expect(v.names).toEqual([{ full: 'Jane Q Doe', firstName: 'Jane', middle: ['Q'], lastName: 'Doe', suffix: '' }]);
     expect(v.emails).toEqual(['jane@example.com']);
     expect(v.phones).toEqual(['+1 503 555 0100']);
     expect(v.locations).toEqual([
@@ -194,6 +194,67 @@ describe('classifyScanResult — echoed queries and location matching (#25197)',
   it('a real listing in browser-rendered plain text is found', () => {
     const text = `Search results\n1 result found\nJane Placeholder\nAge 41\nSampletown, CA\n${'Footer copy. '.repeat(60)}`;
     expect(classify(text).verdict).toBe('found');
+  });
+});
+
+describe('classifyScanResult — name spellings (#25307)', () => {
+  const location = { city: 'Sampletown', state: 'CA' };
+  const classify = (name, body) => classifyScanResult({
+    status: 200,
+    vectors: buildSearchVectors([
+      { type: 'legal_name', value: name },
+      { type: 'address', value: `${location.city}, ${location.state}` },
+    ]),
+    html: `<body><h1>2 results found</h1>${body}<p>${'Footer copy. '.repeat(60)}</p></body>`,
+  });
+  const card = (listed) => `<div><h3>${listed}</h3><p>Sampletown, CA</p></div>`;
+
+  it.each([
+    ['Jane Quill Placeholder', card('Jane Placeholder')],
+    ['Jane Quill Placeholder', card('Jane Q Placeholder')],
+    ['Jane Quill Placeholder', card('Jane Q. Placeholder')],
+    ['Jane Placeholder', card('Jane Q Placeholder')],
+    ['Jane Placeholder', card('Placeholder, Jane')],
+    ['Jane Quill Placeholder', card('Placeholder, Jane Q.')],
+    ['Jane Placeholder', card('Placeholder, Jane Quill')],
+    ['Jane Placeholder', '<div>Placeholder, Jane Age 41 Sampletown, CA</div>'],
+    ['Placeholder, Jane', card('Jane Placeholder')],
+    ['Maria Del Carmen Sol Placeholder', card('Maria Del Carmen Sol Placeholder')],
+    ['Jane Placeholder', '<div><span>1 result found</span> <span>Jane Placeholder</span> <span>Sampletown, CA</span></div>'],
+    ['Jane Placeholder', '<div>1 result found for Jane Placeholder Jane Placeholder, Sampletown, CA</div>'],
+    ['Jane Placeholder', '<div>Jane Placeholder, Sampletown, CA Criminal: no records</div>'],
+    ['Jane Placeholder', '<nav>About Privacy</nav><h3>Placeholder, Jane</h3><p>Sampletown, CA</p>'],
+  ])('%s is found in %s', (name, body) => {
+    expect(classify(name, body)).toMatchObject({ verdict: 'found', evidence: { matched_name: name } });
+  });
+
+  it.each([
+    ['Jane Quill Placeholder', card('Jane R Placeholder')],
+    ['Jane Quill Placeholder', card('Placeholder, Jane R')],
+    ['Jane Quill Placeholder', card('Jane Rose Placeholder')],
+    ['John Placeholder Jr.', card('John Placeholder Sr.')],
+    ['John Placeholder Jr.', card('Placeholder, John Sr.')],
+    ['Jane Placeholder', card('Jane Sample, Alex Placeholder')],
+    ['Jane Placeholder', card('Alex Placeholder, Jane Sample')],
+    ['Jane Placeholder', card('Jane and John Placeholder')],
+    ['Jane Placeholder', '<div>Jane</div><div>Sample</div><div>Placeholder</div>'],
+    ['Jane Placeholder', '<div>Jane Placeholder: 2 results found</div>'],
+    ['Jane Placeholder', '<div>3 results for "Jane Q Placeholder" in Sampletown, California</div>'],
+    ['Jane Placeholder', '<div>No records found for Jane Placeholder</div>'],
+  ])('%s is not listed by %s', (name, body) => {
+    expect(classify(name, body)).toMatchObject({ verdict: 'not_found' });
+  });
+
+  it('a stripped query location does not stand in for a namesake\'s', () => {
+    const body = `<div>2 results found in Sampletown, CA</div>${'<div>Other listing copy.</div>'.repeat(20)}<div>Jane Placeholder, Boise, Idaho</div>`;
+    expect(classify('Jane Placeholder', body).verdict).toBe('indirect_exposure');
+  });
+
+  it('searches the surname, not the suffix', async () => {
+    const vectors = buildSearchVectors([{ type: 'legal_name', value: 'John Placeholder Jr.' }]);
+    const fetchImpl = vi.fn(async () => ({ status: 404, text: async () => '' }));
+    await probeBroker({ id: 'b', urls: { search: 'https://b.example/{firstName}-{lastName}' } }, vectors, { fetchImpl, urlSafe: async () => true });
+    expect(fetchImpl).toHaveBeenCalledWith('https://b.example/John-Placeholder', expect.anything());
   });
 });
 
