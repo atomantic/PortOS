@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCityState } from './cityState.js';
+import { parseCityState, US_STATE_NAMES } from './cityState.js';
 
 describe('parseCityState', () => {
   it('parses the full street form', () => {
@@ -10,5 +10,12 @@ describe('parseCityState', () => {
   });
   it('returns nulls when no state token', () => {
     expect(parseCityState('somewhere unknown')).toEqual({ city: null, state: null });
+  });
+});
+
+describe('US_STATE_NAMES', () => {
+  it('names every state the parser accepts', () => {
+    expect(Object.keys(US_STATE_NAMES)).toHaveLength(51);
+    expect(US_STATE_NAMES.OR).toBe('Oregon');
   });
 });

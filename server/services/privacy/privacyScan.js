@@ -33,6 +33,8 @@ import { listBrokers, listBrokerCases, recordScanVerdict } from './privacyBroker
 import { resolveSubjectId, assertSubjectConsent, dispatchWithSubjectConsent } from './privacySubjects.js';
 import { parseCityState } from '../../lib/cityState.js';
 import { htmlToText } from '../../lib/htmlToText.js';
+import { US_STATE_NAMES } from '../../lib/cityState.js';
+import { escapeRegExp } from '../../lib/textUtils.js';
 
 // Case states a scan pass may (re)touch: no case yet, or a settled SCAN verdict.
 // Cases mid-opt-out (optout_in_progress…awaiting_processing), confirmed_removed,
@@ -46,7 +48,10 @@ const HTTP_FETCH_TIMEOUT_MS = 15000;
 // likely saw an SPA shell — escalate to the browser lane.
 const JS_SHELL_MAX_LEN = 600;
 const JS_WALL_MARKERS = ['enable javascript', 'please enable js', 'noscript', '__next_data__'];
+const EMPTY_RESULTS = /\b(?:no (?:matching )?(?:results|records|matches|profiles|listings)|0 (?:matching )?results?(?: found)?)\b/i;
 const SEARCH_RESULTS = /\b(?:no (?:matching )?(?:results|records|matches|profiles|listings)|\d+ (?:matching )?results? found)\b/i;
+// A location counts as part of a listing only within this many characters of the name.
+const LOCATION_NEAR_CHARS = 240;
 // Antibot / hard-challenge markers — record `blocked`, never solve. Challenge-
 // specific tokens only: a bare vendor name like "cloudflare" appears in CDN
 // script URLs on legitimate 200 result pages and would false-positive.
@@ -116,6 +121,52 @@ export function fillSearchUrl(template, { name, location } = {}) {
 
 // ─── Verdict classification (pure) ──────────────────────────────────────────
 
+// Rendered copy for matching. `title` and `textarea` hold text outside the page
+// body or echo the query, and htmlToText only drops them inside <head>. Tags are
+// padded with a space because htmlToText joins adjacent inline elements
+// ("Jane Placeholder" + "Sampletown" would read "Jane PlaceholderSampletown").
+function visibleText(html) {
+  const padded = html.replace(/<(title|textarea)\b[^>]*>[^<]*<\/\1>/gi, '').replace(/<[^<>]+>/g, ' $& ');
+  return htmlToText(padded, { collapseSpaces: true });
+}
+
+const WORD_EDGE_BEFORE = '(?<![\\p{L}\\p{N}])';
+const WORD_EDGE_AFTER = '(?![\\p{L}\\p{N}])';
+
+// Whole-word pattern for a phrase; inner whitespace matches any run.
+function wholeWord(phrase, flags) {
+  const body = escapeRegExp(phrase.trim()).replace(/\s+/g, '\\s+');
+  return new RegExp(`${WORD_EDGE_BEFORE}${body}${WORD_EDGE_AFTER}`, flags);
+}
+
+// The city as a whole word, the state as an upper-case token ("CA" does not
+// match "cat") or its full name. Returns the matched label or null.
+function locationIn(text, { city, state }) {
+  if (city && wholeWord(city, 'iu').test(text)) return city;
+  if (!state) return null;
+  const abbr = new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(state)}(?![A-Za-z0-9])`);
+  if (abbr.test(text)) return state;
+  const full = US_STATE_NAMES[state.toUpperCase()];
+  return full && wholeWord(full, 'iu').test(text) ? full : null;
+}
+
+// First name occurrence in `text`, preferring one with a vault location beside it.
+function findListing(text, names, locations) {
+  let nameOnly = null;
+  for (const n of names) {
+    if (!n.full) continue;
+    for (const hit of text.matchAll(wholeWord(n.full, 'giu'))) {
+      const near = text.slice(Math.max(0, hit.index - LOCATION_NEAR_CHARS), hit.index + hit[0].length + LOCATION_NEAR_CHARS);
+      for (const loc of locations) {
+        const label = locationIn(near, loc);
+        if (label) return { name: n.full, location: label };
+      }
+      nameOnly ??= { name: n.full, location: null };
+    }
+  }
+  return nameOnly;
+}
+
 function containsAntibot(html) {
   const h = html.toLowerCase();
   return ANTIBOT_MARKERS.some((m) => h.includes(m));
@@ -125,9 +176,13 @@ function containsAntibot(html) {
  * Classify a fetched broker page against the search vectors. Pure.
  *  - HTTP 403/429 or an antibot wall → `blocked`.
  *  - Other statuses without a complete result body → inconclusive.
- *  - name + a location token (city/state) co-occur → `found`.
+ *  - Matching runs on visible text only, and a results-count line ("No results
+ *    found for <name>") never counts as a name occurrence (it echoes the query).
+ *  - name + a whole-word city, upper-case state token or state name within
+ *    LOCATION_NEAR_CHARS of it → `found`.
  *  - name alone → `indirect_exposure` (a listing may exist but the match is
  *    weaker — namesake risk).
+ *  - an empty-results message plus the name elsewhere on the page → inconclusive.
  *  - unreadable JS shell → inconclusive (blocked for a known antibot broker).
  *  - readable search results without a match → `not_found`.
  */
@@ -142,22 +197,30 @@ export function classifyScanResult({ status, html = '', vectors = {}, broker = {
   const h = html.toLowerCase();
   const names = vectors.names || [];
   const locations = vectors.locations || [];
-  const nameHit = names.find((n) => n.full && h.includes(n.full.toLowerCase()));
-  if (nameHit) {
-    const locHit = locations.find((l) => (l.city && h.includes(l.city.toLowerCase())) || (l.state && h.includes(l.state.toLowerCase())));
-    if (locHit) {
-      return {
-        verdict: 'found',
-        found: true,
-        evidence: { match_basis: 'name+location', matched_name: nameHit.full, matched_location: locHit.city || locHit.state },
-      };
-    }
-    return { verdict: 'indirect_exposure', found: null, evidence: { match_basis: 'name_only', matched_name: nameHit.full } };
+  // Visible copy only: scripts, attributes, the title and search inputs never match.
+  const lines = visibleText(html).split('\n').map((l) => l.trim()).filter(Boolean);
+  const hasEmptyMessage = lines.some((l) => EMPTY_RESULTS.test(l));
+  const hasResults = hasEmptyMessage || lines.some((l) => SEARCH_RESULTS.test(l));
+  // A results-count line ("No results found for <name>", "3 results found for <name>")
+  // echoes the query, so it is never evidence of a listing.
+  const listingText = lines.filter((l) => !EMPTY_RESULTS.test(l) && !SEARCH_RESULTS.test(l)).join('\n');
+  const match = findListing(listingText, names, locations);
+  if (match && hasEmptyMessage) {
+    // The page says there are no results yet names the person elsewhere: it can
+    // establish neither a listing nor a removal.
+    return { verdict: null, inconclusive: true, evidence: { match_basis: 'empty_results_with_name' } };
   }
-  // Check rendered copy rather than counting the scripts and markup in a shell.
-  const pageText = htmlToText(html, { collapseSpaces: true });
-  const hasResults = SEARCH_RESULTS.test(pageText);
-  if (JS_WALL_MARKERS.some((m) => h.includes(m)) || (!hasResults && pageText.length < JS_SHELL_MAX_LEN)) {
+  if (match?.location) {
+    return {
+      verdict: 'found',
+      found: true,
+      evidence: { match_basis: 'name+location', matched_name: match.name, matched_location: match.location },
+    };
+  }
+  if (match) {
+    return { verdict: 'indirect_exposure', found: null, evidence: { match_basis: 'name_only', matched_name: match.name } };
+  }
+  if (JS_WALL_MARKERS.some((m) => h.includes(m)) || (!hasResults && lines.join(' ').length < JS_SHELL_MAX_LEN)) {
     if (broker.antibot) return { verdict: 'blocked', evidence: { match_basis: 'antibot_shell' } };
     return { verdict: null, inconclusive: true, evidence: { match_basis: 'js_shell' } };
   }

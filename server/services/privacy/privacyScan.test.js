@@ -119,6 +119,84 @@ describe('classifyScanResult', () => {
   });
 });
 
+describe('classifyScanResult — echoed queries and location matching (#25197)', () => {
+  const vectors = {
+    names: [{ full: 'Jane Placeholder' }],
+    locations: [{ city: 'Sampletown', state: 'CA' }],
+  };
+  const classify = (html) => classifyScanResult({ status: 200, html, vectors });
+  const page = (body, head = '') => `<html><head>${head}</head><body><nav>Home Search About Privacy</nav>${body}<p>${'Filler copy for the footer. '.repeat(25)}</p></body></html>`;
+
+  it.each([
+    ['an empty-results heading that echoes the name', '<h1>No results found for Jane Placeholder</h1>'],
+    ['an empty count that echoes name and location', '<h1>0 results found for Jane Placeholder in Sampletown, CA</h1>'],
+    ['an empty message with no echoed name', '<h1>No results found</h1>'],
+  ])('%s → not_found', (_label, body) => {
+    expect(classify(page(body))).toMatchObject({ verdict: 'not_found', found: false });
+  });
+
+  it('a namesake in another state is indirect_exposure, not found', () => {
+    const r = classify(page('<h1>1 result found</h1><div class="card"><h3>Jane Placeholder</h3><p>Age 41</p><p>Boise, Idaho</p></div>'));
+    expect(r).toMatchObject({ verdict: 'indirect_exposure', evidence: { match_basis: 'name_only' } });
+  });
+
+  it('a positive results heading that repeats the query is not a listing', () => {
+    const r = classify(page('<h1>3 results found for Jane Placeholder in Sampletown, CA</h1><div>J. Placeholder</div>'));
+    expect(r.verdict).toBe('not_found');
+  });
+
+  it('an empty-results message with the name elsewhere on the page is inconclusive', () => {
+    const r = classify(page('<h1>No results found for Jane Placeholder</h1><p>Related: Jane Placeholder, Sampletown, CA</p>'));
+    expect(r).toMatchObject({ verdict: null, inconclusive: true, evidence: { match_basis: 'empty_results_with_name' } });
+  });
+
+  it.each([
+    ['the title', page('<h1>Welcome</h1>', '<title>Jane Placeholder - People Search</title>')],
+    ['a bare title element', page('<title>Jane Placeholder</title><h1>Welcome</h1>')],
+    ['a search input value', page('<form><input name="q" value="Jane Placeholder"></form><h1>Welcome</h1>')],
+    ['a script', page('<script>window.q = "Jane Placeholder, Sampletown, CA";</script><h1>Welcome</h1>')],
+    ['a URL attribute', page('<a href="/search/Jane Placeholder/CA">Browse</a><h1>Welcome</h1>')],
+  ])('a name only in %s is not a match', (_label, html) => {
+    expect(['found', 'indirect_exposure']).not.toContain(classify(html).verdict);
+  });
+
+  it.each(['OR', 'IN', 'ME', 'CA'])('the state %s does not match ordinary words', (state) => {
+    const v = { names: vectors.names, locations: [{ city: 'Sampletown', state }] };
+    const r = classifyScanResult({
+      status: 200, vectors: v,
+      html: page('<div>Jane Placeholder works in a cat cafe, or more precisely a mean and ordinary bar in town.</div>'),
+    });
+    expect(r.verdict).toBe('indirect_exposure');
+  });
+
+  it('matches the city as a whole word only', () => {
+    const r = classify(page('<div>Jane Placeholder</div><div>Sampletownship</div>'));
+    expect(r.verdict).toBe('indirect_exposure');
+  });
+
+  it('requires the location near the name occurrence', () => {
+    const far = `<div>Jane Placeholder</div><p>${'Unrelated copy. '.repeat(40)}</p><div>Sampletown, CA</div>`;
+    expect(classify(page(far)).verdict).toBe('indirect_exposure');
+  });
+
+  it('a real listing with city and state beside the name is found', () => {
+    const r = classify(page('<h1>1 result found</h1><div class="card"><h3>Jane Placeholder</h3><p>Age 41</p><p>Sampletown, CA</p></div>'));
+    expect(r).toMatchObject({ verdict: 'found', evidence: { match_basis: 'name+location', matched_name: 'Jane Placeholder', matched_location: 'Sampletown' } });
+  });
+
+  it('accepts the state alone, as an upper-case token or a full name', () => {
+    const stateOnly = { names: vectors.names, locations: [{ city: null, state: 'CA' }] };
+    const run = (body) => classifyScanResult({ status: 200, vectors: stateOnly, html: page(body) });
+    expect(run('<div>Jane Placeholder, CA</div>').verdict).toBe('found');
+    expect(run('<div>Jane Placeholder lives in California</div>').verdict).toBe('found');
+  });
+
+  it('a real listing in browser-rendered plain text is found', () => {
+    const text = `Search results\n1 result found\nJane Placeholder\nAge 41\nSampletown, CA\n${'Footer copy. '.repeat(60)}`;
+    expect(classify(text).verdict).toBe('found');
+  });
+});
+
 describe('scanBroker — classify → record wiring', () => {
   const vectors = { names: [{ full: 'Jane Q Doe', firstName: 'Jane', lastName: 'Doe' }], locations: [{ city: 'Portland', state: 'OR' }] };
   const broker = { id: 'spokeo', urls: { search: 'https://b.example/{firstName}-{lastName}/{state}' } };
