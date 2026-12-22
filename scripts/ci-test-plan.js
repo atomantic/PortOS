@@ -32,18 +32,13 @@ import { changedReleaseVersion } from './release-version-change.js';
 /**
  * Whether this plan's server job needs `lib/slashdo` initialized.
  *
- * This only catches a literal edit to the two source files, not an indirect
- * one: a shared dependency of `slashdoLoader.js`/`slashdoInvocation.js`
- * changing would not set this, even though Vitest's real `related` selection
- * can still transitively pull the contract tests in — in which case they run
- * without the submodule and take the documented skip. In practice a
- * sufficiently shared dependency changing also tends to select more than
- * MAX_TARGETED_TEST_FILES explicit server tests, which does trigger this (as
- * the full plan that cap used to force did); a narrowly-shared one is the
- * remaining gap.
+ * A broad related run can include the real review workflow through transitive
+ * dependencies even when few tests were selected explicitly. Use the same
+ * server fan-out decision as the job matrix for that case.
  */
 export const needsSlashdoSubmodule = (plan) => Boolean(
   plan.full
+  || plan.shards?.server?.length > 1
   || plan.server.files.length > MAX_TARGETED_TEST_FILES
   || plan.server.files.some((path) => SLASHDO_CONTRACT_TEST_FILES.includes(path))
   || plan.server.sources.some((path) => SLASHDO_CONTRACT_SOURCE_FILES.includes(path))
@@ -489,7 +484,7 @@ const finishPlan = (plan, options = {}) => {
   return {
     ...plan,
     browserShardCount,
-    slashdo: needsSlashdoSubmodule(plan),
+    slashdo: needsSlashdoSubmodule({ ...plan, shards }),
     suiteReasons: suiteReasonsFor({ ...plan, shards, reachSelected, browserSuites, serverRelatedCount: options.serverRelatedCount }, options),
     shards,
   };

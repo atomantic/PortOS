@@ -66,7 +66,21 @@ vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({
 // The Development library: an in-memory library per test, updated by the import call.
 const devLibrary = vi.hoisted(() => ({ current: null }));
 vi.mock('../services/apiFilmDevelopment.js', () => ({
-  getFilmDevelopment: vi.fn(async (workId) => devLibrary.current || { workId, devArtifacts: [], updatedAt: null }),
+  getFilmDevelopment: vi.fn(async (workId, { query }) => {
+    const { devArtifacts = [], updatedAt = null } = devLibrary.current || {};
+    if (query.view === 'detail') return { artifact: devArtifacts.find(a => a.id === query.artifactId) || null };
+    if (query.view === 'page') {
+      const results = devArtifacts.filter(a => !!a.deleted === !!query.removed && (!query.shotId || a.links.shotIds.includes(query.shotId))
+        && (!query.q || a.title.includes(query.q)) && (!query.kind || a.kind === query.kind) && (!query.status || a.status === query.status));
+      const start = Number(query.cursor || 0);
+      return { items: results.slice(start, start + 32), total: results.length, nextCursor: start + 32 < results.length ? String(start + 32) : null };
+    }
+    const active = devArtifacts.filter(a => !a.deleted);
+    const shotCounts = {};
+    for (const a of active) for (const shot of a.links.shotIds) shotCounts[shot] = (shotCounts[shot] || 0) + 1;
+    return { workId, updatedAt, studies: [], shotCounts, stats: { total: active.length, removed: devArtifacts.length - active.length,
+      versions: active.length, bytes: 1024, removedBytes: 0 } };
+  }),
   uploadFilmDevelopmentFile: vi.fn(),
   updateFilmDevelopmentFile: vi.fn(), restoreFilmDevelopmentVersion: vi.fn(), addFilmDevelopmentNote: vi.fn(),
   resolveFilmDevelopmentNote: vi.fn(), reviewFilmDevelopmentFile: vi.fn(), deleteFilmDevelopmentFile: vi.fn(),

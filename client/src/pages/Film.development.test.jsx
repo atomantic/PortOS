@@ -1,14 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { devLibrary, draft, open } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
-import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
+import { getFilmDevelopment, updateFilmDevelopmentFile, uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 
 describe('Film Development library', () => {
   const file = (id, overrides) => ({
     id, kind: 'map', title: id, version: 1, status: 'pending', mimeType: 'image/png', updatedAt: '2026-01-02T00:00:00Z',
-    versions: [{ version: 1, status: 'pending', source: 'upload', createdAt: '2026-01-02T00:00:00Z' }], notes: [],
+    versions: [{ version: 1, mimeType: 'image/png', status: 'pending', source: 'upload', createdAt: '2026-01-02T00:00:00Z' }], notes: [],
     links: { draftId: null, shotIds: [] }, ...overrides,
   });
 
@@ -37,6 +37,37 @@ describe('Film Development library', () => {
     }
   });
 
+  it('opens the library by URL, loads later pages and searches beyond 100 files, including removed files', async () => {
+    devLibrary.current = { devArtifacts: [
+      ...Array.from({ length: 101 }, (_, i) => file('Version-' + (i + 1))),
+      file('Earlier plan', { deleted: true }),
+    ] };
+    try {
+      getWritersRoomWork.mockResolvedValue(draft);
+      open('/film/example/shot/pier?panel=development');
+      expect(await screen.findByRole('button', { name: 'Artifacts · 101' })).toBeInTheDocument();
+      expect(await screen.findByText('32 of 101 files')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Load more artifacts' }));
+      expect(await screen.findByText('64 of 101 files')).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Search artifacts'), { target: { value: 'Version-101' } });
+      const preview = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null));
+      fireEvent.click(await screen.findByRole('button', { name: /Open Version-101/ }));
+      await screen.findByRole('img', { name: 'Version-101 v1' });
+      expect(preview).toHaveBeenCalledWith('/api/writers-room/works/example/development/Version-101/file?version=1', { method: 'HEAD' });
+      preview.mockRestore();
+      expect(await screen.findByLabelText('Artifact title')).toHaveValue('Version-101');
+      fireEvent.click(screen.getByRole('button', { name: /Close development file/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Removed · 1' }));
+      updateFilmDevelopmentFile.mockResolvedValueOnce({});
+      const restore = await screen.findByRole('button', { name: 'Restore Earlier plan' });
+      await act(async () => { fireEvent.click(restore); });
+      expect(updateFilmDevelopmentFile).toHaveBeenCalledWith('example', 'Earlier plan', { deleted: false }, { silent: true });
+    } finally {
+      devLibrary.current = null;
+    }
+  });
+
   it('imports a file linked to the shot, filters by shot, flags stale links and warns before a bundle export', async () => {
     devLibrary.current = { workId: 'example', updatedAt: null, devArtifacts: [
       file('Seating', { links: { draftId: null, shotIds: ['pier'] } }),
@@ -44,8 +75,8 @@ describe('Film Development library', () => {
     ] };
     uploadFilmDevelopmentFile.mockImplementation(async (_workId, _upload, fields) => {
       const artifact = file(fields.title, { kind: fields.kind, updatedAt: '2026-01-03T00:00:00Z', links: { draftId: null, shotIds: fields.shotIds || [] } });
-      devLibrary.current = { ...devLibrary.current, devArtifacts: [artifact, ...devLibrary.current.devArtifacts] };
-      return { library: devLibrary.current, artifact };
+      devLibrary.current = { ...devLibrary.current, updatedAt: artifact.updatedAt, devArtifacts: [artifact, ...devLibrary.current.devArtifacts] };
+      return { library: await getFilmDevelopment(_workId, { query: { view: 'summary' } }), artifact };
     });
     try {
       getWritersRoomWork.mockResolvedValue(draft);
@@ -58,11 +89,12 @@ describe('Film Development library', () => {
       expect(await screen.findByText('Shot gone · not in script')).toBeInTheDocument();
       expect(screen.getByText('Missing revision')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Shot pier · 1' }));
-      expect(screen.getByRole('button', { name: /Open Seating/ })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: /Open Seating/ })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Open Continuity/ })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'All · 2' }));
-      expect(screen.getByRole('button', { name: /Open Continuity/ })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: /Open Continuity/ })).toBeInTheDocument();
 
+      fireEvent.click(screen.getByText('Import', { selector: 'summary' }));
       const wardrobe = new File(['fictional'], 'wardrobe.jpg', { type: 'image/jpeg' });
       fireEvent.change(screen.getByLabelText('Kind of file to import'), { target: { value: 'reference' } });
       fireEvent.change(screen.getByLabelText('Import development file'), { target: { files: [wardrobe] } });

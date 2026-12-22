@@ -78,7 +78,7 @@ const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available:
 const NO_STILL_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
 const NO_CLIP_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
 const CUT_EVENTS = ['writers-room:film-cuts'];
-const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
+const EMPTY_DEVELOPMENT = Object.freeze({ library: null, studies: [], count: null, busy: false, error: null });
 
 function cueSheet(plan) {
   return plan.scenes.flatMap((shot) => shot.blocks.filter((line) => line.name).map((line) =>
@@ -109,7 +109,7 @@ export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
-  dockLayout, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
+  dockLayout, mobileFocus, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [editRequest, setEditRequest] = useState(null);
   useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
@@ -952,7 +952,7 @@ export default function FilmWorkspace({
       id: 'development',
       title: 'Development',
       icon: FolderOpen,
-      badge: development.artifacts.length || null,
+      badge: development.count || null,
       padless: true,
       content: (
         <FilmDevelopmentPanel
@@ -978,6 +978,7 @@ export default function FilmWorkspace({
         recording={{ read: playback.read, seek: playback.preview, duration: plan.duration, blocked: recordBlocked, targetBlocked: retakeBlocked,
           prepare: () => openPanel('stage'), add: soundtrack.addLayer }}
         layout={dockLayout}
+        mobileFocus={mobileFocus}
         onLayoutChange={onDockLayoutChange}
         panels={panels}
         ariaLabel="Film editor workspace"

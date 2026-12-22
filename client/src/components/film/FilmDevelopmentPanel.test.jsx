@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../../lib/router/index.js';
 import FilmDevelopmentPanel from './FilmDevelopmentPanel.jsx';
+import { getFilmDevelopment } from '../../services/apiFilmDevelopment.js';
+
+vi.mock('../../services/apiFilmDevelopment.js', async importOriginal => ({ ...(await importOriginal()), getFilmDevelopment: vi.fn() }));
 
 const FILES = {
   '/api/writers-room/works/wr-work-1/development/fdv-plan/file?version=1': '# Continuity\n\n<script>window.__ran = 1</script> Ana keeps the **red scarf**.\n\n![beacon](https://example.com/b.png)',
@@ -35,17 +38,24 @@ function Search() {
 }
 
 function renderPanel(path, artifacts = [map, plan, svg, viewer]) {
+  getFilmDevelopment.mockResolvedValue({ items: artifacts, total: artifacts.length, nextCursor: null });
   const ops = {
-    library: { workId: 'wr-work-1', devArtifacts: artifacts }, artifacts, busy: false, error: null,
+    library: { workId: 'wr-work-1', stats: { total: artifacts.length, versions: 5, bytes: 100, removed: 0 }, shotCounts: {} },
+    busy: false, error: null,
     review: vi.fn(async () => ({})), addNote: vi.fn(async () => ({})), restore: vi.fn(async () => ({})),
     update: vi.fn(async () => ({})), resolveNote: vi.fn(), remove: vi.fn(), upload: vi.fn(),
   };
+  function Panel() {
+    const id = new URLSearchParams(useLocation().search).get('dev');
+    const detail = { data: { artifact: artifacts.find(a => a.id === id) } };
+    return <FilmDevelopmentPanel workId="wr-work-1" title="Example Reel" development={{ ...ops, detail }} plan={{ scenes }} shotId="door" drafts={drafts} activeDraftId="wr-draft-b" />;
+  }
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/film/:workId" element={(
           <>
-            <FilmDevelopmentPanel workId="wr-work-1" title="Example Reel" development={ops} plan={{ scenes }} shotId="door" drafts={drafts} activeDraftId="wr-draft-b" />
+            <Panel />
             <Search />
           </>
         )} />
@@ -108,8 +118,21 @@ describe('FilmDevelopmentPanel', () => {
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
   });
 
+  it('renames and adds a version to the open artifact without changing links', async () => {
+    const ops = renderPanel('/film/wr-work-1?dev=fdv-map&v=1');
+    const drawer = within(await screen.findByRole('dialog'));
+    fireEvent.change(drawer.getByLabelText('Artifact title'), { target: { value: 'Entry plan' } });
+    fireEvent.click(drawer.getByRole('button', { name: 'Rename' }));
+    expect(ops.update).toHaveBeenCalledWith('fdv-map', { title: 'Entry plan' });
+    const upload = new File(['next'], 'next.png', { type: 'image/png' });
+    ops.upload.mockResolvedValueOnce({ artifact: { id: 'fdv-map', version: 3 } });
+    fireEvent.change(drawer.getByLabelText('Add version'), { target: { files: [upload] } });
+    expect(ops.upload).toHaveBeenCalledWith(upload, { artifactId: 'fdv-map' });
+    await waitFor(() => expect(screen.getByTestId('search').textContent).toBe('?dev=fdv-map'));
+  });
+
   it('says a file is missing instead of showing it blank', async () => {
     renderPanel('/film/wr-work-1', [{ ...map, missing: true, versions: [version(1), version(2, { missing: true })] }]);
-    expect(screen.getByText('File missing on this machine')).toBeInTheDocument();
+    expect(await screen.findByText('File missing on this machine')).toBeInTheDocument();
   });
 });

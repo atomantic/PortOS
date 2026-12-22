@@ -6,7 +6,7 @@ import Drawer from '../Drawer.jsx';
 import DevArtifactPreview from './DevArtifactPreview.jsx';
 import DevArtifactCompare from '../devArtifacts/DevArtifactCompare.jsx';
 import Pill from '../ui/Pill.jsx';
-import { timeAgo } from '../../lib/formatters.js';
+import { formatBytes, timeAgo } from '../../lib/formatters.js';
 import { isStandalonePwa } from '../../lib/standaloneDownload.js';
 import { devArtifactStatus } from './DevArtifactsPanel.jsx';
 import { musicVideoDevArtifactAdapter } from '../devArtifacts/devArtifactAdapter.js';
@@ -62,7 +62,8 @@ export default function DevArtifactDrawer({
   const versionList = artifact.versions || [];
   const canCompare = !!onCompareChange && versionList.length >= 2;
   const compareEntry = canCompare && compareVersion !== shown ? versionList.find((v) => v.version === compareVersion) || null : null;
-  const previousOf = (n) => versionList.map((v) => v.version).filter((x) => x < n).sort((a, b) => b - a)[0] ?? null;
+  const ordered = versionList.map(v => v.version).sort((a, b) => a - b);
+  const previous = new Map(ordered.map((n, i) => [n, ordered[i - 1] ?? null]));
   const openNotes = (artifact.notes || []).filter((n) => !n.resolvedAt);
   const status = owner.versionReview
     ? devArtifactStatus({ ...artifact, status: shownEntry?.status || 'pending' }, stage)
@@ -91,7 +92,7 @@ export default function DevArtifactDrawer({
             <select id={`${idPrefix}-version`} value={shown} onChange={(e) => onVersionChange(Number(e.target.value))}
               className="bg-port-bg border border-port-border rounded px-2 py-1 min-h-[44px] pointer-fine:sm:min-h-0">
               {[...(artifact.versions || [])].reverse().map((v) => (
-                <option key={v.version} value={v.version}>v{v.version}{v.version === artifact.version ? ' (current)' : ''} · {timeAgo(v.createdAt)}</option>
+                <option key={v.version} value={v.version}>v{v.version}{v.version === artifact.version ? ' (current)' : ''}{owner.versionReview && v.bytes != null ? ' · ' + formatBytes(v.bytes) : ''} · {timeAgo(v.createdAt)}</option>
               ))}
             </select>
             {canCompare && (
@@ -224,8 +225,8 @@ export default function DevArtifactDrawer({
                       {owner.versionReview && v.status && v.status !== 'pending' ? ` · ${v.status === 'approved' ? 'approved' : 'changes requested'}` : ''}
                       {v.missing ? ' · missing' : ''}
                     </button>
-                    {canCompare && previousOf(v.version) !== null && (
-                      <button type="button" onClick={() => onCompareChange(previousOf(v.version), v.version)}
+                    {canCompare && previous.get(v.version) !== null && (
+                      <button type="button" onClick={() => onCompareChange(previous.get(v.version), v.version)}
                         className="text-port-accent min-h-[44px] pointer-fine:sm:min-h-0">
                         Compare v{v.version} with previous
                       </button>
@@ -239,7 +240,7 @@ export default function DevArtifactDrawer({
           <div className="pt-2 border-t border-port-border">
             {confirmDelete ? (
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span>Remove this file from the project?</span>
+                <span>{owner.removePrompt || 'Remove this file from the project?'}</span>
                 <button type="button" disabled={busy} onClick={() => ops.remove(artifact.id).then((res) => { if (res) onClose(); })} className="text-port-error min-h-[44px] pointer-fine:sm:min-h-0 px-1">Remove</button>
                 <button type="button" onClick={() => setConfirmDelete(false)} className="min-h-[44px] pointer-fine:sm:min-h-0 px-1">Cancel</button>
               </div>

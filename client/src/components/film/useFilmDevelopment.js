@@ -2,14 +2,12 @@
  * A Film work's Development library: maps, plans, references, comparison
  * clips and offline viewers kept beside the screenplay.
  *
- * Reads once and re-reads on the `writers-room:film-development` event for this
- * work (another tab, an agent's import). Own mutations apply the library the
- * server returns. Returns `{ library, artifacts, loading, error, busy, upload,
- * update, restore, addNote, resolveNote, review, remove, refetch }`; each
- * action resolves with the server response, or null after toasting a failure.
+ * Load counts and saved studies independently of the browser's filters.
+ * A deep link fetches one complete record even if it is off the loaded page.
  */
 
 import { useState } from 'react';
+import { useSearchParams } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import {
@@ -27,8 +25,15 @@ const EVENTS = ['writers-room:film-development'];
 
 export default function useFilmDevelopment({ workId }) {
   const [busy, setBusy] = useState(false);
+  const [params] = useSearchParams();
+  const openId = params.get('dev');
+  const detail = useSocketResource(
+    ({ signal }) => getFilmDevelopment(workId, { query: { view: 'detail', artifactId: openId }, signal, silent: true }),
+    { events: EVENTS, enabled: !!openId, resourceKey: workId + '/' + openId,
+      matchesEvent: payload => payload?.workId === workId && (!payload.artifactId || payload.artifactId === openId) },
+  );
   const { data, error, loading, refetch, updateData } = useSocketResource(
-    ({ signal }) => getFilmDevelopment(workId, { signal, silent: true }),
+    ({ signal }) => getFilmDevelopment(workId, { query: { view: 'summary' }, signal, silent: true }),
     { events: EVENTS, resourceKey: workId, matchesEvent: (payload) => payload?.workId === workId },
   );
 
@@ -37,6 +42,7 @@ export default function useFilmDevelopment({ workId }) {
     return requestFn()
       .then((res) => {
         if (res?.library) updateData(res.library);
+        if (openId && res?.artifact?.id === openId) detail.updateData({ artifact: res.artifact });
         if (success) toast.success(typeof success === 'function' ? success(res) : success);
         return res;
       })
@@ -46,7 +52,9 @@ export default function useFilmDevelopment({ workId }) {
 
   return {
     library: data,
-    artifacts: data?.devArtifacts || [],
+    studies: data?.studies || [],
+    count: data?.stats?.total ?? null,
+    detail,
     loading: loading && !data,
     error,
     busy,
@@ -60,6 +68,7 @@ export default function useFilmDevelopment({ workId }) {
     resolveNote: (artifactId, noteId, resolved) => call(() => resolveFilmDevelopmentNote(workId, artifactId, noteId, resolved, { silent: true })),
     review: (artifactId, body) => call(() => reviewFilmDevelopmentFile(workId, artifactId, body, { silent: true }),
       body.status === 'approved' ? 'Approved' : 'Changes requested'),
+    recover: (artifactId) => call(() => updateFilmDevelopmentFile(workId, artifactId, { deleted: false }, { silent: true }), 'Artifact restored'),
     remove: (artifactId) => call(() => deleteFilmDevelopmentFile(workId, artifactId, { silent: true }), 'File removed'),
   };
 }

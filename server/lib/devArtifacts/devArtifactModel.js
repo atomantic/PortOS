@@ -142,7 +142,7 @@ export function createDevArtifactModel({
     if (!kinds.includes(kind)) throw artifactError(422, 'VALIDATION_ERROR', `Unknown artifact kind ${kind}`);
     const cleanTitle = trimTo(title, DEV_ARTIFACT_TITLE_MAX);
     if (!cleanTitle) throw artifactError(422, 'VALIDATION_ERROR', 'An artifact needs a title');
-    if (liveDevArtifacts(container).length >= maxArtifacts) throw artifactError(409, 'DEV_ARTIFACT_LIMIT', `A project keeps at most ${maxArtifacts} development artifacts`);
+    if (Number.isFinite(maxArtifacts) && liveDevArtifacts(container).length >= maxArtifacts) throw artifactError(409, 'DEV_ARTIFACT_LIMIT', `A project keeps at most ${maxArtifacts} development artifacts`);
     const artifact = {
       id: id || newDevArtifactId(),
       kind,
