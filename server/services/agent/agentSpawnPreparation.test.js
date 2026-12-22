@@ -14,6 +14,10 @@ vi.mock('../appActivity.js', () => ({ releaseAppReviewMarker: vi.fn() }));
 vi.mock('../swarmCleanupDelivery.js', () => ({ validCleanupRefillSource }));
 const removeWorktreeAtPath = vi.hoisted(() => vi.fn(async () => ({ removed: true })));
 vi.mock('../worktreeManager.js', () => ({ removeWorktreeAtPath }));
+const completeAgent = vi.hoisted(() => vi.fn());
+const completeAgentRun = vi.hoisted(() => vi.fn());
+vi.mock('../cos/cosAgentLifecycle.js', () => ({ completeAgent }));
+vi.mock('./agentRunTracking.js', () => ({ completeAgentRun }));
 
 import { prepareAgentSpawn, createAgentSpawnContext } from './agentSpawnPreparation.js';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
@@ -263,6 +267,35 @@ describe('createAgentSpawnContext — failed bookkeeping writes', () => {
     expect(emitLog).toHaveBeenCalledWith('info',
       '⏸️ Task task-10 stays pending: release-promotion-active: a pull request targeting the release branch is still open', { taskId: 'task-10' });
     expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  const registeredContext = () => {
+    updateTask.mockReset().mockResolvedValue({}); releaseAppReviewMarker.mockReset().mockResolvedValue();
+    completeAgent.mockReset().mockResolvedValue({}); completeAgentRun.mockReset().mockResolvedValue(); emitLog.mockClear();
+    const context = createAgentSpawnContext({ id: 'task-11', taskType: 'user', metadata: {} });
+    Object.assign(context, { agentId: 'agent-11', registeredRunId: 'run-11' });
+    return context;
+  };
+
+  it('retires a registered run once, even when both closing writes fail (#25331)', async () => {
+    const context = registeredContext();
+    completeAgentRun.mockRejectedValue(new Error('run store down'));
+    completeAgent.mockRejectedValue(new Error('agent store down'));
+
+    await context.blockAndBail({ reason: 'bind refused', category: 'worktree-failed' });
+    await context.blockAndBail({ reason: 'bind refused', category: 'worktree-failed' });
+
+    expect(completeAgentRun).toHaveBeenCalledTimes(1);
+    expect(completeAgent).toHaveBeenCalledTimes(1);
+    expect(emitLog).toHaveBeenCalledWith('warn', expect.stringContaining('run store down'), expect.anything());
+    expect(emitLog).toHaveBeenCalledWith('warn', expect.stringContaining('agent store down'), expect.anything());
+  });
+
+  it('leaves a registered run for the orphan sweep on an unpersisted hold (#25331)', async () => {
+    const context = registeredContext();
+    await context.blockAndBail({ reason: 'setup error', persist: false });
+    expect(completeAgentRun).not.toHaveBeenCalled();
+    expect(completeAgent).not.toHaveBeenCalled();
   });
 });
 

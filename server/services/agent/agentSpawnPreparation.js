@@ -32,6 +32,8 @@ export function createAgentSpawnContext(task) {
     spawnClaimCheckout: null,
     handedOff: false,
     setupCatchArmed: false,
+    // Set once the agent record exists, so a blocked stop can retire it.
+    registeredRunId: null,
   };
 
   context.cleanupOnError = async (error) => {
@@ -63,6 +65,24 @@ export function createAgentSpawnContext(task) {
     }
   };
 
+  // A record left `running` with no process keeps owning its claim branch until
+  // the orphan sweep, so another run on the same issue is refused (#25331).
+  // Same order as the sweep: close the run, then retire the agent.
+  const retireRegisteredRun = async (reason) => {
+    const runId = context.registeredRunId;
+    if (!runId) return;
+    context.registeredRunId = null;
+    const { agentId, task: { id: taskId } } = context;
+    emitLog('info', `⏭️ Agent ${agentId} stopped before launch: ${reason}`, { agentId, taskId });
+    const warn = (step) => (err) => emitLog('warn', `Failed to ${step} of unlaunched agent ${agentId}: ${err.message}`, { agentId, taskId });
+    await import('./agentRunTracking.js')
+      .then(({ completeAgentRun }) => completeAgentRun(runId, '', 1, 0, { category: 'spawn-error', message: reason }, false))
+      .catch(warn('close the run'));
+    await import('../cos/cosAgentLifecycle.js')
+      .then(({ completeAgent }) => completeAgent(agentId, { success: false, error: reason }))
+      .catch(warn('complete the record'));
+  };
+
   context.blockAndBail = async ({ reason, category, infrastructureCode, emit = 'agent:error', emitPayload = {}, persist = true }) => {
     // An unpersisted hold leaves the task pending for the next dequeue, so this
     // line is its only record; without it the lane cycles silently (#16177).
@@ -79,6 +99,9 @@ export function createAgentSpawnContext(task) {
       }, context.task.taskType || 'user').catch((err) => {
         emitLog('warn', `Failed to persist blocked state for task ${context.task.id}: ${err.message}`, { taskId: context.task.id });
       });
+      // Only for a blocked task: a pending one would be redispatched at once by
+      // `agent:completed`, so there the sweep's delay stays as the backoff.
+      await retireRegisteredRun(reason);
     }
     await context.cleanupOnError(reason);
     if (emit === 'agent:error'

@@ -391,6 +391,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
     }), ...(runtime.codexArchiveBinding && { codexArchiveBinding: runtime.codexArchiveBinding }) });
     return { runId };
   });
+  context.registeredRunId = runId;
 
   if (claimCheckout) {
     // The run now exists to own the checkout PortOS cut for it. Binding it is
