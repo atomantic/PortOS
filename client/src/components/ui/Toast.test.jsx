@@ -652,3 +652,100 @@ describe('Alt+Shift+N focuses the newest toast, and Escape returns focus', () =>
     expect(document.activeElement).toBe(pageButton);
   });
 });
+
+describe('active toast deduplication and repeat count badge', () => {
+  const advance = (ms) => act(() => { vi.advanceTimersByTime(ms); });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    render(<Toaster />);
+  });
+
+  it('merges five identical error toasts spaced 2 seconds apart into one toast with a ×5 badge and resets its timer', () => {
+    act(() => { toast.error('Transient API timeout'); });
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.queryByTestId('toast-repeat-count')).toBeNull();
+
+    for (let i = 2; i <= 5; i += 1) {
+      advance(2000);
+      act(() => { toast.error('Transient API timeout'); });
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(screen.getByTestId('toast-repeat-count')).toHaveTextContent(`×${i}`);
+    }
+
+    // Timer was reset by the 5th call (at t=8s) for another 4000ms.
+    advance(3999);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    advance(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('preserves clean error text when copying a deduplicated error toast', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+
+    act(() => { toast.error('Rate limit exceeded'); });
+    advance(2000);
+    act(() => { toast.error('Rate limit exceeded'); });
+
+    const alert = screen.getByRole('alert');
+    expect(within(alert).getByTestId('toast-repeat-count')).toHaveTextContent('×2');
+    await act(async () => fireEvent.click(within(alert).getByRole('button', { name: 'Copy error' })));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('Rate limit exceeded');
+  });
+});
+
+describe('responsive stack cap and overflow pills', () => {
+  const stubMobileMedia = (matches) => {
+    const media = Object.assign(new EventTarget(), { matches });
+    vi.stubGlobal('matchMedia', vi.fn(() => media));
+    return media;
+  };
+
+  it('expands only the newest toast on mobile and collapses older toasts into corner pills', () => {
+    stubMobileMedia(true);
+    render(<Toaster />);
+
+    act(() => {
+      toast.error('First mobile failure');
+      toast.error('Second mobile failure');
+      toast.error('Third mobile failure');
+    });
+
+    // Only the newest toast is expanded as an alert; the older two fold into pills.
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent('Third mobile failure');
+    expect(alerts[0].className).toContain('max-h-[min(10vh,80px)]');
+    expect(alerts[0].className).toContain('px-3 py-2');
+
+    expect(screen.getByRole('button', { name: 'Show notification: First mobile failure' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Show notification: Second mobile failure' })).toBeVisible();
+
+    // Clicking an overflow pill expands it and folds the previously expanded toast.
+    fireEvent.click(screen.getByRole('button', { name: 'Show notification: First mobile failure' }), { detail: 1 });
+    const expandedAfterClick = screen.getAllByRole('alert');
+    expect(expandedAfterClick).toHaveLength(1);
+    expect(expandedAfterClick[0]).toHaveTextContent('First mobile failure');
+    expect(screen.getByRole('button', { name: 'Show notification: Third mobile failure' })).toBeVisible();
+  });
+
+  it('caps expanded toasts at 2 on desktop and collapses older overflow toasts into pills', () => {
+    stubMobileMedia(false);
+    render(<Toaster />);
+
+    act(() => {
+      toast.error('First desktop failure');
+      toast.error('Second desktop failure');
+      toast.error('Third desktop failure');
+    });
+
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(2);
+    expect(alerts.map(a => a.textContent)).toEqual([
+      expect.stringContaining('Second desktop failure'),
+      expect.stringContaining('Third desktop failure'),
+    ]);
+    expect(screen.getByRole('button', { name: 'Show notification: First desktop failure' })).toBeVisible();
+  });
+});
