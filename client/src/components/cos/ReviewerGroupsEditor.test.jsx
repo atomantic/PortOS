@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import ReviewerGroupsEditor from './ReviewerGroupsEditor';
 
@@ -61,5 +61,28 @@ it('renders failure counts on members and tier summaries', () => {
 
   const fallback = screen.getByRole('region', { name: 'Fallback 1' });
   expect(fallback).toHaveTextContent('Active tier');
-  expect(fallback).toHaveTextContent('Unpaused · 1 failure');
+  // Fallbacks are summarized until opened; the summary still names member failures.
+  expect(fallback).toHaveTextContent('nvidia-nim · 1 failure');
+  expect(within(fallback).queryByLabelText(/^Tier for /)).not.toBeInTheDocument();
+  fireEvent.click(within(fallback).getByRole('button', { name: 'Edit Fallback 1' }));
+  expect(within(fallback).getByLabelText('Tier for provider:nvidia-nim in Fallback 1')).toBeInTheDocument();
+  expect(fallback).toHaveTextContent('1 failure');
+  expect(fallback).not.toHaveTextContent('Unpaused');
+});
+
+it('promotes any tier to Primary in one click and keeps the rest in order', () => {
+  const onGroupsChange = vi.fn();
+  const groups = [
+    { id: 'a', reviewers: ['codex'] },
+    { id: 'b', reviewers: ['ollama'] },
+    { id: 'c', reviewers: ['claude'] },
+  ];
+  render(<ReviewerGroupsEditor groups={groups} onGroupsChange={onGroupsChange} onChange={vi.fn()}
+    reviewerModels={{ claude: 'example-model' }} reviewerEfforts={{ claude: 'high' }} />);
+  expect(screen.queryByRole('button', { name: 'Make Primary primary' })).not.toBeInTheDocument();
+  const third = screen.getByRole('region', { name: 'Fallback 2' });
+  expect(third).toHaveTextContent('example-model · high');
+  fireEvent.click(within(third).getByRole('button', { name: 'Make Fallback 2 primary' }));
+  expect(onGroupsChange).toHaveBeenCalledWith([groups[2], groups[0], groups[1]]);
+  expect(screen.getByText('Fallback 2 is now Primary.')).toBeInTheDocument();
 });

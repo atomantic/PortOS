@@ -18,6 +18,7 @@ export default function CodeReviewHelp() {
       <Section title="Which tier runs">
         <p>Primary is tried first. The first tier whose reviewers are all available runs. One paused member skips that whole tier.</p>
         <p>If every tier has a paused member, Primary still runs and those reviewers report unavailable. Status on the tier is a preview of this draft. It changes when you save.</p>
+        <p>Tasks that pin their own reviewers keep that override.</p>
         <p>Clearing every tier turns AI review off. Forge reviewers in the section below the tiers stay in place.</p>
       </Section>
       <Section title="Order inside a tier">
@@ -26,7 +27,8 @@ export default function CodeReviewHelp() {
       </Section>
       <Section title="Moving tiers and reviewers">
         <p>Drag a handle with a pointer or touch. From the keyboard, press Space on a handle, move with the arrow keys, then Space to drop. Escape cancels.</p>
-        <p>Earlier and Later move a whole tier. Move to tier moves one reviewer without dragging.</p>
+        <p>Tap a fallback tier to make it Primary; the other tiers keep their order below it. The up and down arrows move a tier one step. Tier, on a reviewer row, moves one reviewer without dragging.</p>
+        <p>Fallback tiers show a summary until you open them with the pencil. Drop a reviewer on a closed tier to add it there.</p>
       </Section>
       <Section title="Providers and legacy backends">
         <p>Add a configured provider, then set its model and effort on the row. The account and transport stay attached to that provider. Choose Custom… on the model menu to type an id that is not in the catalog.</p>

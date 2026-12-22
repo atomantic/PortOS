@@ -104,6 +104,7 @@ describe('CodeReviewersTab', () => {
     expect(patchSettingsSlice).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('Fallback reviewer groups')).not.toBeInTheDocument();
     const fallback = screen.getByRole('region', { name: 'Fallback 1' });
+    fireEvent.click(within(fallback).getByRole('button', { name: 'Edit Fallback 1' }));
     fireEvent.change(within(fallback).getByLabelText('Add AI provider'), { target: { value: 'example-gpu' } });
     expect(screen.getAllByLabelText('Model for Example GPU')).toHaveLength(2);
     expect(within(within(fallback).getByLabelText('Add AI provider')).queryByRole('option', { name: 'Example GPU' })).not.toBeInTheDocument();
