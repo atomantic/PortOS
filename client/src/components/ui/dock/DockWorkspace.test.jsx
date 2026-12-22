@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createDockPane, createDockSplit } from '../../../lib/dockLayout.js';
 import DockLayoutMenu from './DockLayoutMenu.jsx';
@@ -49,6 +49,21 @@ function Harness() {
 
 describe('DockWorkspace', () => {
   afterEach(() => cleanup());
+
+  it('honors repeated header focus requests in a narrow dock without locking tab changes', () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(420);
+    try {
+      const panels = ['shots', 'stage', 'script'].map(id => ({ id, title: id, content: <p>{id} content</p> }));
+      const request = () => <DockWorkspace layout={createDockPane('main', ['shots', 'stage', 'script'])} panels={panels}
+        onLayoutChange={() => {}} mobileFocus={{ panelId: 'script' }} />;
+      const { rerender } = render(request());
+      expect(screen.getByText('script content')).toBeVisible();
+      fireEvent.click(screen.getByRole('tab', { name: 'shots' }));
+      expect(screen.getByText('shots content')).toBeVisible();
+      rerender(request());
+      expect(screen.getByText('script content')).toBeVisible();
+    } finally { width.mockRestore(); }
+  });
 
   it('defers mounting inactive tabs until first selected and preserves their state afterward', () => {
     const mounted = [];

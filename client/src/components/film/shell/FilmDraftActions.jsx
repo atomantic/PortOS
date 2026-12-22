@@ -1,4 +1,5 @@
 // The Film header's action cluster: status, script and version buttons, cuts, bundle export and the layout menu.
+import { formatCount } from '../../../lib/formatters.js';
 import { Link } from '../../../lib/router/index.js';
 import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../FilmChapters.jsx';
@@ -89,6 +90,9 @@ export default function FilmDraftActions({
         onClick={onOpenCast}
       >
         Cast
+      </button>
+      <button type="button" className="port-studio-btn" title="Open the Development library" onClick={() => onFocusPanel('development')}>
+        <FolderOpen size={14} aria-hidden="true" /> Artifacts{developmentCount != null && ' · ' + formatCount(developmentCount)}
       </button>
       <button
         type="button"

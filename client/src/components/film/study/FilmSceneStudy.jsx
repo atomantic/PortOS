@@ -63,7 +63,7 @@ export default function FilmSceneStudy({ shots, shotId, draftId, worldStyle, dev
   const [picking, setPicking] = useState(false);
   const [source, setSource] = useState(null);
   const [review, setReview] = useState(false);
-  const saved = development.artifacts.map(savedSource).filter(Boolean);
+  const saved = development.studies.map(savedSource).filter(Boolean);
   const job = useMediaJobProgress(source?.jobId, { kind: 'video' });
   const file = source?.file || job.filename;
   const recorded = useRef(null);

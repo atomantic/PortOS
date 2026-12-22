@@ -178,7 +178,11 @@ Each draft version can store 3D blocking for its shots. Blocking plays through t
 
 The **Development** panel holds a work's working files: blocking and seating maps, continuity plans, diagrams, wardrobe and set references, comparison clips and interactive offline viewers. It is a dock tab in every layout. Layouts saved before it existed gain the tab in its default pane.
 
-- Import PNG, JPEG, SVG, Markdown, MP4 or a single-file HTML viewer up to 512 MB. Other types are refused. Each upload of an existing file adds a new immutable version. **Make vN current** copies an older version forward, so history is never rewritten.
+- Click **Artifacts** in the Film header to open **Development**. The library spans every revision of this film. Append `?panel=development` to a shot URL to open it directly.
+- Search titles, draft labels, shot IDs and notes across the library. **Filter & sort** narrows the results by kind and review status. **Largest first** counts every saved version of each file. These sizes reflect the recorded uploads, including any missing files.
+- The editor loads 32 results at a time. Film has no count limit on artifacts or versions. **Import** creates a new artifact from PNG, JPEG, SVG, Markdown, MP4 or a single-file HTML viewer up to 512 MiB.
+- Open a card to **Rename** it, edit its links or **Add version**. **Make vN current** copies an older version forward, so history is never rewritten.
+- **Remove** moves the whole artifact to **Removed** and keeps the files on disk. Choose **Restore** there to recover the entry, versions, links and reviews.
 - Review is per version. **Approve vN**, **Request changes** and notes apply to the version on screen. Approving an older version leaves the current one pending.
 - Maps and images open with **Fit**, **100%** and zoom steps. Interactive viewers get a large preview. **Download original** saves the exact bytes. `?dev=<id>&v=<n>` deep-links to a file and version.
 - A file can link to one draft revision and to stable shot IDs (named `[[SHOT name]]` notes; positional `auto-N` IDs cannot be linked). **This shot** filters the library by the selected shot, and the import options link new files to it. Links are kept when the script changes. A shot that left the script or a revision that was removed is shown as such until you edit the links.
@@ -194,10 +198,13 @@ All routes sit under `/api/writers-room/works/:id/development` and follow the in
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /` | The library, with `missing` flags. |
+| `GET /` | The full active library, with `missing` flags. |
+| `GET /?view=summary` | Counts, recorded bytes and saved studies. Mutations also accept `?view=summary` to return these totals alongside the changed record. |
+| `GET /?view=page` | Cards, total and next cursor. Optional filters include `q`, `kind`, `status`, `shotId`, `removed=1`, `sort=largest` and `cursor`. |
+| `GET /?view=detail&artifactId=ID` | One active artifact with full history and notes, or `artifact: null` if unavailable. |
 | `POST /` | Multipart import: `file`, plus `kind` (map, plan, diagram, reference, comparison, viewer, other), optional `title`, `status`, `draftId`, and `shotIds` and `notes` (JSON arrays). Send `artifactId` instead of `kind` to add a version. |
 | `GET /:artifactId/file?version=N[&download=1]` | The bytes, sandboxed by type; `download=1` returns the original as an attachment. |
-| `PATCH /:artifactId` | `{ title?, draftId?, shotIds? }`. `draftId: null` or `shotIds: []` clears a link. |
+| `PATCH /:artifactId` | `{ title?, draftId?, shotIds? }`. `draftId: null` or `shotIds: []` clears a link. Send `{ deleted: false }` on its own to restore a removed entry. |
 | `POST /:artifactId/restore` | `{ version }` copies that version forward as the new current one. |
 | `POST /:artifactId/review` | `{ status, version?, note? }`. |
 | `POST /:artifactId/notes`, `PATCH /:artifactId/notes/:noteId` | Add a note (`{ text, target?, version? }`) or set `{ resolved }`. |

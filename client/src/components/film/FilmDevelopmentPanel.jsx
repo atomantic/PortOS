@@ -1,13 +1,36 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
-import DevArtifactsPanel from '../musicVideo/DevArtifactsPanel.jsx';
+import FilmArtifactBrowser from './FilmArtifactBrowser.jsx';
+import FilePickerButton from '../ui/FilePickerButton.jsx';
 import DevArtifactDrawer from '../musicVideo/DevArtifactDrawer.jsx';
 import Pill from '../ui/Pill.jsx';
 import LoadFailedState from '../ui/LoadFailedState';
 import { filmDevelopmentAdapter } from './filmDevelopmentAdapter.js';
+import { plural } from '../../lib/formatters.js';
 import { stableFilmShotIds } from '../../lib/filmScript.js';
 
-const toggle = 'border border-port-border rounded px-2 min-h-[44px] pointer-fine:sm:min-h-0 sm:py-1 text-xs aria-pressed:bg-port-accent/20 aria-pressed:text-port-accent disabled:opacity-40';
+function FileActions({ artifact, adapter, development, onCurrent }) {
+  const [title, setTitle] = useState(artifact.title);
+  const { busy } = development;
+  const upload = async event => {
+    const file = event.target.files?.[0];
+    if (file && await development.upload(file, { artifactId: artifact.id })) onCurrent();
+  };
+  return (
+    <div className="space-y-2 text-xs">
+      <label htmlFor="film-artifact-title" className="block text-port-text-muted">Artifact title</label>
+      <div className="flex flex-wrap gap-2">
+        <input id="film-artifact-title" value={title} onChange={event => setTitle(event.target.value)}
+          maxLength={200} disabled={busy} className="min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1 pointer-coarse:min-h-11" />
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy || !title.trim() || title.trim() === artifact.title}
+          onClick={() => development.update(artifact.id, { title: title.trim() })}>Rename</button>
+      </div>
+      <FilePickerButton className="port-btn port-btn-secondary" accept={adapter.accept} disabled={busy} onChange={upload}>
+        Add version
+      </FilePickerButton>
+    </div>
+  );
+}
 
 /** Shots with a stable, unique ID: positional `auto-N` IDs and duplicates move or collide when the script changes. */
 export function linkableShots(plan) {
@@ -22,8 +45,8 @@ export function FilmDevelopmentLinks({ artifact, drafts, shotIds }) {
   const links = artifact.links || {};
   if (!links.draftId && !links.shotIds?.length) return null;
   const label = links.draftId ? draftLabel(drafts, links.draftId) : null;
-  return (
-    <div className="flex flex-wrap gap-1 pt-1" aria-label="Linked to">
+  const badges = (
+    <div className="flex flex-wrap gap-1 pt-1 [overflow-wrap:anywhere]" aria-label="Linked to">
       {links.draftId && (label
         ? <Pill size="xs">{label}</Pill>
         : <Pill size="xs" tone="warning" title="This draft revision is no longer in the work">Missing revision</Pill>)}
@@ -31,6 +54,13 @@ export function FilmDevelopmentLinks({ artifact, drafts, shotIds }) {
         ? <Pill key={id} size="xs" tone="accent">Shot {id}</Pill>
         : <Pill key={id} size="xs" tone="warning" title="No shot with this ID in the open draft">Shot {id} · not in script</Pill>))}
     </div>
+  );
+  if ((links.shotIds?.length || 0) <= 2) return badges;
+  return (
+    <details className="text-xs text-port-text-muted">
+      <summary className="cursor-pointer py-1 pointer-coarse:min-h-11">Linked to {plural(links.shotIds.length, 'shot')}{links.draftId ? ' and a draft' : ''}</summary>
+      {badges}
+    </details>
   );
 }
 
@@ -94,19 +124,15 @@ function LinksEditor({ artifact, drafts, shots, busy, onSave }) {
 export default function FilmDevelopmentPanel({ workId, title, development, plan, shotId = null, drafts = [], activeDraftId = null, onStudy }) {
   const adapter = useMemo(() => filmDevelopmentAdapter(workId), [workId]);
   const [params, setParams] = useSearchParams();
-  const [scope, setScope] = useState('all');
   const [linkShot, setLinkShot] = useState(true);
   const [linkDraft, setLinkDraft] = useState(false);
   const shots = useMemo(() => linkableShots(plan), [plan]);
   const shotIds = useMemo(() => new Set(shots.map((s) => s.sceneId)), [shots]);
   const currentShot = shotId && shotIds.has(shotId) ? shotId : null;
-  const { artifacts, busy } = development;
-  const forShot = currentShot ? artifacts.filter((a) => a.links?.shotIds?.includes(currentShot)) : [];
-  const shown = scope === 'shot' && currentShot ? forShot : artifacts;
-
+  const { busy, detail } = development;
   const openId = params.get('dev');
   const openVersion = Number(params.get('v')) || null;
-  const openArtifact = openId ? artifacts.find((a) => a.id === openId) || null : null;
+  const openArtifact = detail?.data?.artifact ?? null;
   const setOpen = (id, version = null) => setParams((prev) => {
     const next = new URLSearchParams(prev);
     if (id) next.set('dev', id); else next.delete('dev');
@@ -134,17 +160,8 @@ export default function FilmDevelopmentPanel({ workId, title, development, plan,
     ...(linkDraft && activeDraftId ? { draftId: activeDraftId } : {}),
   });
 
-  const toolbar = (
-    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-      {onStudy && <button type="button" className="port-btn port-btn-tint" onClick={onStudy}>Scene Study</button>}
-      <div role="group" aria-label="Show files" className="flex flex-wrap gap-1.5">
-        <button type="button" className={toggle} aria-pressed={scope === 'all' || !currentShot} onClick={() => setScope('all')}>All · {artifacts.length}</button>
-        <button type="button" className={toggle} aria-pressed={scope === 'shot' && !!currentShot} disabled={!currentShot} onClick={() => setScope('shot')}
-          title={currentShot ? undefined : 'Select a named shot to filter its materials'}>
-          {currentShot ? `Shot ${currentShot} · ${forShot.length}` : 'This shot'}
-        </button>
-      </div>
-      <span className="text-port-text-muted">On import:</span>
+  const importLinks = (
+    <div className="space-y-1 text-xs break-words">
       <label className="flex items-center gap-1 min-h-[44px] pointer-fine:sm:min-h-0">
         <input type="checkbox" checked={linkShot && !!currentShot} disabled={!currentShot} onChange={(e) => setLinkShot(e.target.checked)} />
         {currentShot ? `link to shot ${currentShot}` : 'link to shot'}
@@ -158,21 +175,15 @@ export default function FilmDevelopmentPanel({ workId, title, development, plan,
 
   return (
     <div className="h-full overflow-y-auto p-2 min-w-0">
-      <DevArtifactsPanel
-        project={{ id: workId, devArtifacts: artifacts }}
-        adapter={adapter}
-        artifacts={shown}
-        busy={busy}
-        onOpen={(id) => setOpen(id)}
-        onUpload={upload}
-        title="Development"
-        emptyText={scope === 'shot' && currentShot ? `No files linked to shot ${currentShot}` : 'Maps, plans, references, comparisons and viewers'}
-        toolbar={toolbar}
-        renderCardExtra={(artifact) => <FilmDevelopmentLinks artifact={artifact} drafts={drafts} shotIds={shotIds} />}
-        gridClassName="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2"
-      />
+      {openId && detail.loading && !detail.data && <p role="status">Opening artifact…</p>}
+      {openId && detail.error && <LoadFailedState title="Could not open this artifact" hint={detail.error.message} onRetry={detail.refetch} />}
+      {development.error && <LoadFailedState title="Could not refresh the Development library" onRetry={development.refetch} />}
+      <FilmArtifactBrowser workId={workId} development={development} adapter={adapter} currentShot={currentShot}
+        onOpen={setOpen} onUpload={upload} importLinks={importLinks} onStudy={onStudy}
+        renderLinks={artifact => <FilmDevelopmentLinks artifact={artifact} drafts={drafts} shotIds={shotIds} />} />
       <DevArtifactDrawer
-        open={!!openId}
+        key={openId}
+        open={!!openId && !!detail.data}
         onClose={() => setOpen(null)}
         project={{ id: workId, name: title }}
         artifact={openArtifact}
@@ -189,8 +200,12 @@ export default function FilmDevelopmentPanel({ workId, title, development, plan,
         adapter={adapter}
       >
         {openArtifact && (
-          <LinksEditor key={`${openArtifact.id}:${openArtifact.updatedAt}`} artifact={openArtifact} drafts={drafts} shots={shots} busy={busy}
-            onSave={(links) => development.update(openArtifact.id, links)} />
+          <>
+            <FileActions key={openArtifact.title} artifact={openArtifact} adapter={adapter} development={development}
+              onCurrent={() => setOpen(openId)} />
+            <LinksEditor key={`${openArtifact.id}:${openArtifact.updatedAt}`} artifact={openArtifact} drafts={drafts} shots={shots} busy={busy}
+              onSave={(links) => development.update(openArtifact.id, links)} />
+          </>
         )}
       </DevArtifactDrawer>
     </div>

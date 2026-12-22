@@ -36,6 +36,9 @@ export const filmDevelopmentModel = createDevArtifactModel({
   types: FILM_DEVELOPMENT_TYPES,
   idPrefix: 'fdv-',
   noteIdPrefix: 'fdvn-',
+  // Film stores its own library outside the screenplay and pages it for the editor.
+  maxArtifacts: Infinity,
+  maxVersions: Infinity,
   versionReview: true,
 });
 

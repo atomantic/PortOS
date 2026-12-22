@@ -206,6 +206,66 @@ describe('Film Development library', () => {
     expect(removed.body.library.devArtifacts.map((a) => a.id)).toEqual([other.id]);
     expect((await request(app).get(`${base(work.id)}/${map.id}/file`)).status).toBe(404);
     expect((await request(app).get(`${base(work.id)}/${other.id}/file`)).status).toBe(200);
+    const detail = base(work.id) + '?view=detail&artifactId=' + map.id;
+    expect((await request(app).get(detail)).body.artifact).toBeNull();
+    const trash = (await request(app).get(base(work.id) + '?view=page&removed=1')).body;
+    expect(trash.items).toMatchObject([{ id: map.id, versionCount: 3, totalBytes: PNG.length * 3 }]);
+    const returned = await request(app).patch(base(work.id) + '/' + map.id + '?view=summary').send({ deleted: false });
+    expect(returned.body.library.devArtifacts).toBeUndefined();
+    expect(returned.body.artifact.id).toBe(map.id);
+    expect(returned.body.library.stats).toMatchObject({ total: 2, removed: 0 });
+    expect((await request(app).get(detail)).body.artifact.versions).toEqual(restored.body.artifact.versions);
+    expect((await request(app).patch(base(work.id) + '/' + map.id).send({ deleted: true })).status).toBe(400);
+  });
+
+  it('accepts a 101st file and long version histories, searches and pages the entire library', async () => {
+    const work = await createFilm();
+    const url = base(work.id);
+    const { body: { artifact } } = await upload(work.id, { name: 'map.png', body: PNG, fields: { kind: 'map' } });
+    // Simulate an existing library at the old limit without uploading a hundred fixtures.
+    const libraryFile = join(ROOT(), 'film-development', work.id, 'library.json');
+    const doc = JSON.parse(readFileSync(libraryFile, 'utf8'));
+    const oldest = doc.devArtifacts[0];
+    oldest.updatedAt = '2020-03-04T10:00:00.000Z';
+    oldest.notes = [{ version: 1, target: 'Study clip', text: 'old-study.mp4' }];
+    oldest.links = { draftId: work.activeDraftVersionId, shotIds: ['pier'] };
+    for (let i = 1; i < 100; i++) doc.devArtifacts.push({
+      ...artifact, id: 'fdv-' + String(i).padStart(36, '0'), title: 'Diagram ' + i,
+    });
+    writeFileSync(libraryFile, JSON.stringify(doc));
+    const extra = await upload(work.id, { name: 'cut.md', body: PLAN, fields: { kind: 'plan' } });
+    expect(extra.status).toBe(201);
+    const summary = (await request(app).get(url + '?view=summary')).body;
+    expect(summary.stats).toMatchObject({ total: 101, versions: 101, bytes: PNG.length * 100 + Buffer.byteLength(PLAN) });
+    expect(summary.devArtifacts).toBeUndefined();
+    expect(summary.shotCounts.pier).toBe(1);
+    expect(summary.studies.map(a => a.id)).toEqual([artifact.id]);
+    const seen = [];
+    let cursor;
+    do {
+      const page = (await request(app).get(url + '?view=page' + (cursor ? '&cursor=' + cursor : ''))).body;
+      expect(page.total).toBe(101);
+      expect(page.items.length).toBeLessThanOrEqual(32);
+      expect(page.items[0].versions).toBeUndefined();
+      seen.push(...page.items.map(a => a.id));
+      cursor = page.nextCursor;
+    } while (cursor && seen.length <= 101);
+    expect(seen).toHaveLength(101);
+    expect(new Set(seen).size).toBe(101);
+    expect(seen.at(-1)).toBe(artifact.id);
+    const match = await request(app).get(url + '?view=page&q=OLD-STUDY&kind=map&status=pending&shotId=pier');
+    expect(match.body.items).toMatchObject([{ id: artifact.id, missing: false }]);
+    expect((await request(app).get(url + '?view=page&cursor=bad')).status).toBe(400);
+
+    const next = JSON.parse(readFileSync(libraryFile, 'utf8'));
+    next.devArtifacts[0].versions = Array.from({ length: 1000 }, (_, i) => ({ ...artifact.versions[0], version: i + 1 }));
+    next.devArtifacts[0].version = 1000;
+    writeFileSync(libraryFile, JSON.stringify(next));
+    const added = await upload(work.id, { name: 'map.png', body: PNG_V2, fields: { artifactId: artifact.id } });
+    expect(added.status).toBe(201);
+    expect(added.body.artifact.version).toBe(1001);
+    expect((await binary(url + '/' + artifact.id + '/file?version=1001')).body.equals(PNG_V2)).toBe(true);
+    expect((await request(app).get(url + '?view=page&sort=largest')).body.items[0]).toMatchObject({ id: artifact.id, versionCount: 1001 });
   });
 
   it('links drafts and shots, keeps stale shot links, and refuses a draft from another work', async () => {
