@@ -63,7 +63,9 @@ export function parseBranchVerboseLine(line) {
     current: head === '*',
     tracking: upstream || null,
     ahead: aheadMatch ? parseInt(aheadMatch[1], 10) : 0,
-    behind: behindMatch ? parseInt(behindMatch[1], 10) : 0
+    behind: behindMatch ? parseInt(behindMatch[1], 10) : 0,
+    // git reports `[gone]` when the configured upstream ref no longer exists.
+    gone: /\bgone\b/.test(track || '')
   };
 }
 

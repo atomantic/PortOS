@@ -33,17 +33,25 @@ export async function updateBranches(dir) {
 }
 
 async function updateBranchesAdmitted(dir) {
-  await fetchOrigin(dir);
+  // Prune so a branch deleted on origin shows as gone instead of failing its refspec fetch.
+  await fetchOrigin(dir, { prune: true });
 
   const status = await getStatus(dir);
   const currentBranch = await getBranch(dir);
   const allBranches = await getBranches(dir);
-  const trackBranches = allBranches.filter(b => b.tracking).map(b => b.name);
+  const tracked = allBranches.filter(b => b.tracking);
+  const trackBranches = tracked.map(b => b.name);
+  const byName = new Map(tracked.map(b => [b.name, b]));
 
   const results = { currentBranch };
 
   // Update non-current branches via fetch refspec (no checkout needed)
   for (const branch of trackBranches.filter(b => b !== currentBranch)) {
+    // git refuses the refspec fetch in states where nothing is wrong; classify first.
+    const info = byName.get(branch);
+    if (info.worktree) { results[branch] = 'skipped-worktree'; continue; }
+    if (info.gone) { results[branch] = 'skipped-gone'; continue; }
+    if (info.behind === 0) { results[branch] = 'up to date'; continue; }
     const r = await execGit(['fetch', 'origin', `${branch}:${branch}`], dir, { ignoreExitCode: true });
     results[branch] = r.exitCode === 0 && !r.terminated ? 'updated' : 'failed';
   }

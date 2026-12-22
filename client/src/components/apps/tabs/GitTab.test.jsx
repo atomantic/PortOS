@@ -95,6 +95,8 @@ describe('GitTab branch updates', () => {
   it.each([
     ['failed', 'error'],
     ['skipped-dirty', 'neutral'],
+    ['skipped-worktree', 'neutral'],
+    ['skipped-gone', 'neutral'],
     ['updated', 'success'],
   ])('reports %s branch outcomes with the appropriate toast', async (outcome, kind) => {
     updateBranches.mockResolvedValue({ currentBranch: 'main', main: 'updated', feature: outcome });
