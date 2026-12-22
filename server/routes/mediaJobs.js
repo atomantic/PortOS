@@ -5,7 +5,7 @@
  * cancel something without going through provider-specific endpoints.
  */
 
-import { requestHasHostControl, requestHasOperatorHostControl } from '../lib/requestOrigin.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { Router } from '../lib/http/index.js';
 import { buildRetryJob } from '../services/mediaJobRetry/retryJob.js';
 import { retryMediaJob } from '../services/mediaJobRetry/retryMediaJob.js';
@@ -158,7 +158,7 @@ router.post('/:id/retry/preview', asyncHandler(async (req, res) => {
 router.post('/:id/retry', asyncHandler(async (req, res) => {
   const job = getJob(req.params.id);
   const body = validateRequest(retryBodySchema, req.body ?? {});
-  res.json(await retryMediaJob(job, body, { operatorHostControl: requestHasOperatorHostControl(req) }));
+  res.json(await retryMediaJob(job, body));
 }));
 
 router.delete('/failed-canceled', asyncHandler(async (req, res) => {

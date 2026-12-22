@@ -37,7 +37,7 @@ describe('Grok media scope', () => {
       await mkdir(join(root, 'grok-home'), { recursive: true });
       await mkdir(scratchDir, { recursive: true });
       vi.stubEnv('GROK_HOME', join(root, 'grok-home'));
-      return { scratchDir, run: () => prepareGrokMediaRun({ bin: 'grok', scratchDir, tools: ['image_to_video'], prompt: 'p', catalog: GROK_CATALOGS.unified, ...options }) };
+      return { scratchDir, run: () => prepareGrokMediaRun({ bin: 'grok', scratchDir, tools: ['image_to_video'], prompt: 'p', catalog: GROK_CATALOGS.unified, restricted: true, ...options }) };
     };
 
     it('refuses a 1.x CLI before it writes the workspace profile', async () => fixture(async root => {

@@ -137,8 +137,8 @@ describe('grok provider — deriveAspectRatio', () => {
 });
 
 describe('grok provider — generateImage', () => {
-  it('uses coding tools only on the operator image runner', async () => {
-    await grok.generateImage({ prompt: 'a fox', grokOperatorRender: true });
+  it('uses coding tools for an ordinary image render, whoever submitted it', async () => {
+    await grok.generateImage({ prompt: 'a fox' });
     const { args } = spawnCalls[0];
     expect(args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('bypassPermissions');
@@ -152,7 +152,7 @@ describe('grok provider — generateImage', () => {
   it('stops a restricted image render at the first native save denial and explains the failure', async () => {
     const failed = vi.fn();
     imageGenEvents.on('failed', failed);
-    await grok.generateImage({ prompt: 'a fox' });
+    await grok.generateImage({ prompt: 'a fox', mindResearch: true });
     const { child } = spawnCalls[0];
     const event = { type: 'tool_call_update', status: 'failed', content: [{ content: { text: 'Failed to save generated image: permission denied /private/out.png' } }] };
     const denial = JSON.stringify(event);
@@ -170,9 +170,9 @@ describe('grok provider — generateImage', () => {
     expect(error).not.toMatch(/\/private\/|canceled/i);
   });
 
-  it.each(['operator', 'legacy'])('does not stop an unrestricted %s run on streaming text', async (mode) => {
+  it.each(['ordinary', 'legacy'])('does not stop an unrestricted %s run on streaming text', async (mode) => {
     if (mode === 'legacy') catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
-    await grok.generateImage({ prompt: 'a fox', grokOperatorRender: mode === 'operator' });
+    await grok.generateImage({ prompt: 'a fox', mindResearch: mode === 'legacy' });
     const { child } = spawnCalls[0];
     const event = { type: 'tool_call_update', status: 'failed', content: [{ content: { text: 'Failed to save generated image: permission denied' } }] };
     child.stdout.emit('data', Buffer.from(`${JSON.stringify(event)}\n`));
@@ -181,7 +181,7 @@ describe('grok provider — generateImage', () => {
   });
 
   it('spawns scoped grok with the prompt staged inside the sandbox', async () => {
-    const job = await grok.generateImage({ prompt: 'a small fox' });
+    const job = await grok.generateImage({ prompt: 'a small fox', mindResearch: true });
     expect(job.mode).toBe('grok');
     expect(job.filename).toMatch(/^[0-9a-f-]{36}\.png$/);
     expect(job.status).toBe('running');
@@ -249,7 +249,7 @@ describe('grok provider — generateImage', () => {
     await mkdir(FAKE_IMAGES_DIR, { recursive: true });
     await writeFile(join(FAKE_IMAGES_DIR, 'proof.png'), 'fake');
     catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
-    await grok.generateImage({ prompt: 'cover art', initImagePath: 'proof.png', initImageStrength: 0.2, grokOperatorRender: true });
+    await grok.generateImage({ prompt: 'cover art', initImagePath: 'proof.png', initImageStrength: 0.2 });
     const prompt = promptOf();
     expect(prompt).toContain('image_edit');
     expect(prompt).toContain('source image at input-1.png');
@@ -267,7 +267,7 @@ describe('grok provider — generateImage', () => {
     await writeFile(join(FAKE_IMAGES_DIR, 'ref-a.png'), 'fake');
     await writeFile(join(FAKE_IMAGES_DIR, 'ref-b.png'), 'fake');
     catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
-    await grok.generateImage({ prompt: 'a fox', referenceImagePaths: ['ref-a.png', 'ref-b.png'], grokOperatorRender: true });
+    await grok.generateImage({ prompt: 'a fox', referenceImagePaths: ['ref-a.png', 'ref-b.png'] });
     const prompt = promptOf();
     expect(prompt).toContain('image_edit');
     expect(prompt).toContain('`image` array');
@@ -313,7 +313,7 @@ describe('grok provider — generateImage', () => {
   // #23709: only the 1.x tools that ask for approval are refused up front.
   it('keeps a restricted 1.x text-to-image render on the blanket Read deny', async () => {
     catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
-    await grok.generateImage({ prompt: 'a small fox' });
+    await grok.generateImage({ prompt: 'a small fox', mindResearch: true });
     const { args } = spawnCalls[0];
     const rules = flag => args.flatMap((arg, i) => arg === flag ? [args[i + 1]] : []);
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
@@ -327,7 +327,7 @@ describe('grok provider — generateImage', () => {
     catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
     await mkdir(FAKE_IMAGES_DIR, { recursive: true });
     await writeFile(join(FAKE_IMAGES_DIR, 'proof.png'), 'fake');
-    await expect(grok.generateImage({ prompt: 'cover art', initImagePath: 'proof.png' }))
+    await expect(grok.generateImage({ prompt: 'cover art', mindResearch: true, initImagePath: 'proof.png' }))
       .rejects.toMatchObject({ code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE' });
     expect(spawnCalls).toHaveLength(0);
   });

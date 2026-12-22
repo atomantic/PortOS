@@ -9,7 +9,6 @@ import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
-import { requestHasOperatorHostControl } from '../../lib/requestOrigin.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
 import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
@@ -85,7 +84,7 @@ router.post('/works/:id/film/stills/cancel-queued', asyncHandler(async (req, res
 router.post('/works/:id/film/stills/retry-failed', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { retryFailedFilmStills } = await import('../../services/writersRoom/filmStills.js');
-  res.json(await retryFailedFilmStills(req.params.id, { operatorHostControl: requestHasOperatorHostControl(req) }));
+  res.json(await retryFailedFilmStills(req.params.id));
 }));
 
 router.post('/works/:id/film/stills/preview', asyncHandler(async (req, res) => {
@@ -118,7 +117,7 @@ router.post('/works/:id/film/clips/cancel-queued', asyncHandler(async (req, res)
 router.post('/works/:id/film/clips/retry-failed', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { retryFailedFilmClips } = await import('../../services/writersRoom/filmClips.js');
-  res.json(await retryFailedFilmClips(req.params.id, { operatorHostControl: requestHasOperatorHostControl(req) }));
+  res.json(await retryFailedFilmClips(req.params.id));
 }));
 
 router.post('/works/:id/film/clips/preview', asyncHandler(async (req, res) => {
