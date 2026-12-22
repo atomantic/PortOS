@@ -1,13 +1,14 @@
 /** Worktree removal and completed branch retirement. */
 
 import { existsSync, realpathSync } from 'fs';
-import { lstat, readdir, rm, rmdir } from 'fs/promises';
+import { lstat, readdir, readFile, rm, rmdir } from 'fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'path';
 import { claimCheckoutOwnerReason } from '../../lib/claimContinuation.js';
 import { DONE_SENTINEL_NAME, doneSentinelCandidateNames } from '../../lib/agent/agentSentinel.js';
 import { execGit } from '../../lib/execGit.js';
 import { rmGuarded } from '../../lib/fileUtils.js';
 import { PROTECTED_BRANCHES } from '../../lib/gitArgs.js';
+import { readGitCommonDirectory } from '../../lib/gitRepositoryIdentity.js';
 import { decideCheckoutRemoval, decideForceRemoval, decideWith } from '../branchRetirementDecision.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { WORKTREES_DIR, pathsEqual } from './paths.js';
@@ -78,11 +79,31 @@ function canonicalPath(p) {
 }
 
 /**
+ * Whether `marker` (a checkout's `.git`) no longer marks a checkout: absent, or
+ * the file a failed `git worktree remove` left behind, pointing at an admin
+ * directory of this repository that is gone. Anything unreadable, unrecognized
+ * or belonging to another repository still counts as a checkout.
+ */
+async function gitMarkerAbsentOrStale(repo, marker) {
+  const stats = await lstat(marker).catch(error => error.code === 'ENOENT' ? null : false);
+  if (stats === null) return true;
+  if (!stats?.isFile()) return false;
+  const content = await readFile(marker, 'utf8').catch(() => '');
+  const pointer = content.match(/^gitdir: ([^\r\n]+)\r?\n?$/)?.[1];
+  if (!pointer) return false;
+  const adminDir = resolve(dirname(marker), pointer);
+  const commonDir = await readGitCommonDirectory(repo);
+  if (!commonDir || !pathsEqual(canonicalPath(dirname(adminDir)), join(commonDir, 'worktrees'))) return false;
+  return lstat(adminDir).then(() => false, error => error.code === 'ENOENT');
+}
+
+/**
  * Confirm `worktreePath` sits directly under `worktreesRoot` (both lexically
- * and canonicalized) and exists as a real directory with no `.git` marker.
+ * and canonicalized) and exists as a real directory whose `.git` marker is
+ * absent or stale.
  * Returns `{ target, canonicalTarget }`, or null when any check fails.
  */
-async function residueTarget(worktreePath, worktreesRoot = WORKTREES_DIR) {
+async function residueTarget(repo, worktreePath, worktreesRoot = WORKTREES_DIR) {
   if (!isAbsolute(worktreePath)) return null;
   const target = resolve(worktreePath);
   if (!pathsEqual(dirname(target), worktreesRoot)) return null;
@@ -90,18 +111,18 @@ async function residueTarget(worktreePath, worktreesRoot = WORKTREES_DIR) {
   if (!pathsEqual(dirname(canonicalTarget), worktreesRoot)) return null;
   const directory = await lstat(target).catch(() => null);
   if (!directory?.isDirectory?.()) return null;
-  const noGitMarker = await lstat(join(target, '.git')).then(() => false, error => error.code === 'ENOENT');
-  return noGitMarker ? { target, canonicalTarget } : null;
+  return await gitMarkerAbsentOrStale(repo, join(target, '.git')) ? { target, canonicalTarget } : null;
 }
 
 /**
  * Finish removing a managed directory after Git has let go of it. The caller
  * must already have authority over its contents (an admitted removal or the
- * reserved path for a new claim). A Git marker of any kind keeps it intact.
+ * reserved path for a new claim). A registration or a live, foreign or
+ * unrecognized Git marker keeps it intact.
  */
 export async function removeUnregisteredWorktreeResidue(repo, worktreePath, { worktreesRoot = WORKTREES_DIR, beforeMutation, emptyOnly = false } = {}) {
   const isResidue = async () => {
-    const resolved = await residueTarget(worktreePath, worktreesRoot);
+    const resolved = await residueTarget(repo, worktreePath, worktreesRoot);
     if (!resolved) return false;
     const entries = await listWorktrees(repo).catch(() => null);
     return Boolean(entries?.length) && !entries.some(wt => canonicalPath(wt.path) === resolved.canonicalTarget);
@@ -126,7 +147,7 @@ export async function removeUnregisteredWorktreeResidue(repo, worktreePath, { wo
  * a locked/bare/non-prunable registration, or gained entries before `rmdir`.
  */
 async function removePrunableEmptyWorktreeResidue(repo, worktreePath, { worktreesRoot = WORKTREES_DIR } = {}) {
-  const resolved = await residueTarget(worktreePath, worktreesRoot);
+  const resolved = await residueTarget(repo, worktreePath, worktreesRoot);
   if (!resolved) return false;
   const entries = await listWorktrees(repo).catch(() => null);
   if (!entries?.length) return false;
@@ -184,8 +205,8 @@ function removalOutcome(worktreePath, { directory, registration }, failure = nul
 /**
  * Remove a worktree directory robustly: try `git worktree remove --force`, and
  * if Git refuses, preserve surviving checkouts and only prune an absent tree.
- * After Git drops a managed checkout's registration and marker, finish removing
- * any residue under the original admission.
+ * After Git drops a managed checkout's registration, finish removing any residue
+ * (with no marker or a stale one) under the original admission.
  * Never throws — cleanup is best-effort and must never throw into a
  * completion/reap path — but it DOES report what it achieved: after every
  * attempt it re-reads the exact directory and its Git registration, and
