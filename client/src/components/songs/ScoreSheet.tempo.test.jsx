@@ -10,6 +10,7 @@ describe('ScoreSheet tempo field', () => {
     const tempo = screen.getByRole('spinbutton');
     expect(tempo).toHaveValue(68);
     fireEvent.change(tempo, { target: { value: '' } });
+    expect(tempo).toHaveValue(null);
     fireEvent.change(tempo, { target: { value: '1' } });
     fireEvent.change(tempo, { target: { value: '12' } });
     fireEvent.change(tempo, { target: { value: '120' } });

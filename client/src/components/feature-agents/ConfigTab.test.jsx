@@ -209,6 +209,7 @@ describe('Feature agent calendar schedule', () => {
     await act(async () => {});
     const interval = screen.getByLabelText('Interval (minutes)');
     fireEvent.change(interval, { target: { value: '' } });
+    expect(interval).toHaveValue(null);
     fireEvent.change(interval, { target: { value: '3' } });
     fireEvent.change(interval, { target: { value: '30' } });
     fireEvent.blur(interval);
