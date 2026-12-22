@@ -42,6 +42,26 @@ let pendingLogin = null;
 /** Synchronous latch for the awaited `account/login/start` window, before `pendingLogin` exists. */
 let startingLogin = false;
 
+/**
+ * Last failure logged per read (`account` / `quota`), as `code|first line`. The
+ * Providers page re-reads every 20s, so an unchanged failure is logged once and
+ * a success after a logged failure logs one recovery line.
+ */
+const loggedReadFailures = new Map();
+
+const logReadFailure = (read, label, err) => {
+  const firstLine = String(err.message ?? '').split(/\r?\n/)[0];
+  const signature = `${err.code || ''}|${firstLine}`;
+  if (loggedReadFailures.get(read) === signature) return;
+  loggedReadFailures.set(read, signature);
+  console.error(`❌ Codex ${label} failed: ${firstLine}`);
+};
+
+const logReadRecovery = (read, label) => {
+  if (!loggedReadFailures.delete(read)) return;
+  console.log(`✅ Codex ${label} recovered`);
+};
+
 /** Settle a pending login once, clearing its deadline. */
 export const settleLogin = (reason, loginId) => {
   if (!pendingLogin) return;
@@ -134,19 +154,21 @@ const readReadiness = async () => {
   try {
     account = normalizeCodexAccount(await call(CODEX_RPC.accountRead));
     accountFetched = true;
+    logReadRecovery('account', 'account/read');
   } catch (err) {
     error = { code: err.code || CODEX_ERROR_CODES.protocol, message: err.message };
-    console.error(`❌ Codex account/read failed: ${err.message}`);
+    logReadFailure('account', 'account/read', err);
   }
 
   let rateLimits = null;
   if (accountFetched && account) {
     try {
       rateLimits = normalizeCodexRateLimits(await call(CODEX_RPC.rateLimitsRead));
+      logReadRecovery('quota', 'rate-limit read');
     } catch (err) {
       // Sentinel, not a verdict: an unread quota stays `null` and the account
       // keeps whatever status it earned.
-      console.error(`❌ Codex rate-limit read failed: ${err.message}`);
+      logReadFailure('quota', 'rate-limit read', err);
     }
   }
 
@@ -278,4 +300,5 @@ export function resetAccount() {
   pendingLogin = null;
   startingLogin = false;
   readinessCache = null;
+  loggedReadFailures.clear();
 }

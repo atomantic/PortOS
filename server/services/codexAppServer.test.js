@@ -227,6 +227,65 @@ describe('readiness verdicts', () => {
     expect(readiness.rateLimits).toBeNull();
   });
 
+  describe('failure logging', () => {
+    let errorSpy;
+    let logSpy;
+    beforeEach(() => {
+      errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    });
+    afterEach(() => { errorSpy.mockRestore(); logSpy.mockRestore(); });
+
+    // The child stays initialized across reads, so only the first one handshakes.
+    const readAgain = async (script) => {
+      const promise = getCodexAccountReadiness({ fresh: true });
+      const handshake = child.written.some((f) => f.method === 'initialize') ? [] : [['initialize', {}]];
+      await scripted(child, promise, [...handshake, ...script]);
+      return promise;
+    };
+    const quotaFails = (message) => readAgain([
+      ['account/read', READY_ACCOUNT],
+      ['account/rateLimits/read', (frame) => child.replyError(frame, { message })],
+    ]);
+    const quotaOk = () => readAgain([
+      ['account/read', READY_ACCOUNT],
+      ['account/rateLimits/read', { rateLimits: {} }],
+    ]);
+    const accountFails = (message) => readAgain([
+      ['account/read', (frame) => child.replyError(frame, { code: -32000, message })],
+    ]);
+    const recoveries = () => logSpy.mock.calls.filter(([m]) => String(m).includes('recovered'));
+
+    it('logs an unchanged quota failure once, on one line', async () => {
+      for (let i = 0; i < 3; i += 1) await quotaFails('401 token_expired\n{"error":\n"x"}');
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0][0]).not.toMatch(/\n/);
+    });
+
+    it('logs a different quota failure, and again after a recovery', async () => {
+      await quotaFails('one');
+      await quotaFails('two');
+      expect(errorSpy).toHaveBeenCalledTimes(2);
+      await quotaOk();
+      expect(recoveries()).toHaveLength(1);
+      await quotaFails('two');
+      expect(errorSpy).toHaveBeenCalledTimes(3);
+    });
+
+    it('applies the same dedupe to account/read', async () => {
+      await accountFails('timeout\nmore');
+      await accountFails('timeout\nmore');
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0][0]).not.toMatch(/\n/);
+      await accountFails('other');
+      expect(errorSpy).toHaveBeenCalledTimes(2);
+      await quotaOk();
+      expect(recoveries()).toHaveLength(1);
+      await accountFails('other');
+      expect(errorSpy).toHaveBeenCalledTimes(3);
+    });
+  });
+
   it('says quota-exhausted for a spent window', async () => {
     const readiness = await readOnce([
       ['account/read', READY_ACCOUNT],
