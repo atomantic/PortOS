@@ -13,9 +13,11 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { atomicWrite, PATHS, readJSONFile } from '../../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { filmShotCamera } from '../../../lib/film/camera/filmCameraSetups.js';
+import { filmDefaultTake } from '../../../lib/film/filmScript.js';
 import {
   buildShotTestSpec, currentShotTestResult, evaluateShotTest, planShotTestRoute, shotTestBasis, shotTestEvidenceFor, staleShotTests, suggestShotTest,
 } from '../../../lib/shotTest/shotTest.js';
+import { continuityFactsHash, continuityForRender } from '../../continuityAudit/renderInputs.js';
 import { checkedFilmScript, composeFilmShot } from '../filmStills.js';
 import { inFlightFilmShots } from '../filmShotJobs.js';
 import { WORK_ID_RE } from '../_shared.js';
@@ -54,10 +56,14 @@ async function loadScript(workId, input) {
   return { manifest, active, plan, cast };
 }
 
-/** Everything a shot's result depends on: camera, references, motion (the composed prompt), model and timing. */
-function shotBasisInputs(script, shot, { route, lane = null, mode = null, model = null }) {
-  const composed = composeFilmShot(script.manifest, script.active, shot, script.cast);
+/** Everything a shot's result depends on: camera, references, motion (the composed prompt), model, timing, a clip's start still and continuity facts. */
+async function shotBasisInputs(script, shot, { route, lane = null, mode = null, model = null }) {
+  const clip = route === 'clip';
+  const composed = composeFilmShot(script.manifest, script.active, shot, { ...script.cast, clip });
+  const continuity = await continuityForRender({ kind: 'film', id: script.manifest.id, draftId: script.active.id, shotId: shot.sceneId });
   return {
+    still: clip ? filmDefaultTake(shot, { kind: 'still' })?.filename : null,
+    continuity: continuity?.chips.length ? continuityFactsHash(continuity.chips) : null,
     camera: filmShotCamera(script.active.finishing, shot.sceneId), references: composed.referenceFiles || [], motion: composed.prompt,
     model, lane: route === 'clip' ? lane : mode, seconds: Math.round((shot.endSec - shot.startSec) * 1000) / 1000,
   };
@@ -88,7 +94,7 @@ async function buildPlan(workId, input) {
   const route = input.route ?? planned.route;
   // `model` names a video model: a still test renders on the image route, which has its own catalog.
   const request = { route, lane: input.lane ?? null, mode: input.mode ?? null, model: route === 'clip' ? input.model ?? null : null };
-  const basis = shotTestBasis(shotBasisInputs(script, shot, request));
+  const basis = shotTestBasis(await shotBasisInputs(script, shot, request));
   const tests = await readTests(workId);
   const order = script.plan.scenes.map((item) => item.sceneId);
   const next = order[order.indexOf(input.shotId) + 1];
@@ -191,11 +197,10 @@ export async function recordFilmShotTest(workId, testId, input) {
 /** This work's tests, each marked current or stale against the saved script, with the shots a stale one affects. */
 export async function listFilmShotTests(workId, input) {
   const [tests, script] = await Promise.all([readTests(workId), loadScript(workId, input)]);
-  const basisByShot = Object.fromEntries(tests.map((test) => [test.shotId, script.plan.scenes.find((s) => s.sceneId === test.shotId)])
-    .filter(([, shot]) => shot).map(([id, shot]) => {
-      const held = tests.findLast((test) => test.shotId === id);
-      return [id, shotTestBasis(shotBasisInputs(script, shot, held.request))];
-    }));
-  const stale = staleShotTests(tests, basisByShot);
+  // Per test: a still and a clip test of one shot depend on different inputs.
+  const stale = (await Promise.all(tests.map(async (test) => {
+    const shot = script.plan.scenes.find((s) => s.sceneId === test.shotId);
+    return shot ? staleShotTests([test], { [test.shotId]: shotTestBasis(await shotBasisInputs(script, shot, test.request)) }) : [];
+  }))).flat();
   return { draftId: script.active.id, tests: tests.map((test) => ({ ...test, current: !stale.some((item) => item.testId === test.id) })), stale };
 }

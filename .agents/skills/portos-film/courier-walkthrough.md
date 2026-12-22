@@ -32,7 +32,7 @@ node scripts/portos-api.js put /api/continuity/film/<workId>/shots/handover/bind
 
 The side check across the reverse: in `approach` the courier's back is to the camera, so their right hand is screen right. In `handover` they face it, so the same hand is screen **left**. The script says nothing about its size or wrapping: file a guess about either as a separate entity with `"status":"suggested"`.
 
-**Step 4, pilot (still).** `handover` is the one pilot: it has both the reverse and the changing hand. `shot-tests/suggest` names `approach` for this script (its handoff pattern does not recognise "parcel"), so choose `handover` yourself. Preview, then submit the same body if the operator wants the render:
+**Step 4, pilot (still).** `handover` is the one pilot: it has both the reverse and the changing hand. `shot-tests/suggest` names `approach` for this script (its approach, angle and prop side score above the handoff), so choose `handover` yourself. Preview, then submit the same body if the operator wants the render:
 
 ```bash
 node scripts/portos-api.js post /api/writers-room/works/<workId>/film/shot-tests/preview \
@@ -71,7 +71,7 @@ A clip already made from the old still is rejected too. Either way, the wrong ha
 The clip pilot is `handover` again, with its motion requirements spelled out:
 
 ```json
-{"draftVersionId":"<draftId>","expectedContentHash":"<hash>","shotId":"handover","lane":"<lane the operator chose>","rerun":true,
+{"draftVersionId":"<draftId>","expectedContentHash":"<hash>","shotId":"handover","lane":"<lane the operator chose>",
  "condition":"The parcel passes from the courier's right hand to the clerk.",
  "requirements":[{"id":"handoff","kind":"motion","text":"The parcel leaves the right hand and the clerk takes it."}]}
 ```

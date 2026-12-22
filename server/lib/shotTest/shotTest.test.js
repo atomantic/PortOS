@@ -88,3 +88,16 @@ describe('shot test reuse', () => {
     expect(staleShotTests(tests, { A: 'y' }).map((s) => s.testId)).toEqual(['old', 'new']);
   });
 });
+
+describe('handoff cue', () => {
+  const handoff = (text) => deriveRequirements(text).some((req) => req.id === 'handoff');
+
+  it('reads "hand" as a transfer only when it is not a body part', () => {
+    for (const text of ['The courier hands the parcel to the clerk.', 'She handed him the box.', 'Time to hand over the folder.']) {
+      expect(handoff(text), text).toBe(true);
+    }
+    for (const text of ["The courier's right hand rests on the parcel.", 'Her hands are folded on the box.', 'A folder in the hand of the clerk, beside a cup.']) {
+      expect(handoff(text), text).toBe(false);
+    }
+  });
+});
