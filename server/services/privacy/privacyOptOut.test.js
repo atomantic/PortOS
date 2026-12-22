@@ -48,7 +48,7 @@ const {
   brokerDomains, scoreVerificationEmail, planOptOutActions,
   emailLane, webFormLane, runOptOutPass, runVerificationPass, getOptOutDigest,
 } = await import('./privacyOptOut.js');
-const { probeBroker, scanBroker } = await import('./privacyScan.js');
+const { probeBroker, scanBroker, buildSearchVectors } = await import('./privacyScan.js');
 const { revokeConsent } = await import('./privacySubjects.js');
 const settings = await import('../settings.js');
 
@@ -612,6 +612,55 @@ describe('runVerificationPass', () => {
       reason: 'optout_unfulfilled',
       evidence: expect.objectContaining({ verificationRechecks: 3 }),
     }));
+  });
+});
+
+describe('broker pages that echo the searched name (#25197)', () => {
+  const broker = {
+    id: 'echo-broker', name: 'Echo Broker', urls: { search: 'https://echo.example/{firstName}-{lastName}/{state}' },
+    optout: { method: 'email', email: 'privacy@echo.example' }, disclosureFields: ['full_name', 'email'], clusterParent: null,
+  };
+  const vectors = buildSearchVectors([
+    { type: 'legal_name', value: 'Jane Placeholder' },
+    { type: 'email', value: 'jane@example.com' },
+    { type: 'address', value: '1 Oak Ave, Sampletown, CA 90000', status: 'current' },
+  ]);
+  const echoPage = `<html><head><title>Jane Placeholder - People Search</title></head><body><form><input name="q" value="Jane Placeholder"></form><h1>No results found for Jane Placeholder in Sampletown, CA</h1><p>${'Search tips and site copy. '.repeat(30)}</p></body></html>`;
+  const probeDeps = { urlSafe: async () => true, fetchImpl: async () => ({ status: 200, text: async () => echoPage }) };
+
+  it('classifies the echoing empty-results page as not_found, so the opt-out pass prepares no draft', async () => {
+    const probed = await probeBroker(broker, vectors, { ...probeDeps, subjectId: 'subject-1' });
+    expect(probed).toMatchObject({ verdict: 'not_found', found: false });
+
+    const { listScanEligibleValues } = await import('./privacyVault.js');
+    listScanEligibleValues.mockResolvedValue(SCAN_VALUES);
+    listBrokers.mockResolvedValue([broker]);
+    listBrokerCases.mockResolvedValue([{ id: 'c1', brokerId: broker.id, state: probed.verdict, evidence: {} }]);
+    createDraft.mockClear();
+    const result = await runOptOutPass({ runVerification: false });
+    expect(createDraft).not.toHaveBeenCalled();
+    expect(result.submitted).toEqual([]);
+  });
+
+  it('confirms a removal from the echoing empty-results page', async () => {
+    const { listScanEligibleValues } = await import('./privacyVault.js');
+    listScanEligibleValues.mockResolvedValue([{ id: 'n1', version: '1', type: 'legal_name', value: 'Jane Placeholder' }, { id: 'a1', version: '1', type: 'address', value: '1 Oak Ave, Sampletown, CA 90000' }]);
+    getBroker.mockResolvedValue(broker);
+    listBrokerCases.mockResolvedValue([{ id: 'c1', brokerId: broker.id, state: 'awaiting_processing', evidence: {} }]);
+    const result = await runVerificationPass({ now: new Date('2026-01-05T00:00:00Z'), probeDeps });
+    expect(result.confirmed).toEqual([{ caseId: 'c1', brokerId: broker.id }]);
+    expect(result.unfulfilled).toEqual([]);
+    expect(transitionCase).toHaveBeenCalledExactlyOnceWith('c1', 'confirmed_removed', expect.objectContaining({ viaRescan: true }));
+  });
+
+  it('does not reopen a confirmed_removed case from the echoing empty-results page', async () => {
+    const { listScanEligibleValues } = await import('./privacyVault.js');
+    listScanEligibleValues.mockResolvedValue(SCAN_VALUES.map((v) => (v.type === 'legal_name' ? { ...v, value: 'Jane Placeholder' } : v)));
+    getBroker.mockResolvedValue(broker);
+    listBrokerCases.mockResolvedValue([{ id: 'c1', brokerId: broker.id, state: 'confirmed_removed', nextRecheckAt: '2026-01-05T00:00:00Z', evidence: {} }]);
+    const result = await runVerificationPass({ now: new Date('2026-01-05T00:00:00Z'), probeDeps });
+    expect(result.reappeared).toEqual([]);
+    expect(transitionCase).not.toHaveBeenCalledWith('c1', 'reappeared', expect.anything());
   });
 });
 
