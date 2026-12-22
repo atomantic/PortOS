@@ -6,6 +6,7 @@
  */
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -579,6 +580,22 @@ describe('Tabletop page', () => {
     fireEvent.click(screen.getByRole('button', { name: /run simulation/i }));
     expect(await screen.findByText(/^20 matches/)).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Win rate' })).toBeInTheDocument();
+  });
+
+  it('lets the match count and first seed be retyped without snapping to the fallback', async () => {
+    const user = userEvent.setup();
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
+    renderAt('/tabletop/tabletop-1/simulate');
+    const matches = await screen.findByLabelText('Matches');
+    await user.clear(matches);
+    await user.type(matches, '50');
+    expect(matches).toHaveValue(50);
+    const seed = screen.getByLabelText('First seed');
+    await user.clear(seed);
+    await user.type(seed, '42');
+    expect(seed).toHaveValue(42);
+    await user.tab();
+    expect(seed).toHaveValue(42);
   });
 
   it('starts one simulation for a double click and keeps the previous run comparison', async () => {
