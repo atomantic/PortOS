@@ -70,7 +70,7 @@ import { useVideoGenValidation } from './useVideoGenValidation.js';
  *     only to decide whether to show the control at all.
  */
 export function useVideoGenForm({
-  models, modelContext, availableLoras, grokEnabled, falEnabled = false, reactorEnabled = false, runwayEnabled = false, geminiEnabled = false, higgsfieldEnabled = false, googleEnabled = false,
+  models, modelContext, availableLoras, grokEnabled, falEnabled = false, reactorEnabled = false, runwayEnabled = false, geminiEnabled = false, higgsfieldEnabled = false, googleEnabled = false, vivixEnabled = false,
   remoteSubmissionFields = null, displaySleepEnabled = false,
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -116,13 +116,14 @@ export function useVideoGenForm({
   } = fields.conditioning;
 
   const caps = useVideoGenBackendCaps({
-    enabled: { grok: grokEnabled, fal: falEnabled, reactor: reactorEnabled, runway: runwayEnabled, gemini: geminiEnabled, higgsfield: higgsfieldEnabled, google: googleEnabled },
+    enabled: { grok: grokEnabled, fal: falEnabled, reactor: reactorEnabled, runway: runwayEnabled, gemini: geminiEnabled, higgsfield: higgsfieldEnabled, google: googleEnabled, vivix: vivixEnabled },
     mode,
   });
   const {
     backend, setBackend, hostedLane, applyResumedLane,
-    isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle,
+    isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle, isVivix,
   } = caps;
+  const { vivixModel, vivixAvatar } = caps.vivix;
   const { falModel } = caps.fal;
   const { runwayClip: { modelId: runwayModelId }, setRunwayClip, setRunwayInputs } = caps.runway;
   const { higgsfieldModel } = caps.higgsfield;
@@ -579,6 +580,8 @@ export function useVideoGenForm({
     : isGrok ? (mode === 'image' ? GROK_CLIP_REFERENCE_LIMIT : 0)
       : isFal ? falExtraReferenceLimit(falModel, mode)
         : isHiggsfield ? higgsfieldModel.maxReferenceImages
+          // A Vivix start frame rides as reference 1, so Image mode caps one lower; A1 takes none.
+          : isVivix ? (vivixAvatar ? 0 : Math.max(0, vivixModel.maxReferenceImages - (mode === 'image' ? 1 : 0)))
           : isGoogle ? googleModel.maxReferenceImages
             : ltx25ImageSupporting ? IC_LORA_MODES['ingredients-25'].maxReferences
               : Math.max(0, (Number(isRunway
@@ -885,7 +888,7 @@ export function useVideoGenForm({
   // needs rather than the whole form. Field names stay unique across groups.
   return {
     lane: {
-      backend, hostedLane, isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle,
+      backend, hostedLane, isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle, isVivix,
       handleBackendChange, mode, handleModeChange,
     },
     grok: caps.grok,
@@ -893,6 +896,7 @@ export function useVideoGenForm({
     runway: caps.runway,
     higgsfield: caps.higgsfield,
     google: caps.google,
+    vivix: caps.vivix,
     reactor: caps.reactor,
     prompt: {
       prompt, setPrompt,

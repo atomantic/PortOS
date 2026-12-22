@@ -17,14 +17,14 @@ export const CREATIVE_MEDIA_SCHEMA_VERSIONS = Object.freeze({
   storyboards: 15,
   // Mood boards; v2 = `video` board items.
   moodBoards: 2,
-  // FableLoom story graph; v17 = Gemini Web image backend pins in `renderSettings`.
-  fableLoom: 17,
+  // FableLoom story graph; v18 = Vivix video backend pins in `renderSettings`.
+  fableLoom: 18,
   // Creative Director projects; v10 = validated assembled cuts and retained cut history.
   creativeDirectorProjects: 10,
   // Creative Commission feedback reactions (body-less, tombstoned).
   commissionFeedback: 1,
-  // Creative Commission brief (schedule and runs stay machine-local); v10 = Gemini Web image backend pins in `generation`.
-  creativeCommissions: 10,
+  // Creative Commission brief (schedule and runs stay machine-local); v11 = Vivix video backend pins in `generation`.
+  creativeCommissions: 11,
 });
 
 // First wire version guaranteed to round-trip each persisted render mode. Agy
@@ -33,11 +33,11 @@ export const CREATIVE_MEDIA_SCHEMA_VERSIONS = Object.freeze({
 export const RENDER_PIN_SENDER_VERSIONS = Object.freeze({
   creativeCommissions: Object.freeze({
     image: Object.freeze({ local: 3, codex: 3, grok: 3, agy: 4, fal: 5, runway: 6, higgsfield: 8, google: 9, gemini: 10 }),
-    video: Object.freeze({ local: 3, grok: 3, fal: 5, reactor: 5, runway: 5, gemini: 7, higgsfield: 8, google: 9 }),
+    video: Object.freeze({ local: 3, grok: 3, fal: 5, reactor: 5, runway: 5, gemini: 7, higgsfield: 8, google: 9, vivix: 11 }),
   }),
   fableLoom: Object.freeze({
     image: Object.freeze({ local: 6, codex: 6, grok: 6, agy: 6, fal: 10, runway: 11, higgsfield: 15, google: 16, gemini: 17 }),
-    video: Object.freeze({ local: 6, grok: 6, fal: 10, reactor: 7, runway: 10, gemini: 14, higgsfield: 15, google: 16 }),
+    video: Object.freeze({ local: 6, grok: 6, fal: 10, reactor: 7, runway: 10, gemini: 14, higgsfield: 15, google: 16, vivix: 18 }),
   }),
 });
 

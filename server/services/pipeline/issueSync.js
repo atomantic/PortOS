@@ -15,6 +15,7 @@ import {
 } from '../../lib/conflictJournal.js';
 import { store, queueInboundIssueWrites, queueIssueIdsWrite, saveIssuesNow, renumberInline, sanitizeIssue, STAGE_IDS } from './issuesShared.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 
 /**
  * Sync-orchestrator entry point. Merges a remote peer's issues array into
@@ -82,6 +83,8 @@ export async function mergeIssuesFromSync(remoteIssues, {
         continue;
       } else {
         if (compareNewerWins(sanitized.updatedAt, local.updatedAt)) {
+          // As sent: the restores below write into the record and its stages.
+          const received = structuredClone(sanitized);
           // An older sender cannot represent `climax`: its sanitizer either
           // omitted the role or coerced it to another legacy value. Accept its
           // newer fields while preserving the local v3-only role.
@@ -103,6 +106,7 @@ export async function mergeIssuesFromSync(remoteIssues, {
               incoming.generation = prior.generation;
             }
           }
+          sanitized = stampRestoredRecord('issue', sanitized, received);
           // Non-blocking conflict journal — archive the losing local issue on
           // a true 3-way divergence; always advances the base hash. Never
           // throws into the merge (convergence wins).

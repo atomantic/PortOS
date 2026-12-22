@@ -20,10 +20,11 @@ import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_IMAGE_VIDEO_MODELS, getFalVideoModel
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, googleShotRequestFields } from '../../lib/googleVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldShotRequestFields } from '../../lib/higgsfieldVideoModels.js';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
+import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel, vivixShotRequestFields } from '../../lib/video/vivixVideoModels.js';
 import { VIDEO_GEN_MODE } from '../../lib/generationModes.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import {
-  falSceneTake, falTakeRequestFields, googleSceneTake, grokCoverage, higgsfieldSceneTake, runwaySceneTake, runwayTakeRequestFields,
+  falSceneTake, falTakeRequestFields, googleSceneTake, grokCoverage, higgsfieldSceneTake, runwaySceneTake, vivixSceneTake, runwayTakeRequestFields,
 } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { framesCoveringShot, fpsOptionsForModel, nearestOption } from '../../lib/video/videoFrameOptions.js';
@@ -35,7 +36,7 @@ const fail = (message, status = 422, code = 'FILM_CLIPS') => new ServerError(mes
 
 const LOCAL_CLIP_FPS = 24;
 const LANE_LABELS = Object.freeze({
-  local: 'Local', grok: 'Grok', fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google Veo',
+  local: 'Local', grok: 'Grok', fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google Veo', vivix: 'Vivix',
 });
 const round4 = value => Math.round(value * 1e4) / 1e4;
 const span = shot => Math.round((shot.endSec - shot.startSec) * 1000) / 1000;
@@ -50,10 +51,10 @@ function clipSize({ width, height }) {
 const omitReferences = ({ referenceFiles, references, ...shot }) => shot;
 
 /** Why a shot is not queued, or null when it is. `stillOf` is its default still take. */
-function skipReason(shot, { stable, rendering, onlyApproved }) {
+function skipReason(shot, { stable, rendering, onlyApproved, allowExistingClip = false }) {
   if (!stable.has(shot.sceneId)) return 'needs its own [[SHOT]] note before a clip can be filed under it';
   if (rendering.has(shot.sceneId)) return 'a clip is already rendering';
-  if (hasUsableFilmClip(shot)) return 'already has a clip';
+  if (!allowExistingClip && hasUsableFilmClip(shot)) return 'already has a clip';
   const still = filmDefaultTake(shot, { kind: 'still' });
   if (!still) return shot.takes.some(take => !take.video) ? 'its still is rejected' : 'no still yet';
   if (onlyApproved && still.review !== 'approved') return 'its still is not approved';
@@ -63,28 +64,43 @@ function skipReason(shot, { stable, rendering, onlyApproved }) {
 
 /**
  * The shots a batch queues and the ones it leaves out with the reason, in script order, checked against the
- * saved draft the dialog read. `fromShot`/`toShot` bound an inclusive range of the script's shots (shots outside
- * it are not mentioned); past FILM_CLIPS_MAX_BATCH eligible shots the rest are skipped for a second batch.
+ * saved draft the dialog read. `shotIds` targets specific shots (allowing another clip take on shots that
+ * already have a clip); otherwise `fromShot`/`toShot` bound an inclusive range of the script's shots (shots
+ * outside it are not mentioned). Past FILM_CLIPS_MAX_BATCH eligible shots the rest are skipped for a second batch.
  */
 export function filmClipsPlan(work, body, input, { characters = [], places = [], inFlight = new Set() } = {}) {
   const { active, plan, stable } = checkedFilmScript(work, body, input);
-  const order = plan.scenes.map(shot => shot.sceneId);
-  const bound = (id, fallback) => {
-    if (id === undefined) return fallback;
-    const at = order.indexOf(id);
-    if (at < 0) throw fail(`Shot ${id} is no longer in the saved script.`, 409, 'FILM_STILLS_STALE');
-    return at;
-  };
-  const from = bound(input.fromShot, 0);
-  const to = bound(input.toShot, order.length - 1);
-  if (from > to) throw fail('The To shot comes before the From shot. Choose a To shot at or after it.', 422, 'FILM_CLIPS_RANGE');
   const eligible = [];
   const skipped = [];
-  for (const [index, shot] of plan.scenes.entries()) {
-    if (index < from || index > to) continue;
-    const reason = skipReason(shot, { stable, rendering: inFlight, onlyApproved: input.onlyApproved !== false });
-    if (reason) skipped.push({ shotId: shot.sceneId, reason });
-    else eligible.push(shot);
+  const onlyApproved = input.onlyApproved !== false;
+  if (input.shotIds) {
+    const byId = new Map(plan.scenes.map(shot => [shot.sceneId, shot]));
+    const named = [...new Set(input.shotIds)].map((id) => {
+      if (!byId.has(id)) throw fail(`Shot ${id} is no longer in the saved script.`, 409, 'FILM_STILLS_STALE');
+      return byId.get(id);
+    });
+    for (const shot of named) {
+      const reason = skipReason(shot, { stable, rendering: inFlight, onlyApproved, allowExistingClip: true });
+      if (reason) skipped.push({ shotId: shot.sceneId, reason });
+      else eligible.push(shot);
+    }
+  } else {
+    const order = plan.scenes.map(shot => shot.sceneId);
+    const bound = (id, fallback) => {
+      if (id === undefined) return fallback;
+      const at = order.indexOf(id);
+      if (at < 0) throw fail(`Shot ${id} is no longer in the saved script.`, 409, 'FILM_STILLS_STALE');
+      return at;
+    };
+    const from = bound(input.fromShot, 0);
+    const to = bound(input.toShot, order.length - 1);
+    if (from > to) throw fail('The To shot comes before the From shot. Choose a To shot at or after it.', 422, 'FILM_CLIPS_RANGE');
+    for (const [index, shot] of plan.scenes.entries()) {
+      if (index < from || index > to) continue;
+      const reason = skipReason(shot, { stable, rendering: inFlight, onlyApproved });
+      if (reason) skipped.push({ shotId: shot.sceneId, reason });
+      else eligible.push(shot);
+    }
   }
   const over = eligible.slice(FILM_CLIPS_MAX_BATCH);
   skipped.push(...over.map(shot => ({ shotId: shot.sceneId, reason: `beyond the ${FILM_CLIPS_MAX_BATCH}-clip batch limit; queue another batch` })));
@@ -94,6 +110,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
     skipped,
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
       ...omitReferences(composeFilmShot(work, active, shot, { characters, places, clip: true })),
+      hasClip: hasUsableFilmClip(shot),
       seconds: span(shot),
       still: filmDefaultTake(shot, { kind: 'still' }).filename,
     })),
@@ -121,6 +138,11 @@ function resolveLaneModel(lane, model, installModels) {
     }
     case VIDEO_GEN_MODE.GOOGLE: {
       const row = getGoogleVideoModel(model || GOOGLE_DEFAULT_VIDEO_MODEL);
+      if (!row) throw missing(model);
+      return row.id;
+    }
+    case VIDEO_GEN_MODE.VIVIX: {
+      const row = getVivixVideoModel(model || VIVIX_DEFAULT_VIDEO_MODEL);
       if (!row) throw missing(model);
       return row.id;
     }
@@ -171,6 +193,12 @@ function laneTake(target, seconds) {
         throw fail(`${getHiggsfieldVideoModel(target.modelId).label} takes at most ${getHiggsfieldVideoModel(target.modelId).duration.max} seconds`, 422, 'FILM_CLIPS_TOO_LONG');
       }
       return { fields: higgsfieldShotRequestFields(settings, seconds), clipSec: take.seconds, costUsd: take.costUsd };
+    }
+    case VIDEO_GEN_MODE.VIVIX: {
+      const settings = { vivixModelId: target.modelId };
+      const take = vivixSceneTake({ scene, videoSettings: settings });
+      if (take.seconds === null) throw fail(`${getVivixVideoModel(target.modelId).label} takes at most ${getVivixVideoModel(target.modelId).duration.max} seconds`, 422, 'FILM_CLIPS_TOO_LONG');
+      return { fields: vivixShotRequestFields(settings, seconds), clipSec: take.seconds, costUsd: take.costUsd };
     }
     case VIDEO_GEN_MODE.GROK: {
       const { requestSec, needsSplit } = grokCoverage(seconds);
@@ -242,7 +270,10 @@ export async function previewFilmClips(workId, input) {
 /** Queue one tagged clip per shot. A batch the queue cannot hold, or an unpriced one nobody accepted, is refused before any clip is queued. */
 export async function queueFilmClips(workId, input) {
   const { plan, target } = await loadClipsInput(workId, input);
-  if (!plan.shots.length) throw fail('No shot has an approved still waiting for a clip.', 409, 'FILM_CLIPS_EMPTY');
+  if (!plan.shots.length) {
+    const single = input.shotIds && plan.skipped.length === 1 ? plan.skipped[0] : null;
+    throw fail(single ? `Shot ${single.shotId}: ${single.reason}.` : 'No shot has an approved still waiting for a clip.', 409, 'FILM_CLIPS_EMPTY');
+  }
   if (totalUsd(plan.shots) === null && input.acceptUnpriced !== true) {
     throw fail(`${LANE_LABELS[target.lane]} has no price for these clips. Confirm that you accept an unpriced batch.`, 409, 'FILM_CLIPS_PRICE_UNKNOWN');
   }

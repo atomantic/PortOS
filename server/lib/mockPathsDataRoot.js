@@ -21,6 +21,8 @@
  *   - `createTempDataRoot()` — returns `{ tempRoot }` allocated under os.tmpdir().
  *   - `mockNoPeers(actual?, overrides?)` — shared `instances.js` mock guard
  *     for record-creating tests that should never auto-subscribe to live peers.
+ *   - `mockEmptyDatabase(actual)` — `db.js` mock that answers every read empty,
+ *     for suites that reach a lazy lookup the runner would otherwise refuse.
  *   - `mockTestIdentity(overrides?)` — shared `instanceIdentity.js` mock guard
  *     with deterministic self-identity values (id/name), for suites that
  *     double the federation identity leaf instead of the real data file.
@@ -347,6 +349,12 @@ export function mockNoPeers(actual = {}, overrides = {}) {
     getPeers: () => Promise.resolve([]),
     ...overrides,
   };
+}
+
+/** `db.js` mock: every read, transaction and schema call succeeds against no rows. */
+export function mockEmptyDatabase(actual) {
+  const query = async () => ({ rows: [] });
+  return { ...actual, query, withTransaction: async (work) => work({ query }), ensureSchema: async () => {} };
 }
 
 /**

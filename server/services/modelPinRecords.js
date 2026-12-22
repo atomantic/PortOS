@@ -172,8 +172,8 @@ function recordPinDescriptor({ family, row }) {
  * May this process scan the record tables?
  *
  * The same condition `checkHealth` refuses to connect under: the test runner
- * pointed at a non-`*_test` database. Reads pass `assertWriteAllowed`, so
- * without this the server suite would query the live `portos` DB. Reuses the two
+ * pointed at a non-`*_test` database, where pool admission rejects every query,
+ * so there is nothing to scan. Reuses the two
  * exported predicates so it cannot drift from `lib/db.js`.
  */
 const scanAllowed = () => !isTestRunner() || isTestDatabase();

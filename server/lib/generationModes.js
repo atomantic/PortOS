@@ -25,6 +25,7 @@ const GENERATION_BACKENDS = Object.freeze([
   { id: 'gemini', label: 'Gemini', image: true, video: true, audio: true, alwaysUsable: true },
   { id: 'higgsfield', label: 'Higgsfield', image: true, video: true, credentialId: 'higgsfield', metered: true },
   { id: 'google', label: 'Google', image: true, video: true, credentialId: 'google-cloud', metered: true },
+  { id: 'vivix', label: 'Vivix', video: true, credentialId: 'vivix', metered: true },
 ].map(Object.freeze));
 
 // Creative provider policy reads this. `metered` is a paid upstream API; every other
@@ -59,6 +60,9 @@ export const IMAGE_GEN_MODE = modeEnum(IMAGE_GEN_MODES);
 // Local video's text/image/fflf modes are a separate semantic value.
 export const VIDEO_GEN_MODES = Object.freeze([LOCAL, ...CLOUD_VIDEO_GEN_MODES]);
 export const VIDEO_GEN_MODE = modeEnum(VIDEO_GEN_MODES);
+
+// Hosted video backends whose models can hear a Music Video shot's song window as a reference audio clip.
+export const SONG_REFERENCE_VIDEO_BACKENDS = Object.freeze([VIDEO_GEN_MODE.HIGGSFIELD, VIDEO_GEN_MODE.VIVIX]);
 
 // The Creative Director writer, shot validator and enqueue boundary share this request constraint.
 export const VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT = Object.freeze([VIDEO_GEN_MODE.GEMINI, VIDEO_GEN_MODE.REACTOR]);

@@ -38,7 +38,7 @@ vi.mock('../lib/gitRemote.js', async (importOriginal) => ({
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { clearHeldSlots, resetExecutionHistory } from './taskScheduleStore.js';
 import { cosEvents } from './cos/cosEvents.js';
-import { bulkUpdateAppTaskTypeOverride, createApp, deleteApp, getAllApps, getAppTaskTypeOverrides, getReservedPorts, invalidateCache, PORTOS_APP_ID, updateApp, updateAppTaskTypeOverride } from './apps.js';
+import { bulkUpdateAppTaskTypeOverride, createApp, deleteApp, getAllApps, getAppTaskTypeOverrides, getReservedPorts, invalidateCache, PORTOS_APP_ID, updateApp, updateAppTaskTypeOverride, updateAppTaskTypeOverrides } from './apps.js';
 
 it('binds an explicit PR author list to the live origin and can clear it without GitHub', async () => {
   invalidateCache();
@@ -52,6 +52,21 @@ it('binds an explicit PR author list to the live origin and can clear it without
   expect((await updateApp('app-1', { prReviewerAuthors: [] })).prReviewerAuthorPolicy).toBeNull();
   getOriginInfoMock.mockResolvedValueOnce(null);
   await expect(updateApp('app-1', { prReviewerAuthors: ['octocat'] })).rejects.toMatchObject({ code: 'PR_REVIEWER_ORIGIN_REQUIRED' });
+});
+
+it('keeps unsent task types and fields when one task override is patched', async () => {
+  invalidateCache();
+  readJSONFile.mockResolvedValue({
+    apps: { 'app-1': { name: 'Project', taskTypeOverrides: {
+      'claim-issue': { enabled: true, model: 'example-model' },
+      'do-release': { enabled: true },
+    } } },
+  });
+  const app = await updateAppTaskTypeOverrides('app-1', { 'claim-issue': { interval: '0 12 * * *' } });
+  expect(app.taskTypeOverrides).toEqual({
+    'claim-issue': { enabled: true, model: 'example-model', interval: '0 12 * * *' },
+    'do-release': { enabled: true },
+  });
 });
 
 it('wakes the improvement scheduler only after saving an app cadence override', async () => {

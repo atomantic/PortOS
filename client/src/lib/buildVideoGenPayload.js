@@ -28,6 +28,7 @@ import { isDefaultVideoStreamingMode } from './videoStreamingMode.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from './higgsfieldVideoModels.js';
 import { falExtraReferenceLimit, getFalVideoModel } from './falVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from './googleVideoModels.js';
+import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel, isVivixAvatarModel } from './vivixVideoModels.js';
 import { GEMINI_WEB_CLIP_REFERENCE_LIMIT } from '../../../server/lib/geminiWebVideo.js';
 import { GROK_CLIP_REFERENCE_LIMIT } from './grokVideoClip.js';
 import { hostedClipBodyFields, hostedClipSetFields } from './hostedVideoClipFields.js';
@@ -78,7 +79,7 @@ export function videoPromptAdditions({ prompt, negativePrompt, stylePreset, sele
   ];
 }
 
-// Hosted lanes (Grok, fal, reactor, Runway, Gemini, Higgsfield, Google) take only text or image mode, and the
+// Hosted lanes (Grok, fal, reactor, Runway, Gemini, Higgsfield, Google, Vivix) take only text or image mode, and the
 // source pair is meaningful only in image mode. '' is the wire value otherwise.
 const hostedImageFields = (mode, sourceImageFile, sourceImageUpload) => {
   const isImage = mode === 'image';
@@ -215,6 +216,36 @@ function googleVideoSubmission({
     negativePrompt: composed.negativePrompt,
     ...pickedClipFields('google', clip),
     ...(refs ? refs.payloadFields : {}),
+    ...clampedSize(width, height),
+    ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
+  };
+}
+
+// Vivix W1.2 renders from text, a start frame, reference images, or a start
+// frame plus references (the server sends the frame as reference 1). The A1
+// avatar takes a start frame plus the audio it performs, and no references.
+function vivixVideoSubmission({
+  composed, hostedClips = {}, referenceImageFiles = [], width, height, mode, sourceImageFile, sourceImageUpload, audioFile,
+}) {
+  const clip = hostedClips.vivix || {};
+  if (isVivixAvatarModel(clip.modelId)) {
+    return {
+      backend: 'vivix',
+      prompt: composed.prompt,
+      ...pickedClipFields('vivix', clip),
+      audioFile: audioFile || '',
+      ...clampedSize(width, height),
+      ...hostedImageFields('image', sourceImageFile, sourceImageUpload),
+    };
+  }
+  const model = getVivixVideoModel(clip.modelId) || getVivixVideoModel(VIVIX_DEFAULT_VIDEO_MODEL);
+  const refs = splitReferenceImages(referenceImageFiles, model.maxReferenceImages - (mode === 'image' ? 1 : 0));
+  return {
+    backend: 'vivix',
+    prompt: composed.prompt,
+    negativePrompt: composed.negativePrompt,
+    ...pickedClipFields('vivix', clip),
+    ...refs.payloadFields,
     ...clampedSize(width, height),
     ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
   };
@@ -486,6 +517,7 @@ const HOSTED_VIDEO_SUBMISSIONS = {
   gemini: geminiVideoSubmission,
   higgsfield: higgsfieldVideoSubmission,
   google: googleVideoSubmission,
+  vivix: vivixVideoSubmission,
 };
 
 export function buildVideoGenPayload(args) {

@@ -1027,7 +1027,14 @@ export default function FilmWorkspace({
             onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
           }}
           onAddNote={disabled ? null : addNote}
-          onDoneNote={disabled ? null : doneNote} />
+          onDoneNote={disabled ? null : doneNote}
+          inlineRender={{
+            revision: stillsRevision,
+            stable: stableIds.has(shot.sceneId),
+            blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering takes.' : null,
+            stillJobs,
+            clipJobs,
+          }} />
       )}
       {refining && workId && (
         <Suspense fallback={null}>

@@ -56,10 +56,10 @@ function normalizeVideoSettings(project) {
     // null means FAL_MUSIC_VIDEO_DEFAULT_MODEL (MiniMax H3 Max reference) at its own default size, resolved by falSceneTake.
     falMusicModelId: saved?.falMusicModelId ?? null,
     falMusicResolution: saved?.falMusicResolution ?? null,
-    // Runway, Higgsfield and Veo cutaway model / clip length / size — null
+    // Runway, Higgsfield, Veo and Vivix cutaway model / clip length / size — null
     // means the catalog default model, the shot's covering length and that
     // model's default size, resolved per shot (runwaySceneTake, *ShotRequestFields).
-    ...Object.fromEntries(['runway', 'higgsfield', 'google'].flatMap((backend) => ['modelId', 'duration', 'resolution']
+    ...Object.fromEntries(['runway', 'higgsfield', 'google', 'vivix'].flatMap((backend) => ['modelId', 'duration', 'resolution']
       .map((option) => hostedClipField(backend, option))).map((field) => [field, saved?.[field] ?? null])),
     // #16136: ceilings for the shot card's Render draft / Render final; null = the model's lowest / highest tier.
     draftResolution: saved?.draftResolution ?? null,
@@ -96,6 +96,7 @@ export default function useMusicVideoModelSettings({ project, onProjectPatch } =
   const [runwayEnabled, setRunwayEnabled] = useState(null);
   const [higgsfieldEnabled, setHiggsfieldEnabled] = useState(null);
   const [googleEnabled, setGoogleEnabled] = useState(null);
+  const [vivixEnabled, setVivixEnabled] = useState(null);
   const catalogGeneration = useRef(0);
   const [saving, setSaving] = useState(false);
   const [framePinSaving, setFramePinSaving] = useState(false);
@@ -122,6 +123,7 @@ export default function useMusicVideoModelSettings({ project, onProjectPatch } =
         setRunwayEnabled(status?.runwayEnabled === true);
         setHiggsfieldEnabled(status?.higgsfieldEnabled === true);
         setGoogleEnabled(status?.googleEnabled === true);
+        setVivixEnabled(status?.vivixEnabled === true);
         setStatusRead('ready');
       })
       .catch(() => { if (current()) setStatusRead('error'); });
@@ -166,6 +168,7 @@ export default function useMusicVideoModelSettings({ project, onProjectPatch } =
     ['runway', { enabled: runwayEnabled, reason: 'No Runway API key configured — set it in Settings → Credentials (or the RUNWAYML_API_SECRET env var) first' }],
     ['higgsfield', { enabled: higgsfieldEnabled, reason: 'No Higgsfield credential configured — set it in Settings → Credentials first' }],
     ['google', { enabled: googleEnabled, reason: 'No Google credential configured — set it in Settings → Credentials first' }],
+    ['vivix', { enabled: vivixEnabled, reason: 'No Vivix API key configured — set it in Settings → Credentials (or the VIVIX_API_KEY env var) first' }],
   ]);
 
   // One reason string for every scene-video kickoff gate, so the disabled
@@ -255,6 +258,7 @@ export default function useMusicVideoModelSettings({ project, onProjectPatch } =
     runwayEnabled,
     higgsfieldEnabled,
     googleEnabled,
+    vivixEnabled,
     saving,
     framePinSaving,
     settings,

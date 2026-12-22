@@ -12,6 +12,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { isPerformanceScene } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { VIDEO_GEN_MODE } from './modes.js';
+import { SONG_REFERENCE_VIDEO_BACKENDS } from '../../lib/generationModes.js';
 import { HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmission.js';
 import { hostedLaneParams, hostedPerformanceParams } from './hostedLaneParams.js';
 
@@ -21,10 +22,10 @@ const LTX_REFERENCES_MODE = 'ic-ingredients-25';
 const fail = (message, code, status = 400) => { throw new ServerError(message, { status, code }); };
 
 // The song window a shot hears, mirroring submitJob.js: a performance shot, a
-// supplied-audio take on a model that hears it (or Higgsfield), or a local audio-reactive take.
+// supplied-audio take on a model that hears it (or Higgsfield / Vivix), or a local audio-reactive take.
 async function shotHearsSong({ body, backend, performance }) {
   if (performance) return true;
-  if (backend === VIDEO_GEN_MODE.HIGGSFIELD) return body._suppliedAudio === true;
+  if (SONG_REFERENCE_VIDEO_BACKENDS.includes(backend)) return body._suppliedAudio === true;
   if (backend !== VIDEO_GEN_MODE.LOCAL) return false;
   if (!body._suppliedAudio) return body.mode === 'a2v';
   const [{ resolveVideoModelSelection }, { supportsSourceAudioWindow }] = await Promise.all([
@@ -72,7 +73,7 @@ export async function previewMusicVideoShot({ body, backend, sourceImagePath, co
     if (body.lastImageFile && !lastImagePath) fail('The end frame is missing or could not be resolved.', 'VALIDATION_ERROR');
     const prepared = {
       sourceImagePath, uploadedTempPath: null, ...(lastImagePath ? { lastImagePath } : {}), ...songAudio,
-      ...(backend === VIDEO_GEN_MODE.HIGGSFIELD && body.referenceImageFiles?.length
+      ...((backend === VIDEO_GEN_MODE.HIGGSFIELD || backend === VIDEO_GEN_MODE.VIVIX) && body.referenceImageFiles?.length
         ? { referenceImagePaths: body.referenceImageFiles.map((file) => resolveGalleryImage(file) || file) } : {}),
     };
     ({ params, references } = await hostedLaneParams({

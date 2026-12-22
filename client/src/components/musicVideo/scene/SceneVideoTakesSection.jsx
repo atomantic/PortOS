@@ -23,6 +23,7 @@ import SceneClipLength from './SceneClipLength.jsx';
 import SceneClipPreview from './SceneClipPreview.jsx';
 import VideoGifExport from '../../media/VideoGifExport.jsx';
 import SceneClipReferences from './SceneClipReferences.jsx';
+import { FRAME_AS_REFERENCE_BACKENDS } from './sceneCardRenderPlan.js';
 import SceneClipTiming from './SceneClipTiming.jsx';
 import ScreenTravelSelect from '../../media/ScreenTravelSelect.jsx';
 import SceneFinalApproval from './SceneFinalApproval.jsx';
@@ -146,7 +147,7 @@ function SceneClipRenderControls({
     referenceBackend, referenceModel, storyboardDefault,
     canUseLtxReferences, ltxReferencesGreyboxBlocked, ltxReferencesReason, useLtxReferences,
     cardRequest, runwayEndFrameOn, endFrameBlocksReferences, startFrameLayout,
-    higgsfieldFrameOnly, referenceCapacity, previewRequest,
+    frameOnly, referenceCapacity, previewRequest,
     renderCost, tierChoices, showLtxVideoDecoder, ltxVideoDecoder,
   } = renderPlan;
   const clipReferences = (
@@ -196,11 +197,11 @@ function SceneClipRenderControls({
           Start frame for layout only (its people take the clip references' looks; the clip may not open on it exactly)
         </label>
       )}
-      {layer === 'footage' && referenceBackend === 'higgsfield' && scene.referenceImageId && (
+      {layer === 'footage' && FRAME_AS_REFERENCE_BACKENDS.has(referenceBackend) && !performance && scene.referenceImageId && (
         <label className="flex items-center gap-2 text-xs text-port-text-muted">
-          <input type="checkbox" checked={higgsfieldFrameOnly}
+          <input type="checkbox" checked={frameOnly}
             onChange={(event) => setRenderInputs((prev) => ({ ...prev, frameRoute: event.target.checked ? 'image' : undefined }))} />
-          {higgsfieldFrameOnly
+          {frameOnly
             ? 'Image-to-video from the start frame (clip references left out)'
             : 'Route: start frame sent as the first reference image when the shot has clip references; tick for plain image-to-video'}
         </label>

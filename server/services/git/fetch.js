@@ -1,5 +1,7 @@
 import { sleep } from '../../lib/fileUtils.js';
-import { execGit } from '../../lib/execGit.js';
+import { execGit, execGitSafe } from '../../lib/execGit.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { redactRemoteUrlCredentials, rethrowOriginError } from '../../lib/gitRemote.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { isBenignConcurrentFetchRefRace } from '../../lib/gitOutputParsers.js';
 import { PROTECTED_BRANCHES } from '../../lib/gitArgs.js';
@@ -72,42 +74,56 @@ function fetchOriginAttempt(dir, attempt, prune = false, branch = null) {
  * @param {{prune?: boolean, branch?: string}} [opts] - `prune` also drops remote-tracking refs whose
  *   remote branch is gone, for callers that go on to reason about what origin still has.
  *   `branch` fetches only that branch's remote-tracking ref.
+ * @throws {ServerError} 502 `GIT_FETCH_FAILED` (credentials redacted, git's error as `cause`) when
+ *   git refuses the fetch. A `GIT_TIMEOUT` error is rethrown with status 504; cancelled,
+ *   terminated and other process-level errors are rethrown unchanged.
  */
 export async function fetchOrigin(dir, { prune = false, branch = null } = {}) {
   return withGitMutationLifetime(() => fetchOriginAdmitted(dir, { prune, branch }));
 }
 
 function fetchOriginAdmitted(dir, { prune = false, branch = null } = {}) {
-  return fetchOriginAttempt(dir, 1, prune, branch);
+  return fetchOriginAttempt(dir, 1, prune, branch).catch((err) => {
+    // Only a plain non-zero git exit carries no code; timeouts, containment and
+    // cancellation errors keep their own identity.
+    if (err.code || err.terminated || err.name === 'AbortError') rethrowOriginError(err);
+    const error = new ServerError(redactRemoteUrlCredentials(err.message), { status: 502, code: 'GIT_FETCH_FAILED' });
+    error.cause = err;
+    throw error;
+  });
+}
+
+// A repository with no origin has no remote refs that could be out of date.
+async function hasOriginRemote(dir) {
+  const result = await execGit(['config', '--get', 'remote.origin.url'], dir, { ignoreExitCode: true });
+  return result.exitCode !== 1;
 }
 
 /**
  * Get remote branches with merge status relative to the default branch.
  * Returns branches that exist on origin, indicating whether each has been
  * fully merged into the default branch and whether a local copy exists.
+ * `fetched: false` means origin could not be reached and the list is the last one fetched.
  */
 export async function getRemoteBranches(dir, { force = false } = {}) {
   // Fetch latest refs if forced or not fresh within window
+  let fetched = true;
   if (force || !isFetchFresh(dir)) {
-    const freshen = () => withGitMutationLifetime(async () => {
-      if (activeFetches.has(dir)) {
-        await activeFetches.get(dir);
-      } else {
-        const fetchPromise = execGit(['fetch', 'origin', '--prune'], dir, { ignoreExitCode: true })
+    const freshen = () => withGitMutationLifetime(() => {
+      if (!activeFetches.has(dir)) {
+        const fetchPromise = execGitSafe(['fetch', 'origin', '--prune'], dir, { ignoreExitCode: true })
           .then(res => {
-            if (res.exitCode === 0 || isBenignConcurrentFetchRefRace(res.stderr || res.stdout || '')) {
-              recordFetchSuccess(dir);
-            }
+            if (!fetchFailed(res)) recordFetchSuccess(dir);
             return res;
           })
           .finally(() => {
             activeFetches.delete(dir);
           });
         activeFetches.set(dir, fetchPromise);
-        await fetchPromise;
       }
+      return activeFetches.get(dir);
     });
-    await freshen();
+    fetched = !fetchFailed(await freshen()) || !(await hasOriginRemote(dir));
   }
 
   // Detect default branch
@@ -155,5 +171,5 @@ export async function getRemoteBranches(dir, { force = false } = {}) {
     })
     .filter(Boolean);
 
-  return { branches: remoteBranches, defaultBranch };
+  return { branches: remoteBranches, defaultBranch, fetched };
 }

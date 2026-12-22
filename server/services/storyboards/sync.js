@@ -13,6 +13,7 @@
  */
 
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import {
   contentHashForRecord,
   deleteSyncBaseHash,
@@ -112,7 +113,7 @@ function keepFieldsSenderOmitted(remote, raw, local, senderVersion) {
     });
     return out;
   });
-  return restored ? sanitizeStoryboard(next) : remote;
+  return restored ? stampRestoredRecord(STORYBOARD_KIND, sanitizeStoryboard(next), remote) : remote;
 }
 
 /**

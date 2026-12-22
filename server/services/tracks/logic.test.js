@@ -126,7 +126,7 @@ describe('tracks logic', () => {
       const authored = buildTrackRecord({ title: 'Local', concept: 'A dusk-time pulse' }, { id: 'track-1', now: '2026-06-01T00:00:00.000Z' });
       const remote = { ...authored, title: 'Remote', updatedAt: '2099-01-01T00:00:00.000Z' };
       delete remote.concept;
-      expect(mergeTrackRecord(authored, remote).next.concept).toBe('A dusk-time pulse');
+      expect(mergeTrackRecord(authored, remote).next).toMatchObject({ concept: 'A dusk-time pulse', updatedAt: '2099-01-01T00:00:00.001Z' });
     });
   });
 
@@ -324,6 +324,7 @@ describe('tracks logic', () => {
       expect(merged.remoteWins).toBe(true);
       expect(merged.next.chiptuneScore).toBeNull();
       expect(merged.next.chiptunePrompt).toBe('');
+      expect(merged.next.updatedAt).toBe(v3Clear.updatedAt);
     });
   });
 

@@ -259,6 +259,16 @@ describe('unreachable forge (#3358)', () => {
 });
 
 describe('reconcile', () => {
+  it('refuses the running PortOS checkout under the test runner without touching git', async () => {
+    git.getBranches.mockClear();
+    wt.listWorktrees.mockClear();
+    execGit.mockClear();
+    await expect(reconcile(process.cwd())).rejects.toThrow(/refused under the test runner/);
+    expect(execGit).not.toHaveBeenCalled();
+    expect(git.getBranches).not.toHaveBeenCalled();
+    expect(wt.listWorktrees).not.toHaveBeenCalled();
+  });
+
   it('orders in-flight branches by work-branch priority', async () => {
     // A plain unrecognized branch, a feature branch, and a claim branch — all
     // NEEDS_PR (pushed, not merged, no PR, clean). The claim/feature branches must

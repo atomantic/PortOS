@@ -27,7 +27,7 @@ export async function retryMediaJob(job, body) {
     || body.params?.model !== undefined || body.params?.modelId !== undefined;
   const mode = retry.params.mode;
   const providerPromptCap = mode === IMAGE_GEN_MODE.RUNWAY
-    || (retry.kind === 'video' && [VIDEO_GEN_MODE.FAL, VIDEO_GEN_MODE.HIGGSFIELD, VIDEO_GEN_MODE.REACTOR].includes(mode));
+    || (retry.kind === 'video' && [VIDEO_GEN_MODE.FAL, VIDEO_GEN_MODE.HIGGSFIELD, VIDEO_GEN_MODE.VIVIX, VIDEO_GEN_MODE.REACTOR].includes(mode));
   const higgsfieldImage = retry.kind === 'image' && mode === IMAGE_GEN_MODE.HIGGSFIELD;
   if ((higgsfieldImage || (hasInputEdit && (providerPromptCap || retry.params.quickEdit))) && !isRemoteMediaJob(retry)) {
     const { previewRetryModelInput } = await import('../mediaJobRetryPreview.js');

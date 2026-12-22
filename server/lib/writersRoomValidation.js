@@ -310,6 +310,7 @@ export const writersRoomFilmStillsSchema = z.object({
 export const writersRoomFilmClipsSchema = z.object({
   draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
   expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  shotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).min(1).max(500).optional(),
   lane: z.enum(FILM_CLIP_LANES),
   model: z.string().trim().min(1).max(128).nullable().optional(),
   onlyApproved: z.boolean().default(true),

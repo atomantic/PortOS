@@ -18,6 +18,7 @@ const HOSTED_LANE_FLAGS = {
   gemini: 'geminiEnabled',
   higgsfield: 'higgsfieldEnabled',
   google: 'googleEnabled',
+  vivix: 'vivixEnabled',
 };
 
 export function useVideoGenServiceStatus() {

@@ -46,6 +46,7 @@ export default function ProviderPresetsTab({
   const {
     showRunPanel, apps, appsState, appsError, retryApps, selectedWorkspace, setSelectedWorkspace,
     runPrompt, setRunPrompt, activeRun, runOutput, runProviderIsTui, onExecuteRun, startingRun, onStopRun,
+    runProviderId, setRunProviderId,
   } = quickRun;
   const {
     onCompose, onScrollToDefaultCard, onReload, onTest, onRefreshModels, onToggleEnabled,
@@ -177,18 +178,17 @@ export default function ProviderPresetsTab({
       {/* Run Panel */}
       {showRunPanel && (
         <div className="bg-port-card border border-port-border rounded-xl p-4 space-y-4">
-          <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
-            {/* `activeProvider` is always a PRESET id (epic #7561), so the
-                compose entry is off here — the picker cannot hand it a composite. */}
+          <div className="flex flex-col sm:flex-row sm:items-end gap-2 sm:gap-4">
+            {/* A run takes a PRESET id (epic #7561), so the compose entry is
+                off here — the picker cannot hand it a composite. */}
             <div className="w-full sm:w-64">
               <ProviderModelSelector
-                compact
                 compose={false}
-                label="Active provider"
+                label="Provider for this run"
                 providers={providers}
-                selectedProviderId={activeProviderId || ''}
+                selectedProviderId={runProviderId || ''}
                 emptyProviderOption="Select Provider"
-                onProviderChange={onSetActive}
+                onProviderChange={setRunProviderId}
               />
             </div>
 
@@ -222,7 +222,7 @@ export default function ProviderPresetsTab({
           <div className="flex justify-between items-center">
             <button
               onClick={onExecuteRun}
-              disabled={!runPrompt.trim() || !activeProviderId || activeRun || startingRun}
+              disabled={!runPrompt.trim() || !runProviderId || activeRun || startingRun}
               className="px-6 py-2 bg-port-success hover:bg-port-success/80 text-white rounded-lg transition-colors disabled:opacity-50"
             >
               {activeRun ? 'Running...' : 'Execute'}

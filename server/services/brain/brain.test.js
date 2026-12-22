@@ -192,7 +192,7 @@ const { classifierRung, classifierSettings } = vi.hoisted(() => ({
 }));
 vi.mock('../jevRouter.js', () => classifierRung);
 // The example store an operator's destination is kept in as a label; its own suite covers what it writes.
-const exampleStore = vi.hoisted(() => ({ correctDecisionExample: vi.fn(async () => {}) }));
+const exampleStore = vi.hoisted(() => ({ correctDecisionExample: vi.fn(async () => {}), removeDecisionExample: vi.fn(async () => {}) }));
 vi.mock('../decisionExamples.js', () => exampleStore);
 vi.mock('../settings.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -375,6 +375,14 @@ describe('brain service', () => {
       getProviderById.mockResolvedValue({ id: 'lmstudio', enabled: true, defaultModel: 'test-model' });
     });
     afterEach(() => { classifierRung.isJevFeatureEnabled.mockResolvedValue(false); });
+
+    it('erases the example of a capture deleted while the comparison ran', async () => {
+      chatSays('projects', 0.7);
+      classifierRung.runJevDecision.mockResolvedValue(jevSays('projects'));
+      storage.getInboxLogById.mockResolvedValue(null);
+      await capture();
+      await vi.waitFor(() => expect(exampleStore.removeDecisionExample).toHaveBeenCalledWith({ decisionId: 'brain-destination', premise: NOTE }));
+    });
 
     describe('in the default mode (shadow)', () => {
       it('files a disputed capture exactly as the chat classifier said and records one comparison', async () => {
@@ -1200,6 +1208,17 @@ describe('brain service', () => {
       expect(result.capturedText).toBe('updated text');
     });
 
+    it('erases the decision example of the old text, only when the text changes', async () => {
+      storage.getInboxLogById.mockResolvedValue({ id: 'inbox-001', capturedText: 'old text' });
+      storage.updateInboxLog.mockResolvedValueOnce({ id: 'inbox-001', capturedText: 'old text' });
+      await updateInboxEntry('inbox-001', { capturedText: 'old text' });
+      expect(exampleStore.removeDecisionExample).not.toHaveBeenCalled();
+
+      storage.updateInboxLog.mockResolvedValueOnce({ id: 'inbox-001', capturedText: 'new text' });
+      await updateInboxEntry('inbox-001', { capturedText: 'new text' });
+      expect(exampleStore.removeDecisionExample).toHaveBeenCalledWith({ decisionId: 'brain-destination', premise: 'old text' });
+    });
+
     it('should return null if entry not found', async () => {
       storage.updateInboxLog.mockResolvedValue(null);
 
@@ -1221,6 +1240,13 @@ describe('brain service', () => {
 
       expect(storage.deleteInboxLog).toHaveBeenCalledWith('inbox-001');
       expect(result).toBe(true);
+    });
+
+    it('erases the decision example of the deleted text', async () => {
+      storage.getInboxLogById.mockResolvedValue({ id: 'inbox-001', capturedText: 'deleted text' });
+      storage.deleteInboxLog.mockResolvedValue(true);
+      await deleteInboxEntry('inbox-001');
+      expect(exampleStore.removeDecisionExample).toHaveBeenCalledWith({ decisionId: 'brain-destination', premise: 'deleted text' });
     });
 
     it('should return false if entry not found', async () => {

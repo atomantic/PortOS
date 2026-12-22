@@ -1194,6 +1194,24 @@ describe('AIProviders Run Prompt and orchestration settings', () => {
       ]]);
     });
   });
+
+  it('runs on the provider picked in the panel without changing the system default', async () => {
+    const provider = (id) => ({ id, name: id, type: 'api', enabled: true, hardwareUnavailable: false });
+    api.getProviders.mockResolvedValue({ providers: [provider('prov-1'), provider('prov-2')], activeProvider: 'prov-1' });
+    await renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Prompt' }));
+    const picker = await screen.findByLabelText('Provider for this run');
+    expect(picker).toHaveValue('prov-1');
+    fireEvent.change(picker, { target: { value: 'prov-2' } });
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Test other provider' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+
+    await waitFor(() => expect(api.createRun).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'prov-2' }), { silent: true },
+    ));
+    expect(api.setActiveProvider).not.toHaveBeenCalled();
+  });
 });
 
 describe('AIProviders list resources (#12171)', () => {

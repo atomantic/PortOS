@@ -21,6 +21,9 @@ export default function AudioPanel({
   maxReferenceAudioSeconds = 15,
   maxDurationSeconds = null,
   durationError = null,
+  // A hosted lane's own length rule, shown in place of the local frames ÷ fps hint.
+  note = null,
+  label = 'Audio (drives motion + sync)',
   onDurationChange = null,
   onPick,
   onClear,
@@ -44,7 +47,7 @@ export default function AudioPanel({
   return (
     <div className="border border-port-border/50 rounded-lg p-2 space-y-1.5">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-medium text-gray-400">Audio (drives motion + sync)</span>
+        <span className="text-[11px] font-medium text-gray-400">{label}</span>
         {audioFile && (
           <button type="button" onClick={onClear} className="text-[11px] text-port-error hover:underline">Clear</button>
         )}
@@ -88,13 +91,13 @@ export default function AudioPanel({
         </FilePickerButton>
       )}
       <p className="text-[10px] text-gray-500 leading-snug">
-        {audioDurationDriven
+        {note ?? (audioDurationDriven
           ? (arbitraryLengthAudio
             ? `Video duration follows the audio. PortOS renders continuity-linked windows of up to ${maxReferenceAudioSeconds}s, then preserves the full source audio on the final video.`
             : (durationError
               ? `Video duration follows the selected audio and snaps to the model's temporal grid${maxDurationSeconds != null ? `, with up to ${maxDurationSeconds.toFixed(1)}s supported per render` : ''}.`
               : `Video duration follows the selected audio and snaps up to ${numFrames} frames on the model's temporal grid${maxDurationSeconds != null ? ` (up to ${maxDurationSeconds.toFixed(1)}s)` : ''}.`))
-          : `Audio length should match ${(numFrames / fps).toFixed(1)}s (frames ÷ fps). Longer clips are trimmed to fit; shorter clips fail.`}
+          : `Audio length should match ${(numFrames / fps).toFixed(1)}s (frames ÷ fps). Longer clips are trimmed to fit; shorter clips fail.`)}
       </p>
       {durationError && <p role="alert" className="text-[11px] text-port-error leading-snug">{durationError}</p>}
       {!hasCompatibleModel && (

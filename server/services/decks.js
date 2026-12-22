@@ -34,6 +34,7 @@ import {
 import { DECK_CARD_IMAGE_REFS_MAX, DECK_SAMPLES_MAX } from '../lib/deckTemplates.js';
 import { recordRenderPin } from '../lib/renderTargets.js';
 import { createRecordWriteQueue } from '../lib/fileWriteQueue.js';
+import { stampRestoredRecord } from '../lib/peer/restoredRecordStamp.js';
 import {
   contentHashForRecord, setSyncBaseHash, deleteSyncBaseHash, flushBaseHashes,
   withBaseHashFlushBatch, maybeJournalBeforeOverwrite,
@@ -691,6 +692,30 @@ const remoteWinsOver = (remoteAt, localAt) => {
 };
 
 /**
+ * `remote` with the local values it omitted and `writeRemoteDeck` keeps, stamped
+ * later than the sender when that changes what travels. An orientation the sender
+ * omitted counts only where the local one differs from the kind's default.
+ */
+function keepDeckFieldsSenderOmitted(remote, local) {
+  if (!local || remote.deleted === true) return remote;
+  const kept = definitionFromRemote(remote, local);
+  const bare = definitionFromRemote(remote, null);
+  const restored = { ...remote };
+  for (const field of ['cardOrientation', 'cardOrientationPrompt']) {
+    if (kept[field] !== bare[field]) restored[field] = kept[field];
+  }
+  const approvals = new Map((local.cards || [])
+    .filter((card) => card.approvedImageRef)
+    .map((card) => [card.key, card.approvedImageRef]));
+  if (Array.isArray(remote.cards)) {
+    restored.cards = remote.cards.map((card) => (Object.hasOwn(card || {}, 'approvedImageRef') || !approvals.has(String(card?.key))
+      ? card
+      : { ...card, approvedImageRef: approvals.get(String(card.key)) }));
+  }
+  return stampRestoredRecord(DECK_KIND, restored, remote);
+}
+
+/**
  * Apply one remote deck inside a transaction: upsert the deck row (tombstone
  * included) and reconcile its cards by roster `key` — upsert what the remote
  * carries, drop the keys it no longer has. A tombstone carries no cards, so it
@@ -774,10 +799,11 @@ export async function mergeDecksFromSync(remoteRecords, { source = { via: 'sync'
       // An already-tombstoned local deck re-receiving the same tombstone is a
       // no-op — writing it would restart its GC grace period every cycle.
       if (local?.deleted === true && remote.deleted === true) return false;
+      const incoming = keepDeckFieldsSenderOmitted(remote, local);
       if (local) {
-        await maybeJournalBeforeOverwrite({ kind: DECK_KIND, id, local, remote, source });
+        await maybeJournalBeforeOverwrite({ kind: DECK_KIND, id, local, remote: incoming, source });
       }
-      await writeRemoteDeck(id, remote, local);
+      await writeRemoteDeck(id, incoming, local);
       const merged = await getDeckForSync(id);
       if (merged) await setSyncBaseHash(DECK_KIND, id, contentHashForRecord(DECK_KIND, merged));
       return true;

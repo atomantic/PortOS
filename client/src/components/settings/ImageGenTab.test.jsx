@@ -123,8 +123,8 @@ describe('ImageGenTab grouped tabs', () => {
     await renderTab(['/media/image?mediaTab=defaults']);
     expect(await screen.findByText(/Key configured \(stored privately on this install\)/)).toBeTruthy();
     expect(screen.getByText(/No Runway key configured/)).toBeTruthy();
-    expect(screen.getAllByRole('link', { name: /Settings → Credentials/ }).length).toBe(5);
-    for (const id of ['fal', 'reactor', 'runway', 'higgsfield', 'google-cloud']) {
+    expect(screen.getAllByRole('link', { name: /Settings → Credentials/ }).length).toBe(6);
+    for (const id of ['fal', 'reactor', 'runway', 'higgsfield', 'google-cloud', 'vivix']) {
       expect(document.getElementById(`${id}-api-key`)).toBeNull();
     }
     expect(document.querySelector('input[type="password"]')).toBeNull();

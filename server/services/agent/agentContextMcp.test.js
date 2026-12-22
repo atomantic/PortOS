@@ -151,7 +151,7 @@ describe('agentContextMcp service', () => {
     }]);
     const result = await callAgentContextTool('search_context', { query: 'Secret' });
     expect(result.isError).toBeUndefined();
-    expect(result.structuredContent.items[0]).toMatchObject({ title: 'Workspace', summary: 'Active workspace with 2 task(s).' });
+    expect(result.structuredContent.items[0]).toMatchObject({ title: 'Workspace', summary: 'Active workspace with 2 open task(s).' });
     expect(JSON.stringify(result)).not.toContain('Secret Project');
     expect(JSON.stringify(result)).not.toContain('/home/alice');
     expect(JSON.stringify(result)).not.toContain('private-plan');

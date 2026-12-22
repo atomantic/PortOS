@@ -323,7 +323,9 @@ describe.skipIf(!ready)('deck federation', () => {
     expect((await getDeck(deck.id)).cards.find((c) => c.key === card.key).approvedImageRef).toBe('queen.png');
 
     const peerEdit = { ...wire, name: 'Renamed by legacy peer', cards: wire.cards.map(({ approvedImageRef: _approval, ...legacyCard }) => legacyCard) };
-    await mergeDecksFromSync([{ ...peerEdit, updatedAt: new Date(Date.now() + 2000).toISOString() }]);
+    const legacyAt = Date.now() + 2000;
+    await mergeDecksFromSync([{ ...peerEdit, updatedAt: new Date(legacyAt).toISOString() }]);
+    expect(Date.parse((await getDeck(deck.id)).updatedAt)).toBe(legacyAt + 1);
     const afterLegacyWrite = (await getDeck(deck.id)).cards.find((c) => c.key === card.key);
     expect(afterLegacyWrite.approvedImageRef).toBe('queen.png');
 

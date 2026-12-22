@@ -515,12 +515,15 @@ describe('errorHandler.js', () => {
       ['database restart', Object.assign(new Error('the database system is starting up'), { code: '57P03', severity: 'FATAL' }), '57P03'],
     ])('answers a database %s with a readable 503 and one local diagnostic', async (_case, driverError, diagnostic) => {
       const { req, res } = makeReqRes(recordingOperatorIo());
+      // The driver is stubbed; this only passes the test-runner admission gate.
+      vi.stubEnv('PGDATABASE', 'portos_test');
       const poolQuery = vi.spyOn(pg.Pool.prototype, 'query').mockRejectedValueOnce(driverError);
       try {
         await asyncHandler(() => query('SELECT 1'))(req, res, vi.fn());
         await flushMicrotasks();
       } finally {
         poolQuery.mockRestore();
+        vi.unstubAllEnvs();
       }
 
       expect(res.status).toHaveBeenCalledWith(503);

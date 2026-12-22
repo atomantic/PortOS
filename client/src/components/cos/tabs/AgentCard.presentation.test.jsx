@@ -437,8 +437,9 @@ describe('AgentCard missing shell explanation', () => {
   });
 
   it('links to the live shell, with no explanation chip, once a session exists', () => {
-    renderCard(running({ executionMode: 'tui', tuiSessionId: 'sess-abcdef123' }));
+    renderCard(running({ executionMode: 'tui', tuiSessionId: 'agent-abcdef123' }));
 
+    expect(screen.getByText('abcdef')).toBeInTheDocument();
     expect(screen.getByText('Open Shell')).toBeInTheDocument();
     expect(screen.queryByText('No shell')).not.toBeInTheDocument();
   });

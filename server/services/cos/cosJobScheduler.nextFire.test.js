@@ -4,8 +4,17 @@
  * (computeNextJobRun) must agree, and a run stamped a minute late must not slide
  * a weekly job to the next weekday. Uses the real timezone math; only the heavy
  * CoS collaborators are stubbed.
+ *
+ * The improvement check of a weekday-only task (#25313) runs through the real
+ * schedule and app stores on a temp data root.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, afterAll } from 'vitest';
+import { writeFile } from 'fs/promises';
+import { join } from 'path';
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
+
+const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-weekday-check-' });
+vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
 
 const jobs = new Map();
 vi.mock('../autonomousJobs.js', () => ({ getJob: vi.fn(async (id) => jobs.get(id)) }));
@@ -17,22 +26,27 @@ vi.mock('../eventScheduler.js', async (importOriginal) => {
     cancel: vi.fn(),
     getEvent: vi.fn(() => null),
     parseCronToNextRun: actual.parseCronToNextRun,
+    parseCronToPrevRun: actual.parseCronToPrevRun,
     parseRecurrenceToNextRun: actual.parseRecurrenceToNextRun,
   };
 });
 vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn().mockResolvedValue('America/Los_Angeles') }));
 vi.mock('./cosState.js', () => ({ isDaemonRunning: () => true }));
-vi.mock('./cosTaskStore.js', () => ({}));
+vi.mock('./cosTaskStore.js', () => ({ getCosTasks: async () => ({ tasks: [] }) }));
 vi.mock('./cosImprovementTasks.js', () => ({}));
 vi.mock('../domainUsage.js', () => ({}));
 vi.mock('../jobGates.js', () => ({}));
 vi.mock('./cosAdmissionReservations.js', () => ({}));
 vi.mock('../../lib/maintenanceAdmission.js', () => ({}));
 
-import { registerSingleJobSchedule } from './cosJobScheduler.js';
-import { schedule as scheduleEvent } from '../eventScheduler.js';
-import { computeNextJobRun } from '../autonomousJobs/scheduler.js';
-import { getLocalParts } from '../../lib/timezone.js';
+const { registerSingleJobSchedule, scheduleNextImprovementCheck } = await import('./cosJobScheduler.js');
+const { schedule: scheduleEvent } = await import('../eventScheduler.js');
+const { computeNextJobRun } = await import('../autonomousJobs/scheduler.js');
+const { getLocalParts } = await import('../../lib/timezone.js');
+const { updateTaskInterval, shouldRunTask, parkPerpetual, getUpcomingTasks } = await import('../taskSchedule.js');
+const { updateAppTaskTypeOverride, invalidateCache } = await import('../apps.js');
+
+afterAll(cleanup);
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -244,5 +258,83 @@ describe('anchored multi-day jobs (#15395)', () => {
   it('an anchor that does not fit the cadence is ignored, keeping the nearest-slot behavior', async () => {
     const lastRun = PDT('2026-10-26T20:00:00');
     expect(await nextFire(anchored(lastRun, { scheduleAnchor: 9 }))).toBe(PST('2026-11-03T03:00:00'));
+  });
+});
+
+describe('weekday-only improvement task (#25313)', () => {
+  const TASK = 'pr-reviewer'; // ships weekday-only and on-demand
+  const APP = 'app-own-cron';
+
+  // Fresh stores per case, with the clock already on the instant under test.
+  async function setup(at, { global, app } = {}) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at);
+    await writeFile(join(tempRoot, 'apps.json'), JSON.stringify({ apps: {
+      [APP]: { name: 'Example App', type: 'node', repoPath: tempRoot, taskTypeOverrides: { [TASK]: { enabled: true } } },
+    } }));
+    invalidateCache();
+    if (global) await updateTaskInterval(TASK, { enabled: true, ...global });
+    if (app) await updateAppTaskTypeOverride(APP, TASK, { interval: app });
+  }
+
+  async function armedAt() {
+    vi.mocked(scheduleEvent).mockClear();
+    await scheduleNextImprovementCheck();
+    return Date.now() + vi.mocked(scheduleEvent).mock.calls.at(-1)[0].delayMs;
+  }
+
+  afterEach(async () => {
+    await updateTaskInterval(TASK, { type: 'on-demand', cronExpression: null, perpetual: false, weekdaysOnly: true });
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['global', { global: { type: 'cron', cronExpression: '5 0 * * *' } }, null],
+    ['app-level', { app: '5 0 * * *' }, APP],
+  ])('arms the check for Monday 00:05 on Sunday evening (%s cron)', async (_name, cadence, appId) => {
+    await setup(PDT('2026-10-25T23:30:00'), cadence);
+    const monday = PDT('2026-10-26T00:05:00');
+
+    expect(await armedAt()).toBe(monday);
+    expect(await shouldRunTask(TASK, appId)).toMatchObject({ reason: 'weekday-only', nextRunAt: new Date(monday).toISOString() });
+  });
+
+  it.each([
+    ['Friday after its slot', '2026-10-23T10:00:00', 'cron-cooldown'],
+    ['Saturday', '2026-10-24T09:00:00', 'weekday-only'],
+  ])('reports Monday as the next run on %s', async (_name, at, reason) => {
+    await setup(PDT(at), { global: { type: 'cron', cronExpression: '0 9 * * *' } });
+
+    expect(await shouldRunTask(TASK)).toMatchObject({
+      shouldRun: false, reason, nextRunAt: new Date(PDT('2026-10-26T09:00:00')).toISOString(),
+    });
+  });
+
+  it('keeps weekend slots for a task without the weekday rule', async () => {
+    await setup(PDT('2026-10-23T10:00:00'), { global: { type: 'cron', cronExpression: '0 9 * * *', weekdaysOnly: false } });
+
+    expect((await shouldRunTask(TASK)).nextRunAt).toBe(new Date(PDT('2026-10-24T09:00:00')).toISOString());
+  });
+
+  it('gives an on-demand task no next run on the weekend', async () => {
+    await setup(PDT('2026-10-24T09:00:00'));
+
+    expect(await shouldRunTask(TASK)).toEqual({ shouldRun: false, reason: 'weekday-only' });
+  });
+
+  it('does not call an elapsed perpetual park ready on the weekend', async () => {
+    await setup(PDT('2026-10-23T10:00:00'), { global: { type: 'cron', cronExpression: '0 9 * * *', perpetual: true } });
+    await parkPerpetual(TASK, APP, { reason: 'no-actionable-issues' });
+    vi.setSystemTime(PDT('2026-10-24T12:00:00'));
+
+    const row = (await getUpcomingTasks(100)).find(task => task.taskType === TASK);
+
+    expect(row).toMatchObject({ status: 'scheduled', eligibleAt: PDT('2026-10-26T09:00:00') });
+  });
+
+  it('treats a weekend-only cron as never due, not as invalid', async () => {
+    await setup(PDT('2026-10-23T10:00:00'), { global: { type: 'cron', cronExpression: '0 9 * * 6' } });
+
+    expect(await shouldRunTask(TASK)).toMatchObject({ reason: 'cron-cooldown', nextRunAt: null });
   });
 });

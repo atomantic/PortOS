@@ -35,6 +35,7 @@ function StatusPill({ sub }) {
   }
   if (sub.outOfSync) return <Pill tone="warning" className="shrink-0">out of sync</Pill>;
   if (sub.behind > 0) return <Pill tone="warning" className="shrink-0">{sub.behind} behind</Pill>;
+  if (sub.fetched === false) return <Pill className="shrink-0">not checked</Pill>;
   return <Pill tone="success" icon={Check} className="shrink-0">up to date</Pill>;
 }
 
@@ -96,7 +97,7 @@ export default function SubmodulesTab({ repoPath }) {
       toast.success(`Updated ${subPath} to ${result.newCommit}${result.commitNote ? ` — ${result.commitNote}` : ''}`);
       setSubmodules(prev => prev.map(s =>
         s.path === subPath
-          ? { ...s, currentCommit: result.newCommit, behind: 0, outOfSync: false, initialized: true, conflicted: false }
+          ? { ...s, currentCommit: result.newCommit, behind: 0, fetched: true, outOfSync: false, initialized: true, conflicted: false }
           : s
       ));
     }

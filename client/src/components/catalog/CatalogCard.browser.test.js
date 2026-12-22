@@ -76,21 +76,23 @@ describe.skipIf(!chrome)('Catalog card selection target geometry (#13926)', () =
       await checkbox.waitFor();
       const geometry = await page.evaluate(() => {
         const target = document.querySelector('label');
-        const input = target.querySelector('input');
+        const check = target.querySelector('span');
         const link = document.querySelector('a');
         const del = document.querySelector('button[aria-label="Delete Synthetic Card"]');
         const title = document.querySelector('a span span');
         const box = element => { const r = element.getBoundingClientRect(); return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height}; };
-        const t = box(target), l = box(link), d = box(del), i = box(input);
-        return {target:t,link:l,delete:d,title:box(title),input:i,edgeHit:document.elementFromPoint(t.right-2,t.bottom-2) === target};
+        const t = box(target), l = box(link), d = box(del), c = box(check);
+        return {target:t,link:l,delete:d,title:box(title),check:c,checkOpacity:getComputedStyle(target).opacity,edgeHit:document.elementFromPoint(t.right-2,t.bottom-2) === target};
       });
       expect(geometry.target.width).toBe(44);
       expect(geometry.target.height).toBe(44);
       expect(geometry.edgeHit).toBe(true);
       expect(geometry.title.left).toBeGreaterThanOrEqual(geometry.target.right);
       expect(geometry.target.right).toBeLessThanOrEqual(geometry.delete.left);
-      expect(geometry.input.width).toBe(16);
-      expect(geometry.input.height).toBe(16);
+      expect(geometry.check.width).toBe(20);
+      expect(geometry.check.height).toBe(20);
+      // Touch has no hover, so the check must stay visible there.
+      if (width < 640) expect(geometry.checkOpacity).toBe('1');
       await page.mouse.click(geometry.target.right - 2, geometry.target.bottom - 2);
       expect(await page.getByTestId('selected').textContent()).toBe('true');
       expect(await page.getByTestId('location').textContent()).toBe('/catalog');

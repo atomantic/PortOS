@@ -139,4 +139,81 @@ describe('voice capture failure recovery', () => {
     expect(onError).toHaveBeenCalledWith('InvalidStateError');
     expect(voiceClient.isWebSpeechCapturing()).toBe(false);
   });
+
+  describe('Web Speech turn latency', () => {
+    const speak = (text, isFinal = false) => recognition.onresult({
+      resultIndex: 0,
+      results: [Object.assign([{ transcript: text }], { isFinal })],
+    });
+
+    it('sends the turn once the interim text holds still for the end-of-speech pause', () => {
+      vi.useFakeTimers();
+      const routeFinal = vi.fn();
+      const onInterim = vi.fn();
+      voiceClient.startWebSpeechCapture({ routeFinal, onInterim, endOfSpeechMs: 500 });
+      recognition.onaudiostart();
+      speak('what is on');
+      vi.advanceTimersByTime(400);
+      speak('what is on my calendar');
+      vi.advanceTimersByTime(499);
+      expect(routeFinal).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(routeFinal).toHaveBeenCalledExactlyOnceWith('what is on my calendar');
+      expect(onInterim).toHaveBeenLastCalledWith('');
+      expect(recognition.stopCalls).toBe(1);
+
+      // The aborted session's own late final is the same utterance.
+      speak('what is on my calendar', true);
+      expect(routeFinal).toHaveBeenCalledOnce();
+
+      const starts = recognition.startCalls;
+      recognition.onend();
+      expect(recognition.startCalls).toBe(starts + 1);
+      recognition.onaudiostart();
+      speak('thanks', true);
+      expect(routeFinal).toHaveBeenLastCalledWith('thanks');
+    });
+
+    it('lets the browser final win when it arrives before the pause', () => {
+      vi.useFakeTimers();
+      const routeFinal = vi.fn();
+      voiceClient.startWebSpeechCapture({ routeFinal, endOfSpeechMs: 500 });
+      speak('hello');
+      speak('hello there', true);
+      vi.advanceTimersByTime(1000);
+      expect(routeFinal).toHaveBeenCalledExactlyOnceWith('hello there');
+      expect(recognition.stopCalls).toBe(0);
+    });
+
+    it('restarts a session that listened without delay and without counting it as a failure', () => {
+      vi.useFakeTimers();
+      const onError = vi.fn();
+      voiceClient.startWebSpeechCapture({ onError });
+      const starts = recognition.startCalls;
+      for (let i = 1; i <= 8; i++) {
+        recognition.onaudiostart();
+        recognition.onend();
+        expect(recognition.startCalls).toBe(starts + i);
+      }
+      expect(onError).not.toHaveBeenCalled();
+      expect(voiceClient.isWebSpeechCapturing()).toBe(true);
+    });
+
+    it('still backs off and gives up when sessions end before the mic opens', () => {
+      vi.useFakeTimers();
+      const onError = vi.fn();
+      voiceClient.startWebSpeechCapture({ onError });
+      const starts = recognition.startCalls;
+      recognition.onend();
+      expect(recognition.startCalls).toBe(starts);
+      vi.advanceTimersByTime(50);
+      expect(recognition.startCalls).toBe(starts + 1);
+      for (let i = 0; i < 4; i++) {
+        recognition.onend();
+        vi.advanceTimersByTime(800);
+      }
+      expect(onError).toHaveBeenCalledWith('restart-loop');
+      expect(voiceClient.isWebSpeechCapturing()).toBe(false);
+    });
+  });
 });

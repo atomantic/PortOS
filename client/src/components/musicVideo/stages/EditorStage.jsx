@@ -3,7 +3,7 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import useContainerWidth from '../../../hooks/useContainerWidth.js';
 import useFilmPlayheadFrame, { usePlayheadScene } from '../../../hooks/useFilmPlayheadFrame.js';
-import { Aperture, Film, MonitorPlay, Zap } from '../../icons';
+import { Aperture, Film, MonitorPlay, Sparkles, Zap } from '../../icons';
 import Drawer from '../../Drawer';
 import useDockLayout from '../../../hooks/useDockLayout.js';
 import { createDockPane, createDockSplit, findPaneForPanel } from '../../../lib/dockLayout.js';
@@ -14,6 +14,7 @@ import useVideoAudioTrackLimit from '../../../hooks/useVideoAudioTrackLimit.js';
 import { audioTrackLimitMessage } from '../../../../../server/lib/video/videoTimelineConstraints.js';
 import ShotTimeline from '../shot/ShotTimeline.jsx';
 import EditorFilmLookPanel from './EditorFilmLookPanel.jsx';
+import EditorShotInspectorPanel from './EditorShotInspectorPanel.jsx';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 import { blenderShotPosters, shotNamer, useLinkedStoryboard } from '../shot/shotCardHelpers.js';
 import { reorderedSceneIds, timelineShots } from '../../../lib/musicVideoTimeline.js';
@@ -38,7 +39,7 @@ const WIDE_EDITOR_WIDTH = 900;
 
 const pane = createDockPane;
 const split = createDockSplit;
-const tools = pane('tools', ['effects', 'look'], 'effects');
+const tools = pane('tools', ['effects', 'shot', 'look'], 'effects');
 const stage = pane('picture', ['stage'], 'stage');
 const timelinePane = pane('tracks', ['timeline'], 'timeline');
 const studio = split('studio', 'col', [
@@ -47,11 +48,11 @@ const studio = split('studio', 'col', [
 const presets = [
   { id: 'studio', label: 'Studio', layout: studio },
   { id: 'mix', label: 'Audio editing', layout: split('mix', 'col', [
-    pane('monitor', ['stage', 'effects', 'look'], 'stage'), timelinePane,
+    pane('monitor', ['stage', 'shot', 'effects', 'look'], 'stage'), timelinePane,
   ], [0.42, 0.58]) },
 ];
-const compact = split('compact', 'col', [stage, pane('lower', ['timeline', 'look'], 'timeline')], [0.47, 0.53]);
-const panelIds = ['stage', 'timeline', 'effects', 'look'];
+const compact = split('compact', 'col', [stage, pane('lower', ['timeline', 'shot', 'look'], 'timeline')], [0.47, 0.53]);
+const panelIds = ['stage', 'timeline', 'effects', 'shot', 'look'];
 
 // What a PATCH of `audioLayers` may carry: the server keeps each layer's file and length.
 // An untrimmed edge is sent as null, which clears a trim the layer had.
@@ -110,7 +111,7 @@ export default function EditorStage({ board }) {
     workspaceId: wideStage ? 'music-video-editor' : 'music-video-editor-compact',
     defaultLayout: wideStage ? studio : compact,
     presets: wideStage ? presets : [],
-    panelIds: wideStage ? panelIds : ['stage', 'timeline', 'look'],
+    panelIds: wideStage ? panelIds : ['stage', 'timeline', 'shot', 'look'],
   });
   const monitor = useEditorMonitor(project.id, ['song', 'clips', ...(project.audioLayers || []).map(l => 'layer:' + l.id)]);
   const [libraryEl, setLibraryEl] = useState(null);
@@ -119,7 +120,8 @@ export default function EditorStage({ board }) {
   const screenHeight = useScreenFill(screenEl);
   const posters = useMemo(() => blenderShotPosters(project, board.blender), [project, board.blender]);
   const lookOpen = findPaneForPanel(dock.layout, 'look')?.activeTab === 'look';
-  const playheadHit = usePlayheadScene(scenes, board.songClock, activeSceneId, wideStage || lookOpen);
+  const shotOpen = findPaneForPanel(dock.layout, 'shot')?.activeTab === 'shot';
+  const playheadHit = usePlayheadScene(scenes, board.songClock, activeSceneId, wideStage || lookOpen || shotOpen);
   const playheadScene = playheadHit?.scene || null;
   const playheadFallbackSrc = useMemo(() => {
     if (playheadScene) {
@@ -180,6 +182,9 @@ export default function EditorStage({ board }) {
     isolation,
   } : null;
   const editShot = (sceneId, patch) => { board.editSceneLocal(sceneId, patch); return board.saveScene(sceneId, patch); };
+  const navigateShot = (scene) => {
+    board.seekToScene?.(scene);
+  };
   const openShot = (scene) => {
     board.seekToScene?.(scene);
     onToggleSceneExpand?.(scene.sceneId, true);
@@ -212,7 +217,7 @@ export default function EditorStage({ board }) {
   const timeline = (
     <ShotTimeline project={project} activeSceneId={activeSceneId} songClock={board.songClock} shotName={shotName}
       posters={posters} playheadPicture={playheadFrameSrc}
-      onSeek={board.seekInSong} onOpenShot={openShot}
+      onSeek={board.seekInSong} onOpenShot={openShot} onNavigateShot={navigateShot}
       onMoveCut={board.locked ? null : (sceneId, edge, t) => (edge === 'end' ? board.onMoveSceneEnd(sceneId, t) : board.onMoveSceneStart(sceneId, t))}
       onReorder={board.locked || orderOwned ? null : reorder}
       effectOptions={effectOptions} onEditShot={board.locked ? null : editShot}
@@ -240,6 +245,18 @@ export default function EditorStage({ board }) {
       onEditShot={board.locked ? null : editShot}
     />
   );
+  const shotInspectorPanel = (
+    <EditorShotInspectorPanel
+      key={playheadScene?.sceneId || 'none'}
+      project={project}
+      scene={playheadScene}
+      shotName={shotName}
+      locked={board.locked}
+      onOpenShot={openShot}
+      onEditShot={board.locked ? null : editShot}
+      onSelectTake={board.takes?.selectTake || null}
+    />
+  );
   const panels = [
     { id: 'stage', title: 'Preview', icon: MonitorPlay, padless: true, content: (
       <div ref={setPreviewCell} className="mv-editor-preview min-h-0 min-w-0 flex-1 overflow-auto">
@@ -249,6 +266,7 @@ export default function EditorStage({ board }) {
     { id: 'timeline', title: 'Timeline', icon: Film, padless: true, content: timeline },
     ...(wideStage ? [{ id: 'effects', title: 'Effects', icon: Zap, padless: true, content:
       <section ref={setLibraryEl} aria-label="Effects" className="min-h-0 flex-1 overflow-y-auto" /> }] : []),
+    { id: 'shot', title: 'Shot', icon: Sparkles, content: shotOpen ? shotInspectorPanel : null },
     { id: 'look', title: 'Film Look', icon: Aperture, badge: lookActive ? 'On' : null, content: lookOpen ? filmLookPanel : null },
   ];
   const layoutMenu = (

@@ -116,9 +116,16 @@ export async function restoreBodylessRecord(id, patch, { queue, read, write, kin
   });
 }
 
-/** Tell open pages about works a peer sync actually changed (a tombstone drops the row), once the merge has persisted. */
-export function announceSyncedWorks(works) {
-  for (const work of works) emitRecordInvalidated('writersRoomWork', work.id, { deleted: work.deleted === true });
+/**
+ * Announce works a peer sync actually changed, once the merge has persisted. Open pages
+ * re-read each one (a tombstone drops the row). A `combined` work holds draft versions a
+ * peer lacks, so it takes the normal record update, which also pushes it to the peers.
+ */
+export function announceSyncedWorks(results) {
+  for (const { work, combined } of results) {
+    if (combined) emitRecordUpdated('writersRoomWork', work.id);
+    else emitRecordInvalidated('writersRoomWork', work.id, { deleted: work.deleted === true });
+  }
 }
 
 /** Library summaries with the cover a row shows: `film.poster` replaced by `posterFile` when that gallery file is still on disk. */

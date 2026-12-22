@@ -14,6 +14,8 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeers, mo
 import { waitForMusicVideoRenderDrain } from '../../test/musicVideoRenderDrain.js';
 
 const ROOT = () => lazyTempDataRoot('mv-footage-timing-test-');
+// Render cleanup retires files under a mood-board lock; no boards here.
+vi.mock('../../lib/db.js', async (load) => (await import('../../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../instances.js', () => mockNoPeers());
 vi.mock('../sharing/peerSync.js', () => mockNoPeerSync());

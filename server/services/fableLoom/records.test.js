@@ -555,10 +555,14 @@ describe('loom CRUD', () => {
     expect(await getLoom(loom.id)).toMatchObject({
       name: remote.name,
       renderSettings: { formatId: 'portrait-9-16', imageMode, imageModel: null, videoMode: expectedVideo, effort: null },
+      updatedAt: '2099-01-01T00:00:00.001Z',
     });
 
     await mergeLoomsFromSync([{ ...remote, updatedAt: '2099-01-02T00:00:00.000Z' }], { senderSchemaVersions: { fableLoom: 16 } });
-    expect((await getLoom(loom.id)).renderSettings).toMatchObject({ imageMode: null, imageModel: 'older-model', videoMode: null });
+    expect(await getLoom(loom.id)).toMatchObject({
+      renderSettings: { imageMode: null, imageModel: 'older-model', videoMode: null },
+      updatedAt: '2099-01-02T00:00:00.000Z',
+    });
   });
 
   it('preserves v7 shot and character references from older peers while accepting current explicit clears', async () => {

@@ -13,6 +13,8 @@ import genome from './genome.js';
 import socialAccounts from './socialAccounts.js';
 import workspaceContexts from './workspaceContexts.js';
 
+// App routes read quality schedules; answer that there are none.
+vi.mock('../lib/db.js', async (load) => (await import('../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const { makePathsProxy, lazyTempDataRoot } = await import('../lib/mockPathsDataRoot.js');
   return makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-record-ids-') });

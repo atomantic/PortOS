@@ -75,7 +75,7 @@ async function listBucketAssetKeys(bucketPath) {
   const dirStat = await stat(manifestsDir).catch((err) => err);
   if (dirStat instanceof Error) {
     if (dirStat.code !== 'ENOENT') {
-      console.error(`⚠️ sharing.annotations: stat(${manifestsDir}) failed code=${dirStat.code}: ${dirStat.message}`);
+      console.error(`⚠️ sharing.annotations: stat of bucket manifests dir failed code=${dirStat.code}`);
       cacheable = false;
     }
   } else {
@@ -283,12 +283,12 @@ async function flushAll() {
   let allOk = true;
   await Promise.all(autoMerge.map(async (bucket) => {
     const res = await exportAnnotationsToBucket(bucket, localAnnotations, senderInstanceId).catch((err) => {
-      console.error(`⚠️ sharing.annotations: export to bucket=${bucket.name} failed: ${err.message}`);
+      console.error(`⚠️ sharing.annotations: export to bucket=${bucket.id} failed: ${err.code || 'unknown'}`);
       allOk = false;
       return null;
     });
     if (res && !res.skipped) {
-      console.log(`📤 sharing.annotations: bucket=${bucket.name} wrote ${res.entryCount} annotation(s) (${res.filename})`);
+      console.log(`📤 sharing.annotations: bucket=${bucket.id} wrote ${res.entryCount} annotation(s)`);
     }
   }));
   return allOk;

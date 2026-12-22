@@ -56,6 +56,7 @@
 
 import { MUSIC_CODE_MAX, SYNTH_WAV_MAX_SECONDS } from '../../lib/musicCodeLimits.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
+import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import { sanitizeChiptuneScore } from '../../lib/chiptuneScore.js';
 import { normalizeWaveSketch } from '../../lib/waveSketch.js';
 import { normalizeSunoSongId } from '../../lib/sunoSong.js';
@@ -437,7 +438,7 @@ export function mergeTrackRecord(local, remoteRaw, { bundledByPeerId } = {}) {
         ...(!('sunoSongId' in take) && previous?.sunoSongId ? { sunoSongId: previous.sunoSongId } : {}),
       };
     });
-    next = { ...remote, ...carry };
+    next = stampRestoredRecord('track', { ...remote, ...carry }, remote);
   }
   const changed = JSON.stringify(next) !== JSON.stringify(local);
   return { next, inserted: false, remoteWins, changed };

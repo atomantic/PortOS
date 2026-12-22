@@ -2,6 +2,7 @@ import { sortByLabel } from '../../../lib/sortByLabel.js';
 import { hostedClipBodyFields, hostedClipRequest, hostedClipSetFields } from '../../../lib/hostedVideoClipFields.js';
 import { HIGGSFIELD_VIDEO_MODELS, HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from '../../../../../server/lib/higgsfieldVideoModels.js';
 import { GOOGLE_VIDEO_MODELS, GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from '../../../../../server/lib/googleVideoModels.js';
+import { VIVIX_AVATAR_MODEL, VIVIX_VIDEO_MODELS, VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel } from '../../../../../server/lib/video/vivixVideoModels.js';
 import { useRunwayCatalog } from '../../../hooks/useRunwayCatalog.js';
 import { GEMINI_OMNI_WEB_MODEL } from '../../../../../server/lib/geminiWebVideo.js';
 import {
@@ -40,7 +41,7 @@ import { RenderOnSelect, RenderOptionSelect } from '../../media/RenderOnSelect.j
  * A card opens on the last pick made on this device (lastRenderTarget), with
  * its local model or fal size; lengths stay sized to each shot.
  */
-const BACKEND_LABELS = { local: 'Local LTX', grok: 'Grok', fal: 'fal.ai', runway: 'Runway', gemini: GEMINI_OMNI_WEB_MODEL.label, higgsfield: 'Higgsfield', google: 'Google' };
+const BACKEND_LABELS = { local: 'Local LTX', grok: 'Grok', fal: 'fal.ai', runway: 'Runway', gemini: GEMINI_OMNI_WEB_MODEL.label, higgsfield: 'Higgsfield', google: 'Google', vivix: 'Vivix' };
 // The local render's frame rate when the request names none (generateVideo's default).
 const LOCAL_FPS = 24;
 
@@ -60,6 +61,7 @@ function savedLabel(saved, performance, scene) {
   }
   if (saved.backend === 'higgsfield') return `Higgsfield · ${getHiggsfieldVideoModel(saved.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL)?.label || 'video'}`;
   if (saved.backend === 'google') return `Google · ${getGoogleVideoModel(saved.googleModelId || GOOGLE_DEFAULT_VIDEO_MODEL)?.label || 'video'}`;
+  if (saved.backend === 'vivix') return `Vivix · ${performance ? VIVIX_AVATAR_MODEL.label : getVivixVideoModel(saved.vivixModelId || VIVIX_DEFAULT_VIDEO_MODEL)?.label || 'video'}`;
   return BACKEND_LABELS[saved.backend] || 'install default';
 }
 
@@ -84,6 +86,10 @@ export function renderTargetOptions({ performance, saved, endFrame = false, scen
       })),
     ...HIGGSFIELD_VIDEO_MODELS.map((model) => ({ value: `higgsfield:${model.id}`, label: `Higgsfield · ${model.label}${performance ? ' (cutaways only)' : ''}`, disabled: performance })),
     ...GOOGLE_VIDEO_MODELS.map((model) => ({ value: `google:${model.id}`, label: `Google · ${model.label}${performance ? ' (cutaways only)' : ''}`, disabled: performance })),
+    // A Vivix performance shot lip-syncs on the A1 avatar (A credits); cutaways pick a W1.2 speed.
+    ...(performance
+      ? [{ value: 'vivix', label: `Vivix · ${VIVIX_AVATAR_MODEL.label} lip-sync · ${VIVIX_AVATAR_MODEL.creditsPerSec} A credits/s` }]
+      : VIVIX_VIDEO_MODELS.map((model) => ({ value: `vivix:${model.id}`, label: `Vivix · ${model.label} · ${model.priceNote}${endFrame && model.endFrame ? ' · ends on end frame' : ''}` }))),
     // Runway takes no song audio, so a performance shot cannot render there.
     ...(performance
       ? [{ value: 'runway', label: 'Runway (cutaways only)', disabled: true }]
@@ -215,6 +221,8 @@ export function renderTargetOverrides(value, saved, options = {}, context = {}) 
   }
   if (value.startsWith('higgsfield:')) return hostedPickOverrides('higgsfield', value.slice(11));
   if (value.startsWith('google:')) return hostedPickOverrides('google', value.slice(7));
+  if (value === 'vivix') return { backend: 'vivix' };
+  if (value.startsWith('vivix:')) return hostedPickOverrides('vivix', value.slice(6));
   const falModelId = value.slice(4) || null;
   if (!falModelId) return { backend: 'fal' };
   // A music-driven shot's pick is its music model, at that model's own default size.

@@ -26,7 +26,7 @@ import {
   fableLoomVideoCapabilities,
 } from '../fableLoom/visualConditioning.js';
 import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from './modes.js';
-import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
+import { GENERATION_MODE_LABELS, SONG_REFERENCE_VIDEO_BACKENDS as SONG_REFERENCE_BACKENDS } from '../../lib/generationModes.js';
 import { HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmission.js';
 import { hostedLaneParams, hostedPerformanceParams, submissionTagParams } from './hostedLaneParams.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
@@ -147,7 +147,7 @@ async function prepareVideoSubmissionInputs(body, uploads, inputs) {
     }
     prepared = { backend: 'remote', sourceImagePath, remoteMedia: selected.remoteMedia, audio };
   } else {
-    if (body._suppliedAudio && body.backend !== VIDEO_GEN_MODE.HIGGSFIELD) {
+    if (body._suppliedAudio && !SONG_REFERENCE_BACKENDS.includes(body.backend)) {
       const project = await getProject(body.musicVideo.projectId);
       const scene = project?.scenes?.find((entry) => entry.sceneId === body.musicVideo.sceneId);
       // A performance shot cuts its own song window (performanceShot.js), so
@@ -166,16 +166,20 @@ async function prepareVideoSubmissionInputs(body, uploads, inputs) {
     prepared = await prepareVideoGenParams({ body, uploads, localOnlyParamKeys: VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES });
     inputs.own(prepared.cleanupStaged);
   }
-  if (body._suppliedAudio && ['local', VIDEO_GEN_MODE.HIGGSFIELD].includes(prepared.backend)) {
+  if (body._suppliedAudio && ['local', ...SONG_REFERENCE_BACKENDS].includes(prepared.backend)) {
     if (prepared.backend === 'local' && !supportsSourceAudioWindow(prepared.effectiveModel)) {
       throw new ServerError('Supplied song windows currently require an LTX MLX model with audio conditioning', { status: 400, code: 'MUSIC_VIDEO_AUDIO_UNSUPPORTED' });
     }
     const project = await getProject(body.musicVideo.projectId);
     const scene = project?.scenes?.find((entry) => entry.sceneId === body.musicVideo.sceneId);
-    const seconds = hostedClipRequest(VIDEO_GEN_MODE.HIGGSFIELD, body).duration || Math.ceil(scene.endSec - scene.startSec);
-    if (prepared.backend === VIDEO_GEN_MODE.HIGGSFIELD && seconds > 30) throw new ServerError('Higgsfield song references support at most 30 seconds; shorten this shot.', { status: 400, code: 'VALIDATION_ERROR' });
+    const songReference = SONG_REFERENCE_BACKENDS.includes(prepared.backend);
+    const seconds = (songReference ? hostedClipRequest(prepared.backend, body).duration : null) || Math.ceil(scene.endSec - scene.startSec);
+    const maxSongSec = { [VIDEO_GEN_MODE.HIGGSFIELD]: 30, [VIDEO_GEN_MODE.VIVIX]: 15 }[prepared.backend];
+    if (maxSongSec && seconds > maxSongSec) {
+      throw new ServerError(`${prepared.backend === VIDEO_GEN_MODE.VIVIX ? 'Vivix' : 'Higgsfield'} song references support at most ${maxSongSec} seconds; shorten this shot.`, { status: 400, code: 'VALIDATION_ERROR' });
+    }
     const fps = body.fps || 24;
-    const audio = await prepareSourceAudioWindow({ project, scene, numFrames: prepared.backend === VIDEO_GEN_MODE.HIGGSFIELD ? 1 + seconds * fps : prepared.effectiveNumFrames, fps });
+    const audio = await prepareSourceAudioWindow({ project, scene, numFrames: songReference ? 1 + seconds * fps : prepared.effectiveNumFrames, fps });
     inputs.own(() => discardSourceAudioWindow(audio.audioFilePath));
     prepared.audio = audio;
     prepared.audioFilePath = audio.audioFilePath;
@@ -195,6 +199,7 @@ const CONDITIONING_MODEL_BY_BACKEND = {
   [VIDEO_GEN_MODE.GEMINI]: { id: 'gemini-video', supportedModes: ['text', 'image'] },
   [VIDEO_GEN_MODE.HIGGSFIELD]: { id: 'higgsfield-video', supportedModes: ['text', 'image'] },
   [VIDEO_GEN_MODE.GOOGLE]: { id: 'google-video', supportedModes: ['text', 'image'] },
+  [VIDEO_GEN_MODE.VIVIX]: { id: 'vivix-video', supportedModes: ['text', 'image'] },
 };
 
 /** The tagged loom's render dimensions, applied to `body`; null when untagged or the loom is gone. */

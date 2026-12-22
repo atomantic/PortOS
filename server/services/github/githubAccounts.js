@@ -14,7 +14,7 @@
  * means one implicit github.com account (no seed or migration); a stored empty
  * list is authoritative. v1; a malformed or other-version file is refused (503)
  * and left untouched. Rsync backups include it. Removing an account also
- * deletes its rows in the notification tables.
+ * deletes its rows in the notification tables and its decision examples.
  */
 import { join } from 'path';
 import { z } from '../../lib/schema/index.js';
@@ -135,6 +135,12 @@ function assertUniqueIdentity(accounts, candidate) {
   }
 }
 
+// Notification text is also kept as decision examples. Lazy: most importers of this module never remove an account.
+const purgeAccountData = (keepIds) => Promise.all([
+  purgeNotificationRowsExcept(keepIds),
+  import('../decisionExamples.js').then(({ purgeGithubDecisionExamples }) => purgeGithubDecisionExamples(keepIds)),
+]);
+
 const notFound = (id) => new ServerError(`GitHub account ${id} not found`, { status: 404, code: 'GITHUB_ACCOUNT_NOT_FOUND' });
 
 export async function listAccounts() {
@@ -204,7 +210,7 @@ export function deleteAccount(id) {
     // The account is already gone, so a failed cleanup is reported, not thrown:
     // the next removal (or this account's in-flight sync) purges what is left.
     const cleanupFailed = await Promise.all([
-      purgeNotificationRowsExcept(remaining.map((account) => account.id)),
+      purgeAccountData(remaining.map((account) => account.id)),
       removeAccountAuditNotice(id),
     ]).then(() => false, (error) => {
       console.error(`❌ Removed GitHub account, but its stored notifications were not deleted: ${error.message}`);
@@ -221,7 +227,7 @@ export function deleteAccount(id) {
 export function purgeIfAccountRemoved(id) {
   return queueWrite(async () => {
     const ids = currentAccounts(await loadStore()).map((account) => account.id);
-    if (!ids.includes(id)) await purgeNotificationRowsExcept(ids);
+    if (!ids.includes(id)) await purgeAccountData(ids);
   });
 }
 

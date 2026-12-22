@@ -7,18 +7,12 @@ import { clearStaleGitLock } from '../../lib/gitStaleLock.js';
 import { assertSafeRef } from '../../lib/gitArgs.js';
 import { branchUpdateSkipReason } from '../../lib/gitOutputParsers.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import {
-  withCheckoutMutation,
-  SEQUENCER_STATE,
-  SHARED_REBASE_RECOVERY,
-  gitResultOutput,
-  gitResultError,
-  rebaseInProgress
-} from './checkoutMutation.js';
+import { withCheckoutMutation, SEQUENCER_STATE, SHARED_REBASE_RECOVERY, gitResultOutput, gitResultError, rebaseInProgress } from './checkoutMutation.js';
 import { execGitMutation, throwMergeRefusal } from './mutationRefusal.js';
 import { getStatus, getBranch, getBranches, getDefaultBranch, getRemote } from './status.js';
 import { prepareSharedCheckoutDirt, reportSharedCheckoutMergeFailure } from './sharedCheckoutDirt.js';
 import { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches } from './fetch.js';
+import { rethrowOriginError } from '../../lib/gitRemote.js';
 
 export { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches };
 
@@ -44,16 +38,16 @@ async function updateBranchesAdmitted(dir) {
   for (const branch of trackBranches.filter(b => b !== currentBranch)) {
     const skipped = branchUpdateSkipReason(tracked.get(branch));
     if (skipped) { results[branch] = skipped; continue; }
-    const r = await execGit(['fetch', 'origin', `${branch}:${branch}`], dir, { ignoreExitCode: true });
+    const r = await execGit(['fetch', 'origin', `${branch}:${branch}`], dir, { ignoreExitCode: true }).catch(rethrowOriginError);
     results[branch] = r.exitCode === 0 && !r.terminated ? 'updated' : 'failed';
   }
 
   // Update current branch if it's one of the tracked branches — requires merge
-  // Skip if working tree is dirty — other agents may own those uncommitted changes
+  // Skip if working tree is dirty — other agents may own those uncommitted changes (the worktree marker never applies to the checkout itself)
   if (trackBranches.includes(currentBranch)) {
-    if (!status.clean) {
-      results[currentBranch] = 'skipped-dirty';
-    } else {
+    const skipped = status.clean ? branchUpdateSkipReason({ ...tracked.get(currentBranch), worktree: false }) : 'skipped-dirty';
+    if (skipped) results[currentBranch] = skipped;
+    else {
       const r = await execGit(['merge', '--ff-only', `origin/${currentBranch}`], dir, { ignoreExitCode: true });
       results[currentBranch] = r.exitCode === 0 && !r.terminated ? 'updated' : 'failed';
     }
@@ -424,7 +418,7 @@ async function rebaseAndPushDefaultBranchAdmitted(dir) {
   if (await getBranch(dir) !== branch) return refused('The checked-out branch changed; nothing was pushed.');
   const verifiedHead = (await execGit(['rev-parse', '--verify', `refs/heads/${branch}^{commit}`], dir)).stdout.trim();
   if (!/^[a-f0-9]{40,64}$/.test(verifiedHead)) return refused('Could not verify the default-branch commit; nothing was pushed.');
-  const pushed = await execGit(['push', 'origin', `${verifiedHead}:refs/heads/${branch}`], dir, { ignoreExitCode: true });
+  const pushed = await execGit(['push', 'origin', `${verifiedHead}:refs/heads/${branch}`], dir, { ignoreExitCode: true }).catch(rethrowOriginError);
   return {
     success: pushed.exitCode === 0,
     branch,

@@ -131,3 +131,13 @@ describe('GitHubReposTab repository missing from GitHub', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 });
+
+describe('GitHubReposTab empty list after a sync', () => {
+  it('says the current account has nothing to show instead of never loaded', async () => {
+    api.getGitHubRepos.mockResolvedValue({});
+    api.getGitHubStatus.mockResolvedValue({ authenticated: true, login: 'example', lastRepoSync: '2026-01-01T00:00:00Z' });
+    render(<MemoryRouter><GitHubReposTab /></MemoryRouter>);
+    expect(await screen.findByText('No repos to show for the current GitHub account. Sync again to reload them.')).toBeInTheDocument();
+    expect(screen.queryByText('No repos loaded yet.')).not.toBeInTheDocument();
+  });
+});

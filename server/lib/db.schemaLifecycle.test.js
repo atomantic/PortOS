@@ -17,6 +17,8 @@ vi.mock('./db/schema/index.js', () => ({
 }));
 
 beforeEach(() => {
+  // pg is stubbed; a test database name passes the test-runner admission gate.
+  vi.stubEnv('PGDATABASE', 'portos_test');
   vi.resetModules();
   vi.clearAllMocks();
   state.query.mockImplementation(async () => ({ rows: [{ locked: true }] }));

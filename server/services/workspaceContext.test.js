@@ -82,6 +82,15 @@ describe('tasksForApp', () => {
     expect(tasksForApp(all, 'portos-default').map(t => t.id).sort()).toEqual(['s1', 's2', 's3']);
   });
 
+  it('drops completed tasks and lists in-progress first, keeping the existing order otherwise', () => {
+    const task = (id, status) => ({ id, description: id, status, metadata: { app: 'app-1' } });
+    const all = {
+      user: { tasks: [task('pending', 'pending'), task('done', 'completed'), task('run-1', 'in_progress'), task('blocked', 'blocked')] },
+      cos: { tasks: [task('none', undefined), task('odd', 'mystery'), task('run-2', 'in_progress')] }
+    };
+    expect(tasksForApp(all, 'app-1').map(t => t.id)).toEqual(['run-1', 'run-2', 'pending', 'blocked', 'none', 'odd']);
+  });
+
   it('truncates description to the first line', () => {
     const all = { user: { tasks: [
       { id: 't1', description: 'first line\nsecond line', metadata: { app: 'app-1' } }

@@ -1,6 +1,7 @@
 /** Expose video generation, runtime setup and gallery operations under a shared API prefix. */
 
 import { checkHiggsfieldNewModels } from '../services/higgsfieldCatalogCheck.js';
+import { getVivixModelCatalog } from '../services/videoGen/vivixModelCatalog.js';
 import { Router } from '../lib/http/index.js';
 import os from 'os';
 import { asyncHandler } from '../lib/errorHandler.js';
@@ -160,6 +161,14 @@ async function resolveLocalPythonHealth(py) {
 // Higgsfield video families the curated picker lacks, read from their public catalog.
 router.get('/higgsfield-models/unsupported', asyncHandler(async (_req, res) => {
   res.json(await checkHiggsfieldNewModels());
+}));
+
+// Vivix models the configured key may call and its A/W credit balances (cached 24 h).
+router.get('/vivix-models', asyncHandler(async (_req, res) => {
+  res.json(await getVivixModelCatalog());
+}));
+router.post('/vivix-models/refresh', asyncHandler(async (_req, res) => {
+  res.json(await getVivixModelCatalog({ refresh: true }));
 }));
 
 router.get('/models', asyncHandler(async (_req, res) => {

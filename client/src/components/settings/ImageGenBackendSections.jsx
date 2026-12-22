@@ -34,7 +34,7 @@ const BACKEND_TILES = [
   { mode: IMAGE_GEN_MODE.GEMINI, icon: Sparkles, label: 'Gemini Web', blurb: 'Create image through gemini.google.com in the signed-in PortOS Browser. Uses your signed-in Google plan.', enabledKey: 'geminiEnabled' },
 ];
 
-// Hosted-provider keys (fal.ai, reactor.inc, Runway, Higgsfield, Google Cloud) are
+// Hosted-provider keys (fal.ai, reactor.inc, Runway, Higgsfield, Google Cloud, Vivix) are
 // entered once, in Settings > Credentials (#21638). The drawer shows each key's status
 // (presence + source from the shared credential inventory, never a value) and a link.
 const VIDEO_KEY_ROWS = [
@@ -62,6 +62,11 @@ const VIDEO_KEY_ROWS = [
     id: 'google-cloud', label: 'Google Cloud (Agent Platform) credential', envLabel: 'GOOGLE_CLOUD_API_KEY',
     hint: 'Enables the Google video backend (Veo) on the Video Gen page and the Google image backend (Google tab). Set the project and region on the Google tab.',
     missing: 'No Google credential configured — the Google video and image backends will be unavailable.',
+  },
+  {
+    id: 'vivix', label: 'Vivix API key', envLabel: 'VIVIX_API_KEY',
+    hint: 'Enables the Vivix video backend (W1.2 clips, A1 lip-sync avatars) on the Video Gen page and in Music Video shots.',
+    missing: 'No Vivix key configured — the Vivix video backend will be unavailable.',
   },
 ];
 

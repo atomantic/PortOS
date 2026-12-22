@@ -231,6 +231,27 @@ describe('ShotTimeline', () => {
     expect(onReorder).not.toHaveBeenCalled();
   });
 
+  it('seeks without auto-opening the shot editor when onSeek and onOpenShot are provided without onNavigateShot', async () => {
+    let t = 1;
+    const onSeek = vi.fn((sec) => { t = sec; });
+    const onOpenShot = vi.fn();
+    render(<ShotTimeline project={project} activeSceneId="s1" shotName={shotName}
+      onSeek={onSeek} onOpenShot={onOpenShot} songClock={() => ({ t, playing: false })} />);
+    const navigation = within(screen.getByRole('group', { name: 'Timeline shot navigation' }));
+    const previous = navigation.getByRole('button', { name: 'Previous shot on timeline' });
+    const next = navigation.getByRole('button', { name: 'Next shot on timeline' });
+    await waitFor(() => expect(clips()[0]).toHaveAttribute('aria-current', 'true'));
+    expect(previous).toBeDisabled();
+    fireEvent.click(next);
+    expect(onSeek).toHaveBeenLastCalledWith(4);
+    expect(onOpenShot).not.toHaveBeenCalled();
+    await waitFor(() => expect(clips()[1]).toHaveAttribute('aria-current', 'true'));
+    expect(next).toBeDisabled();
+    fireEvent.click(previous);
+    expect(onSeek).toHaveBeenLastCalledWith(0);
+    expect(onOpenShot).not.toHaveBeenCalled();
+  });
+
   it('labels reordering separately from playback and moves the selected shot in either direction', () => {
     const onReorder = vi.fn();
     const onSeek = vi.fn();

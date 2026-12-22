@@ -7,12 +7,14 @@
  * into the manifest on read; a version removed from the array prunes its row.
  */
 
-import { describe, it, expect, afterAll, beforeAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
+import { randomUUID } from 'crypto';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { checkHealth, ensureSchema, query, close } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
+import { recordEvents } from '../sharing/recordEvents.js';
 
 // The sync-merge paths stamp base hashes (data/sharing) and may journal
 // conflicts (data/conflict-journal). Re-root PATHS.data at a temp dir so those
@@ -245,6 +247,80 @@ describe.skipIf(!runDb)('Writers Room DB adapter round-trip', () => {
     // The base-hash side effect landed in the temp data root, not live data/.
     const hashes = JSON.parse(await readFile(join(lazyTempDataRoot('portos-wr-db-'), 'sharing', 'sync_base_hashes.json'), 'utf-8'));
     expect(JSON.stringify(hashes)).toContain('wr-work-1');
+    // An older sender's edit keeps a field it cannot hold (#25325).
+    await db.mergeWorksFromSync([manifest('wr-work-1', { posterFile: 'poster.png', updatedAt: '2026-04-01T00:00:00.000Z' })]);
+    await db.mergeWorksFromSync([manifest('wr-work-1', { title: 'Renamed', updatedAt: '2026-05-01T00:00:00.000Z' })], { senderSchemaVersions: { writersRoomWorks: 1 } });
+    expect(await db.readWork('wr-work-1')).toMatchObject({ title: 'Renamed', posterFile: 'poster.png' });
+  });
+
+  describe('draft versions only one machine has (#25324)', () => {
+    const second = draft('wr-draft-b', { label: 'Draft 2', createdAt: '2026-01-02T00:00:00.000Z', finishing: { revision: 'f' } });
+    const written = manifest('wr-work-1', { kind: 'screenplay', activeDraftVersionId: 'wr-draft-b', drafts: [draft('wr-draft-a'), second] });
+    const renamed = manifest('wr-work-1', { kind: 'screenplay', title: 'Renamed', updatedAt: '2026-01-03T00:00:00.000Z' });
+    const events = { updated: vi.fn(), invalidated: vi.fn() };
+    const entityId = randomUUID();
+    const boundDrafts = async () => (await query(
+      `SELECT draft_id FROM shot_continuity_bindings WHERE project_kind = 'film' AND project_id = 'wr-work-1' ORDER BY draft_id`,
+    )).rows.map((row) => row.draft_id);
+
+    beforeEach(async () => {
+      for (const [name, fn] of Object.entries(events)) { fn.mockClear(); recordEvents.on(name, fn); }
+      await query(`INSERT INTO continuity_entities (id, scope_kind, scope_id, data) VALUES ($1, 'film', 'wr-work-1', '{}')`, [entityId]);
+    });
+    afterEach(async () => {
+      for (const [name, fn] of Object.entries(events)) recordEvents.off(name, fn);
+      await query('DELETE FROM continuity_entities WHERE id = $1', [entityId]); // cascades to the bindings
+    });
+    const bind = (draftId) => query(
+      `INSERT INTO shot_continuity_bindings (project_kind, project_id, draft_id, shot_id, entity_id, data)
+       VALUES ('film', 'wr-work-1', $1, 'opening', $2, '{}')`, [draftId, entityId]);
+
+    it('a peer rename keeps the local version with its continuity bindings, and the exchange settles', async () => {
+      await db.writeWork(written);
+      await bind('wr-draft-a');
+      await bind('wr-draft-b');
+      expect(await db.mergeWorksFromSync([renamed])).toEqual({ applied: true, count: 1 });
+      const machineA = await db.readWork('wr-work-1');
+      expect(machineA).toMatchObject({ title: 'Renamed', activeDraftVersionId: 'wr-draft-b' });
+      expect(machineA.drafts).toEqual([draft('wr-draft-a'), second]);
+      expect(await boundDrafts()).toEqual(['wr-draft-a', 'wr-draft-b']);
+      expect(events.updated.mock.calls).toEqual([[{ recordKind: 'writersRoomWork', recordId: 'wr-work-1' }]]);
+      expect(await db.mergeWorksFromSync([renamed])).toEqual({ applied: false, count: 0 });
+      expect(events.updated).toHaveBeenCalledTimes(1);
+
+      // The other machine still has only its rename; the pushed-back record brings it level, silently.
+      await db.writeWork(renamed);
+      expect(await db.mergeWorksFromSync([machineA])).toEqual({ applied: true, count: 1 });
+      expect(await db.readWork('wr-work-1')).toEqual(machineA);
+      expect(await db.mergeWorksFromSync([machineA])).toEqual({ applied: false, count: 0 });
+      expect(events.updated).toHaveBeenCalledTimes(1);
+    });
+
+    it('a newer local copy adopts the peer version and keeps its own bindings', async () => {
+      await db.writeWork(renamed);
+      await bind('wr-draft-a');
+      expect(await db.mergeWorksFromSync([written])).toEqual({ applied: true, count: 1 });
+      const stored = await db.readWork('wr-work-1');
+      expect(stored).toMatchObject({ title: 'Renamed', activeDraftVersionId: 'wr-draft-a' });
+      expect(stored.drafts).toEqual([draft('wr-draft-a'), second]);
+      expect(await boundDrafts()).toEqual(['wr-draft-a']);
+      expect(events.updated).toHaveBeenCalledTimes(1);
+      expect(await db.mergeWorksFromSync([written])).toEqual({ applied: false, count: 0 });
+      expect(events.updated).toHaveBeenCalledTimes(1);
+    });
+
+    it('a deleted work stays deleted when a peer sends an older copy with another version', async () => {
+      await db.writeWork(renamed);
+      await db.deleteWork('wr-work-1');
+      expect(await db.mergeWorksFromSync([written])).toEqual({ applied: false, count: 0 });
+      expect(await db.readWork('wr-work-1')).toBeNull();
+      expect(events.updated).not.toHaveBeenCalled();
+    });
+
+    it('announces a work first received from a peer to open pages', async () => {
+      await db.mergeWorksFromSync([renamed]);
+      expect(events.invalidated.mock.calls).toEqual([[{ recordKind: 'writersRoomWork', recordId: 'wr-work-1' }]]);
+    });
   });
 
   it('mergeWorksFromSync and the folder/exercise merges wait for the shared write queues (#17918)', async () => {

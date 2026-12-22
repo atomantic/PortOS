@@ -555,9 +555,11 @@ export async function deleteWork(id) {
  * identical to the file backend so the two can't drift. Mirrors
  * `mergeProjectsFromSync`: seeds/advances the conflict-journal base hash and
  * journals the about-to-be-overwritten local version when remote wins
- * (best-effort, never throws into the merge). Returns `{ applied, count }`.
+ * (best-effort, never throws into the merge). When local wins but adopts the peer's
+ * extra draft versions, nothing is overwritten and the base hash stays: the peer has
+ * not seen the local edits, so a later divergence must still be journaled. Returns `{ applied, count }`.
  */
-export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', peerId: null } } = {}) {
+export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', peerId: null }, senderSchemaVersions = null } = {}) {
   if (!Array.isArray(remoteWorks)) return { applied: false, count: 0 };
   const changedWorks = [];
   for (const remote of remoteWorks) {
@@ -573,18 +575,18 @@ export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', 
         );
         local = rowsToManifest(sel.rows[0], draftRows.rows);
       }
-      const { next, inserted, remoteWins, changed: didChange } = mergeWorkRecord(local, remote);
+      const { next, inserted, remoteWins, combined, changed: didChange } = mergeWorkRecord(local, remote, { senderSchemaVersions });
       if (!next) return false; // malformed remote → dropped
       if (inserted) {
         await persistWorkTx(client, next);
         await setSyncBaseHash(WRITERS_ROOM_WORK_KIND, next.id, contentHashForRecord(WRITERS_ROOM_WORK_KIND, next));
-        return true;
+        return { work: next };
       }
-      if (!remoteWins || !didChange) return false; // local wins, or no-op
-      await maybeJournalBeforeOverwrite({ kind: WRITERS_ROOM_WORK_KIND, id: next.id, local, remote: next, source });
+      if (!didChange) return false;
+      if (remoteWins) await maybeJournalBeforeOverwrite({ kind: WRITERS_ROOM_WORK_KIND, id: next.id, local, remote: next, source });
       await persistWorkTx(client, next);
-      await setSyncBaseHash(WRITERS_ROOM_WORK_KIND, next.id, contentHashForRecord(WRITERS_ROOM_WORK_KIND, next));
-      return next;
+      if (remoteWins) await setSyncBaseHash(WRITERS_ROOM_WORK_KIND, next.id, contentHashForRecord(WRITERS_ROOM_WORK_KIND, next));
+      return { work: next, combined };
     }));
     if (applied) changedWorks.push(applied);
   }

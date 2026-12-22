@@ -83,6 +83,59 @@ describe('GET /api/apps/:id/agents', () => {
     expect(readArchivedAgentMetadata).toHaveBeenCalledTimes(2);
   });
 
+  it('reports a failed running-agent read as an error, not an empty 200', async () => {
+    getAgents.mockRejectedValue(new Error('database unreachable'));
+
+    const response = await request(app).get('/api/apps/app-001/agents');
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(response.body.agents).toBeUndefined();
+  });
+
+  it('reports a failed archive-day read as an error, not an empty 200', async () => {
+    getAgentDates.mockRejectedValue(new Error('database unreachable'));
+
+    const response = await request(app).get('/api/apps/app-001/agents');
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(response.body.agents).toBeUndefined();
+  });
+
+  it('reports a failed archive selection as an error, not an empty 200', async () => {
+    getAgentDates.mockResolvedValue([{ date: '2026-07-13', count: 1 }]);
+    selectArchivedCompletions.mockRejectedValue(new Error('database unreachable'));
+
+    const response = await request(app).get('/api/apps/app-001/agents');
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(response.body.agents).toBeUndefined();
+  });
+
+  it('answers 200 with zero totals when the app has no agent runs', async () => {
+    const response = await request(app).get('/api/apps/app-001/agents');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ agents: [], summary: { total: 0, running: 0, succeeded: 0, failed: 0 } });
+  });
+
+  it('skips one unreadable archived record and returns the rest', async () => {
+    getAgentDates.mockResolvedValue([{ date: '2026-07-13', count: 2 }]);
+    selectArchivedCompletions.mockResolvedValue([
+      { id: 'broken', day: '2026-07-13', projection: {} },
+      { id: 'good', day: '2026-07-13', projection: {} },
+    ]);
+    readArchivedAgentMetadata.mockImplementation(async (_day, id) => {
+      if (id === 'broken') throw new Error('unreadable record');
+      return agentFor('good', { completedAt: '2026-07-13T10:00:00Z', result: { success: true } });
+    });
+
+    const response = await request(app).get('/api/apps/app-001/agents');
+
+    expect(response.status).toBe(200);
+    expect(response.body.agents.map(a => a.id)).toEqual(['good']);
+    expect(response.body.summary).toMatchObject({ total: 1, succeeded: 1 });
+  });
+
   it('counts a completed run by result.success, skips handoffs, and orders running first then newest', async () => {
     getAgents.mockResolvedValue([
       agentFor('old-ok', { completedAt: '2026-07-12T10:00:00Z', result: { success: true } }),

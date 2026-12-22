@@ -70,7 +70,8 @@ export async function resolveResumePointer(sourceWorkspace, branchName, worktree
   // consulted on one of the two mutually exclusive paths below, so it costs a
   // single call per resolution.
   const commitsAhead = async () =>
-    (await getBranchComparison(sourceWorkspace, target, branchName).catch(() => null))?.ahead || 0;
+    // Full ref: a branch surviving only on origin must not count as resumable work.
+    (await getBranchComparison(sourceWorkspace, target, `refs/heads/${branchName}`).catch(() => null))?.ahead || 0;
 
   // 1. Adopt the surviving tree — but only if it is actually on the branch we're
   //    resuming; a half-cleaned or repurposed directory must not be handed over.

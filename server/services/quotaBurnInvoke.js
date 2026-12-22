@@ -50,7 +50,7 @@ const entryOf = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : null)
 /**
  * The live task catalog `resolveQuotaBurnStepAvailability` resolves a reference
  * against: `{ builtin: { [taskType]: { enabled, featureEnabled, feature,
- * eligible, appIds } }, custom: { [jobId]: { enabled, eligible, appId } },
+ * eligible, appIds } }, custom: { [jobId]: { name, enabled, eligible, appId } },
  * improvementEnabled }`.
  *
  * The built-in entry is the `entry` shape `evaluateOnDemandEligibility` reads, so the
@@ -104,6 +104,7 @@ export async function getQuotaBurnTaskCatalog({ manual = false } = {}) {
   }));
 
   const custom = Object.fromEntries((jobs || []).map((job) => [job.id, {
+    name: job.name,
     enabled: job.enabled === true,
     eligible: isBurnEligibleCustomJob(job),
     appId: job.appId || null,

@@ -14,6 +14,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { tmpdir } from 'node:os';
+
+// An existing directory outside this checkout, which the sweep refuses under test.
+const SANDBOX = tmpdir();
 
 const execGitMock = vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 }));
 
@@ -531,7 +535,7 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
     // `rev-list` spawn when the default branch tracks something else (exercised by
     // the next test, where `main` is absent from the branch list).
     arrange({ branches: [{ name: 'main', current: true, tracking: 'origin/main', ahead: 0, behind: 3, isDefault: true, merged: false }] });
-    const result = await syncRepo({ repoPath: process.cwd(), name: 'Example' });
+    const result = await syncRepo({ repoPath: SANDBOX, name: 'Example' });
     expect(writeCalls()).toEqual([['merge', '--ff-only', 'origin/main']]);
     expect(result.performed).toEqual(['fast-forwarded main (3 behind origin)']);
     expect(execGitMock.mock.calls.some(([args]) => args.includes('--force') || args.includes('-f'))).toBe(false);
@@ -542,10 +546,10 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
     gitMocks.getBranches
       .mockResolvedValueOnce([branch('main', { current: true, ahead: 1, behind: 1 })])
       .mockResolvedValue([branch('main', { current: true })]);
-    const result = await syncRepo({ repoPath: process.cwd() });
+    const result = await syncRepo({ repoPath: SANDBOX });
     expect(execGitMock).toHaveBeenCalledWith(
       ['pull', '--rebase', '--no-autostash', 'origin', 'main'],
-      process.cwd(), { ignoreExitCode: true }
+      SANDBOX, { ignoreExitCode: true }
     );
     expect(result.escalations).toEqual([]);
     expect(result.performed).toContain('rebased main onto origin/main');
@@ -558,7 +562,7 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
     execGitMock.mockImplementation((args, ...rest) => args[0] === 'pull'
       ? { stdout: '', stderr: 'CONFLICT: resolve the rebase', exitCode: 1 }
       : reads(args, ...rest));
-    const result = await syncRepo({ repoPath: process.cwd() });
+    const result = await syncRepo({ repoPath: SANDBOX });
     expect(result.escalations).toEqual([expect.objectContaining({
       kind: ESCALATION_KINDS.ACTION_FAILED,
       detail: expect.stringContaining('CONFLICT')
@@ -575,7 +579,7 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
   ])('does not rebase an ineligible checkout: %j', async ({ porcelain, actions, active }) => {
     arrange({ porcelain, branches: [branch('main', { current: true, ahead: 1, behind: 1 })] });
     gitMocks.findActiveAgentInWorkspace.mockResolvedValueOnce(active ? 'example-agent' : null);
-    await syncRepo({ repoPath: process.cwd(), actions });
+    await syncRepo({ repoPath: SANDBOX, actions });
     expect(execGitMock.mock.calls.some(([args]) => args[0] === 'pull')).toBe(false);
   });
 
@@ -586,7 +590,7 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
       branches: [{ name: 'feature/x', current: true, tracking: 'origin/feature/x', ahead: 0, behind: 0, isDefault: false, merged: false }],
       divergence: '2\t0'
     });
-    await syncRepo({ repoPath: process.cwd(), name: 'Example' });
+    await syncRepo({ repoPath: SANDBOX, name: 'Example' });
     expect(writeCalls()).toEqual([['fetch', 'origin', 'main:main']]);
   });
 
@@ -609,7 +613,7 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
       return base(args);
     });
 
-    const result = await syncRepo({ repoPath: process.cwd(), name: 'Example' });
+    const result = await syncRepo({ repoPath: SANDBOX, name: 'Example' });
     expect(writeCalls()).toEqual([['checkout', 'main'], ['fetch', 'origin', 'main:main']]);
     expect(execGitMock.mock.calls.some(([args]) => args[0] === 'merge')).toBe(false);
     expect(result.escalations.map((e) => e.kind)).toContain(ESCALATION_KINDS.ACTION_FAILED);
@@ -623,7 +627,7 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
       if (args[0] === 'push') return { stdout: '', stderr: '! [rejected] feature/x -> feature/x (fetch first)', exitCode: 1 };
       return base(args);
     });
-    const result = await syncRepo({ repoPath: process.cwd(), name: 'Example' });
+    const result = await syncRepo({ repoPath: SANDBOX, name: 'Example' });
     expect(result.performed).toEqual([]);
     expect(result.escalations.map((e) => e.kind)).toEqual([ESCALATION_KINDS.ACTION_FAILED]);
     expect(result.escalations[0].detail).toContain('rejected');
@@ -645,7 +649,7 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
       if (line === 'rev-parse stash@{0}') return { stdout: 'OTHER_SHA', stderr: '', exitCode: 0 };
       return base(args);
     });
-    const result = await syncRepo({ repoPath: process.cwd(), name: 'Example' });
+    const result = await syncRepo({ repoPath: SANDBOX, name: 'Example' });
     expect(execGitMock.mock.calls.some(([args]) => args[0] === 'stash' && args[1] === 'drop')).toBe(false);
     expect(result.escalations[0].detail).toContain('no longer points at');
   });
@@ -660,7 +664,7 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
       skipped: [],
       orphanRemotes: { reaped: ['feature/gone'], reported: [{ branch: 'feature/orphan' }] }
     });
-    const result = await syncRepo({ repoPath: process.cwd(), name: 'Example' });
+    const result = await syncRepo({ repoPath: SANDBOX, name: 'Example' });
     expect(result.performed).toContain('deleted merged branch/worktree feature/done');
     expect(result.performed).toContain('deleted merged orphan remote branch origin/feature/gone');
     expect(result.escalations.map((e) => e.kind)).toEqual([ESCALATION_KINDS.IN_FLIGHT_BRANCH, ESCALATION_KINDS.ORPHAN_REMOTE]);
@@ -668,32 +672,32 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
 
   it('only reaps remote branches when reapRemotes is explicitly on', async () => {
     arrange();
-    await syncRepo({ repoPath: process.cwd(), name: 'Example' });
+    await syncRepo({ repoPath: SANDBOX, name: 'Example' });
     expect(reconcileMock.mock.calls[0][1].reapRemotes).toBe(false);
     reconcileMock.mockClear();
-    await syncRepo({ repoPath: process.cwd(), name: 'Example', actions: { reapRemotes: true } });
+    await syncRepo({ repoPath: SANDBOX, name: 'Example', actions: { reapRemotes: true } });
     expect(reconcileMock.mock.calls[0][1].reapRemotes).toBe(true);
   });
 
   it('hands the app\'s queued pending-merge branches to branch cleanup, failing closed on an unreadable app', async () => {
     arrange();
     appsMock.getAppById.mockResolvedValueOnce({ id: 'app-1', pendingMergePrs: [{ prNumber: 7, prUrl: 'https://example.com/pr/7', prBranch: 'claim/issue-7', sourceTask: {} }] });
-    await syncRepo({ repoPath: process.cwd(), appId: 'app-1', name: 'Example' });
+    await syncRepo({ repoPath: SANDBOX, appId: 'app-1', name: 'Example' });
     expect(reconcileMock.mock.calls[0][1].pendingMergeBranches).toEqual(new Set(['claim/issue-7']));
 
     reconcileMock.mockClear();
     appsMock.getAppById.mockRejectedValueOnce(new Error('unreadable'));
-    await syncRepo({ repoPath: process.cwd(), appId: 'app-1', name: 'Example' });
+    await syncRepo({ repoPath: SANDBOX, appId: 'app-1', name: 'Example' });
     expect(reconcileMock.mock.calls[0][1].pendingMergeBranches).toBeNull();
 
     reconcileMock.mockClear();
-    await syncRepo({ repoPath: process.cwd(), name: 'Example' });
+    await syncRepo({ repoPath: SANDBOX, name: 'Example' });
     expect(reconcileMock.mock.calls[0][1].pendingMergeBranches).toBeUndefined();
   });
 
   it('skips branch cleanup entirely when cleanupMerged is off', async () => {
     arrange();
-    await syncRepo({ repoPath: process.cwd(), name: 'Example', actions: { cleanupMerged: false } });
+    await syncRepo({ repoPath: SANDBOX, name: 'Example', actions: { cleanupMerged: false } });
     expect(reconcileMock).not.toHaveBeenCalled();
   });
 
@@ -706,9 +710,19 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
 
   it('skips a directory that is not a git repository', async () => {
     gitMocks.isRepo.mockResolvedValueOnce(false);
-    const result = await syncRepo({ repoPath: process.cwd(), name: 'Not a repo' });
+    const result = await syncRepo({ repoPath: SANDBOX, name: 'Not a repo' });
     expect(result.notARepo).toBe(true);
     expect(result.escalations[0].kind).toBe(ESCALATION_KINDS.SCAN_FAILED);
+  });
+});
+
+describe('syncRepo — the running checkout under the test runner', () => {
+  it('runs no git command and says why', async () => {
+    vi.clearAllMocks();
+    const result = await syncRepo({ repoPath: process.cwd(), name: 'PortOS' });
+    expect(result.performed).toEqual([]);
+    expect(result.escalations).toEqual([{ kind: ESCALATION_KINDS.SCAN_FAILED, detail: expect.stringMatching(/refused under the test runner/) }]);
+    for (const call of [execGitMock, reconcileMock, ...Object.values(gitMocks)]) expect(call).not.toHaveBeenCalled();
   });
 });
 

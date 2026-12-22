@@ -21,6 +21,8 @@ const RENDER_LANE_METERING = Object.freeze({
   // render that fails or is canceled after the provider accepted it was still charged (#24697).
   higgsfield: { billedOnSubmit: true },
   google: { billedOnSubmit: true },
+  // No remote cancel at all: an accepted job renders and spends W credits.
+  vivix: { billedOnSubmit: true },
   reactor: {},
   topaz: {},
 });
@@ -38,7 +40,7 @@ export const isBilledFailure = (job) => BILLED_FAILURE_OUTCOMES.includes(job?.st
 export const SPEND_ADJUSTMENT_LANES = Object.freeze([...METERED_RENDER_LANES, 'other']);
 
 export const SPEND_LANE_LABELS = Object.freeze({
-  fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google', reactor: 'reactor.inc', topaz: 'Topaz Labs', other: 'Other',
+  fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google', vivix: 'Vivix', reactor: 'reactor.inc', topaz: 'Topaz Labs', other: 'Other',
   earlier: 'Earlier estimates',
 });
 

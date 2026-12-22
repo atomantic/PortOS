@@ -80,7 +80,7 @@ export async function startYoutubeImport(url) {
   const tempPrefix = `portos-ytimport-${jobId}`;
   const job = { id: jobId, status: 'running', clients: [], process: null, canceled: false };
   importJobs.set(jobId, job);
-  console.log(`📺 YouTube import ${shortId(jobId)} — ${url}`);
+  console.log(`📺 YouTube import ${shortId(jobId)} — host=${URL.parse(url)?.hostname}`);
 
   (async () => {
     // Cancel can land in three windows: before the spawn, while yt-dlp runs
@@ -125,7 +125,7 @@ export async function startYoutubeImport(url) {
         renders: [{ audioFilename: filename, durationSec, source: RENDER_SOURCES.YOUTUBE }],
       });
 
-      console.log(`📺 YouTube import ${shortId(jobId)} complete — track=${shortId(track.id)} "${track.title}"`);
+      console.log(`📺 YouTube import ${shortId(jobId)} complete — track=${shortId(track.id)}`);
       broadcastSse(job, { type: 'complete', trackId: track.id, track, source: 'youtube' });
     } catch (err) {
       console.error(`❌ YouTube import ${shortId(jobId)} failed: ${err?.message || err}`);
