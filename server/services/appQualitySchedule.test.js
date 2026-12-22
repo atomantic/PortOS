@@ -236,6 +236,21 @@ describe('collectBusyOccupancies', () => {
     expect(sources[0].hours).toEqual([7]);
   });
 
+  it.each([
+    ['an app cron', {}, { interval: '0 20 * * *' }, ['0 20 * * *']],
+    ['a global cron', { type: 'cron', cronExpression: '0 9 * * *' }, {}, ['0 9 * * *']],
+    ['an app-level On Demand', {}, { interval: 'on-demand' }, []],
+    ['autoStart off', { autoStart: false }, {}, []],
+    ['an inherited On Demand', {}, {}, ['0 3 * * *']],
+  ])('counts a perpetual recheck only when the scheduler would run it: %s', async (_case, config, override, expected) => {
+    loadSchedule.mockResolvedValue({
+      tasks: { 'branch-reconcile': { type: 'on-demand', enabled: true, perpetual: true, recheckCron: '0 3 * * *', ...config } },
+    });
+    getAppTaskTypeOverrides.mockResolvedValue({ 'branch-reconcile': { enabled: true, ...override } });
+    const sources = await collectBusyOccupancies({ id: 'a' });
+    expect(sources.map(source => source.cron)).toEqual(expected);
+  });
+
   it('ignores the task types the plan is about to rewrite', async () => {
     loadSchedule.mockResolvedValue({ tasks: { security: { type: 'cron', enabled: true, cronExpression: '0 9 * * 1' } } });
     getAppTaskTypeOverrides.mockResolvedValue({ security: { enabled: true, interval: '0 9 * * 1' } });
