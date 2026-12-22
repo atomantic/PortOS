@@ -70,8 +70,8 @@ describe('SidebarNav accessibility', () => {
     renderNav('/models/decision-classifiers/jev/setup');
     const nav = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
     expect(nav.getByRole('button', { name: 'Collapse Decision Classifiers' })).toHaveAttribute('aria-expanded', 'true');
-    const jev = nav.getByRole('link', { name: 'Jev', exact: true });
-    const laya = nav.getByRole('link', { name: 'Laya-MLX', exact: true });
+    const jev = nav.getByRole('link', { name: 'Local Classifier', exact: true });
+    const laya = nav.getByRole('link', { name: 'Fast Local Model', exact: true });
     const head = nav.getByRole('link', { name: 'Embedding head', exact: true });
     expect(jev).toHaveAttribute('aria-current', 'page');
     expect(laya).toHaveAttribute('href', '/models/decision-classifiers/laya-mlx');

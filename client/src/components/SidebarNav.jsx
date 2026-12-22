@@ -27,6 +27,7 @@ import {
   LOCAL_SECTION_ROWS,
   localRowHref,
 } from '../lib/navPresentation.js';
+import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 import { getNavCommandForPath, getSectionNavGroups, getSectionNavTabForPath, NAV_SHELL_ROUTES, PREVIOUS_PATHS, SECTION_FEATURE } from '../lib/navShell.js';
 import { useSidebarApps } from '../hooks/useSidebarApps.js';
 import { useSidebarMusicVideos } from './useSidebarMusicVideos.js';
@@ -43,16 +44,16 @@ import VoiceToggleButton from './voice/VoiceToggleButton';
 const SECTION_PRESENTATION = {
   Brain: { icon: Brain, defaultTo: SIDEBAR_WORKSPACES.brain.to },
   Calendar: { icon: CalendarDays, defaultTo: SIDEBAR_WORKSPACES.calendar.to },
-  'Chief of Staff': { icon: Crown, defaultTo: SIDEBAR_WORKSPACES.cos.to },
+  [WORKSPACES.chiefOfStaff.label]: { icon: Crown, defaultTo: SIDEBAR_WORKSPACES.cos.to },
   Comms: { icon: MessagesSquare, defaultTo: SIDEBAR_WORKSPACES.messages.to },
   Create: { icon: Sparkles, defaultTo: '/media' },
   'Dev Tools': { icon: Terminal, defaultTo: '/devtools/dashboard' },
   Goals: { icon: Target, defaultTo: SIDEBAR_WORKSPACES.goals.to },
-  Health: { icon: Heart, defaultTo: SIDEBAR_WORKSPACES.meatspace.to },
+  [WORKSPACES.health.label]: { icon: Heart, defaultTo: SIDEBAR_WORKSPACES.meatspace.to },
   Models: { icon: Cpu, defaultTo: '/models/llms' },
   Settings: { icon: Settings, defaultTo: '/settings/general' },
   Identity: { icon: Fingerprint, defaultTo: SIDEBAR_WORKSPACES['digital-twin'].to },
-  POST: { icon: Zap, defaultTo: SIDEBAR_WORKSPACES.post.to },
+  [WORKSPACES.brainTraining.label]: { icon: Zap, defaultTo: SIDEBAR_WORKSPACES.post.to },
 };
 
 

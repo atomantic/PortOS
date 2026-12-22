@@ -1,4 +1,5 @@
 import { Zap } from '../components/icons';
+import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 import { Link, useParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import PostTab from '../components/meatspace/tabs/PostTab';
@@ -14,7 +15,7 @@ const launcherLinks = [
 
 function PostLauncherNav() {
   return (
-    <nav aria-label="POST sections" className="flex min-w-0 flex-wrap gap-1.5">
+    <nav aria-label={WORKSPACES.brainTraining.ariaLabel} className="flex min-w-0 flex-wrap gap-1.5">
       {launcherLinks.map(({ id, to, label, icon }) => {
         const Icon = postIcon(icon);
         return (
@@ -46,7 +47,7 @@ export default function Post() {
         <PageHeader
           icon={Zap}
           iconColor="text-port-warning"
-          title="Power On Self Test"
+          title={WORKSPACES.brainTraining.label}
           actions={launcher ? <PostLauncherNav /> : null}
         />
       </header>

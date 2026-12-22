@@ -3,6 +3,7 @@
  */
 
 import { Home, Package, Cpu, Brain, Heart, Fingerprint, Sparkles, Target, CalendarDays, Settings, Zap, LayoutDashboard } from '../components/icons';
+import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 import { lazyNavIcon } from './navItemIcons.js';
 import { PORTS } from './ports.js';
 
@@ -376,12 +377,12 @@ export const NAV_PRESENTATION = {
 export const SIDEBAR_WORKSPACES = {
   brain: { to: '/brain/inbox', label: 'Brain' },
   calendar: { to: '/calendar/agenda', label: 'Calendar' },
-  cos: { to: '/cos/dashboard', label: 'Chief of Staff' },
+  cos: { to: '/cos/dashboard', label: WORKSPACES.chiefOfStaff.label },
   goals: { to: '/goals/list', label: 'Goals' },
   'digital-twin': { to: '/digital-twin/overview', label: 'Digital Twin' },
-  meatspace: { to: '/meatspace/overview', label: 'MeatSpace' },
+  meatspace: { to: '/meatspace/overview', label: WORKSPACES.health.label },
   messages: { to: '/messages/inbox', label: 'Messages' },
-  post: { to: '/post/launcher', label: 'POST' },
+  post: { to: '/post/launcher', label: WORKSPACES.brainTraining.label },
 };
 
 // These rows have no PortOS route, so a NAV_COMMANDS entry would be dishonest.
@@ -402,4 +403,4 @@ export const SECTIONS_BEFORE_GOALS = [
   'Brain', 'Calendar', 'Chief of Staff', 'Comms', 'Create', 'Dev Tools',
 ];
 export const SECTIONS_AFTER_GOALS = ['Health', 'Models', 'Settings'];
-export const SECTIONS_BELOW_MORE = ['Identity', 'POST'];
+export const SECTIONS_BELOW_MORE = ['Identity', WORKSPACES.brainTraining.label];

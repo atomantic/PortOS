@@ -225,7 +225,7 @@ describe('Layout — manifest-derived sidebar structure', () => {
     ['/digital-twin/overview', 'Identity', '/digital-twin/personas'],
     ['/meatspace/overview', 'Health', '/meatspace/body'],
     ['/messages/inbox', 'Comms', '/messages/imessage/example-chat'],
-    ['/post/launcher', 'POST', '/post/morse/head-copy'],
+    ['/post/launcher', 'Brain Training', '/post/morse/head-copy'],
     ['/goals/list', 'Goals', '/goals/tree'],
   ];
 
@@ -295,7 +295,7 @@ describe('Layout — manifest-derived sidebar structure', () => {
       .map((feature) => feature.id === 'gsd' ? { ...feature, enabled: false } : feature);
     await renderLayout('/cos/tasks');
     const nav = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
-    expect(nav.queryByRole('link', { name: 'GSD' })).not.toBeInTheDocument();
+    expect(nav.queryByRole('link', { name: 'Projects' })).not.toBeInTheDocument();
     expect(nav.getByRole('link', { name: 'System Tasks' })).toBeInTheDocument();
   });
 
@@ -450,7 +450,7 @@ describe('Layout — instance feature gating', () => {
     expect(screen.getByRole('link', { name: 'DataDog' })).toHaveAttribute('href', '/devtools/datadog');
     expect(screen.getByRole('link', { name: 'JIRA' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'JIRA Reports' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'POST' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Brain Training' })).toBeTruthy();
   });
 
   it('omits the retired Flows destination from Dev Tools, pinned and recent rows', async () => {
@@ -480,9 +480,9 @@ describe('Layout — instance feature gating', () => {
     expect(screen.queryByRole('link', { name: 'DataDog' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'JIRA' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'JIRA Reports' })).toBeNull();
-    // Ungated Dev Tools rows and the POST section stay put.
+    // Ungated Dev Tools rows and the Brain Training section stay put.
     expect(screen.getByRole('link', { name: 'Image Cleaner' })).toHaveAttribute('href', '/devtools/image-clean');
-    expect(screen.getByRole('link', { name: 'POST' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Brain Training' })).toBeTruthy();
   });
 
   it('shows Settings > Features in the primary navigation', async () => {
@@ -523,7 +523,7 @@ describe('Layout — instance feature gating', () => {
 
     await renderLayout('/devtools/image-clean');
 
-    expect(screen.queryByRole('link', { name: 'POST' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Brain Training' })).toBeNull();
     expect(screen.getByRole('link', { name: 'DataDog' })).toBeTruthy();
   });
 
@@ -533,7 +533,7 @@ describe('Layout — instance feature gating', () => {
 
     await renderLayout('/devtools/image-clean');
 
-    expect(screen.queryByRole('link', { name: 'MeatSpace' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Health' })).toBeNull();
   });
 
   it('shows everything when the feature list cannot be read', async () => {
@@ -542,7 +542,7 @@ describe('Layout — instance feature gating', () => {
     await renderLayout('/devtools/image-clean');
 
     expect(screen.getByRole('link', { name: 'DataDog' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'POST' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Brain Training' })).toBeTruthy();
   });
 });
 

@@ -1,7 +1,8 @@
 import { Suspense } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { useParams, useNavigate } from '../lib/router/index.js';
-import { Skull } from '../components/icons';
+import { Heart } from '../components/icons';
+import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 
 import { TABS } from '../components/meatspace/constants';
 import MortalLoomBanner from '../components/MortalLoomBanner';
@@ -64,14 +65,14 @@ export default function MeatSpace() {
   return (
     <div className="flex flex-col h-full">
       <div className="print:hidden">
-        <MortalLoomBanner section="Meatspace health data" />
+        <MortalLoomBanner section={WORKSPACES.health.bannerSection} />
       </div>
 
       <PageHeader
-        icon={Skull}
+        icon={Heart}
         iconColor="text-port-error"
-        title="MeatSpace"
-        subtitle="Physical Health Dashboard"
+        title={WORKSPACES.health.label}
+        subtitle={WORKSPACES.health.subtitle}
         className="print:hidden"
       />
 
@@ -80,7 +81,7 @@ export default function MeatSpace() {
         mobileCompact
         activeTab={activeTab}
         onChange={handleTabChange}
-        ariaLabel="MeatSpace sections"
+        ariaLabel={WORKSPACES.health.ariaLabel}
         controlsIdPrefix="meatspace-panel"
         className="print:hidden"
       />

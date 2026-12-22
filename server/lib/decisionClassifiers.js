@@ -8,6 +8,7 @@
  */
 
 import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers/paths.js';
+import { LOCAL_MODEL_ENGINES } from './ui/copyGlossary.js';
 
 /** The single instance feature that gates automated decision-classifier integrations. */
 export const DECISION_CLASSIFIERS_FEATURE_ID = 'decision-classifiers';
@@ -22,10 +23,10 @@ const JEV_MIN_CUDA_VRAM_GB = 12;
 export const DECISION_CLASSIFIER_ENGINES = Object.freeze([
   Object.freeze({
     id: 'jev',
-    name: 'Jev',
-    model: 'OpenJEV Qwen3.5 4B NLI',
+    name: LOCAL_MODEL_ENGINES.jev.name,
+    model: LOCAL_MODEL_ENGINES.jev.modelLabel,
     role: 'accurate',
-    summary: 'Long or consequential decisions, with trained project heads.',
+    summary: LOCAL_MODEL_ENGINES.jev.summary,
     footprint: 'About 9 GB to download and about 9 GB resident while loaded.',
     contextLimit: '32,000-character premise',
     platform: 'Any platform with Python 3.11 or newer; fast on Apple Silicon or an NVIDIA GPU.',
@@ -33,10 +34,10 @@ export const DECISION_CLASSIFIER_ENGINES = Object.freeze([
   }),
   Object.freeze({
     id: 'laya-mlx',
-    name: 'Laya-MLX',
-    model: 'Laya-MLX multilingual',
+    name: LOCAL_MODEL_ENGINES['laya-mlx'].name,
+    model: LOCAL_MODEL_ENGINES['laya-mlx'].modelLabel,
     role: 'fast',
-    summary: 'Measured beside Jev on every shipped decision; answers only a decision whose checked-in evaluation it passes (none today) and an explicit fast request to the decide call.',
+    summary: LOCAL_MODEL_ENGINES['laya-mlx'].summary,
     footprint: 'About 650 MB to download and about 700 MB while scoring.',
     contextLimit: '1,024 tokens shared by the text, the question and the options',
     platform: 'Apple Silicon with macOS 14 or newer and native Python 3.11 or newer.',
@@ -46,10 +47,10 @@ export const DECISION_CLASSIFIER_ENGINES = Object.freeze([
   // profile (`decisionEngineOrder`). `role: 'trained'` keeps it out of `DECISION_PROFILES`.
   Object.freeze({
     id: 'embedding-head',
-    name: 'Embedding head',
-    model: 'A logistic head per decision over this install’s local embeddings model',
+    name: LOCAL_MODEL_ENGINES['embedding-head'].name,
+    model: LOCAL_MODEL_ENGINES['embedding-head'].modelLabel,
     role: 'trained',
-    summary: 'Answers a decision only once a head trained on this install’s own corpus for it beats the baselines and is adopted; tried first there.',
+    summary: LOCAL_MODEL_ENGINES['embedding-head'].summary,
     footprint: 'No download: it uses the embeddings model already configured, and each head is a few hundred KB.',
     contextLimit: '5,000-character premise',
     platform: 'Any platform with a local embeddings provider (Ollama or LM Studio on this machine).',
@@ -111,14 +112,14 @@ export function recommendDecisionClassifiers(capabilities, { embeddingHead: embe
       return recommendation({
         primary: 'jev',
         companion: 'laya-mlx',
-        reason: `With ${memoryLabel} unified memory this Mac runs Jev, which answers the shipped decisions, and Laya-MLX, which is measured beside it.`,
+        reason: `With ${memoryLabel} unified memory this Mac runs ${LOCAL_MODEL_ENGINES.jev.name}, which answers the shipped decisions, and ${LOCAL_MODEL_ENGINES['laya-mlx'].name}, which is measured beside it.`,
         jev: [true, true, `Its 9 GB resident model fits beside other local models in ${memoryLabel} unified memory.`],
-        laya: [true, true, 'Measured beside Jev, so its agreement shows which decisions it could take over; it answers only explicit fast requests today.'],
+        laya: [true, true, `Measured beside ${LOCAL_MODEL_ENGINES.jev.name}, so its agreement shows which decisions it could take over; it answers only explicit fast requests today.`],
       });
     }
     return recommendation({
       primary: 'laya-mlx',
-      reason: `With ${memoryLabel} unified memory this Mac should run Laya-MLX; Jev would hold about 9 GB of it. Laya-MLX alone answers no shipped decision yet, so those stay on the chat provider here and Laya-MLX is measured against it.`,
+      reason: `With ${memoryLabel} unified memory this Mac should run ${LOCAL_MODEL_ENGINES['laya-mlx'].name}; ${LOCAL_MODEL_ENGINES.jev.name} would hold about 9 GB of it. ${LOCAL_MODEL_ENGINES['laya-mlx'].name} alone answers no shipped decision yet, so those stay on the chat provider here and ${LOCAL_MODEL_ENGINES['laya-mlx'].name} is measured against it.`,
       jev: [true, false, `Supported, but not recommended: about 9 GB resident out of ${memoryLabel} unified memory.`],
       laya: [true, true, 'Under 1 GB while scoring, so it leaves this Mac’s memory for other models. It answers explicit fast requests to the decide call and is measured on everything else.'],
     });
@@ -128,7 +129,7 @@ export function recommendDecisionClassifiers(capabilities, { embeddingHead: embe
   if ((caps.platform === 'win32' || caps.platform === 'linux') && vram !== null && vram >= JEV_MIN_CUDA_VRAM_GB) {
     return recommendation({
       primary: 'jev',
-      reason: `An NVIDIA GPU with ${Math.round(vram)} GB of VRAM runs Jev; Laya-MLX needs Apple Silicon.`,
+      reason: `An NVIDIA GPU with ${Math.round(vram)} GB of VRAM runs ${LOCAL_MODEL_ENGINES.jev.name}; ${LOCAL_MODEL_ENGINES['laya-mlx'].name} needs Apple Silicon.`,
       jev: [true, true, `Its 4B model fits in ${Math.round(vram)} GB of VRAM.`],
       laya: [false, false, LAYA_NEEDS_APPLE_SILICON],
     });
@@ -159,7 +160,7 @@ const textOr = (value, fallback) => (typeof value === 'string' && value.trim() ?
  */
 export function reduceJevStatus(status) {
   if (status?.available === false) {
-    return { supported: true, ready: false, setupState: 'unavailable', issue: issue('jev-unavailable', textOr(status.reason, 'Jev status is not available on this server.')) };
+    return { supported: true, ready: false, setupState: 'unavailable', issue: issue('jev-unavailable', textOr(status.reason, `${LOCAL_MODEL_ENGINES.jev.name} status is not available on this server.`)) };
   }
   const ready = status?.ready === true;
   const setupState = ready ? 'ready' : status?.setupState === 'incomplete' ? 'incomplete' : 'not-installed';

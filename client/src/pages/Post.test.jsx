@@ -22,9 +22,9 @@ describe('POST header', () => {
 
     const [title] = screen.getAllByRole('heading');
     expect(screen.getAllByRole('heading')).toHaveLength(1);
-    expect(title).toHaveTextContent('Power On Self Test');
+    expect(title).toHaveTextContent('Brain Training');
     expect(title.tagName).toBe('H1');
-    const nav = screen.getByRole('navigation', { name: 'POST sections' });
+    const nav = screen.getByRole('navigation', { name: 'Brain Training sections' });
     expect(title.closest('header')).toContainElement(nav);
     const links = within(nav).getAllByRole('link').map(link => link.getAttribute('href'));
     const expected = [...otherPostSections('launcher'), ...TOPIC_SURFACE_SECTIONS].map(section => section.to);
@@ -35,7 +35,7 @@ describe('POST header', () => {
   it('does not add launcher navigation to an in-progress session', () => {
     renderPost('/post/session/run');
 
-    expect(screen.getByRole('heading', { name: 'Power On Self Test' })).toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'POST sections' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Brain Training' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Brain Training sections' })).not.toBeInTheDocument();
   });
 });

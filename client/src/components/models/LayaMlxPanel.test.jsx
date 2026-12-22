@@ -42,8 +42,8 @@ it('explains an HTTP refusal when starting an install', async () => {
   mocks.status.mockResolvedValue({ supported: true, ready: false });
   mocks.install.mockRejectedValueOnce(Object.assign(new Error('Installation could not start.'), { code: 'laya-unsupported' }));
   render(<LayaMlxPanel />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Install Laya-MLX' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Laya-MLX requires Apple Silicon and macOS 14 or newer.');
+  fireEvent.click(await screen.findByRole('button', { name: 'Install Fast Local Model' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Fast Local Model requires Apple Silicon and macOS 14 or newer.');
 });
 it('explains an HTTP scoring failure using its code', async () => {
   mocks.score.mockRejectedValueOnce(Object.assign(new Error('Scoring failed.'), { code: 'laya-context-too-long' }));
@@ -57,15 +57,15 @@ it('explains an HTTP scoring failure using its code', async () => {
 it('carries no feature toggle or badge of its own and keeps the uncalibrated-probability caveat', async () => {
   render(<LayaMlxPanel />);
   await screen.findByText(/Runtime: installed/);
-  expect(screen.getByRole('heading', { name: 'Laya-MLX multilingual' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Fast Local Model' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /enable|disable/i })).not.toBeInTheDocument();
-  expect(screen.getByText(/not Jev entailment scores, and they are uncalibrated/)).toBeInTheDocument();
+  expect(screen.getByText(/not calibrated probabilities or Local Classifier scores/)).toBeInTheDocument();
 });
 it('explains unsupported hardware without offering installation or scoring', async () => {
   mocks.status.mockResolvedValue({ supported: false, ready: false });
   render(<LayaMlxPanel />);
-  await screen.findByText(/Jev remains available on other platforms/);
-  expect(screen.queryByRole('button', { name: /install|repair laya/i })).not.toBeInTheDocument();
+  await screen.findByText(/Local Classifier remains available on other platforms/);
+  expect(screen.queryByRole('button', { name: /install|repair fast local model/i })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Run' })).not.toBeInTheDocument();
 });
 
@@ -107,12 +107,12 @@ it('reconciles completion that arrives before the install acceptance response', 
   mocks.status.mockResolvedValue({ supported: true, ready: false });
   mocks.install.mockReturnValue(new Promise(resolve => { accept = resolve; }));
   render(<LayaMlxPanel />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Install Laya-MLX' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Install Fast Local Model' }));
   mocks.status.mockResolvedValue({ supported: true, ready: true });
   await act(async () => { socket.emit('laya:status', {}); });
   await act(async () => { accept({ ok: true, installing: true }); });
   expect(screen.getByText(/Runtime: installed/)).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /install|repair laya/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /install|repair fast local model/i })).not.toBeInTheDocument();
   expect(mocks.status).toHaveBeenCalledTimes(3);
 });
 
@@ -120,7 +120,7 @@ it.each([true, false])('offers no repair for a healthy runtime with resident=%s'
   mocks.status.mockResolvedValue({ supported: true, ready: true, resident });
   render(<LayaMlxPanel />);
   expect(await screen.findByText(/Runtime: installed/)).toBeVisible();
-  expect(screen.queryByRole('button', { name: /install|repair laya/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /install|repair fast local model/i })).not.toBeInTheDocument();
 });
 
 it('offers repair instead of a fresh install when existing files are incomplete', async () => {
@@ -128,7 +128,7 @@ it('offers repair instead of a fresh install when existing files are incomplete'
   mocks.install.mockResolvedValue({ ok: true, installing: true });
   render(<LayaMlxPanel />);
   expect(await screen.findByText('Runtime: needs repair.')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Repair Laya-MLX' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Repair Fast Local Model' }));
   await waitFor(() => expect(mocks.install).toHaveBeenCalledExactlyOnceWith({ silent: true }));
 });
 
@@ -139,9 +139,9 @@ it('offers repair when the worker fails to start despite installed files and rem
   fireEvent.change(screen.getByLabelText('Premise'), { target: { value: 'Duplicate invoice' } });
   fireEvent.change(screen.getByLabelText(/Options/), { target: { value: 'billing\nsales' } });
   fireEvent.click(screen.getByRole('button', { name: 'Run' }));
-  expect(await screen.findByRole('button', { name: 'Repair Laya-MLX' })).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Repair Fast Local Model' })).toBeVisible();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Run' }));
   expect(await screen.findByText('Choice: billing')).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Repair Laya-MLX' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Repair Fast Local Model' })).not.toBeInTheDocument();
 });

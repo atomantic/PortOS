@@ -31,12 +31,11 @@ export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetry
     })
   ), [slotCapacity, running, liveOutputs]);
 
-  const { kill: handleKill, pause: handlePause } = useAgentRunControls(onRefresh, { pauseReason: 'Paused from the CoS dashboard' });
+  const { kill: handleKill, pause: handlePause } = useAgentRunControls(onRefresh, { pauseReason: 'Paused from the Chief of Staff dashboard' });
 
   return (
     <DashboardPanel
       id="agents"
-      code="A3"
       title="Agents"
       icon={Cpu}
       meta={agentsLoaded ? `${running.length}${slots} running` : undefined}
@@ -60,7 +59,7 @@ export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetry
       {agentsError && <ListLoadError what="active agents" error={{ message: agentsError }} onRetry={onRetryAgents} className="mb-2" />}
       {!agentsLoaded && !agentsError && <PanelEmpty>Loading agents…</PanelEmpty>}
       {agentsLoaded && !agentsError && running.length === 0 && (
-        <PanelEmpty>No agents running. Queued work starts when a slot frees and CoS is running.</PanelEmpty>
+        <PanelEmpty>No agents running. Queued work starts when a slot frees and Chief of Staff is running.</PanelEmpty>
       )}
       {running.length > 0 && (
         <div className="flex flex-col gap-2">

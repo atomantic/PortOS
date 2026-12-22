@@ -95,7 +95,7 @@ describe('AgentsPage CoS-started process', () => {
     mocks.rows = [{ pid: 4242, agentName: 'agent', cpu: 1, memory: 2, command: 'node x', agentId: 'agent-abc', taskId: 'task-1', prompt: 'Ship the thing' }];
     render(<MemoryRouter><AgentsPage /></MemoryRouter>);
     await userEvent.click(screen.getAllByRole('button', { name: 'Show details' })[0]);
-    expect(screen.getAllByRole('link', { name: 'Open CoS run' })[0]).toHaveAttribute('href', '/cos/agents/agent-abc');
+    expect(screen.getAllByRole('link', { name: 'Open Chief of Staff run' })[0]).toHaveAttribute('href', '/cos/agents/agent-abc');
     expect(screen.queryByText('Task Prompt')).toBeNull();
   });
 });

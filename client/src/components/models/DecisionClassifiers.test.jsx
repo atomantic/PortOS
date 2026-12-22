@@ -75,10 +75,10 @@ beforeEach(() => {
 it('keeps classifier selection in the URL and mounts only the selected adapter', async () => {
   renderAt('/models/decision-classifiers/jev');
   expect(await screen.findByText('Jev controls')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('tab', { name: 'Laya-MLX' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Fast Local Model' }));
   expect(await screen.findByText('Laya controls')).toBeInTheDocument();
   expect(screen.queryByText('Jev controls')).not.toBeInTheDocument();
-  const tab = screen.getByRole('tab', { name: 'Laya-MLX' });
+  const tab = screen.getByRole('tab', { name: 'Fast Local Model' });
   expect(tab).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('tabpanel')).toHaveAttribute('id', tab.getAttribute('aria-controls'));
 });
@@ -234,14 +234,14 @@ it('does not show setup for an unsupported or unavailable model engine', async (
 const statusLine = () => screen.getByText(/^Automated integrations:/);
 
 it.each([
-  ['on and ready (Jev)', availability('ready', 'not-installed', { state: 'ready', engines: ['jev'] })],
-  ['on and ready (Jev and Laya-MLX)', availability('ready', 'ready', { state: 'ready', engines: ['jev', 'laya-mlx'] })],
+  ['on and ready (Local Classifier)', availability('ready', 'not-installed', { state: 'ready', engines: ['jev'] })],
+  ['on and ready (Local Classifier and Fast Local Model)', availability('ready', 'ready', { state: 'ready', engines: ['jev', 'laya-mlx'] })],
   ['on, no engine installed', availability('not-installed', 'not-installed', { state: 'not-installed', engines: [] })],
-  ['on, Jev needs repair', availability('needs-repair', 'not-installed', { state: 'needs-repair', engines: ['jev'] })],
-  ['on, Laya-MLX is installing', availability('not-installed', 'installing', { state: 'installing', engines: ['laya-mlx'] })],
-  ['on, measuring only (set up Jev to enable answers)', availability('not-installed', 'ready', { state: 'measure-only', engines: ['laya-mlx'] })],
-  ['on, measuring only (repair Jev to enable answers)', availability('needs-repair', 'ready', { state: 'measure-only', engines: ['laya-mlx'] })],
-  ['on, measuring only (Laya-MLX pinned)', availability('ready', 'ready', { state: 'measure-only', engines: ['laya-mlx'] }, 'laya-mlx')],
+  ['on, Local Classifier needs repair', availability('needs-repair', 'not-installed', { state: 'needs-repair', engines: ['jev'] })],
+  ['on, Fast Local Model is installing', availability('not-installed', 'installing', { state: 'installing', engines: ['laya-mlx'] })],
+  ['on, measuring only (set up Local Classifier to enable answers)', availability('not-installed', 'ready', { state: 'measure-only', engines: ['laya-mlx'] })],
+  ['on, measuring only (repair Local Classifier to enable answers)', availability('needs-repair', 'ready', { state: 'measure-only', engines: ['laya-mlx'] })],
+  ['on, measuring only (Fast Local Model pinned)', availability('ready', 'ready', { state: 'measure-only', engines: ['laya-mlx'] }, 'laya-mlx')],
 ])('states which condition is missing: "%s"', async (line, available) => {
   mocks.enabled = true;
   mocks.overview.mockResolvedValue(overview({ available }));
@@ -265,7 +265,7 @@ it('reads the toggle from the feature list and the engines from the overview, so
   mocks.overview.mockResolvedValue(overview({ available: { ...availability('ready', 'not-installed', { state: 'ready', engines: ['jev'] }), enabled: false } }));
   renderAt('/models/decision-classifiers/jev');
   await screen.findByTestId('decision-engine-jev');
-  expect(statusLine()).toHaveTextContent('Automated integrations: on and ready (Jev).');
+  expect(statusLine()).toHaveTextContent('Automated integrations: on and ready (Local Classifier).');
 });
 
 it('toggles the one decision-classifiers feature from the page header and publishes the confirmed state', async () => {
@@ -310,7 +310,7 @@ it('rereads the overview when either engine reports a status change, without pol
 it('offers Jev for an unknown classifier id', async () => {
   renderAt('/models/decision-classifiers/unknown-engine');
   expect(await screen.findByRole('alert')).toHaveTextContent('Unknown decision classifier.');
-  fireEvent.click(screen.getByRole('button', { name: 'Open Jev' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open Local Classifier' }));
   expect(await screen.findByText('Jev controls')).toBeInTheDocument();
 });
 
@@ -332,14 +332,14 @@ it('shows the saved engine pin and which engine each profile resolves to on this
   const select = await panel.findByLabelText('Engine');
   await waitFor(() => expect(select).toBeEnabled());
   expect(select).toHaveValue('auto');
-  expect(within(select).getAllByRole('option').map(option => option.textContent)).toEqual(['Auto: each decision’s own engine order', 'Jev only', 'Laya-MLX only']);
+  expect(within(select).getAllByRole('option').map(option => option.textContent)).toEqual(['Auto: each decision’s own engine order', 'Local Classifier only', 'Fast Local Model only']);
   const resolved = within(panel.getByRole('list', { name: 'What each decision profile resolves to on this machine' })).getAllByRole('listitem');
-  expect(resolved.map(item => item.textContent)).toEqual(['Accurate decisions: Jev answers.', 'Fast decisions: Laya-MLX answers.']);
+  expect(resolved.map(item => item.textContent)).toEqual(['Accurate decisions: Local Classifier answers.', 'Fast decisions: Fast Local Model answers.']);
 });
 
 it.each([
   ['only Laya-MLX is ready', { accurate: refuses('classifiers-not-installed', 'laya-mlx'), fast: answers('laya-mlx') },
-    ['Accurate decisions: Laya-MLX is measured and does not answer; the chat model answers.', 'Fast decisions: Laya-MLX answers.']],
+    ['Accurate decisions: Fast Local Model is measured and does not answer; the chat model answers.', 'Fast decisions: Fast Local Model answers.']],
   ['the feature is off', { accurate: refuses('classifiers-disabled'), fast: refuses('classifiers-disabled') },
     ['Accurate decisions: no engine answers while automated integrations are off.', 'Fast decisions: no engine answers while automated integrations are off.']],
   ['the engine needs repair', { accurate: refuses('classifiers-not-ready'), fast: refuses('classifiers-not-ready') },
@@ -365,7 +365,7 @@ it('saves a new pin, applies the saved value at once and rereads what the profil
   fireEvent.change(select, { target: { value: 'laya-mlx' } });
   await waitFor(() => expect(select).toHaveValue('laya-mlx'));
   expect(mocks.savePin).toHaveBeenCalledExactlyOnceWith('laya-mlx', { silent: true });
-  expect(await panel.findByText('Accurate decisions: Laya-MLX is measured and does not answer; the chat model answers.')).toBeInTheDocument();
+  expect(await panel.findByText('Accurate decisions: Fast Local Model is measured and does not answer; the chat model answers.')).toBeInTheDocument();
   // The saved response was applied locally: the pin was read once, on entry.
   expect(mocks.pin).toHaveBeenCalledTimes(1);
 });
@@ -404,9 +404,9 @@ it('shows whether the Laya-MLX model is loaded, unloads it on request and follow
   mocks.unload.mockResolvedValue({ unloaded: true });
   renderAt('/models/decision-classifiers/jev');
   const panel = await controls();
-  expect(await panel.findByText('Laya-MLX worker: model loaded.')).toBeInTheDocument();
+  expect(await panel.findByText('Fast Local Model worker: model loaded.')).toBeInTheDocument();
   fireEvent.click(panel.getByRole('button', { name: 'Unload now' }));
-  expect(await panel.findByText('Laya-MLX worker: not loaded.')).toBeInTheDocument();
+  expect(await panel.findByText('Fast Local Model worker: not loaded.')).toBeInTheDocument();
   expect(mocks.unload).toHaveBeenCalledExactlyOnceWith({ silent: true });
   expect(panel.queryByRole('button', { name: 'Unload now' })).not.toBeInTheDocument();
 
@@ -417,8 +417,8 @@ it('shows whether the Laya-MLX model is loaded, unloads it on request and follow
 
   mocks.unload.mockRejectedValue(new Error('offline'));
   fireEvent.click(panel.getByRole('button', { name: 'Unload now' }));
-  expect(await panel.findByRole('alert')).toHaveTextContent('Could not unload the Laya-MLX worker.');
-  expect(panel.getByText('Laya-MLX worker: model loaded.')).toBeInTheDocument();
+  expect(await panel.findByRole('alert')).toHaveTextContent('Could not unload the Fast Local Model worker.');
+  expect(panel.getByText('Fast Local Model worker: model loaded.')).toBeInTheDocument();
 });
 
 it('offers no worker control on a machine that cannot run Laya-MLX', async () => {
@@ -473,27 +473,27 @@ it('shows agreement per decision and engine, and that Laya-MLX is measured on an
   const floor = (index) => rows()[index].lastElementChild;
   const cells = rows().map(row => [...row.querySelectorAll(':scope > th, :scope > td')].slice(0, -1).map(cell => cell.textContent));
   expect(cells).toEqual([
-    ['Message triage action', 'Jev', 'Answers', '10', '10%', '0', '100% of 8'],
-    ['Message triage action', 'Laya-MLX', 'Measured, does not answer', '20', '25%', '2', '75% of 12'],
-    ['Product scope adherence', 'Jev', 'Answers', '3', '0%', '0', '— of 0'],
+    ['Message triage action', 'Local Classifier', 'Answers', '10', '10%', '0', '100% of 8'],
+    ['Message triage action', 'Fast Local Model', 'Measured, does not answer', '20', '25%', '2', '75% of 12'],
+    ['Product scope adherence', 'Local Classifier', 'Answers', '3', '0%', '0', '— of 0'],
     // A fixed decision nothing has counted yet still shows: no data, never 0% agreement.
-    ['Product scope adherence', 'Laya-MLX', 'Measured, does not answer', '0', '—', '0', '— of 0'],
-    ['Reply option choice', 'Jev', 'Answers', '0', '—', '0', '— of 0'],
-    ['Reply option choice', 'Laya-MLX', 'Answers', '4', '0%', '0', '75% of 4'],
+    ['Product scope adherence', 'Fast Local Model', 'Measured, does not answer', '0', '—', '0', '— of 0'],
+    ['Reply option choice', 'Local Classifier', 'Answers', '0', '—', '0', '— of 0'],
+    ['Reply option choice', 'Fast Local Model', 'Answers', '4', '0%', '0', '75% of 4'],
     // An embedding head answers only its own decision: its row shows where it counted, and nowhere else.
     ['Reply option choice', 'Embedding head', 'Answers', '5', '0%', '0', '100% of 5'],
   ]);
   // The shipped floor of each counted row; nothing counted, no floor to show.
   expect(rows().map((_, index) => floor(index).querySelector('div > div')?.textContent ?? floor(index).textContent))
     .toEqual(['0.25', '0.50', '0.30', '—', '—', '0.50', '0.50']);
-  // The suggestion sits beside the shipped floor, and says where it could apply: Laya-MLX's never applies.
+  // The suggestion sits beside the shipped floor, and says where it could apply: Fast Local Model's never applies.
   expect(floor(0)).toHaveTextContent('suggested 0.40 · the source’s minimum decision margin can raise it');
   expect(floor(1)).toHaveTextContent('suggested 0.60 · information only');
   expect(floor(2)).not.toHaveTextContent('suggested');
   expect(floor(2).querySelector('details')).toBeNull();
-  expect(floor(5)).toHaveTextContent('bins support it · information only');
-  // The bins themselves, on request, as agreement of the comparisons in each margin range.
-  const bins = within(floor(0)).getByRole('table', { name: 'Message triage action, Jev: agreement by margin' });
+  expect(floor(5)).toHaveTextContent('ranges support it · information only');
+  // The bins themselves, on request, as agreement of the comparisons in each confidence gap range.
+  const bins = within(floor(0)).getByRole('table', { name: 'Message triage action, Local Classifier: agreement by confidence gap' });
   expect([...bins.querySelectorAll('tbody tr')].map(row => row.textContent).slice(0, 5))
     .toEqual(['0.00–0.10— of 0', '0.10–0.2050% of 2', '0.20–0.30— of 0', '0.30–0.40— of 0', '0.40–0.5098.3% of 60']);
 
@@ -525,7 +525,7 @@ it('sends one question to the generic decide call and names the engine that answ
   fireEvent.click(form.getByRole('button', { name: 'Decide' }));
   const result = within(await form.findByTestId('decide-result'));
   expect(await result.findByText('Chose: no')).toBeInTheDocument();
-  expect(result.getByText('Answered by Jev · margin 0.612 · confidence 0.901')).toBeInTheDocument();
+  expect(result.getByText('Answered by Local Classifier · margin 0.612 · confidence 0.901')).toBeInTheDocument();
   expect(mocks.decide).toHaveBeenCalledExactlyOnceWith(
     { premise: 'Synthetic text to judge.', question: 'Is this a bug report?', options: ['yes', 'no'], profile: 'accurate', untrusted: false },
     { silent: true },
@@ -538,7 +538,7 @@ it('sends one question to the generic decide call and names the engine that answ
   expect(result.queryByText('Chose: no')).not.toBeInTheDocument();
   fireEvent.click(form.getByRole('button', { name: 'Decide' }));
   expect(await result.findByText('Abstained: the options were too close to separate.')).toBeInTheDocument();
-  expect(result.getByText(/Asked Laya-MLX · margin 0\.310\. Treat this as no answer/)).toBeInTheDocument();
+  expect(result.getByText(/Asked Fast Local Model · margin 0\.310\. Treat this as no answer/)).toBeInTheDocument();
   expect(mocks.decide).toHaveBeenLastCalledWith(expect.objectContaining({ profile: 'fast', untrusted: true }), { silent: true });
 });
 
