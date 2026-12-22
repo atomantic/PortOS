@@ -35,6 +35,7 @@ import { getOriginInfo } from '../lib/gitRemote.js';
 import { githubRepoSpec, githubApiHost } from '../lib/workTracker.js';
 import { safeJSONParse, PATHS } from '../lib/fileUtils.js';
 import { PROTECTED_BRANCHES } from '../lib/gitArgs.js';
+import { runningCheckoutRefusal } from '../lib/runningCheckoutGuard.js';
 import { sameCheckoutPath } from '../lib/pathContainment.js';
 import { readVerdictLedger, partitionSuperseded } from './supersededLedger.js';
 import { claimCheckoutOwnerReason } from '../lib/claimContinuation.js';
@@ -644,6 +645,8 @@ export async function reconcile(repoPath, options) {
 }
 
 async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSuperseded = false, reapRemotes = false, activeAgentIds = new Set(), claimOwners = undefined, forgeAccount = null, pendingMergeBranches = undefined, appId = null, checkNotPlannedClaims = false } = {}) {
+  const refusal = runningCheckoutRefusal(repoPath);
+  if (refusal) throw new Error(`Branch reconciliation ${refusal}`);
   if (claimOwners === undefined) claimOwners = { agents: await readClaimOwnershipAgents(), readAgents: readClaimOwnershipAgents };
   // Worktree cleanup is the first reconcile step, before any forge probe. It
   // only removes a tree after proving both that it is completely clean and
