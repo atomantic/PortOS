@@ -9,7 +9,7 @@ import { AUDIO_LAYER_ACCEPT } from './ShotTimelineAudioLayers.jsx';
 const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-port-border bg-port-bg text-port-text hover:border-port-accent disabled:opacity-40 pointer-fine:sm:min-h-[28px] pointer-fine:sm:min-w-[28px]';
 
 export default function ShotTimelineToolbar({
-  playhead, effects, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot,
+  playhead, effects, recording, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot,
   onNavigateShot, previousShot, nextShot, currentShotNumber,
   effectOptions, onEditShot, onAddAudioLayer, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
 }) {
@@ -17,6 +17,7 @@ export default function ShotTimelineToolbar({
   const { playheadShot, playheadGlitches, addEffect, loopOn, loopRange, setLoopOn } = effects;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 px-2 py-1">
+      <div className="contents" inert={recording || undefined}>
       {onTogglePlay && (
         <button type="button" className={zoomButtonCls} onClick={onTogglePlay} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'}>
           {playing ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
@@ -71,7 +72,9 @@ export default function ShotTimelineToolbar({
           <Repeat size={14} aria-hidden="true" />
         </button>
       )}
+      </div>
       <RecordButton />
+      <div className="contents" inert={recording || undefined}>
       {onAddAudioLayer && (
         <FilePickerButton accept={AUDIO_LAYER_ACCEPT} disabled={addingLayer} className={zoomButtonCls}
           ariaLabel="Add an audio layer at the playhead" title={addingLayer ? 'Adding the audio layer…' : 'Add an audio file as a layer at the playhead'}
@@ -102,6 +105,7 @@ export default function ShotTimelineToolbar({
         <button type="button" className={zoomButtonCls} onClick={() => zoomBy(TIMELINE_ZOOM_STEP)} disabled={atMax} aria-label="Zoom in" title="Zoom in">
           <ZoomIn size={14} aria-hidden="true" />
         </button>
+      </div>
       </div>
     </div>
   );

@@ -297,7 +297,8 @@ describe('MusicVideo editor page', () => {
     it('cancels a pending microphone request and stops the stream even if permission arrives late', async () => {
       listMusicVideoProjects.mockResolvedValue([PROJECT]);
       const { container } = renderAt('/music-video/mv-1/editor?play=animatic');
-      const record = await screen.findByRole('button', { name: 'Record' });
+      const timeline = within(await screen.findByRole('region', { name: 'Timeline' }));
+      const record = timeline.getByRole('button', { name: 'Record' });
       const song = container.querySelector('[data-song-clock]');
       const mic = Promise.withResolvers();
       const stop = vi.fn();
@@ -308,7 +309,11 @@ describe('MusicVideo editor page', () => {
       try {
         fireEvent.click(record);
         expect(song.muted).toBe(true);
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        const cancel = timeline.getByRole('button', { name: 'Cancel recording on timeline' });
+        expect(cancel).toBe(record);
+        expect(cancel.closest('[inert]')).toBeNull();
+        fireEvent.click(cancel);
+        expect(timeline.getByRole('button', { name: 'Record' })).toBe(record);
         expect(song.muted).toBe(false);
         await act(async () => mic.resolve({ getTracks: () => [{ stop }] }));
         expect(stop).toHaveBeenCalledTimes(1);
@@ -322,7 +327,8 @@ describe('MusicVideo editor page', () => {
     it('records only while the preview runs silently, releases the mic and keeps the take through a failed save', async () => {
       listMusicVideoProjects.mockResolvedValue([PROJECT]);
       const { container } = renderAt('/music-video/mv-1/editor?play=animatic');
-      const record = await screen.findByRole('button', { name: 'Record' });
+      const timeline = within(await screen.findByRole('region', { name: 'Timeline' }));
+      const record = timeline.getByRole('button', { name: 'Record' });
       const song = container.querySelector('[data-song-clock]');
       let paused = true;
       Object.defineProperties(song, {
@@ -349,7 +355,13 @@ describe('MusicVideo editor page', () => {
       try {
         expect(getUserMedia).not.toHaveBeenCalled();
         fireEvent.click(record);
-        fireEvent.click(await screen.findByRole('button', { name: 'Stop recording' }));
+        const stopRecording = await timeline.findByRole('button', { name: 'Stop recording on timeline' });
+        expect(stopRecording).toBe(record);
+        expect(stopRecording.closest('[inert]')).toBeNull();
+        expect(container.querySelector('[data-song-clock]').closest('[inert]')).not.toBeNull();
+        expect(timeline.getByRole('slider', { name: 'Seek' }).closest('[inert]')).not.toBeNull();
+        expect(screen.getByRole('button', { name: 'Stop recording' })).toBeEnabled();
+        fireEvent.click(stopRecording);
         expect(start).toHaveBeenCalledWith(true, false);
         expect(stop).toHaveBeenCalled();
         const save = await screen.findByRole('button', { name: 'Save as new track' });

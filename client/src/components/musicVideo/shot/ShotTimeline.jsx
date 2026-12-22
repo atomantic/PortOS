@@ -309,7 +309,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   const atMax = pxPerSec >= TIMELINE_MAX_PX_PER_SEC;
 
   const tracks = (
-    <div role="group" aria-label="Timeline tracks" className="min-h-[min(4rem,50%)] flex-1 overflow-y-auto border-t border-port-border">
+    <div role="group" aria-label="Timeline tracks" inert={recording || undefined} className="min-h-[min(4rem,50%)] flex-1 overflow-y-auto border-t border-port-border">
       <div className="flex min-w-0 bg-port-bg">
       {/* Each row's name, beside the row; it stays put while the rows scroll. */}
       <div className={'shrink-0 border-r border-port-border bg-port-card ' + (editor && rowLabels.some(row => row[2]) ? 'w-36 sm:w-48 pointer-coarse:w-52' : 'w-[4.5rem] sm:w-24')}>
@@ -536,17 +536,17 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     <section aria-label="Timeline" className={`absolute inset-0 flex min-w-0 flex-col ${flush ? 'bg-transparent' : 'rounded-lg border border-port-border bg-port-card'}`}>
       {/* Keep room for tracks even when the controls wrap in a short dock. */}
       <div className="min-h-0 overflow-y-auto">
-        <ShotTimelineToolbar fitLabel={fitLabel} playhead={playhead} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
+        <ShotTimelineToolbar recording={recording} fitLabel={fitLabel} playhead={playhead} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
           onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}
           onNavigateShot={onNavigateShot} previousShot={previousShot?.scene} nextShot={nextShot?.scene}
           currentShotNumber={savedShots[viewedIndex]?.number}
           onSplitShot={onSplitShot} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
           boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard}
           addingLayer={addingLayer || !!editor?.voice.take} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />
-        {onRangeChange && <TimelineRangeControls range={range} valid={validRange} limit={rangeLimit} rangeMessage={rangeMessage}
+        {onRangeChange && <div inert={recording || undefined}><TimelineRangeControls range={range} valid={validRange} limit={rangeLimit} rangeMessage={rangeMessage}
           previewMessage={previewMessage} pointMessage={pointMessage}
           onSetPoint={(edge) => { if (!songClock?.()?.unknownSongOffset) setRangePoint(edge, timeRef.current); }}
-          onChange={onRangeChange} excerpts={excerpts} draftUnavailable={draftUnavailable} projectId={project.id} />}
+          onChange={onRangeChange} excerpts={excerpts} draftUnavailable={draftUnavailable} projectId={project.id} /></div>}
       </div>
       {tracks}
     </section>
