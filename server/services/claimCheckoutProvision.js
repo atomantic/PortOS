@@ -73,7 +73,7 @@ const firstLine = (text) => String(text || '').trim().split('\n')[0]
 /**
  * Fetch the default branch and cut `branch` from it into the claim directory.
  * An existing claim ref or a checkout at the claim path blocks provisioning.
- * A Git-free residue directory can be removed before a new checkout is cut.
+ * Unregistered removal residue (no `.git`, or a stale one) is cleared first.
  * `transient` marks a refusal where git or the forge could not be read: nothing
  * collided, so the caller may retry after a cooldown.
  *

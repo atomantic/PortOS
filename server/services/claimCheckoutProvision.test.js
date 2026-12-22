@@ -1,11 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, realpathSync } from 'fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { execGit } from '../lib/execGit.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { provisionClaimCheckout, serverClaimCheckoutBranch } from './claimCheckoutProvision.js';
+import { removeUnregisteredWorktreeResidue } from './worktree/remove.js';
 
 const app = { id: 'app-fixture', name: 'Fixture App' };
 const IDENTITY = ['-c', 'user.email=test@example.com', '-c', 'user.name=Test', '-c', 'commit.gpgsign=false'];
@@ -17,6 +18,8 @@ let worktreesRoot;
 const claimDir = () => join(worktreesRoot, 'claim-fixture-app-appfixtu-issue-42');
 
 beforeEach(async () => {
+  // An inherited GIT_DIR and friends would aim these fixtures at a real repository.
+  for (const key of Object.keys(process.env).filter(name => name.startsWith('GIT_'))) vi.stubEnv(key, undefined);
   scratch = realpathSync(await mkdtemp(join(tmpdir(), 'portos-claim-provision-')));
   const origin = join(scratch, 'origin.git');
   repo = join(scratch, 'repo');
@@ -31,6 +34,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
@@ -131,6 +135,84 @@ describe('provisionClaimCheckout', () => {
     expect(result.claimCheckout?.worktreePath).toBe(path);
     expect(existsSync(join(path, 'cache.txt'))).toBe(false);
     expect((await execGit(['branch', '--show-current'], path)).stdout.trim()).toBe('claim/issue-42');
+  });
+
+  // A removal that stops on `Directory not empty` can drop the registration
+  // while the `.git` file survives.
+  async function leaveStaleCheckout(path) {
+    await execGit(['worktree', 'add', '--detach', path, 'HEAD'], repo);
+    await rm(join(repo, '.git', 'worktrees', basename(path)), { recursive: true });
+  }
+
+  it('reclaims the target path when the surviving .git file points at a dropped registration', async () => {
+    const path = claimDir();
+    await leaveStaleCheckout(path);
+    await writeFile(join(path, 'cache.txt'), 'leftover cache');
+
+    const result = await provisionClaimCheckout({ app, sourceWorkspace: repo, branch: 'claim/issue-42', worktreesRoot });
+
+    expect(result.claimCheckout?.worktreePath).toBe(path);
+    expect(existsSync(join(path, 'cache.txt'))).toBe(false);
+    expect((await execGit(['branch', '--show-current'], path)).stdout.trim()).toBe('claim/issue-42');
+  });
+
+  // Each marker is one a removal must not mistake for its own leftover.
+  const gone = (...parts) => `gitdir: ${join(...parts)}\n`;
+  it.each([
+    ['its target exists', async () => {
+      // A real registration elsewhere: a hand-made admin directory would be pruned.
+      await execGit(['worktree', 'add', '--detach', join(scratch, 'live'), 'HEAD'], repo);
+      return gone(repo, '.git', 'worktrees', 'live');
+    }],
+    ['it points into another repository', async () => {
+      const other = join(scratch, 'foreign');
+      await execGit(['init', '-b', 'main', other], scratch);
+      return gone(other, '.git', 'worktrees', 'dropped');
+    }],
+    ['it points deeper than a direct admin directory', () => gone(repo, '.git', 'worktrees', 'a', 'b')],
+    ['it points at the common directory itself', () => gone(repo, '.git', 'missing')],
+    ['it is unparseable', () => 'not a gitdir pointer\n'],
+    ['it is empty', () => ''],
+  ])('preserves a checkout whose .git file is kept because %s', async (_reason, marker) => {
+    const path = claimDir();
+    await mkdir(path, { recursive: true });
+    await writeFile(join(path, '.git'), await marker());
+    await writeFile(join(path, 'keep.txt'), 'preserve me');
+
+    const result = await provisionClaimCheckout({ app, sourceWorkspace: repo, branch: 'claim/issue-42', worktreesRoot });
+
+    expect(result.refused).toMatch(/already exists or could not be cleared/);
+    expect(await readFile(join(path, 'keep.txt'), 'utf8')).toBe('preserve me');
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('preserves a checkout whose .git file is unreadable', async () => {
+    const path = claimDir();
+    await leaveStaleCheckout(path);
+    await chmod(join(path, '.git'), 0o000);
+
+    const result = await provisionClaimCheckout({ app, sourceWorkspace: repo, branch: 'claim/issue-42', worktreesRoot });
+
+    expect(result.refused).toMatch(/already exists or could not be cleared/);
+    expect(existsSync(join(path, 'README.md'))).toBe(true);
+  });
+
+  it('preserves a still-registered checkout even when its .git file looks stale', async () => {
+    const path = claimDir();
+    await execGit(['worktree', 'add', '--detach', path, 'HEAD'], repo);
+    await writeFile(join(path, '.git'), gone(repo, '.git', 'worktrees', 'dropped'));
+
+    const result = await provisionClaimCheckout({ app, sourceWorkspace: repo, branch: 'claim/issue-42', worktreesRoot });
+
+    expect(result.refused).toMatch(/already exists or could not be cleared/);
+    expect(existsSync(join(path, 'README.md'))).toBe(true);
+  });
+
+  it('leaves a stale checkout outside the managed root untouched', async () => {
+    const path = join(scratch, 'elsewhere');
+    await leaveStaleCheckout(path);
+
+    expect(await removeUnregisteredWorktreeResidue(repo, path, { worktreesRoot })).toBe(false);
+    expect(existsSync(join(path, 'README.md'))).toBe(true);
   });
 
   it.each(['registered', 'git-marked', 'claim ref exists'])('preserves an occupied path when %s', async (state) => {
