@@ -4,18 +4,15 @@
  * Both HTTP (`apiCore.js`) and socket (`useErrorNotifications.js`) error
  * channels report `DATABASE_UNAVAILABLE` here instead of stacking duplicate
  * error toasts. `DatabaseStatusBanner` subscribes via `useSyncExternalStore`,
- * and `Layout` keys `<Outlet />` on `recoveryCount` to refresh active views
- * once connectivity recovers.
+ * polls `/api/database/status` with backoff while unavailable, and clears the
+ * outage state once PostgreSQL connectivity recovers.
  */
-
-export const DATABASE_RECOVERED_EVENT = 'portos:database-recovered';
 
 const INITIAL_STATE = Object.freeze({
   unavailable: false,
   dismissed: false,
   message: null,
   checking: false,
-  recoveryCount: 0,
 });
 
 let state = INITIAL_STATE;
@@ -32,7 +29,6 @@ function update(patch) {
     && next.dismissed === state.dismissed
     && next.message === state.message
     && next.checking === state.checking
-    && next.recoveryCount === state.recoveryCount
   ) {
     return;
   }
@@ -62,17 +58,12 @@ export function reportDatabaseUnavailable(message) {
 
 export function reportDatabaseAvailable() {
   if (!state.unavailable && !state.dismissed && !state.checking && !state.message) return;
-  const wasUnavailable = state.unavailable;
   update({
     unavailable: false,
     dismissed: false,
     message: null,
     checking: false,
-    recoveryCount: wasUnavailable ? state.recoveryCount + 1 : state.recoveryCount,
   });
-  if (wasUnavailable && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-    window.dispatchEvent(new CustomEvent(DATABASE_RECOVERED_EVENT));
-  }
 }
 
 export function dismissDatabaseBanner() {

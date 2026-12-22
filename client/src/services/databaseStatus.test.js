@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
-  DATABASE_RECOVERED_EVENT,
   dismissDatabaseBanner,
   getDatabaseStatusSnapshot,
   isDatabaseUnavailable,
@@ -22,7 +21,6 @@ describe('databaseStatus store', () => {
       unavailable: false,
       dismissed: false,
       checking: false,
-      recoveryCount: 0,
     });
 
     const listener = vi.fn();
@@ -53,25 +51,17 @@ describe('databaseStatus store', () => {
     reportDatabaseUnavailable('PostgreSQL is not reachable');
     expect(getDatabaseStatusSnapshot().dismissed).toBe(true);
 
-    const recovered = vi.fn();
-    window.addEventListener(DATABASE_RECOVERED_EVENT, recovered);
-    try {
-      setDatabaseChecking(true);
-      reportDatabaseAvailable();
-      expect(getDatabaseStatusSnapshot()).toMatchObject({
-        unavailable: false,
-        dismissed: false,
-        checking: false,
-        message: null,
-        recoveryCount: 1,
-      });
-      expect(recovered).toHaveBeenCalledTimes(1);
+    setDatabaseChecking(true);
+    reportDatabaseAvailable();
+    expect(getDatabaseStatusSnapshot()).toMatchObject({
+      unavailable: false,
+      dismissed: false,
+      checking: false,
+      message: null,
+    });
 
-      // A new outage later shows the banner again.
-      reportDatabaseUnavailable('PostgreSQL is not reachable');
-      expect(getDatabaseStatusSnapshot().dismissed).toBe(false);
-    } finally {
-      window.removeEventListener(DATABASE_RECOVERED_EVENT, recovered);
-    }
+    // A new outage later shows the banner again.
+    reportDatabaseUnavailable('PostgreSQL is not reachable');
+    expect(getDatabaseStatusSnapshot().dismissed).toBe(false);
   });
 });
