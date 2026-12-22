@@ -13,7 +13,12 @@ const router = Router();
 
 async function withCredits(status) {
   const { runwayCreativeCreditUsage } = await import('../services/runwayCreative/credits.js');
-  return { ...status, credits: await runwayCreativeCreditUsage() };
+  // An unreadable ledger hides the total; it never reads as a lost connection.
+  const credits = await runwayCreativeCreditUsage().catch((err) => {
+    console.error(`❌ Runway credit total unavailable: ${err.message}`);
+    return null;
+  });
+  return { ...status, credits };
 }
 
 function checkOrigin(req, origin) {

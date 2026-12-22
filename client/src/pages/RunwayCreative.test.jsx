@@ -57,6 +57,17 @@ describe('Media Gen Runway Creative', () => {
     expect(screen.getByText(/gen-4\.5 · video · Refunded/)).toBeInTheDocument();
   });
 
+  it('re-reads the credit total when another tab changes the task list', async () => {
+    const total = (used) => ({ connected: true, credits: { used, count: 1, unquoted: 0, refunded: 0, unconfirmed: 0, recent: [{ id: 'a', kind: 'video', model: 'gen-4.5', status: 'submitted', credits: used, at: '2026-12-01T00:00:00.000Z' }] } });
+    let used = 10;
+    api.mockImplementation(async () => total(used));
+    page();
+    await screen.findByRole('heading', { name: 'Credits used on this computer 10 credits' });
+    used = 50;
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'portos-runway-creative-tasks' })); });
+    expect(await screen.findByRole('heading', { name: 'Credits used on this computer 50 credits' })).toBeInTheDocument();
+  });
+
   it('keeps the newest credit total when an older read finishes last', async () => {
     const total = (used) => ({ connected: true, credits: { used, count: 1, unquoted: 0, refunded: 0, unconfirmed: 0, recent: [{ id: 'a', kind: 'video', model: 'gen-4.5', status: 'submitted', credits: used, at: '2026-12-01T00:00:00.000Z' }] } });
     localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ ...task, status: 'running' }, { ...task, id: 'synthetic-second', status: 'running' }]));

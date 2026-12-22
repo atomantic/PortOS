@@ -96,6 +96,7 @@ export default function RunwayCreative() {
       const next = loadTasks();
       tasksRef.current = next;
       setTasks(next);
+      void refreshUsage();
     };
     window.addEventListener('storage', adopt);
     return () => window.removeEventListener('storage', adopt);

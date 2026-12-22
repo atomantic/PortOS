@@ -51,12 +51,16 @@ export async function chargeRunwayCreative(details, call, outcome) {
   return result;
 }
 
-export async function findRunwayCreativeJob(taskId) {
-  return (await list()).find((entry) => entry.taskId === taskId) ?? null;
-}
+const findEntry = async (taskId) => (await list()).find((entry) => entry.taskId === taskId) ?? null;
+
+/** The recorded generation, or null when there is none or the ledger cannot be read. */
+export const findRunwayCreativeJob = (taskId) => findEntry(taskId).catch((err) => {
+  console.error(`❌ Runway credit lookup failed for task ${taskId}: ${err.message}`);
+  return null;
+});
 
 const update = (taskId, change) => bestEffort(taskId, async () => {
-  const entry = await findRunwayCreativeJob(taskId);
+  const entry = await findEntry(taskId);
   const next = entry && change(entry);
   return next ? write({ ...entry, ...next }) : entry;
 });

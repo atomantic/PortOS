@@ -926,6 +926,14 @@ describe('Runway Creative workspace credits', () => {
     expect(await usage()).toMatchObject({ used: 40, count: 1, unconfirmed: 0 });
   });
 
+  it('still imports a result and reports the connection when the credit ledger cannot be read', async () => {
+    await workspace();
+    await writeFile(join(PATHS.data, 'music-video-render-spend.json'), 'not json');
+    expect((await post('import', task)).status).toBe(200);
+    expect(mocks.saveVideo.mock.calls[0][3]).toBeUndefined();
+    expect((await app().get('/api/video-gen/runway-creative/status')).body).toEqual({ connected: true, credits: null });
+  });
+
   it('keeps a submission Runway did not quote as unpriced rather than free', async () => {
     await workspace({ quote: null });
     await post('generate', video);
