@@ -120,15 +120,16 @@ export async function syncRepos() {
       // credential can see — a token that lost `repo` scope still exits 0
       // with a valid (non-truncated) listing of public repos only. Deleting
       // on that answer would destroy a private repo's flags/managedSecrets
-      // for no reason but a scope change. Only drop cached rows that carry
-      // no user configuration; anything else is stamped, not deleted, so a
-      // real deletion still eventually clears once nothing is left to lose.
+      // for no reason but a scope change. Only drop cached rows with no setting
+      // turned on; anything else is stamped, and the user can remove it
+      // (`removeMissingRepo`). A later listing that has it rebuilds the row
+      // without the stamp.
       const candidates = listingMayBeTruncated
         ? []
         : Object.entries(current.repos)
           .filter(([, repo]) => repoBelongsToAccount(repo, owner) && !remoteNames.has(repo.fullName));
       for (const [fullName, repo] of candidates) {
-        const hasUserState = repo.managedSecrets?.length > 0 || Object.keys(repo.flags || {}).length > 0;
+        const hasUserState = repo.managedSecrets?.length > 0 || Object.values(repo.flags || {}).some(Boolean);
         if (hasUserState) {
           repo.missingFromRemote = new Date().toISOString();
           missingFromRemote.push(fullName);
@@ -214,6 +215,31 @@ export async function updateRepoFlags(fullName, updates) {
 }
 
 /**
+ * Drop a cached repository that the last sync could not find. Local only:
+ * nothing changes on GitHub.
+ */
+export async function removeMissingRepo(fullName) {
+  // Queued behind a running sync, so the missing mark read here is current.
+  return withGitHubMutation(async () => {
+    await store.mutate((data) => {
+      const repo = data.repos[fullName];
+      if (!repo || !repoBelongsToAccount(repo, data.githubUser)) {
+        throw new ServerError(`Repo not found: ${fullName}`, { status: 404, code: 'REPO_NOT_FOUND' });
+      }
+      if (!repo.missingFromRemote) {
+        throw new ServerError('Only a repository that the last sync could not find can be removed.', {
+          status: 409,
+          code: 'REPO_NOT_MISSING'
+        });
+      }
+      delete data.repos[fullName];
+    });
+    console.log(`🗑️ Removed missing repo ${fullName} from the cached list`);
+    return { fullName };
+  });
+}
+
+/**
  * Set a secret value and sync to all repos with it in managedSecrets
  */
 export async function setSecret(name, value) {
@@ -260,12 +286,14 @@ async function syncSecretToReposNow(name) {
   const value = settings.secrets?.[name];
   if (!value) throw new ServerError(`No value stored for secret: ${name}`, { status: 400, code: 'SECRET_NOT_CONFIGURED' });
 
-  const targetRepos = Object.values(data.repos).filter(
+  const assignedRepos = Object.values(data.repos).filter(
     r => repoBelongsToAccount(r, auth.login) && r.managedSecrets?.includes(name) && !r.isArchived
   );
+  const targetRepos = assignedRepos.filter(r => !r.missingFromRemote);
+  const skipped = assignedRepos.filter(r => r.missingFromRemote).map(r => r.fullName);
 
   if (targetRepos.length === 0) {
-    return { synced: 0, failed: 0, errors: [] };
+    return { synced: 0, failed: 0, errors: [], skipped };
   }
 
   let synced = 0;
@@ -295,8 +323,8 @@ async function syncSecretToReposNow(name) {
     }
   });
 
-  console.log(`🔑 Secret ${name} synced to ${synced} repos (${failed} failed)`);
-  return { synced, failed, errors };
+  console.log(`🔑 Secret ${name} synced to ${synced} repos (${failed} failed, ${skipped.length} skipped)`);
+  return { synced, failed, errors, skipped };
 }
 
 /**

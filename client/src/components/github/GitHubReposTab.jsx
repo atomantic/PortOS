@@ -11,8 +11,11 @@ import {
   syncGitHubSecret,
   archiveGitHubRepo,
   unarchiveGitHubRepo,
+  removeGitHubRepo,
 } from '../../services/apiGithub.js';
-import { formatCount, formatTimeOfDay, timeAgo } from '../../lib/formatters';
+import { formatCount, formatDate, formatTimeOfDay, timeAgo } from '../../lib/formatters';
+import useConfirmDelete from '../../hooks/useConfirmDelete.js';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import PageSkeleton from '../ui/PageSkeleton';
 import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';
@@ -35,17 +38,19 @@ const UNAVAILABLE_AUTH_STATUS = Object.freeze({
 const NPM_SECRET = 'NPM_TOKEN';
 
 // A sync that reached no repo, or only some, is not a success: say which.
-function notifySecretSync(label, { synced, failed, errors = [] }) {
-  if (!failed && !synced) {
+function notifySecretSync(label, { synced, failed, errors = [], skipped = [] }) {
+  const skippedNote = skipped.length ? `. Skipped, not found on GitHub: ${skipped.join(', ')}` : '';
+  if (!failed && !synced && !skipped.length) {
     toast.warning(`${label}: no repo receives it yet. Select it on a repo in the Repositories list (NPM_TOKEN uses the NPM box), then Sync to Repos.`);
     return;
   }
   if (!failed) {
-    toast.success(`${label}: synced to ${synced} repos`);
+    const notify = skipped.length ? toast.warning : toast.success;
+    notify(`${label}: synced to ${synced} repos${skippedNote}`);
     return;
   }
   const first = errors[0];
-  toast.warning(`${label}: synced to ${synced} repos, ${failed} failed${first ? `: ${first.repo}: ${first.error}` : ''}`);
+  toast.warning(`${label}: synced to ${synced} repos, ${failed} failed${first ? `: ${first.repo}: ${first.error}` : ''}${skippedNote}`);
 }
 
 export default function GitHubReposTab() {
@@ -72,6 +77,7 @@ export default function GitHubReposTab() {
   const [savingSecret, setSavingSecret] = useState(false);
   const [archiveConfirm, setArchiveConfirm] = useState(null); // { fullName, action: 'archive'|'unarchive' }
   const [archiving, setArchiving] = useState(null);
+  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   useEffect(() => {
     loadData();
@@ -206,6 +212,21 @@ export default function GitHubReposTab() {
       toast.success(`${action === 'archive' ? 'Archived' : 'Unarchived'} ${fullName}`);
     }
     setArchiving(null);
+  };
+
+  const handleRemove = async (fullName) => {
+    const removed = await removeGitHubRepo(fullName, { silent: true }).catch((err) => {
+      toast.error(`Remove failed: ${err.message}`);
+      return null;
+    });
+    if (removed) {
+      setRepos(prev => {
+        const next = { ...prev };
+        delete next[fullName];
+        return next;
+      });
+      toast.success(`Removed ${fullName} from the list`);
+    }
   };
 
   const repoList = useMemo(() => {
@@ -535,6 +556,25 @@ export default function GitHubReposTab() {
                         </span>
                       ))}
                     </div>
+                    {repo.missingFromRemote && (
+                      <p className="mt-1 text-xs text-port-warning [overflow-wrap:anywhere]">
+                        Not found on GitHub as of {formatDate(repo.missingFromRemote)}. Deleted, renamed, or this account lost access.
+                      </p>
+                    )}
+                    {isConfirming(repo.fullName) && (
+                      <InlineConfirmRow
+                        className="mt-2"
+                        stacked
+                        autoFocus
+                        dismissOnEscape
+                        aria-label={`Remove ${repo.fullName} from the list?`}
+                        question="Remove from this list? Nothing changes on GitHub. If a sync finds it again, it returns without its current settings."
+                        confirmText="Remove"
+                        confirmDisabled={!cachedAccountMatches}
+                        onConfirm={() => confirmDelete(() => handleRemove(repo.fullName))}
+                        onCancel={cancelDelete}
+                      />
+                    )}
                     {repo.description && (
                       <p className="text-xs text-gray-500 mt-0.5 truncate">{repo.description}</p>
                     )}
@@ -569,7 +609,7 @@ export default function GitHubReposTab() {
                     )}
                     <button
                       onClick={() => handleArchiveClick(repo.fullName, repo.isArchived)}
-                      disabled={archiving === repo.fullName || !cachedAccountMatches}
+                      disabled={archiving === repo.fullName || !cachedAccountMatches || !!repo.missingFromRemote}
                       className={`px-2 py-1 text-xs rounded ${
                         repo.isArchived
                           ? 'bg-port-success/20 text-port-success hover:bg-port-success/30 border border-port-success/30'
@@ -578,6 +618,16 @@ export default function GitHubReposTab() {
                     >
                       {archiving === repo.fullName ? '...' : repo.isArchived ? 'Unarchive' : 'Archive'}
                     </button>
+                    {repo.missingFromRemote && (
+                      <button
+                        type="button"
+                        onClick={() => requestDelete(repo.fullName)}
+                        disabled={!cachedAccountMatches}
+                        className="port-btn port-btn-danger px-2 py-1 text-xs rounded pointer-coarse:min-h-11"
+                      >
+                        Remove from list
+                      </button>
+                    )}
                   </div>
                 </div>
                 );
