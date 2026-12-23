@@ -47,7 +47,7 @@ beforeEach(() => {
 describe('Ideas feed', () => {
   it('shows every kind from every source, and rates each with one tap', async () => {
     await show();
-    expect(api.listSketches).toHaveBeenCalledWith({ source: null, kind: null, status: 'ready,kept', limit: 12, before: null }, expect.objectContaining({ silent: true }));
+    expect(api.listSketches).toHaveBeenCalledWith({ source: null, kind: null, status: 'ready,failed,kept', limit: 12, before: null }, expect.objectContaining({ silent: true }));
     expect(cards()).toHaveLength(4);
     expect(screen.getByRole('button', { name: 'Play Ramp tune' })).toBeInTheDocument();
     for (const [title, id] of [['Paper boat', 'i-1'], ['Slow ferry', 'c-1'], ['Ramp tune', 't-1'], ['Small weather', 'x-1']]) {
@@ -87,6 +87,37 @@ describe('Ideas feed', () => {
     expect(screen.getByRole('button', { name: 'Like Paper boat' })).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('keeps the last choice when the answer to an earlier one arrives late', async () => {
+    const answers = [];
+    api.rateSketch.mockImplementation((id, body) => new Promise((resolve) => { answers.push(() => resolve({ id, note: null, ...body, rated_at: at(9) })); }));
+    await show();
+    const like = screen.getByRole('button', { name: 'Like Paper boat' });
+    fireEvent.click(like);
+    fireEvent.click(like);
+    expect(api.rateSketch.mock.calls.map(([, body]) => body.rating)).toEqual(['good', null]);
+    await act(async () => { answers[0](); });
+    expect(like).toHaveAttribute('aria-pressed', 'false');
+    await act(async () => { answers[1](); });
+    expect(like).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('says below the day what did not finish and why, and lets the user put it away', async () => {
+    await show();
+    expect(screen.queryByText(/did not finish/)).toBeNull();
+    const failed = sketch('f-1', 'image', 'Glass orchard', { status: 'failed', failure_reason: 'The image model is not installed.', updated_at: at(9) });
+    api.listSketches.mockResolvedValue([failed, image, clip, tune, text]);
+    api.getSketch.mockResolvedValue({ ...failed, request: {}, output: null });
+    await act(async () => { socket.emit('creative-sketch:changed', { ids: ['f-1'] }); });
+    expect(cards()).toHaveLength(4);
+    fireEvent.click(screen.getByText('1 idea did not finish'));
+    fireEvent.click(screen.getByRole('button', { name: /Glass orchard.*The image model is not installed\./ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('The image model is not installed.');
+    fireEvent.click(dialog.getByRole('button', { name: 'Park' }));
+    await waitFor(() => expect(screen.queryByText('1 idea did not finish')).toBeNull());
+    expect(api.decideSketch).toHaveBeenCalledExactlyOnceWith('f-1', { action: 'park' }, { silent: true });
+  });
+
   it('shows a new sketch, and a rating from another screen, when the server announces them; its own echo reads nothing', async () => {
     await show();
     api.listSketches.mockResolvedValue([sketch('n-1', 'text', 'New one', { updated_at: at(9), excerpt: 'Just now.' }), image, clip, tune, text]);
@@ -107,6 +138,8 @@ describe('Ideas feed', () => {
     await show();
     fireEvent.click(card('Paper boat'));
     expect(await screen.findByText('The exact picture prompt.')).toBeInTheDocument();
+    expect(screen.getByText('Idea')).toBeInTheDocument();
+    expect(screen.queryByText('Image settings')).toBeNull();
     expect(where.search).toBe('?sketch=i-1');
     expect(screen.getByRole('link', { name: 'Morning set' })).toHaveAttribute('href', '/creative-commission/c-1');
     fireEvent.click(screen.getAllByRole('button', { name: 'Next media' })[0]);

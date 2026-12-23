@@ -41,12 +41,14 @@ export const ideaText = (sketch) => (sketch.excerpt || sketch.premise || '')
 const newestFirst = (a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : a.id < b.id ? 1 : -1);
 export const isJudged = (sketch) => !!sketch.rating || ['kept', 'parked'].includes(sketch.status);
 
-/** `[{ day, label, sketches }]`, newest day first. `judged` says which cards were judged when they first showed, so none moves under the pointer. */
+/** `[{ day, label, sketches, unfinished }]`, newest day first; `unfinished` are the ideas nothing was made of. `judged` says which cards were judged when they first showed, so none moves under the pointer. */
 export function ideaDays(sketches, judged, today = localDateKey()) {
   const days = Map.groupBy([...sketches].sort(newestFirst), (sketch) => localDateKey(new Date(sketch.updated_at)));
+  const made = (all, wasJudged) => all.filter(({ id, status }) => status !== 'failed' && !!judged.get(id) === wasJudged);
   return [...days].map(([day, all]) => ({
     day,
     label: day === today ? 'Today' : day === shiftISODate(today, -1) ? 'Yesterday' : formatWeekdayDate(day, { year: day.slice(0, 4) !== today.slice(0, 4) }),
-    sketches: [...all.filter(({ id }) => !judged.get(id)), ...all.filter(({ id }) => judged.get(id))],
+    sketches: [...made(all, false), ...made(all, true)],
+    unfinished: all.filter(({ status }) => status === 'failed'),
   }));
 }

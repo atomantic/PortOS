@@ -30,6 +30,8 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
   latest.current = { items: page.items, openId, setOpenId };
   // Sketches this page changed itself: their echo needs no read.
   const own = useRef(new Set());
+  // The newest change to each sketch's rating or status. The answer to an earlier one says nothing about the card any more.
+  const newest = useRef(new Map());
 
   const store = useCallback((id, patch) => {
     setItems((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
@@ -55,20 +57,24 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
     const known = others.filter((id) => id === open || items.some((row) => row.id === id));
     known.forEach(read);
     if (known.length < others.length) mergeFirst();
-  }, { reconcile: () => { syncFirst(); if (latest.current.openId) read(latest.current.openId); } });
+  }, { reconcile: () => { own.current.clear(); syncFirst(); if (latest.current.openId) read(latest.current.openId); } });
 
   const actions = useMemo(() => {
     // Shows the change at once, and takes it back when the server refuses it.
     const change = async (sketch, patch, send) => {
       const before = Object.fromEntries(Object.keys(patch).map((field) => [field, sketch[field]]));
+      const key = `${sketch.id} ${'status' in patch ? 'status' : 'rating'}`;
+      const turn = Symbol(key);
+      const settle = (fields) => { if (newest.current.get(key) === turn) store(sketch.id, fields); };
+      newest.current.set(key, turn);
       own.current.add(sketch.id);
       store(sketch.id, patch);
       return send().then((saved) => {
-        store(sketch.id, Object.fromEntries(Object.keys(patch).map((field) => [field, saved[field]])));
+        settle(Object.fromEntries(Object.keys(patch).map((field) => [field, saved[field]])));
         return saved;
       }, (error) => {
         own.current.delete(sketch.id);
-        store(sketch.id, before);
+        settle(before);
         toast.error(error?.message || 'That could not be saved');
         return null;
       });

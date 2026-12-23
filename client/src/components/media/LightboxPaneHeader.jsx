@@ -39,11 +39,11 @@ function RatingButtons({ rating }) {
   });
 }
 
-export default function LightboxPaneHeader({ item, isVideo, rating, starred, onAnnotationChange, onClose }) {
+export default function LightboxPaneHeader({ item, title, rating, starred, onAnnotationChange, onClose }) {
   return (
     <header className="shrink-0 flex items-center justify-between p-3 border-b border-port-border">
       <div className="flex items-center gap-2 min-w-0">
-        <span className="text-xs uppercase tracking-wide text-gray-400 truncate">{isVideo ? 'Video' : 'Image'} settings</span>
+        <span className="text-xs uppercase tracking-wide text-gray-400 truncate">{title}</span>
         {item?.verification && <VerificationBadge verification={item.verification} />}
       </div>
       <div className="flex items-center gap-1">
