@@ -175,6 +175,30 @@ describe('POST readers re-derive day keys after a timezone change (issue #4168)'
     expect(stats.completedToday).toBe(true);
     expect(stats.todayScore).toBe(55);
   });
+
+  it('marks completedToday true with null todayScore on training-only days across timezone boundaries', async () => {
+    // Evening training run in Los Angeles (21:00 PDT on 2026-07-17 = 04:00 UTC on 2026-07-18).
+    freezeAt('2026-07-18T05:00:00Z', 'America/Los_Angeles');
+    const training = [
+      { date: '2026-07-18', timestamp: '2026-07-18T04:00:00.000Z', module: 'memory', drillType: 'memory-practice', questionCount: 5, correctCount: 4, totalMs: 30000 },
+    ];
+    const scoredOnly = [
+      { date: '2026-07-17', startedAt: '2026-07-18T04:00:00.000Z', score: 88, tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 88 }] },
+    ];
+
+    const trainingStats = await getPostStats(30, { sessions: [], training });
+    expect(trainingStats.completedToday).toBe(true);
+    expect(trainingStats.todayScore).toBeNull();
+    expect(trainingStats.currentStreak).toBe(1);
+
+    const scoredStats = await getPostStats(30, { sessions: scoredOnly, training: [] });
+    expect(scoredStats.completedToday).toBe(true);
+    expect(scoredStats.todayScore).toBe(88);
+
+    const inactiveStats = await getPostStats(30, { sessions: [], training: [] });
+    expect(inactiveStats.completedToday).toBe(false);
+    expect(inactiveStats.todayScore).toBeNull();
+  });
 });
 
 // =============================================================================

@@ -9,12 +9,12 @@
  * fire-time re-read, the day-scoped duplicate guard, the missed-slot catch-up
  * and its `updatedAt` floors, the timezone reconcile — lives in
  * dailyReminderScheduler.js. This module is the two things that are actually
- * specific to POST: what "already handled today" means (today's session
- * completed) and what the nudge says.
+ * specific to POST: what "already handled today" means (any scored session or
+ * training entry on today's local day) and what the nudge says.
  */
 
 import { createDailyReminderScheduler } from '../dailyReminderScheduler.js';
-import { recordDayKey } from '../../lib/post/postStreak.js';
+import { hasPostActivityOnDay } from '../../lib/post/postStreak.js';
 import { getPostConfig, postConfigEvents } from './postConfig.js';
 import { getPostSessions } from './postSessionHistory.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
@@ -31,17 +31,17 @@ const scheduler = createDailyReminderScheduler({
   featureId: 'post',
   notificationType: NOTIFICATION_TYPES.DAILY_POST_REMINDER,
   readReminderSlice: async () => (await getPostConfig()).reminder,
-  // Derive each record's local calendar day via `recordDayKey` (preferring
-  // precise `startedAt` / `completedAt` / `timestamp` instants over any stored
-  // `date` bucket, with legacy date-only fallback), matching
+  // Derive each scored session and training entry's local calendar day via
+  // `hasPostActivityOnDay` (which uses `recordDayKey`, preferring precise
+  // `startedAt` / `completedAt` / `timestamp` instants over any stored `date`
+  // bucket with legacy date-only fallback), matching `getPostStats` and
   // `summarizePostEngagement`.
   alreadyHandledToday: async ({ timezone, todayStr }) => {
     const [sessions, trainingEntries] = await Promise.all([
       getPostSessions(),
       getAllTrainingEntries(),
     ]);
-    return sessions.some(s => recordDayKey(s, timezone) === todayStr)
-      || trainingEntries.some(e => recordDayKey(e, timezone) === todayStr);
+    return hasPostActivityOnDay(sessions, trainingEntries, todayStr, timezone);
   },
   notify: async ({ todayStr }) => {
     const delivery = await claimQueueDelivery('product:daily-post', 'scheduled', todayStr);
