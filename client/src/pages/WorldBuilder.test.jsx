@@ -523,7 +523,7 @@ describe('World Project workspace', () => {
       api.listWorldProjects.mockResolvedValue([project({ id: 'world-2', name: 'Workshop' })]);
       await userEvent.click(screen.getByRole('link', { name: 'All projects' }));
       const leave = await screen.findByRole('group', { name: 'Discard unsaved changes to Reading room' });
-      expect(within(leave).getByText(/unsaved shots and lights, agent briefs\?/)).toBeInTheDocument();
+      expect(within(leave).getByText(/unsaved shots and lights and agent briefs\?/)).toBeInTheDocument();
       expect(location()).toBe(`/world-builder/${ID}/concepts`);
       await userEvent.click(within(leave).getByRole('button', { name: 'Discard' }));
       await userEvent.click(await screen.findByRole('link', { name: /Workshop/ }));
