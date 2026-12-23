@@ -23,7 +23,7 @@ describe('maintenanceJournal async I/O', () => {
   it('yields the event loop during lock contention while timers and HTTP handlers continue to run', async () => {
     const root = makeRoot();
     const syncCalls = vi.fn(() => { throw new Error('unexpected sync syscall'); });
-    const io = { ...fs, fsyncSync: syncCalls, mkdirSync: syncCalls, openSync: syncCalls, writeFileSync: syncCalls, renameSync: syncCalls };
+    const io = { ...fs, fsyncSync: syncCalls, openSync: syncCalls, writeFileSync: syncCalls, renameSync: syncCalls, readFileSync: syncCalls };
     const journal = createMaintenanceJournal(root, { io, ioPromises: fsPromises, lockRetryAttempts: 100, lockRetryDelayMs: 5 });
     // Initialize directory
     await journal.transactionAsync(() => {});
@@ -69,17 +69,17 @@ describe('maintenanceJournal async I/O', () => {
   it('serializes concurrent same-process transactionAsync calls in FIFO order without lock contention', async () => {
     const root = makeRoot();
     let eexistCount = 0;
-    const ioPromises = {
-      ...fsPromises,
-      async mkdir(path, options) {
-        try { return await fsPromises.mkdir(path, options); }
+    const io = {
+      ...fs,
+      mkdirSync(path, options) {
+        try { return fs.mkdirSync(path, options); }
         catch (err) {
           if (err.code === 'EEXIST') eexistCount += 1;
           throw err;
         }
       },
     };
-    const journal = createMaintenanceJournal(root, { ioPromises, lockRetryAttempts: 5, lockRetryDelayMs: 5 });
+    const journal = createMaintenanceJournal(root, { io, ioPromises: fsPromises, lockRetryAttempts: 5, lockRetryDelayMs: 5 });
     const order = [];
     const results = await Promise.all(
       Array.from({ length: 10 }, (_, idx) =>
@@ -162,6 +162,25 @@ describe('maintenanceJournal async I/O', () => {
     const finalState = await journal.readForStatusAsync();
     expect(finalState.operations.map(op => op.id)).toEqual([asyncOpId, syncOpId]);
     expect(finalState.revision).toBe(2);
+    expect(journal.isUncertain()).toBe(false);
+  });
+
+  it('never deadlocks when sync transaction() runs immediately alongside rapid transactionAsync() calls', async () => {
+    const root = makeRoot();
+    const journal = createMaintenanceJournal(root, { lockRetryAttempts: 10, lockRetryDelayMs: 5 });
+    const pending = [];
+    for (let i = 0; i < 10; i++) {
+      pending.push(journal.transactionAsync(state => {
+        state.operations.push({ id: `00000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`, kind: 'async', resource: `a-${i}`, pid: process.pid, startedAt: new Date().toISOString() });
+      }));
+      journal.transaction(state => {
+        state.operations.push({ id: `00000000-0000-4000-8000-0000000002${String(i).padStart(2, '0')}`, kind: 'sync', resource: `s-${i}`, pid: process.pid, startedAt: new Date().toISOString() });
+      });
+    }
+    await Promise.all(pending);
+    const finalState = await journal.readForStatusAsync();
+    expect(finalState.operations).toHaveLength(20);
+    expect(finalState.revision).toBe(20);
     expect(journal.isUncertain()).toBe(false);
   });
 });

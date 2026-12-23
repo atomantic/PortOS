@@ -207,7 +207,11 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, ioProm
     try {
       await ioPromises.mkdir(directory, { recursive: true, mode: 0o700 });
       for (let attempt = 0; ; attempt++) {
-        try { await ioPromises.mkdir(lock, { mode: 0o700 }); break; }
+        // Acquire the lock directory synchronously so activeAsyncTx is set in the
+        // same turn with zero window for a same-process sync transaction() to
+        // observe our lock and self-deadlock in Atomics.wait. Contention still
+        // yields the event loop via async setTimeout backoff.
+        try { io.mkdirSync(lock, { mode: 0o700 }); break; }
         catch (err) {
           if (err.code !== 'EEXIST' || attempt >= lockRetryAttempts - 1) throw err;
           if (lockRetryDelayMs > 0) await new Promise(resolve => setTimeout(resolve, lockRetryDelayMs));
@@ -251,10 +255,18 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, ioProm
       else { uncertain = true; reportFailure(err); }
       throw err.code?.startsWith('MAINTENANCE_') ? err : unavailable();
     } finally {
-      activeAsyncTx = null;
       if (published && !uncertain) {
-        try { await ioPromises.rmdir(lock); await syncMaintenanceDirectoryAsync(directory, ioPromises); }
-        catch (err) { uncertain = true; reportFailure(err); }
+        try {
+          io.rmdirSync(lock);
+          activeAsyncTx = null;
+          await syncMaintenanceDirectoryAsync(directory, ioPromises);
+        } catch (err) {
+          activeAsyncTx = null;
+          uncertain = true;
+          reportFailure(err);
+        }
+      } else {
+        activeAsyncTx = null;
       }
     }
     if (uncertain) throw unavailable();

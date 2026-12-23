@@ -346,10 +346,14 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       const target = join(PATHS.cos, file);
       await fs.mkdir(PATHS.cos, { recursive: true });
       const proc = fakeProc();
-      spawn.mockReturnValue(proc);
+      const spawned = Promise.withResolvers();
+      spawn.mockImplementationOnce(() => {
+        spawned.resolve();
+        return proc;
+      });
       const pending = restoreSnapshot('/dest', 'snap-1', { dryRun: false, subdirFilter });
-      await flush();
-      const queued = write();
+      await spawned.promise;
+      const queued = write().catch(() => {});
       // The queued write must neither run before nor race the transfer.
       await new Promise(resolve => setTimeout(resolve, 25));
       await expect(fs.access(target)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -358,7 +362,7 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       proc.emit('close', 0);
       await pending;
       // The writer runs after the restore, on the restored bytes, and rejects the unreadable shape instead of replacing it.
-      await queued.catch(() => {});
+      await queued;
       expect(JSON.parse(readFileSync(target, 'utf8'))).toMatchObject({ restored: true });
     });
   });
@@ -418,11 +422,14 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
         // bytes. With it, rsync starts only after that publication is durable.
         expect(await fs.readFile(marker, 'utf8')).toBe(bypass ? 'old publication committed' : 'restored snapshot');
         let laterRan = false;
+        const laterEntered = Promise.withResolvers();
         later = withBackupAssetPublication(async () => {
           laterRan = true;
+          laterEntered.resolve();
           await fs.writeFile(marker, 'later publication');
         });
-        await new Promise(resolve => setImmediate(resolve));
+        if (bypass) await laterEntered.promise;
+        else await new Promise(resolve => setTimeout(resolve, 25));
         expect(laterRan).toBe(bypass);
       } finally {
         finishPublication.resolve();
