@@ -29,7 +29,9 @@ import { getChronotype, getLongevity } from './identity.js';
 import { getTraits } from './digitalTwin/digital-twin-analysis.js';
 import { autobiographyMd, longevityMd, tasteMd, traitCount, traitsMd } from '../lib/digitalTwin/identityPortraitMarkdown.js';
 import { getAll as getBrainAll } from './brain/brainStorage.js';
-import { getMemories } from './memory/memoryBackend.js';
+import { getBrainMemoryLinks, getMemories, peekMemories } from './memory/memoryBackend.js';
+import { bridgeKey, brainRecordToMemory } from './brain/brainMemoryBridge.js';
+import { importedConversationText } from './chatgptImport.js';
 import { PERSISTENT_MIND_MEMORY_PROTECTION_TAGS } from '../lib/persistent/persistentMindMemory.js';
 import { PERSISTENT_MIND_ID } from '../lib/persistent/persistentMindTrajectory.js';
 import { PERSISTENT_MIND_CHOSEN_NAME_TAG } from '../lib/persistent/persistentMindChosenName.js';
@@ -103,6 +105,22 @@ export function redactSecrets(text) {
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
+// The memory list carries only short summaries, and the memory of a long imported conversation
+// holds a shortened preview. The bundle outlives PortOS, so both get their whole text here.
+async function getWholeMemories() {
+  const { memories } = await getMemories({ limit: 100000 });
+  const kept = memories.filter((m) => !isMindPrivateMemory(m));
+  const content = new Map((await peekMemories(kept.map((m) => m.id))).map((m) => [m.id, m.content]));
+  const links = await getBrainMemoryLinks({}, { readOnly: true });
+  for (const record of await getBrainAll('memories')) {
+    const memoryId = links[bridgeKey('memories', record.id)];
+    if (record.source !== 'chatgpt-import' || !record.sourceRef || !content.has(memoryId)) continue;
+    const { text } = await importedConversationText(record);
+    content.set(memoryId, brainRecordToMemory('memories', { ...record, content: text }).content);
+  }
+  return kept.map((m) => ({ ...m, content: content.get(m.id) ?? m.summary }));
+}
+
 /**
  * Gather identity data across every domain. Each source is independently
  * `.catch`-guarded so a single unavailable backend (e.g. Postgres-backed brain
@@ -126,7 +144,7 @@ export async function gatherLegacyData() {
 
   const [
     twinPrompt, claudeMd, stories, genome, taste, chronotype, longevity, traits,
-    memoriesResult, goalsTree, healthValues,
+    memories, goalsTree, healthValues,
   ] = await Promise.all([
     exportDigitalTwin('system_prompt').then(r => r?.content || '').catch(() => ''),
     exportDigitalTwin('claude_md').then(r => r?.content || '').catch(() => ''),
@@ -136,7 +154,7 @@ export async function gatherLegacyData() {
     getChronotype().catch(() => null),
     getLongevity().catch(() => null),
     getTraits().catch(() => null),
-    getMemories({ limit: 100000 }).catch(() => ({ total: 0, memories: [] })),
+    getWholeMemories().catch(() => []),
     getGoalsTree().catch(() => ({ roots: [], flat: [] })),
     getLatestMetricValues(HEALTH_METRICS.map(m => m[0])).catch(() => ({})),
   ]);
@@ -151,9 +169,7 @@ export async function gatherLegacyData() {
     longevity: longevity || null,
     traits: traits || null,
     brain: brainEntries,
-    memories: Array.isArray(memoriesResult?.memories)
-      ? memoriesResult.memories.filter((m) => !isMindPrivateMemory(m))
-      : [],
+    memories,
     goals: Array.isArray(goalsTree?.flat) ? goalsTree.flat : [],
     health: healthValues || {},
   };
@@ -339,8 +355,9 @@ function buildMemoriesMd(memories) {
   for (const [cat, items] of Object.entries(byCategory)) {
     out.push(`## ${titleize(cat)}\n`);
     for (const m of items) {
-      const text = m.summary || m.content || '';
-      if (text) out.push(`- ${redactSecrets(String(text))}`);
+      // Indented, the later paragraphs stay part of their list item.
+      const text = m.content || m.summary || '';
+      if (text) out.push(`- ${redactSecrets(String(text)).replace(/\n(?=[^\n])/g, '\n  ')}`);
     }
   }
   return out.join('\n\n');
