@@ -14,6 +14,7 @@ import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import * as humanActivity from './humanActivity.js';
 import * as tribe from './tribe.js';
 import { purgeConversation, encodeChatKey } from './imessageManage.js';
+import { logMessageTouchpoints, recordMessageActivity } from './messageSync.js';
 
 vi.mock('../lib/fileUtils.js', async original => makePathsProxy(await original(), {
   dataRoot: () => lazyTempDataRoot('account-erasure-db-'),
@@ -40,7 +41,8 @@ const CAL_A = `cal-a-${nonce}`;
 const CAL_B = `cal-b-${nonce}`;
 const CHAT_A = `chat-a;${nonce}`;
 const CHAT_B = `chat-b;${nonce}`;
-const SOURCES = [`mail-${nonce}`, `calendar-${nonce}`];
+const SYNCED = `chat-${nonce}`;
+const SOURCES = [`mail-${nonce}`, `calendar-${nonce}`, SYNCED];
 const IMESSAGE = 'imessage'; // purgeConversation is scoped to the real source; chat guids carry the nonce
 const personIds = [];
 const PERSON_EMAIL = `p-${nonce}@example.com`;
@@ -48,6 +50,7 @@ const PERSON_EMAIL = `p-${nonce}@example.com`;
 afterAll(async () => {
   if (!dbReady) return;
   await query('DELETE FROM human_activity_events WHERE source = ANY($1::text[]) OR metadata->>\'chatGuid\' = ANY($2::text[])', [SOURCES, [CHAT_A, CHAT_B]]).catch(() => {});
+  await query('DELETE FROM human_activity_sync_floors WHERE source = $1', [SYNCED]).catch(() => {});
   if (personIds.length) {
     await query('DELETE FROM tribe_people WHERE id = ANY($1::uuid[])', [personIds]).catch(() => {});
     await query(
@@ -118,6 +121,46 @@ describe.skipIf(!runDb)('derived-data erasure (#12984)', () => {
     expect(await events(CAL_B)).toBe(1);
     expect(await touchpointCount(`calendar_account_id = $2`, [CAL_A])).toBe(0);
     expect(await touchpointCount(`calendar_account_id = $2`, [CAL_B])).toBe(1);
+  });
+
+  it('a background sync does not restore an erased source, while new messages and a file import still land (#25713)', async () => {
+    const account = { id: `synced-${nonce}`, type: SYNCED, email: 'owner@example.com' };
+    const message = (id, date) => ({ id, externalId: id, threadId: id, from: { email: PERSON_EMAIL }, subject: 'Example subject', bodyText: 'Example text', date });
+    const old = message('old', '2026-07-04T15:00:00Z');
+    // Every sync re-reads the whole message cache.
+    const sync = async (...messages) => {
+      await recordMessageActivity(account, messages);
+      await logMessageTouchpoints(account, messages);
+    };
+    const stored = async () => ({
+      events: await events(account.id),
+      touchpoints: await touchpointCount(`dedupe_key LIKE $2`, [`msg:${account.id}:%`]),
+    });
+    const erase = async (filters) => {
+      await humanActivity.eraseEvents({ source: SYNCED, ...filters });
+      await tribe.deleteAutoTouchpoints({ accountId: account.id });
+    };
+
+    await sync(old);
+    expect(await stored()).toEqual({ events: 1, touchpoints: 1 });
+    // A partial erase leaves the sync alone.
+    await erase({ kind: 'message.received' });
+    await erase({ from: '2026-01-01T00:00:00Z' });
+    await sync(old);
+    expect(await stored()).toEqual({ events: 1, touchpoints: 1 });
+
+    await erase();
+    await sync(old);
+    expect(await stored()).toEqual({ events: 0, touchpoints: 0 });
+    // An older cutoff cannot reopen the erased period.
+    await erase({ to: '2026-01-01T00:00:00Z' });
+    await sync(old, message('new', new Date(Date.now() + 60_000).toISOString()));
+    expect(await stored()).toEqual({ events: 1, touchpoints: 1 });
+
+    const imported = await humanActivity.recordEvents([
+      { source: SYNCED, accountId: account.id, kind: 'message.received', happenedAt: old.date, dedupeKey: 'imported', title: 'Example subject' },
+    ]);
+    expect(imported.recorded).toBe(1);
   });
 
   it('disabling a subcalendar erases its Timeline, Tribe, and audit rows while preserving enabled subcalendars and other accounts (#18229)', async () => {

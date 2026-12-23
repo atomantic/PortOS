@@ -158,12 +158,12 @@ it('emits timeline:changed when deleteEvents or eraseEvents removed rows only', 
   await deleteEvents({ source: 'signal', conversationId: 'example' });
   expect(emitToOperators).toHaveBeenCalledTimes(1);
 
-  query.mockResolvedValueOnce({ rowCount: 4 });
+  query.mockResolvedValue({ rowCount: 4 });
   await eraseEvents({ source: 'spotify' });
   expect(emitToOperators).toHaveBeenCalledTimes(2);
   expect(emitToOperators).toHaveBeenLastCalledWith('timeline:changed', {});
 
-  query.mockResolvedValueOnce({ rowCount: 0 });
+  query.mockResolvedValue({ rowCount: 0 });
   await eraseEvents({ source: 'spotify' });
   expect(emitToOperators).toHaveBeenCalledTimes(2);
 });
