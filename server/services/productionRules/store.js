@@ -1,13 +1,13 @@
 /**
- * The owner's house rules: the list, the videos that render without it and the suggestions he dismissed.
+ * The owner's house rules: the list, the videos that render without it and the dismissed suggestions.
  *
  * Storage: `file-primary` in `data/digital-twin/production-rules.json`. A few dozen
  * short lines that belong to the person and not to a project, read whole on each
- * render. They sync between his machines with the rest of the digital twin
- * (digital-twin-sync.js). They are not part of the taste memory: that is what he
- * likes, a model may rewrite or retire its entries, and it is capped and published
- * into AESTHETICS.md. A rule is an order to a renderer, so only he or an agent
- * acting for him changes one, and each has a switch and a target of its own.
+ * render. They sync between the owner's machines with the rest of the digital twin
+ * (digital-twin-sync.js). They are not part of the taste memory: that says what the
+ * owner likes, a model may rewrite or retire its entries, and it is capped and
+ * published into AESTHETICS.md. A rule is an order to a renderer, so only the owner
+ * or an agent acting for them changes one, and each has a switch and a target.
  */
 import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';

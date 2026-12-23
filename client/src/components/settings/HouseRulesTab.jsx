@@ -1,4 +1,4 @@
-/** Settings › House Rules: the owner's reusable prompt lines, the rules his own reasons suggest, and each model's keep rate. */
+/** Settings › House Rules: the owner's reusable prompt lines, the rules that reasons on takes suggest, and each model's keep rate. */
 import { useId, useState } from 'react';
 import { RULE_TEXT_MAX, leavesOutSpeech } from '../../../../server/lib/productionRules/houseRules.js';
 import { SILENT_TAG, takeReason } from '../../../../server/lib/productionRules/takeReasons.js';

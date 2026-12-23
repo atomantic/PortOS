@@ -1,4 +1,4 @@
-/** Adds the owner's enabled house rules to one render's prompt, as one labelled addition after his own text. */
+/** Adds the owner's enabled house rules to one render's prompt, as one labelled addition after the owner's own text. */
 import { HOUSE_RULES_ADDITION_ID, enabledRules, houseRulesOff, leavesOutSpeech } from '../../lib/productionRules/houseRules.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { sceneRenderShot } from '../../lib/musicVideo/musicVideoShotTiming.js';
@@ -6,7 +6,7 @@ import { sceneRenderShot } from '../../lib/musicVideo/musicVideoShotTiming.js';
 /**
  * `params` with the rules for `kind` (`'still'` or `'clip'`) joined to its prompt, or unchanged when none apply.
  * `project` is the store's key, such as `music-video:<id>`. `off` is one render's own switch.
- * A rule he already wrote into the prompt (or that came back with a remixed one) is not repeated.
+ * A rule already written into the prompt (or that came back with a remixed one) is not repeated.
  * `speaks()` tells whether somebody sings or speaks in the shot; it is only asked when a rule depends on it.
  */
 export async function withHouseRules(params, { kind, project, off = false, speaks }) {
