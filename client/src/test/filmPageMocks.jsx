@@ -251,7 +251,7 @@ const STEPS = { next: 'Next shot', previous: 'Previous shot' };
 export const stepShot = (direction) => fireEvent.click(panel('shots').getByRole('button', { name: STEPS[direction] }));
 export const stillsButton = (count) => panel('shots').getByRole('button', { name: `Stills for shots without a picture (${count})` });
 export const stillsBatch = () => within(panel('shots').getByRole('region', { name: 'Render stills' }));
-export const queueStrip = (noun) => within(panel('shots').getByRole('status', { name: `${noun} in the queue` }));
+export const queueStrip = (noun) => within(panel('shots').getByRole('status', { name: `${noun} in the queue` }).parentElement);
 export const retryFailed = (strip) => fireEvent.click(strip.getByRole('button', { name: 'Retry failed' }));
 export const cancelQueued = (strip) => {
   fireEvent.click(strip.getByRole('button', { name: 'Cancel queued' }));
