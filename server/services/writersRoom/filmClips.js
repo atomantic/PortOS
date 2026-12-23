@@ -80,6 +80,9 @@ function skipReason(shot, { stable, rendering, onlyApproved, allowExistingClip =
  */
 export function filmClipsPlan(work, body, input, { characters = [], places = [], inFlight = new Set() } = {}) {
   const { active, plan, stable } = checkedFilmScript(work, body, input);
+  if (input.expectedFinishingRevision !== undefined && (active.finishing?.revision ?? null) !== input.expectedFinishingRevision) {
+    throw fail('The shot finishing changed. Reload the film before rendering.', 409, 'FILM_STILLS_STALE');
+  }
   const eligible = [];
   const skipped = [];
   const onlyApproved = input.onlyApproved !== false;

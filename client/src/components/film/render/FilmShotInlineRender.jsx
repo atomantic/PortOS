@@ -122,7 +122,9 @@ function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
     lane,
     onlyApproved: false,
     ...(needsModel ? { model } : {}),
-  } : null), [still, revision?.id, revision?.contentHash, shot.sceneId, lane, model, needsModel]);
+    // Speed and start offset set the length and price, so a saved finishing change re-previews and an unseen one is refused.
+    expectedFinishingRevision: revision.finishing?.revision ?? null,
+  } : null), [still, revision?.id, revision?.contentHash, revision?.finishing?.revision, shot.sceneId, lane, model, needsModel]);
 
   useEffect(() => {
     setAccepted(false);
@@ -136,8 +138,7 @@ function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
       .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
       .catch((error) => { if (current) setPreview({ status: 'error', data: null, error: error.message || 'Could not prepare clip render' }); });
     return () => { current = false; };
-    // A saved finishing change (speed, start offset) changes the length and price the server would queue.
-  }, [workId, input, revision?.finishing?.revision]);
+  }, [workId, input]);
 
   const data = preview.status === 'ready' ? preview.data : null;
   const item = data?.shots?.[0] ?? null;

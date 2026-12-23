@@ -317,6 +317,8 @@ export const writersRoomFilmClipsSchema = z.object({
   fromShot: z.string().regex(FILM_SHOT_ID_PATTERN).optional(),
   toShot: z.string().regex(FILM_SHOT_ID_PATTERN).optional(),
   acceptUnpriced: z.boolean().default(false),
+  // The finishing the dialog previewed: a shot's speed and start offset set the length it was priced at.
+  expectedFinishingRevision: z.string().max(128).nullable().optional(),
 }).strict();
 
 export const writersRoomExerciseCreateSchema = z.object({
