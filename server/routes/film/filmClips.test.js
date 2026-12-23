@@ -425,7 +425,7 @@ describe('Film clips for retimed shots (#25485)', () => {
     expect(fast).toMatchObject({ clipSec: 8, costUsd: plain.costUsd, lengthReason: 'this shot plays at 2x' });
     expect(plain).not.toHaveProperty('lengthReason');
     // Half speed needs 2 s, and the lane never renders less than its shortest clip.
-    expect(slow).toMatchObject({ clipSec: 4, lengthReason: 'this shot plays at 0.5x' });
+    expect(slow).toMatchObject({ clipSec: 4, lengthReason: 'it is the renderer\'s shortest length for the 2 s this shot needs at 0.5x' });
     expect(preview.skipped).toEqual([{ shotId: 'X1', reason: expect.stringContaining('longer than one Google Veo clip can cover (10 s)') }]);
 
     const queued = await request(app).post(url(workId)).send(input);

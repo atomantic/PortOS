@@ -203,6 +203,34 @@ describe('Film shot tests', () => {
     expect(preview.seconds).toBe(8);
   });
 
+  const finishing = (workId, draftId, body) => request(app).put(`/api/writers-room/works/${workId}/versions/${draftId}/finishing`).send(body);
+
+  it('refuses a clip test whose previewed finishing has since changed, so no unseen length is billed', async () => {
+    const { workId, snapshot } = await screenplay();
+    const body = clipTest(snapshot, { expectedFinishingRevision: null });
+    expect((await request(app).post(url(workId, '/preview')).send(body)).status).toBe(200);
+    await finishing(workId, snapshot.draftVersionId, { baseRevision: null, shots: { A1: { speedFps: 24 } } });
+    for (const path of ['/preview', '']) {
+      const res = await request(app).post(url(workId, path)).send(body);
+      expect([res.status, res.body.code]).toEqual([409, 'FILM_STILLS_STALE']);
+    }
+    expect(state.submit).not.toHaveBeenCalled();
+  });
+
+  // The Google lane renders 4, 6 or 8 s, so A2 (3 s) still orders 4 s from 0.5 s in, but 6 s from 2 s in.
+  it('keeps a clip result current across a start offset only while the same clip would be ordered', async () => {
+    state.settings = { videoGen: { google: { apiKey: 'example-key' } } };
+    const { workId, snapshot } = await screenplay();
+    const body = clipTest(snapshot, { shotId: 'A2', lane: 'google', model: undefined });
+    const test = (await request(app).post(url(workId)).send(body)).body;
+    const recorded = await request(app).post(url(workId, `/${test.id}/record`)).send({ coverage: 'clip', media: 'keeper.png', observations: [] });
+    expect(recorded.status, JSON.stringify(recorded.body)).toBe(200);
+    const first = await finishing(workId, snapshot.draftVersionId, { baseRevision: null, shots: { A2: { clipStartSec: 0.5 } } });
+    expect((await listTests(workId)).tests[0].current).toBe(true);
+    await finishing(workId, snapshot.draftVersionId, { baseRevision: first.body.revision, shots: { A2: { clipStartSec: 2 } } });
+    expect((await listTests(workId)).tests[0].current).toBe(false);
+  });
+
   const currentSnapshot = async (workId) => {
     const saved = (await request(app).get(`/api/writers-room/works/${workId}`)).body;
     const draft = saved.drafts.find((item) => item.id === saved.activeDraftVersionId);

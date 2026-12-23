@@ -27,8 +27,9 @@ export default function FilmShotTests({ workId, revision, scenes, blocked }) {
   const modelOptions = useMemo(() => filmClipModelOptions(lane, local.models), [lane, local.models]);
   const base = useMemo(() => (revision?.id && revision.contentHash ? {
     draftVersionId: revision.id, expectedContentHash: revision.contentHash,
+    expectedFinishingRevision: revision.finishing?.revision ?? null,
     ...(lane ? { lane } : {}), ...(lane && modelOptions && model ? { model } : {}),
-  } : null), [revision?.id, revision?.contentHash, lane, model, modelOptions]);
+  } : null), [revision?.id, revision?.contentHash, revision?.finishing?.revision, lane, model, modelOptions]);
   const api = useMemo(() => base && {
     list: () => listFilmShotTests(workId, base, { silent: true }),
     suggest: (body) => suggestFilmShotTest(workId, { draftVersionId: body.draftVersionId, expectedContentHash: body.expectedContentHash }, { silent: true }),

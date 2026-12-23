@@ -15,6 +15,18 @@ describe('filmShotSourceWindow', () => {
     expect(at({ speedFps: -12, clipStartSec: 1 })).toMatchObject({ rate: 0.5, endSec: 3, lastFrameSec: 2.958 });
   });
 
+  it('rounds seek times down so a 30 fps frame is not skipped', () => {
+    expect(at({}, { fps: 30 })).toMatchObject({ lastFrameSec: 3.966 });
+    expect(at({ reverse: true }, { fps: 30 })).toMatchObject({ firstFrameSec: 3.966, lastFrameSec: 0 });
+    expect(at({ speedFps: 24 }, { fps: 30, durationSec: 8 })).toMatchObject({ lastFrameSec: 7.966 });
+  });
+
+  it('opens a sped-up window on the frame the cut\'s resample keeps', () => {
+    expect(at({ speedFps: 24 })).toMatchObject({ firstFrameSec: 0.041, lastFrameSec: 7.958 });
+    expect(at({ speedFps: 24, reverse: true })).toMatchObject({ firstFrameSec: 7.916, lastFrameSec: 0 });
+    expect(at({ speedFps: 48 })).toMatchObject({ firstFrameSec: 0.083 });
+  });
+
   it('keeps a window under one source frame at its start offset', () => {
     const window = filmShotSourceWindow({ startSec: 0, endSec: 0.1 }, { clipStartSec: 1, speedFps: -18 }, { durationSec: 30, fps: 24 });
     expect(window).toMatchObject({ firstFrameSec: 1, lastFrameSec: 1 });
