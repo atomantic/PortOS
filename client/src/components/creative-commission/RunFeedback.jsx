@@ -58,7 +58,7 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
   const feedbackDirty = noteDirty || tagsDirty;
   const saveNote = () => { if (feedbackDirty && !busy) submit(rating ?? null); };
 
-  const thumbSize = sketch ? 'min-h-11 min-w-11 inline-flex items-center justify-center' : 'pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+  const thumbSize = sketch ? 'min-h-11 min-w-11' : '';
   const iconClass = (on) => (sketch ? `w-5 h-5 ${on ? 'fill-current' : ''}` : 'w-3.5 h-3.5');
 
   const toggleTag = (tag) => {
@@ -95,7 +95,7 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
         aria-label={`Like ${name || 'this result'}`}
         aria-pressed={isUp}
         title={sketch ? 'Like (L)' : 'Like — steer future runs toward this'}
-        className={`${thumbSize} p-1 rounded disabled:opacity-50 ${isUp ? 'text-port-success' : 'text-port-text-muted hover:text-port-text'}`}
+        className={`${thumbSize} inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 p-1 rounded disabled:opacity-50 ${isUp ? 'text-port-success' : 'text-port-text-muted hover:text-port-text'}`}
       >
         <ThumbsUp className={iconClass(isUp)} />
       </button>
@@ -106,7 +106,7 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
         aria-label={`Dislike ${name || 'this result'}`}
         aria-pressed={isDown}
         title={sketch ? 'Dislike (D)' : 'Dislike — steer future runs away from this'}
-        className={`${thumbSize} p-1 rounded disabled:opacity-50 ${isDown ? 'text-port-error' : 'text-port-text-muted hover:text-port-text'}`}
+        className={`${thumbSize} inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 p-1 rounded disabled:opacity-50 ${isDown ? 'text-port-error' : 'text-port-text-muted hover:text-port-text'}`}
       >
         <ThumbsDown className={iconClass(isDown)} />
       </button>
