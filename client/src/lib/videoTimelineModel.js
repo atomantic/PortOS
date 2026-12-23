@@ -25,7 +25,7 @@ import {
   resolveStillFades,
   resolveAudioSpan,
 } from '../../../server/lib/video/videoTimelineSourceSpans.js';
-
+import { clipSpeedRate } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 
 export { historySourceDuration };
 
@@ -44,11 +44,29 @@ export const assetUrl = (assetKind, assetFile) => {
   return `${prefix}/${encodeURIComponent(assetFile)}`;
 };
 
+/** Project-time length a clip's trim plays for at its speed, without any held tail. */
+export const playedDuration = (segment) => Math.max(0, (segment.outSec || 0) - (segment.inSec || 0)) / clipSpeedRate(segment);
+
 /** Project-time length a video-lane segment occupies. */
 export const segmentDuration = (segment) => {
   if (!segment) return 0;
   if (segment.type === 'still') return Math.max(0, segment.durationSec || 0);
-  return Math.max(0, (segment.outSec || 0) - (segment.inSec || 0)) + Math.max(0, segment.holdSec || 0);
+  return playedDuration(segment) + Math.max(0, segment.holdSec || 0);
+};
+
+// Seeking exactly to the trim's end would show the frame after it, which the export never plays.
+const REVERSE_SEEK_EPSILON_SEC = 0.001;
+
+/**
+ * The source time a clip shows `within` project-seconds into its segment, matching the export's
+ * trim → reverse → retime → hold order: a held tail rests on the last frame played.
+ */
+export const clipSourceTimeAt = (segment, within) => {
+  const span = Math.max(0, segment.outSec - segment.inSec);
+  const elapsed = Math.min(Math.max(0, within) * clipSpeedRate(segment), span);
+  return segment.reverse
+    ? Math.max(segment.inSec, segment.outSec - REVERSE_SEEK_EPSILON_SEC - elapsed)
+    : segment.inSec + elapsed;
 };
 
 export const timelineDuration = (segments) => (segments || []).reduce((sum, s) => sum + segmentDuration(s), 0);
@@ -260,7 +278,7 @@ export function clampTrim(segment, patch, sourceDur, fps) {
   let outSec = patch.outSec != null ? patch.outSec : segment.outSec;
   inSec = Math.max(0, Math.min(inSec, limit - minDur));
   outSec = Math.max(inSec + minDur, Math.min(outSec, limit));
-  return fitFadePatch(segment, { inSec, outSec }, outSec - inSec + Math.max(0, segment.holdSec || 0));
+  return fitFadePatch(segment, { inSec, outSec }, segmentDuration({ ...segment, inSec, outSec }));
 }
 
 /**

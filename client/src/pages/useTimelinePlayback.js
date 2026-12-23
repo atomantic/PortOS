@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clamp } from '../lib/formatters';
-import { findSegmentAt, audioTrackStateAt, segmentVolumeAt } from '../lib/videoTimelineModel';
+import { findSegmentAt, audioTrackStateAt, segmentVolumeAt, playedDuration, clipSourceTimeAt } from '../lib/videoTimelineModel';
+import { clipSpeedRate } from '../lib/musicVideoLayers.js';
 
 export function useTimelinePlayback({ playSegments, playTracks, clipVolume, total, metaFor, playheadRef, visible }) {
   const [t, setT] = useState(0); // project-time in seconds
@@ -20,6 +21,8 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   const playingRef = useRef(false);
   useEffect(() => { playingRef.current = playing; }, [playing]);
   const playSegmentIndexRef = useRef(-1);
+  // The latest wanted source time and direction, for the same late metadata handler.
+  const wantRef = useRef({ time: 0, reversed: false, rate: 1 });
   // One <audio> element per bed track, keyed by its client-side _key.
   const bedRefs = useRef(new Map());
 
@@ -63,7 +66,9 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   const activeSegment = activeIndex >= 0 ? playSegments[activeIndex] : null;
   // Inside a clip segment's held tail the element rests on its last trimmed frame.
   const holding = activeSegment?.type === 'clip' && activeSegment.holdSec > 0
-    && activeWithin >= activeSegment.outSec - activeSegment.inSec;
+    && activeWithin >= playedDuration(activeSegment);
+  // Browsers cannot play backwards, so a reversed clip stays paused and is stepped by the playhead (as the Film stage does).
+  const reversed = activeSegment?.type === 'clip' && activeSegment.reverse === true;
 
   // Sync the <video> element to project-time whenever the active segment or the
   // scrub position changes. A still segment has no video source — the effect
@@ -81,7 +86,10 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
     if (!meta) return;
     const src = `/data/videos/${meta.filename}`;
     // Past the trim, a held clip keeps showing its last frame while the project clock runs on.
-    const wantTime = activeSegment.inSec + Math.min(activeWithin, activeSegment.outSec - activeSegment.inSec);
+    const wantTime = clipSourceTimeAt(activeSegment, activeWithin);
+    const rate = clipSpeedRate(activeSegment);
+    wantRef.current = { time: wantTime, reversed, rate };
+    if (video.playbackRate !== rate) video.playbackRate = rate;
     if (lastSrcRef.current !== src) {
       lastSrcRef.current = src;
       video.src = src;
@@ -92,28 +100,30 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
         // handler) before the prior metadata load fires; bail if this src is
         // no longer the one we want so a stale load can't seek the new clip.
         if (videoRef.current !== video || lastSrcRef.current !== src) return;
-        video.currentTime = wantTime;
-        if (playingRef.current) video.play().catch(() => {});
+        // A new source resets the element's rate, so set it again.
+        video.playbackRate = wantRef.current.rate;
+        video.currentTime = wantRef.current.time;
+        if (playingRef.current && !wantRef.current.reversed) video.play().catch(() => {});
       };
     } else if (activeIndex !== playSegmentIndexRef.current) {
       video.currentTime = wantTime;
-    } else if ((!playing || holding) && Math.abs(video.currentTime - wantTime) > 0.05) {
+    } else if ((!playing || holding || reversed) && Math.abs(video.currentTime - wantTime) > 0.001) {
       // Scrubbing while paused: the rAF loop only runs while playing, so we
       // drive the element manually. During playback the element advances on its
       // own — re-seeking every frame would cause buffering stutter.
       video.currentTime = wantTime;
     }
     playSegmentIndexRef.current = activeIndex;
-  }, [activeSegment, activeIndex, activeWithin, holding, metaFor, playing, visible]);
+  }, [activeSegment, activeIndex, activeWithin, holding, reversed, metaFor, playing, visible]);
 
   // Pause/play the underlying element in lockstep with `playing`. A still
   // segment holds no video, so there is nothing to start.
   useEffect(() => {
     const video = videoRef.current;
     if (!visible || !video) return;
-    if (playing && activeSegment?.type !== 'still' && !holding) video.play().catch(() => {});
+    if (playing && activeSegment?.type !== 'still' && !holding && !reversed) video.play().catch(() => {});
     else video.pause();
-  }, [playing, activeSegment?.type, holding, visible]);
+  }, [playing, activeSegment?.type, holding, reversed, visible]);
 
   // The clip lane's own audio level — clipVolume × the segment's volume × its
   // fade ramp, the same product the export builds into each segment's chain.

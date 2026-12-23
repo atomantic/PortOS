@@ -15,6 +15,7 @@ import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
 import { filmLookSchema } from '../film/filmLookValidation.js';
 import { shotCutEffectSchema, shotGlitchSchema } from '../film/shotEffectsValidation.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../musicVideo/musicVideoTransitions.js';
+import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
 
 // Lane schemas mirror server/services/videoTimeline/segments.js. Zod is the
 // coarse shape/bounds gate at the edge; the service validators re-check the
@@ -70,6 +71,9 @@ const clipSegmentSchema = z.object({
   volume: z.number().min(0).max(MAX_VOLUME).optional(),
   // Seconds the last frame is held after the trim (Film's Hold last frame); absent means none.
   holdSec: z.number().min(0).max(MAX_HOLD_SEC).optional(),
+  // Film's hand-set speed (frames a second around 24) and reverse play.
+  speedFps: z.number().int().min(CLIP_SPEED_FPS_RANGE.min).max(CLIP_SPEED_FPS_RANGE.max).optional(),
+  reverse: z.boolean().optional(),
   ...fadeFields,
   filmLook: filmLookSchema.optional(),
   ...segmentEffectFields,

@@ -89,3 +89,25 @@ it('disables playback and scrubbing without video-lane segments', () => {
   expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
   expect(screen.getByRole('slider', { name: 'Playhead position' })).toBeDisabled();
 });
+
+it('plays a 2x clip at double rate and steps a reversed clip backwards while paused', () => {
+  const fast = { _key: 'fast', type: 'clip', clipId: 'clip-1', inSec: 0, outSec: 4, speedFps: 24 };
+  const back = { _key: 'back', type: 'clip', clipId: 'clip-1', inSec: 1, outSec: 5, reverse: true };
+  const props = { ...fixture(), playSegments: [fast, back], total: 6 };
+  const { container } = render(<VideoTimelineWorkspace {...props} />);
+  const video = container.querySelector('video');
+  const slider = screen.getByRole('slider', { name: 'Playhead position' });
+
+  fireEvent.change(slider, { target: { value: '1.5' } });
+  fireEvent.loadedMetadata(video);
+  expect(video.playbackRate).toBe(2);
+  expect(video.currentTime).toBe(3);
+
+  fireEvent.change(slider, { target: { value: '3' } });
+  expect(video.playbackRate).toBe(1);
+  expect(video.currentTime).toBeCloseTo(3.999);
+
+  HTMLMediaElement.prototype.play.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
+});
