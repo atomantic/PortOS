@@ -597,7 +597,7 @@ function AssignmentPicker({ assignment, onChange, onEffortChange, toolFree = fal
   return (
     <ProviderModelSelector
       providers={providers}
-      composeMethods={['cli', 'tui']}
+      composeMethods={toolFree ? ['api'] : ['cli', 'tui']}
       selectedProviderId={assignment.providerId || ''}
       selectedModel={assignment.model || ''}
       effort={assignment.effort || ''}
