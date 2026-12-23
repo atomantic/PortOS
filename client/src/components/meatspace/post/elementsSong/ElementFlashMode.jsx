@@ -37,7 +37,7 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
   const { ensureSaved, saveError } = useCompletionSave(results.length > 0 && idx >= questions.length, () => [
     () => submitMemoryPractice(item.id, {
       mode: 'element-flash', chunkId: null,
-      results: results.map(r => ({ correct: r.correct, element: r.element, expected: r.expected, answered: r.answered })),
+      results: results.map(r => ({ correct: r.correct, element: r.element, expected: r.expected, answered: r.answered, ...(r.retry ? { retry: true } : {}) })),
       totalMs: Date.now() - startTime,
     }),
   ]);
@@ -135,7 +135,7 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
         return deck;
       });
     }
-    setResults(prev => [...prev, { correct: isCorrect, expected: q.expected, answered: answer.trim(), element: q.element }]);
+    setResults(prev => [...prev, { correct: isCorrect, expected: q.expected, answered: answer.trim(), element: q.element, retry: q.retry > 0 }]);
     setShowResult(isCorrect ? 'correct' : 'wrong');
   }
 

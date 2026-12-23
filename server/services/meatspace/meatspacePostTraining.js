@@ -13,6 +13,8 @@ import { getUnifiedActivityStreak } from '../postActivityStreak.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import { saveStoredTrainingRun } from '../postRunStore.js';
 import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCognitive.js';
+import { applySessionToLearnCards, scoreLearnTasks } from './meatspacePostLearn.js';
+import { applySessionToMemoryItems } from './meatspacePostMemory.js';
 import { syncReviewScheduleForSession } from './postProgress.js';
 
 export { getAllTrainingEntries };
@@ -92,6 +94,7 @@ export async function submitTrainingRun(input) {
   const startedAt = input.startedAt || now;
   const completedAt = input.completedAt || now;
   const localDay = await userLocalToday(new Date(startedAt));
+  const attempts = await scoreLearnTasks(input.attempts);
   const run = {
     id: input.id,
     mode: 'training',
@@ -104,9 +107,25 @@ export async function submitTrainingRun(input) {
       drillTypes: input.attempts.map((attempt) => attempt.drillType),
     },
     data: { id: input.id, mode: 'training', localDay, startedAt, completedAt },
-    attempts: input.attempts.map((attempt, position) => trainingAttempt(input.id, attempt, position, localDay, startedAt)),
+    attempts: attempts.map((attempt, position) => trainingAttempt(input.id, attempt, position, localDay, startedAt)),
   };
   const saved = await saveStoredTrainingRun(run);
+  if (saved.isNew) {
+    // Practice in Train is still the first attempt at a due item or card, so it
+    // settles the same review a scored session would. Otherwise the next session
+    // would record a "first attempt" the user has just rehearsed.
+    const tasks = saved.run.attempts.map((attempt) => ({ ...(attempt.data || {}), type: attempt.drillType }));
+    try {
+      await applySessionToMemoryItems(tasks, nowDate);
+    } catch (err) {
+      console.error(`❌ POST training memory update failed (run ${run.id} still saved): ${err.message}`);
+    }
+    try {
+      await applySessionToLearnCards(tasks, nowDate);
+    } catch (err) {
+      console.error(`❌ POST training Learn card update failed (run ${run.id} still saved): ${err.message}`);
+    }
+  }
   // Training is skill evidence, so a newly-saved run also reconciles the same
   // mastered-skill retention schedule as a scored session. Keep this AFTER the
   // atomic run transaction and gate it to first insert: a dropped-response retry

@@ -366,6 +366,7 @@ export const NAV_PRESENTATION = {
   '/post/explore': { icon: Compass },
   '/post/history': { icon: History },
   '/post/launcher': { icon: Play },
+  '/post/learn': { icon: GraduationCap },
   '/post/memory': { icon: Brain },
   '/post/morse': { icon: Radio },
   '/post/plan': { icon: ListChecks },

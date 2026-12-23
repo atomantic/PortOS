@@ -22,6 +22,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getMorseProgress: vi.fn().mockResolvedValue({ settings: { wpm: 18, farnsworthWpm: 12 } }),
   getPostProgress: vi.fn().mockResolvedValue({ series: { byDay: [] } }),
   getMemoryItems: vi.fn().mockResolvedValue([{ id: 'example-memory' }]),
+  getLearnDecks: vi.fn().mockResolvedValue([]),
   getPostCognitiveProgress: vi.fn().mockResolvedValue({}),
   getPostBenchmarkProtocol: vi.fn().mockResolvedValue({
     protocolId: 'post-foundation-battery',
@@ -47,6 +48,7 @@ import {
   getPostReviewReps,
   getPostBenchmarkProtocol,
   getMemoryItems,
+  getLearnDecks,
   updatePostConfig,
   getPostCognitiveProgress,
 } from '../../../services/apiMeatspace.js';
@@ -915,6 +917,26 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
         config: { count: 3, memoryItemId: 'example-memory' },
       }),
     ]));
+  });
+
+  it('composes Learn cards only while some are due, and only that many', async () => {
+    const learn = { learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: true, count: 10 } } } };
+    const composed = async (decks, config = learn) => {
+      getLearnDecks.mockResolvedValue(decks);
+      getMemoryItems.mockResolvedValue([]);
+      const onStart = vi.fn();
+      const { unmount } = renderWith(memoryConfig({ sessionModules: ['mental-math', 'learn'], ...config }), onStart);
+      await act(async () => {});
+      fireEvent.click(screen.getByText('Full POST'));
+      // Quick needs two domains, so without Learn it is not offered at all.
+      const quick = screen.queryByRole('button', { name: /Quick 5 Min/ });
+      if (quick) fireEvent.click(quick);
+      unmount();
+      return onStart.mock.calls.map(([run]) => run.drills.find(d => d.type === 'learn-cards')?.config);
+    };
+    expect(await composed([{ dueCount: 0 }])).toEqual([undefined]);
+    expect(await composed([{ dueCount: 4 }, { dueCount: 3 }])).toEqual([{ count: 7 }, { count: 5 }]);
+    expect(await composed([{ dueCount: 4 }], { ...learn, topics: { learn: { enabled: false } } })).toEqual([undefined]);
   });
 
   it('does not compose memory when no items exist', async () => {

@@ -23,6 +23,7 @@ import { orderByRecencyRotation, shuffleForDay } from '../../lib/post/postRotati
 import { MASTERY_DEFAULTS } from '../../lib/post/postMultiplicationLadder.js';
 import { POST_TOPICS, isMemoryItemEnabled } from '../../lib/post/postTopics.js';
 import { getDueMemoryItems, getMemoryItems, isMemoryItemDue } from './meatspacePostMemory.js';
+import { listLearnDecks } from './meatspacePostLearn.js';
 import { getDueReviews } from './meatspacePostReview.js';
 import { getMorseProgress, MAX_KOCH_LEVEL } from './meatspacePostMorse.js';
 import { todayInTimezone } from '../../lib/timezone.js';
@@ -32,7 +33,7 @@ import { loadPostHistory } from './postSessionHistory.js';
 export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, history } = {}) {
   const postHistory = history ?? await loadPostHistory();
   const atDate = new Date();
-  const [dueMemoryItems, dueReviews, stats, mulProgress, powersProgress, cogProgress, morse, sessions, config, training, timezone] = await Promise.all([
+  const [dueMemoryItems, dueReviews, stats, mulProgress, powersProgress, cogProgress, morse, sessions, config, training, timezone, learnDecks] = await Promise.all([
     getDueMemoryItems(),
     getDueReviews(new Date(), Infinity),
     getPostStats(MASTERY_DEFAULTS.windowDays, postHistory),
@@ -44,6 +45,11 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     getPostConfig(),
     postHistory.training,
     getUserTimezone(),
+    // Unreadable Learn cards cost only the Learn suggestion.
+    listLearnDecks(atDate).catch((error) => {
+      console.log(`⚠️ POST recommendations: Learn cards unavailable (${error.message})`);
+      return [];
+    }),
   ]);
   const todayStr = todayInTimezone(timezone, atDate);
 
@@ -56,8 +62,9 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   // Every ranked candidate is filtered for runnability BEFORE selection, so a
   // disabled or module-excluded weakest drill no longer sinks the whole tier —
   // the next eligible one takes its place (issue #5319).
+  // Learn is left out: its cards are scheduled one by one, so it is due or it is not.
   const runnableWeakest = weakestSkillsFromStats(stats)
-    .filter((skill) => isRecDrillRunnable(config, skill.module, skill.type))
+    .filter((skill) => skill.module !== 'learn' && isRecDrillRunnable(config, skill.module, skill.type))
     .map((skill) => ({ ...skill, deepLink: skill.module === 'memory' ? '/post/memory' : '/post/launcher' }));
   const weakestSkill = orderByRecencyRotation(runnableWeakest, {
     dayKey: recentPractice.dayKey,
@@ -91,7 +98,10 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   // another challenge into the day's fixed five slots.
   const practicedToday = practicedTodayFromActivity(sessions, training, todayStr, timezone);
   const memoryItems = await getMemoryItems();
-  const dailyPool = POST_TOPICS.filter(topic => topic.module !== 'memory').flatMap(topic =>
+  const dueLearnCards = isRecDrillRunnable(config, 'learn', 'learn-cards')
+    ? learnDecks.reduce((sum, deck) => sum + deck.dueCount, 0)
+    : 0;
+  const dailyPool = POST_TOPICS.filter(topic => !['memory', 'learn'].includes(topic.module)).flatMap(topic =>
     topic.drillTypes.filter(type => isRecDrillRunnable(config, topic.module || topic.id, type)).map(type => ({
       id: `daily:${type}`, kind: 'daily-mix',
       title: type.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
@@ -108,6 +118,12 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     deepLink: memoryPracticeDeepLink(item.id),
     practicedToday: practicedToday.memoryItemIds.has(item.id),
   })));
+  if (dueLearnCards > 0 || (learnDecks.length > 0 && practicedToday.drillTypes.has('learn-cards'))) {
+    dailyPool.push({
+      id: 'daily:learn-cards', kind: 'daily-mix', title: 'Learn Cards', detail: 'Recall practice on your own cards',
+      drillType: 'learn-cards', deepLink: '/post/learn', practicedToday: practicedToday.drillTypes.has('learn-cards'),
+    });
+  }
   const dailyRecommendations = shuffleForDay(dailyPool.sort((a, b) => a.id.localeCompare(b.id)), todayStr)
     .slice(0, RECOMMENDATION_LIMIT)
     .sort((a, b) => Number(a.practicedToday) - Number(b.practicedToday))
@@ -118,6 +134,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     dailyRecommendations,
     recommendations: composePostRecommendations({
       dueMemoryItems: enabledDueMemoryItems,
+      dueLearnCards,
       dueReviews: enabledDueReviews,
       weakestSkill,
       stalled,

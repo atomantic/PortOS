@@ -70,6 +70,16 @@ export function summarizeMemory(memoryItems) {
   };
 }
 
+/**
+ * Learn card outcome over its window. Fields are named one by one so card and
+ * deck text can never ride along into the report.
+ */
+export function summarizeNewMaterial(learn) {
+  if (!learn) return { status: 'unavailable', reason: 'learn-cards-read-failed' };
+  const { windowDays, cardsAdded, reviews, recallPct, cardsCheckedAt7Days, cardsRetainedAt7Days } = learn;
+  return { status: 'ok', windowDays, cardsAdded, reviews, recallPct, cardsCheckedAt7Days, cardsRetainedAt7Days };
+}
+
 /** One row per local day for the last `days` days, oldest first, gaps filled. */
 export function buildDailySeries(byDay, today, days = PORTOS_METRICS_SERIES_DAYS) {
   if (typeof today !== 'string') return [];
@@ -109,7 +119,13 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
         status: 'ok',
         minutesLast30: progress.totals?.minutesTrained ?? null,
         domains: summarizeDomainTrends(progress.series?.byDomain, today),
-        memory: summarizeMemory(progress.mastery?.memoryItems),
+        memory: {
+          ...summarizeMemory(progress.mastery?.memoryItems),
+          // First-attempt recall when mastered items come due; null when none did.
+          delayedRecallPct: progress.mastery?.delayedRecall?.recallPct ?? null,
+          delayedRecallReviews: progress.mastery?.delayedRecall?.reviews ?? null,
+        },
+        newMaterial: summarizeNewMaterial(progress.mastery?.newMaterial),
         skillRetentionPct: progress.mastery?.reviews?.retentionPct ?? null,
       },
     };

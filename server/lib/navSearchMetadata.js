@@ -243,6 +243,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.post.config': { aliases: ['post-config'] },
   'nav.post.explore': { aliases: ['post-explore', 'practice-library', 'practice library', 'explore-post', 'all-drills', 'all drills', 'browse-practice'], keywords: ['catalog', 'library', 'browse', 'directory', 'what can i practice', 'test types', 'every drill', 'find a drill'] },
   'nav.post.history': { aliases: ['post-history'] },
+  'nav.post.learn': { aliases: ['post-learn', 'learn-cards', 'learn cards'], keywords: ['flashcards', 'decks', 'prompt answer', 'spaced repetition', 'recall', 'vocabulary'] },
   'nav.post.memory': { aliases: ['post-memory'] },
   'nav.post.memory.elements': { aliases: ['post-elements', 'elements', 'periodic-table', 'elements-song'], keywords: ['periodic table', 'chemistry', 'symbols', 'flash cards', 'tom lehrer', 'atomic number'] },
   'nav.post.memory.elements.study': { aliases: ['elements-study', 'element-study', 'elements flash cards', 'flash-cards'], keywords: ['study', 'flip', 'reveal', 'symbols', 'pairings', 'periodic table'] },
