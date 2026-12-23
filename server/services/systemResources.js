@@ -38,6 +38,7 @@ import {
   MODEL_STORE_BACKENDS,
   unlistedInventoryBackends,
 } from '../lib/modelInventory.js';
+import { assertDriveConnected } from '../lib/mediaModels/driveConnection.js';
 import { getModelManifest, reconcileModelManifest } from './modelManifest.js';
 import { registerDbRestoreCacheReset } from './backup/dbRestoreCacheResets.js';
 
@@ -84,6 +85,11 @@ const sumBytes = (values) => values.reduce(
 const sumKnownBytes = (values) => {
   const known = values.filter(Number.isFinite);
   return known.length > 0 ? sumBytes(known) : null;
+};
+
+const measureFolder = async (path) => {
+  await assertDriveConnected(path);
+  return dirSize(path, { strict: true });
 };
 
 const modelRowBytes = (rows, backend) => sumKnownBytes(
@@ -451,12 +457,12 @@ export async function buildSystemResourceReport() {
     ollamaManager.getStatus(true).catch(() => null),
     import('./ollamaDiskImport.js').then(({ listStoredModels }) => listStoredModels()).catch(() => null),
     ollamaManager.getLoadedModels().catch(() => null),
-    dirSize(ollamaManager.getModelsDir(), { strict: true }).catch(() => null),
+    measureFolder(ollamaManager.getModelsDir()).catch(() => null),
     lmStudioManager.checkLMStudioAvailable(true).catch(() => null),
     lmStudioManager.getAvailableModels(true).catch(() => null),
     lmStudioManager.listStoredModels().catch(() => null),
     lmStudioManager.getLoadedModels(true).catch(() => null),
-    lmStudioManager.getModelsDir().then((path) => dirSize(path, { strict: true })).catch(() => null),
+    lmStudioManager.getModelsDir().then(measureFolder).catch(() => null),
     getSettings().catch(() => null),
     dirSize(npmCachePath, { strict: true }).catch(() => null),
     Promise.all(dependencyPaths.map((path) => dirSize(path, { strict: true }).catch(() => null))),

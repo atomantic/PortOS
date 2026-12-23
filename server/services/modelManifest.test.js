@@ -166,8 +166,19 @@ describe('reconciliation against a scan', () => {
     expect(manifest.models.map((model) => model.id).sort()).toEqual(['lmstudio:example/model', 'ollama:other:1b', 'ollama:qwen3:8b']);
     // The stopped backend said nothing reliable about a row PortOS already had.
     expect(manifest.models.find((model) => model.id === 'ollama:qwen3:8b')).toMatchObject({ source: 'install', action: expect.any(Object) });
+    // Found while Ollama was stopped, so the scan offered no delete. The row offers it once Ollama runs.
+    expect(manifest.models.find((model) => model.id === 'ollama:other:1b').action).toEqual({ type: 'local-model', backend: 'ollama', modelId: 'other:1b' });
     // The next visit reads this record, so it still has to name the folder nobody could list.
     expect(manifest.unlisted).toEqual(['huggingface']);
+
+    // Deleted from the folder while both are still off: the list follows the disk, not the runtime.
+    await reconcileModelManifest([], { sourceErrors: ['ollama-backend'], disabledSources: ['lmstudio'] });
+    expect((await getModelManifest()).models.map((model) => model.id)).toEqual(['ollama:qwen3:8b']);
+  });
+
+  it('counts a record from before unread folders were named as not verified', async () => {
+    writeFileSync(MANIFEST_PATH, JSON.stringify({ schemaVersion: 1, reconciledAt: '2026-08-20T00:00:00.000Z', models: {} }));
+    expect((await getModelManifest()).reconciledAt).toBeNull();
   });
 
   it('ignores a row whose on-disk folder the scan could not verify', async () => {

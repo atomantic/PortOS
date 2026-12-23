@@ -198,8 +198,6 @@ export default function LocalLlmLibraryView() {
     navigate(`/local-llm/playground?${params.toString()}`);
   };
 
-  // Upgrade Ollama in place (direct .app download on macOS; brew elsewhere) and
-
   // Downloads in flight: the one this tab started (its action key) plus any the
   // server reports, so a download survives a reload with its Cancel button.
   const [cancelling, setCancelling] = useState(() => new Set());

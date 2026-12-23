@@ -65,8 +65,10 @@ export const resetModelManifestCache = () => store?.invalidateCache();
 
 // Read-time shape repair. The file survives downgrades and hand edits, so a
 // missing or wrong-typed member reads as its empty form rather than throwing.
+// A record without `unlisted` comes from a version whose scans left out the models of a stopped
+// runtime and did not say so. It counts as not verified, so the page checks the disk once more.
 const normalize = (raw) => ({
-  reconciledAt: typeof raw?.reconciledAt === 'string' ? raw.reconciledAt : null,
+  reconciledAt: Array.isArray(raw?.unlisted) && typeof raw.reconciledAt === 'string' ? raw.reconciledAt : null,
   unlisted: Array.isArray(raw?.unlisted) ? raw.unlisted : [],
   models: raw?.models && typeof raw.models === 'object' && !Array.isArray(raw.models) ? raw.models : {},
 });
@@ -109,7 +111,7 @@ const mutateManifest = async (label, fn, fallback) => {
  */
 function storedEntry(row, { installedAt, source }) {
   const entry = { id: row.id, backend: row.backend, installedAt, source };
-  for (const field of ['name', 'detail', 'sizeBytes', 'risk', 'cleanupReason', 'managePath', 'action', 'sourcePrune']) {
+  for (const field of ['name', 'detail', 'sizeBytes', 'risk', 'cleanupReason', 'managePath', 'action', 'sourcePrune', 'unmanaged']) {
     if (row[field] != null) entry[field] = row[field];
   }
   if (row.sizeIsEstimate) entry.sizeIsEstimate = true;
@@ -216,7 +218,8 @@ export function trustedInventoryBackends({ sourceErrors = [], disabledSources = 
  * Fold a real disk scan back into the manifest: adopt rows PortOS never saw installed and drop
  * rows whose files are gone. Dropping and rewriting are scoped to the backends the scan could see
  * (see `trustedInventoryBackends`). A row verified on disk is adopted even while its backend is
- * stopped or disabled, or the next visit would list fewer models than the scan just did.
+ * stopped or disabled, or the next visit would list fewer models than the scan just did. Such a
+ * row came from the folder alone, so a later scan that can list the folder also decides its end.
  *
  * @param {Array<Object>} downloadedModels Rows from the system-resource scan
  * @param {Object} [options]
@@ -226,6 +229,8 @@ export function trustedInventoryBackends({ sourceErrors = [], disabledSources = 
  */
 export function reconcileModelManifest(downloadedModels, { sourceErrors = [], disabledSources = [] } = {}) {
   const trusted = trustedInventoryBackends({ sourceErrors, disabledSources });
+  const unread = new Set(unlistedInventoryBackends({ sourceErrors }));
+  const decides = (entry) => trusted.has(entry.backend) || (entry.source === 'scan' && !unread.has(entry.backend));
   return mutateManifest('Could not reconcile model manifest', (manifest) => {
     const now = new Date().toISOString();
     // A row the backend listed but whose on-disk folder could not be verified is neither adopted
@@ -239,13 +244,13 @@ export function reconcileModelManifest(downloadedModels, { sourceErrors = [], di
     const models = {};
     let removed = 0;
     for (const [id, entry] of Object.entries(manifest.models)) {
-      if (trusted.has(entry.backend) && !scanned.has(id) && !unverified.has(id)) removed += 1;
+      if (decides(entry) && !scanned.has(id) && !unverified.has(id)) removed += 1;
       else models[id] = entry;
     }
     let added = 0;
     for (const [id, row] of scanned) {
       const previous = models[id];
-      if (previous && !trusted.has(row.backend)) continue;
+      if (previous && !decides(previous)) continue;
       if (!previous) added += 1;
       // A row PortOS installed keeps its real install date and provenance; one the scan found
       // first is dated "when we first looked" (`source: 'scan'`) so the page doesn't claim an old
