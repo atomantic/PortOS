@@ -99,6 +99,11 @@ router.post('/import-bundle', bundleUpload, asyncHandler(async (req, res) => {
   } catch (error) { throw bundleSpaceError(error); }
   finally { res.off('close', onClose); await unlink(req.file.path).catch(() => {}); }
 }));
+// The export's own refusals and left-out list, without copying media, so the page can show them first.
+router.get('/:id/bundle-check', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await (await import('../../services/musicVideo/bundle.js')).checkMusicVideoBundle(req.params.id));
+}));
 router.get('/:id/bundle-stream', asyncHandler(async (req, res) => {
   const abort = new AbortController(), onClose = () => { if (!res.writableFinished) abort.abort(); };
   res.once('close', onClose);
