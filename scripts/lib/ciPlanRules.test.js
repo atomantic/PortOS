@@ -1183,6 +1183,7 @@ describe('CI test impact planner', () => {
       'scripts/run-ci-tests.js',
       'scripts/lib/ciNpmRunner.js',
       'scripts/lib/ciTestDiagnosticsFormat.js',
+      'scripts/lib/ffmpegSuites.js',
       'scripts/run-ci-lint.js',
       'scripts/verify-ci-status.js',
       'scripts/verify-ci-status.test.js',
