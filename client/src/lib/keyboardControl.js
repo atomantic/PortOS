@@ -10,6 +10,10 @@ import { focusGroup } from './a11yKeyboard.js';
 const CONTROLS = 'button, input, select, textarea, a[href], [tabindex]';
 
 let control = null;
+// The control and the elements around it, inner first. A removed control no longer tells where it stood.
+let place = [];
+// The change that removed the control: its `place`, and the nearest `target` so far that could take it.
+let gap = null;
 let byPointer = false;
 // The page moved since the last key press, so its user reads somewhere else now.
 let scrolled = false;
@@ -28,9 +32,11 @@ function remember(element) {
   observer.disconnect();
   pageKey = null;
   control = element?.matches?.(CONTROLS) ? element : null;
-  // A fieldset disables its controls without an attribute on them.
-  for (let node = control; node; node = node.parentElement?.closest('fieldset')) {
-    observer.observe(node, { attributes: true, attributeFilter: ['disabled'] });
+  place = [];
+  for (let node = control; node; node = node.parentElement) {
+    place.push(node);
+    // A fieldset disables its controls without an attribute on them.
+    if (node === control || node.matches('fieldset')) observer.observe(node, { attributes: true, attributeFilter: ['disabled'] });
   }
   // A browser need not send a focusout for a removed control.
   if (control) observer.observe(document, { childList: true, subtree: true });
@@ -89,16 +95,31 @@ export function keepKeyboardControl() {
   };
 }
 
-/** Give the keyboard's place to `target` when the control that had it was removed from there, and nothing else took focus. */
+function closeGap() {
+  // It can sit lower than the control it replaces, below the edge of a short panel.
+  if (gap?.target && document.activeElement === gap.target && !scrolled) gap.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  gap = null;
+}
+
+/**
+ * Give the keyboard's place to `target` when the control that had it was removed and nothing else took focus.
+ * One change can swap controls in several places (Edit in one card closes the form in another): the nearest one gets it.
+ */
 export function takeKeyboardPlace(target) {
-  if (!target || !control || control.isConnected || !nothingFocused()) return;
+  if (control && !control.isConnected && nothingFocused()) {
+    gap = { place, distance: Infinity, target: null };
+    queueMicrotask(closeGap);
+  }
+  if (!target || !gap || (!nothingFocused() && document.activeElement !== gap.target)) return;
+  const distance = gap.place.findIndex((node) => node.contains(target));
+  if (distance < 0 || distance >= gap.distance) return;
+  Object.assign(gap, { distance, target });
   if (isDisabled(target)) {
+    if (!nothingFocused()) document.activeElement.blur();
     remember(target);
     return;
   }
   if (target.tabIndex < 0) focusGroup(target);
   else target.focus({ preventScroll: true });
-  // It can sit lower than the control it replaces, below the edge of a short panel.
-  if (!scrolled) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   arrived = target;
 }

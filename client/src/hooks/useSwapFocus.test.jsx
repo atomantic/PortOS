@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import useSwapFocus from './useSwapFocus.js';
@@ -71,4 +71,16 @@ it('does not press the new button with an Enter key that is still held down', ()
   expect(button('Cancel')).toHaveFocus();
   expect(fireEvent.keyDown(button('Cancel'), { key: 'Enter', repeat: true })).toBe(false);
   expect(fireEvent.keyDown(button('Cancel'), { key: 'Enter' })).toBe(true);
+});
+
+it('goes to the nearest swap when one change swaps controls in several places', () => {
+  const Cards = ({ open }) => ['one', 'two', 'three'].map((name) => <section key={name} aria-label={name}><Job running={open === name} /></section>);
+  const view = render(<Cards open="one" />);
+  const inCard = (card, name) => within(screen.getByRole('region', { name: card })).getByRole('button', { name });
+  inCard('two', 'Start').focus();
+  view.rerender(<Cards open="two" />);
+  expect(inCard('two', 'Cancel')).toHaveFocus();
+  inCard('one', 'Start').focus();
+  view.rerender(<Cards open="one" />);
+  expect(inCard('one', 'Cancel')).toHaveFocus();
 });
