@@ -75,7 +75,8 @@ project, or import/export project bundles.
 - Select a clip to edit its label, start, length, start trim, gain, playback
   rate, fades and loop.
   **S** splits it at the playhead, **D** duplicates it after itself, and
-  **Delete** removes it. A looped clip cannot be split.
+  **Delete** removes it. A looped clip cannot be split. With the keyboard they
+  act on the clip that has focus.
 - Drag along the ruler to set the loop range and click it to seek. **Loop**
   beside the ruler starts a four-bar loop at the playhead, and the first and
   last bar selectors there change it by keyboard.

@@ -538,6 +538,19 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].title).toBe('Day drive'), { timeout: 2000 });
   });
 
+  it('works on the clip that has keyboard focus, also when another one is selected', async () => {
+    const two = session();
+    two.lanes[0].clips.push({ ...two.lanes[0].clips[0], id: 'clip-2', label: 'Hook', startSec: 8 });
+    await openSession(two);
+    fireEvent.click(screen.getByRole('button', { name: 'Clip Verse' }));
+    act(() => screen.getByRole('button', { name: 'Clip Hook' }).focus());
+    fireEvent.keyDown(document.activeElement, { key: 'd' });
+    const copy = screen.getAllByRole('button', { name: 'Clip Hook' })[1];
+    expect(copy).toHaveFocus();
+    fireEvent.keyDown(copy, { key: 'Delete' });
+    expect(screen.getAllByRole('button', { name: /^Clip / }).map((clip) => clip.getAttribute('aria-label'))).toEqual(['Clip Verse', 'Clip Hook']);
+  });
+
   it('keeps the transport readout, the playhead and the next key press together while the song is stopped', async () => {
     await openSession();
     const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });

@@ -12,7 +12,7 @@
  * Track (`DawTrackDetailsPanel` replacing the retired standalone Tracks page).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
 import {
   AudioLines, AudioWaveform, ChevronDown, Code2, Copy, Disc3, FileText, FolderOpen, Loader2, Play, Plus, Repeat, Scissors, Sliders, SlidersHorizontal, Sparkles, Trash2, Undo2,
@@ -72,7 +72,7 @@ const DAW_PANEL_META = [
   { id: 'track', title: 'Track', icon: FileText },
 ];
 
-function ClipInspector({ lane, clip, sourceSeconds, onSplit, onEdit, onSelect }) {
+function ClipInspector({ lane, clip, sourceSeconds, onSplit, onDuplicate, onEdit, onSelect }) {
   const change = (next) => onEdit((session) => mapClip(session, lane.id, clip.id, () => next));
   const prefix = `daw-clip-${clip.id}`;
   // A one-shot ends with its source, as when its right edge is dragged.
@@ -98,11 +98,7 @@ function ClipInspector({ lane, clip, sourceSeconds, onSplit, onEdit, onSelect })
         <button
           type="button"
           className="port-studio-btn"
-          onClick={() => {
-            const copy = duplicateClip(clip);
-            onEdit((session) => mapLane(session, lane.id, (current) => ({ clips: [...current.clips, copy] })));
-            onSelect({ laneId: lane.id, clipId: copy.id, synthTrack: null });
-          }}
+          onClick={onDuplicate}
         >
           <Copy className="h-3 w-3" aria-hidden="true" /> Duplicate (D)
         </button>
@@ -304,11 +300,28 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
   // The transport seeks through here too, so the timeline's playhead follows its keys while the song is stopped.
   const deckControls = useMemo(() => controls && { ...controls, seek }, [controls, seek]);
 
-  const splitSelected = () => {
-    const parts = clip && splitClip(clip, engine?.position() ?? 0);
-    if (parts) edit((current) => mapLane(current, lane.id, (l) => ({ clips: l.clips.flatMap((c) => (c.id === clip.id ? parts : [c])) })));
-    return !!parts;
+  const splitAtPlayhead = (target) => {
+    const parts = splitClip(target.clip, engine?.position() ?? 0);
+    if (parts) edit((current) => mapLane(current, target.lane.id, (l) => ({ clips: l.clips.flatMap((c) => (c.id === target.clip.id ? parts : [c])) })));
   };
+
+  const duplicate = (target) => {
+    const copy = duplicateClip(target.clip);
+    edit((current) => mapLane(current, target.lane.id, (l) => ({ clips: [...l.clips, copy] })));
+    setSelection({ laneId: target.lane.id, clipId: copy.id, synthTrack: null });
+    return copy;
+  };
+
+  // The clip keys act on the clip that has keyboard focus. The mouse leaves no focus on a clip, so there it is the selected one.
+  const focusedClip = () => {
+    const id = document.activeElement?.closest('[data-clip-id]')?.dataset.clipId;
+    const owner = id && session.lanes.find((candidate) => candidate.clips.some((c) => c.id === id));
+    return owner ? { lane: owner, clip: owner.clips.find((c) => c.id === id) } : null;
+  };
+  const [copyToFocus, setCopyToFocus] = useState(null);
+  useLayoutEffect(() => {
+    if (copyToFocus) document.querySelector(`[data-clip-id="${copyToFocus}"] > button`)?.focus();
+  }, [copyToFocus]);
 
   const importTake = async (take) => {
     if (!sessionId) return null;
@@ -521,21 +534,23 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
         daw.redo();
         return true;
       }
-      if (mod || event.altKey || !clip) return false;
+      if (mod || event.altKey) return false;
+      const focused = focusedClip();
+      const target = focused ?? (clip && { lane, clip });
+      if (!target) return false;
       if (key === 's') {
-        splitSelected();
+        splitAtPlayhead(target);
         return true;
       }
       if (key === 'd') {
-        const copy = duplicateClip(clip);
-        edit((current) => mapLane(current, lane.id, (l) => ({ clips: [...l.clips, copy] })));
-        setSelection({ laneId: lane.id, clipId: copy.id, synthTrack: null });
+        const copy = duplicate(target);
+        if (focused) setCopyToFocus(copy.id);
         return true;
       }
       if (event.key === 'Delete' || event.key === 'Backspace') {
-        focusGroup(document.activeElement?.closest('[data-clip-id]')?.closest('[data-daw-lane]'));
-        edit((current) => mapLane(current, lane.id, (l) => ({ clips: l.clips.filter((c) => c.id !== clip.id) })));
-        setSelection({ laneId: lane.id, clipId: null, synthTrack: null });
+        if (focused) focusGroup(document.activeElement.closest('[data-daw-lane]'));
+        edit((current) => mapLane(current, target.lane.id, (l) => ({ clips: l.clips.filter((c) => c.id !== target.clip.id) })));
+        setSelection({ laneId: target.lane.id, clipId: null, synthTrack: null });
         return true;
       }
       return false;
@@ -642,7 +657,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
       title: 'Inspector',
       icon: SlidersHorizontal,
       content: session && clip ? (
-        <ClipInspector lane={lane} clip={clip} sourceSeconds={sources[clip.audioFilename]?.seconds ?? null} onSplit={splitSelected} onEdit={edit} onSelect={setSelection} />
+        <ClipInspector lane={lane} clip={clip} sourceSeconds={sources[clip.audioFilename]?.seconds ?? null} onSplit={() => splitAtPlayhead({ lane, clip })} onDuplicate={() => duplicate({ lane, clip })} onEdit={edit} onSelect={setSelection} />
       ) : session && lane ? (
         <LaneInspector
           session={session}
