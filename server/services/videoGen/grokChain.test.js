@@ -94,6 +94,33 @@ describe('Grok duration chain', () => {
     await expect(failed).resolves.toMatchObject({ generationId: 'parent-job' });
   });
 
+  it.each([1, 2])('fails the whole video when clip %i fails, and renders and joins no more', async (failing) => {
+    const failed = collect('failed', 'parent-job');
+    // A clip ends after its render call returns, so only the wait for its event can see the failure.
+    const renderClip = vi.fn(async (clip) => {
+      const outcome = renderClip.mock.calls.length === failing ? 'failed' : 'completed';
+      setTimeout(() => videoGenEvents.emit(outcome, { generationId: clip.jobId, error: 'Grok refused the clip' }), 0);
+    });
+    const result = await runGrokDurationChain({
+      jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15, 15],
+    }, renderClip);
+    failed.stop();
+    expect(result).toBeNull();
+    expect(failed.events).toEqual([{ generationId: 'parent-job', error: 'Grok refused the clip' }]);
+    expect(renderClip).toHaveBeenCalledTimes(failing);
+    expect(stitchVideos).not.toHaveBeenCalled();
+  });
+
+  it('leaves no listener behind when a clip cannot start', async () => {
+    const failed = collect('failed', 'parent-job');
+    const listeners = () => Object.fromEntries(videoGenEvents.eventNames().map((name) => [name, videoGenEvents.listenerCount(name)]));
+    const before = listeners();
+    await runGrokDurationChain({ jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15] }, async () => { throw new Error('Grok is not signed in'); });
+    expect(listeners()).toEqual(before);
+    failed.stop();
+    expect(failed.events).toEqual([{ generationId: 'parent-job', error: 'Grok is not signed in' }]);
+  });
+
   it('reports each clip on the parent job, keeps cast references and rebuilds no first frame after clip 1', async () => {
     const status = collect('status', 'parent-job');
     const progress = collect('progress', 'parent-job');
