@@ -22,7 +22,9 @@ The impact job restores a cached `.git` holding a recent `main` before
 job writes it, at most once a day, on default-branch non-PR runs: a depth-1
 checkout with `persist-credentials: false`, about 65 MB, under
 `git-seed-v1-<os>-<UTC date>`. A run that skips the lint job writes nothing and
-the impact job restores the newest earlier entry.
+the impact job restores the newest earlier entry. A dispatch on another branch
+does not restore: the entry's stale `origin/main` would become the
+hidden-content scan's base.
 
 `actions/checkout` keeps a `.git` whose origin matches. It deletes and
 re-creates one it cannot clean, reset or read, so a miss or a corrupt entry is

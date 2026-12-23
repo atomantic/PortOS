@@ -90,7 +90,12 @@ jobs:
       # changed since (#25504; the lint job writes the entry). actions/checkout
       # keeps a `.git` whose origin matches and deletes one it cannot use, so a
       # miss or a corrupt entry is an ordinary checkout. Read-only here.
+      # Not on a branch dispatch: the entry's `origin/main` would outlive the
+      # checkout there, and the hidden-content scan would diff against it with
+      # no merge base. A pull request diffs CI_BASE_SHA, and a default-branch
+      # checkout moves the ref to HEAD.
       - name: Seed the checkout from the cached repository
+        if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         continue-on-error: true
         timeout-minutes: 2
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
