@@ -552,7 +552,7 @@ async function writeTaskUpdateLocked(taskId, updates, taskType, options) {
   }
   if (taskIndex === -1) {
     console.log(`⚠️ updateTask: task ${taskId} not found in the ${taskType} queue (working set of ${tasks.length} tasks, status update: ${updates.status || 'none'})`);
-    return { error: 'Task not found' };
+    return { error: 'Task not found', code: 'NOT_FOUND' };
   }
 
   const result = await prepareTaskUpdate(tasks[taskIndex], updates, taskType, options);
@@ -564,17 +564,20 @@ async function writeTaskUpdateLocked(taskId, updates, taskType, options) {
   return result.change.task;
 }
 
+// The task exists, but this change is not allowed for it.
+const refuseUpdate = (error) => ({ error, code: 'TASK_UPDATE_REFUSED' });
+
 // Build a transition and its event without saving. The caller holds the lock
 // and publishes the event only after the corresponding write succeeds.
 async function prepareTaskUpdate(current, updates, taskType, { now, suppressDequeue = false, suppressCompletionWake = false, expectedStatus = null, expectedMetadata = null, expectedTask = null, recoveryOwner = null, preserveRetryBudget = false, spawnBudgetOperation = null }) {
   if (expectedStatus && current.status !== expectedStatus) return { statusChanged: true, task: current };
   if (updates.metadata && Object.hasOwn(updates.metadata, 'repoRepairContract')
     && !isDeepStrictEqual(updates.metadata.repoRepairContract, current.metadata?.repoRepairContract)) {
-    return { error: 'Checkout repair completion contract is server-owned and immutable' };
+    return refuseUpdate('Checkout repair completion contract is server-owned and immutable');
   }
   if (updates.metadata && Object.hasOwn(updates.metadata, 'gitConflictTarget')
     && !isDeepStrictEqual(updates.metadata.gitConflictTarget, current.metadata?.gitConflictTarget)) {
-    return { error: 'Git conflict completion target is server-owned and immutable' };
+    return refuseUpdate('Git conflict completion target is server-owned and immutable');
   }
   if (spawnBudgetOperation?.kind === 'reset' && spawnBudgetOperation.requireInactive && isLeaseLive(current.metadata)) {
     return { statusChanged: true, task: current };
@@ -588,11 +591,11 @@ async function prepareTaskUpdate(current, updates, taskType, { now, suppressDequ
   }
 
   const deepAuditError = deepAuditRequeueError({ current, updates, expectedStatus, expectedMetadata });
-  if (deepAuditError) return { error: deepAuditError };
+  if (deepAuditError) return refuseUpdate(deepAuditError);
 
   const runtimeRelease = isRuntimeVerificationRelease({ current, updates, expectedStatus, expectedMetadata });
   if (isRuntimeVerificationHeld(current) && updates.status && updates.status !== 'blocked' && !runtimeRelease) {
-    return { error: 'Runtime verification prerequisite must be released by its server coordinator' };
+    return refuseUpdate('Runtime verification prerequisite must be released by its server coordinator');
   }
   const updatedMetadata = mergeUpdateMetadata(current.metadata, updates);
 

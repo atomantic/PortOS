@@ -538,7 +538,8 @@ router.put('/tasks/:id', asyncHandler(async (req, res) => {
 
   const result = await updateTask(id, updates, type);
   if (result?.error) {
-    throw new ServerError(result.error, { status: 404, code: 'NOT_FOUND' });
+    const refused = result.code === 'TASK_UPDATE_REFUSED';
+    throw new ServerError(result.error, { status: refused ? 409 : 404, code: refused ? result.code : 'NOT_FOUND' });
   }
 
   // An edit is not an idempotent retry — two saves of the same field are two
