@@ -41,6 +41,7 @@ import { assertMediaDeletable } from './mediaUsage.js';
 import { videoGenEvents } from './videoGen/events.js';
 import { fileExternalMedia } from './externalMediaCollection.js';
 import { trackedRenderMap } from './renderActivity.js';
+import { requireFfmpeg } from '../lib/ffmpeg/missing.js';
 
 // Host allowlist: YouTube (watch/shorts/youtu.be) + x.com/Twitter status URLs.
 // Same reasoning as #1945's YOUTUBE_URL_RE — constrains what a shelled-out
@@ -323,7 +324,7 @@ export async function startVideoDownload(url, { onSettled } = {}) {
 
   const [ytDlp, ffmpeg] = await Promise.all([findYtDlp(), findFfmpeg()]);
   if (!ytDlp) throw new ServerError('yt-dlp not found on PATH', { status: 500, code: 'YTDLP_MISSING' });
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  requireFfmpeg(ffmpeg);
 
   const jobId = randomUUID();
   const job = { id: jobId, url, status: 'running', clients: [], process: null, canceled: false, finalizing: false };

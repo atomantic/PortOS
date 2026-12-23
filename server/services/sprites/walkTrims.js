@@ -28,6 +28,7 @@ import { requireCharacter } from './reference.js';
 import { withAnimationWriteTail as withWalkWriteTail } from './animationWorkflow.js';
 import { getWalkState } from './walkState.js';
 import { WALK_FPS } from './walkPostprocess.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const TRIMS_DIR = 'walk/trims';
 const MAX_TRIM_VERSION = 999;
@@ -46,8 +47,7 @@ async function nextTrimPrefix(trimsAbs, slug) {
 }
 
 async function encodeTrimGif(frames, fps, destAbs) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found — install ffmpeg to render trim GIFs', { status: 503, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const scratch = await mkdtemp(join(tmpdir(), 'portos-sprite-trim-'));
   let result;
   // The scratch frames must not outlive a throw in the write loop or ffmpeg.

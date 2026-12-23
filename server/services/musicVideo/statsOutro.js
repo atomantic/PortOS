@@ -22,6 +22,7 @@ import { filmLookRuntimeSource, isFilmLookNeutral, normalizeFilmLook } from '../
 import { STATS_OUTRO_FONTS, musicVideoOutroStats } from '../../lib/musicVideo/musicVideoStatsOutro.js';
 import { CREDITS_OUTRO_FONTS } from '../../lib/musicVideo/musicVideoCreditsOutro.js';
 import { endingPageSource, endingParts } from '../../lib/musicVideo/musicVideoEnding.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 export const STATS_OUTRO_SCRATCH_DIR = 'music-video-stats-outro';
 
@@ -188,8 +189,7 @@ export async function appendStatsOutro({ project, path, jobId, signal, onProgres
   if (!endingParts(project).length) return 0;
   if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(jobId)) throw new Error('Invalid outro job id');
   const { findFfmpeg, installEncodedVideo, runFfmpegProcess, probeVideoGeometry } = await import('../../lib/ffmpeg.js');
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const geometry = await probeVideoGeometry(path);
   if (!geometry) throw new ServerError('The rendered video could not be measured for its outro', { status: 500, code: 'STATS_OUTRO_PROBE' });
   const { width, height, fps } = geometry;

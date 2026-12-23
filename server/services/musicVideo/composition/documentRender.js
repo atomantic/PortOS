@@ -63,6 +63,7 @@ import { clipSoundVoice, songWindowMux } from '../clipSoundMix.js';
 import { safeUnder, findFfmpeg, runFfmpegProcess, H264_ENCODE_ARGS, probeVideoGeometry, probeVideoAudioPresence, edgeFadeFilter } from '../../../lib/ffmpeg.js';
 import { htmlCompositionContractSchemaFor } from '../../../lib/htmlCompositionValidation.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
+import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 export { documentRenderClock, documentSongDuration } from './documentTiming.js';
 // The frame each project aspect renders at (the composition browser's sizes).
 export const DOCUMENT_FRAME_SIZES = Object.freeze({
@@ -409,8 +410,7 @@ async function stageDocumentData(compositionDir, data, media, signal) {
       // Documents seek output seconds themselves. Retime the staged copy so
       // existing/custom documents need no new playback contract.
       if (existsSync(target)) throw new ServerError(`The composition document ships ${scene.media.src}, a name PortOS writes at render time`, { status: 422, code: 'COMPOSITION_DOCUMENT_INVALID' });
-      const bin = await findFfmpeg();
-      if (!bin) throw new Error('ffmpeg not found on PATH');
+      const bin = requireFfmpeg(await findFfmpeg());
       const filters = [
         `setpts=(PTS-STARTPTS)/${Number(m.rate.toFixed(6))}`,
         ...(m.leadSec > 0 ? [`tpad=start_mode=clone:start_duration=${round3(m.leadSec)}`] : []),
@@ -635,8 +635,7 @@ export async function encodeDocumentComposition({
   const { openComposition } = await import('../../htmlComposition/browser.js');
   const { encodeComposition, encodeCompositionSegments } = await import('../../htmlComposition/encode.js');
   const { loadHistory } = await import('../../videoGen/history.js');
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const history = (project.scenes || []).some((s) => scenePlayableClipId(s, project.scenes)) ? await loadHistory() : [];
   const media = await resolveSceneMedia(project, { history, probe: probeVideoGeometry, retimed: true, strictLayers: project.composition?.document?.source?.kind === 'generated' });
   const data = buildDocumentData(project, { media, frame: plan.frame, clock: plan.clock, songDurationSec: plan.songDurationSec,

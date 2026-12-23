@@ -22,6 +22,7 @@ import {
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { detectVideoSceneCuts } from '../../lib/video/videoSceneCuts.js';
 import { getHistoryItem } from '../videoGen/history.js';
+import { FFMPEG_MISSING_MESSAGE } from '../../lib/ffmpeg/missing.js';
 
 const FRAME_W = 160;
 const FRAME_H = 90;
@@ -107,7 +108,7 @@ async function measureUncached(ref, count) {
     times = [0];
   } else {
     const ffmpeg = await findFfmpeg();
-    if (!ffmpeg) return unavailable('FFMPEG_UNAVAILABLE', 'ffmpeg is not available, so video cannot be measured');
+    if (!ffmpeg) return unavailable('FFMPEG_MISSING', FFMPEG_MISSING_MESSAGE);
     const duration = await probeVideoDuration(media.path);
     if (!duration) return unavailable('MEDIA_UNREADABLE', 'The video could not be read');
     window = windowOf(duration, ref.trim);

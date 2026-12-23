@@ -14,6 +14,7 @@ import { writeRunArtifact } from './projectFiles.js';
 import { resolveBlenderExecution } from './execution.js';
 import { BLENDER_DRIVER } from './blenderDriver.js';
 import { codeAnimationWorkerFailure } from '../../lib/codeAnimation/containment.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 // Blender 5 compresses saved scenes with zstd by default; older saves start with the plain magic.
 const BLEND_ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
@@ -93,8 +94,7 @@ export async function renderBlenderSequence({ revision, runtime, projectId, runI
       await persist('scene.blend', blend);
       await persist('report.json', Buffer.from(JSON.stringify(report)));
       if (phase !== 'style') {
-        const ffmpeg = await findFfmpeg();
-        if (!ffmpeg) throw fail('ffmpeg is required for the Blender sequence');
+        const ffmpeg = requireFfmpeg(await findFfmpeg());
         const video = join(directory, 'sequence.mp4');
         const tag = await bt709TagFilter();
         signal?.throwIfAborted();

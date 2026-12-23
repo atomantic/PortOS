@@ -30,6 +30,7 @@ import { trackedRenderMap } from '../renderActivity.js';
 import * as catalogDB from './catalogDB.js';
 import { catalogEvents } from './catalogEvents.js';
 import { uploadIngredientMediaFile } from './catalogMedia.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const BLEND_DIR = 'photoreal-blends';
 const WORKSPACES = 'photoreal-workspaces';
@@ -183,7 +184,7 @@ export async function startPhotorealRender(ingredientId, { shotIds, engine, samp
   if (unknown.length) throw refuse(`Save these cameras on the greybox first: ${unknown.join(', ')}.`, 'GREYBOX_SHOT_UNKNOWN', 404);
   if (flythroughSeconds && shotIds.length < 2) throw refuse('A fly-through needs at least two cameras to travel between.', 'PHOTOREAL_FLYTHROUGH_SHOTS');
   // Checked before Blender starts, so a missing encoder never costs a render.
-  if (flythroughSeconds && !(await deps.findFfmpeg())) throw refuse('A fly-through needs ffmpeg to make its MP4; install ffmpeg first.', 'FFMPEG_MISSING', 503);
+  if (flythroughSeconds) requireFfmpeg(await deps.findFfmpeg());
   const tool = await deps.resolveTool();
   if (engine === 'eevee' && tool.executionMode === 'contained') throw refuse(CONTAINED_BLENDER_GPU_NOTICE, 'PHOTOREAL_CONTAINED_NO_GPU', 409);
   // Validation can overlap another request; claim the slot only after its awaits.
@@ -312,8 +313,7 @@ async function encodeFlythrough(directory, names, fly, encodeDir, signal) {
   }
   const first = await readFile(join(directory, photorealFlythroughFrameFile(1)));
   if (!first.subarray(0, 8).equals(PNG_SIGNATURE)) throw new Error('Blender\'s fly-through frames are not PNGs');
-  const ffmpeg = await deps.findFfmpeg();
-  if (!ffmpeg) throw new Error('ffmpeg is no longer available to encode the fly-through');
+  const ffmpeg = requireFfmpeg(await deps.findFfmpeg());
   const output = join(encodeDir, 'flythrough.mp4');
   const encoded = await deps.runFfmpeg({ bin: ffmpeg, signal, args: [
     '-framerate', String(fly.fps), '-start_number', '1', '-i', join(directory, 'frame-%04d.png'),

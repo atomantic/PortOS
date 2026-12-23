@@ -20,6 +20,7 @@ import { DOCUMENT_RENDER_FPS as FPS } from '../musicVideo/composition/documentTi
 import { getProject, mutateVideoProject } from './local.js';
 import { reserveVideoAttempt, settleVideoAttempt, videoConfigurationRevision } from './videoExecution.js';
 import { isToolFreeOneShotProvider } from '../../lib/provider/providerOneShotArgs.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const namespace = 'creative-director';
 const active = new Map();
@@ -104,8 +105,7 @@ async function compositionBed(project, scratch, isCurrent, signal) {
   const bed = await prepareVideoSoundtrack(project, isCurrent);
   const source = bed && await resolveMusicTrackPath(bed.filename);
   if (!source) throw blocked('The soundtrack could not be loaded. Check the selected track and retry.');
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw blocked('Install ffmpeg before composing the video.');
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const path = join(scratch, 'soundtrack.wav');
   const result = await runFfmpegProcess({ bin: ffmpeg, signal, args: ['-hide_banner', '-loglevel', 'error',
     '-stream_loop', '-1', '-i', source, '-vn', '-t', String(project.targetDurationSeconds), '-c:a', 'pcm_s16le', '-y', path] });

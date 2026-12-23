@@ -10,6 +10,7 @@ import { ServerError } from '../errorHandler.js';
 import { ensureDir, PATHS } from '../fileUtils.js';
 import { findFfmpeg, runFfmpegProcess } from '../ffmpeg.js';
 import { withBackupAssetPublication } from '../backupSnapshotBoundary.js';
+import { requireFfmpeg } from '../ffmpeg/missing.js';
 
 const refuse = (message, code, status) => new ServerError(message, { status, code });
 
@@ -23,8 +24,7 @@ export const handoffFrameName = (clipId, atSec) => `handoff-${clipId}-${Math.rou
  * came from. `describe` names the frame in the failure message; `failureCode` is the code of an ffmpeg failure.
  */
 export async function extractHandoffFrame({ videoPath, clipId, atSec, stampSidecar, source = {}, describe = 'the frame', failureCode = 'HANDOFF_FRAME_FAILED' }) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw refuse('ffmpeg not found on PATH', 'FFMPEG_MISSING', 500);
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   await ensureDir(PATHS.images);
   const imageId = handoffFrameName(clipId, atSec);
   const outPath = join(PATHS.images, imageId);

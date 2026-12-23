@@ -34,6 +34,7 @@ import {
 } from './vivixApi.js';
 import { assertVivixCatalogModel } from './vivixModelCatalog.js';
 import { carriedPromptAdditions, promptAddition, sentPromptRecord } from '../../lib/modelInput.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const VIVIX_DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const VIVIX_RENDER_TIMEOUT_MS = (() => {
@@ -227,8 +228,7 @@ async function runVivixVideo(job, jobId, {
 async function fetchAvatarTake({ entry, url, stageOutput }) {
   const read = (from) => runner.download(entry, from, { timeoutMs: VIVIX_DOWNLOAD_TIMEOUT_MS, label: 'Vivix avatar video' });
   if (!/\.m3u8$/i.test(new URL(url).pathname)) return { buffer: await read(url) };
-  const bin = await findFfmpeg();
-  if (!bin) throw new ServerError('ffmpeg is required to save a streamed Vivix avatar take', { status: 503, code: 'FFMPEG_MISSING' });
+  const bin = requireFfmpeg(await findFfmpeg());
   const stagedPath = await stageOutput();
   const result = await saveHlsTake({ url, read, outPath: stagedPath, bin, signal: entry.controller.signal, timeoutMs: VIVIX_DOWNLOAD_TIMEOUT_MS });
   if (!result.ok) throw new ServerError(`Could not save the Vivix avatar take: ${result.reason}`, { status: 502, code: 'VIVIX_DOWNLOAD_FAILED' });

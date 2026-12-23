@@ -7,6 +7,7 @@ import { safeUnder, generateThumbnail, probeVideoDuration, probeVideoStreamInfo,
 import { createSharedCopyDir, removeSharedCopyDir } from '../../lib/sharing/sharedCopies.js';
 import { getHistoryItem, mutateVideoHistory } from './history.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 function sourcePath(item) {
   const path = item && safeUnder(PATHS.videos, item.filename);
@@ -61,8 +62,7 @@ export async function createSharingCopy(id, { signal } = {}) {
   const source = sourcePath(item);
   const poster = item.thumbnail && safeUnder(PATHS.videoThumbnails, item.thumbnail);
   if (!poster) throw new ServerError('Set a poster before downloading for sharing', { status: 422 });
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg is unavailable', { status: 503 });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const dir = await createSharedCopyDir();
   const path = join(dir, 'sharing.mp4');
   const cleanup = () => removeSharedCopyDir(dir);

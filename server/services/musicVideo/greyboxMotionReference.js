@@ -24,6 +24,7 @@ import { fileMusicVideoMedia } from './mediaPool.js';
 import { getStoredProjectRecord, mutateProjectRecord } from './projects/projects.js';
 import { createProjectJobRunner } from './projects/projectJobRunner.js';
 import { appendSceneTakes } from './takes.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 // Admit one guide at a time so a batch of requests can't fill the shared browser queue:
 // the runner's slot is the whole install, not a project.
@@ -118,7 +119,7 @@ async function renderGuide(job, broadcast, plan, frames, provenance, signal) {
   broadcast( { type: 'progress', stage: 'Preparing local render', percent: 0 });
   const bin = await findFfmpeg({ requiredEncoder: 'libx264' });
   signal.throwIfAborted();
-  if (!bin) throw new ServerError('Install FFmpeg with libx264 to render a motion guide.', { code: 'GREYBOX_ENCODER_UNAVAILABLE' });
+  requireFfmpeg(bin);
   // Only a running guide needs the client-bundled viewer. The other music
   // video routes also run in server-only installations and test shards.
   const { renderGreyboxFrames } = await loadLateBoundService('greyboxRender');

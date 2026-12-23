@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import FilmShotInlineRender from './FilmShotInlineRender.jsx';
+import { FFMPEG_MISSING_MESSAGE } from '../../../../../server/lib/ffmpeg/missing.js';
 
 const mocks = vi.hoisted(() => ({
   previewFilmStills: vi.fn(),
@@ -119,6 +121,15 @@ describe('FilmShotInlineRender', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Queue clip' }));
     await waitFor(() => expect(mocks.queueFilmClips).toHaveBeenCalledTimes(1));
     expect(addClip).toHaveBeenCalledWith([{ jobId: 'clip-1', shotId: 'shot-18' }]);
+  });
+
+  it('links a clip that failed for lack of ffmpeg to Settings → Software', () => {
+    const failed = new Map([['shot-18', { status: 'failed', error: FFMPEG_MISSING_MESSAGE }]]);
+    render(
+      <FilmShotInlineRender workId="wr-1" shot={SHOT} revision={REVISION} stable clipJobs={{ rendering: new Set(), failed, add: vi.fn() }} />,
+      { wrapper: MemoryRouter },
+    );
+    expect(screen.getByRole('link', { name: 'Open Settings → Software' })).toHaveAttribute('href', '/settings/software');
   });
 
   it('blocks rendering when the draft has unsaved changes or the shot lacks a still for clips', () => {

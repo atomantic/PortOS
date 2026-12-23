@@ -11,6 +11,7 @@ import { LTX25_INGREDIENTS_MIN_FRAMES } from '../../lib/icLoraRegistry.js';
 import { isIcLoraMode, icLoraSpecForMode } from '../../lib/icLoraWeights.js';
 import { modelAnchorsLastFrame, routesToWindowsHelper } from './runtimes.js';
 import { IC_STILL_REFERENCE_FRAMES } from './renderArgs.js';
+import { ffmpegMissingError } from '../../lib/ffmpeg/missing.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -196,10 +197,7 @@ async function materializeIngredientsReferences({
     const stillFfmpeg = ffmpeg || await findFfmpeg();
     if (!stillFfmpeg) {
       await cleanupTempFiles();
-      throw new ServerError(
-        'ffmpeg is required to prepare still references for Ingredients mode — install it from Settings → Software and retry.',
-        { status: 400, code: 'IC_LORA_STILL_NEEDS_FFMPEG' },
-      );
+      throw ffmpegMissingError();
     }
     // LTX 2.5 Ingredients was trained on one composite sheet, represented as a
     // static reference video at least as long as the output (minimum 121 frames).

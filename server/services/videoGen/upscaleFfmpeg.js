@@ -22,6 +22,7 @@ import {
   findFfmpeg, runFfmpegProcess, bt709TagFilter,
   H264_ENCODE_ARGS, BT709_CONTAINER_ARGS,
 } from '../../lib/ffmpeg.js';
+import { FFMPEG_MISSING_MESSAGE } from '../../lib/ffmpeg/missing.js';
 
 // Right/bottom pad + tail-frame extension, in one filter chain. `tpad`'s
 // `stop_mode=clone` repeats the LAST frame rather than inserting black, so the
@@ -57,7 +58,7 @@ export const padSourceForUpscale = async (sourcePath, outPath, {
   } catch (err) {
     return { ok: false, reason: err.message };
   }
-  if (!ffmpeg) return { ok: false, reason: 'ffmpeg not found' };
+  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
   if (!(Number(fps) > 0)) return { ok: false, reason: 'source frame rate unknown' };
   return runFfmpegProcess({
     bin: ffmpeg,
@@ -105,7 +106,7 @@ export const finalizeUpscaleOutput = async (renderedPath, outPath, {
   } catch (err) {
     return { ok: false, reason: err.message };
   }
-  if (!ffmpeg) return { ok: false, reason: 'ffmpeg not found' };
+  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
   if (!(Number(width) > 0) || !(Number(height) > 0) || !(Number(frameCount) > 0)) {
     return { ok: false, reason: 'upscale output geometry unknown' };
   }

@@ -60,6 +60,7 @@ import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const PROJECTS_FILE = join(PATHS.data, 'video-projects.json');
 
@@ -724,8 +725,7 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
   const project = await getProject(projectId);
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
 
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
 
   const timeline = await resolveTimeline(project);
   await ensureDir(PATHS.videos);

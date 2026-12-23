@@ -10,6 +10,7 @@ import { musicVideoEidoverseSceneSchema } from '../../lib/musicVideo/musicVideoV
 import { songWindowMux } from './clipSoundMix.js';
 import { codeFrameSize, quantizeSongDuration } from './composition/codeTimeline.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const EIDOVERSE_RENDER_IMAGE = 'portos-eidoverse-video:1';
 const OUTPUT_LIMIT = 2 * 1024 ** 3;
@@ -62,8 +63,7 @@ async function outputOverLimit(directory) {
 /** Render full song time before trimming: simulations preserve their pre-roll. */
 export async function encodeEidoverseComposition({ plan, project, audioPath, soundBed = null, outputPath, signal, onProgress, windowStart = 0, windowEnd = plan.durationSec, fade = false, videoArgs = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p'] }) {
   const { findFfmpeg, runFfmpegProcess, probeVideoDuration, probeVideoGeometry, edgeFadeFilter } = await import('../../lib/ffmpeg.js');
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   signal?.throwIfAborted();
   const root = await realpath(await mkdtemp(join(tmpdir(), 'portos-eidoverse-')));
   const name = `portos-mv-eido-${randomUUID()}`;

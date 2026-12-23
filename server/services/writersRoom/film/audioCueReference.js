@@ -9,6 +9,7 @@ import { RUNWAY_VIDEO_REFERENCE_MAX_BYTES } from '../../../lib/runwayCreativeVal
 import { sha256File } from '../../../lib/fileUtils.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { resolveFilmCut } from '../filmChapterCut.js';
+import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 
 // Restrict the local decoder to actual gallery picture formats. In particular, a MOV data reference or
 // a playlist masquerading as a video must not read material outside the selected take.
@@ -21,8 +22,7 @@ function pictureInputOptions(path) {
 
 export async function withFilmCueReference(workId, snapshot, range, frame, picture, useReference) {
   const { resolved } = await resolveFilmCut(workId, { ...snapshot, range }, { pictureInputOptions });
-  const bin = await findFfmpeg();
-  if (!bin) throw new ServerError('Install FFmpeg before preparing a Film audio reference.', { status: 422 });
+  const bin = requireFfmpeg(await findFfmpeg());
   const dir = await mkdtemp(join(tmpdir(), 'portos-film-cue-'));
   try {
     const path = join(dir, 'reference.mp4');

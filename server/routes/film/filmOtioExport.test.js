@@ -340,8 +340,8 @@ it('refuses a film that needs a bake when FFmpeg is missing, before any zip byte
   tools.findFfmpeg = () => null;
   try {
     const res = await request(app).post(`${base}/film-otio-export`).send(input);
-    expect(res.status).toBe(422);
-    expect(res.body.error).toBe('Install FFmpeg to export retimed, reversed or mirrored shots.');
+    expect(res.status).toBe(503);
+    expect(res.body.error).toBe('ffmpeg is not installed. Install it in Settings → Software, then try again.');
   } finally { tools.findFfmpeg = null; }
 });
 

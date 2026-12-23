@@ -11,6 +11,7 @@ import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { withoutLocation } from '../../lib/sharing/withoutLocation.js';
 import { streamStoredZip } from '../../lib/streamingZip.js';
 import { resolveFilmCut } from './filmChapterCut.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 /**
  * The timeline, plus the local files it references. Pure: the caller supplies the probed length of each audio file.
@@ -112,14 +113,13 @@ export async function streamFilmOtioExport(workId, input, res, { signal } = {}) 
   const dir = await mkdtemp(join(tmpdir(), 'portos-film-otio-'));
   try {
     let bin = null;
-    const ffmpeg = async (purpose) => {
+    const ffmpeg = async () => {
       bin ??= await findFfmpeg();
-      if (!bin) throw new ServerError(`Install FFmpeg to export ${purpose}.`, { status: 422 });
-      return bin;
+      return requireFfmpeg(bin);
     };
     for (const { track, index } of gainTracks) {
       const path = join(dir, `cue-${index}.wav`);
-      const encoded = await runFfmpegProcess({ bin: await ffmpeg('the generated cue at its saved level'), args: ['-nostdin', '-v', 'error', '-i', track.assetPath,
+      const encoded = await runFfmpegProcess({ bin: await ffmpeg(), args: ['-nostdin', '-v', 'error', '-i', track.assetPath,
         '-map', '0:a:0', '-af', `volume=${track.volume}`, '-c:a', 'pcm_s24le', '-y', path], signal, timeoutMs: 120_000 });
       if (!encoded.ok) throw new ServerError('Could not export a generated cue at its saved level.', { status: 422 });
       adjusted.set(index, path);
@@ -127,7 +127,7 @@ export async function streamFilmOtioExport(workId, input, res, { signal } = {}) 
     const { timeline, files, bakes } = filmOtioPlan(cut, audioDurations, adjusted);
     for (const bake of bakes) {
       const path = join(dir, basename(bake.target));
-      await bakeShot(bake, path, { resolved: cut.resolved, bin: await ffmpeg('retimed, reversed or mirrored shots'), dir, signal });
+      await bakeShot(bake, path, { resolved: cut.resolved, bin: await ffmpeg(), dir, signal });
       files.set(path, bake.target);
     }
     // An uploaded take or picture keeps the place its phone recorded. The package gets a copy without it; the library file stays as it is.

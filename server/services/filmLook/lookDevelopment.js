@@ -16,6 +16,7 @@ import { sanitizeFilename } from '../../lib/mimeTypes.js';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { CREATIVE_LATITUDE_ADDITION } from '../../lib/creative/creativeLatitude.js';
 import { buildLookPlan, LOOK_OBSERVED_AXES, LOOK_TEXTURE_CONTROLS } from '../../lib/film/look/lookDevelopment.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const refuse = (message, code, status = 400) => new ServerError(message, { status, code });
 
@@ -23,8 +24,7 @@ const frameLabel = (ref, role) => ref.label || (ref.kind === 'image' ? ref.filen
   : ref.kind === 'video' ? `${ref.filename} @ ${ref.atSec}s` : `Mood Board item ${ref.itemId}`) || role;
 
 async function extractVideoFrame(videoPath, atSec, dir, name) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw refuse('Reading a video frame needs ffmpeg on PATH.', 'FFMPEG_MISSING', 503);
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const out = join(dir, `${name}.jpg`);
   const result = await runFfmpegProcess({
     bin: ffmpeg,

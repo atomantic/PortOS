@@ -115,7 +115,7 @@ export async function spawnAndWatchVideo(options) {
     } else {
       job.status = 'error';
       const reason = err.message || 'Video generation failed before the render child was wired';
-      const refused = err.status >= 400 && err.status < 500;
+      const refused = (err.status >= 400 && err.status < 500) || err.code === 'FFMPEG_MISSING';
       const log = refused ? console.log : console.error;
       log(`${refused ? '🚫' : '❌'} Video generation setup error [${jobId.slice(0, 8)}]: ${reason}`);
       broadcastSse(job, { type: 'error', error: reason });

@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
 import RenderStatusPanel, { RenderFailure } from './RenderStatusPanel.jsx';
+import { FFMPEG_MISSING_MESSAGE } from '../../../../server/lib/ffmpeg/missing.js';
 
 // The final's "Review export" button reads the export's reviews once; this suite has none.
 vi.mock('../../services/apiExportReview.js', () => ({ listExportReviews: vi.fn(async () => []) }));
@@ -60,4 +62,10 @@ it('offers the previous final with its date and switches to it on request', asyn
   expect(screen.getByText(/^Previous final · /)).toBeInTheDocument();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Use previous final' })); });
   expect(onUsePreviousFinal).toHaveBeenCalledTimes(1);
+});
+
+it('links a render that failed for lack of ffmpeg to Settings → Software', () => {
+  const project = { id: 'mv-example', status: 'failed', renderError: FFMPEG_MISSING_MESSAGE };
+  render(<RenderFailure project={project} renderJob={{}} />, { wrapper: MemoryRouter });
+  expect(screen.getByRole('link', { name: 'Open Settings → Software' })).toHaveAttribute('href', '/settings/software');
 });

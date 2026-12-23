@@ -35,6 +35,7 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 import { getSettings } from '../settings.js';
 import { isVideoModeUsable, VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { loadHistory } from '../videoGen/history.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const refuse = (status, code, message) => { throw new ServerError(message, { status, code }); };
 
@@ -203,8 +204,7 @@ async function requireClip(place, ingredientId, clipId) {
 }
 
 async function scanClipFrames(videoPath, { dir, fps, width }) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) refuse(500, 'FFMPEG_MISSING', 'ffmpeg not found on PATH');
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const scan = await runFfmpegProcess({
     bin: ffmpeg,
     args: ['-i', videoPath, '-vf', `fps=${fps},scale=${width}:-2`, ...await vfrSyncArgs(ffmpeg),
@@ -222,8 +222,7 @@ async function scanClipFrames(videoPath, { dir, fps, width }) {
 }
 
 async function extractClipFrame(videoPath, atSec, outPath) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) refuse(500, 'FFMPEG_MISSING', 'ffmpeg not found on PATH');
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const result = await runFfmpegProcess({
     bin: ffmpeg, args: ['-ss', atSec.toFixed(3), '-i', videoPath, '-frames:v', '1', '-update', '1', '-y', outPath],
     timeoutMs: FFMPEG_FRAME_TIMEOUT_MS,

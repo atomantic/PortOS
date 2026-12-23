@@ -13,6 +13,7 @@ import { CODE_ANIMATION_SAMPLE_RATE, measureSoundEvents, soundHash, soundTimelin
 import { muxVoLines } from '../pipeline/audioMux.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { readRunArtifact, writeRunArtifact } from './projectFiles.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const fail = (message, code = 'CODE_ANIMATION_SOUND_UNVERIFIED') => new ServerError(message, { status: 409, code });
 const DEMUXERS = { '.wav': 'wav', '.mp3': 'mp3', '.m4a': 'mov', '.ogg': 'ogg', '.flac': 'flac', '.aac': 'aac' };
@@ -37,8 +38,7 @@ async function readMediaOutput(bin, args, { signal, timeoutMs, maxBytes, onLifec
 }
 
 async function decode(path, timeline, signal, { demuxer, pad = false, channels = 1, onLifecycle } = {}) {
-  const bin = await findFfmpeg();
-  if (!bin) throw fail('ffmpeg is required to measure and produce a soundtrack');
+  const bin = requireFfmpeg(await findFfmpeg());
   signal.throwIfAborted();
   return readMediaOutput(bin, ['-v', 'error', '-nostdin', '-protocol_whitelist', 'file,pipe',
     ...(demuxer ? ['-f', demuxer] : []), '-i', path, '-map', '0:a:0',

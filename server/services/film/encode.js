@@ -8,16 +8,12 @@ import { copyFile, link, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { BT709_CONTAINER_ARGS, H264_ENCODE_ARGS, bt709TagFilter, findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { blenderFrameName, blenderLayerFrameName } from './renderIndex.js';
-import { blenderRefusal } from './workspace.js';
+import { requireFfmpeg as requireBinary } from '../../lib/ffmpeg/missing.js';
 
 const CRF = Object.freeze({ final: '18', preview: '21' });
 
 /** ffmpeg, or a 503 naming what is missing. */
-export async function requireFfmpeg() {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw blenderRefusal('ffmpeg is needed to turn rendered frames into video; install ffmpeg first', 'FFMPEG_MISSING', 503);
-  return ffmpeg;
-}
+export const requireFfmpeg = async () => requireBinary(await findFfmpeg());
 
 /** The shared video encoder arguments at `quality`'s rate factor. */
 export function blenderVideoEncodeArgs({ fps, quality }) {

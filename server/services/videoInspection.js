@@ -27,6 +27,7 @@ import { detectVideoSceneCuts, SCENE_CUT_THRESHOLD } from '../lib/video/videoSce
 import { encodeReferenceContactSheet } from './htmlComposition/encode.js';
 import { analyzeAudioFile } from '../lib/audioAnalysis.js';
 import { inspectVideoAudioPreviews } from './videoInspection/audioPreviews.js';
+import { requireFfmpeg } from '../lib/ffmpeg/missing.js';
 
 const DOWNLOAD_KEYFRAME_FRACTIONS = Object.freeze([0.15, 0.5, 0.85]);
 const DEFAULT_MAX_TILES = 48;
@@ -81,8 +82,7 @@ export async function inspectVideoVisuals(videoPath, {
   extractFrame = extractVideoKeyframe,
   inputOptions = [],
 } = {}) {
-  const ffmpeg = providedFfmpeg || await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg is required to inspect a video', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
+  const ffmpeg = requireFfmpeg(providedFfmpeg || await findFfmpeg());
 
   const info = await stat(videoPath);
   const key = computeVideoFileKey(videoPath, info);
@@ -299,10 +299,7 @@ export async function inspectDownloadedVideo(videoPath, {
   extractAudioPreview,
   inputFormat,
 } = {}) {
-  const ffmpeg = providedFfmpeg || await findFfmpeg();
-  if (!ffmpeg) {
-    throw new ServerError('ffmpeg is required to analyze this video', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
-  }
+  const ffmpeg = requireFfmpeg(providedFfmpeg || await findFfmpeg());
 
   const info = await stat(videoPath);
   const key = computeVideoFileKey(videoPath, info);

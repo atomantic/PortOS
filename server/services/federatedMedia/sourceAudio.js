@@ -9,6 +9,7 @@ import { PATHS, ensureDir, sha256File } from '../../lib/fileUtils.js';
 import { isPathInsideDir } from '../../lib/pathSafety.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { localModelTakesSongAudio } from '../../lib/musicVideo/musicVideoLocalModels.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 // This slice uses the LTX PCM input and --no-audio contract. Other A2V
 // runtimes have different output/window controls and are not negotiated yet.
@@ -104,8 +105,7 @@ async function prepareWindow({ project, scene, numFrames, fps }) {
   const audioDependencies = captureMusicVideoEvidence(project, { sceneIds: [], composition: false });
   const source = await resolveMasterAudioPath(project);
   const sourceSha256 = await sha256File(source);
-  const bin = await findFfmpeg();
-  if (!bin) throw new ServerError('ffmpeg is required for supplied audio', { status: 503, code: 'FFMPEG_MISSING' });
+  const bin = requireFfmpeg(await findFfmpeg());
   await ensureDir(PATHS.uploads);
   const audioFilePath = join(PATHS.uploads, `mv-source-audio-${randomUUID()}.wav`);
   try {

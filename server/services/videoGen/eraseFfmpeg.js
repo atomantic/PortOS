@@ -16,6 +16,7 @@ import {
   findFfmpeg, runFfmpegProcess, bt709TagFilter,
   H264_ENCODE_ARGS, BT709_CONTAINER_ARGS,
 } from '../../lib/ffmpeg.js';
+import { FFMPEG_MISSING_MESSAGE } from '../../lib/ffmpeg/missing.js';
 
 const withColorTag = async (chain) => {
   const tag = await bt709TagFilter();
@@ -25,7 +26,7 @@ const withColorTag = async (chain) => {
 const requireFfmpeg = async () => {
   try {
     const bin = await findFfmpeg({ requiredEncoder: 'libx264' });
-    return bin ? { ok: true, bin } : { ok: false, reason: 'ffmpeg not found' };
+    return bin ? { ok: true, bin } : { ok: false, reason: FFMPEG_MISSING_MESSAGE };
   } catch (err) {
     return { ok: false, reason: err.message };
   }

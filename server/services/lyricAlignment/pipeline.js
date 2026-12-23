@@ -26,12 +26,10 @@ import {
 import { spreadVocableCues } from '../musicVideo/lyrics/lyricVocables.js';
 import { lyricTokens } from '../musicVideo/timedText.js';
 import { mergeManualWords } from '../../lib/musicVideo/musicVideoManualWords.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 export async function decodeSourceToWav(sourcePath) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) {
-    throw new ServerError('ffmpeg is required to align lyrics to the vocal.', { status: 500, code: 'FFMPEG_MISSING' });
-  }
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const dir = await mkdtemp(join(tmpdir(), 'lyric-align-'));
   const outPath = join(dir, 'vocal.wav');
   try {

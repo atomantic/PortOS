@@ -8,6 +8,7 @@ import { findFfmpeg, findFfmpegWithLimiterLatency } from '../../lib/ffmpeg/disco
 import { FFMPEG_FRAME_TIMEOUT_MS, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg/process.js';
 import { PATHS } from '../../lib/paths.js';
 import { SUPERCOLLIDER_RENDER, SUPERCOLLIDER_RENDER_FORMAT, superColliderPartNames } from '../../lib/superColliderRuntime.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 /** Map by channel index because a SuperCollider WAV need not have a speaker layout. */
 export function buildSuperColliderBounceGraph(partCount, parts) {
@@ -46,7 +47,10 @@ export async function bounceSuperColliderPreview({ wavPath, preview }, { mode, p
   const codec = isMix ? 'pcm_s16le' : 'pcm_f32le';
   const partMix = parts?.toSorted((a, b) => a.index - b.index);
   const bin = await (isMix ? findFfmpegWithLimiterLatency() : findFfmpeg());
-  if (!bin) throw new ServerError('Install a current FFmpeg build to bounce audio.', { status: 409, code: 'FFMPEG_UNAVAILABLE' });
+  if (!bin) {
+    requireFfmpeg(await findFfmpeg());
+    throw new ServerError('Install a current FFmpeg build to bounce audio.', { status: 409, code: 'FFMPEG_BUILD_UNSUPPORTED' });
+  }
 
   await mkdir(PATHS.music, { recursive: true });
   const stage = await mkdtemp(join(PATHS.music, '.sc-bounce-'));

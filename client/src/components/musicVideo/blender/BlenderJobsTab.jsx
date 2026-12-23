@@ -11,6 +11,7 @@ import { jobStatusTone } from '../../../lib/jobStatusTone.js';
 import { useFilmApi } from './FilmApiContext.jsx';
 import { formatCount, formatDurationMs } from '../../../lib/formatters.js';
 import { buttonCls } from './blenderStyles.js';
+import FfmpegSettingsLink from '../../ui/FfmpegSettingsLink.jsx';
 
 export { BLENDER_JOB_PARAM };
 
@@ -134,7 +135,7 @@ export default function BlenderJobsTab({ blender, emptyText = null }) {
                 </button>
               </div>
               {working && <ProgressBar percent={job.status === 'encoding' ? null : percent} label={`${blenderJobTitle(job)} progress`} />}
-              {job.error && <p role="alert" className="break-words text-xs text-port-error">{job.error}</p>}
+              {job.error && <p role="alert" className="break-words text-xs text-port-error">{job.error}<FfmpegSettingsLink error={job.error} /></p>}
               {job.problems?.length > 1 && (
                 <ul aria-label={`Problems reported by ${blenderJobTitle(job)}`} className="list-disc space-y-0.5 pl-5 text-xs">
                   {job.problems.map((problem) => <li key={problem} className="break-words">{problem}</li>)}

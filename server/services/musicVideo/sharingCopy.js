@@ -16,6 +16,7 @@ import { getProject, listProjects, mutateProjectRecord, withProjectMediaMutation
 import { requireProject } from './requireProject.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { videoGenEvents } from '../videoGen/events.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 export const SHARING_COPY_MAX_BYTES = 100_000_000;
 const KIND = 'video-sharing';
@@ -216,7 +217,8 @@ export async function runSharingCopy({ jobId, sharingProjectId, renderHistoryId,
     const source = await finalSource(sharingProjectId);
     if (!sameSource(source, { renderHistoryId, sourceHash })) throw fail('The final render changed; prepare a new sharing copy');
     const [duration, stream, bin] = await Promise.all([probeVideoDuration(source.path), probeVideoStreamInfo(source.path), findFfmpeg()]);
-    if (!bin || !Number.isFinite(duration) || duration <= 0 || duration > 3600 || !stream.width || !stream.height || !Number.isFinite(stream.fps) || stream.fps <= 0) throw fail('Cannot export this final render (supported duration: up to one hour)');
+    requireFfmpeg(bin);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 3600 || !stream.width || !stream.height || !Number.isFinite(stream.fps) || stream.fps <= 0) throw fail('Cannot export this final render (supported duration: up to one hour)');
     await ensureDir(PATHS.videos);
     await ensureDir(join(PATHS.videos, '.detached'));
     if (!(await lstat(join(PATHS.videos, '.detached'))).isDirectory()) throw fail('Unsafe render scratch directory');

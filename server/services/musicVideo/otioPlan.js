@@ -21,6 +21,7 @@ import { musicVideoRenderLayout } from './render/renderFfmpegArgs.js';
 import { planMusicVideoRoughCut } from './render/renderPlan.js';
 import { resolveMasterAudioPath } from './masterAudioPath.js';
 import { projectFrameHold } from './frameHold.js';
+import { FFMPEG_MISSING_MESSAGE } from '../../lib/ffmpeg/missing.js';
 
 // FFmpeg inputs are local media only. In particular a playlist, concat script
 // or sequence demuxer must not open a second file selected by the input.
@@ -208,7 +209,7 @@ export async function inspectOtioPlan(project) {
   });
   const plan = planCut(project, picture, audioDuration);
   const blocking = [];
-  if (!ffmpeg || !ffprobe) blocking.push('Install FFmpeg and ffprobe to export an editable cut.');
+  if (!ffmpeg || !ffprobe) blocking.push(FFMPEG_MISSING_MESSAGE);
   if (!plan.audioFrames) blocking.push('Add a readable local song master before exporting.');
   // These modes keep rendered output outside scene.videoHistoryId, so the
   // rough cut sees only gaps; refuse rather than package a silent-picture ZIP.

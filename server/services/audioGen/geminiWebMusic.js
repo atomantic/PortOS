@@ -16,6 +16,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { formatRetryWait, runWithTransientRetry } from '../../lib/provider/providerTransientRetry.js';
 import { closeGeminiWebSession, GEMINI_WEB_TOOLS, geminiRetryWaitBegan, isGeminiBusyRefusal, isGeminiStuckTimeout, renderOnGeminiWeb } from '../videoGen/geminiWebDriver.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const GEMINI_WEB_MUSIC_TIMEOUT_MS = 15 * 60 * 1000;
 export const DEFAULT_STUCK_RETRIES = 1;
@@ -86,8 +87,7 @@ export async function generateMusicOnGeminiWeb({
   render = renderOnGeminiWeb, timeoutMs = GEMINI_WEB_MUSIC_TIMEOUT_MS,
 }) {
   // Checked before the render, which spends a track from the account's plan.
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg is required to read the Gemini track', { status: 503, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   await ensureDir(PATHS.music);
   const id = randomUUID();
   const filename = `music-gen-${id}.wav`;

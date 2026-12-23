@@ -129,7 +129,7 @@ describe('startYoutubeImport — pre-spawn guards', () => {
   it('throws FFMPEG_MISSING when ffmpeg is not found on PATH', async () => {
     findFfmpeg.mockResolvedValue(null);
     await expect(startYoutubeImport('https://youtu.be/dQw4w9WgXcQ'))
-      .rejects.toMatchObject({ status: 500, code: 'FFMPEG_MISSING' });
+      .rejects.toMatchObject({ status: 503, code: 'FFMPEG_MISSING' });
   });
 
   it('rejects a non-YouTube URL before touching yt-dlp/ffmpeg discovery', async () => {

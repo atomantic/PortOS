@@ -12,6 +12,7 @@ import RecordRenderPinRow from '../../imageGen/RecordRenderPinRow';
 import HouseRulesToggle, { withoutHouseRules } from '../../media/HouseRulesToggle.jsx';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import toast from '../../ui/Toast';
+import FfmpegSettingsLink from '../../ui/FfmpegSettingsLink.jsx';
 
 const NO_PIN = { imageMode: null, imageModelId: null };
 const NO_LOCAL_MODELS = Object.freeze({ status: 'idle', models: [] });
@@ -270,8 +271,8 @@ export default function FilmShotInlineRender({ workId, shot, revision, stable = 
         </button>
       </div>
       {reason && <p className="text-[11px] text-port-text-muted">{reason}</p>}
-      {stillFailed && <p role="alert" className="text-[11px] text-port-error">Last still failed: {stillFailed.error || 'render failed'}</p>}
-      {clipFailed && <p role="alert" className="text-[11px] text-port-error">Last clip failed: {clipFailed.error || 'render failed'}</p>}
+      {stillFailed && <p role="alert" className="text-[11px] text-port-error">Last still failed: {stillFailed.error || 'render failed'}<FfmpegSettingsLink error={stillFailed.error} /></p>}
+      {clipFailed && <p role="alert" className="text-[11px] text-port-error">Last clip failed: {clipFailed.error || 'render failed'}<FfmpegSettingsLink error={clipFailed.error} /></p>}
       {panel === 'still' && !reason && (
         <InlineStillForm workId={workId} shot={shot} revision={revision} onQueued={stillJobs?.add} onClose={() => setPanel(null)} />
       )}

@@ -27,6 +27,7 @@ import { readZipArchive, unsafeZipEntryName } from '../../lib/zipArchive.js';
 import { createInstallLogger } from '../../lib/installLogger.js';
 import { findFfmpeg, probeVideoStreamInfo, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { REALESRGAN_MODELS, REALESRGAN_RUNTIME_ID } from './upscalePlan.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const RELEASE_TAG = 'v0.2.5.0';
 const RELEASE_BUILD = '20220424';
@@ -213,8 +214,7 @@ const GPU_LINE_RE = /^\[\d+\s+([^\]]+)\]/m;
  * a host with no Vulkan device fails here, at install, rather than in a job.
  */
 async function verifyInstall({ stagingDir, asset, signal, log }) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg is required to check the Real-ESRGAN install', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const scratch = join(tmpdir(), `portos-realesrgan-check-${randomUUID()}`);
   await mkdir(scratch, { recursive: true });
   try {

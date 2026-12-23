@@ -31,6 +31,7 @@
 
 import { findFfmpeg } from './ffmpeg/discovery.js';
 import { FFMPEG_SCAN_TIMEOUT_MS, runFfmpegProcess } from './ffmpeg/process.js';
+import { requireFfmpeg } from './ffmpeg/missing.js';
 
 export const AUDIO_FINGERPRINT_VERSION = 1;
 export const FINGERPRINT_RATE_HZ = 100;
@@ -66,8 +67,7 @@ export async function computeRmsEnvelope(path, { signal } = {}) {
   const limit = new AbortController();
   const scanSignal = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
   if (scanSignal.aborted) throw new Error('Audio fingerprint scan cancelled');
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new Error('ffmpeg is required to fingerprint audio');
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const frames = [];
   let sumSq = 0;
   let count = 0;

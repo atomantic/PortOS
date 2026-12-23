@@ -55,6 +55,7 @@ import { getProject } from './projects/projects.js';
 import { clipLocks, nameShots } from './productionReview.js';
 
 import { getTrack } from '../tracks/index.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 export const SHOT_INSTRUCTION_VERSION = 2;
 /** Stands in for the sliced song window in a compose-time preview. */
 export const PREVIEW_AUDIO_PLACEHOLDER = '(song window)';
@@ -71,8 +72,7 @@ const hashFile = (path) => new Promise((resolve, reject) => {
  * Cut `[startSec, endSec]` of `sourcePath` into a new PCM WAV at `outPath`.
  */
 async function sliceAudioWindow(sourcePath, outPath, { startSec, endSec }) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg is required to slice the song for a performance shot', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const result = await runFfmpegProcess({
     bin: ffmpeg,
     args: [

@@ -13,6 +13,7 @@ import { matchesShotDownloadBasis } from '../../../lib/musicVideo/musicVideoShot
 import { requireProject } from '../requireProject.js';
 import { buildMusicVideoFfmpegArgs, resolveMasterAudioPath, resolveSceneClips } from '../render/render.js';
 import { assertCurrentPerformanceTakes } from '../performanceShot.js';
+import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 
 /** Render a temporary shot on its own clock with the corresponding song window. */
 export async function renderShotDownload(projectId, sceneId, signal, expectedBasis = null) {
@@ -24,8 +25,7 @@ export async function renderShotDownload(projectId, sceneId, signal, expectedBas
     throw new ServerError('Set a song start and end for this shot before downloading it', { status: 422, code: 'SHOT_UNTIMED' });
   }
   if (!scenePlayableClipId(scene, project.scenes)) throw new ServerError('Choose a clip for this shot first', { status: 422, code: 'NO_SCENE_CLIP' });
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const audioPath = await resolveMasterAudioPath(project);
   assertSongAudioCurrent(project, basename(audioPath));
   await assertCurrentPerformanceTakes({ ...project, scenes: [scene] }, audioPath);

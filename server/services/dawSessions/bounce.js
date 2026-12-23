@@ -20,6 +20,7 @@ import { requireTrack } from '../tracks/requireTrack.js';
 import { dawBounceSynthLanes } from './synthScores.js';
 import { patchDawSession, prepareDawSessionsBackend } from './index.js';
 import { musicMutationClient, withMusicMutation } from '../musicMembershipMutation.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const active = new Map();
 const floatWav = ['-c:a', 'pcm_f32le', '-rf64', 'auto'];
@@ -106,7 +107,10 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
   const synthScores = new Map(dawBounceSynthLanes(session, options).map(({ lane, score, levels, intensity }) => [lane.id, { score, levels, intensity }]));
   if (options.saveToTrackId) await requireTrack(options.saveToTrackId);
   const bin = await (session.master.limiterTruePeak ? findFfmpegWithLimiterLatency() : findFfmpeg());
-  if (!bin) throw new Error('Install FFmpeg with audio limiter latency support to bounce a DAW session');
+  if (!bin) {
+    requireFfmpeg(await findFfmpeg());
+    throw new Error('Install FFmpeg with audio limiter latency support to bounce a DAW session');
+  }
   signal.throwIfAborted();
   await mkdir(PATHS.music, { recursive: true });
   const scratch = await mkdtemp(join(PATHS.music, '.daw-'));
