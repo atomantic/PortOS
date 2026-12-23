@@ -15,7 +15,9 @@ import { guardTestFiles, isGuardTest } from './guardScanners.js';
 import { BROWSER_SUITES } from './browserSuites.js';
 import { describeDependencyVerdict, escalated, windowsInstalls } from './ciPlanDependencies.js';
 import { escapeRegExp } from '../../server/lib/textUtils.js';
-import { FULL_TRIGGER_RULES, WINDOWS_RISK_RULES, WINDOWS_CONTRACT_TESTS, DOCUMENTATION_RULES, GENERATED_DATA_RULES, FIXTURE_OWNERS } from './ciPlanRiskRules.js';
+import {
+  FULL_TRIGGER_RULES, WINDOWS_RISK_RULES, WINDOWS_CONTRACT_TESTS, IRREVERSIBLE_RULES, DOCUMENTATION_RULES, GENERATED_DATA_RULES, FIXTURE_OWNERS,
+} from './ciPlanRiskRules.js';
 
 export {
   WINDOWS_RISK_RULES, WINDOWS_CONTRACT_TESTS, DB_RISK_RULES, FIXTURE_OWNERS, SLASHDO_GITLINK_PATH,
@@ -262,6 +264,14 @@ export const isExecutable = (path) => EXECUTABLE_RE.test(path) || isPythonScript
 // A documentation directory can also contain runnable contracts and helpers.
 export const isDocumentationOnly = (path) => !isExecutable(path) && DOCUMENTATION_RULES.some((rule) => rule.test(path));
 export const isGeneratedData = (path) => GENERATED_DATA_RULES.some((rule) => rule.test(path));
+/**
+ * The changed sources a plan traces to every test that reaches them. A pull request traces only those whose
+ * damage a later fix cannot undo; `main` runs both full suites after the merge (docs/TESTING_STRATEGY.md).
+ * `deletingSources` are the changed sources that match DELETION_RE.
+ */
+export const tracedSources = (sources, ciTier, deletingSources = []) => (ciTier === 'pr'
+  ? sources.filter((path) => deletingSources.includes(path) || IRREVERSIBLE_RULES.some((rule) => rule.test(path)))
+  : sources);
 export const isServerRunnerFile = (path) => RUNNER_ROOTS.server.some((root) => path.startsWith(root));
 const isClientRunnerFile = (path) => RUNNER_ROOTS.client.some((root) => path.startsWith(root));
 

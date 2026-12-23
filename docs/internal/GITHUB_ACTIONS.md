@@ -9,7 +9,7 @@ the impact job summary for selection and reasons.
 
 | Event | Coverage |
 | --- | --- |
-| PR into `main` (`pr` tier) | Fast PR gate: impact-selected server tests, happy-dom client tests (up to 2 shards, excluding real-Chromium `*.browser.test.js` and stylistic client guards), combined `Lint & build`, and `DB tests` only on direct DB-risk paths. Browser, native, containment and Node-minimum jobs are deferred to `schedule` and `release` (see [testing strategy](../TESTING_STRATEGY.md)). |
+| PR into `main` (`pr` tier) | Light PR gate: combined `Lint & build`, server smoke boot, guards, contracts and the tests the PR edits (happy-dom only, up to 2 client shards, no stylistic client guards), every test that reaches a source whose damage a later fix cannot undo, and `DB tests` only on direct DB-risk paths. Browser, native, containment and Node-minimum jobs are deferred to `schedule` and `release` (see [testing strategy](../TESTING_STRATEGY.md)). |
 | Push to `main` (`push` tier) | Full primary server (4 shards), happy-dom client (2 shards), combined `Lint & build`, direct-path `DB tests`, and merged server/client test-memo seeding. Browser and native/container jobs run on `schedule` and `release`. |
 | PR into `main` with a root version bump (`full` tier) | Full primary, native, DB and browser coverage |
 | Push to `main` with a root version bump | Release workflow reuses a full gate for the same tree or runs full CI before publishing |
@@ -38,12 +38,14 @@ to restore. Other jobs check out unseeded.
 ## Test selection
 
 `scripts/ci-test-plan.js` and `scripts/lib/ciPlan*.js` own the impact rules.
-For a PR, the planner uses the merge-base diff. The runner selects changed tests,
-explicit contract and feature tests, and importers of changed behavioral sources
-through static, dynamic and mock edges. Test-only and catalog barrel changes
-can use exact-file selection. Python sidecars select tests that name those scripts.
-Unknown artifacts, unmapped sidecars, deleted executable source, shared roots,
-test infrastructure or dependency changes, and broad diffs can require full CI.
+For a PR, the planner uses the merge-base diff. It selects changed tests, contracts
+and guards. For a source in `IRREVERSIBLE_RULES`, or one whose code deletes files or
+rows (`DELETION_RE`), it also selects feature tests, tests that name the source, and
+its importers through static, dynamic and mock edges. Removing a listed source
+requires full CI. The push to `main` runs the tests that reach any other source.
+Python sidecars select tests that name those scripts. Unknown artifacts, unmapped
+sidecars, shared roots, test infrastructure or dependency changes, and broad diffs
+can require full CI.
 DB adapter, schema, migration and restore paths can require the serial database
 suite or live restore probe against `portos_test`.
 
@@ -109,12 +111,13 @@ build run together in the combined `Lint & build` (`lint`) job.
 
 Scoped plans start with one job per selected workspace. Over-budget explicit
 or related selections fan out that workspace only (125 server or 400 client
-tests). The impact job measures import reach. If server related selectors and
-reach fit on one shard, it counts diff-dependent related candidates — tests
-whose static or dynamic import graph, bounded loaders, or path/non-JS inputs
-actually reach the changed sources, excluding diff-independent cold open-read
-or unresolved-edge baselines — stopping once the count exceeds the cap. Full
-local pregate runs the same server and client slices sequentially.
+tests). The impact job measures the import reach of the sources it traces. If
+server related selectors and reach fit on one shard, it counts diff-dependent
+related candidates — tests whose static or dynamic import graph, bounded
+loaders, or path/non-JS inputs actually reach the changed sources, excluding
+diff-independent cold open-read or unresolved-edge baselines — stopping once the
+count exceeds the cap. Full local pregate runs the same server and client slices
+sequentially.
 A matrix uses `fail-fast: false`, so sibling shards finish and their results
 remain visible when one fails.
 

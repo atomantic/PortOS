@@ -23,6 +23,7 @@ import {
   TOOLING_TESTS,
   WINDOWS_CONTRACT_TESTS,
 } from './lib/ciPlanRules.js';
+import { IRREVERSIBLE_RULES } from './lib/ciPlanRiskRules.js';
 import { classifyDependencyChange } from './lib/ciPlanDependencies.js';
 import { collectPlanInputs, collectSuperColliderLiveInputs } from './lib/ciPlanInputs.js';
 import { LOCK_PROFILES } from '../server/lib/pythonLockProfiles.js';
@@ -66,9 +67,9 @@ const REAL_TREE_SOURCES = [
 let realTreeInputs;
 const realTree = () => (realTreeInputs ??= collectPlanInputs({ baseSha: 'HEAD', changedFiles: REAL_TREE_SOURCES, cwd: REPO_ROOT }));
 
-it('requires every fixture owner rule to match a tracked file', () => {
+it('requires every fixture owner and irreversible-source rule to match a tracked file', () => {
   const { trackedFiles } = realTree();
-  for (const { re } of FIXTURE_OWNERS) {
+  for (const re of [...FIXTURE_OWNERS.map((owner) => owner.re), ...IRREVERSIBLE_RULES]) {
     expect(trackedFiles.some((path) => re.test(path)), String(re)).toBe(true);
   }
 });
@@ -1725,10 +1726,12 @@ describe('tiered CI placement (docs/TESTING_STRATEGY.md)', () => {
     expect(plan.client.files).not.toContain('client/src/components/settings/SettingsPanel.browser.test.js');
     expect(githubPlanOutput(plan).skip_client_browser).toBe(true);
 
-    // Direct DB-risk edits still run DB tests on PRs.
-    const directDb = buildCiTestPlan(['server/services/catalog/catalogDB.js'], { trackedFiles, ciTier: 'pr' });
-    expect(directDb.db).toBe(true);
-    expect(directDb.dbLiveRestore).toBe(true);
+    // Direct DB-risk edits still run DB tests on PRs, and so does a new record version.
+    const versionSlice = 'server/lib/schemaVersions/music.js';
+    for (const path of ['server/services/catalog/catalogDB.js', versionSlice]) {
+      expect(buildCiTestPlan([path], { trackedFiles: [...trackedFiles, versionSlice], ciTier: 'pr' }), path)
+        .toMatchObject({ db: true, dbLiveRestore: true });
+    }
 
     // Client-only App.jsx edits scope to 2-shard happy-dom client + lint/build without server or DB.
     const appOnly = buildCiTestPlan(['client/src/App.jsx'], { trackedFiles, ciTier: 'pr' });
@@ -1739,6 +1742,45 @@ describe('tiered CI placement (docs/TESTING_STRATEGY.md)', () => {
     expect(appOnly.build).toBe(true);
     expect(appOnly.db).toBe(false);
     expect(appOnly.smoke).toBe(false);
+  });
+
+  it('pr tier runs the tests a pull request edits, its contracts and the guards, and leaves the other tests that reach a source to main', () => {
+    const files = [
+      ...trackedFiles, 'server/lib/apiRouteParity.test.js', 'server/test/guards/repo.guard.test.js',
+      'server/services/weather/forecast.js', 'server/services/weather/forecast.test.js', 'server/routes/weather.test.js',
+      'client/src/components/settings/SettingsPanel.helpers.test.js',
+    ];
+    const changed = [
+      'server/services/weather/forecast.js', 'server/services/weather/removed.js', 'server/routes/weather.test.js',
+      'client/src/components/settings/SettingsPanel.jsx', 'client/src/components/settings/SettingsPanel.test.jsx',
+    ];
+    const pathContractTests = { 'server/services/weather/forecast.js': ['server/services/weather/forecast.test.js'] };
+    const plan = buildCiTestPlan(changed, { trackedFiles: files, pathContractTests, ciTier: 'pr' });
+
+    expect(plan).toMatchObject({ full: false, build: true, smoke: true, lint: { mode: 'files' } });
+    expect(plan.server).toEqual({
+      mode: 'files', sources: [],
+      files: ['server/lib/apiRouteParity.test.js', 'server/routes/weather.test.js', 'server/test/guards/repo.guard.test.js'],
+    });
+    expect(plan.client).toEqual({ mode: 'files', sources: [], files: ['client/src/components/settings/SettingsPanel.test.jsx'] });
+
+    // Outside the PR tier the same diff keeps every test that reaches it.
+    expect(buildCiTestPlan(changed, { trackedFiles: files, pathContractTests })).toMatchObject({
+      full: true, reason: 'deleted executable source: server/services/weather/removed.js',
+    });
+  });
+
+  it('pr tier still runs every test that reaches a source whose damage a later fix cannot undo', () => {
+    const files = [...trackedFiles, 'server/services/weather/forecast.js', 'server/services/auth.sessions.test.js'];
+    const plan = buildCiTestPlan(['server/services/auth.js', 'server/services/weather/forecast.js'], {
+      trackedFiles: files, ciTier: 'pr', pathContractTests: { 'server/services/auth.js': ['server/services/auth.sessions.test.js'] },
+    });
+    expect(plan.server).toMatchObject({ mode: 'related', sources: ['server/services/auth.js'] });
+    expect(plan.server.files).toContain('server/services/auth.sessions.test.js');
+
+    expect(buildCiTestPlan(['server/services/auth.js'], {
+      trackedFiles: files.filter((path) => path !== 'server/services/auth.js'), ciTier: 'pr',
+    })).toMatchObject({ server: { mode: 'full' }, reason: 'deleted executable source: server/services/auth.js' });
   });
 
   it('push tier runs full primary server + 2-shard happy-dom client and defers browser/native to schedule', () => {

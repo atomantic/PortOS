@@ -21,8 +21,9 @@ import { BROWSER_SERVED_SHARED_INPUTS } from './browserServedFiles.js';
 import {
   DOCKER_CONTAINMENT_LIVE_ENTRIES, LINUX_CONTAINMENT_ENTRIES, SUPERCOLLIDER_LIVE_ENTRIES, TEST_FILE_GLOBS,
   browserSuitesIn, fullTriggersFor, isDocumentationOnly, isExecutable, isGeneratedData, isRouteOnlyAppDiff,
-  isServerRunnerFile, isSharedClientDependency, isTestFile, sourceReferencePattern, uniqueSorted,
+  isServerRunnerFile, isSharedClientDependency, isTestFile, sourceReferencePattern, tracedSources, uniqueSorted,
 } from './ciPlanRules.js';
+import { DELETION_RE } from './ciPlanRiskRules.js';
 import { DEPENDENCY_MANIFEST_RE, classifyDependencyChange } from './ciPlanDependencies.js';
 
 /**
@@ -314,8 +315,11 @@ const isEarlyExitDiff = (changed, { forceFull, appRouteOnly, dependencyChanges }
  * complete CI run; the path-gated jobs are then decided from the tree diff
  * against it. A diff that git cannot produce leaves `gatedChangedFiles` null,
  * which runs every gated job.
+ *
+ * `ciTier: 'pr'` skips the walks a pull request's plan never reads: the database
+ * and browser suites' closures, and the reach of sources it does not trace.
  */
-export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, gatedBaseSha, cwd = process.cwd(), onModuleGraph = null }) {
+export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, gatedBaseSha, ciTier = null, cwd = process.cwd(), onModuleGraph = null }) {
   const hasChangedFilesOverride = changedFiles !== undefined;
   const collectedChangedFiles = forceFull
     ? []
@@ -381,6 +385,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   let clientTestDependencies = {};
   let dbDependencies = [];
   let dbLiveRestoreInputs = [];
+  let deletingSources = [];
   let browserDependencies = {};
   let serverReach = null;
   let clientReach = null;
@@ -418,13 +423,18 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
     const relatedServerSources = collectedChangedFiles.filter((path) => isServerRunnerFile(path)
       && MODULE_SOURCE_RE.test(path) && !isTestFile(path));
     const hasRelatedServerSource = relatedServerSources.length > 0;
-    dbDependencies = hasRelatedServerSource
+    if (ciTier === 'pr') {
+      deletingSources = relatedServerSources.filter((path) => existsSync(join(cwd, path))
+        && DELETION_RE.test(readFileSync(join(cwd, path), 'utf8')));
+    }
+    const plansSuiteClosures = hasRelatedServerSource && ciTier !== 'pr';
+    dbDependencies = plansSuiteClosures
       ? collectSuiteDependencies(graph, resolveDbTestFiles(dependencyFiles))
       : [];
     dbLiveRestoreInputs = hasRelatedServerSource
       ? graph.suiteClosure('server/services/backupDatabaseDump.restore.live.test.js')
       : [];
-    browserDependencies = hasRelatedServerSource
+    browserDependencies = plansSuiteClosures
       ? Object.fromEntries(browserSuitesIn(presentFiles).map((suite) => [suite,
         graph.suiteClosure(suite)]))
       : {};
@@ -442,18 +452,18 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
         return null;
       }
     };
-    serverReach = measureReach('server', relatedServerSources, serverRunnerTestPredicate(), isServerReachFile);
+    serverReach = measureReach('server', tracedSources(relatedServerSources, ciTier, deletingSources), serverRunnerTestPredicate(), isServerReachFile);
     // The client runner's related sources (buildSuitePlan's isClientSource): any
     // client source, plus a shared server/lib module the browser bundle imports.
     const clientDependencySet = new Set(clientDependencies ?? []);
-    clientReach = measureReach('client', collectedChangedFiles.filter((path) => MODULE_SOURCE_RE.test(path)
+    clientReach = measureReach('client', tracedSources(collectedChangedFiles, ciTier, deletingSources).filter((path) => MODULE_SOURCE_RE.test(path)
       && !isTestFile(path) && (path.startsWith('client/') || clientDependencySet.has(path))),
     clientRunnerTestPredicate(), isClientReachFile);
     // Real-Chromium client suites cost tens of seconds each, so a handful of them
     // fans the client runner out where the file count alone would not (#17616).
     // Only a client file, a shared client/test dependency, or a served shared
     // input can reach one; server-only diffs skip the edge walk (#21766).
-    const reachesClientBrowser = collectedChangedFiles.some((path) => path.startsWith('client/')
+    const reachesClientBrowser = ciTier !== 'pr' && collectedChangedFiles.some((path) => path.startsWith('client/')
       || clientDependencySet.has(path)
       || isClientBrowserSharedInput(path)
       || Object.entries(clientTestDependencies).some(
@@ -482,7 +492,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   if (onModuleGraph && moduleGraph) onModuleGraph(moduleGraph);
 
   return { changedFiles: collectedChangedFiles, trackedFiles: presentFiles, appDiff, pathContractTests,
-    clientDependencies, clientTestDependencies, dbDependencies, dbLiveRestoreInputs, browserDependencies, dependencyChanges,
+    clientDependencies, clientTestDependencies, dbDependencies, dbLiveRestoreInputs, deletingSources, browserDependencies, dependencyChanges,
     linuxContainmentInputs, supercolliderLiveInputs, dockerContainmentLiveInputs, serverReach, clientReach, clientBrowserReach,
     gatedChangedFiles, gatedDependencyChanges };
 }

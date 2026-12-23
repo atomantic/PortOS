@@ -9,15 +9,15 @@ PortOS is a single-user local application developed at high merge velocity under
 Accordingly, PortOS optimizes for:
 
 - **Low job count per PR** (targeting 4–7 jobs on ordinary PRs so multiple PRs run concurrently without queueing).
-- **High signal-to-cost ratio on the PR gate** (keep fast tests that actually catch behavioral, API, security, and data-integrity bugs; move heavy or near-zero-failure suites to scheduled/release verification).
+- **High signal-to-cost ratio on the PR gate** (keep lint, build, guards, contracts, the PR's own tests, and every test around data, security, updates and actions in the owner's name; leave the other fast tests to `main`, and move heavy or near-zero-failure suites to scheduled/release verification).
 - **Fix-forward tolerance** for visual/layout polish, social-card/PDF rendering, dormant features, and rare platform-specific regressions that are easy to notice and fix on `main`.
 
 ## CI Tiering
 
 | Tier | Trigger | What Runs | Purpose |
 | --- | --- | --- | --- |
-| **PR Gate** | `pull_request` (ordinary branches) | `Plan test impact`, combined `Lint & build`, `Server tests` (unit/API/contracts, excluding real-Chrome suites and `scripts/` meta-tests unless CI/scripts changed), `Client tests` (happy-dom unit/component tests, excluding real-Chromium `*.browser.test.js`), `DB tests` **only** when direct DB-risk paths (`DB_RISK_RULES`, migrations, `init-db.sql`, `*DB.js`, `*.db.test.js`) change, and `CI Gate`. | Fast merge feedback (~2–4 min) without saturating the 20-runner cap. |
-| **Post-Merge (`main`)** | `push` to `main` | Full primary `Server tests` + `Client tests` + `Lint & build`, plus merged test-memo publication. | Catch cross-PR integration issues and keep the trusted server/client test memos warm without launching 30-job browser/native storms on every merge. |
+| **PR Gate** | `pull_request` (ordinary branches) | `Plan test impact`, combined `Lint & build`, server smoke boot, the guards and contracts, and the tests the pull request adds or changes. Every test that reaches a changed source runs **only** for sources whose damage a later fix cannot undo (`IRREVERSIBLE_RULES` and `DELETION_RE`), and `DB tests` **only** when direct DB-risk paths (`DB_RISK_RULES`, migrations, `init-db.sql`, `*DB.js`, `*.db.test.js`) change. Workflow, dependency and test-runner changes still run the full server and client suites. | Fast merge feedback (~2–4 min) without saturating the 20-runner cap. |
+| **Post-Merge (`main`)** | `push` to `main` | Full primary `Server tests` + `Client tests` + `Lint & build`, plus merged test-memo publication. | The first full run for most changes. Catch what the PR gate leaves out and cross-PR integration issues, and keep the trusted server/client test memos warm without launching 30-job browser/native storms on every merge. |
 | **Scheduled & Release** | Twice-daily `schedule` (`09:17`/`21:17 UTC`), `workflow_dispatch`, release version-bump PRs, `release.yml` | Complete matrix: all server `browserSuites.js` Chromium+ffmpeg suites, client `*.browser.test.js` suites, serial Postgres `DB tests` + live `pg_dump` restore, Windows native contracts, macOS native supervision, Linux/Docker containment live, SuperCollider native (`amd64` + `arm64`), Node minimum compatibility, and strict guard/temp-leak budgets. | Full cross-platform, real-browser, database, and release verification off the PR critical path. |
 
 ## Explicit Decisions & Non-Goals (Do Not Re-Add)
@@ -41,6 +41,11 @@ Accordingly, PortOS optimizes for:
 7. **Where new tests DO belong.**
    - Write fast, public-boundary tests (HTTP routes, service entry points, schema/migration contracts, security/auth boundaries, and fast happy-dom component behavior) that fail on real behavioral or data-loss defects.
    - Keep `scripts/` CI/tooling meta-tests scoped strictly to `scripts/` and `.github/` changes rather than running them on application PRs.
+8. **No tests that only reach a changed source on ordinary PRs.**
+   - Replayed on 130 failed pull requests from December 2 to 23, 2026, this rule stops 6.3 pull requests a day; running every test that reaches a changed source stopped 9.4. Of the 13 real bugs, 7 still fail on the pull request, 3 need the complete matrix either way, and 3 now fail on `main`. None of those 3 could lose data.
+   - The cost: a pull request that one of these tests stopped was green again in 9 minutes (median), and a red `main` takes about 30.
+   - `main` runs them minutes after the merge, and no release ships without the complete matrix. Local `npm run pregate` still runs the sibling tests and the tests within two imports before each push.
+   - The exceptions are in `scripts/lib/ciPlanRiskRules.js`. `DELETION_RE` finds every source that deletes files or rows by its code. `IRREVERSIBLE_RULES` lists the rest: migrations, seeds and database schema; backup, restore and the shared file writers; the updater; sign-in, host control, secrets and the screening of public content; sync with other installs; and posts, messages, approvals and spending in the owner's name. Add a path only when a bug there leaves damage that a later commit cannot repair, not because its tests failed on `main`.
 
 ## How a Test Earns Its Place
 
