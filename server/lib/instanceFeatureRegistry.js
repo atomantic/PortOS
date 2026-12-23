@@ -131,7 +131,7 @@ export const INSTANCE_FEATURES = Object.freeze([
   Object.freeze({
     id: 'facetime',
     label: 'FaceTime Audio',
-    description: 'Machine-local FaceTime Audio call controls and setup checks.',
+    description: 'Machine-local FaceTime Audio call controls and setup checks. Turning it on installs the call helper on this Mac.',
     defaultEnabled: false,
     group: 'comms',
   }),
