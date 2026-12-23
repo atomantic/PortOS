@@ -38,7 +38,7 @@ export {
 } from './mediaCollections/collectionEdits.js';
 export {
   AVATAR_COLLECTION_ID, CATALOG_TYPE_COLLECTIONS, EXTERNAL_COLLECTION_ID, commissionCollectionId,
-  commissionCollectionNameFor, filmCollectionId, findCollectionBySeriesId, findCollectionByUniverseId,
+  commissionCollectionNameFor, findCollectionBySeriesId, findCollectionByUniverseId,
   findOrCreateAvatarCollection, findOrCreateCatalogTypeCollection, findOrCreateCollectionByName,
   findOrCreateCommissionCollection, findOrCreateCompositionsCollection, findOrCreateDeckCollection,
   findOrCreateExternalCollection, findOrCreateFableLoomCollection, findOrCreateFilmCollection, findOrCreateMoodBoardCollection,
