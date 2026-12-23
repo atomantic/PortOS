@@ -291,7 +291,8 @@ export async function readWorldScene(projectId) {
 
 /**
  * Lay the scene out as the assembler answered: its placements and anchors, and
- * the wide camera when it gave one. The room's size, shell and assets stay.
+ * the wide camera, doors, windows and ceiling when it gave them. The room's
+ * size, shell and assets stay.
  * Saved only when world.json is still at `expectedRevision` (the one the
  * answer was made from) and the layout passes every check. Returns
  * `{ saved, changed, findings, revision }`: `changed` when the file moved on
@@ -304,7 +305,10 @@ export const applyWorldLayout = (projectId, layout, { expectedRevision, signal }
   if (revision !== expectedRevision) return { saved: false, changed: true, findings: [], revision };
   const parsed = worldSceneSchema.safeParse({
     ...data,
-    room: { ...data.room, ...(layout.camera || {}) },
+    room: {
+      ...data.room, ...(layout.camera || {}),
+      ...(layout.openings ? { openings: layout.openings } : {}), ...(layout.ceiling !== undefined ? { ceiling: layout.ceiling } : {}),
+    },
     placements: layout.placements,
     anchors: layout.anchors,
   });

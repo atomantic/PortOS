@@ -293,7 +293,8 @@ describe('World Project workspace', () => {
     const concepts = [{ catalogId: 'desk', type: 'object', approved: true, modelBuildId: 'run-1', blenderModelId: 'bmodel-1' }];
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [], runs: [], scene }));
-    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null },
+    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null, ceiling: true,
+      openings: [{ wall: 'left', kind: 'door', offsetM: 0, widthM: 0.9, heightM: 2.1, sillM: 0 }, { wall: 'back', kind: 'window', offsetM: 0, widthM: 1, heightM: 1, sillM: 1 }] },
       assets: [], anchors: [], findings: [], renders: [{ shotId: 's010', label: 'Wide', path: 's010/stills/t000000001.png' }] });
     const run = { id: 'run-a', kind: 'assemble', status: 'complete', agent: null, startedAt: null, finishedAt: null, error: null, target: null, verdict: 'pass',
       attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'OVERLAP' }] }, { round: 0, attempt: 2, saved: false, changed: true, notes: '', findings: [] },
@@ -302,6 +303,7 @@ describe('World Project workspace', () => {
     api.startWorldRun.mockResolvedValue(project({ concepts, conceptItems: [], runs: [{ ...run, status: 'running', verdict: undefined, attempts: [], reviews: [] }], scene }));
     renderAt(`/world-builder/${ID}/scene`);
     expect(await screen.findByRole('img', { name: 'Wide render of the scene' })).toHaveAttribute('src', '/api/code-animation/films/film-9/blender/media?path=s010%2Fstills%2Ft000000001.png');
+    expect(screen.getByText(/plain walls with 1 door, 1 window, a ceiling\./)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Assemble' }));
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'assemble' }, { silent: true });
     expect(await screen.findByText(/Assembling the scene now/)).toBeInTheDocument();

@@ -9,6 +9,7 @@ import math
 import os
 
 SENSOR_MM = 36.0
+WALL_THICK_M = 0.05
 SHOTS = (("wide", "Wide"), ("plan", "Plan"), ("hero", "Hero"))
 
 
@@ -72,3 +73,56 @@ def camera(data, entry, t, aspect):
         location = (math.sin(angle) * radius, -math.cos(angle) * radius, min(height * 0.85, 1.0 + 0.6 * height))
         target = (0.0, 0.0, height * 0.35)
     return {"location": location, "target": target, "lens": lens, "clipEnd": reach * 10.0}
+
+
+def _wall_frames(room):
+    """Each wall as `(name, length, place)`: `place(a0, a1, z0, z1)` turns a span along it into a box."""
+    width, depth = room["widthM"], room["depthM"]
+    half = WALL_THICK_M / 2.0
+
+    def along_x(y):
+        return lambda a0, a1, z0, z1: ((a1 - a0, WALL_THICK_M, z1 - z0), ((a0 + a1) / 2.0, y, z0))
+
+    def along_y(x):
+        return lambda a0, a1, z0, z1: ((WALL_THICK_M, a1 - a0, z1 - z0), (x, (a0 + a1) / 2.0, z0))
+
+    return (("back", width, along_x(depth / 2.0 + half)),
+            ("left", depth, along_y(-width / 2.0 - half)),
+            ("right", depth, along_y(width / 2.0 + half)))
+
+
+def shell_boxes(room, kind):
+    """The plain room as boxes `{name, size, location}` (bottom face centered on `location`).
+
+    The floor; the back, left and right walls (the front stays open for the
+    camera) with each door and window cut out; and the ceiling when the room
+    has one, left off the Plan shot so it can look down on the room. An
+    opening's `offsetM` is its center along the wall from the wall's center:
+    toward +X on the back wall, toward the back (+Y) on the side walls.
+    """
+    width, depth, height = room["widthM"], room["depthM"], room["heightM"]
+    boxes = [{"name": "Floor", "size": (width, depth, WALL_THICK_M), "location": (0.0, 0.0, -WALL_THICK_M)}]
+    openings = room.get("openings") or []
+    for wall, length, place in _wall_frames(room):
+        cuts = sorted((max(-length / 2.0, o["offsetM"] - o["widthM"] / 2.0), min(length / 2.0, o["offsetM"] + o["widthM"] / 2.0),
+                       max(0.0, o["sillM"]), min(height, o["sillM"] + o["heightM"])) for o in openings if o["wall"] == wall)
+        spans = []
+        cursor = -length / 2.0
+        for a0, a1, bottom, top in cuts:
+            if a0 > cursor:
+                spans.append((cursor, a0, 0.0, height))
+            if bottom > 0.0:
+                spans.append((a0, a1, 0.0, bottom))
+            if top < height:
+                spans.append((a0, a1, top, height))
+            cursor = max(cursor, a1)
+        if cursor < length / 2.0:
+            spans.append((cursor, length / 2.0, 0.0, height))
+        for index, (a0, a1, z0, z1) in enumerate(spans):
+            if a1 - a0 <= 1e-6 or z1 - z0 <= 1e-6:
+                continue
+            size, location = place(a0, a1, z0, z1)
+            boxes.append({"name": "%s wall %d" % (wall.capitalize(), index + 1), "size": size, "location": location})
+    if room.get("ceiling") and kind != "plan":
+        boxes.append({"name": "Ceiling", "size": (width, depth, WALL_THICK_M), "location": (0.0, 0.0, height)})
+    return boxes

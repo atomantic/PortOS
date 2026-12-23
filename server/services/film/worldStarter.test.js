@@ -75,3 +75,36 @@ it('tiles the timeline into Wide, Plan and Hero and frames the room as a pure fu
     await rm(src, { recursive: true, force: true });
   }
 }, PY_TEST_TIMEOUT_MS);
+
+const SHELL_SCRIPT = `
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from kit import layout
+room = json.loads(sys.argv[2])
+print(json.dumps({kind: layout.shell_boxes(room, kind) for kind in ("wide", "plan")}))
+`;
+
+it('builds the plain room as floor, three walls with each door and window cut out, and a ceiling the Plan shot leaves off', async () => {
+  const room = {
+    ...world.room, ceiling: true,
+    openings: [
+      { wall: 'back', kind: 'door', offsetM: 1, widthM: 0.9, heightM: 2.1, sillM: 0 },
+      { wall: 'left', kind: 'window', offsetM: 0, widthM: 1.2, heightM: 1, sillM: 0.9 },
+    ],
+  };
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', SHELL_SCRIPT, WORLD, JSON.stringify(room)], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  const { wide, plan } = JSON.parse(stdout);
+  const names = (boxes) => boxes.map((b) => b.name);
+  expect(names(wide)).toContain('Ceiling');
+  expect(names(plan)).not.toContain('Ceiling');
+  expect(names(wide).filter((n) => n !== 'Ceiling')).toEqual(names(plan));
+  // Wall area: the three full walls less the door and the window.
+  const face = (b) => (b.name.startsWith('Back') ? b.size[0] : b.size[1]) * b.size[2];
+  const area = wide.filter((b) => / wall /.test(b.name)).reduce((sum, b) => sum + face(b), 0);
+  expect(area).toBeCloseTo(4 * 2.5 + 2 * 3 * 2.5 - 0.9 * 2.1 - 1.2 * 1, 6);
+  // The door leaves nothing under it; the window keeps a sill piece below and a lintel above.
+  const back = wide.filter((b) => b.name.startsWith('Back'));
+  expect(back.filter((b) => b.location[0] > 0.55 && b.location[0] < 1.45).map((b) => [b.location[2], Number(b.size[2].toFixed(6))])).toEqual([[2.1, 0.4]]);
+  const left = wide.filter((b) => b.name.startsWith('Left') && Math.abs(b.location[1]) < 1e-9);
+  expect(left.map((b) => [b.location[2], Number(b.size[2].toFixed(6))])).toEqual([[0, 0.9], [1.9, 0.6]]);
+}, PY_TEST_TIMEOUT_MS);

@@ -8,6 +8,13 @@ import { codeAnimationFilmApi } from '../../services/apiCodeAnimation.js';
 const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
 const meters = (n) => `${Number(n.toFixed(2))} m`;
 const sizeText = (s) => `${meters(s.x)} × ${meters(s.y)} × ${meters(s.z)}`;
+const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+const plainShell = (room) => {
+  const openings = room.openings || [];
+  const doors = openings.filter((o) => o.kind === 'door').length;
+  const parts = [doors && count(doors, 'door'), openings.length - doors && count(openings.length - doors, 'window'), room.ceiling && 'a ceiling'].filter(Boolean);
+  return parts.length ? ` with ${parts.join(', ')}` : '';
+};
 const placeText = (p) => (p ? `at ${p.position.map((n) => Number(n.toFixed(2))).join(', ')}${p.rotationDeg ? `, turned ${p.rotationDeg}°` : ''}` : 'not placed');
 
 /**
@@ -98,7 +105,7 @@ export default function WorldSceneTab({ project, onSaved }) {
       )}
       {scene?.room && (
         <p className="text-xs text-port-text-muted">
-          Room {meters(scene.room.widthM)} wide, {meters(scene.room.depthM)} deep, {meters(scene.room.heightM)} high{scene.room.shell ? ', using the environment model' : ', plain walls'}. Wide camera at {meters(scene.room.cameraHeightM)}, {scene.room.fovDeg}° field of view.
+          Room {meters(scene.room.widthM)} wide, {meters(scene.room.depthM)} deep, {meters(scene.room.heightM)} high{scene.room.shell ? ', using the environment model' : `, plain walls${plainShell(scene.room)}`}. Wide camera at {meters(scene.room.cameraHeightM)}, {scene.room.fovDeg}° field of view.
         </p>
       )}
       {scene?.dataValid && (

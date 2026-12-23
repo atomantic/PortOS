@@ -283,11 +283,12 @@ describe('World Builder scene', () => {
     const desk = (position, rotationDeg = 0) => ({ slug: 'writing-desk', position, rotationDeg });
     const lamp = { slug: 'desk-lamp', position: [-1, 1.1, 0.75], rotationDeg: 0 };
     const anchors = [{ id: 'desk_chair', label: 'Desk chair', position: [-1, 0.5, 0], facingDeg: 180, slug: 'writing-desk' }];
+    const door = { wall: 'left', kind: 'door', offsetM: 0, widthM: 0.9, heightM: 2.1, sillM: 0 };
     const answers = [
       { text: JSON.stringify({ placements: [desk([-1, 1, 0]), { ...lamp, position: [-1, 1, 0] }], anchors, notes: 'Desk by the back wall.' }) },
       { text: JSON.stringify({ placements: [desk([-1, 1, 0]), lamp], anchors, camera: { fovDeg: 45 }, notes: 'Lamp on the desk.' }) },
       { text: JSON.stringify({ verdict: 'needs-work', findings: [{ severity: 'major', target: 'writing-desk', summary: 'The desk faces the wall.', suggestedFix: 'Turn it to face the room.' }] }) },
-      { text: JSON.stringify({ placements: [desk([1, 1, 0], 0), { ...lamp, position: [1, 1.1, 0.75] }], anchors: [{ ...anchors[0], position: [1, 0.5, 0] }] }) },
+      { text: JSON.stringify({ placements: [desk([1, 1, 0], 0), { ...lamp, position: [1, 1.1, 0.75] }], anchors: [{ ...anchors[0], position: [1, 0.5, 0] }], openings: [door], ceiling: true }) },
       { text: JSON.stringify({ verdict: 'pass', findings: [] }) },
     ];
     const prompts = [];
@@ -319,6 +320,10 @@ describe('World Builder scene', () => {
     expect(data.placements).toEqual([desk([1, 1, 0], 0), { ...lamp, position: [1, 1.1, 0.75] }]);
     expect(data.anchors.map((a) => a.position)).toEqual([[1, 0.5, 0]]);
     expect(data.room.fovDeg).toBe(45);
+    // The plain room's shell: asked for from the first prompt, and the door and ceiling the last layout gave.
+    expect(prompts[0].prompt).toContain('you also build its shell');
+    expect(prompts[3].prompt).toContain('No doors or windows yet.');
+    expect(data.room).toMatchObject({ openings: [door], ceiling: true });
     expect(orchestratorState.assembling.size).toBe(0);
     // The Scene tab shows the newest still of each shot.
     expect((await request(app).get(`${BASE}/scene`)).body.renders)
