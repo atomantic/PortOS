@@ -406,7 +406,8 @@ export default function DawVisualizer({ session, engine, controls, transport, li
   useEffect(() => () => stopRecording(), []);
 
   return (
-    <div ref={dialogRef} className="fixed inset-0 z-50 always-dark flex flex-col bg-black" role="dialog" aria-modal="true" aria-label="DAW visualizer">
+    // A mouse press leaves focus on Play/Pause, so Space stays play and pause while recording too.
+    <div ref={dialogRef} onMouseDown={(event) => event.preventDefault()} className="fixed inset-0 z-50 always-dark flex flex-col bg-black" role="dialog" aria-modal="true" aria-label="DAW visualizer">
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <canvas ref={canvasRef} width={W} height={H} role="img" aria-label="Song visualizer" className="max-h-full max-w-full" style={{ aspectRatio: '16 / 9' }} />
       </div>

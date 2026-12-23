@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
@@ -494,6 +495,47 @@ describe('<DawStudio>', () => {
     act(() => screen.getByRole('button', { name: 'Bounce' }).focus());
     press('ArrowRight');
     expect(engine.current.seek).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves Space and the arrows with the song after a mouse press, and with the control after a key press', async () => {
+    const user = userEvent.setup();
+    await openSession();
+    const mute = screen.getByRole('button', { name: 'Mute Vocal' });
+    for (const control of [screen.getByRole('button', { name: 'Clip Verse' }), mute, screen.getByRole('tab', { name: 'Code' })]) {
+      engine.current.start.mockClear();
+      engine.current.seek.mockClear();
+      await user.click(control);
+      await user.keyboard('{ArrowRight}');
+      expect(engine.current.seek).toHaveBeenCalledTimes(1);
+      await user.keyboard(' ');
+      await waitFor(() => expect(engine.current.start).toHaveBeenCalledTimes(1));
+      await user.click(screen.getByRole('button', { name: 'Stop' }));
+    }
+    expect(mute).toHaveAttribute('aria-pressed', 'true');
+
+    // A slider keeps its arrows and lets Space through.
+    act(() => screen.getByRole('slider', { name: 'Vocal level' }).focus());
+    engine.current.start.mockClear();
+    engine.current.seek.mockClear();
+    await user.keyboard('{ArrowRight}');
+    expect(engine.current.seek).not.toHaveBeenCalled();
+    await user.keyboard(' ');
+    await waitFor(() => expect(engine.current.start).toHaveBeenCalledTimes(1));
+
+    act(() => mute.focus());
+    await user.keyboard(' ');
+    expect(mute).toHaveAttribute('aria-pressed', 'false');
+    expect(mute).toHaveFocus();
+  });
+
+  it('gives a text field its text before a mouse press elsewhere takes the keys', async () => {
+    const user = userEvent.setup();
+    await openSession();
+    const title = screen.getByRole('textbox', { name: 'Project' });
+    await user.clear(title);
+    await user.type(title, 'Day drive');
+    await user.click(screen.getByRole('button', { name: 'Mute Vocal' }));
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].title).toBe('Day drive'), { timeout: 2000 });
   });
 
   it('keeps the transport readout, the playhead and the next key press together while the song is stopped', async () => {
