@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, useParams } from '../lib/router/index.js';
 import { getAskConversation, listAskConversations, streamAskTurn } from '../services/apiAsk.js';
+import { getGoals } from '../services/apiGoals.js';
 import Ask from './Ask.jsx';
 
 const { getSettings, getActiveProvider, getProviders } = vi.hoisted(() => ({
@@ -45,6 +46,7 @@ describe('Ask', () => {
     localStorage.removeItem('portos.defaultModel.browserPick');
     getActiveProvider.mockResolvedValue({ id: 'text-api', name: 'Text API' });
     listAskConversations.mockResolvedValue({ conversations: [] });
+    getGoals.mockResolvedValue({ goals: [] });
     streamAskTurn.mockResolvedValue();
   });
 
@@ -207,5 +209,116 @@ describe('Ask', () => {
     showAsk(`/ask/${id}`);
     expect(await screen.findByText('Source deleted')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Source deleted/ })).not.toBeInTheDocument();
+  });
+
+  it('shows an inline alert when a conversation fails to load, keeps Send disabled, and recovers on Retry', async () => {
+    getAskConversation
+      .mockRejectedValueOnce(new Error('Network timeout'))
+      .mockResolvedValueOnce({
+        conversation: { id, turns: [
+          { id: 'q1', role: 'user', content: 'Recovered question' },
+          { id: 'a1', role: 'assistant', content: 'Recovered answer' },
+        ] },
+      });
+    showAsk(`/ask/${id}`);
+    const user = userEvent.setup();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load conversation');
+    expect(alert).toHaveTextContent('Network timeout');
+
+    const question = screen.getByRole('textbox', { name: 'Question' });
+    await user.type(question, 'Follow-up');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('Recovered answer')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    expect(getAskConversation).toHaveBeenCalledTimes(2);
+  });
+
+  it('distinguishes a missing conversation payload and recovers via Start new conversation', async () => {
+    getAskConversation.mockResolvedValueOnce({ conversation: null });
+    showAsk(`/ask/${id}`);
+    const user = userEvent.setup();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load conversation');
+    expect(alert).toHaveTextContent('Conversation not found.');
+
+    await user.click(screen.getByRole('button', { name: 'Start new conversation' }));
+
+    expect(await screen.findByText('Talk to your digital twin.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('ignores late rejections from a cancelled conversation fetch after switching conversations', async () => {
+    const otherId = 'ask_234567890_abcdef01';
+    let rejectFirst;
+    const firstPromise = new Promise((_resolve, reject) => { rejectFirst = reject; });
+    listAskConversations.mockResolvedValue({
+      conversations: [
+        { id, title: 'First conversation', mode: 'ask', turnCount: 2 },
+        { id: otherId, title: 'Second conversation', mode: 'ask', turnCount: 2 },
+      ],
+    });
+    getAskConversation.mockImplementation((convId) => {
+      if (convId === id) return firstPromise;
+      return Promise.resolve({
+        conversation: { id: otherId, turns: [
+          { id: 'q2', role: 'user', content: 'Second question' },
+          { id: 'a2', role: 'assistant', content: 'Second answer' },
+        ] },
+      });
+    });
+    showAsk(`/ask/${id}`);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: /^Second conversation/ }));
+    expect(await screen.findByText('Second answer')).toBeInTheDocument();
+
+    rejectFirst(new Error('Stale failure'));
+    await Promise.resolve();
+
+    expect(screen.getByText('Second answer')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows a non-blocking retryable error in GoalPicker when getGoals rejects', async () => {
+    getGoals
+      .mockRejectedValueOnce(new Error('Goals service offline'))
+      .mockResolvedValueOnce({
+        goals: [
+          { id: 'g2', title: 'Write book' },
+          { id: 'g1', title: 'Build habit' },
+        ],
+      });
+    getAskConversation.mockResolvedValue({
+      conversation: { id, turns: [
+        { id: 'q1', role: 'user', content: 'Question' },
+        { id: 'a1', role: 'assistant', content: 'Helpful answer' },
+      ] },
+    });
+    showAsk(`/ask/${id}`);
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('Helpful answer')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save to Brain' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Attach to goal…' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load goals');
+    expect(alert).toHaveTextContent('Goals service offline');
+    expect(screen.getByRole('button', { name: 'Cancel goal picker' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    const select = await screen.findByRole('combobox', { name: 'Attach to goal' });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    const options = Array.from(select.querySelectorAll('option')).map((o) => o.textContent);
+    expect(options).toEqual(['Pick a goal…', 'Build habit', 'Write book']);
   });
 });

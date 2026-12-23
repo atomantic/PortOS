@@ -4,7 +4,7 @@ import DraftNumber from '../ui/DraftNumber';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import { Save, Loader2, Users, ShieldCheck, Network } from '../icons';
-import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
 import SharingProfileForm from '../sharing/SharingProfileForm.jsx';
@@ -224,7 +224,7 @@ export function SharingTab() {
     failureLabel: 'Could not save media provider settings',
   });
 
-  if (state === 'loading') return <BrailleSpinner />;
+  if (state === 'loading') return <PageSkeleton header="none" label="Loading sharing settings" cards={3} sidebar={false} />;
   if (state === 'load-failed') return <ListLoadError what="sharing settings" error={loadError} onRetry={retry} />;
 
   return (

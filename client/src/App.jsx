@@ -518,7 +518,7 @@ export default function App() {
   const { pathname } = useLocation();
   const isHostedAudienceRoute = isPublicGuestRoute(pathname);
   const appIcon = useShellSettingsBootstrap(!isHostedAudienceRoute);
-  const documentTitle = useDocumentTitle(!isHostedAudienceRoute);
+  const documentTitle = useDocumentTitle({ includeInstanceName: !isHostedAudienceRoute });
   useFeatureUsageBeacon(!isHostedAudienceRoute);
 
   return (

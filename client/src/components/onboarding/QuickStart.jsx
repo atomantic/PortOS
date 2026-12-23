@@ -1,17 +1,14 @@
 import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
+import { FIRST_RUN_MISSIONS } from '../../lib/firstRunMissions.js';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage.js';
 import { getDailyLog } from '../../services/apiBrain.js';
 
 const STORAGE_KEY = 'portos.setup.quick-start-goal';
 const BUTTON = 'inline-flex min-h-11 items-center rounded-lg border border-port-border px-3 py-2 text-sm hover:border-port-accent disabled:opacity-50';
-const GOALS = {
-  ideas: { label: 'Capture ideas', description: 'Start with a note in Brain. No provider required.' },
-  media: { label: 'Create media', description: 'Get a model answering, then choose an image or video renderer.' },
-  operate: { label: 'Run this instance', description: 'Try a model before setting up Mind or scheduled work.' },
-  explore: { label: 'Explore without AI', description: 'Try the built-in tools without connecting a provider.' },
-};
-const knownGoal = value => Object.hasOwn(GOALS, value) ? value : '';
+const MODEL_MISSIONS = new Set(['creative-studio', 'delegate-work']);
+const findMission = id => FIRST_RUN_MISSIONS.find(mission => mission.id === id) || null;
+const knownGoal = value => (findMission(value) ? value : '');
 
 function VerifyJournal() {
   const [state, setState] = useState('idle');
@@ -60,32 +57,31 @@ function VerifyModel({ provider }) {
 export default function QuickStart({ recipes = [], onOpenSetup }) {
   const [goal, setGoal] = useState(() => knownGoal(safeReadStorage(STORAGE_KEY)));
   const heading = useId();
-  const needsModel = goal === 'media' || goal === 'operate';
+  const selectedMission = findMission(goal);
+  const needsModel = MODEL_MISSIONS.has(goal);
   const provider = recipes.find(recipe => recipe.id === 'provider');
-  const destination = goal === 'operate' ? '/cos/mind?view=context'
-    : goal === 'media' ? '/media/image?settings=1' : '/brain/inbox';
   function choose(next) {
     setGoal(next);
     safeWriteStorage(STORAGE_KEY, next);
   }
   return <section aria-labelledby={heading} className="min-w-0 space-y-3 rounded-xl border border-port-border bg-port-card p-4">
     <h2 id={heading} className="text-lg font-semibold">Quick Start</h2>
-    <p className="text-sm text-gray-400">What do you want to do first? Picking a goal won’t start any work.</p>
+    <p className="text-sm text-gray-400">What do you want to do first? Picking a mission won’t start any work.</p>
     <div className="grid gap-2 sm:grid-cols-2">
-      {Object.entries(GOALS).map(([id, option]) => <button key={id} type="button" aria-pressed={goal === id}
-        onClick={() => choose(id)} className={`${BUTTON} flex-col items-start text-left ${goal === id ? 'border-port-accent' : ''}`}>
-        <span className="font-semibold">{option.label}</span>
-        <span className="text-xs text-gray-400">{option.description}</span>
+      {FIRST_RUN_MISSIONS.map((mission) => <button key={mission.id} type="button" aria-pressed={goal === mission.id}
+        onClick={() => choose(mission.id)} className={`${BUTTON} flex-col items-start text-left ${goal === mission.id ? 'border-port-accent' : ''}`}>
+        <span className="font-semibold">{mission.label}</span>
+        <span className="text-xs text-gray-400">{mission.description}</span>
       </button>)}
     </div>
-    {goal && <div key={goal} className="space-y-2 border-t border-port-border pt-3">
+    {selectedMission && <div key={selectedMission.id} className="space-y-2 border-t border-port-border pt-3">
       <h3 className="font-semibold">Try one thing</h3>
       {needsModel ? <VerifyModel provider={provider} /> : <VerifyJournal />}
       <h3 className="font-semibold">When you’re ready</h3>
-      {goal === 'operate' && <p className="text-sm text-gray-400">Rehearse a wake before enabling schedules or granting write access.</p>}
-      {goal === 'media' && <p className="text-sm text-gray-400">Rendering uses a separate provider. Choose it explicitly when you’re ready to render.</p>}
-      <Link className={BUTTON} to={destination}>
-        {goal === 'operate' ? 'Open Mind setup' : goal === 'media' ? 'Open Media Gen setup' : 'Open Brain inbox'}
+      {selectedMission.id === 'delegate-work' && <p className="text-sm text-gray-400">Rehearse a wake before enabling schedules or granting write access.</p>}
+      {selectedMission.id === 'creative-studio' && <p className="text-sm text-gray-400">Rendering uses a separate provider. Choose it explicitly when you’re ready to render.</p>}
+      <Link className={BUTTON} to={selectedMission.to}>
+        Open {selectedMission.label}
       </Link>
     </div>}
     {onOpenSetup && <Link className="text-sm text-port-accent underline" to="/capabilities" onClick={onOpenSetup}>Open full Setup</Link>}

@@ -360,7 +360,7 @@ export function formatPlannerLabelGuidance(plannerId, { cli = 'gh' } = {}) {
  *
  * Lives here rather than as a literal in each prompt template so a NEW axis
  * reaches every rendered example at once. `planner:` is the case that proved
- * the need: added to `DISPATCH_HINT_GUIDANCE` in the same change, it would
+ * the need: added to `MANDATORY_DISPATCH_HINT_GUIDANCE` in the same change, it would
  * otherwise have been absent from every command an agent actually copies.
  */
 export const OPTIONAL_ISSUE_LABEL_FLAG_SLOTS = Object.freeze([
@@ -659,7 +659,7 @@ export const ISSUE_QUALITY_GUIDANCE = [
 ].join('\n');
 
 /**
- * The CONSUMER half of `DISPATCH_HINT_GUIDANCE`, in two forms.
+ * The CONSUMER half of `MANDATORY_DISPATCH_HINT_GUIDANCE`, in two forms.
  *
  * Every other constant here is producer-side — how a planner CHOOSES a
  * `model:`/`effort:` label. Nothing told the agents that later READ those
@@ -771,11 +771,8 @@ export const MANDATORY_DISPATCH_HINT_GUIDANCE = mandatoryDispatchHintGuidance();
 /** The one paragraph the GitLab form adds, for a prompt that already embeds the GitHub form. */
 export const GITLAB_DISPATCH_SEPARATOR_GUIDANCE = GITLAB_SEPARATOR_GUIDANCE;
 
-/** Backward-compatible export: all forge filing callers now require both axes. */
-export const DISPATCH_HINT_GUIDANCE = MANDATORY_DISPATCH_HINT_GUIDANCE;
-
 /**
- * Jira sibling of `DISPATCH_HINT_GUIDANCE`. Same vocabulary, hyphenated label
+ * Jira sibling of `MANDATORY_DISPATCH_HINT_GUIDANCE`. Same vocabulary, hyphenated label
  * names (`model-light`, `effort-max`) because a colon is unsafe on some Jira
  * versions.
  */

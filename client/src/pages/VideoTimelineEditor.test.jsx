@@ -43,6 +43,13 @@ const toastError = vi.hoisted(() => vi.fn());
 vi.mock('../components/ui/Toast', () => ({
   default: Object.assign(vi.fn(), { error: toastError, success: vi.fn() }),
 }));
+vi.mock('../components/settings/MediaSettingsDrawer', () => ({
+  default: ({ open, onClose }) => (open ? (
+    <div role="dialog" aria-label="Media Generation Settings">
+      <button type="button" onClick={onClose}>Close drawer</button>
+    </div>
+  ) : null),
+}));
 
 vi.mock('../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 vi.mock('../services/apiWritersRoom.js', () => ({ getWritersRoomWork: vi.fn(async () => ({ title: 'Example Film' })) }));
@@ -895,5 +902,16 @@ describe('clip and audio library load failures', () => {
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Bed')).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});
+
+describe('media settings trigger', () => {
+  it('opens MediaSettingsDrawer from the editor toolbar Settings button', async () => {
+    await renderEditor();
+    expect(screen.queryByRole('dialog', { name: 'Media Generation Settings' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('dialog', { name: 'Media Generation Settings' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close drawer' }));
+    expect(screen.queryByRole('dialog', { name: 'Media Generation Settings' })).toBeNull();
   });
 });

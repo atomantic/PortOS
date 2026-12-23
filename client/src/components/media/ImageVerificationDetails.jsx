@@ -196,7 +196,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
               type="button"
               onClick={handleRunVerification}
               disabled={verifying || !picker.ready}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-port-accent/80 hover:bg-port-accent text-white rounded transition-colors disabled:opacity-50"
+              className="port-btn port-btn-primary min-h-0 px-2.5 py-1 text-[11px]"
             >
               {verifying ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCw className="w-3 h-3" />}
               {verifying ? 'Verifying...' : 'Re-verify'}

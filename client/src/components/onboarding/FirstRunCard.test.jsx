@@ -7,6 +7,7 @@ const mock = vi.hoisted(() => ({
   updateSettings: vi.fn(),
   getInstanceFeatures: vi.fn(),
   updateInstanceFeature: vi.fn(),
+  getCapabilities: vi.fn(),
 }));
 
 // FirstRunCard and useInstanceFeatures import apiAppShell.js directly, not the api barrel (#16562, #16813).
@@ -16,6 +17,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   updateSettings: mock.updateSettings,
   getInstanceFeatures: mock.getInstanceFeatures,
   updateInstanceFeature: mock.updateInstanceFeature,
+  getCapabilities: mock.getCapabilities,
 }));
 vi.mock('../ui/Toast');
 
@@ -25,7 +27,8 @@ import {
   FIRST_RUN_MISSIONS,
   FIRST_RUN_SESSION_KEY,
 } from '../../lib/firstRunMissions.js';
-import { MissionCard as FirstRunCard } from './FirstRunCard.jsx';
+import { PasswordRiskBlocksWelcome } from '../PasswordRiskWarning.jsx';
+import FirstRunCard from './FirstRunCard.jsx';
 
 const FEATURES = [
   { id: 'health', enabled: false },
@@ -35,15 +38,22 @@ const FEATURES = [
 
 const heading = 'Where do you want to start?';
 
-const renderCard = async (path = '/') => {
+const renderCard = async (path = '/', { passwordRisk = false } = {}) => {
   const router = createMemoryRouter([
     { path: '/', element: <FirstRunCard /> },
     { path: '/apps', element: <FirstRunCard /> },
     { path: '/start-story', element: <div>Start a story</div> },
     { path: '/brain/inbox', element: <div>Brain inbox</div> },
     { path: '/cos/tasks', element: <div>CoS tasks</div> },
+    { path: '/settings/security', element: <div>Security settings</div> },
+    { path: '/ai/presets', element: <div>AI presets</div> },
+    { path: '/capabilities', element: <div>Capabilities</div> },
   ], { initialEntries: [path] });
-  render(<RouterProvider router={router} />);
+  render(
+    <PasswordRiskBlocksWelcome.Provider value={passwordRisk}>
+      <RouterProvider router={router} />
+    </PasswordRiskBlocksWelcome.Provider>,
+  );
   await act(async () => {});
   return router;
 };
@@ -55,6 +65,12 @@ beforeEach(() => {
   mock.getSettings.mockResolvedValue({});
   mock.updateSettings.mockResolvedValue({ [FIRST_RUN_HIDE_SETTING]: true });
   mock.getInstanceFeatures.mockResolvedValue({ features: FEATURES });
+  mock.getCapabilities.mockResolvedValue({
+    capabilities: [
+      { id: 'providers', status: 'unconfigured', setupComplete: false, settingsPath: '/ai/presets' },
+      { id: 'network', status: 'unconfigured', setupComplete: false, settingsPath: '/capabilities' },
+    ],
+  });
   mock.updateInstanceFeature.mockImplementation(async (id) => ({
     features: FEATURES.map((feature) => (
       feature.id === id ? { ...feature, enabled: true } : feature
@@ -188,5 +204,40 @@ describe('FirstRunCard mission feature writes', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/brain/inbox');
     });
+  });
+});
+
+describe('FirstRunCard essential setup checklist', () => {
+  it('renders inline without opening a modal and navigates to /settings/security when passwordRisk is true', async () => {
+    const router = await renderCard('/', { passwordRisk: true });
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Essential setup')).toBeInTheDocument();
+    expect(screen.getByText('Host security')).toBeInTheDocument();
+    expect(screen.getByText('Action needed')).toBeInTheDocument();
+    expect(screen.getByText('AI provider')).toBeInTheDocument();
+    expect(screen.getByText('Not connected')).toBeInTheDocument();
+    expect(screen.getByText('Tailscale HTTPS')).toBeInTheDocument();
+    expect(screen.getByText('Optional')).toBeInTheDocument();
+
+    const setPasswordLink = screen.getByRole('link', { name: 'Set password' });
+    expect(setPasswordLink).toHaveAttribute('href', '/settings/security');
+    fireEvent.click(setPasswordLink);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/settings/security');
+    });
+  });
+
+  it('reflects ready capabilities and protected host security status', async () => {
+    mock.getCapabilities.mockResolvedValue({
+      capabilities: [
+        { id: 'providers', status: 'ok', setupComplete: true, settingsPath: '/ai/presets' },
+        { id: 'network', status: 'ok', setupComplete: true, settingsPath: '/capabilities' },
+      ],
+    });
+    await renderCard('/', { passwordRisk: false });
+    expect(await screen.findByText('Protected')).toBeInTheDocument();
+    expect(await screen.findAllByText('Ready')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/settings/security');
   });
 });

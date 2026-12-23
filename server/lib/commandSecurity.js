@@ -15,6 +15,65 @@ export const ALLOWED_COMMANDS = new Set([
 // Pre-sorted list for API responses
 export const ALLOWED_COMMANDS_SORTED = Array.from(ALLOWED_COMMANDS).sort();
 
+// Allowlist of safe editor identifiers for POST /api/apps/:id/open-editor and appSchema.
+// Security: Only known editor binaries are permitted, with no user-supplied flags or arguments.
+export const ALLOWED_EDITORS = new Set([
+  'code',      // VS Code
+  'cursor',    // Cursor
+  'zed',       // Zed
+  'subl',      // Sublime Text
+  'atom',      // Atom
+  'vim',       // Vim
+  'nvim',      // Neovim
+  'nano',      // Nano
+  'emacs',     // Emacs
+  'idea',      // IntelliJ IDEA
+  'pycharm',   // PyCharm
+  'webstorm',  // WebStorm
+  'phpstorm',  // PhpStorm
+  'rubymine',  // RubyMine
+  'goland',    // GoLand
+  'clion',     // CLion
+  'rider',     // Rider
+  'studio',    // Android Studio
+  'xed'        // Xcode
+]);
+
+export const ALLOWED_EDITORS_SORTED = Array.from(ALLOWED_EDITORS).sort();
+
+/**
+ * Validate an app's `editorCommand` value. Accepts blank (clears/defaults to `code`),
+ * a bare allowlisted editor name (`code`, `cursor`, `xed`), or the legacy `<editor> .`
+ * form. Rejects all extra flags, arguments, control characters, and unknown binaries.
+ *
+ * @param {unknown} value
+ * @returns {{ valid: true, editor: string|null } | { valid: false, code: 'INVALID_EDITOR'|'INVALID_EDITOR_ARGS', error: string }}
+ */
+export function validateEditorCommand(value) {
+  if (typeof value !== 'string') {
+    return { valid: false, code: 'INVALID_EDITOR', error: 'Editor command must be a string' };
+  }
+  if (/[\u0000\r\n]/.test(value)) {
+    return { valid: false, code: 'INVALID_EDITOR_ARGS', error: 'Editor command must not contain control characters or line breaks' };
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return { valid: true, editor: null };
+  }
+  const [cmd, ...args] = trimmed.split(/[ \t]+/);
+  if (!ALLOWED_EDITORS.has(cmd)) {
+    return { valid: false, code: 'INVALID_EDITOR', error: `Editor '${cmd}' is not in the allowed editors list` };
+  }
+  if (args.length > 0 && !(args.length === 1 && args[0] === '.')) {
+    return {
+      valid: false,
+      code: 'INVALID_EDITOR_ARGS',
+      error: 'Editor command may only be an allowlisted editor name (optionally followed by ".") with no extra arguments'
+    };
+  }
+  return { valid: true, editor: cmd };
+}
+
 // Narrower allowlist for the UNATTENDED lane (Layered Intelligence `cmd` custom
 // sources), which runs on a schedule with nobody watching. Read-only repository
 // and tracker inspection is the entire documented purpose of a `cmd` source, so

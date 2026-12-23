@@ -5,7 +5,7 @@
  * list of widget ids; the client's widget registry decides how to render
  * each id. Persisted to data/dashboard-layouts.json.
  *
- * Built-ins seeded on first read: Everything, Focus, Morning Review, Ops,
+ * Built-ins seeded on first read: Daily Focus, Everything, Focus, Morning Review, Ops,
  * Deep Work, Health, Agent Watch, Studio. The intent-named trio (Deep Work / Health
  * / Agent Watch) is also exported as INTENT_LAYOUTS so migration 030 can
  * seed them into existing installs without forking the grid geometry.
@@ -117,6 +117,20 @@ const STUDIO_LAYOUT = {
 };
 
 const DEFAULT_LAYOUTS = [
+  {
+    id: 'daily-focus',
+    name: 'Daily Focus',
+    builtIn: true,
+    widgets: ['actions', 'quick-brain', 'upcoming-tasks', 'quick-task', 'cos', 'system-health'],
+    grid: [
+      { id: 'actions',        x: 0, w: 12, order: 0, h: 4 },
+      { id: 'quick-brain',    x: 0, w: 6,  order: 1, h: 3 },
+      { id: 'upcoming-tasks', x: 6, w: 6,  order: 2, h: 5 },
+      { id: 'quick-task',     x: 0, w: 6,  order: 3, h: 5 },
+      { id: 'cos',            x: 6, w: 6,  order: 4, h: 5 },
+      { id: 'system-health',  x: 0, w: 12, order: 5, h: 4 },
+    ],
+  },
   {
     id: 'default',
     name: 'Everything',
@@ -256,7 +270,7 @@ const DEFAULT_LAYOUTS = [
 });
 
 const DEFAULT_STATE = {
-  activeLayoutId: 'default',
+  activeLayoutId: 'daily-focus',
   layouts: DEFAULT_LAYOUTS,
 };
 

@@ -35,6 +35,7 @@ import { getTailscaleStatus } from '../lib/tailscale.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { tailcatDeviceApprovalSchema, tailcatDeviceEnforcementSchema } from '../lib/tailcatValidation.js';
 import { PEER_INSTANCE_HEADER } from '../lib/peer/peerHttpClient.js';
+import { checkAnnounceRateLimit } from '../lib/peer/announceRateLimit.js';
 import { isPeerBasicBootstrapRequest } from '../lib/apiAccessPolicy.js';
 import { requestHasHostControl } from '../services/authGate.js';
 
@@ -84,7 +85,8 @@ router.get('/', asyncHandler(async (req, res) => {
   const sanitized = await tailcatPeer.attachTailcatForwardsToPeers(
     peers.map(instances.sanitizePeerForClient),
   );
-  res.json({ self, peers: sanitized, syncStatus });
+  const pendingDiscoveries = instances.listPendingDiscoveries?.() ?? [];
+  res.json({ self, peers: sanitized, pendingDiscoveries, syncStatus });
 }));
 
 // GET /api/instances/assignable — id/name pairs a CoS task may be pinned to
@@ -166,12 +168,40 @@ router.put('/self', asyncHandler(async (req, res) => {
 
 // POST /api/instances/peers/announce — receive announcement from remote peer
 router.post('/peers/announce', asyncHandler(async (req, res) => {
-  const data = validateRequest(announceSchema, req.body);
   // Derive caller IP from req.ip, stripping ::ffff: prefix for IPv4-mapped addresses
   const rawIp = req.ip || req.socket.remoteAddress || '';
   const address = rawIp.replace(/^::ffff:/, '');
-  console.log(`🌐 Announce received from ${peerLogLabel()} (port: ${data.port})`);
   if (!address) throw new ServerError('Could not determine caller IP', { status: 400 });
+
+  const viaRemoteIngress = isRemoteRequest(req);
+  const rateLimit = checkAnnounceRateLimit(viaRemoteIngress ? 'tailcat-ingress' : address);
+  if (!rateLimit.allowed) {
+    res.set('Retry-After', String(rateLimit.retryAfterSec));
+    throw new ServerError('Too many peer announcements — try again later', {
+      status: 429,
+      code: 'ANNOUNCE_RATE_LIMITED',
+    });
+  }
+
+  const data = validateRequest(announceSchema, req.body);
+
+  // A paired peer credential is scoped to that peer's own federation identity;
+  // it must never announce an arbitrary third-party instanceId.
+  if (req.portosAuthContext?.method === 'peer') {
+    const peers = (await instances.getPeers?.()) ?? [];
+    const authedPeer = req.portosAuthContext.peerId
+      ? peers.find((p) => p.id === req.portosAuthContext.peerId)
+      : null;
+    const expectedInstanceId = authedPeer?.instanceId || req.get(PEER_INSTANCE_HEADER);
+    if (!expectedInstanceId || expectedInstanceId !== data.instanceId) {
+      throw new ServerError('A paired peer may only announce its own instance identity', {
+        status: 403,
+        code: 'PEER_IDENTITY_MISMATCH',
+      });
+    }
+  }
+
+  console.log(`🌐 Announce received from ${peerLogLabel()} (port: ${data.port})`);
 
   const result = await instances.handleAnnounce({
     address,
@@ -179,10 +209,20 @@ router.post('/peers/announce', asyncHandler(async (req, res) => {
     instanceId: data.instanceId,
     name: data.name,
     host: data.host,
-    viaRemoteIngress: isRemoteRequest(req)
+    viaRemoteIngress,
   });
 
   const self = await getSelf();
+  if (result.pending) {
+    res.status(202).json({
+      self: { instanceId: self?.instanceId, name: self?.name },
+      pending: true,
+      queued: result.queued,
+      peer: null,
+    });
+    return;
+  }
+
   res.status(result.created ? 201 : 200).json({
     self: { instanceId: self?.instanceId, name: self?.name },
     // Strip our locally-stored proxy credential before echoing the matched
@@ -190,6 +230,26 @@ router.post('/peers/announce', asyncHandler(async (req, res) => {
     // reaching them, not theirs to receive.
     peer: instances.redactPeerForWire(result.peer)
   });
+}));
+
+// GET /api/instances/peers/discoveries — list pending unapproved peer announcements
+router.get('/peers/discoveries', asyncHandler(async (req, res) => {
+  await requireTailcatOperator(req);
+  res.json({ discoveries: instances.listPendingDiscoveries() });
+}));
+
+// POST /api/instances/peers/discoveries/:id/approve — promote a pending discovery into data.peers
+router.post('/peers/discoveries/:id/approve', asyncHandler(async (req, res) => {
+  const peer = await instances.approvePendingDiscovery(req.params.id);
+  if (!peer) throw new ServerError('Pending discovery not found', { status: 404 });
+  res.status(201).json(instances.sanitizePeerForClient(peer));
+}));
+
+// DELETE /api/instances/peers/discoveries/:id — dismiss a pending discovery without adding it
+router.delete('/peers/discoveries/:id', asyncHandler(async (req, res) => {
+  const removed = instances.dismissPendingDiscovery(req.params.id);
+  if (!removed) throw new ServerError('Pending discovery not found', { status: 404 });
+  res.json({ success: true });
 }));
 
 // POST /api/instances/peers/tailcat — add a peer via tailcat forward (no Tailscale account).

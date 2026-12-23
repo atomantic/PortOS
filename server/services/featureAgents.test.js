@@ -31,15 +31,21 @@ import { getAppById } from './apps.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { admitFeatureAgentTasks } from './cos/cosDequeueAdmission.js';
 
+const { acquireBackupSnapshotCut } = await import('../lib/backupSnapshotBoundary.js');
 const {
-  activateFeatureAgent, buildFeatureAgentPrompt, createFeatureAgent, deleteFeatureAgent, generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgent, getFeatureAgentOutput,
-  getFeatureAgentRuns, queueFeatureAgentTask, resumeFeatureAgent, stopFeatureAgent, updateFeatureAgent, withFeatureAgentDispatch
+  _getFeatureAgentLockCountForTests, activateFeatureAgent, buildFeatureAgentPrompt, createFeatureAgent, deleteFeatureAgent, generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgent, getFeatureAgentOutput,
+  getFeatureAgentRuns, pauseFeatureAgent, queueFeatureAgentTask, resumeFeatureAgent, stopFeatureAgent, updateFeatureAgent, withFeatureAgentDispatch
 } = await import('./featureAgents.js');
 
 const featureAgentFile = join(tempRoot, 'cos', 'feature-agents.json');
 function seedAgent(agent) {
   mkdirSync(join(tempRoot, 'cos'), { recursive: true });
   writeFileSync(featureAgentFile, JSON.stringify({ version: 1, agents: [agent] }));
+}
+
+function seedAgents(agents) {
+  mkdirSync(join(tempRoot, 'cos'), { recursive: true });
+  writeFileSync(featureAgentFile, JSON.stringify({ version: 1, agents }));
 }
 
 afterAll(() => rmSync(tempRoot, { recursive: true, force: true }));
@@ -384,6 +390,105 @@ describe('Feature Agent lifecycle', () => {
     const { output } = await getFeatureAgentOutput(agent.id);
     expect(output).toHaveLength(512 * 1024);
     expect(output.endsWith('end')).toBe(true);
+  });
+
+  it('allows updating and pausing Agent B while Agent A blocks in withFeatureAgentDispatch', async () => {
+    const agentA = { ...agent, id: 'fa-agent-a', name: 'Agent A', currentAgentId: 'task-agent-a' };
+    const agentB = { ...agent, id: 'fa-agent-b', name: 'Agent B', currentAgentId: null };
+    seedAgents([agentA, agentB]);
+
+    const dispatchStarted = Promise.withResolvers();
+    const releaseDispatch = Promise.withResolvers();
+    const dispatch = withFeatureAgentDispatch({
+      id: 'task-agent-a',
+      metadata: { featureAgentId: agentA.id, featureAgentRun: true }
+    }, async () => {
+      dispatchStarted.resolve();
+      await releaseDispatch.promise;
+      return 'spawned-a';
+    });
+
+    await dispatchStarted.promise;
+    try {
+      const updated = await updateFeatureAgent(agentB.id, { name: 'Agent B Updated' });
+      expect(updated).toMatchObject({ id: agentB.id, name: 'Agent B Updated' });
+
+      const paused = await pauseFeatureAgent(agentB.id);
+      expect(paused).toMatchObject({ id: agentB.id, status: 'paused' });
+    } finally {
+      releaseDispatch.resolve();
+    }
+
+    await expect(dispatch).resolves.toBe('spawned-a');
+    expect(_getFeatureAgentLockCountForTests()).toBe(0);
+  });
+
+  it('completes acquireBackupSnapshotCut while Agent A blocks in dispatch or worktree removal', async () => {
+    const agentA = { ...agent, id: 'fa-backup-a', name: 'Backup Agent A', currentAgentId: 'task-backup-a' };
+    seedAgents([agentA]);
+
+    const dispatchStarted = Promise.withResolvers();
+    const releaseDispatch = Promise.withResolvers();
+    const dispatch = withFeatureAgentDispatch({
+      id: 'task-backup-a',
+      metadata: { featureAgentId: agentA.id, featureAgentRun: true }
+    }, async () => {
+      dispatchStarted.resolve();
+      await releaseDispatch.promise;
+      return 'spawned';
+    });
+
+    await dispatchStarted.promise;
+    try {
+      const releaseCut = await acquireBackupSnapshotCut({ timeoutMs: 2000 });
+      releaseCut();
+    } finally {
+      releaseDispatch.resolve();
+    }
+    await expect(dispatch).resolves.toBe('spawned');
+
+    const agentAWorktree = join(tempRoot, 'cos', 'feature-agents', agentA.id, 'worktree');
+    mkdirSync(agentAWorktree, { recursive: true });
+    seedAgents([{ ...agentA, currentAgentId: null }]);
+
+    const removalStarted = Promise.withResolvers();
+    const releaseRemoval = Promise.withResolvers();
+    removePersistentWorktree.mockImplementationOnce(async () => {
+      removalStarted.resolve();
+      await releaseRemoval.promise;
+    });
+
+    const deleting = deleteFeatureAgent(agentA.id);
+    await removalStarted.promise;
+    try {
+      const releaseCut = await acquireBackupSnapshotCut({ timeoutMs: 2000 });
+      releaseCut();
+    } finally {
+      releaseRemoval.resolve();
+    }
+    await expect(deleting).resolves.toBe(true);
+    expect(_getFeatureAgentLockCountForTests()).toBe(0);
+  });
+
+  it('deletes idle per-agent lock entries after concurrent operations finish or fail', async () => {
+    const agentA = { ...agent, id: 'fa-lock-a', name: 'Lock Agent A', currentAgentId: null };
+    const agentB = { ...agent, id: 'fa-lock-b', name: 'Lock Agent B', currentAgentId: 'live-lock-b' };
+    seedAgents([agentA, agentB]);
+    getAgentRecord.mockResolvedValue({ ...liveRun, id: 'live-lock-b', metadata: { featureAgentId: agentB.id, featureAgentRun: true } });
+    killAgent.mockRejectedValueOnce(new Error('Runner unavailable'));
+
+    const results = await Promise.allSettled([
+      updateFeatureAgent(agentA.id, { name: 'Lock Agent A 1' }),
+      pauseFeatureAgent(agentA.id),
+      resumeFeatureAgent(agentA.id),
+      deleteFeatureAgent(agentB.id)
+    ]);
+
+    expect(results[0].status).toBe('fulfilled');
+    expect(results[1].status).toBe('fulfilled');
+    expect(results[2].status).toBe('fulfilled');
+    expect(results[3].status).toBe('rejected');
+    expect(_getFeatureAgentLockCountForTests()).toBe(0);
   });
 });
 

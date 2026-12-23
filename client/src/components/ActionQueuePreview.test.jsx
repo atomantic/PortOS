@@ -79,13 +79,13 @@ describe('canonical action previews', () => {
     const panel = screen.getByRole('dialog', { name: 'Notifications' });
     expect(within(panel).getByRole('heading', { name: 'Required', level: 3 })).toBeInTheDocument();
     expect(mock.getReviewQueue).toHaveBeenCalledTimes(1);
-    for (const link of screen.getAllByRole('link', { name: /Disk needs attention/ })) {
+    for (const link of screen.getAllByRole('link', { name: /Disk needs attention/, hidden: true })) {
       expect(link).toHaveAttribute('href', '/review/health%3Adisk?view=today');
       expect(link.closest('li')).toHaveAttribute('data-action-id', 'health:disk');
     }
-    expect(screen.getAllByRole('link', { name: /Thread needs follow-up/ })).toHaveLength(2);
-    expect(screen.getAllByRole('link', { name: /Disk needs attention/ })).toHaveLength(3);
-    expect(screen.getAllByRole('link', { name: /Daily POST/ })).toHaveLength(4);
+    expect(screen.getAllByRole('link', { name: /Thread needs follow-up/, hidden: true })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: /Disk needs attention/, hidden: true })).toHaveLength(3);
+    expect(screen.getAllByRole('link', { name: /Daily POST/, hidden: true })).toHaveLength(4);
     fireEvent.click(within(panel).getByRole('button', { name: 'Mark all notifications as read' }));
     expect(bell).toHaveAccessibleName('Notifications (2 required actions)');
     expect(within(panel).queryByText('An event')).not.toBeInTheDocument();
@@ -143,7 +143,7 @@ describe('canonical action previews', () => {
     } });
     show();
     fireEvent.click(await screen.findByRole('button', { name: /Notifications/ }));
-    const daily = screen.getByRole('region', { name: 'Daily recommendations' });
+    const daily = screen.getByRole('region', { name: 'Daily recommendations', hidden: true });
     expect(within(daily).getByText('No recommendations today.')).toBeInTheDocument();
     expect(within(daily).queryByText(/limited preview|unavailable|incomplete/)).not.toBeInTheDocument();
     const notices = screen.getAllByText(/Showing a limited preview of Stored review obligations/);

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from '../lib/router/index.js';
 import { getAuthStatus, loginWithPassword } from '../services/apiAuth.js';
+import { FormField } from '../components/ui/FormField.jsx';
 
 // Constrain the `?next=` redirect target to a same-origin in-app path.
 // Reject absolute URLs (`https://attacker.example`), protocol-relative
@@ -81,8 +82,7 @@ export default function Login() {
           <h1 className="text-2xl font-bold text-white">PortOS</h1>
           <p className="text-sm text-gray-400 mt-1">Sign in to continue</p>
         </div>
-        <div>
-          <label htmlFor="login-password" className="block text-sm text-gray-300 mb-1">Password</label>
+        <FormField label="Password" labelClassName="block text-sm text-gray-300 mb-1" error={error}>
           <input
             id="login-password"
             type="password"
@@ -92,10 +92,7 @@ export default function Login() {
             onChange={(e) => setPassword(e.target.value)}
             className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white focus:border-port-accent focus:outline-none"
           />
-        </div>
-        {error && (
-          <div role="alert" className="text-sm text-port-error">{error}</div>
-        )}
+        </FormField>
         <button
           type="submit"
           disabled={submitting || !password}

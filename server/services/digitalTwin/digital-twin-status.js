@@ -33,5 +33,3 @@ export async function getDigitalTwinStatus() {
     settings: meta.settings
   };
 }
-
-export const getSoulStatus = getDigitalTwinStatus; // Alias for backwards compatibility

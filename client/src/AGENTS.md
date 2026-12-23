@@ -7,6 +7,7 @@ Navigation: [services](services/README.md) and [hooks](hooks/README.md) list the
 ## UI conventions
 
 - Style actions with the shared `.port-btn` vocabulary (`.port-btn-primary`, `.port-btn-secondary`, `.port-btn-tint`, `.port-btn-danger`) instead of hand-coding `bg-port-accent text-white`; one primary action per view. Use text links for navigation and references.
+- **Replace off-token Tailwind palette colors in touched files.** Prefer semantic `port-*` tokens (`text-port-text`, `text-port-text-muted`, `bg-port-card`, `border-port-border`, `text-port-on-accent`) over raw `text-white`/`text-gray-*`/`bg-slate-*` utilities as `styles/legacyThemeAliases.css` is phased out.
 - Name missing prerequisites beside the blocked action, link the exact setup or record and offer retry.
 - Display timestamps in browser-local time with `lib/formatters.js`. Use ISO for transport and persistence. Preserve schedule timezones and date-keyed reporting.
 - Apply the [workspace design guide](../../docs/UX_DESIGN_GUIDE.md) incrementally on new or redesigned admin pages. Scope CSS and behavior changes to the requested page.

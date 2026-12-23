@@ -53,7 +53,7 @@ const PRE_INSTALL_ENTRYPOINTS = [
  * `portos-acp.js` is launched directly by an ACP editor (docs/ACP.md), often
  * from a checkout whose dependencies were never installed for that user.
  *
- * `setup.js` and the two helpers it calls (`ensure-ffmpeg.js`,
+ * `setup.js` and the helpers it calls (`setup-hooks.js`, `ensure-ffmpeg.js`,
  * `install-slashdo.js`) are the first-run install pipeline (#16820): they run
  * on a fresh clone before `npm install` has created any node_modules, so one
  * non-builtin import would strand a new user on a module-resolution error.
@@ -64,6 +64,7 @@ const BARE_CHECKOUT_SCRIPTS = [
   'scripts/doctor.js',
   'scripts/checkGitVersion.js',
   'scripts/setup.js',
+  'scripts/setup-hooks.js',
   'scripts/update.mjs',
   'scripts/ensure-ffmpeg.js',
   'scripts/install-slashdo.js',

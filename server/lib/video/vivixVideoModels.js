@@ -25,7 +25,6 @@ import { hostedClipRequest, hostedClipSetFields } from '../hostedVideoClipFields
 
 export const VIVIX_VIDEO_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:3', '3:4']);
 export const VIVIX_VIDEO_RESOLUTIONS = Object.freeze(['720p', '1080p', '1440p']);
-export const VIVIX_USD_PER_CREDIT = 0.003;
 const DURATION = Object.freeze({ min: 5, max: 15, defaultSec: 5 });
 const SEED = Object.freeze({ min: 0, max: 2_147_483_647 });
 
@@ -159,6 +158,8 @@ export const VIVIX_AVATAR_MODEL = Object.freeze({
   minAudioSec: 1, maxAudioSec: 30,
 });
 export const isVivixAvatarModel = (id) => id === VIVIX_AVATAR_MODEL.id;
+/** Streaming Avatar: a live session on the A ledger at the same 2.5 credits a second (routes/vivixLive.js). */
+export const VIVIX_LIVE_MODEL_ID = 'vivix-a1-stream';
 
 /** The A1 estimate for `seconds` of output: `{ costUsd, credits }`, or null. */
 export function vivixAvatarClipQuote(seconds) {

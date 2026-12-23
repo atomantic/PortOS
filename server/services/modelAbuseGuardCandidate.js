@@ -30,12 +30,12 @@ import {
 import {
   guardCandidateDir, guardCandidateMarkerPath, guardCandidateModelDir, guardCandidatePython, guardCandidateVenvDir,
 } from '../lib/modelAbuseGuardCandidatePaths.js';
+import { buildOfflinePythonEnv } from '../lib/offlinePythonRuntime.js';
 import { safeChildProcessOptions } from '../lib/processEnv.js';
 import { diagnosePythonRuntimeText } from '../lib/pythonRuntimeDiagnosis.js';
 import { createVenv, detectVenvBasePythonSync, installLockedRuntime, isBasePythonSupported } from '../lib/pythonSetup.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
-import { buildModelAbuseGuardEnv } from './modelAbuseGuard.js';
 import { notifyGuardCandidateChanged } from './modelAbuseGuardCandidateEvents.js';
 import {
   drainGuardCandidateWorkerStops, isGuardCandidateWorkerResident,
@@ -96,7 +96,7 @@ export async function getModelAbuseGuardCandidateStatus({ reuseProbe = false } =
   const [marker, modelReady, pythonAvailable] = await Promise.all([
     readMarker(),
     modelFilesPresent(),
-    isBasePythonSupported(detectVenvBasePythonSync(), { env: buildModelAbuseGuardEnv(), cache: reuseProbe }),
+    isBasePythonSupported(detectVenvBasePythonSync(), { env: buildOfflinePythonEnv(), cache: reuseProbe }),
   ]);
   const venvReady = existsSync(guardCandidatePython());
   // The marker is written last, by a verified install: it alone makes the candidate ready.
@@ -125,7 +125,7 @@ function spawnTarget() {
     ok: true,
     command: python,
     args: [HELPER_SCRIPT, '--model-dir', guardCandidateModelDir()],
-    options: safeChildProcessOptions({ cwd: dirname(python), env: withSpawnCwdEnv(buildModelAbuseGuardEnv(), dirname(python)) }),
+    options: safeChildProcessOptions({ cwd: dirname(python), env: withSpawnCwdEnv(buildOfflinePythonEnv(), dirname(python)) }),
   };
 }
 
@@ -230,7 +230,7 @@ export function installModelAbuseGuardCandidate({ onEvent } = {}) {
   };
   installInFlight = (async () => {
     const basePython = detectVenvBasePythonSync();
-    if (!await isBasePythonSupported(basePython, { env: buildModelAbuseGuardEnv() })) return failInstall('guard-candidate-python-unavailable');
+    if (!await isBasePythonSupported(basePython, { env: buildOfflinePythonEnv() })) return failInstall('guard-candidate-python-unavailable');
 
     enterStage('venv');
     // The install rebuilds the virtualenv a resident worker is running from,

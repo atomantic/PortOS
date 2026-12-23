@@ -9,9 +9,9 @@ import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { filterNavByFeatures } from '../lib/navFeatures.js';
 import { useAvatarCapabilities } from '../hooks/useAvatarCapabilities';
 import { Brain, PanelLeftOpen } from '../components/icons';
-import BrailleSpinner from '../components/BrailleSpinner';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import { TABS } from '../components/cos/constants';
 import StateLabel from '../components/cos/StateLabel';
 import StatusIndicator from '../components/cos/StatusIndicator';
@@ -74,7 +74,7 @@ const ConfigTab = lazyWithReload(TAB_LOADERS.config);
 const BriefingTab = lazyWithReload(TAB_LOADERS.briefing);
 
 function TabLoadFallback({ label }) {
-  return <div className="flex items-center justify-center py-12"><BrailleSpinner text={`Loading ${label}`} /></div>;
+  return <PageSkeleton header="none" label={`Loading ${label}`} cards={3} sidebar={false} />;
 }
 
 export default function ChiefOfStaff() {
@@ -232,6 +232,11 @@ export default function ChiefOfStaff() {
           aria-label={visibleActiveTab ? undefined : TABS.find(({ id }) => id === activeTab)?.label}
           className={activeTab === 'mind' ? 'flex min-h-0 flex-col cos-wide:flex-1' : undefined}
         >
+          <SectionErrorBoundary
+            variant="panel"
+            label={TABS.find(({ id }) => id === activeTab)?.label || activeTab}
+            resetKey={activeTab}
+          >
           {activeTab === 'dashboard' && (
             <Suspense fallback={<TabLoadFallback label="dashboard" />}>
               <DashboardTab cos={cos} />
@@ -315,6 +320,7 @@ export default function ChiefOfStaff() {
               )}
             </>
           )}
+          </SectionErrorBoundary>
         </div>
         </div>
       </div>

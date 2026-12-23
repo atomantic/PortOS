@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { median } from '../harmony/midiDigest.js';
 import { buildMidiDigest, midiSongSummary, midiWindowFacts } from './musicVideoMidiDigest.js';
 
 // A synthetic transcription (no real song data): an A-minor pad that climbs,
@@ -56,5 +57,15 @@ describe('MIDI digest for music video planning', () => {
     expect(midiWindowFacts(null, 0, 4)).toBe('');
     expect(midiSongSummary(null)).toBe('');
     expect(buildMidiDigest({ notes: [] })).toBeNull();
+  });
+
+  it('computes upper-middle median for empty, odd, and even arrays without mutating input', () => {
+    expect(median([])).toBeNull();
+    const odd = [70, 50, 60];
+    expect(median(odd)).toBe(60);
+    expect(odd).toEqual([70, 50, 60]);
+    const even = [70, 40, 60, 50];
+    expect(median(even)).toBe(60);
+    expect(even).toEqual([70, 40, 60, 50]);
   });
 });

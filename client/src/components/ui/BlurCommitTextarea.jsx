@@ -1,6 +1,6 @@
 // Edits a draft textarea and persists it on blur with value and onCommit.
 
-import { forwardRef, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AutoSizeTextarea from './AutoSizeTextarea.jsx';
 
 /**
@@ -15,7 +15,7 @@ import AutoSizeTextarea from './AutoSizeTextarea.jsx';
  * `flushOnUnmount` commits a pending draft when the box unmounts without a blur (Escape closing
  * a drawer): `onCommit(text)` then `onFlush(text)`, where a caller does what its `onBlur` does.
  */
-const BlurCommitTextarea = forwardRef(function BlurCommitTextarea({ value, onCommit, canCommit, onChange, onBlur, onDraftChange, onFlush, flushOnUnmount, ...rest }, ref) {
+function BlurCommitTextarea({ value, onCommit, canCommit, onChange, onBlur, onDraftChange, onFlush, flushOnUnmount, ref, ...rest }) {
   const [draft, setDraft] = useState(null);
   // The unmount cleanup runs once, so it reads the latest draft and callbacks through a ref.
   const latest = useRef(null);
@@ -45,6 +45,6 @@ const BlurCommitTextarea = forwardRef(function BlurCommitTextarea({ value, onCom
         onBlur?.(e);
       }} />
   );
-});
+}
 
 export default BlurCommitTextarea;

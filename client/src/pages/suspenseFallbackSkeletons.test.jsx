@@ -23,6 +23,43 @@ vi.mock('../components/goals/GoalsTreeView', () => ({
 vi.mock('../components/digital-twin/tabs/OverviewTab', () => ({
   default: () => { throw new Promise(() => {}); },
 }));
+vi.mock('../components/settings/CredentialsTab', () => ({
+  default: () => { throw new Promise(() => {}); },
+}));
+vi.mock('../components/cos/tabs/ScheduleTab', () => ({
+  default: () => { throw new Promise(() => {}); },
+}));
+vi.mock('../components/cos/useCosPageData', () => ({
+  default: vi.fn(() => ({
+    loading: false,
+    status: { running: true, paused: false, config: {} },
+    statusReadFailed: false,
+    agentState: 'idle',
+    insights: [],
+    tasks: {},
+    agents: [],
+    agentsLoaded: true,
+    liveOutputs: {},
+    providers: [],
+    providersLoaded: true,
+    apps: [],
+    learningDurations: {},
+    fetchData: vi.fn(),
+    fetchQueue: vi.fn(),
+    setAvatarStyle: vi.fn(),
+    handleForceEvaluate: vi.fn(),
+    handleTaskUnblocked: vi.fn(),
+    handleTaskDeleted: vi.fn(),
+    handleUserTaskAdded: vi.fn(),
+  })),
+}));
+vi.mock('../components/cos/CosAgentPanel', () => ({
+  default: () => null,
+  CosStatusPlaceholder: () => null,
+}));
+vi.mock('../hooks/useAvatarCapabilities', () => ({
+  useAvatarCapabilities: () => ({ records: [] }),
+}));
 
 vi.mock('../services/apiBrain.js', () => ({
   getBrainSummary: vi.fn(() => Promise.resolve({ counts: {}, needsReview: 0 })),
@@ -87,6 +124,26 @@ describe('tab-body Suspense fallbacks reserve a skeleton, not a spinner (#4147)'
 
     await waitFor(() =>
       expect(screen.getByRole('status', { name: 'Loading digital twin section' })).toBeInTheDocument()
+    );
+    expect(document.querySelector('.animate-pulse')).toBeTruthy();
+  });
+
+  it('Settings reserves the tab region while a lazy tab chunk is still loading', async () => {
+    const { default: Settings } = await import('./Settings');
+    await renderAt('/settings/credentials', '/settings/:tab', Settings);
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'Loading settings tab' })).toBeInTheDocument()
+    );
+    expect(document.querySelector('.animate-pulse')).toBeTruthy();
+  });
+
+  it('ChiefOfStaff reserves the tab region while a lazy tab chunk is still loading', async () => {
+    const { default: ChiefOfStaff } = await import('./ChiefOfStaff');
+    await renderAt('/cos/schedule', '/cos/:tab', ChiefOfStaff);
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'Loading schedule' })).toBeInTheDocument()
     );
     expect(document.querySelector('.animate-pulse')).toBeTruthy();
   });

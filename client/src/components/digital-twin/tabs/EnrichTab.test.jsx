@@ -9,7 +9,7 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   createDigitalTwinDocument: vi.fn(),
   getDigitalTwinDocuments: vi.fn(),
   updateDigitalTwinDocument: vi.fn(),
-  submitSoulEnrichAnswer: vi.fn(),
+  submitDigitalTwinEnrichAnswer: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock('../ListEnrichment', () => ({ default: () => null }));
 
 import {
   getDigitalTwinEnrichProgress, getDigitalTwinEnrichQuestion, analyzeWritingSamples,
-  createDigitalTwinDocument, getDigitalTwinDocuments, updateDigitalTwinDocument, submitSoulEnrichAnswer
+  createDigitalTwinDocument, getDigitalTwinDocuments, updateDigitalTwinDocument, submitDigitalTwinEnrichAnswer
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { getProviders } from '../../../services/apiProviders.js';
@@ -135,7 +135,7 @@ describe('EnrichTab answer submit', () => {
     vi.clearAllMocks();
     getProviders.mockResolvedValue({ providers: [] });
     getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
-    submitSoulEnrichAnswer.mockResolvedValue({ ok: true });
+    submitDigitalTwinEnrichAnswer.mockResolvedValue({ ok: true });
   });
 
   const openAndSubmit = async () => {
@@ -173,7 +173,7 @@ describe('EnrichTab answer submit', () => {
 
   it('does not load a question for a category the user left during the submit', async () => {
     let resolveSubmit;
-    submitSoulEnrichAnswer.mockImplementationOnce(() => new Promise((resolve) => { resolveSubmit = resolve; }));
+    submitDigitalTwinEnrichAnswer.mockImplementationOnce(() => new Promise((resolve) => { resolveSubmit = resolve; }));
     getDigitalTwinEnrichQuestion
       .mockResolvedValueOnce(first)
       .mockResolvedValueOnce({ questionId: 'c1', question: 'How do you prefer to communicate?', questionIndex: 0 });

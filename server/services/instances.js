@@ -18,8 +18,10 @@ export {
   peerMayDeleteMedia, peerMediaSyncMode, redactPeerForWire, sanitizePeerForClient, validHost,
 } from './instances/peerRecord.js';
 export {
-  addPeer, getAssignableInstances, getPeers, removePeer, setPeerSchemaGap, setTailcatPeerPort, updatePeer,
+  addPeer, approvePendingDiscovery, dismissPendingDiscovery, getAssignableInstances, getPeers, removePeer,
+  setPeerSchemaGap, setTailcatPeerPort, updatePeer,
 } from './instances/peerCrud.js';
+export { __resetPendingDiscoveriesForTests, listPendingDiscoveries } from './instances/peerDiscoveryQueue.js';
 export { acceptPeerSyncSecretFromPeer, pairPeerSyncSecret } from './instances/peerPairing.js';
 export {
   BACKOFF_TIERS_MS, PEER_WAKE_RATE_LIMIT_MS, __resetPeersSeenOnlineForTests, __resetPeerWakesForTests,

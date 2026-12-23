@@ -101,7 +101,7 @@ function HarnessSelector({ options, selectedId, runtimes, harnesses, onSelect })
             onClick={() => onSelect(opt.id)}
             className={`inline-flex min-h-[34px] pointer-coarse:min-h-11 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
               active
-                ? 'border-port-accent bg-port-accent/20 text-white'
+                ? 'border-port-accent bg-port-accent/20 text-port-text'
                 : 'border-port-border bg-port-bg/60 text-gray-400 hover:border-gray-500 hover:text-gray-200'
             }`}
           >

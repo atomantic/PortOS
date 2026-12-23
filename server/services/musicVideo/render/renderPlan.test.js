@@ -81,4 +81,12 @@ describe('planMusicVideoRender clip probes', () => {
       scenes: [{ sceneId: 'shot', videoHistoryId: 'clip' }],
     })).rejects.toMatchObject({ code: 'MISSING_CLIPS', context: { sceneIds: ['shot'] } });
   });
+
+  it('handles falsy still image paths cleanly without calling fs access on null', async () => {
+    await expect(planMusicVideoRender({
+      uploadedAudioFilename: 'master.wav',
+      composition: { mode: 'composed' },
+      scenes: [{ sceneId: 'still-1', visualLayer: 'still', startSec: 0, endSec: 4, referenceImageId: null }],
+    })).rejects.toMatchObject({ code: 'MISSING_STILLS', context: { sceneIds: ['still-1'] } });
+  });
 });

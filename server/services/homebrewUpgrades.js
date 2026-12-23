@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { syncDirectory } from '../lib/fileCore.js';
+import { sleep, syncDirectory } from '../lib/fileCore.js';
 import { createSoftwareJobRunner } from '../lib/softwareJobLog.js';
 import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { homebrewPackageFor } from '../lib/homebrewPackage.js';
@@ -77,7 +77,6 @@ const getJobs = () => {
 // The database setup authenticates as PortOS does, so it keeps the connection settings.
 const DB_ENV_KEYS = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGMODE', 'PORTOS_NATIVE_PGPORT'];
 const pick = (env, keys) => Object.fromEntries(keys.filter((key) => env[key] !== undefined).map((key) => [key, env[key]]));
-const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const home = homedir();
 /** Paths shown in the UI drop the account's home directory. */
 const tildify = (path) => (path && path.startsWith(home) ? `~${path.slice(home.length)}` : path);

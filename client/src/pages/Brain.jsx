@@ -4,6 +4,7 @@ import { useNavigate } from '../lib/router/index.js';
 import { getBrainSummary, getBrainSettings } from '../services/apiBrain.js';
 import {Brain as BrainIcon} from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import PageHeader from '../components/PageHeader';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -211,9 +212,15 @@ export default function Brain() {
             it (#4147). Mirror the wrapper: a document-style tab is padded by the
             wrapper already, a full-bleed one isn't, so the skeleton pads itself
             there instead of running its cards into the edges. */}
-        <Suspense fallback={<PageSkeleton header="none" label="Loading brain section" cards={3} sidebar={false} padded={fullBleed} />}>
-          {renderTabContent()}
-        </Suspense>
+        <SectionErrorBoundary
+          variant="panel"
+          label={TABS.find(({ id }) => id === activeTab)?.label || activeTab}
+          resetKey={activeTab}
+        >
+          <Suspense fallback={<PageSkeleton header="none" label="Loading brain section" cards={3} sidebar={false} padded={fullBleed} />}>
+            {renderTabContent()}
+          </Suspense>
+        </SectionErrorBoundary>
       </TabPanel>
     </div>
   );

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link } from '../lib/router/index.js';
 import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDriveDownload, Inbox, LayoutGrid, Lock, Pencil, Star } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import PageHeader from '../components/PageHeader';
 import toast from '../components/ui/Toast';
 import MediaLibraryGrid from '../components/media/MediaLibraryGrid';
 import MediaPreview from '../components/media/MediaPreview';
@@ -122,7 +123,7 @@ function MediaCollectionDetailContent() {
   const [pickerMode, setPickerMode] = useState(null);
   const pageFocusRef = useRef(null);
   const returningBulkFocus = useRef(false);
-  const { annotations, toggleStar, updateAnnotation, getCardProps } = useMediaAnnotations();
+  const { annotations, toggleStar, updateAnnotation, updateAnnotationsBulk, getCardProps } = useMediaAnnotations();
 
   // Compact rows (#8292): the full record is read when a card is opened or handed to a generator.
   const page = useGalleryPage({ collectionId: id, kind: 'all', compact: true }, { media: true, preserveLoadedOnRefresh: true });
@@ -274,7 +275,7 @@ function MediaCollectionDetailContent() {
   );
 
   const { bulkBusy, ...bulkActions } = useCollectionBulkActions({
-    collection, setCollection, selectedItems, setSelected, updateAnnotation, isUnsorted,
+    collection, setCollection, selectedItems, setSelected, updateAnnotationsBulk, isUnsorted,
     pickerMode, setPickerMode, returningBulkFocus, exitSelectMode, refresh, refreshPage: page.refresh,
   });
 
@@ -308,12 +309,7 @@ function MediaCollectionDetailContent() {
   );
 
   const renderTitle = () => {
-    if (isUnsorted) return (
-      <h1 className="text-xl font-semibold text-white flex items-center gap-2">
-        <Inbox className="w-5 h-5 text-port-accent" />
-        {collection.name}
-      </h1>
-    );
+    if (isUnsorted) return collection.name;
     // Universe-linked collections own their visible name — the user-facing
     // identity follows the universe (renaming the universe cascades here).
     // Routing is by `universeId` server-side regardless of name; this lock
@@ -327,14 +323,11 @@ function MediaCollectionDetailContent() {
     if (collection.universeId) {
       const lockMsg = 'Linked to a Universe — rename the universe to rename this collection.';
       return (
-        <h1
-          className="text-xl font-semibold text-white flex items-center gap-2"
-          title={lockMsg}
-        >
+        <span className="inline-flex items-center gap-2" title={lockMsg}>
           {collection.name}
           <Lock className="w-4 h-4 text-gray-500" aria-hidden="true" />
           <span className="sr-only">{lockMsg}</span>
-        </h1>
+        </span>
       );
     }
     if (editingName) return (
@@ -350,34 +343,39 @@ function MediaCollectionDetailContent() {
         }}
         maxLength={80}
         aria-label="Collection name"
-        className="text-xl font-semibold bg-port-card border border-port-border rounded px-2 py-1 text-white focus:outline-none focus:border-port-accent"
+        className="text-base sm:text-lg font-bold bg-port-card border border-port-border rounded px-2 py-0.5 text-port-text focus:outline-none focus:border-port-accent"
       />
     );
     return (
-      <h1 className="text-xl font-semibold text-white">
-        <button type="button" onClick={() => setEditingName(true)} className="hover:text-port-accent flex items-center gap-2 pointer-coarse:min-h-11">
-          {collection.name}
-          <Pencil className="w-4 h-4 text-gray-500" />
-        </button>
-      </h1>
+      <button type="button" onClick={() => setEditingName(true)} className="hover:text-port-accent inline-flex items-center gap-2 pointer-coarse:min-h-11">
+        {collection.name}
+        <Pencil className="w-4 h-4 text-gray-500" />
+      </button>
     );
   };
 
   return (
     <div ref={pageFocusRef} tabIndex={-1} role="region" aria-label="Media collection" className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <Link to="/media/collections" className="text-gray-400 hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center" title="Back">
-          <ArrowLeft className="w-5 h-5" />
-        </Link>
-        {renderTitle()}
-        <span className="text-xs text-gray-500">{page.total ?? '—'} item{page.total === 1 ? '' : 's'}</span>
-        {remoteKeys.length > 0 && (
-          <span className="text-xs text-port-accent flex items-center gap-1" title="Hosted by a peer and streamed on demand — not stored on this machine">
-            <Cloud className="w-3.5 h-3.5" /> {remoteKeys.length} on peer
+      <PageHeader
+        leading={
+          <Link to="/media/collections" className="text-gray-400 hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center" title="Back" aria-label="Back">
+            <ArrowLeft className="w-5 h-5" />
+          </Link>
+        }
+        icon={isUnsorted ? Inbox : undefined}
+        title={renderTitle()}
+        subtitle={
+          <span className="inline-flex items-center gap-2">
+            <span>{page.total ?? '—'} item{page.total === 1 ? '' : 's'}</span>
+            {remoteKeys.length > 0 && (
+              <span className="text-port-accent inline-flex items-center gap-1" title="Hosted by a peer and streamed on demand — not stored on this machine">
+                <Cloud className="w-3.5 h-3.5" /> {remoteKeys.length} on peer
+              </span>
+            )}
           </span>
-        )}
-        {!selectMode && (
-          <div className="ml-auto w-full sm:w-auto flex flex-wrap items-center gap-2">
+        }
+        actions={!selectMode ? (
+          <>
             {isUnsorted && (
               <button
                 type="button"
@@ -429,9 +427,9 @@ function MediaCollectionDetailContent() {
                 </button>
               </>
             )}
-          </div>
-        )}
-      </div>
+          </>
+        ) : undefined}
+      />
 
       <CollectionPrimaryControl collectionId={id} oneShot={isUnsorted} />
 

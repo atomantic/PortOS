@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from '../lib/router/index.js';
-import { ArrowLeft, Loader2, Save } from '../components/icons';
+import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
+import { ArrowLeft, Loader2, Save, Settings as SettingsIcon } from '../components/icons';
+import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
@@ -24,6 +25,10 @@ export default function VideoTimelineEditor() {
 
 function TimelineProjectEditor({ projectId }) {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const settingsOpen = searchParams.get('settings') === '1';
+  const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; });
+  const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; });
   const {
     project, loading, error, lanes, selection, selected, metaFor, library,
     setSelection, updateLanes, patchLane, removeFromLane, nameDraft, setNameDraft, renameProject, removeFinishing,
@@ -205,6 +210,14 @@ function TimelineProjectEditor({ projectId }) {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={openSettings}
+                  className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-300 hover:text-white border border-port-border rounded-md hover:bg-port-border/50"
+                  title="Media settings"
+                >
+                  <SettingsIcon className="w-3.5 h-3.5" aria-hidden="true" /> Settings
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowLibrary((v) => !v)}
                   aria-expanded={showLibrary}
                   aria-controls="timeline-library"
@@ -280,6 +293,7 @@ function TimelineProjectEditor({ projectId }) {
           )}
         </div>
       </div>
+      <MediaSettingsDrawer open={settingsOpen} onClose={closeSettings} />
     </>
   );
 }

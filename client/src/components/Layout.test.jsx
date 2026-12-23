@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { lazy } from 'react';
+import { lazy, useState } from 'react';
 import { render, screen, within, act, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, createMemoryRouter, createRoutesFromElements, RouterProvider, useLocation } from '../lib/router/index.js';
@@ -101,7 +101,6 @@ const api = vi.hoisted(() => ({
   getGettingStarted: vi.fn(async () => ({ recipes: [{
     id: 'example', title: 'Example feature', group: 'Core', state: 'not_set_up', suggest: true, route: '/settings/example',
   }] })),
-  presentGettingStarted: vi.fn(),
   decideSetupRecipe: vi.fn(async () => ({ decision: 'not_interested' })),
   getInstanceFeatures: vi.fn(() => Promise.resolve({ features: featureMock.features })),
 }));
@@ -116,7 +115,6 @@ vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getInstanceFeatures: api.getInstanceFeatures,
   getGettingStarted: api.getGettingStarted,
-  presentGettingStarted: api.presentGettingStarted,
   decideSetupRecipe: api.decideSetupRecipe,
   getSelfInstance: vi.fn(() => Promise.resolve({ name: 'Test' })),
 }));
@@ -126,6 +124,7 @@ import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
 import { NAV_COMMANDS } from '../../../server/lib/navManifest.js';
 import Layout from './Layout';
 import useDocumentTitle from '../hooks/useDocumentTitle.js';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 import { FullWidthMain, PaddedMain } from './PageShell';
 import { RECONNECTING_PILL_DELAY_MS } from './SocketReconnectingPill.jsx';
 import {
@@ -657,7 +656,8 @@ it('announces the new document title on Push and Back, leaving tab replacements 
     initialEntries: ['/brain/inbox'],
   });
   const { container } = render(<RouterProvider router={router} />);
-  const announcement = container.querySelector('[aria-live="polite"][aria-atomic="true"]');
+  const announcement = container.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]');
+  expect(announcement).toBeInTheDocument();
   await act(async () => {});
   expect(announcement).toBeEmptyDOMElement();
 
@@ -673,6 +673,55 @@ it('announces the new document title on Push and Back, leaving tab replacements 
   await act(async () => router.navigate(-1));
   expect(announcement).toHaveTextContent(/Inbox/);
   expect(announcement.textContent).toBe(document.title);
+});
+
+it('announces async record titles and re-announces identical consecutive route titles', async () => {
+  let setRecordName;
+  let bumpUnrelated;
+  function TitledLayout() {
+    const documentTitle = useDocumentTitle();
+    const [name, setName] = useState();
+    const [, setTick] = useState(0);
+    setRecordName = setName;
+    bumpUnrelated = () => setTick((n) => n + 1);
+    useRecordTitle(name);
+    return <Layout documentTitle={documentTitle} />;
+  }
+  const router = createMemoryRouter([{ path: '*', element: <TitledLayout /> }], {
+    initialEntries: ['/brain/inbox'],
+  });
+  const { container } = render(<RouterProvider router={router} />);
+  const announcement = container.querySelector('[role="status"][aria-live="polite"][aria-atomic="true"]');
+  await act(async () => {});
+
+  const observed = [];
+  const observer = new MutationObserver(() => {
+    observed.push(announcement.textContent);
+  });
+  observer.observe(announcement, { childList: true, characterData: true, subtree: true });
+
+  await act(async () => router.navigate('/mood-boards/b-1'));
+  const baseTitle = document.title;
+  expect(baseTitle).toMatch(/Mood Boards/);
+  expect(announcement.textContent).toBe(baseTitle);
+
+  // Unrelated re-render with the same (location.key, documentTitle) must not re-announce.
+  observed.length = 0;
+  await act(async () => bumpUnrelated());
+  expect(observed).toEqual([]);
+
+  // Consecutive push to another record route with the same initial title clears before re-applying.
+  await act(async () => router.navigate('/mood-boards/b-2'));
+  await waitFor(() => expect(announcement.textContent).toBe(baseTitle));
+  expect(observed).toEqual(['', baseTitle]);
+
+  // Async record title resolution on the current navigated route announces the updated title.
+  observed.length = 0;
+  await act(async () => setRecordName('Autumn palette'));
+  expect(document.title).toMatch(/^Autumn palette · /);
+  expect(announcement.textContent).toBe(document.title);
+  expect(observed).toEqual([document.title]);
+  observer.disconnect();
 });
 
 describe('Layout — section destinations', () => {
@@ -826,7 +875,7 @@ describe('Layout — persistent mobile touch targets', () => {
 });
 
 describe('Layout — nav footer', () => {
-  it('opens release notes and reuses the setup guide without consuming a welcome', async () => {
+  it('opens release notes with a direct link to /capabilities without mounting GettingStarted', async () => {
     localStorage.setItem('portos-sidebar-collapsed', 'true');
     await renderLayout();
     expect(api.getGettingStarted).not.toHaveBeenCalled();
@@ -835,48 +884,26 @@ describe('Layout — nav footer', () => {
 
     const guide = within(await screen.findByRole('dialog', { name: "What's new and setup" }));
     expect(guide.getByRole('region', { name: 'Installed release notes' })).toBeInTheDocument();
+    expect(guide.getByRole('link', { name: 'Setup & Capabilities' })).toHaveAttribute('href', '/capabilities');
     expect(guide.getByRole('link', { name: 'Manage updates' })).toHaveAttribute('href', '/apps/portos-default/update');
+    expect(guide.queryByRole('button', { name: '2. Set up features' })).not.toBeInTheDocument();
     expect(api.getGettingStarted).not.toHaveBeenCalled();
 
-    fireEvent.click(guide.getByRole('button', { name: '2. Set up features' }));
-    expect(await guide.findByRole('heading', { name: 'Example feature' })).toBeInTheDocument();
-    expect(api.presentGettingStarted).not.toHaveBeenCalled();
-    expect(api.decideSetupRecipe).not.toHaveBeenCalled();
-    fireEvent.click(guide.getByRole('button', { name: 'Not interested' }));
-    expect(await guide.findByRole('button', { name: 'Reopen Example feature' })).toBeInTheDocument();
-    expect(api.decideSetupRecipe).toHaveBeenCalledWith('example', 'not_interested', { silent: true });
-
-    fireEvent.click(guide.getByRole('link', { name: 'Manage updates' }));
-    expect(screen.getByTestId('current-path')).toHaveTextContent('/apps/portos-default/update');
+    fireEvent.click(guide.getByRole('link', { name: 'Setup & Capabilities' }));
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/capabilities');
     expect(screen.queryByRole('dialog', { name: "What's new and setup" })).not.toBeInTheDocument();
   });
 
-  it('puts verified features after unfinished ones and searches both groups', async () => {
-    api.getGettingStarted.mockResolvedValueOnce({ recipes: [
-      { id: 'calendar', title: 'Calendar', group: 'Explore', explore: 'planning', state: 'configured', decision: 'not_interested' },
-      { id: 'active', title: 'Active model', group: 'Core', state: 'configured' },
-      { id: 'pending', title: 'Pending model', group: 'Core', state: 'partly_set_up' },
-      { id: 'unknown', title: 'Unchecked model', group: 'Core', state: 'check_unavailable' },
-      { id: 'try', title: 'Model demo', group: 'Core', state: 'ready_to_try' },
-    ].map(row => ({ route: '/settings/example', ...row })) });
+  it('closes the release guide and navigates to Manage updates', async () => {
     await renderLayout();
     fireEvent.click(screen.getByRole('button', { name: /PortOS vtest:/ }));
     const guide = within(await screen.findByRole('dialog', { name: "What's new and setup" }));
-    fireEvent.click(guide.getByRole('button', { name: '2. Set up features' }));
-
-    const complete = await guide.findByRole('region', { name: 'Already configured' });
-    const core = guide.getByRole('region', { name: 'Core' });
-    expect(core.compareDocumentPosition(complete) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(core).getByText('Partly set up')).toBeInTheDocument();
-    expect(within(core).getByText('Check unavailable')).toBeInTheDocument();
-    expect(within(core).getByText('Ready to try')).toBeInTheDocument();
-    expect(within(complete).getAllByText('Configured')).toHaveLength(2);
-    expect(within(complete).getByRole('heading', { name: 'Calendar' })).toBeInTheDocument();
-    expect(within(complete).getByRole('button', { name: 'Reopen Calendar' })).toBeInTheDocument();
-    fireEvent.change(guide.getByRole('searchbox', { name: 'Search setup' }), { target: { value: 'Active model' } });
-    expect(guide.queryByRole('heading', { name: 'Pending model' })).not.toBeInTheDocument();
-    expect(within(complete).getByRole('heading', { name: 'Active model' })).toBeInTheDocument();
-    expect(within(complete).queryByRole('heading', { name: 'Calendar' })).not.toBeInTheDocument();
+    fireEvent.click(guide.getByRole('link', { name: 'Manage updates' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('current-path')).toHaveTextContent('/apps/portos-default/update');
+      expect(screen.queryByRole('dialog', { name: "What's new and setup" })).not.toBeInTheDocument();
+    });
+    await act(async () => {});
   });
 
   it('closes the release guide before the mobile sidebar and returns focus to the version', async () => {
@@ -896,18 +923,6 @@ describe('Layout — nav footer', () => {
     fireEvent.keyDown(version, { key: 'Escape' });
     expect(menu).toHaveFocus();
     expect(menu).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('explains why setup is unavailable when the session lacks host control', async () => {
-    const message = 'Setup requires host control.';
-    api.getGettingStarted.mockRejectedValueOnce(Object.assign(new Error(message), { code: 'HOST_CONTROL_FORBIDDEN' }));
-    await renderLayout();
-    fireEvent.click(screen.getByRole('button', { name: /PortOS vtest:/ }));
-    const guide = within(await screen.findByRole('dialog', { name: "What's new and setup" }));
-    fireEvent.click(guide.getByRole('button', { name: '2. Set up features' }));
-
-    expect(await guide.findByRole('alert')).toHaveTextContent(message);
-    expect(api.decideSetupRecipe).not.toHaveBeenCalled();
   });
 
   it('opens the command palette from the footer search button', async () => {

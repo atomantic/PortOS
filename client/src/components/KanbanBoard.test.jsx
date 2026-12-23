@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const dndState = vi.hoisted(() => ({ context: null }));
@@ -289,5 +289,41 @@ describe('KanbanBoard keyboard drag and drop', () => {
     });
 
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Drag PORT-1' }));
+  });
+
+  it('supports single-pointer within-column reorder and cross-column moves via ReorderControls', async () => {
+    const onTicketsChange = vi.fn();
+    api.getJiraTicketTransitions.mockResolvedValue([{ id: 't-ip', to: 'In Progress', toCategory: 'In Progress' }]);
+    api.transitionJiraTicket.mockResolvedValue({ success: true });
+    renderBoard({ onTicketsChange });
+
+    // Open Move menu for first ticket in To Do column (PORT-1)
+    const moveTrigger = screen.getByRole('button', { name: 'Move PORT-1' });
+    fireEvent.click(moveTrigger);
+
+    // Move up is disabled at top of column; Move down is enabled
+    expect(screen.getByRole('menuitem', { name: 'Move up' })).toBeDisabled();
+    const moveDown = screen.getByRole('menuitem', { name: 'Move down' });
+    expect(moveDown).not.toBeDisabled();
+    fireEvent.click(moveDown);
+
+    expect(onTicketsChange).toHaveBeenCalled();
+    const reordered = onTicketsChange.mock.calls[0][0];
+    expect(reordered.map(t => t.key).slice(0, 2)).toEqual(['PORT-2', 'PORT-1']);
+    expect(screen.getByRole('status')).toHaveTextContent('Moved PORT-1 to position 2 of 2 in To Do.');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move PORT-1' }));
+
+    // Cross-column move via menu
+    fireEvent.click(screen.getByRole('button', { name: 'Move PORT-1' }));
+    expect(screen.getByRole('menuitem', { name: 'To Do' })).toBeDisabled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'In Progress' }));
+      await Promise.resolve();
+      await Promise.resolve();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    });
+
+    expect(api.transitionJiraTicket).toHaveBeenCalledWith('jira-1', 'PORT-1', 't-ip', { silent: true });
+    expect(screen.getByRole('status')).toHaveTextContent('Moved PORT-1 to In Progress.');
   });
 });

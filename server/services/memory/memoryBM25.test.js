@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 vi.mock('fs', () => ({
   promises: {
-    access: vi.fn(),
+    access: vi.fn().mockRejectedValue(new Error('ENOENT')),
     readFile: vi.fn(),
     writeFile: vi.fn().mockResolvedValue()
   }
@@ -23,13 +23,6 @@ tryReadFile: vi.fn().mockResolvedValue(null),
 }))
 
 vi.mock('../../lib/bm25.js', () => ({
-  buildInvertedIndex: vi.fn((docs) => ({
-    terms: {},
-    docIds: new Set(docs.map(d => d.id)),
-    totalDocs: docs.length,
-    docLengths: {},
-    avgDocLength: 0
-  })),
   addDocument: vi.fn((index, id) => {
     index.docIds.add(id)
     index.totalDocs++
@@ -56,31 +49,28 @@ vi.mock('../../lib/bm25.js', () => ({
   deserializeIndex: vi.fn((parsed) => ({
     ...parsed,
     docIds: new Set(parsed.docIds || [])
-  })),
-  getIndexStats: vi.fn((idx) => ({
-    totalDocs: idx.totalDocs,
-    totalTerms: Object.keys(idx.terms).length
   }))
 }))
 
-import {
-  loadIndex,
-  rebuildIndex,
-  indexMemory,
-  removeMemoryFromIndex,
-  searchBM25,
-  getStats,
-  clearIndex,
-  hasMemory,
-  batchIndex,
-  buildIndexableText
-} from './memoryBM25.js'
-import { search, buildInvertedIndex } from '../../lib/bm25.js'
-
 describe('memoryBM25', () => {
+  let loadIndex
+  let indexMemory
+  let removeMemoryFromIndex
+  let searchBM25
+  let buildIndexableText
+  let search
+
   beforeEach(async () => {
-    await clearIndex()
+    vi.resetModules()
     vi.clearAllMocks()
+    ;({
+      loadIndex,
+      indexMemory,
+      removeMemoryFromIndex,
+      searchBM25,
+      buildIndexableText
+    } = await import('./memoryBM25.js'))
+    ;({ search } = await import('../../lib/bm25.js'))
   })
 
   describe('buildIndexableText', () => {
@@ -132,29 +122,12 @@ describe('memoryBM25', () => {
     })
   })
 
-  describe('rebuildIndex', () => {
-    it('should rebuild index from memories', async () => {
-      const memories = [
-        { id: 'm1', content: 'First memory', type: 'fact', tags: ['test'] },
-        { id: 'm2', content: 'Second memory', type: 'event', tags: [] }
-      ]
-
-      const stats = await rebuildIndex(memories)
-      expect(buildInvertedIndex).toHaveBeenCalledWith([
-        { id: 'm1', text: 'First memory fact test' },
-        { id: 'm2', text: 'Second memory event ' }
-      ])
-      expect(stats).toHaveProperty('totalDocs')
-    })
-  })
-
   describe('indexMemory', () => {
     it('should add a memory to the index', async () => {
       const memory = { id: 'new-1', content: 'New memory', type: 'fact', tags: ['new'] }
       await indexMemory(memory)
 
-      const exists = await hasMemory('new-1')
-      expect(exists).toBe(true)
+      expect((await loadIndex()).docIds.has('new-1')).toBe(true)
     })
   })
 
@@ -164,8 +137,7 @@ describe('memoryBM25', () => {
       await indexMemory(memory)
       await removeMemoryFromIndex('rm-1')
 
-      const exists = await hasMemory('rm-1')
-      expect(exists).toBe(false)
+      expect((await loadIndex()).docIds.has('rm-1')).toBe(false)
     })
   })
 
@@ -195,45 +167,6 @@ describe('memoryBM25', () => {
       search.mockReturnValueOnce([])
       const results = await searchBM25('no match')
       expect(results).toEqual([])
-    })
-  })
-
-  describe('getStats', () => {
-    it('should return index stats with isDirty and indexFile', async () => {
-      const stats = await getStats()
-      expect(stats).toHaveProperty('isDirty')
-      expect(stats).toHaveProperty('indexFile')
-      expect(stats.indexFile).toContain('bm25-index.json')
-    })
-  })
-
-  describe('clearIndex', () => {
-    it('should reset the index to empty', async () => {
-      await indexMemory({ id: 'temp', content: 'temp', type: 'fact', tags: [] })
-      await clearIndex()
-
-      const exists = await hasMemory('temp')
-      expect(exists).toBe(false)
-    })
-  })
-
-  describe('batchIndex', () => {
-    it('should index multiple memories', async () => {
-      const memories = [
-        { id: 'b1', content: 'Batch 1', type: 'fact', tags: [] },
-        { id: 'b2', content: 'Batch 2', type: 'fact', tags: [] },
-        { id: 'b3', content: 'Batch 3', type: 'fact', tags: [] }
-      ]
-
-      const count = await batchIndex(memories)
-      expect(count).toBe(3)
-    })
-  })
-
-  describe('hasMemory', () => {
-    it('should return false for non-existent memory', async () => {
-      const exists = await hasMemory('nonexistent')
-      expect(exists).toBe(false)
     })
   })
 })

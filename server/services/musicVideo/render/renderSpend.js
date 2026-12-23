@@ -11,6 +11,7 @@ import { renderSpendEntry, summarizeRenderSpend, mediaJobSpendOwner, isBilledFai
 import { addRenderSpendAdjustment, deleteRenderSpendAdjustment, findRenderSpendForAsset, listRenderSpend, recordRenderSpend } from './renderSpendStore.js';
 import { musicVideoEvents } from '../events.js';
 import { writersRoomEvents } from '../../writersRoomEvents.js';
+import { runwayCreditEntriesFor } from '../../runwayCreative/credits.js';
 
 const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
@@ -62,9 +63,24 @@ export async function recordCompletedRender(job) {
   return entry;
 }
 
+/** Every gallery asset a music video's takes use or were made from. */
+const projectAssetIds = (project) => new Set((project?.scenes || []).flatMap((scene) => scene.takes || [])
+  .flatMap((take) => [take.assetId, take.sourceImageId, ...(take.inputAssets || []).map((input) => input.assetId)])
+  .filter(Boolean));
+
 /** The `renderSpend` summary a presented project carries. */
 export async function readProjectRenderSpend(project) {
-  return summarizeRenderSpend(await listRenderSpend(project.id), project);
+  const [entries, credits] = await Promise.all([
+    listRenderSpend(project.id),
+    runwayCreditEntriesFor(project.id, () => projectAssetIds(project)),
+  ]);
+  return summarizeRenderSpend(entries, project, credits);
+}
+
+/** Push the new summary when a take just added to a project is a Runway Creative result. */
+export async function announceRunwayTakeSpend(projectId, assetIds) {
+  const used = await runwayCreditEntriesFor(projectId, () => new Set(assetIds.filter(Boolean)));
+  if (used.length) await emitProjectSpend(projectId);
 }
 
 async function emitProjectSpend(projectId) {
@@ -114,6 +130,29 @@ export async function renderedTakeCost(projectId, kind, assetId) {
  * recorded entry's date: renders before the ledger tracked films are not backfilled.
  */
 export async function readFilmSpend(workId) {
-  const entries = await listRenderSpend(filmSpendOwner(workId));
-  return { ...summarizeRenderSpend(entries, null), since: entries[0]?.at ?? null };
+  const owner = filmSpendOwner(workId);
+  const [entries, credits] = await Promise.all([
+    listRenderSpend(owner),
+    runwayCreditEntriesFor(owner, () => filmAssetFilenames(workId)),
+  ]);
+  const since = [entries[0]?.at, credits[0]?.at].filter(Boolean).sort()[0] ?? null;
+  return { ...summarizeRenderSpend(entries, null, credits), since };
+}
+
+/** The gallery and music files the film's active draft uses: shot takes and soundtrack takes. */
+async function filmAssetFilenames(workId) {
+  const [{ getWork, readDraftFile }, { filmScript }, { trackFilenames }] = await Promise.all([
+    import('../../writersRoom/workManifest.js'), import('../../../lib/film/filmScript.js'), import('../../../lib/film/soundtrack/takes.js'),
+  ]);
+  const work = await getWork(workId).catch((err) => {
+    if (err?.status === 400 || err?.status === 404) return null;
+    throw err;
+  });
+  const draft = work?.drafts?.find((item) => item.id === work.activeDraftVersionId);
+  if (!draft) return new Set();
+  const { scenes } = filmScript(await readDraftFile(workId, draft.id));
+  return new Set([
+    ...scenes.flatMap((shot) => shot.takes.map((take) => take.filename)),
+    ...(draft.soundtrack?.tracks ?? []).flatMap((track) => trackFilenames(track)),
+  ]);
 }

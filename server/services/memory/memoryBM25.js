@@ -8,14 +8,12 @@
 import { promises as fs } from 'fs'
 import path from 'path'
 import {
-  buildInvertedIndex,
   addDocument,
   removeDocument,
   search,
   createEmptyIndex,
   serializeIndex,
-  deserializeIndex,
-  getIndexStats
+  deserializeIndex
 } from '../../lib/bm25.js'
 import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js'
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js'
@@ -90,29 +88,6 @@ async function writeIndex() {
   isDirty = false
 
   console.log(`💾 BM25 index saved: ${indexCache.totalDocs} docs, ${Object.keys(indexCache.terms).length} terms`)
-}
-
-/**
- * Build or rebuild the entire index from memories
- * @param {Array<{id: string, content: string, type: string, tags: string[]}>} memories
- * @returns {Promise<Object>} - Index statistics
- */
-function rebuildIndex(memories) {
-  return queueIndexIO(async () => {
-    // Convert memories to documents for indexing
-    const documents = memories.map(m => ({
-      id: m.id,
-      text: buildIndexableText(m)
-    }))
-
-    indexCache = buildInvertedIndex(documents)
-    isDirty = true
-
-    await writeIndex()
-
-    console.log(`🔄 BM25 index rebuilt: ${indexCache.totalDocs} memories indexed`)
-    return getIndexStats(indexCache)
-  })
 }
 
 /**
@@ -202,19 +177,6 @@ async function searchBM25(query, options = {}) {
 }
 
 /**
- * Get index statistics
- * @returns {Promise<Object>} - Index statistics
- */
-async function getStats() {
-  const index = await loadIndex()
-  return {
-    ...getIndexStats(index),
-    isDirty,
-    indexFile: INDEX_FILE
-  }
-}
-
-/**
  * Flush pending changes to disk
  * @returns {Promise<void>}
  */
@@ -222,61 +184,12 @@ async function flush() {
   await saveIndex()
 }
 
-/**
- * Clear the entire index
- * @returns {Promise<void>}
- */
-function clearIndex() {
-  return queueIndexIO(async () => {
-    indexCache = createEmptyIndex()
-    isDirty = true
-    await writeIndex()
-    console.log('🗑️ BM25 index cleared')
-  })
-}
-
-/**
- * Check if a memory exists in the index
- * @param {string} memoryId - Memory ID
- * @returns {Promise<boolean>}
- */
-async function hasMemory(memoryId) {
-  const index = await loadIndex()
-  return index.docIds.has(memoryId)
-}
-
-/**
- * Batch index multiple memories efficiently
- * @param {Array<Object>} memories - Memories to index
- * @returns {Promise<number>} - Number of memories indexed
- */
-function batchIndex(memories) {
-  return queueIndexIO(async () => {
-    const index = indexCache ?? await readIndex()
-
-    for (const memory of memories) {
-      const text = buildIndexableText(memory)
-      addDocument(index, memory.id, text)
-    }
-
-    isDirty = true
-    await writeIndex()
-
-    return memories.length
-  })
-}
-
 export {
   loadIndex,
   saveIndex,
-  rebuildIndex,
   indexMemory,
   removeMemoryFromIndex,
   searchBM25,
-  getStats,
   flush,
-  clearIndex,
-  hasMemory,
-  batchIndex,
   buildIndexableText
 }

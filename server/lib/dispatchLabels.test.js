@@ -5,7 +5,6 @@ import {
   DISPATCH_EFFORT_LEVELS,
   DISPATCH_LABEL_COLORS,
   ISSUE_QUALITY_GUIDANCE,
-  DISPATCH_HINT_GUIDANCE,
   DISPATCH_HINT_FANOUT_GUIDANCE,
   DISPATCH_HINT_READING_GUIDANCE,
   MANDATORY_DISPATCH_HINT_GUIDANCE,
@@ -302,20 +301,19 @@ describe('shared guidance', () => {
     expect(ISSUE_QUALITY_GUIDANCE).toContain('current, evidenced work');
     expect(ISSUE_QUALITY_GUIDANCE).toContain('future-only/speculative refactors');
     expect(ISSUE_QUALITY_GUIDANCE).toContain('current refactors that pay off now are valid');
-    expect(DISPATCH_HINT_GUIDANCE).toContain('model:light|medium|heavy');
-    expect(DISPATCH_HINT_GUIDANCE).toContain('effort:low|medium|high|xhigh|max');
-    expect(DISPATCH_HINT_GUIDANCE).toBe(MANDATORY_DISPATCH_HINT_GUIDANCE);
-    expect(DISPATCH_HINT_GUIDANCE).toContain('`portos-file-issue` skill');
-    expect(DISPATCH_HINT_GUIDANCE).toContain('`effort:medium` is normal');
-    expect(DISPATCH_HINT_GUIDANCE).toContain('Breadth is not effort');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('model:light|medium|heavy');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('effort:low|medium|high|xhigh|max');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('`portos-file-issue` skill');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('`effort:medium` is normal');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('Breadth is not effort');
     expect(JIRA_DISPATCH_HINT_GUIDANCE).toContain('`effort-medium` is normal');
-    expect(DISPATCH_HINT_GUIDANCE).toContain('one `--label` flag per label');
-    expect(DISPATCH_HINT_GUIDANCE).toContain('Never relabel a deduplicated existing issue');
-    expect(DISPATCH_HINT_GUIDANCE).toContain('good first issue');
-    expect(DISPATCH_HINT_GUIDANCE).toContain('help wanted');
-    expect(DISPATCH_HINT_GUIDANCE).toContain('NOT a good first issue');
-    expect(DISPATCH_HINT_GUIDANCE).toContain('glab: `--name <name> --color "#<hex>"`');
-    expect(DISPATCH_HINT_GUIDANCE).toContain('Issue-quality gate');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('one `--label` flag per label');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('Never relabel a deduplicated existing issue');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('good first issue');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('help wanted');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('NOT a good first issue');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('glab: `--name <name> --color "#<hex>"`');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('Issue-quality gate');
     expect(JIRA_DISPATCH_HINT_GUIDANCE).toContain('model-light|model-medium|model-heavy');
     expect(JIRA_DISPATCH_HINT_GUIDANCE).toContain('effort-low|effort-medium|effort-high|effort-xhigh|effort-max');
     expect(JIRA_DISPATCH_HINT_GUIDANCE).toContain('good-first-issue');
@@ -519,11 +517,9 @@ describe('planner attribution labels', () => {
   // A model cannot reliably name itself, so the standing guidance must send it
   // to the injected value rather than inviting it to self-identify.
   it('tells every planner prompt to take the label from its run, not from itself', () => {
-    for (const guidance of [DISPATCH_HINT_GUIDANCE, MANDATORY_DISPATCH_HINT_GUIDANCE]) {
-      expect(guidance).toContain('planner:<model>');
-      expect(guidance).toContain('Planner attribution');
-      expect(guidance).toContain('never a self-guess');
-    }
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('planner:<model>');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('Planner attribution');
+    expect(MANDATORY_DISPATCH_HINT_GUIDANCE).toContain('never a self-guess');
     expect(JIRA_DISPATCH_HINT_GUIDANCE).toContain('planner-<model>');
     expect(JIRA_DISPATCH_HINT_GUIDANCE).not.toMatch(/planner:</);
   });

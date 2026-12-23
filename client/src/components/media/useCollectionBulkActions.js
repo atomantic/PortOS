@@ -1,35 +1,38 @@
 import { useState } from 'react';
 import toast from '../ui/Toast';
-import { addMediaCollectionItem, removeMediaCollectionItem } from '../../services/apiImageVideo.js';
+import { bulkUpdateMediaCollectionItems } from '../../services/apiImageVideo.js';
 import useBatchImageVerification from '../../hooks/useBatchImageVerification';
 import { DEFAULT_VERIFICATION_PROFILE } from '../../lib/imageVerificationProfiles';
+import { MEDIA_COLLECTION_BULK_MAX } from '../../../../server/lib/mediaItemKey.js';
+
+function chunkItems(items, size) {
+  const chunks = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
 
 export default function useCollectionBulkActions({
-  collection, setCollection, selectedItems, setSelected, updateAnnotation, isUnsorted,
+  collection, setCollection, selectedItems, setSelected, updateAnnotationsBulk, isUnsorted,
   pickerMode, setPickerMode, returningBulkFocus, exitSelectMode, refresh, refreshPage,
 }) {
   const [bulkBusy, setBulkBusy] = useState(false);
   const verification = useBatchImageVerification({ onSettled: refreshPage });
 
-  // Sequential — annotations and collections both do read-modify-write of a
-  // single JSON file with no per-record lock; parallel writes lose updates.
   const bulkStar = async (starred) => {
     if (selectedItems.length === 0) return;
     setBulkBusy(true);
-    let successCount = 0;
-    let failedCount = 0;
-    for (const it of selectedItems) {
-      const { ok } = await updateAnnotation(it.key, { starred }, { silent: true });
-      if (ok) successCount++; else failedCount++;
-    }
+    const keys = selectedItems.map((it) => it.key);
+    const { updatedCount = 0, failedCount = 0 } = await updateAnnotationsBulk(keys, { starred }, { silent: true });
     setBulkBusy(false);
     const verb = starred ? 'Favorited' : 'Unfavorited';
     if (failedCount === 0) {
-      toast.success(`${verb} ${successCount} item${successCount === 1 ? '' : 's'}`);
-    } else if (successCount === 0) {
+      toast.success(`${verb} ${updatedCount} item${updatedCount === 1 ? '' : 's'}`);
+    } else if (updatedCount === 0) {
       toast.error(`Failed to ${starred ? 'favorite' : 'unfavorite'} items`);
     } else {
-      toast.error(`${verb} ${successCount} item${successCount === 1 ? '' : 's'}; ${failedCount} failed`);
+      toast.error(`${verb} ${updatedCount} item${updatedCount === 1 ? '' : 's'}; ${failedCount} failed`);
     }
   };
 
@@ -40,12 +43,14 @@ export default function useCollectionBulkActions({
     let lastOk = null;
     let failed = 0;
     const errors = new Set();
-    for (const it of selectedItems) {
-      const r = await removeMediaCollectionItem(collection.id, it.key, { silent: true }).catch((error) => {
+    for (const chunk of chunkItems(selectedItems, MEDIA_COLLECTION_BULK_MAX)) {
+      const keys = chunk.map((it) => it.key);
+      const res = await bulkUpdateMediaCollectionItems(collection.id, { remove: keys }, { silent: true }).catch((error) => {
         if (!error.toasted) errors.add(error.message);
         return null;
       });
-      if (r) lastOk = r; else failed++;
+      if (res?.collection) lastOk = res.collection;
+      else failed += chunk.length;
     }
     if (lastOk) { setCollection(lastOk); refreshPage(); }
     setBulkBusy(false);
@@ -70,38 +75,43 @@ export default function useCollectionBulkActions({
     returningBulkFocus.current = true;
     setPickerMode(null);
     setBulkBusy(true);
-    const placedKeys = new Set();
+    const placedItems = [];
     const errors = new Set();
     let added = 0;
     let dupes = 0;
-    for (const it of selectedItems) {
-      const ref = it.kind === 'video' ? it.id : it.filename;
-      const r = await addMediaCollectionItem(targetId, { kind: it.kind, ref }, { silent: true }).catch((err) => {
-        if (err?.code === 'DUPLICATE') { dupes++; placedKeys.add(it.key); return 'dupe'; }
+    for (const chunk of chunkItems(selectedItems, MEDIA_COLLECTION_BULK_MAX)) {
+      const addPayload = chunk.map((it) => ({ kind: it.kind, ref: it.kind === 'video' ? it.id : it.filename }));
+      const res = await bulkUpdateMediaCollectionItems(targetId, { add: addPayload }, { silent: true }).catch((err) => {
         if (!err.toasted) errors.add(err.message);
         return null;
       });
-      if (r && r !== 'dupe') { added++; placedKeys.add(it.key); }
+      if (res) {
+        const chunkAdded = res.added ?? 0;
+        added += chunkAdded;
+        dupes += Math.max(0, chunk.length - chunkAdded);
+        placedItems.push(...chunk);
+      }
     }
     // A move is two writes: add to the target, then remove from here. When the
-    // second half fails the item now lives in BOTH collections — that is a
+    // second half fails the items now live in BOTH collections — that is a
     // half-completed move, not a success, so track those keys separately from
     // the add failures and keep them selected for a retry.
     const removeFailedKeys = new Set();
-    if (mode === 'move' && placedKeys.size > 0) {
+    if (mode === 'move' && placedItems.length > 0) {
       if (isUnsorted) {
         // Source is synthetic — placing items in any real collection takes
         // them out of Unsorted automatically. Just re-derive the view.
         await refresh();
       } else {
         let lastOk = null;
-        for (const it of selectedItems) {
-          if (!placedKeys.has(it.key)) continue;
-          const r = await removeMediaCollectionItem(collection.id, it.key, { silent: true }).catch((error) => {
+        for (const chunk of chunkItems(placedItems, MEDIA_COLLECTION_BULK_MAX)) {
+          const keys = chunk.map((it) => it.key);
+          const res = await bulkUpdateMediaCollectionItems(collection.id, { remove: keys }, { silent: true }).catch((error) => {
             if (!error.toasted) errors.add(error.message);
             return null;
           });
-          if (r) lastOk = r; else removeFailedKeys.add(it.key);
+          if (res?.collection) lastOk = res.collection;
+          else chunk.forEach((it) => removeFailedKeys.add(it.key));
         }
         // The last successful removal carries the authoritative server state,
         // so a partial failure still reconciles the items that did move out.

@@ -660,6 +660,70 @@ describe('shell nav hover/radius scoping in index.css', () => {
   });
 });
 
+describe('form control border contrast and cascade', () => {
+  const entries = Object.values(THEMES);
+  const css = INDEX_CSS;
+  const rawIndexCss = readFileSync(join(THEMES_DIR, '..', 'index.css'), 'utf8');
+
+  const parseControlBorder = (theme) => {
+    const raw = theme.tokens['--port-control-border'];
+    const resolved = raw.replace(
+      /var\((--port-[a-z0-9-]+)\)/g,
+      (_match, token) => theme.colors[token] ?? theme.tokens[token] ?? '',
+    );
+    const match = resolved.match(/rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:\/\s*([\d.]+))?\s*\)/);
+    expect(match, `--port-control-border not parseable in ${theme.id}: ${raw}`).toBeTruthy();
+    const [, r, g, b, alphaText] = match;
+    return {
+      rgb: [r, g, b].map(Number),
+      alpha: alphaText === undefined ? 1 : Number(alphaText),
+    };
+  };
+
+  it('has both day and night themes (guards the contrast loop from vacuously passing)', () => {
+    expect(entries).toHaveLength(12);
+    expect(entries.some((theme) => theme.mode === 'day')).toBe(true);
+    expect(entries.some((theme) => theme.mode === 'night')).toBe(true);
+  });
+
+  it.each(entries.map((theme) => [theme.id, theme]))(
+    '%s: --port-control-border clears 3:1 non-text contrast against card, minimum card, and input surfaces',
+    (_id, theme) => {
+      const { rgb, alpha } = parseControlBorder(theme);
+      const surfaces = {
+        card: parseRgb(theme.colors['--port-card']),
+        minCard: minimumCardSurface(theme),
+        input: inputSurface(theme),
+      };
+      for (const [label, surface] of Object.entries(surfaces)) {
+        const composited = blendOver(rgb, alpha, surface);
+        const ratio = contrastRatio(composited, surface);
+        expect(ratio, `--port-control-border vs ${label} in ${theme.id}`).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST);
+      }
+    },
+  );
+
+  it('does not force border-color with !important on themed form controls in index.css', () => {
+    expect(rawIndexCss).not.toMatch(
+      /html\[data-port-theme\]\s+input,\s*html\[data-port-theme\]\s+textarea,\s*html\[data-port-theme\]\s+select\s*\{[^}]*border-color:[^;]*!important/,
+    );
+    expect(rawIndexCss).toMatch(
+      /@layer\s+base\s*\{\s*html\[data-port-theme\]\s+:where\(input,\s*textarea,\s*select\)\s*\{\s*border-color:\s*var\(--port-control-border\);/,
+    );
+  });
+
+  it('preserves the transparent overlay exception for textarea.port-code-overlay', () => {
+    const match = css.match(/textarea\.port-code-overlay\s*\{([^}]+)\}/);
+    expect(match).toBeTruthy();
+    expect(match[1]).toContain('background: transparent !important');
+    expect(match[1]).toContain('border: 0 !important');
+  });
+
+  it('excludes form controls from the unlayered !important .border-port-border alias', () => {
+    expect(css).toContain('html[data-port-theme] .border-port-border:not(input, textarea, select)');
+  });
+});
+
 describe('black-ice-terminal heading color rule', () => {
   it('does not override .text-lg through .text-3xl so text-port-on-accent stays readable', () => {
     const terminalCss = readFileSync(

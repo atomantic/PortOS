@@ -119,11 +119,58 @@ describe('endpointGuard — evaluateSecretEndpoint', () => {
       expect(evaluateSecretEndpoint('ftp://api.openai.com/v1').allowed).toBe(false);
     });
   });
+
+  describe('keyless requests (hasSecret: false)', () => {
+    it('allows loopback, LAN, and non-metadata public hosts without opt-in', () => {
+      expect(evaluateSecretEndpoint('http://localhost:11434', { hasSecret: false }).allowed).toBe(true);
+      expect(evaluateSecretEndpoint('http://192.168.1.50:11434/v1', { hasSecret: false }).allowed).toBe(true);
+      expect(evaluateSecretEndpoint('https://custom-llm.example.com/v1', { hasSecret: false }).allowed).toBe(true);
+    });
+    it('still blocks cloud-metadata hosts including IPv4-mapped IPv6 forms', () => {
+      expect(evaluateSecretEndpoint('http://169.254.169.254/latest', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://metadata.google.internal/', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://100.100.100.200/', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://[fd00:ec2::254]/', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://[::ffff:169.254.169.254]/', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('http://[::ffff:a9fe:a9fe]/', { hasSecret: false }).allowed).toBe(false);
+    });
+    it('still blocks non-http(s) protocols and malformed URLs', () => {
+      expect(evaluateSecretEndpoint('file:///etc/passwd', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('ftp://localhost:11434', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('not a url', { hasSecret: false }).allowed).toBe(false);
+      expect(evaluateSecretEndpoint('', { hasSecret: false }).allowed).toBe(false);
+    });
+  });
 });
 
 describe('endpointGuard — assertSecretEndpoint', () => {
-  it('does nothing when no secret is attached (keyless local LLM)', () => {
+  it('does nothing for a valid non-metadata host when no secret is attached', () => {
     expect(() => assertSecretEndpoint('https://evil.example.com/v1', { hasSecret: false })).not.toThrow();
+    expect(() => assertSecretEndpoint('http://127.0.0.1:11434', { hasSecret: false })).not.toThrow();
+  });
+  it('throws 400 for a metadata host even when no secret is attached', () => {
+    for (const url of ['http://169.254.169.254/latest', 'http://[::ffff:169.254.169.254]/', 'http://[::ffff:a9fe:a9fe]/']) {
+      let thrown;
+      try {
+        assertSecretEndpoint(url, { hasSecret: false });
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown.status).toBe(400);
+      expect(thrown.message).toMatch(/Blocked outbound endpoint request:.*metadata/i);
+    }
+  });
+  it('throws 400 for non-http(s) protocols even when no secret is attached', () => {
+    let thrown;
+    try {
+      assertSecretEndpoint('file:///etc/passwd', { hasSecret: false });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown.status).toBe(400);
+    expect(thrown.message).toMatch(/unsupported protocol/i);
   });
   it('throws when a secret would go to a blocked host', () => {
     expect(() => assertSecretEndpoint('https://evil.example.com/v1', { hasSecret: true })).toThrow(/Blocked outbound API-key request/);

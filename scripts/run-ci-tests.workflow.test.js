@@ -108,7 +108,7 @@ describe('ci.yml shard wiring', () => {
     expect(save).toContain('key: ${{ steps.test-memo.outputs.key }}');
     expect(save).toContain("if: steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true'");
     expect(save).toContain('uses: ./.github/actions/save-test-memo');
-    expect(CI_JOBS.database).toMatch(/if: github\.event_name != 'pull_request'\n +uses: actions\/cache\/save@/);
+    expect(CI_JOBS.database).toMatch(/if: github\.event_name != 'pull_request'\n(?: +#[^\n]*\n)* +continue-on-error: true\n +uses: actions\/cache\/save@/);
   });
 
   it('runs the planner-selected browser suites on their own job with prerequisites required (#10312)', () => {

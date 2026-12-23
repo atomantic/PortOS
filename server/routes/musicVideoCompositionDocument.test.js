@@ -452,6 +452,26 @@ describe('music-video composition documents', () => {
       expect((await request(app).get(`${base()}/playback`)).body).toEqual({ native: false, reason: 'custom-helper', file: 'cameraRig.js' });
       expect((await exportFiles())['cameraRig.js']).toEqual(customized);
     });
+
+    it('adds musicVideoDocumentPainters.js and updates index.html when upgrading a previously shipped layered document without altering authored files', async () => {
+      const files = await stockFiles();
+      const legacy = await readFile(new URL('./fixtures/musicVideoLayeredEngineBeforePlannedCameraControls.txt', import.meta.url));
+      const oldIndex = files['index.html'].toString('utf8').replace(
+        /<!-- portos-allow-hidden-content: shared document canvas painters --><script type="module">[\s\S]*?<\/script>\n/,
+        '',
+      );
+      expect(oldIndex).not.toContain('PORTOS_MV_DOCUMENT_PAINTERS');
+      const { 'musicVideoDocumentPainters.js': _omitted, ...withoutPainters } = files;
+      const authored = Buffer.from('/* authored helper */\n');
+      const directory = await reupload({ ...withoutPainters, 'index.html': Buffer.from(oldIndex), 'engine.js': legacy, 'custom.js': authored });
+      const upgraded = await request(app).post(`${base()}/engine/upgrade`).send({ directory });
+      expect([upgraded.status, upgraded.body.changed]).toEqual([200, true]);
+      const exported = await exportFiles();
+      expect(exported['musicVideoDocumentPainters.js']).toEqual(await readFile(new URL('../lib/musicVideo/musicVideoDocumentPainters.js', import.meta.url)));
+      expect(exported['index.html'].toString('utf8')).toContain('PORTOS_MV_DOCUMENT_PAINTERS');
+      expect(exported['index.html']).toEqual(files['index.html']);
+      expect(exported['custom.js']).toEqual(authored);
+    });
   });
 
   it('reports selected effects as unsupported until the recognized engine is explicitly updated', async () => {

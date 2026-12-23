@@ -5,6 +5,7 @@ import { existsSync } from 'fs';
 import { join } from 'path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import {
+  CLIENT_LINT_RE,
   SERVER_LINT_CONFIG_RE,
   SERVER_LINT_FILE_RE,
   SERVER_LINT_RE,
@@ -33,7 +34,7 @@ export const RUNTIME_LINT_FIXTURE = 'scripts/fixtures/biome/runtime-lint.mjs';
 /** Narrow a repo-wide changed-file list to the client sources Biome lints. */
 export function selectClientFiles(repoFiles) {
   return repoFiles
-    .filter((path) => /^client\/src\/.*\.(?:js|jsx)$/i.test(path))
+    .filter((path) => CLIENT_LINT_RE.test(path))
     .map((path) => path.replace(/^client\//, ''));
 }
 
@@ -73,7 +74,7 @@ export function buildLintArgs({ mode, clientFiles = [] }) {
   // 'error' or off, never 'warn'. Biome defaults many rules to warn, so a rule
   // added later without an explicit severity would otherwise slip through CI.
   const base = ['lint', '--error-on-warnings'];
-  if (mode === 'full') return [...base, 'src'];
+  if (mode === 'full') return [...base, '.'];
   // The CI plan excludes deleted paths. A remaining path can still be excluded
   // by biome.jsonc's `files.includes`, which can leave Biome with no files.
   return [...base, '--no-errors-on-unmatched', ...clientFiles];

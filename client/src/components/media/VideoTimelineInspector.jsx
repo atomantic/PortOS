@@ -13,6 +13,7 @@ import useFieldDraft from '../../hooks/useFieldDraft';
 import { clamp } from '../../lib/formatters';
 import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
 import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, MAX_FADE_SEC, segmentDuration } from '../../lib/videoTimelineModel';
+import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 
 /**
  * Commit-on-blur numeric input. The draft buffer is what lets the user type
@@ -157,6 +158,14 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
             trimmed: {(segmentDuration(selectedSegment) - (selectedSegment.holdSec || 0)).toFixed(2)}s
             {selectedSegment.holdSec > 0 && ` + ${selectedSegment.holdSec.toFixed(2)}s held last frame`}
           </div>
+          {(selectedSegment.speedFps || selectedSegment.reverse) && (
+            <div className="text-[10px] text-gray-500" data-testid="segment-retime">
+              {selectedSegment.speedFps ? `speed: ${CLIP_TIMING_FPS + selectedSegment.speedFps} fps (${Number(clipSpeedRate(selectedSegment).toFixed(2))}×)` : ''}
+              {selectedSegment.speedFps && selectedSegment.reverse ? ' · ' : ''}
+              {selectedSegment.reverse ? 'reversed, preview is silent' : ''}
+              {' · set in Film'}
+            </div>
+          )}
           <FadeFields
             idPrefix="segment"
             entry={selectedSegment}

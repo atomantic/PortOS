@@ -266,7 +266,7 @@ export default function ManuscriptReadAloud({ open, onClose, section }) {
           title={misheard ? `Speech-to-text heard: "${seg.verification.heard || ''}"` : (hard ? `Hard to say: ${reasons.join('; ')}` : undefined)}
           className={[
             'cursor-pointer rounded transition-colors',
-            active ? 'bg-port-accent/30 text-white' : 'hover:bg-port-border/40',
+            active ? 'bg-port-accent/30 text-port-text' : 'hover:bg-port-border/40',
             hard || misheard ? 'underline decoration-wavy decoration-port-warning/70 underline-offset-2' : '',
           ].join(' ')}
         >
