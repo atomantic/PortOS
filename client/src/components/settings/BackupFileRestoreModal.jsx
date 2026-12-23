@@ -289,9 +289,13 @@ export default function BackupFileRestoreModal({ snapshot, onClose, onStaged, on
       )}
 
       {preview && canRestore && (
-        <p className="text-xs text-gray-400">
-          PortOS restarts to copy the files and does not answer until the copy ends. Renders and other work that runs in PortOS stop.
-        </p>
+        <div className="space-y-1 text-xs text-gray-400">
+          <p>PortOS keeps no copy of the files it replaces. To be able to go back, run a backup first.</p>
+          <p>
+            PortOS restarts to copy the files and does not answer until the copy ends. That takes about as long as this preview, and longer when many files change. Renders and other work that runs in PortOS stop.
+            {/^(cos(\/|$)|$)/i.test(currentRequest.subdirFilter ?? '') && ' Agents keep running, but PortOS loses track of them when it restores their records. Let them finish first.'}
+          </p>
+        </div>
       )}
 
       {/* Restore button (only active after preview) */}

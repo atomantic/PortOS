@@ -57,7 +57,7 @@ export default function BackupFileRestoreStatus({ fileRestore, onChange, size = 
   if (waiting?.restarting) {
     return (
       <Banner ref={bannerRef} tone="info" icon={RotateCcw} size={size} className={className} title="Restoring files. PortOS is restarting">
-        PortOS copies the files of {snapshot} before it opens again. A large snapshot can take several minutes. This page reloads and shows the result when PortOS is back.
+        PortOS copies the files of {snapshot} before it opens again. That takes about as long as the preview did, and longer when many files changed. This page reloads and shows the result when PortOS is back.
       </Banner>
     );
   }
