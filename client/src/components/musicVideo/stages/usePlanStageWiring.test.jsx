@@ -298,7 +298,8 @@ describe('stage checklist and project options', () => {
     await openProject(project, 'setup');
     // The Song step holds only the song; the project options are one header button away.
     expect(screen.queryByLabelText('Design and composition media')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Project settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Project actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Project settings' }));
     const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
     expect(within(drawer).getByRole('tab', { name: /^Project/ })).toHaveAttribute('aria-selected', 'true');
     expect(within(drawer).getByLabelText('Design and composition media')).toHaveValue('code-images-video');

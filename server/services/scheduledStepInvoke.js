@@ -1,8 +1,9 @@
 /**
- * The ONE path a quota-burn step takes to run its work.
+ * The ONE path a scheduled step takes to run its work. Maintenance runs and quota
+ * burns both dispatch through it.
  *
- * A burn step REFERENCES a scheduled task the user already owns
- * (`lib/quota/quotaBurnTaskRef.js`), so running it means invoking that task the way anything
+ * A step REFERENCES a scheduled task the user already owns (`taskRef`), so running it
+ * means invoking that task the way anything
  * else does, never re-implementing it (which would walk past canonical task generation
  * and its gates). A step still carrying a legacy `jobType` resolves to
  * `LEGACY_UNMIGRATED` and is refused, never executed.
@@ -10,8 +11,8 @@
  * Three reference shapes, three canonical invocations:
  *
  *   built-in AGENT task  -> `taskSchedule.triggerOnDemandTask(type, appId,
- *                           { origin: QUOTA_BURN, burn })`. Acceptance is
- *                           ASYNCHRONOUS; burn provenance rides on the request.
+ *                           { origin: SCHEDULED_STEP, burn })`. Acceptance is
+ *                           ASYNCHRONOUS; step provenance rides on the request.
  *   built-in PROGRAMMATIC -> `scheduledHandlers.runScheduledHandler` directly with the
  *                           burning `family`, so the render backend stays pinned to the
  *                           subscription being drained (the request queue would drop
@@ -30,11 +31,11 @@
  */
 
 import {
-  QUOTA_BURN_TASK_REF_KIND,
-  QUOTA_BURN_UNAVAILABLE,
+  STEP_UNAVAILABLE,
   enabledAppIdsByTaskType,
-  resolveQuotaBurnStepAvailability,
-} from '../lib/quota/quotaBurnTaskRef.js';
+  resolveStepAvailability,
+} from '../lib/onDemandEligibility.js';
+import { QUOTA_BURN_TASK_REF_KIND } from '../lib/quota/quotaBurnTaskRefKind.js';
 import { isAuditTaskType } from '../lib/auditCatalog.js';
 import { generatedJobTaskFields } from '../lib/autonomousJobTask.js';
 import { isProgrammaticScheduledTaskType } from '../lib/taskTargetScope.js';
@@ -48,7 +49,7 @@ const noWork = (detail) => ({ count: 0, detail });
 const entryOf = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : null);
 
 /**
- * The live task catalog `resolveQuotaBurnStepAvailability` resolves a reference
+ * The live task catalog `resolveStepAvailability` resolves a reference
  * against: `{ builtin: { [taskType]: { enabled, featureEnabled, feature,
  * eligible, appIds } }, custom: { [jobId]: { name, enabled, eligible, appId } },
  * improvementEnabled }`.
@@ -66,7 +67,7 @@ const entryOf = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : null)
  * probe pay its full cost per step. Manual maintenance catalogs bypass built-in cadence
  * switches without changing saved settings.
  */
-export async function getQuotaBurnTaskCatalog({ manual = false } = {}) {
+export async function getScheduledStepCatalog({ manual = false } = {}) {
   const [{ loadSchedule }, { getTaskTypeInvocation }, { getActiveApps }, { createFeatureGate }, { getAllJobs }, { isImprovementEnabled, loadState }] =
     await Promise.all([
       import('./taskScheduleStore.js'),
@@ -106,7 +107,7 @@ export async function getQuotaBurnTaskCatalog({ manual = false } = {}) {
   const custom = Object.fromEntries((jobs || []).map((job) => [job.id, {
     name: job.name,
     enabled: job.enabled === true,
-    eligible: isBurnEligibleCustomJob(job),
+    eligible: isInvokableCustomJob(job),
     appId: job.appId || null,
     job,
   }]));
@@ -125,7 +126,7 @@ const queuedOnDemandKeys = (schedule) =>
   new Set((schedule?.onDemandRequests || []).map((request) => onDemandKey(request.taskType, request.appId)));
 
 /** Whether a custom app job is something a burn may invoke: `shell` and `script` jobs spend no provider quota. Jobs without `type` are agent jobs. */
-export function isBurnEligibleCustomJob(job) {
+export function isInvokableCustomJob(job) {
   return Boolean(job) && (!job.type || job.type === 'agent');
 }
 
@@ -134,9 +135,9 @@ export function isBurnEligibleCustomJob(job) {
  * `unavailable` verdict. `effective` is the step's overrides layered over the task's SAVED
  * settings; nothing is written back.
  */
-export async function resolveQuotaBurnStep(step, catalog = null, { explicit = false } = {}) {
-  const resolvedCatalog = catalog || await getQuotaBurnTaskCatalog();
-  const unavailable = resolveQuotaBurnStepAvailability(step, resolvedCatalog);
+export async function resolveScheduledStep(step, catalog = null, { explicit = false } = {}) {
+  const resolvedCatalog = catalog || await getScheduledStepCatalog();
+  const unavailable = resolveStepAvailability(step, resolvedCatalog);
   if (unavailable) return { unavailable };
 
   const ref = step.taskRef;
@@ -145,19 +146,19 @@ export async function resolveQuotaBurnStep(step, catalog = null, { explicit = fa
     // alone with no saved settings to inherit.
     const job = entryOf(resolvedCatalog.custom, ref.jobId)?.job;
     if (!job) {
-      return { unavailable: { code: QUOTA_BURN_UNAVAILABLE.DANGLING_JOB, reason: `custom scheduled job "${ref.jobId}" could not be read` } };
+      return { unavailable: { code: STEP_UNAVAILABLE.DANGLING_JOB, reason: `custom scheduled job "${ref.jobId}" could not be read` } };
     }
     return { kind: 'custom', catalog: resolvedCatalog, ref, job, effective: effectiveSettings(step, job) };
   }
 
   const interval = entryOf(resolvedCatalog.builtin, ref.taskType)?.config;
   if (!interval) {
-    return { unavailable: { code: QUOTA_BURN_UNAVAILABLE.UNKNOWN_TASK, reason: `scheduled task "${ref.taskType}" could not be read` } };
+    return { unavailable: { code: STEP_UNAVAILABLE.UNKNOWN_TASK, reason: `scheduled task "${ref.taskType}" could not be read` } };
   }
   const effective = effectiveSettings(step, interval);
   // Here so the probe and the runner agree an inapplicable audit is not ready work.
   const notApplicable = explicit ? null : await notApplicableReason(ref, effective.params);
-  if (notApplicable) return { unavailable: { code: QUOTA_BURN_UNAVAILABLE.NOT_APPLICABLE, reason: notApplicable } };
+  if (notApplicable) return { unavailable: { code: STEP_UNAVAILABLE.NOT_APPLICABLE, reason: notApplicable } };
   return {
     kind: isProgrammaticScheduledTaskType(ref.taskType) ? 'programmatic' : 'builtin',
     // Lets callers keep reading one snapshot instead of the uncached schedule store.
@@ -201,8 +202,8 @@ export function effectiveSettings(step, saved) {
  *   - a programmatic handler reports its own backlog and may return an opaque `context`
  *     for `run` to reuse.
  */
-export async function countQuotaBurnStepPending({ step, family, catalog = null } = {}) {
-  const resolved = await resolveQuotaBurnStep(step, catalog);
+export async function countScheduledStepPending({ step, family, catalog = null } = {}) {
+  const resolved = await resolveScheduledStep(step, catalog);
   if (resolved.unavailable) return noWork(resolved.unavailable.reason);
 
   if (resolved.kind === 'programmatic') {
@@ -276,10 +277,10 @@ async function queuedOnDemandReason(queued, taskType, appId) {
  * (`quotaBurnAcceptance.js`). The master Improve switch is refused HERE for all three lanes
  * so a burn can't spend while CoS improvement is off.
  */
-export async function invokeQuotaBurnStep({ step, family, candidate, context, force = false, catalog = null, maintenanceRunId = null } = {}) {
+export async function invokeScheduledStep({ step, family, candidate, context, force = false, catalog = null, maintenanceRunId = null } = {}) {
   // A forced run is the user clicking this one step: like a manual Run, it is an
   // A forced run is an explicit choice; not refused as not-applicable.
-  const resolved = await resolveQuotaBurnStep(step, catalog, { explicit: force });
+  const resolved = await resolveScheduledStep(step, catalog, { explicit: force });
   // The code lets a caller tell "does not apply" (skipped) from a refusal to hold on.
   if (resolved.unavailable) return { ...declined(resolved.unavailable.reason), code: resolved.unavailable.code };
 
@@ -304,7 +305,7 @@ async function runProgrammaticStep({ resolved, family, context, force }) {
 /**
  * A built-in agent task goes through the schedule's on-demand lane, so every gate is
  * enforced by `triggerOnDemandTask` via `evaluateOnDemandEligibility`, the same ladder
- * `resolveQuotaBurnStep` ran. `force` is NOT passed: it means "past the quota gates".
+ * `resolveScheduledStep` ran. `force` is NOT passed: it means "past the quota gates".
  */
 async function runBuiltinTaskStep({ resolved, step, family, candidate, maintenanceRunId }) {
   // Re-checked HERE: a forced run skips the probe and `triggerOnDemandTask` appends
@@ -318,7 +319,7 @@ async function runBuiltinTaskStep({ resolved, step, family, candidate, maintenan
 
   const { triggerOnDemandTask } = await import('./taskSchedule.js');
   const request = await triggerOnDemandTask(resolved.ref.taskType, resolved.ref.appId, {
-    origin: ON_DEMAND_ORIGINS.QUOTA_BURN,
+    origin: ON_DEMAND_ORIGINS.SCHEDULED_STEP,
     burn: {
       // Omitted, not null, when no subscription window is spent (`maintenanceRunId` attributes).
       ...(family.id ? { family: family.id } : {}),

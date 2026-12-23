@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
-import useMounted from '../../../hooks/useMounted.js';
 import { AlertCircle, Check, Loader } from '../../icons';
 import PostSessionSummary from './PostSessionSummary';
 import PostCompletionActions from './PostCompletionActions';
 import useCompletionSave from './useCompletionSave';
+import useMounted from '../../../hooks/useMounted';
 
 // Non-lapsed completed sessions save in the background on mount so leaving the
 // results screen never drops finished practice. `autoNavigate` (one-tap `?start=one`

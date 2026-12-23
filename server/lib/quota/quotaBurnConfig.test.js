@@ -10,7 +10,8 @@ import {
   normalizeQuotaBurnJob,
   quotaBurnJobKey,
 } from './quotaBurnConfig.js';
-import { QUOTA_BURN_UNAVAILABLE, quotaBurnStepIsDispatchable } from './quotaBurnTaskRef.js';
+import { STEP_UNAVAILABLE } from '../onDemandEligibility.js';
+import { quotaBurnStepIsDispatchable } from './quotaBurnTaskRef.js';
 
 describe('normalizeQuotaBurnConfig', () => {
   it('retains explicit speed through normalized plan save/reload without opting existing steps in', () => {
@@ -175,7 +176,7 @@ describe('normalizeQuotaBurnJob — legacy compatibility', () => {
       id: 'legacy-1', label: 'UX audit', runOnce: true, jobType: 'agent-prompt', taskRef: null,
       overrides: { model: 'opus', providerId: 'claude-code-tui', effort: 'high', params: { appId: 'app-1', prompt: 'audit the UX' } },
     });
-    expect(job.unavailable.code).toBe(QUOTA_BURN_UNAVAILABLE.LEGACY_UNMIGRATED);
+    expect(job.unavailable.code).toBe(STEP_UNAVAILABLE.LEGACY_UNMIGRATED);
     expect(quotaBurnStepIsDispatchable(job)).toBe(false);
   });
 

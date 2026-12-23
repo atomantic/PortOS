@@ -50,12 +50,16 @@ vi.mock('../../lib/memoryStats.js', () => ({
   getMemoryStats: vi.fn(async () => ({ usedMb: 100 }))
 }));
 
+// Never let a health test read this host's real disk, or clear a real cache.
+vi.mock('../spaceRecovery/spaceRecovery.js', () => ({ checkHostResources: vi.fn() }));
+
 vi.mock('./cosEvents.js', () => ({
   cosEvents: { emit: (name, payload) => mock.events.push({ name, payload }) },
   emitLog: vi.fn()
 }));
 
 import { emitLog } from './cosEvents.js';
+import { checkHostResources } from '../spaceRecovery/spaceRecovery.js';
 import { runHealthCheck, getHealthStatus, RESTART_VERIFY, resetAutoRestartedProcessesForTests } from './cosHealthMonitor.js';
 
 const recoverAll = (procs) => procs.map(p => (p.status === 'errored' ? { ...p, status: 'online' } : p));
@@ -88,6 +92,24 @@ describe('cosHealthMonitor.runHealthCheck', () => {
     // default restart success
     mock.restartImpl = async () => ({ success: true });
     resetAutoRestartedProcessesForTests();
+    checkHostResources.mockReset().mockResolvedValue({ issues: [], disk: null, performance: null });
+  });
+
+  it('records low disk space as an issue with its metrics', async () => {
+    const disk = { level: 'low', freeBytes: 1, totalBytes: 10 };
+    checkHostResources.mockResolvedValue({ issues: [{ type: 'warning', category: 'disk', message: 'Low disk space: 1 B free' }], disk, performance: null });
+    const { metrics, issues } = await runHealthCheck();
+    expect(checkHostResources).toHaveBeenCalledWith({ config: mock.state.config });
+    expect(issues).toEqual([expect.objectContaining({ category: 'disk' })]);
+    expect(metrics.disk).toEqual(disk);
+    expect(mock.savedState.stats.healthIssues).toEqual(issues);
+  });
+
+  it('finishes the health check when host resources cannot be read', async () => {
+    checkHostResources.mockRejectedValue(new Error('unreadable'));
+    const { issues } = await runHealthCheck();
+    expect(issues).toEqual([expect.objectContaining({ type: 'warning', category: 'disk', message: 'Host resources could not be checked.' })]);
+    expect(mock.savedState.stats.lastHealthCheck).toBeTruthy();
   });
 
   it('short-circuits when the daemon is not running', async () => {

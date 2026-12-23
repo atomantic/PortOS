@@ -39,5 +39,5 @@ Programmatic work charges when the handler returns successfully. A custom job ch
 The plan, dispatch ledger, run log, in-flight work, denials, completions and pending reservations are machine-local under `data/cos/quota-burn*.json`. Provider quotas and managed app scopes belong to this install. There is no federation or default data seed for these records.
 
 - `server/lib/quota/quotaBurnConfig.js`, `quotaBurnValidation.js`, `quotaBurnTaskRef.js` and `quotaWindows.js` define plans, step references and window classification.
-- `server/services/quotaBurnRunner.js`, `quotaBurnInvoke.js` and `quotaBurnAcceptance.js` own orchestration, invocation and charging.
+- `server/services/quotaBurnRunner.js`, `scheduledStepInvoke.js` and `quotaBurnAcceptance.js` own orchestration, invocation and charging.
 - `server/services/quotaBurnDenials.js` records observed refusals. `server/lib/auditCatalog.js` owns audit task definitions.

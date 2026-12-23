@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Download } from '../../icons';
 import { checkMusicVideoBundle } from '../../../services/apiMusicVideo.js';
 import { useLocalStorageBool } from '../../../hooks/useLocalStorageBool.js';
 import { formatBytes } from '../../../lib/formatters.js';
@@ -30,16 +29,6 @@ export function useBundleExport(projectId) {
   };
   // An answer for a project no longer open is not shown.
   return { start, checking: checking === projectId, result: result?.id === projectId ? result : null, dismiss: () => setResult(null) };
-}
-
-export function BundleExportButton({ bundle, compact }) {
-  return (
-    <button type="button" className="port-studio-btn shrink-0 pointer-coarse:min-w-11" onClick={bundle.start} disabled={bundle.checking}
-      title="Export project bundle (preview)">
-      {compact && <Download size={15} aria-hidden="true" />}
-      <span className={compact ? 'sr-only' : undefined}>Export project bundle (preview)</span>
-    </button>
-  );
 }
 
 const dismissButton = (onClick, label) => (

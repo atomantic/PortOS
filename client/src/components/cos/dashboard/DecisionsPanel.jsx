@@ -27,7 +27,7 @@ function RecordRow({ children }) {
 export default function DecisionsPanel({ insights, insightsFailed, onRetryInsights, onTaskUnblocked, onRefresh }) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState({});
-  const { isApproving, reconcileButton, approveTask, runReconcile, unblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
+  const { isApproving, reconcileButton, recoverButton, approveTask, runReconcile, runRecovery, unblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
   const decisions = Array.isArray(insights) ? insights.filter(insight => !QUEUE_ECHO_TYPES.has(insight.type)) : null;
   const urgent = decisions?.some(insight => insight.priority === 'critical' || insight.priority === 'high');
 
@@ -77,6 +77,16 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
                       <p className="mt-0.5 text-xs text-port-text-muted">{insight.description}</p>
                     )}
                   </div>
+                  {insight.recovery && (
+                    <button
+                      type="button"
+                      onClick={() => runRecovery(insight.recovery)}
+                      disabled={recoverButton(insight.recovery).disabled}
+                      className={`${ROW_BUTTON} border-port-accent/40 bg-port-accent/15 text-port-accent hover:bg-port-accent/25`}
+                    >
+                      {recoverButton(insight.recovery).label}
+                    </button>
+                  )}
                   {!inPlace && insight.action?.route && (
                     <button
                       type="button"

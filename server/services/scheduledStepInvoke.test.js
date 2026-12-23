@@ -113,13 +113,13 @@ vi.mock('./scheduledHandlers/index.js', () => ({
 }));
 
 const {
-  countQuotaBurnStepPending,
+  countScheduledStepPending,
   effectiveSettings,
-  getQuotaBurnTaskCatalog,
-  invokeQuotaBurnStep,
-  isBurnEligibleCustomJob,
-  resolveQuotaBurnStep,
-} = await import('./quotaBurnInvoke.js');
+  getScheduledStepCatalog,
+  invokeScheduledStep,
+  isInvokableCustomJob,
+  resolveScheduledStep,
+} = await import('./scheduledStepInvoke.js');
 const { normalizeQuotaBurnJob } = await import('../lib/quota/quotaBurnConfig.js');
 const { addTask } = await import('./cos/cosTaskStore.js');
 const { generateTaskFromJob: generateJobMock } = await import('./autonomousJobs.js');
@@ -168,38 +168,38 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe('getQuotaBurnTaskCatalog', () => {
+describe('getScheduledStepCatalog', () => {
   it('carries the instance-feature verdict beside the user switch, not folded into it', async () => {
     // Two switches, two fields: the shared ladder needs them apart to say WHICH
     // one is off, and a task whose feature is disabled is still `enabled: true`.
-    expect((await getQuotaBurnTaskCatalog()).builtin['jira-sprint-manager'])
+    expect((await getScheduledStepCatalog()).builtin['jira-sprint-manager'])
       .toMatchObject({ enabled: true, featureEnabled: true, feature: 'jira' });
     state.features.jira = false;
-    expect((await getQuotaBurnTaskCatalog()).builtin['jira-sprint-manager'])
+    expect((await getScheduledStepCatalog()).builtin['jira-sprint-manager'])
       .toMatchObject({ enabled: true, featureEnabled: false });
   });
 
   it('lists only the apps that have a built-in type switched on', async () => {
     state.apps = [{ id: 'app-1' }, { id: 'app-2' }];
-    const { builtin } = await getQuotaBurnTaskCatalog();
+    const { builtin } = await getScheduledStepCatalog();
     expect(builtin['design-usability'].appIds).toEqual(['app-1']);
   });
 
   it('marks shell and script jobs ineligible and agent jobs eligible', async () => {
-    const { custom } = await getQuotaBurnTaskCatalog();
+    const { custom } = await getScheduledStepCatalog();
     expect(custom['job-a'].eligible).toBe(true);
     expect(custom['job-shell'].eligible).toBe(false);
     expect(custom['job-script'].eligible).toBe(false);
   });
 
   it('treats a job written before `type` existed as an agent job', () => {
-    expect(isBurnEligibleCustomJob({ id: 'legacy' })).toBe(true);
+    expect(isInvokableCustomJob({ id: 'legacy' })).toBe(true);
   });
 });
 
 describe('resolved effective settings', () => {
   it('layers the step overrides over the task\'s saved settings and merges params', async () => {
-    const resolved = await resolveQuotaBurnStep(step({
+    const resolved = await resolveScheduledStep(step({
       taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' },
       overrides: { model: 'burn-model', params: { depth: 'shallow' } },
     }));
@@ -221,7 +221,7 @@ describe('resolved effective settings', () => {
 
 describe('refusal paths', () => {
   const refuse = async (raw, family = grok) =>
-    invokeQuotaBurnStep({ step: step(raw), family, candidate });
+    invokeScheduledStep({ step: step(raw), family, candidate });
 
   const dispatchedNothing = () => {
     expect(state.triggered).toHaveLength(0);
@@ -306,7 +306,7 @@ describe('refusal paths', () => {
     const refused = await refuse({ taskRef, overrides: { providerId: 'opencode.cli@grok-example' } });
     expect(refused.reason).toContain('does not belong to the grok family');
     dispatchedNothing();
-    const spent = await countQuotaBurnStepPending({ step: step({ taskRef, overrides: { providerId: 'grok.cli@example-service' } }), family: grok });
+    const spent = await countScheduledStepPending({ step: step({ taskRef, overrides: { providerId: 'grok.cli@example-service' } }), family: grok });
     expect(spent).toMatchObject({ count: 1, detail: expect.stringContaining('via grok.cli@example-service') });
   });
 
@@ -334,7 +334,7 @@ describe('refusal paths', () => {
     });
 
     it.each(['opencode-tui', 'claude-ollama-tui'])('dispatches on the pinned %s and attributes the run, not a window', async (providerId) => {
-      const result = await invokeQuotaBurnStep({ step: designStep(providerId), family: unfamilied, catalog: null, maintenanceRunId: 'maint-1' });
+      const result = await invokeScheduledStep({ step: designStep(providerId), family: unfamilied, catalog: null, maintenanceRunId: 'maint-1' });
       expect(result.dispatched).toBe(true);
       expect(state.triggered[0].options.burn.overrides.providerId).toBe(providerId);
       expect(state.triggered[0].options.burn.maintenanceRunId).toBe('maint-1');
@@ -347,11 +347,11 @@ describe('refusal paths', () => {
     it('still refuses a provider that is disabled, absent, or not a process provider', async () => {
       state.providers.push({ id: 'opencode-api', type: 'api', enabled: true }, { id: 'off-tui', command: 'opencode', type: 'tui', enabled: false });
       for (const providerId of ['opencode-api', 'off-tui', 'not-registered']) {
-        expect(await invokeQuotaBurnStep({ step: designStep(providerId), family: unfamilied, maintenanceRunId: 'maint-1' }))
+        expect(await invokeScheduledStep({ step: designStep(providerId), family: unfamilied, maintenanceRunId: 'maint-1' }))
           .toMatchObject({ dispatched: false, reason: expect.stringContaining('is not an enabled CLI/TUI provider') });
       }
       // With nothing pinned there is no family left to resolve against either.
-      expect(await invokeQuotaBurnStep({ step: designStep(null), family: unfamilied, maintenanceRunId: 'maint-1' }))
+      expect(await invokeScheduledStep({ step: designStep(null), family: unfamilied, maintenanceRunId: 'maint-1' }))
         .toMatchObject({ dispatched: false, reason: expect.stringContaining('must name the provider') });
       expect(state.triggered).toEqual([]);
     });
@@ -359,9 +359,9 @@ describe('refusal paths', () => {
     // The guarantee the relaxation must not weaken: an AUTOMATIC burn carries a
     // real family and can only ever spend that family's window.
     it('leaves the automatic sweep refusing an out-of-family and a local-runtime pin', async () => {
-      expect(await invokeQuotaBurnStep({ step: designStep('opencode-tui'), family: grok, candidate }))
+      expect(await invokeScheduledStep({ step: designStep('opencode-tui'), family: grok, candidate }))
         .toMatchObject({ dispatched: false, reason: expect.stringContaining('does not belong to the grok family') });
-      expect(await invokeQuotaBurnStep({ step: designStep('claude-ollama-tui'), family: grok, candidate }))
+      expect(await invokeScheduledStep({ step: designStep('claude-ollama-tui'), family: grok, candidate }))
         .toMatchObject({ dispatched: false, reason: expect.stringContaining('is not an enabled CLI/TUI provider') });
       expect(state.triggered).toEqual([]);
     });
@@ -369,7 +369,7 @@ describe('refusal paths', () => {
 
   it('still refuses an ineligible task under force', async () => {
     // Force bypasses window, reserve, cap and denial checks. Task eligibility still applies.
-    const forced = (raw) => invokeQuotaBurnStep({ step: step(raw), family: grok, candidate, force: true });
+    const forced = (raw) => invokeScheduledStep({ step: step(raw), family: grok, candidate, force: true });
     expect((await forced({ taskRef: { kind: 'custom', jobId: 'job-shell' } })).dispatched).toBe(false);
     state.schedule['design-usability'].enabled = false;
     expect((await forced({ taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' } })).reason).toContain('is disabled');
@@ -380,7 +380,7 @@ describe('refusal paths', () => {
     // An empty catalog is what a transient store failure degrades to. Display
     // tolerates it (the plan is not orphaned); dispatch must not — with no saved
     // record to inherit from, the work would silently become something else.
-    const result = await invokeQuotaBurnStep({
+    const result = await invokeScheduledStep({
       step: step({ taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' } }),
       family: grok,
       candidate,
@@ -415,7 +415,7 @@ describe('refusal paths', () => {
   it('refuses a duplicate even under force, on both agent lanes', async () => {
     state.onDemandRequests = [{ id: 'demand-0', taskType: 'design-usability', appId: 'app-1' }];
     state.inFlightJobIds = ['job-a'];
-    const forced = (raw) => invokeQuotaBurnStep({ step: step(raw), family: grok, candidate, force: true });
+    const forced = (raw) => invokeScheduledStep({ step: step(raw), family: grok, candidate, force: true });
 
     expect((await forced({ taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' } })).reason)
       .toContain('already queued');
@@ -436,14 +436,14 @@ describe('built-in agent task invocation', () => {
     inapplicable.byType = { 'design-usability': 'no user interface found in this repository' };
     const auditStep = (params) => step({ taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' }, overrides: { params } });
     // The status page's probe and the runner agree it is not ready work.
-    expect(await countQuotaBurnStepPending({ step: auditStep({ fileIssues: true }), family: grok })).toMatchObject({ count: 0, detail: expect.stringMatching(/does not apply/) });
-    const refused = await invokeQuotaBurnStep({ step: auditStep({ fileIssues: true }), family: grok, candidate });
+    expect(await countScheduledStepPending({ step: auditStep({ fileIssues: true }), family: grok })).toMatchObject({ count: 0, detail: expect.stringMatching(/does not apply/) });
+    const refused = await invokeScheduledStep({ step: auditStep({ fileIssues: true }), family: grok, candidate });
     expect(refused).toEqual({ dispatched: false, reason: expect.stringMatching(/does not apply to this app: no user interface/), code: 'not-applicable' });
     expect(state.triggered).toHaveLength(0);
-    const overridden = await invokeQuotaBurnStep({ step: auditStep({ fileIssues: true, runInapplicableAudit: true }), family: grok, candidate });
+    const overridden = await invokeScheduledStep({ step: auditStep({ fileIssues: true, runInapplicableAudit: true }), family: grok, candidate });
     expect(overridden.dispatched).toBe(true);
     // A forced ▶ on the step is the user choosing it, like a manual Run.
-    const forced = await invokeQuotaBurnStep({ step: auditStep({ fileIssues: true }), family: grok, candidate, force: true });
+    const forced = await invokeScheduledStep({ step: auditStep({ fileIssues: true }), family: grok, candidate, force: true });
     expect(forced.dispatched).toBe(true);
     inapplicable.byType = {};
   });
@@ -454,9 +454,9 @@ describe('built-in agent task invocation', () => {
   });
 
   it('stamps a manual maintenance run id on the request only when one is given', async () => {
-    await invokeQuotaBurnStep({ step: designStep(), family: grok, candidate, maintenanceRunId: 'maint-1' });
+    await invokeScheduledStep({ step: designStep(), family: grok, candidate, maintenanceRunId: 'maint-1' });
     expect(state.triggered[0].options.burn).toMatchObject({ family: 'grok', stepId: 'step-1', maintenanceRunId: 'maint-1' });
-    await invokeQuotaBurnStep({ step: designStep(), family: grok, candidate });
+    await invokeScheduledStep({ step: designStep(), family: grok, candidate });
     expect(state.triggered[1].options.burn).not.toHaveProperty('maintenanceRunId');
   });
 
@@ -467,12 +467,12 @@ describe('built-in agent task invocation', () => {
   it('attributes a dispatch log line to the maintenance run, not quota burn, when one is present', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
-      await invokeQuotaBurnStep({ step: designStep(), family: grok, candidate, maintenanceRunId: 'maint-1' });
+      await invokeScheduledStep({ step: designStep(), family: grok, candidate, maintenanceRunId: 'maint-1' });
       expect(log).toHaveBeenCalledWith(expect.stringMatching(/^🧹 Maintenance run maint-1 requested scheduled task design-usability \(/));
       expect(log).not.toHaveBeenCalledWith(expect.stringMatching(/🔥/));
 
       log.mockClear();
-      await invokeQuotaBurnStep({ step: designStep(), family: grok, candidate });
+      await invokeScheduledStep({ step: designStep(), family: grok, candidate });
       expect(log).toHaveBeenCalledWith(expect.stringMatching(/^🔥 Quota-burn requested scheduled task design-usability for grok \(/));
     } finally {
       log.mockRestore();
@@ -480,7 +480,7 @@ describe('built-in agent task invocation', () => {
   });
 
   it('routes through the schedule\'s on-demand lane with quota-burn provenance', async () => {
-    const result = await invokeQuotaBurnStep({ step: designStep(), family: grok, candidate });
+    const result = await invokeScheduledStep({ step: designStep(), family: grok, candidate });
     expect(result.dispatched).toBe(true);
     expect(state.triggered).toEqual([{
       taskType: 'design-usability',
@@ -507,7 +507,7 @@ describe('built-in agent task invocation', () => {
 
   it('reports the schedule\'s own refusal verbatim instead of dispatching', async () => {
     state.triggerResult = { error: 'Improvement is disabled — enable it in CoS → Config to run on-demand tasks' };
-    const result = await invokeQuotaBurnStep({ step: designStep(), family: grok, candidate });
+    const result = await invokeScheduledStep({ step: designStep(), family: grok, candidate });
     expect(result).toEqual({ dispatched: false, reason: state.triggerResult.error });
   });
 
@@ -515,7 +515,7 @@ describe('built-in agent task invocation', () => {
   // may still refuse the request — so it has to say so, or the runner charges
   // the window for work that never starts.
   it('names the request it is awaiting, so the runner reserves instead of charging', async () => {
-    const result = await invokeQuotaBurnStep({ step: designStep(), family: grok, candidate });
+    const result = await invokeScheduledStep({ step: designStep(), family: grok, candidate });
     expect(result.awaiting).toEqual({ requestId: 'demand-1' });
   });
 });
@@ -524,7 +524,7 @@ describe('custom app job invocation', () => {
   const jobStep = () => step({ taskRef: { kind: 'custom', jobId: 'job-a' }, overrides: { model: 'burn-model' } });
 
   it('queues through the job\'s own generator with the step\'s overrides and burn provenance', async () => {
-    const result = await invokeQuotaBurnStep({ step: jobStep(), family: grok, candidate });
+    const result = await invokeScheduledStep({ step: jobStep(), family: grok, candidate });
     expect(result.dispatched).toBe(true);
     expect(state.added).toHaveLength(1);
     const [{ task, taskType, options }] = state.added;
@@ -559,7 +559,7 @@ describe('custom app job invocation', () => {
       taskMetadata: { useWorktree: true, openPR: true, prCompletion },
     });
     generateJobMock.mockImplementationOnce(generateTaskFromJob);
-    const result = await invokeQuotaBurnStep({
+    const result = await invokeScheduledStep({
       step: step({
         taskRef: { kind: 'custom', jobId: 'job-a' },
         overrides: { providerId: 'grok-tui', model: 'burn-model', effort: 'high' },
@@ -579,7 +579,7 @@ describe('custom app job invocation', () => {
     Object.assign(state.jobs[0], { promptTemplate: 'Audit the changes', taskMetadata: { fileIssues: true } });
     generateJobMock.mockImplementationOnce(generateTaskFromJob);
 
-    const result = await invokeQuotaBurnStep({ step: jobStep(), family: grok, candidate });
+    const result = await invokeScheduledStep({ step: jobStep(), family: grok, candidate });
 
     expect(result.dispatched).toBe(true);
     const [{ task, taskType }] = state.added;
@@ -591,18 +591,18 @@ describe('custom app job invocation', () => {
     else state.jobs[0].autonomyLevel = autonomyLevel;
 
     const args = { step: jobStep(), family: grok, candidate };
-    expect(await countQuotaBurnStepPending(args)).toEqual({
+    expect(await countScheduledStepPending(args)).toEqual({
       count: 1, detail: 'ready to queue "Nightly sweep" via grok-tui',
     });
     expect(state.added).toHaveLength(0);
-    expect(await invokeQuotaBurnStep(args)).toMatchObject({ dispatched: true });
+    expect(await invokeScheduledStep(args)).toMatchObject({ dispatched: true });
     expect(state.added[0].task.approvalRequired).toBe(false);
   });
 
   it('queues configured held kinds for approval even when forced', async () => {
     state.jobs[0].name = 'Federate records';
     state.config.safetyKindApproval = { enabled: true, alwaysApproveKinds: ['federation'] };
-    const result = await invokeQuotaBurnStep({ step: jobStep(), family: grok, candidate, force: true });
+    const result = await invokeScheduledStep({ step: jobStep(), family: grok, candidate, force: true });
     expect(result).toMatchObject({ dispatched: true });
     const [{ task, taskType }] = state.added;
     expect(buildQueuedTask(task, taskType)).toMatchObject({
@@ -613,13 +613,13 @@ describe('custom app job invocation', () => {
   });
 
   it('queues without force-spawning or reviving a task', async () => {
-    await invokeQuotaBurnStep({ step: jobStep(), family: grok, candidate });
+    await invokeScheduledStep({ step: jobStep(), family: grok, candidate });
     expect(addTask).toHaveBeenCalledTimes(1);
   });
 
   it('declines rather than reviving when a blocked twin already exists', async () => {
     state.addResult = { id: 'sys-9', duplicate: true, status: 'blocked' };
-    const result = await invokeQuotaBurnStep({ step: jobStep(), family: grok, candidate });
+    const result = await invokeScheduledStep({ step: jobStep(), family: grok, candidate });
     expect(result).toEqual({ dispatched: false, reason: expect.stringContaining('already blocked') });
   });
 
@@ -629,7 +629,7 @@ describe('custom app job invocation', () => {
   it('attributes a maintenance custom-job dispatch to the run, in the log and the task context', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
-      await invokeQuotaBurnStep({ step: jobStep(), family: grok, candidate, maintenanceRunId: 'maint-7' });
+      await invokeScheduledStep({ step: jobStep(), family: grok, candidate, maintenanceRunId: 'maint-7' });
       expect(log).toHaveBeenCalledWith('🧹 Maintenance run maint-7 queued custom job job-a as task sys-1');
       expect(log).not.toHaveBeenCalledWith(expect.stringMatching(/🔥/));
       const [{ task }] = state.added;
@@ -637,7 +637,7 @@ describe('custom app job invocation', () => {
 
       log.mockClear();
       state.added = [];
-      await invokeQuotaBurnStep({ step: jobStep(), family: grok, candidate });
+      await invokeScheduledStep({ step: jobStep(), family: grok, candidate });
       expect(log).toHaveBeenCalledWith('🔥 Quota-burn queued custom job job-a as task sys-1 for grok');
       expect(state.added[0].task.context).toBe('Quota burn (grok): Nightly sweep');
     } finally {
@@ -654,7 +654,7 @@ describe('programmatic handler invocation', () => {
 
   it('runs the shared handler inline, pinned to the burning family', async () => {
     const context = { scanned: true };
-    const result = await invokeQuotaBurnStep({ step: imagesStep(), family: grok, candidate, context, force: true });
+    const result = await invokeScheduledStep({ step: imagesStep(), family: grok, candidate, context, force: true });
     expect(result).toEqual(state.handlerRun);
     expect(state.handlerCalls).toEqual([{
       op: 'run',
@@ -671,14 +671,14 @@ describe('programmatic handler invocation', () => {
   });
 
   it('reports the handler\'s own backlog count and hands its context back', async () => {
-    const pending = await countQuotaBurnStepPending({ step: imagesStep(), family: grok });
+    const pending = await countScheduledStepPending({ step: imagesStep(), family: grok });
     expect(pending).toEqual(state.handlerPending);
   });
 });
 
 describe('countPending contract', () => {
   it('reports one ready unit for an eligible built-in agent task', async () => {
-    const pending = await countQuotaBurnStepPending({
+    const pending = await countScheduledStepPending({
       step: step({ taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' } }),
       family: grok,
     });
@@ -688,7 +688,7 @@ describe('countPending contract', () => {
 
   it('reports zero with a reason for an already-queued built-in run', async () => {
     state.onDemandRequests = [{ id: 'demand-0', taskType: 'design-usability', appId: 'app-1' }];
-    const pending = await countQuotaBurnStepPending({
+    const pending = await countScheduledStepPending({
       step: step({ taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' } }),
       family: grok,
     });
@@ -699,7 +699,7 @@ describe('countPending contract', () => {
     // Through the scheduler's OWN admission predicate, which also covers the
     // spawn window this module cannot see.
     state.inFlightJobIds = ['job-a'];
-    const pending = await countQuotaBurnStepPending({
+    const pending = await countScheduledStepPending({
       step: step({ taskRef: { kind: 'custom', jobId: 'job-a' } }),
       family: grok,
     });
@@ -708,10 +708,10 @@ describe('countPending contract', () => {
 
   it('reports zero with a reason for a disabled, dangling or ineligible reference', async () => {
     state.jobs = state.jobs.map((job) => (job.id === 'job-a' ? { ...job, enabled: false } : job));
-    const disabled = await countQuotaBurnStepPending({ step: step({ taskRef: { kind: 'custom', jobId: 'job-a' } }), family: grok });
+    const disabled = await countScheduledStepPending({ step: step({ taskRef: { kind: 'custom', jobId: 'job-a' } }), family: grok });
     expect(disabled).toEqual({ count: 0, detail: expect.stringContaining('is disabled') });
 
-    const dangling = await countQuotaBurnStepPending({ step: step({ taskRef: { kind: 'custom', jobId: 'nope' } }), family: grok });
+    const dangling = await countScheduledStepPending({ step: step({ taskRef: { kind: 'custom', jobId: 'nope' } }), family: grok });
     expect(dangling).toEqual({ count: 0, detail: expect.stringContaining('no longer exists') });
   });
 
@@ -721,7 +721,7 @@ describe('countPending contract', () => {
       step({ taskRef: { kind: 'custom', jobId: 'job-a' } }),
       step({ taskRef: { kind: 'builtin', taskType: 'universe-bible-images' } }),
     ];
-    for (const one of steps) await countQuotaBurnStepPending({ step: one, family: grok });
+    for (const one of steps) await countScheduledStepPending({ step: one, family: grok });
     expect(state.added).toHaveLength(0);
     expect(state.triggered).toHaveLength(0);
     // The one handler call a probe may make is the handler's OWN probe, which

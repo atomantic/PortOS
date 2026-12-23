@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PY_SUBPROCESS_TIMEOUT_MS, resolveTestPython } from '../../server/lib/testHelper.js';
-import { RIGGING_RUNTIME, RIGGING_INSTALL_COMMAND, resolveRiggingPython } from '../../server/services/rigging/runtime.js';
+import { RIGGING_RUNTIME, RIGGING_SETUP_SCRIPT, resolveRiggingPython } from '../../server/services/rigging/runtime.js';
 
 const scripts = fileURLToPath(new URL('./', import.meta.url));
 const profile = JSON.parse(readFileSync(`${scripts}rigging-profile.json`, 'utf8'));
@@ -62,6 +62,7 @@ with tempfile.TemporaryDirectory() as temporary:
     result['python'] = str(root / '.portos/envs/rigging/bin/python')
     result['prefixExists'] = (root / '.portos/envs/rigging').exists()
     result['preserved'] = (root / '.portos/envs/rigging/custom.txt').is_file()
+    result['marked'] = (root / '.portos/envs/.rigging.portos-owned').is_file()
     result['calls'] = calls
     print(json.dumps(result))
 `;
@@ -82,6 +83,8 @@ describe('reviewed rigging provisioning', () => {
     expect(install.at(-1)).toContain(target === 'linux' ? 'requirements-rigging-linux-x64.lock.txt' : 'requirements-rigging-macos-arm64.lock.txt');
     expect(result.calls.at(-1).at(-1)).toContain('import bpy');
     expect(result.calls.at(-1).at(-1)).toContain('(3, 13, 18)');
+    // PortOS proves ownership by this marker before it ever removes the prefix.
+    expect(result.marked).toBe(true);
   });
 
   it.skipIf(!python).each(['unsupported', 'musl', 'intel', 'existing', 'tamper', 'unregistered'])('refuses %s before creating or installing an environment', (target) => {
@@ -90,19 +93,21 @@ describe('reviewed rigging provisioning', () => {
     expect(result.reason).toMatch(/No reviewed|already exists|File exists|SHA-256 mismatch/);
     expect(result.calls.some((args) => args.includes('create') || args.includes('install'))).toBe(false);
     if (target === 'unregistered') expect(result.preserved).toBe(true);
+    expect(result.marked).toBe(false);
   });
 
   it.skipIf(!python)('removes only the environment this invocation created when package installation fails', () => {
     const result = provision('install-failed');
     expect(result.ok).toBe(false);
     expect(result.prefixExists).toBe(false);
+    expect(result.marked).toBe(false);
     expect(result.calls.some((args) => args.includes('remove'))).toBe(false);
   });
 
   it('keeps source, descriptor, ABI, interpreter artifacts and target locks in parity', () => {
     expect(profile.bpy).toBe(RIGGING_RUNTIME.moduleVersion);
     expect(profile.python.startsWith(`${RIGGING_RUNTIME.pythonVersion}.`)).toBe(true);
-    expect(RIGGING_INSTALL_COMMAND).toBe('python3 scripts/ml/setup-rigging.py');
+    expect(RIGGING_SETUP_SCRIPT).toBe('scripts/ml/setup-rigging.py');
     expect(readFileSync(`${scripts}requirements/requirements-rigging.txt`, 'utf8')).toContain(`bpy==${profile.bpy}`);
     for (const target of Object.values(profile.profiles)) {
       expect(target.condaArtifacts.find((a) => a.name === 'python').version).toBe(profile.python);
