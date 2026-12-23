@@ -141,7 +141,7 @@ export default function DailyDriverWidget({ dashboardState }) {
           </div>
         ) : (
           <Link
-            to={completedToday ? '/post/launcher' : '/post/launcher?start=one&from=dashboard'}
+            to={completedToday ? '/post/launcher' : '/post/launcher?start=one&from=dashboard&returnTo=%2F'}
             className="flex items-center gap-2 p-2 rounded-lg border border-port-border hover:border-gray-600 transition-colors"
           >
             {!completedToday && <PostPromptShown surface="dashboard" />}

@@ -48,7 +48,7 @@ describe('DailyDriverWidget', () => {
     const title = await screen.findByText('Daily Brain Training');
     expect(title).toBeTruthy();
     expect(screen.getByText('One drill, about a minute')).toBeTruthy();
-    expect(title.closest('a')).toHaveAttribute('href', '/post/launcher?start=one&from=dashboard');
+    expect(title.closest('a')).toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F');
   });
 
   it('shows a done state for POST once completed today', async () => {
