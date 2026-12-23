@@ -222,5 +222,10 @@ describe('ConflictsTab', () => {
       .toEqual([['a', 'discard'], ['b', 'discard'], ['c', 'discard']]);
     expect(screen.getAllByRole('button', { name: /Restore mine/ })).toHaveLength(1);
     expect(screen.getByRole('button', { name: /Restore mine/ })).toBeEnabled();
+
+    // A later action on the surviving row drops the old failure.
+    resolveConflict.mockRejectedValue(new Error('still full'));
+    await user.click(screen.getByRole('button', { name: /Restore mine/ }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 });
