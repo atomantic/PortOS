@@ -164,14 +164,14 @@ export default function BrowserPage() {
       return false;
     });
     if (ok) {
-      setStatus(prev => ({
-        ...prev,
-        downloads: {
-          ...prev.downloads,
-          files: prev.downloads.files.filter(f => f.name !== name),
-          ...(prev.downloads.total > 0 && { total: prev.downloads.total - 1 }),
-        }
-      }));
+      setStatus(prev => {
+        if (!prev?.downloads?.files) return prev;
+        const files = prev.downloads.files.filter(f => f.name !== name);
+        // A pushed read may already have dropped the file and lowered the total.
+        const removed = prev.downloads.files.length - files.length;
+        const { total } = prev.downloads;
+        return { ...prev, downloads: { ...prev.downloads, files, ...(total > 0 && { total: total - removed }) } };
+      }, { reconcilePending: true });
     }
   }, [setStatus]);
 
