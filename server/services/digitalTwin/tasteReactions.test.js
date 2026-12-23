@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stores = vi.hoisted(() => ({
-  listCommissions: vi.fn(), listAnnotations: vi.fn(), listBoards: vi.fn(), listProjectFields: vi.fn(), listAssetPrompts: vi.fn(), listSketches: vi.fn(),
+  listCommissions: vi.fn(), listAnnotations: vi.fn(), listBoards: vi.fn(), listProjectFields: vi.fn(), listAssetPrompts: vi.fn(), listSketches: vi.fn(), listFilmTakeOutcomes: vi.fn(),
 }));
 vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: stores.listCommissions }));
 vi.mock('../creativeSketches/store.js', () => ({ listSketches: stores.listSketches }));
 vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: stores.listAnnotations }));
 vi.mock('../moodBoard/index.js', () => ({ listBoards: stores.listBoards }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: stores.listProjectFields }));
+vi.mock('../writersRoom/filmTakeUsage.js', () => ({ listFilmTakeOutcomes: stores.listFilmTakeOutcomes }));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetPrompts: stores.listAssetPrompts }));
 
 const { readTasteReactions, sketchReaction, MAX_ROWS_PER_GROUP } = await import('./tasteReactions.js');
@@ -25,6 +26,7 @@ beforeEach(() => {
   stores.listBoards.mockResolvedValue([]);
   stores.listProjectFields.mockResolvedValue([]);
   stores.listSketches.mockResolvedValue([]);
+  stores.listFilmTakeOutcomes.mockResolvedValue([]);
   stores.listAssetPrompts.mockImplementation(async (keys) => new Map(keys.map((key) => [key, { prompt: `prompt of ${key}`, createdAt: day(1) }])));
 });
 
@@ -104,6 +106,23 @@ describe('readTasteReactions', () => {
     expect(byKey(reactions, 'video:v-10')).toBeUndefined();
     expect(byKey(reactions, 'video:v-8')).toBeUndefined();
     expect(sources.filter(({ source }) => ['mark', 'pick', 'release'].includes(source)).map(({ count }) => count)).toEqual([3, 1, 1]);
+  });
+
+  it('takes a rejection for its look as a dislike and a rejection for a render fault as nothing', async () => {
+    const rejected = (assetId, reasons, over) => take(assetId, { status: 'rejected', reasons, ...over });
+    stores.listProjectFields.mockResolvedValue([project({
+      assetMarks: { 'video:v-2': 'bad', 'video:v-3': 'bad' },
+      takes: [rejected('v-1', ['wrong-era-or-look'], { note: 'Too modern' }), rejected('v-2', ['talking-mouth'], { note: 'She talks' }), take('v-3', { reasons: ['extra-people', 'wrong-era-or-look'] })],
+    })]);
+    stores.listFilmTakeOutcomes.mockResolvedValue([{ id: 'w-1', name: 'Example screenplay', takes: [
+      { kind: 'image', assetId: 'modern.png', status: 'rejected', reasons: ['wrong-era-or-look'] }, { kind: 'video', assetId: 'talks', status: 'rejected', reasons: ['talking-mouth'] },
+    ] }]);
+    const { reactions } = await readTasteReactions();
+    expect(reactions.map(({ key, source, verdict, strength, note }) => [key, source, verdict, strength, note]).sort()).toEqual([
+      ['image:modern.png', 'film', 'dislike', 2, 'Rejected for: wrong era or look'],
+      ['video:v-1', 'mark', 'dislike', 2, 'Rejected for: wrong era or look. Too modern'],
+      ['video:v-3', 'mark', 'dislike', 2, 'Rejected for: wrong era or look'],
+    ]);
   });
 
   it('gives a media item one row, the strongest, and never a weaker note as if the user said it about their rating', async () => {

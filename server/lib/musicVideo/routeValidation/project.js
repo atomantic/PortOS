@@ -6,6 +6,7 @@ import { recordRenderPinFields } from '../../sharedSchemas.js';
 import { filmLookSchema } from '../../film/filmLookValidation.js';
 import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../../greybox/greyboxVocabulary.js';
 import { MUSCRIPTOR_MODELS } from '../../muscriptorModels.js';
+import { takeReasonsSchema } from '../../productionRules/productionRulesValidation.js';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';
 import { STORYBOARD_ID_PATTERN } from '../../storyboard/storyboardVocabulary.js';
 import { MUSIC_VIDEO_LIBRARY_SORTS } from '../musicVideoSummary.js';
@@ -283,7 +284,9 @@ export const musicVideoPoolMarkSchema = z.object({
   mark: z.enum(['ingredient', 'bad']).nullable(),
   keepInUse: z.boolean().optional(),
   expectedMark: z.enum(['ingredient', 'bad']).nullable().optional(),
-}).strict();
+  // Why the file is bad, kept on every take that holds it.
+  reasons: takeReasonsSchema.optional(),
+}).strict().refine((r) => r.reasons === undefined || r.mark === 'bad', { path: ['reasons'], message: 'reasons need the bad mark' });
 
 /** Delete unused stills and clips from the media library (the asset manager's "Delete bad"). */
 export const musicVideoPoolDeleteSchema = z.object({
