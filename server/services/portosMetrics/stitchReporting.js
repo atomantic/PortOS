@@ -152,7 +152,7 @@ async function loadStitchCli() {
  */
 export async function sendStitchReport({ dryRun = false, reason = 'manual', deps = {} } = {}) {
   const { spawn = bufferedSpawn, loadCli = loadStitchCli, readReport = readMetricsReport } = deps;
-  return flight.run('send', async () => {
+  return flight.run(dryRun ? 'dry-run' : 'send', async () => {
     const status = await getStitchReportingStatus();
     if (!status.enabled) {
       throw new ServerError('Stitch Loop reporting is off for this install. Turn it on in Settings > Features first.', { status: 409, code: 'STITCH_REPORTING_DISABLED' });
