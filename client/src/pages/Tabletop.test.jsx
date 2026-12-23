@@ -582,6 +582,20 @@ describe('Tabletop page', () => {
     expect(screen.getByRole('button', { name: /restart/i })).toBeInTheDocument();
   });
 
+  it('keeps a running match across a tab change', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
+    renderAt('/tabletop/tabletop-1/play');
+    fireEvent.change(await screen.findByLabelText('Player 2'), { target: { value: 'human' } });
+    fireEvent.click(screen.getByRole('button', { name: /start match/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Play a card: Storm Surge' }));
+
+    fireEvent.click(screen.getByRole('tab', { name: /rulebook/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Play' }));
+
+    expect(screen.getByText('P1 plays Storm Surge')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Player 2' })).toHaveValue('human');
+  });
+
   it('clears a bot error when Undo steps back', async () => {
     failures.bot = 'bot exploded';
     api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
@@ -1010,6 +1024,40 @@ describe('Tabletop inline add forms guard duplicate submits', () => {
     }));
     expect(api.addTabletopComponents).toHaveBeenCalledTimes(1);
     await unmountInAct(view);
+  });
+
+  it('keeps a typed component name and section title across a tab change', async () => {
+    renderAt('/tabletop/tabletop-1/components');
+    const addForm = async () => within((await screen.findByText('Add a component')).closest('form'));
+    fireEvent.change((await addForm()).getByLabelText('Kind'), { target: { value: 'token' } });
+    fireEvent.change((await addForm()).getByLabelText('Name'), { target: { value: 'Tide Chart' } });
+    fireEvent.click(screen.getByRole('tab', { name: /rulebook/i }));
+    fireEvent.change(screen.getByLabelText('New section title'), { target: { value: 'Scoring' } });
+    fireEvent.click(screen.getByRole('tab', { name: /components/i }));
+
+    expect((await addForm()).getByLabelText('Name')).toHaveValue('Tide Chart');
+    expect((await addForm()).getByLabelText('Kind')).toHaveValue('token');
+    fireEvent.click(screen.getByRole('tab', { name: /rulebook/i }));
+    expect(screen.getByLabelText('New section title')).toHaveValue('Scoring');
+  });
+
+  it('does not pull the user back to Components when an add finishes on another tab', async () => {
+    let resolveAdd;
+    api.addTabletopComponents.mockImplementationOnce(() => new Promise((resolve) => { resolveAdd = resolve; }));
+    renderAt('/tabletop/tabletop-1/components');
+    const form = (await screen.findByText('Add a component')).closest('form');
+    fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Tide Chart' } });
+    fireEvent.click(within(form).getByRole('button', { name: /^add$/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
+
+    await act(async () => resolveAdd({
+      ...baseGame,
+      components: [...baseGame.components, { ...baseGame.components[0], id: 'cmp-new', name: 'Tide Chart' }],
+    }));
+
+    expect(screen.getByRole('tab', { name: 'Print' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: /components/i }));
+    expect(within((await screen.findByText('Add a component')).closest('form')).getByLabelText('Name')).toHaveValue('');
   });
 
   it('sends one section request for double-click and double-Enter, disabling Add section while in flight', async () => {
