@@ -8,7 +8,6 @@ import { isLocalOnlyModel, LOCAL_ONLY_RUN } from '../../lib/provider/localOnlyMo
 import { resolveAspectDimensions } from '../../lib/creative/creativeDirectorPresets.js';
 import { STORYBOARD_RENDER_SIZES } from '../../lib/storyboard/storyboardRecipe.js';
 import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
-import { COMMISSION_RENDER_BACKEND_AUTO } from '../../lib/creative/creativeCommissionSpec.js';
 import { insertSketches, listEarlierSketches, listSeedHistory, setSketchJob, settleSketch } from './store.js';
 import { pickSeeds } from './seeds.js';
 import { readSeedCandidates } from './seedSources.js';
@@ -19,8 +18,8 @@ const running = new Set();
 
 const imageParams = async (settings, { imageMode }, common) => {
   const { queueableImageParams } = await import('../imageGen/queueableParams.js');
-  return queueableImageParams(settings, { mode: imageMode === COMMISSION_RENDER_BACKEND_AUTO ? null : imageMode }, common,
-    { what: 'sketches', code: 'SKETCH_RENDERER' });
+  return queueableImageParams(settings, { mode: imageMode }, common,
+    { what: 'sketches here. Set it up in Media Gen Settings, or choose another one for this commission', code: 'SKETCH_RENDERER' });
 };
 
 async function assertClipBackend(settings, mode) {

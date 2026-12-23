@@ -68,6 +68,15 @@ describe('POST /api/creative-commission', () => {
     expect(svc.getCommission).not.toHaveBeenCalled();
   });
 
+  it('renders a sketch set locally unless the body names another backend, and takes no install default', async () => {
+    svc.createCommission.mockResolvedValue({ id: 'commission-2' });
+    const send = (sketchSet) => request(buildApp()).post('/api/creative-commission').send({ ...validBody(), targetAbility: 'image', sketchSet });
+    expect((await send({ counts: { image: 3, text: 1 } })).status).toBe(201);
+    expect(svc.createCommission).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sketchSet: expect.objectContaining({ imageMode: 'local', clipMode: 'local' }) }));
+    expect((await send({ counts: { image: 3 }, imageMode: 'auto' })).status).toBe(400);
+    expect((await send({ counts: { clip: 1 }, clipMode: 'auto' })).status).toBe(400);
+  });
+
   it('accepts an anchored calendar recurrence schedule', async () => {
     svc.createCommission.mockResolvedValue({ id: 'commission-2', name: 'Biweekly Surreal' });
     const recurrence = { frequency: 'weekly', interval: 2, weekdays: [1], time: '02:00', anchorDate: '2026-08-31' };

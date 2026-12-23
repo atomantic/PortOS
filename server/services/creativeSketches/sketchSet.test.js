@@ -65,7 +65,7 @@ const input = (counts, patch = {}) => ({
   name: 'Morning sketches', targetAbility: 'image', enabled: false, feedbackWindow: 5,
   brief: { intent: 'Things people leave outside at night.', constraints: { moodBoardId: 'board-1' } },
   schedule: { kind: 'DAILY', atLocalTime: '07:00' }, assignment: { providerId: 'api', model: 'model-a' },
-  sketchSet: { counts: { image: 0, clip: 0, synth: 0, text: 0, ...counts }, imageMode: 'auto', clipMode: 'local', ...patch },
+  sketchSet: { counts: { image: 0, clip: 0, synth: 0, text: 0, ...counts }, imageMode: 'codex', clipMode: 'local', ...patch },
 });
 const items = (...kinds) => JSON.stringify({ items: kinds.map((kind, index) => ({ kind, title: `Idea ${index + 1}`, premise: `Premise ${index + 1}.`, prompt: `Prompt ${index + 1}.` })) });
 const runSet = async (counts, patch) => {
@@ -76,7 +76,7 @@ const runSet = async (counts, patch) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(f, { settings: { imageGen: { mode: 'codex', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, config: {} });
+  Object.assign(f, { settings: { imageGen: { mode: 'grok', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, config: {} });
   f.run.mockImplementation(async () => ({ text: f.reply }));
   let jobs = 0;
   f.enqueue.mockImplementation(async () => ({ jobId: `job-${++jobs}` }));

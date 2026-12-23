@@ -111,7 +111,8 @@ export const canRemoveCommissionRun = (run) =>
 
 export const SKETCH_SET_KINDS = Object.freeze(['image', 'clip', 'synth', 'text']);
 export const SKETCH_SET_MAX = 8;
-// No `auto` here: the install's video default can be a paid API, so a clip backend is always the user's own pick.
+// No `auto` here: an install default can be a hosted or paid service, and a set renders every day. Local until the user picks another.
+export const SKETCH_SET_IMAGE_MODES = QUEUEABLE_IMAGE_MODES;
 export const SKETCH_SET_CLIP_MODES = VIDEO_GEN_MODES;
 // Where a sketch may start. The explore share comes on top: what the owner's taste says nothing about.
 export const SKETCH_SEED_SOURCES = Object.freeze(['board', 'mashup', 'idea', 'unfinished']);
@@ -120,7 +121,7 @@ export const SKETCH_NOTES_MAX = 20;
 export const SKETCH_NOTE_MAX_LENGTH = 500;
 export const SKETCH_SET_DEFAULTS = Object.freeze({
   counts: Object.freeze({ image: 3, clip: 0, synth: 0, text: 1 }),
-  imageMode: COMMISSION_RENDER_BACKEND_AUTO,
+  imageMode: 'local',
   clipMode: 'local',
   sources: SKETCH_SEED_SOURCES,
   explorePercent: 25,
@@ -138,7 +139,7 @@ export function normalizeSketchSet(raw) {
   const total = sketchSetTotal(counts);
   return {
     counts: total >= 1 && total <= SKETCH_SET_MAX ? counts : { ...SKETCH_SET_DEFAULTS.counts },
-    imageMode: CREATIVE_COMMISSION_IMAGE_MODES.includes(raw.imageMode) ? raw.imageMode : SKETCH_SET_DEFAULTS.imageMode,
+    imageMode: SKETCH_SET_IMAGE_MODES.includes(raw.imageMode) ? raw.imageMode : SKETCH_SET_DEFAULTS.imageMode,
     clipMode: SKETCH_SET_CLIP_MODES.includes(raw.clipMode) ? raw.clipMode : SKETCH_SET_DEFAULTS.clipMode,
     // An empty list is a choice: every sketch starts from the brief or the explore share.
     sources: SKETCH_SEED_SOURCES.filter((source) => (Array.isArray(raw.sources) ? raw.sources : SKETCH_SET_DEFAULTS.sources).includes(source)),

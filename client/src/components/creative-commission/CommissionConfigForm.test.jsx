@@ -232,7 +232,8 @@ describe('CommissionConfigForm sketch set', () => {
     expect(api.getSketchWriter).not.toHaveBeenCalled();
   });
 
-  it('offers only providers that answer without tools, and marks a paid clip backend', async () => {
+  it('offers only providers that answer without tools, starts on local renderers and says what a paid one bills', async () => {
+    api.getSettings.mockResolvedValue({ imageGen: { codex: { enabled: true } } });
     api.getProviders.mockResolvedValue({ providers: [
       { id: 'example-api', name: 'Example API', type: 'api', models: [] },
       { id: 'example-tui', name: 'Example TUI', type: 'tui', models: [] },
@@ -249,6 +250,15 @@ describe('CommissionConfigForm sketch set', () => {
     expect(screen.queryByLabelText('Creative output')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Clip backend')).not.toBeInTheDocument();
 
+    const images = screen.getByLabelText('Image backend');
+    expect(images).toHaveValue('local');
+    expect(images).not.toContainHTML('Auto');
+    expect(await screen.findByText(/This image backend is not set up/)).toBeInTheDocument();
+    fireEvent.change(images, { target: { value: 'fal' } });
+    expect(screen.getByText(/bills 3 images/)).toBeInTheDocument();
+    fireEvent.change(images, { target: { value: 'codex' } });
+    expect(screen.queryByText(/This image backend is not set up|bills/)).not.toBeInTheDocument();
+
     fireEvent.change(screen.getByLabelText('Clips'), { target: { value: '2' } });
     expect(screen.getByLabelText('Clip backend')).toHaveValue('local');
     fireEvent.change(screen.getByLabelText('Clip backend'), { target: { value: 'runway' } });
@@ -258,7 +268,7 @@ describe('CommissionConfigForm sketch set', () => {
     fireEvent.change(screen.getByRole('slider', { name: 'Explore: 25%' }), { target: { value: '60' } });
     fireEvent.change(screen.getByLabelText(/Notes for coming runs/), { target: { value: ' Tape wobble \n\n Dry drums' } });
     expect(toPayload(latest).sketchSet).toEqual({
-      counts: { image: 3, clip: 2, synth: 0, text: 1 }, imageMode: 'auto', clipMode: 'runway', sources: ['board', 'mashup', 'idea'], explorePercent: 60,
+      counts: { image: 3, clip: 2, synth: 0, text: 1 }, imageMode: 'codex', clipMode: 'runway', sources: ['board', 'mashup', 'idea'], explorePercent: 60,
       notes: ['Tape wobble', 'Dry drums'],
     });
     expect(latest.brief.intent).toBe('');
