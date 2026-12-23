@@ -420,16 +420,18 @@ describe('taskSchedule', () => {
             'do-release': { type: 'cron', cronExpression: '* * * * *', enabled: true }
           }
         })
-        expect(await shouldRunTask('claim-issue', 'app-1')).toMatchObject({ shouldRun: false, reason: 'waiting-on-dependencies' })
+        expect(await shouldRunTask('claim-issue', 'app-1', { hasActiveTask: () => false }))
+          .toMatchObject({ shouldRun: false, reason: 'waiting-on-dependencies' })
         const upcoming = await getUpcomingTasks(50)
         expect(upcoming.find(t => t.taskType === 'claim-issue')).toBeUndefined()
       })
 
-      it('keeps the global ready default for a never-run perpetual task (no per-app records)', async () => {
+      it('is ready for a never-run app, and lists nothing when no app takes the type', async () => {
         mockSchedule({ tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } } })
-        const upcoming = await getUpcomingTasks(50)
-        const claim = upcoming.find(t => t.taskType === 'claim-issue')
-        expect(claim.status).toBe('ready')
+        const claimRow = async () => (await getUpcomingTasks(50)).find(t => t.taskType === 'claim-issue')
+        expect(await claimRow()).toMatchObject({ status: 'ready' })
+        getActiveApps.mockResolvedValue([])
+        expect(await claimRow()).toBeUndefined()
       })
     })
 
@@ -824,7 +826,8 @@ describe('taskSchedule', () => {
         mockSchedule({ tasks: { 'branch-reconcile': task }, executions: { 'task:branch-reconcile': execution } });
         expect(await shouldRunTask('branch-reconcile', 'app-1')).toMatchObject({ shouldRun: false, reason: 'on-demand-only' });
         getAppTaskTypeInterval.mockResolvedValueOnce('0 3 * * *');
-        parseCronToNextRun.mockReturnValueOnce(new Date(future));
+        // Once for the due check, once for the predicted slot.
+        parseCronToNextRun.mockReturnValueOnce(new Date(future)).mockReturnValueOnce(new Date(future));
         expect(await shouldRunTask('branch-reconcile', 'app-1')).toMatchObject({ shouldRun: false, reason: 'cron-cooldown', nextRunAt: future });
         isTaskTypeEnabledForApp.mockResolvedValue(false);
         expect(await shouldRunTask('branch-reconcile', 'app-1')).toEqual({ shouldRun: false, reason: 'disabled-for-app' });
@@ -1570,22 +1573,20 @@ describe('taskSchedule', () => {
         expect(await upcomingOf(taskType)).toMatchObject({ status: 'ready', eligibleIn: 0 })
       })
 
-      it('an own-parked GLOBAL record (no per-app) is a tracked scope for both', async () => {
+      it('an own-parked GLOBAL record is a tracked scope for both on a type queued without an app', async () => {
         const future = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
-        // With enabled apps, those apps are due; the global record is the only scope here.
-        getActiveApps.mockResolvedValue([])
         mockSchedule({
-          tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } },
-          executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: {}, parkedUntil: future, parkReason: 'no-actionable-issues' } }
+          tasks: { 'repo-sync': { type: 'on-demand', perpetual: true, enabled: true } },
+          executions: { 'task:repo-sync': { lastRun: null, count: 0, perApp: {}, parkedUntil: future, parkReason: 'no-actionable-issues' } }
         })
-        const p = await perpetualOf()
-        const claim = await upcomingOf()
+        const p = await perpetualOf('repo-sync')
+        const scope = await upcomingOf('repo-sync')
         expect(p).toMatchObject({ globalParked: true, parkedAppCount: 0, trackedAppCount: 0, nextRecheckAt: future, parkReason: 'no-actionable-issues' })
-        expect(claim.status).toBe('scheduled')
-        expect(new Date(claim.eligibleAt).toISOString()).toBe(p.nextRecheckAt)
+        expect(scope.status).toBe('scheduled')
+        expect(new Date(scope.eligibleAt).toISOString()).toBe(p.nextRecheckAt)
       })
 
-      it('an elapsed applicable global park makes upcoming ready even while its enabled app is parked', async () => {
+      it('an elapsed global park on an app-only type does not make upcoming ready', async () => {
         const past = new Date(Date.now() - 60 * 1000).toISOString()
         const future = new Date(Date.now() + 60 * 60 * 1000).toISOString()
         getActiveApps.mockResolvedValue([{ id: 'app-1' }])
@@ -1596,35 +1597,162 @@ describe('taskSchedule', () => {
         const p = await perpetualOf()
         const claim = await upcomingOf()
         expect(p).toMatchObject({ globalParked: false, parkedAppCount: 1, nextRecheckAt: future })
-        expect(claim.status).toBe('ready')
+        expect(claim).toMatchObject({ status: 'scheduled', eligibleAt: Date.parse(future) })
       })
 
-      it('a global park is folded in alongside per-app parks when it is the soonest', async () => {
+      it('a global park is folded in when it is the soonest on a type queued without an app', async () => {
         const globalPark = new Date(Date.now() + 10 * 60 * 1000).toISOString()
         const appPark = new Date(Date.now() + 60 * 60 * 1000).toISOString()
         getActiveApps.mockResolvedValue([{ id: 'app-1' }])
+        getAppTaskTypeOverrides.mockResolvedValue({ 'repo-sync': { enabled: true } })
         mockSchedule({
-          tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } },
-          executions: { 'task:claim-issue': { lastRun: null, count: 0, parkedUntil: globalPark, parkReason: 'global-idle', perApp: {
+          tasks: { 'repo-sync': { type: 'on-demand', perpetual: true, enabled: true } },
+          executions: { 'task:repo-sync': { lastRun: null, count: 0, parkedUntil: globalPark, parkReason: 'global-idle', perApp: {
             'app-1': { lastRun: null, count: 0, parkedUntil: appPark, parkReason: 'no-actionable-issues' }
           } } }
         })
-        const p = await perpetualOf()
-        const claim = await upcomingOf()
+        const p = await perpetualOf('repo-sync')
+        const scope = await upcomingOf('repo-sync')
         // parkReason still prefers the first parked APP over the global one.
         expect(p).toMatchObject({ globalParked: true, parkedAppCount: 1, trackedAppCount: 1, nextRecheckAt: globalPark, parkReason: 'no-actionable-issues' })
-        expect(claim.status).toBe('scheduled')
-        expect(new Date(claim.eligibleAt).toISOString()).toBe(p.nextRecheckAt)
+        expect(scope.status).toBe('scheduled')
+        expect(new Date(scope.eligibleAt).toISOString()).toBe(p.nextRecheckAt)
       })
 
-      it('no tracked scope at all: status reports nothing parked and upcoming stays ready', async () => {
+      it('no app takes the type: nothing is tracked and upcoming promises no run', async () => {
+        getActiveApps.mockResolvedValue([])
         mockSchedule({ tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } } })
         const p = await perpetualOf()
-        const claim = await upcomingOf()
         expect(p).toMatchObject({ globalParked: false, parkedAppCount: 0, trackedAppCount: 0, nextRecheckAt: null, parkReason: null })
-        expect(claim.status).toBe('ready')
+        expect(await upcomingOf()).toBeUndefined()
       })
     })
+  })
+})
+
+// Each shown time is the first minute a scope the queue path dispatches comes due.
+describe('shown times match what the queue path dispatches', () => {
+  let cronMock
+  const at = iso => Date.parse(iso)
+  const HOUR_MS = 60 * 60 * 1000
+  const record = fields => ({ lastRun: null, count: 0, ...fields })
+  // A failure count of one, dated so its cooldown ends at `end`.
+  const coolingUntil = end => ({
+    consecutiveFailures: 1, lastFailureAt: new Date(at(end) - computeFailureBackoffMs(1)).toISOString()
+  })
+  const upcomingOf = async (type = 'claim-issue') => (await getUpcomingTasks(100)).find(t => t.taskType === type)
+  const cardOf = async (type = 'claim-issue') => (await getScheduleStatus()).tasks[type].perpetualStatus
+  const useApps = (ids, override = { enabled: true }, type = 'claim-issue') => {
+    getActiveApps.mockResolvedValue(ids.map(id => ({ id })))
+    getAppTaskTypeOverrides.mockResolvedValue({ [type]: override })
+  }
+  const drain = (task, perApp, global = {}, type = 'claim-issue') => mockSchedule({
+    tasks: { ...PAUSED_SHIPPED_DRAINS, [type]: { type: 'on-demand', perpetual: true, enabled: true, ...task } },
+    executions: { [`task:${type}`]: record({ perApp, ...global }) }
+  })
+  const clock = iso => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(iso))
+  }
+
+  beforeEach(async () => {
+    cronMock = parseCronToNextRun.getMockImplementation()
+    const actual = await vi.importActual('./eventScheduler.js')
+    parseCronToNextRun.mockImplementation((expr, from, _timezone, ...rest) =>
+      actual.parseCronToNextRun(expr, from, 'UTC', ...rest))
+    getLocalParts.mockImplementation(date => ({ hour: date.getUTCHours(), dayOfWeek: date.getUTCDay() }))
+    useApps(['app-1'])
+  })
+
+  afterEach(() => {
+    parseCronToNextRun.mockImplementation(cronMock)
+    getLocalParts.mockImplementation(() => ({ dayOfWeek: 3 }))
+    getActiveApps.mockResolvedValue([])
+    getAppTaskTypeOverrides.mockReset().mockResolvedValue({})
+  })
+
+  it('lists nothing for an app-scoped drain that no app takes', async () => {
+    useApps(['app-1'], { enabled: false }, 'branch-reconcile')
+    drain({}, {}, {}, 'branch-reconcile')
+    expect(await upcomingOf('branch-reconcile')).toBeUndefined()
+  })
+
+  it.each([
+    ['disabled', { enabled: false }, {}],
+    ['on demand', { enabled: true, interval: 'on-demand' }, {}],
+    ['failure-parked', { enabled: true }, { failureParkedAt: '2026-01-05T00:00:00Z' }],
+  ])('lists nothing for a cron task whose only app is %s', async (_name, override, app) => {
+    clock('2026-01-05T03:00:00Z')
+    useApps(['app-1'], override, 'do-release')
+    getAppTaskTypeInterval.mockResolvedValue(override.interval || null)
+    mockSchedule({
+      tasks: { 'do-release': { type: 'cron', cronExpression: '0 9 * * *', enabled: true } },
+      executions: { 'task:do-release': record({ perApp: { 'app-1': record(app) } }) }
+    })
+    expect(await upcomingOf('do-release')).toBeUndefined()
+    getAppTaskTypeInterval.mockResolvedValue(null)
+  })
+
+  it.each(['2026-01-05T11:00:00Z', '2026-01-05T14:00:00Z'])('ignores a global park (%s) on a type never queued without an app', async (globalPark) => {
+    clock('2026-01-05T12:00:00Z')
+    const appPark = '2026-01-05T17:00:00.000Z'
+    drain({}, { 'app-1': record({ parkedUntil: appPark }) }, { parkedUntil: globalPark })
+    expect(await upcomingOf()).toMatchObject({ status: 'scheduled', eligibleAt: at(appPark) })
+    expect(await cardOf()).toMatchObject({ globalParked: false, nextRecheckAt: appPark })
+  })
+
+  it.each([
+    // 2026-01-09 is a Friday.
+    ['2026-01-09T20:00:00Z', '2026-01-10T12:00:00Z'],
+    ['2026-01-10T08:00:00Z', '2026-01-11T10:00:00Z'],
+    ['2026-01-10T08:00:00Z', null],
+  ])('holds a weekday-only drain until Monday (now %s, park %s)', async (now, park) => {
+    clock(now)
+    const monday = '2026-01-12T00:00:00.000Z'
+    drain({ weekdaysOnly: true }, { 'app-1': record(park ? { parkedUntil: park } : {}) })
+    expect(await upcomingOf()).toMatchObject({ status: 'scheduled', eligibleAt: at(monday) })
+    if (park) expect((await cardOf()).nextRecheckAt).toBe(monday)
+  })
+
+  it('gives a weekday-only manual drain no weekend time', async () => {
+    clock('2026-01-10T08:00:00Z')
+    drain({ weekdaysOnly: true, autoStart: false }, { 'app-1': record({ parkedUntil: '2026-01-11T10:00:00Z' }) })
+    expect(await upcomingOf()).toBeUndefined()
+    expect((await cardOf()).nextRecheckAt).toBeNull()
+  })
+
+  it.each([
+    ['cron slot after the backoff', '0 9-17 * * *', '2026-01-05T10:30:00Z', null, '2026-01-05T14:20:00Z', '2026-01-05T15:00:00Z'],
+    ['elapsed park, backoff ends after hours', '0 9-17 * * *', '2026-01-05T17:30:00Z', '2026-01-05T09:00:00Z', '2026-01-05T18:20:00Z', '2026-01-06T09:00:00Z'],
+    ['daily cron, long backoff', '0 9 * * *', '2026-01-09T20:00:00Z', null, '2026-01-10T12:00:00Z', '2026-01-11T09:00:00Z'],
+    ['on-demand park under a longer backoff', null, '2026-01-05T10:00:00Z', '2026-01-05T12:00:00Z', '2026-01-05T17:00:00Z', '2026-01-05T17:00:00Z'],
+  ])('waits out the failure cooldown: %s', async (_name, cron, now, park, cooldownEnd, expected) => {
+    clock(now)
+    drain(cron ? { type: 'cron', cronExpression: cron } : {},
+      { 'app-1': record({ ...coolingUntil(cooldownEnd), ...(park && { parkedUntil: park }) }) })
+    expect(await upcomingOf()).toMatchObject({ status: 'scheduled', eligibleAt: at(expected) })
+  })
+
+  it.each([
+    ['date-restricted', '0 9 1 * *'],
+    ['half past the hour', '30 9 * * *'],
+  ])('predicts a recheck by the covered hour that permits it (%s cron)', async (_name, cron) => {
+    clock('2026-01-05T03:00:00Z')
+    const nineAm = '2026-01-05T09:00:00.000Z'
+    const task = { type: 'cron', cronExpression: cron }
+    drain(task, { 'app-1': record({ parkedUntil: '2026-01-05T05:00:00Z' }) })
+    expect(await upcomingOf()).toMatchObject({ eligibleAt: at(nineAm) })
+    drain(task, { 'app-1': record({ parkedUntil: '2026-01-04T05:00:00Z' }) })
+    expect(await upcomingOf()).toMatchObject({ eligibleAt: at(nineAm) })
+    expect(await shouldRunTask('claim-issue', 'app-1', { now: at(nineAm) + HOUR_MS / 2 }))
+      .toMatchObject({ shouldRun: true, reason: 'perpetual-recheck' })
+  })
+
+  it('counts an app with no record as tracked, as Upcoming does', async () => {
+    useApps(['app-1', 'app-2'])
+    drain({}, { 'app-2': record({ parkedUntil: new Date(Date.now() + HOUR_MS).toISOString() }) })
+    expect(await upcomingOf()).toMatchObject({ status: 'ready' })
+    expect(await cardOf()).toMatchObject({ trackedAppCount: 2, parkedAppCount: 1 })
   })
 })
 

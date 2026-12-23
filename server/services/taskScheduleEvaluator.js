@@ -207,23 +207,40 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   const isWeekday = interval.weekdaysOnly ? instant => !isWeekend(instant, timezone) : undefined;
   const nextSlotAfter = from => parseCronToNextRun(effectiveCron, from, timezone, null, isWeekday);
   const hasCron = effectiveType === INTERVAL_TYPES.CRON && isCronExpression(effectiveCron);
-  // When a park is really rechecked: a cron cadence also waits for a weekday and
-  // hour the expression covers, so a park can end before its recheck.
-  const parkRecheckAt = (parkUntil) => {
-    if (!hasCron || ((!isWeekday || isWeekday(parkUntil)) && isCoveredHour(effectiveCron, parkUntil, timezone))) {
-      return parkUntil;
+  // Missing autoStart preserves existing automatic drains across upgrades. An app
+  // that states On Demand itself is manual whatever autoStart says.
+  const startsItself = interval.autoStart !== false && inherited;
+  // The one prediction every waiting verdict shows: the first instant at or after
+  // now, the park end and the failure cooldown that the cadence permits a run.
+  // Null when nothing will start one (manual, or a cron on barred days only).
+  const nextPermittedAt = () => {
+    const parkUntil = isPerpetual ? parkedUntilMs(appExecution) : 0;
+    const cooldownEndsAt = failureCooldownEndsAt(appExecution);
+    const from = Math.max(now, parkUntil, cooldownEndsAt);
+    const permittedDay = !isWeekday || isWeekday(from);
+    const firstMatch = cron => parseCronToNextRun(cron, new Date(from - 1), timezone, null, isWeekday)?.getTime() ?? null;
+    if (!hasCron) {
+      if (!isPerpetual || !(startsItself || continuingPerpetualDrain)) return null;
+      return permittedDay ? from : firstMatch('* * * * *');
     }
-    // Null: a weekend-only expression on a weekday-only task is never rechecked.
-    return nextSlotAfter(new Date(parkUntil - 1))?.getTime() ?? null;
+    // A park is rechecked in any hour and weekday the expression covers,
+    // whatever its minute and date fields say (`isCoveredHour`).
+    if (parkUntil) {
+      if (permittedDay && isCoveredHour(effectiveCron, from, timezone)) return from;
+      const [, hour, , , weekday] = effectiveCron.trim().split(/\s+/);
+      return firstMatch(`* ${hour} * * ${weekday}`);
+    }
+    // Without one, only a slot starts a run.
+    const after = Math.max(cooldownEndsAt - 1, safeDate(appExecution.lastRun), Math.floor(now / 60_000) * 60_000 - 1);
+    return nextSlotAfter(new Date(after))?.getTime() ?? null;
+  };
+  const nextPermittedIso = () => {
+    const at = nextPermittedAt();
+    return at === null ? null : new Date(at).toISOString();
   };
   if (isWeekday && !isWeekday(now)) {
-    const parkUntil = isPerpetual ? parkedUntilMs(appExecution) : 0;
-    const next = hasCron
-      ? (parkUntil > now ? parkRecheckAt(parkUntil) : nextSlotAfter(new Date(now))?.getTime())
-      : null;
-    return { shouldRun: false, reason: TASK_READINESS_REASON.WEEKDAY_ONLY,
-      // Null, as for a park: the cron never fires on a permitted day.
-      ...(hasCron && { nextRunAt: next ? new Date(next).toISOString() : null }) };
+    const nextRunAt = nextPermittedIso();
+    return { shouldRun: false, reason: TASK_READINESS_REASON.WEEKDAY_ONLY, ...(nextRunAt && { nextRunAt }) };
   }
 
   const lastRun = appExecution.lastRun ? new Date(appExecution.lastRun).getTime() : 0;
@@ -240,11 +257,10 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   const perpetualParkResult = () => {
     const parkUntil = parkedUntilMs(appExecution);
     if (parkUntil && now < parkUntil) {
-      const recheckAt = parkRecheckAt(parkUntil);
       return {
         shouldRun: false,
         reason: TASK_READINESS_REASON.PERPETUAL_PARKED,
-        nextRunAt: recheckAt ? new Date(recheckAt).toISOString() : null,
+        nextRunAt: nextPermittedIso(),
         parkReason: appExecution.parkReason || null,
         parkActionableCount: appExecution.parkActionableCount ?? null
       };
@@ -256,10 +272,7 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
     case INTERVAL_TYPES.ON_DEMAND: {
       // Drain-until-done when perpetual; otherwise a manual trigger is the only
       // way this ever runs.
-      // Missing autoStart preserves existing automatic drains across upgrades.
-      // An app that states On Demand itself is manual whatever autoStart says.
       // Manual drains only refill after their own successful completion.
-      const startsItself = interval.autoStart !== false && inherited;
       result = isPerpetual && (startsItself || continuingPerpetualDrain)
         ? (perpetualParkResult() || { shouldRun: true, reason: TASK_READINESS_REASON.PERPETUAL_DRAIN })
         : { shouldRun: false, reason: TASK_READINESS_REASON.ON_DEMAND_ONLY };
@@ -316,7 +329,7 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
           nextRunAt: nextRun?.toISOString() ?? null, heldSlotAt: dueSlotAt };
       } else {
         result = { shouldRun: false, reason: TASK_READINESS_REASON.CRON_COOLDOWN, cronExpression: cronExpr,
-          nextRunAt: nextRun?.toISOString() ?? null };
+          nextRunAt: nextPermittedIso() };
       }
       break;
     }
@@ -340,7 +353,7 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
       consecutiveFailures,
       failureBackoffMs: computeFailureBackoffMs(consecutiveFailures),
       nextRunIn: cooldownEndsAt - now,
-      nextRunAt: new Date(cooldownEndsAt).toISOString(),
+      nextRunAt: nextPermittedIso(),
       lastErrorCategory: appExecution.lastErrorCategory || null
     };
   }
