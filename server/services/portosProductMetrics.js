@@ -311,10 +311,14 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
     ])
       .then(async ([sessions, trainingEntries]) => {
         postHistory = { sessions, training: trainingEntries };
+        const activeDates = [...new Set([
+          ...asArray(sessions).map((record) => dateKey(record, timezone)),
+          ...asArray(trainingEntries).map((record) => dateKey(record, timezone)),
+        ].filter(Boolean))];
         return {
           ...summarizePostEngagement({ sessions, trainingEntries, today, timezone }),
           // Reading never counts a prompt as shown: the surfaces report that.
-          funnel: await readPostFunnel(today),
+          funnel: await readPostFunnel(today, { activeDates }),
         };
       })
       .catch(() => null)

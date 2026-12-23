@@ -215,6 +215,71 @@ describe('canonical action previews', () => {
     expect(within(screen.getByRole('region', { name: 'Daily recommendations' })).getByText('No recommendations today.')).toBeInTheDocument();
   });
 
+  it('reserves a preview slot for product:daily-post in summary and standard modes when higher-severity optional items fill the queue', async () => {
+    const creativeItems = Array.from({ length: 5 }, (_, index) => ({
+      id: `product:creative-feedback:c${index + 1}:r${index + 1}`,
+      source: 'product',
+      required: false,
+      isRecommendation: true,
+      severity: 'high',
+      title: `Creative feedback overdue: Render ${index + 1}`,
+      reason: 'Awaiting your rating',
+    }));
+    mock.getReviewQueue.mockResolvedValue(envelope([required, ...creativeItems, optional]));
+    show();
+
+    const daily = await screen.findByRole('region', { name: 'Daily recommendations' });
+    const dailyRows = within(daily).getAllByRole('listitem');
+    expect(dailyRows).toHaveLength(3);
+    expect(dailyRows.map((row) => row.getAttribute('data-action-id'))).toEqual([
+      creativeItems[0].id,
+      creativeItems[1].id,
+      'product:daily-post',
+    ]);
+    expect(within(daily).getByRole('link', { name: 'Daily POST One drill, about a minute' }))
+      .toHaveAttribute('href', '/post/launcher?start=one&from=review');
+
+    const actions = screen.getByRole('region', { name: 'Actions' });
+    const lists = within(actions).getAllByRole('list');
+    expect(lists.map((list) => list.getAttribute('aria-label'))).toEqual(['Required', 'Optional recommendations']);
+    const optionalRows = within(lists[1]).getAllByRole('listitem');
+    expect(optionalRows).toHaveLength(5);
+    expect(optionalRows.map((row) => row.getAttribute('data-action-id'))).toEqual([
+      creativeItems[0].id,
+      creativeItems[1].id,
+      creativeItems[2].id,
+      creativeItems[3].id,
+      'product:daily-post',
+    ]);
+  });
+
+  it('uses all summary and standard optional slots when product:daily-post is absent', async () => {
+    const creativeItems = Array.from({ length: 5 }, (_, index) => ({
+      id: `product:creative-feedback:c${index + 1}:r${index + 1}`,
+      source: 'product',
+      required: false,
+      isRecommendation: true,
+      severity: 'high',
+      title: `Creative feedback overdue: Render ${index + 1}`,
+      reason: 'Awaiting your rating',
+    }));
+    mock.getReviewQueue.mockResolvedValue(envelope(creativeItems));
+    show();
+
+    const daily = await screen.findByRole('region', { name: 'Daily recommendations' });
+    const dailyRows = within(daily).getAllByRole('listitem');
+    expect(dailyRows.map((row) => row.getAttribute('data-action-id'))).toEqual(
+      creativeItems.slice(0, 3).map((item) => item.id),
+    );
+    expect(within(daily).queryByText('Daily POST')).not.toBeInTheDocument();
+
+    const actions = screen.getByRole('region', { name: 'Actions' });
+    const optionalRows = within(within(actions).getByRole('list', { name: 'Optional recommendations' })).getAllByRole('listitem');
+    expect(optionalRows.map((row) => row.getAttribute('data-action-id'))).toEqual(
+      creativeItems.map((item) => item.id),
+    );
+  });
+
   it('drops an older response when completion invalidates a pending read', async () => {
     let finish;
     mock.getReviewQueue.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
