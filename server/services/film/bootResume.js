@@ -7,7 +7,7 @@
 const MAX_BATCH_RESUMES = 2;
 const RESUME_DELAY_MS = 15_000;
 
-// The domains that own films. Loaded on demand: the engine never imports a domain.
+// The domains that own films. Loaded on demand: the engine imports no domain statically.
 const DOMAINS = [
   {
     label: 'Music Video',
