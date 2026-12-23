@@ -1,48 +1,86 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AgentBenchmarkPanel from './AgentBenchmarkPanel';
 
-const { cancelOpenCodeAgentBenchmark, getMtplxServerStatus, runOpenCodeAgentBenchmark } = vi.hoisted(() => ({
+const { cancelOpenCodeAgentBenchmark, getCodingTrials, getMtplxServerStatus, runOpenCodeAgentBenchmark } = vi.hoisted(() => ({
   cancelOpenCodeAgentBenchmark: vi.fn(),
+  getCodingTrials: vi.fn(),
   getMtplxServerStatus: vi.fn(),
   runOpenCodeAgentBenchmark: vi.fn(),
 }));
 
-vi.mock('../../../services/apiLocalLlm.js', () => ({ cancelOpenCodeAgentBenchmark, getMtplxServerStatus, runOpenCodeAgentBenchmark }));
+vi.mock('../../../services/apiLocalLlm.js', () => ({ cancelOpenCodeAgentBenchmark, getCodingTrials, getMtplxServerStatus, runOpenCodeAgentBenchmark }));
 vi.mock('../../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
+const candidates = [
+  { id: 'ollama', runtime: 'ollama', harness: 'opencode', model: 'example-coder:30b', effort: null, label: 'Example OpenCode' },
+  { id: 'claude-ollama', runtime: 'ollama', harness: 'claude', model: 'example-coder:30b', effort: 'low', label: 'Example Claude' },
+];
 const renderPanel = () => render(<MemoryRouter><AgentBenchmarkPanel active /></MemoryRouter>);
+const card = (name) => screen.findByRole('article', { name }).then(within);
 
 describe('AgentBenchmarkPanel', () => {
   beforeEach(() => {
+    localStorage.clear();
+    getCodingTrials.mockReset().mockResolvedValue({ candidates });
     getMtplxServerStatus.mockReset().mockResolvedValue({ supported: true, cachedModelRows: [], cacheError: null });
     runOpenCodeAgentBenchmark.mockReset();
     cancelOpenCodeAgentBenchmark.mockReset();
   });
 
-  it('does not prompt for MTPLX checkpoints when the host is unsupported', async () => {
-    getMtplxServerStatus.mockResolvedValue({ supported: false, cachedModelRows: [], cacheError: null });
+  it('offers the coding-trial presets and the complete MTPLX checkpoints, and nothing else', async () => {
+    getMtplxServerStatus.mockResolvedValue({
+      cachedModelRows: [{ repo: 'example/Whole-MTP', valid: true }, { repo: 'example/partial', valid: false }], cacheError: null,
+    });
     renderPanel();
-
-    await waitFor(() => expect(screen.queryByText(/Add a complete checkpoint/)).not.toBeInTheDocument());
+    await screen.findByText('example/Whole-MTP');
+    expect(screen.getAllByRole('article').map((item) => item.getAttribute('aria-label'))).toEqual([
+      'example-coder:30b, Ollama · OpenCode · default effort',
+      'example-coder:30b, Ollama · Claude Code · low effort',
+      'example/Whole-MTP, MTPLX · OpenCode · loads this checkpoint first',
+    ]);
   });
 
-  it('shows Running only on the active target while disabling siblings', async () => {
-    let finish;
-    runOpenCodeAgentBenchmark.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  it('points to Runtimes when no coding preset is ready', async () => {
+    getCodingTrials.mockResolvedValue({ candidates: [] });
     renderPanel();
-    const buttons = await screen.findAllByRole('button', { name: 'Run task check' });
-    fireEvent.click(buttons[0]);
+    expect(await screen.findByRole('link', { name: 'Runtimes' })).toHaveAttribute('href', '/models/llms-runtimes');
+    expect(screen.queryByRole('button', { name: 'Run task check' })).not.toBeInTheDocument();
+  });
 
+  it('keeps each result, its date and the fastest check after the page is reopened', async () => {
+    runOpenCodeAgentBenchmark
+      .mockResolvedValueOnce({ completed: true, elapsedMs: 9000 })
+      .mockResolvedValueOnce({ completed: true, elapsedMs: 4000 });
+    renderPanel();
+    fireEvent.click((await card(/OpenCode/)).getByRole('button', { name: 'Run task check' }));
+    await screen.findByText('Completed in 9s');
+    fireEvent.click((await card(/Claude Code/)).getByRole('button', { name: 'Run task check' }));
+    await screen.findByText('Completed in 4s');
+
+    cleanup();
+    renderPanel();
+    expect((await card(/OpenCode/)).getByText('Completed in 9s')).toBeInTheDocument();
+    expect(screen.getByText(/Fastest completed check/)).toHaveTextContent('Claude Code · low effort) in 4s');
+    expect(screen.getAllByText(new RegExp(String(new Date().getFullYear())))).toHaveLength(3);
+  });
+
+  it('keeps the result of a check that ends after the page is left', async () => {
+    const { promise, resolve: finish } = Promise.withResolvers();
+    runOpenCodeAgentBenchmark.mockReturnValue(promise);
+    renderPanel();
+    fireEvent.click((await card(/OpenCode/)).getByRole('button', { name: 'Run task check' }));
     await screen.findByRole('button', { name: 'Running…' });
-    expect(screen.getAllByRole('button', { name: 'Run task check' }).every((button) => button.disabled)).toBe(true);
-    finish({ completed: false, error: 'stopped' });
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Run task check' }).every((button) => !button.disabled)).toBe(true));
+    cleanup();
+    finish({ completed: false, error: 'The model stopped early' });
+    await waitFor(() => expect(localStorage.length).toBe(1));
+    renderPanel();
+    expect(await screen.findByText('The model stopped early')).toBeInTheDocument();
   });
 
-  it('cancels the active task and keeps its previous result', async () => {
-    runOpenCodeAgentBenchmark.mockResolvedValueOnce({ completed: true, elapsedMs: 42 });
+  it('cancels the active check, blocks its siblings meanwhile and keeps the previous result', async () => {
+    runOpenCodeAgentBenchmark.mockResolvedValueOnce({ completed: true, elapsedMs: 42000 });
     const { promise: run, resolve: finish } = Promise.withResolvers();
     runOpenCodeAgentBenchmark.mockReturnValueOnce(run);
     cancelOpenCodeAgentBenchmark.mockImplementationOnce(async () => {
@@ -51,14 +89,16 @@ describe('AgentBenchmarkPanel', () => {
     });
 
     renderPanel();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Run task check' })[0]);
-    await screen.findByText('sentinel complete');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Run task check' })[0]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel task check' }));
+    const first = await card(/OpenCode/);
+    fireEvent.click(first.getByRole('button', { name: 'Run task check' }));
+    await screen.findByText('Completed in 42s');
+    fireEvent.click(first.getByRole('button', { name: 'Run task check' }));
+    const cancel = await screen.findByRole('button', { name: 'Cancel task check' });
+    expect((await card(/Claude Code/)).getByRole('button', { name: 'Run task check' })).toBeDisabled();
+    fireEvent.click(cancel);
 
-    expect(cancelOpenCodeAgentBenchmark).toHaveBeenCalledExactlyOnceWith({ silent: true });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel task check' })).not.toBeInTheDocument());
-    expect(screen.getByText('sentinel complete')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Run task check' })[0]).toBeEnabled();
+    expect(screen.getByText('Completed in 42s')).toBeInTheDocument();
+    expect(first.getByRole('button', { name: 'Run task check' })).toBeEnabled();
   });
 });

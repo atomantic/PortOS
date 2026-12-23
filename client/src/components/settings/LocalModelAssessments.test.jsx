@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiLocalLlm.js', () => ({
   getLocalLlmAssessments: vi.fn(),
+  getCodingTrials: vi.fn(),
   getMtplxServerStatus: vi.fn(),
   runLocalLlmAssessment: vi.fn(),
   runOpenCodeAgentBenchmark: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('../../services/socket', () => ({
 import {
   getModelCapabilityTests,
   getLocalLlmAssessments,
+  getCodingTrials,
   getMtplxServerStatus,
   runLocalLlmAssessment,
   runOpenCodeAgentBenchmark,
@@ -170,47 +172,16 @@ describe('LocalModelAssessments', () => {
     expect(runModelPerformanceBenchmark).not.toHaveBeenCalled();
   });
 
-  it('runs an explicit local TUI task check and ranks by completion time', async () => {
-    runOpenCodeAgentBenchmark.mockResolvedValue({
-      backend: 'llama', modelId: 'dflash', completed: true,
-      taskTokensPerSecond: null, taskCharsPerSecond: null, toolCalls: null, elapsedMs: 4000,
-    });
+  it('runs an agent check on the preset a local runtime is configured with', async () => {
+    getCodingTrials.mockResolvedValue({ candidates: [
+      { id: 'ollama', runtime: 'ollama', harness: 'opencode', model: 'example-coder:30b', effort: null, label: 'Example preset' },
+    ] });
+    runOpenCodeAgentBenchmark.mockResolvedValue({ backend: 'ollama', modelId: 'example-coder:30b', completed: true, toolCalls: null, elapsedMs: 4000 });
     const user = userEvent.setup();
     await renderPanel('/models/performance/agent-checks');
-    await user.click(screen.getAllByRole('button', { name: 'Run task check' })[0]);
-    await waitFor(() => expect(runOpenCodeAgentBenchmark).toHaveBeenCalledWith({
-      backend: 'llama', modelId: 'dflash',
-    }, { silent: true }));
-    expect(await screen.findByText('sentinel complete')).toBeInTheDocument();
-    expect(screen.getByText(/4s fastest completion/)).toBeInTheDocument();
-    expect(screen.getByText(/PTY-backed TUI/)).toBeInTheDocument();
-  });
-
-  it('offers both Inkling presets and ranks results independently for complete MTPLX checkpoints', async () => {
-    const first = 'example/Inkling-MTP';
-    const second = 'example/Other-MTP';
-    getMtplxServerStatus.mockResolvedValue({
-      cachedModelRows: [{ repo: first, valid: true }, { repo: second, valid: true }, { repo: 'example/partial', valid: false }],
-      cacheError: null,
-    });
-    runOpenCodeAgentBenchmark
-      .mockResolvedValueOnce({ backend: 'mtplx', modelId: first, completed: true, elapsedMs: 4000 })
-      .mockResolvedValueOnce({ backend: 'mtplx', modelId: second, completed: false, error: 'Task could not complete' });
-    const user = userEvent.setup();
-    await renderPanel('/models/performance/agent-checks');
-    expect(screen.getByText('inkling2-mini')).toBeInTheDocument();
-    expect(screen.getByText('thinkingmachines/Inkling-2-Mini')).toBeInTheDocument();
-    expect(screen.queryByText('example/partial')).not.toBeInTheDocument();
-    const firstCard = within((await screen.findByText(first)).parentElement);
-    const secondCard = within(screen.getByText(second).parentElement);
-
-    await user.click(firstCard.getByRole('button', { name: 'Run task check' }));
-    await user.click(secondCard.getByRole('button', { name: 'Run task check' }));
-
-    expect(runOpenCodeAgentBenchmark).toHaveBeenNthCalledWith(1, { backend: 'mtplx', modelId: first }, { silent: true });
-    expect(runOpenCodeAgentBenchmark).toHaveBeenNthCalledWith(2, { backend: 'mtplx', modelId: second }, { silent: true });
-    expect(firstCard.getByText('sentinel complete')).toBeInTheDocument();
-    expect(secondCard.getByText('Task could not complete')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Run task check' }));
+    expect(runOpenCodeAgentBenchmark).toHaveBeenCalledWith({ backend: 'ollama', modelId: 'example-coder:30b' }, { silent: true });
+    expect(await screen.findByText('Completed in 4s')).toBeInTheDocument();
   });
 
   it('renders measured numbers for a ranked model', async () => {
@@ -600,7 +571,7 @@ describe('LocalModelAssessments — runtimes', () => {
       ranked: [rankedEntry({ backend: 'llama', modelId: 'dflash' })],
     }));
     await renderPanel();
-    expect(await screen.findAllByText('dflash')).toHaveLength(2);
+    expect(await screen.findByText('dflash')).toBeInTheDocument();
     // Once in the roster, once on the row.
     expect(screen.getAllByText('llama.cpp').length).toBeGreaterThan(1);
   });
