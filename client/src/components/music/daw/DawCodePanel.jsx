@@ -45,9 +45,12 @@ function SynthStatus({ lane, live }) {
     const score = live.validated?.engineScore;
     const count = score?.tracks?.length ?? 0;
     return (
-      <span role="status" className="text-port-success">
-        Live · {score ? `${score.seconds.toFixed(1)}s · ${count} ${count === 1 ? 'track' : 'tracks'}` : 'Ready'}
-      </span>
+      <div className="min-w-0 space-y-1">
+        <span role="status" className="text-port-success">
+          Live · {score ? `${score.seconds.toFixed(1)}s · ${count} ${count === 1 ? 'track' : 'tracks'}` : 'Ready'}
+        </span>
+        {live.validated?.warning && <p role="status" className="break-words text-port-warning">{live.validated.warning}</p>}
+      </div>
     );
   }
   if (live?.status === 'error') {

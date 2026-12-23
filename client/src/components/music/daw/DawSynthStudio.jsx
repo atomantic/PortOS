@@ -46,6 +46,7 @@ export default function DawSynthStudio({ lane, live, engine, playing, maxLength,
         <div className="space-y-2 border-t border-port-border p-2">
           {score ? (
             <>
+              {validated.warning && <p role="status" className="break-words text-xs text-port-warning">{validated.warning}</p>}
               <LiveRemix key={`remix:${source}`} loop={null} score={score} source={source} onChange={apply} controls={controls} playing={playing} />
               <SectionEditor key={`sections:${source}`} original={validated.original ?? score} score={score} loop={null} source={source} onChange={apply} />
               <StudioRoll key={activeFocus?.name} focusLane={activeFocus?.name} focusPart={activeFocus?.part}

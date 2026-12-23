@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testing-library/react';
 import CodePanel from './CodePanel';
 import {
   writeMusicCode, previewMusicCode, analyzeSynthReference, getSuperColliderStatus, renderSuperCollider,
@@ -914,6 +914,37 @@ describe('strudelFrame controller', () => {
     expect(screen.getByRole('img', { name: 'mix lane' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: 'stack(s("sbd*4"), note("c3").s("sawtooth"))' } });
     expect(screen.getByRole('region', { name: 'Layer gain mixer' })).toBeTruthy();
+  });
+
+  it('shows a compile warning in the player without blocking the song, and drops it once the song is clean', async () => {
+    renderPanel({ layout: 'studio', initialLanguage: 'synth' });
+    const iframe = await screen.findByTitle(/PortOS Synth .* compiler/);
+    const sent = vi.spyOn(iframe.contentWindow, 'postMessage').mockImplementation(() => {});
+    const receive = (data) => act(async () => {
+      window.dispatchEvent(new MessageEvent('message', { data: { source: 'portos-synth-frame', ...data }, source: iframe.contentWindow }));
+    });
+    await receive({ type: 'ready' });
+    const editor = screen.getByLabelText(/PortOS Synth code/i);
+    const compile = async (code) => {
+      fireEvent.change(editor, { target: { value: code } });
+      fireEvent.blur(editor);
+      const request = await waitFor(() => {
+        const message = sent.mock.calls.findLast(([msg]) => msg.type === 'compile' && msg.code === code)?.[0];
+        expect(message).toBeDefined();
+        return message;
+      });
+      await receive({ type: 'compiled', requestId: request.requestId, result: {} });
+    };
+    const warning = 'duck() listens to a track named "kick" by default';
+    scoreHarness.validateScore.mockReturnValueOnce({ ok: true, score: scoreHarness.score, warning });
+    await compile('// ducks nothing');
+    const player = screen.getByRole('region', { name: 'Song player' });
+    expect(within(player).getByText(warning)).toHaveAttribute('role', 'status');
+    expect(within(player).getByText('Song compiles')).toBeInTheDocument();
+    expect(within(player).queryByRole('alert')).toBeNull();
+
+    await compile('// clean');
+    expect(within(player).queryByText(warning)).toBeNull();
   });
 
   it('auditions a revision without replacing the draft until acceptance and supports undo', async () => {
