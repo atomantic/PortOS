@@ -24,6 +24,7 @@ import {
   resolveAutopilotAutoSelectModels, resolveAutopilotOverrideStagePins,
 } from './config.js';
 import { getModelPerformanceReport } from './modelPerformance.js';
+import { resolveRunRoutes } from './runRoutes.js';
 import { runSelfImproveDiagnosis } from './selfImprove.js';
 import { observerEnabled, runObserverPass, summarizeObserver } from './observer.js';
 import { VISUAL_DRAFT_ENABLED, summarizePlanCost } from './convergence.js';
@@ -122,7 +123,7 @@ async function launchSeriesAutopilot(sId, options) {
       return { recommendations: {} };
     })
     : { recommendations: {} };
-  const runOptions = {
+  const { options: runOptions, picked: pickedRoutes, providerNote } = await resolveRunRoutes({
     ...options,
     ...resolveAutopilotRounds(options, settings),
     foundationGate: resolveAutopilotFoundationGate(options, settings),
@@ -164,7 +165,7 @@ async function launchSeriesAutopilot(sId, options) {
       beatContinuity: resolveBlockingSet(seriesRecord?.blockingSeverities, 'beatContinuity'),
       editorial: resolveBlockingSet(seriesRecord?.blockingSeverities, 'editorial'),
     },
-  };
+  });
 
   // Re-read after the awaits above: only a finished run may be evicted here.
   const existing = runs.get(sId);
@@ -188,6 +189,8 @@ async function launchSeriesAutopilot(sId, options) {
     startedAt: new Date().toISOString(),
     mode,
     options: runOptions,
+    pickedRoutes,
+    providerNote,
     // Diagnosable telemetry retained for the opt-in self-improvement pass —
     // appended by `broadcast` → `noteSignal`, bounded by MAX_SIGNALS (the
     // overflow is counted in `signalsDropped`, not stored). Empty on every run
@@ -396,6 +399,7 @@ async function launchSeriesAutopilot(sId, options) {
       // run is about to repair itself. Re-filed with fresh findings if the gate
       // still fails.
       await clearGapTasks(sId).catch(() => {});
+      if (providerNote) broadcast(sId, { type: 'note', message: providerNote });
       if (runOptions.includeVisual && !VISUAL_DRAFT_ENABLED) {
         broadcast(sId, { type: 'note', message: 'Draft visual rendering is not enabled in this build — running to text-ready + editorial review.' });
       }

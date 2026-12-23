@@ -162,16 +162,17 @@ export function scheduleCleanup(seriesId, record) {
 // cursor — see module header. Best-effort; a marker write must never abort a run.
 export async function persistMarker(seriesId, patch) {
   const run = runs.get(seriesId);
+  const routes = run?.pickedRoutes || run?.options;
   const resumable = ['running', 'paused', 'error'].includes(patch.status) && run?.options
     ? {
       includeVisual: run.options.includeVisual !== false,
       ...(run.options.productionScope ? { productionScope: run.options.productionScope } : {}),
       fileGaps: run.options.fileGaps === true,
-      ...(run.options.providerOverride ? { providerOverride: run.options.providerOverride } : {}),
-      ...(run.options.modelOverride ? { modelOverride: run.options.modelOverride } : {}),
-      ...(run.options.effortOverride ? { effortOverride: run.options.effortOverride } : {}),
-      ...(run.options.judgeLlm ? { judgeLlm: run.options.judgeLlm } : {}),
-      ...(run.options.stageLlm ? { stageLlm: run.options.stageLlm } : {}),
+      ...(routes.providerOverride ? { providerOverride: routes.providerOverride } : {}),
+      ...(routes.modelOverride ? { modelOverride: routes.modelOverride } : {}),
+      ...(routes.effortOverride ? { effortOverride: routes.effortOverride } : {}),
+      ...(routes.judgeLlm ? { judgeLlm: routes.judgeLlm } : {}),
+      ...(routes.stageLlm ? { stageLlm: routes.stageLlm } : {}),
       autoSelectModels: run.options.autoSelectModels === true,
       overrideStagePins: run.options.overrideStagePins === true,
     }
@@ -195,6 +196,7 @@ export async function persistMarker(seriesId, patch) {
     autopilot: {
       ...patch,
       ...(resumable ? { resumeOptions: resumable } : {}),
+      ...(run?.providerNote ? { providerNote: run.providerNote } : {}),
       ...(plan ? { plan } : {}),
       ...(progress ? { progress } : {}),
       updatedAt: new Date().toISOString(),
@@ -333,8 +335,9 @@ export async function notifyPause(record, sId, { reason, pauseKind = null, curre
 // already does (#1514 for provider; #1558 for model). Each run-level value lands
 // on stageRunner's soft channel (`providerDefault` tier 3 / `modelDefault`): it
 // applies only to UNPINNED stages rather than beating a stage's deliberate pin
-// the way a hard override would. An unavailable run provider stops the run
-// (RUN_PROVIDER_UNAVAILABLE); an unavailable model falls to the provider's
+// the way a hard override would. A run provider that is unavailable at the start
+// was already dropped (runRoutes.js); one lost later stops the run
+// (RUN_PROVIDER_UNAVAILABLE). An unavailable model falls to the provider's
 // default. For the model dimension "unpinned" means a stage carrying
 // only a *tier* value (default/quick/coding/heavy) — the run model overrides the
 // tier but still loses to a deliberate explicit-model pin (see

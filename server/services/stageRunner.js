@@ -247,7 +247,7 @@ export async function resolveProviderForStage(stage, { providerOverride, provide
     const picked = await resolvePickedProvider(providerDefault);
     if (picked) return permitted(picked);
     throw new ServerError(
-      `Run provider "${providerDefault}" is not available — pick another provider for this run`,
+      `Provider "${providerDefault}" is missing or turned off — turn it on in AI Providers, or pick another one for this run or series`,
       { status: 503, code: 'RUN_PROVIDER_UNAVAILABLE' }
     );
   }
