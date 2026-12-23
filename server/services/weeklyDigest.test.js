@@ -8,7 +8,8 @@
  * agent history source (`cosAgentLifecycle.js` / `cosAgentIndex.js`) stubbed.
  *
  * Fixture timestamps are built from LOCAL date components so every expectation
- * holds regardless of the runner's timezone — the service reads local getters.
+ * holds regardless of the runner's timezone: the user's timezone is the runner's
+ * unless a case sets another one.
  */
 
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
@@ -29,6 +30,11 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
 const mock = vi.hoisted(() => ({
   agents: [],        // getAgents() — the live state index
   agentsByDate: {},  // getAgentsByDate(date)
+  timezone: null,    // getUserTimezone(); null is the runner's own
+}));
+
+vi.mock('./userTimezone.js', () => ({
+  getUserTimezone: vi.fn(async () => mock.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone),
 }));
 
 vi.mock('./cos/cosAgentLifecycle.js', () => ({
@@ -80,14 +86,10 @@ const agent = (id, {
   metadata: { ...(taskType ? { analysisType: taskType } : {}), ...(description ? { taskDescription: description } : {}) },
 });
 
-/** Register agents on the date index keyed by their local completion date. */
+/** Register agents on the date index, which buckets by UTC completion date. */
 const onDates = (agents) => {
   mock.agentsByDate = {};
-  for (const a of agents) {
-    const d = new Date(a.completedAt);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    (mock.agentsByDate[key] ||= []).push(a);
-  }
+  for (const a of agents) (mock.agentsByDate[new Date(a.completedAt).toISOString().slice(0, 10)] ||= []).push(a);
 };
 
 const writeDigest = (weekId, digest) => {
@@ -110,6 +112,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   mock.agents = [];
   mock.agentsByDate = {};
+  mock.timezone = null;
   rmSync(TEST_DATA_ROOT, { recursive: true, force: true });
   mkdirSync(DIGESTS_DIR, { recursive: true });
 });
@@ -145,8 +148,8 @@ describe('generateWeeklyDigest — summary assembly', () => {
       totalWorkTimeMs: 6000000,
       totalWorkTime: '1h 40m',
     });
-    expect(digest.weekStart).toBe(new Date(2026, 2, 16, 0, 0, 0).toISOString());
-    expect(digest.weekEnd).toBe(new Date(2026, 2, 22, 0, 0, 0).toISOString());
+    expect(digest.weekStart).toBe('2026-03-16');
+    expect(digest.weekEnd).toBe('2026-03-22');
     expect(digest.generatedAt).toBe(NOW.toISOString());
   });
 
@@ -318,8 +321,8 @@ describe('generateWeeklyDigest — summary assembly', () => {
     const digest = await digestService.generateWeeklyDigest('2026-W15');
 
     expect(digest.weekId).toBe('2026-W15');
-    expect(digest.weekStart).toBe(new Date(2026, 3, 6, 0, 0, 0).toISOString());
-    expect(digest.weekEnd).toBe(new Date(2026, 3, 12, 0, 0, 0).toISOString());
+    expect(digest.weekStart).toBe('2026-04-06');
+    expect(digest.weekEnd).toBe('2026-04-12');
     expect(digest.previousWeekId).toBe('2026-W14');
     expect(digest.summary.totalTasks).toBe(1);
     expect(digest.accomplishments.map(a => a.id)).toEqual(['w15']);
@@ -524,8 +527,8 @@ describe('listWeeklyDigests', () => {
     expect(list.map(d => d.weekId)).toEqual([LAST_WEEK, '2026-W10']);
     expect(list[0]).toEqual({
       weekId: LAST_WEEK,
-      weekStart: at(9),
-      weekEnd: at(15),
+      weekStart: '2026-03-09',
+      weekEnd: '2026-03-15',
       totalTasks: 7,
       successRate: 100,
       generatedAt: at(15),
@@ -543,8 +546,8 @@ describe('listWeeklyDigests', () => {
 
     expect(list).toEqual([{
       weekId: '2026-W09',
-      weekStart: at(23, 0, 2),
-      weekEnd: at(1, 0, 3),
+      weekStart: '2026-02-23',
+      weekEnd: '2026-03-01',
       totalTasks: undefined,
       successRate: undefined,
       generatedAt: at(1, 0, 3),
@@ -565,8 +568,8 @@ describe('getCurrentWeekProgress', () => {
     const progress = await digestService.getCurrentWeekProgress();
 
     expect(progress.weekId).toBe(THIS_WEEK);
-    expect(progress.weekStart).toBe(new Date(2026, 2, 16, 0, 0, 0).toISOString());
-    // Week runs Mon 03-16 → Mon 03-23 00:00; now is Wed 12:00 → 4.5 days left.
+    expect(progress.weekStart).toBe('2026-03-16');
+    // Now is Wednesday: Wed, Thu, Fri, Sat and Sun are left.
     expect(progress.daysRemaining).toBe(5);
     expect(progress.daysPassed).toBe(2);
     expect(progress.current).toMatchObject({
@@ -603,5 +606,65 @@ describe('getCurrentWeekProgress', () => {
     expect(progress.current).toMatchObject({ totalTasks: 0, successRate: 0, runningAgents: 0, totalWorkTime: '0m' });
     expect(progress.projected).toEqual({ tasks: 0, workTimeMs: 0, workTime: '0m' });
     expect(progress.recentCompletions).toEqual([]);
+  });
+});
+
+describe('the week follows the user\'s timezone (#26027)', () => {
+  const run = (id, completedAt) => agent(id, { completedAt });
+  const runsInWeek = async (weekId, timezone, runs) => {
+    mock.timezone = timezone;
+    onDates(runs);
+    const digest = await digestService.generateWeeklyDigest(weekId);
+    return digest.accomplishments.map(a => a.id).sort();
+  };
+
+  // W11 is Mon 2026-03-09 to Sun 2026-03-15. Los Angeles moved its clocks on Sun
+  // 2026-03-08, so W10 ends at 07:00Z and starts at 08:00Z.
+  it.each([
+    ['west of UTC', 'America/Los_Angeles', '2026-W11', '2026-03-09T07:00:00.000Z', '2026-03-16T06:59:59.000Z'],
+    ['east of UTC', 'Asia/Tokyo', '2026-W11', '2026-03-08T15:00:00.000Z', '2026-03-15T14:59:59.000Z'],
+    ['across a clock change', 'America/Los_Angeles', '2026-W10', '2026-03-02T08:00:00.000Z', '2026-03-09T06:59:59.000Z'],
+  ])('counts Monday midnight to Sunday midnight %s', async (_label, timezone, weekId, first, last) => {
+    const before = new Date(Date.parse(first) - 1000).toISOString();
+    const after = new Date(Date.parse(last) + 1000).toISOString();
+
+    expect(await runsInWeek(weekId, timezone, [
+      run('before', before), run('first', first), run('last', last), run('after', after),
+    ])).toEqual(['first', 'last']);
+  });
+
+  it('keeps Sunday evening in the week that is ending, in the digest and the live progress alike', async () => {
+    // Sunday 20:00 in Los Angeles is already Monday in UTC.
+    vi.setSystemTime(new Date('2026-03-16T03:00:00.000Z'));
+    mock.timezone = 'America/Los_Angeles';
+    onDates([run('sunday-evening', '2026-03-16T02:00:00.000Z')]);
+
+    const progress = await digestService.getCurrentWeekProgress();
+    const digest = await digestService.getWeeklyDigest();
+
+    expect(progress).toMatchObject({ weekId: '2026-W11', weekStart: '2026-03-09', daysRemaining: 1, daysPassed: 6 });
+    expect(progress.current.totalTasks).toBe(1);
+    expect(digest).toMatchObject({ weekId: '2026-W11', weekStart: '2026-03-09', weekEnd: '2026-03-15' });
+    expect(digest.summary.totalTasks).toBe(1);
+  });
+
+  it('starts the week on Monday morning east of UTC, seven days long also when the clocks go back in it', async () => {
+    // Monday 2026-10-19 00:30 in Berlin, whose clocks go back the next Sunday.
+    vi.setSystemTime(new Date('2026-10-18T22:30:00.000Z'));
+    mock.timezone = 'Europe/Berlin';
+
+    expect(await digestService.getCurrentWeekProgress())
+      .toMatchObject({ weekId: '2026-W43', weekStart: '2026-10-19', daysRemaining: 7, daysPassed: 0 });
+  });
+
+  it('reads the dates of a digest stored with UTC instants from its week id', async () => {
+    writeDigest(LAST_WEEK, {
+      ...storedDigest(LAST_WEEK, { totalTasks: 7, successRate: 100, totalWorkTimeMs: 2000 }),
+      weekStart: '2026-03-09T00:00:00.000Z', weekEnd: '2026-03-15T00:00:00.000Z',
+    });
+    const dates = { weekStart: '2026-03-09', weekEnd: '2026-03-15' };
+
+    expect(await digestService.getWeeklyDigest(LAST_WEEK)).toMatchObject(dates);
+    expect((await digestService.listWeeklyDigests())[0]).toMatchObject(dates);
   });
 });
