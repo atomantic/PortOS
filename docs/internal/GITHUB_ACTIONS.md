@@ -49,6 +49,19 @@ shallow initialization of `lib/slashdo`. With `CI_EXPECT_SLASHDO_SUBMODULE`,
 the contract suites fail if the submodule is missing. A gitlink change also
 selects those contracts.
 
+### ffmpeg-backed suites
+
+A test file that probes for ffmpeg (`scripts/lib/ffmpegSuites.js` matches
+`findFfmpeg`, `findFfprobe` and hand-written `ffmpeg` probes) skips those cases
+on a host without it. In hosted CI each server shard asks
+`run-ci-tests.js server --check-tools` whether its selection reaches such a
+file, and only then installs the tools through `db-tools` without PostgreSQL.
+The server and DB test steps set `CI_EXPECT_FFMPEG=true`: the launcher fails
+before Vitest when a file left to run needs ffmpeg and no matching
+`ffmpeg`/`ffprobe` pair runs. Local runs without ffmpeg still skip. The memo
+keys these files on the ffmpeg version, so a shard installs before it can tell
+that the memo covers them. Name a new probe through one of the matched forms.
+
 ### Full-suite sharding
 
 `FULL_SUITE_SHARDS` in `scripts/lib/ciPlanOutput.js` sets four server and six

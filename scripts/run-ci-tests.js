@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { formatErrorAnnotation, writeStepOutput } from './lib/githubOutput.js';
 import { browserShardSlice } from './lib/browserSuites.js';
+import { EXPECT_FFMPEG_ENV, isFfmpegSuite } from './lib/ffmpegSuites.js';
 import { browserProfileAcceptedVerdicts, browserTestProfileFiles, BROWSER_FIDELITY_ONLY_FILES } from './lib/browserTestProfiles.js';
 import {
   clearVitestDependencies, createToolVersionResolver, currentCommit, findVitestDependenciesFile,
@@ -17,7 +18,7 @@ import { readMemoReads } from './lib/testMemo/readCoverage.js';
 import { loadFactsCache, saveFactsCache } from './lib/testMemo/factsCache.js';
 import { hasMemoEntries, memoDirs, resolveMemoDir } from './lib/testMemoStore.js';
 import { SERVED_FILES_ENV, readServedFiles } from './lib/browserServedFiles.js';
-import { serverTestSelectors, TEST_SCOPES, workspaceOf } from './lib/workspaceTests.js';
+import { listWorkspaceTests, serverTestSelectors, TEST_SCOPES, toRepoPath, workspaceOf } from './lib/workspaceTests.js';
 import { CI_GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetGuards, readGuardLoads } from './lib/guardBudget.js';
 import { getAlwaysRunTests, PROMPT_STAGE_GUARD } from './lib/ciPlanRules.js';
 import { isClientBrowserSuite } from './lib/importReach.js';
@@ -47,8 +48,15 @@ export function parseShard(shard) {
 }
 
 let deadlineExpired = false;
-// Suites that need the CI numpy venv (ci.yml `ctc-selection` step) and fail rather than skip without it.
+// Suites that need the CI numpy venv (ci.yml `tool-selection` step) and fail rather than skip without it.
 const NUMPY_PYTHON_SUITES = ['scripts/ml/align_lyrics_ctc.test.js', 'scripts/ml/avatarforcing/avatarforcing.test.js'];
+
+/** The server files whose tools the `--check-tools` preflight asks about. */
+function toolGatedSuites() {
+  return listWorkspaceTests('server', { repoRoot }).map(file => toRepoPath('server', file))
+    .filter(file => NUMPY_PYTHON_SUITES.includes(file) || isFfmpegSuite(file, repoRoot));
+}
+
 const DEADLINE_ENV = 'PORTOS_CI_TEST_DEADLINE_MINUTES';
 
 /**
@@ -108,11 +116,11 @@ function parseLauncherInput(cliArgs, env) {
   const preplannedPath = env.PORTOS_CI_PREPLANNED_RUN;
   delete env.PORTOS_CI_PREPLANNED_RUN;
   const checkRemaining = cliArgs.includes('--check-remaining');
-  const checkCtc = cliArgs.includes('--check-ctc');
-  const positionalArgs = cliArgs.filter(arg => arg !== '--check-remaining' && arg !== '--check-ctc');
+  const checkTools = cliArgs.includes('--check-tools');
+  const positionalArgs = cliArgs.filter(arg => arg !== '--check-remaining' && arg !== '--check-tools');
   const scope = positionalArgs[0];
-  if (positionalArgs.length !== 1 || !Object.hasOwn(TEST_SCOPES, scope) || (checkCtc && (scope !== 'server' || checkRemaining))) {
-    console.error('Usage: node scripts/run-ci-tests.js <server|client|db> [--check-remaining] or server --check-ctc');
+  if (positionalArgs.length !== 1 || !Object.hasOwn(TEST_SCOPES, scope) || (checkTools && (scope !== 'server' || checkRemaining))) {
+    console.error('Usage: node scripts/run-ci-tests.js <server|client|db> [--check-remaining] or server --check-tools');
     process.exit(2);
   }
   const workspace = workspaceOf(scope);
@@ -123,6 +131,8 @@ function parseLauncherInput(cliArgs, env) {
   delete env.CI_GUARD_BUDGET;
   const timingsFile = env.PORTOS_CI_TIMINGS_FILE || null;
   delete env.PORTOS_CI_TIMINGS_FILE;
+  const expectFfmpeg = env[EXPECT_FFMPEG_ENV] === 'true';
+  delete env[EXPECT_FFMPEG_ENV];
   // Only a budgeted pass supplies a load log, even in a nested launcher.
   delete env.PORTOS_GUARD_LOAD_LOG;
   // Same inheritance rule: a nested launcher a test spawns must not arm its own copy. The signal is created
@@ -159,7 +169,7 @@ function parseLauncherInput(cliArgs, env) {
   const beforeAudioSetup = browserJob && checkRemaining && env.PORTOS_CI_BEFORE_AUDIO_SETUP === '1';
   const supportsPreplannedRun = scope === 'db' && mode === 'full'
     || browserJob && scope === 'server' && mode === 'files';
-  if (preplannedPath && (!supportsPreplannedRun || checkCtc)) {
+  if (preplannedPath && (!supportsPreplannedRun || checkTools)) {
     throw new Error('Preplanned runs require the DB full suite or the browser files job.');
   }
 
@@ -175,9 +185,9 @@ function parseLauncherInput(cliArgs, env) {
   const shard = emptySelectionMessage === null ? parseShard(shardName) : null;
   const label = mode === 'full' ? (shard ? `full suite shard ${shardName}` : 'full suite')
     : mode === 'files' ? 'selected tests' : 'related and contract tests';
-  return { scope, workspace, script, mode, repoFiles, repoSources, checkCtc, checkRemaining, browserJob,
+  return { scope, workspace, script, mode, repoFiles, repoSources, checkTools, checkRemaining, browserJob,
     beforeAudioSetup, preplannedPath, profile, shard, shardName, label, deadline,
-    enforceGuardBudget, timingsFile, emptySelectionMessage };
+    enforceGuardBudget, timingsFile, expectFfmpeg, emptySelectionMessage };
 }
 
 function readPreplannedRun(path, selection, toolVersion) {
@@ -194,7 +204,7 @@ function readPreplannedRun(path, selection, toolVersion) {
 }
 
 function planLauncherMemo({
-  scope, mode, repoFiles, repoSources, shard, profile, browserJob, preplannedPath, checkRemaining, checkCtc, beforeAudioSetup,
+  scope, mode, repoFiles, repoSources, shard, profile, browserJob, preplannedPath, checkRemaining, checkTools, beforeAudioSetup,
 }, { memoDir, readOnlyMemo }) {
   // PRs may reuse parsed facts within a job. Only trusted runs may update
   // the memo directory that Actions restores and publishes across jobs.
@@ -224,7 +234,7 @@ function planLauncherMemo({
     plan = planTestMemo({ ...analysisOptions, ...selection, repoSources, acceptVerdictsFrom,
       planBeforeClientSetup: browserJob && checkRemaining,
       provisionableTool, factsCache: memoDir ? loadFactsCache(factsDir, scope) : null,
-      inspectOnly: checkCtc ? NUMPY_PYTHON_SUITES : null });
+      inspectOnly: checkTools ? toolGatedSuites() : null });
     if (memoDir) {
       console.log(memoSummaryLine(plan));
       if (process.env.PORTOS_TEST_MEMO_VERBOSE === '1') {
@@ -375,24 +385,31 @@ function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, pass
 
 async function main() {
   const input = parseLauncherInput(process.argv.slice(2), process.env);
-  const { scope, workspace, script, mode, checkCtc, checkRemaining, beforeAudioSetup,
-    preplannedPath, shard, shardName, label, deadline, enforceGuardBudget, timingsFile, emptySelectionMessage } = input;
+  const { scope, workspace, script, mode, checkTools, checkRemaining, beforeAudioSetup,
+    preplannedPath, shard, shardName, label, deadline, enforceGuardBudget, timingsFile, expectFfmpeg,
+    emptySelectionMessage } = input;
   if (emptySelectionMessage !== null) {
     console.log(emptySelectionMessage);
     if (checkRemaining) {
       if (preplannedPath) writeFileSync(preplannedPath, JSON.stringify({ run: [] }));
       writeStepOutput('remaining', '0');
     }
-    if (checkCtc) writeStepOutput('required', 'false');
+    if (checkTools) {
+      writeStepOutput('numpy', 'false');
+      writeStepOutput('ffmpeg', 'false');
+    }
     process.exitCode = 0;
     return;
   }
-  if (checkCtc) {
-    // Inspect just the CTC suites on their actual owning shard, using the
+  if (checkTools) {
+    // Inspect just the tool-gated suites on their actual owning shard, using the
     // same related reach and memo verdicts as the subsequent test step.
     // The venv does not exist yet, so a CTC suite in reach stays selected.
     const { plan } = planLauncherMemo(input, { memoDir: resolveMemoDir(), readOnlyMemo: true });
-    writeStepOutput('required', String(NUMPY_PYTHON_SUITES.some((suite) => plan.run.includes(suite))));
+    writeStepOutput('numpy', String(NUMPY_PYTHON_SUITES.some((suite) => plan.run.includes(suite))));
+    // Reach, not the memo remainder: a verdict is keyed on the ffmpeg version,
+    // which is unknown until it is installed.
+    writeStepOutput('ffmpeg', String(plan.slice.some((file) => isFfmpegSuite(file, repoRoot))));
     return;
   }
   // process.exitCode, not process.exit(): the runner streams the child's
@@ -402,7 +419,7 @@ async function main() {
   // returns.
   const memoDir = resolveMemoDir();
   const readOnlyMemo = process.env.GITHUB_EVENT_NAME === 'pull_request';
-  if (mode === 'full' && !memoDir && !shard && !checkRemaining && !preplannedPath) {
+  if (mode === 'full' && !memoDir && !shard && !checkRemaining && !preplannedPath && !expectFfmpeg) {
     process.exitCode = await spawnNpm(workspace, script, [], label, { name: scope, signal: deadline?.signal });
     return;
   }
@@ -420,6 +437,16 @@ async function main() {
       writeStepOutput('recheck', 'true');
     }
     process.exitCode = 0;
+    return;
+  }
+
+  // Those suites skip themselves without ffmpeg, which would leave the step green with nothing proven.
+  const needFfmpeg = expectFfmpeg ? plan.run.filter((file) => isFfmpegSuite(file, repoRoot)) : [];
+  if (needFfmpeg.length > 0 && !createToolVersionResolver({ verifyAudioPair: true })('ffmpeg')) {
+    const detail = `${needFfmpeg.length} selected test files need ffmpeg and ffprobe (${needFfmpeg.slice(0, 3).join(', ')}) but no matching pair runs. Check the audio tool install step and its selection.`;
+    console.error(`❌ run-ci-tests: ${detail}`);
+    console.error(formatErrorAnnotation('ffmpeg expected but unavailable', detail));
+    process.exitCode = 1;
     return;
   }
 
