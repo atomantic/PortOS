@@ -50,8 +50,8 @@ describe('.githooks/pre-push in a real repository', () => {
   }
 
   const readRun = logFile => {
-    const { root, gitDir } = JSON.parse(readFileSync(logFile, 'utf8'));
-    return { root: realpathSync(root), gitDir };
+    const run = JSON.parse(readFileSync(logFile, 'utf8'));
+    return { ...run, root: realpathSync(run.root) };
   };
 
   function setupGitRepos() {
@@ -73,13 +73,13 @@ describe('.githooks/pre-push in a real repository', () => {
     copyFileSync(HOOK, join(primary, '.githooks', 'pre-push'));
     chmodSync(join(primary, '.githooks', 'pre-push'), 0o755);
 
-    // Minimal pregate stub that records its checkout and inherited GIT_DIR and honors PREGATE_STUB_EXIT.
+    // Minimal pregate stub that records its checkout and inherited Git variables and honors PREGATE_STUB_EXIT.
     writeFileSync(join(primary, 'scripts', 'pregate.js'), [
       "import { appendFileSync } from 'node:fs';",
       "import { dirname, join } from 'node:path';",
       "import { fileURLToPath } from 'node:url';",
       "const root = join(dirname(fileURLToPath(import.meta.url)), '..');",
-      "if (process.env.PREGATE_LOG) appendFileSync(process.env.PREGATE_LOG, JSON.stringify({ root, gitDir: process.env.GIT_DIR ?? null }));",
+      "if (process.env.PREGATE_LOG) appendFileSync(process.env.PREGATE_LOG, JSON.stringify({ root, git: Object.keys(process.env).filter(name => /^GIT_(DIR|INDEX_FILE|SSH_COMMAND|ASKPASS|CONFIG_PARAMETERS)$/.test(name)).sort() }));",
       "process.exit(Number(process.env.PREGATE_STUB_EXIT || '0'));",
     ].join('\n'));
 
@@ -179,14 +179,36 @@ describe('.githooks/pre-push in a real repository', () => {
     expect(existsSync(logFile)).toBe(false);
 
     git('tag', '-a', 'main-tag', '-m', 'main tag');
-    for (const refs of [['main'], ['side:other-side', 'main'], ['main-tag']]) {
+    git('checkout', '-q', '--detach');
+    for (const refs of [['main'], ['side:other-side', 'main'], ['main-tag'], ['HEAD:refs/heads/renamed'], ['+main:refs/heads/forced']]) {
       rmSync(logFile, { force: true });
       expect(push(...refs).status, refs.join(' ')).not.toBe(0);
       expect(existsSync(logFile), refs.join(' ')).toBe(true);
     }
   });
 
-  shellTest('validates the linked worktree root and drops the GIT_DIR Git exports there', () => {
+  shellTest('says after a pass which refs it did not check and that uncommitted changes took part', () => {
+    const { primary } = setupGitRepos();
+    const git = (...args) => execFileSync('git', args, { cwd: primary, stdio: 'pipe' });
+    git('checkout', '-q', '-b', 'side');
+    git('commit', '-q', '--allow-empty', '-m', 'side work');
+    git('checkout', '-q', 'main');
+    const push = (...refs) => { const { status, stdout, stderr } = gitExec(primary, ['push', 'origin', ...refs]); return { status, output: stdout + stderr }; };
+
+    const mixed = push('side', 'main');
+    expect(mixed.status, mixed.output).toBe(0);
+    expect(mixed.output).toMatch(/checks passed[\s\S]*not checked: refs\/heads\/side\n/);
+    expect(mixed.output).not.toContain('uncommitted');
+
+    git('commit', '-q', '--allow-empty', '-m', 'more');
+    writeFileSync(join(primary, 'draft.txt'), 'draft\n');
+    const dirty = push('main');
+    expect(dirty.status, dirty.output).toBe(0);
+    expect(dirty.output).toMatch(/checks passed[\s\S]*uncommitted changes/);
+    expect(dirty.output).not.toContain('not checked:');
+  });
+
+  shellTest('validates the linked worktree root and drops only the variables that name a repository', () => {
     const { base, primary } = setupGitRepos();
     const logFile = join(base, 'pregate.log');
     expect(gitExec(primary, ['push', '-u', 'origin', 'main'], { PREGATE_STUB_EXIT: '0' }).status).toBe(0);
@@ -197,11 +219,14 @@ describe('.githooks/pre-push in a real repository', () => {
     execFileSync('git', ['add', 'wt.txt'], { cwd: worktree });
     execFileSync('git', ['commit', '-q', '-m', 'worktree commit'], { cwd: worktree });
 
-    const wtPush = gitExec(worktree, ['push', '-u', 'origin', 'wt-push'], {
+    const wtPush = gitExec(worktree, ['-c', 'http.proxy=http://proxy.example.invalid', 'push', '-u', 'origin', 'wt-push'], {
       PREGATE_LOG: logFile,
       PREGATE_STUB_EXIT: '0',
+      GIT_ASKPASS: 'true',
+      GIT_SSH_COMMAND: 'ssh',
     });
     expect(wtPush.status, wtPush.stderr).toBe(0);
-    expect(readRun(logFile)).toEqual({ root: realpathSync(worktree), gitDir: null });
+    // GIT_DIR is Git's own export here. The rest are the caller's settings.
+    expect(readRun(logFile)).toEqual({ root: realpathSync(worktree), git: ['GIT_ASKPASS', 'GIT_CONFIG_PARAMETERS', 'GIT_SSH_COMMAND'] });
   });
 });
