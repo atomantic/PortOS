@@ -31,7 +31,6 @@ import { resolveIngredientsByIds, linkIngredientsToCreativeDirector } from '../c
 import { buildCastFromIngredients } from './catalogSeed.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 import { surfaceCommissionProjectBlocked } from '../creativeCommissions/surface.js';
-import { fileFinishedCommissionProject } from '../creativeCommissions/finishedRun.js';
 
 import { restoreProjectRecord } from './projectsLogic.js';
 
@@ -158,7 +157,10 @@ export async function updateProject(id, patch, { userStop = false } = {}) {
   const next = await backend.updateProject(id, patch);
   const changed = before?.status !== next.status;
   if (blocks && next.commissionId && changed) await surfaceCommissionProjectBlocked(next);
-  if (completes && next.commissionId && (changed || before.finalVideoId !== next.finalVideoId)) await fileFinishedCommissionProject(next);
+  if (completes && next.commissionId && (changed || before.finalVideoId !== next.finalVideoId)) {
+    const { fileFinishedCommissionProject } = await loadLateBoundService('commissionFinishedRun');
+    await fileFinishedCommissionProject(next);
+  }
   // A standalone project reaches peers only via its per-record subscription —
   // without this emit a structural edit never propagates after the initial
   // subscribe. The hot-path render mutators (recordRun/updateRun) deliberately
