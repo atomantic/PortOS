@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { PROJECT_NO_CLIP, MV_ROUTES, installMusicVideoPageHooks } from '../test/musicVideoPageMocks.jsx';
 import { MemoryRouter } from '../lib/router/index.js';
 import { checkMusicVideoBundle, getMusicVideoProject, listMusicVideoProjects } from '../services/apiMusicVideo.js';
@@ -42,12 +42,19 @@ describe('Music Video bundle export', () => {
     expect(downloads).toEqual([link.getAttribute('href')]);
   });
 
-  it('downloads at once when nothing is left out, and says that phone clips keep their place', async () => {
+  it('asks about filming locations before the download, and leaves them out only when chosen', async () => {
     vi.mocked(checkMusicVideoBundle).mockResolvedValue({ ok: true, omitted: [], sizeBytes: 1 });
     await open();
     fireEvent.click(exportButton());
-    await waitFor(() => expect(downloads).toEqual([`/api/music-video/${PROJECT_NO_CLIP.id}/bundle-stream`]));
-    expect(screen.getByText(/Phone clips in it keep the place where they were filmed/)).toBeInTheDocument();
+    const link = await screen.findByRole('link', { name: 'Download bundle' });
+    expect(downloads).toEqual([]);
+    expect(screen.getByText(/keep the place where they were filmed/)).toBeInTheDocument();
+    fireEvent.click(link);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Leave out filming locations' }));
+    expect(screen.queryByText(/keep the place where they were filmed/)).not.toBeInTheDocument();
+    fireEvent.click(link);
+    const href = `/api/music-video/${PROJECT_NO_CLIP.id}/bundle-stream`;
+    expect(downloads).toEqual([href, `${href}?locations=omit`]);
   });
 
   it('shows the left-out list on an imported project until it is acknowledged', async () => {
