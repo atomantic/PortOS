@@ -30,8 +30,9 @@ const { developIdea } = await import('./developIdea.js');
 const { DEVELOP_TARGETS } = await import('../../lib/brain/developTargets.js');
 const { insertSketches, readSketch } = await import('../creativeSketches/store.js');
 const { createBoard, addBoardItem, getBoard } = await import('../moodBoard/index.js');
-const { createTrack, getTrack } = await import('../tracks/index.js');
+const { createTrack, deleteTrack, getTrack } = await import('../tracks/index.js');
 const { getProject } = await import('../musicVideo/projects/projects.js');
+const { getMusicVideoMediaPool } = await import('../musicVideo/mediaPool.js');
 const { getWork } = await import('../writersRoom/local.js');
 const { getStorySession } = await import('../storyBuilder/crud.js');
 const { getStoryboard } = await import('../storyboards/index.js');
@@ -114,6 +115,30 @@ describe.runIf(runDb)('develop a sketch', () => {
     ]);
     const clip = await getBoard((await develop('clip', 'mood-board')).target.id);
     expect(clip.items).toEqual([expect.objectContaining({ type: 'video', mediaKey: 'video:timeline-a-1.mp4', imageUrl: '/data/video-thumbnails/clip-1.jpg' })]);
+  });
+
+  it('puts a clip with the unused footage of its music video, where a shot can take it', async () => {
+    const { target } = await develop('clip', 'music-video');
+    const pool = await getMusicVideoMediaPool(await getProject(target.id));
+    expect(pool.items).toEqual([expect.objectContaining({ kind: 'video', assetId: 'clip-1', inUseBy: [] })]);
+  });
+
+  it('makes every target without the picture, clip or tune the user deleted', async () => {
+    rmSync(join(fixture.root, 'images', 'boat.png'));
+    writeFileSync(join(fixture.root, 'video-history.json'), '[]');
+    await deleteTrack(sketches.trackId);
+    const made = {};
+    for (const kind of ['image', 'clip', 'synth']) {
+      for (const target of Object.keys(DEVELOP_TARGETS)) made[`${kind} ${target}`] = (await develop(kind, target)).target.id;
+    }
+    expect((await getProject(made['image music-video'])).visualSpec.references).toEqual([]);
+    expect((await getWork(made['image screenplay'])).posterFile ?? null).toBeNull();
+    expect((await getStoryboard(made['image storyboard'])).recipe?.nodes.find((node) => node.type === 'references').images ?? []).toEqual([]);
+    expect((await getBoard(made['image mood-board'])).items.map((item) => item.mediaKey)).toEqual(['image:kiln.png']);
+    expect(await listMediaForIngredient(made['image catalog-idea'])).toEqual([]);
+    expect((await getBoard(made['clip mood-board'])).items).toEqual([]);
+    expect(await getTrack(made['synth track'])).toMatchObject({ title: 'Ramp tune', concept: 'A bell waits.' });
+    expect((await getProject(made['synth music-video'])).trackId ?? null).toBeNull();
   });
 
   it('opens the track a tune already is, gives a music video that song, and writes a track for a text', async () => {

@@ -2,7 +2,7 @@
  * Creates the project, board, track or Catalog idea that an idea is developed as, with no model call.
  *
  * An idea is `{ title, text, universeId?, ingredient? }`. A sketch adds what it already has: `prompt`,
- * `image` (a gallery filename), `video` (`{ filename, thumbnail }`), `track`, and `boards` (the mood
+ * `image` (a gallery filename), `video` (its Media History entry), `track`, and `boards` (the mood
  * boards it started from). Each function resolves `{ id, label, openPath, truncated?, nextAction? }`.
  */
 import { effectiveRecipe } from '../../lib/storyboard/storyboardRecipe.js';
@@ -60,7 +60,7 @@ async function createBoardOfShots({ title, text, universeId, image, boards = [] 
   return { id: board.id, label: board.name, openPath: `/storyboards/${encodeURIComponent(board.id)}` };
 }
 
-async function createMusicVideo({ title, text, universeId, image, track, boards = [] }) {
+async function createMusicVideo({ title, text, universeId, image, video, track, boards = [] }) {
   const full = text.trim();
   const project = await createProject({
     name: clip(title, 200) || UNTITLED,
@@ -71,6 +71,8 @@ async function createMusicVideo({ title, text, universeId, image, track, boards 
       ...(boards.length ? { moodBoardId: boards[0].id } : {}),
     } } : {}),
   });
+  // There is no shot to put the clip on yet, so it waits with the unused footage that each shot can take from.
+  if (video) await (await import('../musicVideo/mediaPool.js')).addLibraryMediaToPool(project, [{ kind: 'video', assetId: video.id }]);
   return {
     id: project.id, label: project.name, openPath: `/music-video/${encodeURIComponent(project.id)}/setup`,
     truncated: cutNotice('concept.prompt', full, CONCEPT_PROMPT_LIMIT),
