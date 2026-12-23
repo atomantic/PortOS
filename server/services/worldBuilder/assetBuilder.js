@@ -244,6 +244,7 @@ export async function runAssetBuild({
 }) {
   const { startBlenderModelBuild, cancelBlenderModelBuild } = await import('../blenderModels/build.js');
   const { publishBlenderModelBuild, readBlenderModelFile, writeBlenderModelFile } = await import('../blenderModels/models.js');
+  const { dropReplacedSource, keepReplacedSource } = await import('../blenderModels/replacedSource.js');
   const model = await ensureBlenderModel(concept, context.item);
   const modelId = model.id;
   await onModel(modelId);
@@ -253,12 +254,14 @@ export async function runAssetBuild({
   });
   // A published model's source, put back when this run publishes nothing: what the workspace held
   // before this run's writes, or a person's edit made between them. Null when there is none to keep.
+  // It is also kept on disk, so a restart in the middle of the run puts it back.
   let original = null;
   let lastWrite = null;
   const writeModelPy = async (content) => {
     if (model.publishedBuildId) {
       const now = await readModelPy();
       if (now !== lastWrite) original = now;
+      if (original !== null) await keepReplacedSource(modelId, { original, written: content, publishedBuildId: model.publishedBuildId });
     }
     await writeBlenderModelFile(modelId, 'model.py', content);
     lastWrite = content;
@@ -267,10 +270,11 @@ export async function runAssetBuild({
   const restoreSource = async () => {
     if (original === null) return false;
     try {
-      if (await readModelPy() !== lastWrite) return false;
-      await writeBlenderModelFile(modelId, 'model.py', original);
+      const unedited = await readModelPy() === lastWrite;
+      if (unedited) await writeBlenderModelFile(modelId, 'model.py', original);
       original = null;
-      return true;
+      await dropReplacedSource(modelId);
+      return unedited;
     } catch (error) {
       console.log(`⚠️ World Builder could not restore ${modelId} model.py: ${error.message}`);
       return false;
@@ -281,7 +285,7 @@ export async function runAssetBuild({
     if (seedModelPy !== null) await writeModelPy(seedModelPy);
     return await buildLoop();
   } finally {
-    if (!published) await restoreSource();
+    await (published ? dropReplacedSource(modelId) : restoreSource());
   }
 
   async function buildLoop() {

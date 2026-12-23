@@ -68,7 +68,7 @@ vi.mock('../../services/codeAnimation/execution.js', () => ({ getCodeAnimationEx
 })) }));
 
 // Blender model doubles: a build settles on the next tick with the report the test queues.
-const blender = vi.hoisted(() => ({ models: new Map(), reports: [], uploads: [], asset: null, toolReady: true, holdStart: null, onStart: null, renders: true, holdBuild: false, srcHash: 'src-1' }));
+const blender = vi.hoisted(() => ({ models: new Map(), kept: new Map(), reports: [], uploads: [], asset: null, toolReady: true, holdStart: null, onStart: null, renders: true, holdBuild: false, srcHash: 'src-1' }));
 // The hash of a model's source as it is now (a rig refuses source that is not the published build's).
 vi.mock('../../services/blenderWorkspace/treeHash.js', async (original) => ({ ...await original(), hashSourceEntries: vi.fn(async () => ({ tree: blender.hashOf?.() ?? blender.srcHash })) }));
 vi.mock('../../services/blenderWorkspace/sourceTree.js', async (original) => ({ ...await original(), walkSourceTree: vi.fn(async () => []) }));
@@ -101,6 +101,10 @@ vi.mock('../../services/blenderModels/models.js', () => ({
   readBlenderModelFile: vi.fn(async (id, path) => ({ path, content: blender.models.get(id).files[path] })),
   publishBlenderModelBuild: vi.fn(async (id, buildId) => { blender.models.get(id).publishedBuildId = buildId; }),
   getBlenderModelBuildFile: vi.fn(async (id, buildId) => ({ absolute: blender.asset.absolute, buildId })),
+}));
+vi.mock('../../services/blenderModels/replacedSource.js', () => ({
+  keepReplacedSource: vi.fn(async (id, kept) => { blender.kept.set(id, kept); }),
+  dropReplacedSource: vi.fn(async (id) => { blender.kept.delete(id); }),
 }));
 vi.mock('../../services/blenderModels/build.js', async () => {
   const { modelLifecycleEvents } = await import('../../services/modelLifecycleEvents.js');
@@ -441,6 +445,7 @@ describe('World Builder asset build (#25620)', () => {
 
   beforeEach(async () => {
     blender.models.clear();
+    blender.kept.clear();
     blender.reports = [];
     blender.uploads = [];
     blender.toolReady = true;
@@ -939,10 +944,13 @@ describe('World Builder asset build (#25620)', () => {
       await start('build');
       await vi.waitFor(() => expect(blender.models.get(KIM_MODEL).builds.at(-1).status).toBe('running'));
       expect(source()).not.toBe(MODEL_PY);
+      // What a restart now would put back.
+      expect(blender.kept.get(KIM_MODEL)).toEqual({ original: MODEL_PY, written: source(), publishedBuildId: blender.models.get(KIM_MODEL).publishedBuildId });
       await request(app).post(`${BASE}/${ID}/runs/${lastRun().id}/cancel`).send({});
       await settled();
       expect(lastRun()).toMatchObject({ status: 'canceled' });
       expect(source()).toBe(MODEL_PY);
+      expect(blender.kept.size).toBe(0);
 
       blender.holdBuild = false;
       blender.reports = [rigReport()];
@@ -951,6 +959,7 @@ describe('World Builder asset build (#25620)', () => {
       await settled();
       expect(lastRun()).toMatchObject({ kind: 'rig', status: 'complete' });
       expect(source()).toBe(RIGGED_PY);
+      expect(blender.kept.size).toBe(0);
     });
 
     it('never writes a model made elsewhere: a rig or build of a shared model works in the concept\'s own model', async () => {
