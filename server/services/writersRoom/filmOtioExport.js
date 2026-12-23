@@ -6,7 +6,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { pipeline } from 'node:stream/promises';
 import { timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
 import { buildOtioTimeline } from '../../lib/video/otioExport.js';
-import { bt709TagFilter, findFfmpeg, probeFrameCount, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { bt709TagFilter, findFfmpeg, findFfprobe, probeFrameCount, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { streamStoredZip } from '../../lib/streamingZip.js';
 import { resolveFilmCut } from './filmChapterCut.js';
@@ -90,12 +90,13 @@ async function bakeShot({ label, frames, segment }, output, { resolved: { canonW
   const { args } = buildFfmpegArgs({ segments: [picture], canonW, canonH, fps }, output,
     { pictureOnly: true, pictureFrameCounts: [frames], colorTagFilter: await bt709TagFilter() });
   await encode(bin, args, dir, signal, label);
-  if (await probeFrameCount(output) !== frames) {
+  // Without ffprobe the count cannot be read (only still-picture films get this far); FFmpeg's own success stands.
+  if (await findFfprobe() && await probeFrameCount(output) !== frames) {
     throw new ServerError(`Could not render the full frame range of ${label}.`, { status: 422, code: 'OTIO_MEDIA_ENCODE_FAILED' });
   }
 }
 
-/** Stream the package to `res` (a film export has no long render, so there is no job). Refusals throw before any byte is sent. */
+/** Stream the package to `res`. Bakes are short and finish before the first byte, so there is no job and every refusal throws first. */
 export async function streamFilmOtioExport(workId, input, res, { signal } = {}) {
   const cut = await resolveFilmCut(workId, input);
   const paths = [...new Set(cut.resolved.audioTracks.map(track => track.assetPath))];

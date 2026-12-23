@@ -13,11 +13,19 @@ vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await impor
 vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
 // Real ffprobe is not needed: every fixture file is a stub of a known length.
-vi.mock('../../lib/ffmpeg.js', async importOriginal => ({
-  ...await importOriginal(),
+// Per-test stand-ins for a missing or slow tool; unset, the real ones run.
+const tools = vi.hoisted(() => ({ findFfmpeg: null, noFfprobe: false }));
+vi.mock('../../lib/ffmpeg.js', async importOriginal => {
+  const real = await importOriginal();
+  return {
+  ...real,
+  findFfmpeg: async () => (tools.findFfmpeg ? tools.findFfmpeg(real.findFfmpeg) : real.findFfmpeg()),
+  findFfprobe: async () => (tools.noFfprobe ? null : real.findFfprobe()),
+  probeFrameCount: async path => (tools.noFfprobe ? null : real.probeFrameCount(path)),
   probeVideoDuration: async path => (path.endsWith('three.mp4') ? 6 : path.endsWith('short.wav') ? 3 : path.endsWith('brief.wav') ? 1 : path.endsWith('.wav') ? 20 : 10),
   hasAudioStream: async () => false,
-}));
+  };
+});
 vi.mock('../../services/videoGen/history.js', async importOriginal => ({
   ...await importOriginal(),
   loadHistory: async () => [
@@ -233,15 +241,16 @@ it('plans a baked clip of the exact timeline length for retimed, reversed and mi
 });
 
 // Small grayscale frames, so encodes of one source frame compare as nearly equal.
-const grayFrames = async (path) => {
+const grayFrames = async (path, filter = '') => {
   const chunks = [];
-  const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-loglevel', 'error', '-i', path, '-vf', 'scale=80:45,format=gray', '-f', 'rawvideo', 'pipe:1'], onStdout: chunk => chunks.push(chunk) });
+  const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-loglevel', 'error', '-i', path, '-vf', `${filter}scale=80:45,format=gray`, '-f', 'rawvideo', 'pipe:1'], onStdout: chunk => chunks.push(chunk) });
   expect(made.ok, made.reason).toBe(true);
   const raw = Buffer.concat(chunks);
   return Array.from({ length: raw.length / 3600 }, (_, index) => raw.subarray(index * 3600, (index + 1) * 3600));
 };
+const difference = (frame, other) => other.reduce((sum, value, index) => sum + Math.abs(value - frame[index]), 0);
 const nearest = (frame, frames) => {
-  const scores = frames.map(other => other.reduce((sum, value, index) => sum + Math.abs(value - frame[index]), 0));
+  const scores = frames.map(other => difference(frame, other));
   return scores.indexOf(Math.min(...scores));
 };
 
@@ -255,7 +264,7 @@ it.skipIf(!ffmpeg)('renders each retimed shot into the package at its played len
     expect(made.ok, made.reason).toBe(true);
   }
   const finishing = await request(app).put(`${base}/versions/${revision.id}/finishing`)
-    .send({ baseRevision: null, shots: { a: { speedFps: 24 }, b: { reverse: true }, c: { mirror: true } } });
+    .send({ baseRevision: null, shots: { a: { speedFps: 24 }, b: { clipStartSec: 1, speedFps: 24, reverse: true }, c: { mirror: true } } });
   expect(finishing.status).toBe(200);
   const res = await download(base, { target: 'film', draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null, finishingRevision: finishing.body.revision });
   expect(res.status, res.body.toString().slice(0, 500)).toBe(200);
@@ -269,9 +278,15 @@ it.skipIf(!ffmpeg)('renders each retimed shot into the package at its played len
       await writeFile(path, await reader.readSmall(name, 20 * 1024 * 1024));
       expect(await probeFrameCount(path)).toBe(frames);
     }
+    // The mirrored still is flipped, not a plain copy.
+    const still = join(ROOT(), 'images', 'a.png');
+    const [mirrored] = await grayFrames(join(scratch, 'baked-3.mp4'));
+    const [upright] = await grayFrames(still);
+    const [flipped] = await grayFrames(still, 'hflip,');
+    expect(difference(mirrored, flipped)).toBeLessThan(difference(mirrored, upright));
     // The 2x and reversed bakes open and close on the take frames the cut's source window names.
     const source = await grayFrames(join(ROOT(), 'videos', 'one.mp4'));
-    for (const [index, settings] of [{ speedFps: 24 }, { reverse: true }].entries()) {
+    for (const [index, settings] of [{ speedFps: 24 }, { clipStartSec: 1, speedFps: 24, reverse: true }].entries()) {
       // Both takes are the same test pattern.
       const baked = await grayFrames(join(scratch, `baked-${index + 1}.mp4`));
       const window = filmShotSourceWindow({ startSec: 0, endSec: 2 }, settings, { durationSec: 10, fps: 24 });
@@ -280,3 +295,63 @@ it.skipIf(!ffmpeg)('renders each retimed shot into the package at its played len
     }
   });
 }, 120_000);
+
+// A stills-only film whose one shot is mirrored: the smallest export that has to bake.
+async function mirroredStill(title) {
+  const { base, revision } = await setup(title, [['images', 'a.png']], '[[CHAPTER one | One]]\nINT. ROOM\n[[SHOT c 1s]]\n[[TAKE a.png]]\nStop.');
+  const finishing = await request(app).put(`${base}/versions/${revision.id}/finishing`).send({ baseRevision: null, shots: { c: { mirror: true } } });
+  expect(finishing.status).toBe(200);
+  return { base, input: { target: 'film', draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null, finishingRevision: finishing.body.revision } };
+}
+
+it('refuses a film that needs a bake when FFmpeg is missing, before any zip byte', async () => {
+  const { base, input } = await mirroredStill('No FFmpeg Film');
+  tools.findFfmpeg = () => null;
+  try {
+    const res = await request(app).post(`${base}/film-otio-export`).send(input);
+    expect(res.status).toBe(422);
+    expect(res.body.error).toBe('Install FFmpeg to export retimed, reversed or mirrored shots.');
+  } finally { tools.findFfmpeg = null; }
+});
+
+it.skipIf(!ffmpeg)('bakes a mirrored still when only ffprobe is missing', async () => {
+  const { base, input } = await mirroredStill('No FFprobe Film');
+  const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90', '-frames:v', '1', join(ROOT(), 'images', 'a.png')] });
+  expect(made.ok, made.reason).toBe(true);
+  tools.noFfprobe = true;
+  try {
+    const res = await download(base, input);
+    expect(res.status, res.body.toString().slice(0, 500)).toBe(200);
+  } finally { tools.noFfprobe = false; }
+}, 60_000);
+
+it('ends quietly when the client disconnects during a bake', async () => {
+  const { base, input } = await mirroredStill('Closed Page Film');
+  const log = vi.spyOn(console, 'log');
+  const error = vi.spyOn(console, 'error');
+  const reached = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const closed = Promise.withResolvers();
+  // Hold the export just before its bake; the binary never runs once the signal is aborted.
+  tools.findFfmpeg = async () => { reached.resolve(); await release.promise; return 'ffmpeg-never-runs'; };
+  const server = await startLoopbackServer(app);
+  server.on('request', (req, res) => res.once('close', closed.resolve));
+  try {
+    const client = new AbortController();
+    const pending = fetch(`http://127.0.0.1:${server.address().port}${base}/film-otio-export`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal: client.signal,
+    }).catch(err => err.name);
+    await reached.promise;
+    client.abort();
+    expect(await pending).toBe('AbortError');
+    await closed.promise;
+    release.resolve();
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith('🛑 Film timeline export cancelled: the client disconnected'));
+    expect(error).not.toHaveBeenCalled();
+  } finally {
+    tools.findFfmpeg = null;
+    await closeLoopbackServer(server);
+    log.mockRestore();
+    error.mockRestore();
+  }
+});
