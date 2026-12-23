@@ -777,12 +777,14 @@ describe('videoGen/fal — recover completed renders (#8564)', () => {
     expect((await loadHistory()).filter(item => item.id === job.jobId)).toHaveLength(1);
     for (const canceled of canceledBodies) expect(canceled).toHaveBeenCalledOnce();
   });
-  it.each(['result', 'video'])('limits transient %s failures to three reads', async (phase) => {
+  it.each(['result', 'video'])('gives up on a %s host that keeps answering "not now" after about a minute, and says where the render is', async (phase) => {
     installReads({ [phase]: () => failedResponse(408) });
     const job = await generate();
-    await vi.advanceTimersByTimeAsync(1500);
-    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed' });
-    expect(counts[phase]).toBe(3);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(await waitForTerminal(job.jobId)).toMatchObject({
+      type: 'failed', error: expect.stringMatching(/HTTP 408\. This render may be billed: look for completed in your fal\.ai account/),
+    });
+    expect(counts[phase]).toBe(10);
     expect(counts.submit).toBe(1);
     await expect(readFile(join(FAKE_VIDEOS_DIR, job.filename))).rejects.toMatchObject({ code: 'ENOENT' });
     for (const canceled of canceledBodies) expect(canceled).toHaveBeenCalledOnce();
@@ -799,16 +801,16 @@ describe('videoGen/fal — recover completed renders (#8564)', () => {
   it('keeps fal\'s reason when the result read reports a failed job', async () => {
     installReads({ result: () => new Response(JSON.stringify({ detail: [{ loc: ['body', 'image_url'], msg: 'Image flagged by the content checker', type: 'content_policy_violation' }] }), { status: 422 }) });
     const job = await generate();
-    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: expect.stringContaining('HTTP 422 — image_url: Image flagged by the content checker') });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: expect.stringMatching(/HTTP 422 — image_url: Image flagged by the content checker$/) });
     expect(counts).toEqual({ submit: 1, result: 1, video: 0 });
   });
-  it('shares the ten-minute budget across result timeouts, backoff and a stalled video body', async () => {
+  it('ends a stalled video body within ten minutes, after repeating a stalled result read', async () => {
     installReads({
       result: (attempt, signal) => attempt < 3 ? stalledResponse(signal) : jsonResponse({ video: { url: videoUrl } }),
       video: (_attempt, signal) => stalledResponse(signal),
     });
     const job = await generate();
-    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    await vi.advanceTimersByTimeAsync(11 * 60 * 1000);
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed' });
     expect(counts).toEqual({ submit: 1, result: 3, video: 1 });
     await expect(readFile(join(FAKE_VIDEOS_DIR, job.filename))).rejects.toMatchObject({ code: 'ENOENT' });

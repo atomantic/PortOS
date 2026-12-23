@@ -28,6 +28,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { reapAndCleanDetachedDirs } from '../../lib/detachedSpawn.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { isValidPersistedMediaJob } from '../../lib/mediaRecoveryActivity.js';
+import { isUncertainRenderError } from '../../lib/provider/remoteMediaJobPoll.js';
 import { TRAINING_RETIRED_MESSAGE } from '../../lib/retiredLoraTraining.js';
 import { routedJobParams } from '../federatedMedia/routedJobParams.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
@@ -348,7 +349,7 @@ export async function announceTerminalTransition(job, onDurable = () => {}) {
   if (job.params?.videoProduction) {
     const tag = job.params.videoProduction;
     const { settleVideoAttempt } = await loadMediaRuntimeModule('creativeDirectorVideoExecution');
-    await settleVideoAttempt(tag.projectId, tag.attemptId, { jobId: job.id, status: job.params.videoProduction.submissionUncertain || (job.status === 'failed' && /timeout|timed out|interrupted/i.test(job.error || '')) ? 'uncertain' : job.status })
+    await settleVideoAttempt(tag.projectId, tag.attemptId, { jobId: job.id, status: job.params.videoProduction.submissionUncertain || (job.status === 'failed' && isUncertainRenderError(job.error)) ? 'uncertain' : job.status })
       .catch(error => console.error(`❌ Video receipt could not settle: ${error.message}`));
   }
   // Wake the lane finalizer without polling. Some providers emit their

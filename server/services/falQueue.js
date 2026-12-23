@@ -138,7 +138,7 @@ export async function hostFalDataUri({ apiKey, dataUri, fileName, signal, maxRet
   });
 }
 
-export const createFalRequestEntry = (apiKey, signal) => createRemoteJobEntry({ apiKey, cancelUrl: null, canceledRemote: false }, signal);
+export const createFalRequestEntry = (apiKey, signal) => createRemoteJobEntry({ apiKey, requestId: null, cancelUrl: null, canceledRemote: false }, signal);
 
 export async function cancelFalRequest(entry) {
   if (!entry?.cancelUrl || !entry.apiKey) return;
@@ -247,7 +247,8 @@ export async function awaitFalCompletion({
   let waitingForRender = queueTimeoutMs !== undefined;
   return pollRemoteJob({
     entry, timeoutMs, deadline: waitingForRender ? Date.now() + queueTimeoutMs : singleDeadline,
-    providerName: 'fal.ai', pollIntervalMs: FAL_POLL_INTERVAL_MS, maxStatusRetries: FAL_MAX_STATUS_RETRIES,
+    providerName: 'fal.ai', pollIntervalMs: FAL_POLL_INTERVAL_MS,
+    readTimeoutMs: FAL_POLL_TIMEOUT_MS, maxStatusRetries: FAL_MAX_STATUS_RETRIES,
     fetchStatus: () => pollFalStatus({ statusUrl, apiKey }),
     interpretStatus: status => {
       if (status?.status === 'COMPLETED') return { outcome: 'completed' };
@@ -294,10 +295,10 @@ async function falErrorDetail(response) {
 /**
  * Read the result of an already-paid render — the `response_url` JSON, or
  * (with `binary: true`) an output file's bytes, repeated by `readHostedResult`
- * until `deadline`. Schema/JSON errors and permanent HTTP failures are final.
+ * for up to `timeoutMs`. Schema/JSON errors and permanent HTTP failures are final.
  * `apiKey` is omitted for CDN downloads, which are public URLs.
  */
-export async function readCompletedFalResult(url, { apiKey, signal, deadline, binary = false, binaryTimeoutMs, label }) {
+export async function readCompletedFalResult(url, { apiKey, signal, timeoutMs, binary = false, label }) {
   const what = label || (binary ? 'download' : 'result retrieval');
   return readHostedResult(async (remaining) => {
     let response;
@@ -305,7 +306,7 @@ export async function readCompletedFalResult(url, { apiKey, signal, deadline, bi
       response = await fetchWithTimeout(url, {
         ...(apiKey ? { headers: { Authorization: `Key ${assertHeaderSafeKey(apiKey, 'fal.ai')}` } } : {}),
         signal,
-      }, Math.min(remaining, binary ? binaryTimeoutMs : FAL_POLL_TIMEOUT_MS));
+      }, binary ? remaining : Math.min(remaining, FAL_POLL_TIMEOUT_MS));
       if (!response.ok) {
         const transientRead = isTransientReadStatus(response.status);
         // A permanent failure on the result read is how fal reports a job that
@@ -314,6 +315,7 @@ export async function readCompletedFalResult(url, { apiKey, signal, deadline, bi
         const detail = !transientRead && !binary ? await falErrorDetail(response) : '';
         const error = new Error(`fal.ai ${what} failed: HTTP ${response.status}${detail ? ` — ${detail}` : ''}`);
         error.transientRead = transientRead;
+        error.renderFailed = !binary && response.status === 422;
         throw error;
       }
       const value = await (binary ? response.arrayBuffer() : response.json());
@@ -327,5 +329,5 @@ export async function readCompletedFalResult(url, { apiKey, signal, deadline, bi
       if (err instanceof SyntaxError) throw new Error('fal.ai did not return valid result JSON');
       throw err;
     }
-  }, { signal, deadline, label: `fal.ai ${what}` });
+  }, { signal, timeoutMs, label: `fal.ai ${what}` });
 }

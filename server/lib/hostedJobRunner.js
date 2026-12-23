@@ -79,7 +79,7 @@ export function createHostedJobRunner({ name, label, events, cancelRemote = null
         throw Object.assign(new Error(`${what} download failed: HTTP ${response.status}`), { transientRead: isTransientReadStatus(response.status) });
       }
       return Buffer.from(await response.arrayBuffer());
-    }, { signal: entry.controller.signal, deadline: Date.now() + timeoutMs, label: `${what} download` }),
+    }, { signal: entry.controller.signal, timeoutMs, label: `${what} download` }),
     finalizeJobFailure,
     finalizeCanceled: (...args) => finalizeJobFailure.canceled(...args),
   };

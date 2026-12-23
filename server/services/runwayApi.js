@@ -178,7 +178,7 @@ export async function awaitRunwayTask({
 }) {
   return pollRemoteJob({
     entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Runway',
-    maxStatusRetries: RUNWAY_MAX_STATUS_RETRIES,
+    readTimeoutMs: RUNWAY_POLL_TIMEOUT_MS, maxStatusRetries: RUNWAY_MAX_STATUS_RETRIES,
     fetchStatus: () => getRunwayTask({ apiKey, taskId: entry.taskId }),
     interpretStatus: task => {
       if (task?.status === 'SUCCEEDED') {

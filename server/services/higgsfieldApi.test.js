@@ -94,7 +94,7 @@ describe('awaitHiggsfieldRequest', () => {
   it('gives up on a status check Higgsfield refuses for good', async () => {
     fetchWithTimeout.mockResolvedValue(json(401, {}));
     expect(await poll(createHiggsfieldRequestEntry('k'))).toEqual({
-      outcome: 'failed', reason: 'Higgsfield status checks failed 3 times in a row: Higgsfield status check failed: HTTP 401',
+      outcome: 'failed', reason: expect.stringMatching(/^Higgsfield status checks failed 3 times in a row: Higgsfield status check failed: HTTP 401\./),
     });
   });
 

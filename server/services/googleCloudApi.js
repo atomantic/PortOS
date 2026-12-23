@@ -248,7 +248,7 @@ export async function awaitGoogleOperation({
   const url = googleModelUrl(config, modelId, 'fetchPredictOperation');
   return pollRemoteJob({
     entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Google',
-    maxStatusRetries: GOOGLE_MAX_STATUS_RETRIES,
+    readTimeoutMs: GOOGLE_REQUEST_TIMEOUT_MS, maxStatusRetries: GOOGLE_MAX_STATUS_RETRIES,
     // The finished operation carries the whole MP4 inline, so every read gets a download's budget and stops on a cancel.
     fetchStatus: () => googlePost(config, url, { operationName: entry.operationName }, { signal: entry.controller.signal, billed: false }),
     interpretStatus: op => {

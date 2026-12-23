@@ -12,6 +12,7 @@ import { probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { providerFailureEvidence } from '../../lib/provider/providerFailureEvidence.js';
+import { unsavedResultReason } from '../../lib/provider/remoteMediaJobPoll.js';
 import { createHostedJobRunner } from '../../lib/hostedJobRunner.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { closeJobAfterDelay } from '../../lib/sseUtils.js';
@@ -139,7 +140,7 @@ export function createHostedVideoJobRunner({
     const fail = async (err) => {
       if (abandonRemote) await abandonRemote(entry);
       const { reason, code } = failureReason(err);
-      return finishFailure(reason, code, providerFailureEvidence(err));
+      return finishFailure(unsavedResultReason(reason, err, entry, provider), code, providerFailureEvidence(err));
     };
 
     return { entry, stageOutput, finishFailure, publish, fail, markSubmitted: () => runner.markSubmitted(job) };
