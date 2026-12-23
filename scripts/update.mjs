@@ -18,7 +18,9 @@ const peerId = process.env.PORTOS_PEER_UPDATE_OPERATION_ID;
 const peerTarget = process.env.PORTOS_PEER_UPDATE_TARGET_SHA;
 const peerExpected = process.env.PORTOS_PEER_UPDATE_EXPECTED_SHA;
 const localHead = updateId && !peerId ? process.env.PORTOS_UPDATE_LOCAL_HEAD : undefined;
-if (peerId || updateId) delete process.env.PORTOS_UPDATE_LOCAL_HEAD;
+const releaseTag = updateId && !peerId ? process.env.PORTOS_UPDATE_RELEASE_TAG : undefined;
+// PM2 would hand these on to the restarted server, and from there to its next update.
+if (peerId || updateId) for (const key of ['PORTOS_UPDATE_LOCAL_HEAD', 'PORTOS_UPDATE_RELEASE_TAG']) delete process.env[key];
 const applyPm2Privacy = !peerId && Boolean(updateId) && process.env.PORTOS_UPDATE_APPLY_PM2_PRIVACY === '1';
 if (peerId || updateId) delete process.env.PORTOS_UPDATE_APPLY_PM2_PRIVACY;
 const workspaces = dependencyWorkspaces(root);
@@ -196,8 +198,37 @@ async function pullRebasePaths() {
   return paths;
 }
 
+/**
+ * Fetch, then decide which commit a release update installs. Origin's own tag is authoritative: a local
+ * tag can be stale or come from another remote.
+ * @returns {Promise<{target: string|null, message: string}>} a null target follows origin/main
+ */
+async function fetchRelease() {
+  const ref = `refs/tags/${releaseTag}`;
+  const { code, stdout } = await capture('git', ['ls-remote', '--exit-code', 'origin', ref, `${ref}^{}`]);
+  // Status 2 is origin's answer that it has no such tag. Any other failure answers nothing, and following
+  // origin/main then would install commits this release was never checked for.
+  if ((code && code !== 2) || (await git('fetch')).code) {
+    step('git-pull', 'failed', `Could not read ${releaseTag} from origin`);
+    fail();
+  }
+  const refs = new Map(stdout.split(/\r?\n/).map(line => line.split('\t').reverse()));
+  // An annotated tag lists its commit under the peeled `^{}` name.
+  const commit = refs.get(`${ref}^{}`) ?? refs.get(ref);
+  if (!commit) return { target: null, message: `Followed origin/main: origin does not carry ${releaseTag}` };
+  const contains = async (descendant, ancestor) => !(await capture('git', ['merge-base', '--is-ancestor', ancestor, descendant])).code;
+  if (await contains('HEAD', commit)) return { target: 'HEAD', message: `Checkout already includes ${releaseTag}` };
+  // A fork can carry the tag beside commits it published itself. Rebasing those onto the tag would rewrite
+  // them, so the tag is a target only when everything HEAD shares with origin/main is already in it.
+  const { stdout: published } = await capture('git', ['merge-base', 'HEAD', '@{upstream}']);
+  if (published && await contains('@{upstream}', commit) && await contains(commit, published)) {
+    return { target: commit, message: `Installed ${releaseTag}` };
+  }
+  return { target: null, message: `Followed origin/main: its history has diverged from ${releaseTag}` };
+}
+
 async function pull() {
-  step('git-pull', 'running', localHead ? 'Verifying the existing local revision...' : 'Pulling latest changes...');
+  step('git-pull', 'running', localHead ? 'Verifying the existing local revision...' : `Pulling ${releaseTag || 'latest changes'}...`);
   const rebasePaths = peerTarget ? [] : await pullRebasePaths();
   const origin = (await capture('git', ['remote', 'get-url', 'origin'])).stdout;
   if (origin) {
@@ -236,13 +267,17 @@ async function pull() {
     await required(git('checkout', 'main'));
   }
   await repairStaleSubmodules();
-  if (!peerTarget) await git('fetch');
-  await preflight(peerTarget || (await capture('git', ['rev-parse', '-q', '--verify', '@{upstream}^{commit}'])).stdout);
+  const release = releaseTag ? await fetchRelease() : null;
+  if (release) appendFileSync(logFd, `${release.message}\n`);
+  else if (!peerTarget) await git('fetch');
+  await preflight(peerTarget || release?.target
+    || (await capture('git', ['rev-parse', '-q', '--verify', '@{upstream}^{commit}'])).stdout);
   const previous = await head();
   if (peerTarget) await required(git('merge', '--ff-only', peerTarget));
   else {
     // Inspect Git's result and finish any rollback before handling a signal.
-    const { code } = await run('git', ['pull', '--rebase'], { checkSignalAfter: false });
+    // A clean checkout fast-forwards; committed local work is replayed.
+    const { code } = await run('git', release?.target ? ['rebase', release.target] : ['pull', '--rebase'], { checkSignalAfter: false });
     if (code) {
       let message = 'Pull failed; see the update log';
       if (rebasePaths.some(path => existsSync(path))) {
@@ -261,7 +296,7 @@ async function pull() {
     }
     checkSignal();
   }
-  step('git-pull', 'done', 'Latest changes pulled');
+  step('git-pull', 'done', release?.message ?? 'Latest changes pulled');
   return previous;
 }
 
