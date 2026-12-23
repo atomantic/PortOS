@@ -69,6 +69,8 @@ const recentNineAm = () => {
   return d
 }
 
+const idle = { hasActiveTask: () => false };
+
 describe('taskSchedule', () => {
   installScheduleHooks();
 
@@ -594,7 +596,7 @@ describe('taskSchedule', () => {
         executions: { 'task:feature-ideas': { lastRun: twoDaysAgo, count: 1, perApp: {} } }
       })
 
-      const result = await shouldRunTask('feature-ideas')
+      const result = await shouldRunTask('feature-ideas', null, idle)
       expect(result.shouldRun).toBe(false)
       expect(result.reason).toBe('waiting-on-dependencies')
       expect(result.pendingDeps).toContain('do-replan')
@@ -613,7 +615,7 @@ describe('taskSchedule', () => {
         executions: { 'task:feature-ideas': { lastRun: twoDaysAgo, count: 1, perApp: {} } }
       })
 
-      const result = await shouldRunTask('feature-ideas')
+      const result = await shouldRunTask('feature-ideas', null, idle)
       expect(result.shouldRun).toBe(true)
       expect(result.reason).toBe('cron-due')
     })
@@ -636,7 +638,7 @@ describe('taskSchedule', () => {
       isTaskTypeEnabledForApp.mockImplementation(async (_appId, taskType) => taskType !== 'do-replan')
 
       try {
-        const result = await shouldRunTask('feature-ideas', 'app-1')
+        const result = await shouldRunTask('feature-ideas', 'app-1', idle)
         expect(result.shouldRun).toBe(true)
         expect(result.reason).toBe('cron-due')
       } finally {
@@ -660,7 +662,7 @@ describe('taskSchedule', () => {
         executions: { 'task:feature-ideas': { lastRun: twoDaysAgo, count: 1, perApp: {} } }
       })
 
-      const result = await shouldRunTask('feature-ideas')
+      const result = await shouldRunTask('feature-ideas', null, idle)
       expect(result.shouldRun).toBe(true)
       expect(result.reason).toBe('cron-due')
     })
@@ -683,7 +685,7 @@ describe('taskSchedule', () => {
         }
       })
 
-      const result = await shouldRunTask('feature-ideas')
+      const result = await shouldRunTask('feature-ideas', null, idle)
       expect(result.shouldRun).toBe(true)
       expect(result.reason).toBe('cron-due')
     })
@@ -739,9 +741,9 @@ describe('taskSchedule', () => {
         })
         const pinned = new Date('2026-09-09T11:30:20Z').getTime()
         expect(await shouldRunTask('do-release', 'app-1')).toMatchObject({ shouldRun: false, reason: 'cron-cooldown' })
-        expect(await shouldRunTask('do-release', 'app-1', { now: pinned })).toMatchObject({ shouldRun: true, reason: 'cron-due' })
-        expect((await getDueTasks('app-1', { now: pinned })).map(t => t.taskType)).toContain('do-release')
-        expect((await getDueTasks('app-1')).map(t => t.taskType)).not.toContain('do-release')
+        expect(await shouldRunTask('do-release', 'app-1', { now: pinned, ...idle })).toMatchObject({ shouldRun: true, reason: 'cron-due' })
+        expect((await getDueTasks('app-1', { now: pinned, ...idle })).map(t => t.taskType)).toContain('do-release')
+        expect((await getDueTasks('app-1', idle)).map(t => t.taskType)).not.toContain('do-release')
       })
 
       it('waits for the next per-app slot after downtime, including never-run tasks', async () => {
@@ -820,7 +822,7 @@ describe('taskSchedule', () => {
       mockSchedule({
         tasks: { ...PAUSED_SHIPPED_DRAINS, 'security': { type: 'cron', cronExpression: '0 7 * * 1', enabled: false, providerId: null, model: null, prompt: null } }
       })
-      const due = await getDueTasks()
+      const due = await getDueTasks(null, idle)
       expect(due).toEqual([])
     })
 
@@ -834,7 +836,7 @@ describe('taskSchedule', () => {
         }
       })
 
-      const due = await getDueTasks()
+      const due = await getDueTasks(null, idle)
       expect(due.length).toBe(1)
       expect(due[0].taskType).toBe('architecture-maintainability')
     })
@@ -851,14 +853,14 @@ describe('taskSchedule', () => {
         'security': { type: 'on-demand', enabled: true },
       } })
 
-      expect(await getNextTaskType('app-1')).toEqual({ taskType: 'security', reason: 'cron-due' })
+      expect(await getNextTaskType('app-1', idle)).toEqual({ taskType: 'security', reason: 'cron-due' })
     })
 
     it('should return null when no tasks are enabled', async () => {
       mockSchedule({
         tasks: { ...PAUSED_SHIPPED_DRAINS, 'security': { type: 'cron', cronExpression: '0 7 * * 1', enabled: false, providerId: null, model: null, prompt: null } }
       })
-      const result = await getNextTaskType()
+      const result = await getNextTaskType(null, idle)
       expect(result).toBeNull()
     })
 
@@ -871,7 +873,7 @@ describe('taskSchedule', () => {
         }
       })
 
-      expect(await getNextTaskType()).toBeNull()
+      expect(await getNextTaskType(null, idle)).toBeNull()
     })
 
     it('does not select a feature-disabled task', async () => {
@@ -882,7 +884,7 @@ describe('taskSchedule', () => {
         'jira-sprint-manager': { type: INTERVAL_TYPES.CRON, cronExpression: '0 7 * * *', enabled: true },
       } })
 
-      expect(await getNextTaskType()).toBeNull()
+      expect(await getNextTaskType(null, idle)).toBeNull()
     })
 
     it('prefers a due cron task over an always-ready perpetual drain', async () => {
@@ -901,7 +903,7 @@ describe('taskSchedule', () => {
         }
       })
 
-      const result = await getNextTaskType()
+      const result = await getNextTaskType(null, idle)
       expect(result.taskType).toBe('plan-task')
       expect(result.reason).toBe('cron-due')
     })
@@ -925,11 +927,11 @@ describe('taskSchedule', () => {
       })
 
       // Unconstrained: cron wins.
-      const unconstrained = await getNextTaskType()
+      const unconstrained = await getNextTaskType(null, idle)
       expect(unconstrained.taskType).toBe('pr-watcher')
 
       // perpetualOnly: the perpetual drain is returned instead.
-      const constrained = await getNextTaskType(null, { perpetualOnly: true })
+      const constrained = await getNextTaskType(null, { perpetualOnly: true, ...idle })
       expect(constrained).not.toBeNull()
       expect(constrained.taskType).toBe('claim-issue')
       expect(constrained.reason).toBe('perpetual-drain')
@@ -944,7 +946,7 @@ describe('taskSchedule', () => {
           'error-handling': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null }
         }
       })
-      const result = await getNextTaskType(null, { perpetualOnly: true })
+      const result = await getNextTaskType(null, { perpetualOnly: true, ...idle })
       expect(result).toBeNull()
     })
   })

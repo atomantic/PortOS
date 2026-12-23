@@ -922,7 +922,7 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
       generateTask,
       persistTask,
     })).toBe(0);
-    expect(claimMusicVideoAutopilotCron).toHaveBeenCalledExactlyOnceWith(now);
+    expect(claimMusicVideoAutopilotCron).toHaveBeenCalledExactlyOnceWith(now, { hasActiveTask: undefined });
     expect(runScheduledHandler).toHaveBeenCalledExactlyOnceWith({ taskType: 'music-video-autopilot', params: taskMetadata });
     expect(generateTask).not.toHaveBeenCalled();
     expect(persistTask).not.toHaveBeenCalled();
@@ -940,7 +940,7 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
       now, state: { config: {} }, taskSchedule: { INSTALL_WIDE_TASK_TYPES: new Set(), claimProgrammaticCron },
       existingTaskTypes: new Set(), blockedTaskTypes: new Map(), generateTask,
     });
-    expect(claimProgrammaticCron).toHaveBeenCalledExactlyOnceWith('quality-audit-batch', now);
+    expect(claimProgrammaticCron).toHaveBeenCalledExactlyOnceWith('quality-audit-batch', now, { hasActiveTask: undefined });
     expect(runScheduledHandler).toHaveBeenCalledExactlyOnceWith({
       taskType: 'quality-audit-batch', params: taskMetadata,
       job: { providerId: 'codex', model: 'gpt-5', effort: 'high', executionOptions: undefined },

@@ -6,12 +6,12 @@
  */
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const f = vi.hoisted(() => ({
-  tasks: [], prepare: null,
+  tasks: [], prepare: null, cleanupOnly: new Set(),
   state: { paused: false, agents: {}, config: { improvementEnabled: true, idleReviewEnabled: true, domainAutonomy: { cos: 'execute' }, appReviewCooldownMs: 1 } },
 }));
 
@@ -28,6 +28,9 @@ vi.mock('./cosTaskStore.js', async original => ({
     f.tasks.push({ ...task, status: 'pending' });
     return task;
   }),
+}));
+vi.mock('../swarmCleanupDelivery.js', async original => ({
+  ...(await original()), verifiedCleanupSwarmTaskIds: vi.fn(async () => new Set(f.cleanupOnly)),
 }));
 // The install-wide `repo-sync` lane would otherwise sweep real git checkouts.
 vi.mock('./cosPreflightResolvers.js', async original => ({
@@ -78,6 +81,7 @@ const finish = async (type, time) => {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   f.tasks = [];
+  f.cleanupOnly = new Set();
   f.prepare = async (taskType, app) => ({
     task: { description: `[Improvement] ${taskType}`, metadata: { app: app.id, analysisType: taskType } },
     pendingPerpetualDispatch: null, skip: null,
@@ -251,7 +255,8 @@ describe('a scheduled task that runs after another task', () => {
     await tick('03T07:00');
     // The slot of 06-03 passes without a check, so nothing replaces the held one.
     at('03T08:30');
-    expect(await taskSchedule.shouldRunTask('feature-ideas', APP)).toMatchObject({ shouldRun: false, reason: 'cron-cooldown' });
+    expect(await taskSchedule.shouldRunTask('feature-ideas', APP, { hasActiveTask: () => false }))
+      .toMatchObject({ shouldRun: false, reason: 'cron-cooldown' });
   });
 
   it('wakes for its next slot while it waits', async () => {
@@ -391,5 +396,48 @@ describe('a scheduled task that runs after another task', () => {
     f.tasks[0].status = 'completed';
     at('01T07:20');
     expect((await review()).task.metadata.analysisType).toBe('feature-ideas');
+  });
+});
+
+// #25497: every evaluation of a "Run after" task is told what is running.
+describe('"Run after" outside the queue pass', () => {
+  const running = () => f.tasks.push({ id: 'replan', status: 'in_progress', metadata: { app: APP, analysisType: 'do-replan' } });
+  const pair = dependent => install({ 'do-replan': { ...daily(7), runAfter: [] }, [dependent]: { ...daily(8), runAfter: ['do-replan'] } });
+
+  it('refuses to evaluate the task without that answer', async () => {
+    pair('feature-ideas');
+    for (const evaluate of [
+      () => taskSchedule.shouldRunTask('feature-ideas', APP),
+      () => taskSchedule.shouldContinuePerpetualDrain('feature-ideas', APP),
+      () => taskSchedule.getDueTasks(APP),
+    ]) await expect(evaluate()).rejects.toThrow('hasActiveTask is required');
+  });
+
+  it('holds the maintainer\'s drain gate while the dependency runs', async () => {
+    pair('claim-issue');
+    running();
+    at('01T08:00');
+    const hasActiveTask = await taskSchedule.loadActiveTypeCheck();
+    expect(await taskSchedule.shouldContinuePerpetualDrain('claim-issue', APP, { hasActiveTask }))
+      .toMatchObject({ shouldRun: false, reason: 'waiting-on-dependencies', pendingDeps: ['do-replan'] });
+  });
+
+  it('lets idle review ignore a dependency that is only finishing cleanup, like the queue', async () => {
+    pair('feature-ideas');
+    running();
+    f.cleanupOnly.add('replan');
+    // The idle-review case above leaves the app bound to its review agent.
+    rmSync(dataPath('cos', 'app-activity.json'), { force: true });
+    at('01T08:00');
+    const { task } = await generateIdleReviewTask(f.state, { isAppEligible: app => app.id === APP });
+    expect(task.metadata.analysisType).toBe('feature-ideas');
+  });
+
+  it('claims a programmatic clock slot only once the dependency has finished', async () => {
+    install({ 'do-replan': { ...daily(7), runAfter: [] }, 'quality-audit-batch': { ...daily(8), runAfter: ['do-replan'] } });
+    at('01T08:00');
+    const claim = hasActiveTask => taskSchedule.claimProgrammaticCron('quality-audit-batch', Date.now(), { hasActiveTask });
+    expect(await claim(() => true)).toBeNull();
+    expect(await claim(() => false)).not.toBeNull();
   });
 });
