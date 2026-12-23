@@ -91,6 +91,8 @@ ordinary application role. Keep that role's existing privileges.
 
 ### Test Strategy: Value Over Assertion Count
 
+See [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md) for PortOS's binding CI tiering (PR gate vs. `main` vs. scheduled/release), fix-forward boundaries, and intentionally demoted or excluded test patterns.
+
 - Test changed behavior at the highest practical public boundary. Cover success
   and materially different failure or compatibility cases.
 - Use focused unit tests for contracts a higher-level test would cover poorly,

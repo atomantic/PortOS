@@ -66,7 +66,7 @@ export const CONSOLIDATED_AUDIT_DOMAINS = Object.freeze({
   },
   'test-quality-coverage': {
     label: 'Test quality and coverage', members: ['test-coverage', 'better-test-quality'],
-    mission: 'Identify important behavior without regression coverage and tests that pass despite a broken contract. Prefer a public-boundary test that fails on the defect.',
+    mission: 'Check for a repository testing strategy doc first (for example docs/TESTING_STRATEGY.md, TESTING_STRATEGY.md, or testing strategy guidance in CONTRIBUTING.md/AGENTS.md) and honor its explicit PR/scheduled tiering, fix-forward boundaries and excluded test patterns. Identify important behavior within scope without regression coverage and tests that pass despite a broken contract. Prefer a public-boundary test that fails on the defect.',
     issueLabel: 'tests',
   },
   'performance-efficiency': {
