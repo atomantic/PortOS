@@ -12,18 +12,22 @@
  * shows. One rolling Stitch context is created once and then edited in place,
  * so the workspace holds the current snapshot rather than a growing pile.
  *
- * Auth is the Stitch CLI's own: a session from `stitch login` on this machine
- * (`~/.stitch/credentials.json`) or `STITCH_API_KEY` in the PortOS
- * environment. PortOS never stores a Stitch credential.
+ * Auth, first match wins: a Stitch API key saved in PortOS (the `stitch`
+ * credential, kept in the machine-local private key store and passed to the
+ * CLI as STITCH_API_KEY), then STITCH_API_KEY in the PortOS environment or
+ * install `.env`, then a `stitch login` session on this machine
+ * (`~/.stitch/credentials.json`). Status reports only which one applies.
  *
  * Storage: file-primary — the `portosMetricsStitch` slice of machine-local
- * `data/settings.json` (workspace id, context id, last result). Never
- * federated: each install reports, or not, on its own. Losing it only means
- * the next send creates a new context.
+ * `data/settings.json` (workspace id, context id, last result; the saved key
+ * lives in `data/private/api-keys.json`). Never federated: each install
+ * reports, or not, on its own. Losing it only means the next send creates a
+ * new context.
  */
 
+import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { delimiter, dirname } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { ServerError } from '../../lib/http/serverError.js';
 import { scrubHomePath } from '../../lib/homePath.js';
@@ -63,18 +67,53 @@ async function readStitchSettings() {
   return normalizeStitchSettings((await getSettings())?.[STITCH_SETTINGS_KEY]);
 }
 
+// Fields outside the normalized shape (the saved API key, which the settings
+// store moves to the private key store) must survive every write: dropping
+// one would read as the owner clearing it.
+const withSlice = (current, next) => ({
+  ...current,
+  [STITCH_SETTINGS_KEY]: { ...(isPlainObject(current?.[STITCH_SETTINGS_KEY]) ? current[STITCH_SETTINGS_KEY] : {}), ...next },
+});
+
 async function writeStitchSettings(patch, actor = 'system') {
   let next;
   await updateSettingsWith((current) => {
     next = normalizeStitchSettings({ ...normalizeStitchSettings(current?.[STITCH_SETTINGS_KEY]), ...patch });
-    return { ...current, [STITCH_SETTINGS_KEY]: next };
+    return withSlice(current, next);
   }, { actor });
   return next;
 }
 
+const savedApiKey = (settings) => {
+  const value = settings?.[STITCH_SETTINGS_KEY]?.apiKey;
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+};
+
+/** Where a `stitch login` session lives for the user PortOS runs as. */
+export const stitchLoginPath = (env = process.env) => join(env.HOME || homedir(), '.stitch', 'credentials.json');
+
+export async function hasStitchLogin(env = process.env) {
+  return access(stitchLoginPath(env)).then(() => true, () => false);
+}
+
+/**
+ * Which credential the CLI will use, and the key to hand it. `source` is one
+ * of settings | env | env-file | cli | none (the Credentials page's labels).
+ */
+export async function resolveStitchAuth({ settings, env = process.env, envFile } = {}) {
+  const fromSettings = savedApiKey(settings ?? await getSettings());
+  if (fromSettings) return { source: 'settings', apiKey: fromSettings };
+  if (env.STITCH_API_KEY?.trim()) return { source: 'env', apiKey: env.STITCH_API_KEY.trim() };
+  const file = envFile ?? await (await import('../credentialInventory.js')).loadInstallEnvFile();
+  const fromFile = file.get?.('STITCH_API_KEY')?.trim();
+  if (fromFile) return { source: 'env-file', apiKey: fromFile };
+  return { source: (await hasStitchLogin(env)) ? 'cli' : 'none', apiKey: null };
+}
+
 export async function getStitchReportingStatus() {
-  const [enabled, settings] = await Promise.all([isInstanceFeatureEnabled(STITCH_FEATURE_ID), readStitchSettings()]);
-  return { enabled, ...settings };
+  const settings = await getSettings();
+  const [enabled, auth] = await Promise.all([isInstanceFeatureEnabled(STITCH_FEATURE_ID), resolveStitchAuth({ settings })]);
+  return { enabled, ...normalizeStitchSettings(settings?.[STITCH_SETTINGS_KEY]), auth: { source: auth.source } };
 }
 
 /** Save (or clear, with null) the workspace. A new workspace starts a new context. */
@@ -96,12 +135,13 @@ export function buildStitchContextPayload(report) {
  * Child environment for the CLI: only what it needs to find its stored login
  * or API key and the workspace. PortOS's own tokens and secrets stay out.
  */
-export function stitchCliEnv(workspaceId, env = process.env) {
-  const passthrough = ['STITCH_API_KEY', 'SystemRoot', 'SystemDrive', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TMPDIR', 'TEMP', 'TMP'];
+export function stitchCliEnv(workspaceId, env = process.env, apiKey = null) {
+  const passthrough = ['SystemRoot', 'SystemDrive', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TMPDIR', 'TEMP', 'TMP'];
   return {
     HOME: env.HOME || homedir(),
     PATH: [dirname(process.execPath), env.PATH].filter(Boolean).join(delimiter),
     ...Object.fromEntries(passthrough.filter((key) => env[key]).map((key) => [key, env[key]])),
+    ...(apiKey ? { STITCH_API_KEY: apiKey } : {}),
     STITCH_WORKSPACE: workspaceId,
     // Never open a browser from a background send; signing in is the owner's action.
     STITCH_NO_BROWSER: '1',
@@ -127,14 +167,14 @@ const cliFailure = (result) => {
   const text = scrubHomePath(`${result.stderr || ''} ${result.stdout || ''}`).replace(/\s+/g, ' ').trim();
   if (result.timedOut) return 'The Stitch CLI timed out.';
   if (/NEEDS_LOOP_AUTH|NEEDS_STITCH_AUTH|not signed in|unauthenticated|401/i.test(text)) {
-    return 'Stitch is not signed in on this machine. Run `npx @google/stitch login` here, or set STITCH_API_KEY in the PortOS environment, then retry.';
+    return 'Stitch did not accept the sign-in. Save a Stitch API key on the Stitch Loop reporting card, then retry.';
   }
   return (text || `The Stitch CLI exited with code ${result.code ?? 'unknown'}.`).slice(0, ERROR_MAX_CHARS);
 };
 
-async function runStitch(cliPath, args, workspaceId, spawn) {
+async function runStitch(cliPath, args, workspaceId, apiKey, spawn) {
   return spawn(process.execPath, [cliPath, ...args, '--format', 'json'], {
-    env: stitchCliEnv(workspaceId), timeoutMs: CLI_TIMEOUT_MS, shell: false,
+    env: stitchCliEnv(workspaceId, process.env, apiKey), timeoutMs: CLI_TIMEOUT_MS, shell: false,
   });
 }
 
@@ -151,7 +191,7 @@ async function loadStitchCli() {
  * unconfigured install never installs or spawns anything.
  */
 export async function sendStitchReport({ dryRun = false, reason = 'manual', deps = {} } = {}) {
-  const { spawn = bufferedSpawn, loadCli = loadStitchCli, readReport = readMetricsReport } = deps;
+  const { spawn = bufferedSpawn, loadCli = loadStitchCli, readReport = readMetricsReport, resolveAuth = resolveStitchAuth } = deps;
   return flight.run(dryRun ? 'dry-run' : 'send', async () => {
     const status = await getStitchReportingStatus();
     assertSendable(status);
@@ -165,7 +205,8 @@ export async function sendStitchReport({ dryRun = false, reason = 'manual', deps
     const attemptAt = new Date().toISOString();
     const run = async (args) => {
       await assertStillAuthorized(authorized);
-      return runStitch(cliPath, [...args, '--json', payload, ...(dryRun ? ['--dry-run'] : [])], authorized.workspaceId, spawn);
+      const { apiKey } = await resolveAuth();
+      return runStitch(cliPath, [...args, '--json', payload, ...(dryRun ? ['--dry-run'] : [])], authorized.workspaceId, apiKey, spawn);
     };
     let result;
     let contextId = authorized.contextId;
@@ -223,7 +264,7 @@ async function writeSendResult(authorized, patch) {
     const stored = normalizeStitchSettings(current?.[STITCH_SETTINGS_KEY]);
     if (!sameConfiguration(stored, authorized)) return current;
     applied = true;
-    return { ...current, [STITCH_SETTINGS_KEY]: normalizeStitchSettings({ ...stored, ...patch }) };
+    return withSlice(current, normalizeStitchSettings({ ...stored, ...patch }));
   }, { actor: 'system' });
   if (!applied) console.log('📈 Stitch Loop result not recorded: the workspace changed during the send');
   return applied;
