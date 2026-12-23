@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useParams } from '../../lib/router/index.j
 
 // The DOM test environment has no WebGL context. Render the controls mock
 // alongside the canvas marker, skipping the scene's three.js objects (the
-// scene itself is covered by GoalsTreeView.parity.test.jsx).
+// scene itself is covered by GoalsTreeView.scene.test.jsx).
 vi.mock('../../lib/three/canvas.jsx', async () => {
   const { Children } = await import('react');
   const { OrbitControls } = await import('../../lib/three/controls.jsx');

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 
 // The DOM test environment has no WebGL context, and none of the scene is under
 // test here — this file covers the responsive chrome AROUND the canvas (the
-// scene itself is covered by graph3d/GraphScene.parity.test.jsx). The stub
+// scene itself is covered by graph3d/GraphScene.test.jsx). The stub
 // deliberately drops `children` from the render but captures the element, so
 // a test can reach GraphScene's callbacks.
 let sceneElement = null;
