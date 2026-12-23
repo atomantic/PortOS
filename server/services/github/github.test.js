@@ -301,6 +301,21 @@ describe('execGh backoffKey', () => {
     expect(spawn).toHaveBeenCalledTimes(2);
   });
 
+  it('does not cool the key down when gh withholds a text for its escape bytes', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    const refused = execGh(['pr', 'diff', '7'], 5000, { backoffKey: 'github.com/o/r' });
+    refused.catch(() => {});
+    child.stderr.emit('data', Buffer.from('the diff contains terminal escape sequences; pass --allow-escape-sequences to output it anyway'));
+    child.emit('close', 1);
+    await expect(refused).rejects.toThrow(/terminal escape sequences/);
+
+    const again = execGh(['pr', 'diff', '7', '--allow-escape-sequences'], 5000, { backoffKey: 'github.com/o/r' });
+    child.stdout.emit('data', Buffer.from('+text'));
+    child.emit('close', 0);
+    await expect(again).resolves.toBe('+text');
+  });
+
   it('leaves an existing cooldown intact when a no-access failure follows a transient one', async () => {
     // `settle(null)` preserves prior backoff rather than clearing it: a repo that
     // blipped and then answered 404 must still serve out the transient cooldown.

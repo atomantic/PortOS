@@ -42,6 +42,7 @@ export function normalizeImage(i) {
     negativePrompt: i.negativePrompt || i.negative_prompt || null,
     ...sentPromptFields(i),
     modelId,
+    ...sourceIdFields(i),
     width: i.width,
     height: i.height,
     steps: i.steps,
@@ -151,6 +152,7 @@ export function normalizeVideo(v) {
     negativePrompt: v.negativePrompt || v.negative_prompt || null,
     ...sentPromptFields(v),
     modelId: v.modelId,
+    ...sourceIdFields(v),
     width: v.width,
     height: v.height,
     numFrames: v.numFrames,
@@ -171,6 +173,15 @@ export function normalizeVideo(v) {
     compact: v.compact === true,
     raw: v,
   };
+}
+
+// What an upload was made from, as stated at upload time. A bare id is an image
+// filename when it has an image extension, else a video history id.
+function sourceIdFields(raw) {
+  const keys = (Array.isArray(raw.sourceIds) ? raw.sourceIds : [])
+    .filter((id) => typeof id === 'string' && id)
+    .map((id) => (id.includes(':') ? id : `${/\.(png|jpe?g|webp|gif)$/i.test(id) ? 'image' : 'video'}:${id}`));
+  return keys.length ? { sourceKeys: keys } : {};
 }
 
 // The exact text the model received and what PortOS added around the prompt

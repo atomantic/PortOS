@@ -20,7 +20,8 @@
  *        and other bulky members are drained without buffering.
  *   2. Build a `pointer -> { url, name, mime }` resolver so transcript rendering
  *      can inline `![](url)` images and `[🔊 audio](url)` / `[📎 file](url)`
- *      links pointing at the extracted assets.
+ *      links pointing at the extracted assets, or at the ones an earlier import
+ *      stored when this export leaves them out.
  *   3. Parse + import via the shared `chatgptImport` service, passing the
  *      resolver so every conversation's transcript embeds its assets.
  *
@@ -30,8 +31,8 @@
  */
 
 import { createReadStream } from 'fs';
-import { rename, lstat } from 'fs/promises';
-import { join } from 'path';
+import { rename, lstat, readdir } from 'fs/promises';
+import { join, parse } from 'path';
 import { Writable } from 'stream';
 import { PATHS, ensureDir, createWriteStreamGuarded, unlinkGuarded } from '../lib/fileUtils.js';
 import { getMimeType } from '../lib/mimeTypes.js';
@@ -419,10 +420,27 @@ export async function extractChatgptZip(zipPath, { assetDir = PATHS.brainImportA
 }
 
 /**
- * Build an `assetResolver(pointer)` closure over an extracted-assets Map.
+ * The assets earlier imports stored, in the shape of an extracted-assets Map.
+ * ChatGPT leaves expired files out of a later export and a lone
+ * `conversations.json` holds none, so without these a conversation imported
+ * again would lose its links to files that are still here.
+ */
+export async function listStoredAssets(assetDir = PATHS.brainImportAssets) {
+  const files = await readdir(assetDir).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
+  return new Map(files.filter((file) => !file.endsWith('.part')).map((file) => {
+    const { name: assetId, ext } = parse(file);
+    return [assetId, { url: `/data/brain-imports/${file}`, name: file, mime: getMimeType(ext), file }];
+  }));
+}
+
+/**
+ * Build an `assetResolver(pointer)` closure over an assets Map.
  * Resolves `file-service://`, `sediment://`, and bare-id pointers to the
- * served asset descriptor, or null when the pointer's asset wasn't in the
- * export (ChatGPT omits expired/server-side-only assets — normal, not an error).
+ * served asset descriptor, or null when the Map does not hold the pointer's
+ * asset (ChatGPT omits expired/server-side-only assets — normal, not an error).
  */
 export function makeAssetResolver(assets) {
   return (pointer) => {
@@ -470,6 +488,7 @@ async function cleanupTempFiles(tempPaths) {
  * are removed so a bad upload doesn't leave orphaned files under the served dir.
  */
 export async function importChatgptZip(zipPath, { tags, skipEmpty } = {}) {
+  const stored = await listStoredAssets();
   const { conversationFiles, assets, stats } = await extractChatgptZip(zipPath);
 
   if (conversationFiles.length === 0) {
@@ -477,7 +496,7 @@ export async function importChatgptZip(zipPath, { tags, skipEmpty } = {}) {
     return { ok: false, error: 'No conversations*.json files found in the ZIP. Is this a ChatGPT data export?' };
   }
 
-  const assetResolver = makeAssetResolver(assets);
+  const assetResolver = makeAssetResolver(new Map([...stored, ...assets]));
   const parsed = parseExport({ conversationFiles }, { assetResolver });
   if (!parsed.ok) {
     await cleanupExtractedAssets(assets);

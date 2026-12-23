@@ -45,6 +45,15 @@ Work top to bottom: check facts, try one risky shot, then batch. The checks are 
 
    **Handing a shot over by hand** (a provider's own site or app) inherits nothing. Copy `sentPrompt` and `sentNegativePrompt` (say so if the provider has no field for the latter), upload the `still` and every listed reference file yourself, and check that the provider shows them before submitting. `GET /api/continuity/film/:id/shots/:shotId` lists the shot's labelled facts. The app's **Open Image Gen** and **Open Video Gen** links add the facts; Video Gen starts from the still without cast sheets.
 
+   **Bring the result back with one call.** It uploads the file, adds it as a take under the shot and, with `"use":true`, makes it the shot's first take:
+
+   ```bash
+   node scripts/portos-api.js upload /api/video-gen/upload clip.mp4 \
+     '{"origin":{"prompt":"<sentPrompt>","model":"<model id>","provider":"<slug>","sourceIds":["<still file>"]},"target":{"kind":"film","workId":"<id>","draftId":"<draftVersionId>","shotId":"<shotId>","use":true}}'
+   ```
+
+   A still goes to `/api/image-gen/upload`. The answer is the saved media item with `take` and `placement`. When `placement.placed` is false the file is already saved: read `placement.error` and do not upload it again. A placed take changes the script, so read the work again for its new content hash.
+
    Now pilot one clip (step 4, route `clip`), and watch it before batching the rest.
 
 8. **Clips.** `POST .../film/clips/preview` (step 7), then `POST .../film/clips`, with `{"draftVersionId","expectedContentHash","lane","model"?,"onlyApproved"?,"fromShot"?,"toShot"?,"acceptUnpriced"?,"expectedFinishingRevision"?}` (the draft's `finishing.revision` or null, so a speed or start-offset change since the preview is refused with `409 FILM_STILLS_STALE` instead of billing a new length). `lane` is `local`, `grok`, `fal`, `runway`, `higgsfield`, `google` or `vivix`; none is preselected, so ask the operator. Only shots with an approved still and no clip qualify (`onlyApproved:false` accepts any non-rejected still). One batch queues at most 40; the rest come back as skipped. A lane with no price (Grok) answers `409 FILM_CLIPS_PRICE_UNKNOWN` until `acceptUnpriced:true`, which only the operator's go-ahead justifies. Same list, cancel-queued and retry-failed routes under `.../film/clips`.
