@@ -4,6 +4,7 @@ import { chmod, copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/pr
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { HOUSE_RULES_ADDITION_ID } from '../../lib/productionRules/houseRules.js';
 
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-fal-erase-'),
@@ -688,22 +689,37 @@ describe('falEraseJob from the queued request to the saved clip', () => {
   };
 
   const bria = { video_url: hosted('source-mp4'), auto_trim: false, preserve_audio: false };
+  const DEFAULT_BACKGROUND = 'Clean natural background continuing the surrounding scene seamlessly';
   it.each([
     ['Bria a painted mask', { method: 'fal-bria', maskDataUrl: MASK_PNG }, 'bria/bria_video_eraser/erase/mask', false,
-      { ...bria, mask_video_url: hosted('mask-video') }],
+      { ...bria, mask_video_url: hosted('mask-video') }, {}],
     ['Bria the placed points', { method: 'fal-bria', keypoints: [{ x: 10.4, y: 20.6, type: 'positive' }, { x: 3, y: 4, type: 'negative' }] },
       'bria/bria_video_eraser/erase/keypoints', null,
-      { ...bria, keypoints: ["{'x': 10, 'y': 21, 'type': 'positive'}", "{'x': 3, 'y': 4, 'type': 'negative'}"] }],
+      { ...bria, keypoints: ["{'x': 10, 'y': 21, 'type': 'positive'}", "{'x': 3, 'y': 4, 'type': 'negative'}"] }, {}],
     ['Bria an object name', { method: 'fal-bria', prompt: 'red car' }, 'bria/bria_video_eraser/erase/prompt', null,
-      { ...bria, prompt: 'red car' }],
+      { ...bria, prompt: 'red car' }, { sentPrompt: 'red car' }],
     // VOID reads 0 as "remove", so its mask is inverted.
     ['VOID a painted mask', { method: 'fal-void', maskDataUrl: MASK_PNG, prompt: 'empty street' }, VOID, true,
-      { video_url: hosted('source-mp4'), prompt: 'empty street', quad_mask_video_url: hosted('mask-video'), enable_pass2_refinement: true, num_frames: 101 }],
+      { video_url: hosted('source-mp4'), prompt: 'empty street', quad_mask_video_url: hosted('mask-video'), enable_pass2_refinement: true, num_frames: 101 },
+      { sentPrompt: 'empty street' }],
     ['VOID a mask prompt', { method: 'fal-void', maskPrompt: 'boom mic', prompt: 'empty street', enablePass2Refinement: false }, VOID, null,
-      { video_url: hosted('source-mp4'), prompt: 'empty street', mask_prompt: 'boom mic', enable_pass2_refinement: false, num_frames: 101 }],
-  ])('sends %s', async (_label, options, modelId, invert, body) => {
+      { video_url: hosted('source-mp4'), prompt: 'empty street', mask_prompt: 'boom mic', enable_pass2_refinement: false, num_frames: 101 },
+      { sentPrompt: 'empty street' }],
+    ['VOID its default background when the user describes none', { method: 'fal-void', maskPrompt: 'boom mic' }, VOID, null,
+      { video_url: hosted('source-mp4'), prompt: DEFAULT_BACKGROUND, mask_prompt: 'boom mic', enable_pass2_refinement: true, num_frames: 101 },
+      { sentPrompt: DEFAULT_BACKGROUND, promptAdditions: [{ id: 'default-background', label: 'Default background description', text: DEFAULT_BACKGROUND }] }],
+  ])('sends %s and records that text, not the source clip\'s', async (_label, options, modelId, invert, body, record) => {
+    mocks.getHistoryItem.mockResolvedValue({
+      ...BASE_ITEM, prompt: 'A walk\n\nNo captions', sentPrompt: 'A walk\n\nNo captions', sentNegativePrompt: 'blur',
+      promptAdditions: [{ id: HOUSE_RULES_ADDITION_ID, label: 'House rules', text: 'No captions' }],
+    });
     await enqueueFalVideoErase(SOURCE_ID, options);
-    expect((await runQueued()).row).toMatchObject({ erasedFrom: SOURCE_ID, modelId: `fal:${modelId}`, falRequestId: 'fal-erase-req' });
+    const { row } = await runQueued();
+    expect(row).toMatchObject({ erasedFrom: SOURCE_ID, modelId: `fal:${modelId}`, falRequestId: 'fal-erase-req' });
+    const { sentPrompt, sentNegativePrompt, promptAdditions } = row;
+    expect({ sentPrompt, sentNegativePrompt, promptAdditions }).toEqual(record);
+    // A remix can only take house rules out of a prompt whose record names them.
+    expect(row.prompt).toMatch(/^A walk \((VOID|Bria) erase/);
     expect(mocks.submitFalRequest).toHaveBeenCalledOnce();
     const [request] = mocks.submitFalRequest.mock.calls[0];
     expect(request.modelId).toBe(modelId);
