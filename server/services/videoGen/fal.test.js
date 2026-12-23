@@ -297,6 +297,24 @@ describe('videoGen/fal — generateVideo', () => {
     expect(history[0].estimatedCostUsd).toBeNull();
   });
 
+  it('deletes fal\'s copy of a published clip when the user chose to', async () => {
+    getSettingsMock.mockResolvedValue({ imageGen: { fal: { deleteAfterDownload: true } } });
+    const responseUrl = 'https://queue.fal.run/fal-ai/x/requests/req-9';
+    const deletes = [];
+    vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+      if (opts.method === 'DELETE') { deletes.push(url); return jsonResponse({ cdn_delete_results: [] }); }
+      if (opts.method === 'POST') return jsonResponse({ request_id: 'req-9', status_url: `${responseUrl}/status`, response_url: responseUrl });
+      if (url === `${responseUrl}/status`) return jsonResponse({ status: 'COMPLETED' });
+      if (url === responseUrl) return jsonResponse({ video: { url: 'https://cdn.fal.ai/out.mp4' } });
+      if (url === 'https://cdn.fal.ai/out.mp4') return { ok: true, status: 200, arrayBuffer: async () => Uint8Array.from([1, 2, 3]).buffer };
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+    const job = await fal.generateVideo({ apiKey: 'test-key', modelId: 'fal-ai/x', prompt: 'a fox running' });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
+    await vi.waitFor(async () => expect((await loadHistory())[0]).toMatchObject({ falRequestId: 'req-9', falDeletedAt: expect.any(String) }));
+    expect(deletes).toEqual(['https://api.fal.ai/v1/models/requests/req-9/payloads']);
+  });
+
   it('derives aspect_ratio from width/height when none is supplied explicitly', async () => {
     const fetchMock = vi.fn(async (url, opts) => {
       if (url === 'https://queue.fal.run/fal-ai/x') {

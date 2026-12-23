@@ -160,7 +160,7 @@ it('commits the submitted reference-and-audio request and deletes the hosted cop
   await vi.waitFor(() => expect(autoDeleteHostedCopy).toHaveBeenCalledExactlyOnceWith('higgsfield', 'video', job.jobId, { apiKey }));
   await expect(autoDeleteHostedCopy.mock.results[0].value).resolves.toEqual({
     history: [expect.objectContaining({
-      id: job.jobId, ...geometry, sentRequest: { endpoint, body }, sentPrompt: prompt, promptAdditions: [addition],
+      id: job.jobId, ...geometry, higgsfieldRequestId: remote.requestId, sentRequest: { endpoint, body }, sentPrompt: prompt, promptAdditions: [addition],
     })],
     hasVideo: true,
   });
@@ -212,6 +212,14 @@ it('crops and uploads nothing when canceled while the job is still preparing', a
   expect(uploadHiggsfieldFile).not.toHaveBeenCalled();
   expect(submitHiggsfieldRequest).not.toHaveBeenCalled();
   await expect(stat(framePath)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('reports why Higgsfield failed a paid request', async () => {
+  awaitHiggsfieldRequest.mockResolvedValueOnce({ outcome: 'failed', reason: 'Higgsfield render failed: bad frame' });
+  const job = await higgsfield.generateVideo({ apiKey, prompt: 'A dancer turns' });
+  expect(await waitForTerminal(job.jobId)).toMatchObject({
+    type: 'failed', error: 'Higgsfield render failed: bad frame', remoteSubmittedAt: expect.any(String),
+  });
 });
 
 it('cancels the remote request when polling fails after submission', async () => {

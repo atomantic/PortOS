@@ -49,19 +49,26 @@ describe('awaitVivixVideoJob', () => {
   });
 });
 
+describe.each([['W1.2', submitVivixVideoJob], ['A1', submitVivixAvatarJob]])('a paid %s submit', (_model, submit) => {
+  it.each([
+    ['a lost response', () => { throw new Error('socket hang up'); }, 'socket hang up', { unsettled: true }],
+    ['an HTTP 503', () => json(503, null), 'HTTP 503', { unsettled: true }],
+    ['a success without an id', () => json(200, { code: 0, data: {} }), 'HTTP 200', { unsettled: true }],
+    ['an HTTP 429', () => json(429, null), 'HTTP 429', { notRendered: true }],
+    ['an HTTP 400', () => json(400, { code: 20004, message: 'keyframes cannot mix with refs' }), 'HTTP 400 — code 20004: keyframes', {}],
+  ])('reports what %s says about the render', async (_answer, answer, message, { unsettled = false, notRendered }) => {
+    fetchWithTimeout.mockImplementationOnce(async () => answer());
+    const error = await submit({ apiKey: 'k', body: {} }).catch((err) => err);
+    expect(error.message).toContain(message);
+    expect(error.notRendered).toBe(notRendered);
+    expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(unsettled ? 1 : 0);
+  });
+});
+
 describe('submitVivixVideoJob', () => {
-  it('returns the job id, and leaves the run settled on a 4xx refusal', async () => {
+  it('returns the job id', async () => {
     fetchWithTimeout.mockResolvedValueOnce(json(200, { code: 0, data: { results: [{ job_id: 'j1' }] } }));
     await expect(submitVivixVideoJob({ apiKey: 'k', body: { model: 'vivix-w1.2', jobs: [] } })).resolves.toEqual({ jobId: 'j1' });
-    fetchWithTimeout.mockResolvedValueOnce(json(400, { code: 20004, message: 'keyframes cannot mix with refs' }));
-    await expect(submitVivixVideoJob({ apiKey: 'k', body: {} })).rejects.toThrow(/HTTP 400 — code 20004: keyframes/);
-    expect(maintenance.markCurrentUnsettled).not.toHaveBeenCalled();
-  });
-
-  it('marks the run unsettled when the POST response is lost', async () => {
-    fetchWithTimeout.mockRejectedValueOnce(new Error('socket hang up'));
-    await expect(submitVivixVideoJob({ apiKey: 'k', body: {} })).rejects.toThrow('socket hang up');
-    expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(1);
   });
 });
 
