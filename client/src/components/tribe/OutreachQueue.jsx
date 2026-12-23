@@ -164,10 +164,10 @@ export default function OutreachQueue() {
                 <p className="mt-2 text-sm text-gray-300 line-clamp-2">“{thread.snippet}”</p>
               )}
               {thread.canDraft === false ? (
-                  <Link to="/messages/inbox" className="port-btn port-btn-secondary mt-3 min-h-[44px]">
-                    <Inbox size={14} aria-hidden="true" />
-                    Open in Messages
-                  </Link>
+                <Link to="/messages/inbox" className="port-btn port-btn-secondary mt-3 min-h-[44px]">
+                  <Inbox size={14} aria-hidden="true" />
+                  Open in Messages
+                </Link>
               ) : !draft ? (
                 <button
                   type="button"
