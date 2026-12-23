@@ -457,6 +457,26 @@ describe('mediaJobQueue', () => {
     ]);
   });
 
+  it('announces a restart failure even when one of its listeners cannot load', async () => {
+    const id = '00000000-0000-4000-8000-0000000000a2';
+    writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs: [{
+      id, kind: 'video', status: 'running', queuedAt: '2026-04-30T10:00:00.000Z', startedAt: '2026-04-30T10:00:01.000Z', params: {},
+    }] }));
+    await importFresh();
+    const { createMediaJobHookLoader } = await import('./hookRegistry.js');
+    const heard = Promise.withResolvers();
+    const prepareTerminalHooks = createMediaJobHookLoader([
+      [() => true, async () => { throw new Error('module unavailable'); }],
+      [() => true, async () => {
+        await new Promise(setImmediate);
+        mediaJobQueue.mediaJobEvents.on('restartFailed', heard.resolve);
+      }],
+    ]);
+    await mediaJobQueue.initMediaJobQueue({ deferCompletionRecovery: true, prepareTerminalHooks });
+    mediaJobQueue.resumeMediaJobCompletions();
+    expect(await heard.promise).toMatchObject({ id, status: 'failed', error: 'interrupted by restart' });
+  });
+
   it('boot recovery (#8977): an interrupted paid fal performance render is failed, never resubmitted, and its song slice released', async () => {
     const interruptedId = '00000000-0000-4000-8000-000000000003';
     const slice = join(tempDataDir, 'uploads', 'mv-performance-example.wav');
