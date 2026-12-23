@@ -157,6 +157,21 @@ describe('TaskLearning - summarizeRoutingAccuracy', () => {
     expect(advice(4)).toMatchObject({ avoidTiers: ['default'] }); // window too thin to trust
   });
 
+  it('counts user-picked model runs as evidence without ever naming them', () => {
+    const cell = (succeeded, total) => ({ succeeded, failed: total - succeeded });
+    const old = new Date(Date.now() - 45 * 86400000).toISOString();
+    const byType = adviceFor({
+      byTaskType: { x: { completed: 20, succeeded: 11, failed: 9, recentOutcomes: Array.from({ length: 10 }, () => ({ t: new Date().toISOString(), s: true })) } },
+      routingAccuracy: {
+        x: { 'user-specified': cell(9, 10), light: cell(2, 10) }, // proven: no recovery gate
+        y: { 'user-specified': cell(0, 19), light: cell(5, 8) } // failing: names the 60%+ tier
+      },
+      failureSignatures: { 'tool-error': { recent: [{ taskType: 'x', modelTier: 'light', recordedAt: old }] } }
+    });
+    expect(byType.x).toMatchObject({ tier: null, avoidTiers: ['light'] });
+    expect(byType.y).toMatchObject({ tier: 'light', avoidTiers: [] });
+  });
+
   it('sums retired tier names into the tier they resolve to before applying thresholds', () => {
     const byType = adviceFor({
       routingAccuracy: { x: { high: { succeeded: 0, failed: 5 }, heavy: { succeeded: 50, failed: 0 } } }
