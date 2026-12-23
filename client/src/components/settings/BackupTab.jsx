@@ -1,4 +1,5 @@
 import { MIN_RETENTION_COUNT, MAX_RETENTION_COUNT, DEFAULT_RETENTION_COUNT, DEFAULT_BACKUP_CRON } from '../../../../server/lib/backupConfig.js';
+import { ENV_SETTING_STEPS } from '../../../../server/lib/ui/copyGlossary.js';
 import { useState, useEffect, useId, useRef } from 'react';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
@@ -537,7 +538,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
           {pgBackup?.status === 'failed' && <>
             Files were saved but the database dump failed.{' '}
             {pgBackup?.reason === 'version_mismatch' ? (
-              <>Your <code>pg_dump</code> is older than the running PostgreSQL server. Install/point at a <code>pg_dump</code> at least as new as the server (for example, <code>brew install postgresql@17</code>), or set <code>PORTOS_PGDUMP</code> to its path.</>
+              <>Your <code>pg_dump</code> is older than the running PostgreSQL server. Install/point at a <code>pg_dump</code> at least as new as the server (for example, <code>brew install postgresql@17</code>), or set <code>PORTOS_PGDUMP</code> to its path {ENV_SETTING_STEPS}.</>
             ) : (
               <>Check that <code>pg_dump</code> is installed and PostgreSQL is reachable.</>
             )}

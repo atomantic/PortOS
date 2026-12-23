@@ -38,9 +38,14 @@ const hardwareAwareVideoModels = async () => {
   const [capabilities] = await Promise.all([detectSystemCapabilities(), warmByovLoraCapabilities()]);
   const all = listVideoModels();
   const offered = await offeredVideoModels(all, isRepoPresent);
+  // Disabled rows count: the user can enable one, so only absent weights make
+  // the LTX-2.3 remix modes a dead end.
+  const ltx2 = listVideoModels({ includeDisabled: true }).filter((model) => model.runtime === 'ltx2');
+  const ltx2Available = (await offeredVideoModels(ltx2, isRepoPresent)).length > 0;
   return {
     capabilities,
     all,
+    ltx2Available,
     models: offered.map((model) => withHardwareCompatibility(
       model,
       capabilities,
@@ -63,13 +68,16 @@ const isRepoPresent = async (model) => (await inspectModelCache(model.repo)).sna
 const videoStatusBackends = HOSTED_MEDIA_BACKENDS.filter(({ video, credentialId, alwaysUsable }) => video && (credentialId || alwaysUsable));
 
 const videoModelContext = async (loadedSettings = null) => {
-  const { capabilities, all, models } = await hardwareAwareVideoModels();
+  const { capabilities, all, models, ltx2Available } = await hardwareAwareVideoModels();
   const settings = loadedSettings || await getSettings();
   return {
     // Each entry carries its optional `disclosure` block (provenance, weights/
     // runtime licenses, pinned-snapshot download size) straight off the
     // registry — absent for custom models, which the UI renders as Unknown.
     models,
+    // False means no ltx2-runtime model is installed or addable as-is, so the
+    // mode picker drops the IC-LoRA modes that need one.
+    ltx2Available,
     // The picker preselects this, so it must be one of the offered models.
     defaultModel: offeredVideoDefault(
       defaultVideoModelId(capabilities, settings?.videoGen?.defaultModelId),

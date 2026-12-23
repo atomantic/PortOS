@@ -41,9 +41,21 @@ export default function AddToThreadButton({
   size = 'md',
   onAttached,
   ariaLabel,
-  tooltip
+  tooltip,
+  open: openProp,
+  onOpenChange,
+  anchorRef,
+  hideTrigger = false,
 }) {
-  const [open, setOpen] = useState(false);
+  // Uncontrolled by default. A host that opens the picker from its own control (an overflow menu item)
+  // passes `open`/`onOpenChange`, `anchorRef` for the element the popover follows, and `hideTrigger`.
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = openProp ?? innerOpen;
+  const setOpen = (next) => {
+    const value = typeof next === 'function' ? next(open) : next;
+    if (onOpenChange) onOpenChange(value);
+    else setInnerOpen(value);
+  };
   const [attaching, setAttaching] = useState(false);
   const [query, setQuery] = useState('');
   // Match-or-create needs the real thread list: a failed read must not offer "No open threads yet" and invite a duplicate.
@@ -73,6 +85,7 @@ export default function AddToThreadButton({
 
   const { triggerRef, popoverRef, style: menuStyle } = usePopoverPosition({
     open,
+    anchorRef: anchorRef || null,
     width: 320,
     minWidth: 260,
     position: 'below',
@@ -133,20 +146,22 @@ export default function AddToThreadButton({
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        disabled={isDisabled}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-label={accessibleName}
-        title={titleText}
-        className={className || defaultClasses}
-      >
-        <ListTodo size={size === 'sm' ? 12 : 14} className="shrink-0" />
-        {buttonText && <span>{buttonText}</span>}
-      </button>
+      {!hideTrigger && (
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          disabled={isDisabled}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-label={accessibleName}
+          title={titleText}
+          className={className || defaultClasses}
+        >
+          <ListTodo size={size === 'sm' ? 12 : 14} className="shrink-0" />
+          {buttonText && <span>{buttonText}</span>}
+        </button>
+      )}
 
       {open && typeof document !== 'undefined' && createPortal(
         <div

@@ -242,6 +242,20 @@ export function stableFilmShotIds(scenes = []) {
   return ids;
 }
 
+const TAKE_KIND_LABELS = { image: 'Still', video: 'Clip' };
+const VIDEO_TAKE_FILE = /\.(mp4|mov|m4v|webm)$/i;
+
+/**
+ * `Still 2 · flux2` tells a shot's takes apart: n counts the shot's takes of this kind (the new one included),
+ * `detail` names an edit, and the model is the tail of its id.
+ */
+export function filmTakeLabel(shot, { kind, modelId, detail = '' }) {
+  const wantVideo = kind === 'video';
+  const n = (shot?.takes ?? []).filter(item => VIDEO_TAKE_FILE.test(item.filename) === wantVideo).length + 1;
+  const model = typeof modelId === 'string' ? modelId.split(/[/\\]/).filter(Boolean).at(-1) : '';
+  return [`${TAKE_KIND_LABELS[kind]} ${n}`, detail, model].filter(Boolean).join(' · ');
+}
+
 /**
  * Add `[[TAKE filename | label]]` after the last TAKE note of explicit shot `shotId`, or
  * directly under its SHOT note when it has none, so the shot's default (first) take never

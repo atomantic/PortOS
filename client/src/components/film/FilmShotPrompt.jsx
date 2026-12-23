@@ -380,6 +380,7 @@ export function FilmTakesPromptPanel({
 
       {take?.video && onPatchFinishing && onPreviewFinishing ? (
         <ShotClipTimingBar
+          key={`clip-${shot.sceneId}`}
           idPrefix="film-clip"
           compact
           clipSec={clipSec}

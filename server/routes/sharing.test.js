@@ -22,6 +22,11 @@ vi.mock('../services/sharing/exporter.js', () => ({
   exportByKind: vi.fn(),
 }));
 
+vi.mock('../services/sharing/bucketLocations.js', () => ({
+  checkBucketLocations: vi.fn(),
+  replaceBucketLocations: vi.fn(),
+}));
+
 vi.mock('../services/sharing/importer.js', () => ({
   listInbox: vi.fn(),
   promoteInboxItem: vi.fn(),

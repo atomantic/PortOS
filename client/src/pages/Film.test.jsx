@@ -427,6 +427,8 @@ describe('Film', () => {
     expect(screen.getByText(/voice assets are not included/i)).not.toBeVisible();
     fireEvent.click(screen.getByText('Export bundle', { selector: 'summary' }));
     expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Leave out filming locations' }));
+    expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream?locations=omit');
   });
 
   it('adds a chapter at a scene boundary and only prepares a cut from a saved revision', async () => {

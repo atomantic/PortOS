@@ -437,6 +437,14 @@ describe('useVideoGenForm', () => {
     expect(result.current.guidanceScale).toBe('');
   });
 
+  it('leaves a remix mode for Text once the server reports no ltx2 model', async () => {
+    const { result, rerender } = render();
+    act(() => result.current.handleModeChange('ic-control'));
+    expect(result.current.mode).toBe('ic-control');
+    rerender({ models: [MLX], modelContext: { ...MODEL_CONTEXT, ltx2Available: false }, availableLoras: [] });
+    await waitFor(() => expect(result.current.mode).toBe('text'));
+  });
+
   it('does not submit chunks for a T2V-only Wan profile', async () => {
     const { result } = render({
       models: [WAN_T2V],

@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
 import { Palette, Check, Dice5, Cpu, Settings as SettingsIcon } from '../icons';
 import { randomSeed } from '../../lib/genUtils';
 import BackendChipStrip from '../media/BackendChipStrip';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 import StagePromptModelPicker from './StagePromptModelPicker';
+import useBaselineDraft from '../../hooks/useBaselineDraft';
 import { STYLE_ID, EMPTY_IMAGE_STYLE } from '../../lib/wrImageDefaults';
 
 const SCRIPT_STAGE = 'writers-room-script';
@@ -19,46 +19,57 @@ function groupPresetsByCategory(presets) {
   return Array.from(map.entries());
 }
 
+const styleText = (style) => ({ prompt: style.prompt || '', negativePrompt: style.negativePrompt || '' });
+
 // World style picker — dropdown of curated presets + Custom + None.
 // Selecting a preset fills the prompt textarea; the user can edit it freely
 // from there, which flips the presetId to 'custom' the moment text diverges.
 // Saves are debounced into a single PATCH on blur (not per-keystroke) — the
-// onChange contract is "give me the next imageStyle" not "save it now."
+// onChange takes the next imageStyle and resolves to the saved one (undefined if
+// the save failed). A caller that swaps works in place gives each one a `key`.
 export function WorldStyleRow({ value, presets, onChange }) {
-  const [draftPrompt, setDraftPrompt] = useState(value.prompt || '');
-  const [draftNeg, setDraftNeg] = useState(value.negativePrompt || '');
+  const { draft, setDraft, save } = useBaselineDraft(styleText(value));
+  const { prompt: draftPrompt, negativePrompt: draftNeg } = draft;
 
-  // Pull the saved value down when the work id swaps (or anything else that
-  // replaces the value object identity from the parent).
-  useEffect(() => {
-    setDraftPrompt(value.prompt || '');
-    setDraftNeg(value.negativePrompt || '');
-  }, [value.presetId, value.prompt, value.negativePrompt]);
+  // Holds the typed text until the server answers, then shows what it saved.
+  const persist = (next, onFail) => save(async () => {
+    const saved = await onChange?.(next);
+    if (saved) return styleText(saved);
+    onFail?.();
+    return null;
+  });
+
+  // A picked preset (or none) replaces the text at once, and reverts if its save fails.
+  const replaceWith = (next) => {
+    setDraft(styleText(next));
+    persist(next, () => setDraft(styleText(value)));
+  };
 
   const pickPreset = (presetId) => {
     if (presetId === STYLE_ID.NONE) {
-      onChange?.(EMPTY_IMAGE_STYLE);
+      replaceWith(EMPTY_IMAGE_STYLE);
       return;
     }
     if (presetId === STYLE_ID.CUSTOM) {
       // Keep whatever's in the textarea — just flip the discriminator.
-      onChange?.({ presetId: STYLE_ID.CUSTOM, prompt: draftPrompt, negativePrompt: draftNeg });
+      persist({ presetId: STYLE_ID.CUSTOM, prompt: draftPrompt, negativePrompt: draftNeg });
       return;
     }
     const preset = presets.find((p) => p.id === presetId);
     if (!preset) return;
-    onChange?.({ presetId: preset.id, prompt: preset.prompt, negativePrompt: preset.negativePrompt });
+    replaceWith({ presetId: preset.id, prompt: preset.prompt, negativePrompt: preset.negativePrompt });
   };
 
   const commitDraft = () => {
-    if (draftPrompt === value.prompt && draftNeg === value.negativePrompt) return;
+    const saved = styleText(value);
+    if (draftPrompt === saved.prompt && draftNeg === saved.negativePrompt) return;
     // If the user edited a preset's text, flip to 'custom' so the dropdown
     // reflects that the prompt no longer matches the curated preset.
     const matchingPreset = presets.find((p) => p.id === value.presetId);
     const stillMatchesPreset = matchingPreset
       && matchingPreset.prompt === draftPrompt
       && matchingPreset.negativePrompt === draftNeg;
-    onChange?.({
+    persist({
       presetId: stillMatchesPreset ? value.presetId : STYLE_ID.CUSTOM,
       prompt: draftPrompt,
       negativePrompt: draftNeg,
@@ -109,7 +120,7 @@ export function WorldStyleRow({ value, presets, onChange }) {
             <AutoSizeTextarea
               id="wr-style-prompt"
               value={draftPrompt}
-              onChange={(e) => setDraftPrompt(e.target.value)}
+              onChange={(e) => setDraft((current) => ({ ...current, prompt: e.target.value }))}
               onBlur={commitDraft}
               rows={3}
               placeholder="cinematic still, anamorphic lens…"
@@ -121,7 +132,7 @@ export function WorldStyleRow({ value, presets, onChange }) {
             <AutoSizeTextarea
               id="wr-neg-prompt"
               value={draftNeg}
-              onChange={(e) => setDraftNeg(e.target.value)}
+              onChange={(e) => setDraft((current) => ({ ...current, negativePrompt: e.target.value }))}
               onBlur={commitDraft}
               rows={2}
               placeholder="cartoon, low quality…"

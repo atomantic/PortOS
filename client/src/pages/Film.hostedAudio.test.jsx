@@ -6,7 +6,7 @@ import {
 } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import { actOnFilmAudioCue, previewFilmAudioCue, readElevenLabsAccount, readFilmLineWithElevenLabs, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
-import { getTrack, importTrackFromSuno } from '../services/apiTracks.js';
+import { getTrack, importTrackFromSuno, uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { filmScript } from '../lib/filmScript.js';
 import { filmCuePicture } from '../../../server/lib/film/soundtrack/cuePicture.js';
 
@@ -172,4 +172,15 @@ it('brings a finished Suno song back as a take from a result or a link, and neve
   act(() => api.slot.onComplete({ track: { title: 'Brass', audioFilename: 'brass.mp3', durationSec: 8, prompt: 'Slow brass' } }, url));
   fireEvent.click(await waitFor(() => takeUseButton(view)));
   await waitFor(() => expect(stored.tracks[0]).toMatchObject({ filename: 'brass.mp3', offsetSec: 1, gain: 0.8, generation: { provider: 'Suno', input: 'Slow brass' }, takes: [{ filename: 'score.wav' }] }));
+});
+
+it('keeps the reason of a failed Suno import on the cue and takes the downloaded file there', async () => {
+  const view = await openChooser([score], 'Score', 'suno');
+  expect(view.queryByText('Upload the song file')).toBeNull();
+  act(() => { api.slot.onErrorFrame({ type: 'error', error: 'The song was not imported: the WAV did not arrive from Suno.' }); });
+  expect(view.getByRole('alert')).toHaveTextContent('the WAV did not arrive from Suno');
+  uploadMusicLibraryFile.mockResolvedValueOnce({ filename: 'brass.wav' });
+  fireEvent.change(view.getByLabelText('Upload the song file'), { target: { files: [new File(['audio'], 'Brass.wav', { type: 'audio/wav' })] } });
+  expect(await view.findByRole('button', { name: 'Use this take' })).toBeInTheDocument();
+  expect(view.queryByRole('alert')).toBeNull();
 });

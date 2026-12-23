@@ -340,7 +340,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/footageArchive/**',
       'server/lib/{media,threejs,sprite,html,lora,flux,runway,higgsfield,grok,fal,photoreal}*',
       'server/services/{image,media,video,htmlPages,codeAnimation,lora,sprite,threejs,runway,higgsfield,fal,grok}*',
-      'server/services/{imageGen,imageTo3d,mediaCollections,mediaJobQueue,mediaJobRetry,mediaAssetIndex,mediaPrompt,videoGen,videoInspection,videoTimeline,htmlPages,htmlComposition,codeAnimation,sprites,threejsModels,blenderModels,blenderWorkspace,generatedPreview,runwayCreative}/**',
+      'server/services/{imageGen,imageTo3d,mediaCollections,mediaJobQueue,mediaJobRetry,mediaAssetIndex,mediaPlacement,mediaPrompt,videoGen,videoInspection,videoTimeline,htmlPages,htmlComposition,codeAnimation,sprites,threejsModels,blenderModels,blenderWorkspace,generatedPreview,runwayCreative}/**',
       'server/services/blenderInstaller*',
       // Export review judges a Media History export, shared by Film cuts and Music Video finals.
       'server/{routes,services}/exportReview/**',

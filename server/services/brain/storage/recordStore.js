@@ -76,19 +76,30 @@ export function brainCollectionStores() {
 // undefined`, the LWW guard is skipped, and the record resurrects — then the
 // newer delete re-kills it, and both ops relay to every peer forever (the
 // federated brain-sync loop). Shape:
-// { _deleted: true, updatedAt, originInstanceId, deletedAt }. The `updatedAt`
-// is the LWW clock; `deletedAt` is the GC clock.
+// { _deleted: true, updatedAt, originInstanceId, deletedAt, erasing? }. The
+// `updatedAt` is the LWW clock; `deletedAt` is the GC clock.
 export { isTombstone };
 
 // Build the in-place tombstone marker. `updatedAt` is the LWW clock (must be the
 // delete's timestamp); `deletedAt` is the GC clock — equal at birth, kept
 // separate so the GC sweep reads its own field.
-export const makeTombstone = (updatedAt, originInstanceId) => ({
-  _deleted: true,
-  updatedAt,
-  originInstanceId: originInstanceId ?? 'unknown',
-  deletedAt: updatedAt,
-});
+//
+// `erasing` is there only while the archive and images of the imported conversation
+// it replaced are still on this machine's disk (conversationErasure.js). It names
+// them, so a stop between the delete and their removal loses nothing. Machine-local:
+// `getRawRecords` keeps it out of the checksum and of all that a peer reads.
+export const makeTombstone = (updatedAt, originInstanceId, replaced) => {
+  const erasing = replaced?.source === 'chatgpt-import'
+    ? { sourceRef: replaced.sourceRef, content: replaced.content }
+    : replaced?.erasing;
+  return {
+    _deleted: true,
+    updatedAt,
+    originInstanceId: originInstanceId ?? 'unknown',
+    deletedAt: updatedAt,
+    ...(erasing && { erasing }),
+  };
+};
 
 /**
  * Announce a persisted entity-store change that did NOT emit the usual
@@ -307,7 +318,13 @@ brainEvents.on('record:changed', ({ type, id } = {}) => invalidateRecordIndexes(
  * serializes them, never mutates).
  */
 export async function getRawRecords(type) {
-  return loadRawMap(type);
+  const map = await loadRawMap(type);
+  for (const [id, record] of Object.entries(map)) {
+    if (!record.erasing) continue;
+    const { erasing: _local, ...tombstone } = record;
+    map[id] = tombstone;
+  }
+  return map;
 }
 
 /**
@@ -603,7 +620,7 @@ export async function remove(type, id) {
     // Retain a tombstone in place (save it as the record's value, not a hard
     // delete of the record dir) so a stale `create` echoed from a peer is
     // rejected by the LWW guard in applyRemoteRecord.
-    await store.saveOneNow(id, makeTombstone(ts, originInstanceId));
+    await store.saveOneNow(id, makeTombstone(ts, originInstanceId, existing));
     brainEvents.emit(`${type}:deleted`, { id, record: deletedRecord });
     // Wire format unchanged: the sync-log delete entry still carries only
     // { updatedAt } so an older peer (no tombstone support) applies it as a

@@ -77,9 +77,6 @@ export default function PipelineEditorialChecks() {
   // Per-check nonce bumped on a FAILED series-override save so the check card can
   // revert its draft inputs to the persisted value (#1591).
   const [seriesResetNonces, setSeriesResetNonces] = useState(() => ({}));
-  // Bumped on a FAILED severity-config save (#1616) so the severity-tuning panel
-  // re-seeds its number-input drafts from the persisted (untouched) values.
-  const [severityResetNonce, setSeverityResetNonce] = useState(0);
   // In-flight COUNT of severity-config saves (#1616), not set membership: two
   // quick same-field edits (high then medium weight) queue two saves under the
   // same field name, so a Set key would be deleted by the first save's `finally`
@@ -478,7 +475,8 @@ export default function PipelineEditorialChecks() {
     const sid = activeSeriesRef.current;
     if (!sid) return;
     setSeveritySaveCount((n) => n + 1);
-    seriesSaveTailRef.current = seriesSaveTailRef.current
+    // Resolves to the saved series (null when the save failed).
+    const run = seriesSaveTailRef.current
       .then(async () => {
         const store = severityFieldsRef.current[sid] || {};
         const current = (store[field] && typeof store[field] === 'object') ? store[field] : {};
@@ -486,12 +484,6 @@ export default function PipelineEditorialChecks() {
         const saved = await updatePipelineSeries(sid, { [field]: nextValue }, { silent: true })
           .catch((err) => {
             toast.error(err.message || 'Failed to save severity config');
-            // Failure: the series record is untouched, but the WEIGHT number
-            // inputs may hold typed-but-unsaved drafts — bump the reset nonce so
-            // the panel re-seeds them. Only weights have free-text drafts (the
-            // blocking checkboxes are prop-driven), so only a weights failure
-            // needs it.
-            if (field === 'severityWeights') setSeverityResetNonce((n) => n + 1);
             return null;
           });
         // On success sync THIS series' record + stored-override ref by id (keyed,
@@ -507,8 +499,11 @@ export default function PipelineEditorialChecks() {
           // sets only gate the autopilot, not the score — no refresh needed.
           if (field === 'severityWeights') setHealthRefresh((n) => n + 1);
         }
+        return saved;
       })
       .finally(() => setSeveritySaveCount((n) => Math.max(0, n - 1)));
+    seriesSaveTailRef.current = run;
+    return run;
   }, []);
   const severitySaving = severitySaveCount > 0;
 
@@ -700,7 +695,6 @@ export default function PipelineEditorialChecks() {
           series={selectedSeries}
           onSaveField={handleSeriesFieldSave}
           saving={severitySaving}
-          resetNonce={severityResetNonce}
         />
       ) : null}
 

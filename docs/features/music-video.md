@@ -6,6 +6,8 @@ a library track or use **Autonomous** to turn a brief into a song and video.
 
 ## Organize the project library
 
+The library sorts by **Sort**: **Last updated** (the default), **Name** or **Created**. The choice is kept in the page address as `?sort=`; Last updated is left out of it. Each project is one card: a fork collapses under its root with a version switcher, and the card shows the version edited last until you step to another one. Click the picture or the title to open the project (middle-click opens it in a new tab). **Review draft** or **Review video** appears when there is a draft or final to review. Rename, Fork and Add to thread are in the card's **More actions** menu.
+
 Open **Project settings → Project → Library status** to choose **Complete**,
 **In progress**, or **Automatic** (follow the current final render). Marking
 a project Complete still requires an attached final render.
@@ -101,6 +103,13 @@ New song-link imports also prefer a verified WAV, even for public tracks. If
 the browser cannot export one, PortOS can still import public audio or extract
 the public video's audio in its original compressed format. Existing library
 takes are reused. An unverified or mismatched song ID stops the import.
+
+While an import runs, the page names its step and offers **Cancel**. Suno can take
+several minutes to prepare a WAV. Opening the page may take a minute; any other page
+step that hangs ends the browser export after 20 seconds. A private song waits for its turn in the PortOS Browser, a public
+one for two minutes at most, and a public link never spends a download unlock. If no
+route gives the audio, the message names the step that failed: sign in only when it
+says so, otherwise try again or download the WAV on Suno and upload it.
 
 Render placement and peer eligibility follow the
 [federated media provider guide](../FEDERATED_MEDIA_PROVIDERS.md#music-video-shot-pools-and-supplied-song-audio).
@@ -522,6 +531,10 @@ render. A sequence take carries the addition once for the whole take. This
 changes the composer only; no shipped prompt template or integrity snapshot
 changes.
 
+## Bring in outside footage
+
+One gallery upload files a clip or still on a shot: send `target: { kind: "music-video", projectId, sceneId, use }` to `POST /api/video-gen/upload` or `POST /api/image-gen/upload`, with `origin: { prompt, model, provider, sourceIds, note }` to record what made it. `use` also selects the take. The upload is kept when placing fails, and `placement.error` says why. Media History shows **Made from** with a link to each source. Zip handoffs still import through `handoff/import`.
+
 ## Refine a clip
 
 In the shot editor's **Clip** tab, choose **Refine clip** on any saved local
@@ -670,8 +683,10 @@ draft, a festival upload, a share bucket and a Telegram attachment get a copy
 without it; your own file stays as it is. PortOS stops the upload when it
 cannot make or check the copy. A copy goes when its browser tab closes, or
 after about a day. A share bucket filled by an earlier version keeps the files
-it already holds until you delete them there. A project bundle keeps your
-phone clips unchanged, with the place in them.
+it already holds until you replace them: open the bucket in Sharing, then
+Settings, then **Check for filming locations**. A project bundle keeps your
+phone clips unchanged, with the place in them, unless you choose **Leave out
+filming locations** when you export it.
 
 Authenticated agents may prepare private drafts and render final files within
 the configured authorization, quotas and budgets. The human reviews and
