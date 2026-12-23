@@ -14,14 +14,17 @@ See [GitHub Actions](GITHUB_ACTIONS.md).
 on POSIX hosts. On `git push`, `.githooks/pre-push` resolves the active
 checkout or linked worktree root with `git rev-parse --show-toplevel` and runs
 `node scripts/pregate.js` directly. Pregate reads the checkout, so the hook runs
-it only when a pushed ref is the checked-out commit; a push of other branches or
-tags says so and passes, as a delete-only push does. Use `git push --no-verify`
-for the standard Git bypass.
+it only when a pushed ref is the checked-out commit. A push of only other
+branches or tags names them and passes unchecked, and a delete-only push passes.
+After a pass, the hook names pushed refs it did not check and says when
+uncommitted changes were part of the check. Use `git push --no-verify` for the
+standard Git bypass, and `git config --unset core.hooksPath` to remove the hook.
 
-If Git answers `this operation must be run in a work tree` after a push from a
-linked worktree, a hook older than #25839 marked the shared repository bare:
-run `git config --file <repo>/.git/config core.bare false`, then `git reset` in
-that worktree to unstage the deletions it recorded.
+The hook comes from the branch that is checked out, so rebase a linked worktree
+made before #25839 before you push from it. If Git answers `this operation must
+be run in a work tree` after such a push, the old hook marked the shared
+repository bare: run `git config --file <repo>/.git/config core.bare false`, then
+`git reset` in that worktree to unstage the deletions it recorded.
 
 ## Focused and full runs
 
