@@ -651,16 +651,42 @@ describe('AppDetailView touch targets and QualityTab refresh wiring', () => {
     await act(async () => repair.resolve(null));
   });
 
-  it('passes refetch into QualityTab so unavailable quality alerts can retry', async () => {
-    getApp
-      .mockResolvedValueOnce({ ...APP, quality: { unavailable: true, categories: [] } })
-      .mockResolvedValueOnce({ ...APP, quality: { score: 88, ratedCategories: 1, totalCategories: 1, applicableCategories: 1, categories: [] } });
+  it('reads quality only on the Quality tab, and shows the page while a paired machine keeps that read waiting (#26047)', async () => {
+    const scores = Promise.withResolvers();
+    getApp.mockImplementation((_id, { includeQuality } = {}) => (includeQuality ? scores.promise : Promise.resolve(APP)));
+    const qualityReads = () => getApp.mock.calls.filter(([, options]) => options?.includeQuality).length;
+    renderDetail('/apps/app-1/processes');
+    expect(await screen.findByText('No PM2 processes found')).toBeInTheDocument();
+    expect(qualityReads()).toBe(0);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Quality' }));
+    expect(await screen.findByText('Loading quality scores')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: APP.name })).toBeInTheDocument();
+    expect(qualityReads()).toBe(1);
+
+    await act(async () => scores.resolve({ ...APP, quality: {
+      score: 88, categories: [],
+      federation: { available: 0, unavailable: 1, unavailablePeers: [{ id: 'peer-b', name: 'Studio', reason: 'unreachable' }] },
+    } }));
+    expect(await screen.findByRole('heading', { name: 'Quality: 88/100' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Studio' }).closest('li')).toHaveTextContent('offline or unreachable');
+  });
+
+  it('keeps the page usable when the quality read fails, and retries that read alone (#26047)', async () => {
+    let answer = () => Promise.reject(new Error('Server unreachable'));
+    getApp.mockImplementation((_id, { includeQuality } = {}) => (includeQuality ? answer() : Promise.resolve(APP)));
     renderDetail('/apps/app-1/quality');
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/unavailable/i);
-    fireEvent.click(alert.querySelector('button'));
+    expect(alert).toHaveTextContent('Could not load quality scores — Server unreachable');
+    expect(screen.getByRole('button', { name: 'Edit app' })).toBeEnabled();
+    answer = () => Promise.resolve({ ...APP, quality: { unavailable: true, categories: [] } });
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+
+    const unavailable = await screen.findByText(/Quality score is currently unavailable/);
+    answer = () => Promise.resolve({ ...APP, quality: { score: 88, categories: [] } });
+    fireEvent.click(within(unavailable.parentElement).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { name: 'Quality: 88/100' })).toBeInTheDocument();
+    expect(getApp.mock.calls.filter(([, options]) => !options?.includeQuality)).toHaveLength(1);
   });
 });
-
