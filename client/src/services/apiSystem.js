@@ -46,18 +46,18 @@ export const getGpuQuietHours = (options = {}) => {
   return singleFlightRead('/system/gpu-quiet-hours', () => request('/system/gpu-quiet-hours', shared), options, { signalSafe: true });
 };
 // Dropped before and after: the server announces the change before it answers.
-const writeGpuQuietHours = (path, options) => {
+const writeGpuQuietHours = (endpoint, options) => {
   invalidateReads('/system/gpu-quiet-hours');
-  return request(`/system/gpu-quiet-hours${path}`, options)
+  return request(endpoint, options)
     .finally(() => invalidateReads('/system/gpu-quiet-hours'));
 };
-export const saveGpuQuietHours = (schedule, options) => writeGpuQuietHours('', {
+export const saveGpuQuietHours = (schedule, options) => writeGpuQuietHours('/system/gpu-quiet-hours', {
   method: 'PUT', body: JSON.stringify({ schedule }), ...options,
 });
-export const reserveGpu = (reservedUntil, options) => writeGpuQuietHours('/reserve', {
+export const reserveGpu = (reservedUntil, options) => writeGpuQuietHours('/system/gpu-quiet-hours/reserve', {
   method: 'POST', body: JSON.stringify({ reservedUntil }), ...options,
 });
-export const resumeGpu = (options) => writeGpuQuietHours('/resume', { method: 'POST', ...options });
+export const resumeGpu = (options) => writeGpuQuietHours('/system/gpu-quiet-hours/resume', { method: 'POST', ...options });
 
 export const runSystemResourceReport = (options = {}) => request('/system-resources/report', {
   method: 'POST',
