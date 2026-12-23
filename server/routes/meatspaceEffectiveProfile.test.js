@@ -147,10 +147,10 @@ it('answers a config save and the alcohol thresholds with the synced sex, and re
   const seen = [];
   const listener = () => seen.push(get('/birth-date'));
   meatspaceEvents.on('death-clock:changed', listener);
-  const saved = await request(app).put('/api/meatspace/birth-date').send({ birthDate: '1980-05-05' });
-  meatspaceEvents.off('death-clock:changed', listener);
+  const saved = await request(app).put('/api/meatspace/birth-date').send({ birthDate: '1980-05-05' })
+    .finally(() => meatspaceEvents.off('death-clock:changed', listener));
   expect(saved.status).toBe(200);
-  expect((await seen.at(-1)).birthDate).toBe('1980-05-05');
+  expect((await Promise.all(seen)).at(-1).birthDate).toBe('1980-05-05');
   const res = await request(app).put('/api/meatspace/config').send({ lifestyle: { stressLevel: 'low' } });
   expect(res.body).toMatchObject({ sex: 'male', birthDate: '1980-05-05' });
 });
@@ -158,6 +158,8 @@ it('answers a config save and the alcohol thresholds with the synced sex, and re
 it('does not report the birth date as unset when the synced store is unreadable and none is local', async () => {
   await synced('not json');
   sync.enabled = true;
+  expect(await getBirthDateStrict()).toEqual({ birthDate: null, readable: false });
+  await seed(join(PATHS.data, 'source.json'), { profile: 'corrupt' });
   expect(await getBirthDateStrict()).toEqual({ birthDate: null, readable: false });
   await local();
   expect(await getBirthDateStrict()).toEqual({ birthDate: '1970-03-01', readable: true });
