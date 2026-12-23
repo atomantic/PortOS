@@ -55,6 +55,13 @@ describe('checkSceneLayout', () => {
       .toEqual(['OUT_OF_ROOM:lamp', 'OVERLAP:desk+chair']);
   });
 
+  it('keeps the environment shell at the center, unturned', () => {
+    const shell = asset('room', 4, 3, 2.5, 'place');
+    const data = { ...layout([at('room', [0.5, 0, 0]), at('lamp', [0, 0, 0])], { assets: [shell, lamp] }), room: { ...room, shell: 'room' } };
+    expect(codes(data)).toEqual(['SHELL_MOVED:room']);
+    expect(codes({ ...data, placements: [at('room', [0, 0, 0], 360), at('lamp', [0, 0, 0])] })).toEqual([]);
+  });
+
   it('turns an asset\'s footprint with its rotation', () => {
     expect(placedBox(desk, at('desk', [0, 0, 0], 90)).max.map((n) => Number(n.toFixed(3)))).toEqual([0.3, 0.6, 0.75]);
     // Turned a quarter, the desk is 0.6 wide and fits where 1.2 would cross the wall.

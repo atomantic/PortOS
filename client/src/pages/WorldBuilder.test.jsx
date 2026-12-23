@@ -289,6 +289,34 @@ describe('World Project workspace', () => {
     expect(api.addNewWorldSceneModels).toHaveBeenCalledWith(ID, { silent: true });
   });
 
+  it('assembles the scene, shows its renders and reports the run on the Runs tab', async () => {
+    const concepts = [{ catalogId: 'desk', type: 'object', approved: true, modelBuildId: 'run-1', blenderModelId: 'bmodel-1' }];
+    const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
+    api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [], runs: [], scene }));
+    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null },
+      assets: [], anchors: [], findings: [], renders: [{ shotId: 's010', label: 'Wide', path: 's010/stills/t000000001.png' }] });
+    const run = { id: 'run-a', kind: 'assemble', status: 'complete', agent: null, startedAt: null, finishedAt: null, error: null, target: null, verdict: 'pass',
+      attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'OVERLAP' }] }, { round: 0, attempt: 2, saved: false, changed: true, notes: '', findings: [] },
+        { round: 0, attempt: 3, saved: true, notes: 'Desk by the wall.', findings: [] }],
+      reviews: [{ round: 0, verdict: 'pass', findings: [] }], findings: [] };
+    api.startWorldRun.mockResolvedValue(project({ concepts, conceptItems: [], runs: [{ ...run, status: 'running', verdict: undefined, attempts: [], reviews: [] }], scene }));
+    renderAt(`/world-builder/${ID}/scene`);
+    expect(await screen.findByRole('img', { name: 'Wide render of the scene' })).toHaveAttribute('src', '/api/code-animation/films/film-9/blender/media?path=s010%2Fstills%2Ft000000001.png');
+    await userEvent.click(screen.getByRole('button', { name: 'Assemble' }));
+    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'assemble' }, { silent: true });
+    expect(await screen.findByText(/Assembling the scene now/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Assemble' })).toBeDisabled();
+
+    api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [], runs: [run], scene }));
+    renderAt(`/world-builder/${ID}/runs`);
+    const layouts = await screen.findByRole('list', { name: 'Layouts' });
+    expect(within(layouts).getByText(/Layout 1: failed the checks \(OVERLAP\)/)).toBeInTheDocument();
+    expect(within(layouts).getByText(/Layout 2: not saved: the scene changed meanwhile/)).toBeInTheDocument();
+    expect(within(layouts).getByText(/Layout 3: passed the checks and saved. Desk by the wall./)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/Review 1: passes/)).toBeInTheDocument();
+    expect(screen.getByText(/· the scene/)).toBeInTheDocument();
+  });
+
   it('holds Make scene until a concept has a built model', async () => {
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [] }));
     api.getWorldScene.mockResolvedValue({ filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null });

@@ -11,6 +11,7 @@
  */
 import { z } from '../schema/index.js';
 import { DIMENSION_MAX_M, SURFACE_MAP_TYPES, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
+import { MAX_SCENE_ANCHORS, MAX_SCENE_PLACEMENTS, anchorSchema, placementSchema } from './sceneLayout.js';
 
 /** Catalog record types a world can hold as concepts. */
 export const WORLD_CONCEPT_TYPES = Object.freeze(['character', 'object', 'place']);
@@ -24,7 +25,7 @@ export const ROLE_FOR_RUN_KIND = Object.freeze({
 });
 
 /** The kinds a person can start today; the others arrive with their stages. */
-export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'review', 'improve']);
+export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'assemble', 'review', 'improve']);
 
 // Runs kept on a project, newest last.
 export const MAX_WORLD_RUNS = 40;
@@ -114,3 +115,17 @@ export function parseModelerAnswer(text) {
   }
   return { modelPy: `${modelPy}\n`, mapsUsed: choices.mapsUsed || {}, notes: choices.notes || '' };
 }
+
+// The assembler's answer (#25621): where every asset stands, the named anchors and
+// optionally the wide camera, as world.json takes them. PortOS checks it before saving.
+export const MAX_ASSEMBLE_ATTEMPTS = 3;
+export const assemblerResponseSchema = z.object({
+  placements: z.array(placementSchema).max(MAX_SCENE_PLACEMENTS),
+  anchors: z.array(anchorSchema).max(MAX_SCENE_ANCHORS),
+  camera: z.object({
+    cameraHeightM: z.number().finite().min(0).max(1000).optional(),
+    fovDeg: z.number().finite().min(1).max(179).optional(),
+  }).optional(),
+  notes: z.string().trim().max(2000).optional(),
+});
+export const isAssemblerResponse = (value) => assemblerResponseSchema.safeParse(value).success;

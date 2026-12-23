@@ -30,6 +30,20 @@ const slug = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/);
 const anchorId = z.string().regex(/^[a-z0-9][a-z0-9_]{0,63}$/);
 const size = z.object({ x: meters, y: meters, z: meters });
 
+export const placementSchema = z.object({
+  slug, position: z.tuple([coordinate, coordinate, coordinate]), rotationDeg: z.number().finite().min(-360).max(360),
+});
+export const anchorSchema = z.object({
+  id: anchorId, label: z.string().max(120),
+  position: z.tuple([coordinate, coordinate, coordinate]),
+  // The way a figure standing here faces, about Z; 0 faces -Y.
+  facingDeg: z.number().finite().min(-360).max(360),
+  // The asset the anchor belongs to, when it is one's interaction point.
+  slug: slug.nullable(),
+});
+export const MAX_SCENE_PLACEMENTS = 200;
+export const MAX_SCENE_ANCHORS = 400;
+
 export const worldSceneSchema = z.object({
   schema: z.literal(WORLD_SCENE_SCHEMA),
   title: z.string().max(200),
@@ -44,17 +58,8 @@ export const worldSceneSchema = z.object({
     slug, catalogId: z.string().max(128), name: z.string().max(200),
     type: z.enum(['character', 'object', 'place']), sizeMeters: size,
   })).max(200),
-  placements: z.array(z.object({
-    slug, position: z.tuple([coordinate, coordinate, coordinate]), rotationDeg: z.number().finite().min(-360).max(360),
-  })).max(200),
-  anchors: z.array(z.object({
-    id: anchorId, label: z.string().max(120),
-    position: z.tuple([coordinate, coordinate, coordinate]),
-    // The way a figure standing here faces, about Z; 0 faces -Y.
-    facingDeg: z.number().finite().min(-360).max(360),
-    // The asset the anchor belongs to, when it is one's interaction point.
-    slug: slug.nullable(),
-  })).max(400),
+  placements: z.array(placementSchema).max(MAX_SCENE_PLACEMENTS),
+  anchors: z.array(anchorSchema).max(MAX_SCENE_ANCHORS),
 });
 
 /** A catalog item's measured size as the model's box (width X, depth Y, height Z), or null. */
@@ -142,6 +147,10 @@ export function checkSceneLayout(data) {
     if (seen.has(placement.slug)) { add('error', 'PLACED_TWICE', placement.slug, `${asset.name} is placed more than once.`); continue; }
     seen.add(placement.slug);
     if (placement.slug !== room.shell) boxes.push({ asset, box: placedBox(asset, placement) });
+    // The environment model is the room: it stands where the walls would, unturned.
+    else if (placement.position.some((n) => Math.abs(n) > GROUND_TOLERANCE_M) || placement.rotationDeg % 360 !== 0) {
+      add('error', 'SHELL_MOVED', placement.slug, `${asset.name} is the room itself and must stand at the center, unturned.`);
+    }
   }
   for (const asset of data.assets) {
     if (!seen.has(asset.slug)) add('error', 'NOT_PLACED', asset.slug, `${asset.name} is in the scene but not placed.`);
