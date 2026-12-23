@@ -7,6 +7,7 @@ import { formatDateTime } from '../../lib/formatters';
 import {
   cancelWorldRun, composeWorldRun, followUpWorldRun, setWorldRoles, startWorldRun,
 } from '../../services/apiWorldBuilder.js';
+import { sampleText } from './reviewSample.js';
 
 const ROLES = [
   ['concept', 'Concept', 'Designs new concepts on the Concepts tab now. Runs without host tools.', 'authoringOneShot'],
@@ -24,12 +25,6 @@ const STATUS_TONE = { running: 'text-port-accent', complete: 'text-port-success'
 // Blank model or effort means the provider's default; send null for those.
 const agentBody = (value) => (value?.providerId ? { providerId: value.providerId, model: value.model || null, effort: value.effort || null } : undefined);
 const agentText = (agent) => (agent ? [agent.providerId, agent.model, agent.effort && `${agent.effort} effort`].filter(Boolean).join(' · ') : 'Active provider');
-
-// A review that saw only some beats says which, so its verdict is not read as covering them all.
-const sampleText = (review) => {
-  const [shown, count, noun] = Array.isArray(review.shotsShown) ? [review.shotsShown, review.shotCount, 'shots'] : [review.beatsShown, review.beatCount, 'beats'];
-  return Array.isArray(shown) && count > shown.length ? ` on ${noun} ${shown.join(', ')} of ${count}` : '';
-};
 
 // Runs on the whole scene: their attempts are layouts or beat lists, reviewed in rounds.
 const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct']);

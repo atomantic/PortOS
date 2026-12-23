@@ -7,6 +7,7 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import { getWorldScene, saveWorldDirection, startWorldRun } from '../../services/apiWorldBuilder.js';
+import { sampleText } from './reviewSample.js';
 
 const BRIEF_LIMIT = 2000;
 const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
@@ -95,6 +96,7 @@ export default function WorldDirectTab({ project, onSaved }) {
   }, { errorMessage: 'Could not save the direction' });
   const [direct, startingDirect] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'direct', brief: brief.trim() }, { silent: true })),
     { errorMessage: 'Could not start directing the scene' });
+  const locked = saving || startingDirect || directing;
 
   if (!filmId) {
     return (
@@ -109,7 +111,7 @@ export default function WorldDirectTab({ project, onSaved }) {
 
   const placed = (scene.assets || []).filter((asset) => asset.placement);
   const cast = placed.filter((asset) => asset.type === 'character');
-  const edit = (apply) => { apply(); setDirty(true); setFindings([]); };
+  const edit = (apply) => { if (locked) return; apply(); setDirty(true); setFindings([]); };
   const setLight = (patch) => edit(() => setLighting((current) => ({ ...current, ...patch })));
   const setShot = (index, patch) => edit(() => setShots((current) => current.map((shot, i) => (i === index ? { ...shot, ...patch } : shot))));
   const practicals = lighting?.practicals || [];
@@ -139,12 +141,14 @@ export default function WorldDirectTab({ project, onSaved }) {
             {directing ? 'Directing the scene now.'
               : lastDirect.status === 'failed' ? `The last direction failed: ${lastDirect.error}`
                 : lastDirect.status === 'canceled' ? 'The last direction was stopped.'
-                  : `Last directed ${lastDirect.verdict === 'pass' ? 'and passed review' : 'with review findings'}.`}{' '}
+                  : `Last directed ${lastDirect.verdict === 'pass' ? 'and passed review' : 'with review findings'}${sampleText(lastDirect.coverage)}.`}{' '}
             <Link to={`/world-builder/${encodeURIComponent(project.id)}/runs`} className="text-port-accent hover:underline">See it on the Runs tab</Link>
           </p>
         )}
       </section>
 
+      {/* Locked while the director or a save is writing the direction, so its result never replaces an edit made meanwhile. */}
+      <fieldset disabled={locked} className="min-w-0 space-y-4">
       <section aria-labelledby="world-direct-lighting" className="space-y-2 rounded border border-port-border p-3">
         <h2 id="world-direct-lighting" className="text-sm font-semibold text-port-text">Lighting</h2>
         <FormField label="Mood" labelClassName={labelCls}>
@@ -258,6 +262,7 @@ export default function WorldDirectTab({ project, onSaved }) {
           <Plus size={12} aria-hidden="true" /> Add a shot
         </button>
       </section>
+      </fieldset>
 
       {findings.length > 0 && (
         <div role="status">
@@ -268,10 +273,10 @@ export default function WorldDirectTab({ project, onSaved }) {
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={saving || !dirty || directing} onClick={() => save()}>
+        <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={locked || !dirty} onClick={() => save()}>
           <Save size={14} aria-hidden="true" /> Save direction
         </button>
-        <button type="button" className="port-btn-secondary text-sm" disabled={saving || !dirty} onClick={() => { adopt(scene); setFindings([]); }}>
+        <button type="button" className="port-btn-secondary text-sm" disabled={locked || !dirty} onClick={() => { adopt(scene); setFindings([]); }}>
           Undo edits
         </button>
       </div>

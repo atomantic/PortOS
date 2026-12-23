@@ -342,12 +342,13 @@ export const applyWorldDirection = (projectId, direction, { expectedRevision, si
   signal?.throwIfAborted();
   const project = await requireProject(projectId);
   const owner = await requireScene(project);
+  // Upgrade first, so the revision checked below is the last read before the write.
+  await requirePlayingStarter(owner);
   const { data, revision } = await readWorldFile(owner);
   if (!data) {
     throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
   }
   if (expectedRevision !== undefined && revision !== expectedRevision) return { saved: false, changed: true, findings: [], revision };
-  await requirePlayingStarter(owner);
   let parsed = null;
   if (direction !== null) {
     const result = directionSchema.safeParse(direction);

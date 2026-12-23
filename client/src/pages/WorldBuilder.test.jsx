@@ -454,6 +454,30 @@ describe('World Project workspace', () => {
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'direct', brief }, { silent: true });
     expect(await screen.findByText(/Directing the scene now/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Direct' })).toBeDisabled();
+    // Nothing can be edited while the director works, so its result never replaces an edit made meanwhile.
+    expect(screen.getByRole('combobox', { name: 'Mood' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add a shot' })).toBeDisabled();
+
+    // Minutes later the run finishes: the tab reads the director's direction and says the review saw a sample.
+    const sampled = { ...run, coverage: { shotsShown: [1, 3], shotCount: 5 } };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [sampled], scene }));
+    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, revision: 'rev-2', direction: { lighting: { preset: 'dusk' } }, findings: [], renders: [], beats: [], anchors: [],
+      room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null }, assets: [] });
+    await changed();
+    expect(await screen.findByText(/Last directed and passed review on shots 1, 3 of 5\./)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Mood' })).toHaveValue('dusk'));
+    expect(screen.getByRole('combobox', { name: 'Mood' })).toBeEnabled();
+
+    // A save in flight locks the editor too, until its answer is adopted.
+    let answer;
+    api.saveWorldDirection.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mood' }), 'noir');
+    await userEvent.click(screen.getByRole('button', { name: 'Save direction' }));
+    expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, { lighting: { preset: 'noir', practicals: [] } }, 'rev-2', { silent: true });
+    expect(screen.getByRole('combobox', { name: 'Mood' })).toBeDisabled();
+    await act(async () => answer({ saved: true, findings: [], scene: { filmId: 'film-9', dataValid: true, revision: 'rev-3', direction: { lighting: { preset: 'noir' } }, findings: [], renders: [], beats: [], anchors: [],
+      room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null }, assets: [] } }));
+    expect(screen.getByRole('combobox', { name: 'Mood' })).toBeEnabled();
 
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [run], scene }));
     renderAt(`/world-builder/${ID}/runs`);
