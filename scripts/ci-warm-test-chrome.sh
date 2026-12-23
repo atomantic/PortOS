@@ -55,7 +55,7 @@ now_ms() {
 }
 
 for candidate in "${CANDIDATES[@]}"; do
-  [ -n "$candidate" ] && [ -e "$candidate" ] || continue
+  if [ -z "$candidate" ] || [ ! -e "$candidate" ]; then continue; fi
   executable="$(readlink -f "$candidate" 2>/dev/null)" || {
     echo "::warning title=Chrome warm-up incomplete::Cannot resolve the browser install; the suites will launch the browser cold."
     exit 0
@@ -70,6 +70,7 @@ for candidate in "${CANDIDATES[@]}"; do
   # pipefail must be enabled in the child shell too: wc can count partial
   # output successfully even when find or cat failed. Keep all raw errors
   # private, and report only byte count, duration and pipeline/deadline status.
+  # shellcheck disable=SC2016 # The child bash shell expands its own positional arguments.
   "${TIMEOUT[@]}" bash -o pipefail -c 'find "$1" -type f -print0 | xargs -0 cat 2>/dev/null | wc -c > "$2"' _ "$tree" "$total" 2>/dev/null
   status=$?
   bytes="$(tr -d '[:space:]' < "$total")"
