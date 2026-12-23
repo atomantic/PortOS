@@ -150,7 +150,7 @@ jobs:
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             err=$(cat "$err_file")
-            if printf '%s\n' "$err" | grep -Eiq 'release not found|HTTP 404'; then
+            if grep -Eiq 'release not found|HTTP 404' "$err_file"; then
               echo "exists=false" >> "$GITHUB_OUTPUT"
             else
               if [ -n "$err" ]; then
