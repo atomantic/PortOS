@@ -22,6 +22,7 @@ import { linkThroughThread, unlinkFromThreads } from './threadLinks.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { linkIngredientToRef, unlinkIngredientFromRef } from '../catalogDB/refs.js';
 import { catalogReferenceRole } from '../../lib/catalog/catalogTypes.js';
+import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { resolveThreadRefs } from '../threadRefs.js';
 import { decideSketch, readSketch } from '../creativeSketches/store.js';
 import { clip, createDevelopTarget } from './developTarget.js';
@@ -36,13 +37,13 @@ const cleanTags = (tags) => [...new Set((Array.isArray(tags) ? tags : [])
 const SKETCH_SEEDABLE = ['ready', 'kept'];
 const notFound = () => new ServerError('Source not found', { status: 404, code: 'NOT_FOUND' });
 
-// What a sketch already has: its picture, clip or tune, and the mood boards it started from that still exist.
+// What a sketch already has and the user did not delete: its picture, clip or tune, and the mood boards it started from.
 async function sketchMedia({ media_key: mediaKey, seed }) {
   const [, type, ref] = /^(image|video|track):(.+)$/.exec(mediaKey ?? '') ?? [];
   const boardIds = (seed?.refs ?? []).filter((source) => source.kind === 'mood-board').map((source) => source.id);
   const { getBoard } = boardIds.length ? await import('../moodBoard/index.js') : {};
   return {
-    ...(type === 'image' ? { image: ref } : {}),
+    ...(type === 'image' && resolveGalleryImage(ref) ? { image: ref } : {}),
     ...(type === 'video' ? { video: await (await import('../videoGen/history.js')).getHistoryItem(ref) } : {}),
     ...(type === 'track' ? { track: await (await import('../tracks/index.js')).getTrack(ref) } : {}),
     boards: (await Promise.all(boardIds.map((id) => getBoard(id)))).filter(Boolean),
