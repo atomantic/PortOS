@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { onActivateKeyDown, onRadioGroupKeyDown, clickableProps, isButtonActivation, isPressKey, isEditableTarget, shouldIgnoreGlobalKey, isPushToTalkKey, isFocusEscapeKey, noPointerFocusSurfaceProps } from './a11yKeyboard.js';
+import { onActivateKeyDown, onRadioGroupKeyDown, clickableProps, isButtonActivation, isPressKey, isEditableTarget, shouldIgnoreGlobalKey, isPushToTalkKey, isFocusEscapeKey, noPointerFocusSurfaceProps, onRovingMenuKeyDown } from './a11yKeyboard.js';
 
 describe('onActivateKeyDown', () => {
   it('returns undefined when handler is not a function', () => {
@@ -427,5 +427,37 @@ describe('onRadioGroupKeyDown', () => {
     key(inner, b, 'ArrowRight');
     expect(document.activeElement).toBe(c);
     expect(c.dataset.clicked).toBe('1');
+  });
+});
+
+describe('onRovingMenuKeyDown', () => {
+  const press = (menu, keyName, extra = {}, close = vi.fn()) => {
+    const event = { key: keyName, currentTarget: menu, preventDefault: vi.fn(), ...extra };
+    onRovingMenuKeyDown(event, close);
+    return { event, close };
+  };
+  const mountMenu = () => {
+    const menu = document.createElement('div');
+    menu.innerHTML = '<button role="menuitem">A</button><button role="menuitem" disabled>B</button><button role="menuitemradio">C</button>';
+    document.body.append(menu);
+    menu.querySelector('button').focus();
+    return menu;
+  };
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('wraps with arrows, jumps with Home/End and skips disabled rows', () => {
+    const menu = mountMenu();
+    for (const [keyName, expected] of [['ArrowDown', 'C'], ['ArrowDown', 'A'], ['ArrowUp', 'C'], ['Home', 'A'], ['End', 'C']]) {
+      press(menu, keyName);
+      expect(document.activeElement.textContent).toBe(expected);
+    }
+  });
+
+  it('closes on Tab and leaves modifier chords to the browser', () => {
+    const menu = mountMenu();
+    expect(press(menu, 'Tab').close).toHaveBeenCalledTimes(1);
+    const chord = press(menu, 'ArrowDown', { metaKey: true });
+    expect(chord.event.preventDefault).not.toHaveBeenCalled();
+    expect(press(menu, 'Tab', { ctrlKey: true }).close).not.toHaveBeenCalled();
   });
 });

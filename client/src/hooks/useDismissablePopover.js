@@ -10,10 +10,10 @@
 import useClickOutside from './useClickOutside.js';
 import useEscapeKey from './useEscapeKey.js';
 
-export default function useDismissablePopover(open, onClose, { triggerRef, ref = triggerRef, event } = {}) {
+export default function useDismissablePopover(open, onClose, { triggerRef, ref = triggerRef, event }) {
   useClickOutside(ref, open, onClose, { event });
   useEscapeKey(open, () => {
     onClose();
-    triggerRef?.current?.focus();
+    triggerRef.current?.focus();
   });
 }

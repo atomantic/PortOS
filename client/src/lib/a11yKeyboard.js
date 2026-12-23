@@ -63,17 +63,19 @@ export const MENU_ITEM_SELECTOR = '[role^="menuitem"]:not(:disabled)';
 /**
  * Roving-focus keyboard contract for a `role="menu"`: ArrowUp/ArrowDown wrap, Home/End jump to the ends,
  * and Tab calls `closeToTrigger` (close and refocus the trigger) before the browser moves focus on.
+ * Ctrl, ⌘ and Alt chords are left to the browser.
  * @param {KeyboardEvent} event - keydown on the menu container (`event.currentTarget`)
  * @param {() => void} closeToTrigger
  */
 export function onRovingMenuKeyDown(event, closeToTrigger) {
-  const nodes = [...event.currentTarget.querySelectorAll(MENU_ITEM_SELECTOR)];
-  if (!nodes.length) return;
-  const idx = nodes.indexOf(document.activeElement);
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key === 'Tab') {
     closeToTrigger();
     return;
   }
+  const nodes = [...event.currentTarget.querySelectorAll(MENU_ITEM_SELECTOR)];
+  if (!nodes.length) return;
+  const idx = nodes.indexOf(document.activeElement);
   let next;
   if (event.key === 'ArrowDown') next = idx === -1 ? 0 : (idx + 1) % nodes.length;
   else if (event.key === 'ArrowUp') next = idx === -1 ? nodes.length - 1 : (idx - 1 + nodes.length) % nodes.length;
