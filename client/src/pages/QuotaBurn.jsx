@@ -584,7 +584,7 @@ function QuotaBurnContent() {
         </p>
         {lastRun && (
           <p className="text-[11px] text-gray-500">
-            Last {lastRun.trigger} run {timeAgo(lastRun.at)} — {lastRun.dispatched ? lastRun.summary : lastRun.reason}
+            Last {lastRun.trigger} run {timeAgo(lastRun.lastAt || lastRun.at)} — {lastRun.dispatched ? lastRun.summary : lastRun.reason}
           </p>
         )}
       </section>
@@ -619,10 +619,11 @@ function QuotaBurnContent() {
           <ul className="space-y-1 text-xs">
             {status.runs.slice(0, 15).map((entry, index) => (
               <li key={`${entry.at}-${index}`} className="flex flex-wrap gap-2 text-gray-400">
-                <span className="text-gray-500 w-24 shrink-0">{timeAgo(entry.at)}</span>
+                <span className="text-gray-500 w-24 shrink-0">{timeAgo(entry.lastAt || entry.at)}</span>
                 <span className={entry.dispatched ? 'text-emerald-400' : 'text-gray-500'}>
                   {entry.dispatched ? `${entry.familyId} · ${entry.summary}` : entry.reason}
                 </span>
+                {entry.count > 1 && <span className="text-gray-500">{entry.count} times</span>}
               </li>
             ))}
           </ul>

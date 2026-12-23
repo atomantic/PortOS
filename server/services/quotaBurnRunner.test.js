@@ -182,6 +182,18 @@ describe('runQuotaBurnCycle', () => {
     expect(state.invoked).toHaveLength(0);
   });
 
+  it('writes no row for scheduled cycles with every family off, but records a manual run', async () => {
+    state.config = plan({ families: { grok: { enabled: false, jobs: [] } } });
+    const earlier = { at: new Date().toISOString(), trigger: 'scheduled', dispatched: true };
+    state.runs = [earlier];
+    for (let i = 0; i < 60; i += 1) await runQuotaBurnCycle();
+    expect(state.runs).toEqual([earlier]);
+
+    await runQuotaBurnCycle({ trigger: 'manual' });
+    expect(state.runs).toHaveLength(2);
+    expect(state.runs[0]).toMatchObject({ trigger: 'manual', reason: 'no families enabled' });
+  });
+
   it('never scrapes provider quota when no family could burn', async () => {
     // getProviderQuotas({ refresh: true }) spawns a multi-second TUI scrape per
     // enabled family. With nothing actionable configured it could not produce a
