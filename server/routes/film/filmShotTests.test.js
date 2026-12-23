@@ -192,6 +192,15 @@ describe('Film shot tests', () => {
     expect(moved.stale).toEqual([{ testId: test.id, shotId: 'A1' }]);
   });
 
+  it('marks a clip result stale when a speed change orders a different clip length', async () => {
+    const { workId, snapshot } = await screenplay();
+    const test = (await request(app).post(url(workId)).send(clipTest(snapshot))).body;
+    await request(app).post(url(workId, `/${test.id}/record`)).send({ coverage: 'clip', media: 'lamp.png', observations: [{ requirementId: 'approach', result: 'met' }] });
+    await request(app).put(`/api/writers-room/works/${workId}/versions/${snapshot.draftVersionId}/finishing`).send({ baseRevision: null, shots: { A1: { speedFps: 24 } } });
+    const listed = (await request(app).get(`${url(workId)}?draftVersionId=${snapshot.draftVersionId}&expectedContentHash=${snapshot.expectedContentHash}`)).body;
+    expect(listed.stale).toEqual([{ testId: test.id, shotId: 'A1' }]);
+  });
+
   const currentSnapshot = async (workId) => {
     const saved = (await request(app).get(`/api/writers-room/works/${workId}`)).body;
     const draft = saved.drafts.find((item) => item.id === saved.activeDraftVersionId);
