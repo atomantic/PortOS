@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from '../../lib/router/index.js';
-import { Copy, MessageSquareReply, Sparkles } from '../icons';
+import { Link, useSearchParams } from '../../lib/router/index.js';
+import { Copy, Inbox, MessageSquareReply, Sparkles } from '../icons';
 import { getTribeOutreach, generateTribeOutreachDraft } from '../../services/apiTribe.js';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
@@ -26,7 +26,8 @@ const agoLabel = (days) => (days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${
 // Timeline-aware outreach (#2158): inbound messages from Tribe people you never
 // replied to. Detection is server-side and LLM-free; the "Draft reply" button is
 // the only path that calls a provider (user action, per the AI-provider policy).
-// Nothing is ever auto-sent — the generated draft is filed for review.
+// Nothing is ever auto-sent — the generated draft is filed for review. A thread the
+// server marks `canDraft: false` (Gmail) links to the inbox instead.
 export default function OutreachQueue() {
   // Sources the server could not scan ({ source, reason }) — shown so a busy or failing
   // source is never mistaken for "nothing is unanswered".
@@ -162,7 +163,12 @@ export default function OutreachQueue() {
               {thread.snippet && (
                 <p className="mt-2 text-sm text-gray-300 line-clamp-2">“{thread.snippet}”</p>
               )}
-              {!draft ? (
+              {thread.canDraft === false ? (
+                  <Link to="/messages/inbox" className="port-btn port-btn-secondary mt-3 min-h-[44px]">
+                    <Inbox size={14} aria-hidden="true" />
+                    Open in Messages
+                  </Link>
+              ) : !draft ? (
                 <button
                   type="button"
                   onClick={() => generate(thread)}
