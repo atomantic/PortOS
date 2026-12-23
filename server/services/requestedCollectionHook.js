@@ -14,7 +14,7 @@
  */
 
 import { mediaJobEvents } from './mediaJobQueue/index.js';
-import { withSerializedBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
+import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
 import { findOrCreateAvatarCollection, findOrCreateCollectionByName, findOrCreateResearchCollection, addItem, ERR_DUPLICATE } from './mediaCollections.js';
 import { emitToOperators } from './socketIo.js';
@@ -35,7 +35,7 @@ const requestedTarget = (job) => {
 };
 
 /** File one asset into the named collection, creating it if needed. Idempotent. */
-export const fileIntoRequestedCollection = (name, item) => withSerializedBackupAssetPublication(serialize, name.trim().toLowerCase(), async () => {
+export const fileIntoRequestedCollection = (name, item) => serialize.admitted(name.trim().toLowerCase(), withBackupAssetPublication, async () => {
   // Image renders explicitly filed as Avatars use the shared fixed bucket, not
   // an unrelated same-named collection, including when the UI is closed.
   const isAvatar = item.kind === 'image' && name.trim().toLowerCase() === 'avatars';
@@ -81,7 +81,7 @@ export function initRequestedCollectionHook() {
     const target = requestedTarget(job);
     if (!target) return;
     const handled = (target.research
-      ? withSerializedBackupAssetPublication(serialize, 'research', () => fileMindResearchRender(target.item))
+      ? serialize.admitted('research', withBackupAssetPublication, () => fileMindResearchRender(target.item))
       : fileIntoRequestedCollection(target.name, target.item))
       .catch((err) => console.error(`❌ requested-collection hook failed for "${target.name}": ${err?.message || err}`));
     inFlight.add(handled);
