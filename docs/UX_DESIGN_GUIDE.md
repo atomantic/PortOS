@@ -115,6 +115,10 @@ Announce a stage change and the end, never each percent, count or second:
 `JobProgress` (or its `JobStage` alone in a special layout) keeps the stage in
 the live region and the number, the bar and Cancel beside it.
 
+A button or field may disable itself while it works. `useBusyControlFocus`,
+mounted once in `App`, gives it keyboard focus back when it is enabled again,
+so a component needs no code for that.
+
 ## List deletion and reading position
 
 Keep the populated list and scroll container mounted. After server
