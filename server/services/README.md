@@ -68,7 +68,6 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `importer/` | Import analysis, comic splitting, session state, and commit. |
 | `instances/` | Peer records, pairing, reachability checks, and reciprocal sync. |
 | `issueWatcher/` | Issue watcher input gathering, forge actions, handback, and PR approvals. |
-| `layeredIntelligence/` | Intelligence gathering, deduplication, approval routing, and forge filing. |
 | `lmStudio/` | LM Studio HTTP access, model storage, and local process control. |
 | `localLlm/` | Checkpoint transfers, progress, cancellation, and removal for local language models. |
 | `mediaAssetIndex/` | Media asset indexing, gallery queries, and persistence. |

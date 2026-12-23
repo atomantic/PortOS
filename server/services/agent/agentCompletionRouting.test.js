@@ -37,7 +37,6 @@ vi.mock('../cos/cosAgentLifecycle.js', () => ({
 
 vi.mock('./agentFinalization.js', () => ({
   finalizeAgent: vi.fn().mockResolvedValue(undefined),
-  stampLiExecutionVerdict: vi.fn(async (update) => update),
   // `retireDeadAgent`'s own step-order/private-security contract is pinned for real
   // (mocked leaves) in `agentFinalization.retireDeadAgent.test.js`. This suite only
   // needs it to echo the `success` it was handed, since the router branches on the

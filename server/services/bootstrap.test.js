@@ -279,7 +279,6 @@ vi.mock('./mediaCollections.js', () => ({ mediaCollectionStore: collectionStore 
 vi.mock('./rapidReaderLibrary.js', () => ({ rapidReaderLibraryStore: {} }));
 vi.mock('./creativeCommissions/store.js', () => ({ commissionStore: collectionStore, backfillAllCommissionFeedback: asyncNoop }));
 vi.mock('./creativeCommissions/projectControl.js', () => ({ backfillProjectCommissionIds: asyncNoop }));
-vi.mock('./layeredIntelligenceOutcomes.js', () => ({ outcomesStore: collectionStore }));
 vi.mock('./games/store.js', () => ({}));
 vi.mock('./fableLoom/store.js', () => ({}));
 vi.mock('./provider/providerPrerequisites.js', () => ({ prerequisitesMetForRouting: () => true }));

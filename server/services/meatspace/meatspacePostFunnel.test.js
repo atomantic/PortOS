@@ -1,6 +1,6 @@
 /**
  * The POST prompt funnel through its public boundaries: the report endpoint of
- * each step, the metrics report and the Layered Intelligence source.
+ * each step, the metrics report and its aggregate.
  */
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,7 +38,7 @@ const { getAllTrainingEntries } = await import('../postTrainingLogStore.js');
 const { errorMiddleware } = await import('../../lib/errorHandler.js');
 const { default: routes } = await import('../../routes/meatspacePostRoutes.js');
 const { getPortosMetricsReport } = await import('../portosMetrics/report.js');
-const { getProductMetricsSource } = await import('../portosProductMetrics.js');
+const { getProductEngagement, toProductMetricsAggregate } = await import('../portosProductMetrics.js');
 
 const app = express();
 app.use(express.json());
@@ -156,12 +156,12 @@ describe('POST prompt funnel', () => {
     expect(await funnel()).toEqual({ status: 'unavailable', reason: 'post-funnel-read-failed' });
   });
 
-  it('reaches Layered Intelligence, and disappears when POST is disabled', async () => {
+  it('reaches the aggregate, and disappears when POST is disabled', async () => {
     await step({ step: 'shown', surface: 'review' });
-    expect(JSON.parse(await getProductMetricsSource()).post.funnel.surfaces.review.last7.shown).toBe(1);
+    expect(toProductMetricsAggregate(await getProductEngagement()).post.funnel.surfaces.review.last7.shown).toBe(1);
 
     isInstanceFeatureEnabled.mockResolvedValue(false);
     expect((await getPortosMetricsReport()).post).toEqual({ status: 'disabled' });
-    expect(JSON.parse(await getProductMetricsSource()).post).toBeUndefined();
+    expect(toProductMetricsAggregate(await getProductEngagement()).post).toBeUndefined();
   });
 });

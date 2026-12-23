@@ -9,7 +9,7 @@ import { increment, rankedCounts, readEntries, runAudit, table } from './report.
 
 const NO_RECORDS = 'no run records under data/cos/agents';
 const SCHEDULED_TYPES = new Set(SELF_IMPROVEMENT_TASK_TYPES);
-const GENERIC_TYPES = new Set(['user', 'internal', 'scheduled', 'test', 'architect', 'layered-intelligence']);
+const GENERIC_TYPES = new Set(['user', 'internal', 'scheduled', 'test', 'architect']);
 const DELIVERY_OUTCOMES = new Set(['completed', 'no-action-needed', 'blocked', 'incomplete']);
 
 function taskType(record) {

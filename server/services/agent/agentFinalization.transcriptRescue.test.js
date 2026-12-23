@@ -50,17 +50,14 @@ import {
 } from '../taskTypeHooks.js';
 import { dispatchTaskOutputHookOnce } from './agentOutputHookDispatch.js';
 
-// Mirrors layered-intelligence's exported `isTaskOutputPayload` predicate. Kept
-// local rather than imported: that hook module pulls the whole apps/taskLearning
-// chain, which reads PATHS at import time — before this file's temp root exists.
-// `layeredIntelligenceHooks.test.js` asserts the real predicate matches this shape.
+// Stands in for a hook module's exported `isTaskOutputPayload` predicate.
 const isReasonerPayload = (p) => !!p && typeof p === 'object' && !Array.isArray(p)
   && ['analysis', 'proposal', 'pause'].some(k => Object.hasOwn(p, k));
 
 const TASK = {
   id: 'sys-example',
   taskType: 'internal',
-  metadata: { analysisType: 'layered-intelligence', app: 'app-example' },
+  metadata: { analysisType: 'issue-watcher', app: 'app-example' },
 };
 
 // A repaint-heavy TUI transcript: ANSI colour/cursor sequences, a truncated
@@ -69,7 +66,7 @@ const TASK = {
 // schema example — a well-formed envelope that appears BEFORE the real answer.
 const REASONER_ANSWER = '{"analysis": "Nothing worth proposing this cycle.", "proposal": null, "pause": null}';
 const printedTranscript = (answer = REASONER_ANSWER, { echoSchema = false } = {}) => [
-  '\x1b[2J\x1b[H  layered-intelligence run starting\u2026\r\n',
+  '\x1b[2J\x1b[H  issue-watcher run starting\u2026\r\n',
   echoSchema
     ? '\x1b[1mRespond with\x1b[0m {"analysis": "<schema example>", "proposal": null, "pause": null}\r\n'
     : '',

@@ -8,7 +8,7 @@
  * HARNESS BOUNDARY: an `api`-type provider has no file-writing tool harness, so a
  * task pinned to one can never do the work; catching it HERE (rather than at
  * spawn, a permanent failure) lets an api-typed per-app pin fall back to the
- * Schedule pin. The walk, in one place so the generator path and LI's hook agree:
+ * Schedule pin. The walk:
  *
  *   per-app pin → (api-typed? adopt the Schedule pin instead) → Schedule pin →
  *   the install's default coding agent
@@ -33,8 +33,8 @@ const NOT_AGENT_CAPABLE = 'provider-not-agent-capable';
  * @param {string}   args.appName          App name, for the same log line.
  * @param {function} [args.getProviderType] Injectable `(id) => Promise<type|null>` seam for tests.
  * @returns {Promise<{ providerId: string|null, model: string|null, healedFrom: string|null, skipReason: string|null }>}
- *   `skipReason` is `'provider-not-agent-capable'` when NOTHING resolvable has a harness. LI gates
- *   on it; the generic path leaves the Schedule pin alone so `agentProviderResolution` reports its
+ *   `skipReason` is `'provider-not-agent-capable'` when NOTHING resolvable has a harness.
+ *   The caller leaves the Schedule pin alone so `agentProviderResolution` reports its
  *   error rather than silently rerouting onto a provider the user never chose.
  */
 export async function resolveAgentProviderPin({ appPin, readSchedulePin, taskType, appName, getProviderType } = {}) {

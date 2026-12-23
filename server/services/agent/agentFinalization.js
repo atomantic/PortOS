@@ -48,44 +48,6 @@ export { evaluateSuccessCriteria } from './agentSuccessCriteria.js';
 export { retireDeadAgent } from './agentRetirement.js';
 export { checkPrimaryCheckoutDrift } from './agentForgeSettlement.js';
 
-/**
- * Stamp an LI hand-off's per-proposal execution verdict into a completion `taskUpdate`'s
- * federated metadata (#2779), mutating `taskUpdate.metadata` in place. Shared by every
- * agent-completion path that marks an LI hand-off task terminal — finalizeAgent (the main
- * path) AND the post-restart recovery path in handleAgentCompletion — so a hand-off that
- * completes through a bypass still federates its outcome to the originating peer (codex P2);
- * without this only finalizeAgent-completed hand-offs would ever reach peer A.
- *
- * `buildLiExecutionVerdict` reuses the exact validation-authoritative outcome + environmental
- * gate the LOCAL #2765 write uses, so both peers record the identical verdict; a non-hand-off
- * task (no `liProposal`) or an environmental completion yields null (no stamp). Best-effort
- * and defensive (runs outside the request lifecycle): a lazy-import/build failure logs and
- * leaves `taskUpdate` unstamped rather than throwing into the completion path. Lazy imports
- * keep the taskLearning/LI graphs off agentLifecycle's static chain.
- *
- * @param {object} taskUpdate  the update object about to be passed to updateTask (mutated)
- * @param {object} task        the persisted task (carries `metadata.liProposal` when a hand-off)
- * @param {{ success:boolean, validationPassed?:boolean|null, errorAnalysis?:object|null }} signals
- * @returns {Promise<object>} the same `taskUpdate` (stamped when applicable)
- */
-export async function stampLiExecutionVerdict(taskUpdate, task, { success, validationPassed = null, errorAnalysis = null } = {}) {
-  const liProposal = task?.metadata?.liProposal || null;
-  if (!liProposal) return taskUpdate;
-  try {
-    const [{ buildLiExecutionVerdict }, { LI_EXECUTION_VERDICT_KEY }] = await Promise.all([
-      import('../taskLearning/metrics.js'),
-      import('../layeredIntelligenceOutcomes.js')
-    ]);
-    const verdict = buildLiExecutionVerdict({ liProposal, success, validationPassed, errorAnalysis, executedAt: new Date().toISOString() });
-    if (verdict) {
-      taskUpdate.metadata = { ...(taskUpdate.metadata || {}), [LI_EXECUTION_VERDICT_KEY]: verdict };
-    }
-  } catch (err) {
-    emitLog('warn', `⚠️ Failed to stamp LI execution verdict for task ${task?.id}: ${err.message}`, { taskId: task?.id });
-  }
-  return taskUpdate;
-}
-
 async function sidelineFailedAgentProvider({ providerId, verdict, terminatedByUser }) {
   if (!verdict.success && !terminatedByUser && verdict.errorAnalysis) {
     // Bench the provider when the PROVIDER is what failed — not the agent's
@@ -290,7 +252,7 @@ export function createCompletionContext({
 }
 
 /**
- * Stage 3 of agent finalization: persist LI verdict, cleanup intent, handoff
+ * Stage 3 of agent finalization: persist cleanup intent, handoff
  * metadata, agent completion record, run tracking record, final task update,
  * provider sidelining, scheduled-task ledger, and scratch cleanup.
  *
@@ -316,9 +278,6 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   // completeAgentRun writes its own runs/<id>/metadata.json (separate lock),
   // so its place in the chain is purely about progress reporting on partial
   // failure.
-  await stampLiExecutionVerdict(taskUpdate, task, {
-    success: deliverySuccess, validationPassed, errorAnalysis: deliveryVerdict.errorAnalysis,
-  });
   await recordCompletionCleanupIntent({ agentId, cleanupOwner, task, deliverySuccess, outputBuffer, prEvidence });
   if (cleanupEligible) {
     await prepareCompletionTaskHandoff(await getAgentRecord(agentId));

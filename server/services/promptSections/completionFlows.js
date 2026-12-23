@@ -400,7 +400,7 @@ export function buildToolFreeReasoningCompletionSection() {
  * agent reasons in a worktree that is discarded on exit, so it must NOT commit,
  * push, merge, or open a PR. Its only channel out is the `.agent-done` sentinel,
  * whose exact payload shape is specified by the task instructions (a task-type
- * output hook — see `taskTypeHooks.js` / `layeredIntelligenceHooks.js`). This
+ * output hook — see `taskTypeHooks.js`). This
  * replaces the normal `/do:push`+markdown-sentinel completion workflow, which
  * would tell the agent to push code (defeating the discard guarantee) and write
  * a markdown summary (breaking the hook's structured-JSON sentinel contract).

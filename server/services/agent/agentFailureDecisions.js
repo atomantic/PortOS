@@ -189,11 +189,11 @@ export function resolveUndeliveredTaskUpdate(task, outcome, agentId, now = Date.
  *   - `'success'` — reset the type's failure counter.
  *   - `'failure'` — increment it (with `category`).
  *
- * The key case this exists for: a layered-intelligence run that exits 0 but whose
+ * The key case this exists for: a programmatic-I/O run that exits 0 but whose
  * `.agent-done` output was unparseable (`hookResult.outcome.reason ===
  * 'unparseable-response'`) — or whose hook threw (`hookResult.threw`) — produced
  * nothing usable, so it's a FAILURE even though the exit code says success. Other
- * benign hook reasons (no-proposal, duplicate, scope-suppressed) leave the
+ * benign hook reasons (such as a duplicate) leave the
  * exit-code verdict intact. Extracted pure so the branching is unit-tested here.
  *
  * @returns {{ record: 'skip'|'success'|'failure', category: string|null }}

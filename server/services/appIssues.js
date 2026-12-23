@@ -694,7 +694,7 @@ async function execForgeIssueCli(cli, args, { cwd, env } = {}) {
  * worse, silently ships without the label a caller assumed would exist).
  * Returns the first hard-failure message, or `null` when every label is ready.
  */
-export async function ensureForgeIssueLabels({ cli, exec, cwd, env, repo = null, labels }) {
+async function ensureForgeIssueLabels({ cli, exec, cwd, env, repo = null, labels }) {
   const results = await Promise.all(labels.map(async (spec) => {
     const { code, stdout, stderr } = await exec(cli, forgeLabelCreateArgs(cli, spec, { repo }), { cwd, env });
     if (code === 0) return null;
@@ -710,11 +710,8 @@ export async function ensureForgeIssueLabels({ cli, exec, cwd, env, repo = null,
  * number/url back out — scrubbing the title/body by construction rather than
  * trusting each caller to remember to.
  *
- * Primitive-first on purpose rather than `{ app, target }`: `forgeFiler.js`
- * (the Layered Intelligence loop) never resolved either shape — it only ever
- * had `cli`/`cwd`/`env` and its own injectable `exec` — so this accepts what
- * every caller already has instead of forcing one caller's resolution shape
- * onto the other two. `persistentMindIssueCapability.js` keeps its own early
+ * Primitive-first on purpose rather than `{ app, target }`, so each caller passes
+ * what it already has. `persistentMindIssueCapability.js` keeps its own early
  * reachability probe (via the same `probeForgeReachability` this uses) ahead of
  * its pre-file duplicate check — an unreachable forge should short-circuit
  * before that read, not after — so it omits `hostname` here to avoid probing twice.

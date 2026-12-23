@@ -549,12 +549,11 @@ describe('domain validation schemas', () => {
     });
 
     it('preserves per-app taskTypeOverrides scheduling fields (intervalMs/providerId/model/taskMetadata)', () => {
-      // These are persisted by updateAppTaskTypeOverride for handler-backed tasks
-      // (layered-intelligence). Zod strips unknown keys, so a generic PUT would
+      // These are persisted by updateAppTaskTypeOverride. Zod strips unknown keys, so a generic PUT would
       // silently drop them if the schema didn't declare them.
       const update = {
         taskTypeOverrides: {
-          'layered-intelligence': {
+          'feature-ideas': {
             enabled: true,
             interval: '0 */6 * * *',
             intervalMs: 21600000,
@@ -566,15 +565,15 @@ describe('domain validation schemas', () => {
       };
       const result = appUpdateSchema.safeParse(update);
       expect(result.success).toBe(true);
-      expect(result.data.taskTypeOverrides['layered-intelligence']).toEqual(
-        update.taskTypeOverrides['layered-intelligence']
+      expect(result.data.taskTypeOverrides['feature-ideas']).toEqual(
+        update.taskTypeOverrides['feature-ideas']
       );
     });
 
     it('accepts null taskTypeOverrides scheduling fields (clear-to-inherit)', () => {
       const update = {
         taskTypeOverrides: {
-          'layered-intelligence': { intervalMs: null, providerId: null, model: null }
+          'feature-ideas': { intervalMs: null, providerId: null, model: null }
         }
       };
       const result = appUpdateSchema.safeParse(update);
@@ -588,13 +587,13 @@ describe('domain validation schemas', () => {
       // still pass through untouched.
       for (const interval of ['99 9 * * *', '0 25 * * *']) {
         const result = appUpdateSchema.safeParse({
-          taskTypeOverrides: { 'layered-intelligence': { interval } }
+          taskTypeOverrides: { 'feature-ideas': { interval } }
         });
         expect(result.success, interval).toBe(false);
       }
       for (const interval of ['0 7 * * *', '0 0 29 2 *', 'daily', 'on-demand', null]) {
         const result = appUpdateSchema.safeParse({
-          taskTypeOverrides: { 'layered-intelligence': { interval } }
+          taskTypeOverrides: { 'feature-ideas': { interval } }
         });
         expect(result.success, String(interval)).toBe(true);
       }

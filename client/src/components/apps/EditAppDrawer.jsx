@@ -1,17 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
-import { Brain, GitBranch, Info, Network, SquareTerminal, ToggleLeft } from '../icons';
+import { GitBranch, Info, Network, SquareTerminal, ToggleLeft } from '../icons';
 
-import {
-  getDatadogInstances,
-  getAppWorkTracker,
-  getAppLayeredIntelligence,
-  getAppTaskTypes,
-  updateApp,
-  updateAppTaskTypeOverride,
-} from '../../services/apiApps.js';
-import { getProviders } from '../../services/apiProviders.js';
-import { PORTOS_APP_ID } from '../../services/apiCore';
+import { getDatadogInstances, getAppWorkTracker, updateApp } from '../../services/apiApps.js';
 import Drawer from '../Drawer';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
@@ -19,7 +10,6 @@ import useDrawerTab from '../../hooks/useDrawerTab';
 import useListResource from '../../hooks/useListResource';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
-import { PROVIDER_TYPES } from '../../lib/providers/providerTypes';
 import { buildAppSavePayload, changedFormKeys } from './editAppPayload';
 import { buildInitialAppForm, validateEditAppForm } from './editAppValidation';
 import GeneralTab from './editAppTabs/GeneralTab';
@@ -27,7 +17,6 @@ import PortsTlsTab from './editAppTabs/PortsTlsTab';
 import CommandsTab from './editAppTabs/CommandsTab';
 import WorkflowTab from './editAppTabs/WorkflowTab';
 import FeaturesTab from './editAppTabs/FeaturesTab';
-import LayeredIntelligenceTab, { buildLayeredIntelligenceUpdate, buildLayeredIntelligenceScheduleUpdate } from './LayeredIntelligenceTab';
 
 // JIRA configuration remains on the app detail page's JIRA tab (/apps/:id/jira),
 // where it sits next to the sprint board it drives. This drawer owns only the
@@ -38,7 +27,6 @@ const TABS = [
   { id: 'ports', label: 'Ports & TLS', icon: Network },
   { id: 'commands', label: 'Commands', icon: SquareTerminal },
   { id: 'workflow', label: 'Workflow', icon: GitBranch },
-  { id: 'intelligence', label: 'Intelligence', icon: Brain },
   { id: 'features', label: 'Features', icon: ToggleLeft },
 ];
 const TAB_IDS = TABS.map(t => t.id);
@@ -56,18 +44,6 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [pendingExit, setPendingExit] = useState(null);
-  // Layered Intelligence (self-improvement loop) config lives in its own slice —
-  // it's saved through a dedicated server merge helper (updateAppLayeredIntelligence)
-  // that patches over the STORED config, not the effective one, so we diff the
-  // edited config against the loaded effective baseline and PATCH only what changed
-  // (see buildLayeredIntelligenceUpdate). `liBaseline` is the effective config the
-  // drawer loaded; `liConfig` is the working copy the tab edits.
-  const [liConfig, setLiConfig] = useState(null);
-  const [liBaseline, setLiBaseline] = useState(null);
-  const [liProviders, setLiProviders] = useState([]);
-  const [liIsPortos, setLiIsPortos] = useState(app.id === PORTOS_APP_ID);
-  const [liLoaded, setLiLoaded] = useState(false);
-  const [liError, setLiError] = useState(false);
   const [workTrackerInfo, setWorkTrackerInfo] = useState(null);
   const datadogInstances = useListResource(loadDatadogInstances);
 
@@ -79,63 +55,8 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     return () => { cancelled = true; };
   }, [app.id]);
 
-  // Load the app's effective Layered Intelligence config + the CLI provider list
-  // (the loop runs an agentic CLI, same as other CoS work). The tab edits a
-  // working copy; on save we diff it against the baseline. On failure we set
-  // liError so the tab can show a retry instead of hanging on "Loading…" — the
-  // config fetch is {silent:true}, so there's no toast to surface the failure.
-  const loadLayeredIntelligence = useCallback(() => {
-    let cancelled = false;
-    setLiLoaded(false);
-    setLiError(false);
-    Promise.all([
-      getAppLayeredIntelligence(app.id),
-      getProviders({ silent: true }),
-      // Scheduling (enabled/interval/provider/model) lives in the per-app task
-      // override now (#2322); behavior (sources/scopes/rules/handoff) stays in the
-      // layeredIntelligence config. Merge the override on top so the tab shows the
-      // scheduling source of truth. A failed override read fails the whole tab:
-      // defaulting it would show a running loop as off, and toggling "off" then
-      // diffs as no change, so the loop could not be stopped from here.
-      getAppTaskTypes(app.id, { silent: true })
-    ]).then(([li, provData, taskTypes]) => {
-      if (cancelled) return;
-      const behavior = li?.config || null;
-      const ov = taskTypes?.taskTypeOverrides?.['layered-intelligence'] || {};
-      const cfg = behavior
-        ? {
-          ...behavior,
-          enabled: ov.enabled === true,
-          intervalMs: (typeof ov.intervalMs === 'number' && ov.intervalMs > 0) ? ov.intervalMs : behavior.intervalMs,
-          providerId: ov.providerId ?? null,
-          model: ov.model ?? null
-        }
-        : null;
-      setLiConfig(cfg);
-      setLiBaseline(cfg);
-      setLiIsPortos(!!li?.isPortos);
-      // The loop reasons through runPromptThroughProvider, which dispatches on
-      // provider.type — so any enabled provider of a known type is selectable
-      // (Claude Code, Codex, OpenCode, Ollama/LM Studio API, TUI variants…).
-      const runnableTypes = Object.values(PROVIDER_TYPES);
-      setLiProviders((provData?.providers || []).filter(p => runnableTypes.includes(p.type) && p.enabled !== false));
-      setLiError(!cfg);
-      setLiLoaded(true);
-    }).catch(() => {
-      if (cancelled) return;
-      setLiError(true);
-      setLiLoaded(true);
-    });
-    return () => { cancelled = true; };
-  }, [app.id]);
-
-  useEffect(() => loadLayeredIntelligence(), [loadLayeredIntelligence]);
-
-  const updateLiConfig = (patch) => setLiConfig(prev => ({ ...(prev || {}), ...patch }));
-
   // The same comparison builds the save payload, so a reverted field is neither dirty nor sent.
-  const isDirty = changedFormKeys(initialForm, formData).length > 0
-    || JSON.stringify(liConfig) !== JSON.stringify(liBaseline);
+  const isDirty = changedFormKeys(initialForm, formData).length > 0;
   const routeGuard = useUnsavedChangesGuard(isDirty && !saving);
   const jiraPath = `/apps/${app.id}/jira`;
 
@@ -147,7 +68,6 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
   };
   const discardAndExit = () => {
     setFormData(initialForm);
-    setLiConfig(liBaseline);
     closeEditor('drawer');
   };
 
@@ -174,7 +94,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     setPendingExit(null);
     setError(null);
 
-    const validationError = validateEditAppForm({ initialForm, formData, liConfig });
+    const validationError = validateEditAppForm({ initialForm, formData });
     if (validationError) {
       setActiveTab(validationError.tab);
       setError(validationError.error);
@@ -185,27 +105,15 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
 
     const data = buildAppSavePayload(initialForm, formData, app);
 
-    // Only send layeredIntelligence when the user actually changed a BEHAVIOR
-    // field (sources/scopes/rules/handoff) — the server merges the PATCH over the
-    // STORED config, so an unchanged config must stay absent (persisting the full
-    // effective config would freeze this install against future default changes).
-    const liUpdate = buildLayeredIntelligenceUpdate(liBaseline, liConfig);
-    if (liUpdate) data.layeredIntelligence = liUpdate;
-
-    const failSave = (err) => {
-      setError(err.message);
-      setSaving(false);
-      return null;
-    };
-    // A save that changed only the scheduling override has nothing for the app record.
-    if (Object.keys(data).length > 0 && !await updateApp(app.id, data, { silent: true }).catch(failSave)) return;
-
-    // Scheduling (enabled/interval/provider/model) is stored on the per-app task
-    // override (#2322), NOT app.layeredIntelligence — PUT it separately when the
-    // user changed a scheduling field.
-    const schedUpdate = buildLayeredIntelligenceScheduleUpdate(liBaseline, liConfig);
-    if (schedUpdate) {
-      if (!await updateAppTaskTypeOverride(app.id, 'layered-intelligence', schedUpdate, { silent: true }).catch(failSave)) return;
+    if (Object.keys(data).length > 0) {
+      const saved = await updateApp(app.id, data, { silent: true }).catch((err) => {
+        setError(err.message);
+        return null;
+      });
+      if (!saved) {
+        setSaving(false);
+        return;
+      }
     }
 
     setSaving(false);
@@ -234,7 +142,6 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
           label="Discard unsaved app settings"
           onDiscard={() => {
             setFormData(initialForm);
-            setLiConfig(liBaseline);
             routeGuard.proceed();
             onClose();
           }}
@@ -281,20 +188,6 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
               setFormData={setFormData}
               workTrackerInfo={workTrackerInfo}
               jiraPath={jiraPath}
-              handleGuardedLink={handleGuardedLink}
-            />
-          )}
-
-          {activeTab === 'intelligence' && (
-            <LayeredIntelligenceTab
-              appId={app.id}
-              li={liConfig || {}}
-              onChange={updateLiConfig}
-              providers={liProviders}
-              isPortos={liIsPortos}
-              loaded={liLoaded}
-              error={liError}
-              onRetry={loadLayeredIntelligence}
               handleGuardedLink={handleGuardedLink}
             />
           )}

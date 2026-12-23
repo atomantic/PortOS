@@ -63,8 +63,7 @@ export function initTaskLearning() {
     });
     // After the ring includes this run: a burst of short-lived completions of
     // the SAME task type is a local diagnostic signal. A coordinator is parked
-    // immediately; Layered Intelligence decides later whether it supports a
-    // concrete planned fix.
+    // immediately.
     const churnModule = await import('../agent/agentChurn.js').catch(() => {
       console.error('❌ 🔁 TaskLearning/CoS churn: Failed to load churn observer');
       return null;

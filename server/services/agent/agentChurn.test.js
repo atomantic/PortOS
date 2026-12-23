@@ -100,7 +100,7 @@ describe('observeAgentChurn', () => {
     expect(park).not.toHaveBeenCalled();
   });
 
-  it('parks a looping coordinator and keeps the signal local for Layered Intelligence', async () => {
+  it('parks a looping coordinator and keeps the signal local', async () => {
     const park = vi.fn(async () => ({}));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});

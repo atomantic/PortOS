@@ -102,7 +102,7 @@ export async function resetTaskTypeLearning(taskType) {
  * `resetTaskTypeLearning`, which purges it; migration 197, which must not).
  *
  * @param {Object} data - the loaded learning store, mutated in place
- * @param {string} taskType - e.g. 'self-improve:layered-intelligence'
+ * @param {string} taskType - e.g. 'self-improve:security'
  * @returns {{ completed:number, succeeded:number, failed:number, successRate:number }|null}
  *   the removed bucket's headline metrics, or null when the type had no bucket.
  */

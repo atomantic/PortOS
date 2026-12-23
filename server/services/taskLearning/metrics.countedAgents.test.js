@@ -13,7 +13,6 @@ vi.mock('./store.js', async (importActual) => {
   };
 });
 vi.mock('../cos/cosAgentLifecycle.js', () => ({ getAgents: vi.fn(async () => mem.agents) }));
-vi.mock('../layeredIntelligenceOutcomes.js', () => ({ recordProposalExecution: vi.fn(async () => {}) }));
 
 import { recordTaskCompletion } from './metrics.js';
 import { backfillFromHistory } from './lifecycle.js';

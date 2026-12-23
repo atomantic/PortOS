@@ -2,7 +2,6 @@ import { formatCount, formatPercent } from '../../lib/formatters';
 
 const SOURCES = [
   ['cosAgentRuns', 'CoS agent runs'],
-  ['cosProposals', 'CoS proposals'],
   ['persistentMind', 'Persistent Mind'],
   ['creativeDirector', 'Creative Director cuts'],
   ['mediaGen', 'Media Gen renders'],

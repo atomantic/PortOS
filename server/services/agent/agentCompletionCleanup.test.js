@@ -1010,7 +1010,7 @@ describe.each(['runner', 'spawner'])('%s completion side effects', (path) => {
 // spawners run cleanup from a `finally` — so a throw in either lands here with
 // the record still `running`. The orphan sweep's recovery hook is what salvages
 // that run, and for a programmatic-I/O type the sentinel IS the deliverable it
-// reads, so retiring it here would destroy an LI proposal or filing payload.
+// reads, so retiring it here would destroy a filing payload.
 describe('completion sentinel survives a finalize that recorded no outcome', () => {
   let workspace;
   beforeEach(async () => { workspace = await mkdtemp(join(tmpdir(), 'completion-unfinalized-')); });

@@ -52,8 +52,7 @@ describe('toValidationVerdict', () => {
   });
 
   it('narrows the skip sentinel to null rather than leaking a string downstream', () => {
-    // Consumers of `validationPassed` (failure signatures, LI execution verdicts)
-    // understand three values. The sentinel must never reach them as a string.
+    // Consumers of `validationPassed` (failure signatures) understand three values. The sentinel must never reach them as a string.
     expect(toValidationVerdict(SKIP_LEARNING_VERDICT)).toBeNull();
   });
 

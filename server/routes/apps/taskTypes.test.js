@@ -14,17 +14,9 @@ vi.mock('../../services/apps.js', () => ({
   updateAppTaskTypeOverride: vi.fn(),
   getAppTaskTypeOverrides: vi.fn(),
   getAppWorkTracker: vi.fn(),
-  getAppLayeredIntelligenceConfig: vi.fn(),
   toggleAllAppTaskTypes: vi.fn(),
   bulkUpdateAppTaskTypeOverride: vi.fn(),
   PORTOS_APP_ID: 'portos-default'
-}));
-
-// The outcome STORE (file I/O) is mocked; the pure aggregators the route composes
-// (summarizeOutcomeStats + the rejection taxonomy) run for real so the test covers
-// the real merge-rate/rejection math, not a restated stub.
-vi.mock('../../services/layeredIntelligenceOutcomes.js', () => ({
-  listOutcomesResult: vi.fn()
 }));
 
 // The work-item picker composes the claim-work metadata resolver (so the preview
@@ -47,7 +39,6 @@ vi.mock('../../services/cos/cosTaskClaimWork.js', async (importActual) => ({
 }));
 
 import * as appsService from '../../services/apps.js';
-import { listOutcomesResult } from '../../services/layeredIntelligenceOutcomes.js';
 import { listWorkItems } from '../../services/workItems.js';
 import { buildQualitySchedulePlan, applyQualitySchedulePlan } from '../../services/appQualitySchedule.js';
 import { resolveClaimWorkMetadata, resolveAppClaimReviewers } from '../../services/cos/cosTaskClaimWork.js';
@@ -195,160 +186,6 @@ describe('Apps Task-Type Routes', () => {
     });
   });
 
-  describe('GET /api/apps/:id/layered-intelligence', () => {
-    it('returns the effective config + isPortos flag', async () => {
-      appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'App' });
-      appsService.getAppLayeredIntelligenceConfig.mockResolvedValue({
-        enabled: false, intervalMs: 86400000, sources: { goals: true }, allowedScopes: ['app-improvement']
-      });
-
-      const response = await request(app).get('/api/apps/app-001/layered-intelligence');
-
-      expect(response.status).toBe(200);
-      expect(response.body.appId).toBe('app-001');
-      expect(response.body.isPortos).toBe(false);
-      expect(response.body.config.allowedScopes).toEqual(['app-improvement']);
-      expect(appsService.getAppLayeredIntelligenceConfig).toHaveBeenCalledWith('app-001');
-    });
-
-    it('flags the PortOS baseline app', async () => {
-      appsService.getAppById.mockResolvedValue({ id: 'portos-default', name: 'PortOS' });
-      appsService.getAppLayeredIntelligenceConfig.mockResolvedValue({ enabled: false, allowedScopes: ['app-improvement', 'loop-meta'] });
-
-      const response = await request(app).get('/api/apps/portos-default/layered-intelligence');
-
-      expect(response.status).toBe(200);
-      expect(response.body.isPortos).toBe(true);
-    });
-
-    it('returns 404 for an unknown app', async () => {
-      appsService.getAppById.mockResolvedValue(null);
-      const response = await request(app).get('/api/apps/app-999/layered-intelligence');
-      expect(response.status).toBe(404);
-    });
-  });
-
-  describe('GET /api/apps/:id/layered-intelligence/outcomes', () => {
-    it('composes stats + rejection tally + recent list from the store', async () => {
-      appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'App' });
-      appsService.getAppLayeredIntelligenceConfig.mockResolvedValue({ sources: { outcomes: true } });
-      appsService.getAppTaskTypeOverrides.mockResolvedValue({ 'layered-intelligence': { enabled: true } });
-      listOutcomesResult.mockResolvedValue({
-        read: true,
-        outcomes: [
-          { slug: 'add-metrics', scope: 'app-improvement', outcome: 'merged', executionOutcome: 'success', executionAt: '2026-07-04T01:00:00.000Z', rejectionReason: null, issueRef: '#10', tracker: 'github', filedAt: '2026-07-04T00:00:00.000Z', outcomeAt: '2026-07-05T00:00:00.000Z' },
-          { slug: 'drop-feature', scope: 'app-improvement', outcome: 'rejected', rejectionReason: 'user-rejected', issueRef: '#11', tracker: 'github', filedAt: '2026-07-03T00:00:00.000Z', outcomeAt: '2026-07-04T00:00:00.000Z' },
-          { slug: 'vague-idea', scope: 'app-data-gap', outcome: 'abandoned', rejectionReason: 'unknown-reason', issueRef: '#12', tracker: 'github', filedAt: '2026-07-02T00:00:00.000Z', outcomeAt: '2026-07-03T00:00:00.000Z' },
-          { slug: 'open-one', scope: 'app-improvement', outcome: null, rejectionReason: null, issueRef: '#13', tracker: 'github', filedAt: '2026-07-01T00:00:00.000Z', outcomeAt: null }
-        ]
-      });
-
-      const response = await request(app).get('/api/apps/app-001/layered-intelligence/outcomes');
-
-      expect(response.status).toBe(200);
-      expect(response.body.read).toBe(true);
-      expect(response.body.stats).toMatchObject({ total: 4, merged: 1, rejected: 1, abandoned: 1, pending: 1, resolved: 3 });
-      expect(response.body.stats.mergeRate).toBeCloseTo(100 / 3, 5);
-      expect(response.body.execution).toMatchObject({
-        approved: 1, completed: 1, abandoned: 0, awaitingExecution: 0, attempted: 1, completionRate: 100,
-        duration: { count: 1, medianMs: 3_600_000 }
-      });
-      expect(response.body.execution.byScope['app-improvement']).toMatchObject({ completed: 1, completionRate: 100 });
-      // The composed li-outcomes effectiveness roll-up (#3014): approval → completion
-      // alongside the filing-side verdicts, with a per-scope breakdown that keeps a
-      // scope whose only proposal was abandoned rather than dropping it.
-      expect(response.body.metrics).toMatchObject({
-        totalFiled: 4, totalApproved: 1, totalCompleted: 1, totalRejected: 1,
-        totalAbandonedAtFiling: 1, totalPending: 1, totalAwaitingExecution: 0,
-        totalFailedExecution: 0, approvalToCompletionRate: 100
-      });
-      expect(response.body.metrics.byScope['app-improvement']).toMatchObject({
-        approved: 1, completed: 1, rejected: 1, pending: 1, approvalToCompletionRate: 100
-      });
-      expect(response.body.metrics.byScope['app-data-gap']).toMatchObject({
-        approved: 0, abandonedAtFiling: 1, approvalToCompletionRate: null
-      });
-      // The approval funnel (#3120): the human-review side of the same records. The
-      // fixture holds 3 decided + 1 pending, so the pending indicator is populated and
-      // the proposal-phase throughput is distinct from any agent-task rate.
-      expect(response.body.approvalFunnel.proposalPhase).toMatchObject({
-        totalFiled: 4, totalDecided: 3, totalPending: 1
-      });
-      expect(response.body.approvalFunnel.pending.count).toBe(1);
-      expect(response.body.approvalFunnel.windowDays).toBe(14);
-      // Real diagnoses only in entries; the undiagnosed abandoned row is `unknown`.
-      expect(response.body.rejections.entries).toEqual([{ reason: 'user-rejected', count: 1 }]);
-      expect(response.body.rejections.unknown).toBe(1);
-      expect(response.body.rejections.unclassified).toBe(0);
-      expect(response.body.recent).toHaveLength(4);
-      expect(response.body.recent[0]).toMatchObject({ slug: 'add-metrics', outcome: 'merged' });
-      expect(response.body.tracked).toBe(true);
-      expect(response.body.trackingReason).toBe('active');
-      expect(listOutcomesResult).toHaveBeenCalledWith({ appId: 'app-001' });
-    });
-
-    it('reports tracked:false when the outcomes source is off (records may be stale)', async () => {
-      appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'App' });
-      appsService.getAppLayeredIntelligenceConfig.mockResolvedValue({ sources: { outcomes: false } });
-      listOutcomesResult.mockResolvedValue({ read: true, outcomes: [] });
-
-      const response = await request(app).get('/api/apps/app-001/layered-intelligence/outcomes');
-
-      expect(response.status).toBe(200);
-      expect(response.body.read).toBe(true);
-      expect(response.body.tracked).toBe(false);
-      expect(response.body.trackingReason).toBe('source-off');
-    });
-
-    it('reports loop-disabled when the source is on but the LI task is not enabled', async () => {
-      appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'App' });
-      appsService.getAppLayeredIntelligenceConfig.mockResolvedValue({ sources: { outcomes: true } });
-      appsService.getAppTaskTypeOverrides.mockResolvedValue({ 'layered-intelligence': { enabled: false } });
-      listOutcomesResult.mockResolvedValue({ read: true, outcomes: [] });
-
-      const response = await request(app).get('/api/apps/app-001/layered-intelligence/outcomes');
-
-      expect(response.body.tracked).toBe(false);
-      expect(response.body.trackingReason).toBe('loop-disabled');
-    });
-
-    it('reports read:false when the store is unreadable (not an empty history)', async () => {
-      appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'App' });
-      listOutcomesResult.mockResolvedValue({ read: false, outcomes: [] });
-
-      const response = await request(app).get('/api/apps/app-001/layered-intelligence/outcomes');
-
-      expect(response.status).toBe(200);
-      expect(response.body.read).toBe(false);
-      expect(response.body.stats).toBeNull();
-      expect(response.body.execution).toBeNull();
-      // Null, not a zeroed roll-up: an unreadable store must not read as "LI has
-      // approved nothing and delivered nothing" — the same sentinel rule as `stats`.
-      expect(response.body.metrics).toBeNull();
-      // Same sentinel rule for the funnel: an unreadable store must not report "0
-      // proposals awaiting review" — that is indistinguishable from a clean queue.
-      expect(response.body.approvalFunnel).toBeNull();
-      expect(response.body.recent).toEqual([]);
-    });
-
-    it('returns a zero-total, null merge rate for an app that has filed nothing', async () => {
-      appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'App' });
-      listOutcomesResult.mockResolvedValue({ read: true, outcomes: [] });
-
-      const response = await request(app).get('/api/apps/app-001/layered-intelligence/outcomes');
-
-      expect(response.status).toBe(200);
-      expect(response.body.read).toBe(true);
-      expect(response.body.stats).toMatchObject({ total: 0, resolved: 0, mergeRate: null });
-    });
-
-    it('returns 404 for an unknown app', async () => {
-      appsService.getAppById.mockResolvedValue(null);
-      const response = await request(app).get('/api/apps/app-999/layered-intelligence/outcomes');
-      expect(response.status).toBe(404);
-    });
-  });
-
   describe('PUT /api/apps/:id/task-types/:taskType', () => {
     it.each([
       { providerId: 'claude.cli@anthropic' },
@@ -357,7 +194,7 @@ describe('Apps Task-Type Routes', () => {
       { intervalMs: 60_000.5 },
     ])('rejects invalid scheduling override %j before persisting it', async (patch) => {
       const response = await request(app)
-        .put('/api/apps/app-001/task-types/layered-intelligence')
+        .put('/api/apps/app-001/task-types/feature-ideas')
         .send(patch);
 
       expect(response.status).toBe(400);
@@ -370,7 +207,7 @@ describe('Apps Task-Type Routes', () => {
       { auditDepth: 'deep', deepAuditId: 'old' },
     ])('rejects invalid audit taskMetadata %j with 400, not 500', async (taskMetadata) => {
       const response = await request(app)
-        .put('/api/apps/app-001/task-types/layered-intelligence')
+        .put('/api/apps/app-001/task-types/feature-ideas')
         .send({ taskMetadata });
 
       expect(response.status).toBe(400);
@@ -385,12 +222,12 @@ describe('Apps Task-Type Routes', () => {
       appsService.updateAppTaskTypeOverride.mockResolvedValue({ id: 'app-001', name: 'Test App', taskTypeOverrides: {} });
 
       const response = await request(app)
-        .put('/api/apps/app-001/task-types/layered-intelligence')
+        .put('/api/apps/app-001/task-types/feature-ideas')
         .send(patch);
 
       expect(response.status).toBe(200);
       expect(appsService.updateAppTaskTypeOverride).toHaveBeenCalledWith(
-        'app-001', 'layered-intelligence', expect.objectContaining(patch)
+        'app-001', 'feature-ideas', expect.objectContaining(patch)
       );
     });
 

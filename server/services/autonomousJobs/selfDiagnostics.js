@@ -2,7 +2,7 @@
  * Autonomous Jobs — self-diagnostics script handler (#2464).
  *
  * A deterministic `type: 'script'` job that surfaces CoS self-healing failures
- * (claim-work / layered-intelligence / any task category) so operators get an
+ * (claim-work / any task category) so operators get an
  * automated pulse on system health. On each run it:
  *   1. Reads the task-learning per-category metrics (`byTaskType`) — the same
  *      completion data the Learning tab renders.

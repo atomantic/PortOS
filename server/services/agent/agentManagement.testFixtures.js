@@ -102,7 +102,6 @@ vi.mock('./agentSentinelSweep.js', async (importOriginal) => ({
 // mocks its neighbors.
 vi.mock('./agentFinalization.js', () => ({
   retireDeadAgent: vi.fn().mockResolvedValue({ success: false }),
-  stampLiExecutionVerdict: vi.fn(async (taskUpdate) => taskUpdate),
 }));
 // Only the two I/O functions are stubbed — HOST_SHUTDOWN_REASON stays real so
 // the breadcrumb value the tests assert can't drift from the one production writes.
@@ -152,7 +151,7 @@ import { handleOrphanedTask, pauseAgent, resumeAgent, relaunchAgent, settleOrpha
 import { flushRunnerOutputBatcher } from './agentRunnerOutputBatchers.js';
 import { completeAgentRun } from './agentRunTracking.js';
 import * as fileUtils from '../../lib/fileUtils.js';
-import { retireDeadAgent, stampLiExecutionVerdict } from './agentFinalization.js';
+import { retireDeadAgent } from './agentFinalization.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { reconcileStaleAgentReservations } from './agentMaintenanceReservations.js';
 import { cleanupAgentWorktree, resolveTaskResumePatch } from './agentWorktreeCleanup.js';
@@ -273,7 +272,6 @@ export {
   settleOrphanedCreativeDirectorRun,
   shellService,
   spawningTasks,
-  stampLiExecutionVerdict,
   taskkillMock,
   updateAgent,
   updateRun,

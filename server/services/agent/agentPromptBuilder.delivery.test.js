@@ -1328,7 +1328,7 @@ describe('buildCompletionGuidelineBullet', () => {
   });
 });
 
-// A discardWorktree (reasoning-only) task — the layered-intelligence pattern —
+// A discardWorktree (reasoning-only) task
 // runs a normal agent in a worktree that is thrown away on exit. The completion
 // contract is the `.agent-done` sentinel payload, NOT commit/push/PR. The prompt
 // MUST NOT tell the agent to run /do:push, /do:pr, or open a PR, because (a) the
@@ -1336,13 +1336,13 @@ describe('buildCompletionGuidelineBullet', () => {
 // sentinel workflow would clobber the hook's structured-JSON sentinel contract.
 // Regression for codex review of PR #2341.
 describe('discardWorktree (reasoning-only) completion contract', () => {
-  const wt = { branchName: 'cos/li-1', worktreePath: '/tmp/wt', baseBranch: 'origin/main' };
-  const liTask = () => makeTask({ metadata: { discardWorktree: true, useWorktree: true, openPR: false, simplify: true } });
+  const wt = { branchName: 'cos/reasoner-1', worktreePath: '/tmp/wt', baseBranch: 'origin/main' };
+  const reasonerTask = () => makeTask({ metadata: { discardWorktree: true, useWorktree: true, openPR: false, simplify: true } });
 
   const assertReasoningOnly = (prompt) => {
     expect(prompt).toMatch(/## Completion \(Reasoning-Only Task\)/);
     // Same heading via the exported constant: a pre-spawn task-type hook
-    // (layered-intelligence) can't know the per-instance sentinel filename, so
+    // can't know the per-instance sentinel filename, so
     // its prompt points the agent at THIS section by name. Re-typing the
     // heading as a literal here would aim that pointer at a section the
     // briefing never emits.
@@ -1357,7 +1357,7 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
   };
 
   it('light TUI path emits the sentinel-only completion, not the /do:push workflow', () => {
-    const prompt = buildLightContextPrompt(liTask(), '/r', wt, { isTui: true });
+    const prompt = buildLightContextPrompt(reasonerTask(), '/r', wt, { isTui: true });
     assertReasoningOnly(prompt);
     // Worktree section carries the discard note, not commit/merge guidance.
     expect(prompt).toMatch(/discarded on exit/);
@@ -1365,7 +1365,7 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
   });
 
   it('light CLI (non-TUI) path emits the sentinel-only completion', () => {
-    const prompt = buildLightContextPrompt(liTask(), '/r', wt, { isTui: false, providerId: 'codex' });
+    const prompt = buildLightContextPrompt(reasonerTask(), '/r', wt, { isTui: false, providerId: 'codex' });
     assertReasoningOnly(prompt);
   });
 
@@ -1425,7 +1425,7 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
   });
 
   it('full (api) path suppresses the commit/push instructions in Instructions + Git Hygiene', async () => {
-    const prompt = await buildAgentPrompt(liTask(), {}, '/r', wt, { providerType: 'api' });
+    const prompt = await buildAgentPrompt(reasonerTask(), {}, '/r', wt, { providerType: 'api' });
     assertReasoningOnly(prompt);
     // Fallback-template step 4 must not tell the agent to commit/push.
     expect(prompt).toMatch(/Write your result to the completion sentinel/);
@@ -1487,7 +1487,7 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
       expect(claudeMdSection).toMatch(/gh pr merge/);
       expect(claudeMdSection).toMatch(/Commit and push your changes/);
 
-      const prompt = await buildAgentPrompt(liTask(), {}, fixtureWorkspace, wt, { providerType: 'api' });
+      const prompt = await buildAgentPrompt(reasonerTask(), {}, fixtureWorkspace, wt, { providerType: 'api' });
       // The verbatim splice is the production contract — the builder passes the
       // user's own instructions through untouched.
       expect(prompt).toContain(claudeMdSection);

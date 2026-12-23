@@ -45,7 +45,7 @@ export function calculateDurationETA(metrics) {
 // Execution-scoped duration buckets (#8001): `byTaskType` blends slow local and fast
 // cloud runs and skews ETAs, so `byTaskTypeExecution` keys a duration-only aggregate
 // by provider/model/effort. FLAT map under one composed key (cheaper to prune, iterate
-// and cap than a nest). The LI success-rate signal keeps reading `byTaskType`.
+// and cap than a nest). Success-rate signals keep reading `byTaskType`.
 
 // Ceiling on retained execution buckets. This dimension multiplies task types by
 // every provider/model/effort the install has ever run, so the <2-completions/30-day
@@ -53,7 +53,7 @@ export function calculateDurationETA(metrics) {
 export const EXECUTION_BUCKET_CAP = 200;
 
 // Recent-outcomes ring (#2460): lifetime `byTaskType` counters never decay, so
-// since-resolved failures would depress the success rate LI reads indefinitely. Each
+// since-resolved failures would depress a lifetime success rate indefinitely. Each
 // bucket also keeps a bounded ring `{ t: ISO, s: success }`; `computeWindowedStats`
 // derives a rate bounded by BOTH count and age, leaving dashboard lifetime stats intact.
 
@@ -97,7 +97,7 @@ export function appendRecentOutcome(metrics, { success, at, durationMs } = {}) {
 /**
  * Recency-windowed success stats from a recent-outcomes ring (#2460), windowed by max
  * count AND max age. Pure. `windowedSuccessRate` is `null` (never 0) for an empty
- * window so LI falls back to the lifetime rate instead of a fabricated 0%.
+ * window so a reader falls back to the lifetime rate instead of a fabricated 0%.
  *
  * @param {Array<{t:string,s:boolean}>} recentOutcomes - the bucket's ring
  * @param {{ maxCount?:number, maxAgeMs?:number, now?:number }} [opts]
@@ -213,7 +213,7 @@ export const ENVIRONMENTAL_ERROR_CATEGORIES = new Set([
 
 const DEFAULT_LEARNING_DATA = {
   // v2 (issue #2460): each byTaskType bucket carries a bounded `recentOutcomes`
-  // ring so the signal LI reads can be recency-windowed (see appendRecentOutcome
+  // ring so the success rate can be recency-windowed (see appendRecentOutcome
   // / computeWindowedStats below). Migration 188 initializes the ring on existing
   // installs; fresh installs seed at v2.
   version: 2,

@@ -10,9 +10,7 @@ and where those numbers live*.
 
 ## Why it exists
 
-PortOS's Layered Intelligence loop
-perpetually reviews each managed app and files at most one high-value improvement
-proposal per run. To reason well it needs to evaluate the app against **its own**
+An agent that works on an app needs to evaluate it against **its own**
 performance — user success, product KPIs, production telemetry — not against how
 reliably PortOS's coding agents happen to change it.
 
@@ -21,37 +19,9 @@ telemetry/analytics service, a metrics dashboard, an events pipeline. An agent h
 no way to discover those unless the repo tells it where they are and how to read
 them. `METRICS.md` is that map.
 
-## Layered Intelligence decision contract
-
-Layered Intelligence uses a metrics-first decision path:
-
-1. When a metric shows a meaningful gap, it proposes the single highest-value
-   app change that can plausibly move that metric.
-2. When the metrics are missing, unavailable, stale, or inconclusive, its
-   reasoning agent may inspect the repository read-only to understand the
-   relevant product flow and existing instrumentation. This is context discovery,
-   not permission to turn the run into a generic code-quality audit.
-3. When that inspection identifies a specific missing signal or context that
-   blocks evaluation against a named goal, it files an `app-data-gap` issue for
-   the minimum visibility needed. The issue must identify the unanswered product
-   question, the expected data source, and acceptance criteria; “add more
-   telemetry” is not decision-complete.
-4. It files nothing only when the available evidence is sufficient and healthy,
-   the needed visibility already exists, or no decision-complete proposal fits
-   the configured scopes (subject to the loop's filing safety and delivery
-   gates). Inconclusive metrics alone do not prove the app is healthy.
-
-The reasoning agent never edits code in this task. A deterministic output hook
-validates and deduplicates its structured proposal before filing it to the app's
-configured tracker.
-
 ## Who reads it
 
-- **Layered Intelligence** gathers repo-root `METRICS.md` as the `appMetrics`
-  source (on by default for every app) and folds it into the reasoning prompt.
-  When an app has no `METRICS.md`, the loop is nudged to propose adding one as an
-  `app-data-gap` — so the app becomes measurable over time.
-- **Coding agents** picking up a filed proposal can follow the same doc to fetch
+- **Coding agents** working in the repository can follow the doc to fetch
   current numbers before/after a change and judge whether it moved the metric.
 - **Humans** get a single, honest description of what "healthy" means for the app.
 
@@ -111,8 +81,8 @@ they do not modify anything.
 
 ## Rules
 
-- **Repo-root only.** Layered Intelligence reads `METRICS.md` at the repository
-  root of the app (same place it reads `GOALS.md` / `PLAN.md` / `HEALTH_REPORT.md`).
+- **Repo-root only.** Keep `METRICS.md` at the repository root of the app, beside
+  `GOALS.md` and `PLAN.md`.
 - **No secrets.** Reference credentials by environment variable or secret-manager
   key. Never paste a real connection string, password, token, or private hostname
   into the file — it is committed and shared like any other source.
@@ -121,23 +91,3 @@ they do not modify anything.
   production data to measure it.
 - **Keep it current.** Stale targets are worse than none — update the file when the
   metrics or their sources change.
-
-## Feeding live numbers into the loop
-
-`METRICS.md` documents *where* the metrics are and *how* to read them. If you also
-want current values injected into each Layered Intelligence run automatically, add
-a **custom source** in the app's Layered Intelligence config (Edit App →
-Intelligence):
-
-- a **command** source that runs one of the read-only queries above, or
-- an **http** source that fetches a metrics endpoint.
-
-That keeps `METRICS.md` as the human-readable map while the loop reasons over fresh
-numbers each run.
-
-Layered Intelligence includes enabled repository documents in full, including
-custom file sources. HTTP and command sources contribute up to 8,000 characters
-each, and their prompt blocks state the original length when shortened. If the
-assembled prompt exceeds the resolved model's input budget, the run stops before
-dispatch. **Last run** in the app's Intelligence tab shows the refusal and source
-sizes. **Source details** shows how many characters the run read and sent.

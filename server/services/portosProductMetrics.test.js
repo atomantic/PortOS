@@ -136,7 +136,7 @@ describe('buildProductActions', () => {
 });
 
 describe('toProductMetricsAggregate', () => {
-  it('keeps user-facing action details out of the Layered Intelligence payload', () => {
+  it('keeps user-facing action details out of the aggregate', () => {
     const result = toProductMetricsAggregate({
       today,
       post: { status: 'ok', completedToday: false },
@@ -154,7 +154,7 @@ describe('toProductMetricsAggregate', () => {
     });
   });
 
-  it('omits disabled features from the intelligence aggregate', () => {
+  it('omits disabled features from the aggregate', () => {
     const result = toProductMetricsAggregate({
       today,
       post: { status: 'disabled', reason: 'instance-feature-disabled' },

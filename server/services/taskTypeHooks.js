@@ -33,9 +33,6 @@ const HOOK_MODULES = {
     load: () => import('./prReviewerPipeline.js'),
     input: false,
   },
-  'layered-intelligence': {
-    load: () => import('./autonomousJobs/layeredIntelligenceHooks.js')
-  },
   // buildTaskInput only: skips on an empty ledger; registering exempts the commit criterion.
   'user-action-review': {
     load: () => import('./userActionReviewHooks.js')

@@ -83,6 +83,14 @@ export const RETIRED_FEATURES = Object.freeze([
     dataDirs: Object.freeze(['brain/digests.jsonl', 'brain/reviews.jsonl']),
     tables: Object.freeze([]),
   }),
+  Object.freeze({
+    id: 'layered-intelligence',
+    label: 'Layered Intelligence',
+    retiredIn: 'v10.0.0',
+    description: 'The history of improvement proposals it filed and what became of each one. The issues stay in your tracker.',
+    dataDirs: Object.freeze(['cos/li-outcomes']),
+    tables: Object.freeze([]),
+  }),
 ]);
 
 export const RETIRED_FEATURE_IDS = Object.freeze(RETIRED_FEATURES.map(({ id }) => id));

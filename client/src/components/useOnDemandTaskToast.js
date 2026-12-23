@@ -12,7 +12,6 @@ import { Wrench } from './icons';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { timeUntil } from '../lib/formatters';
-import { formatLiReason } from '../lib/layeredIntelligenceReasons';
 import { formatSkipCauses } from '../lib/perpetualSkipCauses';
 
 // Humanize a perpetual work-detector park reason for a user-facing toast. The
@@ -131,17 +130,10 @@ export function useOnDemandTaskToast() {
 
       // A non-perpetual task produced no task ⇒ genuinely nothing to do right
       // now (not a failure, not a park). Keep it calm and neutral — UNLESS the
-      // server surfaced an actionable reason (e.g. Layered Intelligence pinned to
-      // an api-only provider that can't drive the reasoning agent). Then say WHY
-      // and warn, so a misconfiguration isn't hidden behind "nothing to do".
+      // server surfaced an actionable reason (e.g. a pr-reviewer preflight that
+      // refused). Then say WHY and warn, so a misconfiguration isn't hidden
+      // behind "nothing to do".
       if (data?.outcome === 'idle') {
-        if (data?.taskType === 'layered-intelligence' && data?.reason) {
-          toast(`${task}${scope}: ${formatLiReason({ action: 'skipped', reason: data.reason })}.`, {
-            duration: 8000,
-            icon: '⚠️'
-          });
-          return;
-        }
         if (data?.taskType === 'pr-reviewer' && data?.reason === 'patch-feedback-delivered') {
           toast.success('Conflict-marker feedback is available in the GitHub PR reviews.');
           return;

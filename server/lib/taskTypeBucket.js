@@ -24,7 +24,7 @@ const DESCRIPTION_CLASSIFIERS = [
 
 /** Concrete `task.taskType` values (beyond user/internal, resolved upstream) that map to a real learned domain. Allow-listed so a high-cardinality taskType can't spawn a swarm of non-sandboxed singleton buckets; anything else falls to description heuristics, then the sandboxed fallback. */
 const KNOWN_UNSPECIALIZED_TASK_TYPES = new Set([
-  'scheduled', 'test', 'architect', 'layered-intelligence', 'all'
+  'scheduled', 'test', 'architect', 'all'
 ]);
 
 /** Normalize a raw task-type token to a stable, low-cardinality slug. */

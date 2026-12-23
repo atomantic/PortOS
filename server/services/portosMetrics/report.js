@@ -27,7 +27,7 @@ import { MORSE_DRILL_TYPES } from '../../lib/morseModes.js';
 
 export const PORTOS_METRICS_SCHEMA = 'portos.metrics';
 // Bump when a field changes meaning or is removed; adding a field is compatible.
-export const PORTOS_METRICS_VERSION = 1;
+export const PORTOS_METRICS_VERSION = 2;
 export const PORTOS_METRICS_SERIES_DAYS = 30;
 // Score trend compares the most recent two weeks with the two weeks before.
 const TREND_WINDOW_DAYS = 14;

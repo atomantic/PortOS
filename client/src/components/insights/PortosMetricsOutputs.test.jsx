@@ -8,13 +8,13 @@ describe('PortosMetricsOutputs', () => {
   it('shows nothing-to-measure as a dash and keeps failed and disabled sources distinct from zero', () => {
     render(<PortosMetricsOutputs outputs={{
       cosAgentRuns: { status: 'ok', last7: window, last30: { produced: 9, rated: 3, approvalRatePct: 67, medianFeedbackHours: 5.2 } },
-      cosProposals: { status: 'unavailable', reason: 'cosProposals-read-failed' },
+      mediaGen: { status: 'unavailable', reason: 'mediaGen-read-failed' },
       persistentMind: { status: 'disabled' },
     }} />);
     const card = screen.getByText('CoS agent runs').closest('li');
     expect(within(card).getByRole('row', { name: '7 days 4 0 — —' })).toBeTruthy();
     expect(within(card).getByRole('row', { name: '30 days 9 3 67% 5h' })).toBeTruthy();
-    expect(within(screen.getByText('CoS proposals').closest('li')).getByText(/could not be read/i)).toBeTruthy();
+    expect(within(screen.getByText('Media Gen renders').closest('li')).getByText(/could not be read/i)).toBeTruthy();
     expect(within(screen.getByText('Persistent Mind').closest('li')).getByText(/turned off/i)).toBeTruthy();
   });
 });

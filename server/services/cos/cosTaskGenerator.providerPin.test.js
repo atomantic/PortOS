@@ -2,7 +2,7 @@
  * The per-app provider/model pin reaching the SPAWN, for every task type (#4783).
  *
  * `taskTypeOverrides[<taskType>].providerId` / `.model` used to reach the agent
- * only for `layered-intelligence`, because only its `buildTaskInput` hook read
+ * only for one task type, because only its `buildTaskInput` hook read
  * the field and `applyProviderModelPins` applied the hook's return last. Every
  * other type merged `taskMetadata` off the same record and then took its provider
  * from the global Schedule pin, so a pin set on the Automation tab silently never
