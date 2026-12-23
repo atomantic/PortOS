@@ -48,12 +48,14 @@ export const MASTERY_MIN_ATTEMPTS = 3;
 export const MASTERY_TARGET_ACCURACY = 0.8;
 export const SPOT_CHECK_MIN_DAYS = 30;
 export const SPOT_CHECK_MAX_DAYS = 90;
+export const SPOT_CHECK_MAX_INTERVAL_DAYS = 180;
 // Window the delayed-recall average is reported over.
 const RECALL_WINDOW_DAYS = 30;
 // Delayed-recall evidence kept per item; far more than one window can produce.
 const MAX_RECALL_CHECKS = 25;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+export const DELAYED_RECALL_MIN_INTERVAL_MS = DAY_MS;
 
 /** Push a per-attempt correctness flag onto a mastery stat's rolling window. */
 export function pushRecent(stat, correct) {
@@ -170,9 +172,64 @@ export function promoteCompletedMastery(item, now, random = Math.random) {
 
 export function isMemorySpotCheckDue(item, now = new Date()) {
   const retention = item?.mastery?.retention;
-  if (!['attested', 'mastered'].includes(retention?.status) || retention.spotCheckCompletedAt) return false;
+  if (!['attested', 'mastered'].includes(retention?.status)) return false;
   const dueAt = Date.parse(retention.spotCheckAt ?? '');
-  return Number.isFinite(dueAt) && dueAt <= now.getTime();
+  if (!Number.isFinite(dueAt)) return false;
+  // Legacy passed spot checks left `spotCheckAt <= spotCheckCompletedAt`;
+  // recurring audits advance `spotCheckAt` past `spotCheckCompletedAt`.
+  const completedAt = Date.parse(retention.spotCheckCompletedAt ?? '');
+  if (Number.isFinite(completedAt) && dueAt <= completedAt) return false;
+  return dueAt <= now.getTime();
+}
+
+function statForRecallResult(item, result, defaultChunkId = null) {
+  if (result?.element && item?.mastery?.elements?.[result.element]) {
+    return item.mastery.elements[result.element];
+  }
+  const chunkId = result?.chunkId || defaultChunkId;
+  if (chunkId && item?.mastery?.chunks?.[chunkId]) {
+    return item.mastery.chunks[chunkId];
+  }
+  return null;
+}
+
+function hasDelayedRecallInterval(item, stat, now) {
+  const candidates = [stat?.lastPracticed, stat?.masteredAt, item?.schedule?.lastReviewed]
+    .map(ts => Date.parse(ts ?? ''))
+    .filter(Number.isFinite);
+  const referenceMs = candidates.length
+    ? Math.max(...candidates)
+    : Date.parse(item?.updatedAt ?? '');
+  if (!Number.isFinite(referenceMs)) return false;
+  return now.getTime() - referenceMs >= DELAYED_RECALL_MIN_INTERVAL_MS;
+}
+
+/**
+ * Filter a due item's results to first-attempt reviews of already-mastered
+ * chunks or elements that have waited at least 24 hours since last review.
+ */
+export function collectDelayedRecallResults(item, results, now = new Date(), defaultChunkId = null) {
+  return (Array.isArray(results) ? results : []).filter(result => {
+    if (!result || result.retry === true) return false;
+    const stat = statForRecallResult(item, result, defaultChunkId);
+    return Boolean(stat && isStatMastered(stat) && hasDelayedRecallInterval(item, stat, now));
+  });
+}
+
+/** Expand the recurring spot-check audit interval (doubling up to 180 days). */
+export function scheduleNextSpotCheckAt(item, now = new Date()) {
+  const retention = item?.mastery?.retention;
+  const scheduleInterval = Number.isFinite(item?.schedule?.intervalDays) && item.schedule.intervalDays > 0
+    ? item.schedule.intervalDays
+    : 0;
+  const anchorMs = Date.parse(retention?.spotCheckCompletedAt || retention?.masteredAt || retention?.attestedAt || '');
+  const dueMs = Date.parse(retention?.spotCheckAt || '');
+  const derivedInterval = Number.isFinite(anchorMs) && Number.isFinite(dueMs) && dueMs > anchorMs
+    ? Math.round((dueMs - anchorMs) / DAY_MS)
+    : 0;
+  const baseDays = Math.max(SPOT_CHECK_MIN_DAYS, scheduleInterval || derivedInterval || SPOT_CHECK_MIN_DAYS);
+  const nextDays = Math.min(SPOT_CHECK_MAX_INTERVAL_DAYS, Math.round(baseDays * 2));
+  return new Date(now.getTime() + nextDays * DAY_MS).toISOString();
 }
 
 /**
@@ -213,14 +270,18 @@ export function summarizeDelayedRecall(items, now = new Date()) {
 export function completeSpotCheck(item, now) {
   const retention = ensureMastery(item).retention;
   const nowIso = now.toISOString();
+  const nextSpotCheckAt = scheduleNextSpotCheckAt(item, now);
   item.mastery.retention = {
     ...retention,
     status: 'mastered',
     masteredAt: retention.masteredAt || nowIso,
+    spotCheckAt: nextSpotCheckAt,
     spotCheckCompletedAt: nowIso,
     lapsedAt: null,
     studiedWhileDueAt: undefined,
   };
+  setAuditSchedule(item, nextSpotCheckAt, now);
+  item.schedule.lastReviewed = nowIso;
   for (const [, , stat] of targetMasteryEntries(item)) {
     if (!stat) continue;
     stat.masteredAt ||= nowIso;

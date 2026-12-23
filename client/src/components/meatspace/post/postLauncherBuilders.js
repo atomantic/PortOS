@@ -1,4 +1,4 @@
-import { DOMAINS, DRILL_TO_DOMAIN, isTopicEnabled, selectMemoryItemForDrill, resolveTopicForDrillType } from './constants';
+import { DOMAINS, DRILL_TO_DOMAIN, isMemoryItemDue, isTopicEnabled, selectMemoryItemForDrill, resolveTopicForDrillType } from './constants';
 import { QUICK_DURATION_TOLERANCE_SEC, buildQuickDrillConfig, deriveQuickObservedDurations, composeQuickSession } from '../../../lib/postQuickSession.js';
 
 // Canonical domain visiting order for interleaved "Full POST" composition
@@ -145,6 +145,15 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
       .filter(([type, cfg]) => cfg && cfg.enabled !== false && topicAllowed(type)
         && selectMemoryItemForDrill(enabledMemoryItems, type))
     : [];
+  // Composed sessions only inject memory drills when at least one enabled item
+  // is currently due (due-only guard, mirroring Learn's due-card guard).
+  const dueMemoryItems = enabledMemoryItems.filter(item => isMemoryItemDue(item));
+  const dueMemoryDrills = config.memory?.enabled !== false && dueMemoryItems.length > 0
+    ? DOMAINS.memory.drillTypes
+      .map(type => [type, config.memory?.drillTypes?.[type]])
+      .filter(([type, cfg]) => cfg && cfg.enabled !== false && topicAllowed(type)
+        && selectMemoryItemForDrill(dueMemoryItems, type))
+    : [];
 
   // Learn joins a session only while cards are due, and never asks for more
   // than are due: extra repetitions are not recall evidence.
@@ -188,10 +197,15 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
 
   // Domains eligible for a COMPOSED (Full/Quick) session, after the
   // sessionModules filter — so a default Quick session never silently pulls in
-  // an opt-out module's drills (issue #2100).
+  // an opt-out module's drills (issue #2100). Memory drills also require at
+  // least one due enabled item to join composed sessions.
+  const dueMemoryTypes = new Set(dueMemoryDrills.map(([type]) => type));
   const sessionEnabledDomains = {};
   for (const [domainKey, drills] of Object.entries(enabledDomains)) {
-    const allowed = drills.filter(d => moduleAllowed(d.source));
+    const allowed = drills.filter(d => (
+      moduleAllowed(d.source)
+      && (d.source !== 'memory' || dueMemoryTypes.has(d.type))
+    ));
     if (allowed.length) sessionEnabledDomains[domainKey] = allowed;
   }
 
@@ -210,7 +224,8 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
 
   return {
     topicAllowed, allowedReviewReps, enabledMathDrills, enabledLlmDrills, enabledCognitiveDrills,
-    enabledMemoryItems, enabledMemoryDrills, enabledLearnDrills, llmProviderId, llmModel, moduleAllowed,
+    enabledMemoryItems, enabledMemoryDrills, dueMemoryItems, dueMemoryDrills, enabledLearnDrills,
+    llmProviderId, llmModel, moduleAllowed,
     allEnabledDrills, enabledDomains, sessionEnabledDomains, hasAnyDrills, domainCount,
     hasSessionDrills, compositionExcludesAll,
   };
@@ -218,7 +233,8 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
 
 export function buildFullSessionDrills({
   moduleAllowed, enabledMathDrills, enabledLlmDrills, enabledCognitiveDrills,
-  enabledMemoryDrills, enabledLearnDrills, enabledMemoryItems, llmProviderId, llmModel,
+  enabledMemoryDrills, dueMemoryDrills, enabledLearnDrills, enabledMemoryItems, dueMemoryItems,
+  llmProviderId, llmModel,
 }) {
   const mathConfigs = (moduleAllowed('math') ? enabledMathDrills : []).map(([type, cfg]) => ({
     type,
@@ -244,10 +260,12 @@ export function buildFullSessionDrills({
     // never enforce a countdown (see PostCognitiveDrillRunner.jsx).
   }));
 
-  const memoryConfigs = (moduleAllowed('memory') ? enabledMemoryDrills : []).map(([type, cfg]) => ({
+  const sessionMemoryDrills = dueMemoryDrills ?? enabledMemoryDrills;
+  const sessionMemoryItems = dueMemoryItems ?? enabledMemoryItems;
+  const memoryConfigs = (moduleAllowed('memory') ? sessionMemoryDrills : []).map(([type, cfg]) => ({
     type,
     domain: 'memory',
-    config: memoryDrillConfig(enabledMemoryItems, type, cfg.count),
+    config: memoryDrillConfig(sessionMemoryItems, type, cfg.count),
     timeLimitSec: DOMAINS.memory.timeBudgetSec,
   }));
 
@@ -266,11 +284,13 @@ export function buildFullSessionDrills({
 }
 
 export function buildLauncherQuickPlan({
-  sessionEnabledDomains, enabledMemoryDrills, enabledMemoryItems, allowedReviewReps,
+  sessionEnabledDomains, enabledMemoryDrills, dueMemoryDrills, enabledMemoryItems, dueMemoryItems, allowedReviewReps,
 }, { recommendations, quickDurationMin, recentSessions, recentPractice }) {
+  const sessionMemoryDrills = dueMemoryDrills ?? enabledMemoryDrills;
+  const sessionMemoryItems = dueMemoryItems ?? enabledMemoryItems;
   const quickMemoryItemIds = {};
-  for (const [type] of enabledMemoryDrills) {
-    quickMemoryItemIds[type] = memoryDrillConfig(enabledMemoryItems, type, 3).memoryItemId;
+  for (const [type] of sessionMemoryDrills) {
+    quickMemoryItemIds[type] = memoryDrillConfig(sessionMemoryItems, type, 3).memoryItemId;
   }
   return composeQuickSession({
     domainEntries: Object.entries(sessionEnabledDomains).map(([domain, drills]) => ({ domain, drills })),
@@ -324,7 +344,8 @@ const ONE_DRILL_HISTORY_MS = 90 * 24 * 60 * 60 * 1000;
  * Returns `{ drill, known }` (`known`: practiced before), or null when none can run.
  */
 export function buildOneDrill(drillCatalog, { recentSessions, recommendations, needsHowTo }) {
-  const { sessionEnabledDomains, enabledMemoryItems, allowedReviewReps } = drillCatalog;
+  const { sessionEnabledDomains, enabledMemoryItems, dueMemoryItems, allowedReviewReps } = drillCatalog;
+  const sessionMemoryItems = dueMemoryItems ?? enabledMemoryItems;
   const [review] = allowedReviewReps;
   if (review) {
     const candidate = { ...review, kind: 'review', reviewLabel: review.label };
@@ -344,7 +365,7 @@ export function buildOneDrill(drillCatalog, { recentSessions, recommendations, n
   const fresh = [...(recommendations || []).map(rec => runnable.find(entry => entry.type === rec.drillType)).filter(Boolean), ...runnable];
   const pick = mostDone || fresh.find(entry => !needsHowTo(entry.type)) || fresh[0];
   if (!pick) return null;
-  const quickConfig = buildQuickDrillConfig({ ...pick, memoryItemId: selectMemoryItemForDrill(enabledMemoryItems, pick.type)?.id });
+  const quickConfig = buildQuickDrillConfig({ ...pick, memoryItemId: selectMemoryItemForDrill(sessionMemoryItems, pick.type)?.id });
   return { drill: buildQuickSessionDrills({ selected: [{ ...pick, quickConfig }] }, drillCatalog)[0], known: Boolean(mostDone) };
 }
 

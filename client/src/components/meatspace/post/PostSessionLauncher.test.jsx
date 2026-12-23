@@ -964,6 +964,32 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
     expect(onStart.mock.calls[0][0].drills.some(d => d.domain === 'memory')).toBe(false);
   });
 
+  it('omits memory from composed sessions when no enabled item is due', async () => {
+    const onStart = vi.fn();
+    getMemoryItems.mockResolvedValue([{
+      id: 'example-memory',
+      content: { lines: [{ text: 'First line' }, { text: 'Second line' }] },
+      mastery: { overallPct: 20 },
+      schedule: { nextReview: '2999-01-01T00:00:00.000Z' },
+    }]);
+    renderWith(memoryConfig(), onStart);
+    await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByText('Full POST'));
+    expect(onStart.mock.calls[0][0].drills.some(d => d.domain === 'memory')).toBe(false);
+    // Quick requires two domains, so with memory not due it is not offered.
+    expect(screen.queryByRole('button', { name: /Quick 5 Min/ })).toBeNull();
+  });
+
+  it('omits memory from composed sessions when removed from sessionModules', async () => {
+    const onStart = vi.fn();
+    renderWith(memoryConfig({ sessionModules: ['mental-math'] }), onStart);
+    await waitFor(() => expect(getMemoryItems).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByText('Full POST'));
+    expect(onStart.mock.calls[0][0].drills.some(d => d.domain === 'memory')).toBe(false);
+  });
+
   it('omits Element Flash when the built-in elements item is unavailable', async () => {
     const onStart = vi.fn();
     getMemoryItems.mockResolvedValue([{

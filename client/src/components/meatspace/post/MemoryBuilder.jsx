@@ -20,9 +20,11 @@ const ITEM_TYPES = [
 function isItemDue(item) {
   const retention = item?.mastery?.retention;
   if (retention?.status === 'attested' || retention?.status === 'mastered') {
-    if (retention.spotCheckCompletedAt) return false;
     const spotCheckAt = Date.parse(retention.spotCheckAt ?? '');
-    return Number.isFinite(spotCheckAt) && spotCheckAt <= Date.now();
+    if (!Number.isFinite(spotCheckAt)) return false;
+    const completedAt = Date.parse(retention.spotCheckCompletedAt ?? '');
+    if (Number.isFinite(completedAt) && spotCheckAt <= completedAt) return false;
+    return spotCheckAt <= Date.now();
   }
   const nr = item?.schedule?.nextReview;
   if (typeof nr !== 'string') return true;

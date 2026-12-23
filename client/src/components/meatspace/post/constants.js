@@ -77,6 +77,29 @@ export function memoryItemSupportsDrill(item, drillType) {
   return true;
 }
 
+/** True when a mastered/attested memory item's scheduled spot check is due. */
+export function isMemorySpotCheckDue(item, nowMs = Date.now()) {
+  const retention = item?.mastery?.retention;
+  if (retention?.status !== 'attested' && retention?.status !== 'mastered') return false;
+  const dueAt = Date.parse(retention.spotCheckAt ?? '');
+  if (!Number.isFinite(dueAt)) return false;
+  const completedAt = Date.parse(retention.spotCheckCompletedAt ?? '');
+  if (Number.isFinite(completedAt) && dueAt <= completedAt) return false;
+  return dueAt <= nowMs;
+}
+
+/** True when a memory item is due for routine review or a recurring spot check. */
+export function isMemoryItemDue(item, nowMs = Date.now()) {
+  const retention = item?.mastery?.retention;
+  if (retention?.status === 'attested' || retention?.status === 'mastered') {
+    return isMemorySpotCheckDue(item, nowMs);
+  }
+  const nextReview = item?.schedule?.nextReview;
+  if (typeof nextReview !== 'string') return true;
+  const dueAt = Date.parse(nextReview);
+  return Number.isNaN(dueAt) || dueAt <= nowMs;
+}
+
 /** Lowest-mastery enabled item that can generate a specific memory drill. */
 export function selectMemoryItemForDrill(items, drillType) {
   const compatible = (items || []).filter(item => memoryItemSupportsDrill(item, drillType));

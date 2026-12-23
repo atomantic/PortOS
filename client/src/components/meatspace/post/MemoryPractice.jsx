@@ -164,9 +164,10 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   const chunks = item.content?.chunks || [];
   const retention = mastery.retention || { status: 'learning' };
   const spotCheckTime = Date.parse(retention.spotCheckAt ?? '');
+  const spotCheckCompletedTime = Date.parse(retention.spotCheckCompletedAt ?? '');
   const spotCheckDue = (retention.status === 'attested' || retention.status === 'mastered')
-    && !retention.spotCheckCompletedAt
     && Number.isFinite(spotCheckTime)
+    && (!Number.isFinite(spotCheckCompletedTime) || spotCheckTime > spotCheckCompletedTime)
     && spotCheckTime <= Date.now();
 
   async function confirmAttestation() {
