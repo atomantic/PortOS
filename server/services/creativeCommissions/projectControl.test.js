@@ -121,7 +121,6 @@ describe('commissionStagePin', () => {
     readRawMock.mockResolvedValue(null);
     expect(await commissionStagePin('commission-gone')).toBeNull();
   });
-
 });
 
 describe('project lookup', () => {

@@ -156,7 +156,7 @@ describe('resolveVisionEvalTarget', () => {
     });
     mocks.listVisionModels.mockResolvedValue([{ providerId: 'ollama', backend: 'ollama', id: 'qwen2.5-vl', vision: true }]);
     const target = await resolveVisionEvalTarget();
-    expect(target).toEqual({ provider: OLLAMA, model: 'qwen2.5-vl' });
+    expect(target).toEqual({ provider: OLLAMA, model: 'qwen2.5-vl', providerNote: expect.stringContaining('"claude"') });
   });
 
   it('auto-picks the first local vision model, skipping CLI-backed entries', async () => {

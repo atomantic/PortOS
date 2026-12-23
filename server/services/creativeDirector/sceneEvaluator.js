@@ -105,7 +105,7 @@ export function parseVisionVerdict(text) {
  *   2. Auto — the first installed local (Ollama/LM Studio) vision-capable model.
  *
  * @param {object} [project] the CD project, for its per-project override.
- * @returns {Promise<{ provider: object, model: string|undefined }|null>} null
+ * @returns {Promise<{ provider: object, model: string|undefined, providerNote?: string }|null>} null
  *   when nothing suitable is configured (caller falls back to the agent).
  */
 export async function resolveVisionEvalTarget(project) {
@@ -127,8 +127,7 @@ export async function resolveVisionEvalTarget(project) {
     const provider = await usableApiProvider(assigned.providerId);
     if (provider) return { provider, model: assigned.model || undefined };
     // A stale/invalid pin shouldn't silently downgrade to Opus — fall through
-    // to auto-resolution so a healthy local VLM is still preferred.
-    console.log(`⏭️ Scene evaluation pick "${assigned.providerId}" is not an enabled API provider, looking for a local vision model instead`);
+    // to auto-resolution so a healthy local VLM is still preferred. The run says so.
   }
 
   // Scan ALL local vision candidates, not just the first: the first entry may
@@ -139,7 +138,13 @@ export async function resolveVisionEvalTarget(project) {
   for (const m of visionModels) {
     if (!LOCAL_VISION_BACKENDS.has(m.backend)) continue;
     const provider = await usableApiProvider(m.providerId);
-    if (provider) return { provider, model: m.id };
+    if (provider) {
+      return {
+        provider,
+        model: m.id,
+        ...(assigned.providerId ? { providerNote: `Scene evaluation provider "${assigned.providerId}" is not an enabled API provider, so the local vision model ${m.id} judged this scene. Change it in Models.` } : {}),
+      };
+    }
   }
   return null;
 }
@@ -203,6 +208,7 @@ export async function evaluateSceneWithVision(project, scene) {
     via: 'vision',
     provider: target.provider.id,
     model: target.model || null,
+    ...(target.providerNote ? { providerNote: target.providerNote } : {}),
   }).catch((err) => console.log(`⚠️ CD vision recordRun(running) failed: ${err.message}`));
 
   try {

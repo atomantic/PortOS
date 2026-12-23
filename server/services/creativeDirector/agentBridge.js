@@ -22,7 +22,9 @@ import { buildTreatmentPrompt, buildEvaluatePrompt, buildPlanPrompt } from '../c
 import { getSettings } from '../settings.js';
 import { resolveStagePin } from './projectsLogic.js';
 import { llmRoutePinNamesProvider, pickLlmRoutePinLayer } from '../../lib/llmRoutePin.js';
-import { recordRun } from './local.js';
+import { isProcessProvider } from '../../lib/provider/providerTypes.js';
+import { resolvePickedProvider } from '../provider/pickedProvider.js';
+import { recordRun, updateProject } from './local.js';
 import { DELIVERABLE_KINDS, deliverableMark } from './deliverableGate.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 
@@ -86,12 +88,31 @@ export async function getStageAssignment(kind, project) {
   };
 }
 
+/**
+ * Why `kind` cannot run on the provider picked for it, or null when it can. The pick is never replaced: a queued task
+ * would only block in CoS and leave its project in `planning` with nothing to settle the run.
+ */
+export async function stageProviderProblem(kind, project, assignment) {
+  const { providerId } = assignment || await getStageAssignment(kind, project);
+  if (!providerId || await resolvePickedProvider(providerId, isProcessProvider)) return null;
+  const inCommission = project.commissionId ? 'the commission or ' : '';
+  const where = llmRoutePinNamesProvider(project.modelOverrides?.[kind]) ? 'Models on the project' : `${inCommission}AI Assignments`;
+  return `The ${kind} provider "${providerId}" is missing, turned off or cannot run agents. Pick another one in ${where}.`;
+}
+
 async function buildTaskRecord(project, kind, scene, context) {
   const taskId = `cd-${project.id}-${kind}-${Date.now().toString(36)}`;
   const runId = randomUUID();
   const assignment = await getStageAssignment(kind, project);
   let attempt;
-  if (project.workspace === 'video') {
+  if (project.workspace !== 'video') {
+    const problem = await stageProviderProblem(kind, project, assignment);
+    if (problem) {
+      await updateProject(project.id, { status: 'paused', failureReason: `${problem} Then press Resume.` });
+      console.log(`⏸️ CD project ${project.id} paused: ${problem}`);
+      return null;
+    }
+  } else {
     const { reserveVideoAttempt, assertVideoAttemptDispatch } = await import('./videoExecution.js');
     const audio = project.videoExecution?.choices?.audio || project.videoDraft?.audio || { mode: 'native' };
     context = `${context}\n\nSaved Video audio contract: ${JSON.stringify(audio)}. Native means the audio generated inside each video clip; there is NO separate dialogue, narration, voice casting, or lip-sync pass. Imported/generated means one assembled soundtrack replacing clip audio, not per-character speech synthesis. Silent means no final audio. Never promise an unconfigured later soundtrack or dialogue pass. Each render prompt stands alone: repeat applicable project-wide audio rules there, including any no-music or no-speech rule, rather than leaving them only in script notes. Put every intended audible event in its shot prompt when using native audio, and keep any spoken line short enough for that shot. Speech must finish at least one second before the saved shot duration: put a speaking-time window and quiet closing hold in the prompt, prefer 6-9 words for a six-second shot, and allow fewer words for a slow voice or preceding action. Assembly trims any extra frames returned by the renderer, so never rely on that extra time to finish a sentence. Plan visual storytelling to fit this audio choice. Repeat stable character appearance, wardrobe, and voice descriptions whenever they recur; names alone are not conditioning. Reference images must be existing supplied files, never invented filenames. Shot joins: ${project.videoDraft?.transition || 'cut'}; joins do not overlap or shorten the saved shot timing. Derive act timestamps from the actual summed shot durations. Latest revision requests: ${JSON.stringify(project.videoReview?.revisionRequests || [])}.`;
