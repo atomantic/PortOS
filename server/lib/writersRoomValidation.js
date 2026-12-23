@@ -175,6 +175,8 @@ const baseDraft = z.object({
 
 export const writersRoomDraftSaveSchema = z.object({
   baseDraft,
+  // The writer chose to save although the latest text has not arrived from their other machine (409 DRAFT_TEXT_PENDING).
+  replacePendingText: z.boolean().optional(),
   body: z.string().max(5_000_000), // 5 MB ceiling — well over a long novel in plain text
   // Catalog ingredient ids this draft version references. Optional: when
   // absent the server scans the prose against the work's linked cast and
