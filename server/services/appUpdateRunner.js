@@ -46,6 +46,7 @@ function setUpEidoverseResident() {
  * @param {boolean} [params.syncFork]
  * @param {boolean} [params.acknowledgeFork]
  * @param {boolean} [params.acknowledgePersistentMindImageBackup]
+ * @param {string} [params.targetCommit] - PortOS only: the commit to install instead of origin's default branch.
  * @returns {Promise<
  *   | {ok: false, reason: 'not-found'|'duplicate'|'refused'|'failed', appId: string|null, code: string|null, message: string}
  *   | {ok: true}
@@ -64,6 +65,7 @@ export async function runAppUpdate({
   installPackages = false,
   acknowledgeInterruption = false,
   eidoverseSession,
+  targetCommit,
 }) {
   const app = await appsService.getAppById(appId);
   if (!app) return { ok: false, reason: 'not-found', appId: null, code: null, message: 'App not found' };
@@ -141,6 +143,7 @@ export async function runAppUpdate({
       ...(!automatic && eidoverseSession && app.pm2ProcessNames?.includes(EIDOVERSE_PROCESS_NAME) && { eidoverseSession }),
       ...(automatic ? { automatic } : {}),
       ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}),
+      ...(targetCommit ? { targetCommit } : {}),
       syncFork,
       acknowledgeFork,
       acknowledgePersistentMindImageBackup,

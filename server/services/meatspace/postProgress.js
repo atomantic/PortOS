@@ -428,30 +428,31 @@ export async function getPostProgress({ days = 90, history } = {}) {
   // evidence plus per-item memory mastery/due. Sub-stores (memory, review
   // schedule, Learn decks) degrade to null when unreadable rather than crashing
   // the rest of the progress snapshot.
-  const [mulProgress, powersProgress, appliedNumeracyProgress, cognitiveProgress, memoryState, reviews, newMaterial] = await Promise.all([
+  const [mulProgress, powersProgress, appliedNumeracyProgress, cognitiveProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory),
     getPowersProgress(postHistory),
     getAppliedNumeracyProgress(postHistory),
     getCognitiveProgress(postHistory),
-    Promise.all([getMemoryItems(), getDueMemoryItems()])
-      .then(([items, due]) => ({ items, due }))
-      .catch((error) => {
-        console.log(`⚠️ POST progress: Memory items unavailable (${error?.message || error})`);
-        return null;
-      }),
-    getRetentionReport(atDate).catch((error) => {
-      console.log(`⚠️ POST progress: Review schedule unavailable (${error?.message || error})`);
+    // Null, not zeros, when a sub-store cannot be read; the rest of the page still loads.
+    getMemoryItems().catch((error) => {
+      console.log(`⚠️ POST progress: Memory items unavailable (${error?.message || error})`);
       return null;
     }),
-    // Null, not zeros, when the decks cannot be read; the rest of the page still loads.
+    getDueMemoryItems().catch((error) => {
+      console.log(`⚠️ POST progress: Due memory items unavailable (${error?.message || error})`);
+      return null;
+    }),
+    getRetentionReport(atDate).catch((error) => {
+      console.log(`⚠️ POST progress: Skill retention unavailable (${error?.message || error})`);
+      return null;
+    }),
     getLearnMetrics(atDate).catch((error) => {
       console.log(`⚠️ POST progress: Learn cards unavailable (${error?.message || error})`);
       return null;
     }),
   ]);
-  const memoryAvailable = Array.isArray(memoryState?.items) && Array.isArray(memoryState?.due);
-  const memoryItems = memoryAvailable ? memoryState.items : null;
-  const dueIds = memoryAvailable ? new Set(memoryState.due.map(i => i.id)) : null;
+  const memoryAvailable = Array.isArray(memoryItems) && Array.isArray(dueItems);
+  const dueIds = memoryAvailable ? new Set(dueItems.map(i => i.id)) : null;
   // Skill re-verification retention state (issue #2096): per-skill fresh / due /
   // needs-refresh + a 90-day retention %. Empty on fresh installs (nothing
   // tracked until the first skill is mastered).
@@ -499,7 +500,7 @@ export async function getPostProgress({ days = 90, history } = {}) {
         levels: appliedNumeracyProgress.levels,
       },
       cognitive: cognitiveProgress,
-      memoryItems: memoryItems
+      memoryItems: memoryAvailable
         ? memoryItems.map(it => ({
           id: it.id,
           title: it.title,
@@ -509,8 +510,8 @@ export async function getPostProgress({ days = 90, history } = {}) {
         }))
         : null,
       reviews,
-      delayedRecall: memoryItems ? summarizeDelayedRecall(memoryItems, atDate, 30) : null,
-      delayedRecall90: memoryItems ? summarizeDelayedRecall(memoryItems, atDate, 90) : null,
+      delayedRecall: memoryAvailable ? summarizeDelayedRecall(memoryItems, atDate, 30) : null,
+      delayedRecall90: memoryAvailable ? summarizeDelayedRecall(memoryItems, atDate, 90) : null,
       newMaterial,
     },
   };

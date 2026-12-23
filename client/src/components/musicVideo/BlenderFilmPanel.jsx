@@ -11,6 +11,7 @@ import BlenderCutTab from './blender/BlenderCutTab.jsx';
 import BlenderSettingsTab from './blender/BlenderSettingsTab.jsx';
 import BlenderFilesTab from './blender/BlenderFilesTab.jsx';
 import BlenderJobsTab from './blender/BlenderJobsTab.jsx';
+import BlenderHoldNotice from './blender/BlenderHoldNotice.jsx';
 import { buttonCls } from './blender/blenderStyles.js';
 import { BLENDER_TAB_IDS, BLENDER_TAB_PARAM, blenderFilmSummary, isBlenderJobActive } from '../../lib/musicVideoBlender.js';
 import { formatCount } from '../../lib/formatters.js';
@@ -48,6 +49,8 @@ export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabCh
   if (!blender) return null;
   const { state, status, error } = blender;
   const activeJobs = (state?.jobs || []).filter(isBlenderJobActive).length;
+  const waitingShots = (state?.jobs || []).filter((job) => job.kind === 'render' && job.status === 'queued').length;
+  const workingJobs = activeJobs - waitingShots;
   const progress = blenderFilmSummary(state);
   const toolReady = !!state?.tool?.ready && (!state.tool.executionMode || state.tool.executionMode === 'trusted-local');
   const tabs = TABS.map((entry) => (entry.id === 'jobs' ? { ...entry, count: activeJobs } : entry));
@@ -68,7 +71,8 @@ export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabCh
           </span>
         )}
         {state && <Pill size="xs" tone={toolReady ? 'success' : 'warning'}>{toolReady ? `Blender${state.tool.version ? ` ${state.tool.version}` : ''} ready` : 'Blender not ready'}</Pill>}
-        {activeJobs > 0 && <Pill size="xs" tone="accent">{formatCount(activeJobs)} {activeJobs === 1 ? 'job' : 'jobs'} at work</Pill>}
+        {workingJobs > 0 && <Pill size="xs" tone="accent">{formatCount(workingJobs)} {workingJobs === 1 ? 'job' : 'jobs'} at work</Pill>}
+        {waitingShots > 0 && <Pill size="xs" tone="warning">{formatCount(waitingShots)} {waitingShots === 1 ? 'shot' : 'shots'} waiting</Pill>}
         {state && (
           <button type="button" className={`${buttonCls} ml-auto`} onClick={blender.refresh} title="Re-read the film: scripts edited on disk change what is out of date">
             <RefreshCw size={14} aria-hidden="true" /> Refresh
@@ -89,6 +93,7 @@ export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabCh
           <button type="button" className={buttonCls} onClick={blender.refresh}>Retry</button>
         </p>
       )}
+      {waitingShots > 0 && <BlenderHoldNotice />}
       {state?.importedCodeInert && (
         <div role="status" className="space-y-2 rounded border border-port-warning/30 bg-port-warning/5 p-2 text-xs text-port-warning">
           <p>Imported film source is available to inspect, but sync and rendering are disabled on this installation.</p>

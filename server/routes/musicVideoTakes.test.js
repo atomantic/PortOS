@@ -19,6 +19,7 @@ import { join } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { applyMusicVideoEdit } from '../lib/musicVideo/musicVideoEditResult.js';
+import { PNG } from '../services/sharing/integration.testFixtures.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 
 const race = vi.hoisted(() => ({ beforeDelete: null, beforeSave: null, onRequest: null, ownerAnswer: null }));
@@ -103,7 +104,7 @@ app.use(errorMiddleware);
 
 function seedImage(name) {
   mkdirSync(join(ROOT(), 'images'), { recursive: true });
-  writeFileSync(join(ROOT(), 'images', name), 'png-bytes');
+  writeFileSync(join(ROOT(), 'images', name), PNG);
 }
 function seedVideoHistory(rows) {
   writeFileSync(join(ROOT(), 'video-history.json'), JSON.stringify(rows));

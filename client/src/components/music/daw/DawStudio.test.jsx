@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
@@ -76,12 +76,13 @@ vi.mock('./useDawSynthCompiler', async (importOriginal) => ({
   default: () => ({ frameProps: { title: 'Synth lane compiler' }, compile: compiler.compile }),
 }));
 
-const engine = vi.hoisted(() => ({ current: null }));
+const engine = vi.hoisted(() => ({ current: null, created: 0 }));
 vi.mock('./dawAudioEngine.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
     createDawEngine: () => {
+      engine.created += 1;
       engine.current = {
         setSession: vi.fn(), setBuffer: vi.fn(), decode: vi.fn(async () => ({ duration: 8, length: 8, numberOfChannels: 1, getChannelData: () => new Float32Array(8) })),
         start: vi.fn(async () => {}), resume: vi.fn(async () => {}), pause: vi.fn(), stop: vi.fn(), seek: vi.fn(),
@@ -138,6 +139,11 @@ const openSession = async (saved = session()) => {
 };
 
 describe('<DawStudio>', () => {
+  // The library page does not load the studio, so the first project open would otherwise wait on this
+  // module's import inside a test's own timeout. Load it once up front. The mocks above still apply, and
+  // importing the module creates no audio engine: the engine count in the library test still proves that.
+  beforeAll(() => import('./DawWorkspace'));
+
   beforeEach(() => {
     window.localStorage.clear();
     listDawSessions.mockResolvedValue([]);
@@ -152,7 +158,7 @@ describe('<DawStudio>', () => {
     useSseProgress.mockImplementation(() => ({ latest: null, closed: false }));
   });
 
-  it('drops straight into the full-screen DAW on /music/daw with embedded project browser, creation, and bundles', async () => {
+  it('shows the project library on /music/daw and imports a bundle straight into the workspace', async () => {
     listDawSessions.mockResolvedValue([{
       id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, kinds: ['audio'], updatedAt: '2026-12-01T00:00:00.000Z',
     }]);
@@ -160,10 +166,8 @@ describe('<DawStudio>', () => {
     createDawSession.mockResolvedValue({ ...session(), id: 'daw-99999999-2222-4333-8444-555555555555' });
     getDawSession.mockResolvedValue(session());
     renderAt('/music/daw');
-    // Wait for the real lazy workspace import, not Testing Library's polling deadline.
-    await act(() => vi.dynamicImportSettled());
 
-    // Full-screen DAW dock renders immediately with the project browser inside Arrangement.
+    // The library is the full-width page: projects and tracks, with no studio panels.
     expect(await screen.findByText('Night drive')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Export/ })).toHaveAttribute('href', `/api/daw/sessions/${SESSION_ID}/bundle-stream`);
 
@@ -174,6 +178,35 @@ describe('<DawStudio>', () => {
     fireEvent.change(screen.getByLabelText('Import DAW bundle'), { target: { files: [file] } });
     await waitFor(() => expect(importDawBundle).toHaveBeenCalledWith(file, { silent: true }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
+  });
+
+  it('shows projects and tracks full width with no studio mounted until a project opens', async () => {
+    engine.created = 0;
+    listDawSessions.mockResolvedValue([{
+      id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, kinds: ['audio'], updatedAt: '2026-12-01T00:00:00.000Z',
+    }]);
+    getDawSession.mockResolvedValue(session());
+    renderAt('/music/daw');
+
+    expect(await screen.findByRole('region', { name: 'DAW projects' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Open DAW project/ })).not.toBeInTheDocument();
+    expect(engine.created).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Night drive/ }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
+    expect(await screen.findByRole('button', { name: /^Open DAW project/ })).toBeInTheDocument();
+    expect(engine.created).toBeGreaterThan(0);
+  });
+
+  it('keeps the library off the screen while a requested project is still loading', async () => {
+    listDawSessions.mockResolvedValue([{
+      id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, kinds: ['audio'], updatedAt: '2026-12-01T00:00:00.000Z',
+    }]);
+    getDawSession.mockImplementation(() => new Promise(() => {}));
+    renderAt(`/music/daw/${SESSION_ID}`);
+
+    expect(await screen.findByText('Loading project…')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'DAW projects' })).not.toBeInTheDocument();
   });
 
   it('creates a new project directly from the embedded DAW project browser', async () => {

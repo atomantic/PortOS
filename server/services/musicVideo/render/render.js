@@ -423,8 +423,7 @@ export async function recoverStuckMusicVideoRenders() {
     }
   }
   if (stuck.length > 0) console.log(`🎬 Music Video boot recovery: demoted ${recovered}/${stuck.length} stuck render(s)`);
-  const blenderProjectIds = projects.filter((project) => project.composition?.mode === 'blender').map((project) => project.id);
-  if (resumes.length || blenderProjectIds.length) scheduleRenderResumes(resumes, blenderProjectIds);
+  if (resumes.length) scheduleRenderResumes(resumes);
 }
 
 // A shot-by-shot final render the user started is started again after a
@@ -434,14 +433,24 @@ export async function recoverStuckMusicVideoRenders() {
 const MAX_RENDER_RESUMES = 2;
 const RENDER_RESUME_DELAY_MS = 15_000;
 
-function scheduleRenderResumes(resumes, projectIds) {
+/** A maintenance hold can outlast the boot. A render to resume waits for its end instead of failing. */
+const maintenanceEnd = () => new Promise((resolve) => {
+  const check = () => {
+    if (maintenance.held()) return;
+    maintenance.events.off('changed', check);
+    resolve();
+  };
+  maintenance.events.on('changed', check);
+  check();
+});
+
+function scheduleRenderResumes(resumes) {
   // After boot settles (maintenance admission, the media lane): the render
   // admits like any other.
   setTimeout(async () => {
-    if (projectIds.length) await import('../blender/filmAdapter.js').then(({ resumePendingBlenderRenders }) => resumePendingBlenderRenders(projectIds, MAX_RENDER_RESUMES))
-      .catch((err) => console.error(`❌ Blender boot recovery could not start: ${err.message}`));
     for (const { projectId, attempt } of resumes) {
       try {
+        await maintenanceEnd();
         const { jobId } = await renderMusicVideo(projectId, { resumable: true, resumeAttempt: attempt });
         console.log(`🎬 Music Video boot recovery: resumed the final render of ${projectId.slice(0, 8)} [${jobId.slice(0, 8)}] from its cached shots`);
       } catch (err) {

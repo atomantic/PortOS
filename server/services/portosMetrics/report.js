@@ -340,15 +340,22 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
 }
 
 export async function getPortosMetricsReport({ now = new Date() } = {}) {
-  const [engagement, outputs] = await Promise.all([getProductEngagement({ now }), getOutputMetrics({ now })]);
-  const postReadable = engagement.post?.status === 'ok';
+  const [engagement, outputs] = await Promise.all([
+    getProductEngagement({ now, includePostHistory: true }),
+    getOutputMetrics({ now }),
+  ]);
+  const { postHistory, ...engagementReport } = engagement;
+  const postReadable = engagementReport.post?.status === 'ok';
   const progress = postReadable
     ? await import('../meatspace/postProgress.js')
-      .then(({ getPostProgress }) => getPostProgress({ days: PORTOS_METRICS_SERIES_DAYS }))
+      .then(({ getPostProgress }) => getPostProgress({
+        days: PORTOS_METRICS_SERIES_DAYS,
+        ...(postHistory ? { history: postHistory } : {}),
+      }))
       .catch((error) => {
         console.log(`⚠️ PortOS metrics: POST progress unavailable (${error?.message || error})`);
         return null;
       })
     : null;
-  return buildPortosMetricsReport({ engagement, progress, outputs, generatedAt: engagement.checkedAt });
+  return buildPortosMetricsReport({ engagement: engagementReport, progress, outputs, generatedAt: engagementReport.checkedAt });
 }

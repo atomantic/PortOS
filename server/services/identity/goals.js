@@ -22,6 +22,7 @@ import { applyGoalTimeHorizons, deriveLongevity } from './longevity.js';
 import { tombstoneGoal } from './goalTombstones.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { getHorizonYears } from './goalHorizons.js';
+import { goalTimeline } from '../../lib/goalTimeline.js';
 
 /**
  * Read the longevity snapshot with `timeHorizons` re-derived against today (#4122).
@@ -98,23 +99,18 @@ export function computeGoalUrgency(goal, timeHorizons) {
 }
 
 /**
- * Compute velocity (percent/month) and trend from progressHistory.
+ * Compute velocity (percent/month) and trend from dated progress.
  * Returns { percentPerMonth, trend, projectedCompletion } or null if insufficient data.
  */
 export function computeGoalVelocity(goal) {
-  const history = goal.progressHistory;
-  if (!history?.length || history.length < 2) return null;
+  const history = goalTimeline(goal).points;
+  if (history.length < 2) return null;
 
-  // Find earliest and latest entries in O(n) instead of sorting
-  let first = history[0];
-  let last = history[0];
-  for (const entry of history) {
-    if (entry.date < first.date) first = entry;
-    if (entry.date >= last.date) last = entry;
-  }
+  const first = history[0];
+  const last = history.at(-1);
 
   const daysDiff = (new Date(last.date) - new Date(first.date)) / (1000 * 60 * 60 * 24);
-  if (Number.isNaN(daysDiff) || daysDiff < 1) return null;
+  if (daysDiff < 1) return null;
 
   const monthsDiff = daysDiff / 30.44;
   const totalChange = last.value - first.value;
@@ -996,13 +992,17 @@ export async function checkInGoal(goalId, { providerId, model, background = fals
 
   // Calculate expected progress based on creation date and target date
   let expectedProgress = null;
-  if (goal.targetDate) {
-    const created = new Date(goal.createdAt).getTime();
+  const { createdAt } = goalTimeline(goal);
+  if (goal.targetDate && createdAt) {
+    const created = Date.parse(createdAt);
     const target = new Date(goal.targetDate + 'T00:00:00').getTime();
     const now = Date.now();
     const elapsed = now - created;
     const total = target - created;
-    expectedProgress = total > 0 ? Math.min(100, Math.round((elapsed / total) * 100)) : 100;
+    // An unparseable target date has no expectation, rather than a full one.
+    if (Number.isFinite(total)) {
+      expectedProgress = total > 0 ? Math.min(100, Math.round((elapsed / total) * 100)) : 100;
+    }
   }
 
   // Gather activity attendance if linked activities exist
@@ -1028,11 +1028,11 @@ export async function checkInGoal(goalId, { providerId, model, background = fals
 
 Goal: ${goal.title}
 Description: ${goal.description || 'No description'}
-Category: ${goal.category}
-Horizon: ${goal.horizon}
+Category: ${goal.category || 'None set'}
+Horizon: ${goal.horizon || 'None set'}
 Current progress: ${goal.progress}%${expectedProgress != null ? `\nExpected progress by now: ${expectedProgress}%` : ''}
 Target date: ${goal.targetDate || 'None set'}
-Created: ${goal.createdAt?.slice(0, 10)}
+Created: ${createdAt?.slice(0, 10) ?? 'Unknown'}
 Today: ${today}${velocity ? `\nVelocity: ${velocity.percentPerMonth}%/month (${velocity.trend})${velocity.projectedCompletion ? `, projected completion: ${velocity.projectedCompletion}` : ''}` : ''}${attendanceRate != null ? `\nActivity attendance (30 days): ${attendanceRate}%` : ''}
 ${milestoneSummary ? `\nMilestones:\n${milestoneSummary}` : ''}
 ${recentProgress ? `\nRecent progress entries:\n${recentProgress}` : '\nNo recent progress logged.'}
