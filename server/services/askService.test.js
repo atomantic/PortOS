@@ -268,6 +268,31 @@ describe('gatherSources', () => {
     expect(calendarSync.getEvents).toHaveBeenLastCalledWith({ forModel: true, limit: expect.any(Number) });
   });
 
+  it('scores every event in the window, so a late match is still cited', async () => {
+    const all = Array.from({ length: 200 }, (_, i) => ({
+      id: `ev-${i}`, title: i === 180 ? 'Dentist appointment' : `Block ${i}`, startTime: '2026-01-01T00:00:00Z',
+    }));
+    calendarSync.getEvents.mockImplementation(async ({ limit = 50 }) => ({ events: all.slice(0, limit), total: all.length }));
+
+    const sources = await askService.gatherSources('dentist');
+    expect(sources.filter((s) => s.kind === 'calendar').map((s) => s.title)).toEqual(['Dentist appointment']);
+  });
+
+  it('keeps the calendar source cap', async () => {
+    calendarSync.getEvents.mockResolvedValue({
+      events: Array.from({ length: 20 }, (_, i) => ({ id: `ev-${i}`, title: `Dentist ${i}` })), total: 20,
+    });
+    const sources = await askService.gatherSources('dentist');
+    expect(sources.filter((s) => s.kind === 'calendar')).toHaveLength(6);
+  });
+
+  it('reports that Google calendars were excluded', async () => {
+    calendarSync.getEvents.mockResolvedValue({ events: [], total: 0, googleAccountsExcluded: true });
+    const onGoogleCalendarExcluded = vi.fn();
+    await askService.gatherSources('dentist', { onGoogleCalendarExcluded });
+    expect(onGoogleCalendarExcluded).toHaveBeenCalled();
+  });
+
   it('returns shared memories with stable ids and omits private or archived hits after hydration', async () => {
     memoryBackend.hybridSearchMemories.mockResolvedValue({
       memories: [{ id: 'private', rrfScore: 1 }, { id: 'archived', rrfScore: 0.95 }, { id: 'mem-1', rrfScore: 0.9 }, { id: 'mem-2', rrfScore: 0.7 }],

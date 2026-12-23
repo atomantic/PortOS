@@ -370,7 +370,7 @@ function ConversationDetail({
             )}
             {personId ? (
               <Link
-                to="/tribe"
+                to={`/tribe?person=${encodeURIComponent(personId)}`}
                 className="inline-flex items-center gap-1.5 rounded border border-port-border bg-port-bg px-2.5 py-1.5 text-xs text-gray-200 hover:border-port-accent"
               >
                 <Users size={12} />
