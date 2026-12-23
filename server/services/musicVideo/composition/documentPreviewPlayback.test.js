@@ -12,6 +12,7 @@ vi.mock('./compositionDocumentRead.js', () => ({
 import { adaptStagedDocumentPreview, shippedLayeredDocument } from './documentPreviewPlayback.js';
 import { layeredPreviewPlaybackSource } from './previewPlaybackRuntime.js';
 import { imageEffectState, IMAGE_EFFECT_FOG_COLOR, photoSequenceIndex, photoSequenceLayers, scenePhotoSequence } from '../../../lib/musicVideo/musicVideoImageEffects.js';
+import * as documentPainters from '../../../lib/musicVideo/musicVideoDocumentPainters.js';
 
 const roots = [];
 const templates = fileURLToPath(new URL('../documentTemplates', import.meta.url));
@@ -23,6 +24,7 @@ async function staged() {
   await cp(join(templates, 'shared'), root, { recursive: true });
   await cp(new URL('../../../lib/musicVideo/cameraRig.js', import.meta.url), join(root, 'cameraRig.js'));
   await cp(new URL('../../../lib/musicVideo/musicVideoImageEffects.js', import.meta.url), join(root, 'musicVideoImageEffects.js'));
+  await cp(new URL('../../../lib/musicVideo/musicVideoDocumentPainters.js', import.meta.url), join(root, 'musicVideoDocumentPainters.js'));
   return root;
 }
 
@@ -128,6 +130,7 @@ describe('recognized staged composition playback capability', () => {
         scenes: [{ sceneId: 'code', startSec: 0, endSec: 5, visualLayer: 'code' }] },
       PORTOS_MV_EVENT_STATE: () => ({ t: 0, hold: true, activeEvents: [], reactiveGain: 0 }),
       __portosFilmLook: { frame: t => finish.push(t), playback() {} }, __portosTitleCard: { draw: t => titles.push(t) },
+      PORTOS_MV_DOCUMENT_PAINTERS: documentPainters,
       PORTOS_LYRIC_TYPE: { createLyricType: () => ({ ready: Promise.resolve(), draw() {} }) }, postMessage: message => events.push(message) };
     sandbox.window = sandbox;
     runInNewContext(await readFile(join(root, 'engine.js'), 'utf8'), sandbox);
@@ -183,6 +186,7 @@ describe('recognized staged composition playback capability', () => {
           media: { kind: 'image', src: 'start.png', end: { src: 'end.png' } } }] },
       PORTOS_MV_EVENT_STATE: (_song, t) => ({ t, hold: false, activeEvents: [], reactiveGain: 0 }),
       PORTOS_MV_IMAGE_EFFECTS: { imageEffectState, IMAGE_EFFECT_FOG_COLOR },
+      PORTOS_MV_DOCUMENT_PAINTERS: documentPainters,
       PORTOS_LYRIC_TYPE: { createLyricType: () => ({ ready: Promise.resolve(), draw() {} }) }, postMessage() {} };
     sandbox.window = sandbox;
     runInNewContext(await readFile(join(root, 'engine.js'), 'utf8'), sandbox);
@@ -232,6 +236,7 @@ describe('recognized staged composition playback capability', () => {
       PORTOS_MV: { render: { width: 1920, height: 1080, fps: 24, durationSec: 2 }, song: { sections: [] }, composition: {}, scenes },
       PORTOS_MV_EVENT_STATE: (_song, t) => ({ t, hold: false, activeEvents: [], reactiveGain: 0 }),
       PORTOS_MV_IMAGE_EFFECTS: { imageEffectState, IMAGE_EFFECT_FOG_COLOR, photoSequenceIndex, photoSequenceLayers },
+      PORTOS_MV_DOCUMENT_PAINTERS: documentPainters,
       PORTOS_LYRIC_TYPE: { createLyricType: () => ({ ready: Promise.resolve(), draw() {} }) }, postMessage: message => events.push(message) };
     sandbox.window = sandbox;
     runInNewContext(await readFile(join(root, 'engine.js'), 'utf8'), sandbox);
@@ -315,6 +320,7 @@ describe('recognized staged composition playback capability', () => {
       __portosMusicVideoWipe: (_ctx, paint) => wiped.push({ index: paint.index, outgoing: paint.outgoing.context.content,
         incoming: paint.incoming.context.content, held: paint.outgoing }),
       __portosFilmLook: { frame: frame => published.push(frame), playback() {} },
+      PORTOS_MV_DOCUMENT_PAINTERS: documentPainters,
       PORTOS_LYRIC_TYPE: { createLyricType: () => ({ ready: Promise.resolve(), draw() {} }) }, postMessage: message => events.push(message) };
     sandbox.window = sandbox;
     runInNewContext(await readFile(join(root, 'engine.js'), 'utf8'), sandbox);

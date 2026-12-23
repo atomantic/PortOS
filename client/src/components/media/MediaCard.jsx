@@ -205,7 +205,7 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
           )}
           {hasNote && (
             <span
-              className="pointer-events-auto p-1 rounded-full bg-port-accent/80 text-white"
+              className="pointer-events-auto p-1 rounded-full bg-port-accent/80 text-port-on-accent"
               title="Has note"
               role="img"
               aria-label="Has note"
@@ -224,7 +224,7 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
           item.verification?.verdict === 'fail' && { label: '⚠ defect', cls: 'bg-port-error/90 text-white', title: item.verification.summary || 'Defect detected' },
           item.verification?.overridden && { label: 'override', cls: 'bg-purple-600/80 text-white', title: item.verification.overrideNotes || 'Operator override' },
           item.stitchedFrom && { label: 'stitched', cls: 'bg-port-success/80 text-white' },
-          item.upscaledFrom && { label: '2×', cls: 'bg-port-accent/80 text-white' },
+          item.upscaledFrom && { label: '2×', cls: 'bg-port-accent/80 text-port-on-accent' },
           item.trimmedFrom && { label: 'trimmed', cls: 'bg-port-border text-white', title: 'Starts at a later frame of another clip' },
           item.handheldFrom && { label: 'handheld', cls: 'bg-port-border text-white', title: 'Another clip re-shot with handheld camera motion' },
           item.extractedFromVideoId && { label: 'frame', cls: 'bg-port-warning/80 text-black', title: 'Extracted from video' },

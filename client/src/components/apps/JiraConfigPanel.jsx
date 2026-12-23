@@ -452,7 +452,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
                           onMouseEnter={() => projectCombo.setActiveIdx(i)}
                           className={`w-full text-left px-3 py-2 text-sm ${
                             i === projectCombo.activeIdx
-                              ? `bg-port-accent/20 ${form.projectKey === proj.key ? 'text-port-accent' : 'text-white'}`
+                              ? `bg-port-accent/20 ${form.projectKey === proj.key ? 'text-port-accent' : 'text-port-text'}`
                               : form.projectKey === proj.key
                                 ? 'bg-port-accent/10 text-port-accent hover:bg-port-accent/20'
                                 : 'text-white hover:bg-port-accent/20'
@@ -644,7 +644,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
                           epicCombo.close();
                         }}
                         onMouseEnter={() => epicCombo.setActiveIdx(i)}
-                        className={`w-full text-left px-3 py-2 text-sm text-white ${
+                        className={`w-full text-left px-3 py-2 text-sm text-port-text ${
                           i === epicCombo.activeIdx ? 'bg-port-accent/20' : 'hover:bg-port-accent/20'
                         }`}
                       >

@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from '../lib/router/index.js';
 import { ArrowLeft, Fingerprint, BookOpen, Info } from '../components/icons';
 import toast from '../components/ui/Toast';
+import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import EmptyState from '../components/EmptyState';
 import { getPipelineSeries, getVoiceFingerprint } from '../services/apiPipeline.js';
@@ -99,26 +100,31 @@ export default function PipelineVoiceFingerprint() {
 
   return (
     <div className="h-full overflow-y-auto p-4 md:p-6">
-      <header className="flex flex-wrap items-center gap-2 mb-4">
-        <Link
-          to={`/pipeline/series/${seriesId}`}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
-          title="Back to series"
-        >
-          <ArrowLeft size={12} /> Series
-        </Link>
-        <h1 className="text-lg font-semibold text-white flex items-center gap-2">
-          <Fingerprint size={18} className="text-port-accent" /> Voice Fingerprint
-        </h1>
-        {series?.name ? <span className="text-sm text-gray-400 truncate">— {series.name}</span> : null}
-        <Link
-          to="/pipeline/editorial-checks"
-          className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
-          title="Configure the style.voice-drift check (threshold, min issues, vocabulary wells)"
-        >
-          Editorial Checks
-        </Link>
-      </header>
+      <PageHeader
+        compact
+        className="mb-4"
+        leading={(
+          <Link
+            to={`/pipeline/series/${seriesId}`}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
+            title="Back to series"
+          >
+            <ArrowLeft size={12} /> Series
+          </Link>
+        )}
+        icon={Fingerprint}
+        title="Voice Fingerprint"
+        subtitle={series?.name || undefined}
+        actions={(
+          <Link
+            to="/pipeline/editorial-checks"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
+            title="Configure the style.voice-drift check (threshold, min issues, vocabulary wells)"
+          >
+            Editorial Checks
+          </Link>
+        )}
+      />
 
       <p className="text-xs text-gray-500 mb-4 max-w-3xl">
         Every drafted issue's prose fingerprint. Each column is a metric; a cell

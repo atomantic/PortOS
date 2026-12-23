@@ -219,7 +219,7 @@ export default function RoundEditForm({
                   disabled={atMax}
                   aria-pressed={checked}
                   title={atMax ? `Up to ${PARTNERS_MAX} partners` : undefined}
-                  className={`px-2.5 py-1 text-xs rounded-full border transition-colors disabled:opacity-40 ${checked ? 'bg-port-accent/15 border-port-accent/60 text-white' : 'border-port-border text-gray-300 hover:text-white hover:border-port-accent/60'}`}
+                  className={`px-2.5 py-1 text-xs rounded-full border transition-colors disabled:opacity-40 ${checked ? 'bg-port-accent/15 border-port-accent/60 text-port-text' : 'border-port-border text-gray-300 hover:text-white hover:border-port-accent/60'}`}
                 >
                   {checked ? '✓ ' : '+ '}{s.title || 'Untitled round'}
                 </button>

@@ -6,7 +6,16 @@ import { getTailscaleStatus } from '../lib/tailscale.js';
 import { instanceEvents } from './instanceEvents.js';
 import { connectToPeer, disconnectFromPeer } from './peer/peerSocketRelay.js';
 import { peerBaseUrl } from '../lib/peer/peerUrl.js';
-import { handleAnnounce, stopPolling, __resetPeersSeenOnlineForTests, __resetPeerWakesForTests } from './instances.js';
+import {
+  handleAnnounce,
+  approvePendingDiscovery,
+  dismissPendingDiscovery,
+  listPendingDiscoveries,
+  stopPolling,
+  __resetPeersSeenOnlineForTests,
+  __resetPeerWakesForTests,
+  __resetPendingDiscoveriesForTests,
+} from './instances.js';
 
 // This suite tests the real instances.js implementation — cancel the global
 // vitest.setup.js mock so the real getPeers (and all other exports) are used.
@@ -87,6 +96,7 @@ beforeEach(() => {
     registerInstanceExecutionAuthorityGuard(null);
     __resetPeersSeenOnlineForTests();
     __resetPeerWakesForTests();
+    __resetPendingDiscoveriesForTests();
     vi.useFakeTimers();
     vi.stubGlobal('fetch', vi.fn());
     dns.lookup.mockResolvedValue([]);
@@ -142,18 +152,19 @@ describe('handleAnnounce', () => {
       atomicWrite.mockResolvedValue(undefined);
     });
 
-    it.each(['created', 'wake'])('waits for a delayed %s probe and its follow-on writes before fixture teardown', async (kind) => {
+    it.each(['approved', 'wake'])('waits for a delayed %s probe and its follow-on writes before fixture teardown', async (kind) => {
       const waking = kind === 'wake';
-      expectedReplies = waking ? 1 : 0;
+      expectedReplies = 1;
       const peer = {
         id: 'peer-delayed', instanceId: 'remote-delayed', address: '192.0.2.10', port: 5555,
         status: 'offline', enabled: true, directions: ['inbound'],
         syncSecret: 'synthetic-pair-secret-32-characters-long'
       };
-      readJSONFile.mockResolvedValue({
+      const store = {
         self: { instanceId: 'local-instance', name: 'Example local' },
         peers: waking ? [peer] : []
-      });
+      };
+      readJSONFile.mockResolvedValue(store);
       const healthStarted = Promise.withResolvers();
       const healthBody = Promise.withResolvers();
       const replyStarted = Promise.withResolvers();
@@ -163,7 +174,7 @@ describe('handleAnnounce', () => {
       const write = atomicWrite.getMockImplementation();
       atomicWrite.mockImplementation(async (...args) => {
         const stored = args[1].peers[0];
-        if (stored.lastProbe && (!waking || stored.directions.includes('outbound'))) {
+        if (stored?.lastProbe && stored.directions.includes('outbound')) {
           writeStarted.resolve();
           await finishWrite.promise;
         }
@@ -183,8 +194,17 @@ describe('handleAnnounce', () => {
         return transport(url);
       });
 
-      const result = await announce({ instanceId: peer.instanceId, address: peer.address, port: peer.port });
-      expect(result.created).toBe(!waking);
+      let approvedPeer = null;
+      if (waking) {
+        const result = await announce({ instanceId: peer.instanceId, address: peer.address, port: peer.port });
+        expect(result.created).toBe(false);
+      } else {
+        const queued = await handleAnnounce({ instanceId: peer.instanceId, address: peer.address, port: peer.port });
+        expect(queued.pending).toBe(true);
+        expect(fetch).not.toHaveBeenCalled();
+        expectedUpdates++;
+        approvedPeer = await approvePendingDiscovery(queued.discovery.id);
+      }
       let settled = false;
       const settlement = settleAnnouncements().then(() => { settled = true; });
       try {
@@ -192,12 +212,10 @@ describe('handleAnnounce', () => {
         expect(settled).toBe(false);
         expect(connectToPeer).not.toHaveBeenCalled();
         healthBody.resolve({ instanceId: peer.instanceId, version: '1.7.0' });
-        if (waking) {
-          await replyStarted.promise;
-          expect(settled).toBe(false);
-          expect(connectToPeer).toHaveBeenCalledWith(peer);
-          replyResponse.resolve(response({}));
-        }
+        await replyStarted.promise;
+        expect(settled).toBe(false);
+        expect(connectToPeer).toHaveBeenCalledWith(waking ? peer : approvedPeer);
+        replyResponse.resolve(response({}));
         await writeStarted.promise;
         expect(settled).toBe(false);
         expect(vi.isFakeTimers()).toBe(true);
@@ -209,10 +227,10 @@ describe('handleAnnounce', () => {
         await settlement;
       }
       expect(settled).toBe(true);
-      const probed = waking ? peer : result.peer;
+      const probed = waking ? peer : approvedPeer;
       expect(probed.lastProbe.ok).toBe(true);
       expect(connectToPeer).toHaveBeenCalledWith(probed);
-      if (waking) expect(peer.directions).toContain('outbound');
+      expect(probed.directions).toContain('outbound');
     });
 
     it('emits peer:online once per process when an announce marks a known peer online (#11750)', async () => {
@@ -340,38 +358,85 @@ describe('handleAnnounce', () => {
       expect(atomicWrite).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ peers: [result.peer] }), { mode: 0o600 });
     });
 
-    it.each(['localhost', 'api.localhost', '127.0.0.1', '169.254.169.254'])(
-      'stores no host for a new peer announcing %s, and adopts a *.ts.net host', async (badHost) => {
-        readJSONFile.mockResolvedValue({ self: null, peers: [] });
-        const refused = await announce({ address: '192.0.2.10', port: 5555, instanceId: 'bad', host: badHost });
-        expect(refused.peer.host).toBeNull();
-        await settleAnnouncements();
-        expectedProbes++;
-        readJSONFile.mockResolvedValue({ self: null, peers: [] });
-        const ok = await announce({ address: '192.0.2.11', port: 5555, instanceId: 'good', host: 'box.example-tailnet.ts.net' });
-        expect(ok.peer.host).toBe('box.example-tailnet.ts.net');
+    it.each(['localhost', 'api.localhost', '127.0.0.1', '169.254.169.254', 'unverified-target-1.invalid'])(
+      'drops caller-supplied host %s on unapproved announcements without probing or writing to disk', async (unverifiedHost) => {
+        expectedProbes = 0;
+        const store = { self: null, peers: [] };
+        readJSONFile.mockResolvedValue(store);
+        const result = await handleAnnounce({ address: '192.0.2.10', port: 5555, instanceId: 'bad', host: unverifiedHost });
+        expect(result.pending).toBe(true);
+        expect(result.peer).toBeNull();
+        expect(result.discovery.host).toBeNull();
+        expect(store.peers).toHaveLength(0);
+        expect(atomicWrite).not.toHaveBeenCalled();
+        expect(fetch).not.toHaveBeenCalled();
       });
 
-    it('should create a new peer from announcement', async () => {
-      readJSONFile.mockResolvedValue({ self: null, peers: [] });
+    it('queues an unknown announcement as pending without persisting or probing, then promotes and probes on approval', async () => {
+      const store = { self: null, peers: [] };
+      readJSONFile.mockResolvedValue(store);
 
-      const result = await announce({
-        address: '10.0.0.5',
-        port: 5555,
-        instanceId: 'remote-instance',
-        name: 'remote-host'
-      });
-
-      expect(result.created).toBe(true);
-      expect(result.peer).toMatchObject({
+      const result = await handleAnnounce({
         address: '10.0.0.5',
         port: 5555,
         instanceId: 'remote-instance',
         name: 'remote-host',
-        enabled: true,
-        directions: ['inbound']
+        host: 'unverified-target.invalid',
       });
+
+      expect(result.created).toBe(false);
+      expect(result.pending).toBe(true);
+      expect(result.queued).toBe(true);
+      expect(result.peer).toBeNull();
+      expect(result.discovery).toMatchObject({
+        address: '10.0.0.5',
+        port: 5555,
+        instanceId: 'remote-instance',
+        name: 'remote-host',
+        host: null,
+      });
+      expect(store.peers).toHaveLength(0);
+      expect(atomicWrite).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(instanceEvents.emit).toHaveBeenCalledWith('discoveries:updated', expect.any(Array));
+      expect(instanceEvents.emit).not.toHaveBeenCalledWith('peers:updated', expect.anything());
+
+      // Operator approval promotes the peer into data.peers and probes it
+      expectedUpdates = 1;
+      const promoted = await approvePendingDiscovery(result.discovery.id);
+      expect(promoted).toMatchObject({
+        address: '10.0.0.5',
+        port: 5555,
+        instanceId: 'remote-instance',
+        name: 'remote-host',
+        host: null,
+        enabled: true,
+        directions: ['inbound'],
+      });
+      expect(store.peers).toHaveLength(1);
+      expect(listPendingDiscoveries()).toHaveLength(0);
       expect(instanceEvents.emit).toHaveBeenCalledWith('peers:updated', expect.any(Array));
+    });
+
+    it('dismisses a pending discovery without adding or probing it', async () => {
+      expectedProbes = 0;
+      const store = { self: null, peers: [] };
+      readJSONFile.mockResolvedValue(store);
+
+      const result = await handleAnnounce({
+        address: '10.0.0.6',
+        port: 5555,
+        instanceId: 'dismiss-me',
+        name: 'stranger',
+      });
+      expect(listPendingDiscoveries()).toHaveLength(1);
+
+      const dismissed = dismissPendingDiscovery(result.discovery.id);
+      expect(dismissed.id).toBe(result.discovery.id);
+      expect(listPendingDiscoveries()).toHaveLength(0);
+      expect(store.peers).toHaveLength(0);
+      expect(atomicWrite).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
     });
 
     it('preserves a tailcat listener when its remote announces a different endpoint', async () => {
@@ -514,10 +579,11 @@ describe('handleAnnounce', () => {
       expect(inboundCount).toBe(1);
     });
 
-    it('should store host on a new peer announced over Tailscale', async () => {
+    it('drops caller-supplied Tailscale host on an unapproved announcement until approved', async () => {
+      expectedProbes = 0;
       readJSONFile.mockResolvedValue({ self: null, peers: [] });
 
-      const result = await announce({
+      const result = await handleAnnounce({
         address: '100.64.0.50',
         port: 5555,
         instanceId: 'remote-instance',
@@ -525,8 +591,9 @@ describe('handleAnnounce', () => {
         host: 'host-beta.example-tailnet.ts.net'
       });
 
-      expect(result.created).toBe(true);
-      expect(result.peer.host).toBe('host-beta.example-tailnet.ts.net');
+      expect(result.pending).toBe(true);
+      expect(result.discovery.host).toBeNull();
+      expect(result.discovery.name).toBe('100.64.0.50');
     });
 
     it('should learn host on existing peer when previously absent', async () => {
@@ -632,8 +699,18 @@ describe('handleAnnounce', () => {
       expect(result.peer.host).toBe('host-beta.example-tailnet.ts.net');
     });
 
-    it('should drop invalid host strings via validHost', async () => {
-      readJSONFile.mockResolvedValue({ self: null, peers: [] });
+    it('should drop invalid host strings via validHost on existing peers', async () => {
+      const existing = {
+        id: 'p1',
+        address: '100.64.0.50',
+        port: 5555,
+        instanceId: 'remote-instance',
+        name: 'null',
+        host: null,
+        status: 'offline',
+        directions: ['outbound']
+      };
+      readJSONFile.mockResolvedValue({ self: null, peers: [existing] });
 
       const result = await announce({
         address: '100.64.0.50',

@@ -12,7 +12,7 @@ export function PhotorealEngineControls({
       <div className="flex flex-wrap gap-1.5">
         {ENGINES.map((e) => (
           <button key={e.id} type="button" aria-pressed={engine === e.id} onClick={() => onEngineChange(e.id)} disabled={running}
-            className={`min-h-[40px] px-3 rounded-lg border text-sm ${engine === e.id ? 'border-port-accent text-white bg-port-accent/10' : 'border-port-border text-gray-300'}`}>
+            className={`min-h-[40px] px-3 rounded-lg border text-sm ${engine === e.id ? 'border-port-accent text-port-text bg-port-accent/10' : 'border-port-border text-gray-300'}`}>
             {e.label}
           </button>
         ))}

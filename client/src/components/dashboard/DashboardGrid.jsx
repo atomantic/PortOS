@@ -357,7 +357,7 @@ function DragHandle({ kind, item, onPointerDown, onClick, onKeyDown, onBlur, gra
   // string are decided by the stylesheet, not by which came last here — the
   // same trap `client/src/AGENTS.md` records for `inline-flex`.
   const stateClass = grabbed
-    ? 'bg-port-accent/20 border-port-accent text-white ring-1 ring-port-accent'
+    ? 'bg-port-accent/20 border-port-accent text-port-text ring-1 ring-port-accent'
     : 'bg-port-bg/90 border-port-border text-gray-300 hover:text-white hover:border-port-accent';
   return (
     <button

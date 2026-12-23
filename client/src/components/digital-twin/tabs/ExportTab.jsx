@@ -9,7 +9,7 @@ import {Download,
   Eye,
   BookOpen} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
-import { getDigitalTwinDocuments, getDigitalTwinExportFormats, exportSoul } from '../../../services/apiDigitalTwin.js';
+import { getDigitalTwinDocuments, getDigitalTwinExportFormats, exportDigitalTwin } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { downloadBlob } from '../../../lib/downloadBlob';
@@ -72,7 +72,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const result = await exportSoul(
+      const result = await exportDigitalTwin(
         selectedFormat,
         selectedDocs.length > 0 ? selectedDocs : null,
         includeDisabled

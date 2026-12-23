@@ -63,6 +63,10 @@ vi.mock('../services/apiAgents.js', () => ({
   getCosTasks: vi.fn(),
   forceSpawnTask: vi.fn(),
 }));
+vi.mock('../services/apiAppShell.js', () => ({
+  getFeaturePriorities: vi.fn(() => Promise.resolve({ areas: [], evidenceDays: 30, minEvidenceDays: 14 })),
+  setFeaturePriorityPin: vi.fn(),
+}));
 
 import { getCosHealth, forceHealthCheck } from '../services/apiAgents.js';
 import {
@@ -443,4 +447,14 @@ it('shows unavailable data without substituting root capacity', async () => {
   renderPage();
   expect(await screen.findByLabelText('Runtime data disk status unavailable')).toHaveTextContent('Unavailable');
   expect(screen.getByText('92%')).toBeInTheDocument();
+});
+
+it('mounts the Audit priority section collapsed by default on overview', async () => {
+  getSystemHealth.mockResolvedValue(HEALTH);
+  const { container } = renderPage();
+  expect(await screen.findByText('Audit priority')).toBeInTheDocument();
+  const details = container.querySelector('details');
+  expect(details).not.toHaveAttribute('open');
+  fireEvent.click(screen.getByText('Audit priority'));
+  expect(details).toHaveAttribute('open');
 });

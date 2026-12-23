@@ -104,7 +104,7 @@ export default function SpriteSearch({ records, onSelect }) {
                   tabIndex={-1}
                   onClick={() => commit(r)}
                   onMouseEnter={() => setActiveIndex(i)}
-                  className={`w-full flex items-center gap-2 text-left px-3 py-2 text-sm ${i === activeIndex ? 'bg-port-accent/20 text-white' : 'text-gray-300 hover:bg-port-bg'}`}
+                  className={`w-full flex items-center gap-2 text-left px-3 py-2 text-sm ${i === activeIndex ? 'bg-port-accent/20 text-port-text' : 'text-gray-300 hover:bg-port-bg'}`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0 text-gray-500" />
                   <span className="font-medium truncate">{r.name}</span>

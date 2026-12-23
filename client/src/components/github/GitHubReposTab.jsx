@@ -489,7 +489,7 @@ export default function GitHubReposTab() {
                   onClick={() => setFilter(f)}
                   className={`px-3 py-2 text-sm rounded capitalize ${
                     filter === f
-                      ? 'bg-port-accent text-white'
+                      ? 'bg-port-accent text-port-on-accent'
                       : 'bg-port-bg text-gray-400 hover:text-white border border-port-border'
                   }`}
                 >

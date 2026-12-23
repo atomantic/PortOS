@@ -3,7 +3,7 @@ import {
   recalculateBehavioralFeedbackWeights,
   getRecentBehavioralFeedback,
   getDigitalTwinDocuments,
-  updateSoulDocument,
+  updateDigitalTwinDocument,
 } from '../../services/apiDigitalTwin.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
@@ -53,7 +53,7 @@ export default function FeedbackWeightsPanel() {
       return;
     }
     const weight = clampWeight((doc.weight || 5) + delta);
-    const ok = await updateSoulDocument(doc.id, { weight }).then(() => true).catch(() => false);
+    const ok = await updateDigitalTwinDocument(doc.id, { weight }).then(() => true).catch(() => false);
     setApplying(null);
     if (ok) toast.success(`${filename} weight set to ${weight}`);
   };

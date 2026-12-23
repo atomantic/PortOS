@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { NumberField, FadeFields, RemoveButton, SegmentLookChip } from './VideoTimelineInspector';
+import { NumberField, FadeFields, RemoveButton, SegmentLookChip, VideoTimelineInspector } from './VideoTimelineInspector';
+
+vi.mock('../continuity/ContinuityReportBadge.jsx', () => ({ default: () => null }));
 
 describe('NumberField — bounds are declared once and enforced on commit', () => {
   const renderField = (props = {}) => {
@@ -109,5 +111,15 @@ describe('SegmentLookChip', () => {
   it('renders nothing without a look', () => {
     const { container } = render(<SegmentLookChip look={null} onClear={() => {}} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('retime readout', () => {
+  const clip = { _key: 'c', type: 'clip', clipId: 'c1', inSec: 0, outSec: 6, speedFps: 24, reverse: true };
+
+  it('shows speed and reverse read-only, and the retimed trim length', () => {
+    render(<VideoTimelineInspector selected={clip} lane="segment" metaFor={() => null} isSegmentMissing={() => false} patchLane={vi.fn()} removeFromLane={vi.fn()} />);
+    expect(screen.getByTestId('segment-retime')).toHaveTextContent('speed: 48 fps (2×) · reversed, preview is silent · set in Film');
+    expect(screen.getByText(/trimmed: 3\.00s/)).toBeInTheDocument();
   });
 });

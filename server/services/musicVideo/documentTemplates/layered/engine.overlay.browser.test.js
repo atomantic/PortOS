@@ -9,6 +9,9 @@ import { gateAutoReview } from '../../production/autoReviewJudge.js';
 
 const engine = (await readLayeredEngine()).toString('utf8');
 const lyricType = readFileSync(new URL('../shared/lyricType.js', import.meta.url), 'utf8');
+const documentPainters = `${readFileSync(new URL('../../../../lib/musicVideo/musicVideoDocumentPainters.js', import.meta.url), 'utf8')}
+globalThis.PORTOS_MV_DOCUMENT_PAINTERS = { createDocumentPainters, clamp, lerp, seg, easeOut, easeInOut, hash, frameOf, pulse, isHighEnergy, interp };
+`;
 
 const chrome = resolveTestChrome();
 const canRun = browserSuiteCanRun('layered overlay browser', { Chrome: chrome });
@@ -37,7 +40,8 @@ describe.skipIf(!canRun)('layered footage review through rendered browser pixels
           sections: { opening: new Function('ctx', 'env', source) } };
       }, { source, flat });
       await page.addScriptTag({ content: lyricType, type: 'module' });
-      await page.waitForFunction(() => globalThis.PORTOS_LYRIC_TYPE);
+      await page.addScriptTag({ content: documentPainters, type: 'module' });
+      await page.waitForFunction(() => globalThis.PORTOS_LYRIC_TYPE && globalThis.PORTOS_MV_DOCUMENT_PAINTERS);
       await page.addScriptTag({ content: engine });
       return await page.evaluate(async () => {
         await globalThis.portosComposition.seek(3, { reviewFootage: true });

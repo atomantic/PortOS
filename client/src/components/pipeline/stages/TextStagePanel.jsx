@@ -477,7 +477,7 @@ export default function TextStagePanel({
                 aria-pressed={active}
                 className={`px-2 py-1 rounded-full border transition-colors ${
                   active
-                    ? 'bg-port-accent/20 border-port-accent text-white'
+                    ? 'bg-port-accent/20 border-port-accent text-port-text'
                     : 'bg-port-card border-port-border text-gray-400 hover:border-port-accent/50'
                 }`}
               >

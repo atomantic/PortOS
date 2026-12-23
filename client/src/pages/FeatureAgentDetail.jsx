@@ -13,6 +13,7 @@ import { useValidTab } from '../hooks/useValidTab';
 import useFeatureAgentActions, { SHORT_TOASTS } from '../components/feature-agents/useFeatureAgentActions';
 import OverviewTab from '../components/feature-agents/OverviewTab';
 import ConfigTab from '../components/feature-agents/ConfigTab';
+import PageHeader from '../components/PageHeader';
 import RunsTab from '../components/feature-agents/RunsTab';
 import OutputTab from '../components/feature-agents/OutputTab';
 import GitTab from '../components/feature-agents/GitTab';
@@ -102,22 +103,16 @@ export default function FeatureAgentDetail() {
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="shrink-0 px-3 py-2 sm:px-4 sm:py-3 border-b border-port-border">
-        <div className="flex items-center gap-3">
-          <Link to="/feature-agents" aria-label="Back to feature agents" className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-white hover:bg-port-border/50 rounded-lg transition-colors">
+      <PageHeader
+        leading={
+          <Link to="/feature-agents" aria-label="Back to feature agents" className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-port-text hover:bg-port-border/50 rounded-lg transition-colors">
             <ArrowLeft size={18} />
           </Link>
-          <Wand2 size={22} className="text-port-accent" />
-          <div>
-            <h1 className="text-lg font-bold text-white">
-              {isCreate ? 'Create Feature Agent' : agent.name}
-            </h1>
-            {!isCreate && (
-              <p className="text-xs text-gray-500">{agent.id} &middot; {agent.appId}</p>
-            )}
-          </div>
-        </div>
-      </div>
+        }
+        icon={Wand2}
+        title={isCreate ? 'Create Feature Agent' : agent.name}
+        subtitle={!isCreate ? `${agent.id} · ${agent.appId}` : undefined}
+      />
       {!isCreate && (
         <TabPills tabs={TABS} activeTab={activeTab} onChange={(tab) => navigate(`/feature-agents/${id}/${tab}`)}
           ariaLabel="Feature agent sections" controlsIdPrefix={tabPrefix} mobileCompact className="shrink-0 min-w-0" />

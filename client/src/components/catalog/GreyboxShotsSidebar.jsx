@@ -63,7 +63,7 @@ export default function GreyboxShotsSidebar({
               removing={exitingShots.some((item) => item.shot.id === s.id)}
               onExited={() => setExitingShots((previous) => previous.filter((item) => item.shot.id !== s.id))}>
               <button type="button" aria-pressed={s.id === shot?.id} onClick={() => selectShot(s.id)}
-                className={`w-full min-h-[44px] flex items-center gap-2 rounded-lg border px-2 text-left text-sm ${s.id === shot?.id ? 'border-port-accent text-white bg-port-accent/10' : 'border-port-border text-gray-300 hover:text-white'}`}>
+                className={`w-full min-h-[44px] flex items-center gap-2 rounded-lg border px-2 text-left text-sm ${s.id === shot?.id ? 'border-port-accent text-port-text bg-port-accent/10' : 'border-port-border text-gray-300 hover:text-white'}`}>
                 {capture
                   ? <MediaImage thumbnail src={`/data/images/${encodeURIComponent(capture.mediaKey)}`} alt="" loading="lazy" decoding="async" className="h-8 w-12 object-cover rounded" />
                   : <span className="h-8 w-12 rounded bg-port-bg border border-port-border flex items-center justify-center text-gray-500"><Camera size={14} aria-hidden="true" /></span>}

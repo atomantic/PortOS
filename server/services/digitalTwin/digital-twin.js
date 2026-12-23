@@ -12,11 +12,11 @@
  *   digital-twin-multi-turn-testing.js — parseMultiTurnSuite, runMultiTurnTests, getMultiTurnTestHistory
  *   digital-twin-personas.js   — getPersonas, createPersona, updatePersona, deletePersona, setActivePersona, getActivePersona
  *   digital-twin-enrichment.js — getEnrichmentCategories, generateEnrichmentQuestion, processEnrichmentAnswer, …
- *   digital-twin-export.js     — getExportFormats, exportDigitalTwin, exportSoul
- *   digital-twin-context.js    — getDigitalTwinForPrompt, getSoulForPrompt
+ *   digital-twin-export.js     — getExportFormats, exportDigitalTwin
+ *   digital-twin-context.js    — getDigitalTwinForPrompt
  *   digital-twin-analysis.js   — validateCompleteness, detectContradictions, getTraits, calculateConfidence, …
  *   digital-twin-import.js     — analyzeImportedData, saveImportAsDocument, getImportSources, analyzeAssessment
- *   digital-twin-status.js     — getDigitalTwinStatus, getSoulStatus
+ *   digital-twin-status.js     — getDigitalTwinStatus
  */
 
 

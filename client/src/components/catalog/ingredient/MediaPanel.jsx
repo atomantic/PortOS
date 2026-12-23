@@ -124,7 +124,7 @@ export default function MediaPanel({ generateProfilePath = null, hideGenerate = 
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
-        className={`mb-3 rounded-lg border border-dashed p-3 text-center text-xs transition-colors ${dragOver ? 'border-port-accent bg-port-accent/10 text-white' : 'border-port-border text-gray-500'}`}
+        className={`mb-3 rounded-lg border border-dashed p-3 text-center text-xs transition-colors ${dragOver ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-gray-500'}`}
       >
         {busy
           ? (<InlineStatus iconSize={12} className="inline-flex items-center gap-1">Working…</InlineStatus>)

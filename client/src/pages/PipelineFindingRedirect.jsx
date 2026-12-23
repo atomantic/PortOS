@@ -18,6 +18,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from '../lib/router/index.js';
 import { AlertTriangle } from '../components/icons';
 import BrailleSpinner from '../components/BrailleSpinner';
+import PageHeader from '../components/PageHeader';
 import { locatePipelineFinding } from '../services/apiPipeline.js';
 import { findingManuscriptLink } from '../lib/editorialChecks';
 
@@ -49,16 +50,17 @@ export default function PipelineFindingRedirect() {
   }
 
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-      <AlertTriangle className="h-8 w-8 text-port-warning" />
-      <h1 className="text-lg font-semibold">Finding not found</h1>
-      <p className="max-w-md text-sm text-gray-400">
-        No series review contains finding <code className="text-gray-300">{commentId}</code>.
-        It may have been dismissed and cleared, or the link is stale.
-      </p>
-      <Link to="/pipeline/editorial-checks" className="text-sm text-port-accent hover:underline">
-        Go to Editorial Checks
-      </Link>
+    <div className="mx-auto max-w-2xl space-y-6">
+      <PageHeader icon={AlertTriangle} iconColor="text-port-warning" title="Finding not found" />
+      <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+        <p className="max-w-md text-sm text-gray-400">
+          No series review contains finding <code className="text-gray-300">{commentId}</code>.
+          It may have been dismissed and cleared, or the link is stale.
+        </p>
+        <Link to="/pipeline/editorial-checks" className="text-sm text-port-accent hover:underline">
+          Go to Editorial Checks
+        </Link>
+      </div>
     </div>
   );
 }

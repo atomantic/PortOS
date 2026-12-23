@@ -1,6 +1,7 @@
 /** Register, update and retire local peer records. */
 import crypto from 'crypto';
 import { MEDIA_SYNC_MODES, NEW_PEER_MEDIA_SYNC_MODE, peerLogLabel, validHost, validName } from './peerRecord.js';
+import { listPendingDiscoveries, removePendingDiscovery } from './peerDiscoveryQueue.js';
 import { enqueueReciprocalSync } from './peerReciprocalSync.js';
 import { announceSelf, probePeer } from './peerProbing.js';
 import { autoSubscribePeerToAllRecords } from '../sharing/recordEvents.js';
@@ -12,6 +13,8 @@ import { DEFAULT_PEER_PORT } from '../../lib/ports.js';
 import { PAIR_SECRET_MIN_LENGTH } from '../../lib/peer/peerPairing.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { DEFAULT_SYNC_CATEGORIES, PER_RECORD_CATEGORY_KINDS, hasOptedInCategory } from '../../lib/instanceSyncCategories.js';
+import { isBlockedIngestHost } from '../../lib/safeUrlFetch.js';
+import { ServerError } from '../../lib/errorHandler.js';
 
 // Normalize a credential object off a peer add/update payload. Returns:
 //   - `undefined` for absent / malformed input, or a username-only payload
@@ -135,6 +138,82 @@ export async function addPeer({ address, port = DEFAULT_PEER_PORT, name, host, a
   });
   void announceSelf(peer);
   return peer;
+}
+
+/** Promote an operator-approved pending discovery into data.peers and probe it. */
+export async function approvePendingDiscovery(id) {
+  const discovery = removePendingDiscovery(id);
+  if (!discovery) return null;
+  if (isBlockedIngestHost(discovery.address)) {
+    throw new ServerError('Cannot approve peer with a loopback, unspecified or link-local address', { status: 400 });
+  }
+
+  const peer = await withData(async (data, afterCommit) => {
+    const existing = data.peers.find(
+      (p) => p.instanceId === discovery.instanceId
+        || (p.transport !== 'tailcat' && p.address === discovery.address && p.port === discovery.port)
+    );
+    if (existing) {
+      existing.enabled = true;
+      existing.lastSeen = discovery.lastSeen;
+      existing.directions = existing.directions || [];
+      if (!existing.directions.includes('inbound')) existing.directions.push('inbound');
+      afterCommit(() => {
+        instanceEvents.emit('peers:updated', data.peers);
+        instanceEvents.emit('discoveries:updated', listPendingDiscoveries());
+      });
+      return existing;
+    }
+
+    const entry = {
+      id: crypto.randomUUID(),
+      address: discovery.address,
+      host: null,
+      auth: null,
+      hostManual: false,
+      port: discovery.port,
+      name: validName(discovery.name, discovery.address),
+      instanceId: discovery.instanceId,
+      addedAt: new Date().toISOString(),
+      lastSeen: discovery.lastSeen,
+      lastHealth: null,
+      status: 'unknown',
+      enabled: true,
+      fullSync: data.self?.defaultPeerFullSync === true,
+      // Approving a discovery is an explicit local operator action, matching addPeer.
+      runsPeerTasks: data.self?.defaultPeerFullSync === true,
+      syncEnabled: data.self?.defaultPeerFullSync === true,
+      syncCategories: { ...DEFAULT_SYNC_CATEGORIES },
+      mediaProvider: { enabled: false, audioModels: [], imageModels: [], videoModels: [] },
+      mediaDeleteAllowed: true,
+      mediaSyncMode: NEW_PEER_MEDIA_SYNC_MODE,
+      consecutiveFailures: 0,
+      nextProbeAt: null,
+      directions: ['inbound'],
+    };
+    data.peers.push(entry);
+    console.log(`🌐 Peer discovery approved: ${peerLogLabel()}`);
+    afterCommit(() => {
+      instanceEvents.emit('peers:updated', data.peers);
+      instanceEvents.emit('discoveries:updated', listPendingDiscoveries());
+    });
+    return entry;
+  });
+
+  probePeer(peer).catch((err) => {
+    console.log(`⚠️ Initial probe failed for approved ${peerLogLabel()}: ${err.message}`);
+  });
+
+  return peer;
+}
+
+/** Dismiss an unapproved pending discovery without adding or probing it. */
+export function dismissPendingDiscovery(id) {
+  const removed = removePendingDiscovery(id);
+  if (!removed) return null;
+  console.log(`🌐 Peer discovery dismissed: ${peerLogLabel()}`);
+  instanceEvents.emit('discoveries:updated', listPendingDiscoveries());
+  return removed;
 }
 
 /**

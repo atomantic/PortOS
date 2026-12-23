@@ -306,7 +306,7 @@ export default function AlbumsManager() {
                     type="button"
                     onClick={() => selectAlbum(a)}
                     className={`w-full text-left px-2 py-2 rounded text-sm flex items-center gap-2 ${
-                      a.id === id ? 'bg-port-accent/20 text-white' : 'text-gray-300 hover:bg-port-bg'
+                      a.id === id ? 'bg-port-accent/20 text-port-text' : 'text-gray-300 hover:bg-port-bg'
                     }`}
                   >
                     {a.coverImageUrl ? (

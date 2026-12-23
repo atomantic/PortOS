@@ -1,5 +1,5 @@
 /**
- * Settings > Features "Audit priority" section: each feature area's effective P0-P3 tier, where it came from, recent activity, and a pin control.
+ * System Resources > Overview "Audit priority" section: each feature area's effective P0-P3 tier, where it came from, recent activity, and a pin control.
  *
  * A toggle on `INSTANCE_FEATURES_CHANGED` also reloads, since the feature-off tier follows the toggle. Own pin changes apply from the PUT response; a cleared pin needs the server to re-resolve the tier, so it (and a clear announced by another tab on `feature-priorities:updated`) does one targeted reload. No timer.
  */
@@ -155,7 +155,7 @@ export function FeaturePrioritiesSection() {
   )).sort(comparePriorities);
 
   return (
-    <details open className="space-y-3 rounded-lg border border-port-border p-4">
+    <details className="space-y-3 rounded-xl border border-port-border bg-port-card p-4">
       <summary className="min-h-[44px] cursor-pointer py-2 text-white">
         <h2 className="inline text-lg font-semibold">Audit priority</h2>
       </summary>

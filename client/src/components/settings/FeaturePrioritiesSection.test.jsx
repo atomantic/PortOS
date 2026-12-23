@@ -29,6 +29,15 @@ beforeEach(() => {
 });
 
 describe('FeaturePrioritiesSection', () => {
+  it('renders collapsed by default and reveals controls when expanded', async () => {
+    const { container } = render(<FeaturePrioritiesSection />);
+    const details = container.querySelector('details');
+    expect(details).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText('Audit priority'));
+    expect(details).toHaveAttribute('open');
+    await screen.findByText('Brain');
+  });
+
   it('shows tier, source and recent activity per area', async () => {
     render(<FeaturePrioritiesSection />);
     await screen.findByText('Brain');

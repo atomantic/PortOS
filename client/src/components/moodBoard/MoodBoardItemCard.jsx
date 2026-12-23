@@ -148,7 +148,7 @@ export default function MoodBoardItemCard({
             {isAnalyzed ? (
               <span
                 data-testid="item-indicator-analyzed"
-                className="pointer-events-auto text-[10px] font-medium px-1.5 py-0.5 rounded bg-port-accent/90 text-white shadow-sm flex items-center gap-1 backdrop-blur-sm"
+                className="pointer-events-auto text-[10px] font-medium px-1.5 py-0.5 rounded bg-port-accent/90 text-port-on-accent shadow-sm flex items-center gap-1 backdrop-blur-sm"
                 title="Analyzed with image-to-prompt"
               >
                 <ScanEye className="w-3 h-3" aria-hidden="true" />
