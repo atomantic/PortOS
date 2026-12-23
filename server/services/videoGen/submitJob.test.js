@@ -438,6 +438,16 @@ describe('submitVideoGenJob', () => {
     expect(mocks.enqueueJob.mock.calls.at(-1)[0].params).toMatchObject(length);
   });
 
+  it('refuses a scene clip in a format the provider does not render, before the render is paid for', async () => {
+    const cleanupStaged = vi.fn(async () => {});
+    mocks.getLoom.mockResolvedValue({ renderSettings: { formatId: 'classic-4-3' }, episodes: [] });
+    mocks.prepareVideoGenParams.mockResolvedValue({ backend: 'google', cleanupStaged, sourceImagePath: null, uploadedTempPath: null });
+    await expect(submitVideoGenJob({ prompt: 'Example shot', fableLoom: { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1' } }, {}))
+      .rejects.toMatchObject({ code: 'VIDEO_BACKEND_INPUT_UNSUPPORTED', message: expect.stringContaining('not 4:3') });
+    expect(cleanupStaged).toHaveBeenCalledTimes(1);
+    expect(mocks.enqueueJob).not.toHaveBeenCalled();
+  });
+
   it('enqueues a standalone fal lip sync with the staged voice clip, owned by the queue', async () => {
     mocks.prepareVideoGenParams.mockResolvedValue({
       backend: 'fal', cleanupStaged: vi.fn(async () => {}), sourceImagePath: '/example/images/face.png', uploadedTempPath: null,
