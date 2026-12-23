@@ -17,7 +17,7 @@
  * The returned object is the `StudioDeck` controls contract (`start, stop,
  * pause, resume, seek, position, loops, analyser, setTrackLevel, trackPeaks`)
  * plus `setSession`, `setBuffer`, `decode`, `lanePeak`, `setLiveSynth`,
- * `liveSynth` and `dispose`.
+ * `liveSynth`, `captureStream` and `dispose`.
  */
 
 import { acquireAudioSession, resumeAudioContext } from '../../../lib/audioContext.js';
@@ -446,6 +446,21 @@ export function createDawEngine({
     position,
     loops: () => loopCount - (anchors.length > 1 && context && anchors.at(-1).time > context.currentTime ? 1 : 0),
     analyser: () => master?.analyser ?? null,
+    /**
+     * The master output as a MediaStream (for recording a visualizer with its sound),
+     * tapped after the master analyser so it carries exactly what the speakers play.
+     * Returns `{ stream, release }`, or null where the browser cannot capture audio.
+     */
+    captureStream() {
+      const ctx = ensureContext();
+      if (typeof ctx.createMediaStreamDestination !== 'function') return null;
+      const tap = ctx.createMediaStreamDestination();
+      master.analyser.connect(tap);
+      return {
+        stream: tap.stream,
+        release: () => { try { master?.analyser.disconnect(tap); } catch { /* already gone */ } },
+      };
+    },
     setTrackLevel(_name, level) {
       masterTrim = Math.min(1, Math.max(0, level));
       if (master) master.trim.gain.value = masterTrim;
