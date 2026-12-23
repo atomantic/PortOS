@@ -15,8 +15,9 @@ export function useTimelineRenderJob({ projectId, project, hasSegments, flushFor
     if (activeRenderJobId) setRenderJob({ id: activeRenderJobId, projectId });
   }, [activeRenderJobId, projectId]);
   useEffect(() => { setLastRender(project?.lastRender ?? null); }, [project?.lastRender?.historyId]);
-  // Set while the server has refused to render an unchanged cut a second time.
+  // Set while the server has refused to render an unchanged cut a second time; an edit answers the question.
   const [unchanged, setUnchanged] = useState(false);
+  useEffect(() => { setUnchanged(false); }, [project?.updatedAt]);
   const renderJobId = renderJob && renderJob.projectId === projectId ? renderJob.id : null;
   const [cancelingJobId, setCancelingJobId] = useState(null);
   const cancelRequest = useRef(null);

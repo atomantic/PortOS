@@ -53,6 +53,7 @@ function TimelineProjectEditor({ projectId }) {
   });
   const [showLibrary, setShowLibrary] = useState(desktopTimelineLayout);
   const inspectorRef = useRef(null);
+  const renderButtonRef = useRef(null);
 
   // Placement callbacks in the library read the live playhead without
   // subscribing the whole editor to the preview's animation-frame state.
@@ -241,6 +242,7 @@ function TimelineProjectEditor({ projectId }) {
                   {showLibrary ? 'Hide library' : 'Show library'}
                 </button>
                 <button
+                  ref={renderButtonRef}
                   type="button"
                   onClick={() => handleRender()}
                   disabled={segments.length === 0 || !!renderJobId || starting}
@@ -271,6 +273,9 @@ function TimelineProjectEditor({ projectId }) {
             </div>
             {unchanged && (
               <InlineConfirmRow
+                autoFocus
+                dismissOnEscape
+                returnFocusRef={renderButtonRef}
                 question="This cut has not changed since its last render."
                 confirmText="Render again"
                 tone="warning"
