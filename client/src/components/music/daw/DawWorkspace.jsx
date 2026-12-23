@@ -19,7 +19,7 @@ import {
 } from '../../icons';
 import toast from '../../ui/Toast';
 import useKeyCapture from '../../../hooks/useKeyCapture';
-import { focusGroup } from '../../../lib/a11yKeyboard';
+import { focusGroup, passPointerFocusProps } from '../../../lib/a11yKeyboard';
 import useDockLayout from '../../../hooks/useDockLayout.js';
 import LoadFailedState from '../../ui/LoadFailedState';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
@@ -712,7 +712,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
   );
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col">
+    <div className="@container flex h-full min-h-0 flex-col" {...passPointerFocusProps}>
       {session && (
         <UnsavedChangesConfirm
           guard={routeGuard}

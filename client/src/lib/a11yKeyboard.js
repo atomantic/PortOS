@@ -177,17 +177,23 @@ export function isApplicationTarget(el) {
 /**
  * Give focus to a named group before the focused control inside or beside it goes away (a row deleted, an editor closed).
  * Tab continues from the group. The group is no tab stop and takes no keys, so page shortcuts such as Space still work.
+ * After a mouse press on a `passPointerFocusProps` surface only Tab's place moves: no ring appears around the group.
  * @param {HTMLElement | null | undefined} group
  */
 export function focusGroup(group) {
   if (!group) return;
   group.tabIndex = -1;
   group.focus({ preventScroll: true });
+  if (pointerSurface?.contains(group)) group.blur();
 }
+
+// The `passPointerFocusProps` surface the mouse was last pressed on, until a key is pressed there.
+let pointerSurface = null;
 
 const NAVIGATION_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
 const NAVIGATION_WIDGETS = [
   '[role="separator"][tabindex]',
+  'input[type="range"]',
   ...['tab', 'slider', 'radio', 'option', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'treeitem', 'gridcell'].map((role) => `[role="${role}"]`),
 ].join(', ');
 
@@ -202,7 +208,7 @@ function isWidgetNavigation(event) {
 
 /**
  * The one predicate every app-global key handler (`useKeyboardShortcuts`, `useKeyCapture`) consults before acting on a window keystroke. Add new guards here, never at one caller (#4748).
- * Always ignored: editable targets, native button activation (`isButtonActivation`), `role="application"` widgets (`isApplicationTarget`), and the
+ * Always ignored: editable targets (a range slider is not one), native button activation (`isButtonActivation`), `role="application"` widgets (`isApplicationTarget`), and the
  * arrow, Home, End and Page keys of a control that moves by them (`isWidgetNavigation`).
  * Ignored by default, opt out per handler:
  * - ⌘/Ctrl/Alt chords (`allowChords`); a raw physical-key handler (keyer, game) passes `true` because dropping a chorded keydown strands it with no keyup.
@@ -219,7 +225,8 @@ export function shouldIgnoreGlobalKey(event, { enabledInDialog = false, ignoreRe
   // Cheapest guards first: runs on every keystroke of every mounted consumer.
   if (!allowChords && (event.metaKey || event.ctrlKey || event.altKey)) return true;
   if (ignoreRepeat && event.repeat) return true;
-  if (isEditableTarget(event.target)) return true;
+  // A range slider moves by the navigation keys only (`isWidgetNavigation`): Space and letters stay with the page.
+  if (isEditableTarget(event.target) && !event.target.matches?.('input[type="range"]')) return true;
   if (isButtonActivation(event)) return true;
   if (isApplicationTarget(event.target)) return true;
   if (isWidgetNavigation(event)) return true;
@@ -263,10 +270,46 @@ export const noPointerFocusSurfaceProps = {
   },
 };
 
+/** Controls that would hold Space or the arrows after a mouse press. */
+const KEY_HOLDING_CONTROLS = 'button, [role="button"], [role="separator"][tabindex], summary';
+let pointerPassed = null;
+
 /**
- * The control `noPointerFocusSurfaceProps` last kept focus off, if still in the document; focus restoration reads it when nothing is focused.
- * @returns {Element | null}
+ * Props for the ROOT of a workspace that owns keys and is full of controls (the DAW): the mouse leaves no button, tab, divider, picker or checkbox holding Space and the arrows.
+ * Unlike `noPointerFocusSurfaceProps`, focus passes through the pressed control: a field that had it commits its text, and Tab goes on from the control.
+ * A key press never moves focus. Portaled menus and dialogs, and a nested `noPointerFocusSurfaceProps` surface, keep their own behavior.
  */
-export function pointerFocusSuppressedElement() {
-  return pointerFocusSuppressed?.isConnected ? pointerFocusSuppressed : null;
+export const passPointerFocusProps = {
+  onMouseDown: (event) => {
+    pointerSurface = event.currentTarget;
+    const doc = event.currentTarget.ownerDocument;
+    if (event.defaultPrevented) {
+      // A nested surface left focus where it was. A one-line field commits its text; a code editor keeps its caret.
+      if (doc.activeElement?.tagName === 'INPUT' && event.currentTarget.contains(event.target)) doc.activeElement.blur();
+      return;
+    }
+    const control = event.target.closest(KEY_HOLDING_CONTROLS);
+    if (!control || !event.currentTarget.contains(control)) return;
+    event.preventDefault();
+    control.focus({ preventScroll: true });
+    doc.activeElement?.blur();
+    pointerFocusSuppressed = control;
+    pointerPassed = control;
+  },
+  onKeyDownCapture: () => { pointerSurface = null; },
+  // Assistive technology clicks without a press.
+  onClickCapture: (event) => { if (event.detail === 0) pointerSurface = null; },
+  onChange: (event) => {
+    if (pointerSurface?.contains(event.target) && event.target.matches('select, input[type="checkbox"], input[type="radio"]')) event.target.blur();
+  },
+};
+
+/**
+ * The control a pointer press last kept focus off, if still in the document; focus restoration reads it when nothing is focused.
+ * `passed` is true on a `passPointerFocusProps` surface, which wants its keys back afterwards.
+ * @returns {{ control: Element | null, passed: boolean }}
+ */
+export function pointerFocusOpener() {
+  const control = pointerFocusSuppressed?.isConnected ? pointerFocusSuppressed : null;
+  return { control, passed: !!control && control === pointerPassed };
 }
