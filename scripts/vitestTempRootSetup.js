@@ -5,10 +5,15 @@
  * redirects temp APIs before Vitest creates its module-transform cache.
  * The server's exclusive capture projects share this single global owner.
  */
-import { closeSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isWorktreeRoot } from '../server/lib/dataRoot.js';
+import { treeEntryPath, walkTreeSync } from '../server/lib/walkTree.js';
 import { HELD_ENV, acquireLocalTestSlot } from './lib/localTestAdmission.js';
 import { OWNER_FILE, killTestProcessesUnder, waitForVitestWatchdog } from './lib/vitestStaleRunRoots.js';
+
+const CODE_ROOT = fileURLToPath(new URL('../', import.meta.url));
 
 /**
  * Whether a run is narrowed to part of the suite and so skips the admission queue. Focused: explicit file filters, `related`,
@@ -22,7 +27,37 @@ export function isFocusedRun(config, env = process.env) {
     || nonEmpty(config.testNamePattern) || nonEmpty(config.project);
 }
 
-export async function setup({ vitest }) {
+const listDataFiles = (dataDir) => (existsSync(dataDir)
+  ? walkTreeSync(dataDir).filter(entry => !entry.isDirectory()).map(treeEntryPath) : []);
+
+/**
+ * Snapshot the checkout's `data/` and return the check that fails the run for files added since (#25683).
+ * server/lib/testDataIsolation.js refuses writes made through the shared primitives; a raw `fs` write only shows up here.
+ * Runs only where nothing but the tests writes that tree: a primary checkout's live server changes it while tests run.
+ */
+function watchDataFiles(codeRoot, env) {
+  if (env.GITHUB_ACTIONS !== 'true' && !isWorktreeRoot(codeRoot)) return null;
+  const dataDir = join(codeRoot, 'data');
+  const before = new Set(listDataFiles(dataDir));
+  return () => {
+    let added;
+    try {
+      added = listDataFiles(dataDir).filter(path => !before.has(path)).map(path => relative(codeRoot, path));
+    } catch (error) {
+      // Vitest only logs a rejected close hook, so an unverified tree must fail the run here.
+      console.error(`❌ test data leak guard: failing the run with exit code 1 because data/ could not be listed: ${error.message}`);
+      process.exitCode = 1;
+      return;
+    }
+    if (!added.length) return;
+    console.error(`❌ test data leak guard: failing the run with exit code 1 for ${added.length} new ${added.length === 1 ? 'file' : 'files'} in this checkout's data/: ${added.join(', ')}. Give the suite a temp data root (server/lib/mockPathsDataRoot.js), then delete what it left: the next run ignores files that already exist.`);
+    process.exitCode = 1;
+  };
+}
+
+export async function setup({ vitest }, { codeRoot = CODE_ROOT, env = process.env } = {}) {
+  // A nested fixture run shares `data/` with its enclosing run's other suites; only the outermost run can judge it.
+  const nested = Boolean(env[HELD_ENV]);
   // Queue behind other worktrees' full runs before any worker starts; focused runs stay immediate.
   const admission = await acquireLocalTestSlot({
     name: `${basename(vitest.config?.root ?? process.cwd())} tests`,
@@ -32,6 +67,7 @@ export async function setup({ vitest }) {
   // Every local run marks its descendants nested, slot or not: a nested fixture Vitest must never queue behind other worktrees
   // (it has a short spawn deadline) when its focused or timed-out parent took no slot.
   process.env[HELD_ENV] = '1';
+  const failOnNewDataFiles = nested ? null : watchDataFiles(codeRoot, env);
   const root = process.env.PORTOS_TEST_TEMP_ROOT;
   // Vitest runs global teardown before closing its worker pool. Its close hook
   // runs after pool.close(), so live runner workers are not mistaken for leaks.
@@ -40,6 +76,7 @@ export async function setup({ vitest }) {
     try {
       cleanupRunTempRoot(root, { reportPath: process.env.PORTOS_TEST_PROCESS_DIAGNOSTICS_PATH, records });
     } finally {
+      failOnNewDataFiles?.();
       admission?.release();
     }
   });
