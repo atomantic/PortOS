@@ -80,6 +80,17 @@ export function aggregateTimingRuns(runs) {
   });
 }
 
+/**
+ * Replace the window's duration with `latest`'s for every file `latest` measured.
+ * For a change that makes suites much slower: the p75 of older, faster samples
+ * would hide it until those runs leave the window.
+ */
+export function overlayTimings(base, latest) {
+  const byFile = new Map(normalizeTimingEntries(base).map(({ file, ms }) => [file, ms]));
+  for (const { file, ms } of normalizeTimingEntries(latest)) byFile.set(file, ms);
+  return normalizeTimingEntries([...byFile].map(([file, ms]) => ({ file, ms })));
+}
+
 // Matches Vitest's per-file completion line in CI logs:
 //   ✓ parallel lib/foo.test.js (12 tests) 3456ms
 //   ✓ capture ../scripts/bar.test.js (3 tests | 1 skipped) 12345ms

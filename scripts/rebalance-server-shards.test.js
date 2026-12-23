@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { POSITION_INVARIANCE_FAILURE, shiftSourceText } from './lib/positionInvariance.js';
 import { buildManifestFromTimings, MANIFEST_RELATIVE_PATH } from './rebalance-server-shards.js';
 import {
-  DEFAULT_CO_LOCATED_GROUPS, aggregateTimingRuns, formatShardPrediction, parseVitestLogTimings, rebalanceServerShards,
+  DEFAULT_CO_LOCATED_GROUPS, aggregateTimingRuns, formatShardPrediction, overlayTimings, parseVitestLogTimings, rebalanceServerShards,
 } from './lib/serverShardRebalance.js';
 import { CLIENT_HEAVY_SHARD_OWNERS, loadServerHeavyShardOwners, SERVER_HEAVY_SHARD_OWNERS, vitestShardSlice } from './lib/testMemoSharding.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
@@ -244,6 +244,16 @@ describe('rebalanceServerShards', () => {
     expect(aggregateTimingRuns(runs)).toEqual([
       { file: 'client/a.test.jsx', ms: 300 },
       { file: 'client/b.test.jsx', ms: 50 },
+    ]);
+  });
+
+  it('prefers the named run for the files it measured and keeps the window for the rest', () => {
+    const window = [{ file: 'server/slow.test.js', ms: 12 }, { file: 'server/memoized.test.js', ms: 800 }];
+    const latest = [{ file: 'server/slow.test.js', ms: 90000 }, { file: 'server/added.test.js', ms: 5 }];
+    expect(overlayTimings(window, latest)).toEqual([
+      { file: 'server/added.test.js', ms: 5 },
+      { file: 'server/memoized.test.js', ms: 800 },
+      { file: 'server/slow.test.js', ms: 90000 },
     ]);
   });
 
