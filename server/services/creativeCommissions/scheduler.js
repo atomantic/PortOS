@@ -325,22 +325,6 @@ async function fireCommission(commission, trigger) {
     if (!budget) return skip('budget-unavailable');
     if (!budget.withinBudget) return skip('budget');
 
-    if (commission.dailySynth) {
-      const { runDailySynthSketch } = await import('./dailySynthSketch.js');
-      const sketch = await runDailySynthSketch({
-        commission, trigger, profile: state.config.persistentMindProfile,
-        reload: () => getCommission(commissionId),
-        persist: (entry) => persistRun(commissionId, entry),
-        charge: () => recordDomainUsage('cos', { actions: 1 }),
-      });
-      if (sketch.status === 'completed') return outcome({ status: sketch.status, trackId: sketch.trackId }, sketch.persisted);
-      // Nothing is blocked, so a cron tick is a quiet no-op: no notification, and the
-      // finished sketch stays the newest run.
-      if (sketch.blocked === false && trigger === 'schedule') return { status: 'skipped', reason: sketch.reason, run: null };
-      if (sketch.status === 'skipped') return skip(sketch.reason);
-      return outcome(sketch, await persistRun(commissionId, { ...sketch, trigger }));
-    }
-
     if (commission.sketchSet) {
       const { runSketchSet } = await import('../creativeSketches/sketchSet.js');
       const { runId, sketchIds, status, reason } = await runSketchSet({ commission, charge: () => recordDomainUsage('cos', { actions: 1 }) });

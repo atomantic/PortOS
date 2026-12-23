@@ -86,14 +86,18 @@ async function makeTune(sketch, { provider, model, effort }) {
     }
     await settleSketch(sketch.id, { status: 'ready', mediaKey: `track:${track.id}` });
     console.log(`🎹 Creative sketch ${sketch.id.slice(0, 8)} ready ← track:${track.id}`);
+    return true;
   } catch (err) {
     await failSketch(sketch, err);
+    return false;
   }
 }
 
 // One at a time: a local model and the synth renderer share this machine.
 async function makeTunes(sketches, writer) {
-  for (const sketch of sketches) await makeTune(sketch, writer);
+  let made = 0;
+  for (const sketch of sketches) if (await makeTune(sketch, writer)) made += 1;
+  return made;
 }
 
 const chooseSeeds = async ({ counts, sources, explorePercent }) => {
@@ -112,7 +116,7 @@ const saveIdeas = (items, { commission, runId, writer, seeds, sentPrompt, prompt
 
 async function writeSet({ commission, charge }) {
   const { sketchSet, assignment } = commission;
-  const { counts } = sketchSet;
+  const { counts, notes: [note] } = sketchSet;
   const { getSettings } = await import('../settings.js');
   const settings = await getSettings();
   // Refuse a renderer or a writer that cannot run before the text call is spent.
@@ -127,10 +131,10 @@ async function writeSet({ commission, charge }) {
     resolveCommissionStyleSource(commission, { lookOnly: true }),
     getActiveTwinBriefing({ creative: true }),
     listEarlierSketches(commission.id),
-    chooseSeeds(sketchSet),
+    note ? [] : chooseSeeds(sketchSet),
   ]);
   const frame = STORYBOARD_RENDER_SIZES[commission.generation?.aspectRatio] ?? STORYBOARD_RENDER_SIZES['16:9'];
-  const { prompt, promptAdditions } = buildSketchSetPrompt({ commission, frame, seeds, look: style?.text, twinBriefing, earlier });
+  const { prompt, promptAdditions } = buildSketchSetPrompt({ commission, frame, note, seeds, look: style?.text, twinBriefing, earlier });
   await assertTextFitsKnownWindow(writer.provider, writer.model, prompt, 'The sketch prompt');
   await charge();
   const { text } = await runPromptThroughProvider({ provider: writer.provider, model: writer.model, effort: writer.effort, prompt,
@@ -140,16 +144,25 @@ async function writeSet({ commission, charge }) {
   const runId = `run-${randomUUID()}`;
   const sketches = await saveIdeas(items, { commission, runId, writer, seeds, sentPrompt: prompt, promptAdditions });
   const renders = sketches.filter(({ kind }) => kind === 'image' || kind === 'clip');
+  const tunes = sketches.filter(({ kind }) => kind === 'synth');
   let queued = 0;
   for (const sketch of renders) if (await queueRender({ sketch, commission, settings, frame })) queued += 1;
   console.log(`🎨 Creative commission ${commission.id} wrote ${sketches.length} sketches, ${queued} render(s) queued`);
+  const useNote = async () => {
+    const { removeSketchNote } = await import('../creativeCommissions/store.js');
+    await removeSketchNote(commission.id, note);
+  };
+  // A set of nothing but tunes has used its note only when one of them plays.
+  const onlyTunes = tunes.length === sketches.length;
+  if (note && (queued || counts.text)) await useNote();
   return {
-    runId, sketchIds: sketches.map(({ id }) => id),
+    runId, sketchIds: sketches.map(({ id }) => id), onlyTunes,
     ...(renders.length === sketches.length && !queued
       ? { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' }
       : { status: 'completed' }),
     // Writing a tune can take a local model an hour, so nothing waits for it.
-    tunes: makeTunes(sketches.filter(({ kind }) => kind === 'synth'), writer),
+    tunes: makeTunes(tunes, writer).then(made => (note && onlyTunes && made ? useNote() : null))
+      .catch(err => console.error(`❌ Creative commission ${commission.id} could not finish its tunes: ${err.message}`)),
   };
 }
 
@@ -157,9 +170,15 @@ async function writeSet({ commission, charge }) {
 export async function runSketchSet({ commission, charge }) {
   if (running.has(commission.id)) return { status: 'skipped', reason: 'A sketch set is already being written' };
   running.add(commission.id);
+  const release = () => running.delete(commission.id);
   try {
-    return await writeSet({ commission, charge });
-  } finally {
-    running.delete(commission.id);
+    const { onlyTunes, tunes, ...set } = await writeSet({ commission, charge });
+    // Until its tunes play, a set of nothing but tunes is still being made, and a second one would take the same note.
+    if (onlyTunes) tunes.then(release);
+    else release();
+    return { ...set, tunes };
+  } catch (err) {
+    release();
+    throw err;
   }
 }

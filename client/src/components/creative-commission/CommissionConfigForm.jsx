@@ -13,7 +13,6 @@
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { isProcessProvider } from '../../lib/providers/providerTypes';
 import { supportsToolFreeOneShot } from '../../lib/providers/providerSelection.js';
@@ -78,7 +77,6 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
             id="commission-ability"
             className={inputCls}
             value={form.targetAbility}
-            disabled={!!form.dailySynth}
             onChange={(e) => {
               const next = e.target.value;
               // Re-seed the generation params for the new type (carrying over any
@@ -96,79 +94,56 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
         </div>
       </section>}
 
-      {form.dailySynth && (
-        <section className="space-y-2 border-t border-port-border pt-4">
-          <label className={labelCls} htmlFor="commission-synth-notes">Listening notes (one per line)</label>
-          <textarea
-            id="commission-synth-notes"
-            className={`${inputCls} min-h-28`}
-            value={form.dailySynth.notes}
-            placeholder="Swung drum machine, detuned organ, and a slow-building bassline"
-            onChange={(event) => patchForm(['dailySynth', 'notes'], event.target.value)}
+      {/* Brief */}
+      <section className="space-y-3 border-t border-port-border pt-4">
+        <h3 className="text-sm font-semibold text-gray-200">Brief</h3>
+        <div>
+          <label className={labelCls} htmlFor="commission-intent">{form.sketchSet ? 'Direction (optional)' : 'Intent'}</label>
+          <LimitedTextarea
+            id="commission-intent"
+            className={`${inputCls} ${form.sketchSet ? 'min-h-[96px]' : 'min-h-[180px]'} leading-relaxed`}
+            value={form.brief.intent}
+            limit={COMMISSION_INTENT_MAX}
+            onChange={(e) => patchForm(['brief', 'intent'], e.target.value)}
+            placeholder={form.sketchSet ? 'Only things that could happen before breakfast' : INTENT_PLACEHOLDER}
           />
-          <p className="text-xs text-gray-500">
-            Edit or replace these notes with your own musical descriptions, not Spotify data. One note is removed only after a track is saved.
-            PortOS Synth renders the score on this instance.
-          </p>
-          <p className="text-xs text-gray-500">
-            This commission uses the home model in Persistent Mind, not an install-wide default.
-            {' '}<Link to="/cos/mind?panel=settings" className="font-medium text-port-accent underline">Open Mind Settings</Link> to choose a local API model.
-          </p>
-        </section>
-      )}
-
-      {!form.dailySynth && (<>
-        {/* Brief */}
-        <section className="space-y-3 border-t border-port-border pt-4">
-          <h3 className="text-sm font-semibold text-gray-200">Brief</h3>
+          <div className="flex items-start justify-between gap-3 mt-1">
+            <p className="text-xs text-gray-500">
+              {form.sketchSet
+                ? 'Every sketch follows this, whatever it starts from.'
+                : 'What to make, and the standing craft direction for how to make it.'}
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className={labelCls} htmlFor="commission-intent">{form.sketchSet ? 'Direction (optional)' : 'Intent'}</label>
-            <LimitedTextarea
-              id="commission-intent"
-              className={`${inputCls} ${form.sketchSet ? 'min-h-[96px]' : 'min-h-[180px]'} leading-relaxed`}
-              value={form.brief.intent}
-              limit={COMMISSION_INTENT_MAX}
-              onChange={(e) => patchForm(['brief', 'intent'], e.target.value)}
-              placeholder={form.sketchSet ? 'Only things that could happen before breakfast' : INTENT_PLACEHOLDER}
+            <label className={labelCls} htmlFor="commission-genre">Genre (optional)</label>
+            <input
+              id="commission-genre"
+              className={inputCls}
+              value={form.brief.genre}
+              maxLength={COMMISSION_BRIEF_TAG_MAX}
+              onChange={(e) => patchForm(['brief', 'genre'], e.target.value)}
+              placeholder="surrealism"
             />
-            <div className="flex items-start justify-between gap-3 mt-1">
-              <p className="text-xs text-gray-500">
-                {form.sketchSet
-                  ? 'Every sketch follows this, whatever it starts from.'
-                  : 'What to make, and the standing craft direction for how to make it.'}
-              </p>
-            </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className={labelCls} htmlFor="commission-genre">Genre (optional)</label>
-              <input
-                id="commission-genre"
-                className={inputCls}
-                value={form.brief.genre}
-                maxLength={COMMISSION_BRIEF_TAG_MAX}
-                onChange={(e) => patchForm(['brief', 'genre'], e.target.value)}
-                placeholder="surrealism"
-              />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="commission-style">Style notes (optional)</label>
-              <input
-                id="commission-style"
-                className={inputCls}
-                value={form.brief.styleSpec}
-                maxLength={COMMISSION_STYLE_SPEC_MAX}
-                onChange={(e) => patchForm(['brief', 'styleSpec'], e.target.value)}
-                placeholder="flat color, Magritte"
-              />
-            </div>
+          <div>
+            <label className={labelCls} htmlFor="commission-style">Style notes (optional)</label>
+            <input
+              id="commission-style"
+              className={inputCls}
+              value={form.brief.styleSpec}
+              maxLength={COMMISSION_STYLE_SPEC_MAX}
+              onChange={(e) => patchForm(['brief', 'styleSpec'], e.target.value)}
+              placeholder="flat color, Magritte"
+            />
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* Style source — a universe / mood board as the art-direction base */}
-        <StyleSourceSection styleSource={form.styleSource} sketchSet={!!form.sketchSet} patchForm={patchForm} />
+      {/* Style source — a universe / mood board as the art-direction base */}
+      <StyleSourceSection styleSource={form.styleSource} sketchSet={!!form.sketchSet} patchForm={patchForm} />
 
-      </>)}
 
       {/* Schedule */}
       <section className="space-y-3 border-t border-port-border pt-4">
@@ -181,54 +156,52 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
         />
       </section>
 
-      {!form.dailySynth && (<>
-        {/* Generation — fields adapt to the selected output type (#2769) */}
-        {!form.sketchSet && <GenerationSection ability={form.targetAbility} generation={form.generation} patchForm={patchForm} />}
+      {/* Generation — fields adapt to the selected output type (#2769) */}
+      {!form.sketchSet && <GenerationSection ability={form.targetAbility} generation={form.generation} patchForm={patchForm} />}
 
-        {form.targetAbility === 'music' && (
-          <MusicTasteSection musicTaste={form.musicTaste} patchForm={patchForm} />
-        )}
+      {form.targetAbility === 'music' && (
+        <MusicTasteSection musicTaste={form.musicTaste} patchForm={patchForm} />
+      )}
 
-        {/* Render backend — which image/video backend actually renders (#3135) */}
-        {!form.sketchSet && <RenderBackendSection ability={form.targetAbility} generation={form.generation} patchForm={patchForm} />}
+      {/* Render backend — which image/video backend actually renders (#3135) */}
+      {!form.sketchSet && <RenderBackendSection ability={form.targetAbility} generation={form.generation} patchForm={patchForm} />}
 
-        {/* AI provider & model — who processes this commission */}
-        <section className="space-y-2 border-t border-port-border pt-4">
-          <h3 className="text-sm font-semibold text-gray-200">AI provider &amp; model</h3>
-          <p className="text-xs text-gray-500">
-            {form.sketchSet
-              ? 'Which AI writes the ideas. It answers once, without tools, so only providers that can do that are listed. The default is the Persistent Mind model, or your active provider when the Mind has none.'
-              : 'Which AI writes the treatment and production plan each time this commission runs. Leave on the default to use your install’s configured Creative Director assignment.'}
-          </p>
-          <AssignmentPicker
-            toolFree={!!form.sketchSet}
-            assignment={form.assignment}
-            onChange={(next) => patchForm(['assignment'], next)}
-            onEffortChange={(effort) => patchForm(['assignment', 'effort'], effort)}
+      {/* AI provider & model — who processes this commission */}
+      <section className="space-y-2 border-t border-port-border pt-4">
+        <h3 className="text-sm font-semibold text-gray-200">AI provider &amp; model</h3>
+        <p className="text-xs text-gray-500">
+          {form.sketchSet
+            ? 'Which AI writes the ideas. It answers once, without tools, so only providers that can do that are listed. The default is the Persistent Mind model, or your active provider when the Mind has none.'
+            : 'Which AI writes the treatment and production plan each time this commission runs. Leave on the default to use your install’s configured Creative Director assignment.'}
+        </p>
+        <AssignmentPicker
+          toolFree={!!form.sketchSet}
+          assignment={form.assignment}
+          onChange={(next) => patchForm(['assignment'], next)}
+          onEffortChange={(effort) => patchForm(['assignment', 'effort'], effort)}
+        />
+      </section>
+
+      {/* Feedback conditioning */}
+      <section className="space-y-2 border-t border-port-border pt-4">
+        <h3 className="text-sm font-semibold text-gray-200">Feedback conditioning</h3>
+        <div className="flex items-center gap-3">
+          <label className={`${labelCls} mb-0`} htmlFor="commission-feedback-window">Recent reactions to steer by</label>
+          <input
+            id="commission-feedback-window"
+            type="number"
+            min={0}
+            max={50}
+            className={`${inputCls} w-20`}
+            value={form.feedbackWindow}
+            onChange={(e) => patchForm(['feedbackWindow'], e.target.value)}
           />
-        </section>
+        </div>
+        <p className="text-xs text-gray-500">
+          The last N ratings + notes are folded into the next run&apos;s brief. 0 disables conditioning.
+        </p>
+      </section>
 
-        {/* Feedback conditioning */}
-        <section className="space-y-2 border-t border-port-border pt-4">
-          <h3 className="text-sm font-semibold text-gray-200">Feedback conditioning</h3>
-          <div className="flex items-center gap-3">
-            <label className={`${labelCls} mb-0`} htmlFor="commission-feedback-window">Recent reactions to steer by</label>
-            <input
-              id="commission-feedback-window"
-              type="number"
-              min={0}
-              max={50}
-              className={`${inputCls} w-20`}
-              value={form.feedbackWindow}
-              onChange={(e) => patchForm(['feedbackWindow'], e.target.value)}
-            />
-          </div>
-          <p className="text-xs text-gray-500">
-            The last N ratings + notes are folded into the next run&apos;s brief. 0 disables conditioning.
-          </p>
-        </section>
-
-      </>)}
 
       <div className="flex items-center gap-2 border-t border-port-border pt-4">
         <button

@@ -144,15 +144,16 @@ function CommissionDetail({ id }) {
 
   const patchForm = useCallback((path, value) => setForm((prev) => patchFormState(prev, path, value)), []);
 
-  const displayedNotes = form.dailySynth?.notes;
-  const latestNotes = commission?.dailySynth?.styleNotes.join('\n');
+  // A run uses up the first note. Show the list it left, unless the user is changing theirs.
+  const displayedNotes = form.sketchSet?.notes;
+  const latestNotes = commission?.sketchSet?.notes.join('\n');
   useEffect(() => {
     if (latestNotes === undefined || savedSnapshot === null || saving || syncedIdRef.current !== commission?.id) return;
     const saved = JSON.parse(savedSnapshot);
-    const previous = saved.dailySynth?.styleNotes.join('\n');
+    const previous = saved.sketchSet?.notes.join('\n');
     if (displayedNotes !== previous || latestNotes === previous) return;
-    setForm((prev) => ({ ...prev, dailySynth: { notes: latestNotes } }));
-    setSavedSnapshot(JSON.stringify({ ...saved, dailySynth: { styleNotes: commission.dailySynth.styleNotes } }));
+    setForm((prev) => ({ ...prev, sketchSet: { ...prev.sketchSet, notes: latestNotes } }));
+    setSavedSnapshot(JSON.stringify({ ...saved, sketchSet: { ...saved.sketchSet, notes: commission.sketchSet.notes } }));
   }, [commission, displayedNotes, latestNotes, savedSnapshot, saving]);
 
   const handleSave = async () => {
@@ -161,13 +162,7 @@ function CommissionDetail({ id }) {
     setSaving(true);
     const submitted = snapshotForm(form);
     try {
-      const payload = toPayload(form);
-      if (payload.dailySynth && savedSnapshot) {
-        const expectedNotes = JSON.parse(savedSnapshot).dailySynth?.styleNotes ?? [];
-        if (displayedNotes === expectedNotes.join('\n')) delete payload.dailySynth;
-        else payload.dailySynth.expectedNotes = expectedNotes;
-      }
-      const updated = await updateCommission(id, payload, { silent: true });
+      const updated = await updateCommission(id, toPayload(form), { silent: true });
       setSavedSnapshot(submitted);
       setCommission((prev) => ({ ...updated, feedback: prev?.feedback ?? updated.feedback }));
       toast.success('Commission updated');
@@ -223,7 +218,7 @@ function CommissionDetail({ id }) {
       // concurrent optimistic local change (e.g. a Pause toggle) isn't clobbered.
       if (result?.commission?.id) {
         const fresh = result.commission;
-        setCommission((prev) => (prev ? { ...prev, runs: fresh.runs, feedback: fresh.feedback, ...(fresh.dailySynth ? { dailySynth: fresh.dailySynth } : {}) } : fresh));
+        setCommission((prev) => (prev ? { ...prev, runs: fresh.runs, feedback: fresh.feedback } : fresh));
       }
       toastRunOutcome(result, 'Run started — its render appears below once generation finishes');
     } catch (e) {

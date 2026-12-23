@@ -114,6 +114,14 @@ describe('RenderHistory sketch sets', () => {
     await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-text', 'down', '', []));
   });
 
+  it('plays a tune in place, from the new set and from a run before sets existed', () => {
+    const tune = sketch('s-text', 'synth', 'ready', { media_key: 'track:track-1', audio_filename: 'slow bell.wav' });
+    const old = { id: 'run-old', ranAt: '2026-01-01T09:00:00.000Z', status: 'completed', projectId: null, synthTrackId: 'track-old' };
+    mount({ runs: [old, run], sketchesByRun: new Map([[run.id, [tune]]]) });
+    expect(screen.getByLabelText('Title s-text')).toHaveAttribute('src', '/data/music/slow%20bell.wav');
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(expect.arrayContaining(['/music/daw/track/track-1', '/music/daw/track/track-old']));
+  });
+
   it('links what a sketch started from and offers a liked mashup as a mood board', async () => {
     const mashup = { type: 'mashup', refs: [{ kind: 'mood-board', id: 'mb-1', label: 'Kiln' }, { kind: 'mood-board', id: 'mb-2', label: 'Harbour' }] };
     const idea = { type: 'idea', refs: [{ kind: 'catalog.ingredient', id: 'idea-1', label: 'Glass orchard' }] };

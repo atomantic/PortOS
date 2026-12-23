@@ -4,6 +4,7 @@ import { Link } from '../../lib/router/index.js';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { videoPosterForJob, videoSrcForJob } from '../../lib/creativeDirectorPreview.js';
 import { getSketch, listSketches } from '../../services/apiCreativeSketches.js';
+import { trackAudioUrl } from '../../services/apiTracks.js';
 import MediaImage from '../MediaImage';
 import MediaPreview from '../media/MediaPreview';
 import { normalizeImage } from '../media/normalize';
@@ -35,7 +36,12 @@ function SketchMedia({ sketch, onOpen }) {
     return <video controls playsInline preload="none" poster={videoPosterForJob(ref)} src={videoSrcForJob(ref)} aria-label={sketch.title} className="block h-auto w-full" />;
   }
   if (type === 'track') {
-    return <div className="px-3 pt-3"><Link to={`/music/daw/track/${encodeURIComponent(ref)}`} className="port-btn port-btn-secondary">Open tune</Link></div>;
+    return (
+      <div className="flex flex-col items-start gap-2 px-3 pt-3">
+        {sketch.audio_filename && <audio controls preload="none" src={trackAudioUrl(sketch.audio_filename)} aria-label={sketch.title} className="w-full" />}
+        <Link to={`/music/daw/track/${encodeURIComponent(ref)}`} className="text-xs text-port-accent hover:underline pointer-coarse:min-h-11">Open in Music</Link>
+      </div>
+    );
   }
   return (
     <p className={`flex aspect-video items-center justify-center bg-port-bg px-4 text-center text-xs ${sketch.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>

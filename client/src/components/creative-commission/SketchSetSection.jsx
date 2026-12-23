@@ -1,5 +1,5 @@
 /** What one run of a sketch set makes, and which backends render it. Controlled by the commission form. */
-import { CREATIVE_COMMISSION_ASPECT_RATIOS, SKETCH_SET_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
+import { CREATIVE_COMMISSION_ASPECT_RATIOS, SKETCH_NOTES_MAX, SKETCH_SET_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import { MEDIA_BACKEND_BILLING } from '../../../../server/lib/generationModes.js';
 import { FormField } from '../ui/FormField';
 import { IMAGE_BACKEND_OPTIONS, RENDER_BACKEND_AUTO, VIDEO_BACKEND_OPTIONS, inputCls, labelCls, sketchSetSize } from './commissionForm.js';
@@ -15,7 +15,7 @@ const CLIP_BACKENDS = VIDEO_BACKEND_OPTIONS.filter(([id]) => id !== RENDER_BACKE
 const isPaid = (id) => MEDIA_BACKEND_BILLING.some((backend) => backend.id === id && backend.metered);
 
 export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) {
-  const { counts, imageMode, clipMode, sources, explorePercent } = sketchSet;
+  const { counts, imageMode, clipMode, sources, explorePercent, notes } = sketchSet;
   const size = sketchSetSize(sketchSet);
   const makes = (kind) => Number(counts[kind]) > 0;
   const backend = (field, label, value, options) => (
@@ -90,6 +90,17 @@ export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) 
       </FormField>
       <p className="text-xs text-port-text-muted">
         This share of the ideas ignores what you liked before. It tries a part of your taste PortOS knows nothing about, or a board you have hardly used. The text of each starting point goes to the AI model below.
+      </p>
+      <FormField label="Notes for coming runs (optional, one per line)" labelClassName={labelCls}>
+        <textarea
+          className={`${inputCls} min-h-24`}
+          value={notes}
+          placeholder="A slow tune for two detuned organs"
+          onChange={(e) => patchForm(['sketchSet', 'notes'], e.target.value)}
+        />
+      </FormField>
+      <p className="text-xs text-port-text-muted">
+        The next run follows the first note instead of the starting points above, then removes it. Up to {SKETCH_NOTES_MAX} notes.
       </p>
     </section>
   </>);
