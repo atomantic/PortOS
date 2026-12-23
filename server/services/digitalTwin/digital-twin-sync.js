@@ -397,8 +397,11 @@ export async function applyDigitalTwinRemote(remoteData) {
     count += await queueAutobiographyStoriesWrite(() =>
       applyMerge(AUTOBIO_STORIES_FILE, remoteData.autobiography.stories, (local, remote) => {
         const result = mergeAutobiographyStories(local, remote);
-        const kept = new Set((result.merged?.stories ?? []).map((story) => story.id));
-        deletedStoryIds = (local?.stories ?? []).map((story) => story.id).filter((id) => !kept.has(id));
+        // With no local stories, `merged` can be the peer's payload verbatim and in any shape.
+        if (Array.isArray(local?.stories)) {
+          const kept = new Set(result.merged.stories.map((story) => story.id));
+          deletedStoryIds = local.stories.map((story) => story.id).filter((id) => !kept.has(id));
+        }
         return result;
       }, { mode: 0o600, dirMode: 0o700 })
     );
