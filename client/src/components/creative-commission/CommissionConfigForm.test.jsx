@@ -6,11 +6,12 @@ import CommissionConfigForm from './CommissionConfigForm.jsx';
 import { dailySketchSetForm, patchFormState, toForm, toPayload, validateForm } from './commissionForm.js';
 
 const api = vi.hoisted(() => ({
-  listMusicEngines: vi.fn(), getProviders: vi.fn(), getSettings: vi.fn(),
+  listMusicEngines: vi.fn(), getProviders: vi.fn(), getSketchWriter: vi.fn(), getSettings: vi.fn(),
   listImageModels: vi.fn(), listVideoModels: vi.fn(),
   listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(),
 }));
 vi.mock('../../services/apiMusic.js', () => ({ listMusicEngines: api.listMusicEngines }));
+vi.mock('../../services/apiCreativeCommission.js', () => ({ getSketchWriter: api.getSketchWriter }));
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
 vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings }));
 vi.mock('../../services/apiImageVideo.js', () => ({
@@ -51,6 +52,7 @@ function Harness({ assignment, musicTaste } = {}) {
 
 beforeEach(() => {
   api.getProviders.mockResolvedValue({ providers: [] });
+  api.getSketchWriter.mockResolvedValue({ provider: 'Example Local', model: 'small' });
   api.getSettings.mockResolvedValue({});
   api.listImageModels.mockResolvedValue([]);
   api.listVideoModels.mockResolvedValue([]);
@@ -212,6 +214,24 @@ it('keeps a newly selected model when that selection clears unsupported effort',
 });
 
 describe('CommissionConfigForm sketch set', () => {
+  const renderSet = (assignment) => render(<CommissionConfigForm form={toForm({ sketchSet: {}, assignment })} patchForm={() => {}} saving={false} onSave={() => {}} />);
+
+  it('names the local model a set without its own model uses, or says why there is none', async () => {
+    const { unmount } = renderSet();
+    expect(await screen.findByText('The default is now Example Local with small.')).toBeInTheDocument();
+    unmount();
+    api.getSketchWriter.mockResolvedValue({ reason: 'None is set up.' });
+    renderSet();
+    expect(await screen.findByText('None is set up.')).toHaveClass('text-port-warning');
+  });
+
+  it('says nothing about the default once a model is chosen', async () => {
+    api.getProviders.mockResolvedValue({ providers: [{ id: 'example-api', name: 'Example API', type: 'api', models: [] }] });
+    renderSet({ providerId: 'example-api' });
+    await waitFor(() => expect(screen.getByLabelText('Provider')).toHaveValue('example-api'));
+    expect(api.getSketchWriter).not.toHaveBeenCalled();
+  });
+
   it('offers only providers that answer without tools, and marks a paid clip backend', async () => {
     api.getProviders.mockResolvedValue({ providers: [
       { id: 'example-api', name: 'Example API', type: 'api', models: [] },

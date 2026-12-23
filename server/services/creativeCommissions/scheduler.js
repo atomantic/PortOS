@@ -327,9 +327,9 @@ async function fireCommission(commission, trigger) {
 
     if (commission.sketchSet) {
       const { runSketchSet } = await import('../creativeSketches/sketchSet.js');
-      const { runId, sketchIds, status, reason } = await runSketchSet({ commission, charge: () => recordDomainUsage('cos', { actions: 1 }) });
+      const { runId, sketchIds, status, reason, busy } = await runSketchSet({ commission, charge: () => recordDomainUsage('cos', { actions: 1 }) });
       // The set being written answers this tick, so nothing is blocked.
-      if (status === 'skipped' && trigger === 'schedule') return { status, reason, run: null };
+      if (busy && trigger === 'schedule') return { status, reason, run: null };
       if (status === 'skipped') return skip(reason);
       if (status === 'failed') return fail(reason, { id: runId, sketchIds });
       return outcome({ status, sketchIds }, await persistRun(commissionId, { id: runId, status, trigger, sketchIds }));

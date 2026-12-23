@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { isProcessProvider } from '../../lib/providers/providerTypes';
 import { supportsToolFreeOneShot } from '../../lib/providers/providerSelection.js';
+import { getSketchWriter } from '../../services/apiCreativeCommission.js';
 import { getProviders } from '../../services/apiProviders.js';
 import { getSettings } from '../../services/apiSystem.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
@@ -171,7 +172,7 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
         <h3 className="text-sm font-semibold text-gray-200">AI provider &amp; model</h3>
         <p className="text-xs text-gray-500">
           {form.sketchSet
-            ? 'Which AI writes the ideas. It answers once, without tools, so only providers that can do that are listed. The default is the Persistent Mind model, or your active provider when the Mind has none.'
+            ? 'Which AI writes the ideas. It answers once, without tools, so only providers that can do that are listed. By default nothing leaves this machine: a local model writes them, until you choose another one here.'
             : 'Which AI writes the treatment and production plan each time this commission runs. Leave on the default to use your install’s configured Creative Director assignment.'}
         </p>
         <AssignmentPicker
@@ -180,6 +181,7 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
           onChange={(next) => patchForm(['assignment'], next)}
           onEffortChange={(effort) => patchForm(['assignment', 'effort'], effort)}
         />
+        {form.sketchSet && !form.assignment.providerId && <LocalWriterNote />}
       </section>
 
       {/* Feedback conditioning */}
@@ -537,6 +539,22 @@ function RenderBackendSection({ ability, generation, patchForm }) {
   );
 }
 
+// Which local model the default comes to on this install, or why there is none.
+function LocalWriterNote() {
+  const [writer, setWriter] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    getSketchWriter({ silent: true })
+      .then((value) => { if (!cancelled) setWriter(value); })
+      .catch(() => { /* the default option still says it is a local model */ });
+    return () => { cancelled = true; };
+  }, []);
+  if (!writer) return null;
+  return writer.reason
+    ? <p className="text-xs text-port-warning">{writer.reason}</p>
+    : <p className="text-xs text-port-text-muted">The default is now {writer.provider} with {writer.model}.</p>;
+}
+
 // AI provider/model picker for the commission's CD cognitive stages (treatment +
 // plan). Mirrors SeriesLlmPicker: fetches the provider list, drives the shared
 // ProviderModelSelector, and reports changes up to form state via `onChange`.
@@ -579,7 +597,7 @@ function AssignmentPicker({ assignment, onChange, onEffortChange, toolFree = fal
       modelDisabled={availableModels.length === 0}
       alwaysShowModel
       highlightToolUse={!toolFree}
-      emptyProviderOption={toolFree ? 'Default (Persistent Mind or active provider)' : 'Install default (Creative Director assignment)'}
+      emptyProviderOption={toolFree ? 'Default (a local model)' : 'Install default (Creative Director assignment)'}
       emptyModelOption="Default model"
     />
   );

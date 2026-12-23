@@ -262,7 +262,7 @@ export const describeOutput = (commission) => (commission.sketchSet ? 'sketches'
 
 /** Which model works for a commission, and the tooltip that says what it does. */
 export function describeWriter({ sketchSet, assignment }) {
-  if (sketchSet) return { label: assignment?.providerId ? describeAssignment(assignment) : 'Mind or active model', title: 'AI model that writes the ideas' };
+  if (sketchSet) return { label: assignment?.providerId ? describeAssignment(assignment) : 'Local model', title: 'AI model that writes the ideas' };
   return { label: describeAssignment(assignment), title: 'AI provider that writes the treatment & plan' };
 }
 
