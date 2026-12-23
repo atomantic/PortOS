@@ -10,7 +10,7 @@ import { FormField } from '../../ui/FormField';
 import CollapsibleText from '../../ui/CollapsibleText';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { effortAwareModelOptions, seedModelEffort } from '../../../lib/providers/providerModels';
-import { agentResumeMessage } from '../../../lib/agentResumeOutcome';
+import { agentResumeMessage, resumePins } from '../../../lib/agentResumeOutcome';
 
 // What each relaunch outcome actually did. The server reuses `resumeAgent`'s
 // modes (agentManagement.js): only `requeued` and `new-task` put work back on the
@@ -57,7 +57,7 @@ export default function RelaunchAgentModal({ agent, providers, providersLoaded =
     setHydrated(full.metadata?.taskDescription ?? null);
   }, [agent]);
 
-  const [formData, setFormData] = useState(() => {
+  const [opened] = useState(() => {
     // Seeded from the stalled run so the dialog opens on what it was using —
     // and, for a pre-split Antigravity id, on the two halves the selects list.
     const seeded = seedModelEffort(
@@ -74,6 +74,7 @@ export default function RelaunchAgentModal({ agent, providers, providersLoaded =
       note: ''
     };
   });
+  const [formData, setFormData] = useState(opened);
 
   const selectedProvider = useMemo(
     () => providers?.find(p => p.id === formData.provider),
@@ -85,13 +86,9 @@ export default function RelaunchAgentModal({ agent, providers, providersLoaded =
   );
 
   const [submit, submitting] = useAsyncAction(async () => {
-    // Blank means "keep what the stalled run had" (AGENTS.md's absent-vs-empty
-    // rule) — the server treats a falsy override as unchanged.
     const result = await relaunchCosAgent(agent.id, {
-      provider: formData.provider || undefined,
-      model: formData.model || undefined,
+      ...resumePins(opened, formData),
       executionOptions: formData.executionOptions,
-      effort: formData.effort || undefined,
       app: formData.app || undefined,
       context: formData.note.trim() || undefined
     }, { silent: true });
