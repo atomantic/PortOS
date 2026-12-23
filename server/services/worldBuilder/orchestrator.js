@@ -418,7 +418,6 @@ async function executeRig(projectId, runId, input, prepared, signal) {
       return { motion, builtFrom: context.builtFrom };
     },
     noun: 'rig',
-    restoreSource: true,
   });
   const { mapsUsed: _maps, ...fields } = result;
   await finishRun(projectId, runId, { status: 'complete', ...fields, rigActions: motion.actions },
