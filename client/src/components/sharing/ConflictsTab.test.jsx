@@ -210,6 +210,17 @@ describe('ConflictsTab', () => {
     expect(screen.queryByRole('button', { name: /Discard all/ })).not.toBeInTheDocument();
   });
 
+  it('unflags the remaining rows once a restore brings the deleted record back', async () => {
+    listConflicts.mockResolvedValue({ conflicts: ['a', 'b'].map((id) => ({ ...compact(entry), id, recordMissing: true })) });
+    resolveConflict.mockResolvedValue({ status: 'resolved' });
+    const user = userEvent.setup();
+    render(<ConflictsTab />);
+    await screen.findByText('Record deleted');
+    await user.click(screen.getAllByRole('button', { name: /Restore mine/ })[0]);
+    await waitFor(() => expect(screen.queryByText('Record deleted')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /Restore mine/ })).toBeEnabled();
+  });
+
   it('discards every entry of a record in one click and keeps a failed one visible with its error', async () => {
     listConflicts.mockResolvedValue({ conflicts: ['a', 'b', 'c'].map((id) => ({ ...compact(entry), id })) });
     resolveConflict.mockImplementation((id) => (id === 'b' ? Promise.reject(new Error('disk full')) : Promise.resolve({})));

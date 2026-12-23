@@ -51,7 +51,11 @@ export default function ConflictsTab() {
   useEffect(() => { load(); }, [load]);
 
   // Resolved/removed rows leave local state; re-downloading the list is unnecessary.
-  const removeEntry = useCallback((id) => setConflicts((cs) => cs?.filter((c) => c.id !== id) ?? cs), []);
+  // A restore can bring a deleted record back, so `restored` unflags its other rows.
+  const removeEntry = useCallback((id, restored) => setConflicts((cs) => cs?.filter((c) => c.id !== id)
+    .map((c) => (restored && c.recordKind === restored.recordKind && c.recordId === restored.recordId
+      ? { ...c, recordMissing: false }
+      : c)) ?? cs), []);
 
   // Held here so a row's in-flight state and failure survive its group shrinking.
   const [busyIds, setBusyIds] = useState(() => new Set());
@@ -190,7 +194,7 @@ function ConflictEntry({ entry, onResolved, busy, onBusyChange, discardError, sh
         : action === 'merge-fields' ? 'Merged selected fields.'
           : 'Restored your version.';
       toast.success(msg);
-      onResolved(entry.id);
+      onResolved(entry.id, action === 'discard' ? undefined : entry);
     }
   };
 
