@@ -468,6 +468,23 @@ export function applyProjectPatch(project, patch) {
   return next;
 }
 
+/**
+ * A conflict-journal restore: the archived fields applied under the same guards
+ * as an edit, keeping the treatment that was saved with them.
+ */
+export function restoreProjectRecord(project, patch) {
+  // Send only what differs: the running-Video guards refuse by key, not value.
+  // `status` always goes, since it is what takes a peer replica over.
+  const changed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => key === 'status'
+    || !isDeepStrictEqual(project[key] ?? (Array.isArray(value) ? [] : null), value)));
+  // An archived "running" step or "rendering" scene has no process to finish it.
+  Object.assign(changed, releasePeerRunState(changed));
+  const next = applyProjectPatch(project, changed);
+  // An edit marks the current treatment stale; the archived one already matches the archived settings.
+  if (Object.hasOwn(patch, 'treatment')) next.treatment = Object.hasOwn(changed, 'treatment') ? changed.treatment : patch.treatment;
+  return next;
+}
+
 function retireVideoPlan(plan) {
   return { history: [...(plan.history || []), { steps: structuredClone(plan.steps), updatedAt: plan.updatedAt }] };
 }
