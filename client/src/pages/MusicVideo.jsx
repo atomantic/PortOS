@@ -3,7 +3,7 @@ import useSingleFlight from '../hooks/useSingleFlight.js';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
-import { Download, Plus, Film, Wand2 } from '../components/icons';
+import { Plus, Film, Wand2 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import PageHeader from '../components/PageHeader';
@@ -12,6 +12,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
 import Banner from '../components/ui/Banner.jsx';
 import ImportedSourceTrust from '../components/musicVideo/bundle/ImportedSourceTrust.jsx';
+import { BundleExportButton, BundleExportNotice, ImportedOmissions, useBundleExport } from '../components/musicVideo/bundle/BundleExport.jsx';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import {
   listMusicVideoProjectSummaries,
@@ -136,6 +137,7 @@ export default function MusicVideo() {
   // treat it as the index until the summaries resolve, then redirect to the newest project at that stage.
   const stageOnlyParam = !routeStage && !routeSceneId && !routeArtifactId ? resolveStageParam(routeProjectId) : null;
   const selectedId = stageOnlyParam ? null : (routeProjectId || null);
+  const bundle = useBundleExport(selectedId);
   // Summaries load for the index, or once the header picker is used on a deep link;
   // once wanted they stay loaded (disabling the hook would reset its items).
   const [summariesWanted, setSummariesWanted] = useState(false);
@@ -522,13 +524,7 @@ export default function MusicVideo() {
   });
 
   const editing = selected && resolveStageParam(routeStage) === 'editor';
-  const bundleExport = selectedId && (
-    <a className="port-studio-btn shrink-0 pointer-coarse:min-w-11" href={`/api/music-video/${encodeURIComponent(selectedId)}/bundle-stream`} download
-      title="Export project bundle (preview)">
-      {editing && <Download size={15} aria-hidden="true" />}
-      <span className={editing ? 'sr-only' : undefined}>Export project bundle (preview)</span>
-    </a>
-  );
+  const bundleExport = selectedId && <BundleExportButton bundle={bundle} compact={editing} />;
   const reviewButton = selectedId && <ProjectReviewButton kind="music-video" targetId={selectedId} title={selected?.name} compact={editing} />;
   const projectPicker = (
     <>
@@ -621,11 +617,13 @@ export default function MusicVideo() {
       />
 
       <div id={MUSIC_VIDEO_SCROLL_ID} className="min-h-0 flex-1 p-4 max-md:flex-none md:overflow-auto md:p-6">
-        {!selected && <p className="mb-4 text-xs text-port-text-muted">Preview, not a full backup. Bundles support footage, code, and document compositions. Blender and some external dependencies are not supported.</p>}
+        {!selected && <p className="mb-4 text-xs text-port-text-muted">Preview, not a full backup. Bundles support footage, code, and document compositions. Blender films, Eidoverse scenes and code shots are not supported; rebuildable outputs are left out.</p>}
         {selected?.bundleImport && <Banner tone="warning" size="md" title="Imported project" className="mb-4">
           {(selected.bundleImport.notes || []).map(note => <p key={note}>{note}</p>)}
           {(selected.bundleImport.catalogReport || []).some(item => item.metadataMismatch || item.referenceMismatch) && <p>A reused Catalog item differs from the source. Review its references before rendering again.</p>}
         </Banner>}
+        {selected?.bundleImport && <ImportedOmissions key={selected.id} project={selected} />}
+        <BundleExportNotice bundle={bundle} />
         <ImportedSourceTrust project={selected} onTrusted={replaceProject} />
         {projectsError && !selected && (
           <Banner tone="error" size="md" title="Music video projects unavailable" className="mb-4" actions={(

@@ -384,6 +384,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/writers-room/works/:id/film-bundle-stream',
   'GET /api/code-animation/films/:id/bundle-stream',
   'GET /api/code-animation/films/:id/video-history',
+  'GET /api/music-video/:id/bundle-check',
   'GET /api/music-video/:id/bundle-stream',
   // Private performance directions and their saved briefs.
   'GET /api/catalog/voice-designs',
