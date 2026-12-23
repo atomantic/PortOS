@@ -14,11 +14,12 @@ vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await i
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
 // Real ffprobe is not needed: every fixture file is a stub of a known length.
 // Per-test stand-ins for a missing or slow tool; unset, the real ones run.
-const tools = vi.hoisted(() => ({ findFfmpeg: null, noFfprobe: false }));
+const tools = vi.hoisted(() => ({ findFfmpeg: null, noFfprobe: false, runs: [] }));
 vi.mock('../../lib/ffmpeg.js', async importOriginal => {
   const real = await importOriginal();
   return {
   ...real,
+  runFfmpegProcess: async options => { tools.runs.push(options.args); return real.runFfmpegProcess(options); },
   findFfmpeg: async () => (tools.findFfmpeg ? tools.findFfmpeg(real.findFfmpeg) : real.findFfmpeg()),
   findFfprobe: async () => (tools.noFfprobe ? null : real.findFfprobe()),
   probeFrameCount: async path => (tools.noFfprobe ? null : real.probeFrameCount(path)),
@@ -319,9 +320,13 @@ it.skipIf(!ffmpeg)('bakes a mirrored still when only ffprobe is missing', async 
   const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90', '-frames:v', '1', join(ROOT(), 'images', 'a.png')] });
   expect(made.ok, made.reason).toBe(true);
   tools.noFfprobe = true;
+  tools.runs.length = 0;
   try {
     const res = await download(base, input);
     expect(res.status, res.body.toString().slice(0, 500)).toBe(200);
+    // A progress report on stderr would hide why a bake failed.
+    expect(tools.runs).toHaveLength(1);
+    expect(tools.runs[0]).not.toContain('-progress');
   } finally { tools.noFfprobe = false; }
 }, 60_000);
 

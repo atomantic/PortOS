@@ -89,6 +89,8 @@ async function bakeShot({ label, frames, segment }, output, { resolved: { canonW
   const picture = { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror, duration: frames / fps + 1, holdSec: 1 };
   const { args } = buildFfmpegArgs({ segments: [picture], canonW, canonH, fps }, output,
     { pictureOnly: true, pictureFrameCounts: [frames], colorTagFilter: await bt709TagFilter() });
+  // Its progress report shares stderr and would push a failure's cause (a full disk) out of the tail encode reads.
+  args.splice(args.indexOf('-progress'), 2);
   await encode(bin, args, dir, signal, label);
   // Without ffprobe the count cannot be read (only still-picture films get this far); FFmpeg's own success stands.
   if (await findFfprobe() && await probeFrameCount(output) !== frames) {
