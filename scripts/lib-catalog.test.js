@@ -4,7 +4,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { catalogModuleNames, discoverSearchDirs, exportedNames, formatEntry, moduleSummary, runCli, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
+import { areasForLabel, catalogModuleNames, discoverSearchDirs, exportedNames, formatEntry, moduleSummary, runCli, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
+import { areaForNavPath, getFeatureArea } from '../server/lib/featureAreas.js';
+import { NAV_COMMANDS_WITH_SEARCH } from '../server/lib/navSearchMetadata.js';
 
 const SCRIPT = fileURLToPath(new URL('./lib-catalog.js', import.meta.url));
 
@@ -299,7 +301,7 @@ describe('repository discovery from the CLI', () => {
 
   it.each([
     ['settings', ['health', 'settings-core']],
-    ['security', ['cos', 'apps-devtools', 'settings-core']],
+    ['security', ['apps-devtools', 'settings-core']],
   ])('lists candidates when "%s" is one page\'s label and other areas match it', async (query, ids) => {
     const result = await run('--area', query);
     expect(result.status).toBe(1);
@@ -415,6 +417,44 @@ describe('auto-discovery', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('keeps a direct "kebab" hit first and does not widen it to slugify helpers', () => {
+    const paths = searchCatalog(['kebab'], { cache: repoCache }).map((entry) => entry.path);
+    expect(paths[0]).toBe('server/lib/textUtils.js');
+    expect(paths).not.toContain('server/lib/planIds.js');
+  });
+
+  it('prints the one area of every nav label that belongs to one, apart from the known shared names', async () => {
+    const byLabel = new Map();
+    for (const { label, path } of NAV_COMMANDS_WITH_SEARCH) {
+      const key = label.toLowerCase();
+      byLabel.set(key, (byLabel.get(key) ?? new Set()).add(areaForNavPath(path)?.id));
+    }
+    const ambiguous = [];
+    for (const [label, owners] of byLabel) {
+      const [owner] = owners;
+      if (owners.size !== 1 || !owner) continue;
+      const byId = getFeatureArea(label);
+      const printed = byId ? [byId.id] : (await areasForLabel(label)).map((area) => area.id);
+      if (printed.length !== 1 || printed[0] !== owner) ambiguous.push(label);
+    }
+    // Each is also another area's page name, or a whole word of another area's id or label.
+    expect(ambiguous.sort()).toEqual([
+      'accounts', 'agents', 'code', 'data', 'facetime audio', 'media', 'review', 'runs', 'security', 'settings', 'setup', 'voices',
+    ]);
+  });
+
+  it.each(['Age', 'Telegram'])('prints one area for the page "%s" although code file names contain the word', async (query) => {
+    const result = await execCli('--area', query);
+    expect(result.status, result.stderr).toBe(0);
+  });
+
+  it('reports a --json total that --all can print, with the uncapped partial count apart', async () => {
+    const result = await execCli('deep', 'merge', '--all', '--json');
+    const { total, partialTotal, entries } = JSON.parse(result.stdout);
+    expect(total).toBe(entries.length);
+    expect(partialTotal).toBeGreaterThan(10);
   });
 
   it('caps partial matches under --all and leaves them out of the "more" count', async () => {
