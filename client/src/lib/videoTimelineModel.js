@@ -71,6 +71,16 @@ export const clipSourceTimeAt = (segment, within) => {
 
 export const timelineDuration = (segments) => (segments || []).reduce((sum, s) => sum + segmentDuration(s), 0);
 
+/** Project-time start of every segment, in lane order. */
+export const segmentStarts = (segments) => {
+  let start = 0;
+  return segments.map((segment) => {
+    const own = start;
+    start += segmentDuration(segment);
+    return own;
+  });
+};
+
 const sameFades = (entry, fades) => (entry.fadeInSec || 0) === fades.fadeInSec && (entry.fadeOutSec || 0) === fades.fadeOutSec;
 
 /**

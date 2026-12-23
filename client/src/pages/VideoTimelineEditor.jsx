@@ -6,6 +6,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
+import { arrayMove } from '../lib/dnd/index.js';
 import { formatPercent, formatTimecode } from '../lib/formatters';
 import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
@@ -96,6 +97,14 @@ function TimelineProjectEditor({ projectId }) {
       return next;
     });
   }, [audio.tracks]);
+
+  const clipIndex = selection?.lane === 'segment' ? segments.findIndex((segment) => segment._key === selection.key) : -1;
+  const stepClip = (delta) => setSelection({ lane: 'segment', key: segments[clipIndex + delta]._key, show: true });
+  const moveClip = (delta) => {
+    updateLanes((prev) => ({ ...prev, segments: arrayMove(prev.segments, clipIndex, clipIndex + delta) }));
+    // The preview and the lanes follow the clip to its new place.
+    setSelection({ ...selection, show: true });
+  };
 
   const ready = !loading && !error && !!project;
   useEffect(() => {
@@ -278,6 +287,9 @@ function TimelineProjectEditor({ projectId }) {
               ref={inspectorRef}
               selected={selected}
               lane={selection?.lane}
+              position={{ index: clipIndex, count: segments.length }}
+              onStep={stepClip}
+              onMove={moveClip}
               clipVolume={audio.clipVolume}
               metaFor={metaFor}
               isSegmentMissing={isSegmentMissing}

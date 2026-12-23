@@ -1,20 +1,27 @@
 /**
  * Presentational blocks for the layered video timeline editor.
  *
- * The video lane is dnd-sortable and lays its blocks out sequentially; the
- * overlay and audio lanes are free-floating and position every block by
- * absolute project time. All of them are memoized — the editor's playhead
- * advances once per animation frame during playback, so an unmemoized block
- * would re-render (and, in the video lane, re-run `useSortable`) 60×/s.
+ * Every lane shares one time scale: a block starts at `start × pxPerSec` and is
+ * `duration × pxPerSec` long, so a clip and the sound under it line up at any
+ * zoom. The video lane is dnd-sortable; the overlay and audio lanes are
+ * free-floating. All blocks are memoized — the editor's playhead advances once
+ * per animation frame during playback, so an unmemoized block would re-render
+ * (and, in the video lane, re-run `useSortable`) 60×/s.
  */
 
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
 import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
 import { formatDurationSec } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
 import { assetUrl, historySourceDuration, segmentDuration } from '../../lib/videoTimelineModel';
+
+// Below this width a block has no room for its text and buttons: it only selects, and the inspector holds the actions.
+const CONTROLS_MIN_PX = 56;
+// A finger needs 44px to select the block beside the 44px button.
+const TOUCH_CONTROLS_MIN_PX = 100;
+const touchControls = (width) => (width < TOUCH_CONTROLS_MIN_PX ? 'pointer-coarse:hidden' : '');
 
 const segmentLabel = (segment, meta) => {
   if (!segment) return 'clip';
@@ -57,72 +64,81 @@ function HoldTail({ holdSec, duration }) {
   );
 }
 
-// Draggable+sortable video-lane block. Snaps the segment's project-time length
-// to a width derived from `pxPerSec` so longer segments visibly take more
-// horizontal space.
+// Draggable+sortable video-lane block. Its border is drawn by a layer inside it: a border of its own would keep a
+// clip of a few pixels wider than its length.
 export const TimelineBlock = memo(function TimelineBlock({
-  clip, clipMeta, isSelected, isMissing, pxPerSec, onSelect, onRemove, reorderControls,
+  clip, clipMeta, startSec, index, isSelected, isMissing, pxPerSec, onSelect, onRemove, reorderControls,
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: clip._key });
   const isStill = clip.type === 'still';
-  const dur = Math.max(0.05, segmentDuration(clip));
+  const dur = segmentDuration(clip);
+  const width = dur * pxPerSec;
+  const roomy = width >= CONTROLS_MIN_PX;
   const label = segmentLabel(clip, clipMeta);
-  const removeLabel = isMissing ? 'missing clip' : label;
+  const caption = isMissing ? '(missing)' : label;
+  const length = isStill ? `still · ${dur.toFixed(2)}s` : `${dur.toFixed(2)}s${clip.holdSec > 0 ? ' · hold' : ''}`;
+  const corners = width >= 16 ? 'rounded-md' : '';
   const thumbSrc = isStill
     ? assetUrl(clip.assetKind, clip.assetFile)
     : (clipMeta?.thumbnail ? assetUrl('video-thumbnails', clipMeta.thumbnail) : null);
   const style = {
     transform: dndTransformToCss(transform),
     transition,
-    width: `${Math.max(60, dur * pxPerSec)}px`,
+    left: `${startSec * pxPerSec}px`,
+    width: `${width}px`,
     opacity: isDragging ? 0.4 : 1,
   };
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={`relative shrink-0 h-20 rounded-md border-2 select-none transition-colors group ${
-        isMissing
-          ? 'bg-port-error/20 border-port-error'
-          : isSelected
-            ? 'border-port-accent bg-port-accent/10'
-            : 'bg-port-card border-port-border hover:border-port-accent/50'
-      }`}
+      className={`absolute inset-y-0 select-none group focus-within:z-10 ${corners} ${isDragging ? 'z-10' : ''} ${isMissing ? 'bg-port-error/20' : 'bg-port-card'}`}
     >
       {/* Enter clicks the native button; the keyboard sensor owns Space. */}
       <button
         type="button"
-        className="absolute inset-0 h-full w-full rounded-md text-left"
+        className={`absolute inset-0 h-full w-full text-left ${corners}`}
+        title={`${caption} · ${length}`}
         onClick={() => onSelect(clip._key)}
         {...attributes}
         {...listeners}
       >
         {thumbSrc && (
-          <MediaImage thumbnail src={thumbSrc} alt="" draggable={false} className="w-full h-full object-cover rounded-md opacity-80" />
+          <MediaImage thumbnail src={thumbSrc} alt="" draggable={false} className={`w-full h-full object-cover opacity-80 ${corners}`} />
         )}
-        <span className="absolute inset-0 rounded-md bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
+        {roomy && <span className="absolute inset-0 rounded-md bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />}
         <FadeRamp side="in" fadeSec={clip.fadeInSec} duration={dur} />
         <HoldTail holdSec={clip.holdSec} duration={dur} />
         <FadeRamp side="out" fadeSec={clip.fadeOutSec} duration={dur} />
-        <span className="absolute bottom-1 left-1.5 right-1.5 text-[10px] text-white truncate font-medium">
-          {isMissing ? '(missing)' : label}
+        <span className={`absolute inset-0 pointer-events-none transition-colors ${corners} ${
+          isMissing
+            ? 'border-2 border-port-error'
+            : isSelected
+              ? 'border-2 border-port-accent bg-port-accent/30'
+              : `${roomy ? 'border-2' : 'border'} border-port-border group-hover:border-port-accent/50`
+        }`}
+        />
+        <span className={roomy ? 'absolute bottom-1 left-1.5 right-1.5 text-[10px] text-white truncate font-medium' : 'sr-only'}>
+          {caption}
         </span>
-        <span className="absolute top-1 left-1.5 text-[9px] port-media-overlay px-1 rounded">
-          {isStill ? `still · ${dur.toFixed(2)}s` : `${dur.toFixed(2)}s${clip.holdSec > 0 ? ' · hold' : ''}`}
-        </span>
-      </button>
-      <button
-        type="button"
-        onClick={() => onRemove(clip._key)}
-        className="absolute top-0 right-0 inline-flex min-w-[44px] min-h-[44px] items-start justify-end p-1 rounded opacity-40 [@media(hover:hover)]:lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-white group/remove"
-        title="Remove from timeline"
-        aria-label={`Remove ${removeLabel} from timeline`}
-      >
-        <span className="inline-flex items-center justify-center p-0.5 bg-black/60 group-hover/remove:bg-port-error rounded transition-colors" aria-hidden="true">
-          <X className="w-3 h-3" />
+        <span className={roomy ? 'absolute top-1 left-1.5 text-[9px] port-media-overlay px-1 rounded' : 'sr-only'}>
+          {length}
         </span>
       </button>
-      {reorderControls}
+      {roomy && (
+        <button
+          type="button"
+          onClick={() => onRemove(clip._key)}
+          className={`absolute top-0 right-0 inline-flex min-w-[44px] min-h-[44px] pointer-fine:min-w-6 pointer-fine:min-h-6 items-start justify-end p-1 rounded opacity-40 [@media(hover:hover)]:lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-white group/remove ${touchControls(width)}`}
+          title="Remove from timeline"
+          aria-label={`Remove ${isMissing ? 'missing clip' : label} from timeline`}
+        >
+          <span className="inline-flex items-center justify-center p-0.5 bg-black/60 group-hover/remove:bg-port-error rounded transition-colors" aria-hidden="true">
+            <X className="w-3 h-3" />
+          </span>
+        </button>
+      )}
+      {roomy && reorderControls(clip._key, index, `absolute bottom-0 right-0 z-10 ${touchControls(width)}`)}
     </div>
   );
 });
@@ -175,45 +191,35 @@ export const LaneBlock = memo(function LaneBlock({
   );
 });
 
-/**
- * One free-floating lane (overlays or audio), with its own playhead marker.
- * Both lanes are in true project-time coordinates; the video lane is not (it
- * lays blocks out sequentially with a gap and a minimum width), which is why
- * the marker lives here rather than spanning all three.
- */
-export const FloatingLane = memo(function FloatingLane({
-  title, entries, emptyHint, tone, labelOf, isMissing, selectedKey, pxPerSec, width, playheadSec, onSelect, onRemove,
-}) {
-  // Only the marker moves with the playhead. Keep the blocks' element list
-  // stable during playback so selection and source checks run on actual edits.
-  const blocks = useMemo(() => entries.map((entry) => (
-    <LaneBlock
-      key={entry._key}
-      entry={entry}
-      label={labelOf(entry)}
-      tone={tone}
-      isSelected={entry._key === selectedKey}
-      isMissing={isMissing(entry)}
-      pxPerSec={pxPerSec}
-      onSelect={onSelect}
-      onRemove={onRemove}
-    />
-  )), [entries, labelOf, tone, selectedKey, isMissing, pxPerSec, onSelect, onRemove]);
+/** A lane's name, which stays in view while the lanes scroll sideways. */
+export const LaneTitle = ({ children }) => (
+  <div className="sticky left-0 w-fit text-[9px] uppercase tracking-wide text-gray-600 px-0.5 pt-1">{children}</div>
+);
 
+/** One free-floating lane (overlays or audio). */
+export const FloatingLane = memo(function FloatingLane({
+  title, entries, emptyHint, tone, labelOf, isMissing, selectedKey, pxPerSec, onSelect, onRemove,
+}) {
   return (
     <>
-      <div className="text-[9px] uppercase tracking-wide text-gray-600 px-0.5 pt-1">{title}</div>
-      <div className="relative h-8 bg-port-bg/40 rounded" style={{ width: `${width}px` }}>
+      <LaneTitle>{title}</LaneTitle>
+      <div className="relative h-8 bg-port-bg/40 rounded">
         {entries.length === 0 && (
-          <span className="absolute inset-0 flex items-center pl-2 text-[10px] text-gray-600">{emptyHint}</span>
+          <span className="sticky left-2 inline-block text-[10px] leading-8 text-gray-600">{emptyHint}</span>
         )}
-        {blocks}
-        <div
-          data-testid={`${title.toLowerCase()}-playhead`}
-          aria-hidden="true"
-          style={{ left: `${playheadSec * pxPerSec}px` }}
-          className="absolute inset-y-0 w-px bg-port-accent pointer-events-none"
-        />
+        {entries.map((entry) => (
+          <LaneBlock
+            key={entry._key}
+            entry={entry}
+            label={labelOf(entry)}
+            tone={tone}
+            isSelected={entry._key === selectedKey}
+            isMissing={isMissing(entry)}
+            pxPerSec={pxPerSec}
+            onSelect={onSelect}
+            onRemove={onRemove}
+          />
+        ))}
       </div>
     </>
   );
