@@ -33,7 +33,7 @@ vi.mock('../../services/modelStore.js', async () => {
       listModels: async () => [],
       getModel: async (id) => live(id),
       insertRecord: async (record) => { world.rows.set(record.id, structuredClone(record)); return record; },
-      deleteModel: vi.fn(),
+      deleteModel: async (id) => { world.rows.set(id, { ...world.rows.get(id), deleted: true }); return { ok: true }; },
     }),
   };
 });
@@ -659,6 +659,30 @@ describe('World Builder asset build (#25620)', () => {
       }
       await settled();
       expect(project().runs.map((r) => r.status)).toEqual(['complete', 'complete', 'complete']);
+    });
+
+    it('stops a deleted world\'s builds, drops its queued ones, and starts another world\'s that waited behind them', async () => {
+      addConcepts(['chair', 'desk']);
+      world.items.mug = { id: 'mug', name: 'mug', type: 'object', payload: {} };
+      world.media.mug = [{ mediaKey: 'mug-front.png', kind: 'reference', library: { view: { slot: 'front' } } }];
+      world.rows.set('world-2', { ...structuredClone(project()), id: 'world-2', concepts: [{ catalogId: 'mug', type: 'object', approved: true, modelBuildId: null }] });
+      blender.holdBuild = true;
+      blender.reports = [1, 2, 3].map(() => ({ publishable: true, findings: [] }));
+      say(answer(MODEL_PY, {}));
+      for (const id of ['lamp', 'chair', 'desk']) await request(app).post(`${BASE}/${ID}/runs`).send(target(id));
+      await request(app).post(`${BASE}/world-2/runs`).send(target('mug'));
+      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(2));
+      const held = runningBuilds();
+      runPromptThroughProvider.mockClear();
+
+      expect((await request(app).delete(`${BASE}/${ID}`)).status).toBe(200);
+      await vi.waitFor(() => expect(runningBuilds().map((b) => held.includes(b))).toEqual([false]));
+      expect(held.map((b) => b.status)).toEqual(['canceled', 'canceled']);
+      runningBuilds()[0].finish();
+      await settled();
+      expect(world.rows.get('world-2').runs.map((r) => [r.target.catalogId, r.status])).toEqual([['mug', 'complete']]);
+      expect(runPromptThroughProvider.mock.calls.map(([args]) => args.source)).toEqual(['world-builder-build', 'world-builder-build-review']);
+      expect(blender.models.size).toBe(3);
     });
 
     it('starts a build queued while the running ones finished during its recording', async () => {

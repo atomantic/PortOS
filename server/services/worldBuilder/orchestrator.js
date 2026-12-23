@@ -244,13 +244,17 @@ async function drainBuildQueue() {
   while (runningBuilds.size < WORLD_BUILD_CONCURRENCY && buildQueue.length) {
     const job = buildQueue.shift();
     runningBuilds.add(job.runId);
-    // A queued run whose project was deleted, or that no longer reads queued, is dropped rather than started.
+    // A queued run stopped as its turn came, or that no longer reads queued, is dropped rather than started.
     const run = (await getWorldProject(job.projectId).catch(() => null))?.runs.find((r) => r.id === job.runId);
     if (job.controller.signal.aborted || run?.status !== 'queued') {
       releaseBuild(job.runId);
       job.controller.abort();
       controllers.delete(job.runId);
       active.delete(job.runId);
+      if (run?.status === 'queued') {
+        await finishRun(job.projectId, job.runId, { status: 'canceled', error: null })
+          .catch((error) => console.log(`⚠️ World Builder run ${job.runId} could not be marked stopped: ${error.message}`));
+      }
       continue;
     }
     await patchRun(job.projectId, job.runId, { status: 'running', startedAt: new Date().toISOString() }).catch((error) => {
@@ -466,6 +470,7 @@ async function executeDirect(projectId, runId, prepared, signal) {
 
 async function executeRun(projectId, runId, input, prepared, signal) {
   try {
+    signal.throwIfAborted();
     if (input.kind === 'assemble') {
       await executeAssemble(projectId, runId, prepared, signal);
     } else if (input.kind === 'animate') {
@@ -507,18 +512,31 @@ async function executeRun(projectId, runId, input, prepared, signal) {
   }
 }
 
+/** Take a build out of the queue; false when it is not waiting there. */
+function dequeueBuild(runId) {
+  const at = buildQueue.findIndex((job) => job.runId === runId);
+  if (at < 0) return false;
+  const [job] = buildQueue.splice(at, 1);
+  job.controller.abort();
+  releaseBuild(runId);
+  controllers.delete(runId);
+  active.delete(runId);
+  return true;
+}
+
+/** Stop every run of a project that was deleted: its record is gone, so nobody could stop them later. */
+export function stopWorldRuns(projectId) {
+  for (const [runId, owner] of [...active]) {
+    if (owner === projectId && !dequeueBuild(runId)) controllers.get(runId)?.abort();
+  }
+}
+
 /** Stop a run. A run left marking itself running after a restart is closed as canceled. */
 export async function cancelWorldRun(projectId, runId) {
   const project = await requireProject(projectId);
   const run = project.runs.find((r) => r.id === runId);
   if (!run) throw new ServerError('Run not found', { status: 404, code: 'NOT_FOUND' });
-  const queuedAt = buildQueue.findIndex((job) => job.runId === runId);
-  if (queuedAt >= 0) {
-    const [job] = buildQueue.splice(queuedAt, 1);
-    job.controller.abort();
-    releaseBuild(runId);
-    controllers.delete(runId);
-    active.delete(runId);
+  if (dequeueBuild(runId)) {
     await finishRun(projectId, runId, { status: 'canceled', error: null });
     return requireProject(projectId);
   }
