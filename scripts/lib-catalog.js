@@ -67,9 +67,16 @@ export function catalogModuleNames(dir, root = ROOT) {
     .map((entry) => entry.name);
 }
 
+// An optional `Map` shared between calls in one process (the test suite); the command line passes none.
+const remember = (cache, key, build) => {
+  if (!cache) return build();
+  if (!cache.has(key)) cache.set(key, build());
+  return cache.get(key);
+};
+
 /** One entry per module directly inside `dir` (repo-relative). */
-export function catalogDir(dir, root = ROOT) {
-  return catalogModuleNames(dir, root)
+export function catalogDir(dir, root = ROOT, cache) {
+  return remember(cache, `dir:${join(root, dir)}`, () => catalogModuleNames(dir, root)
     .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))
     .map((name) => {
       const source = readFileSync(join(root, dir, name), 'utf8');
@@ -79,7 +86,7 @@ export function catalogDir(dir, root = ROOT) {
         exports: exportedNames(source),
         header: (leadingCommentLines(source) ?? []).join(' '),
       };
-    });
+    }));
 }
 
 /** Modules in `dir` whose summary is missing or longer than `SUMMARY_MAX`. */
@@ -138,37 +145,38 @@ function rankEntry(entry, needles, exactQuery) {
   };
 }
 
-function componentImporterCounts(entries, root) {
+function componentImporterCounts(entries, root, cache) {
   const counts = new Map(entries.map(({ path }) => [path, 0]));
   if (!counts.size) return counts;
   const componentNames = entries.map(({ path }) => basename(path, extname(path)));
+  const files = remember(cache, `client:${root}`, () => walkDirs('client/src', root)
+    .flatMap((dir) => readdirSync(join(root, dir), { withFileTypes: true })
+      .filter((file) => file.isFile() && /\.[jt]sx?$/.test(file.name))
+      .map((file) => ({ dir, source: readFileSync(join(root, dir, file.name), 'utf8') }))));
 
-  for (const dir of walkDirs('client/src', root)) {
-    for (const file of readdirSync(join(root, dir), { withFileTypes: true })) {
-      if (!file.isFile() || !/\.[jt]sx?$/.test(file.name)) continue;
-      const imports = new Set();
-      const source = readFileSync(join(root, dir, file.name), 'utf8');
-      if (componentNames.length < 10 && !componentNames.some((name) => source.includes(name))) continue;
-      for (const specifier of staticImportSpecifiersFromSource(source)) {
-        if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
-        const target = posix.join(dir, specifier);
-        const path = [target, `${target}.js`, `${target}.jsx`].find((candidate) => counts.has(candidate));
-        if (path) imports.add(path);
-      }
-      for (const path of imports) counts.set(path, counts.get(path) + 1);
+  for (const file of files) {
+    if (componentNames.length < 10 && !componentNames.some((name) => file.source.includes(name))) continue;
+    const imports = new Set();
+    file.specifiers ??= staticImportSpecifiersFromSource(file.source);
+    for (const specifier of file.specifiers) {
+      if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
+      const target = posix.join(file.dir, specifier);
+      const path = [target, `${target}.js`, `${target}.jsx`].find((candidate) => counts.has(candidate));
+      if (path) imports.add(path);
     }
+    for (const path of imports) counts.set(path, counts.get(path) + 1);
   }
   return counts;
 }
 
-export function searchCatalog(terms, { root = ROOT, dirs = defaultSearchDirs(root) } = {}) {
+export function searchCatalog(terms, { root = ROOT, dirs = defaultSearchDirs(root), cache } = {}) {
   const needles = terms.flatMap((term) => term.toLowerCase().split(/\s+/)).filter(Boolean);
   const exactQuery = needles.join(' ');
-  const matches = dirs.flatMap((dir) => catalogDir(dir, root))
+  const matches = dirs.flatMap((dir) => catalogDir(dir, root, cache))
     .map((entry) => rankEntry(entry, needles, exactQuery)).filter(Boolean);
   const components = matches.map(({ entry }) => entry)
     .filter(({ path }) => COMPONENT_CATALOG_DIRS.includes(posix.dirname(path)));
-  const counts = componentImporterCounts(components, root);
+  const counts = componentImporterCounts(components, root, cache);
 
   return matches.sort((a, b) => a.service - b.service || b.score - a.score || b.exactFile - a.exactFile
       || b.summaryMatches - a.summaryMatches
@@ -327,7 +335,7 @@ async function runDiscovery([mode, ...terms], io = {}) {
   return matches.length ? 0 : 1;
 }
 
-function runModuleSearch(args, { log = console.log, error = console.error } = {}) {
+function runModuleSearch(args, { log = console.log, error = console.error, cache } = {}) {
   const dirs = [];
   const terms = [];
   let all = false;
@@ -348,7 +356,7 @@ function runModuleSearch(args, { log = console.log, error = console.error } = {}
     return 2;
   }
   const searched = dirs.length ? dirs : known;
-  const matches = searchCatalog(terms, { dirs: searched });
+  const matches = searchCatalog(terms, { dirs: searched, cache });
   const shown = all ? matches : matches.slice(0, 25);
   if (json) {
     log(JSON.stringify({ total: matches.length, entries: shown }, null, 2));
@@ -367,7 +375,7 @@ const USAGE = `Usage:
   lib-catalog.js --area <id|file>                          show feature nav, routes and code globs
   lib-catalog.js --help | -h                               print this usage`;
 
-/** Run the CLI argument dispatcher in-process, returning the process exit code. */
+/** Run the CLI argument dispatcher in-process, returning the process exit code. `io.cache` is an optional shared `Map`. */
 export async function runCli(args, io = {}) {
   const { log = console.log } = io;
   if (args.includes('--help') || args.includes('-h')) {
