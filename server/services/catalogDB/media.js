@@ -86,6 +86,33 @@ export async function attachGeneratedMedia(ingredientId, mediaKey, { kind = 'aut
   return result;
 }
 
+// File an existing image as a surface map (role `map:<type>`) of one source
+// image, decided under the ingredient lock so a concurrent plain attach or
+// another filing cannot be overwritten by the role-replacing upsert. Filing the
+// same map of the same source again is a no-op (`attached: false`); the image
+// already held as a plain image, or as a map of something else, is refused
+// (`conflict: 'held' | 'linked'`) and nothing is written.
+export async function attachSurfaceMapMedia(ingredientId, mediaKey, { role, library }, options = {}) {
+  ingredientId = await assertCatalogIdentityWritable(ingredientId, options);
+  const result = await inTransaction(options, async (client) => {
+    await lockIngredient(client, ingredientId);
+    const { rows } = await client.query(
+      `SELECT * FROM catalog_identity_read_media
+        WHERE ingredient_id = ANY(catalog_identity_member_ids($1)) AND deleted = false AND media_key = $2`,
+      [ingredientId, mediaKey],
+    );
+    const held = rows.map(rowToMedia);
+    if (held.some((m) => !String(m.role || '').startsWith('map:'))) return { conflict: 'held', attached: false };
+    const same = held.find((m) => m.role === role && m.library?.derivedFrom?.mediaKey === library.derivedFrom?.mediaKey);
+    if (same) return { media: same, attached: false };
+    if (held.length > 0) return { conflict: 'linked', attached: false };
+    const media = await insertMedia(client.query.bind(client), ingredientId, mediaKey, 'reference', { role, library });
+    return { media, attached: true };
+  });
+  if (result.attached) announceAssetsChanged(ingredientId, options.client);
+  return result;
+}
+
 async function insertMedia(runQuery, ingredientId, mediaKey, kind, options) {
   const { role = null, caption = null } = options;
   // Metadata is additive on the wire and optional at the call boundary. When
@@ -235,7 +262,7 @@ export async function listLiveMediaFileKeys() {
 // Casting reference library: merge a variant/tags/guide patch into one live
 // media row. Turning a guide ON is serialized on the owning ingredient row and
 // refused (409) past MAX_CAST_GUIDES so the render picker's cap holds.
-export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false, onlyIntoEmptyViewSlot = false } = {}) {
+export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false, onlyIntoEmptyViewSlot = false, onlyIfDerivedFrom } = {}) {
   ingredientId = await assertCatalogIdentityWritable(ingredientId);
   const media = await withTransaction(async (client) => {
     await lockIngredient(client, ingredientId);
@@ -260,6 +287,9 @@ export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {
       throw err;
     }
     const prev = normalizeLibrary(row.library);
+    // A result computed for one source image (a map's check) must not land on a
+    // row that has since been filed against another.
+    if (onlyIfDerivedFrom !== undefined && prev.derivedFrom?.mediaKey !== onlyIfDerivedFrom) return null;
     // A completion hook may race a user's edits after an optimistic attach.
     // Edited rows keep their whole library, including fields cleared to an
     // absent key by normalization; only the missing lineage can be filled.

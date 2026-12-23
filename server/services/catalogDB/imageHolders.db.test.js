@@ -11,7 +11,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 const { checkHealth, close, ensureSchema, query } = await import('../../lib/db.js');
 const { requireDbOrSkip } = await import('../../lib/dbTestGate.js');
 const { createIngredient, deleteIngredient } = await import('./ingredients.js');
-const { attachMedia, detachMedia, listRecordsHoldingImage } = await import('./media.js');
+const { attachGeneratedMedia, attachMedia, attachSurfaceMapMedia, detachMedia, listMediaForIngredient, listRecordsHoldingImage, updateMediaLibrary } = await import('./media.js');
 
 const health = await checkHealth().catch((error) => ({ connected: false, error: error.message }));
 const ready = requireDbOrSkip('services/catalogDB/imageHolders.db.test', health.connected, health.error);
@@ -59,5 +59,40 @@ describe.skipIf(!ready)('listRecordsHoldingImage', () => {
     await detachMedia(prop.id, IMAGE, 'reference');
     expect((await listRecordsHoldingImage(IMAGE)).records.map((h) => h.ingredientId)).toEqual([cast.id]);
     expect(await listRecordsHoldingImage(`${P}-unknown.png`)).toEqual({ records: [], mapOf: [] });
+  });
+});
+
+describe.skipIf(!ready)('attachSurfaceMapMedia', () => {
+  const lib = (source) => ({ derivedFrom: { mediaKey: source, kind: 'reference' }, likeness: false, guide: false, map: { type: 'depth', source: { mode: 'existing' } } });
+  const live = async (id, key) => (await listMediaForIngredient(id)).filter((m) => !m.deleted && m.mediaKey === key);
+
+  it('files a map once per source, refuses relinking it or a plain image, and keeps its provenance', async () => {
+    const item = await createIngredient({ id: `${P}-two`, type: 'object', name: 'Two sources', payload: {} });
+    const [a, b, m, plain] = [`${P}-a.png`, `${P}-b.png`, `${P}-m.png`, `${P}-plain.png`];
+    await attachMedia(item.id, a, 'reference');
+    await attachMedia(item.id, b, 'reference');
+    await attachMedia(item.id, plain, 'reference');
+
+    expect(await attachSurfaceMapMedia(item.id, m, { role: 'map:depth', library: lib(a) })).toMatchObject({ attached: true });
+    expect(await attachSurfaceMapMedia(item.id, m, { role: 'map:depth', library: lib(a) })).toMatchObject({ attached: false, media: { mediaKey: m } });
+    expect(await attachSurfaceMapMedia(item.id, m, { role: 'map:depth', library: lib(b) })).toEqual({ conflict: 'linked', attached: false });
+    expect(await attachSurfaceMapMedia(item.id, m, { role: 'map:normals', library: lib(a) })).toEqual({ conflict: 'linked', attached: false });
+    expect(await attachSurfaceMapMedia(item.id, plain, { role: 'map:depth', library: lib(a) })).toEqual({ conflict: 'held', attached: false });
+    const [row] = await live(item.id, m);
+    expect(row).toMatchObject({ role: 'map:depth', library: { derivedFrom: { mediaKey: a } } });
+    expect((await live(item.id, plain))[0].role).toBeNull();
+
+    // A check computed for another source never lands on the map.
+    expect(await updateMediaLibrary(item.id, m, 'reference', { map: { ...row.library.map, check: { ok: false, reasons: ['x'] } } }, { onlyIfDerivedFrom: b })).toBeNull();
+    expect((await live(item.id, m))[0].library.map.check).toBeUndefined();
+  });
+
+  it('adding an image that is already a map to its record keeps its map role and source', async () => {
+    const item = await createIngredient({ id: `${P}-keep`, type: 'object', name: 'Keeps maps', payload: {} });
+    const [a, m] = [`${P}-ka.png`, `${P}-km.png`];
+    await attachMedia(item.id, a, 'reference');
+    await attachSurfaceMapMedia(item.id, m, { role: 'map:depth', library: lib(a) });
+    expect(await attachGeneratedMedia(item.id, m)).toMatchObject({ attached: false });
+    expect(await live(item.id, m)).toEqual([expect.objectContaining({ kind: 'reference', role: 'map:depth', library: expect.objectContaining({ derivedFrom: { mediaKey: a, kind: 'reference' } }) })]);
   });
 });

@@ -30,7 +30,8 @@ router.post('/media/maps', asyncHandler(async (req, res) => {
 }));
 router.post('/media/maps/existing', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogExistingSurfaceMapSchema, req.body);
-  res.status(201).json(await (await surfaceMaps()).attachExistingSurfaceMap(req.params.id, body));
+  const result = await (await surfaceMaps()).attachExistingSurfaceMap(req.params.id, body);
+  res.status(result.attached ? 201 : 200).json(result);
 }));
 // One view image made to match the front view (or, for the front, the cover image).
 router.post('/media/views/compose', asyncHandler(async (req, res) => {

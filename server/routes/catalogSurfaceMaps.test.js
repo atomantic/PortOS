@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
 vi.mock('../services/catalogDB/ingredients.js', () => ({ getIngredient: state.get }));
 vi.mock('../services/catalogDB/media.js', () => ({
   listMediaForIngredient: state.media, listMediaHoldersByKey: vi.fn(async () => []),
-  attachGeneratedMedia: state.attach, attachMedia: state.attachExisting, updateMediaLibrary: state.updateLibrary,
+  attachGeneratedMedia: state.attach, attachSurfaceMapMedia: state.attachExisting, updateMediaLibrary: state.updateLibrary,
 }));
 vi.mock('../services/catalog/catalogMedia.js', () => ({ readImageGenerationMetadata: state.metadata }));
 vi.mock('../services/catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: state.writable }));
@@ -104,7 +104,7 @@ describe('catalog surface maps boundary', () => {
     expect(state.updateLibrary).toHaveBeenCalledWith('prop', 'n.png', 'reference', {
       map: { type: 'normals', source: { mode: 'codex' }, check: { ok: false, reasons: ['Not blue.'] } },
       review: { status: 'bad', feedback: 'Not blue.' },
-    });
+    }, { onlyIfDerivedFrom: 'front.png' });
   });
 });
 
@@ -116,26 +116,41 @@ describe('existing images filed as map candidates (#25731)', () => {
       { mediaKey: 'made.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'front.png', kind: 'portrait' }, map: { type: 'depth', source: { mode: 'existing', model: 'example-model' } } } }]);
     state.metadata.mockResolvedValue({ model: 'example-model' });
     state.check.mockResolvedValue({ ok: true, reasons: [] });
+    state.attachExisting.mockResolvedValue({ attached: true, media: {} });
     const res = await request(app).post('/ingredients/prop/media/maps/existing').send({ mediaKey: 'front.png', type: 'depth', mapKey: 'made.png' });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     expect(res.body).toEqual({ attached: true, check: { ok: true, reasons: [] } });
     // Without a kind, the record's portrait row of the image is the source.
-    expect(state.attachExisting).toHaveBeenCalledWith('prop', 'made.png', 'reference', { role: 'map:depth', library: {
+    expect(state.attachExisting).toHaveBeenCalledWith('prop', 'made.png', { role: 'map:depth', library: {
       derivedFrom: { mediaKey: 'front.png', kind: 'portrait' }, likeness: false, guide: false, map: { type: 'depth', source: { mode: 'existing', model: 'example-model' } },
     } });
     expect(state.check).toHaveBeenCalledWith({ type: 'depth', imagePath: '/tmp/example-media/front.png', mapPath: '/tmp/example-media/made.png' });
     expect(state.emit).toHaveBeenCalledWith('primitive-changed', { ingredientId: 'prop' });
   });
 
-  it('refuses the image as its own map, one of the record\'s own images, a missing file and a source the record does not hold', async () => {
-    state.media.mockResolvedValue([front, { mediaKey: 'other.png', kind: 'reference', library: {} }]);
+  it('refuses the image as its own map, a missing file and a source the record does not hold before writing', async () => {
+    state.media.mockResolvedValue([front]);
     const post = (body) => request(app).post('/ingredients/prop/media/maps/existing').send({ mediaKey: 'front.png', type: 'normals', ...body });
     expect((await post({ mapKey: 'front.png' })).body.code).toBe('SURFACE_MAP_SELF');
-    expect((await post({ mapKey: 'other.png' })).status).toBe(409);
     expect((await post({ mapKey: 'missing.png' })).status).toBe(422);
     expect((await post({ mediaKey: 'elsewhere.png', mapKey: 'made.png' })).status).toBe(404);
     expect((await post({ mapKey: 'made.png', type: 'albedo' })).status).toBe(400);
     expect(state.attachExisting).not.toHaveBeenCalled();
+  });
+
+  it('answers the locked write: refuses a held image or another link, and refiling the same map checks nothing again', async () => {
+    state.media.mockResolvedValue([front]);
+    const post = () => request(app).post('/ingredients/prop/media/maps/existing').send({ mediaKey: 'front.png', type: 'depth', mapKey: 'made.png' });
+    state.attachExisting.mockResolvedValueOnce({ conflict: 'held', attached: false });
+    expect((await post()).body.code).toBe('SURFACE_MAP_HELD');
+    state.attachExisting.mockResolvedValueOnce({ conflict: 'linked', attached: false });
+    expect((await post()).body.code).toBe('SURFACE_MAP_LINKED');
+    state.attachExisting.mockResolvedValueOnce({ attached: false, media: { library: { map: { check: { ok: true, reasons: [] } } } } });
+    const again = await post();
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({ attached: false, check: { ok: true, reasons: [] } });
+    expect(state.check).not.toHaveBeenCalled();
+    expect(state.emit).not.toHaveBeenCalled();
   });
 });
 

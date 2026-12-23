@@ -5,7 +5,7 @@ import { MemoryRouter } from '../../lib/router/index.js';
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), connected: true } }));
 vi.mock('../../services/apiCatalog', () => ({
   attachCatalogExistingSurfaceMap: vi.fn(),
-  attachCatalogIngredientMedia: vi.fn(),
+  attachCatalogIngredientGeneratedImage: vi.fn(),
   createCatalogIngredient: vi.fn(),
   generateCatalogSurfaceMap: vi.fn(),
   getCatalogImageHolders: vi.fn(),
@@ -20,7 +20,7 @@ vi.mock('../../hooks/useImageRenderSettings', () => {
 vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 import MediaCard from './MediaCard';
 import {
-  attachCatalogExistingSurfaceMap, attachCatalogIngredientMedia, generateCatalogSurfaceMap, getCatalogImageHolders,
+  attachCatalogExistingSurfaceMap, attachCatalogIngredientGeneratedImage, generateCatalogSurfaceMap, getCatalogImageHolders,
   getCatalogIngredientDetails, listCatalogIngredients,
 } from '../../services/apiCatalog';
 
@@ -43,7 +43,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getCatalogImageHolders.mockResolvedValue({ records: [holder], mapOf: [] });
   generateCatalogSurfaceMap.mockResolvedValue({ jobId: 'job' });
-  attachCatalogIngredientMedia.mockResolvedValue({});
+  attachCatalogIngredientGeneratedImage.mockResolvedValue({ attached: true });
   attachCatalogExistingSurfaceMap.mockResolvedValue({ attached: {}, check: { ok: true, reasons: [] } });
   listCatalogIngredients.mockResolvedValue({ items: [lamp], nextOffset: null });
   getCatalogIngredientDetails.mockResolvedValue({ media: [{ mediaKey: 'lamp-front.png', kind: 'reference' }] });
@@ -75,7 +75,16 @@ describe('image menu catalog and 3D maps', () => {
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Add to a catalog item' }));
     expect(within(dialog).queryByRole('button', { name: /Make/ })).toBeNull();
     fireEvent.click(await within(dialog).findByRole('button', { name: /Example lamp/ }));
-    await waitFor(() => expect(attachCatalogIngredientMedia).toHaveBeenCalledWith('cat-2', { mediaKey: 'front.png', kind: 'reference' }));
+    await waitFor(() => expect(attachCatalogIngredientGeneratedImage).toHaveBeenCalledWith('cat-2', { mediaKey: 'front.png' }));
+  });
+
+  it('does not offer an item that already holds the image, or holds it as a map, for adding', async () => {
+    getCatalogImageHolders.mockResolvedValueOnce({ records: [], mapOf: [{ ingredientId: 'cat-2', name: 'Example lamp', type: 'object', mapType: 'depth', sourceKey: 'lamp-front.png' }] });
+    const dialog = await openFromMenu('Catalog item…');
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Add to a catalog item' }));
+    const lampButton = await within(dialog).findByRole('button', { name: /Example lamp/ });
+    expect(lampButton).toBeDisabled();
+    expect(within(lampButton).getByText('Already linked to this image')).toBeTruthy();
   });
 
   it('files the image as a depth map of an image on a catalog item', async () => {
@@ -83,7 +92,10 @@ describe('image menu catalog and 3D maps', () => {
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Use as a depth map of…' }));
     fireEvent.click(await within(dialog).findByRole('button', { name: /Example lamp/ }));
     fireEvent.click(await within(dialog).findByRole('button', { name: /lamp-front\.png/ }));
+    getCatalogImageHolders.mockResolvedValueOnce({ records: [holder], mapOf: [{ ingredientId: 'cat-2', name: 'Example lamp', type: 'object', mapType: 'depth', sourceKey: 'lamp-front.png' }] });
     await waitFor(() => expect(attachCatalogExistingSurfaceMap).toHaveBeenCalledWith('cat-2', { mediaKey: 'lamp-front.png', type: 'depth', mapKey: 'front.png' }));
+    // The link shown comes from the server's answer, not a guess.
     expect(await within(dialog).findByText(/of an image on/)).toBeTruthy();
+    expect(getCatalogImageHolders).toHaveBeenCalledTimes(2);
   });
 });

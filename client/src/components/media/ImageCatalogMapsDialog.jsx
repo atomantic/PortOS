@@ -25,7 +25,7 @@ import { UNRESOLVED_RENDER_CFG } from '../../lib/pipelineImageDefaults';
 import { ingredientPath } from '../../lib/ingredientPath.js';
 import { CATALOG_TYPES } from '../../lib/catalogTypes';
 import {
-  attachCatalogExistingSurfaceMap, attachCatalogIngredientMedia, createCatalogIngredient, generateCatalogSurfaceMap, getCatalogImageHolders,
+  attachCatalogExistingSurfaceMap, attachCatalogIngredientGeneratedImage, createCatalogIngredient, generateCatalogSurfaceMap, getCatalogImageHolders,
 } from '../../services/apiCatalog';
 import { LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_LABELS } from '../../../../server/lib/catalog/catalogSurfaceMaps.js';
 
@@ -73,7 +73,7 @@ function NewCatalogItem({ busy, onCreate }) {
 /** `focus` is the menu entry that opened it: 'depth', 'normals' or 'catalog'. */
 export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClose }) {
   const mediaKey = item?.filename;
-  const { data, error, refetch, updateData } = useSocketResource(
+  const { data, error, refetch } = useSocketResource(
     ({ signal }) => getCatalogImageHolders(mediaKey, { silent: true, signal }),
     { events: EVENTS, resourceKey: mediaKey, enabled: Boolean(mediaKey) },
   );
@@ -100,7 +100,8 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
 
   const addTo = async (ingredient) => {
     setBusy('add');
-    const attached = await attachCatalogIngredientMedia(ingredient.id, { mediaKey, kind: 'reference' }).catch(() => null);
+    // The add-once path: an image the item already holds, as a map or otherwise, keeps its role and lineage.
+    const attached = await attachCatalogIngredientGeneratedImage(ingredient.id, { mediaKey }).catch(() => null);
     setBusy(null);
     if (!attached) return;
     setAdding(false);
@@ -129,9 +130,12 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
     if (!result) return;
     setUsingAsMap(null);
     const verdict = result.check ? (result.check.ok ? 'It passed the check.' : `It failed the check: ${result.check.reasons.join(' ')}`) : '';
-    toast.success(`Filed as a ${SURFACE_MAP_LABELS[usingAsMap].toLowerCase()} on ${ingredient.name}. ${verdict}`.trim());
-    updateData((prev) => prev && { ...prev, mapOf: [...(prev.mapOf || []), { ingredientId: ingredient.id, name: ingredient.name, type: ingredient.type, mapType: usingAsMap, sourceKey: filename }] });
+    const filed = result.attached ? 'Filed' : 'Already filed';
+    toast.success(`${filed} as a ${SURFACE_MAP_LABELS[usingAsMap].toLowerCase()} on ${ingredient.name}. ${verdict}`.trim());
+    refetch();
   };
+  // Items that already hold the image, or hold it as a map, are not offered again.
+  const linkedIds = [...records.map((r) => r.ingredientId), ...mapOf.map((m) => m.ingredientId)];
 
   return (
     <Modal open onClose={onClose} size="lg" ariaLabel="Catalog and 3D maps">
@@ -182,7 +186,7 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
               <div className="rounded border border-port-border p-2 space-y-3">
                 <NewCatalogItem busy={busy !== null} onCreate={createAndAdd} />
                 <p className="text-[11px] text-port-text-muted">Or pick an existing item:</p>
-                <CatalogPickerPane onPickIngredient={addTo} />
+                <CatalogPickerPane onPickIngredient={addTo} excludedIngredients={linkedIds} />
                 <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3" onClick={() => setAdding(false)}>Cancel</button>
               </div>
             )}

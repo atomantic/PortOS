@@ -24,7 +24,7 @@ import { ServerError, emitErrorEvent } from '../../lib/errorHandler.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
-import { attachGeneratedMedia, attachMedia, listMediaForIngredient, updateMediaLibrary } from '../catalogDB/media.js';
+import { attachGeneratedMedia, attachSurfaceMapMedia, listMediaForIngredient, updateMediaLibrary } from '../catalogDB/media.js';
 import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 import { getSettings } from '../settings.js';
 import { previewImagePrompt } from '../imageGen/promptPreview.js';
@@ -50,7 +50,7 @@ async function viewSource(id, { mediaKey, kind }) {
   const rows = media.filter((m) => !m.deleted && m.mediaKey === mediaKey && (m.kind === 'portrait' || m.kind === 'reference') && !mapTypeOfRole(m.role));
   const source = kind ? rows.find((m) => m.kind === kind) : rows.find((m) => m.kind === 'portrait') || rows[0];
   if (!source) throw new ServerError('Image not found on this record', { status: 404 });
-  return { item, source, media };
+  return { item, source };
 }
 
 /** Queue (or, with `preview`, compose) one candidate surface map for a view image. */
@@ -88,20 +88,23 @@ export const EXISTING_SURFACE_MAP_MODE = 'existing';
  * then run the same check a made map gets. Returns the check.
  */
 export async function attachExistingSurfaceMap(id, { mediaKey, kind, type, mapKey }) {
-  const { item, source, media } = await viewSource(id, { mediaKey, kind });
+  const { item, source } = await viewSource(id, { mediaKey, kind });
   if (mapKey === source.mediaKey) throw new ServerError('An image cannot be its own map', { status: 400, code: 'SURFACE_MAP_SELF' });
-  // A map is a reference row, so filing one of the record's own images would turn that image into a map.
-  if (media.some((m) => !m.deleted && m.mediaKey === mapKey && !mapTypeOfRole(m.role))) {
-    throw new ServerError('That image is already one of this record\'s images; remove it from the record first to use it as a map', { status: 409, code: 'SURFACE_MAP_HELD' });
-  }
   if (!resolveImageInputPath(mapKey)) throw new ServerError('That map image is not in the media library', { status: 422 });
   const { readImageGenerationMetadata } = await import('./catalogMedia.js');
   const metadata = await readImageGenerationMetadata(mapKey).catch(() => ({}));
   const sourceInfo = { mode: EXISTING_SURFACE_MAP_MODE, ...(typeof metadata?.model === 'string' && metadata.model ? { model: metadata.model } : {}) };
-  await attachMedia(item.id, mapKey, 'reference', { role: mapRole(type), library: mapLibrary(source, type, sourceInfo) });
-  const check = await checkCatalogSurfaceMap(item.id, mapKey);
-  catalogEvents.emit('primitive-changed', { ingredientId: item.id });
-  return { attached: true, check: check ? { ok: check.ok, reasons: check.reasons } : null };
+  // Decided under the record's lock: an image the record already holds keeps its role and lineage.
+  const result = await attachSurfaceMapMedia(item.id, mapKey, { role: mapRole(type), library: mapLibrary(source, type, sourceInfo) });
+  if (result.conflict === 'held') {
+    throw new ServerError('That image is already one of this record\'s images; remove it from the record first to use it as a map', { status: 409, code: 'SURFACE_MAP_HELD' });
+  }
+  if (result.conflict === 'linked') {
+    throw new ServerError('That image is already filed as another map on this record; remove that map first to file it again', { status: 409, code: 'SURFACE_MAP_LINKED' });
+  }
+  const check = result.attached ? await checkCatalogSurfaceMap(item.id, mapKey) : result.media.library?.map?.check || null;
+  if (result.attached) catalogEvents.emit('primitive-changed', { ingredientId: item.id });
+  return { attached: result.attached, check: check ? { ok: check.ok, reasons: check.reasons } : null };
 }
 
 const VIEW_SLOT_LABELS = Object.freeze({ front: 'Front view', side: 'Side view', back: 'Back view' });
@@ -186,7 +189,7 @@ export async function checkCatalogSurfaceMap(ingredientId, filename) {
   await updateMediaLibrary(ingredientId, filename, row.kind, {
     map: { ...row.library.map, check: { ok: check.ok, reasons: check.reasons } },
     ...(check.ok ? {} : { review: { status: 'bad', feedback: check.reasons.join(' ') } }),
-  });
+  }, { onlyIfDerivedFrom: row.library.derivedFrom.mediaKey });
   return check;
 }
 
