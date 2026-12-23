@@ -173,6 +173,9 @@ migrations that the snapshot predates run in the same start.
   more than a day is not run.
 - If PortOS is stopped during the copy, the next start runs the copy again, at
   most five times.
+- PortOS does not start while the server that saved the request, or an earlier
+  start that still copies, runs. Stop that process first. It would write its
+  old records over the restored files.
 - A failed restore never stops PortOS from starting. The start also reports a
   damaged request, a backup drive that is not connected and a snapshot that
   changed since you confirmed, and leaves the files as they are.

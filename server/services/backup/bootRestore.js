@@ -3,13 +3,14 @@
  *
  * `start.js` runs this before it imports the application, so no store holds an old record in memory
  * and a new store needs no code for restores. The request stays until the restore has ended, so a
- * start that is killed runs the whole copy again. Nothing here stops the start: every failure becomes
- * a result for the Backup page.
+ * start that is killed runs the whole copy again. A failure never stops the start: it becomes a result
+ * for the Backup page. Only a PortOS that still runs does, because it would write its old records over
+ * the copied files.
  */
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import {
-  readRestoreRequest, readRestoreResult, removeRestoreRequest, writeRestoreRequest, writeRestoreResult,
+  readRestoreRequest, readRestoreResult, removeRestoreRequest, requestOwnerRuns, writeRestoreRequest, writeRestoreResult,
 } from '../../lib/backup/fileRestoreRequest.js';
 import { awaitWithAbort } from '../../lib/abortTimeout.js';
 import { retireDeadRestoreCut } from '../../lib/backupSnapshotBoundary.js';
@@ -54,7 +55,10 @@ const describeFailure = error => error.code === 'ENOSPC'
 
 const removeRequest = () => removeRestoreRequest().catch(error => console.error(`❌ File restore request could not be removed: ${error.message}`));
 
-/** Run the waiting restore, if there is one. Never rejects. Resolves its result, or null. */
+/**
+ * Run the waiting restore, if there is one. Resolves its result, or null. Rejects only with
+ * `BACKUP_RESTORE_PORTOS_RUNS`, and then it has touched neither the files nor the request.
+ */
 export async function applyWaitingFileRestore() {
   let request = null;
   let result;
@@ -63,6 +67,9 @@ export async function applyWaitingFileRestore() {
       throw refusal('The saved restore request could not be read.', 'BACKUP_RESTORE_REQUEST_UNREADABLE');
     });
     if (!request) return null;
+    if (requestOwnerRuns(request)) {
+      throw refusal(`Another PortOS (process ${request.pid}) still runs. Stop it before you start PortOS, so it cannot write over the restored files.`, 'BACKUP_RESTORE_PORTOS_RUNS');
+    }
     // It has ended, but its request could not be removed. A second copy would undo the work done since.
     if ((await readRestoreResult())?.id === request.id) {
       await removeRequest();
@@ -72,6 +79,7 @@ export async function applyWaitingFileRestore() {
     // A repeated copy skips the files an earlier start already wrote, so its count is not the total.
     result = { outcome: 'completed', ...notes, changedFiles: request.attempts > 0 ? null : changedFiles.length, verification: verification.status };
   } catch (error) {
+    if (error.code === 'BACKUP_RESTORE_PORTOS_RUNS') throw error;
     result = {
       outcome: 'failed', snapshotId: request?.snapshotId ?? null, subdirFilter: request?.subdirFilter ?? null,
       error: describeFailure(error), code: error.code ?? null, partial: !request || Boolean(error.partial) || request.attempts > 0,

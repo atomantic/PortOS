@@ -10,6 +10,7 @@ import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildRunEvent } from '../../lib/agent/agentRunEvents.js';
+import { processStartedAt } from '../../lib/processIdentity.js';
 
 const SERVER = fileURLToPath(new URL('../../', import.meta.url));
 const MIGRATIONS = join(SERVER, '../scripts/migrations');
@@ -20,6 +21,9 @@ const rsyncAvailable = process.platform !== 'win32' && spawnSync('rsync', ['--ve
 
 const childEnv = { ...process.env, NODE_ENV: 'test', PGDATABASE: 'example_test', PGPASSWORD: 'example-only', PGHOST: 'db.example.test' };
 delete childEnv.VITEST;
+
+// The server that saved the request has stopped.
+const stoppedPid = spawnSync(process.execPath, ['--version']).pid;
 
 let root, snapshot, files;
 const live = path => join(root, 'data', path);
@@ -41,7 +45,7 @@ const putManifest = () => put(join(snapshot, 'manifest.json'), { generatedAt: '2
 function stage(request = {}) {
   put(requestPath(), {
     version: 1, id: randomUUID(), requestedAt: new Date().toISOString(), destPath: join(root, 'dest'), snapshotId: SNAPSHOT,
-    source: null, subdirFilter: null, adoptIdentity: false, attempts: 0,
+    source: null, subdirFilter: null, adoptIdentity: false, attempts: 0, pid: stoppedPid, processStartedAt: 1,
     manifestSha256: createHash('sha256').update(readFileSync(join(snapshot, 'manifest.json'))).digest('hex'), ...request,
   });
 }
@@ -189,6 +193,26 @@ describe.skipIf(!rsyncAvailable)('file restore while PortOS starts', { timeout: 
     expect(readResult()).toMatchObject({ outcome: 'completed', changedFiles: null });
     expect(existsSync(requestPath())).toBe(false);
     expect(existsSync(live('backup-admission/cut'))).toBe(false);
+  });
+
+  it('does not start beside a PortOS that still runs, and leaves its files and the request alone', () => {
+    // This test process stands for the server that saved the request, or for another start that still copies.
+    stage({ pid: process.pid, processStartedAt: processStartedAt(process.pid) });
+    const request = readFileSync(requestPath(), 'utf8');
+
+    const run = start();
+
+    expect(run).toMatchObject({ status: 1, appStarted: false });
+    expect(run.stderr).toContain(`Another PortOS (process ${process.pid}) still runs`);
+    expect(readLive('settings.json')).toEqual({ theme: 'live' });
+    expect(readFileSync(requestPath(), 'utf8')).toBe(request);
+    expect(existsSync(live('backup-restore/result.json'))).toBe(false);
+  });
+
+  it('copies when the process number of the old server now belongs to another program', () => {
+    stage({ pid: process.pid, processStartedAt: processStartedAt(process.pid) - 60_000 });
+    start();
+    expect(readResult()).toMatchObject({ outcome: 'completed' });
   });
 
   it('does not copy again when the request of an ended restore could not be removed', () => {
