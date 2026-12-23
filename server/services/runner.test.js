@@ -74,6 +74,16 @@ vi.mock('./visionCli.js', () => ({ prepareCliVisionRun: vi.fn(async () => ({
   invocation: { command: 'claude', args: ['-p', '-', '--add-dir', '/example/outside'], stdin: 'Read the staged image', cwd: process.cwd() },
   cleanup: async () => {},
 })) }));
+vi.mock('../lib/maintenanceAdmission.js', () => ({
+  maintenance: {
+    admit: vi.fn(() => ({ id: 'test-permit', run: fn => fn(), finish: vi.fn().mockResolvedValue(true) })),
+    continueSettlement: vi.fn(fn => fn()),
+    markCurrentUnsettled: vi.fn(),
+  },
+}));
+vi.mock('../lib/backupSnapshotBoundary.js', () => ({
+  withBackupAssetPublication: vi.fn(work => work()),
+}));
 
 const { spawn } = await import('../lib/childProcess.js');
 const { writeFile, readFile, rm } = await import('fs/promises');
