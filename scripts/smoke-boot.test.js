@@ -7,10 +7,11 @@
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
+import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { buildSmokeEnv, createSmokeRoot, monitorSmokeChild, SMOKE_DATABASE } from './smoke-boot.js';
+import { buildSmokeEnv, checkSignIn, createSmokeRoot, monitorSmokeChild, SMOKE_DATABASE } from './smoke-boot.js';
 import { DATA_ROOT_ENV, resolveInstallRoot } from '../server/lib/dataRoot.js';
 
 const scratch = [];
@@ -41,6 +42,7 @@ describe('buildSmokeEnv', () => {
         TEST_DB_OK: '1',
         MEMORY_BACKEND: 'postgres',
         PORTOS_DATA_ROOT: '/srv/live-install',
+        PORTOS_AGENT_KEY_FILE: '/srv/live-install/agent-key.json',
         HOME: '/home/example'
       }
     });
@@ -55,6 +57,7 @@ describe('buildSmokeEnv', () => {
       [DATA_ROOT_ENV]: root,
       HOME: join(root, 'home'),
       TMPDIR: join(root, 'tmp'),
+      PORTOS_AGENT_KEY_FILE: join(root, 'agent-key.json'),
       PGDATABASE: SMOKE_DATABASE,
       HOST: '127.0.0.1',
       NODE_OPTIONS: '--max-old-space-size=4096 --unhandled-rejections=strict'
@@ -108,12 +111,23 @@ describe('createSmokeRoot', () => {
   });
 });
 
+it('fails the sign-in check on a server that answers everyone', async () => {
+  const server = createServer((_req, res) => res.end('{}'));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await expect(checkSignIn(server.address().port)).rejects.toThrow('another machine calling POST /api/auth/password got 200, expected 403');
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 describe('smoke child lifecycle', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  const start = ({ connected = false } = {}) => {
+  const start = ({ connected = false, check } = {}) => {
     vi.useFakeTimers();
     const child = new EventEmitter();
     child.pid = 123;
@@ -121,7 +135,7 @@ describe('smoke child lifecycle', () => {
     child.kill = vi.fn();
     child.send = vi.fn((_message, callback) => callback(null));
     const result = monitorSmokeChild(child, {
-      startupMs: 1000, windowMs: 100, shutdownMs: 200, postKillMs: 50
+      startupMs: 1000, windowMs: 100, shutdownMs: 200, postKillMs: 50, check
     });
     const ready = () => child.emit('message', { type: 'portos:smoke-ready' });
     return { child, result, ready };
@@ -155,6 +169,19 @@ describe('smoke child lifecycle', () => {
     expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGTERM');
     child.emit('exit', 0, null);
     expect(await result).toEqual({ ok: true, error: null });
+  });
+
+  it('holds shutdown for the check on the running server and fails when it fails', async () => {
+    let refuse;
+    const { child, result, ready } = start({ check: () => new Promise((_resolve, reject) => { refuse = reject; }) });
+    ready();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(child.kill).not.toHaveBeenCalled();
+    refuse(new Error('answered without a session'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGTERM');
+    child.emit('exit', 0, null);
+    expect(await result).toEqual({ ok: false, error: 'answered without a session' });
   });
 
   it('fails a never-ready child even when timeout cleanup exits cleanly', async () => {

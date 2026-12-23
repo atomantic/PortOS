@@ -26,12 +26,19 @@
 //     reconcile), peer polling/sync, and other external integrations
 //     (SMOKE_BOOT_DISABLED_STEPS in bootstrapSequence.js).
 // The root is removed on every exit path, success or failure.
+//
+// While the server runs, checkSignIn() proves that it refuses callers without
+// the password, and agents where the owner must approve.
 
 import { spawn } from 'child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { randomUUID } from 'crypto';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { AGENT_KEY_FILE_ENV } from '../lib/agentKeyFile.js';
+import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../lib/portosAuthCore.js';
 import { DATA_ROOT_ENV, DISPOSABLE_ROOT_MARKER } from '../server/lib/dataRoot.js';
+import { io } from '../server/lib/realtime/nodeClient.js';
 import { SMOKE_BOOT_ENV, SMOKE_SHUTDOWN_MESSAGE } from '../server/lib/runtimeEnv.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { seedDataDir } from './lib/seedDataDir.js';
@@ -107,6 +114,8 @@ export function buildSmokeEnv({ root, parentEnv = process.env }) {
     TMPDIR: tmp,
     TMP: tmp,
     TEMP: tmp,
+    // checkSignIn() turns the agent key on, which must never replace the key of a running install.
+    [AGENT_KEY_FILE_ENV]: join(root, 'agent-key.json'),
     PGDATABASE: SMOKE_DATABASE,
     // Loopback only, so nothing on the network can reach the throwaway server.
     // Port 0 lets the kernel pick a free port per child, so concurrent smokes
@@ -122,15 +131,62 @@ export function buildSmokeEnv({ root, parentEnv = process.env }) {
 }
 
 /**
+ * Set a password on the running server, then call it as each kind of caller. Route suites mount
+ * the gates on an app of their own, so only this shows that `server/index.js` mounts them.
+ */
+export async function checkSignIn(port, agentKeyFile) {
+  const origin = `http://127.0.0.1:${port}`;
+  const expect = (caller, answer, wanted) => {
+    if (answer !== wanted) throw new Error(`Sign-in check: ${caller} got ${answer}, expected ${wanted}.`);
+  };
+  const request = async (caller, wanted, route, headers = {}, body) => {
+    const [method, path] = route.split(' ');
+    const response = await fetch(`${origin}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(10000)
+    });
+    expect(`${caller} calling ${route}`, response.status, wanted);
+    return response;
+  };
+
+  // Without a password only this machine has host control, so another one cannot set it.
+  const password = { newPassword: randomUUID() };
+  await request('another machine', 403, 'POST /api/auth/password', { [DEV_PROXY_CLIENT_ADDRESS_HEADER]: '192.0.2.1' }, password);
+  const session = await request('this machine', 200, 'POST /api/auth/password', {}, password);
+  const signedIn = { Cookie: session.headers.get('set-cookie').split(';')[0] };
+  await request('a caller without a session', 401, 'GET /api/settings');
+  await request('a signed-in caller', 200, 'GET /api/settings', signedIn);
+
+  // An agent key opens what the owner's session does, except sending or posting in the owner's name.
+  await request('a signed-in caller', 200, 'PUT /api/auth/agent-key', signedIn, { enabled: true });
+  const agent = { Authorization: `Bearer ${JSON.parse(readFileSync(agentKeyFile, 'utf8')).token}` };
+  await request('an agent', 200, 'GET /api/settings', agent);
+  await request('an agent', 403, 'POST /api/messages/drafts/none/send', agent);
+
+  const socket = io(origin, { forceNew: true, reconnection: false });
+  const answer = await new Promise((resolve) => {
+    setTimeout(resolve, 10000, 'no answer').unref();
+    socket.once('connect', () => resolve('connected'));
+    socket.once('connect_error', (err) => resolve(err.data?.code ?? err.message));
+  });
+  socket.close();
+  expect('a socket without a session', answer, 'AUTH_REQUIRED');
+}
+
+/**
  * Observe the actual child lifecycle. Readiness belongs to this child (IPC),
  * not another process that happens to answer on the smoke port.
  * All failure cleanup is bounded and can never turn a failure into a pass.
+ * `check` runs against the ready server; shutdown waits for it.
  */
 export function monitorSmokeChild(child, {
   startupMs = 120000,
   windowMs = 4000,
   shutdownMs = 10000,
-  postKillMs = 2000
+  postKillMs = 2000,
+  check = null
 } = {}) {
   return new Promise((resolve) => {
     let phase = 'startup';
@@ -152,6 +208,7 @@ export function monitorSmokeChild(child, {
       child.kill('SIGKILL');
     };
     const shutdown = () => {
+      if (phase === 'done') return;
       clearTimeout(timer);
       phase = 'shutdown';
       timer = setTimeout(forceKill, shutdownMs);
@@ -171,7 +228,8 @@ export function monitorSmokeChild(child, {
       phase = 'survival';
       const where = Number.isInteger(message.port) ? ` on 127.0.0.1:${message.port}` : '';
       console.log(`🚀 Smoke child is ready${where}; starting survival window.`);
-      timer = setTimeout(shutdown, windowMs);
+      const checked = check?.(message.port).catch((err) => { failure ??= err.message; });
+      timer = setTimeout(() => (checked ? checked.then(shutdown) : shutdown()), windowMs);
     };
     const onExit = (code, signal) => {
       const clean = phase === 'shutdown' && code === 0 && !signal;
@@ -223,17 +281,19 @@ async function runSmoke() {
   }
 
   root = createSmokeRoot();
+  const env = buildSmokeEnv({ root });
   child = spawn(process.execPath, [SERVER_ENTRY], {
     cwd: root,
-    env: buildSmokeEnv({ root }),
+    env,
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     windowsHide: true
   });
 
   child.stdout.on('data', (d) => process.stdout.write(`[smoke] ${d}`));
   child.stderr.on('data', (d) => process.stderr.write(`[smoke err] ${d}`));
-  const result = await monitorSmokeChild(child, { startupMs, windowMs, shutdownMs, postKillMs });
-  if (result.ok) console.log(`✅ Server ready, survived ${windowMs}ms, and shut down cleanly.`);
+  const check = (port) => checkSignIn(port, env[AGENT_KEY_FILE_ENV]);
+  const result = await monitorSmokeChild(child, { startupMs, windowMs, shutdownMs, postKillMs, check });
+  if (result.ok) console.log(`✅ Server ready, passed the sign-in check, survived ${windowMs}ms, and shut down cleanly.`);
   else console.error(`❌ smoke boot: ${result.error}`);
   process.exit(result.ok ? 0 : 1);
 }
