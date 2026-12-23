@@ -30,11 +30,12 @@ describe('Music Video bundle export', () => {
   });
 
   it('lists what is left out before the download starts', async () => {
-    vi.mocked(checkMusicVideoBundle).mockResolvedValue({ ok: true, omitted: ['Excerpt renders', 'Vocal stem'] });
+    vi.mocked(checkMusicVideoBundle).mockResolvedValue({ ok: true, omitted: ['Excerpt renders', 'Vocal stem'], sizeBytes: 3 * 1024 ** 3 });
     await open();
     fireEvent.click(exportButton());
     const link = await screen.findByRole('link', { name: 'Download bundle' });
     expect(screen.getByText('Excerpt renders')).toBeInTheDocument();
+    expect(screen.getByText(/The bundle holds about 3 GB of media\./)).toBeInTheDocument();
     expect(downloads).toEqual([]);
     expect(link).toHaveAttribute('href', `/api/music-video/${PROJECT_NO_CLIP.id}/bundle-stream`);
     fireEvent.click(link);
@@ -42,7 +43,7 @@ describe('Music Video bundle export', () => {
   });
 
   it('downloads at once when nothing is left out', async () => {
-    vi.mocked(checkMusicVideoBundle).mockResolvedValue({ ok: true, omitted: [] });
+    vi.mocked(checkMusicVideoBundle).mockResolvedValue({ ok: true, omitted: [], sizeBytes: 1 });
     await open();
     fireEvent.click(exportButton());
     await waitFor(() => expect(downloads).toEqual([`/api/music-video/${PROJECT_NO_CLIP.id}/bundle-stream`]));
