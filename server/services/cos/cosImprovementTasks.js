@@ -768,12 +768,10 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
       selectionReason = 'on-demand';
       emitLog('info', `Processing on-demand app task request: ${nextType} for ${app.name}`, { requestId: request.id });
     } else {
-      // Use the schedule service to determine the next task type. A type whose
-      // task is still open, also for checkout cleanup, starts no second run here.
-      const hasActiveTask = await taskSchedule.loadActiveTypeCheck({ ignoreTaskId });
-      const dueTasks = (await taskSchedule.getDueTasks(app.id, { hasActiveTask }))
-        .filter(({ taskType }) => !hasActiveTask(taskType, app.id));
-      const nextTypeResult = await taskSchedule.getNextTaskType(app.id, { hasActiveTask, dueTasks });
+      // Use the schedule service to determine the next task type
+      const nextTypeResult = await taskSchedule.getNextTaskType(app.id, {
+        hasActiveTask: await taskSchedule.loadActiveTypeCheck({ ignoreTaskId }), skipActive: true
+      });
 
       if (!nextTypeResult) {
         emitLog('info', `No app improvement tasks are eligible for ${app.name} based on schedule`);
