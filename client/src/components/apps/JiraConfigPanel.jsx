@@ -154,32 +154,34 @@ export default function JiraConfigPanel({ app, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const { items: instances, state: instancesState, error: instancesError, retry: retryInstances } = useListResource(fetchJiraInstances);
+  // Every read below asks JIRA itself, so while the switch is off there is no instance to ask.
+  const instanceId = form.enabled ? form.instanceId : '';
   // Keyed reads: a failed one renders an error row + Retry, never "no projects" /
   // "no boards" / "no active sprint". Items are ignored while the key is unset.
   const fetchProjects = useCallback(
-    () => getJiraProjects(form.instanceId, { silent: true }),
-    [form.instanceId]
+    () => getJiraProjects(instanceId, { silent: true }),
+    [instanceId]
   );
   const { items: projectItems, state: projectsState, error: projectsError, retry: retryProjects } =
-    useListResource(fetchProjects, { enabled: !!form.instanceId });
-  const projects = form.instanceId ? projectItems : EMPTY;
-  const loadingProjects = !!form.instanceId && projectsState === 'loading';
+    useListResource(fetchProjects, { enabled: !!instanceId });
+  const projects = instanceId ? projectItems : EMPTY;
+  const loadingProjects = !!instanceId && projectsState === 'loading';
   const [projectSearch, setProjectSearch] = useState('');
   const [projectDropdownOpen, setProjectDropdownOpen] = useState(false);
   const fetchBoards = useCallback(
-    () => getJiraBoards(form.instanceId, form.projectKey, { silent: true }),
-    [form.instanceId, form.projectKey]
+    () => getJiraBoards(instanceId, form.projectKey, { silent: true }),
+    [instanceId, form.projectKey]
   );
-  const boardsEnabled = !!form.instanceId && !!form.projectKey;
+  const boardsEnabled = !!instanceId && !!form.projectKey;
   const { items: boardItems, state: boardsState, error: boardsError, retry: retryBoards } =
     useListResource(fetchBoards, { enabled: boardsEnabled });
   const boards = boardsEnabled ? boardItems : EMPTY;
   const loadingBoards = boardsEnabled && boardsState === 'loading';
   const fetchSprints = useCallback(
-    () => getJiraBoardSprints(form.instanceId, form.boardId, { silent: true }),
-    [form.instanceId, form.boardId]
+    () => getJiraBoardSprints(instanceId, form.boardId, { silent: true }),
+    [instanceId, form.boardId]
   );
-  const sprintsEnabled = !!form.instanceId && !!form.boardId;
+  const sprintsEnabled = !!instanceId && !!form.boardId;
   const { items: sprintItems, state: sprintsState, error: sprintsError, retry: retrySprints } =
     useListResource(fetchSprints, { enabled: sprintsEnabled });
   const boardSprints = sprintsEnabled ? sprintItems : EMPTY;
@@ -193,14 +195,14 @@ export default function JiraConfigPanel({ app, onSaved }) {
   // Validate the configured epic key still resolves as an Epic on this instance.
   useEffect(() => {
     const key = form.epicKey.trim();
-    if (!form.instanceId || !EPIC_KEY_RE.test(key)) {
+    if (!instanceId || !EPIC_KEY_RE.test(key)) {
       setEpicValidation({ state: 'idle' });
       return;
     }
     let cancelled = false;
     setEpicValidation({ state: 'checking' });
     const t = setTimeout(() => {
-      getJiraIssue(form.instanceId, key, { silent: true })
+      getJiraIssue(instanceId, key, { silent: true })
         .then(issue => {
           if (cancelled) return;
           const isEpic = (issue.issueType || '').toLowerCase() === 'epic';
@@ -214,19 +216,19 @@ export default function JiraConfigPanel({ app, onSaved }) {
         });
     }, 400);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [form.instanceId, form.epicKey]);
+  }, [instanceId, form.epicKey]);
 
   // When the epic field holds free text (not a key), search epics by name to pick one.
   useEffect(() => {
     const q = form.epicKey.trim();
     setEpicSearchError(null);
-    if (!form.instanceId || !form.projectKey || q.length < 2 || EPIC_KEY_RE.test(q)) {
+    if (!instanceId || !form.projectKey || q.length < 2 || EPIC_KEY_RE.test(q)) {
       setEpicResults([]);
       return;
     }
     let cancelled = false;
     const t = setTimeout(() => {
-      searchJiraEpics(form.instanceId, form.projectKey, q, { silent: true })
+      searchJiraEpics(instanceId, form.projectKey, q, { silent: true })
         .then(results => { if (!cancelled) setEpicResults(results || []); })
         .catch(err => {
           if (cancelled) return;
@@ -235,7 +237,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
         });
     }, 300);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [form.instanceId, form.projectKey, form.epicKey, epicSearchAttempt]);
+  }, [instanceId, form.projectKey, form.epicKey, epicSearchAttempt]);
 
   // Project-key combobox options: filter by the search box, sort by key, cap at
   // 100. Derived once so the predicate isn't duplicated between the option list
@@ -310,8 +312,9 @@ export default function JiraConfigPanel({ app, onSaved }) {
     e.preventDefault();
     setError(null);
     setSaving(true);
-    const jira = form.enabled ? {
-      enabled: true,
+    // The server replaces the whole object, so an integration that is off still sends its settings: they are there when it is turned on again.
+    const jira = {
+      enabled: form.enabled,
       instanceId: form.instanceId || undefined,
       projectKey: form.projectKey || undefined,
       boardId: form.boardId || undefined,
@@ -320,7 +323,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
       assignee: form.assignee || undefined,
       epicKey: form.epicKey.trim() || undefined,
       createPR: form.createPR
-    } : { enabled: false };
+    };
     // Custom error UI below, so silence the helper's toast (one layer wins).
     const updated = await updateApp(app.id, { jira }, { silent: true }).catch(err => {
       setError(err.message);
