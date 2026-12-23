@@ -17,10 +17,9 @@
 
 import { existsSync, readFileSync, statSync } from 'fs';
 import { createHash } from 'crypto';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { join } from 'path';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const INDEX_PATH = join(__dirname, '..', '..', 'client', 'dist', 'index.html');
 
 // Cached snapshot of the stamped HTML + its build id, keyed on the index.html

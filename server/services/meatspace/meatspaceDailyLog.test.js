@@ -24,6 +24,7 @@ vi.mock('../settings.js', () => ({ getSettings: async () => ({ timezone: 'UTC' }
 vi.mock('../mortalLoomStore.js', () => ({
   isMortalLoomEnabled: vi.fn().mockResolvedValue(false),
   readDailyLogIfEnabled: vi.fn().mockResolvedValue(null),
+  mlGetProfileIfEnabled: vi.fn().mockResolvedValue(null),
   mlArrayIfEnabled: vi.fn().mockResolvedValue(null),
   mlPush: vi.fn(),
   mlPatchById: vi.fn(),

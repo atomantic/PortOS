@@ -8,13 +8,7 @@ import {
 import { SCHEDULED_HANDLER_MODULES } from './scheduledHandlers/index.js';
 import { QUOTA_BURN_JOB_TYPES } from '../lib/quota/quotaBurnConfig.js';
 import { planQuotaBurnStepConversion } from '../lib/quota/quotaBurnLegacyConversion.js';
-import { QUOTA_BURN_JOB_CATALOG } from '../lib/quota/quotaBurnConfig.js';
 import { sanitizeTaskMetadata } from '../lib/cos/cosTaskMetadata.js';
-
-// The catalog row Quota Burn renders its job form from, keyed by param.
-const catalogParams = (taskType) => Object.fromEntries(
-  (QUOTA_BURN_JOB_CATALOG.find((row) => row.id === taskType)?.params || []).map((p) => [p.key, p])
-);
 
 describe('programmatic scheduled handlers — registration parity', () => {
   // The task-type list is written out in taskScheduleRegistry rather than
@@ -50,7 +44,6 @@ describe('programmatic scheduled handlers — registration parity', () => {
       expect(planQuotaBurnStepConversion({ id: 's1', jobType, params: { appId: 'a1', prompt: 'do the thing' } }, { familyId: 'grok' }), jobType)
         .not.toBeNull();
     }
-    expect(QUOTA_BURN_JOB_CATALOG.map((entry) => entry.id).sort()).toEqual([...QUOTA_BURN_JOB_TYPES].sort());
   });
 
   it('exports the countPending/run contract from every handler module', async () => {
@@ -63,50 +56,26 @@ describe('programmatic scheduled handlers — registration parity', () => {
 });
 
 describe('programmatic scheduled handlers — shipped params', () => {
-  it('ships the same defaults the Quota Burn job form advertises', () => {
-    // Two doors onto one handler: a scheduled default that disagreed with the
-    // burn form would make the same action do different work depending on where
-    // it was started from.
+  it('ships the expected params for each handler', () => {
+    // No `mode` on the image job: "unset" means the handler resolves the render
+    // backend, which is not the same as a stored value.
+    const expected = {
+      'quality-audit-batch': { qualityAuditBatch: {
+        appId: 'portos-default', selection: 'all', mode: 'file-issues', auditDepth: 'deep', prCompletion: 'inherit',
+      } },
+      'development-watchdog': null,
+      'code-animation-benchmark': { codeAnimationBenchmark: { taskId: 'story-baseline-v5' } },
+      'universe-bible-describe': { universeId: 'all', scope: 'all', depth: 'full', maxEntries: 10 },
+      'universe-bible-images': { universeId: 'all', scope: 'all', maxEntries: 10, requireDescribed: false },
+    };
     for (const taskType of PROGRAMMATIC_SCHEDULED_TASK_TYPES) {
-      const params = catalogParams(taskType);
-      // Maintenance is configured by its standing instance role, never a quota
-      // spending form. It has no handler params or legacy quota catalog entry.
-      if (taskType === 'quality-audit-batch') {
-        expect(params).toEqual({});
-        expect(DEFAULT_TASK_INTERVALS[taskType].taskMetadata).toEqual({ qualityAuditBatch: {
-          appId: 'portos-default', selection: 'all', mode: 'file-issues', auditDepth: 'deep', prCompletion: 'inherit',
-        } });
-        continue;
-      }
-      if (taskType === 'development-watchdog') {
-        expect(params).toEqual({});
-        expect(DEFAULT_TASK_INTERVALS[taskType].taskMetadata).toBeNull();
-        continue;
-      }
-      // The music-video autopilot is configured on its own Schedule card (its
-      // paid image/video spend is bounded by its budget and limits), so it has
-      // no Quota Burn form to mirror.
+      // The music-video autopilot's params are normalized by its own module.
       if (taskType === 'music-video-autopilot') {
-        expect(params).toEqual({});
         expect(Object.keys(DEFAULT_TASK_INTERVALS[taskType].taskMetadata)).toEqual(['musicVideoAutopilot']);
         continue;
       }
-      // The Last Resort benchmark is configured on its schedule card (provider
-      // and model) plus taskMetadata, not a Quota Burn form.
-      if (taskType === 'code-animation-benchmark') {
-        expect(params).toEqual({});
-        expect(DEFAULT_TASK_INTERVALS[taskType].taskMetadata).toEqual({ codeAnimationBenchmark: { taskId: 'story-baseline-v5' } });
-        continue;
-      }
-      expect(Object.keys(params).length, taskType).toBeGreaterThan(0);
-      const expected = Object.fromEntries(
-        Object.entries(params)
-          // A null catalog default means "unset — the handler resolves it"
-          // (the image job's render backend), which is not a stored value.
-          .filter(([, p]) => p.default !== null && p.default !== undefined)
-          .map(([key, p]) => [key, p.default])
-      );
-      expect(DEFAULT_TASK_INTERVALS[taskType].taskMetadata, taskType).toEqual(expected);
+      expect(Object.hasOwn(expected, taskType), taskType).toBe(true);
+      expect(DEFAULT_TASK_INTERVALS[taskType].taskMetadata, taskType).toEqual(expected[taskType]);
     }
   });
 

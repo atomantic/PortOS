@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { isDisposableRoot } from '../../server/lib/dataRoot.js';
 import { isDirectlyInvoked } from '../lib/directInvocation.js';
@@ -12,7 +11,7 @@ import { seedSmokeRoot } from '../smoke-boot.js';
 
 const SLOW_MIGRATION_MS = 500;
 
-export const FILE_MIGRATION_SMOKE_CHILD = fileURLToPath(import.meta.url);
+export const FILE_MIGRATION_SMOKE_CHILD = import.meta.filename;
 
 async function runMigrationSmoke() {
   const rootDir = process.env.PORTOS_DATA_ROOT;

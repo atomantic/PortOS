@@ -26,8 +26,8 @@ const catalogRow = entry => ({
   ...(entry.timelineProjectId ? { timelineProjectId: entry.timelineProjectId } : {}),
 });
 
-// Mirrors client lib/mediaSearch.js buildMediaHaystack: field-scoped, so a token
-// like "prompt" or "true" cannot match JSON key names or flags.
+// Field-scoped, so a token like "prompt" or "true" cannot match JSON key names
+// or flags.
 const haystack = entry => [
   entry.prompt, entry.metadata?.prompt, entry.negativePrompt, entry.negative_prompt, entry.modelId, entry.model,
   entry.filename, entry.id, entry.seed != null ? `seed ${entry.seed}` : '',

@@ -15,7 +15,7 @@
  * Shape: `{ id, label, module, surface, drillTypes[] }`
  *   - `id`        — stable topic key; what the user's `config.topics` map is keyed by.
  *   - `module`    — the coarse POST module this topic's scored tasks report as
- *                   (`mental-math` / `llm-drills` / `cognitive` / `memory`), or
+ *                   (`mental-math` / `llm-drills` / `cognitive` / `memory` / `learn`), or
  *                   `null` for a topic that never posts a scored POST task (Morse,
  *                   which logs through the separate training-entry path). Topics
  *                   with a non-null module are exactly the POST *domains* the
@@ -39,6 +39,7 @@
  */
 
 import { MORSE_DRILL_TYPES } from '../morseModes.js';
+import { LEARN_DRILL_TYPES } from './postDrillTypes.js';
 
 export const POST_TOPICS = [
   {
@@ -54,6 +55,13 @@ export const POST_TOPICS = [
     module: 'memory',
     surface: 'session',
     drillTypes: ['memory-fill-blank', 'memory-sequence', 'memory-element-flash'],
+  },
+  {
+    id: 'learn',
+    label: 'Learn',
+    module: 'learn',
+    surface: 'session',
+    drillTypes: LEARN_DRILL_TYPES,
   },
   {
     id: 'wordplay',

@@ -5,6 +5,7 @@ import {
   TITLE_CARD_FONT_FACES, TITLE_CARD_LIMITS, TITLE_CARD_MTV_COLORS, normalizeTitleCard, titleCardOutroWindow, titleCardPrefill, titleCardSteadySupported,
 } from '../../../../server/lib/musicVideo/musicVideoTitleCard.js';
 import { onRadioGroupKeyDown } from '../../lib/a11yKeyboard.js';
+import { formatTimecode } from '../../lib/formatters.js';
 
 const POSITIONS = [['lower-left', 'Bottom left'], ['lower-right', 'Bottom right'], ['upper-left', 'Top left'], ['upper-right', 'Top right'], ['lower-center', 'Bottom centre'], ['center', 'Centre']];
 
@@ -40,10 +41,7 @@ const DRAWN_BY = ['document', 'composed', 'blender'];
 const WHERE = { blender: 'In cuts and the final render' };
 const inputCls = 'w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm min-h-[44px] pointer-fine:sm:min-h-0';
 const labelCls = 'mb-0.5 block text-xs text-port-text-muted';
-const clock = (sec) => {
-  const rest = sec % 60;
-  return `${Math.floor(sec / 60)}:${Number.isInteger(Math.round(rest * 10) / 10) ? String(Math.round(rest)).padStart(2, '0') : rest.toFixed(1).padStart(4, '0')}`;
-};
+const clock = (sec) => formatTimecode(sec, 1);
 const toNumber = (value) => (value === '' || !Number.isFinite(Number(value)) ? undefined : Number(value));
 
 /** The first timed lyric line that shares the screen with the card's window, if any. */

@@ -1,10 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { prepareGitHubReleaseNotes, RELEASE_NOTES_MAX_BYTES, releaseNotesProblem, releaseTitleFromChangelog } from './releaseTitle.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repoRoot = join(import.meta.dirname, '..', '..');
 
 describe('releaseTitleFromChangelog', () => {
   it('promotes the named first heading to the GitHub release title', () => {

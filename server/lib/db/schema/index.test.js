@@ -19,12 +19,11 @@
 
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { buildUpgradeDdl, buildCatalogDdl } from './index.js';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 const BARREL_SRC = readFileSync(join(HERE, 'index.js'), 'utf8');
 const README_SRC = readFileSync(join(HERE, 'README.md'), 'utf8');
 

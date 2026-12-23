@@ -29,7 +29,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import useKeyCapture from '../../../hooks/useKeyCapture';
 import { noPointerFocusSurfaceProps } from '../../../lib/a11yKeyboard.js';
-import { formatTimecode } from '../../../lib/formatters';
+import { formatDurationSec, formatTimecode } from '../../../lib/formatters';
 import { Loader2, Pause, Play, Square } from '../../icons';
 import { GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 import {
@@ -52,8 +52,6 @@ const SPECTRUM_ROWS = 22;
 const SPECTRUM_STEP_MS = 60;
 const FREQ_MARKS = [[63, '63'], [250, '250'], [1000, '1K'], [4000, '4K']];
 const METER_FLOOR_DB = -48;
-
-const minutesLabel = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 const clockOf = (controls) => ({
   position: controls?.position?.() ?? 0,
@@ -489,7 +487,7 @@ export default function StudioDeck({
         <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
           <Stat label="BPM" name="Tempo">{preview.bpm ? Math.round(score?.tempos?.[bar] ?? preview.bpm) : '—'}</Stat>
           <Stat label="Bars" name="Bar count">{preview.readable && !preview.timed ? preview.barCount : '—'}</Stat>
-          <Stat label="Length" name="Song length">{preview.seconds ? minutesLabel(preview.seconds) : '—'}</Stat>
+          <Stat label="Length" name="Song length">{preview.seconds ? formatDurationSec(preview.seconds) : '—'}</Stat>
           <Stat label="Loop" name="Loop count">{clock.loops}</Stat>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -498,7 +496,7 @@ export default function StudioDeck({
               {formatTimecode(clock.position)}
             </div>
             <div aria-label="Current bar" className="mt-0.5 font-mono text-[11px] tabular-nums text-gray-400">
-              {preview.timed ? `of ${minutesLabel(preview.seconds)}` : `Bar ${preview.readable ? `${String(bar + 1).padStart(2, '0')}.${beat}` : '—'}`}
+              {preview.timed ? `of ${formatDurationSec(preview.seconds)}` : `Bar ${preview.readable ? `${String(bar + 1).padStart(2, '0')}.${beat}` : '—'}`}
             </div>
           </div>
           <div className="flex items-center gap-1.5">

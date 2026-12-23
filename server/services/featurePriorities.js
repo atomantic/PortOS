@@ -215,10 +215,11 @@ function managedAppPriorityScope(app, taskType) {
  * dispatch, so it degrades to the unscoped audit. A managed app carries hand-written path priorities in its own
  * `featurePriorities` metadata (nothing is learned for it); an app without entries stays unscoped.
  *
- * Each area carries its label and catalog globs only. Usage counts, dates and the tier's source stay behind.
+ * PortOS lists catalog area ids (`catalog: true`; `npm run audit:areas -- --inventory` maps them to files), a
+ * managed app lists `{ label, globs }`. Usage counts, dates and the tier's source stay behind.
  * `exempt` reports whether the lane ignores narrowing (security, privacy, data integrity); the prompt builder
  * decides that from the task type again rather than trusting this flag.
- * @returns {Promise<{ exempt: boolean, p0: { label: string, globs: string[] }[], p2: { label: string, globs: string[] }[], p3: { label: string, globs: string[] }[] }|null>}
+ * @returns {Promise<{ exempt: boolean, catalog?: true, p0: (string|{ label: string, globs: string[] })[], p2: (string|{ label: string, globs: string[] })[], p3: (string|{ label: string, globs: string[] })[] }|null>}
  */
 export async function resolveAuditPriorityScope(app, taskType, { now = Date.now() } = {}) {
   if (app?.id !== PORTOS_APP_ID) return managedAppPriorityScope(app, taskType);
@@ -231,8 +232,8 @@ export async function resolveAuditPriorityScope(app, taskType, { now = Date.now(
   }
   const [p0, p2, p3] = AUDIT_SCOPE_TIERS.map((tier) => areas
     .filter((entry) => entry.tier === tier)
-    .map((entry) => ({ label: entry.label, globs: [...getFeatureArea(entry.areaId).codeGlobs] })));
-  return { exempt: isPriorityExemptAuditType(taskType), p0, p2, p3 };
+    .map((entry) => entry.areaId));
+  return { exempt: isPriorityExemptAuditType(taskType), catalog: true, p0, p2, p3 };
 }
 
 /**

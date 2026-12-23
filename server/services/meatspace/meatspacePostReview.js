@@ -50,9 +50,17 @@ function addDays(nowMs, days) {
   return new Date(nowMs + days * DAY_MS).toISOString();
 }
 
-function intervalForStage(stage) {
-  const idx = Math.max(0, Math.min(REVIEW_INTERVALS_DAYS.length - 1, stage));
-  return REVIEW_INTERVALS_DAYS[idx];
+// The timing a review schedule runs on. Mastered skills use this one; Learn cards
+// pass their own, because new material needs its first reviews days apart.
+const SKILL_REVIEW_PLAN = Object.freeze({
+  intervalsDays: REVIEW_INTERVALS_DAYS,
+  refreshDays: REFRESH_INTERVAL_DAYS,
+  permanentPasses: PERMANENT_MASTERY_PASSES,
+});
+
+function intervalForStage(stage, intervalsDays = REVIEW_INTERVALS_DAYS) {
+  const idx = Math.max(0, Math.min(intervalsDays.length - 1, stage));
+  return intervalsDays[idx];
 }
 
 // =============================================================================
@@ -139,8 +147,12 @@ export function retentionForEntry(entry, now = new Date(), windowDays = RETENTIO
   return { reviewsTaken: taken, reviewsPassed: passed, retentionPct: taken ? Math.round((passed / taken) * 100) : null };
 }
 
-/** Apply a passed/failed review to an entry (pure — returns a new entry). */
-export function applyReviewResult(entry, passed, now = new Date()) {
+/**
+ * Apply a passed/failed review to an entry (pure — returns a new entry).
+ * `reviewStage: -1` marks an entry with no pass yet, so its first pass earns the
+ * plan's first interval instead of skipping it.
+ */
+export function applyReviewResult(entry, passed, now = new Date(), plan = SKILL_REVIEW_PLAN) {
   if (entry?.status === 'permanent') return entry;
   const nowMs = now.getTime();
   const nowIso = now.toISOString();
@@ -158,23 +170,23 @@ export function applyReviewResult(entry, passed, now = new Date()) {
   if (passed) {
     // Three passed maintenance reps are enough evidence: mastery becomes
     // permanent and the skill leaves the review queue entirely.
-    if (next.verificationPasses >= PERMANENT_MASTERY_PASSES) {
-      next.reviewStage = REVIEW_INTERVALS_DAYS.length - 1;
+    if (next.verificationPasses >= plan.permanentPasses) {
+      next.reviewStage = plan.intervalsDays.length - 1;
       next.status = 'permanent';
       next.nextReviewAt = null;
       next.permanentAt = nowIso;
       return next;
     }
     // Until then, push the next verification further out.
-    next.reviewStage = Math.min(REVIEW_INTERVALS_DAYS.length - 1, (entry.reviewStage || 0) + 1);
+    next.reviewStage = Math.min(plan.intervalsDays.length - 1, (entry.reviewStage || 0) + 1);
     next.status = 'fresh';
-    next.nextReviewAt = addDays(nowMs, intervalForStage(next.reviewStage));
+    next.nextReviewAt = addDays(nowMs, intervalForStage(next.reviewStage, plan.intervalsDays));
   } else {
     // Failed — flip to needs-refresh and re-review much sooner. NEVER touches
     // floorLevel: the anti-frustration ladder guard is intentionally untouched.
     next.reviewStage = 0;
     next.status = 'needs-refresh';
-    next.nextReviewAt = addDays(nowMs, REFRESH_INTERVAL_DAYS);
+    next.nextReviewAt = addDays(nowMs, plan.refreshDays);
   }
   return next;
 }

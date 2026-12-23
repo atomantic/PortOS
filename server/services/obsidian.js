@@ -17,6 +17,7 @@ import { escapeRegExp } from '../lib/textUtils.js';
 import { notePathSchema } from '../lib/notesValidation.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { macosAccessDenied } from '../lib/fullDiskAccess.js';
+import { createWikilinkResolver, noteLinkNames } from '../lib/notes/wikilinkResolver.js';
 
 const VAULTS_FILE = join(PATHS.brain, 'obsidian-vaults.json');
 const queueVaultWrite = createFileWriteQueue();
@@ -278,6 +279,7 @@ async function walkDir(rootPath, currentPath, results, folderFilter, skipped, se
         createdAt: stats.birthtime.toISOString(),
         modifiedAt: stats.mtime.toISOString(),
         tags,
+        ...noteLinkNames(frontmatter),
         hasFrontmatter: !!frontmatter
       });
     }
@@ -308,7 +310,7 @@ export async function getNote(vaultId, notePath, { includeBacklinks = true } = {
   const { frontmatter, tags, wikilinks } = parseNoteMetadata(content);
 
   const noteName = basename(notePath, '.md');
-  const backlinks = includeBacklinks ? await findBacklinks(vault.path, noteName) : [];
+  const backlinks = includeBacklinks ? await findBacklinks(vault.path, notePath) : [];
 
   return {
     path: notePath,
@@ -687,25 +689,16 @@ export async function getVaultGraph(vaultId) {
   if (!vault) return { error: 'VAULT_NOT_FOUND' };
   if (!await pathExists(vault.path)) return { error: 'PATH_NOT_FOUND' };
 
-  const nodes = [];
   const edges = [];
-  const noteMap = new Map();
-
   const skipped = newSkipTally();
-  await collectNotes(vault.path, vault.path, noteMap, nodes, skipped);
-
-  // Build case-insensitive lookup for wikilink resolution
-  const lowerMap = new Map();
-  for (const [name, path] of noteMap) {
-    lowerMap.set(name.toLowerCase(), path);
-  }
+  const { nodes, resolveLink } = await loadLinkIndex(vault.path, skipped);
+  const nodePaths = new Set(nodes.map(node => node.path));
 
   for (const node of nodes) {
-    for (const link of node.wikilinks) {
-      const targetPath = lowerMap.get(link.toLowerCase());
-      if (targetPath) {
-        edges.push({ source: node.path, target: targetPath });
-      }
+    // Two spellings of one page (title and filename) are still one edge.
+    const targets = new Set(node.wikilinks.map(link => resolveLink(link)?.path));
+    for (const target of targets) {
+      if (nodePaths.has(target)) edges.push({ source: node.path, target });
     }
   }
 
@@ -720,13 +713,22 @@ export async function getVaultGraph(vaultId) {
   };
 }
 
-async function collectNotes(rootPath, currentPath, noteMap, nodes, skipped) {
+// The whole vault plus the resolver over it. An evicted note is absent from
+// `nodes` but still claims its path and filename, so another page's title or
+// alias cannot take over a link that names it.
+async function loadLinkIndex(vaultPath, skipped) {
+  const nodes = [];
+  const unread = [];
+  await collectNotes(vaultPath, vaultPath, nodes, unread, skipped);
+  return { nodes, resolveLink: createWikilinkResolver([...nodes, ...unread]) };
+}
+
+async function collectNotes(rootPath, currentPath, nodes, unread, skipped) {
   const entries = await readdir(currentPath, { withFileTypes: true });
 
   // Read this directory's markdown files concurrently, but apply them in the
   // ORIGINAL depth-first entry order (interleaving subdir recursion at the same
-  // point). noteMap is last-write-wins, so preserving the traversal order keeps
-  // duplicate-basename wikilink resolution identical to the sequential version.
+  // point).
   const contentReads = new Map();
   for (const entry of entries) {
     if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
@@ -740,21 +742,26 @@ async function collectNotes(rootPath, currentPath, noteMap, nodes, skipped) {
     const fullPath = join(currentPath, entry.name);
 
     if (entry.isDirectory()) {
-      await collectNotes(rootPath, fullPath, noteMap, nodes, skipped);
+      await collectNotes(rootPath, fullPath, nodes, unread, skipped);
     } else if (entry.isFile() && extname(entry.name) === '.md') {
       const content = await contentReads.get(entry.name);
-      if (content === null) continue;   // evicted from iCloud — skip, don't block
       const relativePath = relativeNotePath(rootPath, fullPath);
       const noteName = basename(entry.name, '.md');
-      const { tags, wikilinks } = parseNoteMetadata(content);
+      if (content === null) {   // evicted from iCloud — skip, don't block
+        unread.push({ path: relativePath, name: noteName });
+        continue;
+      }
+      const { frontmatter, tags, wikilinks } = parseNoteMetadata(content);
 
-      noteMap.set(noteName, relativePath);
       nodes.push({
         path: relativePath,
         name: noteName,
         folder: noteFolderOf(relativePath),
+        ...noteLinkNames(frontmatter),
         tags,
-        wikilinks
+        wikilinks,
+        // Backlinks also count links written in frontmatter.
+        allLinks: extractWikilinks(content)
       });
     }
   }
@@ -786,16 +793,14 @@ export function stripNoteFrontmatter(content) {
   return splitNoteFrontmatter(content).body;
 }
 
+function extractWikilinks(text) {
+  return [...new Set([...text.matchAll(WIKILINK_RE)].map(match => match[1].trim()))];
+}
+
 function parseNoteMetadata(content) {
   const { frontmatter, body } = splitNoteFrontmatter(content);
-  // Extract wikilinks
-  const wikilinks = [];
-  WIKILINK_RE.lastIndex = 0;
+  const wikilinks = extractWikilinks(body);
   let match;
-  while ((match = WIKILINK_RE.exec(body)) !== null) {
-    const link = match[1].trim();
-    if (!wikilinks.includes(link)) wikilinks.push(link);
-  }
 
   // Extract tags
   const tags = new Set();
@@ -852,41 +857,15 @@ function parseSimpleYaml(yamlStr) {
   return result;
 }
 
-async function findBacklinks(vaultPath, targetName) {
-  const backlinks = [];
-  const targetLower = targetName.toLowerCase();
-  await findBacklinksInDir(vaultPath, vaultPath, targetLower, backlinks);
-  return backlinks;
-}
-
-async function findBacklinksInDir(rootPath, currentPath, targetLower, results) {
-  const entries = await readdir(currentPath, { withFileTypes: true });
-
-  for (const entry of entries) {
-    if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
-    const fullPath = join(currentPath, entry.name);
-
-    if (entry.isDirectory()) {
-      await findBacklinksInDir(rootPath, fullPath, targetLower, results);
-    } else if (entry.isFile() && extname(entry.name) === '.md') {
-      // findBacklinks is supplementary to a note that already loaded, so an
-      // evicted neighbour is logged by readNoteContent but not surfaced as a
-      // count — the note itself is not misreported as empty.
-      const content = await readNoteContent(fullPath);
-      if (content === null) continue;   // evicted from iCloud — skip, don't block
-      WIKILINK_RE.lastIndex = 0;
-      let match;
-      while ((match = WIKILINK_RE.exec(content)) !== null) {
-        if (match[1].trim().toLowerCase() === targetLower) {
-          results.push({
-            path: relativeNotePath(rootPath, fullPath),
-            name: basename(entry.name, '.md')
-          });
-          break;
-        }
-      }
-    }
-  }
+// Backlinks are supplementary to a note that already loaded, so an evicted
+// neighbour is logged by readNoteContent but not surfaced as a count — the note
+// itself is not misreported as empty.
+async function findBacklinks(vaultPath, targetPath) {
+  const { nodes, resolveLink } = await loadLinkIndex(vaultPath, newSkipTally());
+  const target = targetPath.normalize('NFC').toLowerCase();
+  return nodes
+    .filter(node => node.allLinks.some(link => resolveLink(link)?.path.normalize('NFC').toLowerCase() === target))
+    .map(({ path, name }) => ({ path, name }));
 }
 
 export async function getVaultTags(vaultId, { tag } = {}) {

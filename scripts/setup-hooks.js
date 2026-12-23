@@ -13,11 +13,10 @@
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 const HOOKS_DIR = '.githooks';
 const PRE_PUSH_HOOK = 'pre-push';
 

@@ -11,6 +11,10 @@ vi.mock('../lib/loops/legacyOutput.js', () => ({
   removeLegacyLoopOutput: vi.fn().mockResolvedValue({ removed: 0 }),
 }));
 
+vi.mock('../lib/backupSnapshotBoundary.js', () => ({
+  withBackupAssetPublication: (work) => work(),
+}));
+
 vi.mock('../lib/fileUtils.js', () => ({
   tryReadFile: vi.fn().mockResolvedValue(null),
   atomicWrite: vi.fn().mockResolvedValue(undefined),

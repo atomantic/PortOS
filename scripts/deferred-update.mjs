@@ -415,7 +415,7 @@ async function main() {
   process.exitCode = await runDeferredUpdate({ signal: controller.signal, policy: command === '--automatic' ? 'automatic' : command === '--interrupt' ? 'interrupt' : 'manual' });
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   main().catch(err => {
     const expected = ['UPDATE_INTERRUPTED', 'UPDATE_INTERRUPTION_REQUIRED', 'UPDATE_IMAGE_WORK', 'UPDATE_UNVERIFIED', 'MAINTENANCE_HELD', 'MAINTENANCE_STALE'].includes(err.code);
     const log = expected ? console.log : console.error;

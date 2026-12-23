@@ -135,7 +135,7 @@ async function runAdmittedAgentSpawn(task, permit) {
     if (!prepared) return null;
     permit.identify(context.agentId);
     const result = await dispatchAgentRun(prepared, { spawnViaRunner });
-    if (!result) permit.finish();
+    if (!result) await permit.finish();
     return result;
   } catch (err) {
     if (!context.setupCatchArmed || context.handedOff) throw err;
@@ -156,7 +156,7 @@ async function runAdmittedAgentSpawn(task, permit) {
     }
     return null;
   } finally {
-    if (!context.handedOff) permit.finish();
+    if (!context.handedOff) await permit.finish();
   }
 }
 

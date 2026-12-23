@@ -1,4 +1,4 @@
-import { mockSchedule, PAUSED_SHIPPED_DRAINS, cronDueNow, cronNotDueYet, installScheduleHooks } from './taskSchedule.test.fixture.js';
+import { mockSchedule, PAUSED_SHIPPED_DRAINS, cronDueNow, cronNotDueYet, expectCardAgrees, installScheduleHooks } from './taskSchedule.test.fixture.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   updateTaskInterval,
@@ -8,6 +8,7 @@ import {
   getNextTaskType,
   getUpcomingTasks,
   getScheduleStatus,
+  viewedScheduleStatus,
   computePerpetualRecheckAt,
   parkPerpetual,
   resetPerpetualForManualRun,
@@ -28,6 +29,7 @@ import {
   recordHeldCheckoutRetirement,
   recordWorkspaceCheckoutRetirement,
 } from './branchReconcileOutcome.js';
+import { getCosTasks } from './cos/cosTaskStore.js';
 import { reviewEvents } from './reviewEvents.js';
 import { cosEvents, emitLog } from './cos/cosEvents.js'
 import { readJSONFile } from '../lib/fileUtils.js'
@@ -42,6 +44,8 @@ import {
 import { getLocalParts } from '../lib/timezone.js'
 import { parseCronToNextRun } from './eventScheduler.js'
 import { addNotification, exists as notificationExists, removeByMetadata } from './notifications.js'
+
+const idle = { hasActiveTask: () => false };
 
 describe('taskSchedule', () => {
   installScheduleHooks();
@@ -125,8 +129,8 @@ describe('taskSchedule', () => {
         } })
         expect(await shouldRunTask('claim-issue')).toMatchObject({ shouldRun: false, reason: 'on-demand-only' })
         expect(await shouldContinuePerpetualDrain('claim-issue')).toMatchObject({ shouldRun: true, reason: 'perpetual-drain' })
-        expect(await getDueTasks()).not.toEqual(expect.arrayContaining([expect.objectContaining({ taskType: 'claim-issue' })]))
-        expect(await getDueTasks(null, { continuingTaskType: 'claim-issue' })).toEqual(expect.arrayContaining([expect.objectContaining({ taskType: 'claim-issue' })]))
+        expect(await getDueTasks(null, idle)).not.toEqual(expect.arrayContaining([expect.objectContaining({ taskType: 'claim-issue' })]))
+        expect(await getDueTasks(null, { continuingTaskType: 'claim-issue', ...idle })).toEqual(expect.arrayContaining([expect.objectContaining({ taskType: 'claim-issue' })]))
         await parkPerpetual('claim-issue', null, { reason: 'no-actionable-work', actionableCount: 0 })
         expect(await shouldContinuePerpetualDrain('claim-issue')).toMatchObject({ shouldRun: false, reason: 'perpetual-parked' })
         expect(await getUpcomingTasks()).not.toEqual(expect.arrayContaining([expect.objectContaining({ taskType: 'claim-issue' })]))
@@ -178,7 +182,7 @@ describe('taskSchedule', () => {
             'task:security': { lastRun: null, count: 0, perApp: {} }
           }
         })
-        expect(await shouldContinuePerpetualDrain('claim-issue', null, { featureEnabled }))
+        expect(await shouldContinuePerpetualDrain('claim-issue', null, { featureEnabled, ...idle }))
           .toEqual({ shouldRun: false, reason: 'waiting-on-dependencies', pendingDeps: ['security'] })
       })
     })
@@ -193,7 +197,7 @@ describe('taskSchedule', () => {
             'security': { type: 'cron', cronExpression: '0 7 * * *', enabled: true }
           }
         })
-        const next = await getNextTaskType()
+        const next = await getNextTaskType(null, idle)
         expect(next.taskType).toBe('claim-issue')
         expect(next.reason).toBe('perpetual-drain')
       })
@@ -209,7 +213,7 @@ describe('taskSchedule', () => {
           },
           executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: {}, parkedUntil: future } }
         })
-        const next = await getNextTaskType()
+        const next = await getNextTaskType(null, idle)
         expect(next.taskType).toBe('security')
       })
 
@@ -225,7 +229,7 @@ describe('taskSchedule', () => {
         })
         // The cron slot is due, but the park outranks it — the drain is idle.
         expect(await shouldRunTask('claim-issue')).toMatchObject({ shouldRun: false, reason: 'perpetual-parked' })
-        expect(await getNextTaskType()).toBeNull()
+        expect(await getNextTaskType(null, idle)).toBeNull()
       })
 
       it('continues only the completed cron drain after its initiating slot is consumed', async () => {
@@ -241,9 +245,9 @@ describe('taskSchedule', () => {
         expect(await shouldRunTask('claim-issue')).toMatchObject({ shouldRun: false, reason: 'cron-cooldown' })
         expect(await shouldContinuePerpetualDrain('claim-issue'))
           .toEqual({ shouldRun: true, reason: 'perpetual-drain' })
-        expect(await getNextTaskType()).toBeNull()
-        expect(await getNextTaskType(null, { continuingTaskType: 'security' })).toBeNull()
-        expect(await getNextTaskType(null, { continuingTaskType: 'claim-issue', perpetualOnly: true }))
+        expect(await getNextTaskType(null, idle)).toBeNull()
+        expect(await getNextTaskType(null, { continuingTaskType: 'security', ...idle })).toBeNull()
+        expect(await getNextTaskType(null, { continuingTaskType: 'claim-issue', perpetualOnly: true, ...idle }))
           .toEqual({ taskType: 'claim-issue', reason: 'perpetual-drain' })
       })
 
@@ -259,7 +263,7 @@ describe('taskSchedule', () => {
             [field]: new Date(Date.now() + 3600000).toISOString()
           } }
         })
-        expect(await getNextTaskType(null, { continuingTaskType: 'claim-issue' })).toBeNull()
+        expect(await getNextTaskType(null, { continuingTaskType: 'claim-issue', ...idle })).toBeNull()
       })
 
       it('an ELAPSED park makes a cron+perpetual task due immediately, without waiting for the next slot', async () => {
@@ -1517,8 +1521,11 @@ describe('taskSchedule', () => {
 
       const perpetualOf = async (taskType = 'claim-issue') =>
         (await getScheduleStatus()).tasks[taskType].perpetualStatus
-      const upcomingOf = async (taskType = 'claim-issue') =>
-        (await getUpcomingTasks(50)).find(t => t.taskType === taskType)
+      const upcomingOf = async (taskType = 'claim-issue') => {
+        const row = (await getUpcomingTasks(50)).find(t => t.taskType === taskType)
+        expectCardAgrees((await getScheduleStatus()).tasks[taskType].status, row)
+        return row
+      }
 
       it('every app parked: the status nextRecheckAt IS the upcoming eligibleAt', async () => {
         const soon = new Date(Date.now() + 30 * 60 * 1000).toISOString()
@@ -1640,7 +1647,13 @@ describe('shown times match what the queue path dispatches', () => {
   const coolingUntil = end => ({
     consecutiveFailures: 1, lastFailureAt: new Date(at(end) - computeFailureBackoffMs(1)).toISOString()
   })
-  const upcomingOf = async (type = 'claim-issue') => (await getUpcomingTasks(100)).find(t => t.taskType === type)
+  const statusOf = async (type = 'claim-issue') => (await getScheduleStatus()).tasks[type].status
+  // Every case that reads Upcoming also holds the card to the same time.
+  const upcomingOf = async (type = 'claim-issue') => {
+    const row = (await getUpcomingTasks(100)).find(t => t.taskType === type)
+    expectCardAgrees(await statusOf(type), row)
+    return row
+  }
   const cardOf = async (type = 'claim-issue') => (await getScheduleStatus()).tasks[type].perpetualStatus
   const useApps = (ids, override = { enabled: true }, type = 'claim-issue') => {
     getActiveApps.mockResolvedValue(ids.map(id => ({ id })))
@@ -1669,6 +1682,7 @@ describe('shown times match what the queue path dispatches', () => {
     getLocalParts.mockImplementation(() => ({ dayOfWeek: 3 }))
     getActiveApps.mockResolvedValue([])
     getAppTaskTypeOverrides.mockReset().mockResolvedValue({})
+    getCosTasks.mockResolvedValue({ tasks: [] })
   })
 
   it('lists nothing for an app-scoped drain that no app takes', async () => {
@@ -1783,6 +1797,74 @@ describe('shown times match what the queue path dispatches', () => {
   it('does not call an on-demand handler drain ready: its lane runs only on a cron slot', async () => {
     mockSchedule({ tasks: { 'quality-audit-batch': { type: 'on-demand', perpetual: true, enabled: true } } })
     expect(await upcomingOf('quality-audit-batch')).toBeUndefined()
+  })
+
+  it('times a cron card past the failure cooldown of its only app', async () => {
+    clock('2026-01-05T13:20:00Z')
+    useApps(['app-1'], { enabled: true }, 'do-release')
+    const task = { type: 'cron', cronExpression: '0 9-17 * * *', enabled: true }
+    mockSchedule({
+      tasks: { 'do-release': task },
+      executions: { 'task:do-release': record({ perApp: { 'app-1': record(coolingUntil('2026-01-05T14:20:00Z')) } }) }
+    })
+    const slot = '2026-01-05T15:00:00.000Z'
+    // The global verdict alone would promise 14:00.
+    expect(await shouldRunTask('do-release', null, { hasActiveTask: () => false })).toMatchObject({ nextRunAt: '2026-01-05T14:00:00.000Z' })
+    expect(await upcomingOf('do-release')).toMatchObject({ eligibleAt: at(slot) })
+    const status = await statusOf('do-release')
+    expect(status).toMatchObject({ reason: 'cron-cooldown', nextRunAt: slot })
+    expect(status.idleUntil).toBeUndefined()
+    // The status a settings save returns is the same one.
+    const verdict = await shouldRunTask('do-release', null, { hasActiveTask: () => false })
+    expect(await viewedScheduleStatus('do-release', task, verdict, { hasActiveTask: () => false })).toEqual(status)
+  })
+
+  it('names the first slot of a perpetual cron drain instead of calling it draining', async () => {
+    clock('2026-01-05T03:00:00Z')
+    const slot = '2026-01-05T09:00:00.000Z'
+    drain({ type: 'cron', cronExpression: '0 9 * * *' }, {})
+    expect(await upcomingOf()).toMatchObject({ status: 'scheduled', eligibleAt: at(slot) })
+    expect(await statusOf()).toMatchObject({ nextRunAt: slot, idleUntil: slot })
+
+    // A run already under way is draining, whatever the next slot is.
+    getCosTasks.mockResolvedValue({ tasks: [{ id: 't1', status: 'in_progress', metadata: { analysisType: 'claim-issue', app: 'app-1' } }] })
+    expect((await statusOf()).idleUntil).toBeUndefined()
+    getCosTasks.mockResolvedValue({ tasks: [] })
+
+    // A park recheck keeps the card's parked wording.
+    drain({ type: 'cron', cronExpression: '0 9 * * *' }, { 'app-1': record({ parkedUntil: slot }) })
+    expect((await statusOf()).idleUntil).toBeUndefined()
+  })
+
+  it.each([
+    ['its slot ties the recheck', '2026-01-05T04:00:00.000Z', {}],
+    ['its failure cooldown ends later', '2026-01-05T08:00:00.000Z', coolingUntil('2026-01-05T10:00:00Z')],
+  ])('is not draining when one app is parked and another waits: %s', async (_name, recheck, waiting) => {
+    clock('2026-01-05T03:30:00Z')
+    useApps(['app-1', 'app-2'])
+    drain({ type: 'cron', cronExpression: '0 * * * *' }, {
+      'app-1': record({ parkedUntil: recheck }), 'app-2': record(waiting)
+    })
+    const { nextRunAt, idleUntil } = await statusOf()
+    expect(idleUntil).toBeDefined()
+    expect(idleUntil).toBe(nextRunAt)
+    expect((await upcomingOf()).eligibleAt).toBe(at(idleUntil))
+  })
+
+  it('promises the recheck message\'s time while a dependency runs', async () => {
+    clock('2026-01-05T03:00:00Z')
+    const task = { type: 'cron', cronExpression: '0 * * * *' }
+    mockSchedule({ tasks: {
+      ...PAUSED_SHIPPED_DRAINS,
+      'claim-issue': { ...task, perpetual: true, enabled: true, runAfter: ['do-release'] },
+      'do-release': { ...task, enabled: true }
+    } })
+    getCosTasks.mockResolvedValue({ tasks: [{ id: 't1', status: 'in_progress', metadata: { analysisType: 'do-release', app: 'app-1' } }] })
+    // The on-demand-empty message reads this app's verdict.
+    const verdict = await shouldRunTask('claim-issue', 'app-1', { hasActiveTask: type => type === 'do-release' })
+    expect(verdict).toMatchObject({ reason: 'waiting-on-dependencies', nextRunAt: '2026-01-05T04:00:00.000Z' })
+    expect(await upcomingOf()).toMatchObject({ eligibleAt: at(verdict.nextRunAt) })
+    expect(await statusOf()).toMatchObject({ reason: 'waiting-on-dependencies', nextRunAt: verdict.nextRunAt })
   })
 
   it('counts an app with no record as tracked, as Upcoming does', async () => {

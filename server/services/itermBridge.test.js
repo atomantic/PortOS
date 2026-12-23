@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { WebSocketServer } from 'ws';
 import {
   ITERM_NOTIFICATION,
@@ -186,7 +185,7 @@ describe('itermBridge', () => {
   });
 
   it('never reaches the PortOS shell registry or the Workspaces grouping', () => {
-    const here = dirname(fileURLToPath(import.meta.url));
+    const here = import.meta.dirname;
     const closure = staticImportClosure(resolve(here, 'itermBridge.js')).files;
     expect(closure.has(resolve(here, 'shell.js'))).toBe(false);
     expect(closure.has(resolve(here, 'workspaceContext.js'))).toBe(false);

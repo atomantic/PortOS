@@ -1158,3 +1158,60 @@ describe('usePostSession — authoritative saved drill results (#9459)', () => {
     expect(result.current.drillResults).toEqual(local);
   });
 });
+
+describe('usePostSession — Learn cards', () => {
+  const learnDrill = {
+    type: 'learn-cards', config: { count: 2 }, selfPaced: true,
+    questions: [
+      { prompt: 'Prompt one', expected: 'To speak', cardId: 'card-1' },
+      { prompt: 'Prompt two', expected: 'Beta', cardId: 'card-2' },
+    ],
+  };
+  const start = async (hook, options = {}) => act(async () => {
+    await hook.result.current.startSession({ drills: [{ type: 'learn-cards', config: { count: 2 } }], ...options });
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    generatePostDrill.mockResolvedValue(learnDrill);
+  });
+
+  it('shows the answer after each card in a scored session and submits card ids under the learn module', async () => {
+    submitPostSession.mockResolvedValue({ id: 'example', score: 50, tasks: [] });
+    const hook = renderHook(() => usePostSession());
+    await start(hook);
+    act(() => { hook.result.current.submitAnswer('to  speak.'); });
+    expect(hook.result.current.lastAnswer).toMatchObject({ correct: true, expected: 'To speak' });
+    expect(hook.result.current.currentQuestionIndex).toBe(0);
+    act(() => { hook.result.current.acknowledgeAnswer(); });
+    act(() => { hook.result.current.skipQuestion(); });
+    act(() => { hook.result.current.acknowledgeAnswer(); });
+    await act(async () => { await hook.result.current.saveSession(); });
+
+    const [task] = submitPostSession.mock.calls[0][0].tasks;
+    expect(task).toMatchObject({ module: 'learn', type: 'learn-cards', score: 50 });
+    expect(task.questions.map(({ cardId, answered, correct }) => ({ cardId, answered, correct }))).toEqual([
+      { cardId: 'card-1', answered: 'to  speak.', correct: true },
+      { cardId: 'card-2', answered: null, correct: false },
+    ]);
+  });
+
+  it('does not offer a card again when the page reloads on its answer', async () => {
+    submitTrainingRun.mockResolvedValue({ id: 'example' });
+    const first = renderHook(() => usePostSession());
+    await start(first, { training: true });
+    act(() => { first.result.current.submitAnswer('wrong'); });
+    first.unmount();
+
+    const second = renderHook(() => usePostSession());
+    expect(second.result.current.lastAnswer).toMatchObject({ prompt: 'Prompt one', correct: false });
+    act(() => { second.result.current.acknowledgeAnswer(); });
+    act(() => { second.result.current.submitAnswer('Beta'); });
+    act(() => { second.result.current.acknowledgeAnswer(); });
+    await act(async () => { await second.result.current.saveSession(); });
+    const [attempt] = submitTrainingRun.mock.calls[0][0].attempts;
+    expect(attempt).toMatchObject({ module: 'learn', questionCount: 2, correctCount: 1, inputMode: 'text' });
+    expect(attempt.questions.map(question => question.cardId)).toEqual(['card-1', 'card-2']);
+  });
+});

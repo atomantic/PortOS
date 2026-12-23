@@ -6,7 +6,7 @@ description: >-
 
 inputs:
   save-cache:
-    description: "'true' on the single designated writer per OS/arch to save node_modules on non-PR runs."
+    description: "'true' on the single designated writer per OS/arch to save node_modules on default-branch non-PR runs."
     required: false
     default: 'false'
 
@@ -89,9 +89,9 @@ runs:
       run: npm ci --prefix server
 
     # Same single-writer rule as the node_modules save: only save-cache jobs
-    # write, and only on non-PR runs after a successful install.
+    # write, and only on default-branch non-PR runs after a successful install.
     - name: Save server npm downloads
-      if: steps.server-modules-usable.outcome != 'success' && inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.server-npm-downloads.outputs.cache-hit != 'true'
+      if: steps.server-modules-usable.outcome != 'success' && inputs.save-cache == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.server-npm-downloads.outputs.cache-hit != 'true'
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -119,11 +119,12 @@ runs:
         node scripts/trusted-rebuilds.js server
         node scripts/trusted-rebuild-stamp.js write server
 
-    # Only the single designated writer per OS/arch saves on non-PR runs, after
-    # install, trusted rebuild and stamp succeed. Pull requests only restore so
-    # they never upload throwaway PR-scoped entries or race cache writers.
+    # Only the single designated writer per OS/arch saves on default-branch
+    # non-PR runs, after install, trusted rebuild and stamp succeed. Pull
+    # requests and feature-branch dispatches only restore so they never upload
+    # throwaway branch-scoped entries or race cache writers.
     - name: Save server node_modules
-      if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.server-modules.outputs.cache-hit != 'true'
+      if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.server-modules.outputs.cache-hit != 'true'
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

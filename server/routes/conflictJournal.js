@@ -34,6 +34,7 @@ const toListEntry = (e) => ({
   localUpdatedAt: e.localUpdatedAt ?? null,
   remoteUpdatedAt: e.remoteUpdatedAt ?? null,
   diffSummary: (e.diffSummary || []).map((d) => ({ field: d.field, changed: d.changed })),
+  recordMissing: e.recordMissing === true,
 });
 
 router.get('/', asyncHandler(async (req, res) => {

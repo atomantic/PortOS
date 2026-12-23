@@ -19,13 +19,8 @@
  * Browser-safe: no node-only imports.
  */
 
+import { formatTimecode as clock } from '../primitives/timecode.js';
 import { STORYBOARD_MUSICAL_ROLE_LABELS } from './storyboardVocabulary.js';
-
-// M:SS.ss — hundredths, like every other storyboard time.
-const clock = (sec) => {
-  const m = Math.floor(sec / 60);
-  return `${m}:${(sec - m * 60).toFixed(2).padStart(5, '0')}`;
-};
 
 export const STORYBOARD_DEFAULT_HOLD_SEC = 3;
 

@@ -1,11 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { installSlashdo } from '../../../../scripts/install-slashdo.js';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const root = join(import.meta.dirname, '../../../..');
 const read = (p) => readFileSync(join(root, p), 'utf8');
 
 // scripts/install-slashdo.js runs the submodule CLI directly (#17916); setup.js and

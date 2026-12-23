@@ -11,12 +11,18 @@ vi.mock('../settings.js', async () => {
   };
 });
 
+vi.mock('../credentialInventory.js', () => ({ loadInstallEnvFile: vi.fn(async () => new Map()) }));
+
 const {
   STITCH_SETTINGS_KEY,
   buildStitchContextPayload,
   isStitchReportDue,
   normalizeStitchSettings,
+  listStitchWorkspaces,
   parseStitchContextId,
+  parseStitchWorkspaces,
+  resolveStitchAuth,
+  startStitchLogin,
   reconcileStitchReportingSchedule,
   saveStitchWorkspace,
   sendStitchReport,
@@ -26,7 +32,12 @@ const {
 
 const report = { schema: 'portos.metrics', version: 1, post: { status: 'ok' } };
 const ok = (stdout = '') => ({ success: true, stdout, stderr: '', code: 0 });
-const deps = (spawn) => ({ spawn, loadCli: vi.fn(async () => '/runtime/stitch.js'), readReport: vi.fn(async () => report) });
+const deps = (spawn, apiKey = null) => ({
+  spawn,
+  loadCli: vi.fn(async () => '/runtime/stitch.js'),
+  readReport: vi.fn(async () => report),
+  resolveAuth: vi.fn(async () => ({ source: apiKey ? 'settings' : 'cli', apiKey })),
+});
 
 beforeEach(() => {
   state.enabled = false;
@@ -67,7 +78,7 @@ describe('sendStitchReport', () => {
     await saveStitchWorkspace('workspace-1');
     const failing = vi.fn(async () => ({ success: false, stdout: '', stderr: 'NEEDS_LOOP_AUTH', code: 1 }));
     await expect(sendStitchReport({ deps: deps(failing) })).rejects.toMatchObject({ code: 'STITCH_SEND_FAILED' });
-    expect(state.settings[STITCH_SETTINGS_KEY].lastError).toMatch(/not signed in/);
+    expect(state.settings[STITCH_SETTINGS_KEY].lastError).toMatch(/Sign in with Google/);
     expect(state.settings[STITCH_SETTINGS_KEY].lastSentAt).toBeNull();
 
     const before = JSON.stringify(state.settings);
@@ -129,6 +140,76 @@ describe('configuration changes during a send', () => {
   });
 });
 
+describe('Stitch sign-in', () => {
+  it('hands a saved key to the CLI and keeps it through the result write', async () => {
+    state.enabled = true;
+    await saveStitchWorkspace('workspace-1');
+    state.settings[STITCH_SETTINGS_KEY].apiKey = 'saved-key';
+    const spawn = vi.fn(async () => ok('{"id":"ctx-1"}'));
+    await sendStitchReport({ deps: deps(spawn, 'saved-key') });
+    expect(spawn.mock.calls[0][2].env.STITCH_API_KEY).toBe('saved-key');
+    expect(state.settings[STITCH_SETTINGS_KEY]).toMatchObject({ apiKey: 'saved-key', contextId: 'ctx-1' });
+    await saveStitchWorkspace('workspace-2');
+    expect(state.settings[STITCH_SETTINGS_KEY].apiKey).toBe('saved-key');
+  });
+
+  it('prefers a Google sign-in, then the saved key, then the environment, then .env', async () => {
+    const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const home = await mkdtemp(join(tmpdir(), 'stitch-home-'));
+    const env = { HOME: home };
+    const none = new Map();
+    const saved = { [STITCH_SETTINGS_KEY]: { apiKey: ' saved ' } };
+    expect(await resolveStitchAuth({ settings: {}, env, envFile: none })).toEqual({ source: 'none', apiKey: null });
+    expect(await resolveStitchAuth({ settings: {}, env, envFile: new Map([['STITCH_API_KEY', 'file-key']]) })).toEqual({ source: 'env-file', apiKey: 'file-key' });
+    expect(await resolveStitchAuth({ settings: {}, env: { ...env, STITCH_API_KEY: 'env-key' }, envFile: none })).toEqual({ source: 'env', apiKey: 'env-key' });
+    expect(await resolveStitchAuth({ settings: saved, env: { ...env, STITCH_API_KEY: 'env-key' }, envFile: none })).toEqual({ source: 'settings', apiKey: 'saved' });
+    await mkdir(join(home, '.stitch'));
+    await writeFile(join(home, '.stitch', 'credentials.json'), '{}');
+    // Loop's API refuses API keys, so a sign-in on the machine wins and no key is handed over.
+    expect(await resolveStitchAuth({ settings: saved, env: { ...env, STITCH_API_KEY: 'env-key' }, envFile: none })).toEqual({ source: 'cli', apiKey: null });
+    await rm(home, { recursive: true, force: true });
+  });
+});
+
+describe('workspaces and Google sign-in', () => {
+  it('lists workspaces from the CLI wrapper shape once signed in, and refuses before', async () => {
+    state.enabled = true;
+    const spawn = vi.fn(async () => ok(JSON.stringify({ success: true, data: [
+      { name: 'workspaces/ws-1', displayName: 'PortOS' },
+      { id: 'ws-2' },
+      { name: 'not-a-workspace' },
+    ] })));
+    const signedOut = { ...deps(spawn), resolveAuth: vi.fn(async () => ({ source: 'none', apiKey: null })) };
+    await expect(listStitchWorkspaces({ deps: signedOut })).rejects.toMatchObject({ code: 'STITCH_SIGN_IN_REQUIRED' });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await listStitchWorkspaces({ deps: deps(spawn) })).toEqual({ workspaces: [{ id: 'ws-1', label: 'PortOS' }, { id: 'ws-2', label: 'ws-2' }] });
+    const [, args, options] = spawn.mock.calls[0];
+    expect(args.slice(1, 3)).toEqual(['find', 'workspaces']);
+    expect(options.env.STITCH_YOLO).toBe('loop');
+    expect(options.env).not.toHaveProperty('STITCH_WORKSPACE');
+    state.enabled = false;
+    await expect(listStitchWorkspaces({ deps: deps(spawn) })).rejects.toMatchObject({ code: 'STITCH_REPORTING_DISABLED' });
+  });
+
+  it('starts the CLI sign-in without opening a browser on the server and returns the Google link', async () => {
+    const { EventEmitter } = await import('node:events');
+    state.enabled = true;
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn(), exitCode: null });
+    const spawn = vi.fn(() => child);
+    const started = startStitchLogin({ deps: { spawn, loadCli: vi.fn(async () => '/runtime/stitch.js') } });
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+    child.stdout.emit('data', 'If your browser does not open automatically, copy and paste this URL:\n\n  https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=y\n');
+    await expect(started).resolves.toEqual({ url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=y' });
+    const [, args, options] = spawn.mock.calls[0];
+    expect(args).toEqual(['/runtime/stitch.js', 'login']);
+    expect(options.env).toMatchObject({ STITCH_NO_BROWSER: '1', STITCH_YOLO: 'loop' });
+    expect(child.kill).not.toHaveBeenCalled();
+    child.emit('exit', 0);
+  });
+});
+
 describe('helpers', () => {
   it('changing the workspace forgets the old context', async () => {
     state.settings = { [STITCH_SETTINGS_KEY]: { workspaceId: 'a', contextId: 'ctx', lastSentAt: '2026-08-30T00:00:00.000Z' } };
@@ -137,10 +218,19 @@ describe('helpers', () => {
   });
 
   it('keeps PortOS secrets out of the CLI environment', () => {
-    const env = stitchCliEnv('w', { PATH: '/bin', HOME: '/home/fixture', STITCH_API_KEY: 'key', PORTOS_API_TOKEN: 'secret', PGPASSWORD: 'secret' });
+    const inherited = { PATH: '/bin', HOME: '/home/fixture', STITCH_API_KEY: 'inherited', PORTOS_API_TOKEN: 'secret', PGPASSWORD: 'secret' };
+    // Only the key resolveStitchAuth picked reaches the CLI.
+    expect(stitchCliEnv('w', inherited)).not.toHaveProperty('STITCH_API_KEY');
+    const env = stitchCliEnv('w', inherited, 'key');
     expect(env).toMatchObject({ STITCH_API_KEY: 'key', STITCH_WORKSPACE: 'w', HOME: '/home/fixture' });
     expect(env).not.toHaveProperty('PORTOS_API_TOKEN');
     expect(env).not.toHaveProperty('PGPASSWORD');
+  });
+
+  it('reads the context id inside the CLI result wrapper and rejects unknown workspace shapes', () => {
+    expect(parseStitchContextId(JSON.stringify({ success: true, data: { name: 'workspaces/w/contexts/ctx-3' } }))).toBe('ctx-3');
+    expect(parseStitchWorkspaces('{"success":true,"data":{"unexpected":1}}')).toBeNull();
+    expect(parseStitchWorkspaces('nope')).toBeNull();
   });
 
   it('parses context ids defensively and normalizes malformed settings to unset', () => {

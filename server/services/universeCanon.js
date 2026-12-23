@@ -734,7 +734,7 @@ export async function setCanonKindLockAll(universeId, kind, locked) {
   // split (getUniverse → updateUniverse(patchObject)) would clobber a
   // concurrent render-completion `imageRefs[]` append or an inline canon
   // edit landing between the two calls — the patch's full-array shape
-  // replaces wholesale via PATCHABLE_SCALARS. Mirrors `setVariationsLockAll`.
+  // replaces wholesale via PATCHABLE_SCALARS.
   const updated = await updateUniverse(universeId, (cur) => {
     const list = Array.isArray(cur[field]) ? cur[field] : [];
     total = list.length;

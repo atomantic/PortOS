@@ -3,11 +3,10 @@ import { spawnSync } from 'child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 
 // Drives the script the claim prompts run (#9052) end to end; the linking
 // rules themselves are covered in server/services/worktreeManager.test.js.
-const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'link-worktree-deps.js');
+const SCRIPT = join(import.meta.dirname, 'link-worktree-deps.js');
 const runScript = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
 
 let root;

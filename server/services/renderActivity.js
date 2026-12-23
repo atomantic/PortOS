@@ -43,15 +43,24 @@ export function trackedRenderMap(kind, { noun = 'render', link = () => null, she
     }
     return map;
   };
-  map.delete = (key) => {
+  const releaseSlot = (key) => {
     const closed = remove(key);
-    if (closed) {
-      const permit = permits.get(key);
-      permits.delete(key);
-      if (permit) void permit.finish();
-      activity.delete(key);
-      noteSystemActivity('render', countActiveRenders() ? 'completion' : 'drained');
-    }
+    if (!closed) return { closed: false, settled: Promise.resolve() };
+    const permit = permits.get(key);
+    permits.delete(key);
+    const settled = permit ? permit.finish() : Promise.resolve();
+    activity.delete(key);
+    noteSystemActivity('render', countActiveRenders() ? 'completion' : 'drained');
+    return { closed: true, settled };
+  };
+  map.delete = (key) => {
+    const { closed, settled } = releaseSlot(key);
+    if (closed) void settled;
+    return closed;
+  };
+  map.release = async (key) => {
+    const { closed, settled } = releaseSlot(key);
+    await settled;
     return closed;
   };
   map.run = (key, fn) => { const permit = permits.get(key); return permit ? permit.run(fn) : fn(); };

@@ -270,9 +270,9 @@ export async function recordExecution(taskType, appId = null) {
  * Claim a clock-due programmatic run before work starts. Recheck the schedule
  * inside the write queue so simultaneous scheduler ticks share one dispatch.
  */
-export async function claimProgrammaticCron(taskType, now) {
+export async function claimProgrammaticCron(taskType, now, { hasActiveTask } = {}) {
   return updateSchedule(async (schedule) => {
-    const readiness = await shouldRunTask(taskType, null, { schedule, now });
+    const readiness = await shouldRunTask(taskType, null, { schedule, now, hasActiveTask });
     if (readiness.reason !== TASK_READINESS_REASON.CRON_DUE) return { result: null, changed: false };
     const record = ensureExecutionRecord(schedule, taskType, null);
     record.lastRun = new Date(now).toISOString();
@@ -282,14 +282,14 @@ export async function claimProgrammaticCron(taskType, now) {
   });
 }
 
-export const claimMusicVideoAutopilotCron = now => claimProgrammaticCron('music-video-autopilot', now);
+export const claimMusicVideoAutopilotCron = (now, options) => claimProgrammaticCron('music-video-autopilot', now, options);
 
 /** Consume one clock slot before probing GitHub, even if there is no eligible work. */
-export async function claimIssueBatchCron(appId, now) {
+export async function claimIssueBatchCron(appId, now, { hasActiveTask } = {}) {
   const taskType = 'claim-issue';
   return updateSchedule(async schedule => {
     if (!usesParallelClaimBatches(taskType, schedule.tasks[taskType])) return { result: false, changed: false };
-    const readiness = await shouldRunTask(taskType, appId, { schedule, now });
+    const readiness = await shouldRunTask(taskType, appId, { schedule, now, hasActiveTask });
     if (readiness.reason !== TASK_READINESS_REASON.CRON_DUE) return { result: false, changed: false };
     for (const scope of [null, appId]) {
       const record = ensureExecutionRecord(schedule, taskType, scope);

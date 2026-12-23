@@ -3,8 +3,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 
@@ -12,7 +11,7 @@ import { FILE_MIGRATION_SMOKE_CHILD } from './fixtures/fileMigrationSmokeChild.j
 import { scanMigrationFiles } from './lib/migrationFiles.js';
 
 const execFileAsync = promisify(execFile);
-const DIR = dirname(fileURLToPath(import.meta.url));
+const DIR = import.meta.dirname;
 const CHILD_TIMEOUT_MS = 30_000;
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));

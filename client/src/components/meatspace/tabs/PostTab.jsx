@@ -26,6 +26,7 @@ const PostDrillConfig = lazyWithReload(() => import('../post/PostDrillConfig'));
 const PracticePlan = lazyWithReload(() => import('../post/PracticePlan'));
 const PracticeLibrary = lazyWithReload(() => import('../post/PracticeLibrary'));
 const MemoryBuilder = lazyWithReload(() => import('../post/MemoryBuilder'));
+const LearnCards = lazyWithReload(() => import('../post/LearnCards'));
 const DrillTransition = lazyWithReload(() => import('../post/DrillTransition'));
 const WordplayTrainer = lazyWithReload(() => import('../post/WordplayTrainer'));
 
@@ -331,6 +332,18 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
           />
         ) : configError ? configLoadError : (
           <div className="text-gray-500">Loading practice plan...</div>
+        );
+      case 'learn':
+        // `/post/learn` lists the decks; `:subtab` is a deck id.
+        return (
+          <LearnCards
+            key={subtab || 'decks'}
+            deckId={subtab}
+            onOpenDeck={(id) => navigate(`/post/learn/${encodeURIComponent(id)}`)}
+            onExitDeck={() => navigate('/post/learn')}
+            onBack={() => navigate('/post/launcher')}
+            onPractice={handleStart}
+          />
         );
       case 'wordplay':
         if (!config && configError) return configLoadError;

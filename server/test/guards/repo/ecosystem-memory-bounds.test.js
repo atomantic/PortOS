@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
-import { fileURLToPath } from 'url';
 import path from 'path';
 
 /**
@@ -17,7 +16,7 @@ import path from 'path';
  * uptime — the regression these assertions exist to prevent.
  */
 const require = createRequire(import.meta.url);
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+const repoRoot = path.resolve(import.meta.dirname, '../../../..');
 const configPath = path.join(repoRoot, 'ecosystem.config.cjs');
 const { apps } = require(configPath);
 

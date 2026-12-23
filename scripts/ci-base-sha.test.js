@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -9,7 +8,7 @@ import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 
 const WORKFLOW = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '..', '.github', 'workflows', 'ci.yml'),
+  join(import.meta.dirname, '..', '.github', 'workflows', 'ci.yml'),
   'utf8',
 );
 
@@ -205,7 +204,7 @@ describe('ci.yml required checks', () => {
 });
 
 describe('setup-node-server dependency cache', () => {
-  const action = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '.github', 'actions', 'setup-node-server', 'action.yml'), 'utf8');
+  const action = readFileSync(join(import.meta.dirname, '..', '.github', 'actions', 'setup-node-server', 'action.yml'), 'utf8');
   const jobs = readCiJobs();
 
   it('restores by platform, Node major and all server package inputs, saving only when opted in on main', () => {
@@ -366,7 +365,7 @@ describe('ci.yml node_modules restore/save separation', () => {
 
       const saveStep = steps[saveIndex];
       expect(saveStep, id).toContain(
-        `\n        if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.${workspace}-modules.outputs.cache-hit != 'true'\n`,
+        `\n        if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.${workspace}-modules.outputs.cache-hit != 'true'\n`,
       );
       expect(saveStep, id).toContain('\n        uses: actions/cache/save@');
       expect(saveStep, id).toContain(`\n          path: ${workspace}/node_modules\n`);
@@ -402,7 +401,7 @@ describe('ci.yml node_modules restore/save separation', () => {
 });
 
 describe('setup-node cache discipline', () => {
-  const github = join(dirname(fileURLToPath(import.meta.url)), '..', '.github');
+  const github = join(import.meta.dirname, '..', '.github');
   const files = [
     ...readdirSync(join(github, 'workflows')).filter(name => /\.ya?ml$/.test(name)).map(name => join('workflows', name)),
     ...readdirSync(join(github, 'actions')).map(name => join('actions', name, 'action.yml'))
@@ -466,7 +465,7 @@ describe('ci.yml npm download caches', () => {
       expect(restore, id).toContain(`\n          restore-keys: ${prefix}\n`);
       expect(steps.indexOf(restore), id).toBeGreaterThan(lookupIndex);
       expect(steps.indexOf(restore), id).toBeLessThan(installIndex);
-      expect(save, id).toContain(`if: ${installCondition} && inputs.save-cache == 'true' && github.event_name != 'pull_request'`);
+      expect(save, id).toContain(`if: ${installCondition} && inputs.save-cache == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)`);
       expect(save, id).toContain('\n        uses: actions/cache/save@');
       expect(steps.indexOf(save), id).toBeGreaterThan(installIndex);
       for (const step of [restore, save]) {

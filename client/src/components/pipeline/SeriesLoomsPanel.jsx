@@ -16,7 +16,7 @@ import { Loader2, Plus, Waypoints } from '../icons';
 import Pill from '../ui/Pill';
 import { FormField } from '../ui/FormField.jsx';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
-import useListResource from '../../hooks/useListResource';
+import useSocketListResource from '../../hooks/useSocketListResource';
 import ListLoadError from '../ui/ListLoadError';
 import { timeAgo } from '../../lib/formatters';
 import { createLoom, listLooms } from '../../services/apiFableLoom.js';
@@ -25,6 +25,7 @@ import { LOOM_LIMITS } from '../../../../server/lib/fableLoom/fableLoomLimits.js
 import InlineStatus from '../ui/InlineStatus';
 
 const NEW_LOOM_SUFFIX = ' — branching narrative';
+const LOOM_EVENTS = ['fableloom:changed'];
 
 export const deriveLoomName = (seriesName) => {
   const base = String(seriesName || '').trim() || 'Untitled series';
@@ -41,7 +42,9 @@ export default function SeriesLoomsPanel({ series }) {
   const [communicationMedium, setCommunicationMedium] = useState('');
 
   const fetchLooms = useCallback(() => listLooms({ seriesId, silent: true }), [seriesId]);
-  const { items: looms, state, error, retry } = useListResource(fetchLooms, { enabled: !!seriesId });
+  const { items: looms, state, error, retry } = useSocketListResource(fetchLooms, {
+    events: LOOM_EVENTS, resourceKey: seriesId, enabled: !!seriesId,
+  });
 
   const [runCreate, creating] = useAsyncAction(async () => {
     const loom = await createLoom({

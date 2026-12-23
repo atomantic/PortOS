@@ -3,11 +3,10 @@
  */
 
 import fs from 'fs/promises';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { safeJSONParse } from '../../server/lib/jsonIo.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 export const REPO_ROOT = join(__dirname, '..', '..');
 
 /**

@@ -8,6 +8,15 @@ vi.mock('../../services/apiFableLoom.js', () => ({
   createLoom: vi.fn(),
 }));
 
+const socketHandlers = vi.hoisted(() => new Map());
+vi.mock('../../services/socket', () => ({
+  default: {
+    on: (event, fn) => { socketHandlers.set(event, [...(socketHandlers.get(event) || []), fn]); },
+    off: (event, fn) => { socketHandlers.set(event, (socketHandlers.get(event) || []).filter((h) => h !== fn)); },
+    emit: vi.fn(),
+  },
+}));
+
 const navigate = vi.fn();
 vi.mock('../../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -51,6 +60,17 @@ describe('SeriesLoomsPanel', () => {
     expect(screen.getByText('2 endings')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Example Series — branching narrative/ }))
       .toHaveAttribute('href', '/fableloom/loom-1');
+  });
+
+  it('follows a loom renamed elsewhere, still scoped to the series', async () => {
+    await renderPanel();
+    expect(await screen.findByText('Example Series — branching narrative')).toBeInTheDocument();
+
+    listLooms.mockResolvedValue([{ ...summary, name: 'Renamed narrative' }]);
+    await act(async () => { socketHandlers.get('fableloom:changed').forEach((fn) => fn({ id: 'loom-1' })); });
+
+    expect(await screen.findByText('Renamed narrative', {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(listLooms).toHaveBeenLastCalledWith({ seriesId: 'ser-1', silent: true });
   });
 
   it('shows a load error with Retry, not "None yet", when the loom read fails', async () => {

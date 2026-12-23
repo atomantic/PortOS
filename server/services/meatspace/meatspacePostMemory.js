@@ -22,6 +22,7 @@ export {
   scheduleSpotCheckAt,
   isMemorySpotCheckDue,
   isMemoryItemDue,
+  summarizeDelayedRecall,
   expandMemoryQuestionResults,
   normalizeMemoryQuestionResults,
   getChunkMasteryOrder,

@@ -558,7 +558,7 @@ describe('take decisions', () => {
     const p = await projects.createProject({ name: 'Restored cast' });
     await projects.mutateProjectRecord(p.id, (current) => ({ project: { ...current, castAndSets: { source: 'catalog' } } }), { sceneOnly: true });
     const picks = ['mvr-catalog-0000000000000001'];
-    const restored = await projects.restoreProject(p.id, {
+    const { project: restored } = await projects.restoreProject(p.id, {
       concept: { subjects: [{ id: 'subj-a', kind: 'character', name: 'Ada', ingredientId: 'cat-chr-a' }] },
       scenes: [{ sceneId: 'scene-1', order: 0, frameReferenceIds: picks }],
     }, { replace: true });

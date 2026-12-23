@@ -264,8 +264,7 @@ describe('renderProject terminal handling (#2386)', () => {
 
     proc.emit('spawn');
     proc.emit('close', 0, null); // clean success
-    await tick();
-    expect(getRenderJobStatus(jobId).status).toBe('complete');
+    await expect.poll(() => getRenderJobStatus(jobId).status).toBe('complete');
 
     // A stray post-close 'error' (e.g. ESRCH from a kill on the dead pid) must
     // be a no-op — not overwrite lastError on the completed job.

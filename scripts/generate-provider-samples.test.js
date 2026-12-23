@@ -14,15 +14,15 @@
 import { buildOpencodeEnvVars } from '../server/lib/opencodeConfig.js';
 import { describe, it, expect } from 'vitest';
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { POSITION_INVARIANCE_FAILURE, shiftSourceText } from './lib/positionInvariance.js';
 import {
   REPO_ROOT, SAMPLE_PATH, REFERENCE_PATH, PROVIDER_ORDER,
   buildDocument, buildProviders, serializeDocument,
 } from './generate-provider-samples.js';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 const GENERATOR_PATH = join(HERE, 'generate-provider-samples.js');
 const REGENERATE_COMMAND = 'node scripts/generate-provider-samples.js';
 

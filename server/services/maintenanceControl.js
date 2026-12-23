@@ -9,10 +9,21 @@ let timer;
 let boundIo;
 let lastReadiness = null;
 let diskTimer;
+let readinessInFlight = false;
+let changesInFlight = false;
+let changesQueued = false;
 
 export function getMaintenanceStatus() {
   const agentDiskPressure = maintenance.agentDiskPressure();
   return { ...maintenance.status(), ...(agentDiskPressure && { agentDiskPressure }) };
+}
+
+export async function getMaintenanceStatusAsync() {
+  const [status, agentDiskPressure] = await Promise.all([
+    maintenance.statusAsync(),
+    maintenance.agentDiskPressureAsync(),
+  ]);
+  return { ...status, ...(agentDiskPressure && { agentDiskPressure }) };
 }
 
 // Coarse banner projection: state, plus the blocker count only while draining
@@ -22,6 +33,10 @@ export function readinessProjection(status = getMaintenanceStatus()) {
   const { state, agentDiskPressure } = status;
   return { state, blockerCount: state === 'draining' ? status.blockers.length : 0,
     ...(agentDiskPressure && { agentDiskPressure }) };
+}
+
+export async function readinessProjectionAsync() {
+  return readinessProjection(await getMaintenanceStatusAsync());
 }
 
 function emitReadiness(next) {
@@ -36,20 +51,46 @@ function emitReadiness(next) {
   }
 }
 
-function emitChanges() {
-  emitToOperatorsOn(boundIo, 'maintenance:changed');
-  const readiness = readinessProjection();
-  // The updater can release its hold in a separate process.
-  if (readiness.state === 'normal') wakeWorker();
-  emitReadiness(readiness);
-  if (!watcher && boundIo) bindMaintenanceIo(boundIo);
+async function pollReadiness() {
+  if (readinessInFlight) return;
+  readinessInFlight = true;
+  try {
+    emitReadiness(await readinessProjectionAsync());
+  } catch (err) {
+    console.error(`❌ Maintenance readiness check failed: ${err.message}`);
+  } finally {
+    readinessInFlight = false;
+  }
+}
+
+async function emitChanges() {
+  if (changesInFlight) {
+    changesQueued = true;
+    return;
+  }
+  changesInFlight = true;
+  try {
+    do {
+      changesQueued = false;
+      emitToOperatorsOn(boundIo, 'maintenance:changed');
+      const readiness = await readinessProjectionAsync();
+      // The updater can release its hold in a separate process.
+      if (readiness.state === 'normal') wakeWorker();
+      emitReadiness(readiness);
+      if (!watcher && boundIo) bindMaintenanceIo(boundIo);
+    } while (changesQueued);
+  } catch (err) {
+    console.error(`❌ Maintenance change notification failed: ${err.message}`);
+  } finally {
+    changesInFlight = false;
+  }
 }
 
 export function bindMaintenanceIo(io) {
   boundIo = io;
   if (!diskTimer) {
     // Free space can change without a journal write, including while intake is paused.
-    diskTimer = setInterval(() => emitReadiness(readinessProjection()), 15_000);
+    diskTimer = setInterval(() => { void pollReadiness(); }, 15_000);
     diskTimer.unref?.();
   }
   if (watcher) return;
@@ -61,7 +102,7 @@ export function bindMaintenanceIo(io) {
   try {
     watcher = watch(maintenance.directory, () => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => { timer = null; emitChanges(); }, 100);
+      timer = setTimeout(() => { timer = null; void emitChanges(); }, 100);
       timer.unref?.();
     });
     watcher.on('error', (err) => {

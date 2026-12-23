@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { killProcessTree, prepareCliSpawn } from '../../server/lib/bufferedSpawn.js';
 import { reportWindowsCrashDiagnostics } from '../ci-windows-crash-diagnostics.js';
@@ -15,7 +14,7 @@ import { formatErrorAnnotation } from './githubOutput.js';
 import { currentCommit, fileResultsFromReport } from './testMemoRunner.js';
 import { sweepStaleRunRoots, writeOwnerFile } from './vitestStaleRunRoots.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const repoRoot = join(import.meta.dirname, '../..');
 
 /**
  * Vitest's own signature for a worker that never returned control at all — a

@@ -122,6 +122,12 @@ const detectStackerNews = async () => {
     : null;
 };
 
+// A `stitch login` session is a credential too; the key itself is never read here.
+const detectStitchLogin = async (_entry, { env }) => {
+  const { hasStitchLogin } = await import('./portosMetrics/stitchReporting.js');
+  return (await hasStitchLogin(env)) ? { configured: true, source: 'cli' } : null;
+};
+
 const DEFAULT_DETECTORS = Object.freeze({
   huggingface: detectHuggingFaceCli,
   github: detectGitHubCli,
@@ -129,6 +135,7 @@ const DEFAULT_DETECTORS = Object.freeze({
   datadog: detectDatadog,
   spotify: detectSpotify,
   'stacker-news': detectStackerNews,
+  stitch: detectStitchLogin,
 });
 
 const resolveFromSettingsAndEnv = (entry, { settings, env, envFile }) => {

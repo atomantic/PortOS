@@ -1,9 +1,8 @@
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 
-const SCRIPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'ml');
+const SCRIPTS_DIR = join(import.meta.dirname, 'ml');
 const MUSIC_SIDECARS = [
   'generate_acestep.py',
   'generate_acestep15.py',

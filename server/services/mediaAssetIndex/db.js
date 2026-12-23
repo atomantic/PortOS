@@ -658,3 +658,23 @@ async function pruneKind(kind, liveKeys, startedAt) {
     );
   return res.rowCount || 0;
 }
+
+/**
+ * `{ mediaKey, createdAt, upload }` for every asset made since `since`, without
+ * the metadata body. An upload is a video marked `source: 'upload'`, or an
+ * `upload-` gallery image that records no generating model.
+ */
+export async function listAssetStampsSince(since) {
+  const { rows } = await query(
+    `SELECT media_key, created_at,
+            (data->>'source' = 'upload'
+             OR (kind = 'image' AND ref LIKE 'upload-%' AND COALESCE(data->>'modelId', data->>'model') IS NULL)) AS upload
+     FROM media_assets WHERE created_at >= $1`,
+    [since.toISOString()],
+  );
+  return rows.map((row) => ({
+    mediaKey: row.media_key,
+    createdAt: new Date(row.created_at).toISOString(),
+    upload: row.upload === true,
+  }));
+}

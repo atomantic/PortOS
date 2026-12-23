@@ -380,4 +380,125 @@ describe('shared snapshot admission between real server and runner processes', (
     expect(admission.tryPublication()).toBe(null);
     expect(admission.status().cut).toMatchObject({ unreadable: true });
   });
+
+  it('acquires, releases, and marks leases uncertain via async fs/promises without sync syscalls', async () => {
+    const path = await root();
+    const directory = join(path, 'data/backup-admission');
+    const fsPromises = await import('node:fs/promises');
+    const synced = [];
+    const ioPromises = {
+      ...fsPromises,
+      async open(filePath, ...args) {
+        const handle = await fsPromises.open(filePath, ...args);
+        const origSync = handle.sync.bind(handle);
+        handle.sync = async () => { synced.push(filePath); return origSync(); };
+        return handle;
+      },
+    };
+    const syncSpy = vi.fn(() => { throw new Error('unexpected sync syscall'); });
+    const io = {
+      ...syncFs,
+      promises: ioPromises,
+      lstatSync: syncSpy,
+      mkdirSync: syncSpy,
+      openSync: syncSpy,
+      writeFileSync: syncSpy,
+      fsyncSync: syncSpy,
+      unlinkSync: syncSpy,
+      rmdirSync: syncSpy,
+    };
+    const admission = createBackupSharedAdmission(directory, { io, ioPromises });
+    expect(await admission.cutPendingAsync()).toBe(false);
+    const lease = await admission.tryPublicationAsync();
+    expect(lease.active).toBe(true);
+    expect((await admission.statusAsync()).publications).toHaveLength(1);
+    await lease.releaseAsync();
+    expect(lease.active).toBe(false);
+    expect((await admission.statusAsync()).publications).toHaveLength(0);
+
+    // Durable markUncertainAsync syncs the marker file and full ancestry including `readers` for non-durable publication leases
+    const uncertainLease = await admission.tryPublicationAsync();
+    synced.length = 0;
+    await uncertainLease.markUncertainAsync();
+    const nativeWindows = hostOsType() === 'Windows_NT';
+    expect(synced).toEqual([
+      join(uncertainLease.path, 'uncertain'),
+      ...(nativeWindows ? [] : [uncertainLease.path, leasesDir(path), directory, join(path, 'data')]),
+    ]);
+    expect((await admission.statusAsync()).publications).toEqual([
+      expect.objectContaining({ id: uncertainLease.owner.id, uncertain: true }),
+    ]);
+    expect(syncSpy).not.toHaveBeenCalled();
+
+    // Durable snapshot cut leases sync their own ancestry (`cut -> backup-admission -> data`) without `readers`
+    const cutAdmission = createBackupSharedAdmission(directory, { io: syncFs, ioPromises });
+    const cutLease = cutAdmission.reserveCut('backup');
+    synced.length = 0;
+    await cutLease.markUncertainAsync();
+    expect(synced).toEqual([
+      join(cutLease.path, 'uncertain'),
+      ...(nativeWindows ? [] : [cutLease.path, directory, join(path, 'data')]),
+    ]);
+    expect((await cutAdmission.statusAsync()).cut).toMatchObject({ id: cutLease.owner.id, uncertain: true });
+  });
+
+  it('does not spuriously block tryPublicationAsync when a cut releases between existsAsync and allowCutId/describeAsync', async () => {
+    const path = await root();
+    const directory = join(path, 'data/backup-admission');
+    const cutPath = join(directory, 'cut');
+    const fsPromises = await import('node:fs/promises');
+    let onCutSeen = null;
+    let releaseCutSeen = null;
+    const ioPromises = {
+      ...fsPromises,
+      async lstat(target, ...args) {
+        const stats = await fsPromises.lstat(target, ...args);
+        if (target === cutPath && onCutSeen) {
+          const notify = onCutSeen;
+          onCutSeen = null;
+          notify();
+          await releaseCutSeen;
+        }
+        return stats;
+      },
+    };
+    const admission = createBackupSharedAdmission(directory, { io: syncFs, ioPromises });
+
+    // Case 1: cut releases and allowCutId clears to null before cutBlocksAsync resumes
+    const cut1 = admission.reserveCut('backup');
+    let allowedId = cut1.owner.id;
+    let seenResolve;
+    const seen = new Promise(resolve => { seenResolve = resolve; });
+    let resumeResolve;
+    releaseCutSeen = new Promise(resolve => { resumeResolve = resolve; });
+    onCutSeen = seenResolve;
+
+    const pub1 = admission.tryPublicationAsync({ allowCutId: () => allowedId });
+    await seen;
+    cut1.release();
+    allowedId = null;
+    resumeResolve();
+    const lease1 = await pub1;
+    expect(lease1).not.toBeNull();
+    expect(lease1.active).toBe(true);
+    await lease1.releaseAsync();
+
+    // Case 2: cut releases after allowCutId matches, before describeAsync reads owner.json
+    const cut2 = admission.reserveCut('backup');
+    const cut2Id = cut2.owner.id;
+    let seen2Resolve;
+    const seen2 = new Promise(resolve => { seen2Resolve = resolve; });
+    let resume2Resolve;
+    releaseCutSeen = new Promise(resolve => { resume2Resolve = resolve; });
+    onCutSeen = seen2Resolve;
+
+    const pub2 = admission.tryPublicationAsync({ allowCutId: () => cut2Id });
+    await seen2;
+    cut2.release();
+    resume2Resolve();
+    const lease2 = await pub2;
+    expect(lease2).not.toBeNull();
+    expect(lease2.active).toBe(true);
+    await lease2.releaseAsync();
+  });
 });

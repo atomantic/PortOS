@@ -1,6 +1,5 @@
 import { execFileSync } from 'child_process';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   USAGE,
@@ -11,7 +10,7 @@ import {
   selectActiveSprint
 } from './jira-create-ticket.js';
 
-const SCRIPT_PATH = join(dirname(fileURLToPath(import.meta.url)), 'jira-create-ticket.js');
+const SCRIPT_PATH = join(import.meta.dirname, 'jira-create-ticket.js');
 
 describe('jira-create-ticket', () => {
   describe('parseArgs', () => {

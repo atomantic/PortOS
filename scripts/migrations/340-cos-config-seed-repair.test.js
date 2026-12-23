@@ -2,8 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { isDeepStrictEqual } from 'util';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import migration, { RETIRED_SEED } from './340-cos-config-seed-repair.js';
 
@@ -16,7 +15,7 @@ const readJson = (path) => JSON.parse(readFileSync(path, 'utf-8'));
 // constant to itself and pass for ANY value it held — the migration would then
 // no-op on 100% of affected installs with the suite still green. This is the
 // independent witness that closes that.
-const retiredSeedPath = join(dirname(fileURLToPath(import.meta.url)), '__fixtures__', 'retired-cos-config-seed.json');
+const retiredSeedPath = join(import.meta.dirname, '__fixtures__', 'retired-cos-config-seed.json');
 
 describe('migration 340 — repair a CoS config.json overwritten by the shipped seed', () => {
   it('RETIRED_SEED matches the config.json data.reference actually shipped', () => {

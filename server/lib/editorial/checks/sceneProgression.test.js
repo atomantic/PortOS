@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { readFile } from 'fs/promises';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { applyTemplate } from '../../promptTemplate.js';
 import { expandPartials } from '../../promptPartials.js';
 
-const PROMPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../../data.reference/prompts');
+const PROMPTS_DIR = join(import.meta.dirname, '../../../../data.reference/prompts');
 const PROMPT = await expandPartials(
   await readFile(join(PROMPTS_DIR, 'stages', 'pipeline-editorial-plot-structure.md'), 'utf-8'),
   { partialsDir: join(PROMPTS_DIR, '_partials') },

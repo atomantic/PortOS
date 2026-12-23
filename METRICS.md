@@ -39,7 +39,29 @@ safe for every reader:
 
 A disabled feature reports `disabled` and an unreadable store reports
 `unavailable`; neither is zero activity. The report itself is not persisted: it is
-derived from the POST and creative-commission stores on every read.
+derived from the source stores on every read.
+
+### Outputs
+
+`outputs` (`server/services/portosMetrics/outputs.js`) says whether
+self-improving output is getting better by the user's own judgment. Each source
+carries `last7` and `last30`, each with `produced`, `rated`, `approvalRatePct`
+and `medianFeedbackHours`. A window counts the items **produced** in the last 7 or
+30 days; the other figures describe those same items. An approval rate or median
+with nothing to measure is `null`, never 0. Each source fails on its own.
+
+| Source | Produced | Rated | Approved | Feedback time |
+| --- | --- | --- | --- | --- |
+| `cosAgentRuns` | Completed user-task agent runs (the runs PortOS lets you rate) | Has a thumbs up, down or neutral | Thumbs up | Rating time after completion (a re-rating moves it) |
+| `cosProposals` | Layered Intelligence proposals filed (this install) | Resolved in the tracker | Merged; rejected and abandoned are not | Tracker close time after filing; trackers that report none are left out of the median |
+| `persistentMind` | Completed wakes and research drafts | Has an owner thumbs up or down | Thumbs up | First rating after the wake or draft |
+| `creativeDirector` | Video cuts from productions no commission started | A rough/final-cut review verdict, or a good/bad rating on the video | Latest verdict is approve or thumbs up (else a good rating) | First review verdict after the cut; a media rating alone has no time |
+| `mediaGen` | Images and videos made, not uploaded, excluding commission output and Creative Director cuts | Your own good/bad rating | Good | Always `null`: ratings record no time |
+
+Limits of the retained history: `persistentMind` sees only the events still in
+the bounded Mind ledger and the draft notifications not yet removed, and it is
+`disabled` while the Mind is turned off. `mediaGen` counts Mind research renders
+too, which `persistentMind` also counts as drafts.
 
 ### POST prompt funnel
 
@@ -61,10 +83,18 @@ report through a public endpoint; see the security model in `AGENTS.md`.
 
 The `stitch-loop` instance feature (Settings › Features, off by default, per
 install) sends this same report once a day to a Google Stitch Loop workspace
-(`server/services/portosMetrics/stitchReporting.js`). Save the workspace id on
-Insights › PortOS Metrics. The first send downloads the pinned Stitch CLI
+(`server/services/portosMetrics/stitchReporting.js`). Set it up on
+Insights › PortOS Metrics or under the feature's toggle in Settings ›
+Features. The first sign-in or send downloads the pinned Stitch CLI
 (`server/runtimes/stitch`) into PortOS's private tools folder; an install with
 the feature off never downloads, spawns or sends anything. One rolling Stitch
 context (`dataSource: portos-metrics`) is created once and then edited in place.
-Sign in once on that machine with `npx @google/stitch login`, or set
-`STITCH_API_KEY` in the PortOS environment; PortOS stores no Stitch credential.
+Sign in with **Sign in with Google** on the same card: PortOS starts the
+Stitch CLI's own Google sign-in and opens it in a new tab. Google returns to the
+CLI on that machine's loopback address, so finish it in a browser on that
+computer. The session stays in `~/.stitch`. Once signed in, the card lists your
+Stitch workspaces (a lone one is preselected); nothing is sent until you press
+**Use for daily reports** on the one that should receive this install's metrics. Loop's API
+refuses API keys, so a saved `stitch` credential or `STITCH_API_KEY` is used only
+when there is no Google sign-in. PortOS turns on the CLI's Loop commands for its
+own calls (`STITCH_YOLO=loop`) and leaves the owner's `~/.stitch.json` alone.

@@ -1,9 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
-const script = join(dirname(fileURLToPath(import.meta.url)), 'generate_ltx2.py');
+const script = join(import.meta.dirname, 'generate_ltx2.py');
 
 // Probe for an interpreter that actually RUNS rather than assuming a name — on
 // Windows a bare `python` can be a Store alias STUB that exists and exits

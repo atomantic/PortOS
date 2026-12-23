@@ -330,6 +330,17 @@ export function describeNextRun(config) {
   }
   if (group === 'on-demand') return { text: 'Manual trigger only', tone: 'text-gray-400' };
   if (config.perpetual) {
+    // The server sets `idleUntil` when nothing is due or running and the next
+    // start is not a park recheck, so neither "draining" nor "parked" applies.
+    const idleUntil = config.status?.idleUntil;
+    if (idleUntil) {
+      const desc = config.type === 'cron' && config.cronExpression ? describeCron(config.cronExpression) : null;
+      return {
+        text: `next run ${timeUntil(idleUntil, 'soon')}${desc ? ` · ${desc}` : ''}`,
+        deadline: idleUntil,
+        tone: 'text-gray-300',
+      };
+    }
     // Prefer the per-app park aggregate — claim-issue/claim-work park per-app, so
     // the global status.reason reads 'perpetual-drain' even when all apps are parked.
     const p = config.perpetualStatus;
@@ -375,9 +386,11 @@ export function describeNextRun(config) {
   // next run — it just belongs to the app, not to this row. Saying "Manual
   // trigger only" (what the on-demand group used to say) is simply wrong.
   if (perApp && !cronDesc) {
+    // The status time covers every app the task dispatches, cooldowns included.
+    const perAppNext = next || perApp.nextRunAt;
     return {
-      text: perApp.nextRunAt ? `${timeUntil(perApp.nextRunAt, 'soon')} · ${perApp.label}` : perApp.label,
-      deadline: perApp.nextRunAt,
+      text: perAppNext ? `${timeUntil(perAppNext, 'soon')} · ${perApp.label}` : perApp.label,
+      deadline: perAppNext,
       tone: 'text-gray-300',
       title: `On demand globally;${appSuffix}`,
     };

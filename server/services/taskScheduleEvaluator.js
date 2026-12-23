@@ -145,7 +145,7 @@ async function pendingRunAfterDeps(schedule, runAfter, appId, { featureEnabled, 
 
 // `now` pins the clock for one scheduler tick so every app is judged against the
 // same instant, however long earlier apps took to prepare (#11755).
-async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain, hasActiveTask = () => false, schedule: injected = null, now = Date.now() }) {
+async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain, hasActiveTask, schedule: injected = null, now = Date.now() }) {
   if (appId && requiresInstallWideTarget(taskType)) {
     return { shouldRun: false, reason: TASK_READINESS_REASON.REQUIRES_INSTALL_WIDE_TARGET };
   }
@@ -156,6 +156,10 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   // make the payload describe two different schedules.
   const schedule = injected || await loadSchedule();
   const interval = schedule.tasks[taskType];
+  // No default: "nothing is running" would silently drop the user's ordering (#25497).
+  if (interval?.runAfter?.length && !hasActiveTask) {
+    throw new Error(`hasActiveTask is required to evaluate "${taskType}": it has a Run after setting`);
+  }
 
   if (!interval || !interval.enabled) {
     return { shouldRun: false, reason: TASK_READINESS_REASON.DISABLED };
@@ -385,8 +389,8 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
  * Check whether a task should initiate a scheduled run for an app or globally.
  *
  * `hasActiveTask(taskType, appId)` tells whether a run of that type is pending
- * or in progress. Queueing code passes it so a dependent waits for its
- * dependency to finish; without it a queued dependency counts as finished.
+ * or in progress, so a dependent waits for its dependency to finish. It is
+ * required for a task with "Run after": evaluating one without it throws.
  */
 export async function shouldRunTask(taskType, appId = null, { featureEnabled = createFeatureGate(), hasActiveTask, schedule = null, now = Date.now() } = {}) {
   return evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain: false, hasActiveTask, schedule, now });

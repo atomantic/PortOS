@@ -16,8 +16,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, existsSync, readdirSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 let tempRoot;
@@ -229,7 +228,7 @@ describe('writers room evaluate — five-stage evolution lens (#6445)', () => {
  */
 describe('shipped writers-room-evaluate template — lens rulings', () => {
   const body = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), '../../../data.reference/prompts/stages/writers-room-evaluate.md'),
+    join(import.meta.dirname, '../../../data.reference/prompts/stages/writers-room-evaluate.md'),
     'utf-8',
   );
 

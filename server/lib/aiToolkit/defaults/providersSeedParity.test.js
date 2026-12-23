@@ -18,15 +18,14 @@
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { resolve, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { resolve } from 'path';
 import { ANTIGRAVITY_CONFIGURED_DEFAULT } from '../internal/antigravity.js';
 import { CODEX_SHIPPED_MODELS } from '../internal/codexShippedModels.js';
 import {
   ANTIGRAVITY_MODEL_CATALOG, ANTIGRAVITY_MODEL_DEFAULTS, CODEX_MODEL_DEFAULTS,
 } from '../internal/providerServiceState.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 
 const REFERENCE_PATH = resolve(__dirname, '../../../../data.reference/providers.json');
 const SAMPLE_PATH = resolve(__dirname, 'providers.sample.json');

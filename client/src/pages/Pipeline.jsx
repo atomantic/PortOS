@@ -10,7 +10,7 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
-import useListResource from '../hooks/useListResource';
+import useSocketListResource from '../hooks/useSocketListResource';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { Link, Navigate, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Plus, Workflow as WorkflowIcon, Trash2, Loader2, Globe2, FileInput, Sparkles, BookOpen, Waypoints } from '../components/icons';
@@ -47,6 +47,7 @@ import MoodBoardReferenceStrip from '../components/moodBoard/MoodBoardReferenceS
 import { buildImporterLink } from '../lib/importerDeepLink';
 
 const SERIES_EVENTS = ['pipeline-series:changed', 'universe:changed'];
+const LOOM_EVENTS = ['fableloom:changed'];
 
 // Roll the loom summaries into a per-series count for the row badge. Looms with
 // no seriesId (standalone) and looms pointing at a series that no longer exists
@@ -82,7 +83,7 @@ export default function Pipeline({ tool }) {
   // Series badges are optional; a failed loom read leaves the series list
   // usable and exposes its own retry row below.
   const fetchLooms = useCallback(() => listLooms({ silent: true }), []);
-  const loomsResource = useListResource(fetchLooms);
+  const loomsResource = useSocketListResource(fetchLooms, { events: LOOM_EVENTS });
   const { items: looms } = loomsResource;
   const loomCounts = useMemo(() => countLoomsBySeries(looms), [looms]);
 

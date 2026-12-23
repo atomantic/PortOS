@@ -6,10 +6,9 @@
 // POSIX-only: the shim is a bash script, so on Windows (pm2.cmd) the prepend is a harmless no-op.
 
 import { delimiter, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 
 // Directory containing the guarded `pm2` shim.
 export const AGENT_GUARD_BIN = join(HERE, 'bin');

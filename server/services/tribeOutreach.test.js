@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { groupUnansweredThreads, generateOutreachDraft, findUnansweredTribeThreads, findUnansweredTribeOutreach, buildTwoWayGate, outreachTemplateForSource } from './tribeOutreach.js';
+import { groupUnansweredThreads, generateOutreachDraft, findUnansweredTribeThreads, findUnansweredTribeOutreach, buildTwoWayGate } from './tribeOutreach.js';
 import { invalidateUnansweredThreadsCache, DETECTION_CACHE_TTL_MS } from './tribe/outreachCache.js';
 
 // generateOutreachDraft / findUnansweredTribeThreads dynamically import these —
@@ -257,21 +257,6 @@ describe('buildTwoWayGate (per-account #2796)', () => {
   });
 });
 
-describe('outreachTemplateForSource (#2796)', () => {
-  it('uses a no-signoff casual template for chat sources', () => {
-    const t = outreachTemplateForSource('imessage');
-    expect(t).toContain('text message');
-    expect(t).toContain('no formal salutation or sign-off');
-    expect(outreachTemplateForSource('signal')).toBe(t);
-  });
-  it('uses a greeting+signoff email template for Gmail (not the chat template)', () => {
-    const t = outreachTemplateForSource('gmail');
-    expect(t).toContain('email reply');
-    expect(t).toContain('sign-off');
-    expect(t).not.toContain('no formal salutation');
-  });
-});
-
 // Shared detector setup for the findUnansweredTribeThreads suites below.
 // findUnansweredTribeThreads() reads Date.now() directly (no injectable `now`), so
 // pin the clock to NOW — otherwise the fixtures' ages drift with wall-clock time
@@ -335,7 +320,7 @@ describe('findUnansweredTribeThreads — per-account email querying (#2820)', ()
 
     // The opted-in account's nudge surfaces despite the noisy account's volume.
     expect(threads).toHaveLength(1);
-    expect(threads[0]).toMatchObject({ personId: 'p1', source: 'gmail', threadId: 't-opted', accountId: 'acct-opted' });
+    expect(threads[0]).toMatchObject({ personId: 'p1', source: 'gmail', threadId: 't-opted', accountId: 'acct-opted', canDraft: false });
     // It queried the opted account PER ACCOUNT and never ran a cap-sharing
     // source-wide gmail query.
     const gmailCalls = listEvents.mock.calls.map(([a]) => a).filter((a) => a.source === 'gmail');
@@ -356,6 +341,13 @@ describe('findUnansweredTribeOutreach — paging and skipped sources', () => {
   const row = (id, ageMs, kind = 'message.received') => ({
     id, kind, source: 'imessage', happenedAt: new Date(NOW - ageMs).toISOString(), summary: id,
     metadata: { chatGuid: 'chat-1', handle: '+15550001' },
+  });
+
+  it.each(['imessage', 'signal'])('marks a %s thread as draftable', async (source) => {
+    listEvents.mockImplementation(async (q) => (q.source === source && q.kind === 'message.received'
+      ? [{ ...row('r1', 2 * 86400000), source }] : []));
+    const { threads } = await findUnansweredTribeOutreach();
+    expect(threads).toMatchObject([{ source, canDraft: true }]);
   });
 
   it('pages a source past one query\'s row ceiling instead of skipping it', async () => {
@@ -656,9 +648,21 @@ describe('generateOutreachDraft', () => {
     expect(generateReplyBody).toHaveBeenCalled();
     // The grounding query is scoped to the account.
     expect(listEvents).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acct-a', threadId: 't-9' }));
+    expect(generateReplyBody.mock.calls[0][2].templateOverride).toBeUndefined();
     // The stored draft key is account-namespaced.
     expect(createDraft).toHaveBeenCalledWith(expect.objectContaining({ conversationKey: 'thread:acct-a:t-9' }));
     expect(result.draft).toBeDefined();
+  });
+
+  it('refuses a direct Gmail draft request with 422 and calls no model and files no draft', async () => {
+    listEvents.mockResolvedValue([
+      { kind: 'message.received', source: 'gmail', accountId: 'acct-a', happenedAt: '2026-07-15T00:00:00.000Z', summary: 'hi', metadata: { threadId: 't-9' } },
+    ]);
+    await expect(generateOutreachDraft({
+      personId: 'p1', source: 'gmail', accountId: 'acct-a', threadId: 't-9', lastInboundAt: '2026-07-15T00:00:00.000Z',
+    })).rejects.toMatchObject({ status: 422, code: 'GOOGLE_WORKSPACE_AI_CONNECTOR_REQUIRED' });
+    expect(generateReplyBody).not.toHaveBeenCalled();
+    expect(createDraft).not.toHaveBeenCalled();
   });
 
   it('prefers the chat handle over a person email in the review-only recipient', async () => {

@@ -14,7 +14,7 @@ export const metricsReportTool = Object.freeze({
   version: COS_TOOL_SCHEMA_VERSION,
   providerName: providerToolName(NAME),
   aliases: [],
-  description: 'Read the PortOS Metrics report: daily POST use and adherence, streaks, per-domain score trends, memory practice, skill retention, creative feedback coverage, and a 30-day daily series. Use it to judge whether a PortOS change helped the owner use POST daily, learn, and review creative output. Counts and scores only. A status of "unavailable" means the read failed, never zero activity; "disabled" means the feature is off and is not an improvement target.',
+  description: 'Read the PortOS Metrics report: daily POST use and adherence, streaks, per-domain score trends, memory practice, skill retention, creative feedback coverage, a 30-day daily series, and an `outputs` section (CoS agent runs, CoS proposals, your own wakes and research drafts, Creative Director cuts, Media Gen renders: items produced, items rated, approval rate and median hours to feedback for 7 and 30 days). Use it to judge whether a PortOS change helped the owner use POST daily, learn, and review creative output, and whether your own output quality is improving (null approval or median means nothing to measure, not 0). Counts and scores only. A status of "unavailable" means the read failed, never zero activity; "disabled" means the feature is off and is not an improvement target.',
   input_schema: zodToOpenApiSchema(metricsReportInput),
   output_schema: objectOutputSchema,
   policy: {

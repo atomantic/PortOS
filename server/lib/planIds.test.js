@@ -10,7 +10,6 @@ vi.mock('./childProcess.js', () => ({ spawn: (...args) => spawnMock(...args) }))
 import {
   slugify,
   parsePlanItems,
-  assignMissingIds,
   extractAllIds,
   pickFirstAvailable,
   diagnoseUnpickablePlan,
@@ -114,44 +113,6 @@ describe('planIds.js', () => {
       expect(ids).toEqual(expect.arrayContaining(['foo', 'bar-baz', 'legacy-thing']));
       expect(ids).not.toContain('doc');
       expect(ids).not.toContain('another');
-    });
-  });
-
-  describe('assignMissingIds', () => {
-    it('assigns IDs only to checkbox lines without one; existing IDs are preserved', () => {
-      const md = [
-        '- [ ] **Add tests.**',
-        '- [ ] [keep-me] **Already IDed.**',
-        '- [x] **Old work without an ID.**'
-      ].join('\n');
-      const { content, assigned } = assignMissingIds(md);
-      expect(assigned).toHaveLength(2);
-      expect(content).toContain('- [ ] [add-tests] **Add tests.**');
-      expect(content).toContain('- [ ] [keep-me] **Already IDed.**');
-      expect(content).toContain('- [x] [old-work-without-an-id] **Old work without an ID.**');
-    });
-
-    it('is idempotent — running twice produces no further changes', () => {
-      const md = '- [ ] **Some item.**\n- [ ] **Another item.**';
-      const once = assignMissingIds(md);
-      const twice = assignMissingIds(once.content);
-      expect(twice.content).toBe(once.content);
-      expect(twice.assigned).toHaveLength(0);
-    });
-
-    it('respects extraIds (e.g. retired/in-flight slugs) so they are not reused', () => {
-      const planMd = '- [ ] **Foo.**';
-      const { content } = assignMissingIds(planMd, ['foo']);
-      expect(content).toContain('[foo-2]');
-      expect(content).not.toContain('[foo] **Foo.**');
-    });
-
-    it('handles two items that would collide within the same document', () => {
-      const md = '- [ ] **Foo bar.**\n- [ ] **Foo bar.**';
-      const { content, assigned } = assignMissingIds(md);
-      expect(assigned.map(a => a.id)).toEqual(['foo-bar', 'foo-bar-2']);
-      expect(content).toContain('- [ ] [foo-bar] **Foo bar.**');
-      expect(content).toContain('- [ ] [foo-bar-2] **Foo bar.**');
     });
   });
 

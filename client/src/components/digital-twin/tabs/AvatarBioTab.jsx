@@ -19,7 +19,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import BrailleSpinner from '../../BrailleSpinner';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
-import { copyToClipboard } from '../../../lib/clipboard';
+import useCopied from '../../../hooks/useCopied';
 
 const LENGTHS = [
   { id: 'blurb', label: 'Blurb', hint: 'One tight paragraph per section' },
@@ -34,14 +34,9 @@ const SECTION_META = [
 ];
 
 function CopyButton({ getText, label = 'Copy' }) {
-  const [copied, setCopied] = useState(false);
-  const onCopy = async () => {
-    const ok = await copyToClipboard(getText(), 'Copied to clipboard');
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
+  const [copied, copy] = useCopied();
+  // The success toast is what announces the copy, so no separate live region.
+  const onCopy = () => copy(getText(), true, 'Copied to clipboard');
   return (
     <button
       onClick={onCopy}

@@ -10,7 +10,7 @@ import { isEmptyScalar } from '../objects.js';
 /** Depth vocabulary. `core` = renderable at all; `full` = the whole sheet. */
 export const BIBLE_DESCRIBE_DEPTHS = Object.freeze(['core', 'full']);
 
-/** Which entries a describe pass covers: everything, or one canon bucket. Derived from `BIBLE_KEYS` so the job catalog's options and the job's scope→kind table move together (else stored jobs carry a `scope` matching nothing). */
+/** Which entries a describe pass covers: everything, or one canon bucket. Derived from `BIBLE_KEYS` so the offered scopes and the job's scope→kind table move together (else stored jobs carry a `scope` matching nothing). */
 export const BIBLE_DESCRIBE_SCOPES = Object.freeze(['all', ...BIBLE_KEYS]);
 
 /** The three slider axes, all of which must be rated for `sliders` to count as filled; exported so the character expand's merge rates the same three. */
