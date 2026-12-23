@@ -6,7 +6,8 @@ import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { _createVivixModelCatalog, assertVivixCatalogModel, getVivixModelCatalog, parseVivixBalances, parseVivixModels } from './vivixModelCatalog.js';
 
-vi.mock('../../lib/fileUtils.js', async (load) => {
+// The catalog reads its cache path from here; a mock of `fileUtils.js` would leave it on the real install.
+vi.mock('../../lib/paths.js', async (load) => {
   const root = lazyTempDataRoot('portos-vivix-catalog-');
   return makePathsProxy(await load(), { dataRoot: root, extraOverrides: { installRoot: root } });
 });
