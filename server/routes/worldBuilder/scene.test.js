@@ -165,6 +165,30 @@ describe('World Builder scene', () => {
     expect(res.body.findings).toEqual([]);
   });
 
+  it('adds a model to an untouched scene clear of what stands there, and follows the environment model in and out as the room shell', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    expect((await worldJson()).room.shell).toBeNull();
+
+    await addModel('bmodel-girl', 'Reader', 'girl-v1', { x: 0.45, y: 0.3, z: 1.6 });
+    await addModel('bmodel-study', 'Study', 'study-v1', { x: 4, y: 3, z: 2.6 });
+    world.rows.get('world-1').concepts[3].blenderModelId = 'bmodel-girl';
+    world.rows.get('world-1').concepts[0].blenderModelId = 'bmodel-study';
+    const added = await request(app).post(`${BASE}/scene/models`).send({});
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    expect(added.body.findings).toEqual([]);
+    let data = await worldJson();
+    expect(data.room).toMatchObject({ widthM: 4, depthM: 3, shell: 'study' });
+    expect(data.placements.find((p) => p.slug === 'study')).toEqual({ slug: 'study', position: [0, 0, 0], rotationDeg: 0 });
+
+    world.rows.get('world-1').concepts.splice(0, 1);
+    const removed = await request(app).post(`${BASE}/scene/models`).send({});
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    data = await worldJson();
+    expect(data.room.shell).toBeNull();
+    expect(data.placements.map((p) => p.slug)).not.toContain('study');
+    expect(removed.body.findings).toEqual([]);
+  });
+
   it('surfaces a republished model and re-copies it on request, and reports layout problems', async () => {
     await request(app).post(`${BASE}/scene`).send({});
     await writeFile(world.models['bmodel-desk'].glb, 'desk-v2');

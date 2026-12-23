@@ -3,13 +3,18 @@
 `build` makes the whole scene once per shot from world.json; `pose` sets the
 camera for one frame. A room with an environment model (`room.shell`) uses
 that model instead of the plain floor and walls.
+
+Each model keeps the size it was built at. The layout checks in PortOS work on
+each asset's declared `sizeMeters` (the catalog's measured size, else the
+build's declared box), which the build review already holds the model to; the
+stage only grounds each model and centers its footprint on its position.
 """
 
 import math
 from types import SimpleNamespace
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 from portos_film import models
 
@@ -65,6 +70,23 @@ def _light(name, kind, energy, location, target, collection, size=None):
     return made
 
 
+def _bounds(root):
+    """The world-space box of the meshes under `root`, as `(low, high)`; zero size when it has none."""
+    bpy.context.view_layer.update()
+    low = Vector((float("inf"),) * 3)
+    high = Vector((float("-inf"),) * 3)
+    for obj in root.children_recursive:
+        if obj.type != "MESH":
+            continue
+        for corner in obj.bound_box:
+            point = obj.matrix_world @ Vector(corner)
+            low = Vector((min(low[i], point[i]) for i in range(3)))
+            high = Vector((max(high[i], point[i]) for i in range(3)))
+    if low.x == float("inf"):
+        return Vector(root.location), Vector(root.location)
+    return low, high
+
+
 def build(ctx, data):
     """The whole scene: sky, room or shell, lights, each placed asset and an empty per anchor."""
     scene = bpy.context.scene
@@ -87,7 +109,14 @@ def build(ctx, data):
     for placement in data.get("placements") or []:
         root, _actions = models.load(ctx, placement["slug"])
         x, y, z = placement["position"]
-        root.location = (x, y, z)
+        # models.load grounds the model; also center its footprint on the root so the position is the
+        # footprint's center, as the layout checks assume, and keep the grounding offset under `z`.
+        # Shift the children, not the root, so the asset turns about its footprint's center.
+        low, high = _bounds(root)
+        shift = Matrix.Translation((-(low.x + high.x) / 2.0, -(low.y + high.y) / 2.0, 0.0))
+        for child in root.children:
+            child.matrix_world = shift @ child.matrix_world
+        root.location = (x, y, root.location.z + z)
         root.rotation_euler = (0.0, 0.0, math.radians(placement.get("rotationDeg") or 0.0))
         placed[placement["slug"]] = root
     for anchor in data.get("anchors") or []:

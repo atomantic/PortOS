@@ -21,6 +21,19 @@ describe('autoPlace', () => {
     expect(placed.find((p) => p.slug === 'shelf').position[1]).toBeLessThan(placed.find((p) => p.slug === 'desk').position[1]);
   });
 
+  it('places an asset added later clear of an untouched earlier layout, and reports one that no longer fits', () => {
+    const first = autoPlace(room, [desk, chair]);
+    const shelf = asset('shelf', 1, 0.4, 1.8);
+    const later = autoPlace(room, [desk, chair, shelf, lamp], first);
+    expect(later.slice(0, 2)).toEqual(first);
+    expect(codes(layout(later, { assets: [desk, chair, shelf, lamp] }))).toEqual([]);
+    // A turned asset already standing at the back-left still keeps the newcomer off its footprint.
+    const turned = autoPlace(room, [desk, lamp], [at('desk', [-1.3, 0.8, 0], 90)]);
+    expect(codes(layout(turned, { assets: [desk, lamp] }))).toEqual([]);
+    const crowded = autoPlace(room, [asset('wall', 3.3, 2.3, 1), lamp]);
+    expect(codes(layout(crowded, { assets: [asset('wall', 3.3, 2.3, 1), lamp] }))).toEqual(['OUT_OF_ROOM:lamp']);
+  });
+
   it('stands the environment shell at the center and drops placements of assets no longer in the scene', () => {
     const shell = asset('room', 4, 3, 2.5, 'place');
     expect(autoPlace({ ...room, shell: 'room' }, [shell, lamp], [at('gone', [0, 0, 0])]))

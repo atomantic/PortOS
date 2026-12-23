@@ -77,31 +77,50 @@ export function placedBox(asset, placement) {
 const overlapDepth = (a, b, axis) => Math.min(a.max[axis], b.max[axis]) - Math.max(a.min[axis], b.min[axis]);
 
 /**
+ * Where a new asset of footprint `w` by `d` can stand clear of `taken` boxes:
+ * the first free spot scanning rows from the back wall forward, left to right.
+ * Candidate edges are the walls and the edges of what already stands. Null when
+ * nothing fits inside the room.
+ */
+function freeSpot(room, taken, w, d) {
+  const left = -room.widthM / 2 + GAP_M;
+  const right = room.widthM / 2 - GAP_M;
+  const back = room.depthM / 2 - GAP_M;
+  const front = -room.depthM / 2 + GAP_M;
+  const xs = [left, ...taken.map((b) => b.max[0] + GAP_M)].filter((x) => x >= left - 1e-9 && x + w <= right + 1e-9).sort((a, b) => a - b);
+  const ys = [back, ...taken.map((b) => b.min[1] - GAP_M)].filter((y) => y <= back + 1e-9 && y - d >= front - 1e-9).sort((a, b) => b - a);
+  for (const y of ys) {
+    for (const x of xs) {
+      const box = { min: [x, y - d], max: [x + w, y] };
+      const clear = taken.every((t) => overlapDepth(box, t, 0) <= 1e-9 || overlapDepth(box, t, 1) <= 1e-9);
+      if (clear) return [x + w / 2, y - d / 2];
+    }
+  }
+  return null;
+}
+
+/**
  * Place every asset that has no placement yet, keeping the placements already
- * made. New ones stand on the floor in rows from the back wall forward, left to
- * right, so nothing starts inside another asset. The environment's shell, when
- * it has one, stands at the center. Returns the placements in asset order.
+ * made. A new asset stands on the floor at the first free spot from the back
+ * wall forward, left to right, clear of everything already placed (by its
+ * turned footprint). The environment's shell, when it has one, stands at the
+ * center. An asset with no room left goes in front of the room, where the
+ * layout checks report it. Returns the placements in asset order.
  */
 export function autoPlace(room, assets, placements = []) {
-  const kept = new Map(placements.filter((p) => assets.some((a) => a.slug === p.slug)).map((p) => [p.slug, p]));
-  const out = [];
-  let x = -room.widthM / 2 + GAP_M;
-  let y = room.depthM / 2 - GAP_M;
-  let rowDepth = 0;
-  for (const asset of assets) {
-    if (kept.has(asset.slug)) { out.push(kept.get(asset.slug)); continue; }
-    if (asset.slug === room.shell) { out.push({ slug: asset.slug, position: [0, 0, 0], rotationDeg: 0 }); continue; }
-    if (x + asset.sizeMeters.x > room.widthM / 2 - GAP_M && x > -room.widthM / 2 + GAP_M) {
-      x = -room.widthM / 2 + GAP_M;
-      y -= rowDepth + GAP_M;
-      rowDepth = 0;
-    }
-    const position = [x + asset.sizeMeters.x / 2, y - asset.sizeMeters.y / 2, 0].map((n) => Number(n.toFixed(3)));
-    out.push({ slug: asset.slug, position, rotationDeg: 0 });
-    x += asset.sizeMeters.x + GAP_M;
-    rowDepth = Math.max(rowDepth, asset.sizeMeters.y);
-  }
-  return out;
+  const bySlug = new Map(assets.map((a) => [a.slug, a]));
+  const kept = new Map(placements.filter((p) => bySlug.has(p.slug)).map((p) => [p.slug, p]));
+  const taken = [...kept.values()].filter((p) => p.slug !== room.shell).map((p) => placedBox(bySlug.get(p.slug), p));
+  const round = (n) => Number(n.toFixed(3));
+  return assets.map((asset) => {
+    if (kept.has(asset.slug)) return kept.get(asset.slug);
+    if (asset.slug === room.shell) return { slug: asset.slug, position: [0, 0, 0], rotationDeg: 0 };
+    const spot = freeSpot(room, taken, asset.sizeMeters.x, asset.sizeMeters.y)
+      || [0, Math.min(-room.depthM / 2, ...taken.map((b) => b.min[1])) - GAP_M - asset.sizeMeters.y / 2];
+    const placement = { slug: asset.slug, position: [round(spot[0]), round(spot[1]), 0], rotationDeg: 0 };
+    taken.push(placedBox(asset, placement));
+    return placement;
+  });
 }
 
 /**

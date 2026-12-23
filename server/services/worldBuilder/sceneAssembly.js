@@ -90,25 +90,40 @@ async function copyModels(owner, built, existing) {
   return out;
 }
 
+/**
+ * The room's shell once the scene's assets change, keeping the room's measured
+ * size and camera. A shell whose asset left the scene gives way to another
+ * environment asset, or to the plain walls; an environment model new to the
+ * scene becomes the shell when the room had none. A shell cleared by hand while
+ * its environment stays in the scene stays cleared.
+ */
+function reconcileShell(previous, assets) {
+  const places = assets.filter((a) => a.type === 'place');
+  const { shell } = previous.room;
+  if (shell) return assets.some((a) => a.slug === shell) ? shell : places[0]?.slug ?? null;
+  return places.find((a) => !previous.assets.some((b) => b.slug === a.slug))?.slug ?? null;
+}
+
 /** world.json for these assets, keeping the room, placements and anchors of `previous`. */
 async function worldData(project, copies, previous) {
   const assets = copies.map(({ built, slug }) => ({
     slug, catalogId: built.item.id, name: String(built.item.name).slice(0, 200), type: built.item.type, sizeMeters: built.sizeMeters,
   }));
   const shell = copies.find(({ built }) => built.item.type === 'place')?.slug ?? null;
-  const room = previous?.room || await roomFor(copies.map((c) => c.built), project, shell);
   // An earlier asset stays while its concept is in the world (its model may be unpublished for now);
   // one whose concept left the world leaves the layout, though its copy stays among the film's files.
   const earlier = (previous?.assets || []).filter((a) => !assets.some((b) => b.slug === a.slug)
     && project.concepts.some((c) => c.catalogId === a.catalogId));
   const kept = [...earlier, ...assets];
+  const room = previous ? { ...previous.room, shell: reconcileShell(previous, kept) } : await roomFor(copies.map((c) => c.built), project, shell);
   const anchors = previous?.anchors || [];
   return {
     schema: WORLD_SCENE_SCHEMA,
     title: `${project.name} scene`.slice(0, 200),
     room,
     assets: kept,
-    placements: autoPlace(room, kept, previous?.placements || []),
+    // A newly chosen shell stands at the center, wherever it stood as an ordinary asset.
+    placements: autoPlace(room, kept, (previous?.placements || []).filter((p) => p.slug !== room.shell || room.shell === previous.room.shell)),
     anchors,
   };
 }
