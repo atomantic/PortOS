@@ -24,8 +24,7 @@ import { trimTo } from '../lib/textUtils.js';
 import { measureWavAudio, wavDurationMs } from '../lib/wavAudioFile.js';
 import { SONG_SYNTH_VERSION } from '../lib/songSynth/songSynthLanguage.js';
 import { SONG_SYNTH_REFERENCE } from '../lib/songSynth/songSynthReference.js';
-import { isLocalInstanceEndpoint } from '../lib/localEndpoint.js';
-import { SPLASH_ORIGIN } from '../lib/splashRuntime.js';
+import { isLocalOnlyModel, LOCAL_ONLY_RUN } from '../lib/provider/localOnlyModel.js';
 import { open, readFile } from 'fs/promises';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import * as tracks from './tracks/index.js';
@@ -66,11 +65,6 @@ function codeTakeProvenance(raw, { durationSec, measured }) {
     },
   };
 }
-
-// Allow a progressing local reasoning model to finish longer scores without
-// letting an unresponsive runtime hold the queue indefinitely or falling back to cloud.
-const LOCAL_SKETCH_RUNTIME_MS = 2 * 60 * 60_000;
-const LOCAL_SKETCH_STALL_MS = 15 * 60_000;
 
 const MAX_DESCRIPTION = 8000;
 const MAX_LYRICS = 20000;
@@ -234,13 +228,7 @@ export async function writeMusicCode({ language = 'strudel', providerId, model, 
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   assertProvider(provider, { message: 'No AI provider available to write the music code', code: 'NO_PROVIDER' });
 
-  // The bundled Splash preset uses a public compatibility token, not a credential.
-  // Only exempt that token for the managed loopback API, never other endpoints or secrets.
-  const hasBundledSplashToken = provider.id === 'splash' && provider.splashBacked === true
-    && provider.endpoint === `${SPLASH_ORIGIN}/v1` && provider.apiKey === 'splash';
-  if (localOnly && (provider.type !== 'api' || !isLocalInstanceEndpoint(provider.endpoint)
-    || (provider.apiKey && !hasBundledSplashToken) || provider.apiKeyEnvVar || provider.gatewayBacked || provider.orcarouterBacked
-    || Object.keys(provider.envVars || {}).length || selectedModel !== model)) {
+  if (localOnly && (!isLocalOnlyModel(provider, selectedModel) || selectedModel !== model)) {
     throw new ServerError('Choose a keyless local API model for the tune.', { status: 409, code: 'MUSIC_CODE_LOCAL_PROVIDER_REQUIRED' });
   }
   const run = await runPromptThroughProvider({
@@ -249,8 +237,8 @@ export async function writeMusicCode({ language = 'strudel', providerId, model, 
     effort,
     prompt: withCreativeLatitude(buildMusicCodePrompt({ ...brief, language })),
     source: 'music-code',
-    ...(unattended || localOnly ? { allowFallback: false, toolFree: true } : {}),
-    ...(localOnly ? { timeout: LOCAL_SKETCH_STALL_MS, absoluteTimeoutMs: LOCAL_SKETCH_RUNTIME_MS, allowExtendedAbsoluteTimeout: true } : {}),
+    ...(unattended ? { allowFallback: false, toolFree: true } : {}),
+    ...(localOnly ? LOCAL_ONLY_RUN : {}),
   });
 
   const code = extractCode(run.text);

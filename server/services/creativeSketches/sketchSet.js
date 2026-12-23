@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { isLocalInstanceEndpoint } from '../../lib/localEndpoint.js';
+import { isLocalOnlyModel, LOCAL_ONLY_RUN } from '../../lib/provider/localOnlyModel.js';
 import { resolveAspectDimensions } from '../../lib/creative/creativeDirectorPresets.js';
 import { STORYBOARD_RENDER_SIZES } from '../../lib/storyboard/storyboardRecipe.js';
 import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
@@ -13,7 +13,7 @@ import { insertSketches, listEarlierSketches, listSeedHistory, setSketchJob, set
 import { pickSeeds } from './seeds.js';
 import { readSeedCandidates } from './seedSources.js';
 import { buildSketchSetPrompt, parseSketchSet, sketchKinds } from './sketchPrompt.js';
-import { resolveSketchWriter } from './sketchWriter.js';
+import { NO_LOCAL_WRITER, resolveSketchWriter } from './sketchWriter.js';
 
 const running = new Set();
 
@@ -74,7 +74,7 @@ async function makeTune(sketch, { provider, model, effort }) {
       import('../musicCode.js'), import('../../lib/songSynth/songSynthLocalRenderer.js'), import('../tracks/index.js'),
     ]);
     const { code } = await writeMusicCode({ language: 'synth', providerId: provider.id, model, effort, unattended: true,
-      localOnly: provider.type === 'api' && isLocalInstanceEndpoint(provider.endpoint), description: sketch.request.prompt, guidance: TUNE_RULES });
+      localOnly: isLocalOnlyModel(provider, model), description: sketch.request.prompt, guidance: TUNE_RULES });
     const { wav, durationSeconds } = await renderLocalSongSynth(code);
     if (durationSeconds < 60 || durationSeconds > 90) throw new ServerError(`The tune plays for ${Math.round(durationSeconds)} seconds. It must play for 60 to 90.`, { status: 502, code: 'SKETCH_TUNE_LENGTH' });
     const track = await tracks.createTrack({ title: sketch.title });
@@ -138,7 +138,7 @@ async function writeSet({ commission, charge }) {
   await assertTextFitsKnownWindow(writer.provider, writer.model, prompt, 'The sketch prompt');
   await charge();
   const { text } = await runPromptThroughProvider({ provider: writer.provider, model: writer.model, effort: writer.effort, prompt,
-    source: 'creative-sketch-set', toolFree: true, allowFallback: false });
+    source: 'creative-sketch-set', ...(isLocalOnlyModel(writer.provider, writer.model) ? LOCAL_ONLY_RUN : { toolFree: true, allowFallback: false }) });
   const items = parseSketchSet(text, counts);
 
   const runId = `run-${randomUUID()}`;
@@ -166,9 +166,12 @@ async function writeSet({ commission, charge }) {
   };
 }
 
-/** Make one set. Throws a reason to record when it could not start; a second run while one is written is skipped. */
+/**
+ * Make one set. Skipped, with the reason, without a local model for a commission that chose none, or
+ * `busy` while an earlier set of it is being written. Throws the reason for every other set it could not make.
+ */
 export async function runSketchSet({ commission, charge }) {
-  if (running.has(commission.id)) return { status: 'skipped', reason: 'A sketch set is already being written' };
+  if (running.has(commission.id)) return { status: 'skipped', reason: 'A sketch set is already being written', busy: true };
   running.add(commission.id);
   const release = () => running.delete(commission.id);
   try {
@@ -179,6 +182,7 @@ export async function runSketchSet({ commission, charge }) {
     return { ...set, tunes };
   } catch (err) {
     release();
+    if (err.code === NO_LOCAL_WRITER) return { status: 'skipped', reason: err.message };
     throw err;
   }
 }

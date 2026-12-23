@@ -27,6 +27,9 @@ vi.mock('../services/creativeCommissions/scheduler.js', () => ({
   runCommissionNow: (...a) => runNowMock(...a),
 }));
 
+const describeLocalWriter = vi.fn();
+vi.mock('../services/creativeSketches/sketchWriter.js', () => ({ describeLocalWriter: () => describeLocalWriter() }));
+
 const routes = (await import('./creativeCommissions.js')).default;
 
 const buildApp = () => {
@@ -56,6 +59,13 @@ describe('POST /api/creative-commission', () => {
       brief: expect.objectContaining({ intent: 'something surreal, dreamlike' }),
       schedule: expect.objectContaining({ kind: 'DAILY', atLocalTime: '02:00' }),
     }));
+  });
+
+  it('reads the local model of a sketch set, not a commission of that name', async () => {
+    describeLocalWriter.mockResolvedValue({ provider: 'Example Local', model: 'small' });
+    const res = await request(buildApp()).get('/api/creative-commission/sketch-writer');
+    expect(res.body).toEqual({ provider: 'Example Local', model: 'small' });
+    expect(svc.getCommission).not.toHaveBeenCalled();
   });
 
   it('accepts an anchored calendar recurrence schedule', async () => {

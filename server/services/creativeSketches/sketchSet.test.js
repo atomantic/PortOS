@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerError } from '../../lib/errorHandler.js';
 
 const f = vi.hoisted(() => ({
-  settings: {}, provider: null, reply: null, earlier: [], sketches: [], candidates: {}, fits: vi.fn(async () => {}),
+  settings: {}, provider: null, providers: [], active: null, reply: null, earlier: [], sketches: [], candidates: {}, fits: vi.fn(async () => {}),
   run: vi.fn(), enqueue: vi.fn(), video: vi.fn(), createProject: vi.fn(), usage: vi.fn(async () => {}), config: {},
   code: vi.fn(), wav: vi.fn(), saveTake: vi.fn(async () => ({})), deleteTrack: vi.fn(async () => {}),
 }));
@@ -22,8 +22,10 @@ vi.mock('../settings.js', async () => {
 vi.mock('../promptRunner.js', () => ({
   assertProvider: () => {},
   resolveProviderAndModel: async ({ model }) => ({ provider: f.provider, selectedModel: model ?? 'model-a' }),
+  resolveEffectiveModel: (provider, model) => model || provider.defaultModel || null,
   runPromptThroughProvider: f.run,
 }));
+vi.mock('../provider/providers.js', () => ({ getActiveProvider: async () => f.active, listProviders: async () => f.providers }));
 vi.mock('../cos/cosState.js', () => ({ loadState: async () => ({ config: {} }), getConfig: async () => f.config }));
 vi.mock('../../lib/domainAutonomy.js', () => ({ getCreativeAutonomyMode: () => 'execute' }));
 vi.mock('../domainUsage.js', () => ({ getDomainBudgetStatus: async () => ({ withinBudget: true }), recordDomainUsage: f.usage }));
@@ -74,7 +76,7 @@ const runSet = async (counts, patch) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(f, { settings: { imageGen: { mode: 'codex', codex: { enabled: true } } }, provider: API, earlier: [], sketches: [], candidates: {}, config: {} });
+  Object.assign(f, { settings: { imageGen: { mode: 'codex', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, config: {} });
   f.run.mockImplementation(async () => ({ text: f.reply }));
   let jobs = 0;
   f.enqueue.mockImplementation(async () => ({ jobId: `job-${++jobs}` }));
@@ -243,6 +245,58 @@ describe('a sketch set', () => {
     await vi.waitFor(() => expect(f.sketches[0]).toMatchObject({ status: 'failed', failureReason: expect.stringContaining('8 seconds') }));
     expect(f.code).toHaveBeenCalledWith(expect.objectContaining({ localOnly: true }));
     expect(f.saveTake).not.toHaveBeenCalled();
+  });
+});
+
+describe('a commission without an AI model of its own', () => {
+  const CLOUD = { ...API, id: 'cloud', defaultModel: 'large' };
+  const LOCAL = { id: 'local', name: 'Local API', type: 'api', endpoint: 'http://127.0.0.1:11434/v1', defaultModel: 'small' };
+  const mindOn = (providerId, model) => ({ persistentMindProfile: { enabled: true, providerId, model } });
+  // A Daily Synth Sketch exactly as a release before sketch sets stored it.
+  const storeConverted = (patch = {}) => {
+    const id = `commission-${records.size + 1}`;
+    records.set(`creative-commissions:${id}`, {
+      id, name: 'Morning tune', enabled: true, targetAbility: 'music', dailySynthPreset: true, dailySynth: { styleNotes: ['A slow bell.', 'Two organs.'] },
+      schedule: { kind: 'DAILY', atLocalTime: '07:00' }, ...patch,
+    });
+    return id;
+  };
+
+  it('sends nothing and says once where to choose a model when only hosted ones exist', async () => {
+    Object.assign(f, { config: mindOn('cloud', 'large'), active: CLOUD, provider: CLOUD, providers: [
+      CLOUD, { ...LOCAL, enabled: false }, { ...LOCAL, id: 'proxy', apiKey: 'a-real-key' }, { ...LOCAL, id: 'ollama', defaultModel: 'big:cloud' },
+    ] });
+    const id = storeConverted();
+    await runScheduledCommission(id);
+    await runScheduledCommission(id);
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.usage).not.toHaveBeenCalled();
+    const { runs, sketchSet } = await getCommission(id);
+    expect(runs).toEqual([expect.objectContaining({ status: 'skipped', skippedCount: 2, reason: expect.stringMatching(/stay on a local model, and none is set up\. Choose an AI model on the commission/) })]);
+    expect(sketchSet.notes).toEqual(['A slow bell.', 'Two organs.']);
+    expect(surfaceCommissionBlocked).toHaveBeenCalledOnce();
+    await expect(createCommission({ ...input({ text: 1 }), assignment: undefined })).rejects.toMatchObject({ status: 409, code: 'SKETCH_NO_LOCAL_MODEL' });
+  });
+
+  it.each([
+    ['the Mind has one', { config: mindOn('local', 'mind-model'), active: CLOUD }, 'mind-model'],
+    ['the active provider is one', { config: mindOn('cloud', 'large'), active: LOCAL }, 'small'],
+    ['another provider is one', { active: CLOUD }, 'small'],
+  ])('keeps every call on the local model when %s', async (_name, state, model) => {
+    Object.assign(f, { providers: [CLOUD, LOCAL], reply: items('synth'), ...state });
+    await runScheduledCommission(storeConverted());
+    expect(f.run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      provider: LOCAL, model, prompt: expect.stringContaining('A slow bell.'), toolFree: true, allowFallback: false, timeout: 900_000,
+    }));
+    await vi.waitFor(() => expect(f.code).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'local', model, localOnly: true })));
+  });
+
+  it('uses the hosted model once the user picks it', async () => {
+    Object.assign(f, { providers: [CLOUD, LOCAL], provider: CLOUD, reply: items('synth') });
+    const id = storeConverted();
+    await updateCommission(id, { assignment: { providerId: 'cloud', model: 'large' } });
+    await runScheduledCommission(id);
+    expect(f.run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider: CLOUD, model: 'large' }));
   });
 });
 

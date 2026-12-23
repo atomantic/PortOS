@@ -12,6 +12,7 @@ vi.mock('../services/apiCreativeCommission.js', async (importOriginal) => ({
   updateCommission: vi.fn(),
   deleteCommission: vi.fn(),
   runCommissionNow: vi.fn(),
+  getSketchWriter: async () => ({ provider: 'Example Local', model: 'small' }),
 }));
 // Keep the real form and stub only the catalog reads it needs.
 vi.mock('../services/apiProviders.js', () => ({ getProviders: async () => ({ providers: [] }) }));
