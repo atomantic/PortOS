@@ -72,6 +72,8 @@ describe('buildPortosMetricsReport', () => {
       post: { status: 'ok', adherenceLast30Percent: 100, learning: { status: 'ok', minutesLast30: 42, skillRetentionPct: 75 } },
     });
     expect(report.daily).toHaveLength(30);
+    const outputs = { mediaGen: { status: 'unavailable', reason: 'mediaGen-read-failed' } };
+    expect(buildPortosMetricsReport({ engagement: { today, post: okPost }, progress, outputs }).outputs).toBe(outputs);
     expect(JSON.stringify(report)).not.toContain('Private brief');
   });
 

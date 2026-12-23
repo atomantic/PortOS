@@ -1,7 +1,7 @@
 /**
  * PortOS Metrics report: one versioned, aggregate-only snapshot of the product
- * signals PortOS is trying to grow (daily POST use, learning progress, and the
- * creative feedback loop).
+ * signals PortOS is trying to grow (daily POST use, learning progress, the
+ * creative feedback loop, and user verdicts on self-improving output).
  *
  * Every consumer reads the same report: the Insights > PortOS Metrics tab, the
  * Persistent Mind `metrics.report` tool, and any optional outbound reporter.
@@ -9,10 +9,10 @@
  * never record contents (memory item titles, commission names, prompts or
  * answers), so it is safe to hand to an agent or an external service.
  *
- * Regenerable: derived on read from the POST and creative-commission stores;
- * nothing is persisted.
+ * Regenerable: derived on read from the source stores; nothing is persisted.
  */
 
+import { getOutputMetrics } from './outputs.js';
 import { getProductEngagement, toProductMetricsAggregate } from '../portosProductMetrics.js';
 import { ymdShift } from '../../lib/post/postStreak.js';
 
@@ -89,7 +89,7 @@ export function buildDailySeries(byDay, today, days = PORTOS_METRICS_SERIES_DAYS
 }
 
 /** Pure assembly from already-read sources, so tests need no stores. */
-export function buildPortosMetricsReport({ engagement, progress, generatedAt }) {
+export function buildPortosMetricsReport({ engagement, progress, outputs, generatedAt }) {
   const aggregate = toProductMetricsAggregate(engagement);
   const today = aggregate.today || null;
   const postEnabled = engagement.post?.status !== 'disabled';
@@ -121,12 +121,13 @@ export function buildPortosMetricsReport({ engagement, progress, generatedAt }) 
     today,
     post,
     creativeCommissions: aggregate.creativeCommissions,
+    outputs,
     daily: postEnabled && progress ? buildDailySeries(progress.series?.byDay, today) : [],
   };
 }
 
 export async function getPortosMetricsReport({ now = new Date() } = {}) {
-  const engagement = await getProductEngagement({ now });
+  const [engagement, outputs] = await Promise.all([getProductEngagement({ now }), getOutputMetrics({ now })]);
   const postReadable = engagement.post?.status === 'ok';
   const progress = postReadable
     ? await import('../meatspace/postProgress.js')
@@ -136,5 +137,5 @@ export async function getPortosMetricsReport({ now = new Date() } = {}) {
         return null;
       })
     : null;
-  return buildPortosMetricsReport({ engagement, progress, generatedAt: engagement.checkedAt });
+  return buildPortosMetricsReport({ engagement, progress, outputs, generatedAt: engagement.checkedAt });
 }
