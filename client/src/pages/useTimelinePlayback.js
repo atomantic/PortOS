@@ -21,8 +21,8 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   const playingRef = useRef(false);
   useEffect(() => { playingRef.current = playing; }, [playing]);
   const playSegmentIndexRef = useRef(-1);
-  // The latest wanted source time and direction, for the same late metadata handler.
-  const wantRef = useRef({ time: 0, reversed: false, rate: 1 });
+  // The latest wanted source time and whether the element should stay paused, for the same late metadata handler.
+  const wantRef = useRef({ time: 0, paused: false, rate: 1 });
   // One <audio> element per bed track, keyed by its client-side _key.
   const bedRefs = useRef(new Map());
 
@@ -88,7 +88,7 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
     // Past the trim, a held clip keeps showing its last frame while the project clock runs on.
     const wantTime = clipSourceTimeAt(activeSegment, activeWithin);
     const rate = clipSpeedRate(activeSegment);
-    wantRef.current = { time: wantTime, reversed, rate };
+    wantRef.current = { time: wantTime, paused: holding || reversed, rate };
     if (video.playbackRate !== rate) video.playbackRate = rate;
     if (lastSrcRef.current !== src) {
       lastSrcRef.current = src;
@@ -103,7 +103,7 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
         // A new source resets the element's rate, so set it again.
         video.playbackRate = wantRef.current.rate;
         video.currentTime = wantRef.current.time;
-        if (playingRef.current && !wantRef.current.reversed) video.play().catch(() => {});
+        if (playingRef.current && !wantRef.current.paused) video.play().catch(() => {});
       };
     } else if (activeIndex !== playSegmentIndexRef.current) {
       video.currentTime = wantTime;

@@ -111,3 +111,35 @@ it('plays a 2x clip at double rate and steps a reversed clip backwards while pau
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
   expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
 });
+
+it('steps a reversed clip backwards during playback without playing the element, mirrored like the export', () => {
+  const back = { _key: 'back', type: 'clip', clipId: 'clip-1', inSec: 1, outSec: 5, reverse: true, mirror: true };
+  const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[back]} total={4} />);
+  const video = container.querySelector('video');
+  expect(video).toHaveClass('-scale-x-100');
+  fireEvent.loadedMetadata(video);
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+  HTMLMediaElement.prototype.play.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  act(() => requestFrame.mock.lastCall[0](clock() + 1000));
+  expect(video.currentTime).toBeCloseTo(3.999);
+  act(() => requestFrame.mock.lastCall[0](clock() + 2000));
+  expect(video.currentTime).toBeCloseTo(2.999);
+  expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
+});
+
+it('does not start a clip whose metadata loads while the playhead is in its held tail', () => {
+  const held = { _key: 'held', type: 'clip', clipId: 'clip-1', inSec: 0, outSec: 2, speedFps: 24, holdSec: 3 };
+  const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={[held]} total={4} />);
+  const video = container.querySelector('video');
+  fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: '2' } });
+  vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  HTMLMediaElement.prototype.play.mockClear();
+  fireEvent.loadedMetadata(video);
+  expect(video.currentTime).toBe(2);
+  expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
+});
