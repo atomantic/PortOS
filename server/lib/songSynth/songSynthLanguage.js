@@ -484,7 +484,7 @@ const parseWindows = (windows) => {
 const emptyLeaf = (mode, tree) => ({
   mode, tree, speed: 1, shift: 0, swing: null, windows: null, struct: null, arp: null,
   adds: [], legato: 1, humanize: 0, chance: 1, octave: null, voicing: null, rootOctave: null,
-  controls: {}, bus: {}, duckBy: null, sound: mode === 'sound' ? null : 'sawtooth',
+  controls: {}, bus: {}, duckBy: null, duckNamed: false, sound: mode === 'sound' ? null : 'sawtooth',
   nudge: null, accents: [], rates: [], intensity: null, room: {}, routes: [], echo: null,
 });
 
@@ -493,6 +493,10 @@ const colonValues = (args) => (args.length === 1 && typeof args[0] === 'string' 
   ? args[0].split(':').map((item) => Number(item))
   : args);
 const UNIT_GAIN = numberControl(0, 4);
+/** A track's name as the score holds it; .duck() cleans its source the same way so the two match. */
+const cleanTrackName = (name) => String(name).trim().slice(0, SONG_SYNTH_LIMITS.name);
+/** The track .duck() follows when it names none. */
+export const DEFAULT_DUCK_SOURCE = 'kick';
 
 function makePart(leaves) {
   const each = (change) => makePart(leaves.map((leaf) => ({ ...leaf, ...change(leaf) })));
@@ -637,13 +641,15 @@ function makePart(leaves) {
       return each((leaf) => ({ bus: { ...leaf.bus, vocoder }, vocodeBy: source.trim() }));
     },
     /** Dips the part whenever the kick (or the track named `by`) plays. */
-    duck: (amount = 0.5, release = 0.18, by = 'kick') => {
-      if (typeof by !== 'string' || !by) fail('.duck(): the third value is a track name.');
+    duck: (amount = 0.5, release = 0.18, by) => {
+      const duckNamed = by !== undefined;
+      if (duckNamed && (typeof by !== 'string' || !by.trim())) fail('.duck(): the third value is a track name.');
+      const duckBy = duckNamed ? cleanTrackName(by) : DEFAULT_DUCK_SOURCE;
       const settings = {
         duck: toSetting('duck', SONG_SYNTH_BUS_CONTROLS.duck, amount, { busOnly: true }),
         duckrelease: toSetting('duckrelease', SONG_SYNTH_BUS_CONTROLS.duckrelease, release, { busOnly: true }),
       };
-      return each((leaf) => ({ bus: { ...leaf.bus, ...settings }, duckBy: by }));
+      return each((leaf) => ({ bus: { ...leaf.bus, ...settings }, duckBy, duckNamed }));
     },
   };
   for (const [name, spec] of Object.entries(SONG_SYNTH_VOICE_CONTROLS)) {
@@ -903,6 +909,8 @@ const busSettings = (leaf, barSeconds) => {
   delete bus.delaysync;
   if (leaf.vocodeBy) bus.vocodeBy = leaf.vocodeBy;
   if (leaf.duckBy && bus.duck !== undefined) bus.duckBy = leaf.duckBy;
+  // Only `validateStudioScore` reads this, to tell a named source from the default; the validated score drops it.
+  if (leaf.duckNamed) bus.duckNamed = true;
   if (bus.cut !== undefined) bus.cut = Math.round(bus.cut);
   return bus;
 };
@@ -955,7 +963,7 @@ export function song(options, tracks) {
     if (!part || !part.__part) fail(`song(): track "${name}" is not a part. Make it with note(), sound(), chord() or stack().`);
     const own = part.__part.find((leaf) => leaf.intensity !== null);
     const intensity = group ?? (own ? own.intensity : null);
-    const clean = String(name).trim().slice(0, SONG_SYNTH_LIMITS.name);
+    const clean = cleanTrackName(name);
     if (!clean) fail('song(): a track has no name.');
     if (named.some((track) => track.name === clean)) fail(`song(): two tracks are named "${clean}".`);
     named.push({ name: clean, part, intensity });

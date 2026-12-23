@@ -687,6 +687,38 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource).toBe(original), { timeout: 2000 });
   });
 
+  it('warns in the code panel and the Synth studio when a live lane ducks from a missing kick, and refuses a named unknown source', async () => {
+    const song = (duck) => `export default song({ bpm: 120, bars: 1 }, { drums: sound("kick*4 snare"), pad: note("a3").duck(${duck}) });`;
+    getDawSession.mockResolvedValue({
+      ...session(),
+      lanes: [{ id: 'duck-lane', name: 'Synth', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: song('0.6') }],
+    });
+    compiler.compile = vi.fn(async (source) => {
+      const validated = validateSynthScore({ score: compileSongSynth(source) }, source);
+      if (!validated.ok) throw new Error(validated.error);
+      return validated;
+    });
+    renderAt(`/music/daw/${SESSION_ID}`);
+    const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
+    expect(await within(codePanel).findByText(/no track has that name, so these play without ducking: pad\./)).toBeInTheDocument();
+    expect(within(codePanel).getByText(/^Live ·/)).toBeInTheDocument();
+    expect(engine.current.setLiveSynth).toHaveBeenCalledWith('duck-lane', expect.objectContaining({ ok: true }));
+
+    fireEvent.click(screen.getByTitle('Select Synth Synth group'));
+    fireEvent.click(screen.getByRole('tab', { name: /Inspector/ }));
+    const studio = await screen.findByRole('region', { name: 'Synth studio' });
+    fireEvent.click(within(studio).getByRole('button', { name: /Synth studio/ }));
+    expect(within(studio).getByText(/without ducking: pad\./)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Code/ }));
+    const editor = within(codePanel).getByLabelText('PortOS Synth source');
+    fireEvent.change(editor, { target: { value: song('0.6, 0.2, "kik"') } });
+    fireEvent.blur(editor);
+    expect(await within(codePanel).findByRole('alert', {}, { timeout: 2000 }))
+      .toHaveTextContent('Track "pad": duck() listens to a track named "kik"; no track has that name. Tracks: drums, pad. The last version keeps playing.');
+    expect(within(codePanel).queryByText(/without ducking/)).toBeNull();
+  });
+
   it('revises a Synth lane from the DAW Code panel, applies only on request, and undoes it as one edit', async () => {
     getDawSession.mockResolvedValue(session());
     const proposed = 'export default song({ bpm: 120, bars: 2 }, { lead: note("a4") });';

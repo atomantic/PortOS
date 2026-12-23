@@ -1,14 +1,14 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
-import { validateSongSynthScore } from '../../../../../server/lib/songSynth/songSynthScore.js';
+import { validateStudioScore } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import { renderSongSynth } from '../../../../../server/lib/songSynth/songSynthEngine.js';
 import { animationCues, scoreStarter, shotCues, themeSeed } from './scoreStarters';
 
 function score(input) {
   const { code } = scoreStarter(input);
-  const checked = validateSongSynthScore(compileSongSynth(code));
-  expect(checked.ok).toBe(true);
+  const checked = validateStudioScore(compileSongSynth(code), code);
+  expect(checked).toMatchObject({ ok: true, warning: '' });
   return checked.score;
 }
 

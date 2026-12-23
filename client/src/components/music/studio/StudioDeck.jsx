@@ -274,6 +274,7 @@ export default function StudioDeck({
   peaks = null,
   timeline = null,
   error = '',
+  warning = '',
   playing = false,
   paused = false,
   busy = false,
@@ -553,6 +554,7 @@ export default function StudioDeck({
             </span>
           </div>
         )}
+        {warning && !error && <p role="status" className="break-words text-xs text-port-warning">{warning}</p>}
         {error
           ? <p role="alert" className="whitespace-pre-wrap break-words rounded border border-port-error/50 bg-port-error/10 px-2 py-1.5 font-mono text-xs text-port-error">{error}</p>
           : (

@@ -23,13 +23,14 @@ const RENDER_SAMPLE_RATE = 48000;
 
 /**
  * Check a compile result from the sandbox frame. Returns `{ ok, score,
- * engineScore }` (`score` is the lane picture, `engineScore` what plays) or
+ * engineScore, warning }` (`score` is the lane picture, `engineScore` what
+ * plays, `warning` a non-fatal problem to show the author or '') or
  * `{ ok: false, error }`.
  */
 export function validateSynthScore(result, source) {
   const checked = validateStudioScore(result?.score, source);
   if (!checked.ok) return checked;
-  return { ok: true, score: songSynthPreview(checked.score), engineScore: checked.score, original: checked.original };
+  return { ok: true, score: songSynthPreview(checked.score), engineScore: checked.score, original: checked.original, warning: checked.warning };
 }
 
 let renderWorker = null;
