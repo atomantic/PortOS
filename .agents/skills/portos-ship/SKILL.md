@@ -18,7 +18,7 @@ The hard prohibitions (no `--delete-branch`, no bypass of repository protections
 
 ## Before pushing
 
-Check branch, upstream and working-tree state, preserve unrelated changes, and commit the intended work. Fetch the workflow's intended base explicitly (a feature branch's tracking branch is not necessarily the default branch) and integrate only when needed under the merge policy below. Every push needs pregate on its resulting commits, also after a later rebase. Where `git config core.hooksPath` prints `.githooks`, `git push` runs it, so don't run it by hand first: let the push finish before opening the pull request. Otherwise run `npm run pregate`, then push. The hook skips a push whose commit is not checked out, such as a remote branch deletion during teardown; `git push --no-verify` bypasses it. Don't blindly pull with autostash.
+Check branch, upstream and working-tree state, preserve unrelated changes, and commit the intended work. Fetch the workflow's intended base explicitly (a feature branch's tracking branch is not necessarily the default branch) and integrate only when needed under the merge policy below. Every push needs pregate on its resulting commits, also after a later rebase. Where `git config core.hooksPath` prints `.githooks`, `git push` runs it, so don't run it by hand first: let the push finish before opening the pull request. Otherwise run `npm run pregate`, then push. The hook skips a remote branch deletion and a push whose commit is not checked out; `git push --no-verify` bypasses it. Don't blindly pull with autostash.
 
 ## Red CI
 

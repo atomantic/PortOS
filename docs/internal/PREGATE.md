@@ -83,9 +83,9 @@ because a pin would add a download to CI and still leave local installs differen
 
 ## Dependencies and working-tree stability
 
-Pregate checks both installed workspaces, `client` and `server`, against their lockfiles before
-lint and tests. A linked worktree can continue with a warning for version-only
-drift when its branch and working tree leave manifests and lockfiles untouched.
+Pregate checks both installed workspaces, `client` and `server`, against their
+lockfiles before lint and tests. A linked worktree can continue with a warning
+for version-only drift when its branch and working tree leave manifests and lockfiles untouched.
 Dependency edits with drift, drift in an owned install, and missing or unreadable
 evidence stop validation. Pregate can link a missing worktree dependency
 tree from the primary checkout. Install development dependencies in the
