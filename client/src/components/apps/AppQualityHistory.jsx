@@ -67,10 +67,10 @@ export default function AppQualityHistory({ appId, categories = [] }) {
           {state.data?.federation && ` Includes ${state.data.federation.available ?? 0} available sync peers; peer availability can change historical coverage.`}
         </InfoTooltip>
         <button type="button" aria-label="Show chart values" title="Chart values and coverage" aria-pressed={showValues} onClick={() => setShowValues(value => !value)}
-          className={`shrink-0 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center hover:text-port-accent ${showValues ? 'text-port-accent' : 'text-gray-400'}`}>
+          className={`port-hit-target-24 shrink-0 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center hover:text-port-accent ${showValues ? 'text-port-accent' : 'text-gray-400'}`}>
           <Table2 size={14} aria-hidden="true" />
         </button>
-        <button type="button" aria-label="Refresh history" title="Refresh history" className="shrink-0 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-gray-400 hover:text-port-accent" onClick={() => setRefresh(n => n + 1)}>
+        <button type="button" aria-label="Refresh history" title="Refresh history" className="port-hit-target-24 shrink-0 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-gray-400 hover:text-port-accent" onClick={() => setRefresh(n => n + 1)}>
           <RefreshCw size={14} aria-hidden="true" className={state.loading ? 'animate-spin' : ''} />
         </button>
       </div>

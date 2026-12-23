@@ -18,6 +18,7 @@ import {
   memoryUpdateSchema,
   memorySearchSchema,
   memoryListSchema,
+  memoryGraphQuerySchema,
   memoryIdParamSchema,
   memoryVersionQuerySchema,
   memoryVersionsQuerySchema,
@@ -44,7 +45,8 @@ router.get('/stats', asyncHandler(async (req, res) => {
 
 // GET /api/memory/graph - Get graph visualization data
 router.get('/graph', asyncHandler(async (req, res) => {
-  const graph = await memory.getGraphData();
+  const options = validateRequest(memoryGraphQuerySchema, req.query);
+  const graph = await memory.getGraphData(options);
   res.json(graph);
 }));
 

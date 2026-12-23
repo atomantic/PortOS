@@ -27,7 +27,7 @@ function hasNewerTake(scene, job, slot) {
  * slots already queued or running, shots holding a newer take, or shots that no longer exist; `failed` are retries
  * the queue or the shot's current state refused, `reason` being the first refusal.
  */
-export async function retryFailedSceneJobs(project, { operatorHostControl = false } = {}) {
+export async function retryFailedSceneJobs(project) {
   const scenes = new Map((project.scenes || []).map((scene) => [scene.sceneId, scene]));
   let retried = 0;
   let skipped = 0;
@@ -57,7 +57,7 @@ export async function retryFailedSceneJobs(project, { operatorHostControl = fals
       continue;
     }
     // One refusal (an uploaded input since cleaned up, a provider cap) must not strand the rest of the batch.
-    const result = await retryMediaJob(job, {}, { operatorHostControl }).then(() => true, (err) => {
+    const result = await retryMediaJob(job, {}).then(() => true, (err) => {
       console.log(`⚠️ music-video retry-failed ${project.id.slice(0, 8)}/${entry.sceneId} skipped: ${err.message}`);
       reason ??= err.message;
       return false;

@@ -9,8 +9,8 @@ vi.mock('../services/apiDigitalTwin.js', () => ({
   getDigitalTwinConfidence: vi.fn(),
   getDigitalTwinGaps: vi.fn(),
   getDigitalTwinCompleteness: vi.fn(),
-  detectSoulContradictions: vi.fn(),
-  updateSoulSettings: vi.fn(),
+  detectDigitalTwinContradictions: vi.fn(),
+  updateDigitalTwinSettings: vi.fn(),
 }));
 vi.mock('../services/apiProviders.js', () => ({
   getProviders: vi.fn(),

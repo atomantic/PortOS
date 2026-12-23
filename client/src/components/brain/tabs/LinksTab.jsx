@@ -18,6 +18,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import useIncrementalWindow from '../../../hooks/useIncrementalWindow';
 import Banner from '../../ui/Banner';
+import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../../ui/ReorderControls.jsx';
 import BucketBoard from '../links/BucketBoard';
 import LinkChip from '../links/LinkChip';
 import LinkQuickAddForm from '../links/LinkQuickAddForm';
@@ -38,6 +39,7 @@ export default function LinksTab({ onRefresh }) {
   const [watchSourceId, setWatchSourceId] = useState(null);
   const watchResource = useSourceWatches('link');
   const [activeDrag, setActiveDrag] = useState(null);
+  const { announcement, registerControl, announceMove } = useReorderFeedback();
 
   const {
     links,
@@ -110,6 +112,72 @@ export default function LinksTab({ onRefresh }) {
   }, [handleReorderBuckets, handleMoveLinkToIndex]);
 
   const handleDragCancel = useCallback(() => setActiveDrag(null), []);
+
+  const renderBucketReorder = useCallback((bucket, bucketIndex) => {
+    if (buckets.length <= 1) return null;
+    return (
+      <ReorderControls
+        itemLabel={`bucket ${bucket.name}`}
+        canMoveUp={bucketIndex > 0}
+        canMoveDown={bucketIndex < buckets.length - 1}
+        onMoveUp={() => {
+          const prev = buckets[bucketIndex - 1];
+          if (!prev) return;
+          handleReorderBuckets(bucket.id, prev.id);
+          announceMove(`Moved bucket ${bucket.name} to position ${bucketIndex} of ${buckets.length}.`, `bucket:${bucket.id}`);
+        }}
+        onMoveDown={() => {
+          const next = buckets[bucketIndex + 1];
+          if (!next) return;
+          handleReorderBuckets(bucket.id, next.id);
+          announceMove(`Moved bucket ${bucket.name} to position ${bucketIndex + 2} of ${buckets.length}.`, `bucket:${bucket.id}`);
+        }}
+        controlRef={registerControl(`bucket:${bucket.id}`)}
+        stopPropagation
+      />
+    );
+  }, [buckets, handleReorderBuckets, announceMove, registerControl]);
+
+  const renderChipReorder = useCallback((link, bucket, index, totalInBucket) => {
+    const bucketDestinations = [
+      ...buckets.map((target) => ({
+        id: target.id,
+        label: target.name,
+        disabled: target.id === bucket.id,
+        onSelect: () => {
+          handleAssignLink(link, target.id);
+          announceMove(`Moved ${link.title} to bucket ${target.name}.`, `chip:${link.id}`);
+        },
+      })),
+      {
+        id: 'unfile',
+        label: 'Remove from bucket',
+        onSelect: () => {
+          handleAssignLink(link, null);
+          announceMove(`Removed ${link.title} from ${bucket.name}.`);
+        },
+      },
+    ];
+    return (
+      <ReorderControls
+        itemLabel={link.title}
+        canMoveUp={index > 0}
+        canMoveDown={index < totalInBucket - 1}
+        onMoveUp={() => {
+          handleMoveLinkToIndex(link, bucket.id, index - 1);
+          announceMove(`Moved ${link.title} to position ${index} of ${totalInBucket} in ${bucket.name}.`, `chip:${link.id}`);
+        }}
+        onMoveDown={() => {
+          handleMoveLinkToIndex(link, bucket.id, index + 2);
+          announceMove(`Moved ${link.title} to position ${index + 2} of ${totalInBucket} in ${bucket.name}.`, `chip:${link.id}`);
+        }}
+        destinationsLabel="Move to bucket"
+        destinations={bucketDestinations}
+        controlRef={registerControl(`chip:${link.id}`)}
+        stopPropagation
+      />
+    );
+  }, [buckets, handleAssignLink, handleMoveLinkToIndex, announceMove, registerControl]);
 
   // The default drag announcements only say "draggable item N" (an id). Name
   // the bucket/link and its destination instead, using the live counts so
@@ -356,6 +424,8 @@ export default function LinksTab({ onRefresh }) {
               watches={watchResource.watches}
               onOpenWatch={setWatchSourceId}
               onBucketDeleted={handleBucketDeleted}
+              renderBucketReorder={renderBucketReorder}
+              renderChipReorder={renderChipReorder}
             />
           </aside>
         </div>
@@ -381,6 +451,7 @@ export default function LinksTab({ onRefresh }) {
             onClose={() => setWatchSourceId((current) => (current === watchSource.id ? null : current))}
           />
         )}
+        <ReorderLiveRegion announcement={announcement} />
       </DndContext>
     </div>
   );

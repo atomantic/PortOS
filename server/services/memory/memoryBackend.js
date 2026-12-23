@@ -186,11 +186,6 @@ export async function purgeMemory(id) {
   return b.purgeMemory(id);
 }
 
-/** @deprecated Call archiveMemory or purgeMemory so the call site says whether it destroys data. */
-export async function deleteMemory(id, hard) {
-  return hard ? purgeMemory(id) : archiveMemory(id);
-}
-
 export async function approveMemory(id) {
   const b = await getBackend();
   return b.approveMemory(id);
@@ -213,6 +208,8 @@ export async function hybridSearchMemories(query, queryEmbedding, options) {
 
 // `options.sourceIds` (internal): absent → the full CoS graph; an array (even
 // empty) → only nodes/edges inside that memory-id scope (#10953).
+// `options.limit`, `options.types`, `options.categories`: optional API bounds
+// and filters selecting the top active memories by importance and recency.
 export async function getGraphData(options) {
   const b = await getBackend();
   return b.getGraphData(options);

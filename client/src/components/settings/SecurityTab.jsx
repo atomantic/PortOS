@@ -3,7 +3,7 @@ import { Lock, ShieldCheck, ShieldOff } from '../icons';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
 import FormField from '../ui/FormField';
-import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
 import AgentKeyCard from './AgentKeyCard';
@@ -164,11 +164,7 @@ export function SecurityTab() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-16">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <PageSkeleton header="none" label="Loading security settings" cards={3} sidebar={false} />;
   }
 
   if (loadError || enabled === null) {

@@ -12,7 +12,7 @@ import {
 } from '../../lib/aiToolkit/validation.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { canRefreshModels } from '../../lib/aiToolkit/internal/modelFetchers.js';
-import { ALLOWED_COMMANDS } from '../../cos-runner/allowedCommands.js';
+import { ALLOWED_COMMANDS, isAllowedCommand } from '../../cos-runner/allowedCommands.js';
 import { harnessCatalogRuntime, refreshHarnessModels } from '../../services/harnesses.js';
 import { getProviderPrerequisiteMap } from '../../services/provider/providerPrerequisites.js';
 import { isCodexSubscriptionProvider } from '../../lib/codexAccount.js';
@@ -128,6 +128,12 @@ export function createProviderManagementRoutes(providerService, readProviders) {
         // legitimate user choice never buckets a card as NEEDS SETUP; the card
         // renders it as a badge and caveats the subscription quota with it.
         prerequisiteAdvisories: prerequisites[provider.id]?.advisories ?? [],
+        // Whether the CoS Agent Runner's allowlist accepts this provider's
+        // configured command right now (including any PORTOS_COS_TRUSTED_BIN_DIRS
+        // override). Boolean-only so no host filesystem paths leak.
+        ...(provider.type === 'cli' || provider.type === 'tui'
+          ? { runnerCommandAllowed: isAllowedCommand(provider.command) }
+          : {}),
         ...(isCodexSubscriptionProvider(provider) ? { codexAccount, codexModelCatalog } : {}),
       })),
       runnerAllowedCommands: RUNNER_ALLOWED_COMMANDS

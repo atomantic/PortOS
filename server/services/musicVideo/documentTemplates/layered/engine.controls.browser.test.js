@@ -12,6 +12,9 @@ const engine = (await readLayeredEngine()).toString('utf8');
 // Frozen shipped engine: compare both engines in the same browser, since canvas rasterization differs across OS/Chrome builds.
 const priorEngine = readFileSync(new URL('../../../../routes/fixtures/musicVideoLayeredEngineBeforeTemplateControls.txt', import.meta.url), 'utf8');
 const rig = readFileSync(new URL('../../../../lib/musicVideo/cameraRig.js', import.meta.url), 'utf8');
+const documentPainters = `${readFileSync(new URL('../../../../lib/musicVideo/musicVideoDocumentPainters.js', import.meta.url), 'utf8')}
+globalThis.PORTOS_MV_DOCUMENT_PAINTERS = { createDocumentPainters, clamp, lerp, seg, easeOut, easeInOut, hash, frameOf, pulse, isHighEnergy, interp };
+`;
 const chrome = resolveTestChrome();
 const ffmpeg = await findFfmpeg();
 const canRun = browserSuiteCanRun('layered template controls', { Chrome: chrome, ffmpeg });
@@ -59,6 +62,8 @@ describe.skipIf(!canRun)('layered template additions at fixed song frames', () =
         return globalThis.__pixelBytes(source);
       }, { video, shot, selected, clip: footage ? clip : null, card, section, reactiveGain });
       await page.addScriptTag({ content: rig });
+      await page.addScriptTag({ content: documentPainters, type: 'module' });
+      await page.waitForFunction(() => globalThis.PORTOS_MV_DOCUMENT_PAINTERS);
       await page.addScriptTag({ content: engineSource });
       const pixels = [];
       for (const t of [0, 0.25, 2, 3.75]) {

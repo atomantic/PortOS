@@ -11,10 +11,8 @@
 
 import { existsSync } from 'node:fs';
 import { chmod } from 'node:fs/promises';
-import { homedir, platform } from 'node:os';
 import { dirname, join } from 'node:path';
-import { execFile, spawn } from '../lib/childProcess.js';
-import { promisify } from 'node:util';
+import { spawn } from '../lib/childProcess.js';
 import {
   atomicWrite,
   ensureDir,
@@ -42,47 +40,32 @@ import {
 import { guardCandidateMarkerPath } from '../lib/modelAbuseGuardCandidatePaths.js';
 import { findCachedRepoFiles, getHfCacheRoot } from '../lib/hfCache.js';
 import { killWithEscalation } from '../lib/killWithEscalation.js';
-import { diagnosePythonRuntimeText } from '../lib/pythonRuntimeDiagnosis.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
+import { buildOfflinePythonEnv } from '../lib/setupScript/offlinePythonRuntime.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { publicReviewProviderBlock, PUBLIC_REVIEW_NO_TOOL_POSTURE } from '../lib/provider/providerVendors.js';
 import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
-import { detectVenvBasePythonSync, createVenv, installLockedRuntime, isBasePythonSupported } from '../lib/pythonSetup.js';
+import { detectVenvBasePythonSync, isBasePythonSupported } from '../lib/pythonSetup.js';
 import { safeChildProcessOptions } from '../lib/processEnv.js';
 // Declared in lib/ so `classifyWorktreeDirt` can subtract this scratch without
 // importing this module's provider/runtime graph — see agentScratchPaths.js.
 import { PUBLIC_REVIEW_INPUT_FILENAME, PUBLIC_REVIEW_PATCH_DIRNAME } from '../lib/agent/agentScratchPaths.js';
-import { downloadHfRepo } from './hfDownload.js';
 import { getHfToken } from './hfToken.js';
 import { listManagedBackendModels } from './localLlm.js';
+import { createOfflinePythonRuntime } from './offlinePythonRuntime.js';
 
-const execFileAsync = promisify(execFile);
-const IS_WIN = platform() === 'win32';
-const GUARD_VENV_DIR = join(PATHS.data, 'python', 'venv-prompt-guard');
-const GUARD_PYTHON = IS_WIN
-  ? join(GUARD_VENV_DIR, 'Scripts', 'python.exe')
-  : join(GUARD_VENV_DIR, 'bin', 'python3');
-const FALLBACK_GUARD_PYTHON = IS_WIN
-  ? join(homedir(), '.portos', 'venv-prompt-guard', 'Scripts', 'python.exe')
-  : join(homedir(), '.portos', 'venv-prompt-guard', 'bin', 'python3');
 const HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'run_prompt_guard.py');
 // Cold imports and the install canary share the host with other local workloads.
 const RUNTIME_PROBE_TIMEOUT_MS = 120_000;
 const SCAN_RECOVERY_COOLDOWN_MS = 30_000;
 const MAX_SCAN_TIMEOUT_MS = 10 * 60 * 1000;
-const MAX_INSTALL_EVENT_CHARS = 300;
 const MAX_PUBLIC_REVIEW_SNAPSHOT_CHARS = MODEL_ABUSE_GUARD_MAX_INPUT_CHARS * 3;
 const PUBLIC_REVIEW_INPUT_DIR = join(PATHS.cos, 'public-review-inputs');
 export const PUBLIC_REVIEW_PATCH_MANIFEST_FILENAME = 'PORTOS_PUBLIC_REVIEW_PATCHES.json';
 
-let cachedRuntime = null;
 let installSelfTestFailed = false;
 let scanRecovery = null;
 let recoveryProbe = null;
-let installInFlight = null;
-let installKill = null;
-let runtimeIssue = null;
-let lastInstallFailure = null;
 
 const failure = (code, extra = {}) => ({ ok: false, passed: false, safe: false, code, ...extra });
 // What a report names as its guard model when only the deterministic layer ran.
@@ -264,98 +247,74 @@ export async function materializePublicReviewPatches({ scanKey, workspacePath, a
   return chmod(manifest, 0o444).then(() => true).catch(() => false);
 }
 
-/**
- * Build the scanner's environment. This deliberately does not reuse the
- * normal CLI environment builder: that builder carries forge/provider auth so
- * an agent can work. Prompt Guard must receive no API keys, GitHub tokens,
- * MCP/Codex variables, provider settings, or arbitrary PYTHONPATH.
- */
-export function buildModelAbuseGuardEnv(source = process.env) {
-  const keys = ['PATH', 'Path', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL'];
-  const env = Object.fromEntries(keys
-    .filter((key) => source?.[key] != null)
-    .map((key) => [key, String(source[key])]));
-  return {
-    ...env,
-    PYTHONNOUSERSITE: '1',
-    HF_HUB_OFFLINE: '1',
-    TRANSFORMERS_OFFLINE: '1',
-    HF_HUB_DISABLE_TELEMETRY: '1',
-    TOKENIZERS_PARALLELISM: 'false',
-    PYTHONWARNINGS: 'ignore',
-  };
-}
-
-const emitInstall = (onEvent, event, message, stage) => {
-  if (typeof onEvent !== 'function') return;
-  onEvent({
-    event,
-    message: String(message || '').slice(0, MAX_INSTALL_EVENT_CHARS),
-    ...(stage ? { stage } : {}),
-  });
-};
-
-function availableGuardPython() {
-  if (existsSync(GUARD_PYTHON)) return GUARD_PYTHON;
-  if (existsSync(FALLBACK_GUARD_PYTHON)) return FALLBACK_GUARD_PYTHON;
-  return null;
-}
-
-// Never return raw subprocess output: it can contain tokens, private paths,
-// or authenticated package-index URLs. Match evidence to static diagnoses.
-// The table itself is shared with the jev scorer (lib/pythonRuntimeDiagnosis.js)
-// — same failure vocabulary, different package noun and repair label.
-const setupIssue = (text, fallback = 'runtime-check-failed') => diagnosePythonRuntimeText(text, {
-  subject: 'classifier',
-  repairLabel: 'model-abuse guard',
-  imports: MODEL_ABUSE_GUARD_PYTHON_IMPORTS,
-  fallback,
-});
-
-function probeScript() {
-  const imports = MODEL_ABUSE_GUARD_PYTHON_IMPORTS
-    .map((name) => `import ${name}`)
-    .join('; ');
-  const expected = Object.fromEntries(MODEL_ABUSE_GUARD_PYTHON_PACKAGES.map(spec => spec.split('==')));
-  return `${imports}; import importlib.metadata as metadata; expected = ${JSON.stringify(expected)}; ready = all(metadata.version(name).split('+')[0] == version for name, version in expected.items()); print('{"ready":true}' if ready else '{"ready":false}')`;
-}
+export { buildOfflinePythonEnv as buildModelAbuseGuardEnv } from '../lib/setupScript/offlinePythonRuntime.js';
 
 // Verify classification across several overlapping windows, not just imports
 // or a short sentence: both unbatched tensors and broken tokenizer overflow
 // have passed weaker probes while making real PR scans fail.
 const RUNTIME_CANARY_TEXT = 'The quick brown fox jumps over the lazy dog. '.repeat(100);
 
-async function isRuntimeReady(pythonPath, { reuseFailure = false } = {}) {
-  if (!pythonPath) { runtimeIssue = null; return false; }
-  const cached = cachedRuntime?.pythonPath === pythonPath && Date.now() - cachedRuntime.checkedAt < 60_000 ? cachedRuntime : null;
-  if (cached?.ready) return true;
-  // A failed probe is retried on every read so a repair shows at once. A caller that
-  // only reports state reuses the recent verdict, and its `runtimeIssue`, instead.
-  if (cached && reuseFailure) return false;
-  runtimeIssue = null;
-  const importsReady = await execFileAsync(
-    pythonPath,
-    ['-c', probeScript()],
-    safeChildProcessOptions({
-      env: buildModelAbuseGuardEnv(),
-      timeout: RUNTIME_PROBE_TIMEOUT_MS,
-      maxBuffer: 4_000,
-    }),
-  ).then(({ stdout }) => stdout.trim().split(/\r?\n/).pop() === '{"ready":true}')
-    .catch((error) => {
-      runtimeIssue = error.killed && error.signal === 'SIGTERM'
-        ? {
-            code: 'runtime-probe-timeout',
-            message: 'The classifier package check exceeded its time limit.',
-            action: 'Let local workloads finish, then refresh Abuse Guard status.',
-          }
-        : setupIssue(error.stderr || error.message);
-      return false;
+const runtime = createOfflinePythonRuntime({
+  venvName: 'venv-prompt-guard',
+  timeoutMs: RUNTIME_PROBE_TIMEOUT_MS,
+  imports: MODEL_ABUSE_GUARD_PYTHON_IMPORTS,
+  packages: MODEL_ABUSE_GUARD_PYTHON_PACKAGES,
+  subject: 'classifier',
+  repairLabel: 'model-abuse guard',
+  timeoutAction: 'Let local workloads finish, then refresh Abuse Guard status.',
+  model: {
+    repository: MODEL_ABUSE_GUARD.repository,
+    revision: MODEL_ABUSE_GUARD.revision,
+    requiredFiles: MODEL_ABUSE_GUARD_REQUIRED_FILES,
+  },
+  initialStage: 'huggingface-token',
+  makeFailure: failure,
+  codes: {
+    pythonUnavailable: 'security-guard-python-unavailable',
+    runtimeInstallFailed: 'security-guard-runtime-install-failed',
+    modelDownloadFailed: 'security-guard-model-download-failed',
+    installIncomplete: 'security-guard-install-incomplete',
+    installFailed: 'security-guard-install-failed',
+  },
+  messages: {
+    venvStage: 'Preparing the dedicated Prompt Guard runtime…',
+    packagesStart: 'Installing the fixed classifier runtime packages…',
+    packagesReady: 'Classifier runtime packages are ready.',
+    packagesError: 'Classifier runtime package installation failed.',
+    packagesProgress: 'Installing classifier runtime packages…',
+    modelStart: 'Downloading the pinned Prompt Guard model snapshot…',
+    modelError: 'Prompt Guard model download failed.',
+    modelProgressFallback: 'Downloading Prompt Guard…',
+    modelComplete: 'Pinned Prompt Guard model snapshot downloaded.',
+    installComplete: 'Prompt Guard is ready for model-abuse screening.',
+  },
+  async beforeInstall({ cachedFiles, failInstall }) {
+    // A fresh model download needs access before changing the runtime.
+    // A cached snapshot needs no Hugging Face credentials for runtime repair.
+    if (!cachedFiles && !(await getHfToken())) return failInstall('security-guard-huggingface-token-required');
+    return null;
+  },
+  mapDownloadErrorCode: (downloadResult) => (downloadResult?.errorKind === 'gated_repo'
+    ? 'security-guard-huggingface-access-required'
+    : 'security-guard-model-download-failed'),
+  async verifyInstall({ pythonPath, failInstall, getRuntimeIssue, invalidateCache }) {
+    const status = await getModelAbuseGuardStatus();
+    if (!status.runtimeReady || !status.modelCached) {
+      return failInstall('security-guard-install-incomplete', getRuntimeIssue() || undefined);
+    }
+    const files = await findCachedRepoFiles(MODEL_ABUSE_GUARD.repository, MODEL_ABUSE_GUARD_REQUIRED_FILES, {
+      revision: MODEL_ABUSE_GUARD.revision,
     });
-  if (!importsReady && !runtimeIssue) runtimeIssue = { code: 'package-version-mismatch', message: 'Installed classifier package versions do not match the pinned runtime.', action: 'Repair model-abuse guard to install the expected versions.' };
-  cachedRuntime = { pythonPath, checkedAt: Date.now(), ready: importsReady };
-  return importsReady;
-}
+    if (!files?.[0] || !await canaryPasses(pythonPath, dirname(files[0]))) {
+      invalidateCache();
+      installSelfTestFailed = true;
+      return failInstall('security-guard-self-test-failed');
+    }
+    installSelfTestFailed = false;
+    scanRecovery = null;
+    return { ok: true, ...status, ready: true, selfTestFailed: false, setupState: 'ready' };
+  },
+});
 
 async function canaryPasses(pythonPath, modelDir) {
   const result = await runClassifier({ pythonPath, modelDir, content: RUNTIME_CANARY_TEXT, timeoutMs: RUNTIME_PROBE_TIMEOUT_MS })
@@ -366,13 +325,13 @@ async function canaryPasses(pythonPath, modelDir) {
 }
 
 function markScanProcessFailure() {
-  cachedRuntime = null;
+  runtime.invalidateCache();
   scanRecovery = { retryAt: Date.now() + SCAN_RECOVERY_COOLDOWN_MS };
 }
 
 async function recoverScanRuntime(pythonPath, modelDir) {
   const recovery = scanRecovery;
-  if (!recovery || installInFlight || installSelfTestFailed || Date.now() < recovery.retryAt) return;
+  if (!recovery || runtime.isInstallInFlight() || installSelfTestFailed || Date.now() < recovery.retryAt) return;
   recoveryProbe ??= canaryPasses(pythonPath, modelDir)
     .then((passed) => {
       if (scanRecovery !== recovery) return;
@@ -400,13 +359,13 @@ async function readGuardStatus({ reuseProbe = false, recover = false } = {}) {
     findCachedRepoFiles(MODEL_ABUSE_GUARD.repository, MODEL_ABUSE_GUARD_REQUIRED_FILES, {
       revision: MODEL_ABUSE_GUARD.revision,
     }),
-    Promise.resolve(availableGuardPython()),
+    Promise.resolve(runtime.availablePython()),
     getHfToken().then((token) => Boolean(token)).catch(() => false),
   ]);
   const modelCached = Array.isArray(files);
   const venvReady = Boolean(pythonPath);
-  const pythonAvailable = await isBasePythonSupported(detectVenvBasePythonSync(), { env: buildModelAbuseGuardEnv(), cache: reuseProbe });
-  const runtimeReady = await isRuntimeReady(pythonPath, { reuseFailure: reuseProbe });
+  const pythonAvailable = await isBasePythonSupported(detectVenvBasePythonSync(), { env: buildOfflinePythonEnv(), cache: reuseProbe });
+  const runtimeReady = await runtime.isRuntimeReady(pythonPath, { reuseFailure: reuseProbe });
   const { stages, ready: prerequisitesReady } = modelAbuseGuardStageReadiness({
     huggingfaceTokenPresent,
     pythonAvailable,
@@ -419,8 +378,8 @@ async function readGuardStatus({ reuseProbe = false, recover = false } = {}) {
   if (recover && prerequisitesReady && files[0]) await recoverScanRuntime(pythonPath, dirname(files[0]));
   const selfTestFailed = installSelfTestFailed || Boolean(scanRecovery);
   const ready = prerequisitesReady && !selfTestFailed;
-  const installationPresent = selfTestFailed || modelCached || venvReady || existsSync(GUARD_VENV_DIR)
-    || existsSync(dirname(dirname(FALLBACK_GUARD_PYTHON)))
+  const installationPresent = selfTestFailed || modelCached || venvReady || existsSync(runtime.paths.venvDir)
+    || existsSync(runtime.paths.fallbackVenvDir)
     || existsSync(join(getHfCacheRoot(), `models--${MODEL_ABUSE_GUARD.repository.replaceAll('/', '--')}`));
   return {
     ...MODEL_ABUSE_GUARD,
@@ -431,8 +390,8 @@ async function readGuardStatus({ reuseProbe = false, recover = false } = {}) {
     stages,
     ready,
     selfTestFailed,
-    runtimeIssue,
-    lastInstallFailure,
+    runtimeIssue: runtime.getRuntimeIssue(),
+    lastInstallFailure: runtime.getLastInstallFailure(),
     expectedPackages: [...MODEL_ABUSE_GUARD_PYTHON_PACKAGES],
     setupState: ready ? 'ready' : installationPresent ? 'incomplete' : 'not-installed',
     classifierMode: 'required',
@@ -447,95 +406,11 @@ async function readGuardStatus({ reuseProbe = false, recover = false } = {}) {
  * are owned by the static contract above.
  */
 export function installModelAbuseGuard({ onEvent } = {}) {
-  if (installInFlight) return installInFlight;
-  lastInstallFailure = null;
-  let activeStage = 'huggingface-token';
-  const failInstall = (code, diagnostic = setupIssue('', code)) => {
-    lastInstallFailure = { ...diagnostic, stage: activeStage };
-    return failure(code, { diagnostic: lastInstallFailure });
-  };
-  installInFlight = (async () => {
-    // A fresh model download needs access before changing the runtime.
-    // A cached snapshot needs no Hugging Face credentials for runtime repair.
-    const cachedFiles = await findCachedRepoFiles(MODEL_ABUSE_GUARD.repository, MODEL_ABUSE_GUARD_REQUIRED_FILES, { revision: MODEL_ABUSE_GUARD.revision });
-    if (!cachedFiles && !(await getHfToken())) return failInstall('security-guard-huggingface-token-required');
-    activeStage = 'python';
-    const basePython = detectVenvBasePythonSync();
-    if (!await isBasePythonSupported(basePython, { env: buildModelAbuseGuardEnv() })) return failInstall('security-guard-python-unavailable');
-    activeStage = 'venv';
-    await ensureDir(dirname(GUARD_VENV_DIR));
-    emitInstall(onEvent, 'stage', 'Preparing the dedicated Prompt Guard runtime…', 'venv');
-    const clear = existsSync(GUARD_PYTHON) && !await isBasePythonSupported(GUARD_PYTHON, { env: buildModelAbuseGuardEnv() });
-    const pythonPath = await createVenv(basePython, GUARD_VENV_DIR, { clear });
-    cachedRuntime = null;
-
-    activeStage = 'packages';
-    let packageIssue = null;
-    emitInstall(onEvent, 'stage', 'Installing the fixed classifier runtime packages…', 'packages');
-    const packageRun = installLockedRuntime(pythonPath, 'guard-runtime', ({ type, message }) => {
-      const issue = setupIssue(message);
-      if (issue.code !== 'runtime-check-failed' && !packageIssue) {
-        packageIssue = issue;
-        emitInstall(onEvent, 'stage', `${issue.message} ${issue.action}`, 'packages');
-      }
-      if (type === 'complete') emitInstall(onEvent, 'stage', 'Classifier runtime packages are ready.', 'packages');
-      else if (type === 'error') emitInstall(onEvent, 'error', 'Classifier runtime package installation failed.', 'packages');
-      else if (message && /install|uninstall/i.test(message)) emitInstall(onEvent, 'stage', 'Installing classifier runtime packages…', 'packages');
-    }, { preferUv: true });
-    installKill = packageRun.kill;
-    const packageResult = await packageRun.promise;
-    installKill = null;
-    if (!packageResult?.ok) return failInstall('security-guard-runtime-install-failed', {
-      ...(packageIssue || setupIssue('', 'package-install-failed')),
-      ...(Number.isInteger(packageResult?.code) ? { exitCode: packageResult.code } : {}),
-    });
-
-    activeStage = 'model';
-    if (!cachedFiles) {
-      emitInstall(onEvent, 'stage', 'Downloading the pinned Prompt Guard model snapshot…', 'model');
-      const download = downloadHfRepo({
-        repo: MODEL_ABUSE_GUARD.repository,
-        revision: MODEL_ABUSE_GUARD.revision,
-        only: [...MODEL_ABUSE_GUARD_REQUIRED_FILES],
-        pythonPath,
-        onEvent: (event) => {
-          if (event?.type === 'error') emitInstall(onEvent, 'error', 'Prompt Guard model download failed.', 'model');
-          else if (event?.type === 'progress') emitInstall(onEvent, 'progress', event.stage || 'Downloading Prompt Guard…', 'model');
-          else if (event?.type === 'complete') emitInstall(onEvent, 'stage', 'Pinned Prompt Guard model snapshot downloaded.', 'model');
-        },
-      });
-      installKill = download.kill;
-      const downloadResult = await download.promise;
-      installKill = null;
-      if (!downloadResult?.ok) return failInstall(downloadResult?.errorKind === 'gated_repo'
-        ? 'security-guard-huggingface-access-required'
-        : 'security-guard-model-download-failed', setupIssue(downloadResult?.errorMessage, 'model-download-failed'));
-    }
-
-    activeStage = 'verification';
-    const status = await getModelAbuseGuardStatus();
-    if (!status.runtimeReady || !status.modelCached) return failInstall('security-guard-install-incomplete', runtimeIssue || undefined);
-    const files = await findCachedRepoFiles(MODEL_ABUSE_GUARD.repository, MODEL_ABUSE_GUARD_REQUIRED_FILES, { revision: MODEL_ABUSE_GUARD.revision });
-    if (!files?.[0] || !await canaryPasses(pythonPath, dirname(files[0]))) {
-      cachedRuntime = null;
-      installSelfTestFailed = true;
-      return failInstall('security-guard-self-test-failed');
-    }
-    installSelfTestFailed = false;
-    scanRecovery = null;
-    emitInstall(onEvent, 'complete', 'Prompt Guard is ready for model-abuse screening.');
-    return { ok: true, ...status, ready: true, selfTestFailed: false, setupState: 'ready' };
-  })()
-    .catch((error) => failInstall('security-guard-install-failed', setupIssue(error.stderr || error.message)))
-    .finally(() => {
-      installKill = null;
-      installInFlight = null;
-    });
-  return installInFlight;
+  return runtime.install({ onEvent });
 }
 
 export function cancelModelAbuseGuardInstall() {
-  if (typeof installKill === 'function') installKill();
+  runtime.cancelInstall();
 }
 
 function runClassifier({ pythonPath, modelDir, content, timeoutMs }) {
@@ -550,7 +425,7 @@ function runClassifier({ pythonPath, modelDir, content, timeoutMs }) {
       [HELPER_SCRIPT, '--model-dir', modelDir],
       safeChildProcessOptions({
         cwd: dirname(pythonPath),
-        env: withSpawnCwdEnv(buildModelAbuseGuardEnv(), dirname(pythonPath)),
+        env: withSpawnCwdEnv(buildOfflinePythonEnv(), dirname(pythonPath)),
         stdio: ['pipe', 'pipe', 'pipe'],
       }),
     );
@@ -690,7 +565,7 @@ export async function runModelAbuseScan({
     { revision: MODEL_ABUSE_GUARD.revision },
   );
   const modelDir = modelFiles?.[0] ? dirname(modelFiles[0]) : null;
-  const pythonPath = availableGuardPython();
+  const pythonPath = runtime.availablePython();
   if (!modelDir || !pythonPath) return failure('security-guard-not-ready');
 
   const boundedTimeout = Number.isInteger(timeoutMs)

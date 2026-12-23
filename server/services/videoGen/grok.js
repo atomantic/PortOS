@@ -29,7 +29,8 @@ import { randomUUID } from 'crypto';
 import { atomicWrite, ensureDir, PATHS, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { closeJobAfterDelay } from '../../lib/sseUtils.js';
-import { createRestrictedSaveDenialWatch, findGrokMediaOutput, isGrokOperatorRender, prepareGrokMediaRun, restrictedGrokMediaError } from '../../lib/grok/mediaRun.js';
+import { createRestrictedSaveDenialWatch, findGrokMediaOutput, prepareGrokMediaRun, restrictedGrokMediaError } from '../../lib/grok/mediaRun.js';
+import { isGrokRestrictedRender } from '../../lib/grok/restrictedVideo.js';
 import { extractGrokFinalMessage } from '../../lib/grok.js';
 import { videoGenEvents } from './events.js';
 import { createVideoOutputStage } from './videoOutputStage.js';
@@ -239,7 +240,7 @@ async function generateVideoPrepared({
   sourceImagePath = null, duration,
   uploadedTempPath = null,
   uploadedTempPaths = [],
-  grokOperatorRender = false, mindResearch = false,
+  mindResearch = false,
   jobId: providedJobId = null,
   promptAdditions = [],
   guidanceImagePath = null, referenceImagePaths = [],
@@ -282,10 +283,10 @@ async function generateVideoPrepared({
     await stageCliPromptImages({ paths, scratchDir });
     const videoTool = sourceImagePath && castReferences.length && !guidanceImagePath ? 'reference_to_video' : 'image_to_video';
     const imageTool = guidanceImagePath ? catalog.editTool : sourceImagePath ? null : catalog.generateTool;
-    const operator = isGrokOperatorRender({ grokOperatorRender, mindResearch });
     // The restricted runner may read only these staged names and the first frame it saves.
     mediaRun = await prepareGrokMediaRun({
-      bin, scratchDir, tools: [imageTool, videoTool].filter(Boolean), prompt: fullPrompt, catalog, operator,
+      bin, scratchDir, tools: [imageTool, videoTool].filter(Boolean), prompt: fullPrompt, catalog,
+      restricted: isGrokRestrictedRender({ mindResearch }),
       inputs: paths.map(cliPromptImageName), intermediates: guidanceImagePath ? [FIRST_FRAME_NAME] : [],
     });
   } catch (error) {

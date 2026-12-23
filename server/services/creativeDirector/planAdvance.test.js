@@ -484,24 +484,6 @@ describe('advanceAfterPlanStepSettled — executor', () => {
     expect(p.status).not.toBe('complete');
   });
 
-  it('blocks a plan on a known Grok runner refusal instead of requesting another plan', async () => {
-    const read = makeStore(planProject([step('render', { toolName: 'media_enqueueVideoJob' })]));
-    const reason = 'Grok cannot save this restricted clip. No generation was submitted.';
-    mockDispatch.mockResolvedValue({ ok: true, mode: 'execute', longRunning: true, result: { jobId: 'job-grok' } });
-    mockListJobs.mockReturnValue([{
-      id: 'job-grok', status: 'failed', errorCode: 'GROK_MEDIA_OUTPUT_UNAVAILABLE', error: reason,
-    }]);
-    await advanceAfterPlanStepSettled('cd-1');
-    await flush();
-    expect(read()).toMatchObject({
-      status: 'paused',
-      failureReason: expect.stringContaining(reason),
-      plan: { steps: [{ status: 'blocked', result: { jobId: 'job-grok', reason } }] },
-      runs: [{ kind: 'plan-step', status: 'failed', failureReason: reason }],
-    });
-    expect(mockEnqueuePlanTask).not.toHaveBeenCalled();
-  });
-
   it('does not double-dispatch a step already running (idempotent)', async () => {
     makeStore(planProject([step('a', { toolName: 'pipeline_createSeries', status: 'running' })], {
       runs: [{ runId: 'r0', kind: 'plan-step', stepId: 'a', status: 'running' }],

@@ -256,6 +256,23 @@ describe('Film motion-reference take', () => {
     expect((await post('', approved(body, preview))).status).toBe(202);
   });
 
+  it('records why Runway refused the call or failed the clip on the run', async () => {
+    const { base, body, post } = await film();
+    const reason = 'Moderation refusal: Likeness flagged';
+    const runs = async () => (await request(app).get(`${base}?source=rehearsal.mp4`)).body.runs;
+    runway();
+    const preview = (await post('/preview', body)).body;
+    const { run } = (await post('', approved(body, preview))).body;
+    runway({ task: { taskId: run.taskId, status: 'FAILED', failure: 'Likeness flagged', failureCode: 'SAFETY' } });
+    expect((await post(`/runs/${run.id}`, { action: 'check' })).body).toMatchObject({ status: 'failed', failure: { kind: 'moderation' } });
+    expect((await runs())[0].message).toContain(reason);
+
+    await post(`/runs/${run.id}`, { action: 'dismiss' });
+    runway({ generate: Object.assign(new Error(`Runway rejected the request. ${reason}`), { code: 'RUNWAY_CREATIVE_ERROR', status: 502 }) });
+    expect((await post('', approved(body, preview))).body.error).toContain(reason);
+    expect((await runs()).at(-1)).toMatchObject({ status: 'unknown', message: expect.stringContaining(reason) });
+  });
+
   it('makes a shot test stale when an input it was judged on changes', async () => {
     const { id, body, post } = await film();
     const { draftVersionId, expectedContentHash, ...reference } = body;

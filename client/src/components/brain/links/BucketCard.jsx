@@ -30,6 +30,8 @@ export default function BucketCard({
   onRemoveLink,
   watches,
   onOpenWatch,
+  reorderControls,
+  renderChipReorder,
 }) {
   const formFromBucket = () => ({ name: bucket.name, color: bucket.color, icon: bucket.icon || '' });
   const [editing, setEditing] = useState(false);
@@ -117,7 +119,7 @@ export default function BucketCard({
                   key={key}
                   type="button"
                   onClick={() => setForm({ ...form, color: key })}
-                  className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-5 h-5 rounded-full ${BUCKET_COLORS[key].dot} flex items-center justify-center`}
+                  className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-5 h-5 rounded-full ${BUCKET_COLORS[key].dot} flex items-center justify-center`}
                   title={key}
                   aria-label={`Color ${key}`}
                 >
@@ -150,7 +152,7 @@ export default function BucketCard({
             ref={setBucketActivatorRef}
             {...bucketDragAttrs}
             {...bucketDragListeners}
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 flex items-center justify-center touch-none text-gray-500 cursor-grab active:cursor-grabbing"
+            className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 flex items-center justify-center touch-none text-gray-500 cursor-grab active:cursor-grabbing"
             aria-label={`Reorder bucket ${bucket.name}`}
             title="Drag to reorder buckets"
           >
@@ -159,6 +161,7 @@ export default function BucketCard({
           {bucket.icon && <span className="shrink-0 text-base leading-none">{bucket.icon}</span>}
           <h3 className={`font-medium truncate flex-1 ${colors.text}`}>{bucket.name}</h3>
           <span className="text-xs text-gray-500">{links.length}</span>
+          {reorderControls}
           <button
             onClick={startEdit}
             className="shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] rounded text-gray-400 hover:text-white transition-colors"
@@ -198,7 +201,16 @@ export default function BucketCard({
         )}
         {links.map((link, i) => (
           <Fragment key={link.id}>
-            <DraggableLinkChip bucket={bucket} bucketIndex={bucketIndex} link={link} index={i} onRemove={onRemoveLink} watch={watches?.[link.id]} onOpenWatch={onOpenWatch} />
+            <DraggableLinkChip
+              bucket={bucket}
+              bucketIndex={bucketIndex}
+              link={link}
+              index={i}
+              onRemove={onRemoveLink}
+              watch={watches?.[link.id]}
+              onOpenWatch={onOpenWatch}
+              reorderControls={renderChipReorder?.(link, bucket, i, links.length)}
+            />
           </Fragment>
         ))}
       </div>
@@ -218,7 +230,7 @@ export default function BucketCard({
         <button
           type="submit"
           disabled={adding || !addUrl.trim()}
-          className="shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] bg-port-accent/80 hover:bg-port-accent text-white rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          className="port-btn port-btn-primary shrink-0 min-h-[44px] min-w-[44px] items-center justify-center p-0"
           title="Add link to bucket" aria-label="Add link to bucket"
         >
           {adding ? <BrailleSpinner /> : <Plus size={14} />}
@@ -233,7 +245,7 @@ export default function BucketCard({
  * target (another link dropped here is inserted before it) — the same
  * "slot doubles as source" shape `KanbanBoard.jsx`'s `DraggableTicket` uses.
  */
-function DraggableLinkChip({ bucket, bucketIndex, link, index, onRemove, watch, onOpenWatch }) {
+function DraggableLinkChip({ bucket, bucketIndex, link, index, onRemove, watch, onOpenWatch, reorderControls }) {
   const { setNodeRef: setSlotRef, isOver } = useDroppable({
     id: chipSlotId(bucket.id, index),
     data: { kind: LINK_SLOT_KIND, bucketId: bucket.id, bucketName: bucket.name, bucketIndex, index },
@@ -252,7 +264,7 @@ function DraggableLinkChip({ bucket, bucketIndex, link, index, onRemove, watch, 
         isOver ? 'ring-2 ring-port-accent ring-offset-1 ring-offset-port-card' : ''
       }`}
     >
-      <LinkChip link={link} onRemove={onRemove} watch={watch} onOpenWatch={onOpenWatch} dragHandleProps={{ attributes, listeners, setActivatorNodeRef }} />
+      <LinkChip link={link} onRemove={onRemove} watch={watch} onOpenWatch={onOpenWatch} reorderControls={reorderControls} dragHandleProps={{ attributes, listeners, setActivatorNodeRef }} />
     </div>
   );
 }

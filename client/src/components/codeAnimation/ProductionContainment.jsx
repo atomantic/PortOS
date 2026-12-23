@@ -52,7 +52,7 @@ export default function ProductionContainment({ rendererKind = null, inline = fa
   const checkedEngine = execution.tools.blender.engine === 'BLENDER_EEVEE_NEXT' ? 'EEVEE GPU' : 'Cycles CPU';
   const status = executionStatus({ saving, probing, dirty, blender: lanes.blender, checkedEngine });
   return <details id="blender-execution" ref={sectionRef} open={shown} onToggle={event => { if (blocking) { event.currentTarget.open = true; return; } setOpen(event.currentTarget.open); }} className="space-y-3 rounded-xl border border-port-border bg-port-card p-4">
-    <summary ref={summaryRef} className="cursor-pointer text-base font-semibold">{inline ? 'Blender setup' : 'Blender execution'} <span className={effectiveReady ? 'text-sm font-normal text-gray-400' : 'text-sm font-normal text-port-warning'}>{status}</span></summary>
+    <summary ref={summaryRef} className="cursor-pointer text-base font-semibold">Blender setup <span className={effectiveReady ? 'text-sm font-normal text-gray-400' : 'text-sm font-normal text-port-warning'}>{status}</span></summary>
     {inline && !effectiveReady && <p className="text-sm text-gray-300">{setupInstruction({ saving, probing, dirty, savedPath, mode, mechanism })}</p>}
     {locked && <p role="status" className="text-sm text-gray-400">Waiting for the current request before changing Blender settings.</p>}
     {!inline && <p className="text-sm text-gray-400">Contained mode refuses execution when its sandbox cannot run Blender.</p>}

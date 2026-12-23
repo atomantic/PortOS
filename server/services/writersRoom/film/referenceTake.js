@@ -31,6 +31,7 @@ import { checkedFilmScript, composeFilmShot } from '../filmStills.js';
 import { loadWorkCast } from '../workCast.js';
 import { getWorkWithBody } from '../workManifest.js';
 import { OPEN_STATUSES, patchReferenceRun, readReferenceRuns, releaseReferenceRun, reserveReferenceRun } from './referenceRuns.js';
+import { filmSpendOwner } from '../../../lib/musicVideo/musicVideoSpend.js';
 
 const fail = (message, status = 422, code = 'FILM_REFERENCE_TAKE') => new ServerError(message, { status, code });
 const stale = (message) => fail(message, 409, 'FILM_REFERENCE_STALE');
@@ -217,6 +218,7 @@ export async function submitFilmReferenceTake(workId, shotId, input) {
   try {
     const { id: taskId } = await submitMotionReference(plan.request, {
       expectedCredits: run.credits,
+      owner: filmSpendOwner(workId),
       beforeCharge: async () => { await patchReferenceRun(workId, run.id, { status: 'submitting' }); charging = true; },
     });
     const running = await patchReferenceRun(workId, run.id, { status: 'running', taskId });
@@ -225,7 +227,8 @@ export async function submitFilmReferenceTake(workId, shotId, input) {
   } catch (error) {
     // After the paid call starts, any failure is ambiguous: keep the record so it is never silently sent again.
     await patchReferenceRun(workId, run.id, charging
-      ? { status: 'unknown', message: 'Runway did not confirm this request. Check its task history before sending it again.' }
+      ? { status: 'unknown', message: ['Runway did not confirm this request. Check its task history before sending it again.',
+        error.code?.startsWith?.('RUNWAY_CREATIVE') && error.message].filter(Boolean).join(' ') }
       : { status: 'failed', message: error.message })
       .catch((err) => console.error(`❌ film reference take ${run.id} outcome not saved: ${err.message}`));
     throw error;
@@ -251,8 +254,10 @@ async function fileTake(workId, run) {
 async function advance(workId, run) {
   if (run.status === 'imported') return fileTake(workId, run);
   if (run.status !== 'running') return run;
-  const { status } = await getRunwayCreativeTask({ id: run.taskId, kind: 'video' });
-  if (status === 'failed') return patchReferenceRun(workId, run.id, { status: 'failed', message: 'Runway could not finish this clip.' });
+  const { status, failure } = await getRunwayCreativeTask({ id: run.taskId, kind: 'video' });
+  if (status === 'failed') {
+    return patchReferenceRun(workId, run.id, { status: 'failed', message: failure?.message ?? 'Runway could not finish this clip.', ...(failure ? { failure } : {}) });
+  }
   if (status !== 'ready') return run;
   const { ratio, duration, resolution, audio } = run.settings;
   const { key } = await importRunwayCreativeTask({

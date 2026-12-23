@@ -177,6 +177,43 @@ node scripts/ensure-deps.js
 node scripts/pm2-cli.js restart portos-cos
 ```
 
+### CoS Runner Command Allowlist and Trusted Directories
+
+`portos-cos` enforces bearer authentication (`data/cos/.runner-auth-token` or
+`PORTOS_COS_RUNNER_TOKEN`) and a strict executable boundary on `/spawn` and
+`/spawn-tui`:
+
+- **Bare allowlisted commands by default**: commands containing path separators
+  (`/`, `\`) or Windows drive prefixes (for example `/opt/tools/codex`) are
+  rejected unless their resolved realpath lies inside an explicit
+  `PORTOS_COS_TRUSTED_BIN_DIRS` directory.
+- **Trusted `PATH` resolution**: caller-supplied `PATH`, `PATHEXT`,
+  `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, and `NODE_OPTIONS` entries in provider
+  `envVars` are stripped before `portos-cos` resolves or spawns a child process.
+  Direct (non-runner) spawns still receive provider `envVars`.
+
+If an existing provider with an explicit path or custom `PATH` override stops
+launching via CoS after upgrading, migrate it using either option:
+
+1. **Switch to the bare allowlisted command (recommended)**: open **AI Providers
+   → Edit** on the provider and use the migration banner to switch `Command` to
+   the bare binary name (for example `codex`) and remove runner-blocked `envVars`
+   such as `PATH`. Ensure the binary is on the `portos-cos` process `PATH`.
+2. **Allowlist a trusted installation directory**: add the directory containing
+   the binary to `PORTOS_COS_TRUSTED_BIN_DIRS` (delimiter-separated, `:` on
+   macOS/Linux and `;` on Windows) in `.env` or the PM2 environment, then restart
+   both `portos-cos` and `portos-server`:
+
+```bash
+# Example in .env
+PORTOS_COS_TRUSTED_BIN_DIRS=/opt/tools
+
+node scripts/pm2-cli.js restart portos-cos portos-server --update-env
+```
+
+Symlinks that resolve outside `PORTOS_COS_TRUSTED_BIN_DIRS` and relative paths
+remain rejected.
+
 ### Running a Worktree Server on a Spare Port
 
 Start the worktree API with a spare `PORT` and bind to loopback with

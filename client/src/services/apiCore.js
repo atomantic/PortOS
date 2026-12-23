@@ -8,6 +8,7 @@
 import toast from '../components/ui/Toast';
 import { formatCount } from '../lib/formatters.js';
 import { trackRequest } from './actionFeedback.js';
+import { reportDatabaseUnavailable } from './databaseStatus.js';
 
 export const API_BASE = '/api';
 
@@ -190,6 +191,13 @@ async function performRequest(endpoint, options = {}) {
   } catch (err) {
     // Cancellation belongs to the caller and has no toast.
     if (config.signal?.aborted || err?.name === 'AbortError') throw err;
+    // Route database outages into the single inline DatabaseStatusBanner
+    // instead of stacking identical error toasts across concurrent widgets.
+    if (err.code === 'DATABASE_UNAVAILABLE') {
+      reportDatabaseUnavailable(err.message);
+      if (!silent) err.toasted = true;
+      throw err;
+    }
     // A host-control refusal (server: lib/hostControlRoutes.js) surfaces even
     // from a silent caller: the operator pressed a button that ran nothing,
     // and only this message says why. A `hostControlOptional` read was not a

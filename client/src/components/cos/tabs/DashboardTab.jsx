@@ -24,7 +24,7 @@ import '../dashboard/cosDashboard.css';
  */
 export default function DashboardTab({ cos }) {
   const {
-    status, statusReadFailed, agentState, insights, insightsFailed, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
+    status, statusReadFailed, agentState, insights, insightsFailed, tasks, tasksError, agents, agentsLoaded, agentsError,
     providers, providersLoaded, apps, learningDurations: durations,
     fetchData, fetchQueue, handleTaskUnblocked, handleTaskDeleted, queueIdentity,
   } = cos;
@@ -61,7 +61,6 @@ export default function DashboardTab({ cos }) {
             agentsLoaded={agentsLoaded}
             agentsError={agentsError}
             onRetryAgents={fetchQueue}
-            liveOutputs={liveOutputs}
             providers={providers}
             providersLoaded={providersLoaded}
             apps={apps}

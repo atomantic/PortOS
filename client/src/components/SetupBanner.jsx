@@ -1,8 +1,9 @@
 // Shows onboarding and setup progress above page content.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CircleAlert } from './icons';
 import { useLocation, useNavigate } from '../lib/router/index.js';
+import { isFirstRunCardVisible, subscribeFirstRunCardVisible } from '../lib/firstRunMissions.js';
 import { readShellBootstrap } from '../services/shellBootstrap.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { getCapabilities } from '../services/apiAppShell.js';
@@ -15,10 +16,15 @@ const DISMISSED_KEY = 'portos-setup-banner-dismissed';
 
 export default function SetupBanner() {
   const [dismissed, setDismissed] = useState(() => safeReadJsonSession(DISMISSED_KEY));
+  const firstRunCardVisible = useSyncExternalStore(
+    subscribeFirstRunCardVisible,
+    isFirstRunCardVisible,
+  );
   const navigate = useNavigate();
   const location = useLocation();
 
   const onSetupPage = /^\/capabilities\/?$/.test(location.pathname);
+  const suppressedByFirstRunCard = location.pathname === '/' && firstRunCardVisible;
   const wasOnSetupPage = useRef(onSetupPage);
   const started = useRef(false);
   const { data: setupState, refetch } = useSocketResource(() => {
@@ -38,7 +44,7 @@ export default function SetupBanner() {
   }, [onSetupPage, refetch]);
 
   const setup = setupState?.setup;
-  if (!setup || setup.complete || onSetupPage) return null;
+  if (!setup || setup.complete || onSetupPage || suppressedByFirstRunCard) return null;
 
   const caps = Array.isArray(setupState.capabilities) ? setupState.capabilities : [];
   const network = caps.find((entry) => entry.id === 'network');
@@ -70,32 +76,32 @@ export default function SetupBanner() {
   };
 
   return (
-    <div className="shrink-0 px-3 pt-2 print:hidden">
+    <div className="shrink-0 px-3 pt-1 print:hidden">
       <Banner
         tone="warning"
         icon={CircleAlert}
         align="center"
         role="status"
         actions={(
-          <div className="flex flex-col gap-1 sm:flex-row sm:gap-2">
+          <div className="flex flex-row items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => navigate('/capabilities')}
-              className="min-h-[44px] rounded bg-port-warning px-3 py-2 text-xs font-medium text-black hover:bg-port-warning/80 pointer-fine:lg:min-h-0 lg:py-1"
+              className="min-h-[44px] whitespace-nowrap rounded bg-port-warning px-2.5 py-2 text-xs font-medium text-black hover:bg-port-warning/80 sm:px-3 pointer-fine:lg:min-h-0 lg:py-1"
             >
               Review setup
             </button>
             <button
               type="button"
               onClick={dismiss}
-              className="min-h-[44px] rounded bg-gray-600 px-3 py-2 text-xs text-white hover:bg-gray-500 pointer-fine:lg:min-h-0 lg:py-1"
+              className="min-h-[44px] whitespace-nowrap rounded bg-gray-600 px-2.5 py-2 text-xs text-white hover:bg-gray-500 sm:px-3 pointer-fine:lg:min-h-0 lg:py-1"
             >
               Later
             </button>
           </div>
         )}
       >
-        {message}
+        <span className="leading-tight line-clamp-2 sm:line-clamp-none">{message}</span>
       </Banner>
     </div>
   );

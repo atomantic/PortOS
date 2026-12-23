@@ -75,7 +75,7 @@ const expectationChanged = (expected, current) => Boolean(expected) && Object.en
  * `changed` the shot ids skipped for a changed shot, `failed` the retries the queue refused
  * (`reason` is the first refusal), so one refusal never strands the rest.
  */
-export async function retryFailedFilmShotJobs(workId, kind, hasPicture, currentExpectation, { operatorHostControl = false } = {}) {
+export async function retryFailedFilmShotJobs(workId, kind, hasPicture, currentExpectation) {
   const [{ getWorkWithBody }, { loadWorkCast }, { retryMediaJob }] = await Promise.all([
     import('./local.js'), import('./workCast.js'), import('../mediaJobRetry/retryMediaJob.js'),
   ]);
@@ -100,7 +100,7 @@ export async function retryFailedFilmShotJobs(workId, kind, hasPicture, currentE
       continue;
     }
     try {
-      const result = await retryMediaJob(job, {}, { operatorHostControl });
+      const result = await retryMediaJob(job, {});
       out.jobs.push({ jobId: result.jobId, shotId, retriedFrom: job.id });
       out.retried += 1;
     } catch (err) {

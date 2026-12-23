@@ -153,6 +153,16 @@ export const memoryListSchema = z.object({
   sortOrder: emptyToUndefined(z.enum(['asc', 'desc']).optional().default('desc'))
 });
 
+export const MEMORY_GRAPH_DEFAULT_LIMIT = 300;
+export const MEMORY_GRAPH_MAX_LIMIT = 1000;
+
+// Graph query schema (GET /api/memory/graph — validated against req.query).
+export const memoryGraphQuerySchema = z.object({
+  limit: numeric(z.number().int().min(1).max(MEMORY_GRAPH_MAX_LIMIT).optional().default(MEMORY_GRAPH_DEFAULT_LIMIT)),
+  types: csvList(z.array(memoryTypeEnum).optional()),
+  categories: csvList(z.array(z.string().max(MEMORY_CATEGORY_MAX_LENGTH)).optional())
+});
+
 // PostgreSQL text and text[] columns refuse a NUL character, so a peer string
 // carrying one would abort the whole page's upsert; refusing it here drops only
 // that row.

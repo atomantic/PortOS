@@ -82,9 +82,10 @@ describe('release.yml publication contract', () => {
   const { version, 'full-ci': fullCi, release } = jobs;
 
   it('publishes only version bumps on main and short-circuits completed publication', () => {
-    expect(yaml).toMatch(/push:\n +branches: \[main\]\n +paths: \[package.json\]/);
+    expect(yaml).toMatch(/push:\n +branches: \[main\]\n +paths: \[package.json\]\n +workflow_dispatch:/);
     expect(jobs['verify-ci']).toBeUndefined();
     expect(version).toContain('node scripts/release-version-change.js');
+    expect(version).toMatch(/GITHUB_EVENT_NAME: \$\{\{ github\.event_name \}\}[\s\S]*?node scripts\/release-version-change\.js/);
     expect(version).toContain('REQUIRE_TAG:');
     expect(version).toContain('node scripts/verify-ci-status.js');
     expect(version).toMatch(/permissions:\n +contents: read\n +checks: read/);
@@ -94,6 +95,13 @@ describe('release.yml publication contract', () => {
     }
     expect(fullCi).toContain("needs.version.result == 'success'");
     expect(fullCi).toContain("needs.version.outputs.verified != 'true'");
+  });
+
+  it('guards workflow_dispatch to refs/heads/main before checkout', () => {
+    const guardMatch = version.match(/if: github\.event_name == 'workflow_dispatch' && github\.ref != 'refs\/heads\/main'[\s\S]*?exit 1/);
+    const checkoutIdx = version.indexOf('uses: actions/checkout@');
+    expect(guardMatch).not.toBeNull();
+    expect(guardMatch.index).toBeLessThan(checkoutIdx);
   });
 
   it('fails fast before checkout on CI failure and unshallows only when RELEASE.md is missing', () => {
@@ -132,6 +140,27 @@ describe('release.yml publication contract', () => {
     const check = release.indexOf('node scripts/verify-release-tag.js');
     expect(check).toBeGreaterThan(-1);
     expect(check).toBeLessThan(release.indexOf('gh release create'));
+  });
+
+  it('verifies stable published state and fails closed on non-404 errors in release-check', () => {
+    const checkStart = release.indexOf('- name: Check if release exists');
+    const nextStep = release.indexOf('- name: Verify existing release tag matches this commit');
+    expect(checkStart).toBeGreaterThan(-1);
+    expect(nextStep).toBeGreaterThan(checkStart);
+    const releaseCheck = release.slice(checkStart, nextStep);
+
+    expect(releaseCheck).toMatch(/RELEASE_TAG: v\$\{\{ needs\.version\.outputs\.version \}\}/);
+    expect(releaseCheck).toContain('gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"');
+    const runBlock = releaseCheck.slice(releaseCheck.indexOf('run: |'));
+    expect(runBlock).not.toContain('${{');
+
+    expect(releaseCheck).toContain('--json isDraft,isPrerelease,publishedAt');
+    expect(releaseCheck).toMatch(/\.isDraft == false and \.isPrerelease == false and \(\.publishedAt \| length > 0\)/);
+    expect(releaseCheck).toMatch(/\[ "\$published" != "true" \][\s\S]*?::error::[\s\S]*?exit 1/);
+
+    expect(releaseCheck).not.toContain('/dev/null');
+    expect(releaseCheck).toMatch(/release not found\|HTTP 404/);
+    expect(releaseCheck).toMatch(/echo "exists=false" >> "\$GITHUB_OUTPUT"[\s\S]*?else[\s\S]*?::error::[\s\S]*?exit 1/);
   });
 
   it('re-checks the tag and grants write access only to the publishing job', () => {

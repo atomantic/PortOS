@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths: [package.json]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,13 +26,23 @@ jobs:
       verified: ${{ steps.check.outputs.verified }}
       reason: ${{ steps.check.outputs.reason }}
     steps:
+      - name: Require default branch for manual dispatch
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        env:
+          DISPATCH_REF: ${{ github.ref }}
+        run: |
+          echo "::error::Manual release dispatch is only allowed on refs/heads/main (got ${DISPATCH_REF})"
+          exit 1
+
       # Both parents are available for version comparison and exact-tree CI lookup.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
-      - name: Compare the root version with the first parent
+      - name: Resolve the release version
         id: version
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: node scripts/release-version-change.js
 
       - name: Check for a published release
@@ -125,11 +136,29 @@ jobs:
         id: release-check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: v${{ needs.version.outputs.version }}
         run: |
-          if gh release view "v${{ needs.version.outputs.version }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          err_file=$(mktemp)
+          trap 'rm -f "$err_file"' EXIT
+          if published=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft,isPrerelease,publishedAt \
+            --jq '.isDraft == false and .isPrerelease == false and (.publishedAt | length > 0)' 2>"$err_file"); then
+            if [ "$published" != "true" ]; then
+              echo "::error::$RELEASE_TAG already has a release that is not stable and published"
+              exit 1
+            fi
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            err=$(cat "$err_file")
+            if printf '%s\n' "$err" | grep -Eiq 'release not found|HTTP 404'; then
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+            else
+              if [ -n "$err" ]; then
+                printf '%s\n' "$err" >&2
+              fi
+              echo "::error::Failed to check release $RELEASE_TAG: ${err:-unknown error}"
+              exit 1
+            fi
           fi
 
       # A tag that already exists is never retargeted by the release action, so

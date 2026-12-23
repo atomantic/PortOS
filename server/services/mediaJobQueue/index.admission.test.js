@@ -6,6 +6,7 @@ import { catalogDispatch, tempDataDir, atomicWriteSpy, queueSnapshotJobs, stubs,
 import { mkdirSync, rmSync, writeFileSync, readFileSync, renameSync, lstatSync } from 'fs';
 import { createHash } from 'node:crypto';
 import { join } from 'path';
+import { isGrokRestrictedRender } from '../../lib/grok/restrictedVideo.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 
 describe('mediaJobQueue', () => {
@@ -22,17 +23,14 @@ describe('mediaJobQueue', () => {
     ]);
   });
 
-  it.each(['image', 'video'])('accepts a Grok coding grant only from trusted submission options for %s', async (kind) => {
+  it.each(['image', 'video'])('keeps the Mind research mark that restricts a Grok %s render', async (kind) => {
     mediaJobQueue.quiesceMediaJobQueue();
-    const params = { mode: 'grok', prompt: 'A landscape', grokOperatorRender: true };
-    const grant = { grokOperatorRender: true };
-    const spoofed = await mediaJobQueue.enqueueJob({ kind, params });
-    const manual = await mediaJobQueue.enqueueJob({ kind, params }, grant);
-    const mind = await mediaJobQueue.enqueueJob({ kind, params: { ...params, mindResearch: true } }, grant);
+    const params = { mode: 'grok', prompt: 'A landscape' };
+    const plain = await mediaJobQueue.enqueueJob({ kind, params });
+    const mind = await mediaJobQueue.enqueueJob({ kind, params: { ...params, mindResearch: true } });
     const persisted = new Map(persistedJobs().map(job => [job.id, job.params]));
-    expect(persisted.get(spoofed.jobId)).not.toHaveProperty('grokOperatorRender');
-    expect(persisted.get(manual.jobId)).toMatchObject(grant);
-    expect(persisted.get(mind.jobId)).not.toHaveProperty('grokOperatorRender');
+    expect(isGrokRestrictedRender(persisted.get(plain.jobId))).toBe(false);
+    expect(isGrokRestrictedRender(persisted.get(mind.jobId))).toBe(true);
   });
 
   it.each(['unchanged', 'replaced', 'removed'])('dispatches the admitted reviewed bytes after the source is %s', async (change) => {

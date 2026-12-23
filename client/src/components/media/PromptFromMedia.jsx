@@ -522,7 +522,7 @@ function PromptResultField({ label, value, negative, onCopy, onApply, applyLabel
           <button
             type="button"
             onClick={onApply}
-            className="px-2 py-1 rounded text-[11px] bg-port-accent/80 text-white hover:opacity-90 min-h-[32px]"
+            className="port-btn port-btn-primary px-2 py-1 text-[11px] min-h-[32px]"
           >
             {applyLabel}
           </button>

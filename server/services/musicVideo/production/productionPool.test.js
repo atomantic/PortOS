@@ -115,23 +115,8 @@ describe('fal step pricing names the model it priced', () => {
   });
 });
 
-describe('Grok clips this Mac cannot save unattended (#24727)', () => {
+it('queues production clips on a Grok-only pool', async () => {
   const grok = { kind: 'video', mode: 'grok' };
-  const fal = { kind: 'video', mode: 'fal' };
-  const refused = { ...envFor(async () => ({ model: null })), grokRestrictedVideo: { imageToVideo: 'unavailable', referenceToVideo: 'ok', version: '2.0.25' } };
-  const requirement = { kind: 'video' };
-
-  it('skips the Grok route and queues on the next route in the pool', async () => {
-    await expect(chooseProductionRoute({ pool: [grok, fal] }, requirement, refused)).resolves.toMatchObject({ route: fal });
-  });
-  it('names the build when Grok is the only clip route, and Start refuses it once', async () => {
-    const choice = await chooseProductionRoute({ pool: [grok] }, requirement, refused);
-    expect(choice.route).toBeNull();
-    expect(choice.reasons[0]).toMatch(/^Grok 2\.0\.25 on this Mac cannot save clips for unattended runs/);
-    await expect(assertPoolEligible([grok], refused)).rejects.toMatchObject({ code: 'PRODUCTION_ROUTE_INELIGIBLE' });
-  });
-  it('queues as today for a version outside the table', async () => {
-    const ok = { ...refused, grokRestrictedVideo: { imageToVideo: 'ok', referenceToVideo: 'ok', version: '3.0.0' } };
-    await expect(chooseProductionRoute({ pool: [grok] }, requirement, ok)).resolves.toMatchObject({ route: grok });
-  });
+  const env = envFor(async () => ({ model: null }));
+  await expect(chooseProductionRoute({ pool: [grok] }, { kind: 'video' }, env)).resolves.toMatchObject({ route: grok });
 });

@@ -1,9 +1,6 @@
 import { join } from 'path';
-import { access } from 'fs/promises';
 import { bufferedSpawn, needsShell } from '../lib/bufferedSpawn.js';
-
-/** Async equivalent of existsSync — returns true if the path is accessible */
-const pathExists = (p) => access(p).then(() => true).catch(() => false);
+import { pathExists } from '../lib/fileCore.js';
 
 // Allowlist of safe build commands
 export const ALLOWED_BUILD_CMDS = new Set([

@@ -70,20 +70,33 @@ const DB_REF_TABLES = Object.freeze({
   'voice-profile': { table: 'voice_profiles', titleExpr: "data->>'name'", liveClause: "approval_status <> 'retired'" },
   'creative-director': { table: 'creative_director_projects', titleExpr: "COALESCE(NULLIF(data->>'name', ''), NULLIF(data->>'title', ''))", liveClause: 'deleted = FALSE' },
   'music-video': { table: 'music_video_projects', titleExpr: "NULLIF(data->>'name', '')", liveClause: 'deleted = FALSE' },
-  'catalog.ingredient': { table: 'catalog_ingredients', identityExpr: 'catalog_canonical_ingredient_id($1)', titleExpr: 'name', liveClause: 'deleted = FALSE', contextExpr: 'type' },
+  'catalog.ingredient': { table: 'catalog_ingredients', identityExpr: 'catalog_canonical_ingredient_id(requested.id)', titleExpr: 'name', liveClause: 'deleted = FALSE', contextExpr: 'type' },
   'catalog.scrap': { table: 'catalog_scraps', titleExpr: "NULLIF(title, '')", liveClause: 'deleted = FALSE' },
+});
+
+// ─── Batched service resolvers ───────────────────────────────────────────────
+// Each accepts an array of distinct IDs and returns a Map<id, { title, context? }>
+// for live targets. Lazily imported so a batch without that kind loads nothing.
+const SERVICE_BATCH_LOOKUPS = Object.freeze({
+  goal: async (ids) => {
+    const { getGoals } = await import('./identity/goals.js');
+    const { goals } = await getGoals();
+    const byId = new Map();
+    for (const goal of goals || []) {
+      if (goal?.id && !byId.has(goal.id)) byId.set(goal.id, { title: goal.title });
+    }
+    const found = new Map();
+    for (const id of ids) {
+      if (byId.has(id)) found.set(id, byId.get(id));
+    }
+    return found;
+  },
 });
 
 // ─── Single-kind resolvers ───────────────────────────────────────────────────
 // Each returns `{ title }` for a live target, or `null` when it is gone. Lazily
 // imported so a thread set that never references one costs nothing.
 const SERVICE_REF_LOOKUPS = Object.freeze({
-  goal: async (id) => {
-    const { getGoals } = await import('./identity/goals.js');
-    const { goals } = await getGoals();
-    const goal = (goals || []).find((g) => g?.id === id);
-    return goal ? { title: goal.title } : null;
-  },
   app: async (id) => {
     const { getAppById } = await import('./apps.js');
     const app = await getAppById(id);
@@ -109,11 +122,12 @@ const SERVICE_REF_LOOKUPS = Object.freeze({
 });
 
 // Every kind THREAD_REF_KINDS calls internal must appear in exactly one of the
-// three lookup groups. `threadRefs.drift.test.js` asserts that; this derived set
+// lookup groups. `threadRefs.drift.test.js` asserts that; this derived set
 // is what it checks against.
 export const RESOLVABLE_THREAD_REF_KINDS = Object.freeze([
   ...Object.keys(BRAIN_REF_TYPES),
   ...Object.keys(DB_REF_TABLES),
+  ...Object.keys(SERVICE_BATCH_LOOKUPS),
   ...Object.keys(SERVICE_REF_LOOKUPS),
 ]);
 
@@ -130,36 +144,48 @@ const displayLabel = (targetTitle, cachedLabel, kind) => {
   return threadRefLabel(kind);
 };
 
-async function lookupTarget(kind, id) {
-  const brainType = BRAIN_REF_TYPES[kind];
-  if (brainType) {
-    const record = await brainStorage.getById(brainType, id);
-    if (!record) return null;
-    // A journal record is keyed by its date and carries no title of its own.
-    return { title: record.title || record.name || (brainType === 'journals' ? id : '') };
-  }
-
-  const table = DB_REF_TABLES[kind];
-  if (table) {
-    const context = table.contextExpr ? `, ${table.contextExpr} AS context` : '';
-    const { rows } = await query(
-      `SELECT ${table.titleExpr} AS title${context} FROM ${table.table} WHERE id = ${table.identityExpr || '$1'} AND ${table.liveClause}`,
-      [id],
-    );
-    if (rows.length === 0) return null;
-    return { title: rows[0].title, context: rows[0].context };
-  }
-
-  const lookup = SERVICE_REF_LOOKUPS[kind];
-  return lookup ? lookup(id) : null;
+async function lookupBrainTarget(brainType, id) {
+  const record = await brainStorage.getById(brainType, id);
+  if (!record) return null;
+  // A journal record is keyed by its date and carries no title of its own.
+  return { title: record.title || record.name || (brainType === 'journals' ? id : '') };
 }
 
+async function lookupDbKindBatch(kind, ids) {
+  const table = DB_REF_TABLES[kind];
+  const context = table.contextExpr ? `, ${table.contextExpr} AS context` : '';
+  const sql = table.identityExpr
+    ? `SELECT requested.id AS id, ${table.titleExpr} AS title${context} FROM unnest($1::text[]) AS requested(id) JOIN ${table.table} ON ${table.table}.id = ${table.identityExpr} AND ${table.liveClause}`
+    : `SELECT id, ${table.titleExpr} AS title${context} FROM ${table.table} WHERE id = ANY($1::text[]) AND ${table.liveClause}`;
+  const { rows } = await query(sql, [ids]);
+  const found = new Map();
+  for (const row of rows) {
+    found.set(row.id, { title: row.title, context: row.context });
+  }
+  return found;
+}
+
+const toLiveHit = (kind, id, target) => ({
+  resolved: true,
+  state: 'live',
+  url: threadRefUrl(kind, id, { catalogType: target.context, workKind: target.context }),
+  title: target.title,
+});
+
+const addToBucket = (map, kind, id) => {
+  let ids = map.get(kind);
+  if (!ids) {
+    ids = new Set();
+    map.set(kind, ids);
+  }
+  ids.add(id);
+};
+
 /**
- * Hydrate a thread's `refs` array for display.
+ * Hydrate multiple threads' `refs` arrays in one deduplicated, batched pass.
  *
- * Returns one entry per INPUT ref, in input order, never fewer — a caller
- * rendering chips must be able to show every ref the record holds, including
- * the broken ones:
+ * Returns one hydrated array per input ref list, in matching order, preserving
+ * every input ref in order:
  *
  *   `{ kind, id, label, url, state: 'live', resolved: true }`      internal, found
  *   `{ kind, id, label, url, state: 'unknown', resolved: true }`   external (not probed)
@@ -168,20 +194,29 @@ async function lookupTarget(kind, id) {
  *                                                                  missing-target /
  *                                                                  unsafe-url
  *
- * Distinct (kind, id) pairs are probed once each; duplicates reuse the result.
- * A thread's ref set is bounded at 100, so per-tuple probes are fine.
+ * Distinct `(kind, id)` pairs are deduplicated across all threads after kind
+ * canonicalization. Postgres-backed kinds issue one `ANY($1::text[])` (or
+ * `unnest($1::text[])` for alias-resolved ingredients) query per present kind,
+ * batched services (goals) load once per batch, and all distinct DB, Brain, and
+ * service probes execute in parallel. Store or DB failures reject the batch.
  */
-export async function resolveThreadRefs(refs) {
-  if (!Array.isArray(refs) || refs.length === 0) return [];
+export async function resolveThreadRefsBatch(refLists) {
+  if (!Array.isArray(refLists) || refLists.length === 0) return [];
+
   const cache = new Map();
-  const out = [];
+  const dbIdsByKind = new Map();
+  const serviceBatchIdsByKind = new Map();
+  const brainTuples = [];
+  const serviceTuples = [];
 
-  for (const ref of refs) {
-    const kind = canonicalThreadRefKind(ref?.kind);
-    const id = ref?.id;
-    const key = cacheKey(kind, id);
+  for (const refs of refLists) {
+    if (!Array.isArray(refs)) continue;
+    for (const ref of refs) {
+      const kind = canonicalThreadRefKind(ref?.kind);
+      const id = ref?.id;
+      const key = cacheKey(kind, id);
+      if (cache.has(key)) continue;
 
-    if (!cache.has(key)) {
       const spec = THREAD_REF_KINDS[kind];
       if (!spec) {
         cache.set(key, { resolved: false, reason: 'unknown-kind', url: null });
@@ -195,24 +230,72 @@ export async function resolveThreadRefs(refs) {
           ? { resolved: true, state: 'unknown', url, title: '' }
           : { resolved: false, reason: 'unsafe-url', url: null });
       } else {
-        const target = await lookupTarget(kind, id);
-        cache.set(key, target
-          ? { resolved: true, state: 'live', url: threadRefUrl(kind, id, { catalogType: target.context, workKind: target.context }), title: target.title }
-          : { resolved: false, reason: 'missing-target', url: null });
+        cache.set(key, { resolved: false, reason: 'missing-target', url: null });
+        if (DB_REF_TABLES[kind]) {
+          addToBucket(dbIdsByKind, kind, id);
+        } else if (SERVICE_BATCH_LOOKUPS[kind]) {
+          addToBucket(serviceBatchIdsByKind, kind, id);
+        } else if (BRAIN_REF_TYPES[kind]) {
+          brainTuples.push([kind, id]);
+        } else if (SERVICE_REF_LOOKUPS[kind]) {
+          serviceTuples.push([kind, id]);
+        }
       }
     }
-
-    const hit = cache.get(key);
-    out.push({
-      kind,
-      id,
-      label: displayLabel(hit.title, ref?.label, kind),
-      kindLabel: threadRefLabel(kind),
-      ...(hit.resolved
-        ? { url: hit.url, state: hit.state, resolved: true }
-        : { url: null, resolved: false, reason: hit.reason }),
-    });
   }
 
-  return out;
+  const tasks = [
+    ...[...dbIdsByKind].map(async ([kind, ids]) => {
+      const found = await lookupDbKindBatch(kind, [...ids]);
+      for (const [id, target] of found) {
+        cache.set(cacheKey(kind, id), toLiveHit(kind, id, target));
+      }
+    }),
+    ...[...serviceBatchIdsByKind].map(async ([kind, ids]) => {
+      const found = await SERVICE_BATCH_LOOKUPS[kind]([...ids]);
+      for (const [id, target] of found) {
+        cache.set(cacheKey(kind, id), toLiveHit(kind, id, target));
+      }
+    }),
+    ...brainTuples.map(async ([kind, id]) => {
+      const target = await lookupBrainTarget(BRAIN_REF_TYPES[kind], id);
+      if (target) cache.set(cacheKey(kind, id), toLiveHit(kind, id, target));
+    }),
+    ...serviceTuples.map(async ([kind, id]) => {
+      const target = await SERVICE_REF_LOOKUPS[kind](id);
+      if (target) cache.set(cacheKey(kind, id), toLiveHit(kind, id, target));
+    }),
+  ];
+
+  await Promise.all(tasks);
+
+  return refLists.map((refs) => {
+    if (!Array.isArray(refs) || refs.length === 0) return [];
+    return refs.map((ref) => {
+      const kind = canonicalThreadRefKind(ref?.kind);
+      const id = ref?.id;
+      const hit = cache.get(cacheKey(kind, id));
+      return {
+        kind,
+        id,
+        label: displayLabel(hit.title, ref?.label, kind),
+        kindLabel: threadRefLabel(kind),
+        ...(hit.resolved
+          ? { url: hit.url, state: hit.state, resolved: true }
+          : { url: null, resolved: false, reason: hit.reason }),
+      };
+    });
+  });
+}
+
+/**
+ * Hydrate a single thread's `refs` array for display.
+ *
+ * Delegates to `resolveThreadRefsBatch` so single-thread hydration gets the
+ * same per-kind SQL batching, goal deduplication, and parallel probes.
+ */
+export async function resolveThreadRefs(refs) {
+  if (!Array.isArray(refs) || refs.length === 0) return [];
+  const [resolved] = await resolveThreadRefsBatch([refs]);
+  return resolved;
 }

@@ -102,12 +102,36 @@
     background-color: rgb(var(--port-error) / 0.26);
   }
 
+  /* Invisible centered 24x24px hit area for compact fine-pointer buttons
+     (WCAG 2.2 SC 2.5.8) without altering visual layout density. Lives in
+     @layer components so Tailwind utilities like `absolute` override
+     `position: relative` while keeping the button as the containing block. */
+  .port-hit-target-24 {
+    position: relative;
+  }
+
+  .port-hit-target-24::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    width: 100%;
+    height: 100%;
+  }
+
   @media (pointer: coarse) {
     .port-btn,
     .port-studio-btn {
       min-height: 2.75rem;
       padding: 0 0.75rem;
       font-size: 0.875rem;
+    }
+
+    .port-hit-target-24::after {
+      content: none;
     }
   }
 }

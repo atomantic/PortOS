@@ -27,16 +27,17 @@ When you start a Grok image or video render from Media Gen or the shot editor,
 PortOS uses your signed-in Grok Build CLI in a per-job workspace. The coding
 runner can run shell commands and edit local files to deliver the result, so
 only submit prompts and references you trust. This is not a filesystem sandbox.
-PortOS admits this mode only from an operator-authorized render request, not
-from a prompt, peer, scheduled commission, or Mind/X draft. The background
-provider rules do not enable it.
+Every Grok render this PortOS queues runs this way: yours, an agent's, a Film or
+Music Video batch, and a schedule. Another PortOS machine cannot submit one. The
+background provider rules do not enable it for text work.
 
 The job uses the Grok plan, not an xAI API key from the PortOS process. PortOS
 checks that the workspace does not load custom hooks, plugins, MCP servers, or
 language servers. There is no automatic fallback from the restricted runner to
 coding access, and your interactive Grok sessions are unchanged.
 
-Every other Grok render, such as one started by an agent key, runs restricted.
+The one exception is a Mind research draft, whose text can come from other people's
+posts. If one reaches Grok it runs restricted.
 It offers only the media tools and may read only the job's staged input images,
 the first frame it saves for a storyboard clip, and images it generated in the
 same session. A 1.x CLI asks for approval before its image-edit and

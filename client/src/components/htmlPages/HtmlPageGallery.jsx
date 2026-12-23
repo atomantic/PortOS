@@ -90,7 +90,7 @@ function GalleryCard({ entry, loadRun, inComparison, compareFull, onCompare, pag
           </button>
         )}
         {hasHtml && <PageFileActions runId={run.id} index={index} label={title} />}
-        <button type="button" onClick={() => onCompare(run.id)} disabled={!inComparison && compareFull} aria-pressed={inComparison} aria-label={`${inComparison ? 'In comparison' : 'Compare'}: the ${run.modelId} run`} className={`min-h-[44px] rounded border px-3 text-xs ${inComparison ? 'border-port-accent bg-port-accent/10 text-white' : 'border-port-border text-gray-300 hover:border-port-accent'} disabled:opacity-40`}>
+        <button type="button" onClick={() => onCompare(run.id)} disabled={!inComparison && compareFull} aria-pressed={inComparison} aria-label={`${inComparison ? 'In comparison' : 'Compare'}: the ${run.modelId} run`} className={`min-h-[44px] rounded border px-3 text-xs ${inComparison ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-gray-300 hover:border-port-accent'} disabled:opacity-40`}>
           {inComparison ? 'In comparison' : 'Compare run'}
         </button>
       </div>

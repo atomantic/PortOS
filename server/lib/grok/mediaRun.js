@@ -1,4 +1,4 @@
-/** Prepare isolated working directories for restricted or operator-authorized Grok renders. */
+/** Prepare isolated working directories for Grok renders. */
 import { lstat, mkdir, readdir, realpath, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
@@ -21,13 +21,6 @@ const DIR_KEYS = ['hooks', 'plugins', 'mcpServers', 'lspServers'];
 const READABLE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9]+)?$/;
 // Characters a Grok permission rule would read as glob or rule syntax.
 const RULE_SYNTAX = /[*?[\]{}()!,\\]|\s/;
-
-/**
- * Only an operator-submitted render may use the coding toolset. Automated
- * Mind research runs stay restricted even when the operator flag is set.
- */
-export const isGrokOperatorRender = ({ grokOperatorRender, mindResearch } = {}) =>
-  grokOperatorRender === true && !mindResearch;
 
 const scopeError = (why) => new ServerError(
   `Could not start the restricted Grok media runner: ${why}. No unrestricted fallback was used.`,
@@ -55,7 +48,7 @@ const readGrantUnavailable = () => new ServerError(
 // Grok 1.x asks a person to approve image_edit and image_to_video before they
 // run, and dontAsk refuses that ask, so such a restricted render cannot finish.
 const legacyToolsUnavailable = () => new ServerError(
-  'This Grok CLI (1.x) asks for approval before its image-edit and image-to-video tools run, which a restricted render cannot give, so the render was not submitted. Update to the unified Grok Build 2 CLI, or start the render from the operator\'s own PortOS session. No unrestricted fallback was used.',
+  'This Grok CLI (1.x) asks for approval before its image-edit and image-to-video tools run, which a restricted render cannot give, so the render was not submitted. Update to the unified Grok Build 2 CLI, or start the render from Media Gen. No unrestricted fallback was used.',
   { status: 503, code: 'GROK_MEDIA_TOOL_APPROVAL_UNAVAILABLE' },
 );
 
@@ -102,7 +95,6 @@ function mediaEnv(grokHome) {
 }
 
 // Both messages mean nothing was submitted, unlike a post-submission save failure.
-// The version/tool table is shared with the planners' capability read (restrictedVideo.js).
 const OUTPUT_UNAVAILABLE_ADVICE = 'Choose another renderer or import an existing clip; upgrading Grok has not restored this.';
 function restrictedOutputUnavailable({ version, tools }) {
   // A text-start or guided render still uses the native video tool after its
@@ -121,14 +113,13 @@ function restrictedOutputUnavailable({ version, tools }) {
  * images in the workspace; `intermediates` are workspace names one tool in this
  * run saves for the next to read.
  */
-export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, catalog, operator = false, inputs = [], intermediates = [] }) {
+export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, catalog, restricted = false, inputs = [], intermediates = [] }) {
   if (!Array.isArray(tools) || !tools.length || tools.some(tool => !MEDIA_TOOLS.has(tool))) {
     throw scopeError('an unsupported tool was requested');
   }
-  // Only the operator render route can select the coding toolset. On current
-  // Grok the named sandbox also blocks native asset saves; using the coding
-  // runner is explicit, not a retry/fallback from an automated render.
-  const coding = operator === true;
+  // On current Grok the named sandbox also blocks native asset saves. The caller
+  // chooses the runner; a restricted render never retries or falls back to coding.
+  const coding = !restricted;
   const legacy = catalog?.kind !== 'unified';
   if (!coding && legacy && tools.some(tool => LEGACY_APPROVAL_TOOLS.has(tool))) throw legacyToolsUnavailable();
   const cwd = await realpath(scratchDir);
@@ -159,7 +150,7 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, cata
     cwd, env: withSpawnCwdEnv(env, cwd), timeoutMs: 15_000, shell: false,
   });
   if (!result.success || /sandbox could not be applied|profile is not in effect/i.test(result.stderr)) {
-    throw scopeError(coding ? 'the CLI could not inspect the operator workspace' : 'the CLI could not enforce the media sandbox');
+    throw scopeError(coding ? 'the CLI could not inspect the render workspace' : 'the CLI could not enforce the media sandbox');
   }
   const version = assertGrokMediaInspection(result.stdout, cwd);
   const unavailable = !coding && !legacy && process.platform === 'darwin'

@@ -193,13 +193,13 @@ it.skipIf(!ffmpeg || !ffprobe)('prepares only the trimmed silent range, submits 
 }, 120_000);
 
 it.skipIf(!ffmpeg || !ffprobe)('never replays an ambiguous paid submission, even after reloading its persisted candidate', async () => {
-  provider.submitRunwayCreative.mockRejectedValueOnce(new Error('Connection dropped'));
+  provider.submitRunwayCreative.mockRejectedValueOnce(Object.assign(new Error('Moderation refusal: Prompt flagged.'), { code: 'RUNWAY_CREATIVE_ERROR' }));
   const film = await setup();
   const preview = await film.preview();
   expect(preview.status).toBe(200);
   const { id } = preview.body.candidate;
   expect((await film.act(id, 'generate')).body.candidate.status).toBe('unknown');
-  expect((await film.read()).audioCue.candidate.status).toBe('unknown');
+  expect((await film.read()).audioCue.candidate).toMatchObject({ status: 'unknown', message: 'Moderation refusal: Prompt flagged.' });
   expect((await film.act(id, 'generate')).body.candidate.status).toBe('unknown');
   expect(provider.submitRunwayCreative).toHaveBeenCalledTimes(1);
   expect((await film.act(id, 'discard')).body.candidate).toBeNull();

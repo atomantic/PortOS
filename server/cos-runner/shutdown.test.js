@@ -51,6 +51,7 @@ import { createCosRunner, runnerErrorHandler } from './index.js';
 import { registerRunnerShutdownSignals } from './shutdown.js';
 
 const FAKE_TIMERS_OPTS = { toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] };
+const TEST_AUTH_TOKEN = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 const deferred = () => {
   let resolve;
@@ -88,6 +89,7 @@ function postJson(app, path, payload) {
         method: 'POST',
         headers: {
           host: `127.0.0.1:${port}`,
+          authorization: `Bearer ${TEST_AUTH_TOKEN}`,
           'content-type': 'application/json',
           'content-length': Buffer.byteLength(raw),
         },
@@ -157,6 +159,7 @@ function createTestRunner(assertDatabaseAdmission = vi.fn()) {
     agentsDir: '/example/agents',
     port: 0,
     host: '127.0.0.1',
+    authToken: TEST_AUTH_TOKEN,
     orphanCleanupDelayMs: -1,
     assertDatabaseAdmission,
     existsSync: () => true,
@@ -406,7 +409,11 @@ describe('runner shutdown through its real spawn and signal handlers', () => {
     run.io.once('connection', (socket) => {
       socket.once('disconnect', () => serverDisconnected.resolve());
     });
-    const client = connect(`http://127.0.0.1:${port}`, { transports: ['websocket'], reconnection: false });
+    const client = connect(`http://127.0.0.1:${port}`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { Authorization: `Bearer ${TEST_AUTH_TOKEN}` },
+    });
     await new Promise((resolve, reject) => {
       client.once('connect', resolve);
       client.once('connect_error', reject);

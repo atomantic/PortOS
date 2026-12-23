@@ -304,7 +304,7 @@ export function assertMediaQueueRoom(count = 1) {
 // one synchronous stretch, so concurrent submissions cannot overshoot it.
 // Internal callers can supply their generated UUID to stage job-owned inputs
 // before admission.
-export async function enqueueJob(job, { jobId, grokOperatorRender = false } = {}) {
+export async function enqueueJob(job, { jobId } = {}) {
   if (job?.creativeProviderPolicy) {
     const { assertCreativeProviderAllowed } = await import('../../lib/codeAnimation/providerPolicy.js');
     const kind = job.kind === 'audio' ? 'music' : 'media';
@@ -314,12 +314,7 @@ export async function enqueueJob(job, { jobId, grokOperatorRender = false } = {}
   if (jobId !== undefined && (typeof jobId !== 'string' || !UUID_RE.test(jobId) || jobId !== jobId.toLowerCase())) {
     throw new Error('enqueueJob: invalid job ID');
   }
-  // Model-authored params and retry payloads cannot grant a coding runner.
-  const { grokOperatorRender: _untrustedGrokOperatorRender, ...params } = job.params || {};
-  if (grokOperatorRender === true && params.mode === 'grok'
-    && (job.kind === 'image' || job.kind === 'video') && !params.mindResearch && !isRemoteMediaJob(job)) {
-    params.grokOperatorRender = true;
-  }
+  const params = { ...job.params };
   job = { ...job, params };
   const inputs = [params.initImagePath, params.sourceImagePath, params.sourceImageFile, params.lastImagePath, params.lastImageFile,
     ...(Array.isArray(params.referenceImagePaths) ? params.referenceImagePaths : []),

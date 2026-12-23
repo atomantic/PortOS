@@ -191,11 +191,8 @@ function IngredientEditor() {
         label={`Discard unsaved changes to ${record.name || 'this ingredient'}`}
         onDiscard={discardAndExit}
       />
-      {/* The page renders its own h1 so the routed-heading convention sees it. */}
       <IngredientHeader record={record} name={name} backPath={backPath}
-        heading={<h1 className="min-w-0 truncate text-lg sm:text-xl font-bold text-white leading-tight" title={record.name || '(untitled)'}>
-          {record.name || '(untitled)'}
-        </h1>}
+        title={record.name || '(untitled)'}
         backLabel={backLabel}
         isDirty={isDirty} overlongVideoDescription={editor.overlongVideoDescription} saving={saving}
         saveDisabled={longTextOverLimit || saving || lookSaving || editor.greyboxBusy || unlocking || characterActionBusy || editor.mergeBusy || identityReadOnly || !!externalDetails || !!editor.overlongVideoDescription}

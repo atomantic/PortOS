@@ -3,10 +3,14 @@ import { mkdir, readFile, writeFile, utimes, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'runtime-deletion-' });
-const seam = vi.hoisted(() => ({ beforeRemove: null }));
+const seam = vi.hoisted(() => ({ beforeRemove: null, beforeWrite: null }));
 vi.mock('../lib/fileUtils.js', async original => {
   const actual = await original();
-  return { ...makeProxy(actual), rmGuarded: async (...args) => { await seam.beforeRemove?.(args[0]); return actual.rmGuarded(...args); } };
+  return {
+    ...makeProxy(actual),
+    atomicWrite: async (...args) => { await seam.beforeWrite?.(args[0]); return actual.atomicWrite(...args); },
+    rmGuarded: async (...args) => { await seam.beforeRemove?.(args[0]); return actual.rmGuarded(...args); },
+  };
 });
 vi.mock('./apps.js', () => ({ getAppById: async () => null }));
 vi.mock('./provider/providerStatus.js', () => ({ initProviderStatus: async () => {} }));
@@ -24,22 +28,44 @@ const turn = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 afterAll(cleanup);
 
-it('drains feature-agent row removal through deletion of its run directory', async () => {
+it('drains feature-agent row removal write without blocking backup cuts on directory cleanup', async () => {
   const agent = await createFeatureAgent({ name: 'Example', appId: 'example' });
+  const faFile = join(tempRoot, 'cos', 'feature-agents.json');
   const dir = join(tempRoot, 'cos', 'feature-agents', agent.id); await mkdir(dir, { recursive: true });
   await writeFile(join(dir, 'recording.txt'), 'example recording');
-  const reached = deferred(); const finish = deferred();
-  seam.beforeRemove = async path => { if (path === dir) { reached.resolve(); await finish.promise; } };
-  const deletion = deleteFeatureAgent(agent.id); await reached.promise;
-  let acquired = false;
-  const cut = acquireBackupSnapshotCut().then(release => { acquired = true; return release; });
-  try { await turn(); expect(acquired).toBe(false); } finally { finish.resolve(); }
-  await deletion;
+
+  const writeReached = deferred(); const finishWrite = deferred();
+  const rmReached = deferred(); const finishRm = deferred();
+  seam.beforeWrite = async path => { if (path === faFile) { writeReached.resolve(); await finishWrite.promise; } };
+  seam.beforeRemove = async path => { if (path === dir) { rmReached.resolve(); await finishRm.promise; } };
+
+  const deletion = deleteFeatureAgent(agent.id);
+  await writeReached.promise;
+
+  // Backup cut drains the active feature-agents.json write lease.
+  let acquiredDuringWrite = false;
+  const cut = acquireBackupSnapshotCut().then(release => { acquiredDuringWrite = true; return release; });
+  try {
+    await turn();
+    expect(acquiredDuringWrite).toBe(false);
+  } finally {
+    finishWrite.resolve();
+  }
+
+  // Once the store write finishes, the backup cut proceeds even while rmGuarded is still blocked.
+  await rmReached.promise;
   const release = await cut;
   try {
-    expect(JSON.parse(await readFile(join(tempRoot, 'cos', 'feature-agents.json'), 'utf8')).agents).toEqual([]);
-    await expect(access(dir)).rejects.toMatchObject({ code: 'ENOENT' });
-  } finally { release(); seam.beforeRemove = null; }
+    expect(JSON.parse(await readFile(faFile, 'utf8')).agents).toEqual([]);
+  } finally {
+    release();
+    finishRm.resolve();
+    seam.beforeWrite = null;
+    seam.beforeRemove = null;
+  }
+
+  await deletion;
+  await expect(access(dir)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 it('defers startup recording pruning until the active backup cut finishes', async () => {

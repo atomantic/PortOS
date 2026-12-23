@@ -250,9 +250,10 @@ const musicVideoRecordStatus = (record, label, fallbackIcon) => {
   return { icon: fallbackIcon, title: label };
 };
 
-export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeMobileNav, desktopNav, onOpenVersionGuide }) {
+export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeMobileNav, desktopNav, onOpenVersionGuide, sidebarRef: externalSidebarRef }) {
   const location = useLocation();
-  const sidebarRef = useRef(null);
+  const internalSidebarRef = useRef(null);
+  const sidebarRef = externalSidebarRef || internalSidebarRef;
   const sidebarCollapsed = collapsed && !mobileOpen;
   const mobileNavActive = mobileOpen && !desktopNav;
   // Attach the focus request to the navigation so it survives a delayed commit.
@@ -313,6 +314,14 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   const railActive = desktopNav && sidebarCollapsed;
   useEffect(() => { closeFlyout(); }, [closeFlyout, location.pathname, railActive]);
   const flyoutSection = railActive && flyout?.pathname === location.pathname ? flyout.label : null;
+  useEscLayer(Boolean(flyoutSection), () => {
+    const active = document.activeElement;
+    const flyoutEl = document.getElementById(flyoutId);
+    const restoreFocus = Boolean(
+      active && (active === flyoutTriggerRef.current || flyoutEl?.contains(active)),
+    );
+    dismissFlyout({ restoreFocus });
+  });
   const { isFeatureEnabled } = useInstanceFeatures();
   const workingSet = useNavWorkingSet();
   const { pin, unpin, isPinned, pinnedPaths, recentPaths } = workingSet;
@@ -788,7 +797,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
               aria-label={expandedSections[item.label] ? `Collapse ${item.label}` : `Expand ${item.label}`}
               aria-expanded={!!expandedSections[item.label]}
               onClick={() => toggleSection(item.label)}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 text-gray-400 hover:text-white hover:bg-port-border/50 rounded-lg"
+              className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 text-gray-400 hover:text-white hover:bg-port-border/50 rounded-lg"
             >
               {expandedSections[item.label]
                 ? <ChevronDown size={16} />

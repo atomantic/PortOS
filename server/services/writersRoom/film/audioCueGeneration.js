@@ -16,6 +16,7 @@ import { getWork, readDraftFile, saveManifest, announceWorkChanged } from '../wo
 import { contentHash } from '../textIndex.js';
 import { saveDraftSoundtrackNow } from '../drafts.js';
 import { withFilmCueReference } from './audioCueReference.js';
+import { filmSpendOwner } from '../../../lib/musicVideo/musicVideoSpend.js';
 
 const operations = createRecordWriteQueue();
 const invalid = (message, status = 422) => new ServerError(message, { status, code: 'FILM_AUDIO_CUE' });
@@ -142,8 +143,10 @@ async function generate(workId, draftId, candidate) {
   });
   const submit = async referenceFile => {
     await persist({ status: 'submitting' });
-    const result = await submitRunwayCreative({ ...creativeRequest(candidate), ...(referenceFile ? { referenceFile } : {}) }).catch(() => null);
-    return persist(result ? { status: 'running', taskId: result.id } : { status: 'unknown' });
+    const result = await submitRunwayCreative({ ...creativeRequest(candidate), ...(referenceFile ? { referenceFile } : {}) }, { owner: filmSpendOwner(workId) })
+      .catch((error) => ({ error }));
+    if (!result.error) return persist({ status: 'running', taskId: result.id });
+    return persist({ status: 'unknown', ...(result.error.code?.startsWith?.('RUNWAY_CREATIVE') ? { message: result.error.message } : {}) });
   };
   // Text-only passes never render or stage picture.
   if (!pictureDependent(candidate)) return submit(null);
@@ -205,7 +208,7 @@ export function actOnFilmCue(workId, draftId, input) {
     if (input.action === 'refresh') {
       if (candidate.status !== 'running') return candidateResponse(draft);
       const result = await getRunwayCreativeTask({ id: candidate.taskId, kind: 'audio' });
-      next = { ...candidate, status: result.status, ...(result.outputs ? { outputs: result.outputs } : {}) };
+      next = { ...candidate, status: result.status, ...(result.outputs ? { outputs: result.outputs } : {}), ...(result.failure ? { failure: result.failure } : {}) };
     }
     if (input.action === 'import') {
       if (candidate.status === 'imported') return candidateResponse(draft);

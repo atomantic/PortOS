@@ -17,7 +17,6 @@ import { createServer } from 'net';
 
 import {
   PROBE_TIMEOUT_MS,
-  closeProbeResources,
   collectFacts,
   defaultProbes,
   formatReport,
@@ -278,14 +277,6 @@ describe('isPortFree', () => {
     // window would otherwise hold the whole report open.
     const free = await isPortFree(0);
     expect(typeof free).toBe('boolean');
-  });
-});
-
-describe('closeProbeResources', () => {
-  it('is a no-op when no probe ever opened the pool', async () => {
-    // The common path: every run that never reached the database probes (a
-    // bare checkout, or an injected probe list) must still exit cleanly.
-    await expect(closeProbeResources()).resolves.toBe(true);
   });
 });
 

@@ -1,4 +1,4 @@
-import { mkdir, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, rm, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('portos-runway-stills-') }));
 afterAll(() => cleanupTempDataRoots());
-vi.mock('./auth.js', () => ({ getRunwayCreativeAccessToken: async () => 'test-creative-token' }));
+vi.mock('./auth.js', () => ({ getRunwayCreativeAccessToken: async () => 'test-creative-token', runwayCreativeStatus: async () => ({ connected: true }) }));
 vi.mock('./client.js', async (original) => ({ ...await original(), openCreativeMcp: async () => mocks }));
 vi.mock('../../lib/safeUrlFetch.js', () => ({ fetchPublicBinary: mocks.download }));
 vi.mock('../videoUpload.js', () => ({ saveUploadedGalleryVideoBuffer: mocks.saveVideo }));
@@ -49,7 +49,8 @@ function taskClient() {
   return (action, fields) => request(app).post(`/api/video-gen/runway-creative/${action}`).send({ ...task, ...fields });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await rm(join(PATHS.data, 'music-video-render-spend.json'), { force: true });
   vi.resetAllMocks();
   mocks.close.mockResolvedValue();
   mocks.listTools.mockResolvedValue([
@@ -184,6 +185,32 @@ describe('Runway Creative Media Gen', () => {
     advertise([videoModel], { generated: { content: [{ type: 'text', text: 'Try another model' }] } });
     await expect(submitRunwayCreative(video)).rejects.toThrow('Check your Runway task history');
     expect(paidCalls()).toHaveLength(1);
+  });
+
+  it('returns Runway\'s reason, without URLs or tokens, when a submit has no task ID', async () => {
+    advertise([videoModel], { generated: { structuredContent: { error: {
+      code: 'SAFETY.INPUT.IMAGE', message: 'Start frame flagged at https://media.runwayml.com/x.png?sig=abc token=fake-secret',
+    }, creditsRefunded: true } } });
+    const response = await post('generate', video);
+    expect(response.status).toBe(502);
+    expect(response.body.error).toContain('Check your Runway task history');
+    expect(response.body.error).toContain('Moderation refusal: Start frame flagged at [url] [redacted] (input check, SAFETY.INPUT.IMAGE).');
+    expect(response.body.error).toContain('Credits refunded. Change the prompt or references');
+    expect(response.text).not.toMatch(/runwayml\.com|fake-secret/);
+  });
+
+  it.each([
+    ['a task_failed payload', { structuredContent: { kind: 'task_failed', taskId: task.id, message: 'Internal error while rendering' } },
+      { kind: 'technical', message: 'Technical failure: Internal error while rendering. Retrying may help.' }],
+    ['a moderated FAILED task', { structuredContent: { message: 'Here is your task', task: { status: 'FAILED', failure: 'Flagged by moderation', failureCode: 'SAFETY.OUTPUT', refunded: true } } },
+      { kind: 'moderation', code: 'SAFETY.OUTPUT', refund: 'Credits refunded.',
+        message: 'Moderation refusal: Flagged by moderation (output check, SAFETY.OUTPUT). Credits refunded. Change the prompt or references before retrying.' }],
+    ['a plain-language reply', { content: [{ type: 'text', text: `Task ID: ${task.id}\nStatus: FAILED\nThe sound could not be made.` }] },
+      { kind: 'unknown', message: 'Runway said: The sound could not be made.' }],
+    ['a failure with no reason', { structuredContent: { status: 'FAILED' } }, undefined],
+  ])('reports why a task failed from %s', async (_name, reply, failure) => {
+    mocks.call.mockResolvedValue(reply);
+    expect((await taskClient()('task')).body).toEqual({ status: 'failed', ...(failure ? { failure } : {}) });
   });
 
   it('imports a finished task using guarded download and shared video history', async () => {
@@ -863,5 +890,81 @@ describe('Runway Creative mixed catalog with optional audio and unsupported deta
     arrange();
     expect((await post('generate', { ...video, model: broken.id })).status).toBe(502);
     expect(paidCalls()).toEqual([]);
+  });
+});
+
+describe('Runway Creative workspace credits', () => {
+  const app = () => request(creativeApp());
+  const post = (action, body) => app().post(`/api/video-gen/runway-creative/${action}`).send(body);
+  const usage = async () => (await app().get('/api/video-gen/runway-creative/status')).body.credits;
+  const finished = { structuredContent: { kind: 'video', taskId: task.id, url: 'https://media.runwayml.com/cut.mp4' } };
+
+  // `quote: null` advertises no estimator, as a workspace that cannot price a request does.
+  async function workspace({ quote = 40, generate, taskReply = finished } = {}) {
+    const tools = await mocks.listTools();
+    if (quote !== null) mocks.listTools.mockResolvedValue([...tools, tool('estimate_credits', ['promptText', 'model', 'rationale', 'duration', 'ratio'])]);
+    const run = mocks.call.getMockImplementation();
+    mocks.call.mockImplementation(async (name, args) => {
+      if (name === 'estimate_credits') return { structuredContent: { credits: quote } };
+      if (name === 'generate_video' && generate) return generate();
+      if (name === 'get_task') return taskReply;
+      return run(name, args);
+    });
+  }
+
+  beforeEach(async () => {
+    mocks.download.mockResolvedValue({ buffer: Buffer.from('clip') });
+    mocks.saveVideo.mockResolvedValue({ id: 'upload-123', filename: 'upload-123.mp4' });
+  });
+
+  it('records the quote at submit and keeps it on the imported Media History clip', async () => {
+    await workspace();
+    expect((await post('generate', video)).status).toBe(202);
+    expect(await usage()).toMatchObject({ used: 40, count: 1, refunded: 0, unquoted: 0, recent: [{ status: 'submitted', credits: 40, model: video.model }] });
+
+    expect((await post('task', task)).body).toEqual({ status: 'ready' });
+    expect((await post('import', task)).status).toBe(200);
+    expect(mocks.saveVideo.mock.calls[0][3]).toMatchObject({ runwayCredits: 40 });
+    expect(await usage()).toMatchObject({ used: 40, count: 1, recent: [{ status: 'succeeded', credits: 40 }] });
+  });
+
+  it('shows a task Runway failed as refunded, at zero credits', async () => {
+    await workspace({ taskReply: { structuredContent: { taskId: task.id, status: 'FAILED' } } });
+    await post('generate', video);
+    expect((await post('task', task)).body).toEqual({ status: 'failed' });
+    expect(await usage()).toMatchObject({ used: 0, count: 0, refunded: 1, recent: [{ status: 'refunded', credits: 0 }] });
+  });
+
+  it.each([
+    ['refused', true, { refunded: 1, unconfirmed: 0 }],
+    ['of unknown outcome', false, { refunded: 0, unconfirmed: 1 }],
+  ])('counts no credits for a submission %s', async (_label, refused, counts) => {
+    await workspace({ generate: () => { throw Object.assign(new Error('No task'), { status: 502, refused }); } });
+    expect((await post('generate', video)).status).toBe(502);
+    expect(await usage()).toMatchObject({ used: 0, count: 0, ...counts });
+  });
+
+  it('holds the quote as unconfirmed while the paid call is out, so a lost process still leaves a trace', async () => {
+    let during;
+    await workspace({ generate: async () => { during = await usage(); return { structuredContent: { taskId: task.id } }; } });
+    await post('generate', video);
+    expect(during).toMatchObject({ used: 0, unconfirmed: 1 });
+    expect(await usage()).toMatchObject({ used: 40, count: 1, unconfirmed: 0 });
+  });
+
+  it('still imports a result and reports the connection when the credit ledger cannot be read', async () => {
+    await workspace();
+    await writeFile(join(PATHS.data, 'music-video-render-spend.json'), 'not json');
+    expect((await post('import', task)).status).toBe(200);
+    expect(mocks.saveVideo.mock.calls[0][3]).toBeUndefined();
+    expect((await app().get('/api/video-gen/runway-creative/status')).body).toEqual({ connected: true, credits: null });
+  });
+
+  it('keeps a submission Runway did not quote as unpriced rather than free', async () => {
+    await workspace({ quote: null });
+    await post('generate', video);
+    await post('import', task);
+    expect(mocks.saveVideo.mock.calls[0][3]).toMatchObject({ runwayCredits: null });
+    expect(await usage()).toMatchObject({ used: 0, count: 1, unquoted: 1, recent: [{ credits: null }] });
   });
 });

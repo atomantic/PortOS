@@ -46,17 +46,12 @@ async function gatherReferences(project, members, model) {
   return unionSequenceTakeReferences({ frames, extras, max: model.referenceImages.max });
 }
 
-/** Grok's settings for an unattended take; refuses a disabled Grok or a build that cannot save unattended clips (#24727). */
-async function grokReady(shots) {
-  const [{ getSettings }, { assertGrokUnattendedClipAllowed }] = await Promise.all([
-    import('../settings.js'), import('../imageGen/grokCapability.js'),
-  ]);
+/** Grok's settings for a take; refuses a disabled Grok. */
+async function grokReady() {
+  const { getSettings } = await import('../settings.js');
   const grok = (await getSettings()).imageGen?.grok || {};
   if (!grok.enabled) refuse(409, 'GROK_IMAGEGEN_DISABLED', 'Grok Imagegen is disabled — enable it in Media Gen Settings first');
-  const grokPath = typeof grok.grokPath === 'string' && grok.grokPath.trim() ? grok.grokPath : null;
-  // A sequence take is automated work on reference_to_video; the operator runner is not widened.
-  await assertGrokUnattendedClipAllowed({ bin: grokPath, hasSourceImage: true, tool: 'referenceToVideo', shots });
-  return { grokPath };
+  return { grokPath: typeof grok.grokPath === 'string' && grok.grokPath.trim() ? grok.grokPath : null };
 }
 
 /**

@@ -230,5 +230,3 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
     limit: maxChars,
   };
 }
-
-export const getSoulForPrompt = getDigitalTwinForPrompt; // Alias for backwards compatibility

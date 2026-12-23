@@ -158,11 +158,27 @@ async function preservesFiles(dir, head, files) {
   return true;
 }
 
+/**
+ * A rebase drops local merges, so a fully published one may never become an ancestor of `remote`.
+ * Accept it only when every commit outside `remote` is a two-parent merge whose exact tree Git
+ * recreates without conflicts: a hand-edited resolution is unpublished work.
+ */
+async function onlyFlattenedMerges(dir, head, remote) {
+  const commits = (await git(dir, ['rev-list', '--parents', head, '--not', remote])).split('\n').map(row => row.split(' '));
+  if (commits.some(ids => ids.length !== 3)) return false;
+  for (const [commit, ours, theirs] of commits) {
+    const merged = await execGit(['merge-tree', '--write-tree', '--no-messages', ours, theirs], dir,
+      { timeout: 15000, ignoreExitCode: true });
+    if (merged.exitCode !== 0 || merged.stdout.trim() !== await git(dir, ['rev-parse', '--verify', `${commit}^{tree}`])) return false;
+  }
+  return true;
+}
+
 /** A remote ref alone is not publication: require the same-repository PR's exact structured head. */
 async function preservedWork(contract, defaultBranch) {
   const dir = contract.repoPath;
   const remote = await git(dir, ['rev-parse', '--verify', `refs/remotes/origin/${defaultBranch}^{commit}`]);
-  const headIntegrated = await contains(dir, contract.head, remote);
+  const headIntegrated = await contains(dir, contract.head, remote) || await onlyFlattenedMerges(dir, contract.head, remote);
   if (headIntegrated && await preservesFiles(dir, remote, contract.files)) return true;
   const { getOriginInfo } = await import('../lib/gitRemote.js');
   const origin = await getOriginInfo(dir);

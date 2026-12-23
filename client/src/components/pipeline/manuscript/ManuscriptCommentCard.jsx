@@ -441,7 +441,7 @@ export default function ManuscriptCommentCard({
                 aria-pressed={diffStyle === 'side'}
                 aria-label="Side-by-side diff"
                 title="Side-by-side diff"
-                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-1.5 py-0.5 ${diffStyle === 'side' ? 'bg-port-accent text-port-on-accent' : 'text-gray-400 hover:text-white'}`}
+                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-1.5 py-1.5 ${diffStyle === 'side' ? 'bg-port-accent text-port-on-accent' : 'text-gray-400 hover:text-white'}`}
               >
                 <Columns2 size={12} />
               </button>
@@ -451,7 +451,7 @@ export default function ManuscriptCommentCard({
                 aria-pressed={diffStyle === 'inline'}
                 aria-label="Stacked inline diff"
                 title="Stacked inline diff"
-                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-1.5 py-0.5 ${diffStyle === 'inline' ? 'bg-port-accent text-port-on-accent' : 'text-gray-400 hover:text-white'}`}
+                className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-1.5 py-1.5 ${diffStyle === 'inline' ? 'bg-port-accent text-port-on-accent' : 'text-gray-400 hover:text-white'}`}
               >
                 <Rows2 size={12} />
               </button>
@@ -553,7 +553,7 @@ export default function ManuscriptCommentCard({
               type="button"
               onClick={generate}
               disabled={generating || accepting}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center gap-1 px-2 py-1 rounded text-[12px] text-gray-400 hover:text-white disabled:opacity-40"
+              className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center gap-1 px-2 py-1 rounded text-[12px] text-gray-400 hover:text-white disabled:opacity-40"
               aria-label="Regenerate the suggested fix"
               title="Regenerate the suggested fix"
             >

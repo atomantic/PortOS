@@ -73,8 +73,8 @@ delegates checkpoints to the selected model and records its decisions and issues
 with the run, within configured revision and spend limits.
 
 **Project settings > Spend** lists each paid lane's renders, estimated from list
-prices. Higgsfield and Google bill every submit and cannot always cancel it, so a
-render that fails or is canceled after the provider accepted it is still charged.
+prices. Higgsfield, Google and Vivix bill every submit and cannot always cancel
+it (Vivix has no cancel at all), so a render that fails or is canceled after the provider accepted it is still charged.
 Those are totalled apart from completed spend ("$4.20 spent · 3 failed renders
 billed ($1.05)") at the job's stored estimate. A render that failed before
 submit, or a busy-provider attempt that was requeued, is not counted. Past jobs
@@ -368,16 +368,13 @@ Follow each moving part against a fixed landmark. After trimming, verify
 that the cause is still visible before the reaction. Recheck neighboring
 cuts and distant returns whenever you replace a take.
 
-## Grok clips on a Mac whose Grok build cannot save them
+## Vivix clips
 
-Some Grok builds on macOS (2.0.21 and 2.0.25 for image-to-video) refuse a restricted clip render after it is queued. PortOS reads the cached CLI version once (`grokRestrictedVideo` on `GET /api/video-gen/model-context`) and acts before queueing:
-
-- Production runs skip a Grok clip route this Mac cannot use and queue the shots on the pool's other routes. When Grok is the only clip route, the run halts with one line naming the shots, and Start refuses a pool that includes it.
-- Any other unattended Music Video submission (final upgrade, batch render) is refused with `GROK_UNATTENDED_CLIPS_UNAVAILABLE` instead of being queued.
-- The draft clip backend picker marks Grok "board renders only on this Mac". It stays selectable, because a render you start from the board runs through the operator runner.
-- A job that was refused this way shows "Render from the board" and "Choose another route" in place of Retry, and the retry endpoint answers 409.
-- The in-job refusal is logged as a handled skip, not an error.
-- A Grok sequence take (below) is refused the same way when this build cannot save `reference_to_video` clips unattended.
+**Vivix video** is one of the paid clip backends. Cutaway shots render on a
+Vivix W1.2 speed, which the project's render settings or the shot picks, and
+spend W credits. Performance shots lip-sync to the song on the A1 avatar, which
+spends A credits. See [Vivix model options](../VIVIX_MODELS.md) for the two
+balances, limits and setup.
 
 ## Render shots as one take with Grok
 
@@ -386,7 +383,7 @@ Some Grok builds on macOS (2.0.21 and 2.0.25 for image-to-video) refuse a restri
 - Grok renders fixed clips of 6, 10 or 15 seconds. The take asks for the shortest one that covers the shots, and a run longer than 15 seconds is refused before queueing with those lengths named; the plan shows the allowed lengths.
 - The first shot's frame is the start image. The other shots' frames, then the cast, set and prop sheets, follow as reference images in shot order, up to Grok's 7 references. Any sheets past the limit are counted as left out in the plan; shot frames are never dropped.
 - The camera, style and **People in frame** additions come from the same composer as fal takes and appear under **Sent to the model**. Grok gives no price estimate, so the plan shows none.
-- Unattended runs follow the preflight above. The take is never sent through the operator runner, and it needs Grok enabled in Media Gen Settings.
+- It needs Grok enabled in Media Gen Settings.
 
 ## Compare takes
 

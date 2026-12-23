@@ -53,8 +53,8 @@ export default function PeerHostEditor({ peer, onRefresh, tailnetInfo }) {
           className="bg-port-bg border border-port-border rounded px-2 py-0.5 text-xs text-white font-mono focus:outline-hidden focus:border-port-accent flex-1 min-w-[180px]"
           autoFocus
         />
-        <button type="button" onClick={save} disabled={saving} aria-label="Save hostname" className="inline-flex items-center justify-center rounded border border-port-success/40 bg-port-bg/60 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-success hover:bg-port-bg hover:border-port-success/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50 transition-colors"><Check size={14} /></button>
-        <button type="button" onClick={() => setEditing(false)} aria-label="Cancel" className="inline-flex items-center justify-center rounded border border-port-border bg-port-bg/60 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-400 hover:text-white hover:bg-port-bg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent transition-colors"><X size={14} /></button>
+        <button type="button" onClick={save} disabled={saving} aria-label="Save hostname" className="port-hit-target-24 inline-flex items-center justify-center rounded border border-port-success/40 bg-port-bg/60 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-success hover:bg-port-bg hover:border-port-success/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50 transition-colors"><Check size={14} /></button>
+        <button type="button" onClick={() => setEditing(false)} aria-label="Cancel" className="port-hit-target-24 inline-flex items-center justify-center rounded border border-port-border bg-port-bg/60 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-400 hover:text-white hover:bg-port-bg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent transition-colors"><X size={14} /></button>
         {suggestion && suggestion !== value && (
           <button
             type="button"

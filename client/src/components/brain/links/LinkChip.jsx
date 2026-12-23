@@ -12,7 +12,7 @@ import { faviconUrl } from './bucketColors';
  * the caller so the drag id carries the chip's bucket + index) turns the
  * grip icon into the pointer/keyboard drag activator.
  */
-export default function LinkChip({ link, onRemove, dragHandleProps, watch, onOpenWatch }) {
+export default function LinkChip({ link, onRemove, dragHandleProps, reorderControls, watch, onOpenWatch }) {
   const [iconFailed, setIconFailed] = useState(false);
   const hasSafeUrl = isSafeHref(link.url);
   const favicon = hasSafeUrl ? faviconUrl(link.url) : null;
@@ -26,7 +26,7 @@ export default function LinkChip({ link, onRemove, dragHandleProps, watch, onOpe
           ref={dragHandleProps.setActivatorNodeRef}
           {...dragHandleProps.attributes}
           {...dragHandleProps.listeners}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 flex items-center justify-center touch-none text-gray-600 hover:text-gray-300 cursor-grab active:cursor-grabbing"
+          className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 flex items-center justify-center touch-none text-gray-600 hover:text-gray-300 cursor-grab active:cursor-grabbing"
           aria-label={`Drag ${link.title}`}
           title="Drag to reorder or move to another bucket"
         >
@@ -54,6 +54,7 @@ export default function LinkChip({ link, onRemove, dragHandleProps, watch, onOpe
         <span className="truncate">{link.title}</span>
       </LinkLabel>
       {onOpenWatch && <SourceWatchButton source={link} watch={watch} onOpen={onOpenWatch} />}
+      {reorderControls}
       {onRemove && (
         <button
           onClick={() => onRemove(link)}

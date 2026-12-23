@@ -111,6 +111,49 @@ export function createPagesMissingPageHeader(commands, routeList, readSource) {
   return failures;
 }
 
+// Any routed page under client/src/pages/ must use PageHeader instead of a
+// bare visible <h1>. Fullscreen/canvas/studio surfaces that supply a screen-
+// reader-only landmark (<h1 className="sr-only"> or an aria-hidden icon paired
+// with <span className="sr-only">) remain allowed.
+const BARE_H1_RE = /<h1\b([^>]*)>([\s\S]*?)<\/h1>/g;
+
+function isSrOnlyHeading(attrs, body) {
+  if (/\bsr-only\b/.test(attrs)) return true;
+  // Studio icon-only landmark: <h1 ...><Icon aria-hidden="true" /><span className="sr-only">...</span></h1>
+  if (/\bsr-only\b/.test(body) && /\baria-hidden=["']true["']/.test(body)) {
+    const visibleText = body
+      .replace(/<[^>]+>/g, '')
+      .replace(/\s+/g, '');
+    const srText = [...body.matchAll(/<span\b[^>]*\bsr-only\b[^>]*>([\s\S]*?)<\/span>/g)]
+      .map((m) => m[1].replace(/\s+/g, ''))
+      .join('');
+    return visibleText.length > 0 && visibleText === srText;
+  }
+  return false;
+}
+
+export function routedPagesWithBareH1(routeList, readSource) {
+  const failures = [];
+  const seen = new Set();
+  for (const route of routeList) {
+    const key = route.module || route.component;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (route.module && !/(?:^|\/)pages\//.test(route.module)) continue;
+    const source = maskComments(readSource(route));
+    let hasBareH1 = false;
+    for (const match of source.matchAll(BARE_H1_RE)) {
+      if (!isSrOnlyHeading(match[1], match[2])) {
+        hasBareH1 = true;
+        break;
+      }
+    }
+    if (!hasBareH1 && /<h1\b[^>]*\/>/.test(source)) hasBareH1 = true;
+    if (hasBareH1) failures.push(`${route.path}: ${route.component} renders a bare <h1> instead of PageHeader`);
+  }
+  return failures;
+}
+
 function violations(routes, sourceFor) {
   const failures = [];
   for (const route of routes) {
@@ -169,5 +212,30 @@ describe('page shell conventions', () => {
       '/probe-create: ProbeCreate has no PageHeader',
     ]);
     expect(createPagesMissingPageHeader(commands, probeRoutes, () => '<PageHeader title="Probe" />')).toEqual([]);
+  });
+
+  it('requires PageHeader instead of bare <h1> across all routed pages', () => {
+    expect(routedPagesWithBareH1(routes, sourceFor)).toEqual([]);
+  });
+
+  it('rejects a probe routed page with a bare h1 while allowing PageHeader and sr-only landmarks', () => {
+    const probeRoutes = [
+      { path: '/probe-bare', component: 'ProbeBare', module: './pages/ProbeBare' },
+      { path: '/probe-styled', component: 'ProbeStyled', module: './pages/ProbeStyled' },
+      { path: '/probe-header', component: 'ProbeHeader', module: './pages/ProbeHeader' },
+      { path: '/probe-sr', component: 'ProbeSr', module: './pages/ProbeSr' },
+      { path: '/probe-studio', component: 'ProbeStudio', module: './pages/ProbeStudio' },
+    ];
+    const sources = {
+      ProbeBare: '<div className="p-6"><h1>Settings</h1></div>',
+      ProbeStyled: '<header><h1 className="text-2xl font-bold text-white">Reports</h1></header>',
+      ProbeHeader: '<PageHeader title="Reports" />',
+      ProbeSr: '<div><h1 className="sr-only">Canvas</h1></div>',
+      ProbeStudio: '<h1 className="text-port-accent"><Film aria-hidden="true" /><span className="sr-only">Studio</span></h1>',
+    };
+    expect(routedPagesWithBareH1(probeRoutes, (r) => sources[r.component])).toEqual([
+      '/probe-bare: ProbeBare renders a bare <h1> instead of PageHeader',
+      '/probe-styled: ProbeStyled renders a bare <h1> instead of PageHeader',
+    ]);
   });
 });

@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+ROOT=$(git rev-parse --show-toplevel)
+cd "$ROOT"
+
+# Git passes "<local ref> <local object name> <remote ref> <remote object name>"
+# lines on stdin. Skip pregate when every ref update is a deletion (40-char
+# SHA-1 or 64-char SHA-256 all-zero local object name) or no refs are pushed.
+has_non_delete=0
+while read -r _local_ref local_oid _remote_ref _remote_oid || [ -n "${local_oid:-}" ]; do
+  [ -z "${local_oid:-}" ] && continue
+  case "$local_oid" in
+    0000000000000000000000000000000000000000|0000000000000000000000000000000000000000000000000000000000000000)
+      ;;
+    *)
+      has_non_delete=1
+      ;;
+  esac
+done
+
+if [ "$has_non_delete" -eq 0 ]; then
+  exit 0
+fi
+
+# Lightweight local policy: lint, structural guards and directly owned tests.
+# Hosted CI owns broad coverage; do not run `npm run build` here because
+# building the client overwrites the `dist` directory served by a live install.
+# Invoke `node scripts/pregate.js` directly so Windows Git Bash does not fail
+# on the `exec` shim in package.json. Use `git push --no-verify` to bypass.
+printf '\n🔎 pre-push: running focused local pregate on PortOS changes\n'
+node scripts/pregate.js
+printf '✅ pre-push checks passed\n'

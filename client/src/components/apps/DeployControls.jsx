@@ -140,7 +140,7 @@ export default function DeployControls({ appId, appName }) {
           aria-controls={activePopover === 'options' && isPositioned ? popoverId : undefined}
           disabled={isDeploying}
           aria-label="Deploy options"
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-1 py-1 bg-port-accent-2/20 text-port-accent-2 hover:bg-port-accent-2/30 transition-colors disabled:opacity-50 border-l border-port-border"
+          className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-1 py-1 bg-port-accent-2/20 text-port-accent-2 hover:bg-port-accent-2/30 transition-colors disabled:opacity-50 border-l border-port-border"
         >
           <ChevronDown size={12} />
         </button>

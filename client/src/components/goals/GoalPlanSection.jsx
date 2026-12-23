@@ -72,7 +72,7 @@ export default function GoalPlanSection({
                     />
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-0.5">
+                    <div className="flex items-center gap-3.5">
                       <button
                         onClick={() => {
                           if (idx === 0) return;
@@ -82,7 +82,7 @@ export default function GoalPlanSection({
                         }}
                         disabled={idx === 0}
                         aria-label={`Move phase ${idx + 1} up`}
-                        className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-white disabled:opacity-30"
+                        className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-white disabled:opacity-30"
                       >
                         <ArrowUp className="w-2.5 h-2.5" />
                       </button>
@@ -95,7 +95,7 @@ export default function GoalPlanSection({
                         }}
                         disabled={idx === proposedPhases.length - 1}
                         aria-label={`Move phase ${idx + 1} down`}
-                        className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-white disabled:opacity-30"
+                        className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-white disabled:opacity-30"
                       >
                         <ArrowDown className="w-2.5 h-2.5" />
                       </button>
@@ -114,7 +114,7 @@ export default function GoalPlanSection({
                     <button
                       onClick={() => setProposedPhases(proposedPhases.filter((_, i) => i !== idx).map((p, i) => ({ ...p, order: i })))}
                       aria-label={`Delete phase ${idx + 1}`}
-                      className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-red-400"
+                      className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-red-400"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -161,7 +161,7 @@ export default function GoalPlanSection({
               {proposedDecomposition.map((ms, idx) => (
                 <div key={ms._key ?? idx} className="p-2 rounded bg-port-bg border border-port-border space-y-1.5">
                   <div className="flex items-start gap-2">
-                    <div className="flex flex-col gap-0.5 pt-0.5">
+                    <div className="flex flex-col gap-3.5 pt-0.5">
                       <button
                         onClick={() => {
                           if (idx === 0) return;
@@ -171,7 +171,7 @@ export default function GoalPlanSection({
                         }}
                         disabled={idx === 0}
                         aria-label={`Move milestone ${idx + 1} up`}
-                        className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-white disabled:opacity-30"
+                        className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-white disabled:opacity-30"
                       >
                         <ArrowUp className="w-2.5 h-2.5" />
                       </button>
@@ -184,7 +184,7 @@ export default function GoalPlanSection({
                         }}
                         disabled={idx === proposedDecomposition.length - 1}
                         aria-label={`Move milestone ${idx + 1} down`}
-                        className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-white disabled:opacity-30"
+                        className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-white disabled:opacity-30"
                       >
                         <ArrowDown className="w-2.5 h-2.5" />
                       </button>
@@ -217,7 +217,7 @@ export default function GoalPlanSection({
                     <button
                       onClick={() => setProposedDecomposition(proposedDecomposition.filter((_, i) => i !== idx).map((m, i) => ({ ...m, order: i })))}
                       aria-label={`Delete milestone ${idx + 1}`}
-                      className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-red-400 pt-0.5"
+                      className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-red-400 pt-0.5"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -240,7 +240,7 @@ export default function GoalPlanSection({
                               setProposedDecomposition(next);
                             }}
                             aria-label={`Delete task ${tIdx + 1} in milestone ${idx + 1}: ${task.title}`}
-                            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-red-400 shrink-0"
+                            className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-600 hover:text-red-400 shrink-0"
                           >
                             <Trash2 className="w-2.5 h-2.5" />
                           </button>
