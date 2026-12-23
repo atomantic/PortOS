@@ -12,7 +12,7 @@ import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), items: {}, media: {}, models: {}, root: null, films: [], deletedFilms: [], prompt: null, renders: 0, blenderReady: true, holdRead: null, held: false, onRender: null }));
+const world = vi.hoisted(() => ({ rows: new Map(), items: {}, media: {}, models: {}, root: null, films: [], deletedFilms: [], prompt: null, renders: 0, blenderReady: true, holdRead: null, held: false, onRender: null, keepTime: null }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -89,14 +89,25 @@ vi.mock('../../services/film/sync.js', async (original) => ({ ...await original(
 vi.mock('../../services/film/jobs.js', async (original) => ({
   ...await original(), blenderJobEntry: vi.fn((_owner, id) => ({ job: { id, kind: 'render', status: 'done' } })),
 }));
-vi.mock('../../services/film/manifest.js', async (original) => ({ ...await original(), readBlenderManifest: vi.fn(async () => ({ shots: SCENE_SHOTS })) }));
+vi.mock('../../services/film/manifest.js', async (original) => ({ ...await original(), readBlenderManifest: vi.fn(async () => ({ fps: 24, shots: SCENE_SHOTS })) }));
 vi.mock('../../services/film/queue.js', async (original) => ({
   ...await original(),
   cancelBlenderJob: vi.fn(),
-  enqueueBlenderRenders: vi.fn(async (owner) => {
+  enqueueBlenderRenders: vi.fn(async (owner, { times = null } = {}) => {
     const { mkdir } = await import('node:fs/promises');
     world.renders += 1;
     await world.onRender?.(owner);
+    // Stills at asked-for times, as real images (the Animator tiles them): all in the first shot here.
+    if (times) {
+      const [{ default: sharp }, { blenderStillName }] = await Promise.all([import('sharp'), import('../../services/film/renderJob.js')]);
+      const dir = join(owner.workspaceDir, 'renders', SCENE_SHOTS[0].id, 'stills');
+      await mkdir(dir, { recursive: true });
+      // `keepTime` drops moments, as when a still fails to render.
+      const files = [...new Set(times.filter((t) => !world.keepTime || world.keepTime(t)).map((t) => blenderStillName(Math.round(t * 24), 24)))];
+      for (const file of files) await sharp({ create: { width: 32, height: 18, channels: 3, background: '#336699' } }).png().toFile(join(dir, file));
+      await writeFile(join(dir, 'stills.json'), JSON.stringify(files.map((file) => ({ file }))));
+      return { jobs: [{ id: `still-${world.renders}` }] };
+    }
     for (const shot of SCENE_SHOTS) {
       const dir = join(owner.workspaceDir, 'renders', shot.id, 'stills');
       await mkdir(dir, { recursive: true });
@@ -151,6 +162,7 @@ beforeEach(async () => {
   world.holdRead = null;
   world.held = false;
   world.onRender = null;
+  world.keepTime = null;
   world.items = {
     study: { id: 'study', name: 'Study', type: 'place', payload: { dimensions: { widthM: 4, depthM: 3, heightM: 2.6 } } },
     desk: { id: 'desk', name: 'Writing desk', type: 'object', payload: { dimensions: { widthM: 1.2, depthM: 0.6, heightM: 0.75 } } },
@@ -330,7 +342,7 @@ describe('World Builder scene', () => {
     expect(prompts[0].prompt).toContain('you also build its shell');
     expect(prompts[3].prompt).toContain('No doors or windows yet.');
     expect(data.room).toMatchObject({ openings: [door], ceiling: true });
-    expect(orchestratorState.assembling.size).toBe(0);
+    expect(orchestratorState.sceneRuns.size).toBe(0);
     // The Scene tab shows the newest still of each shot.
     expect((await request(app).get(`${BASE}/scene`)).body.renders)
       .toEqual(SCENE_SHOTS.map((shot) => ({ shotId: shot.id, label: shot.label, path: `${shot.id}/stills/t000000002.png` })));
@@ -348,7 +360,7 @@ describe('World Builder scene', () => {
     const notReady = await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
     expect(notReady.status).toBe(409);
     expect(notReady.body.code).toBe('CODE_ANIMATION_BLENDER_NOT_READY');
-    expect(orchestratorState.assembling.size).toBe(0);
+    expect(orchestratorState.sceneRuns.size).toBe(0);
     world.blenderReady = true;
     const before = await worldJson();
     world.prompt = async () => ({ text: JSON.stringify({ placements: [{ slug: 'writing-desk', position: [0, 0, -1], rotationDeg: 0 }], anchors: [] }) });
@@ -465,13 +477,16 @@ describe('World Builder scene', () => {
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe('WORLD_SCENE_STARTER_EDITED');
     expect(world.prompt).not.toHaveBeenCalled();
-    expect(orchestratorState.assembling.size).toBe(0);
+    expect(orchestratorState.sceneRuns.size).toBe(0);
 
     const refreshed = await request(app).post(`${BASE}/scene/starter`).send({});
     expect(refreshed.status).toBe(200);
     expect(refreshed.body.starter).toEqual({ edited: [] });
     expect(await readFile(join(src, 'kit', 'stage.py'), 'utf8')).toBe(await readFile(join(STARTER, 'kit/stage.py'), 'utf8'));
   });
+
+  // An animate run tiles real images into contact sheets (sharp); a busy CI worker takes seconds for a dozen.
+  const SHEET_RUN_WAIT = { timeout: 15_000 };
 
   describe('beats (#25622)', () => {
     const anchors = [
@@ -502,7 +517,8 @@ describe('World Builder scene', () => {
       const refused = await saveWorldBeats('world-1', [{ kind: 'read', actor: 'reader', prop: 'desk-lamp', start: 0 }]);
       expect(refused).toMatchObject({ saved: false, findings: [expect.objectContaining({ code: 'BEAT_NOT_HOLDING' })] });
       expect((await worldJson()).beats).toBeUndefined();
-      await expect(saveWorldBeats('world-1', [{ kind: 'dance', actor: 'reader', start: 0 }])).rejects.toThrow();
+      expect(await saveWorldBeats('world-1', [{ kind: 'dance', actor: 'reader', start: 0 }]))
+        .toMatchObject({ saved: false, findings: [expect.objectContaining({ code: 'BEATS_INVALID', message: expect.stringContaining('Beat 1') })] });
 
       const saved = await saveWorldBeats('world-1', beats);
       expect(saved).toMatchObject({ saved: true, findings: [] });
@@ -533,6 +549,117 @@ describe('World Builder scene', () => {
       expect(await actionsOf('reader')).toEqual(['walk', 'sit', 'reach', 'carry']);
       await request(app).post(`${BASE}/scene/models/reader/update`).send({});
       expect(await actionsOf('reader')).toEqual(['walk']);
+    });
+
+    it('animates from a brief: retries beats that fail the checks, reviews contact sheets of the saved ones and redoes them on major findings', async () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { animator: api, reviewer: api };
+      const fixed = [...beats.slice(0, 2), { kind: 'read', actor: 'reader', prop: 'desk-lamp', start: 4, action: 'open' }];
+      const answers = [
+        { text: JSON.stringify({ beats: [{ kind: 'read', actor: 'reader', prop: 'desk-lamp', start: 0 }], notes: 'Reads at once.' }) },
+        { text: JSON.stringify({ beats, notes: 'Walks in, takes the lamp, leaves.' }) },
+        { text: JSON.stringify({ verdict: 'needs-work', findings: [{ severity: 'major', target: 'beat 3', summary: 'She leaves before doing anything with it.', suggestedFix: 'Have her use it.' }] }) },
+        { text: JSON.stringify({ beats: fixed }) },
+        { text: JSON.stringify({ verdict: 'pass', findings: [] }) },
+      ];
+      const prompts = [];
+      const sheetsSeen = [];
+      world.prompt = async (args) => {
+        prompts.push(args);
+        for (const path of args.screenshots || []) sheetsSeen.push({ path, bytes: (await readFile(path)).length });
+        return answers.shift();
+      };
+
+      expect((await request(app).post(`${BASE}/runs/compose`).send({ kind: 'animate' })).status).toBe(400);
+      const preview = await request(app).post(`${BASE}/runs/compose`).send({ kind: 'animate', brief: 'She comes in and reads by the lamp.' });
+      expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+      expect(preview.body.images).toEqual([]);
+      expect(preview.body.prompt).toContain('The brief: She comes in and reads by the lamp.');
+      expect(preview.body.prompt).toMatch(/- reader \(character\): walk, sit, reach, carry/);
+      expect(preview.body.prompt).toMatch(/- desk_front: At the desk, at \[0, 0, 0\]/);
+      const res = await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'She comes in and reads by the lamp.' });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
+
+      const run = world.rows.get('world-1').runs.at(-1);
+      expect(run, JSON.stringify(run)).toMatchObject({ kind: 'animate', status: 'complete', brief: 'She comes in and reads by the lamp.', verdict: 'pass' });
+      expect(run.prompt).toBe(preview.body.prompt);
+      expect(run.attempts.map((a) => [a.round, a.attempt, a.saved])).toEqual([[0, 1, false], [0, 2, true], [1, 1, true]]);
+      expect(run.attempts[0].findings.map((f) => f.code)).toEqual(['BEAT_NOT_HOLDING']);
+      expect(prompts[1].prompt).toMatch(/failed these checks[\s\S]*not holding/);
+      expect(prompts[3].prompt).toContain('She leaves before doing anything with it.');
+      expect(prompts[3].prompt).toContain('Beat 3 (8 to');
+      // The reviewer sees one contact sheet per beat, tiled from that beat's start, middle and end.
+      expect(prompts[2].screenshots.map((path) => path.split('/').at(-1))).toEqual(['beat-1.png', 'beat-2.png', 'beat-3.png']);
+      expect(prompts[2].prompt).toMatch(/Image 2: beat 2 \(pick_up, 2 to 3\.2 s\), from the Wide camera/);
+      expect(sheetsSeen.every((sheet) => sheet.bytes > 0)).toBe(true);
+      // The sheets are scratch: gone once the run ends. The beats the reviewer passed stay.
+      await expect(readFile(prompts[2].screenshots[0])).rejects.toThrow();
+      expect((await worldJson()).beats).toEqual(fixed);
+      expect(orchestratorState.sceneRuns.size).toBe(0);
+    });
+
+    it('asks again rather than overwrite beats edited while the animator worked', async () => {
+      await saveWorldBeats('world-1', beats);
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { animator: api, reviewer: api };
+      const edited = [{ ...beats[0], speedMps: 0.6 }, ...beats.slice(1)];
+      const later = [{ kind: 'use', prop: 'desk-lamp', action: 'open', start: 0 }];
+      const answers = [
+        async () => {
+          // A person slows the first walk in the film's Files tab while the agent works on the old beats.
+          const data = await worldJson();
+          await writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify({ ...data, beats: edited }, null, 2));
+          return { text: JSON.stringify({ beats: later, notes: 'From the old beats.' }) };
+        },
+        async () => ({ text: JSON.stringify({ beats: [...edited, { ...later[0], start: 30 }] }) }),
+        async () => ({ text: JSON.stringify({ verdict: 'pass', findings: [] }) }),
+      ];
+      const prompts = [];
+      world.prompt = async (args) => { prompts.push(args); return answers.shift()(); };
+      await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'Then the lamp opens.' });
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
+
+      const run = world.rows.get('world-1').runs.at(-1);
+      expect(run, JSON.stringify(run)).toMatchObject({ status: 'complete', verdict: 'pass' });
+      expect(run.attempts.map((a) => [a.saved, a.changed])).toEqual([[false, true], [true, false]]);
+      // Asked again from the edited beats, which the saved answer kept.
+      expect(prompts[1].prompt).toContain('"speedMps":0.6');
+      expect((await worldJson()).beats).toEqual([...edited, { ...later[0], start: 30 }]);
+    });
+
+    it('fails rather than review a contact sheet missing one of its moments', async () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { animator: api, reviewer: api };
+      // Beat 2 (pick_up from 2 s to 3.2 s) loses its middle still.
+      world.keepTime = (t) => t !== 2.6;
+      const prompts = [];
+      world.prompt = async (args) => { prompts.push(args); return { text: JSON.stringify({ beats }) }; };
+      await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'She takes the lamp and leaves.' });
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
+
+      const run = world.rows.get('world-1').runs.at(-1);
+      expect(run.status).toBe('failed');
+      expect(run.error).toMatch(/Beat 2's contact sheet is missing its middle \(2\.6 s\)/);
+      expect(prompts).toHaveLength(1);
+    });
+
+    it('reviews a long scene on beats spread from first to last, and records which it saw', async () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { animator: api, reviewer: api };
+      const many = Array.from({ length: 12 }, (_, i) => ({ kind: 'use', prop: 'desk-lamp', action: 'open', start: i * 2, reverse: i % 2 === 1 }));
+      const answers = [{ text: JSON.stringify({ beats: many }) }, { text: JSON.stringify({ verdict: 'pass', findings: [] }) }];
+      const prompts = [];
+      world.prompt = async (args) => { prompts.push(args); return answers.shift(); };
+      await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'The lamp opens and closes.' });
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
+
+      const shown = [1, 3, 4, 6, 7, 9, 10, 12];
+      expect(prompts[1].screenshots.map((path) => path.split('/').at(-1))).toEqual(shown.map((n) => `beat-${n}.png`));
+      expect(prompts[1].prompt).toContain(`Only beats ${shown.join(', ')} of 12 are shown`);
+      const run = world.rows.get('world-1').runs.at(-1);
+      expect(run).toMatchObject({ status: 'complete', verdict: 'pass', coverage: { beatsShown: shown, beatCount: 12 } });
+      expect(run.reviews[0]).toMatchObject({ beatsShown: shown, beatCount: 12 });
     });
 
     it('takes in what a republished model can play, and keeps the beats when models are added', async () => {

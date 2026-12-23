@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { LayoutGrid, Mountain, Plus, RefreshCw } from '../icons';
+import { Clapperboard, LayoutGrid, Mountain, Plus, RefreshCw } from '../icons';
+import FormField from '../ui/FormField';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import {
   addNewWorldSceneModels, createWorldScene, getWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
@@ -17,6 +19,10 @@ const plainShell = (room) => {
   const parts = [doors && count(doors, 'door'), openings.length - doors && count(openings.length - doors, 'window'), room.ceiling && 'a ceiling'].filter(Boolean);
   return parts.length ? ` with ${parts.join(', ')}` : '';
 };
+const BRIEF_LIMIT = 2000;
+// A review of a long scene sees a sample of its beats; say which.
+const sampled = (coverage) => (coverage && coverage.beatCount > coverage.beatsShown.length
+  ? ` on beats ${coverage.beatsShown.join(', ')} of ${coverage.beatCount}` : '');
 const placeText = (p) => (p ? `at ${p.position.map((n) => Number(n.toFixed(2))).join(', ')}${p.rotationDeg ? `, turned ${p.rotationDeg}°` : ''}` : 'not placed');
 
 /**
@@ -45,7 +51,14 @@ export default function WorldSceneTab({ project, onSaved }) {
   const [assemble, starting] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'assemble' }, { silent: true })),
     { errorMessage: 'Could not start assembling the scene' });
   const lastAssemble = (project.runs || []).filter((run) => run.kind === 'assemble').at(-1) || null;
+  const [brief, setBrief] = useState('');
+  const [animate, startingAnimate] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'animate', brief: brief.trim() }, { silent: true })),
+    { errorMessage: 'Could not start animating the scene' });
+  const lastAnimate = (project.runs || []).filter((run) => run.kind === 'animate').at(-1) || null;
+  const animating = lastAnimate?.status === 'running' || lastAnimate?.status === 'queued';
   const assembling = lastAssemble?.status === 'running' || lastAssemble?.status === 'queued';
+  // Assemble and Animate both rewrite world.json and render the film, one at a time.
+  const sceneBusy = assembling || animating;
   const runsPath = `/world-builder/${encodeURIComponent(project.id)}/runs`;
   const names = new Map((scene?.assets || []).map((a) => [a.slug, a.name]));
 
@@ -68,7 +81,7 @@ export default function WorldSceneTab({ project, onSaved }) {
     <div className="max-w-4xl min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Link to={filmPath(filmId)} className="port-btn-primary text-sm">Open the scene film</Link>
-        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={starting || assembling || scene?.dataValid === false}
+        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={starting || sceneBusy || scene?.dataValid === false}
           onClick={() => assemble()}>
           <LayoutGrid size={14} aria-hidden="true" /> Assemble
         </button>
@@ -165,10 +178,31 @@ export default function WorldSceneTab({ project, onSaved }) {
       <section aria-labelledby="world-scene-beats" className="space-y-1">
         <h2 id="world-scene-beats" className="text-sm font-semibold text-port-text">Beats</h2>
         {(scene?.beats || []).length === 0
-          ? <p className="text-xs text-port-text-muted">Nothing happens yet. Beats say what the cast and props do over time (walk to an anchor, pick up, sit, read, put down); rig them on the Concepts tab first, then add beats to world.json.</p>
+          ? <p className="text-xs text-port-text-muted">Nothing happens yet. Beats say what the cast and props do over time (walk to an anchor, pick up, sit, read, put down); rig them on the Concepts tab first, then describe what happens below, or add beats to world.json.</p>
           : <ul className="space-y-0.5 text-xs" aria-label="Scene beats">{scene.beats.map((b) => (
               <li key={b.index}><span className="font-mono text-port-text-muted">{b.start.toFixed(1)}–{b.end.toFixed(1)} s</span> · {beatText(b, names)}</li>
             ))}</ul>}
+        <FormField label="What happens" labelClassName="block text-xs text-port-text-muted mb-1">
+          <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => setBrief(event.target.value)}
+            className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
+        </FormField>
+        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1"
+          disabled={startingAnimate || sceneBusy || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT) || scene?.dataValid === false}
+          onClick={() => animate()}>
+          <Clapperboard size={14} aria-hidden="true" /> Animate
+        </button>
+        <p className="text-xs text-port-text-muted">
+          Animate has the animator write the beats from what you describe, checks that they play, renders a contact sheet of each beat (its start, middle and end), and has the reviewer check them. It replaces the beats above and needs Blender in Trusted local mode.
+        </p>
+        {lastAnimate && (
+          <p role="status" className={`text-xs ${lastAnimate.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
+            {animating ? 'Animating the scene now.'
+              : lastAnimate.status === 'failed' ? `The last animation failed: ${lastAnimate.error}`
+                : lastAnimate.status === 'canceled' ? 'The last animation was stopped.'
+                  : `Last animated ${lastAnimate.verdict === 'pass' ? 'and passed review' : 'with review findings'}${sampled(lastAnimate.coverage)}.`}{' '}
+            <Link to={runsPath} className="text-port-accent hover:underline">See it on the Runs tab</Link>
+          </p>
+        )}
       </section>
     </div>
   );

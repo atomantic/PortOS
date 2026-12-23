@@ -160,14 +160,20 @@ const assembleRunInput = z.object({
   kind: z.literal('assemble'),
   agent: agentInput.optional(),
 }).strict();
+// An animate run turns a brief into the scene's beats.
+const animateRunInput = z.object({
+  kind: z.literal('animate'),
+  brief: z.string().trim().min(1).max(WORLD_BRIEF_MAX),
+  agent: agentInput.optional(),
+}).strict();
 const targetRunInput = z.object({
-  kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => kind !== 'concept' && kind !== 'assemble')),
+  kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => !['concept', 'assemble', 'animate'].includes(kind))),
   target: z.object({ type: z.literal('concept'), catalogId: id }).strict(),
   agent: agentInput.optional(),
   // An improve run acts on this review's findings.
   parentRunId: id.optional(),
 }).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, 'an improve run names the review it acts on');
-export const startWorldRunSchema = z.union([conceptRunInput, assembleRunInput, targetRunInput]);
+export const startWorldRunSchema = z.union([conceptRunInput, assembleRunInput, animateRunInput, targetRunInput]);
 
 /** Build every approved concept without an up-to-date model; `agent` overrides the modeler for these runs. */
 export const buildAllWorldConceptsSchema = z.object({ agent: agentInput.optional() }).strict();
