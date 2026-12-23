@@ -38,7 +38,14 @@ remaining coverage for hosted CI. When a related-suite cap drops suites, the
 ones kept are ranked by likelihood of breaking: first suites that factory-mock a
 module the changed source imports, then suites in its directory, then the rest.
 The skipped line names the `vitest related --run` command that runs the
-dropped suites. Exercise the changed behavior at its public
+dropped suites.
+
+Client real-Chromium suites (`client/**/*.browser.test.js`) are reported apart
+from the cross-workspace browser suites. An edited one runs in its own stage, or
+is reported with the reason when Chrome is missing or `--skip-browser` is set.
+One that shares a changed source's stem, or belongs to one of at most six pages
+reaching a changed client module, is listed as not run with the `vitest run`
+command for it. Exercise the changed behavior at its public
 boundary when the selector has no matching test. The [test memo](TEST_MEMO.md)
 can reuse verified file passes.
 

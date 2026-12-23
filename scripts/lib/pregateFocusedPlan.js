@@ -12,6 +12,7 @@ import { BROWSER_SUITES } from './browserSuites.js';
 import { getAlwaysRunTests, isGateToolingTest, structuralTestsFor, TOOLING_TESTS } from './ciPlanRules.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardRunnerFor, isGuardTest } from './guardScanners.js';
+import { isClientBrowserSuite } from './importReach.js';
 import { moduleSpecifiers, resolveModuleCandidates } from './moduleGraph.js';
 import { toRepoPath } from './workspaceTests.js';
 
@@ -62,6 +63,13 @@ export const RELATED_SUITE_CAP = 25;
 
 /** Suites the second hop may add to one run, across every changed source (#16863). */
 export const SECOND_HOP_RUN_CAP = 60;
+
+/** A change reaching more pages than this is shared, so no page's suites are its owners (#25555). */
+export const PAGE_OWNER_CAP = 6;
+
+const PAGE_MODULE = /^client\/src\/pages\/[^/]+\.jsx$/;
+const isClientSource = path => path.startsWith('client/src/') && MODULE_FILE.test(path)
+  && !/\.(?:test|fixture)\./.test(path) && !path.startsWith('client/src/test/');
 
 // Suites that cost tens of seconds each (nested runners, real git, the planner's own matrix):
 // the Vitest pool already runs them one at a time, and the planner selects the tooling ones
@@ -266,6 +274,32 @@ async function textReaders(changed, files, readText, prefilter) {
   }));
 }
 
+// The walk to a page is many edges deep, so it reads specifiers with a pattern rather than the
+// tokenizer: one pass over the client tree, and a specifier in a comment only widens the result.
+const RELATIVE_SPECIFIER_RE = /(?:\bfrom|\bimport)\s*\(?\s*(['"`])(\.[^'"`\n]*)\1/g;
+
+/**
+ * The pages that import any of `sources`, directly or through other client modules.
+ * Empty past PAGE_OWNER_CAP pages: a widely shared module has no owning page.
+ */
+async function pagesReaching(sources, modules, readText) {
+  const known = new Set(modules);
+  const importers = new Map();
+  await scanTexts(modules, readText, (file, text) => {
+    for (const [, , spec] of text.matchAll(RELATIVE_SPECIFIER_RE)) {
+      for (const target of resolveModuleCandidates(file, spec, known)) {
+        if (!importers.has(target)) importers.set(target, []);
+        importers.get(target).push(file);
+      }
+    }
+  });
+  const reached = new Set(sources);
+  // A Set iterates entries added during the loop, so this walks the whole upward closure.
+  for (const path of reached) importers.get(path)?.forEach(file => { reached.add(file); });
+  const pages = [...reached].filter(path => PAGE_MODULE.test(path));
+  return pages.length > PAGE_OWNER_CAP ? [] : pages;
+}
+
 /**
  * Local selection owns the edited tests, same-stem siblings, and tests within
  * two import hops of a changed source (#16863). Hop one is a test whose
@@ -283,7 +317,9 @@ async function textReaders(changed, files, readText, prefilter) {
  * run, nearest hop first (hop one is never displaced) and never a HEAVY_SUITES
  * member. When a cap bites, suites most likely to break win (`rankByBreakage`): those that
  * factory-mock a module the changed source imports, then its directory neighbours. Whatever a cap leaves out is recorded in `relatedOverflow` and
- * reported as skipped. A supplied basePlan is the caller-owned copy to augment.
+ * reported as skipped. Client real-Chromium suites are listed apart in
+ * `clientBrowser`: `edited` ones run here, `related` ones (same stem, or owned by a
+ * reached page) are only reported. A supplied basePlan is the caller-owned copy to augment.
  */
 export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readText = readRepoText, {
   basePlan, pathContractTests = {}, workingTreeFiles,
@@ -378,6 +414,18 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
     const found = await textReaders(changedData, candidates, readWithTestMemo, textPrefilter);
     for (const [source, tests] of found) addCapped(source, tests, 'text');
   }
+  const pageSources = changedSources.filter(isClientSource);
+  const pages = pageSources.length
+    ? await pagesReaching(pageSources, trackedFiles.filter(isClientSource), readText)
+    : [];
+  const pageOwned = path => pages.some(page => path.startsWith(`${page.replace(MODULE_FILE, '')}.`));
+  const clientBrowserSuites = trackedFiles.filter(isClientBrowserSuite);
+  const changed = new Set(changedFiles);
+  const sameStem = path => changedSources.some(source => path.startsWith(`${source.replace(MODULE_FILE, '')}.`));
+  local.clientBrowser = {
+    edited: clientBrowserSuites.filter(path => changed.has(path)),
+    related: clientBrowserSuites.filter(path => !changed.has(path) && (sameStem(path) || pageOwned(path))),
+  };
   // A structural guard check runs only inside its runner (#16996): the Vitest configs
   // exclude its directory, so a changed or source-reading check selects the runner.
   const runnable = [...focused].map(path => guardRunnerFor(path) ?? path).filter(path => tracked.has(path));
