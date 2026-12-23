@@ -1,11 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { Link, MemoryRouter, Routes, Route, useLocation } from '../../lib/router/index.js';
 import MusicDesigner from './MusicDesigner';
 import toast from '../ui/Toast';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { createTrack, getTrack, updateTrack } from '../../services/apiTracks.js';
-import { describeMusic, generateLyrics } from '../../services/apiMusic.js';
+import { describeMusic, generateLyrics, getSuperColliderStatus, previewMusicCode } from '../../services/apiMusic.js';
 import { findEnabledByLabelText } from '../../test/enabledBarrier.js';
 
 vi.mock('../ui/Toast');
@@ -18,6 +18,8 @@ vi.mock('../../services/apiTracks.js', () => ({
 vi.mock('../../services/apiMusic.js', () => ({
   describeMusic: vi.fn(),
   generateLyrics: vi.fn(),
+  getSuperColliderStatus: vi.fn(),
+  previewMusicCode: vi.fn(),
 }));
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
@@ -37,8 +39,15 @@ vi.mock('./MusicGenPanel', () => ({
   ),
 }));
 
-vi.mock('./CodePanel', () => ({
-  default: ({ trackId, description, initialLanguage, loadDemo, onDemoLoaded }) => (
+// One test renders the real panel, so a layout change cannot hide the part mixer unnoticed.
+const codePanelStub = vi.hoisted(() => ({ enabled: true }));
+vi.mock('./CodePanel', async (importOriginal) => {
+  const { default: RealCodePanel } = await importOriginal();
+  return {
+  default: (props) => {
+    if (!codePanelStub.enabled) return <RealCodePanel {...props} />;
+    const { trackId, description, initialLanguage, loadDemo, onDemoLoaded } = props;
+    return (
     <div
       data-testid="code-panel"
       data-track={trackId}
@@ -48,8 +57,10 @@ vi.mock('./CodePanel', () => ({
     >
       <button type="button" onClick={() => onDemoLoaded?.()}>demo loaded</button>
     </div>
-  ),
-}));
+    );
+  },
+  };
+});
 
 vi.mock('./WaveformPanel', () => ({
   default: ({ trackId, description, providerId }) => (
@@ -422,6 +433,15 @@ describe('<MusicDesigner>', () => {
       expect(await screen.findByTestId('gen-panel')).toBeInTheDocument();
       expect(screen.getByTestId('location')).not.toHaveTextContent('engine=');
     });
+  });
+
+  it('offers the SuperCollider part mixer on the code engine', async () => {
+    codePanelStub.enabled = false;
+    getSuperColliderStatus.mockResolvedValue({ ready: true });
+    previewMusicCode.mockResolvedValue({});
+    onTestFinished(() => { codePanelStub.enabled = true; });
+    renderAt('/music/generate/render?engine=code&lang=supercollider');
+    expect(await screen.findByRole('button', { name: 'Open part mixer' })).toBeInTheDocument();
   });
 
   it('opens a command demo link as a scratch session without resuming the active draft', async () => {
