@@ -27,7 +27,7 @@ const SKIP_LABELS = {
 const STATUS_EVENTS = ['portos:auto-update:changed', 'portos:update:checked', 'system:activity'];
 
 const CHANNELS = [
-  { id: 'release', label: 'Releases', icon: Tag, hint: 'Same as “Update Now” — updates when a newer GitHub release is published.' },
+  { id: 'release', label: 'Releases', icon: Tag, hint: 'Same as “Update Now” — installs each newer GitHub release at its tagged commit.' },
   { id: 'main', label: 'origin/main', icon: GitBranch, hint: 'Same as App Management’s “Update app” — updates whenever origin’s default branch moves ahead.' },
 ];
 

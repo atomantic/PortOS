@@ -176,6 +176,8 @@ describe('POST /api/update/execute — reconcile gating (issue #1779)', () => {
     const res = await request(makeApp()).post('/api/update/execute').send({ reconcile: true });
     expect(res.status).toBe(200);
     expect(launchUpdate).toHaveBeenCalledWith('v1.26.0', expect.any(Function), expect.objectContaining({ forceCleanWorkspaces: [] }));
+    // Only a release update is pinned; a reconcile keeps following origin/main.
+    expect(launchUpdate.mock.calls[0][2]).not.toHaveProperty('releaseTag');
   });
 
   it('reconcile runs even with NO cached release (out of sync)', async () => {
@@ -211,7 +213,7 @@ describe('POST /api/update/execute — reconcile gating (issue #1779)', () => {
     const res = await request(makeApp()).post('/api/update/execute').send({});
     expect(res.status).toBe(200);
     expect(res.body.tag).toBe('v1.27.0');
-    expect(launchUpdate).toHaveBeenCalledWith('v1.27.0', expect.any(Function), expect.objectContaining({ forceCleanWorkspaces: undefined }));
+    expect(launchUpdate).toHaveBeenCalledWith('v1.27.0', expect.any(Function), expect.objectContaining({ forceCleanWorkspaces: undefined, releaseTag: 'v1.27.0' }));
   });
 });
 

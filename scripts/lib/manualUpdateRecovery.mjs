@@ -22,7 +22,8 @@ export async function offerManualUpdateRecovery({ root, directory, id, env = pro
   const page = await readFile(new URL('../manual-update-recovery.html', import.meta.url), 'utf8');
   const request = { id, sourceRoot: await realpath(root), sourceHead: await head(root),
     forceCleanWorkspaces: [...new Set((env.PORTOS_FORCE_CLEAN_WORKSPACES || '').split(',').filter(value => workspaces.has(value)))],
-    acknowledgePersistentMindImageBackup: env.PORTOS_UPDATE_IMAGE_BACKUP_ACKNOWLEDGED === '1' };
+    acknowledgePersistentMindImageBackup: env.PORTOS_UPDATE_IMAGE_BACKUP_ACKNOWLEDGED === '1',
+    releaseTag: env.PORTOS_UPDATE_RELEASE_TAG };
   assertNotRealDataWrite(path);
   await writeFile(path, JSON.stringify(request) + '\n', { flag: 'wx', mode: 0o600 });
   // This asset is deliberately generic: dist files are served before auth.
@@ -36,7 +37,8 @@ export async function continueManualUpdateRecovery({ id, root, directory, launch
   const request = JSON.parse(await readFile(requestPath(directory, id), 'utf8'));
   if (request.id !== id || typeof request.sourceRoot !== 'string' || !/^[a-f0-9]{40}$/.test(request.sourceHead)
     || !Array.isArray(request.forceCleanWorkspaces) || request.forceCleanWorkspaces.some(value => value !== 'autofixer' && !workspaces.has(value))
-    || typeof request.acknowledgePersistentMindImageBackup !== 'boolean') throw new Error('Invalid manual update request');
+    || typeof request.acknowledgePersistentMindImageBackup !== 'boolean'
+    || !['string', 'undefined'].includes(typeof request.releaseTag)) throw new Error('Invalid manual update request');
   if (await realpath(root) !== request.sourceRoot) throw new Error('This confirmation belongs to a different PortOS checkout. Return to the original instance.');
   const result = JSON.parse(await readFile(join(directory, 'update-result.json'), 'utf8'));
   const refusal = JSON.parse(await readFile(join(directory, `update-refusal-${id}.json`), 'utf8'));
@@ -45,7 +47,8 @@ export async function continueManualUpdateRecovery({ id, root, directory, launch
   if (await head(root) !== request.sourceHead) throw new Error('The checkout changed. Return to PortOS and request the update again.');
   const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   const run = launch ?? (await import('../../server/services/updateExecutor.js')).launchUpdate;
-  const update = await run(`v${version}`, emit, { acknowledgeInterruption: true, expectedRefusalId: id,
+  const { releaseTag } = request;
+  const update = await run(releaseTag ?? `v${version}`, emit, { acknowledgeInterruption: true, expectedRefusalId: id, releaseTag,
     // Older confirmations could ask to reinstall the retired Autofixer workspace.
     forceCleanWorkspaces: request.forceCleanWorkspaces.filter(value => workspaces.has(value)),
     acknowledgePersistentMindImageBackup: request.acknowledgePersistentMindImageBackup });
