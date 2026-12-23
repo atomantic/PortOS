@@ -136,7 +136,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
           <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => setBrief(event.target.value)}
             className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
         </FormField>
-        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1"
+        <button type="button" className="port-btn port-btn-secondary"
           disabled={startingDirect || sceneBusy || dirty || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT)} onClick={() => direct()}>
           <Clapperboard size={14} aria-hidden="true" /> Direct
         </button>
@@ -191,14 +191,14 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
                       onCommit={(value) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, watts: value } : p)) })} />
                     <NumberField label="Color (K)" value={lamp.colorTempK} min={1500} max={12000} step={100} placeholder="preset"
                       onCommit={(value) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, colorTempK: value } : p)) })} />
-                    <button type="button" className="port-btn-secondary text-xs min-h-11 min-w-11 pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0" aria-label={`Remove the lamp on ${lamp.slug}`}
+                    <button type="button" className="port-btn port-btn-secondary text-xs min-w-11 pointer-fine:sm:min-w-0" aria-label={`Remove the lamp on ${lamp.slug}`}
                       onClick={() => setLight({ practicals: practicals.filter((_, i) => i !== index) })}>
                       <Trash2 size={14} aria-hidden="true" />
                     </button>
                   </li>
                 ))}
               </ul>
-              <button type="button" className="port-btn-secondary text-xs inline-flex items-center gap-1" disabled={!placed.length || practicals.length >= 16}
+              <button type="button" className="port-btn port-btn-secondary text-xs" disabled={!placed.length || practicals.length >= 16}
                 onClick={() => setLight({ practicals: [...practicals, { slug: placed[0].slug }] })}>
                 <Plus size={12} aria-hidden="true" /> Add a lamp
               </button>
@@ -256,7 +256,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
               )}
               <NumberField label="Field of view (°)" value={shot.fovDeg} min={5} max={120} step={1} placeholder="framing's" onCommit={(value) => setShot(index, { fovDeg: value })} />
               <div className="flex items-end">
-                <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1" aria-label={`Remove ${shot.label || 'this shot'}`}
+                <button type="button" className="port-btn port-btn-secondary text-xs" aria-label={`Remove ${shot.label || 'this shot'}`}
                   onClick={() => edit((now) => ({ shots: now.shots.filter((_, i) => i !== index) }))}>
                   <Trash2 size={14} aria-hidden="true" /> Remove
                 </button>
@@ -264,7 +264,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
             </li>
           ))}
         </ol>
-        <button type="button" className="port-btn-secondary text-xs inline-flex items-center gap-1" disabled={shots.length >= 40}
+        <button type="button" className="port-btn port-btn-secondary text-xs" disabled={shots.length >= 40}
           onClick={() => edit(({ shots: current }) => ({ shots: [...current, {
             id: nextShotId(current), label: `Shot ${current.length + 1}`, start: current.length ? current.at(-1).start + 2 : 0, framing: current.length ? 'medium' : 'wide',
           }] }))}>
@@ -285,17 +285,17 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
         <div role="alert" className="space-y-2 rounded border border-port-warning p-2 text-xs">
           <p className="text-port-warning">The scene's direction was changed somewhere else while you were editing it. Your edits are not saved yet.</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0" disabled={locked}
+            <button type="button" className="port-btn port-btn-secondary text-xs" disabled={locked}
               onClick={() => setDraft((current) => ({ ...current, from: stored }))}>Keep my edits</button>
-            <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0" disabled={locked} onClick={discard}>Use the new direction</button>
+            <button type="button" className="port-btn port-btn-secondary text-xs" disabled={locked} onClick={discard}>Use the new direction</button>
           </div>
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={locked || !dirty || conflict} onClick={() => save()}>
+        <button type="button" className="port-btn port-btn-primary" disabled={locked || !dirty || conflict} onClick={() => save()}>
           <Save size={14} aria-hidden="true" /> Save direction
         </button>
-        <button type="button" className="port-btn-secondary text-sm" disabled={locked || !dirty} onClick={discard}>
+        <button type="button" className="port-btn port-btn-secondary" disabled={locked || !dirty} onClick={discard}>
           Undo edits
         </button>
       </div>

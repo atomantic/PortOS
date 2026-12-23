@@ -36,7 +36,7 @@ function ConceptRow({ concept, busy, building, buildBlocker, published, onApprov
     return (
       <li className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-border p-2">
         <p className="text-sm text-port-warning">This {library?.singular || 'item'} was deleted from the catalog.</p>
-        <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onRemove}>Remove from world</button>
+        <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy} onClick={onRemove}>Remove from world</button>
       </li>
     );
   }
@@ -62,26 +62,26 @@ function ConceptRow({ concept, busy, building, buildBlocker, published, onApprov
       </div>
       <div className="flex flex-wrap items-center gap-1">
         <button type="button" aria-pressed={concept.approved} disabled={busy} onClick={() => onApprove(!concept.approved)}
-          className={`${concept.approved ? 'port-btn-tint' : 'port-btn-secondary'} text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1`}>
+          className={`port-btn ${concept.approved ? 'port-btn-tint' : 'port-btn-secondary'} text-xs`}>
           {concept.approved && <Check size={12} aria-hidden="true" />}{concept.approved ? 'Approved' : 'Approve'}
         </button>
         {concept.approved && (
           <button type="button" disabled={busy || Boolean(building) || Boolean(buildBlocker)} onClick={onBuild} title={buildBlocker || 'The modeler builds it in Blender and saves the model on the item'}
-            className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1">
+            className="port-btn port-btn-secondary text-xs">
             <Box size={12} aria-hidden="true" />{building?.kind === 'build' ? (building.status === 'queued' ? 'Queued' : 'Building') : item.models ? 'Rebuild model' : 'Build model'}
           </button>
         )}
         {concept.type !== 'place' && concept.blenderModelId && item.models > 0 && (
           <button type="button" disabled={busy || Boolean(building) || Boolean(buildBlocker)} onClick={onRig}
             title={buildBlocker || 'The rigger gives the model joints and the actions scenes use, then it is built and checked again'}
-            className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1">
+            className="port-btn port-btn-secondary text-xs">
             <Bone size={12} aria-hidden="true" />{building?.kind === 'rig' ? (building.status === 'queued' ? 'Queued' : 'Rigging') : concept.rigActions?.length ? 'Rig again' : 'Rig'}
           </button>
         )}
         {confirming
           ? <InlineConfirmRow question="Remove from this world?" confirmText="Remove" confirmDisabled={busy} onConfirm={onRemove} onCancel={() => setConfirming(false)} />
           : <button type="button" aria-label={`Remove ${item.name} from this world`} title="Remove from this world" disabled={busy} onClick={() => setConfirming(true)}
-              className="port-btn-secondary min-h-11 min-w-11 pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 p-1.5"><Trash2 size={14} aria-hidden="true" /></button>}
+              className="port-btn port-btn-secondary min-w-11 pointer-fine:sm:min-w-0 p-1.5"><Trash2 size={14} aria-hidden="true" /></button>}
       </div>
     </li>
   );
@@ -120,11 +120,11 @@ export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) 
       <div role="group" aria-label="Kind of concept" className="flex flex-wrap gap-1">
         {TYPES.map((t) => (
           <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)}
-            className={`${type === t ? 'port-btn-tint' : 'port-btn-secondary'} text-xs`}>{libraryForType(t).label}</button>
+            className={`port-btn ${type === t ? 'port-btn-tint' : 'port-btn-secondary'} text-xs`}>{libraryForType(t).label}</button>
         ))}
       </div>
       <div className="flex flex-wrap items-end gap-2">
-        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={busy} onClick={() => setPicking(true)}>
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => setPicking(true)}>
           <Search size={14} aria-hidden="true" /> Add from {library.label}
         </button>
         <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (name.trim() && !busy) create(); }}>
@@ -132,7 +132,7 @@ export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) 
             <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} placeholder="Name"
               className="rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
           </FormField>
-          <button type="submit" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={busy || !name.trim()}>
+          <button type="submit" className="port-btn port-btn-primary" disabled={busy || !name.trim()}>
             <Plus size={14} aria-hidden="true" /> Create
           </button>
         </form>
@@ -144,7 +144,7 @@ export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) 
           <>
           {items.some((c) => c.approved) && (
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={busy || Boolean(buildBlocker)} title={buildBlocker || undefined}
+              <button type="button" className="port-btn port-btn-primary" disabled={busy || Boolean(buildBlocker)} title={buildBlocker || undefined}
                 onClick={() => run(async () => {
                   const { buildAll, ...next } = await buildAllWorldConcepts(project.id, {}, { silent: true });
                   setBuildAllResult(buildAll);

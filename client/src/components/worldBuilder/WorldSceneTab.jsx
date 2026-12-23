@@ -59,7 +59,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
         <p className="text-sm text-port-text-muted">
           The scene is a Blender film of the whole world: the room from the environment concept, every built model standing in it, and named anchors that later stages aim at. It starts with each model on the floor, and its layout lives in the film's world.json.
         </p>
-        <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={making || builtCount === 0} onClick={() => make()}>
+        <button type="button" className="port-btn port-btn-primary" disabled={making || builtCount === 0} onClick={() => make()}>
           <Mountain size={14} aria-hidden="true" /> Make scene
         </button>
         {builtCount === 0 && <p className="text-xs text-port-text-muted">Build a model for at least one concept on the <Link to={`/world-builder/${encodeURIComponent(project.id)}/concepts`} className="text-port-accent hover:underline">Concepts tab</Link> first.</p>}
@@ -71,12 +71,12 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
   return (
     <div className="max-w-4xl min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Link to={filmPath(filmId)} className="port-btn-primary text-sm">Open the scene film</Link>
-        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={starting || sceneBusy || scene?.dataValid === false}
+        <Link to={filmPath(filmId)} className="port-btn port-btn-primary">Open the scene film</Link>
+        <button type="button" className="port-btn port-btn-secondary" disabled={starting || sceneBusy || scene?.dataValid === false}
           onClick={() => assemble()}>
           <LayoutGrid size={14} aria-hidden="true" /> Assemble
         </button>
-        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={busy}
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy}
           onClick={() => act(() => addNewWorldSceneModels(project.id, { silent: true }))}>
           <Plus size={14} aria-hidden="true" /> Add new models
         </button>
@@ -89,7 +89,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
           <p className="text-port-warning">
             The scene film's own code was edited ({scene.starter.edited.join(', ')}), so it may not build everything in world.json, such as doors, windows and the ceiling. Assemble waits until the starter is refreshed.
           </p>
-          <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0" disabled={busy}
+          <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy}
             onClick={() => act(() => refreshWorldSceneStarter(project.id, { silent: true }))}>
             Replace the edited files with the current starter
           </button>
@@ -154,7 +154,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
                   <p className="text-xs text-port-text-muted">{sizeText(asset.sizeMeters)} · {placeText(asset.placement)}{asset.sourceMissing ? ' · its model is gone from the library' : ''}</p>
                 </div>
                 {asset.updateAvailable && (
-                  <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1" disabled={busy}
+                  <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy}
                     onClick={() => act(() => updateWorldSceneModel(project.id, asset.slug, { silent: true }))}>
                     <RefreshCw size={12} aria-hidden="true" /> Update model
                   </button>
@@ -183,7 +183,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
           <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => setBrief(event.target.value)}
             className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
         </FormField>
-        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1"
+        <button type="button" className="port-btn port-btn-secondary"
           disabled={startingAnimate || sceneBusy || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT) || scene?.dataValid === false}
           onClick={() => animate()}>
           <Clapperboard size={14} aria-hidden="true" /> Animate
@@ -226,13 +226,13 @@ function ShareScene({ project, filmId }) {
     <section aria-labelledby="world-scene-share" className="space-y-2 rounded border border-port-border p-3">
       <h2 id="world-scene-share" className="text-sm font-semibold text-port-text">Share and export</h2>
       <div className="flex flex-wrap items-center gap-2">
-        <a href={`/api/world-builder/projects/${encodeURIComponent(project.id)}/scene/asset-pack`} download className="port-btn-secondary text-sm inline-flex items-center gap-1">
+        <a href={`/api/world-builder/projects/${encodeURIComponent(project.id)}/scene/asset-pack`} download className="port-btn port-btn-secondary">
           <Download size={14} aria-hidden="true" /> Asset pack
         </a>
-        <a href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download className="port-btn-secondary text-sm inline-flex items-center gap-1">
+        <a href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download className="port-btn port-btn-secondary">
           <Download size={14} aria-hidden="true" /> Film bundle
         </a>
-        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={picking || promoting} onClick={() => pickTrack()}>
+        <button type="button" className="port-btn port-btn-secondary" disabled={picking || promoting} onClick={() => pickTrack()}>
           <Send size={14} aria-hidden="true" /> Send to Music Video
         </button>
       </div>

@@ -96,9 +96,9 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
         </details>
       )}
       <div className="flex flex-wrap gap-1">
-        {(run.status === 'running' || run.status === 'queued') && <button type="button" className="port-btn-secondary text-xs inline-flex items-center gap-1" disabled={busy} onClick={onStop}><Square size={12} aria-hidden="true" /> Stop</button>}
-        {run.kind === 'review' && run.status === 'complete' && run.findings?.length > 0 && <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onImprove}>Improve</button>}
-        {run.status !== 'running' && run.status !== 'queued' && run.target && <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onReviewAgain}>Review again</button>}
+        {(run.status === 'running' || run.status === 'queued') && <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy} onClick={onStop}><Square size={12} aria-hidden="true" /> Stop</button>}
+        {run.kind === 'review' && run.status === 'complete' && run.findings?.length > 0 && <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy} onClick={onImprove}>Improve</button>}
+        {run.status !== 'running' && run.status !== 'queued' && run.target && <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy} onClick={onReviewAgain}>Review again</button>}
       </div>
     </li>
   );
@@ -158,8 +158,8 @@ export default function WorldRunsTab({ project, onSaved }) {
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="port-btn-secondary text-sm" disabled={composing || busy} onClick={() => compose()}>Preview review</button>
-              <button type="button" className="port-btn-primary text-sm" disabled={busy}
+              <button type="button" className="port-btn port-btn-secondary" disabled={composing || busy} onClick={() => compose()}>Preview review</button>
+              <button type="button" className="port-btn port-btn-primary" disabled={busy}
                 onClick={() => act(() => startWorldRun(project.id, runBody('review'), { silent: true }))}>Start review</button>
             </div>
             {preview && (
