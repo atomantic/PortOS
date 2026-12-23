@@ -234,6 +234,7 @@ vi.mock('../pipeline/seriesAutopilot/session.js', () => ({
 }));
 vi.mock('../pipeline/series.js', () => ({
   getSeries: async () => ap.ctl.marker && { autopilot: ap.ctl.marker },
+  ERR_NOT_FOUND: 'PIPELINE_SERIES_NOT_FOUND',
 }));
 
 const { advanceAfterPlanStepSettled, __resetPlanInflightState } = await import('./planAdvance.js');

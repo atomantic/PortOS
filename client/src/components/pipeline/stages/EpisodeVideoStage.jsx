@@ -317,8 +317,9 @@ export default function EpisodeVideoStage({ issue, onStageUpdate }) {
             </Link>
           </div>
 
-          {isFailed && cdProject?.failureReason && (
-            <Banner tone="error" size="sm">{cdProject.failureReason}</Banner>
+          {/* A complete cut can still carry a reason: it was saved without its audio. */}
+          {(isFailed || isComplete) && cdProject?.failureReason && (
+            <Banner tone={isFailed ? 'error' : 'warning'} size="sm">{cdProject.failureReason}</Banner>
           )}
 
           {total > 0 && (
