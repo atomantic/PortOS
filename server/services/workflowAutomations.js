@@ -144,7 +144,7 @@ export async function collectSystemAutomations() {
       .then(async ({ getQuotaBurnConfig, getQuotaBurnRuns }) => {
         const [config, runs] = await Promise.all([getQuotaBurnConfig(), getQuotaBurnRuns().catch(() => [])]);
         const previous = Array.isArray(runs) ? runs.find(entry => entry?.trigger === 'scheduled' && entry.at) : null;
-        const lastRunAt = previous ? Date.parse(previous.at) : NaN;
+        const lastRunAt = previous ? Date.parse(previous.lastAt || previous.at) : NaN;
         return { enabled: config?.enabled === true, intervalMs: (config?.checkIntervalMinutes || 0) * 60_000, lastRunAt: Number.isFinite(lastRunAt) ? lastRunAt : null };
       })
       .catch(err => { console.log(`⏭️ Timeline: Quota Burn schedule unreadable (${err.message})`); return null; }),
