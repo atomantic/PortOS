@@ -268,13 +268,12 @@ export const LINUX_CONTAINMENT_TESTS = [
   'server/services/codeAnimation/containedWorker.test.js',
   'scripts/ci-install-containment-tools.test.js',
 ];
-// The server Vitest config and its setup files load around every one of those
-// tests; vitestTempRootSetup.js is named by URL, not by an import edge.
+// Keep containment and live-runtime closures scoped to their actual test and
+// runtime modules — not shared Vitest harness files (server/vitest.setup.js,
+// scripts/vitestTempRootSetup.js) whose transitive edges pull in unrelated
+// registries like browserSuites.js and dbTestFiles.js (docs/TESTING_STRATEGY.md).
 export const LINUX_CONTAINMENT_ENTRIES = [
   ...LINUX_CONTAINMENT_TESTS,
-  'server/vitest.config.js',
-  'server/vitest.setup.js',
-  'scripts/vitestTempRootSetup.js',
 ];
 // The job installs server dependencies from these before running anything.
 export const LINUX_CONTAINMENT_PATH_RE = /^(?:server\/(?:package(?:-lock)?\.json|\.npmrc)|scripts\/(?:ci-install-containment-tools\.sh|trusted-rebuild(?:s|-stamp)\.js)|\.github\/workflows\/ci\.yml|\.github\/actions\/setup-server\/action\.yml)$/;
@@ -287,9 +286,6 @@ export const LINUX_CONTAINMENT_PATH_RE = /^(?:server\/(?:package(?:-lock)?\.json
 export const SUPERCOLLIDER_LIVE_ENTRIES = [
   'server/services/superColliderRender.live.test.js',
   'scripts/setup-supercollider.js',
-  'server/vitest.config.js',
-  'server/vitest.setup.js',
-  'scripts/vitestTempRootSetup.js',
 ];
 // The recipe directory and the dependency manifests the job installs from are
 // not modules, so the closure cannot see them.
@@ -300,9 +296,6 @@ export const SUPERCOLLIDER_LIVE_PATH_RE = /^(?:docker\/supercollider\/|server\/p
 // resolver through static imports, so the closure selects the job.
 export const DOCKER_CONTAINMENT_LIVE_ENTRIES = [
   'server/services/dockerContainment.live.test.js',
-  'server/vitest.config.js',
-  'server/vitest.setup.js',
-  'scripts/vitestTempRootSetup.js',
 ];
 // The job installs server dependencies from these before running anything.
 export const DOCKER_CONTAINMENT_LIVE_PATH_RE = /^(?:server\/(?:package(?:-lock)?\.json|\.npmrc)|scripts\/trusted-rebuild(?:s|-stamp)\.js|\.github\/workflows\/ci\.yml|\.github\/actions\/setup-server\/action\.yml)$/;

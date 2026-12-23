@@ -788,7 +788,6 @@ describe('cross-workspace browser suites (#10312)', () => {
     expect(plan.full).toBe(false);
     expect(plan.browserFiles).toEqual(mountedSuites);
     expect(plan.browserFiles).not.toContain('server/routes/catalogGreyboxViewer.browser.test.js');
-    expect(plan.browserFiles).not.toContain('server/lib/musicVideo/musicVideoTitleCard.browser.test.js');
     expect(plan.browserFiles).not.toContain('server/services/musicVideo/composition/documentRender.browser.test.js');
     expect(plan.suiteReasons.browser).toMatch(/browser suite/);
   });
@@ -836,8 +835,8 @@ describe('cross-workspace browser suites (#10312)', () => {
     // Seven suites that leave shards 3, 4, and 6 empty under smoke (and shard 1 under full).
     const seven = BROWSER_SUITES.slice(0, 7);
     for (const [browserProfile, expectedShards] of [
-      ['smoke', [1, 2, 5, 7]],
-      ['full', [2, 3, 4, 5, 6, 7]],
+      ['smoke', [2, 5, 7]],
+      ['full', [2, 3, 4, 5, 7]],
     ]) {
       const plan = buildCiTestPlan(seven, { trackedFiles: BROWSER_SUITES, browserProfile });
       expect(plan.browserShardCount, browserProfile).toBe(7);
@@ -1651,5 +1650,108 @@ describe('browser shard pre-filter (#24522)', () => {
       const hit = browserShardsRemaining(input({ memoDir, ...files }));
       expect([...hit]).toEqual([[1, 0], [2, 1]]);
     }, 60_000);
+  });
+});
+
+describe('tiered CI placement (docs/TESTING_STRATEGY.md)', () => {
+  const trackedFiles = [
+    ...BROWSER_SUITES,
+    ...WINDOWS_CONTRACT_TESTS,
+    'client/src/App.jsx',
+    'client/src/components/settings/SettingsPanel.jsx',
+    'client/src/components/settings/SettingsPanel.test.jsx',
+    'client/src/components/settings/SettingsPanel.browser.test.js',
+    'client/src/test/guards/a11y.guard.test.js',
+    'client/src/test/guards/ui.guard.test.js',
+    'server/lib/bufferedSpawn.js',
+    'server/lib/darwinAgentSupervisor.py',
+    'server/services/auth.js',
+    'server/services/auth.test.js',
+    'server/services/catalog/catalogDB.js',
+    'server/services/catalog/catalogDB.db.test.js',
+    'package.json',
+  ];
+
+  it('pr tier defers browser, native, containment, stylistic client guards and transitive DB off ordinary PRs', () => {
+    const plan = buildCiTestPlan(
+      ['server/lib/bufferedSpawn.js', 'server/lib/darwinAgentSupervisor.py', 'client/src/components/settings/SettingsPanel.jsx'],
+      {
+        trackedFiles,
+        ciTier: 'pr',
+        dbDependencies: ['server/lib/bufferedSpawn.js'],
+        browserDependencies: { [BROWSER_SUITES[0]]: ['server/lib/bufferedSpawn.js'] },
+      },
+    );
+    expect(plan.browserFiles).toEqual([]);
+    expect(plan.db).toBe(false);
+    expect(plan.windows).toBe(false);
+    expect(plan.macosNative).toBe(false);
+    expect(plan.linuxContainment).toBe(false);
+    expect(plan.dockerContainmentLive).toBe(false);
+    expect(plan.supercolliderLive).toBe(false);
+    expect(plan.nodeMinimum).toBe(false);
+    expect(plan.skipClientBrowser).toBe(true);
+    expect(plan.client.files).not.toContain('client/src/test/guards/a11y.guard.test.js');
+    expect(plan.client.files).not.toContain('client/src/test/guards/ui.guard.test.js');
+    expect(plan.client.files).not.toContain('client/src/components/settings/SettingsPanel.browser.test.js');
+    expect(githubPlanOutput(plan).skip_client_browser).toBe(true);
+
+    // Direct DB-risk edits still run DB tests on PRs.
+    const directDb = buildCiTestPlan(['server/services/catalog/catalogDB.js'], { trackedFiles, ciTier: 'pr' });
+    expect(directDb.db).toBe(true);
+    expect(directDb.dbLiveRestore).toBe(true);
+
+    // Client-only App.jsx edits scope to 2-shard happy-dom client + lint/build without server or DB.
+    const appOnly = buildCiTestPlan(['client/src/App.jsx'], { trackedFiles, ciTier: 'pr' });
+    expect(appOnly.full).toBe(false);
+    expect(appOnly.server.mode).toBe('skip');
+    expect(appOnly.client.mode).toBe('full');
+    expect(appOnly.shards.client).toEqual([1, 2]);
+    expect(appOnly.build).toBe(true);
+    expect(appOnly.db).toBe(false);
+    expect(appOnly.smoke).toBe(false);
+  });
+
+  it('push tier runs full primary server + 2-shard happy-dom client and defers browser/native to schedule', () => {
+    const plan = buildCiTestPlan([], {
+      trackedFiles,
+      forceFull: true,
+      ciTier: 'push',
+      gatedChangedFiles: ['server/services/auth.js'],
+    });
+    expect(plan.server.mode).toBe('full');
+    expect(plan.shards.server).toEqual([1, 2, 3, 4]);
+    expect(plan.client.mode).toBe('full');
+    expect(plan.shards.client).toEqual([1, 2]);
+    expect(plan.skipClientBrowser).toBe(true);
+    expect(plan.browserFiles).toEqual([]);
+    expect(plan.db).toBe(false);
+    expect(plan.windows).toBe(false);
+    expect(plan.macosNative).toBe(false);
+    expect(plan.nativeGated).toBe(true);
+  });
+
+  it('release version-bump PRs promote to full tier and certify the complete matrix', () => {
+    const plan = buildCiTestPlan(['package.json'], {
+      trackedFiles,
+      forceFull: true,
+      ciTier: 'pr',
+      releaseVersionChanged: true,
+    });
+    expect(plan.full).toBe(true);
+    expect(plan.shards.client).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(plan.skipClientBrowser).toBeFalsy();
+    expect(plan.browserFiles.length).toBe(BROWSER_SUITES.length);
+    expect(plan.db).toBe(true);
+    expect(plan.windows).toBe(true);
+    expect(plan.macosNative).toBe(true);
+  });
+
+  it('wires CI_EVENT_TIER and PORTOS_CI_SKIP_CLIENT_BROWSER in ci.yml', () => {
+    const jobs = readCiJobs();
+    expect(jobs.impact).toContain('CI_EVENT_TIER:');
+    expect(jobs.client).toContain('PORTOS_CI_SKIP_CLIENT_BROWSER:');
+    expect(jobs.server).toContain('PORTOS_ENFORCE_TEMP_LEAK_GUARD:');
+    expect(jobs.client).toContain('PORTOS_ENFORCE_TEMP_LEAK_GUARD:');
   });
 });

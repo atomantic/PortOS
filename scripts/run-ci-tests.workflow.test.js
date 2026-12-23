@@ -274,16 +274,17 @@ describe('ci.yml shard wiring', () => {
     expect(CI_JOBS.server).toMatch(/- name: Smoke-boot server\n {8}if: .*&& matrix\.shard == 1\n/);
   });
 
-  it('builds the client once in parallel with the test shards and requires its result', () => {
-    const build = CI_JOBS['client-build'];
+  it('builds the client once inside the combined Lint & build job and requires its result', () => {
+    const lint = CI_JOBS.lint;
+    expect(CI_JOBS['client-build']).toBeUndefined();
     expect(CI_JOBS.client).toContain("if: fromJSON(needs.impact.outputs.plan).client_mode != 'skip'\n");
     for (const [id, body] of runners) expect(body, id).not.toContain('npm run build --prefix client');
-    expect(build).toContain('needs: impact\n');
-    expect(build).toContain('if: fromJSON(needs.impact.outputs.plan).build\n');
-    expect(build).not.toMatch(/strategy:|matrix\.shard/);
-    expect(build).toMatch(/uses: \.\/\.github\/actions\/setup-client\n[\s\S]*\n {6}- run: npm run build --prefix client\n/);
-    expect(CI_JOBS.gate).toMatch(/needs: \[[^\]]*\bclient-build\b/);
-    expect(CI_JOBS.gate).toContain('CI_GATE_RESULT_CLIENT_BUILD: ${{ needs.client-build.result }}');
+    expect(lint).toContain('needs: impact\n');
+    expect(lint).toContain("if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build\n");
+    expect(lint).not.toMatch(/strategy:|matrix\.shard/);
+    expect(lint).toMatch(/uses: \.\/\.github\/actions\/setup-client\n[\s\S]*- name: Build client\n {8}if: fromJSON\(needs\.impact\.outputs\.plan\)\.build\n {8}run: npm run build --prefix client\n/);
+    expect(CI_JOBS.gate).toMatch(/needs: \[[^\]]*\blint\b/);
+    expect(CI_JOBS.gate).toContain('CI_GATE_RESULT_LINT: ${{ needs.lint.result }}');
   });
 
   it('keeps client lint out of the sharded test jobs entirely', () => {

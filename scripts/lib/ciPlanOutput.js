@@ -37,6 +37,10 @@ export const CLIENT_BROWSER_STEPPED_SHARDS = 2;
 // planner emits the matrix for scoped plans too. Sizing rationale:
 // docs/internal/GITHUB_ACTIONS.md#full-suite-sharding.
 export const FULL_SUITE_SHARDS = { server: 4, client: 6, browser: FULL_BROWSER_SHARD_COUNT };
+// When real-Chromium client suites are skipped (ordinary PR and push tiers),
+// happy-dom client suites fit comfortably on two shards instead of six
+// (docs/TESTING_STRATEGY.md).
+export const PR_CLIENT_SHARDS = 2;
 
 /** Matrix values for one runner: every shard on a full run, one otherwise. */
 export const shardIndexes = (mode, count) => (
@@ -66,16 +70,17 @@ export const shardIndexes = (mode, count) => (
  * never hands Vitest `--shard`, so a shard whose slice is empty exits green.
  */
 const runnerFanOutCap = (runner) => (runner === 'client' ? CLIENT_FANOUT_TEST_FILES : MAX_TARGETED_TEST_FILES);
-export const runnerShardCount = (runner, { mode, files }, reach = 0, browserSuites = 0) => {
-  if (mode === 'full') return FULL_SUITE_SHARDS[runner];
+export const runnerShardCount = (runner, { mode, files }, reach = 0, browserSuites = 0, { skipClientBrowser = false } = {}) => {
+  const maxClientShards = runner === 'client' && skipClientBrowser ? PR_CLIENT_SHARDS : FULL_SUITE_SHARDS[runner];
+  if (mode === 'full') return maxClientShards;
   if (mode === 'skip') return 1;
   if (Math.max(files.length, mode === 'related' ? reach : 0) > runnerFanOutCap(runner)) {
-    return FULL_SUITE_SHARDS[runner];
+    return maxClientShards;
   }
-  if (runner === 'client' && browserSuites >= CLIENT_BROWSER_FULL_FANOUT_SUITES) {
+  if (runner === 'client' && !skipClientBrowser && browserSuites >= CLIENT_BROWSER_FULL_FANOUT_SUITES) {
     return FULL_SUITE_SHARDS.client;
   }
-  if (runner === 'client' && browserSuites >= CLIENT_BROWSER_FANOUT_SUITES) {
+  if (runner === 'client' && !skipClientBrowser && browserSuites >= CLIENT_BROWSER_FANOUT_SUITES) {
     return CLIENT_BROWSER_STEPPED_SHARDS;
   }
   return 1;
@@ -150,6 +155,7 @@ export function githubPlanOutput(plan) {
     client_mode: plan.client.mode,
     client_files: plan.client.files,
     client_sources: plan.client.sources,
+    skip_client_browser: Boolean(plan.skipClientBrowser),
     // A job-level `if` cannot test an array for emptiness without toJSON.
     browser: plan.browserFiles.length > 0,
     browser_files: plan.browserFiles,
@@ -184,7 +190,7 @@ export function formatPlanSummary(output, shards, gatedBaseSha) {
     '',
     `- Reason: ${code(output.reason)}`,
     `- Server tests: ${code(output.server_mode)} (shards ${code(shards.server)})`,
-    `- Client tests: ${code(output.client_mode)} (shards ${code(shards.client)})`,
+    `- Client tests: ${code(output.client_mode)} (shards ${code(shards.client)}${output.skip_client_browser ? ', happy-dom only' : ''})`,
     `- DB tests: ${code(output.db)}`,
     `- Live pg_dump restore: ${code(output.db_live_restore)}`,
     `- Cross-workspace browser suites: ${code(output.browser_files)} (shards ${code(shards.browser)})`,

@@ -39,6 +39,13 @@ updates:
         patterns:
           - react
           - react-dom
+      # Bundle all remaining weekly non-major bumps per workspace so lockfile
+      # churn invalidates CI caches and test memos once per week rather than
+      # across 5-10 back-to-back PRs.
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
   - package-ecosystem: github-actions
     directories:
       - /

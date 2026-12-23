@@ -56,7 +56,6 @@ export const EXCLUSIVE_CAPTURE_TESTS = [
   // paused-video settle contract; keep unrelated browser work out of its budget.
   'services/musicVideo/animaticCapture.browser.test.js',
   'services/musicVideo/animaticCaptureOverlays.browser.test.js',
-  'lib/musicVideo/musicVideoTitleCard.browser.test.js',
   'services/htmlComposition/index.test.js',
   'services/musicVideo/composition/documentRender.browser.test.js',
   'services/musicVideo/composition/documentRenderTemplates.browser.test.js',
@@ -70,7 +69,6 @@ export const EXCLUSIVE_CAPTURE_TESTS = [
   'services/musicVideo/documentTemplates/shared/lyricType.browser.test.js',
   'services/musicVideo/documentTemplates/shared/toonWorld.browser.test.js',
   'services/musicVideo/overlayTextService.browser.test.js',
-  'services/musicVideo/publish/sunoHook.browser.test.js',
   'routes/musicVideoProductionReview.browser.test.js',
   'routes/musicVideoRichAuthoring.browser.test.js',
 ];

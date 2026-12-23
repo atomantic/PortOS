@@ -9,11 +9,11 @@ the impact job summary for selection and reasons.
 
 | Event | Coverage |
 | --- | --- |
-| PR into `main` | Impact-selected tests and checks |
-| Push to `main` | Full primary suites with [native jobs gated](#native-jobs-on-a-push-to-main) |
-| PR into `main` with a root version bump | Full primary, native and browser coverage |
+| PR into `main` (`pr` tier) | Fast PR gate: impact-selected server tests, happy-dom client tests (up to 2 shards, excluding real-Chromium `*.browser.test.js` and stylistic client guards), combined `Lint & build`, and `DB tests` only on direct DB-risk paths. Browser, native, containment and Node-minimum jobs are deferred to `schedule` and `release` (see [testing strategy](../TESTING_STRATEGY.md)). |
+| Push to `main` (`push` tier) | Full primary server (4 shards), happy-dom client (2 shards), combined `Lint & build`, direct-path `DB tests`, and merged server/client test-memo seeding. Browser and native/container jobs run on `schedule` and `release`. |
+| PR into `main` with a root version bump (`full` tier) | Full primary, native, DB and browser coverage |
 | Push to `main` with a root version bump | Release workflow reuses a full gate for the same tree or runs full CI before publishing |
-| Schedule or manual dispatch | Full CI (scheduled at 09:17 and 21:17 UTC) |
+| Schedule or manual dispatch (`full` tier) | Full CI including all server/client browser suites, DB + live restore, Windows, macOS, containment, SuperCollider, Node minimum and strict guard/temp-leak budgets (scheduled at 09:17 and 21:17 UTC) |
 
 ## Seeded checkout
 
@@ -98,12 +98,14 @@ until one of those saves it.
 ### Full-suite sharding
 
 `FULL_SUITE_SHARDS` in `scripts/lib/ciPlanOutput.js` sets four server and six
-client jobs. `CI_SHARD=<index>/<count>` partitions test files in
-`scripts/run-ci-tests.js`, including pins for heavy suites and Chromium setup
-costs. The slices are disjoint and cover the selected suite. An empty slice
-passes. Server smoke boot runs on shard 1 in a disposable, seeded install
-with background integrations disabled. Client lint and production build run
-once in separate jobs.
+client jobs on `full` runs; ordinary PR and `push` runs exclude the 46 client
+real-Chromium suites (`PORTOS_CI_SKIP_CLIENT_BROWSER=1`) and cap client
+sharding at `PR_CLIENT_SHARDS` (two runners). `CI_SHARD=<index>/<count>`
+partitions test files in `scripts/run-ci-tests.js`, including pins for heavy
+suites and Chromium setup costs. The slices are disjoint and cover the selected
+suite. An empty slice passes. Server smoke boot runs on shard 1 in a disposable,
+seeded install with background integrations disabled. Client lint and production
+build run together in the combined `Lint & build` (`lint`) job.
 
 Scoped plans start with one job per selected workspace. Over-budget explicit
 or related selections fan out that workspace only (125 server or 400 client

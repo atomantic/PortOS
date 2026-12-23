@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BROWSER_SUITES } from './browserSuites.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
-import { globToRegExp, listWorkspaceTests, serverTestSelectors, toRepoPath, toWorkspacePath } from './workspaceTests.js';
+import { clientTestSelectors, globToRegExp, listWorkspaceTests, serverTestSelectors, toRepoPath, toWorkspacePath } from './workspaceTests.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..');
 
@@ -106,5 +106,16 @@ describe('workspace test enumeration', () => {
       expect(owned).not.toContain('lib/film/filmLook.browser.test.js');
     }
     expect(listWorkspaceTests('server', { repoRoot: REPO_ROOT, platform: 'darwin', env: {} })).toEqual(all);
+  });
+
+  it('drops client real-Chromium browser suites when PORTOS_CI_SKIP_CLIENT_BROWSER=1', () => {
+    const all = listWorkspaceTests('client', { repoRoot: REPO_ROOT, env: {} });
+    const happyDomOnly = listWorkspaceTests('client', { repoRoot: REPO_ROOT, env: { PORTOS_CI_SKIP_CLIENT_BROWSER: '1' } });
+    expect(all.some((path) => path.endsWith('.browser.test.js'))).toBe(true);
+    expect(happyDomOnly.some((path) => path.endsWith('.browser.test.js'))).toBe(false);
+    expect(happyDomOnly.length).toBeLessThan(all.length);
+    const sample = ['client/src/pages/Shell.browser.test.js', 'client/src/pages/Film.test.jsx'];
+    expect(clientTestSelectors(sample, { PORTOS_CI_SKIP_CLIENT_BROWSER: '1' })).toEqual(['client/src/pages/Film.test.jsx']);
+    expect(clientTestSelectors(sample, {})).toEqual(sample);
   });
 });

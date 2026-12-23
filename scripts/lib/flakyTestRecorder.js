@@ -55,7 +55,7 @@ export const JOB_WORKSPACES = [
   [/^macOS native release-agent supervision$/, 'server'],
   [/^SuperCollider native /, 'server'],
   [/^Windows native contracts$/, null],
-  [/^(Plan test impact|Build client|Lint client|CI Gate|Full CI Gate|Publish merged test memo \()/, null],
+  [/^(Plan test impact|Build client|Lint client|Lint & build|CI Gate|Full CI Gate|Publish merged test memo \()/, null],
 ];
 export const workspaceForJob = (jobName) => JOB_WORKSPACES.find(([pattern]) => pattern.test(String(jobName)))?.[1] ?? null;
 const SAFE_PATH = /^[A-Za-z0-9_.@-]+(?:\/[A-Za-z0-9_.@-]+)*$/;
