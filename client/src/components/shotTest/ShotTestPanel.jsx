@@ -80,7 +80,7 @@ export default function ShotTestPanel({ shots, api, shotField, base, blocked = n
   const [shotId, setShotId] = useState('');
   const [condition, setCondition] = useState('');
   const [why, setWhy] = useState(null);
-  const [preview, setPreview] = useState(null);
+  const [planned, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [accepted, setAccepted] = useState(false);
@@ -95,6 +95,9 @@ export default function ShotTestPanel({ shots, api, shotField, base, blocked = n
   const body = useMemo(() => (shotId && condition.trim() && condition.trim().length <= CONDITION_LIMIT ? {
     ...base, [shotField]: shotId, condition: condition.trim(), ...(batchIds?.length ? { [batchField]: batchIds } : {}),
   } : null), [base, shotField, shotId, condition, batchField, batchIds]);
+  // A plan belongs to the request that made it; once the editor's fields change, it no longer says what would run.
+  const request = JSON.stringify(body);
+  const preview = planned?.request === request ? planned.plan : null;
   const edit = (setter) => (value) => { setter(value); setPreview(null); setAccepted(false); setError(null); };
 
   const run = async (work) => {
@@ -111,7 +114,7 @@ export default function ShotTestPanel({ shots, api, shotField, base, blocked = n
     setAlternatives(suggestion.alternatives || []);
     setPreview(null);
   });
-  const doPreview = () => run(async () => setPreview(await api.preview(body)));
+  const doPreview = () => run(async () => setPreview({ plan: await api.preview(body), request }));
   const doRun = () => run(async () => {
     const test = await api.submit({ ...body, ...(acceptUnpriced && preview?.unpriced ? { acceptUnpriced: true } : {}), ...(preview?.reusable ? { rerun: true } : {}) });
     setState((previous) => ({ ...previous, tests: [...previous.tests.map((item) => (item.shotId === test.shotId && item.status === 'queued' ? { ...item, status: 'superseded' } : item)), { ...test, current: true }] }));
