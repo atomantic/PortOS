@@ -10,6 +10,7 @@ import { FILM_CAMERA_STARTERS, filmShotCamera } from '../../lib/film/camera/film
 import { listCharacters } from '../../services/writersRoom/characters.js';
 import { listPlaces } from '../../services/writersRoom/places.js';
 import { PATHS } from '../../lib/fileUtils.js';
+import { createProductionRule, deleteProductionRule, setProjectHouseRules } from '../../services/productionRules/store.js';
 import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
 
@@ -182,6 +183,33 @@ describe('Film stills batch', () => {
     expect(preview.shots[2].prompt).toContain('weathered planks over dark water');
     // The default is the panel's: heading, direction, then action.
     expect(preview.shots[0].prompt).toContain('INT. LIGHTHOUSE - NIGHT\nClose on the keeper');
+  });
+
+  it('sends the house rules with each still, in the preview and in the queue, and leaves a silent rule out of a spoken shot (#25770)', async () => {
+    const { workId, snapshot } = await screenplay();
+    const base = `/api/writers-room/works/${workId}/film/stills`;
+    const source = { by: 'owner', reason: null };
+    const rules = [
+      await createProductionRule({ text: 'Mouths stay closed.', appliesTo: 'both', tags: ['silent'], enabled: true, source }),
+      await createProductionRule({ text: 'Only the people named here.', appliesTo: 'still', tags: [], enabled: true, source }),
+    ];
+    const ruled = (additions) => additions.find(({ id }) => id === 'house-rules')?.text;
+    const previewed = async (body = snapshot) => (await request(app).post(`${base}/preview`).send(body)).body.shots;
+    const shots = await previewed();
+    expect(shots.map((shot) => [shot.shotId, ruled(shot.promptAdditions)])).toEqual([
+      ['A2', 'Only the people named here.'], ['A4', 'Mouths stay closed.\nOnly the people named here.'], ['B1', 'Mouths stay closed.\nOnly the people named here.'],
+    ]);
+    expect(shots[1].sentPrompt).toContain('Mouths stay closed.\nOnly the people named here.');
+    expect((await previewed({ ...snapshot, houseRules: false })).map((shot) => ruled(shot.promptAdditions))).toEqual([undefined, undefined, undefined]);
+
+    expect((await request(app).post(base).send(snapshot)).status).toBe(202);
+    const params = state.enqueue.mock.calls.map(([job]) => job.params);
+    expect(params.map(({ prompt }) => prompt.endsWith('Only the people named here.'))).toEqual([true, true, true]);
+    expect(params.map((item) => ruled(item.promptAdditions))).toEqual(shots.map((shot) => ruled(shot.promptAdditions)));
+
+    await setProjectHouseRules(`film:${workId}`, true);
+    expect((await previewed()).map((shot) => ruled(shot.promptAdditions))).toEqual([undefined, undefined, undefined]);
+    await Promise.all(rules.map(({ id }) => deleteProductionRule(id)));
   });
 
   it('sends each shot\'s effective camera setup exactly as the shot panel composes it (#25113)', async () => {

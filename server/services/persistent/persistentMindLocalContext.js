@@ -41,9 +41,6 @@ const STORE_PATH = join(PATHS.cos, 'persistent-mind-local-context.json');
 const STORE_SCHEMA_VERSION = 1;
 const queueStoreWrite = createFileWriteQueue();
 
-/** Live file restore fence: drains in-flight ledger writes and holds new ones until the restore settles. */
-export const withLiveRestore = (restore) => queueStoreWrite(() => restore());
-
 const emptyStore = () => ({ schemaVersion: STORE_SCHEMA_VERSION, history: [] });
 
 async function loadStore() {

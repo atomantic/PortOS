@@ -132,7 +132,7 @@ function PhotorealWorkspace({ record, scene, media, readOnly = false, disabled =
       )}
       {!readOnly && shots.length > 1 && (
         <PhotorealFlythroughCard canRender={canRenderFlythrough} running={running} cameraCount={chosen.length}
-          missingFfmpeg={missingFfmpeg} platform={blender.platform} flySeconds={flySeconds}
+          missingFfmpeg={missingFfmpeg} flySeconds={flySeconds}
           onSecondsChange={updateFlySeconds} video={job?.video} onRender={render} />
       )}
     </section>

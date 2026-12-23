@@ -3,8 +3,7 @@
  *
  * Owns the destructive per-task-type reset path (`resetTaskTypeLearning` plus
  * the pure unwind helpers it composes). Split out of `metrics.js` (issue
- * #5916) so it can be imported without closing a metrics⇄routing static
- * import cycle. Only the manual reset route (a user action) invokes it. This
+ * #5916). Only the manual reset route (a user action) invokes it. This
  * module imports only from the shared persistence leaf (`store.js`), so it
  * sits at the bottom of the taskLearning dependency graph alongside it.
  */
@@ -93,9 +92,10 @@ export async function resetTaskTypeLearning(taskType) {
  * (migrations) can share ONE definition of "what a task type contributes to" —
  * a second, hand-rolled version would silently drift as aggregates are added.
  *
- * Unwinds: `totals` (+ recomputed max/ETA), `errorPatterns`, `byModelTier` (via
- * `routingAccuracy`, which must be read BEFORE it is deleted), `routingAccuracy`,
- * `byTaskType`, `byTaskTypeExecution`, and `failureSignatures` (#2619).
+ * Unwinds: `totals` (+ recomputed max/ETA), `errorPatterns`, `byTaskType`,
+ * `byTaskTypeExecution`, `failureSignatures` (#2619), and the per-tier
+ * `byModelTier` / `routingAccuracy` aggregates older stores still carry
+ * (`routingAccuracy` must be read BEFORE it is deleted).
  *
  * Does NOT touch `environmentalFailures` — that is a separate ledger fed only by
  * real outages, so removing it is a policy decision belonging to the caller (see

@@ -40,7 +40,7 @@ import { createCalendarApi } from './calendarApi.js';
 import calendarRoutes from '../routes/calendar.js';
 import { deleteAccount, getAccount, listAccounts, updateSubcalendars, updateSyncStatus } from './calendarAccounts.js';
 import { syncOutlookCalendarApi } from './calendarApiSync.js';
-import { deleteCache, getEvent, getEvents, loadCache, purgeDisabledSubcalendars, syncAccount, withLiveRestore } from './calendarSync.js';
+import { deleteCache, getEvent, getEvents, loadCache, purgeDisabledSubcalendars, syncAccount } from './calendarSync.js';
 import { pushSyncEvents } from './calendarGoogleSync.js';
 import { apiSyncAccount } from './calendarGoogleApiSync.js';
 import { getAuthenticatedClient } from './googleAuth.js';
@@ -98,7 +98,7 @@ beforeEach(() => {
   unlink.mockImplementation(async path => { persisted.delete(basename(path, '.json')); });
 });
 
-describe('calendar cache integrity and live restore', () => {
+describe('calendar cache integrity', () => {
   const unreadable = Object.assign(new Error('Synthetic corrupt cache'), { code: 'UNREADABLE_STORE' });
   const corruptStrictReads = () => readJSONFile.mockImplementation(async (_path, fallback, opts) => {
     if (opts?.strict) throw unreadable;
@@ -113,20 +113,6 @@ describe('calendar cache integrity and live restore', () => {
     await expect(syncAccount(ACCOUNT, recordingOperatorIo().io)).rejects.toThrow(unreadable.message);
     expect(syncOutlookCalendarApi).not.toHaveBeenCalled();
     expect(atomicWrite).not.toHaveBeenCalled();
-  });
-
-  it('drains an admitted cache write before restoring and holds later writes out until it finishes', async () => {
-    const events = [];
-    const write = holdFirstWrite();
-    const first = push('a', 'event-a');
-    await write.entered;
-    const restoring = withLiveRestore(async () => { events.push(persisted.has(ACCOUNT) ? 'restore-after-write' : 'restore-before-write'); });
-    const later = push('b', 'event-b', OTHER).then(() => events.push('later-done'));
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(events).toEqual([]);
-    write.release();
-    await Promise.all([first, restoring, later]);
-    expect(events).toEqual(['restore-after-write', 'later-done']);
   });
 });
 

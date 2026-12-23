@@ -4,6 +4,18 @@ import { execGit } from '../../lib/execGit.js';
 import { redactRemoteUrlCredentials } from '../../lib/gitRemote.js';
 import { ServerError } from '../../lib/http/serverError.js';
 
+const MAX_DIAGNOSTIC_CHARS = 1024;
+
+const diagnosticText = output => stripAnsi(output || '').trim()
+  .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s]+/gi, redactRemoteUrlCredentials);
+
+/**
+ * Why a push failed. Only a pre-push hook writes to a push's stdout, and its
+ * reason is at the end of what can be a whole test log.
+ */
+export const pushDiagnostic = ({ stdout, stderr }) =>
+  diagnosticText(`${stdout || ''}\n${stderr || ''}`).slice(-MAX_DIAGNOSTIC_CHARS);
+
 export async function execGitMutation(args, dir, code, options) {
   const result = await execGit(args, dir, { ...options, ignoreExitCode: true });
   if (result.terminated) {
@@ -12,11 +24,10 @@ export async function execGitMutation(args, dir, code, options) {
     });
   }
   if (result.exitCode !== 0) {
-    const diagnostic = stripAnsi(result.stderr).trim() || stripAnsi(result.stdout).trim() || `git exited with code ${result.exitCode}`;
-    const message = diagnostic
-      .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s]+/gi, redactRemoteUrlCredentials)
+    const diagnostic = code === 'GIT_PUSH_FAILED' ? pushDiagnostic(result) : diagnosticText(result.stderr) || diagnosticText(result.stdout);
+    const message = (diagnostic || `git exited with code ${result.exitCode}`)
       .replace(/[\r\n]+[\t ]*/g, ' ')
-      .slice(0, 1024);
+      .slice(0, MAX_DIAGNOSTIC_CHARS);
     throw Object.assign(new ServerError(message, { status: 409, code }), { exitCode: result.exitCode });
   }
   return result;

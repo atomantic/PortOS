@@ -20,13 +20,16 @@
  */
 
 import { join } from 'path';
-import { stripChatgptCitations } from '../lib/chatgptText.js';
-import { unlink } from 'fs/promises';
+import { OWN_WRITING_MIN_WORDS, stripChatgptCitations } from '../lib/chatgptText.js';
+import { readdir, stat, unlink } from 'fs/promises';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { atomicWrite, ensureDir, PATHS, tryReadFile, safeJSONParse, safeDate } from '../lib/fileUtils.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+import { countWords } from '../lib/textUtils.js';
 import { createMemoryEntry, updateMemoryEntry, query as queryBrain } from './brain/brainStorage.js';
 
 const MAX_MEMORY_CONTENT = 9800;
+const CUT_NOTE = '…(transcript truncated — open the full conversation to see everything)';
 const MAX_TITLE_LEN = 200;
 const MAX_TAG_LEN = 50;
 const ROLE_LABEL = { user: 'You', assistant: 'ChatGPT', system: 'System', tool: 'Tool' };
@@ -388,11 +391,14 @@ const assetNamesForMemory = async (record) => {
  *     truncated `content`, so an asset linked only in a survivor's truncated
  *     tail isn't wrongly pulled out from under it.
  *
+ * `keepAssets` leaves every served asset in place, for a conversation whose text lives on
+ * in a Writers Room draft. The archive still goes.
+ *
  * Best-effort: a missing file is a no-op (already gone), and any unlink failure
  * is logged but never thrown — cleanup must not turn a successful delete into a
  * request error.
  */
-export async function deleteMemoryAssets(record, survivors = []) {
+export async function deleteMemoryAssets(record, survivors = [], { keepAssets = false } = {}) {
   if (!record || record.source !== 'chatgpt-import') return;
 
   // Resolve the deleted record's full asset set BEFORE unlinking its transcript
@@ -412,7 +418,7 @@ export async function deleteMemoryAssets(record, survivors = []) {
   // 2. Served assets — only those no surviving import memory still references
   // (in its content OR its full archive). Short-circuit when this memory had no
   // assets so an asset-free conversation never reads a single survivor archive.
-  if (referenced.size === 0) return;
+  if (referenced.size === 0 || keepAssets) return;
   const stillUsed = new Set();
   for (const m of survivors) {
     for (const name of await assetNamesForMemory(m)) stillUsed.add(name);
@@ -460,7 +466,7 @@ async function archiveConversation(summary, fname = conversationArchiveName(summ
   return fname;
 }
 
-const buildContent = (summary) => {
+const fullContent = (summary) => {
   const header = [
     `Source: ChatGPT export`,
     summary.createTime ? `Started: ${summary.createTime}` : null,
@@ -468,12 +474,64 @@ const buildContent = (summary) => {
     `Messages: ${summary.messageCount}`,
     summary.assetCount ? `Assets: ${summary.assetCount}` : null
   ].filter(Boolean).join('\n');
-  const body = summary.transcript;
-  const combined = `${header}\n\n${body}`;
-  if (combined.length <= MAX_MEMORY_CONTENT) return combined;
-  const truncated = combined.slice(0, MAX_MEMORY_CONTENT - 80).trimEnd();
-  return `${truncated}\n\n…(transcript truncated — open the full conversation to see everything)`;
+  return `${header}\n\n${summary.transcript}`;
 };
+
+const buildContent = (summary) => {
+  const combined = fullContent(summary);
+  if (combined.length <= MAX_MEMORY_CONTENT) return combined;
+  return `${combined.slice(0, MAX_MEMORY_CONTENT - 80).trimEnd()}\n\n${CUT_NOTE}`;
+};
+
+// The revision an entry was imported from. Imports before `sourceUpdatedAt` existed name it only in their text.
+// Without it, importing the same export again would replace the user's edits to every such entry.
+const importedRevision = (memory) => safeDate(memory.sourceUpdatedAt
+  ?? memory.content?.match(/^Updated: (\d{4}-\d\d-\d\dT[\d:.]+Z)$/m)?.[1]);
+
+/**
+ * The complete text of an imported conversation, for a caller that keeps or sends it.
+ * A long conversation's memory holds only a shortened preview; the whole is in the archive.
+ * A preview the user edited is their own text, so it comes first and the whole follows.
+ * `cut` is true when this machine has no archive, or only one of an older revision
+ * (archives do not sync to peers), so a part of the conversation is missing.
+ */
+export async function importedConversationText(memory) {
+  const text = memory.content || '';
+  if (!text.includes(CUT_NOTE)) return { text, cut: false };
+  const archive = await readArchivedConversation(memory.sourceRef);
+  if (!archive?.transcript) return { text, cut: true };
+  const whole = fullContent(archive);
+  const untouched = text.endsWith(CUT_NOTE) && whole.startsWith(text.slice(0, -CUT_NOTE.length).trimEnd());
+  return { text: untouched ? whole : `${text}\n\n${whole}`, cut: safeDate(archive.updateTime) < importedRevision(memory) };
+}
+
+// Archive name → the word count of the user's longest message, valid while the file keeps its stamp.
+const longestOwnMessage = new Map();
+
+/**
+ * Archive names of the conversations that hold the user's own writing, each with the word
+ * count of their longest message. Read from the archives, not stored on the memory: a peer
+ * without the archives could not fill the field, and the Brain checksums would never match.
+ */
+export async function listOwnWriting() {
+  const names = await readdir(importRoot()).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
+  const counts = await mapWithConcurrency(names, 16, async (name) => {
+    const info = await stat(join(importRoot(), name)).catch(() => null);
+    if (!info) return [name, 0];
+    const stamp = `${info.mtimeMs}:${info.size}`;
+    if (longestOwnMessage.get(name)?.stamp !== stamp) {
+      const messages = (await readArchivedConversation(name))?.messages;
+      const words = (Array.isArray(messages) ? messages : [])
+        .reduce((most, m) => (m.role === 'user' ? Math.max(most, countWords(m.text)) : most), 0);
+      longestOwnMessage.set(name, { stamp, words });
+    }
+    return [name, longestOwnMessage.get(name).words];
+  });
+  return new Map(counts.filter(([, words]) => words > OWN_WRITING_MIN_WORDS));
+}
 
 /**
  * Create a Brain Memory entry for each summarised conversation. Conversations
@@ -519,9 +577,17 @@ export async function importConversations(parsed, options = {}) {
     const archiveName = conversationArchiveName(summary);
     const existingMemory = existingBySourceRef.get(archiveName);
     const isNewer = existingMemory
-      && safeDate(summary.updateTime) > safeDate(existingMemory.sourceUpdatedAt);
+      && safeDate(summary.updateTime) > importedRevision(existingMemory);
 
     if (existingMemory && !isNewer) {
+      // The memory can be here with no archive, or an older one (it synced from another machine). The
+      // same revision brings the full text back; an older export must not stand in for it.
+      const sameRevision = safeDate(summary.updateTime) === importedRevision(existingMemory);
+      const archive = sameRevision && await readArchivedConversation(archiveName);
+      if (sameRevision && (!archive || safeDate(archive.updateTime) < safeDate(summary.updateTime))) {
+        await withBackupAssetPublication(() => archiveConversation(summary, archiveName));
+        archived += 1;
+      }
       results.push({
         id: summary.id,
         memoryId: existingMemory.id,

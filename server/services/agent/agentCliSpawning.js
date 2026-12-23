@@ -450,8 +450,8 @@ async function handleDirectCliClose(ctx, code) {
 
       unregisterSpawnedAgent(agentData?.pid || claudeProcess.pid);
       activeAgents.delete(agentId);
-      await import('./agentRepoStateVerification.js').then(module => module.resumeAgentCompletionRetirement(agentId))
-        .catch(error => emitLog('warn', `Completion retirement deferred for ${agentId}: ${error.message}`, { agentId }));
+      await import('./agentReleasedCompletion.js').then(module => module.finishReleasedCompletion(agentId))
+        .catch(error => emitLog('warn', `Completion cleanup deferred for ${agentId}: ${error.message}`, { agentId }));
     }
     maintenance.finishResource('agent', agentId);
   } catch (handlerErr) {

@@ -25,18 +25,33 @@ describe('a11y conventions: overlays', () => {
     'src/pages/MoodBoardDetail.jsx',
   ]);
 
+  // Ambient is a page of its own with nothing behind it.
+  const OPAQUE_PAGE_ALLOWLIST = new Set(['src/pages/Ambient.jsx']);
+
+  // Only a black cover counts — `fixed inset-0` alone is also used for
+  // non-modal chrome (HUD panels, drag overlays, canvas layers). An opaque
+  // stage has no backdrop for Modal to draw, so it may cover the page itself
+  // when it holds focus and shares the Esc stack.
+  const backdropOffenders = (src, file) => {
+    const offenders = [];
+    const ownsFocusAndEsc = /\buseFocusTrap\(/.test(src) && /\buseEscLayer\(/.test(src);
+    for (const m of src.matchAll(/fixed inset-0[^"'`]*bg-black(\/|(?![\w-]))/g)) {
+      const opaque = m[1] !== '/';
+      if (opaque && (ownsFocusAndEsc || OPAQUE_PAGE_ALLOWLIST.has(file))) continue;
+      offenders.push(`${file}:${lineOf(src, m.index)}`);
+    }
+    return offenders;
+  };
+
   it('routes full-screen dark overlays through the shared <Modal>', () => {
+    const opaque = '<div className="fixed inset-0 z-50 flex bg-black" role="dialog" aria-modal="true" />';
+    expect(backdropOffenders(opaque, 'probe')).toEqual(['probe:1']);
+    expect(backdropOffenders(`useFocusTrap(true, ref); useEscLayer(true, onClose); ${opaque}`, 'probe')).toEqual([]);
+    expect(backdropOffenders('useFocusTrap(true, ref); useEscLayer(true, onClose); <div className="fixed inset-0 bg-black/60" />', 'probe')).toEqual(['probe:1']);
+
     const offenders = [];
     for (const file of trackedJsxFiles()) {
-      if (MODAL_BACKDROP_ALLOWLIST.has(file)) continue;
-      const src = rawSourceOf(file);
-      // Only a dimming backdrop counts — `fixed inset-0` alone is also used for
-      // non-modal chrome (HUD panels, drag overlays, canvas layers).
-      const re = /fixed inset-0[^"'`]*bg-black\//g;
-      let m;
-      while ((m = re.exec(src))) {
-        offenders.push(`${file}:${lineOf(src, m.index)}`);
-      }
+      if (!MODAL_BACKDROP_ALLOWLIST.has(file)) offenders.push(...backdropOffenders(rawSourceOf(file), file));
     }
     expect(offenders, `Hand-rolled modal backdrop — use components/ui/Modal.jsx (focus trap + Esc stack + role=dialog):\n${offenders.join('\n')}`).toEqual([]);
   });

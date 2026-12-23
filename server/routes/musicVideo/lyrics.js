@@ -38,7 +38,7 @@ import { updateProject as updateProjectEdit } from '../../services/musicVideo/pr
 import { refreshSongStyleFromSuno } from '../../services/musicVideo/projects/projectFilmActions.js';
 import { requireProject } from '../../services/musicVideo/requireProject.js';
 import { presentProjectForRead } from '../../services/musicVideo/projects/projectPresentation.js';
-import { withoutReviewHistory } from '../../services/musicVideo/projects/withoutReviewHistory.js';
+import { openProjectView } from '../../services/musicVideo/projects/openProjectView.js';
 import { attachMidiTranscriptionSseClient, getActiveMidiTranscriptionJobId, cancelMidiTranscription } from '../../services/audioMidiTranscription.js';
 import { projectMidiPlanningFacts } from '../../services/musicVideo/songMidiDigest.js';
 import { startProjectMidiTranscription } from '../../services/musicVideo/projects/projectMidi.js';
@@ -121,7 +121,7 @@ router.post('/:id/audio-layers', (req, res, next) => {
   const { project, layer } = await addAudioLayer(req.params.id, {
     tempPath: req.file.path, originalName: req.file.originalname, startSec: res.locals.audioLayerQuery.startSec ?? 0,
   });
-  res.json({ project: withoutReviewHistory(await presentProjectForRead(project)), layer });
+  res.json({ project: openProjectView(await presentProjectForRead(project)), layer });
 }));
 
 // Layer edits answer with the board edit result (undoable with Undo). Split shares the stored file between
@@ -228,7 +228,7 @@ router.post('/:id/song/prepare', asyncHandler(async (req, res) => {
 }));
 router.post('/:id/song/keep-timing', asyncHandler(async (req, res) => {
   const { keepSongTiming } = await import('../../services/musicVideo/songAudio.js');
-  res.json(withoutReviewHistory(await presentProjectForRead(await keepSongTiming(req.params.id))));
+  res.json(openProjectView(await presentProjectForRead(await keepSongTiming(req.params.id))));
 }));
 router.get('/:id/lyrics/overlay/preview', asyncHandler(async (req, res) => {
   const { buildLyricPlaythroughPreview } = await import('../../services/musicVideo/lyrics/lyricPlaythrough.js');

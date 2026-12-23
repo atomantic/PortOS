@@ -145,6 +145,8 @@ export const installManagedBlender = ({ acknowledgeBusy = false, expectedVersion
   body: JSON.stringify({ ...(acknowledgeBusy ? { acknowledgeBusy } : {}), expectedVersion }),
   ...options,
 });
+// FFmpeg through the platform package manager (progress on `software:ffmpeg`).
+export const installFfmpeg = (options) => request('/update/software/ffmpeg', { method: 'POST', ...options });
 // Homebrew upgrade manager (macOS): outdated packages with their risk for PortOS,
 // upgrades and the post-upgrade check-and-repair (progress on `software:homebrew`).
 export const getHomebrewStatus = ({ fresh = false, ...options } = {}) =>
@@ -402,6 +404,7 @@ export const getBackupStatus = (options) => request('/backup/status', options);
 export const triggerBackup = (options) => request('/backup/run', { method: 'POST', ...options });
 export const getBackupSnapshots = (options) => request('/backup/snapshots', options);
 export const restoreBackup = (data, options = {}) => request('/backup/restore', { method: 'POST', body: JSON.stringify(data), ...options });
+export const dismissFileRestore = (id, options) => request(`/backup/restore/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 export async function downloadBackupSnapshot(snapshotId, source) {
   // The server names the file the same way; deriving it here too lets the save
   // picker open BEFORE the fetch, while the click's transient user activation is
@@ -558,12 +561,6 @@ export const updateTool = (id, data, options) => request(`/tools/${enc(id)}`, {
 });
 
 // Insights
-export const getInsightThemes = (options) => request('/insights/themes', options);
-export const refreshInsightThemes = (providerId, model, options = {}) => request('/insights/themes/refresh', {
-  method: 'POST',
-  body: JSON.stringify({ providerId, model }),
-  ...options
-});
 export const getInsightNarrative = (options) => request('/insights/narrative', options);
 export const refreshInsightNarrative = (providerId, model, options = {}) => request('/insights/narrative/refresh', {
   method: 'POST',

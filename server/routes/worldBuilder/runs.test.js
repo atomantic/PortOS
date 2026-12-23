@@ -9,7 +9,8 @@ import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { resolveCliEffort } from '../../lib/provider/providerModels.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, media: {}, prompt: null, queued: [], failMutate: 0, created: [], holdMutate: null }));
+// `merged` maps a catalog item merged away to the one it was merged into.
+const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, merged: {}, media: {}, prompt: null, queued: [], failMutate: 0, created: [], holdMutate: null }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -33,7 +34,7 @@ vi.mock('../../services/modelStore.js', async () => {
       listModels: async () => [],
       getModel: async (id) => live(id),
       insertRecord: async (record) => { world.rows.set(record.id, structuredClone(record)); return record; },
-      deleteModel: vi.fn(),
+      deleteModel: async (id) => { world.rows.set(id, { ...world.rows.get(id), deleted: true }); return { ok: true }; },
     }),
   };
 });
@@ -48,7 +49,8 @@ const makeRecord = async (input) => {
   return world.items[input.id];
 };
 vi.mock('../../services/catalogDB/ingredients.js', () => ({
-  getIngredient: vi.fn(async (id) => world.items[id] ?? null), createIngredient: vi.fn(async (input) => makeRecord(input)),
+  getIngredient: vi.fn(async (id) => world.items[world.merged[id] ?? id] ?? null), createIngredient: vi.fn(async (input) => makeRecord(input)),
+  getIngredientIdentityIds: vi.fn(async (id) => [id, ...Object.keys(world.merged).filter((from) => world.merged[from] === id)]),
 }));
 vi.mock('../../services/catalog/catalogPrimitives.js', () => ({
   createOwnedPrimitive: vi.fn(async (input, universeId, operationKey) => makeRecord({ ...input, universeId, operationKey })),
@@ -66,7 +68,7 @@ vi.mock('../../services/codeAnimation/execution.js', () => ({ getCodeAnimationEx
 })) }));
 
 // Blender model doubles: a build settles on the next tick with the report the test queues.
-const blender = vi.hoisted(() => ({ models: new Map(), reports: [], uploads: [], asset: null, toolReady: true, holdStart: null, onStart: null, renders: true, holdBuild: false, srcHash: 'src-1' }));
+const blender = vi.hoisted(() => ({ models: new Map(), kept: new Map(), reports: [], uploads: [], asset: null, toolReady: true, holdStart: null, onStart: null, renders: true, holdBuild: false, srcHash: 'src-1' }));
 // The hash of a model's source as it is now (a rig refuses source that is not the published build's).
 vi.mock('../../services/blenderWorkspace/treeHash.js', async (original) => ({ ...await original(), hashSourceEntries: vi.fn(async () => ({ tree: blender.hashOf?.() ?? blender.srcHash })) }));
 vi.mock('../../services/blenderWorkspace/sourceTree.js', async (original) => ({ ...await original(), walkSourceTree: vi.fn(async () => []) }));
@@ -99,6 +101,10 @@ vi.mock('../../services/blenderModels/models.js', () => ({
   readBlenderModelFile: vi.fn(async (id, path) => ({ path, content: blender.models.get(id).files[path] })),
   publishBlenderModelBuild: vi.fn(async (id, buildId) => { blender.models.get(id).publishedBuildId = buildId; }),
   getBlenderModelBuildFile: vi.fn(async (id, buildId) => ({ absolute: blender.asset.absolute, buildId })),
+}));
+vi.mock('../../services/blenderModels/replacedSource.js', () => ({
+  keepReplacedSource: vi.fn(async (id, kept) => { blender.kept.set(id, kept); }),
+  dropReplacedSource: vi.fn(async (id) => { blender.kept.delete(id); }),
 }));
 vi.mock('../../services/blenderModels/build.js', async () => {
   const { modelLifecycleEvents } = await import('../../services/modelLifecycleEvents.js');
@@ -157,7 +163,9 @@ const ID = 'world-1';
 const lamp = { type: 'concept', catalogId: 'lamp' };
 const project = () => world.rows.get(ID);
 const lastRun = () => project().runs.at(-1);
-const settled = () => vi.waitFor(() => expect(__testing.controllers.size).toBe(0));
+// The first run loads and transforms its whole module graph, seconds on a cold or busy machine. The bound only ends a wait that never comes true.
+const until = (check) => vi.waitFor(check, { timeout: 20_000, interval: 10 });
+const settled = () => until(() => expect(__testing.controllers.size).toBe(0));
 const review = { verdict: 'needs-work', findings: [
   { severity: 'minor', target: 'front view', summary: 'Slight crop.', suggestedFix: '' },
   { severity: 'blocker', target: 'side normal map', summary: 'Shows the photo, not normals.', suggestedFix: 'Make a new one.' },
@@ -169,6 +177,7 @@ beforeEach(() => {
   world.failMutate = 0;
   world.holdMutate = null;
   world.created = [];
+  world.merged = {};
   world.providers = {
     api: { id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' },
     codex: { id: 'codex', name: 'Codex', type: 'cli', command: 'codex', harnessId: 'codex', enabled: true, defaultModel: 'gpt-5.5' },
@@ -262,6 +271,7 @@ describe('World Builder runs', () => {
       { action: 'make-map', slot: 'side', type: 'normals', reason: 'Shows the photo' },
       { action: 'make-map', slot: 'back', type: 'depth', reason: 'No back view' },
       { action: 'make-view', slot: 'back', reason: 'No back view' },
+      { action: 'make-map', slot: 'sheet', type: 'depth', reason: 'No sheet depth' },
     ] }) });
     const override = { providerId: 'api', model: 'other-model' };
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'improve', target: lamp, parentRunId: reviewId, agent: override });
@@ -276,7 +286,9 @@ describe('World Builder runs', () => {
       { id: 'lamp', view: true, slot: 'back', mode: 'gemini' },
     ]);
     expect(lastRun()).toMatchObject({ kind: 'improve', status: 'complete', parentRunId: reviewId, agent: { providerId: 'api', model: 'other-model', effort: null } });
-    expect(lastRun().actions.map((a) => a.outcome)).toEqual(['queued', 'skipped', 'queued']);
+    // A reference sheet can get maps once one is chosen; this item has none, so that map is skipped.
+    expect(lastRun().actions.map((a) => a.outcome)).toEqual(['queued', 'skipped', 'queued', 'skipped']);
+    expect(editorPrompt.prompt).toContain('"slot":"front"|"side"|"back"|"sheet"');
   });
 
   it('records a malformed answer as failed and changes nothing', async () => {
@@ -297,7 +309,7 @@ describe('World Builder runs', () => {
       return new Promise((_resolve, reject) => { release = reject; });
     });
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
-    await vi.waitFor(() => expect(runPromptThroughProvider).toHaveBeenCalled());
+    await until(() => expect(runPromptThroughProvider).toHaveBeenCalled());
     const runId = lastRun().id;
     await request(app).post(`${BASE}/${ID}/runs/${runId}/cancel`).send({});
     release(new Error('aborted'));
@@ -388,7 +400,23 @@ describe('World Builder concept design (#25619)', () => {
     expect((await save(1)).status).toBe(200);
     expect(world.created[1]).toMatchObject({ type: 'object', name: 'Key rack', id: expect.stringMatching(/^cat-/) });
     expect(world.created[1].universeId).toBeUndefined();
+    // Merged into another item since: saving once more is still this proposal and adds no second concept.
+    world.items.keys = { ...world.items[made.id], id: 'keys', name: 'Night porter, merged' };
+    world.merged = { [made.id]: 'keys' };
+    expect((await save(0)).status).toBe(200);
+    expect(project().concepts.map((c) => c.catalogId)).toEqual(['lamp', made.id, world.created[1].id]);
     expect((await request(app).post(`${BASE}/${ID}/runs/${run.id}/review`).send({})).body.code).toBe('WORLD_RUN_NO_TARGET');
+  });
+
+  it('keeps the newest design runs with a proposal still to save when a world passes the runs it keeps', async () => {
+    const done = (id, kind, extra) => ({ id, kind, status: 'complete', agent: null, startedAt: null, finishedAt: null, error: null, target: null, ...extra });
+    const design = (id, catalogId) => done(id, 'concept', { proposals: [{ type: 'object', name: 'Bell', catalogId: 'lamp' }, { type: 'object', name: 'Key', catalogId }] });
+    const unsaved = Array.from({ length: 21 }, (_, i) => design(`unsaved-${i}`, null));
+    const others = Array.from({ length: 45 }, (_, i) => done(`review-${i}`, 'review'));
+    world.rows.set(ID, { ...project(), runs: [...unsaved, design('saved', 'lamp'), ...others] });
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
+    await settled();
+    expect(project().runs.map((r) => r.id)).toEqual([...unsaved.slice(1), ...others.slice(-39)].map((r) => r.id).concat(lastRun().id));
   });
 
   it('refuses a designer that cannot run without host tools, an empty brief, and an answer that is not a design', async () => {
@@ -433,6 +461,7 @@ describe('World Builder asset build (#25620)', () => {
 
   beforeEach(async () => {
     blender.models.clear();
+    blender.kept.clear();
     blender.reports = [];
     blender.uploads = [];
     blender.toolReady = true;
@@ -501,6 +530,25 @@ describe('World Builder asset build (#25620)', () => {
     expect(lastRun()).toMatchObject({ status: 'complete', blenderModelId: modelId });
   });
 
+  it('shows the modeler a reference sheet as several views with its own maps, and records it as a source of the model', async () => {
+    world.media.lamp.push(
+      { mediaKey: 'sheet.png', kind: 'reference', library: { view: { slot: 'sheet' } } },
+      { mediaKey: 'sheet-depth.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'sheet.png', kind: 'reference' }, map: { type: 'depth', source: { mode: 'local-depth' }, check: { ok: true, reasons: [] } } } },
+    );
+    blender.reports = [{ publishable: true, findings: [] }];
+    say(answer(MODEL_PY, { mapsUsed: { sheet: { depth: 'sheet-depth.png' } }, notes: 'Used the sheet depth.' }));
+    const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    expect(started.status, JSON.stringify(started.body)).toBe(200);
+    expect(started.body.runs.at(-1).images.map((i) => i.mediaKey)).toEqual(['front.png', 'side.png', 'n1.png', 'sheet.png', 'sheet-depth.png']);
+    await settled();
+    const [modeler] = runPromptThroughProvider.mock.calls.map(([args]) => args);
+    expect(modeler.prompt).toContain('Views with an image: front view, side view, reference sheet.');
+    expect(modeler.prompt).toContain('The reference sheet shows the subject from several angles in separate panels of one image');
+    expect(modeler.prompt).toContain('reference sheet depth map candidate 1 (local-depth; format check passed) [sheet-depth.png]');
+    expect(blender.uploads[0].library).toEqual({ builtFrom: { front: 'front.png', side: 'side.png', sheet: 'sheet.png' } });
+    expect(lastRun()).toMatchObject({ status: 'complete', notes: 'Used the sheet depth.' });
+  });
+
   it('fails after the last attempt still has errors, and when the answer has no model script', async () => {
     blender.reports = [1, 2, 3].map(() => ({ publishable: false, findings: [{ severity: 'error', code: 'NO_PARTS', message: 'No parts' }] }));
     say(answer(MODEL_PY, {}));
@@ -509,8 +557,11 @@ describe('World Builder asset build (#25620)', () => {
     expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('after 3 attempts') });
     expect(lastRun().attempts).toHaveLength(3);
     expect(blender.uploads).toEqual([]);
-    // The workspace stays on the concept, for the next build or a hand edit.
-    expect(project().concepts[0].blenderModelId).toBe([...blender.models.keys()][0]);
+    // The workspace stays on the concept with its last script, for the next build or a hand edit.
+    const [modelId] = [...blender.models.keys()];
+    expect(project().concepts[0].blenderModelId).toBe(modelId);
+    expect(blender.models.get(modelId).files['model.py']).toBe(MODEL_PY);
+    expect(lastRun().error).toContain('Open it in the Blender model editor');
 
     say({ text: 'I cannot build that.' });
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
@@ -540,7 +591,7 @@ describe('World Builder asset build (#25620)', () => {
     say(answer(MODEL_PY, {}));
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     const { startBlenderModelBuild, cancelBlenderModelBuild } = await import('../../services/blenderModels/build.js');
-    await vi.waitFor(() => expect(startBlenderModelBuild).toHaveBeenCalled());
+    await until(() => expect(startBlenderModelBuild).toHaveBeenCalled());
     await request(app).post(`${BASE}/${ID}/runs/${lastRun().id}/cancel`).send({});
     releaseStart();
     await settled();
@@ -559,7 +610,7 @@ describe('World Builder asset build (#25620)', () => {
     say(answer(MODEL_PY, {}));
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     const { startBlenderModelBuild } = await import('../../services/blenderModels/build.js');
-    await vi.waitFor(() => expect(startBlenderModelBuild).toHaveBeenCalled());
+    await until(() => expect(startBlenderModelBuild).toHaveBeenCalled());
     const refused = await request(app).put(`${BASE}/${ID}/concepts/lamp/model`).send({ blenderModelId: 'bmodel-other' });
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe('WORLD_BUILD_RUNNING');
@@ -642,20 +693,44 @@ describe('World Builder asset build (#25620)', () => {
       const gate = holdRecording();
       const posts = ['lamp', 'chair', 'desk', 'lamp'].map((id) => request(app).post(`${BASE}/${ID}/runs`).send(target(id)));
       const pending = Promise.all(posts.map((p) => p.then((res) => res)));
-      await vi.waitFor(() => expect(gate.held).toHaveLength(3));
+      await until(() => expect(gate.held).toHaveLength(3));
       gate.releaseAll();
       const results = await pending;
       expect(results.map((r) => r.body.code ?? r.status)).toEqual([200, 200, 200, 'WORLD_BUILD_RUNNING']);
       const statuses = Object.fromEntries(project().runs.map((r) => [r.target.catalogId, r.status]));
       expect(statuses).toEqual({ lamp: 'running', chair: 'running', desk: 'queued' });
-      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(2));
+      await until(() => expect(runningBuilds()).toHaveLength(2));
       for (let i = 0; i < 3; i += 1) {
-        await vi.waitFor(() => expect(runningBuilds().length).toBeGreaterThan(0));
+        await until(() => expect(runningBuilds().length).toBeGreaterThan(0));
         expect(runningBuilds().length).toBeLessThanOrEqual(2);
         runningBuilds()[0].finish();
       }
       await settled();
       expect(project().runs.map((r) => r.status)).toEqual(['complete', 'complete', 'complete']);
+    });
+
+    it('stops a deleted world\'s builds, drops its queued ones, and starts another world\'s that waited behind them', async () => {
+      addConcepts(['chair', 'desk']);
+      world.items.mug = { id: 'mug', name: 'mug', type: 'object', payload: {} };
+      world.media.mug = [{ mediaKey: 'mug-front.png', kind: 'reference', library: { view: { slot: 'front' } } }];
+      world.rows.set('world-2', { ...structuredClone(project()), id: 'world-2', concepts: [{ catalogId: 'mug', type: 'object', approved: true, modelBuildId: null }] });
+      blender.holdBuild = true;
+      blender.reports = [1, 2, 3].map(() => ({ publishable: true, findings: [] }));
+      say(answer(MODEL_PY, {}));
+      for (const id of ['lamp', 'chair', 'desk']) await request(app).post(`${BASE}/${ID}/runs`).send(target(id));
+      await request(app).post(`${BASE}/world-2/runs`).send(target('mug'));
+      await until(() => expect(runningBuilds()).toHaveLength(2));
+      const held = runningBuilds();
+      runPromptThroughProvider.mockClear();
+
+      expect((await request(app).delete(`${BASE}/${ID}`)).status).toBe(200);
+      await until(() => expect(runningBuilds().map((b) => held.includes(b))).toEqual([false]));
+      expect(held.map((b) => b.status)).toEqual(['canceled', 'canceled']);
+      runningBuilds()[0].finish();
+      await settled();
+      expect(world.rows.get('world-2').runs.map((r) => [r.target.catalogId, r.status])).toEqual([['mug', 'complete']]);
+      expect(runPromptThroughProvider.mock.calls.map(([args]) => args.source)).toEqual(['world-builder-build', 'world-builder-build-review']);
+      expect(blender.models.size).toBe(3);
     });
 
     it('starts a build queued while the running ones finished during its recording', async () => {
@@ -665,17 +740,17 @@ describe('World Builder asset build (#25620)', () => {
       say(answer(MODEL_PY, {}));
       await request(app).post(`${BASE}/${ID}/runs`).send(target('lamp'));
       await request(app).post(`${BASE}/${ID}/runs`).send(target('chair'));
-      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(2));
+      await until(() => expect(runningBuilds()).toHaveLength(2));
       const gate = holdRecording();
       const third = request(app).post(`${BASE}/${ID}/runs`).send(target('desk')).then((res) => res);
-      await vi.waitFor(() => expect(gate.held).toHaveLength(1));
+      await until(() => expect(gate.held).toHaveLength(1));
       // Both running builds end while the third is still being recorded as queued.
       world.holdMutate = null;
       for (const build of runningBuilds()) build.finish();
-      await vi.waitFor(() => expect(project().runs.filter((r) => r.status === 'complete')).toHaveLength(2));
+      await until(() => expect(project().runs.filter((r) => r.status === 'complete')).toHaveLength(2));
       gate.releaseAll();
       expect((await third).status).toBe(200);
-      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(1));
+      await until(() => expect(runningBuilds()).toHaveLength(1));
       runningBuilds()[0].finish();
       await settled();
       expect(project().runs.find((r) => r.target.catalogId === 'desk')).toMatchObject({ status: 'complete' });
@@ -725,15 +800,42 @@ describe('World Builder asset build (#25620)', () => {
 
     // When a running build ends, the queued one starts.
     const finishOne = async () => {
-      await vi.waitFor(() => expect([...blender.models.values()].flatMap((m) => m.builds).some((b) => b.status === 'running')).toBe(true));
+      await until(() => expect([...blender.models.values()].flatMap((m) => m.builds).some((b) => b.status === 'running')).toBe(true));
       [...blender.models.values()].flatMap((m) => m.builds).find((b) => b.status === 'running').finish();
     };
     await finishOne();
-    await vi.waitFor(() => expect(byTarget().desk).toBe('running'));
+    await until(() => expect(byTarget().desk).toBe('running'));
     await finishOne();
     await finishOne();
     await settled();
     expect(byTarget()).toEqual({ lamp: 'complete', chair: 'complete', desk: 'complete' });
+  });
+
+  it('builds every concept of a world with more of them than the runs it keeps, then goes back to the limit', async () => {
+    const ids = Array.from({ length: 44 }, (_, i) => `prop-${i}`);
+    for (const id of ids) {
+      world.items[id] = { id, name: id, type: 'object', payload: {} };
+      world.media[id] = [{ mediaKey: `${id}-front.png`, kind: 'reference', library: { view: { slot: 'front' } } }];
+      world.rows.get(ID).concepts.push({ catalogId: id, type: 'object', approved: true, modelBuildId: null });
+    }
+    const building = () => [...blender.models.values()].flatMap((m) => m.builds).filter((b) => b.status === 'running');
+    blender.holdBuild = true;
+    blender.reports = [...ids, 'lamp'].map(() => ({ publishable: true, findings: [] }));
+    say(answer(MODEL_PY, {}));
+    const res = await request(app).post(`${BASE}/${ID}/runs/build-all`).send({});
+    expect(res.body.buildAll).toEqual({ started: 45, skipped: [] });
+    expect(project().runs).toHaveLength(45);
+    blender.holdBuild = false;
+    await until(() => expect(building()).toHaveLength(2));
+    for (const build of building()) build.finish();
+    await until(() => expect(__testing.controllers.size).toBe(0));
+    expect(project().runs.map((r) => r.status)).toEqual(Array(45).fill('complete'));
+    expect(project().concepts.every((c) => c.blenderModelId)).toBe(true);
+
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
+    await settled();
+    expect(project().runs).toHaveLength(40);
+    expect(lastRun().kind).toBe('review');
   });
 
   it('refuses a build without Trusted local Blender or while the same concept is building', async () => {
@@ -744,7 +846,7 @@ describe('World Builder asset build (#25620)', () => {
     runPromptThroughProvider.mockImplementationOnce(() => new Promise((_resolve, reject) => { release = reject; }));
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp })).body.code).toBe('WORLD_BUILD_RUNNING');
-    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    await until(() => expect(release).toBeTypeOf('function'));
     release(new Error('stopped'));
     await settled();
     expect(project().runs.filter((r) => r.kind === 'build')).toHaveLength(1);
@@ -848,6 +950,68 @@ describe('World Builder asset build (#25620)', () => {
       expect(lastRun()).toMatchObject({ status: 'complete' });
     });
 
+    it('keeps the published model\'s source when a rebuild fails or is stopped, so the model can still be rigged', async () => {
+      const source = () => blender.models.get(KIM_MODEL).files['model.py'];
+      const start = (kind) => request(app).post(`${BASE}/${ID}/runs`).send({ kind, target: kim });
+      say(answer(MODEL_PY.replace('pass', 'return None'), {}));
+      blender.reports = [1, 2, 3].map(() => ({ publishable: false, findings: [{ severity: 'error', code: 'NO_PARTS', message: 'No parts' }] }));
+      await start('build');
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('The published model and its source were kept') });
+      expect(source()).toBe(MODEL_PY);
+
+      // An edit made while the modeler was answering is what a failed rebuild goes back to.
+      blender.reports = [{ publishable: false, findings: [] }];
+      const replies = [answer(MODEL_PY.replace('pass', 'return None'), {}), { text: 'I cannot fix that.' }];
+      say(() => {
+        if (replies.length === 2) blender.models.get(KIM_MODEL).files['model.py'] = 'edited by hand';
+        return replies.shift();
+      });
+      await start('build');
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'failed' });
+      expect(source()).toBe('edited by hand');
+      blender.models.get(KIM_MODEL).files['model.py'] = MODEL_PY;
+      say(answer(MODEL_PY.replace('pass', 'return None'), {}));
+
+      blender.holdBuild = true;
+      blender.reports = [{ publishable: true, findings: [] }];
+      await start('build');
+      await until(() => expect(blender.models.get(KIM_MODEL).builds.at(-1).status).toBe('running'));
+      expect(source()).not.toBe(MODEL_PY);
+      // What a restart now would put back.
+      expect(blender.kept.get(KIM_MODEL)).toEqual({ original: MODEL_PY, written: source(), publishedBuildId: blender.models.get(KIM_MODEL).publishedBuildId });
+      await request(app).post(`${BASE}/${ID}/runs/${lastRun().id}/cancel`).send({});
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'canceled' });
+      expect(source()).toBe(MODEL_PY);
+      expect(blender.kept.size).toBe(0);
+
+      blender.holdBuild = false;
+      blender.reports = [rigReport()];
+      say(answer(RIGGED_PY, {}));
+      expect((await start('rig')).status).toBe(200);
+      await settled();
+      expect(lastRun()).toMatchObject({ kind: 'rig', status: 'complete' });
+      expect(source()).toBe(RIGGED_PY);
+      expect(blender.kept.size).toBe(0);
+    });
+
+    it('drops the rig label and says why when a rebuild is published but cannot be saved on the item', async () => {
+      const { uploadIngredientMediaFile } = await import('../../services/catalog/catalogMedia.js');
+      uploadIngredientMediaFile.mockRejectedValueOnce(new Error('No space left.'));
+      Object.assign(world.rows.get(ID).concepts.find((c) => c.catalogId === 'kim'), { rigRunId: 'run-rig', rigActions: ['walk'] });
+      blender.reports = [{ publishable: true, findings: [] }];
+      say(answer(MODEL_PY.replace('pass', 'return None'), {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: kim });
+      await settled();
+      const run = lastRun();
+      expect(run).toMatchObject({ status: 'failed', modelMediaKey: null, publishedBuildId: blender.models.get(KIM_MODEL).publishedBuildId,
+        error: 'The model was built and published, but it could not be saved on the catalog item. Run it again to save it. Reason: No space left.' });
+      expect(blender.models.get(KIM_MODEL).builds.at(-1).id).toBe(run.publishedBuildId);
+      expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ blenderModelId: KIM_MODEL, modelBuildId: run.id, rigRunId: null, rigActions: null });
+    });
+
     it('never writes a model made elsewhere: a rig or build of a shared model works in the concept\'s own model', async () => {
       const kimConcept = () => project().concepts.find((c) => c.catalogId === 'kim');
       Object.assign(world.rows.get(ID).concepts.find((c) => c.catalogId === 'kim'), { modelShared: true, modelBuildId: null });
@@ -946,7 +1110,7 @@ describe('World Builder asset build (#25620)', () => {
       runPromptThroughProvider.mockImplementationOnce(() => new Promise((_resolve, reject) => { release = reject; }));
       await start(kim);
       expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: kim })).body.code).toBe('WORLD_BUILD_RUNNING');
-      await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+      await until(() => expect(release).toBeTypeOf('function'));
       release(new Error('stopped'));
       await settled();
     });

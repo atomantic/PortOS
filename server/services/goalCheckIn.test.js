@@ -145,6 +145,26 @@ describe('runGoalCheckIn concurrency and MortalLoom mirroring (#8755)', () => {
     vi.mocked(mlApplyGoalChanges).mockClear();
   });
 
+  it('judges a companion-app goal against elapsed time and its check-ins', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-02T12:00:00Z'));
+    const { createdAt, ...rest } = activeGoal;
+    writeFileSync(goalsFile(), JSON.stringify({ goals: [{
+      ...rest,
+      createdDate: '2026-01-01',
+      checkIns: [{ date: '2026-03-01', progressPct: 40 }, { date: '2026-02-01', progressPct: 10 }],
+    }] }));
+
+    const checkIn = await checkInGoal('g1', { providerId: pinnedProvider.id });
+    vi.useRealTimers();
+
+    expect(checkIn.expectedProgress).toBe(50);
+    const prompt = vi.mocked(callProviderAISimple).mock.lastCall[2];
+    expect(prompt).toContain('Created: 2026-01-01');
+    expect(prompt).toMatch(/Velocity: \d+(\.\d)?%\/month/);
+    expect(prompt).not.toMatch(/undefined|NaN/);
+  });
+
   it('keeps a progress entry added while the LLM call is in flight', async () => {
     writeFileSync(goalsFile(), JSON.stringify({ goals: [activeGoal] }));
 

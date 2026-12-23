@@ -714,10 +714,8 @@ describe('buildLightContextPrompt', () => {
 
     it('renders a commit-only Completion Workflow for a worktree with openPR false — PortOS merges it back', () => {
       // Worktree + no PR is the auto-merge posture: cleanup merges the branch
-      // into the source checkout and deletes it. A push has no consumer there,
-      // and the remote copy `/do:push` left behind is what the repo-state audit
-      // reported as "never deleted" and filed recovery agents for (every
-      // module-hygiene audit of 2026-09-06/07).
+      // into the source checkout and deletes it. A push has no consumer there and
+      // `/do:push` would leave a remote copy behind.
       const prompt = buildLightContextPrompt(
         makeTask({ metadata: { simplify: true, openPR: false } }),
         '/r',

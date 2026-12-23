@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createDockPane, createDockSplit } from '../../../lib/dockLayout.js';
+import useDockLayout from '../../../hooks/useDockLayout.js';
 import DockLayoutMenu from './DockLayoutMenu.jsx';
 import DockWorkspace from './DockWorkspace.jsx';
 
@@ -55,7 +57,7 @@ describe('DockWorkspace', () => {
     try {
       const panels = ['shots', 'stage', 'script'].map(id => ({ id, title: id, content: <p>{id} content</p> }));
       const request = () => <DockWorkspace layout={createDockPane('main', ['shots', 'stage', 'script'])} panels={panels}
-        onLayoutChange={() => {}} mobileFocus={{ panelId: 'script' }} />;
+        onLayoutChange={() => {}} panelRequest={{ panelId: 'script' }} />;
       const { rerender } = render(request());
       expect(screen.getByText('script content')).toBeVisible();
       fireEvent.click(screen.getByRole('tab', { name: 'shots' }));
@@ -166,5 +168,109 @@ describe('dock menus', () => {
     fireEvent.keyDown(document.activeElement, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
     expect(trigger).toHaveFocus();
+  });
+});
+
+describe('keyboard focus after a layout change', () => {
+  const panelIds = ['shots', 'prompt', 'stage', 'script', 'cast'];
+  const titleOf = (id) => id[0].toUpperCase() + id.slice(1);
+  const presets = [{ id: 'studio', label: 'Studio', layout: initialLayout() }];
+
+  function Page() {
+    const dock = useDockLayout({ workspaceId: 'focus-test', defaultLayout: presets[0].layout, presets, panelIds });
+    const panels = panelIds.map((id) => ({
+      id, title: titleOf(id), content: id === 'stage' ? <button type="button" onClick={() => dock.showPanel('script')}>Edit script</button>
+        : id === 'script' ? <button type="button" onClick={() => dock.showPanel('script')}>Open file</button> : <p>{id} body</p>,
+    }));
+    return (
+      <>
+        <button type="button" onClick={() => dock.focusPanel('script')}>Open script from code</button>
+        <DockLayoutMenu presets={presets} activePresetId={dock.activePresetId} panels={panels}
+          onApplyPreset={dock.applyPreset} onFocusPanel={dock.showPanel} onResetLayout={dock.resetLayout} />
+        <DockWorkspace layout={dock.layout} onLayoutChange={dock.setLayout} panelRequest={dock.panelRequest} panels={panels} ariaLabel="Studio" />
+      </>
+    );
+  }
+  const activate = async (user, role, name) => {
+    const control = screen.getByRole(role, { name });
+    control.focus();
+    await user.keyboard('{Enter}');
+  };
+  const tab = (name) => screen.getByRole('tab', { name });
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+  });
+
+  it('follows a moved panel, a collapsed column and an expanded one', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    await activate(user, 'button', 'Arrange Stage');
+    await activate(user, 'menuitem', 'Into Cast');
+    expect(tab('Stage')).toHaveFocus();
+    expect(tab('Stage').closest('[data-pane-id]')).toHaveAttribute('data-pane-id', 'right');
+
+    await activate(user, 'button', 'Collapse Stage');
+    expect(screen.getByRole('button', { name: 'Expand Stage' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(tab('Stage')).toHaveFocus();
+  });
+
+  it('goes to a panel chosen in the layout menu and stays on the menu after a preset or reset', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    const menu = screen.getByRole('button', { name: 'Workspace layout' });
+    await activate(user, 'button', 'Workspace layout');
+    await activate(user, 'menuitem', 'Script');
+    expect(tab('Script')).toHaveFocus();
+    expect(tab('Script')).toHaveAttribute('aria-selected', 'true');
+
+    for (const [role, name] of [['menuitemradio', 'Studio'], ['menuitem', 'Reset layout']]) {
+      await activate(user, 'button', 'Workspace layout');
+      await activate(user, role, name);
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(menu).toHaveFocus();
+    }
+  });
+
+  it('leaves focus alone when a panel is opened by code or with a pointer', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    await activate(user, 'button', 'Open script from code');
+    expect(tab('Script')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: 'Open script from code' })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Workspace layout' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Cast' }));
+    await user.click(screen.getByRole('button', { name: 'Collapse Cast' }));
+    await user.click(screen.getByRole('button', { name: 'Expand Cast' }));
+    expect(tab('Cast')).not.toHaveFocus();
+  });
+
+  it('goes on in the panel that covers the one with focus', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    await activate(user, 'button', 'Edit script');
+    expect(screen.getByRole('tabpanel', { name: 'Script' })).toHaveFocus();
+  });
+
+  it('selects and focuses a chosen panel in one column', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(420);
+    try {
+      const user = userEvent.setup();
+      render(<Page />);
+      await activate(user, 'button', 'Workspace layout');
+      await activate(user, 'menuitem', 'Cast');
+      expect(screen.getByText('cast body')).toBeVisible();
+      expect(tab('Cast')).toHaveFocus();
+
+      // A panel that asks for itself (a file opened by its link) keeps focus where it is.
+      await activate(user, 'tab', 'Stage');
+      await activate(user, 'button', 'Edit script');
+      expect(screen.getByRole('tabpanel', { name: 'Script' })).toHaveFocus();
+      await activate(user, 'button', 'Open file');
+      expect(screen.getByRole('button', { name: 'Open file' })).toHaveFocus();
+    } finally { width.mockRestore(); }
   });
 });

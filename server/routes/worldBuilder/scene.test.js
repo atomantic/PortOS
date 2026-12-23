@@ -33,7 +33,7 @@ vi.mock('../../services/modelStore.js', async () => {
       listModels: async () => [],
       getModel: async (id) => live(id),
       insertRecord: vi.fn(),
-      deleteModel: vi.fn(),
+      deleteModel: async (id) => { world.rows.set(id, { ...world.rows.get(id), deleted: true }); return { ok: true }; },
     }),
   };
 });
@@ -186,6 +186,11 @@ afterEach(async () => {
   await rm(world.root, { recursive: true, force: true });
 });
 
+// The first run loads its whole module graph, and an animate run tiles real images: seconds on a cold or busy machine.
+// The bound only ends a wait that never comes true.
+const until = (check) => vi.waitFor(check, { timeout: 20_000, interval: 10 });
+const runsSettled = () => until(() => expect(orchestratorState.controllers.size).toBe(0));
+
 const worldJson = async () => JSON.parse(await readFile(join(world.root, 'film-1', 'src', 'world.json'), 'utf8'));
 
 describe('World Builder scene', () => {
@@ -220,6 +225,18 @@ describe('World Builder scene', () => {
     expect((await request(app).post(`${BASE}/scene`).send({})).body.code).toBe('WORLD_SCENE_EXISTS');
   });
 
+  it('makes the scene again once its film was deleted', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    world.films = [];
+    expect((await request(app).get(`${BASE}/scene`)).body.code).toBe('WORLD_SCENE_FILM_MISSING');
+    world.films = [{ id: 'another-film' }];
+    const again = await request(app).post(`${BASE}/scene`).send({});
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.scene).toMatchObject({ filmId: 'film-2' });
+    expect((await request(app).get(`${BASE}/scene`)).body).toMatchObject({ filmId: 'film-2', dataValid: true, assets: [{ slug: 'writing-desk' }, { slug: 'desk-lamp' }] });
+    expect((await request(app).post(`${BASE}/scene`).send({})).body.code).toBe('WORLD_SCENE_EXISTS');
+  });
+
   it('adds models built since, keeping every placement, anchor and room edit, and drops a concept removed from the world', async () => {
     await request(app).post(`${BASE}/scene`).send({});
     const edited = await worldJson();
@@ -230,7 +247,12 @@ describe('World Builder scene', () => {
 
     await addModel('bmodel-girl', 'Reader', 'girl-v1');
     world.rows.get('world-1').concepts[3].blenderModelId = 'bmodel-girl';
+    // An unpublished model does not take its concept out of the world.
+    world.models[world.rows.get('world-1').concepts[1].blenderModelId].publishedBuildId = null;
+    const inWorld = async () => Object.fromEntries((await request(app).get(`${BASE}/scene`)).body.assets.map((a) => [a.slug, a.inWorld]));
+    expect(await inWorld()).toEqual({ 'writing-desk': true, 'desk-lamp': true });
     world.rows.get('world-1').concepts.splice(2, 1);
+    expect(await inWorld()).toEqual({ 'writing-desk': true, 'desk-lamp': false });
     const res = await request(app).post(`${BASE}/scene/models`).send({});
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const data = await worldJson();
@@ -264,6 +286,57 @@ describe('World Builder scene', () => {
     expect(data.room.shell).toBeNull();
     expect(data.placements.map((p) => p.slug)).not.toContain('study');
     expect(removed.body.findings).toEqual([]);
+  });
+
+  it('keeps one asset per concept after its catalog item is merged into another, in the scene or outside it', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    const before = await worldJson();
+    // The desk is merged into an item no world holds, and the lamp into the desk's new item.
+    world.items['oak-desk'] = { ...world.items.desk, id: 'oak-desk', name: 'Oak desk' };
+    world.items.desk = world.items['oak-desk'];
+    world.items.lamp = world.items['oak-desk'];
+    const res = await request(app).post(`${BASE}/scene/models`).send({});
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.findings.map((f) => f.code)).not.toContain('PLACED_TWICE');
+    let data = await worldJson();
+    expect(data.assets.map((a) => [a.slug, a.catalogId])).toEqual([['writing-desk', 'desk'], ['desk-lamp', 'lamp']]);
+    expect(data.placements).toEqual(before.placements);
+
+    // Update still relinks each asset to its own concept's model.
+    await writeFile(world.models['bmodel-lamp'].glb, 'lamp-v2');
+    const updated = await request(app).post(`${BASE}/scene/models/desk-lamp/update`).send({});
+    expect(updated.body.assets.map((a) => [a.slug, a.updateAvailable])).toEqual([['writing-desk', false], ['desk-lamp', false]]);
+    expect(await readFile(join(world.root, 'film-1', 'src', 'models', 'desk-lamp.glb'), 'utf8')).toBe('lamp-v2');
+    data = await worldJson();
+    expect(data.assets.map((a) => a.slug)).toEqual(['writing-desk', 'desk-lamp']);
+  });
+
+  it('gives the room the size of an environment that joins the world after the scene is made, and keeps an edited size afterwards', async () => {
+    const env = world.rows.get('world-1').concepts.shift();
+    await request(app).post(`${BASE}/scene`).send({});
+    const made = (await worldJson()).room;
+    expect(made).toMatchObject({ widthM: 6, depthM: 5, heightM: 2.8, shell: null });
+
+    await addModel('bmodel-study', 'Study', 'study-v1', { x: 9, y: 9, z: 9 });
+    world.rows.get('world-1').concepts.push({ ...env, blenderModelId: 'bmodel-study' });
+    await request(app).post(`${BASE}/scene/models`).send({});
+    expect((await worldJson()).room).toEqual({ ...made, widthM: 4, depthM: 3, heightM: 2.6, shell: 'study' });
+
+    // Edited by hand, then another model added and the environment's own model updated: the room stays as edited.
+    const edited = await worldJson();
+    edited.room.widthM = 4.5;
+    await writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify(edited));
+    await addModel('bmodel-girl', 'Reader', 'girl-v1');
+    world.rows.get('world-1').concepts.find((c) => c.catalogId === 'girl').blenderModelId = 'bmodel-girl';
+    await request(app).post(`${BASE}/scene/models`).send({});
+    await writeFile(world.models['bmodel-study'].glb, 'study-v2');
+    await request(app).post(`${BASE}/scene/models/study/update`).send({});
+    expect((await worldJson()).room).toEqual(edited.room);
+
+    // The environment leaves the world: plain walls again, at the size the room has.
+    world.rows.get('world-1').concepts = world.rows.get('world-1').concepts.filter((c) => c.catalogId !== 'study');
+    await request(app).post(`${BASE}/scene/models`).send({});
+    expect((await worldJson()).room).toEqual({ ...edited.room, shell: null });
   });
 
   it('surfaces a republished model and re-copies it on request, and reports layout problems', async () => {
@@ -318,7 +391,7 @@ describe('World Builder scene', () => {
     expect(preview.body.images.map((image) => image.label)).toEqual(['environment front view']);
     const res = await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+    await runsSettled();
 
     const run = world.rows.get('world-1').runs.at(-1);
     expect(run, JSON.stringify(run)).toMatchObject({ kind: 'assemble', status: 'complete', target: null, verdict: 'pass' });
@@ -366,7 +439,7 @@ describe('World Builder scene', () => {
     const before = await worldJson();
     world.prompt = async () => ({ text: JSON.stringify({ placements: [{ slug: 'writing-desk', position: [0, 0, -1], rotationDeg: 0 }], anchors: [] }) });
     await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
-    await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+    await runsSettled();
     const run = world.rows.get('world-1').runs.at(-1);
     expect(run.status).toBe('failed');
     expect(run.error).toMatch(/kept failing the checks/);
@@ -386,13 +459,12 @@ describe('World Builder scene', () => {
       data.anchors = [userSpot];
       await writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify(data));
     };
-    const finished = () => vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
     beforeEach(async () => {
       await request(app).post(`${BASE}/scene`).send({});
       world.rows.get('world-1').roles = { assembler: api, reviewer: api };
     });
 
-    it('writes nothing and renders nothing when Stop lands while the layout waits to be saved', async () => {
+    it.each(['Stop lands', 'the world is deleted'])('writes nothing and renders nothing when %s while the layout waits to be saved', async (how) => {
       const before = await worldJson();
       let release;
       world.prompt = async () => {
@@ -400,15 +472,18 @@ describe('World Builder scene', () => {
         return layout();
       };
       await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
-      await vi.waitFor(() => expect(world.held).toBe(true));
+      await until(() => expect(world.held).toBe(true));
       const runId = world.rows.get('world-1').runs.at(-1).id;
-      expect((await request(app).post(`${BASE}/runs/${runId}/cancel`).send({})).status).toBe(200);
+      const stop = how === 'Stop lands' ? request(app).post(`${BASE}/runs/${runId}/cancel`).send({}) : request(app).delete(BASE);
+      expect((await stop).status).toBe(200);
+      expect(orchestratorState.controllers.get(runId).signal.aborted).toBe(true);
       world.holdRead = null;
       release();
-      await finished();
-      expect(world.rows.get('world-1').runs.at(-1)).toMatchObject({ status: 'canceled' });
+      await runsSettled();
+      if (how === 'Stop lands') expect(world.rows.get('world-1').runs.at(-1)).toMatchObject({ status: 'canceled' });
       expect(await worldJson()).toEqual(before);
       expect(world.renders).toBe(0);
+      expect(orchestratorState.sceneRuns.size).toBe(0);
     });
 
     it('asks again from the edited scene instead of overwriting an edit made while the agent worked', async () => {
@@ -420,7 +495,7 @@ describe('World Builder scene', () => {
       ];
       world.prompt = async (args) => { prompts.push(args.prompt); return answers.shift()(); };
       await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
-      await finished();
+      await runsSettled();
       const run = world.rows.get('world-1').runs.at(-1);
       expect(run, JSON.stringify(run)).toMatchObject({ status: 'complete', verdict: 'pass' });
       expect(run.attempts.map((a) => [a.attempt, a.saved, a.changed])).toEqual([[1, false, true], [2, true, false]]);
@@ -434,7 +509,7 @@ describe('World Builder scene', () => {
       world.prompt = async () => answers.shift()();
       world.onRender = editByHand;
       await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
-      await finished();
+      await runsSettled();
       const run = world.rows.get('world-1').runs.at(-1);
       expect(run.status).toBe('failed');
       expect(run.error).toMatch(/changed while its layout was rendered/);
@@ -592,7 +667,7 @@ describe('World Builder scene', () => {
     expect(refused.body.code).toBe('WORLD_SCENE_CHANGED');
   });
 
-  it('keeps a saved direction through Add new models and Update model', async () => {
+  it('keeps a saved direction through Update from concepts and Update model', async () => {
     await request(app).post(`${BASE}/scene`).send({});
     const direction = { lighting: { preset: 'noir' }, shots: [{ id: 'open', label: 'Opening', start: 0, framing: 'wide', fovDeg: 40, move: 'static' }] };
     expect((await request(app).put(`${BASE}/scene/direction`).send({ direction })).body.saved).toBe(true);
@@ -626,9 +701,6 @@ describe('World Builder scene', () => {
     expect(await readFile(join(src, 'kit', 'layout.py'), 'utf8')).toBe(mine);
     expect((await worldJson()).direction).toEqual(direction);
   });
-
-  // An animate run tiles real images into contact sheets (sharp); a busy CI worker takes seconds for a dozen.
-  const SHEET_RUN_WAIT = { timeout: 15_000 };
 
   describe('beats (#25622)', () => {
     const anchors = [
@@ -721,7 +793,7 @@ describe('World Builder scene', () => {
       expect(preview.body.prompt).toMatch(/- desk_front: At the desk, at \[0, 0, 0\]/);
       const res = await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'She comes in and reads by the lamp.' });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
-      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
+      await runsSettled();
 
       const run = world.rows.get('world-1').runs.at(-1);
       expect(run, JSON.stringify(run)).toMatchObject({ kind: 'animate', status: 'complete', brief: 'She comes in and reads by the lamp.', verdict: 'pass' });
@@ -760,7 +832,7 @@ describe('World Builder scene', () => {
       const prompts = [];
       world.prompt = async (args) => { prompts.push(args); return answers.shift()(); };
       await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'Then the lamp opens.' });
-      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
+      await runsSettled();
 
       const run = world.rows.get('world-1').runs.at(-1);
       expect(run, JSON.stringify(run)).toMatchObject({ status: 'complete', verdict: 'pass' });
@@ -778,7 +850,7 @@ describe('World Builder scene', () => {
       const prompts = [];
       world.prompt = async (args) => { prompts.push(args); return { text: JSON.stringify({ beats }) }; };
       await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'She takes the lamp and leaves.' });
-      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
+      await runsSettled();
 
       const run = world.rows.get('world-1').runs.at(-1);
       expect(run.status).toBe('failed');
@@ -794,7 +866,7 @@ describe('World Builder scene', () => {
       const prompts = [];
       world.prompt = async (args) => { prompts.push(args); return answers.shift(); };
       await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'The lamp opens and closes.' });
-      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
+      await runsSettled();
 
       const shown = [1, 3, 4, 6, 7, 9, 10, 12];
       expect(prompts[1].screenshots.map((path) => path.split('/').at(-1))).toEqual(shown.map((n) => `beat-${n}.png`));
@@ -828,7 +900,7 @@ describe('World Builder scene', () => {
       expect(preview.body.prompt).toContain('walk_to reader desk_front');
       const res = await request(app).post(`${BASE}/runs`).send({ kind: 'direct', brief: instruction });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
-      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
+      await runsSettled();
 
       const run = world.rows.get('world-1').runs.at(-1);
       expect(run, JSON.stringify(run)).toMatchObject({ kind: 'direct', status: 'complete', brief: instruction, verdict: 'pass', coverage: { shotsShown: [1, 2], shotCount: 2 } });

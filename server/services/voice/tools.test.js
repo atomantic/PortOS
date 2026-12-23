@@ -437,6 +437,7 @@ describe('dispatch_code_agent', () => {
     const [data] = mockedAddTask.mock.calls[0];
     expect(data.provider).toBe('claude-code');
     expect(data).not.toHaveProperty('model');
+    expect(r.summary).toContain('claude-code');
   });
 
   it('trusts a pinned provider that is not in the registry (spawner handles unknown)', async () => {

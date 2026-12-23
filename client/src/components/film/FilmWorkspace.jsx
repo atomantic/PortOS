@@ -110,7 +110,7 @@ export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
-  dockLayout, mobileFocus, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
+  dockLayout, panelRequest = null, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [editRequest, setEditRequest] = useState(null);
   useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
@@ -413,9 +413,9 @@ export default function FilmWorkspace({
     if (next !== bodyRef.current) onChange(next);
     toast.success('Frame added to the script. Save script to keep it.');
   };
-  const reviewTake = (saved, review) => {
-    const next = setFilmTakeReview(body, saved, review);
-    if (next !== null && next !== body) onChange(next, { approved: 'Approve take', rejected: 'Reject take' }[review] ?? 'Clear take review');
+  const reviewTake = (saved, review, reasons) => {
+    const next = setFilmTakeReview(body, saved, review, reasons);
+    if (next !== null && next !== body) onChange(next, { approved: 'Approve take', rejected: reasons ? 'Change why a take is rejected' : 'Reject take' }[review] ?? 'Clear take review');
   };
   // Notes are script lines, so adding or finishing one is a normal unsaved script edit.
   const addNote = (text) => {
@@ -984,7 +984,7 @@ export default function FilmWorkspace({
         recording={{ read: playback.read, seek: playback.preview, duration: plan.duration, blocked: recordBlocked, targetBlocked: retakeBlocked,
           prepare: () => openPanel('stage'), add: soundtrack.addLayer }}
         layout={dockLayout}
-        mobileFocus={mobileFocus}
+        panelRequest={panelRequest}
         onLayoutChange={onDockLayoutChange}
         panels={panels}
         ariaLabel="Film editor workspace"

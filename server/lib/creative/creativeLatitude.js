@@ -120,6 +120,7 @@ export const CREATIVE_PREFIXES = Object.freeze([
 export const CREATIVE_NAMES = Object.freeze([
   'catalog-design', // Casting face-design spreads from the user's idea
   'idea-workbench-creative', // Story treatments and visual-study briefs.
+  'creative-sketch-set', // a commission's set of small image, clip, tune and text ideas
   'creative-refinement', // creative draft conversations (Casting, universe identity)
   'autobiography-weave', // first-person memoir prose naming real works, people and places
   'sandbox-delegation-creative',
@@ -139,6 +140,7 @@ export const CREATIVE_NAMES = Object.freeze([
   'mood-board-style-synthesis',
   'series-review-feedback', // routes the user's free-text notes back into the series
   'taste-deep-question', // follow-up questions that cite the user's named books/music
+  'taste-memory', // likes and dislikes learned from the user's own reactions, which name artists and works
   'taste-summary', // taste profiles built from the films/albums/artists the user named
   'threejs-model-generation',
 ]);
@@ -199,7 +201,6 @@ export const OPERATIONAL_RUN_SOURCES = Object.freeze([
   'goal-scorecard',
   'html-pages-bench', // HTML Pages model comparison: the prompt is shown in full before a run, so nothing is added
   'insights-narrative',
-  'insights-taste-themes',
   'jira-status-report',
   'jira-title',
   'vision-describe', // generic image caption/describe over a user-chosen CLI vision provider
@@ -215,7 +216,6 @@ export const OPERATIONAL_RUN_SOURCES = Object.freeze([
   'record-merge-ai',
   'system-resource-triage',
   'task-enhancement',
-  'twin-enrichment-interpret',
 ]);
 
 const startsWithAny = (name, prefixes) => prefixes.some((p) => name.startsWith(p));

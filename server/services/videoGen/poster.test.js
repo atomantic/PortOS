@@ -21,14 +21,14 @@ vi.mock('./history.js', async () => {
 import { updateVideoPoster, createSharingCopy } from './poster.js';
 import { mutateVideoHistory } from './history.js';
 import * as ffmpegModule from '../../lib/ffmpeg.js';
-import { findFfmpeg, findFfprobe, probeFrameCount, probeVideoDuration } from '../../lib/ffmpeg.js';
+import { findFfmpeg, findFfprobe, probeFrameCount, probeMediaTags, probeVideoDuration } from '../../lib/ffmpeg.js';
 const exec = promisify(execFile);
 let ffmpeg;
 beforeAll(async () => {
   await mkdir(join(state.root, 'thumbs'));
   ffmpeg = await findFfmpeg();
   if (!ffmpeg || !await findFfprobe()) { ffmpeg = null; return; }
-  await exec(ffmpeg, ['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=10:d=15', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=15', '-c:v', 'libx264', '-c:a', 'aac', '-y', join(state.root, 'example.mp4')]);
+  await exec(ffmpeg, ['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=10:d=15', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=15', '-c:v', 'libx264', '-c:a', 'aac', '-metadata', 'location=+12.3456-045.6789/', '-y', join(state.root, 'example.mp4')]);
   state.history = [{ id: 'example', filename: 'example.mp4', prompt: 'Example clip' }];
 }, 30000);
 afterAll(async () => { await rm(state.root, { recursive: true, force: true }); });
@@ -40,6 +40,8 @@ it('persists a playhead poster, exports only a changed first frame with identica
   expect(state.history[0]).toMatchObject({ posterSec: 12.4, thumbnail: updated.thumbnail, prompt: 'Example clip' });
   const copy = await createSharingCopy('example');
   try {
+    expect(await probeMediaTags(source)).toHaveProperty('location');
+    expect(await probeMediaTags(copy.path)).not.toHaveProperty('location');
     expect(await probeFrameCount(copy.path)).toBe(await probeFrameCount(source));
     expect(await probeVideoDuration(copy.path)).toBe(await probeVideoDuration(source));
     const decode = async (path, args) => (await exec(ffmpeg, ['-v', 'error', '-i', path, ...args, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer', maxBuffer: 4 * 1024 * 1024 })).stdout;

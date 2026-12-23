@@ -15,7 +15,7 @@ vi.mock('./promptRunner.js', async (importOriginal) => ({ ...(await importOrigin
 
 import { enhanceTaskPrompt } from './taskEnhancer.js';
 
-const ACTIVE = { id: 'active', name: 'Active', type: 'api', defaultModel: 'active-default' };
+const ACTIVE = { id: 'active', name: 'Active', type: 'api', enabled: true, defaultModel: 'active-default' };
 const STAGED = { id: 'staged', name: 'Staged', type: 'cli', defaultModel: 'staged-default', heavyModel: 'staged-heavy' };
 const SHIPPED_TEMPLATE = readFileSync(new URL('../../data.reference/prompts/stages/cos-task-enhance.md', import.meta.url), 'utf8');
 const sent = () => deps.run.mock.calls[0][0];
@@ -36,8 +36,8 @@ describe('enhanceTaskPrompt', () => {
     expect(result).toEqual({ enhancedDescription: 'Enhanced text', originalDescription: 'Fix it', model: 'staged-heavy', provider: 'staged' });
   });
 
-  it('falls back to the active provider when the pinned stage provider is gone', async () => {
-    deps.getStage.mockReturnValue({ provider: 'removed', model: 'default' });
+  it('runs the active provider when the stage has no provider of its own', async () => {
+    deps.getStage.mockReturnValue({ model: 'default' });
 
     const result = await enhanceTaskPrompt('Fix it');
 
@@ -45,24 +45,21 @@ describe('enhanceTaskPrompt', () => {
     expect(result.provider).toBe('active');
   });
 
-  it('uses the enabled active provider when the pinned stage provider is disabled', async () => {
-    deps.getProviderById.mockResolvedValue({ ...STAGED, enabled: false });
+  it.each([
+    ['gone', null],
+    ['disabled', { ...STAGED, enabled: false }],
+  ])('refuses a stage provider that is %s instead of using the active one', async (_case, staged) => {
+    deps.getProviderById.mockResolvedValue(staged);
 
-    const result = await enhanceTaskPrompt('Fix it');
-
-    expect(sent()).toMatchObject({ provider: ACTIVE, model: 'active-default' });
-    expect(result.provider).toBe('active');
+    await expect(enhanceTaskPrompt('Fix it')).rejects.toMatchObject({ code: 'STAGE_PROVIDER_UNAVAILABLE' });
+    expect(deps.run).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['both providers are disabled', { ...STAGED, enabled: false }, { ...ACTIVE, enabled: false }],
-    ['the active provider is disabled with no pinned provider', null, { ...ACTIVE, enabled: false }],
-  ])('refuses when %s', async (_case, staged, active) => {
-    deps.getStage.mockReturnValue(staged ? { provider: 'staged', model: 'heavy' } : null);
-    deps.getProviderById.mockResolvedValue(staged);
-    deps.getActiveProvider.mockResolvedValue(active);
+  it('refuses a disabled active provider', async () => {
+    deps.getStage.mockReturnValue(null);
+    deps.getActiveProvider.mockResolvedValue({ ...ACTIVE, enabled: false });
 
-    await expect(enhanceTaskPrompt('Fix it')).rejects.toThrow('No AI provider available for enhancement');
+    await expect(enhanceTaskPrompt('Fix it')).rejects.toThrow('No AI provider available');
     expect(deps.run).not.toHaveBeenCalled();
   });
 

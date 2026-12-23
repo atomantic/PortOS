@@ -8,6 +8,8 @@ import { filmClipLaneOptions, filmClipModelOptions, FILM_CLIPS_MAX_BATCH } from 
 import { formatUsd, plural } from '../../lib/formatters.js';
 import { listVideoModels } from '../../services/apiImageVideo';
 import { cancelQueuedFilmClips, previewFilmClips, queueFilmClips, retryFailedFilmClips } from '../../services/apiFilm';
+import { useHouseRulesRevision } from '../../hooks/useHouseRulesRevision';
+import HouseRulesToggle from '../media/HouseRulesToggle.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 import { BatchQueueStrip, BatchWaitingList, useBatchQueueActions } from './FilmBatchQueue.jsx';
@@ -52,7 +54,7 @@ function ClipRow({ shot, onOpenShot }) {
  * clip, `waiting` the `{ jobId, shotId }` still queued, `failed` the failed clips by shot id (from `useFilmShotJobs`) and `loadError` why that list could not be read.
  * `onOpenShot(shot)` selects a shot from a preview or skipped row.
  */
-export default function FilmClipsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, waiting = NO_WAITING, failed = NO_FAILED, loadError = null }) {
+export default function FilmClipsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, waiting = NO_WAITING, failed = NO_FAILED, loadError = null, practiceOffer = false }) {
   const [open, setOpen] = useState(false);
   const [lane, setLane] = useState('');
   const [model, setModel] = useState('');
@@ -63,6 +65,8 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
   const [local, setLocal] = useState(NO_LOCAL_MODELS);
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [submitting, setSubmitting] = useState(false);
+  const [rulesOn, setRulesOn] = useState(true);
+  const rulesRevision = useHouseRulesRevision();
   const eligible = useMemo(() => scenes.filter((shot) => stableIds.has(shot.sceneId)), [scenes, stableIds]);
   // The same test the server's skipReason applies to a still, so the count matches the preview under either setting.
   const stillReady = (shot) => {
@@ -89,9 +93,10 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
     ...(needsModel ? { model } : {}),
     ...(fromShot ? { fromShot } : {}),
     ...(toShot ? { toShot } : {}),
+    ...(rulesOn ? {} : { houseRules: false }),
     // Speed and start offset set the lengths and prices, so a saved finishing change re-previews and an unseen one is refused.
     expectedFinishingRevision: revision.finishing?.revision ?? null,
-  } : null), [revision?.id, revision?.contentHash, revision?.finishing?.revision, lane, model, needsModel, onlyApproved, fromShot, toShot]);
+  } : null), [revision?.id, revision?.contentHash, revision?.finishing?.revision, lane, model, needsModel, onlyApproved, fromShot, toShot, rulesOn]);
   const wantsPreview = Boolean(open && !blocked && input);
 
   // The local catalog is read once, when the director first picks the local renderer.
@@ -117,9 +122,9 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
       .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
       .catch((error) => { if (current) setPreview({ status: 'error', data: null, error: error.message || 'Could not prepare the clips' }); });
     return () => { current = false; };
-  }, [wantsPreview, workId, input]);
+  }, [wantsPreview, workId, input, rulesRevision]);
 
-  const close = () => { setOpen(false); setAccepted(false); };
+  const close = () => { setOpen(false); setAccepted(false); setRulesOn(true); };
   const data = preview.status === 'ready' ? preview.data : null;
   const unpriced = data ? data.estimateUsd === null : false;
   const canQueue = Boolean(data?.count) && !submitting && (!unpriced || accepted);
@@ -155,7 +160,7 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
         </button>
       </div>
       {loadError && <p role="alert" className="mt-1 text-[11px] text-port-error">Could not read the clips in the render queue: {loadError}</p>}
-      <BatchQueueStrip noun="clip" rendering={rendering} failedCount={failedShots.size} queue={queue} />
+      <BatchQueueStrip noun="clip" rendering={rendering} failedCount={failedShots.size} queue={queue} practiceOffer={practiceOffer} />
       <BatchWaitingList noun="clip" waiting={waiting} scenes={scenes} />
       {blocked && <p className="mt-1 text-[11px] text-port-text-muted">{blocked}</p>}
       {open && !blocked && (
@@ -231,6 +236,8 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
             </details>
           )}
           {preview.error && <p role="alert" className="text-xs text-port-error">{preview.error}</p>}
+          <HouseRulesToggle on={rulesOn} onChange={setRulesOn} perShot refused={Boolean(preview.error)}
+            additions={data ? data.shots.flatMap((shot) => shot.promptAdditions ?? []) : null} />
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!canQueue} onClick={submit}>
               {submitting ? 'Queueing…' : data?.count ? `Queue ${plural(data.count, 'clip')}` : 'Queue'}

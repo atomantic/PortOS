@@ -36,7 +36,7 @@ import { reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { claimSafeReviewers, normalizeReviewers } from '../../lib/reviewerConfig.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { parsePullRequestUrl } from '../../lib/gitForge.js';
-import { canRunHostPrRemediation, resolvePullRequestWriteAccess } from '../../lib/prHandbackPolicy.js';
+import { canResolvePullRequestOnHost, canRunHostPrRemediation, resolvePullRequestWriteAccess } from '../../lib/prHandbackPolicy.js';
 import { PR_COMPLETIONS, isSelfReviewMode } from '../../lib/prDisposition.js';
 import { isTruthyMeta } from '../../services/agent/agentState.js';
 import { resolveReviewLoopOptions } from '../../services/codeReview.js';
@@ -100,29 +100,28 @@ const isDoReviewTaskFor = (task, appId, pullRequest) => {
     && Number(metadata.targetPullRequest) === pullRequest.number;
 };
 
-// Per-row pr-reviewer eligibility, resolved from the SAME facts the security
-// preflight filters on. Without it the tab would paint a Review button on every
-// GitHub row, including the ones the route answers with 409 — an action that is
-// guaranteed to fail. Only worth the extra `gh repo view` when the forge is
-// GitHub; every other forge is ineligible by construction.
-async function resolveReviewEligibility(app, result, { refresh = false } = {}) {
-  if (result.forge !== 'github') return () => false;
-  const scope = await resolvePrReviewerTargetScopeCached(app, { refresh }).catch(err => {
+// Per-row verdicts that depend on who opened the request: pr-reviewer eligibility,
+// resolved from the SAME facts the security preflight filters on, and whether
+// Resolve & merge may run the head on this host. Without them the tab would paint
+// buttons the routes answer with 409 — actions that are guaranteed to fail. Only
+// worth the extra `gh repo view` when the forge is GitHub; no other forge is
+// reviewable, and Resolve & merge asks nothing about its authors.
+async function readAuthorVerdicts(app, result, { refresh = false } = {}) {
+  const scope = result.forge !== 'github' ? null : await resolvePrReviewerTargetScopeCached(app, { refresh }).catch(err => {
     console.error(`❌ app-pull-requests: could not resolve pr-reviewer scope: ${err.message}`);
     return null;
   });
-  const eligible = new Set();
-  await Promise.all((result.pullRequests || []).map(async pullRequest => {
-    if (await isReviewablePullRequest(scope, pullRequest)) eligible.add(pullRequest.number);
-  }));
-  return pullRequest => eligible.has(pullRequest.number);
+  return new Map(await Promise.all(result.pullRequests.map(async pullRequest => [pullRequest.number, {
+    reviewEligible: await isReviewablePullRequest(scope, pullRequest),
+    resolveEligible: await canResolvePullRequestOnHost(result.forge, pullRequest, () => scope?.actorTrust),
+  }])));
 }
 
 // Per-row Do:Review eligibility. Deliberately NOT an authorship test — that is
 // the whole point of the action: pr-reviewer covers untrusted contributors only,
 // so every other row had no review-only action. What it does gate is what
 // slashdo's PR mode actually needs — a GitHub request with a URL to read it by.
-// Pure, unlike `resolveReviewEligibility` beside it, so it costs no forge call.
+// Pure, unlike `readAuthorVerdicts` above it, so it costs no forge call.
 //
 // Server-side rather than re-derived in the tab, for the same reason
 // `reviewEligible` is: two copies of one rule drift, and the client's copy was
@@ -190,10 +189,10 @@ export async function listWithActionState(app, {
   const pullRequests = Array.isArray(result?.pullRequests) ? result.pullRequests : [];
   if (!pullRequests.length || result.transient) return { result, tasks: null };
 
-  const [tasks, requests, reviewEligible] = await Promise.all([
+  const [tasks, requests, authorVerdicts] = await Promise.all([
     reads.tasks(),
     reads.requests(),
-    resolveReviewEligibility(app, result, { refresh }),
+    readAuthorVerdicts(app, result, { refresh }),
   ]);
   return {
     result: {
@@ -203,7 +202,7 @@ export async function listWithActionState(app, {
         agentAction: actionFor(pullRequest, tasks, app.id, isResolveTaskFor),
         reviewAction: reviewActionFor(pullRequest, tasks, requests, app.id),
         doReviewAction: actionFor(pullRequest, tasks, app.id, isDoReviewTaskFor),
-        reviewEligible: reviewEligible(pullRequest),
+        ...authorVerdicts.get(pullRequest.number),
         doReviewEligible: isDoReviewablePullRequest(result, pullRequest),
         mergeEligible: isDirectlyMergeablePullRequest(pullRequest),
       })),
@@ -282,6 +281,14 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
     });
   }
 
+  // Asks the forge again: the row's own verdict may come from a remembered scope.
+  const readActorTrust = () => resolvePrReviewerTargetScope(app).then(scope => scope?.actorTrust, () => null);
+  if (!await canResolvePullRequestOnHost(result.forge, pullRequest, readActorTrust)) {
+    throw new ServerError(`PortOS could not confirm that pull request #${number} comes from someone with write access to this repository, so it will not run that code on this machine. Use Untrusted:Review, which scans and reviews the change in containment, or read the change yourself and use Merge.`, {
+      status: 409, code: 'PULL_REQUEST_FORK_UNTRUSTED',
+    });
+  }
+
   const deliveryRun = tasks?.find(task => isDoReviewTaskFor(task, app.id, pullRequest) && doReviewDeliveryMode(task) === 'fix-and-merge');
   if (deliveryRun) {
     throw new ServerError('Do:Review is already handling delivery for this pull request. Open its task to follow progress.', {
@@ -350,6 +357,9 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
     // `origin/<branch>`, so without this the follow-up is queued and then
     // blocked at workspace prep — which is every external contribution (#6064).
     forkHead: pullRequest.forkHead,
+    // The commit just approved above. The fork's branch can move before the agent
+    // starts, so the first checkout is pinned to it.
+    trustedForkHeadSha: pullRequest.forkHead ? pullRequest.headSha : null,
     sourceWorkspace: app.repoPath,
     prCompletion: PR_COMPLETIONS.REVIEW_THEN_MERGE,
     ...reviewOptions,

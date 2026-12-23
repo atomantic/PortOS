@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { PNG } from '../sharing/integration.testFixtures.js';
 
 const ROOT = () => lazyTempDataRoot('making-of-x-draft-test-');
 vi.mock('../../lib/paths.js', async (actual) => makePathsProxy(await actual(), { dataRoot: ROOT }));
@@ -129,8 +130,8 @@ describe('Making-Of X thread draft service', () => {
 
   it('fills an X draft for review without ever submitting, guards reposts, and supports discard + posted detach', async () => {
     mkdirSync(PATHS.images, { recursive: true });
-    writeFileSync(join(PATHS.images, 'still-a.png'), 'png');
-    writeFileSync(join(PATHS.images, 'still-b.png'), 'png');
+    writeFileSync(join(PATHS.images, 'still-a.png'), PNG);
+    writeFileSync(join(PATHS.images, 'still-b.png'), PNG);
 
     const project = await projects.createProject({ name: 'Draft Test Film' });
     const a = await captureMakingOfItem(project.id, { kind: 'image', assetId: 'still-a.png', label: 'Still A', role: 'before' });

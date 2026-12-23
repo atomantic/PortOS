@@ -1,7 +1,12 @@
 /**
  * `stripChatgptCitations(text)` removes opaque ChatGPT citation tokens while preserving ordinary
  * Markdown and asset links.
+ *
+ * `OWN_WRITING_MIN_WORDS`: a longer message of the user counts as their own writing.
  */
+
+/** A question to ChatGPT is shorter; a message above this many words is a text of the user's own. */
+export const OWN_WRITING_MIN_WORDS = 200;
 
 /** Remove ChatGPT's opaque citation markup without changing ordinary Markdown. */
 export function stripChatgptCitations(text) {

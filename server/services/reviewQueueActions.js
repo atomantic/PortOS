@@ -9,6 +9,7 @@ import * as notifications from './notifications.js';
 import { NOTIFICATION_ACTION_POLICY } from '../lib/notificationTypes.js';
 import { ServerError } from '../lib/errorHandler.js';
 import * as reviewQueueTriageStore from './reviewQueueTriageStore.js';
+import { QUESTION_OPERATION_IDS } from '../lib/brain/questionAnswers.js';
 import { isTerminalThreadStatus } from '../lib/brainThreads.js';
 import { ACTION_KINDS, PRODUCERS_BY_SOURCE, __resetAlertsCache } from './reviewQueueProducers.js';
 import { invalidateQueueSnapshots, scheduleQueueClockInvalidation } from './reviewQueueSnapshots.js';
@@ -99,7 +100,13 @@ async function resolveSourceOwnedHold(actionSource, sourceRef) {
   return resolvedCount > 0 ? { resolved: resolvedCount } : null;
 }
 
+const answerBrainQuestion = (operation) => async (id) => {
+  const { answerQuestion } = await import('./brain/brainQuestion.js');
+  return answerQuestion(id, operation);
+};
+
 const SOURCE_ACTIONS = Object.freeze({
+  'brain-question': Object.freeze(Object.fromEntries(QUESTION_OPERATION_IDS.map((operation) => [operation, answerBrainQuestion(operation)]))),
   memory: Object.freeze({
     approve: (id) => resolveMemoryAction(id, 'approve'),
     reject: (id) => resolveMemoryAction(id, 'reject'),
@@ -138,10 +145,6 @@ const SOURCE_ACTIONS = Object.freeze({
     complete: (id) => resolveSourceOwnedHold('autopilot', id),
   }),
   media: Object.freeze({
-    rate: async (renderId, input) => {
-      const { rateMindResearchRender } = await import('./persistent/persistentMindOutputFeedback.js');
-      return rateMindResearchRender(renderId, input);
-    },
     complete: async (id) => (await resolveNotificationHold('media', id)).length ? { resolved: true } : null,
   }),
   review: Object.freeze({
@@ -210,7 +213,7 @@ const TRIAGE_ACTION_KINDS_BY_SOURCE = Object.freeze({
   plan: 'plan.question',
   autopilot: 'autopilot.resume',
   content: 'content.review',
-  media: 'media.research-ready',
+  media: 'media.render-proposal',
 });
 
 async function clearQueueTriageMarkersForItem(queueItemId) {

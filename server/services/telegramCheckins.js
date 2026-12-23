@@ -1,7 +1,6 @@
 /**
  * Telegram goal check-in log (`data/telegram/checkins.json`): its write queue
- * and strict load/save. Kept apart from the bot service so a live backup
- * restore can fence check-in writes without loading the bot.
+ * and strict load/save.
  */
 
 import { join } from 'path';
@@ -13,8 +12,6 @@ const CHECKINS_FILE = join(CHECKINS_DIR, 'checkins.json');
 
 /** Serializes every load -> mutate -> save cycle on checkins.json. */
 export const queueCheckinsWrite = createFileWriteQueue();
-
-export const withLiveRestore = (restore) => queueCheckinsWrite(() => restore());
 
 /**
  * Load the check-in log, or `null` when the file is present but unreadable.

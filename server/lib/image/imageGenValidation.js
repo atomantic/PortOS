@@ -183,6 +183,8 @@ export const generateSchema = z.object({
     includeReferences: z.boolean().optional(),
     // false leaves the slot's last-take note out of this render (#24704); absent sends it.
     takeNote: z.boolean().optional(),
+    // false leaves the owner's house rules out of this render (#25770).
+    houseRules: z.boolean().optional(),
     greyboxImageId: galleryImageFilenameSchema('greybox capture').optional(),
     greyboxBlockingImageId: galleryImageFilenameSchema('greybox blocking capture').optional(),
     // The frame a from-frame or refine reworks, when the caller did not put it

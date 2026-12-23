@@ -26,7 +26,7 @@ export default function AppAuditScopeSummary({ featurePriorities }) {
       <div className="mt-3 space-y-3">
         {groups.map(({ tier, hint, items }) => (
           <section key={tier} aria-label={`${tier} audit paths`}>
-            <h5 className="text-xs font-medium text-gray-300">{tier} <span className="font-normal text-gray-500">· {hint}</span></h5>
+            <h4 className="text-xs font-medium text-gray-300">{tier} <span className="font-normal text-gray-500">· {hint}</span></h4>
             <ul className="mt-1 space-y-1">
               {items.map((entry) => (
                 <li key={entry.id ?? entry.label} className="text-xs text-gray-400 break-words">

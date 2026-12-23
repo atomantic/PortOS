@@ -78,7 +78,7 @@ export default function TasksTab({ appId }) {
       />
 
       <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold text-white">Recent Agent Tasks</h3>
+        <h2 className="text-lg font-semibold text-white">Recent Agent Tasks</h2>
         <button
           onClick={fetchAgents}
           className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs flex items-center gap-1"

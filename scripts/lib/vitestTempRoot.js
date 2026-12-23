@@ -46,8 +46,14 @@ function killRootProcessesOnExit(root) {
   }
 }
 
+// Git exports these to hooks, `rebase --exec` and aliases, most visibly from a
+// linked worktree. They outrank the working directory, so a suite's fixture
+// `git init` would rewrite the repository the run was started from.
+const INHERITED_REPOSITORY_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_PREFIX'];
+
 /** Establish containment at config-load time, before Vitest creates its cache or workers. */
 export function bootstrapVitestTempRoot() {
+  for (const name of INHERITED_REPOSITORY_ENV) delete process.env[name];
   const hostRoot = tmpdir();
   let root = process.env.PORTOS_TEST_TEMP_ROOT;
   if (!root) {

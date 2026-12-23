@@ -14,9 +14,10 @@ Generated improvement tasks run unattended unless one of these holds them, check
 
 1. **Require approval** on the task type's schedule. It is the operator's own setting and also holds a Run Now.
 2. **The held kinds** under Config → Approval gates. By default these are the kinds that act in public as the user: public posts, outbound messages from the user's account and public media publication. Federation and external pull requests can be added to the list and are off by default. Releases and deploys of the user's own software are not a held kind.
-3. **The confidence gate**, which is optional and off by default. When on, it holds a task type whose success rate is below the low threshold.
 
-A held task is released by approving it. **Run Now** bypasses the held-kinds and confidence gates. The task it queues is held only if **Require approval** is enabled for that task type. Removing a kind from the list is the standing rule that stops holding it. See [ETHOS §4](../../ETHOS.md#4-unsupervised-operation-is-the-design-target-not-the-risk).
+A task type's success record never holds it. A drop raises a health alert instead.
+
+A held task is released by approving it. **Run Now** bypasses the held-kinds gate. The task it queues is held only if **Require approval** is enabled for that task type. Removing a kind from the list is the standing rule that stops holding it. See [ETHOS §4](../../ETHOS.md#4-unsupervised-operation-is-the-design-target-not-the-risk).
 
 ## Execution and delivery outcomes
 
@@ -41,7 +42,7 @@ The configured delivery mode can leave a PR open, require review or merge when g
 
 Retirement follows confirmed delivery and ownership checks. CoS reconciles the exact claim branch and checkout, preserving dirty, untracked, uniquely owned or uncertain content. A remote branch disappearing is not evidence of local worktree retirement. Keep live owners and open work intact. A cleanup-only failure preserves the PR evidence and identifies the retained target for supported recovery.
 
-When a completion audit verifies that an already removed checkout was integrated, it can finish the held cleanup step. If the task has been deleted and both the checkout and local branch are gone, the audit is abandoned. When the same hold persists through 14 daily retries with no local checkout or branch, the scheduled audit stops as unresolved and keeps its reasons. Retirement, ownership and delivery follow-up events can reopen an unresolved audit.
+Cleanup runs once when an agent completes. A step that could not finish, for example because the agent still used its checkout or its pull request was still open, is saved as pending and runs again when the agent's process exits, when its review follow-up completes and when CoS starts. While CoS auto-run is on, PortOS also asks every 30 minutes whether the pull request of a pending run has merged, and finishes the cleanup when it has. A repeated cleanup never opens a second pull request or queues a second follow-up. Runs older than the live run history are not tried again: run branch reconcile for a branch or checkout that is still left.
 
 ## Claim branch ownership
 

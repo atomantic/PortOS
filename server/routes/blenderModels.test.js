@@ -66,6 +66,8 @@ vi.mock('../services/blenderModels/store.js', async (importOriginal) => {
 
 const { default: blenderModelsRoutes } = await import('./blenderModels.js');
 const { __resetBlenderModelBuildsForTests, recoverInterruptedBlenderModelBuilds } = await import('../services/blenderModels/build.js');
+const { keepReplacedSource } = await import('../services/blenderModels/replacedSource.js');
+const { recoverInterruptedBlenderModels } = await import('../services/modelRecovery.js');
 const { launchDetached } = await import('../lib/launchDetached.js');
 const { listActiveRenders } = await import('../services/renderActivity.js');
 
@@ -299,6 +301,27 @@ describe('Blender Models: workspace, build, report, publish', () => {
     expect(existsSync(join(workspace(id), 'renders'))).toBe(false);
     expect(existsSync(join(workspace(id), 'src', 'model.py'))).toBe(true);
     expect((await request(app).get(api(id))).status).toBe(404);
+  });
+});
+
+describe('Blender Models: a restart while a World Builder run rewrites a published model', () => {
+  it('puts the published source back, unless the run published or a person edited the script since', async () => {
+    const id = await newModel();
+    const { buildId } = await build(id);
+    await request(app).post(api(id, '/publish')).send({ buildId });
+    const source = () => readFileSync(join(workspace(id), 'src', 'model.py'), 'utf8');
+    const original = source();
+    // The run kept the source, wrote its own script, then PortOS stopped; `after` is what was on disk by then.
+    const restart = async (publishedBuildId, after) => {
+      await keepReplacedSource(id, { original, written: '# the modeler', publishedBuildId });
+      writeFileSync(join(workspace(id), 'src', 'model.py'), after);
+      await recoverInterruptedBlenderModels();
+      expect(existsSync(join(workspace(id), 'replaced-source.json'))).toBe(false);
+      return source();
+    };
+    expect(await restart(buildId, '# the modeler')).toBe(original);
+    expect(await restart(buildId, '# edited by hand')).toBe('# edited by hand');
+    expect(await restart('build-20200101T000000Z-00000000', '# the modeler')).toBe('# the modeler');
   });
 });
 

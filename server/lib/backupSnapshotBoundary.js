@@ -51,11 +51,20 @@ const busyError = message => Object.assign(new Error(message), { status: 503, co
 export const isBackupSnapshotOperation = op => op.kind === 'backup' && !/^restore(?:-db|-recovery)?:/.test(op.resource);
 
 export async function recoverDeadBackupCut() {
-  const owner = backupSharedAdmission.deadBackupCut();
+  const owner = backupSharedAdmission.deadCut('backup');
   if (!owner) return false;
   const { recoverDeadBackupReservations } = await import('./backup/interruptedRun.js');
   await recoverDeadBackupReservations();
-  return backupSharedAdmission.retireDeadBackupCut(owner);
+  return backupSharedAdmission.retireDeadCut(owner);
+}
+
+/**
+ * Retire the cut that a killed file restore left. Only for the start that runs
+ * that restore again from its request: until then the live files are half replaced.
+ */
+export function retireDeadRestoreCut() {
+  const owner = backupSharedAdmission.deadCut('restore');
+  return Boolean(owner) && backupSharedAdmission.retireDeadCut(owner);
 }
 
 export async function assertBackupSnapshotCutAvailable() {

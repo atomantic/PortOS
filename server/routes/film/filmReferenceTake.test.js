@@ -35,6 +35,8 @@ vi.mock('../../services/runwayCreative/client.js', async (original) => ({
 vi.mock('../../services/runwayCreative/referenceUpload.js', () => ({ uploadCreativeReference: state.uploadVideo, uploadCreativeImages: state.uploadImages }));
 
 const { default: writersRoomRoutes } = await import('../writersRoom.js');
+const { applyPulledDraftBody, contentHash } = await import('../../services/writersRoom/local.js');
+const { mergeWorksFromSync } = await import('../../services/writersRoom/sync.js');
 const app = express();
 app.use(express.json());
 app.use('/api/writers-room', writersRoomRoutes);
@@ -193,6 +195,30 @@ describe('Film motion-reference take', () => {
     expect((await request(app).get(`${base}?source=rehearsal.mp4`)).body.runs).toHaveLength(1);
     expect((await post(`/runs/${run.id}`, { action: 'dismiss' })).status).toBe(409);
     expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  // #25940: peer sync merges the draft's row before its text is downloaded.
+  it('imports a finished clip while the latest script text is still on its way, and files it when that text is here', async () => {
+    const { id, body, post } = await film();
+    const { run } = (await post('', approved(body, (await post('/preview', body)).body))).body;
+    const url = `/api/writers-room/works/${id}`;
+    const { activeDraftBody: _body, ...work } = (await request(app).get(url)).body;
+    const newer = SCRIPT.replace('Tobias looks up at her.', 'Tobias looks away.');
+    await mergeWorksFromSync([{ ...work, updatedAt: new Date(Date.parse(work.updatedAt) + 1).toISOString(), drafts: [{ ...work.drafts[0], contentHash: contentHash(newer) }] }]);
+    const opened = (await request(app).get(url)).body;
+    expect(opened).toMatchObject({ activeDraftBody: SCRIPT, activeDraftTextPending: true });
+    const refused = await request(app).put(`${url}/draft`).send({ body: `${SCRIPT}\nMine.`, baseDraft: { id: work.activeDraftVersionId, contentHash: opened.drafts[0].contentHash } });
+    expect([refused.status, refused.body.code]).toEqual([409, 'DRAFT_TEXT_PENDING']);
+
+    runway({ task: { taskId: run.taskId, kind: 'video', status: 'SUCCEEDED', url: 'https://media.runwayml.com/result.mp4' } });
+    const imported = (await post(`/runs/${run.id}`, { action: 'check' })).body;
+    expect(imported).toMatchObject({ status: 'imported', message: expect.stringContaining('Media History') });
+    expect(await savedBody(id)).toBe(SCRIPT);
+
+    await applyPulledDraftBody({ workId: id, draftId: work.activeDraftVersionId, sha256: contentHash(newer) }, Buffer.from(newer), { via: 'peer-sync', peerId: 'peer-a' });
+    await vi.waitFor(async () => expect(await savedBody(id)).toBe(newer.replace('| Old pass]]', `| Old pass]]\n[[TAKE ${imported.filename} | Clip 3 · Motion reference · wan-3-prime]]`)));
+    await vi.waitFor(async () => expect((await post(`/runs/${run.id}`, { action: 'check' })).body).toMatchObject({ status: 'filed', message: null }));
+    expect(state.download).toHaveBeenCalledOnce();
   });
 
   it('refuses a changed input, script or fact before anything is uploaded', async () => {

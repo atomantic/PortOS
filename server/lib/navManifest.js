@@ -125,8 +125,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.world-builder', path: '/world-builder', label: 'World Builder', section: 'Create' },
   // ⌘K / voice only, no sidebar rows: these tabs belong to one project, so each opens the list to choose it.
   { id: 'nav.create.world-builder.overview', path: '/world-builder/overview', label: 'World Builder Overview', section: 'Create' },
-  { id: 'nav.create.world-builder.concepts', path: '/world-builder/concepts', label: 'World Builder Concepts', section: 'Create' },
-  { id: 'nav.create.world-builder.assets', path: '/world-builder/assets', label: 'World Builder Assets', section: 'Create' },
+  { id: 'nav.create.world-builder.concepts', path: '/world-builder/concepts', label: 'World Builder Concepts', section: 'Create', previousPaths: ['/world-builder/assets'] },
   { id: 'nav.create.world-builder.scene', path: '/world-builder/scene', label: 'World Builder Scene', section: 'Create' },
   { id: 'nav.create.world-builder.direct', path: '/world-builder/direct', label: 'World Builder Direct', section: 'Create' },
   { id: 'nav.create.world-builder.runs', path: '/world-builder/runs', label: 'World Builder Runs', section: 'Create' },
@@ -184,13 +183,13 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.brain.inbox', path: '/brain/inbox', label: 'Inbox', section: 'Brain', tabGroup: 'brain', tabId: 'inbox', navGroup: 'Capture' },
   { id: 'nav.brain.threads', path: '/brain/threads', label: 'Threads', section: 'Brain', tabGroup: 'brain', tabId: 'threads', navGroup: 'Capture' },
   { id: 'nav.brain.ideas', path: '/brain/ideas', label: 'Ideas', section: 'Brain', tabGroup: 'brain', tabId: 'ideas', navGroup: 'Capture' },
+  { id: 'nav.brain.question', path: '/brain/question', label: 'Question', section: 'Brain', tabGroup: 'brain', tabId: 'question', navGroup: 'Capture', previousPaths: ['/brain/digest'] },
   { id: 'nav.brain.daily-log', path: '/brain/daily-log', label: 'Daily Log', section: 'Brain', tabGroup: 'brain', tabId: 'daily-log', navGroup: 'Capture' },
   { id: 'nav.brain.links', path: '/brain/links', label: 'Links', section: 'Brain', tabGroup: 'brain', tabId: 'links', navGroup: 'Knowledge' },
   { id: 'nav.brain.meditation', path: '/brain/meditation', label: 'Meditation', section: 'Brain', tabGroup: 'brain', tabId: 'meditation', navGroup: 'Knowledge' },
   { id: 'nav.brain.memory', path: '/brain/memory', label: 'Memory', section: 'Brain', tabGroup: 'brain', tabId: 'memory', navGroup: 'Knowledge' },
   { id: 'nav.brain.notes', path: '/brain/notes', label: 'Notes', section: 'Brain', tabGroup: 'brain', tabId: 'notes', navGroup: 'Knowledge' },
   { id: 'nav.brain.graph', path: '/brain/graph', label: 'Graph', section: 'Brain', tabGroup: 'brain', tabId: 'graph', navGroup: 'Knowledge' },
-  { id: 'nav.brain.digest', path: '/brain/digest', label: 'Digest', section: 'Brain', tabGroup: 'brain', tabId: 'digest', navGroup: 'Sources' },
   { id: 'nav.brain.feeds', path: '/brain/feeds', label: 'Feeds', section: 'Brain', tabGroup: 'brain', tabId: 'feeds', navGroup: 'Sources' },
   { id: 'nav.brain.trust', path: '/brain/trust', label: 'Trust', section: 'Brain', tabGroup: 'brain', tabId: 'trust', navGroup: 'System' },
   { id: 'nav.brain.import', path: '/brain/import', label: 'Import', section: 'Brain', tabGroup: 'brain', tabId: 'import', navGroup: 'System' },
@@ -299,7 +298,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.twin.identity', path: '/digital-twin/identity', label: 'Identity', section: 'Identity', tabGroup: 'digital-twin', tabId: 'identity', navGroup: 'Profile' },
   { id: 'nav.twin.personas', path: '/digital-twin/personas', label: 'Personas', section: 'Identity', tabGroup: 'digital-twin', tabId: 'personas', navGroup: 'Profile' },
   { id: 'nav.twin.goals', path: '/digital-twin/goals', label: 'Twin Goals', section: 'Identity', tabGroup: 'digital-twin', tabId: 'goals', tabLabel: 'Goals', navGroup: 'Profile' },
-  { id: 'nav.twin.taste', path: '/digital-twin/taste', label: 'Taste', section: 'Identity', tabGroup: 'digital-twin', tabId: 'taste', navGroup: 'Profile' },
+  { id: 'nav.twin.taste', path: '/digital-twin/taste', label: 'Taste', section: 'Identity', tabGroup: 'digital-twin', tabId: 'taste', navGroup: 'Profile', previousPaths: ['/insights/taste-identity'] },
   { id: 'nav.twin.documents', path: '/digital-twin/documents', label: 'Documents', section: 'Identity', tabGroup: 'digital-twin', tabId: 'documents', navGroup: 'Sources' },
   { id: 'nav.twin.import', path: '/digital-twin/import', label: 'Import', section: 'Identity', tabGroup: 'digital-twin', tabId: 'import', navGroup: 'Sources' },
   { id: 'nav.twin.accounts', path: '/digital-twin/accounts', label: 'Accounts', section: 'Identity', tabGroup: 'digital-twin', tabId: 'accounts', navGroup: 'Sources' },
@@ -320,7 +319,6 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.goals.tree', path: '/goals/tree', label: 'Goals Tree', section: 'Goals', tabGroup: 'goals', tabId: 'tree', tabLabel: 'Tree' },
   { id: 'nav.insights', path: '/insights/overview', label: 'Insights', section: 'Identity', tabGroup: 'insights', tabId: 'overview', tabLabel: 'Overview' },
   { id: 'nav.insights.genome-health', path: '/insights/genome-health', parentPath: '/insights/overview', label: 'Genome-Health', section: 'Identity', feature: 'health', tabGroup: 'insights', tabId: 'genome-health' },
-  { id: 'nav.insights.taste-identity', path: '/insights/taste-identity', parentPath: '/insights/overview', label: 'Taste & Identity', section: 'Identity', tabGroup: 'insights', tabId: 'taste-identity' },
   { id: 'nav.insights.cross-domain', path: '/insights/cross-domain', parentPath: '/insights/overview', label: 'Cross-Domain Patterns', section: 'Identity', tabGroup: 'insights', tabId: 'cross-domain' },
   { id: 'nav.insights.goal-scorecard', path: '/insights/goal-scorecard', parentPath: '/insights/overview', label: 'Goal Scorecard', section: 'Identity', tabGroup: 'insights', tabId: 'goal-scorecard' },
   { id: 'nav.insights.portos-metrics', path: '/insights/portos-metrics', parentPath: '/insights/overview', label: 'PortOS Metrics', section: 'Identity', tabGroup: 'insights', tabId: 'portos-metrics' },
@@ -391,6 +389,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.settings.database', path: '/settings/database', label: 'Database', section: 'Settings', tabId: 'database', navGroup: 'System' },
   { id: 'nav.settings.features', path: '/settings/features', label: 'Features', section: 'Settings', tabId: 'features', navGroup: 'System' },
   { id: 'nav.settings.general', path: '/settings/general', label: 'General', section: 'Settings', tabId: 'general', navGroup: 'System' },
+  { id: 'nav.settings.house-rules', path: '/settings/house-rules', label: 'House Rules', section: 'Settings', tabId: 'house-rules', navGroup: 'Media' },
   // Local-model management is its own top-level section (#4736), which grew to
   // cover every KIND of model this install manages (#4728) — image/video
   // checkpoints, LoRAs and their training datasets, embeddings, and the
@@ -398,6 +397,7 @@ const RAW_NAV_COMMANDS = [
   // prefix: they are opaque and stored in palette history, so renaming them
   // would orphan those entries — only the path, label and section move.
   { id: 'nav.models.comparison', path: '/models/comparison', label: 'Comparison', section: 'Models', tabId: 'comparison', navGroup: 'Evaluate' },
+  { id: 'nav.models.comparison.coding', path: '/models/comparison/coding', label: 'Coding Benchmarks', section: 'Models' },
   { id: 'nav.models.fallbacks', path: '/models/fallbacks', label: 'Fallbacks', section: 'Models', tabId: 'fallbacks', navGroup: 'Connect' },
   { id: 'nav.models.3d', path: '/models/3d', label: '3D', section: 'Models', tabId: '3d', navGroup: 'Library' },
   { id: 'nav.models.decision-classifiers', path: '/models/decision-classifiers', label: 'Decision Classifiers', section: 'Models', tabId: 'decision-classifiers', navGroup: 'Policies' },
@@ -424,6 +424,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.media.models', path: '/models/media', label: 'Media', section: 'Models', tabId: 'media', navGroup: 'Library', previousPaths: ['/media/models', '/media-models'] },
   { id: 'nav.models.performance', path: '/models/performance', label: 'Performance', section: 'Models', tabId: 'performance', navGroup: 'Evaluate' },
   { id: 'nav.models.performance.results', path: '/models/performance/results', label: 'Performance Results', section: 'Models' },
+  { id: 'nav.models.performance.portos-benchmark', path: '/models/performance/portos-benchmark', label: 'PortOS Task Benchmark', section: 'Models' },
   { id: 'nav.models.performance.capabilities', path: '/models/performance/capabilities', label: 'Performance Capabilities', section: 'Models' },
   { id: 'nav.models.performance.agent-checks', path: '/models/performance/agent-checks', label: 'Performance Agent Checks', section: 'Models' },
   { id: 'nav.models.performance.coding-trials', path: '/models/performance/coding-trials', label: 'Coding Trials', section: 'Models' },

@@ -45,7 +45,7 @@ export default function CrossDomainTab() {
           No cross-domain narrative generated yet.
         </p>
         <p className="text-gray-500 text-xs max-w-sm mb-6">
-          Generating one reads across all your data — genome health correlations, taste identity themes, and biometric trends — and synthesizes a unified personal narrative.
+          Generating one reads across all your data — genome health correlations, what you like and avoid, and biometric trends — and synthesizes a unified personal narrative.
         </p>
         <div className="mb-4">
           <InsightModelPicker choice={choice} disabled={refreshing} />

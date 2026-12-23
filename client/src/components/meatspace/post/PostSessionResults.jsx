@@ -1,14 +1,24 @@
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft } from '../../icons';
 import PostSessionSummary from './PostSessionSummary';
 import PostCompletionActions from './PostCompletionActions';
 
-export default function PostSessionResults({ session, conditions = {}, onSaved, onBack }) {
+// `autoSave` saves a completed run without a tap. If that fails, the Save button takes over.
+export default function PostSessionResults({ session, conditions = {}, autoSave = false, onSaved, onBack }) {
   const { drillResults, sessionScore, state, saveSession, isTraining, sessionPlan, benchmark, savedSession } = session;
 
   async function handleSave(continueDaily) {
     const savedSession = await saveSession(conditions);
     if (savedSession) onSaved(savedSession, { continueDaily });
   }
+
+  const autoSavedRef = useRef(false);
+  const [autoSaving, setAutoSaving] = useState(autoSave);
+  useEffect(() => {
+    if (!autoSave || autoSavedRef.current) return;
+    autoSavedRef.current = true;
+    handleSave(false).finally(() => setAutoSaving(false));
+  }, [autoSave]);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -28,7 +38,7 @@ export default function PostSessionResults({ session, conditions = {}, onSaved, 
       )}
 
       {/* Every completed assessment offers the same explicit daily-routine fork. */}
-      {state === 'complete' && (
+      {state === 'complete' && !autoSaving && (
         <PostCompletionActions
           saveLabel={isTraining ? 'Log Training' : 'Save Session'}
           onSave={() => handleSave(false)}
@@ -36,7 +46,7 @@ export default function PostSessionResults({ session, conditions = {}, onSaved, 
         />
       )}
 
-      {state === 'saving' && (
+      {(state === 'saving' || (state === 'complete' && autoSaving)) && (
         <div className="text-center text-gray-400 py-3">Saving...</div>
       )}
 

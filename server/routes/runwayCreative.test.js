@@ -5,9 +5,9 @@ import { isHostControlRoute } from '../lib/hostControlRoutes.js';
 import { closeLoopbackServer, startLoopbackServer } from '../lib/testHelper.js';
 import runwayCreative from './runwayCreative.js';
 
-const mocks = vi.hoisted(() => ({ start: vi.fn(), submit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ start: vi.fn(), submit: vi.fn(), importTask: vi.fn() }));
 vi.mock('../services/runwayCreative/auth.js', () => ({ startRunwayCreativeAuth: mocks.start }));
-vi.mock('../services/runwayCreative/media.js', () => ({ submitRunwayCreative: mocks.submit }));
+vi.mock('../services/runwayCreative/media.js', () => ({ submitRunwayCreative: mocks.submit, importRunwayCreativeTask: mocks.importTask }));
 
 const mount = '/api/video-gen/runway-creative';
 let http;
@@ -52,5 +52,13 @@ describe('Runway Creative operator routes', () => {
     mocks.submit.mockResolvedValue({ id: 'synthetic-task', kind: 'video' });
     expect((await post('generate', baseUrl, body)).status).toBe(202);
     expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(body);
+  });
+
+  it('imports audio whose prompt this browser never had', async () => {
+    const body = { kind: 'audio', id: 'synthetic-audio', model: 'seed-audio-1.5' };
+    mocks.importTask.mockResolvedValue({ trackId: 'track-demo', filename: 'take.wav' });
+    expect((await post('import', baseUrl, body)).status).toBe(200);
+    expect(mocks.importTask).toHaveBeenCalledExactlyOnceWith({ ...body, outputIndex: 0 });
+    expect((await post('import', baseUrl, { ...body, prompt: '' })).status).toBe(400);
   });
 });

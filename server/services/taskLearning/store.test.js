@@ -19,7 +19,7 @@ function getTempRoot() {
 // test here is pure. Re-rooting PATHS keeps it off the real data/cos tree.
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => getTempRoot() }));
-import { extractTaskType, calculateDurationETA, classifyUntypedTask, isSandboxedTaskType, summarizeFailureSignatures, appendInsight, buildRecurrenceInsight, recurrenceMilestoneReached, RECURRENCE_INSIGHT_MILESTONES, INSIGHT_CAP, EXTERNAL_UNTYPED_TASK_TYPE, appendRecentOutcome, computeWindowedStats, computeEffectiveSuccessRate, isSkipCandidate, EFFECTIVE_RATE_MIN_WINDOW_SAMPLES, RECENT_OUTCOMES_CAP, DEFAULT_WINDOW_MAX_COUNT, loadLearningData, saveLearningData, clearLearningCache, loadDismissedRecommendations, saveDismissedRecommendations, executionDurationKey, executionKeyPrefix, executionKeyPrefixOf, EXECUTION_BUCKET_CAP } from './store.js';
+import { extractTaskType, calculateDurationETA, classifyUntypedTask, isSandboxedTaskType, EXTERNAL_UNTYPED_TASK_TYPE, appendRecentOutcome, computeWindowedStats, computeEffectiveSuccessRate, isSkipCandidate, EFFECTIVE_RATE_MIN_WINDOW_SAMPLES, RECENT_OUTCOMES_CAP, DEFAULT_WINDOW_MAX_COUNT, loadLearningData, saveLearningData, clearLearningCache, executionDurationKey, executionKeyPrefix, executionKeyPrefixOf, EXECUTION_BUCKET_CAP } from './store.js';
 import { resetTaskTypeLearning } from './reset.js';
 import { EXECUTION_EFFORT_NONE } from '../../lib/executionDurationKey.js';
 
@@ -207,186 +207,6 @@ describe('store.calculateDurationETA', () => {
     expect(out.avgDurationMs).toBe(100000);
     // avg + 0.6*(max-avg) would be huge; the avg*3 cap wins → 300000
     expect(out.p80DurationMs).toBe(300000);
-  });
-});
-
-describe('store.summarizeFailureSignatures (issue #2333)', () => {
-  const sample = (over = {}) => ({
-    messageSnippet: 'boom', failurePosition: 'mid', provider: 'claude', model: 'opus',
-    modelTier: 'heavy', taskType: 'auto-fix', validationPassed: null, recordedAt: '2026-07-09T00:00:00Z',
-    ...over
-  });
-
-  it('returns [] for a missing / non-object map', () => {
-    expect(summarizeFailureSignatures(undefined)).toEqual([]);
-    expect(summarizeFailureSignatures(null)).toEqual([]);
-    expect(summarizeFailureSignatures('nope')).toEqual([]);
-  });
-
-  it('attributes provider/model and counts validation misses across recent samples', () => {
-    const out = summarizeFailureSignatures({
-      'tool-error': {
-        count: 5, lastOccurred: '2026-07-09T01:00:00Z',
-        recent: [
-          sample({ provider: 'claude', model: 'opus', validationPassed: false }),
-          sample({ provider: 'claude', model: 'opus', validationPassed: true }),
-          sample({ provider: 'codex', model: 'gpt', validationPassed: false, messageSnippet: 'latest' })
-        ]
-      }
-    });
-    expect(out).toHaveLength(1);
-    const sig = out[0];
-    expect(sig.category).toBe('tool-error');
-    expect(sig.count).toBe(5); // lifetime count preferred in the global view
-    expect(sig.samples).toBe(3);
-    expect(sig.validationMissed).toBe(2);
-    // claude/opus is the dominant attribution (2 of 3)
-    expect(sig.providers[0]).toEqual({ key: 'claude/opus', count: 2 });
-    expect(sig.sampleSnippet).toBe('latest'); // most-recent sample wins
-  });
-
-  it('filters to a task type and drops categories with no matching sample', () => {
-    const out = summarizeFailureSignatures({
-      'tool-error': {
-        count: 9,
-        recent: [sample({ taskType: 'auto-fix' }), sample({ taskType: 'idle-review' })]
-      },
-      'rate-limit': {
-        count: 4,
-        recent: [sample({ taskType: 'idle-review' })]
-      }
-    }, { taskType: 'auto-fix' });
-    expect(out).toHaveLength(1);
-    expect(out[0].category).toBe('tool-error');
-    expect(out[0].count).toBe(1);   // per-type view counts only matched samples
-    expect(out[0].samples).toBe(1);
-  });
-
-  it('falls back to modelTier attribution when provider is absent, and ranks by count desc', () => {
-    const out = summarizeFailureSignatures({
-      a: { count: 1, recent: [sample({ provider: null, model: null, modelTier: 'light' })] },
-      b: { count: 3, recent: [sample(), sample(), sample()] }
-    });
-    expect(out.map(s => s.category)).toEqual(['b', 'a']); // b (3) before a (1)
-    expect(out[1].providers[0]).toEqual({ key: 'light', count: 1 });
-  });
-
-  it('respects the limit', () => {
-    const map = Object.fromEntries(
-      Array.from({ length: 8 }, (_, i) => [`c${i}`, { count: i + 1, recent: [sample()] }])
-    );
-    expect(summarizeFailureSignatures(map, { limit: 3 })).toHaveLength(3);
-  });
-});
-
-// -----------------------------------------------------------------------------
-// Human-readable insights (issue #2443) — pure helpers exercised without I/O.
-// -----------------------------------------------------------------------------
-
-describe('store.recurrenceMilestoneReached', () => {
-  it('fires exactly on the configured ascending milestones', () => {
-    for (const m of RECURRENCE_INSIGHT_MILESTONES) {
-      expect(recurrenceMilestoneReached(m)).toBe(true);
-    }
-  });
-
-  it('does not fire on off-milestone counts (idempotency: one insight per milestone)', () => {
-    expect(recurrenceMilestoneReached(1)).toBe(false);
-    expect(recurrenceMilestoneReached(2)).toBe(false);
-    expect(recurrenceMilestoneReached(4)).toBe(false);
-    expect(recurrenceMilestoneReached(11)).toBe(false);
-    expect(recurrenceMilestoneReached(0)).toBe(false);
-  });
-});
-
-describe('store.appendInsight', () => {
-  it('stamps recordedAt and defaults origin to user', () => {
-    const data = {};
-    appendInsight(data, { type: 'observation', message: 'hello' });
-    expect(data.insights).toHaveLength(1);
-    expect(data.insights[0].origin).toBe('user');
-    expect(data.insights[0].message).toBe('hello');
-    expect(typeof data.insights[0].recordedAt).toBe('string');
-  });
-
-  it('preserves an explicit origin (auto-incident) and overrides any passed recordedAt', () => {
-    const data = { insights: [] };
-    appendInsight(data, { origin: 'auto-incident', message: 'auto', recordedAt: 'stale' });
-    expect(data.insights[0].origin).toBe('auto-incident');
-    expect(data.insights[0].recordedAt).not.toBe('stale');
-  });
-
-  it('caps retained insights at INSIGHT_CAP (oldest pruned first)', () => {
-    const data = { insights: [] };
-    for (let i = 0; i < INSIGHT_CAP + 5; i++) {
-      appendInsight(data, { message: `m${i}` });
-    }
-    expect(data.insights).toHaveLength(INSIGHT_CAP);
-    // Oldest five pruned — newest retained.
-    expect(data.insights[0].message).toBe('m5');
-    expect(data.insights[INSIGHT_CAP - 1].message).toBe(`m${INSIGHT_CAP + 4}`);
-  });
-
-  it('initializes a missing/non-array insights field', () => {
-    const data = { insights: 'corrupt' };
-    appendInsight(data, { message: 'x' });
-    expect(Array.isArray(data.insights)).toBe(true);
-    expect(data.insights).toHaveLength(1);
-  });
-});
-
-describe('store.buildRecurrenceInsight', () => {
-  const failureSignatures = {
-    timeout: {
-      count: 3,
-      recent: [
-        { taskType: 'self-improve:ui', provider: 'claude', model: 'opus', modelTier: 'heavy', recordedAt: '2026-07-10T00:00:00.000Z' },
-        { taskType: 'self-improve:ui', provider: 'claude', model: 'opus', modelTier: 'heavy', recordedAt: '2026-07-10T00:01:00.000Z' },
-        { taskType: 'self-improve:ui', provider: 'codex', model: 'gpt', modelTier: 'heavy', recordedAt: '2026-07-10T00:02:00.000Z' }
-      ]
-    }
-  };
-
-  it('produces a provenance-stamped, auto-incident insight with provider attribution', () => {
-    const insight = buildRecurrenceInsight({
-      category: 'timeout',
-      count: 3,
-      taskType: 'self-improve:ui',
-      agentId: 'agent-xyz',
-      failureSignatures
-    });
-    expect(insight.origin).toBe('auto-incident');
-    expect(insight.type).toBe('recurring-failure');
-    expect(insight.category).toBe('timeout');
-    expect(insight.taskType).toBe('self-improve:ui');
-    expect(insight.recurrenceCount).toBe(3);
-    expect(insight.originatingAgentId).toBe('agent-xyz');
-    // Top provider by count (claude/opus appears twice).
-    expect(insight.provider).toBe('claude/opus');
-    expect(insight.message).toContain('"timeout"');
-    expect(insight.message).toContain('3 times');
-    expect(insight.message).toContain('claude/opus');
-  });
-
-  it('never echoes a raw error message (privacy) — message is built only from controlled fields', () => {
-    const withRawMessage = {
-      timeout: {
-        count: 3,
-        recent: [
-          { taskType: 't', provider: 'claude', model: 'opus', messageSnippet: '/Users/secret/path leaked ENOENT', recordedAt: '2026-07-10T00:00:00.000Z' }
-        ]
-      }
-    };
-    const insight = buildRecurrenceInsight({ category: 'timeout', count: 3, taskType: 't', failureSignatures: withRawMessage });
-    expect(insight.message).not.toContain('/Users/secret');
-    expect(insight.message).not.toContain('leaked');
-  });
-
-  it('degrades gracefully when no provider attribution is available', () => {
-    const insight = buildRecurrenceInsight({ category: 'unknown', count: 10, taskType: 't', failureSignatures: {} });
-    expect(insight.provider).toBeNull();
-    expect(insight.message).toContain('10 times');
-    expect(insight.message).not.toContain('via');
   });
 });
 
@@ -606,16 +426,11 @@ describe('store.isSkipCandidate (issue #2617)', () => {
 /**
  * Strict-read regression (#4115).
  *
- * Both file-backed loaders here are the base of a read-modify-write:
- *
- *   - `loadLearningData → mutate → saveLearningData` is how every routing
- *     outcome, duration sample and failure signature is recorded. While the
- *     read swallowed unreadable files, a corrupt learning.json handed the
- *     caller a fresh DEFAULT_LEARNING_DATA and the next save atomicWrote it
- *     over the entire learning history.
- *   - `dismissRecommendation` / `restoreRecommendation` load the dismissed map,
- *     change one key, and write the whole map back — so an unreadable file
- *     silently un-dismissed every recommendation on the next dismissal.
+ * The file-backed loader here is the base of a read-modify-write:
+ * `loadLearningData → mutate → saveLearningData` is how every outcome, duration
+ * sample and failure signature is recorded. While the read swallowed unreadable
+ * files, a corrupt learning.json handed the caller a fresh DEFAULT_LEARNING_DATA
+ * and the next save atomicWrote it over the entire learning history.
  *
  * Corrupt JSON is the portable way to produce "present but unreadable": it
  * fails the parse identically on every platform and needs no privileges.
@@ -624,7 +439,6 @@ describe('taskLearning store strict reads (#4115)', () => {
   const CORRUPT = '{"byTaskType": {"docs": {"completed": 12';
   const cosDir = () => join(getTempRoot(), 'cos');
   const learningFile = () => join(cosDir(), 'learning.json');
-  const dismissedFile = () => join(cosDir(), 'dismissed-recommendations.json');
 
   beforeEach(() => {
     rmSync(getTempRoot(), { recursive: true, force: true });
@@ -652,17 +466,9 @@ describe('taskLearning store strict reads (#4115)', () => {
     await expect(loadLearningData()).rejects.toThrow(/Unreadable JSON file/);
   });
 
-  it('loadDismissedRecommendations rejects instead of un-dismissing everything', async () => {
-    writeFileSync(dismissedFile(), CORRUPT);
-    await expect(loadDismissedRecommendations()).rejects.toThrow(/Unreadable JSON file/);
-    expect(readFileSync(dismissedFile(), 'utf8')).toBe(CORRUPT);
-  });
-
   it('still treats genuinely absent files as real first-run empties', async () => {
     const data = await loadLearningData();
     expect(data.byTaskType, 'ENOENT is the one errno that proves absence').toEqual({});
-    clearLearningCache();
-    expect(await loadDismissedRecommendations()).toEqual({});
   });
 
   it('loads and resets a file carrying the retired correlationWindow, dropping it on the save (#25530)', async () => {
@@ -684,9 +490,6 @@ describe('taskLearning store strict reads (#4115)', () => {
     expect(changed).toHaveBeenCalledWith({});
     clearLearningCache();
     expect((await loadLearningData()).byTaskType.docs.completed).toBe(3);
-
-    await saveDismissedRecommendations({ 'rec-1': { dismissedAt: '2026-08-14T00:00:00.000Z' } });
-    expect(await loadDismissedRecommendations()).toHaveProperty('rec-1');
   });
 });
 

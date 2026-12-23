@@ -37,7 +37,7 @@ export default function CharacterProfile({ record, draft, owner, gates, typeDef,
       onPatch={patchPayload}
       saveHint={null}
       portrait={coverUrl ? <CatalogImagePreview key={coverUrl} src={coverUrl} fallbackSrc={coverUrl.replace('/data/images/', '/data/image-refs/')}
-        alt={`${record.name || 'Character'} cover`} className="w-full max-h-64 object-contain rounded" loading="eager" /> : null}
+        alt={`${record.name || 'Character'} cover`} className="w-full max-h-[60vh] object-contain rounded" loading="eager" /> : null}
       identityControls={<div className="space-y-3">
         <div><label htmlFor="ingredient-name" className="block text-xs text-gray-400 mb-1">Name</label>
           <input id="ingredient-name" value={name} maxLength={200} disabled={readOnly || characterActionBusy} onChange={event => setName(event.target.value)}
@@ -61,7 +61,7 @@ export default function CharacterProfile({ record, draft, owner, gates, typeDef,
             onCanonChanged();
           }} />}
       </div>}
-      primaryActions={<div className="flex flex-wrap items-start gap-2">
+      portraitActions={<div className="flex flex-wrap items-start gap-2">
         <GenerateImageControl key={record.id} ingredientId={record.id} name={name} description={genDescription}
           universeId={universeRef?.refId || null} onComplete={onGenerated}
           disabled={readOnly || payload.locked === true || characterActionBusy || saving || unlocking || lookSaving || externalDetails} />

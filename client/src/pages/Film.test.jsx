@@ -10,6 +10,8 @@ import {
 } from '../test/filmPageMocks.jsx';
 import { deleteWritersRoomWork, getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, importFilmBundle, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomFinishing, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut, listFilmStills } from '../services/apiFilm.js';
+import { developIdea } from '../services/apiBrainThreads.js';
+import { getIdeaSuggestions } from '../services/apiBrainIdeas.js';
 import toast from '../components/ui/Toast';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { listImageStylePresets, uploadGalleryVideo } from '../services/apiImageVideo.js';
@@ -715,6 +717,18 @@ describe('Film', () => {
     await waitFor(() => expect(activeVersion()).toHaveValue('two'));
     expect(snapshotWritersRoomDraft).toHaveBeenCalledWith('example', undefined, { silent: true, baseDraft: next });
     expect(screen.getByText('We came back.', { selector: 'blockquote' })).toBeInTheDocument();
+  });
+
+  it('starts a screenplay from an idea in one click', async () => {
+    getIdeaSuggestions.mockResolvedValueOnce({ ideas: [{ source: { kind: 'catalog.ingredient', id: 'idea-1' }, title: 'Moon garden', text: 'Night plants.', excerpt: 'Night plants.', createdAt: '2026-01-01T00:00:00.000Z' }] });
+    developIdea.mockResolvedValueOnce({ target: { openPath: `/film/${draft.id}` } });
+    listWritersRoomWorks.mockResolvedValueOnce({ items: [], nextCursor: null, total: 0 });
+    getWritersRoomWork.mockResolvedValue(draft);
+    open('/film');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start from an idea' }));
+    fireEvent.click(screen.getByRole('button', { name: /Moon garden/ }));
+    await waitFor(() => expect(getWritersRoomWork).toHaveBeenCalledWith(draft.id, expect.anything()));
+    expect(developIdea).toHaveBeenCalledWith({ kind: 'catalog.ingredient', id: 'idea-1' }, 'screenplay', { silent: true });
   });
 
   it('saves corrected full text on Done editing before showing the formatted screenplay', async () => {

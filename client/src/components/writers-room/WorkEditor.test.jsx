@@ -50,6 +50,7 @@ vi.mock('./PolishPanel', () => ({
   },
 }));
 vi.mock('../CatalogCastPanel', () => ({ default: () => <div>Catalog cast controls</div> }));
+vi.mock('../threads/DevelopedFromLinks.jsx', () => ({ default: () => null }));
 vi.mock('./LibraryPane', () => ({ default: () => <div>Library controls</div> }));
 
 import socket from '../../services/socket';
@@ -691,7 +692,7 @@ describe('Writers Room live sync with Film (#24903)', () => {
     }
   });
 
-  it('keeps unsaved prose on an external body change and offers Keep editing, then Reload latest', async () => {
+  it('keeps unsaved prose on an external body change and offers Keep editing, then Reload', async () => {
     const { area } = await renderPage();
     await act(async () => { fireEvent.change(area, { target: { value: 'My unsaved prose.' } }); });
     getWritersRoomWork.mockResolvedValue({ ...work, status: 'complete', activeDraftBody: 'Film wrote this.' });
@@ -704,7 +705,7 @@ describe('Writers Room live sync with Film (#24903)', () => {
     expect(area).toHaveValue('My unsaved prose.');
 
     await announce();
-    fireEvent.click(screen.getByRole('button', { name: 'Reload latest' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload (discard mine)' }));
     await act(async () => {});
     expect(area).toHaveValue('Film wrote this.');
     expect(screen.queryByRole('alert')).toBeNull();
@@ -729,6 +730,80 @@ describe('Writers Room live sync with Film (#24903)', () => {
     expect(saveWritersRoomDraft).toHaveBeenCalledWith('wr-work-1', area.value, { silent: true, baseDraft: { id: 'wr-draft-1', contentHash: 'hash-after' } });
   });
 
+  // #25940: peer sync merges a work's row before the draft's text is downloaded.
+  describe('while the latest text is on its way from another machine', () => {
+    const hash = (char) => char.repeat(64);
+    const revision = (id, char) => ({ id, label: id, contentHash: hash(char) });
+    const older = { ...work, drafts: [revision('wr-draft-1', 'a')] };
+    const button = (name) => screen.getByRole('button', { name });
+    const press = (name) => act(async () => { fireEvent.click(button(name)); });
+
+    it('keeps what was typed through a refused save and the arrival, then compares and keeps both', async () => {
+      const { area } = await renderPage();
+      getWritersRoomWork.mockResolvedValue({ ...older, activeDraftTextPending: true });
+      await announce({ workId: work.id, part: 'all' });
+      expect(screen.getByRole('alert')).toHaveTextContent('not on this machine yet');
+      await act(async () => { fireEvent.change(area, { target: { value: 'My line.' } }); });
+      saveWritersRoomDraft.mockRejectedValueOnce(Object.assign(new Error('Not here yet'), { code: 'DRAFT_TEXT_PENDING' }));
+      await press('Save');
+      expect(area).toHaveValue('My line.');
+
+      const arrived = { ...older, activeDraftBody: 'The newer text.', drafts: [revision('wr-draft-1', 'b')] };
+      getWritersRoomWork.mockResolvedValue(arrived);
+      await announce();
+      expect(area).toHaveValue('My line.');
+      expect(screen.getByRole('alert')).toHaveTextContent('changed elsewhere');
+      await press('Keep editing');
+      expect(screen.queryByRole('alert')).toBeNull();
+      await announce();
+      await press('Compare');
+      const drawer = within(screen.getByRole('dialog', { name: 'Compare the two texts' }));
+      expect(drawer.getByText(/newer/)).toBeInTheDocument();
+
+      const copied = { ...arrived, activeDraftVersionId: 'wr-draft-2', drafts: [...arrived.drafts, revision('wr-draft-2', 'b')] };
+      const saved = { ...copied, activeDraftBody: 'My line.', drafts: [copied.drafts[0], revision('wr-draft-2', 'c')] };
+      snapshotWritersRoomDraft.mockResolvedValueOnce(copied);
+      saveWritersRoomDraft.mockClear();
+      saveWritersRoomDraft.mockResolvedValueOnce(saved);
+      getWritersRoomWork.mockResolvedValue(saved);
+      await press('Keep both: save mine as a new version');
+      expect(snapshotWritersRoomDraft).toHaveBeenLastCalledWith(work.id, undefined, { silent: true, baseDraft: { id: 'wr-draft-1', contentHash: hash('b') } });
+      expect(saveWritersRoomDraft).toHaveBeenCalledExactlyOnceWith(work.id, 'My line.', { silent: true, baseDraft: { id: 'wr-draft-2', contentHash: hash('b') } });
+      expect(area).toHaveValue('My line.');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('keeps the unsaved text on the new version when only its save fails', async () => {
+      const { area } = await renderPage();
+      await act(async () => { fireEvent.change(area, { target: { value: 'My line.' } }); });
+      const arrived = { ...older, activeDraftBody: 'The newer text.', drafts: [revision('wr-draft-1', 'b')] };
+      getWritersRoomWork.mockResolvedValue(arrived);
+      await announce();
+      await press('Compare');
+      const copied = { ...arrived, activeDraftVersionId: 'wr-draft-2', drafts: [...arrived.drafts, revision('wr-draft-2', 'b')] };
+      snapshotWritersRoomDraft.mockResolvedValueOnce(copied);
+      saveWritersRoomDraft.mockRejectedValueOnce(new Error('offline'));
+      getWritersRoomWork.mockResolvedValue(copied);
+      await press('Keep both: save mine as a new version');
+      expect(area).toHaveValue('My line.');
+      saveWritersRoomDraft.mockResolvedValueOnce({ ...copied, activeDraftBody: 'My line.' });
+      await press('Save');
+      expect(saveWritersRoomDraft).toHaveBeenLastCalledWith(work.id, 'My line.', { silent: true, baseDraft: { id: 'wr-draft-2', contentHash: hash('b') } });
+    });
+
+    it('saves the shown text over the missing one only when the writer asks', async () => {
+      const { area } = await renderPage();
+      getWritersRoomWork.mockResolvedValue({ ...older, activeDraftTextPending: true });
+      await announce({ workId: work.id, part: 'all' });
+      saveWritersRoomDraft.mockClear();
+      saveWritersRoomDraft.mockResolvedValueOnce(older);
+      await press('Save my text anyway');
+      expect(saveWritersRoomDraft).toHaveBeenCalledExactlyOnceWith(work.id, area.value, expect.objectContaining({ replacePendingText: true }));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
+
   it('raises the conflict banner when a save is refused with DRAFT_CONFLICT and reloads on request', async () => {
     const { area } = await renderPage();
     await act(async () => { fireEvent.change(area, { target: { value: 'My unsaved prose.' } }); });
@@ -737,7 +812,7 @@ describe('Writers Room live sync with Film (#24903)', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(area).toHaveValue('My unsaved prose.');
     getWritersRoomWork.mockResolvedValue({ ...work, activeDraftBody: 'Server copy.' });
-    fireEvent.click(screen.getByRole('button', { name: 'Reload latest' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload (discard mine)' }));
     await act(async () => {});
     expect(area).toHaveValue('Server copy.');
   });

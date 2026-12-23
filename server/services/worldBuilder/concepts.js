@@ -8,10 +8,10 @@
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import {
-  SURFACE_MAP_TYPES, VIEW_SLOTS, isModelStale, mapCandidates, modelMedia, normalizeDimensions, viewImages,
+  REFERENCE_SLOTS, SURFACE_MAP_TYPES, isModelStale, mapCandidates, modelMedia, normalizeDimensions, viewImages,
 } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { WORLD_CONCEPT_TYPES } from '../../lib/worldBuilder/worldBuilderValidation.js';
-import { getIngredient } from '../catalogDB/ingredients.js';
+import { getIngredient, getIngredientIdentityIds } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
 import { getWorldProject, listWorldProjectRecords, mutateWorldProject } from './store.js';
 
@@ -27,7 +27,7 @@ export async function describeConcept(ref) {
   if (!item) return { ...ref, item: null };
   const media = await listMediaForIngredient(item.id);
   const views = viewImages(media);
-  const filled = VIEW_SLOTS.filter((slot) => views[slot]);
+  const filled = REFERENCE_SLOTS.filter((slot) => views[slot]);
   const maps = Object.fromEntries(SURFACE_MAP_TYPES.map((type) => [type, filled.filter((slot) =>
     mapCandidates(media, views[slot].mediaKey, type).some((m) => m.library?.map?.check?.ok === true)).length]));
   const models = modelMedia(media);
@@ -51,12 +51,12 @@ export const describeConcepts = (project) => Promise.all((project.concepts || []
 
 const blenderModels = () => import('../blenderModels/models.js');
 
-/** The published Blender model another world already made for this catalog item, so linking it reuses that model. */
-async function modelFromOtherWorld(projectId, catalogId) {
+/** The published Blender model another world already made for this catalog item (known by any of `ids`), so linking it reuses that model. */
+async function modelFromOtherWorld(projectId, ids) {
   const { requireBlenderModel } = await blenderModels();
   for (const other of await listWorldProjectRecords()) {
     if (other.id === projectId) continue;
-    const ref = other.concepts.find((c) => c.catalogId === catalogId && c.blenderModelId);
+    const ref = other.concepts.find((c) => ids.includes(c.catalogId) && c.blenderModelId);
     const model = ref ? await requireBlenderModel(ref.blenderModelId).catch(() => null) : null;
     if (model?.publishedBuildId) return model.id;
   }
@@ -75,8 +75,10 @@ export async function addWorldConcept(projectId, { catalogId }) {
   if (!WORLD_CONCEPT_TYPES.includes(item.type)) {
     throw new ServerError('A world concept is a cast member, an object or an environment.', { status: 400, code: 'WORLD_CONCEPT_TYPE' });
   }
-  const blenderModelId = await modelFromOtherWorld(projectId, item.id);
-  return mutateWorldProject(projectId, (current) => (current.concepts.some((c) => c.catalogId === item.id) ? current : {
+  // A world keeps the id it linked, so an item merged since is there under the id it had.
+  const ids = await getIngredientIdentityIds(item.id);
+  const blenderModelId = await modelFromOtherWorld(projectId, ids);
+  return mutateWorldProject(projectId, (current) => (current.concepts.some((c) => ids.includes(c.catalogId)) ? current : {
     ...current,
     concepts: [...current.concepts, { catalogId: item.id, type: item.type, approved: false, modelBuildId: null, ...(blenderModelId ? { blenderModelId, modelShared: true } : {}) }],
   }));

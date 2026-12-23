@@ -31,7 +31,7 @@ const analyzed = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  providers.getProviderById.mockResolvedValue(null);
+  providers.getProviderById.mockImplementation(async (id) => (id === 'ollama' ? apiProvider : null));
   aiProvider.resolveAPIProvider.mockResolvedValue(apiProvider);
   promptRunner.runPromptThroughProvider.mockResolvedValue({ text: composedText, model: 'qwen', provider: apiProvider });
 });
@@ -82,6 +82,14 @@ describe('composeBoardPrompt', () => {
       provider: codex, model: 'gpt-5.6-luna', effort: 'high',
     }));
     expect(style.providerId).toBe('codex');
+  });
+
+  it('refuses a pick that is gone or cannot read images instead of using another provider', async () => {
+    const compose = () => composeBoardPrompt({ board: { id: 'mb-1', name: 'Ink', items: [analyzed] }, providerId: 'opencode.cli@example-service' });
+    await expect(compose()).rejects.toMatchObject({ code: 'NO_API_PROVIDER' });
+    providers.getProviderById.mockResolvedValue({ id: 'opencode.cli@example-service', type: 'cli', command: 'opencode', enabled: true });
+    await expect(compose()).rejects.toMatchObject({ code: 'NO_API_PROVIDER' });
+    expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
   it('refuses a board whose items carry neither an analysis nor a caption', async () => {

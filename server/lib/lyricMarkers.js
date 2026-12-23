@@ -218,7 +218,7 @@ const lineKey = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{N}
  * Returns the cue index per sheet line (-1 when it has none) and the number
  * of exact-text anchors.
  */
-function alignSheetToCues(sheetKeys, cueKeys) {
+export function alignSheetToCues(sheetKeys, cueKeys) {
   const n = sheetKeys.length;
   const m = cueKeys.length;
   const width = m + 1;

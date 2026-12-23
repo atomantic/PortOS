@@ -111,8 +111,6 @@ export const cosAgentCompletedQuerySchema = z.object({
   cursor: z.string().max(512).regex(/^\d{4}-\d{2}-\d{2}\|[^|]*\|[^|]+$/).optional(),
 });
 
-export const cosAgentCleanupRecheckSchema = z.object({ taskId: z.string().min(1).max(512) }).strict();
-
 export const cosAgentClaimSelectionSchema = z.object({
   agentId: z.string().min(1).max(200),
   issueNumber: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
