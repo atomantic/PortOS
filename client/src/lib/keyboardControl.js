@@ -11,6 +11,8 @@ const CONTROLS = 'button, input, select, textarea, a[href], [tabindex]';
 
 let control = null;
 let byPointer = false;
+// The page moved since the last key press, so its user reads somewhere else now.
+let scrolled = false;
 // The control that took a replaced one's place while a key was down.
 let arrived = null;
 let observer = null;
@@ -37,6 +39,7 @@ function returnFocus() {
 
 function onKeyboard() {
   byPointer = false;
+  scrolled = false;
   if (!nothingFocused()) remember(document.activeElement);
 }
 
@@ -51,6 +54,7 @@ const listeners = {
   // Assistive technology clicks the focused control without a press.
   click: (event) => { if (event.detail === 0 && event.target.contains(document.activeElement)) onKeyboard(); },
   focusin: (event) => { if (!byPointer) remember(event.target); },
+  scroll: () => { scrolled = true; },
   focusout: () => {
     const left = control;
     // Wait for the control to be gone: a removed one says so before it leaves. Only a disabled one is still waited for.
@@ -87,5 +91,7 @@ export function takeKeyboardPlace(target) {
   }
   if (target.tabIndex < 0) focusGroup(target);
   else target.focus({ preventScroll: true });
+  // It can sit lower than the control it replaces, below the edge of a short panel.
+  if (!scrolled) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   arrived = target;
 }
