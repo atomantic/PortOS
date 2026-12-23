@@ -11,6 +11,8 @@ const KEPT_KIT_FIELDS = new Set(['copy', 'draftedTags', 'draftOptions', 'links',
 // The composed cover and how it was lettered. Its source image and generated candidates stay behind.
 const KEPT_COVER_FIELDS = ['filename', 'title', 'tag', 'focusX', 'lettering', 'design', 'imagePrompt', 'rationale', 'direction', 'designedAt', 'composedAt'];
 
+const THUMBNAIL_FIELDS = ['youtubeThumbnail', 'youtubeThumbnailTests'];
+
 const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
 const present = value => (Array.isArray(value) ? value.length > 0 : record(value) ? Object.keys(value).length > 0 : !!value);
 
@@ -71,7 +73,8 @@ export function omitFromMusicVideoBundle(project) {
   drop('songRevisionHistory', 'Song revision history', []);
   drop('sourceFilm', 'Link to the source film');
   if (record(next.publishKit)) {
-    if (Object.entries(next.publishKit).some(([key, value]) => !KEPT_KIT_FIELDS.has(key) && key !== 'coverArt' && present(value))) omitted.add('Publish kit posts and built files');
+    if (THUMBNAIL_FIELDS.some(key => present(next.publishKit[key]))) omitted.add('YouTube thumbnail design');
+    if (Object.entries(next.publishKit).some(([key, value]) => !KEPT_KIT_FIELDS.has(key) && !THUMBNAIL_FIELDS.includes(key) && key !== 'coverArt' && present(value))) omitted.add('Publish kit posts and built files');
     next.publishKit = keptPublishKit(next.publishKit);
   }
   if (record(next.concept)) {
@@ -92,9 +95,15 @@ export function omitFromMusicVideoBundle(project) {
     next[key] = { ...next[key], moodBoardId: null };
   }
   if (Array.isArray(next.devArtifacts)) next.devArtifacts = next.devArtifacts.filter(artifact => !artifact?.deleted);
+  // A festival's own lines are written work. Its render and upload are named by ids of the source install.
+  if (Array.isArray(next.festivalVariants)) {
+    if (next.festivalVariants.some(variant => variant?.render || present(variant?.published))) omitted.add('Which render and upload belong to each festival version (its text is kept)');
+    next.festivalVariants = next.festivalVariants.map(variant => (record(variant) ? { ...variant, render: null, published: {} } : variant));
+  }
   // The pins that tie a check-in, a proof or a revision to the dropped runs and excerpts.
   if (record(next.castAndSets)) next.castAndSets = { ...next.castAndSets, processId: null, productionRunId: null };
-  if (record(next.productionReview) && next.productionReview.proof) {
+  if (record(next.productionReview) && (next.productionReview.proof || next.productionReview.approvals?.proof)) {
+    omitted.add('Production proof and its approval');
     const { proof: _proof, ...approvals } = next.productionReview.approvals || {};
     next.productionReview = { ...next.productionReview, proof: null, approvals };
   }
