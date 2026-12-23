@@ -86,7 +86,9 @@ describe('room-and-book acceptance', () => {
     const own = ownSamples(probe(data, moments), SHOTS, FPS);
     expect([...own.values()].every((entry) => entry.shot === SHOTS.find((shot) => entry.t >= shot.start && entry.t < shot.end).id)).toBe(true);
     const direct = ownSamples(probe(data, moments, SHOTS.slice(1)), SHOTS, FPS);
-    const passing = judgeChoreography(data, moments, own, direct, FPS);
+    const alone = (samples = direct) => SHOTS.slice(1).map((shot) => ({ shot, samples: new Map([...samples].filter(([, entry]) => entry.shot === shot.id)) }));
+    const failures = (ownMap, aloneList) => judgeChoreography(data, moments, ownMap, aloneList, FPS).filter((check) => !check.ok).map((check) => check.id);
+    const passing = judgeChoreography(data, moments, own, alone(), FPS);
     expect(passing.filter((check) => !check.ok)).toEqual([]);
     expect(passing.map((check) => check.id)).toEqual(expect.arrayContaining(['cut@120', 'cut@240', 'same-alone@120', 'reader-at-desk_chair']));
 
@@ -94,17 +96,37 @@ describe('room-and-book acceptance', () => {
     const dropped = new Map(own);
     const atCut = dropped.get(120);
     dropped.set(120, { ...atCut, pages: [0.3, 0.2, 0.1], pagesInHand: { location: [0, 0.9, 0], rotationDeg: [0, 0, 0] } });
-    const failed = judgeChoreography(data, moments, dropped, direct, FPS).filter((check) => !check.ok).map((check) => check.id);
-    expect(failed).toEqual(expect.arrayContaining(['book-in-hand@120', 'cut@120', 'same-alone@120']));
+    expect(failures(dropped, alone())).toEqual(expect.arrayContaining(['book-in-hand@120', 'cut@120', 'same-alone@120']));
 
-    // Rendered on its own, the next shot finds the book somewhere else.
+    // Flipped about its middle at the cut: every position still matches, the turn does not.
+    const flipped = new Map(own);
+    flipped.set(120, { ...atCut, pagesInHand: { ...atCut.pagesInHand, rotationDeg: [-90, 0, 180] } });
+    expect(failures(flipped, alone())).toEqual(['cut@120', 'same-alone@120']);
+
+    // Rendered on its own, the next shot finds the book somewhere else, or turned, or the reader facing elsewhere.
     const elsewhere = new Map(direct);
     elsewhere.set(124, { ...direct.get(124), pages: [0.31, 0.2, 0.9975] });
-    expect(judgeChoreography(data, moments, own, elsewhere, FPS).filter((check) => !check.ok).map((check) => check.id)).toEqual(['same-alone@124']);
+    expect(failures(own, alone(elsewhere))).toEqual(['same-alone@124']);
+    const turned = new Map(direct);
+    turned.set(124, { ...direct.get(124), pagesInHand: { ...direct.get(124).pagesInHand, rotationDeg: [90, 0, 30] } });
+    expect(failures(own, alone(turned))).toEqual(['same-alone@124']);
+    const facing = new Map(direct);
+    facing.set(124, { ...direct.get(124), roots: { reader: { ...direct.get(124).roots.reader, headingDeg: 90 } } });
+    expect(failures(own, alone(facing))).toEqual(['same-alone@124']);
+    // The same heading written another way is the same heading.
+    const wrapped = new Map(direct);
+    wrapped.set(124, { ...direct.get(124), roots: { reader: { ...direct.get(124).roots.reader, headingDeg: 360 } } });
+    expect(failures(own, alone(wrapped))).toEqual([]);
+
+    // A shot that rendered on its own but left no probe evidence, or was never rendered alone, fails.
+    const empty = failures(own, SHOTS.slice(1).map((shot) => ({ shot, samples: new Map() })));
+    expect(empty).toEqual(expect.arrayContaining(['same-alone@120', 'same-alone@240']));
+    expect(failures(own, [])).toEqual(['alone-rendered']);
+    expect(failures(own, alone().slice(0, 1))).toEqual(['alone-rendered']);
 
     // Still on the shelf after the pickup, and never on the desk.
     const stuck = new Map([...own].map(([frame, entry]) => [frame, { ...entry, pages: [-1.4, 1.5, 0.912] }]));
-    const stuckFailures = judgeChoreography(data, moments, stuck, new Map(), FPS).filter((check) => !check.ok).map((check) => check.id);
+    const stuckFailures = failures(stuck, alone());
     expect(stuckFailures).toEqual(expect.arrayContaining([`book-in-hand@${moments.marks.afterPickup}`, `book-on-desk@${moments.marks.last}`]));
   });
 
@@ -119,6 +141,10 @@ describe('room-and-book acceptance', () => {
     expect(judgeDirection(fixture.direction, shots, plain, relit).filter((check) => !check.ok)).toEqual([]);
     const unchanged = judgeDirection(fixture.direction, shots.slice(1), plain, plain).filter((check) => !check.ok).map((check) => check.id);
     expect(unchanged).toEqual(['directed-shots', 'direction-lighting', 'direction-camera']);
+    // Lighting and cameras may change; where the cast and props are may not.
+    const moved = new Map(relit);
+    moved.set(124, { ...relit.get(124), pages: [0.5, 0.2, 0.9975] });
+    expect(judgeDirection(fixture.direction, shots, plain, moved).filter((check) => !check.ok).map((check) => check.id)).toEqual(['direction-keeps-choreography']);
   });
 
   it('records a failed model build as a refused verdict, without rendering the scene', async () => {

@@ -15,8 +15,9 @@
  * direction pass PortOS's checks; the reader reaches each anchor; the book stays
  * on the bookcase until the pickup, in the reader's hand from then on (across
  * every cut, whether the shots render in sequence or the next shot renders on
- * its own) and on the desk after the release; the direction changes the lights
- * and cameras in the scene and in the stills.
+ * its own, matching in position and turn) and on the desk after the release;
+ * the direction changes the lights and cameras in the scene and in the stills
+ * and leaves the cast and props where the beats put them.
  *
  * Usage: node scripts/world-builder-room-acceptance.js --executable <Blender> --out <new directory>
  *   [--engine CYCLES|BLENDER_EEVEE_NEXT] [--size 320x180] [--samples 4]
@@ -47,6 +48,9 @@ export const PLACE_TOLERANCE_M = 0.02;
 export const HAND_TOLERANCE_M = 0.03;
 // Two renders of one frame agree to this, whichever shots the process built before it.
 export const SAME_FRAME_TOLERANCE_M = 1e-4;
+export const SAME_FRAME_TOLERANCE_DEG = 0.01;
+// How far the book may turn in the hand from one frame to the next across a cut (the hand swings a little as it walks).
+export const CUT_TURN_DEG = 10;
 
 export function parseRoomAcceptanceArgs(args) {
   const { values } = parseArgs({ args, options: {
@@ -110,6 +114,40 @@ export function sampleFrames(data, shots, fps = WORLD_SCENE_FPS) {
 
 const distance = (a, b, axes = 3) => Math.hypot(...Array.from({ length: axes }, (_, i) => a[i] - b[i]));
 
+/** Blender's XYZ Euler (degrees) as a rotation matrix: Rz · Ry · Rx. */
+function eulerMatrix([x, y, z]) {
+  const [cx, sx, cy, sy, cz, sz] = [x, y, z].flatMap((deg) => [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)]);
+  return [
+    [cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx],
+    [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
+    [-sy, cy * sx, cy * cx],
+  ];
+}
+
+/** The angle (degrees) between two XYZ Euler rotations, whatever angles each is written with. */
+export function turnBetween(a, b) {
+  const ma = eulerMatrix(a);
+  const mb = eulerMatrix(b);
+  let trace = 0;
+  for (let i = 0; i < 3; i += 1) for (let k = 0; k < 3; k += 1) trace += ma[k][i] * mb[k][i];
+  return (Math.acos(Math.max(-1, Math.min(1, (trace - 1) / 2))) * 180) / Math.PI;
+}
+
+const headingApart = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+
+/** How far apart two probe samples of one frame are: `{ meters, degrees }` over every position, the book in the hand and each heading. */
+export function samplesApart(a, b) {
+  const slugs = [...new Set([...Object.keys(a.roots), ...Object.keys(b.roots)])];
+  const missing = slugs.some((slug) => !a.roots[slug] || !b.roots[slug]);
+  if (missing) return { meters: Infinity, degrees: Infinity };
+  return {
+    meters: Math.max(distance(a.pages, b.pages), distance(a.hand, b.hand), distance(a.handCenter, b.handCenter),
+      distance(a.pagesInHand.location, b.pagesInHand.location), ...slugs.map((slug) => distance(a.roots[slug].location, b.roots[slug].location))),
+    degrees: Math.max(turnBetween(a.pagesInHand.rotationDeg, b.pagesInHand.rotationDeg),
+      ...slugs.map((slug) => headingApart(a.roots[slug].headingDeg, b.roots[slug].headingDeg))),
+  };
+}
+
 /** Each frame's sample from the shot that owns it (the probe also records the frames other shots own). */
 export function ownSamples(samples, shots, fps = WORLD_SCENE_FPS) {
   const owner = (frame) => shots.find((shot) => frame >= Math.round(shot.start * fps) && frame < Math.round(shot.end * fps))?.id;
@@ -118,10 +156,12 @@ export function ownSamples(samples, shots, fps = WORLD_SCENE_FPS) {
 
 /**
  * The book and reader checks for one rendered pass: `[{ id, ok, detail }]`.
- * `own` maps a frame to its sample (ownSamples); `direct` is the same pass's
- * shot after each cut rendered in a process of its own.
+ * `own` maps a frame to its sample (ownSamples). `alone` lists each shot that
+ * follows a cut, rendered in a process of its own: `{ shot, samples }` with
+ * `samples` mapping a frame to its sample there. Every sampled frame in such a
+ * shot must be in both renders and agree.
  */
-export function judgeChoreography(data, moments, own, direct = new Map(), fps = WORLD_SCENE_FPS) {
+export function judgeChoreography(data, moments, own, alone = [], fps = WORLD_SCENE_FPS) {
   const checks = [];
   const check = (id, ok, detail) => checks.push({ id, ok: Boolean(ok), detail });
   const anchors = new Map(data.anchors.map((anchor) => [anchor.id, anchor]));
@@ -157,24 +197,34 @@ export function judgeChoreography(data, moments, own, direct = new Map(), fps = 
     const before = own.get(cut - 1);
     const after = own.get(cut);
     if (!before || !after) { check(`cut@${cut}`, false, 'a frame either side of the cut is missing'); continue; }
-    // In the hand, the book moves only as far as the hand turns in one frame.
+    // In the hand, the book moves and turns only as far as the hand does in one frame.
     const moved = distance(before.pagesInHand.location, after.pagesInHand.location);
-    check(`cut@${cut}`, before.shot !== after.shot && moved <= HAND_TOLERANCE_M,
-      `${before.shot} → ${after.shot}: the book moved ${moved.toFixed(4)} m in the hand`);
+    const turned = turnBetween(before.pagesInHand.rotationDeg, after.pagesInHand.rotationDeg);
+    check(`cut@${cut}`, before.shot !== after.shot && moved <= HAND_TOLERANCE_M && turned <= CUT_TURN_DEG,
+      `${before.shot} → ${after.shot}: the book moved ${moved.toFixed(4)} m and turned ${turned.toFixed(2)}° in the hand`);
   }
-  for (const [frame, alone] of direct) {
-    const sample = own.get(frame);
-    if (!sample) continue;
-    const apart = Math.max(distance(sample.pages, alone.pages), distance(sample.hand, alone.hand), distance(sample.pagesInHand.location, alone.pagesInHand.location),
-      ...Object.keys(sample.roots).map((slug) => distance(sample.roots[slug].location, alone.roots[slug]?.location ?? [Infinity, 0, 0])));
-    check(`same-alone@${frame}`, apart <= SAME_FRAME_TOLERANCE_M, `${alone.shot} rendered on its own differs by ${apart.toExponential(2)} m`);
+  const followers = moments.cuts.length;
+  check('alone-rendered', alone.length === followers, `${alone.length} of the ${followers} shots after a cut rendered on their own`);
+  for (const { shot, samples } of alone) {
+    const first = Math.round(shot.start * fps);
+    const end = Math.round(shot.end * fps);
+    const frames = moments.frames.filter((frame) => frame >= first && frame < end);
+    check(`alone-${shot.id}-sampled`, frames.length > 0 && frames.includes(first), `${frames.length} sampled frames, the cut ${frames.includes(first) ? '' : 'not '}among them`);
+    for (const frame of frames) {
+      const a = own.get(frame);
+      const b = samples.get(frame);
+      if (!a || !b) { check(`same-alone@${frame}`, false, `${shot.id}: no sample ${a ? 'rendered on its own' : 'in sequence'}`); continue; }
+      const apart = samplesApart(a, b);
+      check(`same-alone@${frame}`, apart.meters <= SAME_FRAME_TOLERANCE_M && apart.degrees <= SAME_FRAME_TOLERANCE_DEG,
+        `${shot.id} rendered on its own differs by ${apart.meters.toExponential(2)} m and ${apart.degrees.toExponential(2)}°`);
+    }
   }
   return checks;
 }
 
 const lightKey = (sample) => JSON.stringify(sample.lights.map(({ name, type, energy, color }) => [name, type, energy, color]));
 
-/** What the direction pass must change against the plain pass: `[{ id, ok, detail }]`. */
+/** What the direction pass must change against the plain pass, and what it must keep (the cast and props): `[{ id, ok, detail }]`. */
 export function judgeDirection(direction, directedShots, plain, directed) {
   const checks = [];
   const check = (id, ok, detail) => checks.push({ id, ok: Boolean(ok), detail });
@@ -191,6 +241,12 @@ export function judgeDirection(direction, directedShots, plain, directed) {
     return distance(a.location, b.location) > 0.05 || Math.abs(a.lens - b.lens) > 0.5;
   });
   check('direction-camera', reframed.length > 0, `${reframed.length} of ${frames.length} frames framed differently`);
+  const moved = frames.filter((frame) => {
+    const apart = samplesApart(plain.get(frame), directed.get(frame));
+    return apart.meters > SAME_FRAME_TOLERANCE_M || apart.degrees > SAME_FRAME_TOLERANCE_DEG;
+  });
+  check('direction-keeps-choreography', frames.length > 0 && moved.length === 0,
+    moved.length ? `the cast or props differ at frames ${moved.join(', ')}` : `the cast and props match at ${frames.length} frames`);
   return checks;
 }
 
@@ -294,11 +350,11 @@ export async function runRoomAcceptance(options, { buildModel = runBlenderModelD
         check(`${label}-render-${shot.id}-alone`, alone.ok, alone.ok ? 'rendered on its own' : `render failed: ${alone.error}`);
       }
       const own = ownSamples(await readSamples(join(film, 'renders', 'probe-sequential.jsonl')), shots, fps);
-      const direct = new Map();
+      const alone = [];
       for (const shot of after) {
-        for (const [frame, sample] of ownSamples(await readSamples(join(film, 'alone', shot.id, `probe-alone-${shot.id}.jsonl`)), shots, fps)) direct.set(frame, sample);
+        alone.push({ shot, samples: ownSamples(await readSamples(join(film, 'alone', shot.id, `probe-alone-${shot.id}.jsonl`)), shots, fps) });
       }
-      for (const entry of judgeChoreography(data, moments, own, direct, fps)) check(`${label}-${entry.id}`, entry.ok, entry.detail);
+      for (const entry of judgeChoreography(data, moments, own, alone, fps)) check(`${label}-${entry.id}`, entry.ok, entry.detail);
       passes[label] = { data, shots, moments, own };
       evidence.passes[label] = { shots: shots.map(({ id, start, end }) => ({ id, start, end })), cuts: moments.cuts, marks: moments.marks,
         samples: Object.fromEntries([...own].map(([frame, sample]) => [frame, { shot: sample.shot, pages: sample.pages, handCenter: sample.handCenter,
