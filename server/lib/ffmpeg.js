@@ -53,6 +53,7 @@ export {
 export {
   H264_ENCODE_ARGS,
   AAC_ENCODE_ARGS,
+  STRIP_METADATA_ARGS,
   generateThumbnail,
   extractEvaluationFrames,
   trimVideoFromFrame,
@@ -66,4 +67,5 @@ export {
   upscaleVideo2x,
   optimizeForStreaming,
   stripMediaContainerMetadata,
+  withoutLocationTag,
 } from './ffmpeg/transforms.js';

@@ -13,6 +13,7 @@ import { startProjectReviewListener } from '../projectReview/projectReviewServic
 import { startReferenceWatchCompletionListener } from '../cos/referenceWatchCompletion.js';
 import { startSeriesAutopilotScheduler } from '../seriesAutopilotScheduler.js';
 import { startCommissionScheduler } from '../creativeCommissions/scheduler.js';
+import { failInterruptedSketches } from '../creativeSketches/store.js';
 import { startEidoverseControllerSupervisor } from '../eidoverse/eidoverseControllerRuntime.js';
 import { startImessageScheduler } from '../imessageScheduler.js';
 import { startSignalScheduler } from '../signalScheduler.js';
@@ -26,6 +27,7 @@ import { startTasteMemoryScheduler } from '../digitalTwin/tasteMemoryScheduler.j
 import { startOrphanShellGc } from '../importerOrphanGc.js';
 import { startImageRefsGc } from '../imageRefsGc.js';
 import { startImageCleanTmpGc } from '../imageCleanTmpGc.js';
+import { startSharedCopyGc } from '../sharedCopyGc.js';
 import { startOrphanedPartialGc } from '../orphanedPartialGc.js';
 import { startTribePurge } from '../tribePurge.js';
 import { startScreenshotsGc } from '../screenshotsGc.js';
@@ -127,6 +129,7 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
     backfillProjectCommissionIds,
     startCommissionScheduler
   });
+  failInterruptedSketches().catch(err => logBootstrapFailure('❌ Interrupted sketches could not be settled', err));
   // Executable Eidoverse world controllers (#7456) — arm the supervisor only
   // when this install has at least one ARMED controller, so a world nobody has
   // built in registers nothing and logs nothing. Boot arms a timer and nothing
@@ -170,6 +173,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // mask/original) that land in data/image-clean-tmp and are never long-lived
   // (issue #2264). Age-gate only — nothing here is referenced after the fetch.
   startImageCleanTmpGc();
+  // Copies made without a location for an upload or a share.
+  startSharedCopyGc();
   // Periodically GC leftover `${dest}.partial` files from resumable weight
   // downloads (issue #5855). Age-gated (7 days) so an overnight pause-and-resume
   // is not punished; in-flight spec-decode dests are also pinned. Fire-and-forget

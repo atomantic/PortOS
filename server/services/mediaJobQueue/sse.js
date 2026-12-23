@@ -118,18 +118,21 @@ export function makeGenDispatcher(emitter, job, handlers, verb) {
       handlers.progress(payload);
     }
   };
+  const onSubmitted = (e) => { if (e.generationId === job.id) handlers.submitted(e); };
   const onCompleted = (e) => { if (e.generationId === job.id) handlers.completed(e); };
   const onFailed = (e) => { if (e.generationId === job.id) handlers.failed(e); };
   return {
     attach() {
       emitter.on('progress', onProgress);
       emitter.on('status', onStatus);
+      emitter.on('submitted', onSubmitted);
       emitter.on('completed', onCompleted);
       emitter.on('failed', onFailed);
     },
     detach() {
       emitter.off('progress', onProgress);
       emitter.off('status', onStatus);
+      emitter.off('submitted', onSubmitted);
       emitter.off('completed', onCompleted);
       emitter.off('failed', onFailed);
     },

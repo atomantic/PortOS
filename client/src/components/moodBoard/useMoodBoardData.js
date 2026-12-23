@@ -12,6 +12,7 @@ import {
   extractMoodBoardItemFrames,
   extractMoodBoardItemFramesAt,
 } from '../../services/apiMoodBoard.js';
+import { isMoodBoardPromptCaption } from '../../../../server/lib/moodBoardStyleContext.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 
 export default function useMoodBoardData(id) {
@@ -169,17 +170,14 @@ export default function useMoodBoardData(id) {
     toast.success('Board saved');
   };
 
-  const handleUpdateItemText = async (item, nextText) => {
+  // `field` is 'caption' or 'prompt'. Resolves true once saved, so an editor can keep a failed draft open.
+  const handleUpdateItemText = async (item, field, text) => {
     if (!mountedRef.current) return;
-    const isAnalyzed = isMoodBoardItemAnalyzed(item);
-    const patch = {};
-    if (isAnalyzed) {
-      patch.analysis = { ...item.analysis, prompt: nextText || '' };
-      patch.prompt = nextText || null;
-    } else if (item.prompt) {
-      patch.prompt = nextText || null;
-    } else {
-      patch.caption = nextText || null;
+    const patch = field === 'caption' ? { caption: text || null } : { prompt: text || null };
+    if (field === 'prompt') {
+      if (isMoodBoardItemAnalyzed(item)) patch.analysis = { ...item.analysis, prompt: text };
+      // An older pin's caption can be a copy of its prompt. Left behind, the old prompt would show as a caption.
+      if (isMoodBoardPromptCaption(item)) patch.caption = null;
     }
     const updated = await updateMoodBoardItem(id, item.id, patch, { silent: true }).catch(reportMutationError);
     if (!mountedRef.current) return;
@@ -187,6 +185,7 @@ export default function useMoodBoardData(id) {
     setBoard((prev) => (prev
       ? { ...prev, items: (prev.items || []).map((it) => (it.id === item.id ? updated : it)) }
       : prev));
+    return true;
   };
 
   // Persist a prompt-from-media run onto the item (#4188 Phase 3). The
@@ -226,6 +225,7 @@ export default function useMoodBoardData(id) {
     if (!res?.board) return;
     setBoard(res.board);
     toast.success(res.added ? `Added ${res.added} frame${res.added === 1 ? '' : 's'} to the board` : 'Those frames are already on the board');
+    return true;
   };
 
   const handleAddPickedFrames = async (itemId, times) => {
@@ -262,6 +262,7 @@ export default function useMoodBoardData(id) {
     if (!mountedRef.current) return;
     if (!updated) return;
     setBoard((prev) => (prev ? { ...prev, items: (prev.items || []).filter((it) => it.id !== itemId) } : prev));
+    return true;
   };
 
   return {

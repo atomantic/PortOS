@@ -92,7 +92,7 @@ export const gameArtworkBindingUpdateSchema = z.object({
 export const gameArtworkPublishSchema = gamePublishOptionsSchema;
 
 export const gameFeedbackSchema = z.object({
-  providerId: z.string().trim().max(128).optional().transform((s) => (s ? s : undefined)),
+  providerId: z.string().trim().max(200).optional().transform((s) => (s ? s : undefined)),
   model: z.string().trim().max(256).optional().transform((s) => (s ? s : undefined)),
   effort: z.enum(EFFORT_LEVELS).nullable().optional(),
   prompt: z.string().trim().min(1).max(4_000),

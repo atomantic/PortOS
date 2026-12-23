@@ -20,7 +20,8 @@
 import { LOCAL_LLM_MAX_CONCURRENCY } from '../../lib/localLlmConcurrency.js';
 import { SWARM_COUNT_MAX, SWARM_COUNT_MIN } from '../../lib/cos/cosTaskMetadata.js';
 import { localRuntimeForProvider, localEndpointPort, normalizeOpenAiBaseUrl } from '../../lib/localProviderRuntime.js';
-import { listProviders, getActiveProvider } from '../provider/providers.js';
+import { isCompositeProviderId } from '../../lib/provider/providerRef.js';
+import { listProviders, getActiveProvider, getProviderById } from '../provider/providers.js';
 import { isProviderAvailable, getFallbackProvider } from '../provider/providerStatus.js';
 import { allowedModesFor } from '../../lib/callerModePolicy.js';
 
@@ -85,7 +86,7 @@ const localSlotKey = (endpoint) => {
  *  - `endpointForAgent(agent)`: the endpoint a RUNNING agent occupies, from the `providerId` agentLifecycle stamps
  *    onto its metadata.
  *  - `resolveLocalEndpoint(task)`: the endpoint a QUEUED task would land on. Mirrors
- *    `resolveAgentProviderAndModel`: a `metadata.provider` pin wins, an unknown pin falls back to the active
+ *    `resolveAgentProviderAndModel`: a `metadata.provider` pin wins, a deleted pin falls back to the active
  *    provider, and an UNAVAILABLE provider is followed through the SAME `getFallbackProvider` spawn uses. Gating
  *    on a benched provider would hold the task behind a GPU it never touches; ignoring the swap would drop the
  *    cap when the endpoint is unhealthy (four shipped providers share `127.0.0.1:18021`). A RUNTIME fallback later
@@ -114,11 +115,14 @@ export function createLocalEndpointSlotContext({
   // not the array (mirrors the same note in promptRunner.js / agentProviderResolution.js).
   const providersMap = Object.fromEntries(byId);
 
-  // The provider a queued task would be resolved onto, before the availability check below. An unknown pin falls
-    // through to the active provider, as `resolveAgentProviderAndModel` does.
+  // The provider a queued task would be resolved onto, before the availability check below. A deleted pin falls
+    // through to the active provider, as `resolveAgentProviderAndModel` does for scheduled tasks. A custom combination
+    // is never in the saved list: ungated here, unless the caller added its record, so the authoritative gate decides.
   const providerForTask = (task) => {
     const pinnedId = task?.metadata?.provider;
-    return (pinnedId && byId.get(pinnedId)) || activeProvider;
+    const pinned = pinnedId && byId.get(pinnedId);
+    if (pinned) return pinned;
+    return isCompositeProviderId(pinnedId) ? null : activeProvider;
   };
 
   return {
@@ -156,8 +160,11 @@ export function createLocalEndpointSlotContext({
 // Deliberately NOT memoized: the toolkit already caches the provider read, so a local snapshot would save little
 // while adding a staleness window the toolkit lacks (it invalidates on a provider edit; nothing here can observe
 // that, so an edited endpoint would keep gating on its old value).
-export async function buildLocalEndpointSlotContext() {
-  const providers = await listProviders();
+export async function buildLocalEndpointSlotContext(task = null) {
+  const saved = await listProviders();
+  const pinnedId = task?.metadata?.provider;
+  const combination = isCompositeProviderId(pinnedId) ? await getProviderById(pinnedId).catch(() => null) : null;
+  const providers = combination ? [...saved, combination] : saved;
   const activeProvider = await getActiveProvider().catch(() => null);
   return createLocalEndpointSlotContext({
     providers,
@@ -250,7 +257,7 @@ export function __resetLocalEndpointSpawnReservations() {
  * @returns {Promise<{ ok: true, release: () => void } | { ok: false, reason: string }>}
  */
 export async function acquireLocalEndpointSpawnSlot(task, agents) {
-  const slots = await buildLocalEndpointSlotContext();
+  const slots = await buildLocalEndpointSlotContext(task);
   const endpoint = slots.resolveLocalEndpoint(task);
   if (!endpoint) return { ok: true, release: NOOP_RELEASE };
 

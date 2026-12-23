@@ -1,19 +1,17 @@
 /**
  * Task Learning Service — barrel
  *
- * Tracks patterns from completed tasks to improve future task execution.
- * Learns from success/failure rates, duration patterns, and error categories
- * to provide smarter task prioritization and model selection.
+ * Keeps run statistics from completed tasks: success rates, durations and
+ * error categories.
  *
  * The implementation is split by concern:
  *   - store.js                — shared persistence, cache, mutex, pure helpers
  *   - metrics.js              — recording completions + rebuilding aggregates
  *   - reset.js                — destructive per-task-type reset leaf (imported by
- *                               metrics + routing; owns no cycle)
- *   - routing.js              — heuristic routing, cooldown, skip, confidence
+ *                               metrics; owns no cycle)
+ *   - performance.js          — success summaries and the per-task-type rows
  *   - safetyKind.js           — outward-facing/irreversible safety-kind classifier
  *   - durations.js            — duration estimates + queue completion
- *   - insights.js             — insights view, recommendations, dismissals
  *   - lifecycle.js            — init wiring + history backfill
  *
  * This barrel is the shared entry point for callers of `taskLearning.js`.
@@ -24,12 +22,6 @@ export {
   extractTaskType,
   classifyUntypedTask,
   isSandboxedTaskType,
-  summarizeFailureSignatures,
-  appendInsight,
-  buildRecurrenceInsight,
-  recurrenceMilestoneReached,
-  INSIGHT_CAP,
-  RECURRENCE_INSIGHT_MILESTONES,
   EXTERNAL_UNTYPED_TASK_TYPE,
   appendRecentOutcome,
   computeWindowedStats,
@@ -47,8 +39,7 @@ export {
   computeLatencySplit,
   recordFailureSignature,
   recordEnvironmentalFailure,
-  ENVIRONMENTAL_ERROR_CATEGORIES,
-  recalculateModelTierMetrics
+  ENVIRONMENTAL_ERROR_CATEGORIES
 } from './metrics.js';
 
 export {
@@ -59,23 +50,13 @@ export {
 
 export {
   getPerformanceSummary,
-  getTaskTypeConfidence
-} from './routing.js';
+  getLearningSummary
+} from './performance.js';
 
 export {
   getTaskDurationEstimate,
   getAllTaskDurations
 } from './durations.js';
-
-export {
-  getLearningInsights,
-  dismissRecommendation,
-  restoreRecommendation,
-  clearDismissedRecommendations,
-  recordLearningInsight,
-  getRecentInsights,
-  getLearningSummary
-} from './insights.js';
 
 export {
   classifySafetyKind,

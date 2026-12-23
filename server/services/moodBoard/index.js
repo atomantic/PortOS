@@ -32,6 +32,7 @@ export {
   listBoardPins,
   listBoardIds,
   listBoardNames,
+  listStyledBoards,
   mergeBoardsFromSync,
   pruneTombstonedBoards,
 } from './db.js';

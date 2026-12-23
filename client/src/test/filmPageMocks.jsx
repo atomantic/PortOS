@@ -53,7 +53,8 @@ vi.mock('../services/apiFilm.js', () => ({
 vi.mock('../services/apiTakeRepairPins.js', () => ({
   takeRepairPinApi: () => ({ read: async () => ({ pins: {} }), write: vi.fn(), check: vi.fn() }),
 }));
-vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
+vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }), developIdea: vi.fn() }));
+vi.mock('../services/apiBrainIdeas.js', () => ({ getIdeaSuggestions: vi.fn(async () => ({ ideas: [] })) }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.

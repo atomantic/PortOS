@@ -271,7 +271,7 @@ export default function EditorStage({ board }) {
   ];
   const layoutMenu = (
     <DockLayoutMenu label="Editor layout" buttonText="Layout" panels={panels} presets={wideStage ? presets : []}
-      activePresetId={dock.activePresetId} onApplyPreset={dock.applyPreset} onFocusPanel={dock.focusPanel} onResetLayout={dock.resetLayout} />
+      activePresetId={dock.activePresetId} onApplyPreset={dock.applyPreset} onFocusPanel={dock.showPanel} onResetLayout={dock.resetLayout} />
   );
   return (
     <div ref={stageRef} className="min-w-0">
@@ -282,7 +282,7 @@ export default function EditorStage({ board }) {
           blocked, read: board.songClock, duration: project.audioAnalysis?.durationSec,
           add: addAudioLayer, prepare: () => dock.focusPanel('stage'),
           seek: (t, play) => board.seekInSong(t, { play, pause: !play, songOnly: true }),
-        }} layout={dock.layout} onLayoutChange={dock.setLayout} panels={panels}
+        }} layout={dock.layout} onLayoutChange={dock.setLayout} panelRequest={dock.panelRequest} panels={panels}
           ariaLabel="Music video editor workspace" className="min-h-0 flex-1" mobileBreakpoint={0} flush />
       </div>
       {/* The shot draws its own header (thumbnail, timing, previous / next, close). */}

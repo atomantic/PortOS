@@ -43,7 +43,7 @@ describe('MusicVideo editor page', () => {
     expect(header.getByRole('combobox', { name: 'Project' })).toHaveValue(PROJECT.id);
     fireEvent.click(header.getByRole('button', { name: 'Project actions' }));
     const menu = within(screen.getByRole('menu', { name: 'Project actions' }));
-    expect(menu.getByRole('menuitem', { name: 'Export project bundle (preview)' })).toHaveAttribute('download');
+    expect(menu.getByRole('menuitem', { name: 'Export project bundle (preview)' })).toBeEnabled();
     expect(menu.getByRole('menuitem', { name: 'Project settings' })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(await header.findByRole('button', { name: 'Editor layout' })).toBeInTheDocument();

@@ -144,7 +144,7 @@ async function execute(current, candidates, settings, claim) {
           });
           if (signal.aborted) break;
           const elapsedMs = Math.round(performance.now() - start);
-          row.fixtures.push({ id: fixture.id, label: fixture.label, pass, verdict, elapsedMs, warmStatus: 'not observed' });
+          row.fixtures.push({ id: fixture.id, label: fixture.label, pass, verdict, elapsedMs });
           row.elapsedMs += elapsedMs;
           if (verdict === 'pass') row.passed += 1;
           notify(current);

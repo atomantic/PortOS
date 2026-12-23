@@ -4,7 +4,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { getSettings } from './settings.js';
 import { getProviderById } from './provider/providers.js';
-import { getTriageRules } from './messageTriageRules.js';
+import { getTriageRules, TRIAGE_RULE_SOURCES } from './messageTriageRules.js';
 import { runUntrustedContentAnalysis, jevBatchGate } from './untrustedContent.js';
 import { DEFAULT_REPLY_TEMPLATE, templateEmbedsInstructions } from '../lib/messages/messageReplyDefaults.js';
 import { PRIVATE_UNTRUSTED_CONTENT_SOURCES, resolveUntrustedContentPolicy } from '../lib/untrustedContent.js';
@@ -67,9 +67,13 @@ export async function evaluateMessages(messages) {
   if (ids.size !== messages.length || ids.has('')) throw new Error('Message evaluation requires unique message identities.');
   const { provider, model } = await resolveProviderConfig('triage', 'email');
   // Keep rule signals, but do not send stored subject examples or unknown fields.
-  const triageCorrections = (await getTriageRules()).filter(rule => ['outlook', 'teams'].includes(rule.source)).map(({ senderPattern, originalAction, correctedAction, count, createdAt, lastSeen }) => ({
-    senderPattern, originalAction, correctedAction, count, createdAt, lastSeen,
-  }));
+  // A rule is sent only for an account in this batch, or when it predates per-account rules: other accounts' senders stay local.
+  const batchAccountIds = new Set(messages.map(message => message.accountId).filter(id => typeof id === 'string' && id));
+  const triageCorrections = (await getTriageRules())
+    .filter(rule => TRIAGE_RULE_SOURCES.includes(rule.source) && (!rule.accountId || batchAccountIds.has(rule.accountId)))
+    .map(({ senderPattern, originalAction, correctedAction, count, createdAt, lastSeen }) => ({
+      senderPattern, originalAction, correctedAction, count, createdAt, lastSeen,
+    }));
   const evidence = new Map(messages.map(message => [idOf(message), messageEvidence(message)]));
   const batchContent = (batch) => JSON.stringify({ messages: batch.map(message => evidence.get(idOf(message))), triageCorrections });
   // One premise per message, built lazily — the default install never opts in,

@@ -16,8 +16,9 @@ import { getCareSummary } from './tribe.js';
 import { findUnansweredTribeThreads } from './tribeOutreach.js';
 import { getNativeWatchHealth, nativeFileNotificationsUnavailable, nativeWatchRepairHint } from './nativeWatchHealth.js';
 import { formatBytes } from '../lib/fileCore.js';
+import { goalStall } from '../lib/goalTimeline.js';
 
-const STALL_THRESHOLD_DAYS = 14;
+const GOAL_STALL_ID = 'goal_stall:all';
 
 /**
  * Condition + explicit resource identity, never presentation text or
@@ -32,39 +33,49 @@ function alertId(condition, resource) {
   return `${condition}:${encodeURIComponent(resource)}`;
 }
 
-/** Detect goals that have stalled (no progress update in 14+ days). */
-async function checkGoalStalls() {
+/**
+ * One alert for every stalled goal, since goals tracked together tend to cross
+ * the limit together. A goal that was already stalled when the user marked the
+ * alert resolved stays quiet until it moves and stalls again. So does one
+ * resolved under its own id, from before the goals shared an alert.
+ */
+async function checkGoalStalls(resolutions) {
   const goalsData = await getGoals().catch(() => null);
   if (!goalsData?.goals?.length) return [];
 
   const now = Date.now();
-  const alerts = [];
+  const resolvedMs = (id) => Date.parse(resolutions.get(id)?.at ?? 0);
+  const sharedMs = resolvedMs(GOAL_STALL_ID);
+  const stalled = [];
 
   for (const goal of goalsData.goals) {
     if (goal.status !== 'active' || goal.parentId) continue;
 
-    const lastUpdate = goal.progressHistory?.length
-      ? goal.progressHistory.reduce((a, b) => b.timestamp > a.timestamp ? b : a).timestamp
-      : goal.createdAt;
-
-    if (!lastUpdate) continue;
-
-    const daysSince = Math.floor((now - new Date(lastUpdate).getTime()) / 86400000);
-    if (daysSince >= STALL_THRESHOLD_DAYS) {
-      alerts.push({
-        id: alertId('goal_stall', goal.id),
-        type: 'goal_stall',
-        severity: daysSince >= 30 ? 'high' : 'medium',
-        title: `Goal stalled: ${goal.title}`,
-        detail: `No progress in ${daysSince} days`,
-        link: '/goals',
-        metadata: { goalId: goal.id, daysSince, progress: goal.progress || 0 },
-        evidence: { goalId: goal.id, lastUpdate, progress: goal.progress || 0 },
-      });
-    }
+    const { lastUpdate, stalledAt } = goalStall(goal);
+    if (stalledAt === null || stalledAt > now) continue;
+    if (stalledAt <= Math.max(sharedMs, resolvedMs(`goal_stall:${encodeURIComponent(goal.id)}`))) continue;
+    stalled.push({ goal, lastUpdate, daysSince: Math.floor((now - Date.parse(lastUpdate)) / 86400000) });
   }
+  if (!stalled.length) return [];
 
-  return alerts;
+  stalled.sort((a, b) => String(a.goal.id).localeCompare(String(b.goal.id)));
+  const [first] = stalled;
+  const single = stalled.length === 1;
+  const newest = stalled.reduce((a, b) => Date.parse(b.lastUpdate) > Date.parse(a.lastUpdate) ? b : a);
+  const longest = Math.max(...stalled.map(item => item.daysSince));
+  return [{
+    id: GOAL_STALL_ID,
+    type: 'goal_stall',
+    severity: longest >= 30 ? 'high' : 'medium',
+    title: single ? `Goal stalled: ${first.goal.title}` : `${stalled.length} goals stalled`,
+    detail: single
+      ? `No progress in ${first.daysSince} days`
+      : `${stalled.length} goals have had no update since ${newest.lastUpdate.slice(0, 10)}`,
+    link: '/goals',
+    metadata: { goalIds: stalled.map(item => item.goal.id), daysSince: longest },
+    // Constant, so a snooze holds while the list of stalled goals changes.
+    evidence: 'goal_stall',
+  }];
 }
 
 /**
@@ -238,7 +249,7 @@ export async function generateNonProductAlerts() {
   }
   const performance = await getPerformanceSummary({ sinceByTaskType, since: learningSince }).catch(() => null);
   const [goalAlerts, successAlerts, systemAlerts, tribeAlerts, unansweredAlerts] = await Promise.all([
-    checkGoalStalls(),
+    checkGoalStalls(resolutions),
     checkSuccessRates(performance),
     checkSystemHealth(),
     checkTribeCadence(),
@@ -252,8 +263,8 @@ export async function generateNonProductAlerts() {
     ...unansweredAlerts,
     ...checkNativeFileNotifications(),
   ].filter(alert => {
-    // Run-based alerts have already excluded every outcome before resolution.
-    if (alert.type === 'success_drop' || alert.type === 'learning_health') return true;
+    // These have already excluded everything that happened before resolution.
+    if (['goal_stall', 'success_drop', 'learning_health'].includes(alert.type)) return true;
     const resolved = resolutions.get(alert.id);
     return !resolved || resolved.evidence !== healthAlertEvidence(alert);
   }).map(alert => ({

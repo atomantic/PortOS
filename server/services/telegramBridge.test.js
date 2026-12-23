@@ -4,6 +4,7 @@ import { TELEGRAM_MAX_RAW_CHARS } from '../lib/telegramMessage.js';
 import { join } from 'path';
 import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
+import { PNG } from './sharing/integration.testFixtures.js';
 
 // Deliverable uploads (#17398) run against a real temp artifact tree: the jail
 // in lib/telegramDeliverables.js is the real one, only its roots are pointed at
@@ -11,7 +12,7 @@ import { tmpdir } from 'os';
 const deliverableBase = realpathSync(mkdtempSync(join(tmpdir(), 'tg-bridge-deliverables-')));
 const deliverableImages = join(deliverableBase, 'data', 'images');
 mkdirSync(deliverableImages, { recursive: true });
-writeFileSync(join(deliverableImages, 'daily.png'), 'png-bytes');
+writeFileSync(join(deliverableImages, 'daily.png'), PNG);
 writeFileSync(join(deliverableBase, 'data', 'settings.json'), '{}');
 
 vi.mock('../lib/telegramDeliverables.js', async (importOriginal) => {
@@ -498,7 +499,7 @@ describe('telegramBridge service', () => {
       expect(form.get('chat_id')).toBe(String(CHAT_ID));
       const photo = form.get('photo');
       expect(photo.name).toBe('daily.png');
-      expect(await photo.text()).toBe('png-bytes');
+      expect(Buffer.from(await photo.arrayBuffer()).equals(PNG)).toBe(true);
     });
 
     it('does not upload files named in prose of an untrusted notification type (#17468)', async () => {

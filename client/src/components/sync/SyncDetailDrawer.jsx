@@ -462,7 +462,7 @@ export default function SyncDetailDrawer({ kind, recordId, onClose, onRecordNotF
 
         {/* noSyncingPeers is also true when peers EXIST but this category's
             toggle is off — so the copy must not imply "no peers at all"
-            (mirrors the SyncBadge 'not-syncing' tooltip). */}
+            (mirrors the SyncBadge 'not-syncing' label). */}
         {!loading && !error && noSyncingPeers && (
           <div className="flex items-center gap-2 text-gray-500 text-sm">
             <WifiOff className="w-4 h-4" />

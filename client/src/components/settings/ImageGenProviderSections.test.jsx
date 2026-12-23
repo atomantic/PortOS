@@ -79,17 +79,17 @@ describe('image generation provider sections', () => {
     expect(screen.getByLabelText('Parallel video render limit')).toHaveValue(4);
   });
 
-  it('clamps the Codex limit on blur while allowing a user to finish typing', async () => {
+  it('hands over only a clamped Codex limit while the user can finish typing', async () => {
     const { set } = renderSection('codex', { codexEnabled: true, codexParallelLimit: 6 });
     await act(async () => {});
     expect(screen.getByText(/6 concurrent renders can burn credits/)).toBeVisible();
     const limit = screen.getByLabelText('Parallel render limit');
     fireEvent.change(limit, { target: { value: '82' } });
     expect(limit).toHaveValue(82);
-    expect(set).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledExactlyOnceWith('codexParallelLimit', 8);
+    // The form here never adopts the change, so leaving the field shows its value again.
     fireEvent.blur(limit);
-    expect(set).toHaveBeenCalledWith('codexParallelLimit', 8);
-    expect(limit).toHaveValue(8);
+    expect(limit).toHaveValue(6);
   });
 
   it('navigates to media model management through the router', () => {

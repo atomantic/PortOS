@@ -160,7 +160,7 @@ describe.skipIf(!chrome)('Music Video layout', () => {
       expect((await header.boundingBox()).height).toBeLessThan(56);
       await page.getByText('Audio editing', { exact: true }).click();
       await checkPreview();
-      const bar = page.getByRole('separator', { name: 'Resize stacked panes' });
+      const bar = page.getByRole('separator').and(page.locator('[aria-orientation="horizontal"]'));
       const { x, y, width } = await bar.boundingBox();
       await page.mouse.move(x + width / 2, y + 2);
       await page.mouse.down();

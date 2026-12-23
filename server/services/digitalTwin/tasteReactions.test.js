@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stores = vi.hoisted(() => ({
-  listCommissions: vi.fn(), listAnnotations: vi.fn(), listBoards: vi.fn(), listProjectFields: vi.fn(), listAssetPrompts: vi.fn(),
+  listCommissions: vi.fn(), listAnnotations: vi.fn(), listBoards: vi.fn(), listProjectFields: vi.fn(), listAssetPrompts: vi.fn(), listSketches: vi.fn(),
 }));
 vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: stores.listCommissions }));
+vi.mock('../creativeSketches/store.js', () => ({ listSketches: stores.listSketches }));
 vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: stores.listAnnotations }));
 vi.mock('../moodBoard/index.js', () => ({ listBoards: stores.listBoards }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: stores.listProjectFields }));
@@ -23,14 +24,15 @@ beforeEach(() => {
   stores.listAnnotations.mockResolvedValue({});
   stores.listBoards.mockResolvedValue([]);
   stores.listProjectFields.mockResolvedValue([]);
+  stores.listSketches.mockResolvedValue([]);
   stores.listAssetPrompts.mockImplementation(async (keys) => new Map(keys.map((key) => [key, { prompt: `prompt of ${key}`, createdAt: day(1) }])));
 });
 
 describe('readTasteReactions', () => {
   it('reads commission likes and dislikes with their notes', async () => {
     stores.listCommissions.mockResolvedValue([{ id: 'c-1', name: 'Morning clip', targetAbility: 'video', brief: { intent: 'worn tape footage' }, feedback: [
-      { id: 'f-1', runId: 'run-1', rating: 'down', note: 'The motion is too stiff', tags: [], at: day(3) },
-      { id: 'f-2', runId: 'run-2', rating: 1, note: '', tags: ['warmer'], at: day(4) },
+      { id: 'cfeedback-run-1', runId: 'run-1', rating: 'down', note: 'The motion is too stiff', tags: [], at: day(3) },
+      { id: 'cfeedback-run-2', runId: 'run-2', rating: 1, note: '', tags: ['warmer'], at: day(4) },
     ] }]);
     const { reactions, sources } = await readTasteReactions();
     expect(reactions).toEqual([
@@ -154,14 +156,13 @@ describe('readTasteReactions', () => {
     ['annotation', 'listAnnotations', ['annotation']],
     ['board', 'listBoards', ['board']],
     ['project', 'listProjectFields', ['mark', 'pick', 'release']],
+    ['sketch', 'listSketches', ['sketch']],
   ])('reports a broken %s store as unavailable and still reads the rest', async (_name, method, broken) => {
     stores.listAnnotations.mockResolvedValue({ 'image:a.png': { own: { starred: true, note: '', updatedAt: day(5) }, others: [] } });
     stores.listBoards.mockResolvedValue([{ id: 'b-1', name: 'Board', style: { prompt: 'a look', composedAt: day(1) }, items: [] }]);
     stores[method].mockRejectedValue(new Error('store is down'));
     const { reactions, sources } = await readTasteReactions();
     expect(sources.filter(({ state }) => state === 'unavailable').map(({ source }) => source)).toEqual(broken);
-    // The sketches store is not part of this version, which is not a failure.
-    expect(stateOf(sources, 'sketch')).toBeUndefined();
     expect(reactions.length).toBeGreaterThan(0);
   });
 
@@ -175,15 +176,32 @@ describe('readTasteReactions', () => {
   });
 });
 
-describe('sketchReaction', () => {
-  const sketch = { id: 'k-1', title: 'Paper boat', kind: 'image', status: 'ready', media_key: 'image:k.png', request: { premise: 'a boat in a gutter' }, updated_at: day(2) };
+describe('sketches as evidence', () => {
+  const sketch = { id: 'k-1', title: 'Paper boat', kind: 'image', status: 'ready', source: 'commission', source_id: 'c-1', run_id: 'run-1',
+    media_key: 'image:k.png', premise: 'a boat in a gutter', excerpt: null, updated_at: day(2) };
   it.each([
-    ['good rating', { rating: 'good', rated_at: day(3) }, { key: 'image:k.png', verdict: 'like', strength: 3, at: day(3), domain: 'image' }],
+    ['good rating', { rating: 'good', rated_at: day(3) }, { key: 'image:k.png', verdict: 'like', strength: 3, at: day(3), domain: 'image', link: '/creative-commission?sketch=k-1' }],
     ['bad rating', { rating: 'bad' }, { verdict: 'dislike', strength: 3 }],
-    ['kept text', { kind: 'text', media_key: null, status: 'kept' }, { key: 'sketch:k-1', verdict: 'like', strength: 2, domain: 'text' }],
+    ['kept idea draft', { kind: 'text', media_key: null, status: 'kept', source: 'idea', source_id: null, run_id: null },
+      { key: 'sketch:k-1', verdict: 'like', strength: 2, domain: 'text', link: '/creative-commission?sketch=k-1' }],
     ['parked', { status: 'parked' }, { verdict: 'dislike', strength: 1 }],
   ])('reads a %s', (_name, over, expected) => {
     expect(sketchReaction({ ...sketch, ...over })).toMatchObject({ subject: 'Paper boat. a boat in a gutter', ...expected });
   });
   it('ignores a sketch the user has not judged', () => expect(sketchReaction(sketch)).toBeNull());
+
+  it('reads each rated sketch of a run once, although its rating is also a reaction of the commission', async () => {
+    const tune = { ...sketch, id: 'k-2', title: 'Slow lift', kind: 'synth', media_key: 'track:t-1', premise: 'a lift that hums', rating: 'bad', note: 'Too sweet', rated_at: day(4) };
+    stores.listSketches.mockResolvedValue([{ ...sketch, rating: 'good', note: '', rated_at: day(3) }, tune, { ...sketch, id: 'k-3', media_key: 'image:unrated.png' }]);
+    stores.listCommissions.mockResolvedValue([{ id: 'c-1', name: 'Morning sketches', targetAbility: 'image', brief: { intent: '' }, feedback: [
+      { id: 'cfeedback-k-1', runId: 'run-1', rating: 'up', note: '', tags: [], at: day(3) },
+      { id: 'cfeedback-k-2', runId: 'run-1', rating: 'down', note: 'Too sweet', tags: [], at: day(4) },
+    ] }]);
+    const { reactions, sources } = await readTasteReactions();
+    expect(reactions).toEqual([
+      expect.objectContaining({ source: 'sketch', key: 'sketch:k-2', verdict: 'dislike', domain: 'music', subject: 'Slow lift. a lift that hums', note: 'Too sweet' }),
+      expect.objectContaining({ source: 'sketch', key: 'image:k.png', verdict: 'like', domain: 'image' }),
+    ]);
+    expect([stateOf(sources, 'commission').count, stateOf(sources, 'sketch').count]).toEqual([0, 2]);
+  });
 });

@@ -9,7 +9,6 @@ import usePrevizJobs from '../../hooks/usePrevizJobs.js';
 import useMusicVideoBlender from '../../hooks/useMusicVideoBlender.js';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm.jsx';
-import useHydratedPreviewRoute from '../../hooks/useHydratedPreviewRoute.js';
 import MusicVideoLayout from './MusicVideoLayout.jsx';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import useSetupStageWiring from './stages/useSetupStageWiring.js';
@@ -22,7 +21,7 @@ import usePublishStageWiring, { publishProgress } from './stages/usePublishStage
 import { deriveStages, describeProjectStatus, projectSpend, stageHasChecklist, stepNotes, autopilotStatus, proofReviewInUse } from '../../lib/musicVideoStages.js';
 import { summarizeBlenderShots } from '../../lib/musicVideoBlender.js';
 import { shotStartFrameSec } from './shot/ShotStepper.jsx';
-import buildMusicVideoPreviewItems from './buildMusicVideoPreviewItems.js';
+import useMusicVideoPreview from './hooks/useMusicVideoPreview.js';
 import useMusicVideoWorkspaceActions from './hooks/useMusicVideoWorkspaceActions.js';
 import useMusicVideoWorkspaceNavigation from './hooks/useMusicVideoWorkspaceNavigation.js';
 import buildMusicVideoStageActions from './buildMusicVideoStageActions.js';
@@ -222,18 +221,13 @@ export default function ProjectWorkspace({
     story: selected.makingOfStory || null,
     openCapture: openMakingOfCapture,
   }), [selected.makingOfStory, openMakingOfCapture]);
-  const previewItems = useMemo(() => buildMusicVideoPreviewItems(selected, finalVideo.src, { manifest: { shots: blenderShots }, renders: blenderRenders }), [selected, finalVideo.src, blenderShots, blenderRenders]);
-  const [preview, setPreview] = useHydratedPreviewRoute(previewItems);
-  const openPreview = useCallback((key) => {
-    if (!key) return;
-    const match = previewItems.find((i) => i.key === key);
-    if (match) setPreview(match);
-  }, [previewItems, setPreview]);
+  const { previewItems, preview, setPreview, openPreview } = useMusicVideoPreview(selected, finalVideo.src, blenderShots, blenderRenders);
   const previewAssetId = preview ? (preview.kind === 'video' ? preview.id : preview.filename) : null;
   const previewCaptured = previewAssetId ? findCapturedMakingOfItem(selected.makingOfStory, preview.kind, previewAssetId) : null;
   const previewPageActions = preview && previewAssetId ? (
     <button
       type="button"
+      disabled={preview.compact && !preview.detailError}
       onClick={() => openMakingOfCapture({
         kind: preview.kind === 'video' ? 'video' : 'image',
         assetId: previewAssetId,

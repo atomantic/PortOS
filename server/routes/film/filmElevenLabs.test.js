@@ -5,9 +5,11 @@ import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 
 const KEY = 'example-elevenlabs-key';
-const mocks = vi.hoisted(() => ({ settings: {}, save: vi.fn() }));
+const mocks = vi.hoisted(() => ({ settings: {}, save: vi.fn(), findFfmpeg: vi.fn() }));
 vi.mock('../../services/settings.js', async (original) => ({ ...await original(), getSettings: async () => mocks.settings }));
 vi.mock('../../services/pipeline/generatedAudioImport.js', () => ({ importGeneratedAudio: mocks.save }));
+// CI machines may have no FFmpeg, so the discovery result is faked for every test.
+vi.mock('../../lib/ffmpeg.js', async (original) => ({ ...await original(), findFfmpeg: mocks.findFfmpeg }));
 
 const { default: router } = await import('../writersRoom.js');
 const app = express();
@@ -30,6 +32,7 @@ beforeEach(() => {
   vi.stubEnv('ELEVENLABS_API_KEY', '');
   mocks.settings = { elevenlabs: { apiKey: KEY } };
   mocks.save.mockReset().mockResolvedValue({ trackId: 'track-1', filename: 'read.mp3', mediaSec: 1.75 });
+  mocks.findFfmpeg.mockReset().mockResolvedValue('/fake/ffmpeg');
   provider = vi.fn(async (url) => {
     const { pathname, searchParams } = new URL(url);
     if (pathname === '/v1/models') return json(models);
@@ -101,6 +104,19 @@ describe('Film ElevenLabs reads (#25167)', () => {
     expect((await request(app).post(`${base}/read`).send({ ...line, modelId: 'convert' })).body.code).toBe('ELEVENLABS_MODEL');
     expect((await request(app).post(`${base}/read`).send({ ...line, voiceId: '../history' })).status).toBe(400);
     expect(spoken()).toHaveLength(0);
+  });
+
+  it('refuses a read without FFmpeg before any text-to-speech request, then speaks once FFmpeg is present', async () => {
+    mocks.findFfmpeg.mockResolvedValue(null);
+    const refused = await request(app).post(`${base}/read`).send(line);
+    expect(refused).toMatchObject({ status: 503, body: { code: 'FFMPEG_MISSING' } });
+    expect(refused.body.error).toMatch(/no credits were used/);
+    expect(refused.body.error).toMatch(/Settings → Software/);
+    expect(spoken()).toHaveLength(0);
+    expect(mocks.save).not.toHaveBeenCalled();
+    mocks.findFfmpeg.mockResolvedValue('/fake/ffmpeg');
+    expect((await request(app).post(`${base}/read`).send(line)).status).toBe(201);
+    expect(spoken()).toHaveLength(1);
   });
 
   it.each([

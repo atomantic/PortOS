@@ -36,8 +36,11 @@ const mediaRow = (key, row) => ({
 const COMMISSION_DOMAIN = { image: 'image', music: 'music', video: 'video', 'music-video': 'video' };
 
 async function commissionRows() {
-  const { listCommissions } = await import('../creativeCommissions/store.js');
-  return (await listCommissions({ strict: true })).flatMap((commission) => commission.feedback.map((entry) => {
+  const [{ listCommissions }, { isSketchReaction }] = await Promise.all([
+    import('../creativeCommissions/store.js'), import('../creativeCommissions/feedbackLogic.js'),
+  ]);
+  // The sketch source reads the reaction to a sketch, with what the sketch was.
+  return (await listCommissions({ strict: true })).flatMap((commission) => commission.feedback.filter((entry) => !isSketchReaction(entry)).map((entry) => {
     const liked = entry.rating === 'up' || entry.rating > 0;
     return {
       key: `commission:${entry.runId || entry.id}`,
@@ -143,13 +146,9 @@ function releaseRows(projects) {
     })));
 }
 
-// The sketches store (#25734) is not part of this version, so the source is left out. Connect it with:
-//   const listSketches = async () => (await import('../creativeSketches/store.js')).listSketches({ limit: 500 });
-const listSketches = async () => null;
-
 const SKETCH_DOMAIN = { image: 'image', visual: 'image', clip: 'video', synth: 'music' };
 
-/** One `creative_sketches` row as taste evidence, or null while the user has not judged it. */
+/** One row of `listSketches` as taste evidence, or null while the user has not judged it. */
 export function sketchReaction(sketch) {
   const note = text(sketch.note);
   if (!sketch.rating && !note && !['kept', 'parked'].includes(sketch.status)) return null;
@@ -163,12 +162,15 @@ export function sketchReaction(sketch) {
     // Parking says "not now" more than "never".
     strength: sketch.rating || note ? 3 : sketch.status === 'kept' ? 2 : 1,
     at: sketch.rated_at || sketch.updated_at, note,
-    subject: joined([sketch.title, sketch.request?.premise || sketch.output || sketch.request?.prompt]),
+    subject: joined([sketch.title, sketch.premise || sketch.excerpt]),
     link: `/creative-commission?sketch=${encodeURIComponent(sketch.id)}`,
   };
 }
 
-const sketchRows = async () => (await listSketches())?.map(sketchReaction).filter(Boolean) ?? null;
+async function sketchRows() {
+  const { listSketches } = await import('../creativeSketches/store.js');
+  return (await listSketches({ limit: 500 })).map(sketchReaction).filter(Boolean);
+}
 
 // What a whole board looks like says more than its newest pin.
 const stronger = (a, b) => b.strength - a.strength || Boolean(b.whole) - Boolean(a.whole) || String(b.at || '').localeCompare(String(a.at || ''));
@@ -219,19 +221,19 @@ export async function readTasteReactions({ since = null, limit = 60 } = {}) {
     release: projects.then(releaseRows),
     sketch: sketchRows(),
   };
-  const read = (await Promise.all(Object.entries(readers).map(async ([source, rows]) => {
+  const read = await Promise.all(Object.entries(readers).map(async ([source, rows]) => {
     try {
       return { source, rows: await rows };
     } catch (err) {
       console.log(`🎨 Taste evidence: ${source} could not be read: ${err.message}`);
-      return { source, failed: true };
+      return { source, rows: null };
     }
-  }))).filter(({ rows, failed }) => rows || failed);
+  }));
 
   const after = isoTime(since);
   const inWindow = (row) => !after || (row.at ? row.at > after : false);
   const timed = read.map(({ source, rows }) => ({
-    source, rows: rows?.map((row) => ({ ...row, source, at: isoTime(row.at) })) ?? null,
+    source, rows: rows && rows.map((row) => ({ ...row, source, at: isoTime(row.at) })),
   }));
   // A row without a date of its own gets one from the media index, so it waits for the lookup.
   const wanted = timed.flatMap(({ rows }) => rows || []).filter((row) => row.mediaKey && (!row.at || inWindow(row)))

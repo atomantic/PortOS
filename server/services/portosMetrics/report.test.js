@@ -10,7 +10,7 @@ import {
 
 const today = '2026-08-30';
 const okPost = { status: 'ok', today, completedToday: true, activeDaysLast30: 2, adherenceLast30Percent: 100 };
-const creative = { status: 'ok', unreviewedRenders: 1, pendingReviews: [{ commissionName: 'Private brief' }] };
+const creative = { status: 'ok', unreviewedRenders: 1 };
 
 describe('summarizeDomainTrends', () => {
   it('compares the last two weeks with the two before and keeps idle domains visible', () => {

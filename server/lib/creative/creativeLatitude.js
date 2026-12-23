@@ -120,6 +120,7 @@ export const CREATIVE_PREFIXES = Object.freeze([
 export const CREATIVE_NAMES = Object.freeze([
   'catalog-design', // Casting face-design spreads from the user's idea
   'idea-workbench-creative', // Story treatments and visual-study briefs.
+  'creative-sketch-set', // a commission's set of small image, clip, tune and text ideas
   'creative-refinement', // creative draft conversations (Casting, universe identity)
   'autobiography-weave', // first-person memoir prose naming real works, people and places
   'sandbox-delegation-creative',

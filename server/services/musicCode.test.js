@@ -188,11 +188,17 @@ describe('saveCodeTakeToTrack provenance', () => {
   });
 });
 
-describe('Daily Synth model isolation', () => {
+describe('local-only model isolation', () => {
   const provider = {
     id: 'splash', type: 'api', splashBacked: true, endpoint: `${SPLASH_ORIGIN}/v1`, apiKey: 'splash',
   };
   const request = { language: 'synth', providerId: 'splash', model: 'inkling2-mini', localOnly: true };
+
+  it('accepts the shipped LM Studio preset, whose key is a placeholder', async () => {
+    resolveProviderAndModel.mockResolvedValueOnce({ provider: { id: 'lmstudio', type: 'api', endpoint: 'http://localhost:1234/v1', apiKey: 'lm-studio' }, selectedModel: 'small' });
+    runPromptThroughProvider.mockResolvedValueOnce({ text: 'export default song({}, {});' });
+    await expect(writeMusicCode({ ...request, providerId: 'lmstudio', model: 'small' })).resolves.toMatchObject({ llm: { model: 'small' } });
+  });
 
   it('accepts the Splash placeholder without enabling tools or fallback', async () => {
     resolveProviderAndModel.mockResolvedValueOnce({ provider, selectedModel: request.model });

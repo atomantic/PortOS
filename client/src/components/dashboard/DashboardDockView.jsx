@@ -61,7 +61,7 @@ export default function DashboardDockView({ layoutId, layoutName, grid, visibleW
           activePresetId={dock.activePresetId}
           panels={panels}
           onApplyPreset={(id) => id === ARRANGEMENT_PRESET ? dock.resetLayout() : dock.applyPreset(id)}
-          onFocusPanel={dock.focusPanel}
+          onFocusPanel={dock.showPanel}
           onResetLayout={dock.resetLayout}
           label="Dashboard dock layout"
           buttonText="Dock layout"
@@ -71,6 +71,7 @@ export default function DashboardDockView({ layoutId, layoutName, grid, visibleW
       {dock.layout && <DockWorkspace
         layout={dock.layout}
         onLayoutChange={dock.setLayout}
+        panelRequest={dock.panelRequest}
         panels={panels}
         ariaLabel="Dashboard dock workspace"
         flush

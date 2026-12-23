@@ -106,22 +106,22 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
       panelClassName="rounded-lg border border-port-border bg-port-card p-4">
       <h2 id="daw-bounce-title" className="mb-3 text-base font-semibold text-white">Bounce &amp; export</h2>
       <fieldset disabled={running || starting} className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <span className={LABEL_CLASS}>What</span>
+        <div role="group" aria-labelledby="daw-bounce-what">
+          <span id="daw-bounce-what" className={LABEL_CLASS}>What</span>
           {[['mix', 'Full mix'], ['stems', 'Mix and every lane or bus as stems']].map(([value, label]) => (
             <label key={value} className="flex min-h-9 items-center gap-2 text-sm text-gray-200">
               <input type="radio" name="daw-bounce-scope" checked={options.scope === value} onChange={() => set({ scope: value })} /> {label}
             </label>
           ))}
         </div>
-        <div>
-          <span className={LABEL_CLASS}>Range</span>
+        <div role="group" aria-labelledby="daw-bounce-range">
+          <span id="daw-bounce-range" className={LABEL_CLASS}>Range</span>
           <label className="flex min-h-9 items-center gap-2 text-sm text-gray-200">
             <input type="radio" name="daw-bounce-range" checked={options.range === 'full'} onChange={() => set({ range: 'full' })} /> Whole arrangement
           </label>
           <label className="flex min-h-9 items-center gap-2 text-sm text-gray-200">
             <input type="radio" name="daw-bounce-range" disabled={!session.loopRange} checked={options.range === 'loop'} onChange={() => set({ range: 'loop' })} />
-            Loop range{session.loopRange ? ` (${formatTimecode(session.loopRange.startSec)}–${formatTimecode(session.loopRange.endSec)})` : ' (drag the ruler to set one)'}
+            Loop range{session.loopRange ? ` (${formatTimecode(session.loopRange.startSec)}–${formatTimecode(session.loopRange.endSec)})` : ' (none — set one in the timeline)'}
           </label>
         </div>
         <div>
@@ -180,7 +180,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
             {files.map((file) => (
               <li key={file.audioFilename} className="flex items-center justify-between gap-2 text-xs text-gray-300">
                 <span className="truncate">{file.label}</span>
-                <a className={GHOST_BTN} href={trackAudioUrl(file.audioFilename)} download><Download className="h-4 w-4" /> Download</a>
+                <a className={GHOST_BTN} href={trackAudioUrl(file.audioFilename)} download aria-label={`Download ${file.label}`}><Download className="h-4 w-4" /> Download</a>
               </li>
             ))}
           </ul>

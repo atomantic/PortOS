@@ -304,6 +304,7 @@ describe('OverflowMenu', () => {
         label="More actions"
         items={[
           { id: 'download', label: 'Download', href: '/data/images/a.png', download: true },
+          { id: 'source', label: 'Source', href: 'https://example.com/', external: true },
           { id: 'bad', label: 'Bad', checked: true, onSelect: onToggle },
         ]}
       />
@@ -314,6 +315,10 @@ describe('OverflowMenu', () => {
     expect(download.tagName).toBe('A');
     expect(download).toHaveAttribute('href', '/data/images/a.png');
     expect(download).toHaveAttribute('download');
+    expect(download).not.toHaveAttribute('target');
+    const source = screen.getByRole('menuitem', { name: 'Source' });
+    expect(source).toHaveAttribute('target', '_blank');
+    expect(source).toHaveAttribute('rel', 'noopener noreferrer');
 
     const bad = screen.getByRole('menuitemcheckbox', { name: 'Bad' });
     expect(bad).toHaveAttribute('aria-checked', 'true');

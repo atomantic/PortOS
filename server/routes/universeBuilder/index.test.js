@@ -1090,7 +1090,7 @@ describe('universe-builder routes', () => {
       const app = buildApp();
       const res = await request(app)
         .post('/api/universe-builder/some-id/auto-sort')
-        .send({ providerId: 'a'.repeat(100) });
+        .send({ providerId: 'a'.repeat(201) });
       expect(res.status).toBe(400);
       expect(autoSortOtherBucketsMock).not.toHaveBeenCalled();
     });

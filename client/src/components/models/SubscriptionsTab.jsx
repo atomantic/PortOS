@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CreditCard, RefreshCw, Save } from '../icons';
+import { RefreshCw, Save } from '../icons';
 import {
   getSubscriptions,
   getUsage,
@@ -12,6 +12,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import PageSkeleton from '../ui/PageSkeleton';
 import Pill from '../ui/Pill';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import ToggleSwitch from '../ToggleSwitch';
 import ProviderQuotaBody from '../usage/ProviderQuotaBody';
 import { CellValue, rowCells } from '../usage/SubscriptionSavingsCard';
@@ -19,6 +20,7 @@ import { useQuotaUpdates } from '../../hooks/useQuotaUpdates';
 import useLatestRequest from '../../hooks/useLatestRequest.js';
 import useListResource from '../../hooks/useListResource';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import useUrlParams from '../../hooks/useUrlParams';
 import { USAGE_PERIOD_OPTIONS, resolveUsagePeriod, DEFAULT_USAGE_PERIOD } from '../../lib/usagePeriods';
 
@@ -67,7 +69,7 @@ export function parseCostInput(raw) {
   return value > 0 ? Math.round(value * 100) / 100 : null;
 }
 
-export function CostInput({ row, value, onChange, idPrefix }) {
+export function CostInput({ row, value, onChange, idPrefix, errorId }) {
   return (
     <div className="flex items-center gap-1">
       <span className="text-gray-500 text-xs">$</span>
@@ -80,8 +82,10 @@ export function CostInput({ row, value, onChange, idPrefix }) {
         placeholder="0"
         value={value}
         onChange={(e) => onChange(row.family, e.target.value)}
-        className="w-20 bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white outline-none focus:border-port-accent"
+        className="w-20 bg-port-bg border border-port-border rounded px-2 py-1 text-sm pointer-coarse:min-h-11 text-port-text outline-none focus:border-port-accent"
         aria-label={`Monthly cost for ${row.label}`}
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
       />
       <span className="text-gray-500 text-xs">/mo</span>
     </div>
@@ -120,6 +124,8 @@ export function buildRowPatch(row, draft) {
   return Object.keys(patch).length ? patch : null;
 }
 
+const isRejectedCost = (draft) => draft?.cost !== undefined && parseCostInput(draft.cost) === undefined;
+
 // The stored value a row's input shows while it is untouched. The draft map
 // holds ONLY edited fields, so a period change (which refetches and hands down
 // fresh figures) can't clobber something the user is mid-way through typing.
@@ -139,8 +145,10 @@ export const resolvePlanTier = (row, quota) => {
   return scraped && scraped !== 'unknown' ? scraped : null;
 };
 
-function SubscriptionRow({ row, savingsRow, quota, resetTimeZone, draft, busy, onDraft, onSave, onToggle }) {
+function SubscriptionRow({ row, savingsRow, quota, quotaLoading, resetTimeZone, draft, busy, onDraft, onSave, onToggle }) {
   const patch = buildRowPatch(row, draft);
+  const rejectedCost = isRejectedCost(draft);
+  const costErrorId = `subscriptions-cost-error-${row.family}`;
   const toggleable = row.providers.length > 0;
   const shownTier = resolvePlanTier(row, quota);
   return (
@@ -184,7 +192,7 @@ function SubscriptionRow({ row, savingsRow, quota, resetTimeZone, draft, busy, o
             aria-label={`Plan tier for ${row.label}`}
             value={draftValue(draft, 'tier', row.planTier ?? '')}
             onChange={(e) => onDraft(row.family, 'tier', e.target.value)}
-            className="w-36 sm:w-44 bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white outline-none focus:border-port-accent"
+            className="w-36 sm:w-44 bg-port-bg border border-port-border rounded px-2 py-1 text-sm pointer-coarse:min-h-11 text-port-text outline-none focus:border-port-accent"
           />
         </div>
         <div>
@@ -196,19 +204,21 @@ function SubscriptionRow({ row, savingsRow, quota, resetTimeZone, draft, busy, o
             idPrefix="subscriptions"
             value={draftValue(draft, 'cost', row.monthlyCost > 0 ? String(row.monthlyCost) : '')}
             onChange={(family, value) => onDraft(family, 'cost', value)}
+            errorId={rejectedCost ? costErrorId : undefined}
           />
         </div>
-        {patch && (
+        {patch && !rejectedCost && (
           <button
             type="button"
             onClick={() => onSave(row, patch)}
             disabled={busy}
             aria-label={`Save the ${row.label} plan`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-port-accent px-3 py-1.5 text-sm text-white hover:bg-port-accent/20 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-port-accent px-3 py-1.5 text-sm pointer-coarse:min-h-11 text-port-text hover:bg-port-accent/20 disabled:opacity-50"
           >
             <Save size={14} /> Save
           </button>
         )}
+        {rejectedCost && <p id={costErrorId} role="alert" className="basis-full text-xs text-port-error">Enter a price of 0 or more.</p>}
       </div>
 
       {savingsRow && (
@@ -225,7 +235,7 @@ function SubscriptionRow({ row, savingsRow, quota, resetTimeZone, draft, busy, o
       <div className="border-t border-port-border pt-2">
         {quota
           ? <ProviderQuotaBody quota={quota} resetTimeZone={resetTimeZone} showActivity={false} showNote={false} />
-          : <p className="text-xs text-gray-500">No subscription quota reading available.</p>}
+          : <p className="text-xs text-port-text-muted">{quotaLoading ? 'Reading the quota…' : 'No subscription quota reading available.'}</p>}
       </div>
     </div>
   );
@@ -240,9 +250,13 @@ export default function SubscriptionsTab() {
     useListResource(fetchPlans, { retainOnRetry: true });
   const [savings, setSavings] = useState(null);
   const [quotas, setQuotas] = useState(null);
+  const [quotaFailed, setQuotaFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [drafts, setDrafts] = useState({});
   const [busyFamily, setBusyFamily] = useState(null);
   const beginSavingsLoad = useLatestRequest();
+  const unsaved = rows.some((row) => buildRowPatch(row, drafts[row.family]) || isRejectedCost(drafts[row.family]));
+  const leaveGuard = useUnsavedChangesGuard(unsaved);
 
   const loadSavings = useCallback(async () => {
     const isCurrent = beginSavingsLoad();
@@ -253,11 +267,15 @@ export default function SubscriptionsTab() {
 
   const loadQuotas = useCallback(async (refresh = false) => {
     const data = await getProviderUsage({ refresh }).catch(() => null);
-    // A failed read keeps whatever was already on screen: the meters are
-    // supporting detail here, and blanking them would look like "the plan has
-    // no quota" rather than "the scrape didn't answer".
+    // A failed read keeps the meters that are already on screen.
     if (data?.providers) setQuotas(data.providers);
+    setQuotaFailed(!data?.providers);
   }, []);
+  const refreshQuotas = async () => {
+    setRefreshing(true);
+    await loadQuotas(true);
+    setRefreshing(false);
+  };
 
   // Window-INDEPENDENT reads, once. `loadQuotas` is deliberately not awaited
   // with the rows: it is a CLI scrape per family and must never gate the page.
@@ -310,6 +328,7 @@ export default function SubscriptionsTab() {
   // catch adds no toast of its own), and the draft stays so the typed value
   // survives for a retry.
   const onSave = (row, patch) => withBusy(row.family, async () => {
+    const draft = drafts[row.family];
     // One request for both maps, and its response IS the refreshed row set —
     // no follow-up GET. Only a PRICE moves the savings figures, so a tier-only
     // edit must not trigger a full report + fleet rebuild.
@@ -319,14 +338,14 @@ export default function SubscriptionsTab() {
     const result = await updateSubscriptions(body).catch(() => null);
     if (!result?.families) return;
     setRows(result.families);
-    if (patch.cost !== undefined) await loadSavings();
-    // Cleared only after the new rows land: dropping the draft first would
-    // flash the pre-save value back onto the row in between.
+    // A field typed into while the save ran holds a newer draft, which stays.
     setDrafts((prev) => {
+      if (prev[row.family] !== draft) return prev;
       const next = { ...prev };
       delete next[row.family];
       return next;
     });
+    if (patch.cost !== undefined) await loadSavings();
   });
 
   const onToggle = (row) => withBusy(row.family, async () => {
@@ -347,27 +366,30 @@ export default function SubscriptionsTab() {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
-            <CreditCard size={20} className="text-port-accent" /> Subscriptions
-          </h2>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Which AI plans this install pays for, whether each is switched on, and what each costs against what it did.
-          </p>
-        </div>
+        <p className="text-sm text-port-text-muted">
+          Which AI plans this install pays for, whether each is switched on, and what each costs against what it did.
+        </p>
         <button
           type="button"
-          onClick={() => loadQuotas(true)}
-          className="flex items-center gap-1.5 self-start px-2 sm:px-3 py-1.5 text-xs sm:text-sm text-gray-400 hover:text-white"
+          onClick={refreshQuotas}
+          disabled={refreshing}
+          className="flex items-center gap-1.5 self-start px-2 sm:px-3 py-1.5 pointer-coarse:min-h-11 text-xs sm:text-sm text-port-text-muted hover:text-port-text disabled:opacity-60"
           title="Re-read every plan's quota"
         >
-          <RefreshCw size={15} className="will-change-transform" /> Refresh quota
+          <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} /> {refreshing ? 'Refreshing…' : 'Refresh quota'}
         </button>
       </div>
 
+      {quotaFailed && (
+        <Banner tone="warning" role="alert">
+          Could not refresh quota.{quotas ? ' The meters show the last reading.' : ''}{' '}
+          <button type="button" onClick={refreshQuotas} disabled={refreshing} className="underline pointer-coarse:min-h-11">Retry</button>
+        </Banner>
+      )}
+
       <Banner tone="info">
-        PortOS tracking only. Switching a subscription off here stops this install dispatching work to that plan — it
-        does not change, pause or cancel anything with the provider. Manage real billing on the provider&rsquo;s own site.
+        Switching a plan off here only stops this install from sending work to it. Change or cancel the plan itself on
+        the provider&rsquo;s own site.
       </Banner>
 
       <div className="flex flex-wrap gap-2">
@@ -376,7 +398,8 @@ export default function SubscriptionsTab() {
             key={option.id}
             type="button"
             onClick={() => setPeriod(option.id)}
-            className={`px-3 py-1 rounded-full text-xs sm:text-sm border ${period === option.id
+            aria-pressed={period === option.id}
+            className={`px-3 py-1 pointer-coarse:min-h-11 rounded-full text-xs sm:text-sm border ${period === option.id
               ? 'border-port-accent text-port-text bg-port-accent/20'
               : 'border-port-border text-gray-400 hover:text-white'}`}
           >
@@ -384,6 +407,14 @@ export default function SubscriptionsTab() {
           </button>
         ))}
       </div>
+
+      <UnsavedChangesConfirm
+        guard={leaveGuard}
+        when={!busyFamily}
+        question="Leave without saving the changed plans?"
+        label="Discard unsaved subscription changes"
+        onDiscard={leaveGuard.proceed}
+      />
 
       {plansState === 'error' && <ListLoadError what="subscriptions" error={plansError} onRetry={retryPlans} />}
       {plansState === 'loading' && rows.length === 0 && (
@@ -405,6 +436,7 @@ export default function SubscriptionsTab() {
               row={row}
               savingsRow={savingsByFamily.get(row.family)}
               quota={quotaByFamily.get(row.family)}
+              quotaLoading={quotas === null && !quotaFailed}
               resetTimeZone={resetTimeZone}
               draft={drafts[row.family]}
               busy={busyFamily === row.family}

@@ -32,9 +32,6 @@ beforeEach(() => {
   api.getBrainInbox.mockResolvedValue({ items: [], counts: COUNTS });
   api.getBrainSettings.mockResolvedValue({
     confidenceThreshold: 0.6,
-    dailyDigestTime: '09:00',
-    weeklyReviewDay: 'sunday',
-    weeklyReviewTime: '16:00',
     defaultProvider: 'lmstudio',
   });
 });
@@ -105,11 +102,10 @@ describe('TrustTab failed reads', () => {
 
 describe("TrustTab read-only settings (#17972)", () => {
   it("links to /brain/config and preserves a 0 threshold", async () => {
-    api.getBrainSettings.mockResolvedValue({ confidenceThreshold: 0, scheduledReviewsEnabled: false });
+    api.getBrainSettings.mockResolvedValue({ confidenceThreshold: 0 });
     await renderTab();
     expect(screen.getByRole("link", { name: "Edit in Config" })).toHaveAttribute("href", "/brain/config");
     expect(screen.getByText("0%")).toBeInTheDocument();
-    expect(screen.getByText("Off")).toBeInTheDocument();
     expect(screen.getByText("Not configured")).toBeInTheDocument();
   });
 });

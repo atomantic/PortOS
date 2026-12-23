@@ -29,6 +29,7 @@ vi.mock('../canonReadiness.js', () => h.canonReadinessFactory());
 vi.mock('../foundationJudge.js', (importOriginal) => h.foundationJudgeFactory(importOriginal));
 vi.mock('./modelPerformance.js', () => h.modelPerformanceFactory());
 vi.mock('../../notifications.js', () => h.notificationsFactory());
+vi.mock('../../provider/pickedProvider.js', () => h.pickedProviderFactory());
 
 // Mocked bindings, so a test can drive the budget and persisted settings per call.
 const { getDomainBudgetStatus } = await import('../../domainUsage.js');

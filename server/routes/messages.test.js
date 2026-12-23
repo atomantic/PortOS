@@ -7,6 +7,7 @@ import messagesRoutes from './messages.js';
 vi.mock('../services/humanActivity.js', () => ({ deleteEvents: vi.fn().mockResolvedValue({ deleted: 0 }) }));
 vi.mock('../services/tribe.js', () => ({ deleteAutoTouchpoints: vi.fn().mockResolvedValue({ touchpoints: 0, auditRows: 0 }) }));
 vi.mock('../services/decisionExamples.js', () => ({ purgeMessageDecisionCorpora: vi.fn().mockResolvedValue({ deleted: 0 }) }));
+vi.mock('../services/messageTriageRules.js', () => ({ purgeTriageRules: vi.fn().mockResolvedValue({ deleted: 0 }) }));
 vi.mock('../services/messageEvaluator.js', () => ({ evaluateMessages: vi.fn(), generateReplyBody: vi.fn() }));
 import { evaluateMessages, generateReplyBody } from '../services/messageEvaluator.js';
 import { ServerError, errorEvents } from '../lib/errorHandler.js';
@@ -74,12 +75,14 @@ import * as messageDrafts from '../services/messageDrafts.js';
 import * as humanActivity from '../services/humanActivity.js';
 import * as tribe from '../services/tribe.js';
 import * as decisionExamples from '../services/decisionExamples.js';
+import * as triageRules from '../services/messageTriageRules.js';
 import * as messageSender from '../services/messageSender.js';
 import * as messagePlaywrightSync from '../services/messagePlaywrightSync.js';
 import * as messageTokenExtractor from '../services/messageTokenExtractor.js';
 
 const VALID_UUID = '11111111-1111-1111-1111-111111111111';
 const VALID_UUID_2 = '22222222-2222-2222-2222-222222222222';
+const VALID_UUID_3 = '33333333-3333-3333-3333-333333333333';
 const DRAFT_UUID = '33333333-3333-3333-3333-333333333333';
 const DRAFT_UUID_2 = '44444444-4444-4444-4444-444444444444';
 const INVALID_UUID = 'not-a-uuid';
@@ -252,6 +255,18 @@ describe('Messages Routes', () => {
       expect(humanActivity.deleteEvents).toHaveBeenCalledWith({ accountId: VALID_UUID });
       expect(tribe.deleteAutoTouchpoints).toHaveBeenCalledWith({ accountId: VALID_UUID });
       expect(decisionExamples.purgeMessageDecisionCorpora).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 1 });
+    });
+
+    it('passes the types of the remaining accounts to the triage rule purge', async () => {
+      messageAccounts.listAccounts.mockResolvedValue([
+        { id: VALID_UUID, type: 'outlook' }, { id: VALID_UUID_2, type: 'gmail' }, { id: VALID_UUID_3, type: 'teams' },
+      ]);
+      messageAccounts.deleteAccount.mockResolvedValue(true);
+
+      expect((await request(app).delete(`/api/messages/accounts/${VALID_UUID}`)).status).toBe(204);
+
+      expect(decisionExamples.purgeMessageDecisionCorpora).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 2 });
+      expect(triageRules.purgeTriageRules).toHaveBeenCalledWith(VALID_UUID, { remainingTypes: ['gmail', 'teams'] });
     });
 
     it('passes remainingAccountCount 0 when deleting the last account', async () => {

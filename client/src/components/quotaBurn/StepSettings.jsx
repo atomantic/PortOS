@@ -69,7 +69,10 @@ export default function StepSettings({ job, entry, providers, idPrefix, onChange
   // unpinned step runs on whatever the family resolves, so that provider's model
   // ladder and effort tiers are the ones to offer. Without the fallback the
   // model and effort controls simply vanished for every step that inherits.
-  const selectedProvider = providers.find((provider) => provider.id === effective.providerId) || providers[0] || null;
+  // A named provider outside the list (a custom combination) is left to the
+  // selector, which resolves it and offers its own models.
+  const selectedProvider = providers.find((provider) => provider.id === effective.providerId)
+    || (effective.providerId ? null : providers[0]) || null;
   const availableModels = selectedProvider ? effortAwareModelOptions(selectedProvider, effective.model) : [];
 
   const auditCapable = saved?.fileIssuesCapable === true;
@@ -107,12 +110,13 @@ export default function StepSettings({ job, entry, providers, idPrefix, onChange
             label="Provider"
             modelLabel="Model"
             providers={providers}
+            composeMethods={['cli', 'tui']}
             selectedProviderId={overrides.providerId || INHERIT}
             // Only while the step INHERITS: the blank row then also names the
             // provider it actually resolves to. Passing it under a pin would
             // append that pin's name to the "Inherit (…)" label, which reads as
             // the inherited provider being the one currently selected.
-            effectiveProviderId={overrides.providerId ? undefined : selectedProvider?.id}
+            effectiveProviderId={overrides.providerId ? undefined : effective.providerId || selectedProvider?.id}
             selectedModel={overrides.model || INHERIT}
             availableModels={availableModels}
             onProviderChange={(providerId) => setOverride('providerId', providerId)}

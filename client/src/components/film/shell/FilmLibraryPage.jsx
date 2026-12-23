@@ -1,4 +1,4 @@
-// The Film library: starts a screenplay in Writers Room or imports a Film bundle, then lists the films.
+// The Film library: starts a screenplay (blank or from an idea) in Writers Room or imports a Film bundle, then lists the films.
 import { useState } from 'react';
 import { useNavigate, Link } from '../../../lib/router/index.js';
 import { Clapperboard } from '../../icons';
@@ -8,7 +8,10 @@ import FilePickerButton from '../../ui/FilePickerButton';
 import FilmProjectLibrary from '../FilmLibrary.jsx';
 import useMounted from '../../../hooks/useMounted';
 import useAsyncAction from '../../../hooks/useAsyncAction';
-import { createWritersRoomWork, importFilmBundle } from '../../../services/apiWritersRoom';
+import StartFromIdea from '../../threads/StartFromIdea';
+import { showBoardUndoToast } from '../../ui/BoardUndoToast';
+import { developIdea, undevelopIdea } from '../../../services/apiBrainThreads.js';
+import { createWritersRoomWork, deleteWritersRoomWork, importFilmBundle } from '../../../services/apiWritersRoom';
 
 export default function FilmLibraryPage() {
   const navigate = useNavigate();
@@ -31,6 +34,17 @@ export default function FilmLibraryPage() {
   const [create, creating] = useAsyncAction(async () => {
     const work = await createWritersRoomWork({ title: title.trim(), kind: 'screenplay' }, { silent: true });
     if (mounted.current) navigate(`/film/${encodeURIComponent(work.id)}/script`);
+  });
+  const [startFrom, starting] = useAsyncAction(async (idea) => {
+    const { target } = await developIdea(idea.source, 'screenplay', { silent: true });
+    if (mounted.current) navigate(target.openPath);
+    // One click made a screenplay; one click takes it back and leaves the idea open.
+    showBoardUndoToast(`Screenplay started from “${idea.title}”`, () => undevelopIdea(idea.source, { kind: target.kind, id: target.id })
+      .then(() => {
+        // Leave the screenplay's page before it is gone.
+        navigate('/film');
+        return deleteWritersRoomWork(target.id);
+      }).then(() => true, () => false));
   });
   return (
     <PageLayout
@@ -75,11 +89,12 @@ export default function FilmLibraryPage() {
             Write screenplay
           </button>
         </form>
+        <StartFromIdea onPick={startFrom} busy={starting} />
         <div className="flex flex-wrap items-center gap-2">
           <FilePickerButton className="port-studio-btn" accept=".zip,application/zip" disabled={importing} onChange={importBundle}>
             {importing ? 'Importing…' : 'Import Film bundle'}
           </FilePickerButton>
-          <span className="text-xs text-port-text-muted">These bundles cover Writers Room Film drafts. Production Films have their own bundle controls in Production; Footage and code-rendered Music Video projects have separate bundle controls in Music Video; other Music Video modes are not yet supported. ZIP64 imports require PostgreSQL and available disk space.</span>
+          <span className="text-xs text-port-text-muted">Bundles cover Writers Room drafts; Production and Music Video have their own bundle controls.</span>
           {importError && <p role="alert" className="basis-full text-xs text-port-error">{importError}</p>}
         </div>
 

@@ -25,6 +25,7 @@ import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import AgentCard from '../cos/tabs/AgentCard';
 import HarnessUpdateControl from './HarnessUpdateControl';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
+import QuestionActions from '../brain/QuestionActions';
 import XDraftAttachments from '../x/XDraftAttachments';
 import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { timeAgo, formatCount } from '../../lib/formatters';
@@ -35,6 +36,7 @@ import { getCosAgent } from '../../services/apiAgents.js';
 // Cross-domain queue source → icon + accent (M42 P5 inbox-zero aggregator).
 const QUEUE_SOURCE_CONFIG = {
   brain: { icon: BrainIcon, color: 'text-port-accent-2' },
+  'brain-question': { icon: BrainIcon, color: 'text-port-accent-2' },
   ask: { icon: MessageCircle, color: 'text-port-accent' },
   cos: { icon: Crown, color: 'text-port-accent' },
   drafts: { icon: Mail, color: 'text-port-accent' },
@@ -297,6 +299,20 @@ export function QueueTriageControls({ item, onTriage, disabled = false }) {
   );
 }
 
+/** The Brain's daily question in the queue: its own buttons in their own order, instead of the generic controls. */
+export function QueueQuestionActions({ item, onOpen, onResolve, onTriage, disabled }) {
+  return (
+    <QuestionActions
+      questionId={item.id.slice('brain-question:'.length)}
+      link={{ to: item.drillTo, label: item.drillLabel }}
+      onOpen={onOpen}
+      save={(operation) => onResolve(item, operation)}
+      putOff={(snoozedUntil) => onTriage(item, 'snooze', { snoozedUntil })}
+      disabled={disabled}
+    />
+  );
+}
+
 export function QueueAskPromotion({ item, onPromoteAsk, disabled = false }) {
   if (!onPromoteAsk || !Array.isArray(item.promoteTargets) || !item.promoteTargets.length) return null;
   const promoteTargets = item.promoteTargets;
@@ -399,6 +415,7 @@ export default function ActionQueueRow({
     );
   }
 
+  const isQuestion = item.source === 'brain-question';
   const config = QUEUE_SOURCE_CONFIG[item.source] || { icon: Inbox, color: 'text-gray-400' };
   const Icon = config.icon;
   const pullRequestUrl = safeExternalHttpUrl(item.meta?.reviewLoopPRUrl);
@@ -476,7 +493,7 @@ export default function ActionQueueRow({
         <QueueInvestigation item={item} />
         {onResolve && rateOperation && !feedbackRun && (
           <button type="button" onClick={() => onSelect?.(item)} className="inline-flex items-center gap-2 rounded border border-port-accent/30 px-3 py-2 text-sm text-port-accent">
-            <Eye size={14} /> {item.actionKind === 'media.research-ready' ? 'Rate draft' : 'Review run and give feedback'}
+            <Eye size={14} /> Review run and give feedback
           </button>
         )}
         {onResolve && inlineActions.map(action => (
@@ -494,9 +511,11 @@ export default function ActionQueueRow({
           </button>
         ))}
         <QueueAskPromotion item={item} onPromoteAsk={onPromoteAsk} disabled={resolving} />
-        <QueueTriageControls item={item} onTriage={onTriage} disabled={resolving} />
+        {isQuestion
+          ? <QueueQuestionActions item={item} onOpen={() => onDrill(item)} onResolve={onResolve} onTriage={onTriage} disabled={resolving} />
+          : <QueueTriageControls item={item} onTriage={onTriage} disabled={resolving} />}
         <SourceWatchLink change={item.sourceWatchChange} />
-        {item.drillTo && (
+        {item.drillTo && !isQuestion && (
           <button
             type="button"
             onClick={() => onDrill(item)}
