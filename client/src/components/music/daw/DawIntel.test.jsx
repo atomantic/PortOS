@@ -229,11 +229,13 @@ describe('DawLyricsLane', () => {
       expect(screen.getByRole('link', { name: `Export ${label}` }).getAttribute('href')).toContain('/api/tracks/track-1/lyrics/export');
     }
     fireEvent.click(screen.getByRole('button', { name: 'Edit line 1' }));
+    expect(screen.getByLabelText('Lyric line')).toHaveFocus();
     fireEvent.change(screen.getByLabelText('Lyric line'), { target: { value: 'Walking back home' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(saveTrackLyricCues).toHaveBeenCalledTimes(1));
     expect(saveTrackLyricCues.mock.calls[0][2]).toEqual([{ ...cues[0], text: 'Walking back home' }, cues[1]]);
     expect(saveTrackLyricCues.mock.calls[0][1]).toBe('take-1');
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Line 1' })).toHaveFocus());
   });
 
   it('moves a line start to the playhead in the take\'s own seconds', async () => {

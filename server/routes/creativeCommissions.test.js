@@ -27,6 +27,9 @@ vi.mock('../services/creativeCommissions/scheduler.js', () => ({
   runCommissionNow: (...a) => runNowMock(...a),
 }));
 
+const describeLocalWriter = vi.fn();
+vi.mock('../services/creativeSketches/sketchWriter.js', () => ({ describeLocalWriter: () => describeLocalWriter() }));
+
 const routes = (await import('./creativeCommissions.js')).default;
 
 const buildApp = () => {
@@ -56,6 +59,22 @@ describe('POST /api/creative-commission', () => {
       brief: expect.objectContaining({ intent: 'something surreal, dreamlike' }),
       schedule: expect.objectContaining({ kind: 'DAILY', atLocalTime: '02:00' }),
     }));
+  });
+
+  it('reads the local model of a sketch set, not a commission of that name', async () => {
+    describeLocalWriter.mockResolvedValue({ provider: 'Example Local', model: 'small' });
+    const res = await request(buildApp()).get('/api/creative-commission/sketch-writer');
+    expect(res.body).toEqual({ provider: 'Example Local', model: 'small' });
+    expect(svc.getCommission).not.toHaveBeenCalled();
+  });
+
+  it('renders a sketch set locally unless the body names another backend, and takes no install default', async () => {
+    svc.createCommission.mockResolvedValue({ id: 'commission-2' });
+    const send = (sketchSet) => request(buildApp()).post('/api/creative-commission').send({ ...validBody(), targetAbility: 'image', sketchSet });
+    expect((await send({ counts: { image: 3, text: 1 } })).status).toBe(201);
+    expect(svc.createCommission).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sketchSet: expect.objectContaining({ imageMode: 'local', clipMode: 'local' }) }));
+    expect((await send({ counts: { image: 3 }, imageMode: 'auto' })).status).toBe(400);
+    expect((await send({ counts: { clip: 1 }, clipMode: 'auto' })).status).toBe(400);
   });
 
   it('accepts an anchored calendar recurrence schedule', async () => {

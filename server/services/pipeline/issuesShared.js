@@ -255,7 +255,7 @@ const sanitizeCanonExtraction = (raw) => {
       places: count(ex.places),
       objects: count(ex.objects),
     },
-    provider: trimTo(raw.provider, 80),
+    provider: trimTo(raw.provider, 200),
     model: trimTo(raw.model, 128),
     at: isStr(raw.at) ? raw.at : null,
   };
@@ -279,7 +279,7 @@ const sanitizeDescGaps = (raw) => {
   if (!raw || typeof raw !== 'object') return null;
   return {
     at: isStr(raw.at) ? raw.at : null,
-    provider: trimTo(raw.provider, 80),
+    provider: trimTo(raw.provider, 200),
     model: trimTo(raw.model, 128),
     filled: Number.isFinite(raw.filled) && raw.filled > 0 ? Math.floor(raw.filled) : 0,
     none: sanitizeDescGapList(raw.none),

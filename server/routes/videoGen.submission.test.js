@@ -614,11 +614,14 @@ describe('videoGen routes', () => {
       { backend: 'higgsfield', providerSettings: { apiKey: 'example-higgsfield-key' },
         form: { higgsfieldModelId: 'bytedance/seedance-2.5', higgsfieldDuration: 5, higgsfieldResolution: '1080p',
           higgsfieldGenerateAudio: true, sourceImageFile: 'opening.png' } },
+      { backend: 'vivix', providerSettings: { apiKey: 'example-vivix-key' },
+        form: { vivixModelId: 'vivix-w1.2', vivixDuration: 5, vivixResolution: '720p', sourceImageFile: 'opening.png' } },
     ])('previews the same $backend prompt record the queued render uses', async ({ backend, providerSettings, form }) => {
       const { getSettings } = await import('../services/settings.js');
       const { googleVideoSentPrompt } = await import('../services/videoGen/google.js');
       const { higgsfieldVideoSentPrompt } = await import('../services/videoGen/higgsfield.js');
-      const builders = { google: googleVideoSentPrompt, higgsfield: higgsfieldVideoSentPrompt };
+      const { vivixVideoSentPrompt } = await import('../services/videoGen/vivix.js');
+      const builders = { google: googleVideoSentPrompt, higgsfield: higgsfieldVideoSentPrompt, vivix: vivixVideoSentPrompt };
       const providerConfig = { videoGen: { [backend]: providerSettings } };
       getSettings.mockResolvedValueOnce(providerConfig).mockResolvedValueOnce(providerConfig);
       const body = {
@@ -639,6 +642,20 @@ describe('videoGen routes', () => {
         referenceCount: params.referenceImagePaths.length,
       });
       expect(preview.body).toEqual({ backend, ...record });
+    });
+
+    it('previews a Vivix avatar clip with the audio attached to the form, and asks for it when it is missing', async () => {
+      const { getSettings } = await import('../services/settings.js');
+      const vivixSettings = { videoGen: { vivix: { apiKey: 'example-vivix-key' } } };
+      getSettings.mockResolvedValueOnce(vivixSettings).mockResolvedValueOnce(vivixSettings);
+      const body = { backend: 'vivix', vivixModelId: 'vivix-a1', prompt: 'She sings to the camera', sourceImageFile: 'singer.png' };
+      const withAudio = await request(app).post('/api/video-gen/prompt-preview').send({ ...body, previewUploads: ['audioFile'] });
+      expect(withAudio.status, JSON.stringify(withAudio.body)).toBe(200);
+      expect(withAudio.body).toEqual({ backend: 'vivix', sentPrompt: 'She sings to the camera' });
+      const without = await request(app).post('/api/video-gen/prompt-preview').send(body);
+      expect(without.status).toBe(400);
+      expect(without.body.error).toContain('needs the audio the character speaks or sings');
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
     });
 
     it('refuses an express-mode Google key in preview and submission', async () => {

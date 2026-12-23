@@ -15,6 +15,10 @@ const archived = {
 };
 const project = {
   id: 'example-project',
+  scenes: [{ sceneId: 'shot-1', referenceImageId: 'used.png', takes: [
+    { takeId: 'take-1', kind: 'image', assetId: 'used.png', prompt: 'Used wording' },
+    { takeId: 'take-2', kind: 'image', assetId: 'unused.png', prompt: 'Unused wording' },
+  ] }],
   productionReview: {
     ...archived,
     feedback: [{ id: 'feedback-1', stage: 'art', target: 'Cast', text: 'Warmer light', basis: 'basis-a' }],
@@ -29,7 +33,7 @@ describe('music-video frames that carry the stored project record', () => {
     ['dev-artifact', 'music-video:dev-artifact', { artifactId: 'artifact-1' }],
     ['cast-and-sets', 'music-video:cast-and-sets', { stage: null }],
     ['cover-art', 'music-video:cover-art', {}],
-  ])('bridges %s without the archived review history and keeps the fields operators read', (event, channel, extra) => {
+  ])('bridges %s as the open project reads, and keeps the fields operators read', (event, channel, extra) => {
     musicVideoEvents.emit(event, { projectId: project.id, ...extra, project });
 
     expect(emitToOperators).toHaveBeenCalledTimes(1);
@@ -42,12 +46,14 @@ describe('music-video frames that carry the stored project record', () => {
     expect(frame.project.productionReview.feedback).toEqual(project.productionReview.feedback);
     expect(frame.project.productionReview.approvals.art).toMatchObject({ basis: 'basis-a', approved: true });
     expect(frame.project.productionReview.approvals.art).not.toHaveProperty('inputs');
+    expect(frame.project.scenes[0].takes).toEqual([project.scenes[0].takes[0], { takeId: 'take-2', kind: 'image', assetId: 'unused.png', promptOmitted: true }]);
   });
 
   it('leaves the emitted project record itself intact', () => {
     musicVideoEvents.emit('production', { projectId: project.id, runId: 'run-1', run: {}, action: null, project });
     expect(project.productionReview.reviewedRevisions).toEqual(archived.reviewedRevisions);
     expect(project.productionReview.approvals.art.inputs).toEqual({ draft: 'Synthetic figure' });
+    expect(project.scenes[0].takes[1].prompt).toBe('Unused wording');
   });
 
   it('passes a frame without a project through unchanged', () => {

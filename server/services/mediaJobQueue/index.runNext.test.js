@@ -26,6 +26,34 @@ async function fillGpuLane(count) {
   return ids;
 }
 
+describe('sketch renders in the media queue', () => {
+  const sketch = (id) => enqueue({ creativeSketch: { sketchId: id } });
+
+  it('wait behind every other job of their lane, also one added later', async () => {
+    const [running] = await fillGpuLane(1);
+    const sketches = [(await sketch('s1')).jobId, (await sketch('s2')).jobId];
+    const hosted = (await enqueue({ mode: 'codex' })).jobId;
+    const first = await enqueue();
+    const second = await enqueue();
+    expect([first.position, second.position]).toEqual([2, 3]);
+    expect(queuedOrder().filter((id) => id !== hosted)).toEqual([first.jobId, second.jobId, ...sketches]);
+    expect(sketches.map((id) => mediaJobQueue.getJob(id).position)).toEqual([4, 5]);
+
+    finish(running);
+    await waitFor(() => stubs.generateImage.mock.calls.length === 2);
+    expect(startedIds()[1]).toBe(first.jobId);
+  });
+
+  it('keep the place the user gave one with Run next', async () => {
+    const http = await api();
+    await fillGpuLane(2);
+    const { jobId } = await sketch('s1');
+    await http.post(`/api/media-jobs/${jobId}/run-next`).send({});
+    await enqueue();
+    expect(queuedOrder()[0]).toBe(jobId);
+  });
+});
+
 describe('media queue run next', () => {
   it('starts the moved job when the running job ends and keeps the others in order', async () => {
     const http = await api();

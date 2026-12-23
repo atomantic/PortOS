@@ -21,7 +21,7 @@ import { createWork, saveDraftBody } from '../writersRoom/local.js';
 import { createProject } from '../musicVideo/projects/projects.js';
 import { createStorySession, SEED_MAX, TITLE_MAX } from '../storyBuilder/crud.js';
 import { resolveThreadRefs } from '../threadRefs.js';
-import { readDraft } from './ideaWorkbenchStore.js';
+import { readSketch } from '../creativeSketches/store.js';
 
 const TARGETS = {
   screenplay: { refKind: 'work', nextAction: 'Write the opening scene' },
@@ -45,7 +45,7 @@ const notFound = () => new ServerError('Source not found', { status: 404, code: 
 // author wrote it: one-liner (or summary) first, then notes.
 async function loadSource({ kind, id }) {
   if (kind === 'brain.workbench-draft') {
-    const draft = await readDraft(id);
+    const draft = await readSketch(id);
     if (!DRAFT_SEEDABLE.includes(draft.status) || !draft.output?.trim()) {
       throw new ServerError('Only a ready or kept draft with text can be developed.', { status: 409, code: 'IDEA_DRAFT_NOT_READY' });
     }

@@ -503,14 +503,15 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
       const current = exact(path) ? path : (migrateStoredPath?.(path) ?? path);
       const direct = exact(current);
       if (direct) {
-        return duplicateLabels.has(direct.label) && direct.section ? { ...direct, caption: direct.section } : direct;
+        return duplicateLabels.has(direct.label) && direct.section !== direct.label ? { ...direct, caption: direct.section } : direct;
       }
       // A record page (`/mood-boards/<id>`) has no row of its own: show it under its
       // parent page's icon, named by the stored record title when its page published one.
       const parent = longestParentMatch(current, navEntries);
       if (!parent) return null;
-      const title = recordTitles[current];
-      return { ...parent, path: current, end: false, label: title || parent.label, caption: title ? parent.label : undefined };
+      // The parent of a step or shot can be the record's own row, which already carries the same name.
+      const label = recordTitles[current] || parent.label;
+      return { ...parent, path: current, end: false, label, caption: label === parent.label ? undefined : parent.label };
     },
     [navEntryByPath, manifestEntryByPath, migrateStoredPath, navEntries, duplicateLabels, recordTitles],
   );

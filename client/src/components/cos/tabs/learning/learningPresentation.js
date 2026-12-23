@@ -12,9 +12,3 @@ export function getSuccessRateColor(rate) {
   if (rate >= 60) return 'text-port-warning';
   return 'text-port-error';
 }
-
-export function getSuccessRateTone(rate) {
-  if (rate >= 80) return 'success';
-  if (rate >= 60) return 'warning';
-  return 'error';
-}

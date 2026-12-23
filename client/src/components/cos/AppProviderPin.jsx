@@ -74,6 +74,8 @@ export default function AppProviderPin({
       compact={compact}
       layout={layout}
       selectionPolicy={selectionPolicy}
+      // The task runner reads this pin from the saved provider list, so it takes presets only.
+      compose={false}
     />
   );
 }

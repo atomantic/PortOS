@@ -1,10 +1,9 @@
-/** Confidence approval, stage preconditions and worktree delivery policy shared by CoS improvement task generators. */
+/** Task approval, stage preconditions and worktree delivery policy shared by CoS improvement task generators. */
 
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { PIPELINE_STAGE_BEHAVIOR_FLAGS } from '../../lib/cos/cosTaskMetadata.js';
 import { emitLog } from './cosEvents.js';
-import { getTaskTypeConfidence } from '../taskLearning.js';
 import { classifySafetyKind, requiresSafetyApproval, NO_SIGNATURE_BASIS } from '../taskLearning/safetyKind.js';
 import { observePublicActionSignal } from './cosPublicActionSignal.js';
 import { resolveAppPrCompletion } from '../../lib/prDisposition.js';
@@ -23,13 +22,13 @@ export function isConfiguredApprovalRequired(metadata) {
  *      public as the user: a public post, an email or message from the user's
  *      account, public media publication (ETHOS §4). Releases, federation and
  *      forge activity are not held unless the operator adds those kinds.
- *   3. The confidence gate, only when the operator turned it on. It holds a
- *      task type whose success rate is below the low threshold.
+ *
+ * A task type's track record never holds it.
  *
  * Returns { autoApproved, approvalRequired, safetyKind, approvalReason? } ready
  * to spread into task objects. `approvalReason` says which gate held the task.
  */
-export async function resolveConfidenceApproval(state, taskTypeKey, logLabel, metadata = {}) {
+export async function resolveTaskApproval(state, taskTypeKey, logLabel, metadata = {}) {
   const safety = classifySafetyKind({ taskTypeKey, metadata });
   const safetyConfig = state?.config?.safetyKindApproval ?? {};
 
@@ -61,28 +60,12 @@ export async function resolveConfidenceApproval(state, taskTypeKey, logLabel, me
     await observePublicActionSignal({ taskTypeKey, taskType: metadata?.analysisType });
   }
 
-  // Off unless the stored value says on, matching DEFAULT_CONFIG: a missing or
-  // partial object must not arm a gate the operator never enabled.
-  const config = state?.config?.confidenceAutoApproval ?? {};
-  if (config.enabled !== true) {
-    return { autoApproved: true, approvalRequired: false, safetyKind: safety.kind };
-  }
-
-  const confidence = await getTaskTypeConfidence(taskTypeKey, config);
-  if (!confidence.autoApprove) {
-    emitLog('info', `🔒 ${logLabel} requires approval (${confidence.reason})`, {}, '[Confidence]');
-  }
-  return {
-    autoApproved: confidence.autoApprove,
-    approvalRequired: !confidence.autoApprove,
-    safetyKind: safety.kind,
-    ...(confidence.autoApprove ? {} : { approvalReason: `confidence:${confidence.tier}` })
-  };
+  return { autoApproved: true, approvalRequired: false, safetyKind: safety.kind };
 }
 
 /**
  * Clicking Run (or a refill of that run) is the user's one click. The
- * safety-kind and confidence gates hold UNATTENDED queue-path work — they must
+ * safety-kind gate holds UNATTENDED queue-path work — it must
  * not re-hold a task the user just asked to run, or "Run Now" lands in
  * awaiting-approve and never auto-spawns (Priority 2 only picks AUTO tasks;
  * force-spawn refuses APPROVAL tasks).

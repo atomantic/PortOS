@@ -550,7 +550,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       expect(await headerGeometry()).toEqual([0, 0, 1440]);
       await expect.poll(() => dock.locator('[data-pane-id]').count()).toBeLessThan(8);
       expect(await dock.locator('[data-pane-id]').count()).toBeGreaterThan(1);
-      const divider = dock.getByRole('separator', { name: 'Resize adjacent columns' }).first();
+      const divider = dock.getByRole('separator').and(page.locator('[aria-orientation="vertical"]')).first();
       await divider.waitFor({ timeout: 3000 });
       const dividerBefore = await divider.getAttribute('aria-valuenow');
       await divider.press('ArrowRight');

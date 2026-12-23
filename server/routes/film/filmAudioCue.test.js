@@ -324,3 +324,27 @@ it.skipIf(!ffmpeg || !ffprobe)('keeps a generated score as an alternative while 
   expect(attached.body.soundtrack.tracks).toEqual([{ ...score, takes: [{ filename: 'candidate.wav', label: 'Strings', origin: 'generated', durationSec: 6,
     generation: { provider: 'Runway Creative', model: 'music-model', input: candidate.prompt } }] }]);
 }, 60_000);
+
+it.skipIf(!ffmpeg || !ffprobe)('saves the draft while Runway is still answering the estimate, and refuses the preview of the text it replaced', async () => {
+  const film = await setup();
+  const line = { source: 'voice', role: 'voiceover', startShotId: 'b', endShotId: 'b', prompt: 'Hold the line.', includeSoundNotes: false };
+  const asked = Promise.withResolvers();
+  const answer = Promise.withResolvers();
+  provider.previewRunwayCreative.mockImplementationOnce(() => { asked.resolve(); return answer.promise; });
+  const preview = film.preview(line).then(result => result);
+  await asked.promise;
+  const before = (await film.read()).contentHash;
+  try {
+    await film.save(script.replace('Two.', 'Two, rewritten.'));
+    expect((await film.read()).contentHash).not.toBe(before);
+  } finally { answer.resolve({ credits: 3 }); }
+  const refused = await preview;
+  expect(refused.status).toBe(409);
+  expect(refused.body.error).toContain('Reload and preview again');
+  expect((await film.read()).audioCue?.candidate ?? null).toBeNull();
+
+  provider.previewRunwayCreative.mockRejectedValueOnce(new Error('Runway did not answer'));
+  const unknown = await film.preview(line);
+  expect(unknown.status, JSON.stringify(unknown.body)).toBe(200);
+  expect(unknown.body.candidate).toMatchObject({ status: 'preview', credits: null });
+}, 60_000);

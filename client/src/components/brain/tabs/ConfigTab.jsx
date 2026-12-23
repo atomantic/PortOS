@@ -3,6 +3,7 @@ import { getProviders } from '../../../services/apiProviders.js';
 import { getBrainSettings, syncBrainData, updateBrainSettings } from '../../../services/apiBrain.js';
 import { getEmbeddingStatus } from '../../../services/apiMemory.js';
 import { filterSelectableModels } from '../../../lib/providers/providerModels';
+import { isCompositeProviderId } from '../../../lib/providers/providerRef.js';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import { formatDateTime, formatPercent } from '../../../lib/formatters';
 import {Settings,
@@ -236,7 +237,7 @@ export default function ConfigTab({ onRefresh }) {
                 emptyProviderOption="Select a provider..."
                 emptyModelOption="Select a model..."
                 alwaysShowModel
-                modelDisabled={!selectedProvider || getAvailableModels().length === 0}
+                modelDisabled={!selectedProvider || (getAvailableModels().length === 0 && !isCompositeProviderId(selectedProvider))}
                 layout="stacked"
               />
             )}

@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import DawClipTrack from './DawClipTrack';
 
 const lane = { id: 'lane-1', kind: 'audio', clips: [{
@@ -30,5 +31,37 @@ describe('DawClipTrack waveform canvas', () => {
     expect(canvas).not.toBeNull();
     expect(canvas.width).toBe(2000);
     expect(canvas.width).toBeLessThanOrEqual(8192);
+  });
+});
+
+describe('DawClipTrack clip activation', () => {
+  afterEach(cleanup);
+
+  const mount = () => {
+    const onSelect = vi.fn();
+    const onEdit = vi.fn();
+    render(<DawClipTrack lane={lane} color="#fff" session={{}} sources={{}} width={1800}
+      pxPerSec={10} snap="off" selectedClipId={null} onSelect={onSelect} onEdit={onEdit} onSeek={() => {}} />);
+    return { clip: screen.getByRole('button', { name: 'Clip Take' }), onSelect, onEdit };
+  };
+
+  it.each([
+    ['Space', async (clip) => { clip.focus(); await userEvent.keyboard(' '); }],
+    ['Enter', async (clip) => { clip.focus(); await userEvent.keyboard('{Enter}'); }],
+    ['click(), as assistive technology sends it', async (clip) => act(() => clip.click())],
+  ])('selects a clip once with %s', async (_label, activate) => {
+    const { clip, onSelect } = mount();
+    await activate(clip);
+    expect(onSelect.mock.calls).toEqual([['clip-1']]);
+  });
+
+  it('selects once at the end of a mouse drag, not again on the click that follows', () => {
+    const { clip, onSelect, onEdit } = mount();
+    fireEvent.pointerDown(clip, { button: 0, clientX: 0 });
+    fireEvent.pointerMove(clip, { clientX: 40 });
+    fireEvent.pointerUp(clip, { clientX: 40 });
+    fireEvent.click(clip, { detail: 1 });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onSelect.mock.calls).toEqual([['clip-1']]);
   });
 });

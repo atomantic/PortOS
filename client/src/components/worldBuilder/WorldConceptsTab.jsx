@@ -81,7 +81,7 @@ function ConceptRow({ concept, busy, building, buildBlocker, published, onApprov
         {confirming
           ? <InlineConfirmRow question="Remove from this world?" confirmText="Remove" confirmDisabled={busy} onConfirm={onRemove} onCancel={() => setConfirming(false)} />
           : <button type="button" aria-label={`Remove ${item.name} from this world`} title="Remove from this world" disabled={busy} onClick={() => setConfirming(true)}
-              className="port-btn port-btn-secondary min-w-11 pointer-fine:sm:min-w-0 p-1.5"><Trash2 size={14} aria-hidden="true" /></button>}
+              className="port-btn port-btn-secondary min-w-11 pointer-fine:sm:min-w-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5"><Trash2 size={14} aria-hidden="true" /></button>}
       </div>
     </li>
   );

@@ -61,27 +61,26 @@ export function tasteSampleIsStale(board) {
 }
 
 /**
- * The saved design demo, full width. Scripts stay off: the page is markup and CSS.
+ * The saved design demo, full width, shown while `open`. Scripts stay off: the page is markup and CSS.
  * With `onBoardChange`, a Refine action opens the refine form under the demo.
  */
-export function MoodBoardDesignDemo({ board, onBoardChange }) {
+export function MoodBoardDesignDemo({ board, open, onOpen, onBoardChange }) {
   const taste = board?.taste;
   const html = taste?.demoHtml;
   const frame = useRef(null);
-  const seen = useRef(null);
+  const seen = useRef(html);
   const [refining, setRefining] = useState(false);
   useEffect(() => {
-    // Replacing a demo already on screen brings the new one into view.
-    // The first demo mounts at the top of the page, so it does not scroll.
+    // A demo built or refined on this page opens and comes into view. A saved one waits to be asked for.
     if (!html || seen.current === html) return;
-    const previous = seen.current;
+    if (!open) { onOpen(); return; }
     seen.current = html;
-    if (previous) frame.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [html]);
-  if (!html) return null;
+    frame.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [html, open, onOpen]);
+  if (!html || !open) return null;
   const stale = tasteSampleIsStale(board);
   return (
-    <section ref={frame} aria-label="Design demo" className="space-y-2">
+    <section ref={frame} id="board-design-demo" aria-label="Design demo" className="scroll-mt-16 space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-medium text-white">Design demo</h2>
         <div className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-baseline justify-end gap-2">
@@ -125,7 +124,7 @@ export default function MoodBoardTaste({ board, extracting, extractTaste, busy }
         </button>
       </div>
       {taste?.demoHtml ? (
-        <p className="text-xs text-gray-500">The demo is above the pins. Open it full size to use the screen. The rules are inside that page.</p>
+        <p className="text-xs text-gray-500">Open Design demo under the board name to see it. The rules are inside that page.</p>
       ) : taste ? (
         <>
           <p className="text-xs text-gray-500">This sample is a rule sheet only. Extract taste again to build the design demo.</p>

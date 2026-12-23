@@ -559,6 +559,23 @@ describe('syncAccount', () => {
     expect(syncGmail).toHaveBeenCalledTimes(2);
   });
 
+  it('lets a sync start as soon as the previous one is announced as finished', async () => {
+    getAccount.mockResolvedValue({ id: VALID_UUID, name: 'Example', type: 'gmail', enabled: true });
+    readFile.mockResolvedValue(JSON.stringify({ syncCursor: null, messages: [] }));
+    syncGmail.mockResolvedValueOnce({ messages: [], status: 'success' }).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ messages: [], status: 'success' });
+    const followUps = [];
+    mockIo.emit.mockImplementation((event) => {
+      if (/^messages:sync:(completed|failed)$/.test(event) && followUps.length < 2) followUps.push([event, syncAccount(VALID_UUID, mockIo)]);
+    });
+
+    await syncAccount(VALID_UUID, mockIo);
+    expect(followUps[0][0]).toBe('messages:sync:completed');
+    expect(await followUps[0][1]).toMatchObject({ status: 502 });
+    expect(followUps[1][0]).toBe('messages:sync:failed');
+    expect(await followUps[1][1]).toMatchObject({ status: 'success' });
+    mockIo.emit.mockReset();
+  });
+
   it('should call syncPlaywright for outlook accounts with mode', async () => {
     getAccount.mockResolvedValue({ id: VALID_UUID, name: 'Outlook', type: 'outlook', enabled: true });
     readFile.mockResolvedValue(JSON.stringify({ syncCursor: null, messages: [] }));

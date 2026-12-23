@@ -99,7 +99,7 @@ export const moodBoardCreateSchema = z.object({
 // Combining synthesizes a new style; analysis of missing source styles is opt-in.
 export const moodBoardCombineSchema = moodBoardCreateSchema.extend({
   boardIds: z.array(z.string().trim().min(1).max(128)).length(2),
-  providerId: z.string().trim().min(1).max(128),
+  providerId: z.string().trim().min(1).max(200),
   model: z.string().trim().min(1).max(256).optional(),
   effort: z.string().trim().max(64).optional(),
   analyzeMissing: z.boolean().optional(),
@@ -126,7 +126,7 @@ export const moodBoardStyleSchema = z.object({
   negativePrompt: z.string().max(8000).nullable().optional(),
   rationale: z.string().max(1200).nullable().optional(),
   analyzedItemCount: z.number().int().min(0).max(500).optional(),
-  providerId: z.string().max(128).nullable().optional(),
+  providerId: z.string().max(200).nullable().optional(),
   model: z.string().max(256).nullable().optional(),
   composedAt: z.string().datetime({ offset: true }).nullable().optional(),
 }).strict();
@@ -170,7 +170,7 @@ export const moodBoardTasteSchema = z.object({
     (value) => !/<\s*script/i.test(value) && !/javascript\s*:/i.test(value),
     'demoHtml cannot contain a script',
   ).optional(),
-  providerId: z.string().max(128).nullable().optional(),
+  providerId: z.string().max(200).nullable().optional(),
   model: z.string().max(256).nullable().optional(),
   extractedAt: z.string().datetime({ offset: true }),
 }).strict();
@@ -263,7 +263,7 @@ export const moodBoardItemAnalysisSchema = z.object({
   prompt: z.string().trim().min(1).max(8000),
   negativePrompt: z.string().max(8000).nullable().optional(),
   rationale: z.string().max(1200).nullable().optional(),
-  providerId: z.string().max(128).nullable().optional(),
+  providerId: z.string().max(200).nullable().optional(),
   model: z.string().max(256).nullable().optional(),
   analyzedAt: z.string().datetime({ offset: true }).nullable().optional(),
 }).strict();
@@ -334,7 +334,7 @@ export const synthesizeStyleSchema = z.object({
   styleNotes: z.string().trim().max(STYLE_NOTES_MAX).optional().default(''),
   influences: influencesSchema.optional().default({ embrace: [], avoid: [] }),
   locked: lockedSchema.optional().default({}),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 }).strict();
 
@@ -342,7 +342,7 @@ export const synthesizeStyleSchema = z.object({
 // the board (prompt-from-media), distills one still-image prompt, and persists
 // it as `board.style`. The page then renders that prompt as the poster.
 export const composePromptSchema = z.object({
-  providerId: z.string().trim().max(128).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(256).optional(),
   effort: z.string().trim().max(64).optional(),
 }).strict();
@@ -362,6 +362,6 @@ export const refineTasteSchema = composePromptSchema.extend({
 // the board style. Survives the page unmounting; progress follows the
 // `mood-board:analyze` socket event and GET restores it on return.
 export const analyzeSchema = composePromptSchema.extend({
-  providerId: z.string().trim().min(1).max(128),
+  providerId: z.string().trim().min(1).max(200),
   render: moodBoardItemRenderSchema.optional(),
 }).strict();

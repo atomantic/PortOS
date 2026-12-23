@@ -37,7 +37,7 @@ export const musicVideoCastAndSetsRegenerateSchema = z.object({
     target: devArtifactNoteTarget,
   }).strict()).min(1).max(50).optional(),
   keys: z.array(z.string().min(1).max(80)).min(1).max(40).optional(),
-  providerId: z.string().min(1).max(64).optional(),
+  providerId: z.string().min(1).max(200).optional(),
   model: z.string().min(1).max(200).optional(),
   effort: z.enum(EFFORT_LEVELS).optional(),
 }).strict();
@@ -47,7 +47,7 @@ export const musicVideoCastAndSetsRegenerateSchema = z.object({
 export const musicVideoCastAndSetsFeedbackSchema = z.object({
   text: devArtifactNoteText,
   target: devArtifactNoteTarget,
-  providerId: z.string().min(1).max(64).optional(),
+  providerId: z.string().min(1).max(200).optional(),
   model: z.string().min(1).max(200).optional(),
   effort: z.enum(EFFORT_LEVELS).optional(),
 }).strict();

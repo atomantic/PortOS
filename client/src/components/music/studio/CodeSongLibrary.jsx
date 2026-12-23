@@ -169,7 +169,7 @@ export default function CodeSongLibrary({ demos = [], languages = {}, onPick, on
         role="combobox"
         aria-label="Search tracks"
         aria-expanded={open && !disabled}
-        aria-controls={listId}
+        aria-controls={open && !disabled ? listId : undefined}
         aria-autocomplete="list"
         aria-activedescendant={open && !disabled ? optionId(at) : undefined}
         autoComplete="off"
