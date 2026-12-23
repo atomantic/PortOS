@@ -192,7 +192,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
                       onCommit={(value) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, watts: value } : p)) })} />
                     <NumberField label="Color (K)" value={lamp.colorTempK} min={1500} max={12000} step={100} placeholder="preset"
                       onCommit={(value) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, colorTempK: value } : p)) })} />
-                    <button type="button" className="port-btn port-btn-secondary text-xs min-w-11 pointer-fine:sm:min-w-0" aria-label={`Remove the lamp on ${lamp.slug}`}
+                    <button type="button" className="port-btn port-btn-secondary text-xs min-w-11 pointer-fine:sm:min-w-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Remove the lamp on ${lamp.slug}`}
                       onClick={() => setLight({ practicals: practicals.filter((_, i) => i !== index) })}>
                       <Trash2 size={14} aria-hidden="true" />
                     </button>
