@@ -13,6 +13,7 @@ import { getAppTaskTypes, updateAppTaskTypeOverride, toggleAllAppTaskTypes } fro
 import { getCosSchedule, getCosStatus, resumeCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, toggleAppMetadataOverride, agentOptionButtonClass } from '../../cos/constants';
+import { toggleAppFileIssues } from '../../cos/appTaskOptions';
 import { isCronExpression, describeCron } from '../../../lib/cronHelpers';
 import { PROVIDER_TYPES } from '../../../lib/providers/providerTypes';
 import { providerDisplayName } from '../../../lib/providers/providerAssignments';
@@ -147,16 +148,14 @@ export default function AutomationTab({ appId, appName }) {
     if (saved) setCronEditing(prev => { const n = { ...prev }; delete n[taskType]; return n; });
   };
 
-  const handleMetaToggle = async (taskType, field, globalTaskMetadata) => {
-    let taskMetadata = toggleAppMetadataOverride(overrides[taskType]?.taskMetadata, globalTaskMetadata, field);
-    const globalConfig = schedule?.tasks?.[taskType] || {};
-    const nextFileIssues = field === 'fileIssues'
-      ? (taskMetadata?.fileIssues ?? globalTaskMetadata?.fileIssues ?? globalConfig.defaultFileIssues)
-      : null;
-    if (field === 'fileIssues' && nextFileIssues === true && taskMetadata) {
-      taskMetadata = { ...taskMetadata, useWorktree: false, openPR: false, simplify: false };
-    }
-    await saveOverride(taskType, { taskMetadata });
+  const handleMetaToggle = async (taskType, field) => {
+    const globalConfig = schedule.tasks[taskType];
+    const own = overrides[taskType]?.taskMetadata;
+    await saveOverride(taskType, {
+      taskMetadata: field === 'fileIssues'
+        ? toggleAppFileIssues(globalConfig, own)
+        : toggleAppMetadataOverride(own, globalConfig.taskMetadata, field),
+    });
   };
 
   // One mutation for the whole pin — AppProviderPin hands back an already
@@ -449,7 +448,7 @@ export default function AutomationTab({ appId, appName }) {
                       return (
                         <button
                           key="fileIssues"
-                          onClick={() => handleMetaToggle(taskType, 'fileIssues', globalConfig.taskMetadata)}
+                          onClick={() => handleMetaToggle(taskType, 'fileIssues')}
                           aria-pressed={effective}
                           aria-label={`File issues only: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`}
                           className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(effective, hasOverride)}`}
@@ -471,7 +470,7 @@ export default function AutomationTab({ appId, appName }) {
                       return (
                         <button
                           key={field}
-                          onClick={() => handleMetaToggle(taskType, field, globalConfig.taskMetadata)}
+                          onClick={() => handleMetaToggle(taskType, field)}
                           disabled={managed}
                           aria-pressed={effective}
                           aria-label={managed

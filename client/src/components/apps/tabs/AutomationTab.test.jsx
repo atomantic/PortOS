@@ -337,16 +337,20 @@ describe('AutomationTab per-app options', () => {
     ));
   });
 
-  it('Iss toggle PATCHes fileIssues on and forces the no-code posture', async () => {
+  it('Iss on and off again leaves the app with the override it started with', async () => {
     await renderTab();
-    const row = rowFor('security');
-    fireEvent.click(within(row).getByRole('button', { name: /File issues only/i }));
-    await waitFor(() => expect(api.updateAppTaskTypeOverride).toHaveBeenCalledWith(
+    const iss = () => within(rowFor('security')).getByRole('button', { name: /File issues only/i });
+    fireEvent.click(iss());
+    await waitFor(() => expect(iss()).toHaveAttribute('aria-pressed', 'true'));
+    expect(api.updateAppTaskTypeOverride).toHaveBeenLastCalledWith(
       'app-1',
       'security',
       { taskMetadata: { fileIssues: true, useWorktree: false, openPR: false, simplify: false } },
       { silent: true }
-    ));
+    );
+    fireEvent.click(iss());
+    await waitFor(() => expect(iss()).toHaveAttribute('aria-pressed', 'false'));
+    expect(api.updateAppTaskTypeOverride).toHaveBeenLastCalledWith('app-1', 'security', { taskMetadata: null }, { silent: true });
   });
 });
 

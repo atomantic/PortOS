@@ -2,7 +2,7 @@ import { canUseParallelClaimBatches, hasCustomClaimPrompt } from '../../../../..
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_DEFAULT, DEPFREE_MODE_OPTIONS, DEPFREE_MODE_TASK_TYPES, depfreeModeOption, LOG_TRIAGE_CAPS, LOG_TRIAGE_TASK_TYPES, RELEASE_OPTIONS, RELEASE_OPTIONS_TASK_TYPES, STALL_NUDGE_OPTION, SWARM_COUNT_OPTIONS, SWARM_TASK_TYPES } from '../../constants';
 import MetadataToggleRow from './MetadataToggleRow';
 import TaskOverrides from './TaskOverrides';
-import { fileIssuesEffective, managedAgentOptionsFor, toggleFileIssuesMetadata, toggleMetadataField } from './scheduleConstants';
+import { FILE_ISSUES_MANAGED_FIELDS, fileIssuesEffective, filesIssuesOnly, managedAgentOptionsFor, toggleMetadataField } from './scheduleConstants';
 
 // `onMetadataChange(field, value)` writes one taskMetadata key and `runUpdate(patch)`
 // writes a whole patch; both hold the parent's in-flight-save lock.
@@ -150,7 +150,7 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
           disabled={updating}
           ariaLabel={fileIssuesEffective(config) ? 'File issues only (on)' : 'File issues only (off)'}
           onToggle={() => runUpdate({
-            taskMetadata: toggleFileIssuesMetadata(config.taskMetadata, !fileIssuesEffective(config), config.doWorkRequiresWorktree),
+            taskMetadata: { ...config.taskMetadata, fileIssues: !fileIssuesEffective(config) },
           })}
         />
       )}
@@ -159,7 +159,8 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
         <span className="text-sm text-gray-400 block mb-2">Agent Options</span>
         <div className="space-y-2">
           {AGENT_OPTIONS.map(({ field, label, description }) => {
-            const enabled = config.taskMetadata?.[field] ?? false;
+            const offInIssueMode = filesIssuesOnly(config) && FILE_ISSUES_MANAGED_FIELDS.includes(field);
+            const enabled = !offInIssueMode && (config.taskMetadata?.[field] ?? false);
             const managed = managedAgentOptionsFor(config).includes(field);
             const lockedHint = `${label} is managed internally by this task — the agent's prompt handles it.`;
             return (

@@ -20,12 +20,7 @@ function renderRow({
     <AppOverrideRow
       app={APP}
       taskType={taskType}
-      globalIntervalType="daily"
-      globalTaskMetadata={globalTaskMetadata}
-      managedAgentOptions={[]}
-      fileIssuesCapable={fileIssuesCapable}
-      defaultFileIssues={defaultFileIssues}
-      doWorkRequiresWorktree={doWorkRequiresWorktree}
+      config={{ type: 'daily', taskMetadata: globalTaskMetadata, fileIssuesCapable, defaultFileIssues, doWorkRequiresWorktree }}
       inheritedProviderText={inheritedProviderText}
       providers={providers}
       override={override}
@@ -191,20 +186,18 @@ describe('AppOverrideRow — file issues only', () => {
     });
   });
 
-  it('restores required worktree isolation in a per-app do-work override', async () => {
+  it('switches one app to fix mode with worktree and PR inherited when the schedule files issues', async () => {
     const onUpdate = renderRow({
       taskType: 'module-hygiene',
       fileIssuesCapable: true,
       defaultFileIssues: true,
       doWorkRequiresWorktree: true,
-      globalTaskMetadata: { fileIssues: true, useWorktree: false, openPR: false },
+      globalTaskMetadata: { fileIssues: true, useWorktree: true, openPR: true },
     });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /File issues only/i }));
     });
-    expect(onUpdate).toHaveBeenCalledWith('app-1', 'module-hygiene', {
-      taskMetadata: { fileIssues: false, useWorktree: true },
-    });
+    expect(onUpdate).toHaveBeenCalledWith('app-1', 'module-hygiene', { taskMetadata: { fileIssues: false } });
   });
 });
 
