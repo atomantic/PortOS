@@ -709,7 +709,7 @@ describe('prepareAgentWorkspace — resuming an interrupted run', () => {
     findAdoptableWorktreeForBranch.mockResolvedValue({ path: DEAD_TREE, agentId: 'agent-dead' });
     adoptWorktree.mockResolvedValue({ worktreePath: '/mock/worktrees/agent-new', branchName: 'fork/contributor/main', adopted: true });
     const task = resumeTask({ existingBranch: 'fork/contributor/main',
-      forkHead: { remoteUrl: 'https://github.com/contributor/example.git', ownerLogin: 'contributor' } });
+      trustedForkHeadSha: 'a'.repeat(40), forkHead: { remoteUrl: 'https://github.com/contributor/example.git', ownerLogin: 'contributor' } });
     const result = await prepareAgentWorkspace({ agentId: 'agent-new', task });
     expect(result.outcome).toBe('ready');
     expect(findAdoptableWorktreeForBranch).toHaveBeenCalledWith(expect.any(String), 'fork/contributor/main', expect.any(Object));
@@ -1104,6 +1104,38 @@ describe('prepareAgentWorkspace — the branch is checked out in another worktre
     expect(opts.allowLiveClaim).toBe(true);
     expect(r.outcome).toBe('ready');
     expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  // Resolve & merge on a fork runs that fork's code with host access, so the task carries the commit whose author was checked.
+  describe('a follow-up on a fork', () => {
+    const CHECKED = 'a'.repeat(40);
+    const forkHead = { remoteUrl: 'https://github.com/contributor/example.git', ownerLogin: 'contributor' };
+    const forkTask = (extra = {}) => ({ id: 't-fork', taskType: 'internal',
+      metadata: { useWorktree: true, reviewLoopFollowUp: true, reviewLoopPRBranch: 'fix-thing', forkHead, trustedForkHeadSha: CHECKED, ...extra } });
+
+    it.each([
+      ['saved before the check was recorded', { trustedForkHeadSha: undefined }],
+      ['retried without one', { trustedForkHeadSha: null, existingBranch: 'fork/contributor/fix-thing', resumedFromAgentId: 'agent-old', resumeWorktreePath: '/mock/worktrees/agent-old' }],
+      ['with something else in its place', { trustedForkHeadSha: 'main' }],
+    ])('blocks a task %s before touching any checkout', async (_label, extra) => {
+      const task = forkTask(extra);
+      expect((await prepareAgentWorkspace({ agentId: 'agent-new', task })).outcome).toBe('blocked');
+      expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({
+        status: 'blocked', metadata: expect.objectContaining({ blockedCategory: 'pr-validation-unavailable', blockedReason: expect.stringContaining('Untrusted:Review') }),
+      }), 'internal');
+      for (const touched of [execGit, createWorktree, adoptWorktree]) expect(touched).not.toHaveBeenCalled();
+    });
+
+    it('says how to go on when the fork moved before the agent started', async () => {
+      createWorktree.mockRejectedValueOnce(Object.assign(new Error('moved'), { code: PINNED_HEAD_MOVED }));
+      const task = forkTask();
+      expect((await prepareAgentWorkspace({ agentId: 'agent-new', task })).outcome).toBe('blocked');
+      expect(createWorktree).toHaveBeenCalledWith('agent-new', expect.any(String), 't-fork',
+        expect.objectContaining({ existingBranch: 'fix-thing', forkHead, trustedForkHeadSha: CHECKED, expectedHeadSha: undefined }));
+      expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({
+        status: 'blocked', metadata: expect.objectContaining({ blockedCategory: 'pr-head-moved', blockedReason: expect.stringContaining('press Resolve & merge again') }),
+      }), 'internal');
+    });
   });
 
   // A PR-remediation agent runs the PR's own tests, so it attaches only at the

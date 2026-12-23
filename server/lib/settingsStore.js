@@ -16,7 +16,7 @@ import { isPlainObject } from './objects.js';
  * @param {{ normalize?: (settings: T) => T }} [options]
  *   `normalize` runs on every read after the defaults merge — the place to
  *   repair a hand-edited value that would otherwise corrupt a consumer.
- * @returns {{ get: () => Promise<T>, update: (patch?: Partial<T>) => Promise<T>, path: () => string, withLiveRestore: <R>(restore: () => Promise<R>) => Promise<R> }}
+ * @returns {{ get: () => Promise<T>, update: (patch?: Partial<T>) => Promise<T>, path: () => string }}
  */
 export function createSettingsStore(filePath, defaults, { normalize = null } = {}) {
   const path = typeof filePath === 'function' ? filePath : () => filePath;
@@ -40,8 +40,5 @@ export function createSettingsStore(filePath, defaults, { normalize = null } = {
     });
   }
 
-  // Hold PATCHes for the duration of a live restore of the settings file.
-  const withLiveRestore = (restore) => queueWrite(restore);
-
-  return { get, update, path, withLiveRestore };
+  return { get, update, path };
 }

@@ -170,38 +170,8 @@ On a **CPU-only ~16 GB** host (for example a Grok Bot box with no GPU), prefer a
 [features/grok-box-local-mind.md](./features/grok-box-local-mind.md).
 
 
-## Getting started recipes
+## Dashboard checklist and Setup & Capabilities
 
-Open **Settings → Setup** or search for **Getting started** in the command palette. The guide checks the current machine. Local-only networking is a valid choice. A fresh dashboard offers a welcome once. An upgraded dashboard quietly offers unresolved recipe revisions. **Later** parks the current revision. **Not interested** persists until you reopen the recipe in Setup. Closing the guide leaves decisions alone.
+A new dashboard shows a short checklist: what you want to start with, then **Host security**, **AI provider** and **Tailscale HTTPS**. Each row links to the page that sets it up. Closing the checklist hides it for the browser session, and **Don't show this again** keeps it hidden.
 
-**Configured** describes an enabled preset that targets a supported local endpoint and model. A configured runtime can be stopped. **Verify preset** reads the loopback model listing and checks the selected harness and exact model. Starting a runtime or downloading a model requires a separate action.
-
-**Beyond the core recipes**, Setup groups the remaining options by goal: Voice, Creative, Knowledge, Operations and Explore. Only **Connect an AI provider** and **Run AI locally** take part in dashboard welcome and update prompts. The other recipes appear in Setup only. Explore integrations (Calendar, Messages, GitHub and Chief of Staff, MortalLoom, POST) appear after you pick a related interest or search. **Skip <category>** records **Not interested** for every card in the category. It never turns off something already configured. Reopen the category or any single card later. Built-in tools with no setup gate (Brain capture, Notes, POST) show **Ready to try** and are never incomplete.
-
-Each card reads an existing status path and never installs, downloads, loads a model or starts a runtime:
-
-| Recipe | Ready means |
-| --- | --- |
-| Voice Call | Voice is on, the selected speech recognition and voice are usable and the voice LLM answers. **Enabled** alone is not ready. Browser speech recognition may need a network connection. |
-| Animated avatar | AvatarForcing is installed and current. Declining it leaves Voice Call alone. |
-| Realtime speech | Sophon is installed and realtime calls are on. |
-| Local image generation | The selected runtime is healthy and its weights are downloaded and intact. An older runtime is **Repair** even when the weights exist. A configured hosted provider counts as set up without a probe. |
-| Local video generation | The same rules as image, per the selected video model. |
-| Local embeddings | A selected embedding provider. Capture and keyword search work without one. |
-| Persistent Mind | The free local Mind profile is ready on a CPU-only host. |
-| Recovery plan | PortOS snapshots verified by a successful run, or an external backup you recorded. Recorded coverage is shown as reported, not verified. |
-| Connect another PortOS | At least one peer. Pairing never enables sharing, client access or GPU hosting. |
-
-Voice Call opens the same guided setup as **Settings → Voice**. Media cards, the avatar, realtime speech, federation and the Explore integrations link to their existing setup screens. Those screens own installs, progress and cancel.
-
-| Host | Voice Call | Avatar, realtime speech | Local image and video | Recovery plan |
-| --- | --- | --- | --- | --- |
-| macOS, Apple Silicon | Piper or browser speech | Avatar: macOS 26 or later. Realtime: macOS 14 or later with enough memory | Models whose hardware checks pass | PortOS snapshots, plus Time Machine or another tool you record |
-| macOS, Intel | Piper or browser speech | Unavailable | Only models whose checks pass; most local models are unavailable | Same as Apple Silicon |
-| Windows with CUDA | Piper or browser speech | Unavailable | CUDA runtimes whose VRAM and compute checks pass | PortOS snapshots, or another tool you record |
-| Windows without CUDA | Piper or browser speech | Unavailable | Unavailable, or a configured hosted provider | Same as Windows with CUDA |
-| Linux | Piper or browser speech | Unavailable | Only models and runtimes whose hardware checks pass | Same as Windows |
-
-Unknown hardware reads **Check unavailable** and is never offered setup.
-
-See [adding setup recipes](ARCHITECTURE.md#adding-setup-recipes) for contributor guidance.
+**Settings → Setup** (the **Setup & Capabilities** page) stays available afterwards. It shows the essential setup, the optional networking walkthrough and the health of each capability. Optional features are set up on their own pages, such as **Settings → Voice** and **Models**, and those screens own installs, progress and cancel.

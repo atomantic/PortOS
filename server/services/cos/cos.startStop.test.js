@@ -28,12 +28,9 @@ vi.mock('../../lib/maintenanceAdmission.js', async original => {
   const actual = await original();
   return { ...actual, maintenance: { ...actual.maintenance, held: () => completionWake.held, agentDiskPressure: () => null } };
 });
-vi.mock('../agent/agentRepoStateVerification.js', () => ({
-  sweepRepoStateVerifications: (...args) => completionWake.run(...args),
-  resumeDeferredRepoStateVerifications: async blocked => { const reason = await blocked(); return reason ? { checked: 0, skipReason: reason } : completionWake.run(); },
-  bindCompletionRetirementEvents: () => () => {},
-  isManualCleanupRecheck: () => false,
-  verificationPassesDone: async () => {},
+vi.mock('../agent/agentReleasedCompletion.js', () => ({
+  finishPendingCompletions: async (blocked, options) => { const skipReason = await blocked(); return skipReason ? { checked: 0, skipReason } : completionWake.run(options); },
+  finishFollowUpSource: vi.fn(async () => {}),
 }));
 let persisted = { running: false, paused: false, agents: {}, config: { healthCheckIntervalMs: 900000 } };
 vi.mock('./cosState.js', async (importOriginal) => ({
@@ -157,7 +154,7 @@ afterEach(async () => {
 });
 
 describe('CoS daemon start/stop lifecycle (#11860)', () => {
-  it('replays persisted completions on startup and restart without advancing the fallback timer', async () => {
+  it('replays pending completion cleanup on startup and restart', async () => {
     persisted = { ...persisted, paused: false, config: { ...persisted.config, domainAutonomy: { cos: 'execute' } } };
     for (let boot = 1; boot <= 2; boot++) {
       const starting = start();
@@ -168,7 +165,19 @@ describe('CoS daemon start/stop lifecycle (#11860)', () => {
     }
   });
 
-  it('does not recover through maintenance, pause, stopped or non-execute policy boundaries', async () => {
+  it('finishes a run whose pull request merged elsewhere on the pending-merge timer', async () => {
+    persisted = { ...persisted, paused: false, config: { ...persisted.config, domainAutonomy: { cos: 'execute' } } };
+    const starting = start();
+    await waitFor(() => typeof releaseRecovery === 'function');
+    releaseRecovery(); await starting;
+    await waitFor(() => completionWake.run.mock.calls.length === 1);
+    completionWake.run.mockClear();
+    await handlers.get('cos-pending-merge-sweep')();
+    expect(completionWake.run.mock.calls).toEqual([[{ mergedOnly: true }]]);
+    await stop();
+  });
+
+  it('does not replay through maintenance, pause, stopped or non-execute policy boundaries', async () => {
     persisted = { ...persisted, paused: false, config: { ...persisted.config, domainAutonomy: { cos: 'execute' } } };
     const starting = start();
     await waitFor(() => typeof releaseRecovery === 'function');
@@ -189,23 +198,6 @@ describe('CoS daemon start/stop lifecycle (#11860)', () => {
     expect(completionWake.run).not.toHaveBeenCalled();
   });
 
-  it('exposes recovery gates and the actual scheduled sweep time without promising a job completion time', async () => {
-    persisted = { ...persisted, paused: false, stats: { tasksCompleted: 0 }, config: { ...persisted.config, domainAutonomy: { cos: 'execute' } } };
-    expect((await getStatus()).completionRecovery).toMatchObject({ blockedReason: 'CoS is stopped', nextRunAt: null, batchSize: 10 });
-    const starting = start();
-    await waitFor(() => typeof releaseRecovery === 'function');
-    releaseRecovery(); await starting;
-    // This suite's scheduler registry deliberately has no real timer.
-    expect((await getStatus()).completionRecovery.blockedReason).toBe('Completion recovery is not scheduled');
-    const scheduler = await import('../eventScheduler.js');
-    vi.spyOn(scheduler, 'getEvent').mockReturnValue({ active: true, nextRunAt: 1800000, intervalMs: 1800000 });
-    expect((await getStatus()).completionRecovery).toEqual({ blockedReason: null, nextRunAt: 1800000, intervalMs: 1800000, batchSize: 10 });
-    persisted.paused = true;
-    expect((await getStatus()).completionRecovery).toMatchObject({ blockedReason: 'CoS is paused', nextRunAt: null });
-    persisted.paused = false;
-    persisted.config.domainAutonomy.cos = 'dry-run';
-    expect((await getStatus()).completionRecovery).toMatchObject({ blockedReason: 'CoS auto-run must be in Execute mode', nextRunAt: null });
-  });
   it('a Stop issued while start() is mid-boot leaves no CoS timer armed', async () => {
     const starting = start();
     await waitFor(() => typeof releaseRecovery === 'function');

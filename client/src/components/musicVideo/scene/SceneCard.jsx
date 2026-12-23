@@ -274,6 +274,8 @@ export default function SceneCard({
   const generateVideo = (tier = null) => {
     if (renderPlan.renderBlocked) return;
     actions.onGenerateVideo?.(scene, renderPlan.buildVideoPayload(tier));
+    // Leaving the house rules out holds for one render.
+    setRenderInputs((prev) => ({ ...prev, houseRules: undefined }));
   };
   const generateStoryboardClip = () => {
     if (renderPlan.storyboardRefusal) return;

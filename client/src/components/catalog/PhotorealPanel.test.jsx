@@ -258,8 +258,8 @@ describe('PhotorealPanel', () => {
     await waitFor(() => expect(fly).toBeEnabled());
     fireEvent.click(fly);
     expect(await screen.findByRole('alert')).toHaveTextContent('Fly-throughs need FFmpeg');
-    fireEvent.click(screen.getByRole('button', { name: 'Copy install command' }));
-    expect(copyToClipboard).toHaveBeenCalledWith('brew install ffmpeg', 'Install command copied');
+    expect(screen.getByRole('link', { name: 'Open Settings → Software' })).toHaveAttribute('href', '/settings/software');
+    expect(screen.queryByText(/brew install/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'FFmpeg install options' })).toHaveAttribute('href', 'https://ffmpeg.org/download.html');
   });
 

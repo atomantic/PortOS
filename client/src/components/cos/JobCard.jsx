@@ -184,6 +184,7 @@ export default function JobCard({
   onTrigger,
   onDelete,
   onUpdate,
+  onDirtyChange,
   fixedAppId = null,
   fixedType = null,
   showTaskMetadata = false,
@@ -309,6 +310,7 @@ export default function JobCard({
               onSubmit={payload => updateCosJob(job.id, payload, ownWrite())}
               showTaskMetadata={showTaskMetadata}
               dataInputCatalog={dataInputCatalog}
+              onDirtyChange={dirty => onDirtyChange?.(job.id, dirty)}
               focusOnMount
               onCancel={() => setEditing(false)}
               onSaved={() => {

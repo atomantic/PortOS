@@ -171,5 +171,6 @@ export function createMediaJobImageHook(config) {
     },
   };
 
-  return { init, __testing };
+  // `deliver` hands the hook a completion again that `attach` could not place yet.
+  return { init, deliver: (job) => completedHandler?.(job), __testing };
 }

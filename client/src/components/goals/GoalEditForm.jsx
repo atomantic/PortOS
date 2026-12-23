@@ -1,24 +1,12 @@
 import { useId, useState } from 'react';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
-import {
-  X, Target,
-  Brain, HeartPulse, PenLine, Globe, Clapperboard, Users,
-  BookOpen, Package, Share2, ListTree, BrainCircuit,
-} from '../icons';
+import { X, Target } from '../icons';
 import Pill from '../ui/Pill';
 import { FormField } from '../ui/FormField';
 import DraftNumber from '../ui/DraftNumber';
-import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_OPTIONS, MAX_TAGS } from './goalConstants';
+import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_OPTIONS, MAX_TAGS, GOAL_AREA_ICONS } from './goalConstants';
 import { GOAL_FEATURE_AREAS, FEATURE_AREA_IDS, getGoalFeatureAreas } from '../../lib/goalFeatureMap';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
-
-// Resolve a feature-area icon NAME (kept as a string in goalFeatureMap.js so
-// that module stays React-free and server-mirrorable) to a lucide component.
-// Mirrors the map in DailyDriverWidget — the two render the same area set.
-const AREA_ICONS = {
-  Brain, HeartPulse, PenLine, Globe, Clapperboard, Users,
-  BookOpen, Package, Share2, ListTree, BrainCircuit, Target,
-};
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -30,7 +18,7 @@ export default function GoalEditForm({
   const preferredDaysId = useId();
   const selectedAreas = form.featureAreas || [];
   const { features, error } = useInstanceFeatures();
-  // This picker writes a persistent Daily Driver override, so it must fail
+  // This picker writes a persistent related-pages override, so it must fail
   // closed while the shared feature list is loading or unreadable. Navigation
   // uses the hook's separate fail-open predicate, but saving a gated area while
   // participation is unknown would create a link the dashboard cannot show.
@@ -44,12 +32,12 @@ export default function GoalEditForm({
   // Gate the greyed category-default hint on whether any LOCALLY-KNOWN area is
   // selected — not on raw array length. A version-skewed goal can carry only
   // forward-unknown ids (from a newer peer); those render no visible button and
-  // getGoalFeatureAreas filters them, so the Daily Driver still falls back to the
+  // getGoalFeatureAreas filters them, so the Goal Progress links still fall back to the
   // category default. Keying on length would hide the hint in that case and lie
   // about the actual behavior (issue #2679).
   const hasKnownSelection = selectedAreas.some(id => GOAL_FEATURE_AREAS[id] && isAreaEnabled(id));
   // Category default shown (greyed) when no known override is set, so the user
-  // sees which areas the Daily Driver will deep-link to by default.
+  // sees which pages the goal's Goal Progress row will link to by default.
   const categoryDefaultLabels = getGoalFeatureAreas({ category: form.category }, isFeatureAvailable)
     .map(({ label }) => label);
   return (
@@ -225,14 +213,14 @@ export default function GoalEditForm({
         </div>
       </div>
       <div>
-        <span id="feature-areas-label" className="text-xs text-gray-500">Daily Driver Feature Areas</span>
+        <span id="feature-areas-label" className="text-xs text-gray-500">Related pages</span>
         <p className="text-[10px] text-gray-600 mt-0.5">
-          Pin which PortOS areas the Daily Driver deep-links to for this goal. Leave empty to use the category default.
+          Pin which PortOS pages the Goal Progress row links to for this goal. Leave empty to use the category default.
         </p>
         <div role="group" aria-labelledby="feature-areas-label" className="flex flex-wrap gap-1 mt-1">
           {FEATURE_AREA_IDS.filter(isAreaEnabled).map(id => {
             const area = GOAL_FEATURE_AREAS[id];
-            const Icon = AREA_ICONS[area.icon] || Target;
+            const Icon = GOAL_AREA_ICONS[area.icon] || Target;
             const active = selectedAreas.includes(id);
             return (
               <button

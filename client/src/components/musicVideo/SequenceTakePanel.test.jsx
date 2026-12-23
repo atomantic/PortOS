@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const musicVideoSequenceTake = vi.fn();
 vi.mock('../../services/apiMusicVideo.js', () => ({ musicVideoSequenceTake: (...args) => musicVideoSequenceTake(...args) }));
+vi.mock('../../services/apiProductionRules.js', () => ({ getProductionRules: async () => ({ rules: [] }) }));
 vi.mock('../ui/Toast');
 
 const { default: SequenceTakePanel } = await import('./SequenceTakePanel.jsx');

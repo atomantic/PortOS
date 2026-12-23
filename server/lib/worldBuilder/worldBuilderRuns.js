@@ -10,7 +10,7 @@
  * catalog (#25619).
  */
 import { z } from '../schema/index.js';
-import { DIMENSION_MAX_M, SURFACE_MAP_TYPES, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
+import { DIMENSION_MAX_M, REFERENCE_SLOTS, SURFACE_MAP_TYPES, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
 import { MAX_SCENE_BEATS } from './sceneBeats.js';
 import { MAX_ROOM_OPENINGS, MAX_SCENE_ANCHORS, MAX_SCENE_PLACEMENTS, anchorSchema, openingSchema, placementSchema } from './sceneLayout.js';
 
@@ -58,7 +58,7 @@ export const reviewResponseSchema = z.object({
 
 const makeMapAction = z.object({
   action: z.literal('make-map'),
-  slot: z.enum(VIEW_SLOTS),
+  slot: z.enum(REFERENCE_SLOTS),
   type: z.enum(SURFACE_MAP_TYPES),
   reason: z.string().trim().max(500),
 });
@@ -104,7 +104,7 @@ export const MAX_REVIEW_ROUNDS = 2;
 export const MAX_MODEL_SOURCE_BYTES = 200_000;
 const mapKey = z.string().trim().min(1).max(512).nullable().optional();
 export const modelerChoicesSchema = z.object({
-  mapsUsed: z.partialRecord(z.enum(VIEW_SLOTS), z.object({ depth: mapKey, normals: mapKey, mask: mapKey })).optional(),
+  mapsUsed: z.partialRecord(z.enum(REFERENCE_SLOTS), z.object({ depth: mapKey, normals: mapKey, mask: mapKey })).optional(),
   notes: z.string().trim().max(2000).optional(),
 });
 

@@ -1,13 +1,15 @@
-// Builds and upgrades the managed Eidoverse start command so it always loads the loopback preload.
+// Builds and upgrades the managed Eidoverse start command so it always loads the PortOS preload.
 import { fileURLToPath } from 'node:url';
 import { parseCommandArgs } from '../commandSecurity.js';
 
-const PRELOAD_FILE = 'eidoverseLoopbackPreload.js';
+const PRELOAD_FILE = 'eidoverseSequencerPreload.js';
+// Names the preload had before: stored commands and running processes from an older PortOS still carry them.
+const RETIRED_PRELOAD_FILES = ['eidoverseLoopbackPreload.js'];
 export const EIDOVERSE_LOOPBACK_PRELOAD = fileURLToPath(new URL(`./${PRELOAD_FILE}`, import.meta.url));
 
 const baseName = (token) => String(token ?? '').split(/[\\/]/).at(-1);
 const isBun = (token) => /^bun(?:\.exe)?$/i.test(baseName(token));
-const isPortosPreload = (token) => baseName(token) === PRELOAD_FILE;
+const isPortosPreload = (token) => [PRELOAD_FILE, ...RETIRED_PRELOAD_FILES].includes(baseName(token));
 
 // parseCommandArgs has no escape syntax, so quote with whichever quote is free.
 const quoteToken = (token) => {
@@ -21,8 +23,8 @@ const bunCommand = (bun, args) => [bun, '--preload', EIDOVERSE_LOOPBACK_PRELOAD,
 export const eidoverseStartCommand = (bun) => bunCommand(bun, ['--env-file=.env.portos', 'server/server.ts']);
 
 /**
- * Put the loopback preload into a stored start command, keeping the operator's
- * Bun path and flags and replacing a preload path from an older install root.
+ * Put the PortOS preload into a stored start command, keeping the operator's
+ * Bun path and flags and replacing a preload from an older PortOS or install root.
  * Returns null when the command does not run Bun directly, so the preload cannot
  * be placed and the caller must fall back to `eidoverseStartCommand`.
  */

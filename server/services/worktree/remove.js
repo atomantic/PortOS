@@ -610,8 +610,7 @@ export async function removeWorktreeNow(agentId, sourceWorkspace, branchName, op
   }
 
   if (inspected.dirty) {
-    if (options.publishedPrHead) return held(`uncommitted changes detected in ${worktreePath}: ${inspected.dirty}`);
-    deliveredHead = await readDeliveredHead({ sourceWorkspace, branchName, detachedCheckout });
+    if (!options.publishedPrHead) deliveredHead = await readDeliveredHead({ sourceWorkspace, branchName, detachedCheckout });
     if (!deliveredHead) {
       console.log(`⚠️ Preserving worktree for ${agentId} — uncommitted changes detected (${inspected.dirty}), aborting cleanup to avoid data loss`);
       warnings.push(`Worktree preserved — uncommitted changes detected in ${worktreePath}: ${inspected.dirty}`);

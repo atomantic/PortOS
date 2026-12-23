@@ -42,7 +42,6 @@ import {
   getGitHubAuthStatus,
   getIssueDispatchHint,
   getPullRequestState,
-  getRepos,
   setRepoArchived,
   setSecret,
   deleteSecret,
@@ -50,7 +49,6 @@ import {
   syncSecretToRepos,
   updateRepoFlags,
   removeMissingRepo,
-  withLiveRestore,
 } from './github.js';
 
 afterAll(cleanupTempDataRoots);
@@ -1471,22 +1469,5 @@ describe('GitHub repository sync account selection', () => {
       flags: { deploy: true },
       managedSecrets: ['EXAMPLE_SECRET'],
     });
-  });
-
-  it('serves the restored file after a live restore replaces github-repos.json', async () => {
-    vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.spawn.mockImplementation(() => childReturning('example-user'));
-    const repo = (flags) => ({ 'example-user/example-repo': { name: 'example-repo', fullName: 'example-user/example-repo', flags, managedSecrets: [] } });
-    seedRepos({ repos: repo({ npmProject: false }), secrets: {}, lastRepoSync: null, githubUser: 'example-user' });
-    expect(Object.values(await getRepos())[0].flags).toEqual({ npmProject: false });
-
-    await withLiveRestore(async (reload) => {
-      writeFileSync(reposFile(), JSON.stringify({ repos: repo({ npmProject: true }), secrets: {}, lastRepoSync: null, githubUser: 'example-user' }));
-      await reload();
-    });
-
-    expect(Object.values(await getRepos())[0].flags).toEqual({ npmProject: true });
-    await updateRepoFlags('example-user/example-repo', { managedSecrets: ['EXAMPLE_SECRET'] });
-    expect(persistedRepos().repos['example-user/example-repo'].flags).toEqual({ npmProject: true });
   });
 });

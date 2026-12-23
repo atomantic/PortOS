@@ -44,4 +44,48 @@ describe('getProductEngagement — instance feature participation', () => {
     expect(mock.getPostSessions).not.toHaveBeenCalled();
     expect(mock.getAllTrainingEntries).not.toHaveBeenCalled();
   });
+
+  it('emits timezone-read-failed instead of post-read-failed when getUserTimezone rejects', async () => {
+    mock.isInstanceFeatureEnabled.mockResolvedValue(true);
+    mock.getUserTimezone.mockRejectedValue(new Error('settings unreadable'));
+
+    const result = await getProductEngagement({ now: new Date('2026-08-24T12:00:00.000Z') });
+
+    expect(result.post).toEqual({ status: 'unavailable', reason: 'timezone-read-failed' });
+    expect(result.timezone).toBeNull();
+    expect(result.today).toBeNull();
+    expect(mock.getPostSessions).not.toHaveBeenCalled();
+    expect(mock.getAllTrainingEntries).not.toHaveBeenCalled();
+  });
+
+  it('emits missing-local-day when timezone resolves but today cannot be derived', async () => {
+    mock.isInstanceFeatureEnabled.mockResolvedValue(true);
+    mock.todayInTimezone.mockReturnValue(null);
+
+    const result = await getProductEngagement({ now: new Date('2026-08-24T12:00:00.000Z') });
+
+    expect(result.post).toEqual({ status: 'unavailable', reason: 'missing-local-day' });
+    expect(mock.getPostSessions).not.toHaveBeenCalled();
+    expect(mock.getAllTrainingEntries).not.toHaveBeenCalled();
+  });
+
+  it('emits post-read-failed when strict session store read rejects', async () => {
+    mock.isInstanceFeatureEnabled.mockResolvedValue(true);
+    mock.getPostSessions.mockRejectedValue(new Error('corrupt sessions'));
+
+    const result = await getProductEngagement({ now: new Date('2026-08-24T12:00:00.000Z') });
+
+    expect(result.post).toEqual({ status: 'unavailable', reason: 'post-read-failed' });
+    expect(mock.getPostSessions).toHaveBeenCalledWith(undefined, undefined, { strict: true });
+    expect(mock.getAllTrainingEntries).toHaveBeenCalledWith({ strict: true });
+  });
+
+  it('keeps disabled distinct from timezone-read-failed when POST is disabled', async () => {
+    mock.isInstanceFeatureEnabled.mockResolvedValue(false);
+    mock.getUserTimezone.mockRejectedValue(new Error('settings unreadable'));
+
+    const result = await getProductEngagement({ now: new Date('2026-08-24T12:00:00.000Z') });
+
+    expect(result.post).toEqual({ status: 'disabled', reason: 'instance-feature-disabled' });
+  });
 });
