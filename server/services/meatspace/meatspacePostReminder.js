@@ -47,7 +47,7 @@ const scheduler = createDailyReminderScheduler({
       title: "Today's POST is still open",
       description: "You haven't completed a Power On Self Test session today — a quick one keeps your streak alive.",
       priority: PRIORITY_LEVELS.LOW,
-      link: '/post/launcher?from=reminder',
+      link: '/post/launcher?start=one&from=reminder',
       metadata: { actionId: 'product:daily-post', occurrence: todayStr },
     });
     await recordPostFunnelStep('shown', 'reminder');

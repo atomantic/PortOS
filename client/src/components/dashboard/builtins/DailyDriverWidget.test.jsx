@@ -46,16 +46,20 @@ beforeEach(() => {
 });
 
 describe('DailyDriverWidget', () => {
-  it('renders the POST row with the top recommendation when not completed', async () => {
+  it('renders the POST row with the top recommendation and one-tap drill link when not completed', async () => {
     renderWidget();
-    expect(await screen.findByText('Daily Brain Training')).toBeTruthy();
+    const title = await screen.findByText('Daily Brain Training');
+    expect(title).toBeTruthy();
     expect(screen.getByText(/Up next: Morse copy drill/)).toBeTruthy();
+    expect(title.closest('a')).toHaveAttribute('href', '/post/launcher?start=one&from=dashboard');
   });
 
   it('shows a done state for POST once completed today', async () => {
     mocks.getPostStats.mockResolvedValue({ completedToday: true, currentStreak: 5 });
     renderWidget();
-    expect(await screen.findByText(/Done today · 5 day streak/)).toBeTruthy();
+    const done = await screen.findByText(/Done today · 5 day streak/);
+    expect(done).toBeTruthy();
+    expect(done.closest('a')).toHaveAttribute('href', '/post/launcher');
   });
 
   it('does not collect or prompt for POST when it is disabled on this instance', async () => {

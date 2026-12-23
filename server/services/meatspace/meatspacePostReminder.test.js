@@ -85,7 +85,7 @@ describe('firePostReminderIfIncomplete', () => {
     expect(addNotification.mock.calls[0][0]).toMatchObject({
       type: 'daily_post_reminder',
       priority: 'low',
-      link: '/post/launcher?from=reminder'
+      link: '/post/launcher?start=one&from=reminder'
     });
     expect(recordPostFunnelStep).toHaveBeenCalledWith('shown', 'reminder');
   });
