@@ -10,6 +10,7 @@ import { readdir, stat, link } from 'fs/promises'
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js'
 import { describeFetchError } from '../lib/fetchErrorChain.js'
 import { readJSONFile, sha256File, ensureDir } from '../lib/fileUtils.js'
+import { assertDriveConnected } from '../lib/mediaModels/driveConnection.js'
 import { parseOllamaManifest, parseOllamaModelRef, digestToBlobFilename, buildModelfile, manifestBlobRefs } from '../lib/localLlmDisk.js'
 import {
   bustInstalledModelsCache, checkOllamaAvailable, getBaseUrl, getModelsDir, manifestPathFor, streamNdjson
@@ -25,6 +26,7 @@ const readManifest = (p) => readJSONFile(p, null, { logError: false })
  */
 export async function listStoredModels() {
   const manifestsDir = join(getModelsDir(), 'manifests')
+  await assertDriveConnected(manifestsDir)
   const root = await stat(manifestsDir).then((entry) => entry.isDirectory(), (err) => {
     if (err?.code === 'ENOENT') return false
     throw err

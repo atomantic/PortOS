@@ -6,7 +6,7 @@
  * and taste carries across machines.
  *
  * ONE ROW PER REACTION: federating an array as one LWW record would let a rating on machine A clobber a
- * concurrent one on B. Re-rating the SAME run reuses the deterministic id `cfeedback-<runId>` so it
+ * concurrent one on B. Re-rating the SAME run or sketch reuses its deterministic id so it
  * LWW-updates in place; removing an array entry would resurrect on the next sync, since LWW never
  * propagates a hard delete.
  *
@@ -25,13 +25,16 @@ export const COMMISSION_FEEDBACK_KIND = 'commissionFeedback';
 export const CFEEDBACK_ID_RE = /^cfeedback-[0-9a-z-]+$/i;
 
 /**
- * Deterministic id for a run-tied reaction, so re-rating LWW-updates the SAME record. runIds are globally
- * unique (`run-<uuid>`). Null for a missing runId (the caller mints a random id).
+ * Deterministic id for a reaction to one run or one sketch of a run, so re-rating LWW-updates the SAME
+ * record. Both ids are globally unique. Null for a missing id (the caller mints a random one).
  */
-export function deterministicFeedbackId(runId) {
-  if (!isStr(runId) || !runId) return null;
-  return `cfeedback-${runId}`;
+export function deterministicFeedbackId(targetId) {
+  if (!isStr(targetId) || !targetId) return null;
+  return `cfeedback-${targetId}`;
 }
+
+/** Whether a reaction is to one sketch of a run and not to the run as a whole. */
+export const isSketchReaction = ({ id, runId }) => !!runId && id !== deterministicFeedbackId(runId);
 
 /**
  * Normalize a raw feedback record into the canonical stored/wire shape. Returns null for a non-object, an

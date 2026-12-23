@@ -77,6 +77,7 @@ export default function VisionProviderPicker({ label = 'Vision provider', onChan
     <>
       <ProviderModelSelector
         providers={providers}
+        composeMethods={['api']}
         selectedProviderId={selectedProviderId}
         selectedModel={selectedModel}
         availableModels={availableModels}

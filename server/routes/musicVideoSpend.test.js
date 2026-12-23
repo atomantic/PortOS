@@ -159,6 +159,28 @@ describe('music video render spend', () => {
       expect((await spend()).renderSpend.failedBilled).toEqual({ count: 0, usd: 0, unpriced: 0 });
     });
 
+    it('records a render a restart interrupted after submit once, and none it interrupted before or on a lane that refunds failures (#25729)', async () => {
+      const interrupted = (id, mode, remoteSubmittedAt) => terminal('restartFailed', { id, status: 'failed', error: 'interrupted by restart', remoteSubmittedAt, params: tag(mode) });
+      await interrupted('job-hf', 'higgsfield', SUBMITTED);
+      await interrupted('job-hf', 'higgsfield', SUBMITTED);
+      await interrupted('job-vivix', 'vivix', SUBMITTED);
+      await interrupted('job-before', 'google');
+      await interrupted('job-fal', 'fal', SUBMITTED);
+      expect((await spend()).renderSpend.failedBilled).toEqual({ count: 2, usd: 2.1, unpriced: 0 });
+    });
+
+    it('counts a paid image once when its local finish fails and a retry finishes it', async () => {
+      const source = { generationId: 'job-still', filename: 'job-still.png' };
+      seedImage('job-still.png', { modelId: 'imagen-4.0-generate-001', estimatedCostUsd: 0.04 });
+      seedImage('job-still-finished.png', { modelId: 'imagen-4.0-generate-001', estimatedCostUsd: 0.04 });
+      const params = { ...tag('google', { musicVideoCostUsd: undefined }), visualProfileSource: source };
+      await terminal('failed', { id: 'job-still', kind: 'image', remoteSubmittedAt: SUBMITTED, result: source, params });
+      expect((await spend()).spend).toMatchObject({ spentUsd: 0, failedBilled: { count: 1, usd: 0.04 } });
+
+      await complete({ id: 'job-finish-retry', kind: 'image', result: { ...source, filename: 'job-still-finished.png' }, params });
+      expect((await spend()).spend).toMatchObject({ spentUsd: 0.04, failedBilled: { count: 0, usd: 0 } });
+    });
+
     it('records a canceled Veo job after submit with outcome canceled', async () => {
       await terminal('canceled', { id: 'job-veo', remoteSubmittedAt: SUBMITTED, params: tag('google') });
       const entries = await (await import('../services/musicVideo/render/renderSpendStore.js')).listRenderSpend(project.id);

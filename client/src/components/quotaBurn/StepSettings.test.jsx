@@ -3,6 +3,22 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 
+vi.mock('../../services/apiProviders.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getProviderCatalog: vi.fn(async () => ({
+    harnesses: [
+      { id: 'claude', label: 'Claude Code', modes: ['cli', 'tui'], enabled: true, detected: true },
+      { id: 'direct', label: 'Direct API', modes: ['api'], enabled: true, detected: true },
+    ],
+    services: [{ slug: 'example', label: 'Example', plan: 'paid', enabled: true, credentialVia: 'stored', readiness: 'ready', catalog: { models: ['example-model'] } }],
+    bootstraps: [],
+    compatibility: { claude: ['example'], direct: ['example'] },
+    effortLevels: {},
+    effortLevelsByModel: {},
+    presets: [],
+  })),
+}));
+
 import StepSettings from './StepSettings.jsx';
 
 // `model-b` has an EMPTY effort ladder, so selecting it hides the effort select
@@ -51,6 +67,13 @@ describe('quota-burn StepSettings', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
       overrides: expect.objectContaining({ providerId: 'agent-b' }),
     }));
+  });
+
+  it("offers a pinned combination's own models, not the family default's", async () => {
+    renderStep({ id: 'step-1', overrides: { providerId: 'claude.cli@example' } });
+
+    expect(await screen.findByRole('option', { name: 'example-model' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'model-b' })).toBeNull();
   });
 
   it('clears an override back to null when Inherit is reselected', async () => {

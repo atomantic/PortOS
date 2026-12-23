@@ -7,7 +7,7 @@ import { ServerError } from '../errorHandler.js';
 import { ensureDir, PATHS } from '../fileUtils.js';
 import { BT709_CONTAINER_ARGS, bt709TagFilter, findFfmpeg, vfrSyncArgs } from './discovery.js';
 import { FFMPEG_FRAME_TIMEOUT_MS, FFMPEG_SCAN_TIMEOUT_MS, installEncodedVideo, runFfmpegProcess } from './process.js';
-import { hasAudioStream, probeFrameCount, probeVideoDuration, probeVideoStreamInfo } from './probe.js';
+import { hasAudioStream, mediaMayCarryLocation, probeFrameCount, probeVideoDuration, probeVideoStreamInfo } from './probe.js';
 
 // The standard H.264 encode profile re-encoding paths share. Visually
 // lossless to most viewers and plays everywhere — but the reason it's a
@@ -22,6 +22,10 @@ export const H264_ENCODE_ARGS = Object.freeze([
   '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-preset', 'medium',
 ]);
 export const AAC_ENCODE_ARGS = Object.freeze(['-c:a', 'aac', '-b:a', '192k']);
+// Output options that drop every container tag, stream tag and chapter. ffmpeg copies
+// these from the first input by default, so a phone clip's GPS location, device and
+// comment tags would reach the finished file. Positional: place before the output path.
+export const STRIP_METADATA_ARGS = Object.freeze(['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1']);
 
 // even when the clip itself is fine. Mid-clip is reliably the visual peak.
 //
@@ -651,12 +655,12 @@ export const stripMediaContainerMetadata = async (sourcePath, outPath, { kind = 
   }
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) {
-    throw new ServerError('ffmpeg is required to strip media metadata before upload', { status: 500, code: 'FFMPEG_MISSING' });
+    throw new ServerError('FFmpeg is required to remove private tags before this file leaves PortOS. Install it from Settings → Software.', { status: 500, code: 'FFMPEG_MISSING' });
   }
   await ensureDir(dirname(outPath));
   const args = kind === 'audio'
-    ? ['-v', 'error', '-i', sourcePath, '-vn', '-map', '0:a:0', '-c:a', 'copy', '-map_metadata', '-1', '-map_metadata:s', '-1', '-y', outPath]
-    : ['-v', 'error', '-i', sourcePath, '-map', '0:v?', '-map', '0:a?', '-c', 'copy', '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', '-y', outPath];
+    ? ['-v', 'error', '-i', sourcePath, '-vn', '-map', '0:a:0', '-c:a', 'copy', ...STRIP_METADATA_ARGS, '-y', outPath]
+    : ['-v', 'error', '-i', sourcePath, '-map', '0:v?', '-map', '0:a?', '-c', 'copy', ...STRIP_METADATA_ARGS, '-y', outPath];
   const result = await runFfmpegProcess({
     bin: ffmpeg,
     args,
@@ -674,3 +678,12 @@ export const stripMediaContainerMetadata = async (sourcePath, outPath, { kind = 
   await chmod(outPath, 0o600);
   return outPath;
 };
+
+/**
+ * The file to hand to someone else. A file that can carry a filming location (a phone clip's GPS tag, a drone's or
+ * action camera's position track) is copied to `outPath` with only its picture and sound and without its tags; any
+ * other file is returned as it is. The source never changes.
+ */
+export const withoutLocationTag = async (sourcePath, outPath, { kind = 'video', signal } = {}) => (
+  await mediaMayCarryLocation(sourcePath) ? stripMediaContainerMetadata(sourcePath, outPath, { kind, signal }) : sourcePath
+);

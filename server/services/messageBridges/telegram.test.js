@@ -1,10 +1,37 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterAll, describe, it, expect, vi } from 'vitest';
+import { join } from 'node:path';
+import { cleanupTempDataRoots, lazyTempDataRoot } from '../../lib/mockPathsDataRoot.js';
 import { createTelegramBridge, parseTelegramApiCredential, splitTelegramRows, telegramConnectionError, telegramPairingError } from './telegram.js';
+
+const mocks = vi.hoisted(() => ({
+  client: null, getAccount: vi.fn(), recordEvents: vi.fn(async events => ({ recorded: events.length, skipped: 0 })),
+  deleteByKey: vi.fn(async () => ({ deleted: 1 })),
+}));
+vi.mock('../../lib/fileUtils.js', async original => {
+  const actual = await original();
+  return { ...actual, PATHS: { ...actual.PATHS, messages: join(lazyTempDataRoot('telegram-bridge-'), 'messages') } };
+});
+vi.mock('../messageAccounts.js', () => ({
+  getAccount: mocks.getAccount, listAccounts: async () => [], updateSyncStatus: async () => {}, updateBridgeState: async () => {},
+}));
+vi.mock('./sessions.js', () => ({
+  readBridgeSession: async () => ({ type: 'telegram', apiId: 1, apiHash: 'h', session: 'stored' }),
+  writeBridgeSession: async () => {}, deleteBridgeSession: async () => {},
+}));
+vi.mock('../optionalRuntimes/npmRuntime.js', async original => ({ ...await original(), isOptionalNpmRuntimeReady: async () => true }));
+vi.mock('../humanActivity.js', async original => ({
+  ...await original(), recordEvents: mocks.recordEvents, deleteEventsByDedupeKey: mocks.deleteByKey,
+}));
+vi.mock('../tribe.js', () => ({ autoLogTouchpoints: async () => ({ created: 0, matched: 0 }) }));
+vi.mock('../userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
 
 vi.mock('./bridgeSdk.js', () => ({
   loadBridgeSdk: vi.fn(async () => ({
     MemoryStorage: class MemoryStorage {},
-    TelegramClient: class TelegramClient { async destroy() {} },
+    TelegramClient: class TelegramClient {
+      constructor() { if (mocks.client) return mocks.client; }
+      async destroy() {}
+    },
   })),
 }));
 
@@ -96,6 +123,48 @@ describe('Telegram bridge adapter', () => {
     expect(telegramPairingError(rpc('SOMETHING +15551234567'))).toBe('Telegram login failed. Try again.');
     expect(telegramConnectionError(rpc('AUTH_KEY_UNREGISTERED'))).toMatch(/Unpair and pair again/);
     expect(telegramConnectionError(new Error('ECONNRESET'))).toMatch(/retry/);
+  });
+});
+
+describe('disappearing Telegram messages', () => {
+  const date = new Date('2026-12-01T10:00:00Z');
+  const expiring = [
+    { id: 11, chat, sender: chat, text: 'timer', ttlPeriod: 3600, date },
+    { id: 12, chat, sender: chat, text: '', media: { type: 'photo', ttlSeconds: 10 }, date },
+    { id: 13, chat, isOutgoing: true, text: 'file', media: { type: 'document' }, raw: { media: { ttlSeconds: 10 } }, date },
+  ];
+  const account = { id: '00000000-0000-4000-a000-000000000007', type: 'telegram', isBridge: true, enabled: true, bridge: { paired: true } };
+  afterAll(async () => {
+    const { __resetBridgeManager } = await import('./bridgeManager.js');
+    __resetBridgeManager();
+    mocks.client = null;
+    cleanupTempDataRoots();
+  });
+
+  it('stores none on backfill or live, and drops a copy stored earlier', async () => {
+    const client = fakeClient();
+    mocks.client = client;
+    mocks.getAccount.mockResolvedValue(account);
+    const ordinary = { id: 10, chat, sender: chat, text: 'keep', date };
+    const { syncAccount, ingestLiveMessages, getMessage } = await import('../messageSync.js');
+
+    // A copy an earlier version cached for message 11.
+    const earlier = splitTelegramRows([{ id: 11, chat, sender: chat, text: 'timer', date }]).inbox[0];
+    await ingestLiveMessages(account.id, { messages: [earlier] });
+    mocks.recordEvents.mockClear();
+
+    client.getHistory.mockResolvedValue([ordinary, ...expiring]);
+    await expect(syncAccount(account.id)).resolves.toMatchObject({ status: 'success', total: 1 });
+    expect(await getMessage(account.id, earlier.id)).toBeNull();
+    expect(mocks.deleteByKey).toHaveBeenCalledWith('telegram',
+      [11, 12, 13].map(id => `msg:${account.id}:telegram:42:${id}`));
+
+    for (const listener of client.listeners) for (const message of expiring) listener(message);
+    for (const listener of client.listeners) listener({ ...ordinary, id: 14 });
+    await vi.waitFor(() => expect(mocks.recordEvents.mock.calls.flatMap(([events]) => events.map(event => event.metadata.externalId)))
+      .toContain('telegram:42:14'));
+    const recorded = mocks.recordEvents.mock.calls.flatMap(([events]) => events.map(event => event.metadata.externalId));
+    expect(new Set(recorded)).toEqual(new Set(['telegram:42:10', 'telegram:42:14']));
   });
 });
 

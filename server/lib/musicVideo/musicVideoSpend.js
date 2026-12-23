@@ -92,7 +92,8 @@ export function renderSpendEntry({ job, estimatedUsd = null, modelId = null, ass
   if (!projectId || !METERED_RENDER_LANES.includes(lane) || (job.kind !== 'image' && job.kind !== 'video' && job.kind !== 'video-upscale' && job.kind !== 'video-erase')) return null;
   const tag = job.params.musicVideo || {};
   return {
-    id: `render:${job.id}`,
+    // A retry that only finishes an image already paid for replaces that image's entry.
+    id: `render:${job.params.visualProfileSource?.generationId || job.id}`,
     entryKind: 'render',
     projectId,
     jobId: job.id,

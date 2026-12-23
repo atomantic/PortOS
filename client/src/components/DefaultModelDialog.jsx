@@ -12,6 +12,7 @@ import toast from './ui/Toast';
 import ProviderModelSelector from './ProviderModelSelector';
 import useProviderModels from '../hooks/useProviderModels';
 import { clearBrowserPick, saveDefaultModel } from '../hooks/useDefaultModel';
+import { isCompositeProviderId } from '../lib/providers/providerRef.js';
 import { describeSelection } from './defaultModelLabel';
 
 export default function DefaultModelDialog({ snapshot, onClose }) {
@@ -24,11 +25,15 @@ export default function DefaultModelDialog({ snapshot, onClose }) {
   } = useProviderModels({
     silent: true,
     withEffort: true,
-    // Open on what runs now, not the hook's own first pick.
-    preferInitialProvider: (list) => list.find((p) => p.id === snapshot.providerId),
+    // Open on what runs now, not the hook's own first pick. A custom combination is never in the list.
+    preferInitialProvider: (list) => list.find((p) => p.id === snapshot.providerId)
+      || (isCompositeProviderId(snapshot.providerId) ? { id: snapshot.providerId } : undefined),
   });
   const [modelTouched, setModelTouched] = useState(false);
   const model = modelTouched || selectedProviderId !== snapshot.providerId ? selectedModel : snapshot.model;
+
+  // The active provider is a saved preset, so a combination can only be this browser's pick.
+  const combination = isCompositeProviderId(selectedProviderId);
 
   const save = async () => {
     setSaving(true);
@@ -61,15 +66,18 @@ export default function DefaultModelDialog({ snapshot, onClose }) {
         onEffortChange={setEffort}
         loading={loading}
         disabled={saving}
+        compose={!system}
         alwaysShowModel
         emptyModelOption="Provider default"
       />
       <label className="flex items-start gap-2 text-sm text-gray-200">
-        <input type="checkbox" checked={system} onChange={(event) => setSystem(event.target.checked)} disabled={saving} className="mt-1" />
+        <input type="checkbox" checked={system} onChange={(event) => setSystem(event.target.checked)} disabled={saving || combination} className="mt-1" />
         <span>
           Set as system default
           <span className="block text-xs text-gray-500">
-            {system ? 'Background agents with no model of their own follow it too.' : `Off: only this browser. System default is ${describeSelection(snapshot.system)}.`}
+            {combination ? 'Save this combination as a preset to make it the system default.'
+              : system ? 'Background agents with no model of their own follow it too.'
+                : `Off: only this browser. System default is ${describeSelection(snapshot.system)}.`}
           </span>
         </span>
       </label>

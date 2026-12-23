@@ -1,5 +1,15 @@
-import { describe, it, expect } from 'vitest';
+import { afterAll, describe, it, expect } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { findFfmpeg, findFfprobe, probeMediaTags } from '../../lib/ffmpeg.js';
 import { buildFfmpegArgs } from './local.js';
+
+const ffmpeg = await findFfmpeg();
+const ffprobe = await findFfprobe();
+const dir = mkdtempSync(join(tmpdir(), 'portos-timeline-strip-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 // buildFfmpegArgs consumes RESOLVED segments — resolveTimeline has already
 // attached the on-disk path, the project-time `duration`, the probed
@@ -136,6 +146,14 @@ describe('buildFfmpegArgs', () => {
     expect(args).toContain('-progress');
     expect(args).toContain('pipe:2');
     expect(args[args.length - 1]).toBe('/out.mp4');
+  });
+
+  it('strips source container tags as output options, after every input and before the output path', () => {
+    const { args } = buildFfmpegArgs(lane([baseClip()]), '/out.mp4');
+    const strip = args.indexOf('-map_metadata');
+    expect(strip).toBeGreaterThan(args.lastIndexOf('-i'));
+    expect(args.slice(strip, strip + 6)).toEqual(['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1']);
+    expect(strip).toBeLessThan(args.indexOf('-y'));
   });
 });
 
@@ -471,5 +489,33 @@ describe('buildFfmpegArgs — an overlay clamped by the timeline end', () => {
     const filter = args[args.indexOf('-filter_complex') + 1];
     expect(filter).toContain('trim=start=0:end=6,setpts=PTS-STARTPTS,reverse,setpts=PTS/1.5,fps=24[v0]');
     expect(filter).toContain('atrim=start=0:end=6,asetpts=PTS-STARTPTS,areverse,atempo=1.5[a0]');
+  });
+});
+
+// Real encode through the timeline export's own argument builder: a one-second tagged first clip (fake values).
+describe.skipIf(!ffmpeg || !ffprobe)('timeline export over a tagged clip (#25714)', () => {
+  const tagKeys = async (path) => {
+    const tags = await probeMediaTags(path);
+    expect(tags).not.toBeNull();
+    return Object.keys(tags).filter((key) => /^(location|title|comment)/i.test(key)).sort();
+  };
+
+  it('drops the first clip\'s location, title and comment tags from the exported file', async () => {
+    const clipPath = join(dir, 'tagged-clip.mp4');
+    execFileSync(ffmpeg, ['-v', 'error',
+      '-f', 'lavfi', '-i', 'color=c=blue:s=64x64:d=1:r=10',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
+      '-metadata', 'location=+37.7749-122.4194/', '-metadata', 'title=Example Title', '-metadata', 'comment=Example Comment',
+      '-y', clipPath]);
+    expect(await tagKeys(clipPath)).toEqual(expect.arrayContaining(['location', 'title', 'comment']));
+
+    const outPath = join(dir, 'timeline-export.mp4');
+    const clip = baseClip({ videoPath: clipPath, inSec: 0, outSec: 1, duration: 1, width: 64, height: 64, fps: 10 });
+    const { args } = buildFfmpegArgs(lane([clip], { canonW: 64, canonH: 64, fps: 10 }), outPath);
+    execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+    expect(await tagKeys(outPath)).toEqual([]);
+    expect(execFileSync(ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type,width,height', '-of', 'csv=p=0', outPath], { encoding: 'utf8' }).trim().split('\n')).toHaveLength(2);
   });
 });

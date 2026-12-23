@@ -6,10 +6,7 @@
 
 import { existsSync } from 'fs';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
-import { parseLLMJSON, resolveAPIProvider } from '../aiProvider.js';
-import { getProviderById } from '../provider/providers.js';
-import { isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';
-import { isVisionCapableCodexTuiProvider } from '../../lib/codex.js';
+import { parseLLMJSON } from '../aiProvider.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { moodBoardTasteSchema } from '../../lib/moodBoardValidation.js';
 import { assertProvider, assertVisionRunUsedImages, runPromptThroughProvider } from '../promptRunner.js';
@@ -17,6 +14,7 @@ import { trimTo } from '../../lib/textUtils.js';
 import { PATHS } from '../../lib/paths.js';
 import { FFMPEG_FRAME_TIMEOUT_MS, findFfmpeg, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
 import { quantizePalette } from '../../lib/image/colorPalette.js';
+import { resolveBoardProvider } from './boardProvider.js';
 import { collectBoardStyleContext } from './styleContext.js';
 import { boardItemLocalImage } from './logic.js';
 import { assembleDesignDemo, isDesignDemoResponse } from './designDemo.js';
@@ -236,17 +234,6 @@ export function normalizeTaste(parsed, measurement, llm) {
   return checked.data;
 }
 
-async function resolveTasteProvider(providerId) {
-  if (providerId) {
-    const requested = await getProviderById(providerId).catch(() => null);
-    if (requested && requested.enabled !== false
-      && (requested.type === 'api' || isVisionCapableCliProvider(requested) || isVisionCapableCodexTuiProvider(requested))) {
-      return requested;
-    }
-  }
-  return resolveAPIProvider(providerId);
-}
-
 export async function extractBoardTaste({ board, providerId, model, effort, measure = measureBoardPalette } = {}) {
   const boardId = typeof board?.id === 'string' && board.id ? board.id : null;
   const release = trackTasteRun(boardId);
@@ -261,7 +248,7 @@ export async function extractBoardTaste({ board, providerId, model, effort, meas
         { status: 400, code: 'NOTHING_TO_EXTRACT' },
       );
     }
-    const provider = await resolveTasteProvider(providerId);
+    const provider = await resolveBoardProvider(providerId);
     assertProvider(provider, {
       message: `Extracting taste needs an API-based provider. Configure one under ${PROVIDERS_PAGE_BREADCRUMB}.`,
       code: 'NO_API_PROVIDER',

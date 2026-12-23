@@ -104,8 +104,8 @@ These are not approval points:
 - records crossing between the user's own machines under a federation ADR;
 - engineering activity on a code forge under the run's assigned identity: issues, comments,
   pull requests, merges;
-- a task type with a short or poor track record, which the learning system routes around
-  instead of queueing for sign-off;
+- a task type with a short or poor track record, which runs like any other and raises a
+  health alert instead of queueing for sign-off;
 - a destructive action the user asked for by voice or by click.
 
 An operator can still mark any task type "Require approval". That is their configuration,

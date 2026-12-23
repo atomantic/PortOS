@@ -2,6 +2,7 @@ import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Clapperboard, Plus, RotateCcw, X } from '../icons';
+import useFieldDraft from '../../hooks/useFieldDraft.js';
 import useMounted from '../../hooks/useMounted.js';
 import { getMusicVideoCreditsPrefill } from '../../services/apiMusicVideo.js';
 import CreditsOutroCanvas from './CreditsOutroCanvas.jsx';
@@ -44,10 +45,8 @@ const FIELD = 'min-h-[44px] rounded border border-port-border bg-port-bg px-2 py
 
 /** One text field: edited in place, saved when it loses focus. */
 function TextField({ id, label, value, placeholder = '', list, onCommit, multiline = false, maxLength = CREDITS_OUTRO_LIMITS.textMax }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => { setDraft(value); }, [value]);
-  const props = { value: draft, placeholder, onChange: (e) => setDraft(e.target.value),
-    onBlur: () => { if (draft.trim() !== value) onCommit(draft.trim()); }, className: `${FIELD} w-full` };
+  const draft = useFieldDraft(value, (text) => { if (text.trim() !== value) onCommit(text.trim()); });
+  const props = { value: draft.value, placeholder, onChange: draft.onChange, onBlur: draft.onBlur, className: `${FIELD} w-full` };
   return (
     <div className="min-w-0">
       <label htmlFor={id} className="mb-0.5 block text-xs text-port-text-muted">{label}</label>

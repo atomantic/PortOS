@@ -18,7 +18,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { ExternalLink, Film, ThumbsUp, ThumbsDown, Trash2 } from '../icons';
+import { ExternalLink, Film, Trash2 } from '../icons';
 import ProjectPreview from '../creative-director/ProjectPreview.jsx';
 import VideoGifExport from '../media/VideoGifExport.jsx';
 import { previewAspectClass, selectProjectPreview } from '../../lib/creativeDirectorPreview.js';
@@ -27,6 +27,8 @@ import { timeAgo } from '../../lib/formatters';
 import { canRemoveCommissionRun } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete.js';
+import { RunFeedback } from './RunFeedback.jsx';
+import SketchSetRun from './SketchSetRun.jsx';
 
 // Launch status (`run.status`) is written once when the commission fires and never
 // advances, so only a skipped/failed launch is worth printing. The render's real
@@ -53,21 +55,10 @@ function renderState(run, project, projectsLoading) {
   return projectsLoading ? ['Loading…', 'text-port-text-muted'] : ['Render removed', 'text-port-text-muted'];
 }
 
-const TASTE_FEEDBACK_OPTIONS = [
-  ['more-familiar', 'More familiar'],
-  ['more-experimental', 'More experimental'],
-  ['keep-anchors', 'Keep anchors'],
-  ['change-anchors', 'Change anchors'],
-];
-
-const TASTE_FEEDBACK_OPPOSITES = {
-  'more-familiar': 'more-experimental',
-  'more-experimental': 'more-familiar',
-  'keep-anchors': 'change-anchors',
-  'change-anchors': 'keep-anchors',
-};
-
-export default function RenderHistory({ runs, feedback, projectsById, projectsLoading, focusRunId, onRate, onRemoveRun }) {
+/**
+ * `sketchesByRun` holds the newest sketches of a sketch set by run id; null while they load.
+ */
+export default function RenderHistory({ runs, feedback, projectsById, projectsLoading, focusRunId, onRate, onRemoveRun, sketchesByRun, onRateSketch, onSketchesLoaded }) {
   const { confirmingId, requestDelete, cancelDelete } = useConfirmDelete();
   const [removingId, setRemovingId] = useState(null);
   const confirmRemove = async (id) => {
@@ -126,6 +117,9 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
       projectsLoading={projectsLoading}
       current={feedbackByRun[r.id]}
       onRate={onRate}
+      sketches={r.sketchIds && (sketchesByRun ? (
+        <SketchSetRun run={r} sketches={sketchesByRun.get(r.id)} onRateSketch={onRateSketch} onSketchesLoaded={onSketchesLoaded} />
+      ) : <p role="status" className="text-xs text-port-text-muted">Loading sketches…</p>)}
       removeControl={onRemoveRun && canRemoveCommissionRun(r) ? (
         confirmingId === r.id ? (
           <ConfirmButtonPair
@@ -168,14 +162,14 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
   );
 }
 
-function RunCard({ run: r, project, focused, projectsLoading, current, onRate, removeControl }) {
+function RunCard({ run: r, project, focused, projectsLoading, current, onRate, sketches, removeControl }) {
   const state = renderState(r, project, projectsLoading);
   const preview = selectProjectPreview(project);
   const launchProblem = LAUNCH_PROBLEM_CLASS[r.status];
   return (
     <div
       id={`commission-run-${r.id}`}
-      className={`bg-port-card border rounded-lg overflow-hidden flex flex-col ${focused ? 'border-port-accent ring-1 ring-port-accent' : 'border-port-border'}`}
+      className={`bg-port-card border rounded-lg overflow-hidden flex flex-col ${sketches ? 'sm:col-span-2 ' : ''}${focused ? 'border-port-accent ring-1 ring-port-accent' : 'border-port-border'}`}
     >
       {/* Produced-media preview (or a status-only placeholder). Width-capped,
           not height-capped: ProjectPreview's box derives its height from an
@@ -185,7 +179,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, r
           Constraining width instead lets aspect-ratio derive a height that
           already fits, matching previewMaxWidthClass's documented approach
           in lib/creativeDirectorPreview.js. */}
-      <div className="max-w-[220px] mx-auto">
+      {!sketches && <div className="max-w-[220px] mx-auto">
         {r.synthTrackId ? (
           <Link
             to={`/music/daw/track/${encodeURIComponent(r.synthTrackId)}`}
@@ -205,7 +199,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, r
             <span>{r.projectId ? (projectsLoading ? 'loading…' : 'no preview') : 'no render'}</span>
           </div>
         )}
-      </div>
+      </div>}
 
       <div className="p-3 flex flex-col gap-2 flex-1">
         {preview.kind === 'video' && <VideoGifExport key={preview.jobId} videoId={preview.jobId} />}
@@ -226,6 +220,8 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, r
             )}
           </span>
         </div>
+
+        {sketches}
 
         {project && (
           <Link
@@ -284,113 +280,6 @@ function TasteRecipeSummary({ recipe, output }) {
           Rendered with {output.engine || 'default engine'}{output.modelId ? ` · ${output.modelId}` : ''}
         </p>
       )}
-    </div>
-  );
-}
-
-// Per-run rate/annotate control (#2657, Phase 2). Thumbs submit immediately,
-// carrying whatever note is in the field; the current rating (if any) is shown
-// highlighted. Note state is local so typing doesn't re-render the whole gallery.
-//
-// Note edits use an EXPLICIT Save affordance, not blur/focus autosave. Autosave
-// on blur is a nest of edge cases — it races the vote request (blur during a
-// busy window never retries), and can't reliably tell "tabbed through a thumb"
-// from "clicked a thumb." A visible Save button (shown only while the note is
-// dirty) makes the unsaved state obvious and unambiguous, and Enter is a
-// shortcut for the same action. A note can't be saved before a rating exists (a
-// rating is required), so the affordance only appears once the run is thumbed.
-export function RunFeedback({ runId, current, onRate, tasteAware = false }) {
-  const [note, setNote] = useState(current?.note || '');
-  const [tags, setTags] = useState(current?.tags || []);
-  const [busy, setBusy] = useState(false);
-  const rating = current?.rating;
-  const isUp = rating === 'up' || (typeof rating === 'number' && rating > 0);
-  const isDown = rating === 'down' || (typeof rating === 'number' && rating < 0);
-
-  const submit = async (value) => {
-    setBusy(true);
-    try { await onRate(runId, value, note.trim(), tags); }
-    finally { setBusy(false); }
-  };
-
-  // A note edited after the run was rated is "dirty" until re-saved under the
-  // existing rating. The Save button/Enter shortcut is gated on this.
-  const noteDirty = !!rating && note.trim() !== (current?.note || '');
-  const currentTags = current?.tags || [];
-  const tagsDirty = !!rating && JSON.stringify([...tags].sort()) !== JSON.stringify([...currentTags].sort());
-  const feedbackDirty = noteDirty || tagsDirty;
-  const saveNote = () => { if (feedbackDirty && !busy) submit(rating); };
-
-  const toggleTag = (tag) => {
-    setTags((value) => {
-      if (value.includes(tag)) return value.filter((entry) => entry !== tag);
-      const opposite = TASTE_FEEDBACK_OPPOSITES[tag];
-      return [...value.filter((entry) => entry !== opposite), tag];
-    });
-  };
-
-  return (
-    <div className="space-y-2">
-      {tasteAware && (
-        <div className="flex flex-wrap gap-1" aria-label={`Taste steering for run ${runId}`}>
-          {TASTE_FEEDBACK_OPTIONS.map(([tag, label]) => (
-            <button
-              key={tag}
-              type="button"
-              disabled={busy}
-              aria-pressed={tags.includes(tag)}
-              onClick={() => toggleTag(tag)}
-              className={`rounded border px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 disabled:opacity-50 ${tags.includes(tag) ? 'border-port-accent text-port-accent bg-port-accent/15' : 'border-port-border text-port-text-muted'}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="flex items-center gap-1.5">
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => submit('up')}
-        aria-label="Like this result"
-        aria-pressed={isUp}
-        title="Like — steer future runs toward this"
-        className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1 rounded disabled:opacity-50 ${isUp ? 'text-port-success' : 'text-port-text-muted hover:text-port-text'}`}
-      >
-        <ThumbsUp className="w-3.5 h-3.5" />
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => submit('down')}
-        aria-label="Dislike this result"
-        aria-pressed={isDown}
-        title="Dislike — steer future runs away from this"
-        className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1 rounded disabled:opacity-50 ${isDown ? 'text-port-error' : 'text-port-text-muted hover:text-port-text'}`}
-      >
-        <ThumbsDown className="w-3.5 h-3.5" />
-      </button>
-      <input
-        className="flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text focus:outline-none focus:border-port-accent"
-        value={note}
-        maxLength={1000}
-        placeholder={rating ? 'note (Enter to save)' : 'note — rate first'}
-        aria-label={`Feedback note for run ${runId}`}
-        onChange={(e) => setNote(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveNote(); } }}
-      />
-      {feedbackDirty && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={saveNote}
-          aria-label={`Save feedback for run ${runId}`}
-          className="text-xs text-port-accent hover:underline disabled:opacity-50 px-1.5 py-1 whitespace-nowrap"
-        >
-          Save
-        </button>
-      )}
-      </div>
     </div>
   );
 }

@@ -1,16 +1,5 @@
 /** Brain record, watch, link, and memory model Socket.IO contracts. */
 
-const brainScheduleError = {
-  type: ['object', 'null'],
-  properties: {
-    at: { type: 'string', format: 'date-time' },
-    code: { type: 'string' },
-    message: { type: 'string' },
-  },
-  required: ['at', 'code', 'message'],
-  additionalProperties: false,
-};
-
 export const BRAIN_SOCKET_CONTRACTS = {
   'memory:models:changed': {
     direction: 'server-to-client',
@@ -19,23 +8,12 @@ export const BRAIN_SOCKET_CONTRACTS = {
   },
   'brain:changed': {
     direction: 'server-to-client',
-    summary: 'Invalidate Brain summary and deliver updated schedule status after a persisted metadata change.',
+    summary: 'Invalidate Brain views after a persisted record or settings change.',
     payloadSchema: {
       type: 'object',
       properties: {
         type: { type: 'string' },
         id: { type: 'string' },
-        scheduleStatus: {
-          type: 'object',
-          properties: {
-            lastDailyDigest: { type: ['string', 'null'], format: 'date-time' },
-            lastWeeklyReview: { type: ['string', 'null'], format: 'date-time' },
-            lastDailyDigestError: brainScheduleError,
-            lastWeeklyReviewError: brainScheduleError,
-          },
-          required: ['lastDailyDigest', 'lastWeeklyReview', 'lastDailyDigestError', 'lastWeeklyReviewError'],
-          additionalProperties: false,
-        },
       },
       required: ['type'],
       additionalProperties: false,

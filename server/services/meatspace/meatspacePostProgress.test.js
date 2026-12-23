@@ -85,7 +85,7 @@ describe('getPostProgress bucketing', () => {
     expect(p.series.byDomain).toEqual({});
     expect(p.series.byDrill).toEqual({});
     expect(p.totals).toEqual({ minutesTrained: 0, sessions: 0, practiceEntries: 0 });
-    expect(p.streak).toEqual({ current: 0, longest: 0, lastActiveDate: null });
+    expect(p.streak).toEqual({ current: 0, longest: 0, lastActiveDate: null, completedToday: false });
   });
 
   it('counts practice-only days toward minutes and the unified streak', async () => {
@@ -336,17 +336,17 @@ describe('unified streak agrees across every POST surface', () => {
     expect(stats.longestStreak).toBe(progress.streak.longest);
   });
 
-  it('a practice-only day still extends the launcher (getPostStats) streak', async () => {
+  it('a practice-only day extends the launcher (getPostStats) streak and marks completedToday without inventing todayScore', async () => {
     // No scored sessions at all — the launcher/dashboard streak (getPostStats)
-    // must still count Morse practice, matching the Morse trainer.
+    // must count Morse practice and mark today done while leaving todayScore null.
     state.training = [
       { date: daysAgo(1), module: 'morse', drillType: 'morse-copy', questionCount: 5, correctCount: 5, totalMs: 1000 },
       { date: todayStr(), module: 'morse', drillType: 'morse-copy', questionCount: 5, correctCount: 5, totalMs: 1000 },
     ];
     const stats = await getPostStats(30);
     expect(stats.currentStreak).toBe(2);
-    // But completedToday stays SCORED-session specific — no scored POST today.
-    expect(stats.completedToday).toBe(false);
+    expect(stats.completedToday).toBe(true);
+    expect(stats.todayScore).toBeNull();
   });
 });
 

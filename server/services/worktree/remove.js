@@ -24,11 +24,12 @@ const DIRT_PATHS_IN_WARNING = 5;
 /** Delete one completed local ref through Git's receiver. Unlike update-ref,
  * receive-pack checks all registered worktree holders; unlike branch -D, its
  * transaction also compares the old object id. The local absolute destination
- * cannot resolve through an origin push URL. Existing hooks and denyDeletes
- * policy still apply. Share the creation lane so managed attachments cannot
- * enter between the receiver's holder check and ref transaction. After the ref
- * is gone, the local branch section is removed so a reused name does not
- * inherit retired settings. Nothing is copied under branch-retirement-archives.
+ * cannot resolve through an origin push URL. Receiver hooks and denyDeletes
+ * policy still apply; the pre-push hook does not, because nothing is published.
+ * Share the creation lane so managed attachments cannot enter between the
+ * receiver's holder check and ref transaction. After the ref is gone, the local
+ * branch section is removed so a reused name does not inherit retired settings.
+ * Nothing is copied under branch-retirement-archives.
  * `onRetired` runs only after that deletion.
  */
 export function deleteCompletedLocalBranch(repoPath, branch, expectedHead, { beforeMutation = async () => {}, onRetired = async () => {} } = {}) {
@@ -47,7 +48,7 @@ export function deleteCompletedLocalBranch(repoPath, branch, expectedHead, { bef
     const head = (await execGit(['rev-parse', '--verify', ref], repoPath).catch(() => null))?.stdout?.trim();
     if (head !== expectedHead) return false;
     await Promise.resolve().then(beforeMutation).catch(error => { callbackError = error; throw error; });
-    const result = await execGit(['push',
+    const result = await execGit(['push', '--no-verify',
       '--receive-pack=git -c receive.denyCurrentBranch=refuse -c receive.denyDeleteCurrent=refuse -c receive.autogc=false receive-pack',
       `--force-with-lease=${ref}:${expectedHead}`, '--', common, `:${ref}`], repoPath, { ignoreExitCode: true });
     if (result.exitCode !== 0) return false;

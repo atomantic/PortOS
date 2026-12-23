@@ -112,7 +112,7 @@ function TrackStemControls({ track, onSaved }) {
       {modes && !Object.keys(modes).length && !slot.active ? <p className="text-sm text-port-text-muted">No stems for this audio yet.</p> : null}
       {Object.entries(modes || {}).map(([split, stems]) => (
         <div key={split} className="space-y-2">
-          <h4 className="text-sm font-medium text-port-text">{MODE_LABELS[split]}</h4>
+          <h2 className="text-sm font-medium text-port-text">{MODE_LABELS[split]}</h2>
           <ul className="space-y-2">
             {Object.entries(stems).map(([stem, filename]) => (
               <li key={stem} className="flex flex-wrap items-center gap-2 rounded-lg border border-port-border p-2">

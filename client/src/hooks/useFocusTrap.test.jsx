@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 
 import useFocusTrap, { useFocusTrapPortalRef } from './useFocusTrap.js';
-import { noPointerFocusSurfaceProps } from '../lib/a11yKeyboard.js';
+import { noPointerFocusSurfaceProps, passPointerFocusProps } from '../lib/a11yKeyboard.js';
 import Modal from '../components/ui/Modal.jsx';
 import OverflowMenu from '../components/ui/OverflowMenu.jsx';
 import toast, { Toaster } from '../components/ui/Toast.jsx';
@@ -429,6 +429,31 @@ describe('useFocusTrap', () => {
     expect(document.activeElement).toBe(screen.getByText('first'));
 
     rerender(<PointerHarness active={false} />);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('gives the keys back to a workspace after its opener was clicked, and to the opener after a key press', () => {
+    function Workspace({ active }) {
+      return (
+        <div {...passPointerFocusProps}>
+          <button data-testid="opener">opener</button>
+          {active && <Dialog active={active} />}
+        </div>
+      );
+    }
+    const { rerender } = render(<Workspace active={false} />);
+    const opener = screen.getByTestId('opener');
+    const openAndClose = () => {
+      rerender(<Workspace active />);
+      expect(document.activeElement).toBe(screen.getByText('first'));
+      rerender(<Workspace active={false} />);
+    };
+    fireEvent.mouseDown(opener);
+    openAndClose();
+    expect(document.activeElement).toBe(document.body);
+
+    opener.focus();
+    openAndClose();
     expect(document.activeElement).toBe(opener);
   });
 

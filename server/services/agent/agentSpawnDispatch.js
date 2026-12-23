@@ -89,7 +89,7 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
       },
     });
   }
-  const { provider, modelSelection } = resolution;
+  const { provider, modelSelection, providerNote } = resolution;
   const privateSecurity = isPrivateSecurityTask(task);
   const executionProfile = task.metadata?.executionProfile;
   const publicReviewPosture = publicReviewPostureForProfile(executionProfile);
@@ -135,7 +135,7 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
   const expectedDispatchStatus = task.status || null;
 
   const dispatch = {
-    context, config, provider, modelSelection, privateSecurity, executionProfile,
+    context, config, provider, modelSelection, providerNote, privateSecurity, executionProfile,
     publicReviewPosture, publicReview, publicReviewActions, publicReviewNoTools,
     isTui, spawnHeadless, notificationAuth, dispatchUseRunner, instanceId,
     expectedDispatchMetadata, expectedDispatchStatus, spawnViaRunner,
@@ -305,7 +305,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
 // Owns the shutdown race guard, the backup-bounded run/agent registration and
 // the claim-checkout ownership binding.
 async function registerAndBindPreparedAgent(d, prep, runtime) {
-  const { context, provider, modelSelection, publicReviewPosture, spawnHeadless, dispatchUseRunner, instanceId } = d;
+  const { context, provider, modelSelection, providerNote, publicReviewPosture, spawnHeadless, dispatchUseRunner, instanceId } = d;
   const { task, agentId } = context;
   const { workspacePath, resolvedApp, resolvedAppName, worktreeInfo, jiraTicket, jiraBranchName, explicitWorktree, claimCheckout } = prep;
   const { prompt, storedPrompt, systemPrompt, selectedModel, taskEffort, executionAttribution, localPromptBudget, leanMode, injectedMemories, mergesOwnPr } = runtime;
@@ -382,6 +382,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
       selectedModel,
       effort: taskEffort,
       modelSelection,
+      providerNote,
       runId,
       dispatchUseRunner,
       executionMode,

@@ -40,6 +40,12 @@ router.post('/', asyncHandler(async (req, res) => {
   res.status(201).json(created);
 }));
 
+// The local model that writes a sketch set without a model of its own, or why there is none.
+router.get('/sketch-writer', asyncHandler(async (_req, res) => {
+  const { describeLocalWriter } = await import('../services/creativeSketches/sketchWriter.js');
+  res.json(await describeLocalWriter());
+}));
+
 router.get('/:id', asyncHandler(async (req, res) => {
   const rec = await svc.getCommission(req.params.id).catch((err) => { throw mapServiceError(err); });
   res.json(rec);

@@ -16,6 +16,10 @@ The alert audit retains these signals:
   restore the failed dependency or configuration.
 - Recent task failures or skipped task types: repair the provider/prompt/task setup.
 - Stalled goals and overdue relationships/replies: make the corresponding personal decision.
+  All stalled goals share one alert. A goal the phone app deferred, muted for
+  overdue check-ins, or gave a longer check-in interval is not stalled until then.
+  Mark resolved covers the goals stalled at that moment; the alert returns only
+  for a goal that stalls later.
 - Explicit approvals, unresolved task blocks, and requested feedback: provide the input.
 
 Successful automatic restarts remain activity logs, not unresolved health issues.

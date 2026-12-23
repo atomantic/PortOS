@@ -8,7 +8,7 @@ const { statusOp } = vi.hoisted(() => ({
   statusOp: { update: vi.fn(), complete: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock('./provider/providers.js', () => ({ getAllProviders: vi.fn() }));
+vi.mock('./provider/providers.js', () => ({ getAllProviders: vi.fn(), getProviderById: vi.fn() }));
 const { recordRunUsage } = vi.hoisted(() => ({ recordRunUsage: vi.fn(async () => {}) }));
 vi.mock('./usage/usage.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -181,7 +181,7 @@ describe('callProviderAISimple completion classification', () => {
 // Codex ChatGPT subscription as a text transport (#5590)
 // ---------------------------------------------------------------------------
 
-const { getAllProviders } = await import('./provider/providers.js');
+const { getAllProviders, getProviderById } = await import('./provider/providers.js');
 const { startAIOp } = await import('./aiStatusEvents.js');
 const { resolveTextProvider, resolveAPIProvider } = await import('./aiProvider.js');
 const { ERROR_CATEGORIES } = await import('../lib/aiToolkit/errorDetection.js');
@@ -202,10 +202,32 @@ const OPENAI_API = {
   id: 'openai', name: 'OpenAI', type: 'api', endpoint: 'https://api.example.com/v1',
 };
 
-describe('resolveAPIProvider stays API-only', () => {
-  const withProviders = (providers, activeProvider = null) =>
-    getAllProviders.mockResolvedValue({ activeProvider, providers });
+// `combinations` resolve by id only: the saved list never holds one.
+const withProviders = (providers, activeProvider = null, combinations = []) => {
+  getAllProviders.mockResolvedValue({ activeProvider, providers });
+  getProviderById.mockImplementation(async (id) => [...providers, ...combinations].find((p) => p.id === id) || null);
+};
 
+describe('a picked provider is used or refused, never swapped', () => {
+  const API_COMBINATION = { id: 'direct.api@example-service', name: 'Example', type: 'api', enabled: true };
+  const CLI_COMBINATION = { id: 'claude.cli@example-service', name: 'Example CLI', type: 'cli', enabled: true };
+
+  it.each([
+    ['resolveAPIProvider', resolveAPIProvider],
+    ['resolveTextProvider', resolveTextProvider],
+  ])('%s returns a picked API combination and refuses every pick it cannot run', async (_name, resolve) => {
+    withProviders([OPENAI_API, { ...OPENAI_API, id: 'switched-off', enabled: false }], 'openai', [API_COMBINATION, CLI_COMBINATION]);
+
+    await expect(resolve('direct.api@example-service')).resolves.toBe(API_COMBINATION);
+    await expect(resolve('claude.cli@example-service')).rejects.toThrow('"claude.cli@example-service"');
+    await expect(resolve('direct.api@service-turned-off')).rejects.toThrow('"direct.api@service-turned-off"');
+    await expect(resolve('switched-off')).rejects.toThrow('"switched-off"');
+    await expect(resolve('removed')).rejects.toThrow('"removed"');
+    await expect(resolve('')).resolves.toMatchObject({ id: 'openai' });
+  });
+});
+
+describe('resolveAPIProvider stays API-only', () => {
   it('never returns a CLI record, even one whose text transport is enabled', async () => {
     // Most of its callers hand the result to promptRunner, which dispatches on
     // `provider.type` — a `codex` record reaching it runs `executeCliRun`: the
@@ -214,21 +236,18 @@ describe('resolveAPIProvider stays API-only', () => {
     // universe-refine or mood-board call into exactly that.
     withProviders([CODEX_ENABLED, OPENAI_API], 'codex');
 
-    await expect(resolveAPIProvider('codex')).resolves.toMatchObject({ id: 'openai' });
+    await expect(resolveAPIProvider('codex')).rejects.toMatchObject({ code: 'NO_API_PROVIDER' });
     await expect(resolveAPIProvider(null)).resolves.toMatchObject({ id: 'openai' });
   });
 
   it('returns null when only the subscription is configured', async () => {
     withProviders([CODEX_ENABLED], 'codex');
 
-    await expect(resolveAPIProvider('codex')).resolves.toBeNull();
+    await expect(resolveAPIProvider()).resolves.toBeNull();
   });
 });
 
 describe('resolveTextProvider', () => {
-  const withProviders = (providers, activeProvider = null) =>
-    getAllProviders.mockResolvedValue({ activeProvider, providers });
-
   it('accepts the subscription when the caller or the user named it', async () => {
     withProviders([CODEX_ENABLED, OPENAI_API], 'codex');
 
@@ -242,13 +261,14 @@ describe('resolveTextProvider', () => {
     // ChatGPT plan without them ever choosing it.
     withProviders([CODEX_ENABLED, OPENAI_API], null);
 
-    await expect(resolveTextProvider('does-not-exist')).resolves.toMatchObject({ id: 'openai' });
+    await expect(resolveTextProvider()).resolves.toMatchObject({ id: 'openai' });
   });
 
   it('ignores a record that only advertises the transport', async () => {
     withProviders([CODEX_ADVERTISED_ONLY, OPENAI_API], 'codex');
 
-    await expect(resolveTextProvider('codex')).resolves.toMatchObject({ id: 'openai' });
+    await expect(resolveTextProvider('codex')).rejects.toMatchObject({ code: 'NO_API_PROVIDER' });
+    await expect(resolveTextProvider()).resolves.toMatchObject({ id: 'openai' });
   });
 
 });

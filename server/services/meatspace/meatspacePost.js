@@ -31,6 +31,8 @@ export {
   getPowersLevelStats,
   getMultiplicationProgress,
   getPowersProgress,
+  getMathLadderLevelStats,
+  getMathLadderProgress,
   getCognitiveLevelStats,
   getCognitiveProgress,
 } from './postProgress.js';

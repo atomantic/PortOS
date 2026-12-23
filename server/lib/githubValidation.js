@@ -46,7 +46,7 @@ const githubAgentRuleSchema = z.object({
   action: z.enum(GITHUB_AGENT_RULE_ACTIONS).optional(),
   mergeMethod: z.enum(['merge', 'squash', 'rebase']).optional(),
   deleteBranch: z.boolean().optional(),
-  provider: z.preprocess(emptyToNullString, z.string().trim().min(1).max(128).nullable()).optional(),
+  provider: z.preprocess(emptyToNullString, z.string().trim().min(1).max(200).nullable()).optional(),
   model: z.preprocess(emptyToNullString, z.string().trim().min(1).max(200).nullable()).optional(),
   effort: z.preprocess(emptyToNullString, z.enum(EFFORT_LEVELS).nullable()).optional(),
 }).strict().superRefine((rule, ctx) => {
@@ -77,7 +77,7 @@ const githubAgentRulesSchema = z.array(githubAgentRuleSchema).max(200).superRefi
 // defaults, or the operator's choice for one Resolve with agent run. null or
 // '' = Auto (CoS chooses).
 const githubAgentPinFields = {
-  provider: z.preprocess(emptyToNullString, z.string().trim().min(1).max(128).nullable()).optional(),
+  provider: z.preprocess(emptyToNullString, z.string().trim().min(1).max(200).nullable()).optional(),
   model: z.preprocess(emptyToNullString, z.string().trim().min(1).max(200).nullable()).optional(),
   effort: z.preprocess(emptyToNullString, z.enum(EFFORT_LEVELS).nullable()).optional(),
 };

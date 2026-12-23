@@ -13,6 +13,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { ChevronRight, ChevronDown, Loader2 } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import CatalogCard from './CatalogCard';
+import { PICTURE_GRID_CLASS } from './CardCover';
 
 export default function CatalogAlbum({
   title,
@@ -141,7 +142,7 @@ export default function CatalogAlbum({
             </div>
           ) : (items && items.length > 0) ? (
             <>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <ul className={PICTURE_GRID_CLASS}>
                 {items.map((it) => (
                   <CatalogCard
                     key={it.id}

@@ -564,7 +564,7 @@ export const overlayParsedSlice = (raw, parsed) => {
 };
 
 export const aiAssignmentUpdateSchema = z.object({
-  providerId: z.string().trim().max(128).nullable().optional(),
+  providerId: z.string().trim().max(200).nullable().optional(),
   model: z.string().trim().max(300).nullable().optional(),
   effort: z.enum(EFFORT_LEVELS).nullable().optional(),
 }).strict();

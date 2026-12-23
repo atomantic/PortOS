@@ -182,12 +182,12 @@ export const issueCreateSchema = z.object({
 });
 
 export const titleLogoGenerateSchema = z.object({
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 
 export const voiceDiscoverSchema = z.object({
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 
@@ -361,7 +361,7 @@ export const issuePatchSchema = z.object({
 
 export const generateSchema = z.object({
   seedInput: z.string().max(STAGE_INPUT_MAX).optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
   // Explicit source stages to feed the generation (backport support: generate
   // any stage FROM any other populated stage). Omit for the conventional
@@ -443,7 +443,7 @@ export const comicPageRenderSchema = z.object({
 // refine; absent → server auto-picks (final when present, else proof).
 export const comicPageRefineSchema = z.object({
   instruction: z.string().trim().min(1).max(2000),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
   target: z.enum(COMIC_PAGE_VARIANTS).optional(),
   // i2i denoise — low preserves the page, just enough to apply the change.
@@ -481,7 +481,7 @@ export const sceneVideoSchema = z.object({
 // Provider/model picker for the LLM-driven panel/scene prompt refine. Both
 // are optional — server falls back to the active provider + stage default.
 export const promptRefineSchema = z.object({
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 
@@ -501,7 +501,7 @@ export const imagePromptsSchema = promptRefineSchema.extend({
 // straight through — same string also names the issue's text stage.
 export const extractScenesSchema = z.object({
   from: z.enum([SOURCE_KIND.PROSE, SOURCE_KIND.TELEPLAY]).optional().default(SOURCE_KIND.TELEPLAY),
-  providerOverride: z.string().trim().max(80).optional(),
+  providerOverride: z.string().trim().max(200).optional(),
   modelOverride: z.string().trim().max(128).optional(),
   force: z.boolean().optional(),
 });
@@ -511,12 +511,12 @@ export const extractComicPagesSchema = z.object({
 });
 
 export const extractCanonFromScriptSchema = z.object({
-  providerOverride: z.string().trim().max(80).optional(),
+  providerOverride: z.string().trim().max(200).optional(),
   model: z.string().trim().max(128).optional(),
 });
 
 export const describeCanonFromProseSchema = z.object({
-  providerOverride: z.string().trim().max(80).optional(),
+  providerOverride: z.string().trim().max(200).optional(),
   model: z.string().trim().max(128).optional(),
   // Nouns to backfill — typically the appears-in-this-issue entries that lack
   // a description. The server re-validates each against the universe canon.
@@ -531,7 +531,7 @@ export const comicPagePatchSchema = z.object({
 });
 
 export const autoRunSchema = z.object({
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
   force: z.boolean().optional(),
   // Optional opt-in to extend the auto-run past text stages: kicks off the
@@ -616,7 +616,7 @@ export function createPipelineMusicSchemas(engines) {
 
   const cuesGenerateSchema = z.object({
     engine: z.enum(Object.keys(engines)).optional(),
-    providerOverride: z.string().trim().max(80).optional(),
+    providerOverride: z.string().trim().max(200).optional(),
     modelOverride: z.string().trim().max(128).optional(),
     force: z.boolean().optional(),
   });
@@ -673,13 +673,13 @@ export const backCoverRenderSchema = makeCoverRenderSchema('backCoverScript');
 
 export const volumeCoverConceptsSchema = z.object({
   commit: z.boolean().optional().default(false),
-  providerOverride: z.string().trim().max(80).optional(),
+  providerOverride: z.string().trim().max(200).optional(),
   modelOverride: z.string().trim().max(200).optional(),
 });
 
 export const comicCoverConceptsSchema = z.object({
   target: z.enum(['cover', 'backCover', 'both']).optional().default('both'),
   commit: z.boolean().optional().default(false),
-  providerOverride: z.string().trim().max(80).optional(),
+  providerOverride: z.string().trim().max(200).optional(),
   modelOverride: z.string().trim().max(200).optional(),
 });

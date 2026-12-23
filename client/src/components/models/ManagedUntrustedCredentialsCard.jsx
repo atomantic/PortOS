@@ -11,8 +11,8 @@ import { formatDateNumeric } from '../../lib/formatters';
 import toast from '../ui/Toast';
 import { UNTRUSTED_CONTENT_SOURCES, UNTRUSTED_CONTENT_SOURCE_LABELS } from '../../lib/untrustedContentSources';
 
-const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white';
-const BUTTON_CLASS = 'px-3 py-2 text-xs rounded border border-port-border text-gray-300 hover:bg-port-border/40 disabled:opacity-50';
+const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-port-text pointer-coarse:min-h-11';
+const BUTTON_CLASS = 'px-3 py-2 text-xs pointer-coarse:min-h-11 rounded border border-port-border text-gray-300 hover:bg-port-border/40 disabled:opacity-50';
 const DEFAULT_SOURCES = ['social-message', 'social-reply'];
 const toggle = (list, value) => (list.includes(value) ? list.filter(item => item !== value) : [...list, value]);
 
@@ -84,7 +84,7 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
     <div className="border-t border-port-border pt-4 space-y-3 min-w-0" data-testid="managed-untrusted-credentials">
       <h3 className="text-sm font-medium text-white">Managed app credentials</h3>
       <p className="text-sm text-gray-300 max-w-2xl">A managed app that reads untrusted social content uses a scoped credential for screened analysis, actor presets, reply classification and repository scans. The credential works only for a local app on this machine and never grants host control.</p>
-      {error && <p role="alert" className="text-xs text-port-warning">{error} <button type="button" onClick={load} className="underline">Retry</button></p>}
+      {error && <p role="alert" className="text-xs text-port-warning">{error} <button type="button" onClick={load} className="underline pointer-coarse:min-h-11 pointer-coarse:px-2">Retry</button></p>}
       {issued && (
         <div className="rounded-lg border border-port-warning p-3 space-y-2" data-testid="managed-untrusted-issued">
           <p className="text-xs text-port-warning">Copy this credential for {appName(issued.appId)} now. It is shown once and PortOS keeps only its digest.</p>
@@ -140,7 +140,7 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
             <legend className="text-xs text-gray-400 mb-1">Sources</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               {UNTRUSTED_CONTENT_SOURCES.map(source => (
-                <label key={source} className="flex items-center gap-2 text-xs text-gray-300">
+                <label key={source} className="flex items-center gap-2 text-xs text-port-text pointer-coarse:min-h-11">
                   <input type="checkbox" data-testid={`managed-untrusted-source-${source}`} checked={sources.includes(source)} onChange={() => setSources(current => toggle(current, source))} />
                   {UNTRUSTED_CONTENT_SOURCE_LABELS[source] || source}
                 </label>
@@ -152,7 +152,7 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
             {presetIds.length === 0 ? <p className="text-xs text-gray-500">No saved actor presets. Add one under Content safety policies, then select “Save content policies”.</p> : (
               <div className="flex flex-wrap gap-x-4 gap-y-1">
                 {presetIds.map(id => (
-                  <label key={id} className="flex items-center gap-2 text-xs text-gray-300">
+                  <label key={id} className="flex items-center gap-2 text-xs text-port-text pointer-coarse:min-h-11">
                     <input type="checkbox" data-testid={`managed-untrusted-preset-${id}`} checked={actorPresets.includes(id)} onChange={() => setActorPresets(current => toggle(current, id))} />
                     {id}
                   </label>
@@ -160,7 +160,7 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
               </div>
             )}
           </fieldset>
-          <label className="flex items-center gap-2 text-xs text-gray-300">
+          <label className="flex items-center gap-2 text-xs text-port-text pointer-coarse:min-h-11">
             <input type="checkbox" data-testid="managed-untrusted-repo-scan" checked={repoScan} onChange={event => setRepoScan(event.target.checked)} />
             Allow repository malware scans (each scan queues a Chief of Staff agent)
           </label>
