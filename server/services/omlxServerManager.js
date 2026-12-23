@@ -1,10 +1,11 @@
 /** Loopback-only oMLX lifecycle; a pre-existing/external endpoint is never claimed. */
-import { randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { atomicWrite } from '../lib/fileCore.js';
 import { readJSONFile } from '../lib/jsonIo.js';
+import { newLocalServerKey } from '../lib/localServerKeyToken.js';
+import { clearLocalServerKey, publishLocalServerKey } from '../lib/localServerKeys.js';
 import { createBundleDaemon } from '../lib/managedDaemon.js';
 import { MANAGED_RUNTIME_APPS } from '../lib/managedRuntimeApps.js';
 import { PORTS } from '../lib/ports.js';
@@ -31,19 +32,21 @@ export function omlxLaunchArgs(version, state = omlxData()) {
 
 /**
  * oMLX trusts every caller on this machine, and a web page open in a browser here is one. By default it answers any
- * origin and lets the first caller choose the key that manages the server. Neither has a launch flag, so PortOS sets
- * them in the settings file of its own state folder: no other origin, and a generated management key. Inference stays
- * open because PortOS sends no key. An origin list or a key that the operator chose is kept.
+ * origin, runs inference without a key and lets the first caller choose the key that manages it. PortOS sets all three
+ * in the settings file of its own state folder before each start: no `*` origin, a key (generated unless the operator
+ * set one) and inference that requires it. Returns that key, which PortOS's own calls then send.
  */
 async function closeToWebPages(state) {
   const file = join(state, 'settings.json');
   const { server = {}, auth = {}, ...rest } = await readJSONFile(file, {}, { allowArray: false, strict: true });
   const origins = server.cors_origins ?? ['*'];
+  const key = auth.api_key || newLocalServerKey();
   await atomicWrite(file, {
     ...rest,
     server: { ...server, cors_origins: origins.includes('*') ? [] : origins },
-    auth: auth.api_key ? auth : { ...auth, api_key: randomBytes(24).toString('hex'), allow_unauthenticated_inference: true },
+    auth: { ...auth, api_key: key, allow_unauthenticated_inference: false, skip_api_key_verification: false },
   }, { mode: 0o600 });
+  return key;
 }
 
 const daemon = createBundleDaemon({
@@ -128,7 +131,7 @@ export function startOmlxServer() {
       const state = omlxData();
       await mkdir(join(state, 'models'), { recursive: true, mode: 0o700 });
       await mkdir(join(state, 'paged-cache'), { recursive: true, mode: 0o700 });
-      await closeToWebPages(state);
+      await publishLocalServerKey('omlx', await closeToWebPages(state));
       await daemon.launch(omlxLaunchArgs(version), { killTimeoutMs: 15_000, force: true });
     }
     await daemon.waitUntilReady({
@@ -144,6 +147,7 @@ export function stopOmlxServer() {
   return perform('stop', async () => {
     const status = await daemon.requireStatus(await readInstalledOmlxVersion());
     await daemon.remove(status);
+    await clearLocalServerKey('omlx');
     return { success: true };
   });
 }
@@ -157,6 +161,7 @@ export function uninstallOmlxRuntime({ onProgress } = {}) {
       await daemon.remove(status);
     }
     await daemon.assertPortFree();
+    await clearLocalServerKey('omlx');
     onProgress?.('Removing managed app bundles.');
     await removeOmlxReleases();
     return { success: true, message: 'oMLX uninstalled. Model files were kept.' };

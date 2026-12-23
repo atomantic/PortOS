@@ -193,9 +193,12 @@ still depends on the model, engine and settings.
 
 oMLX trusts every caller on this machine, and a web page open in a browser here
 is one. On **Start**, PortOS therefore removes the `*` default from
-`server.cors_origins` in `state/settings.json` and, if no key is set, adds a
-generated `auth.api_key`. The dashboard asks for that key. Inference needs none.
-An origin list or a key that you set yourself is kept.
+`server.cors_origins` in `state/settings.json`, adds a generated `auth.api_key`
+if none is set, and makes inference require it. PortOS sends the key from its own
+calls and from the coding tools it launches, only to this managed server. The
+dashboard asks for the same key, and a program of your own needs it too. An
+origin list or a key that you set yourself is kept. A server started by an older
+PortOS keeps its earlier settings until you stop and start it.
 
 
 ## Rapid-MLX on Apple Silicon

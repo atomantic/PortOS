@@ -1,7 +1,11 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { makeProxy, cleanup } = await vi.hoisted(async () => (await import('../lib/mockPathsDataRoot.js')).mockPathsDataRoot());
+vi.mock('../lib/paths.js', async (importOriginal) => makeProxy(await importOriginal()));
+afterAll(cleanup);
 
 const mocks = vi.hoisted(() => ({
   state: '/example/state',
@@ -40,7 +44,9 @@ vi.mock('./omlxManagedRuntime.js', () => ({
   OMLX_VERSION: '0.8.5',
 }));
 
-import { getOmlxRuntimeStatus, installOmlxRuntime, probeOmlxEndpoint, startOmlxServer, uninstallOmlxRuntime } from './omlxServerManager.js';
+import { composeProviderEnv } from '../lib/cliChildEnv.js';
+import { localServerKeyForUrl } from '../lib/localServerKeys.js';
+import { getOmlxRuntimeStatus, installOmlxRuntime, probeOmlxEndpoint, startOmlxServer, stopOmlxServer, uninstallOmlxRuntime } from './omlxServerManager.js';
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -125,21 +131,32 @@ describe('oMLX settings at start', () => {
     mocks.state = '/example/state';
   });
 
+  it('hands the key to PortOS callers while the server runs, Claude Code included', async () => {
+    const { auth } = await startWith();
+    expect(localServerKeyForUrl('http://127.0.0.1:8003/v1/chat/completions')).toBe(auth.api_key);
+    const claude = composeProviderEnv({ provider: { command: 'claude', envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8003', ANTHROPIC_AUTH_TOKEN: 'placeholder' } } });
+    expect(claude.ANTHROPIC_AUTH_TOKEN).toBe(auth.api_key);
+    await stopOmlxServer();
+    expect(localServerKeyForUrl('http://127.0.0.1:8003/v1')).toBe('');
+  });
+
   it.each([
     ['a first start', undefined],
+    ['the open inference an earlier PortOS left', JSON.stringify({ version: '1', server: { port: 8003, cors_origins: [] }, auth: { api_key: 'a'.repeat(48), secret_key: 'kept', allow_unauthenticated_inference: true } })],
     ['the defaults oMLX saved', JSON.stringify({ version: '1', server: { port: 8003, cors_origins: ['*'] }, auth: { api_key: null, secret_key: 'kept' } })],
   ])('keeps web pages out of the server and its management on %s', async (_label, saved) => {
     const first = await startWith(saved);
     expect(first.server.cors_origins).toEqual([]);
-    expect(first.auth).toMatchObject({ api_key: expect.stringMatching(/^[0-9a-f]{48}$/), allow_unauthenticated_inference: true });
+    expect(first.auth).toMatchObject({ api_key: expect.stringMatching(/^(portos-local-)?[0-9a-f]{48}$/), allow_unauthenticated_inference: false });
     if (saved) expect(first).toMatchObject({ version: '1', server: { port: 8003 }, auth: { secret_key: 'kept' } });
     expect(await startWith()).toEqual(first);
     expect(mocks.daemon.launch).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the key and the origins that the operator chose', async () => {
-    const chosen = { server: { cors_origins: ['http://127.0.0.1:3000'] }, auth: { api_key: 'operator-key', allow_unauthenticated_inference: false } };
+    const chosen = { server: { cors_origins: ['http://127.0.0.1:3000'] }, auth: { api_key: 'operator-key', allow_unauthenticated_inference: false, skip_api_key_verification: false } };
     expect(await startWith(JSON.stringify(chosen))).toEqual(chosen);
+    expect(localServerKeyForUrl('http://127.0.0.1:8003/v1')).toBe('operator-key');
   });
 
   it('does not start over a settings file it cannot read', async () => {

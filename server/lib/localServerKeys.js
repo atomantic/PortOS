@@ -14,7 +14,7 @@ import { PATHS } from './paths.js';
 import { PORTS } from './ports.js';
 
 // The servers that check a Bearer key, by the loopback port PortOS launches them on.
-const BEARER_PORTS = Object.freeze({ mkserve: PORTS.MKSERVE });
+const BEARER_PORTS = Object.freeze({ mkserve: PORTS.MKSERVE, omlx: PORTS.OMLX });
 
 const keyFile = (server) => join(PATHS.data, 'cache', 'local-server-keys', server);
 
