@@ -52,9 +52,9 @@ function groupMenuItems(items) {
 
 // `open` + `onOpenChange` make it controlled, for a host that also opens the
 // menu another way (a right-click or long-press on the card it belongs to).
-// An item's optional `shortcut` text shows at the row's end.
+// An item's optional `shortcut` text shows at the row's end. `showLabel` puts the label on the trigger instead of "…".
 export default function OverflowMenu({
-  label, items = [], className = '', triggerClassName = '', triggerRef: externalTriggerRef, open: openProp, onOpenChange,
+  label, items = [], className = '', triggerClassName = '', triggerRef: externalTriggerRef, open: openProp, onOpenChange, showLabel = false,
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
   const open = openProp ?? innerOpen;
@@ -205,7 +205,7 @@ export default function OverflowMenu({
         title={label}
         className={triggerClassName || 'px-2 py-1.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-port-border text-gray-400 hover:text-white hover:bg-port-border transition-colors focus:outline-hidden focus:ring-2 focus:ring-port-accent'}
       >
-        <MoreHorizontal size={16} aria-hidden="true" />
+        {showLabel ? label : <MoreHorizontal size={16} aria-hidden="true" />}
       </button>
       {open && createPortal(
         <div

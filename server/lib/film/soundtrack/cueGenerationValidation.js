@@ -42,7 +42,7 @@ export const filmCueSourceSchema = z.object({
 }).strict();
 /** What made a generated take: who rendered it, with which model or voice, from exactly which input. Never a credential. */
 export const filmTakeGenerationSchema = z.object({
-  provider: z.string().trim().min(1).max(80), model: z.string().trim().min(1).max(200), input: z.string().min(1).max(8000),
+  provider: z.string().trim().min(1).max(200), model: z.string().trim().min(1).max(200), input: z.string().min(1).max(8000),
 }).strict();
 /** One line spoken by a local voice into the audio library. */
 export const filmVoiceReadSchema = voiceOverLineSchema.pick({ text: true, voice: true }).strict();

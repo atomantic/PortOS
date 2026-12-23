@@ -25,7 +25,7 @@ const { maintenance } = await import('../../lib/maintenanceAdmission.js');
 const ffmpegService = await import('../../lib/ffmpeg.js');
 const { findFfmpeg, runFfmpegProcess } = ffmpegService;
 const projects = await import('./projects/projects.js');
-const { saveHistory } = await import('../videoGen/history.js');
+const { loadHistory, saveHistory } = await import('../videoGen/history.js');
 const kit = await import('./publishKit.js');
 const frames = await import('./thumbnailFrames.js');
 const excerptRender = await import('./render/excerptRender.js');
@@ -89,11 +89,20 @@ async function copyFixture(target, inputArgs) {
   await copyFile(encodedFixtures.get(key), target);
 }
 
-// A test-pattern master with a tone: 320x180 at 1 fps.
+// A test-pattern master with a tone: 320x180 at 1 fps. It carries a phone clip's tags (fake values), so
+// every kit encode made from it has to drop them (#25714).
 const copyMaster = (target, audio, durationSec) => copyFixture(target, [
   '-f', 'lavfi', '-i', `testsrc2=s=320x180:r=1:d=${durationSec}`, '-f', 'lavfi', '-i', audio,
   '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
+  '-metadata', 'location=+37.7749-122.4194/', '-metadata', 'title=Example Title', '-metadata', 'comment=Example Comment',
 ]);
+
+// Private tag keys in the container and every stream; a failed probe is null and fails the assertion, not an empty list.
+async function privateTagKeys(path) {
+  const tags = await ffmpegService.probeMediaTags(path);
+  expect(tags).not.toBeNull();
+  return Object.keys(tags).filter(key => /^(location|title|comment)/i.test(key)).sort();
+}
 
 const cue = (text, startSec, endSec) => ({ id: `lc-${startSec}`, text, startSec, endSec });
 const scene = (startSec, endSec, sectionLabel, shotMode = 'performance') => ({ sceneId: `mvs-${startSec}`, order: startSec, startSec, endSec, sectionLabel, shotMode, takes: [] });
@@ -162,11 +171,18 @@ describe('publishing kit build (#9281)', () => {
       ...current, audioAnalysis: { durationSec: 26 },
       creditsOutro: { enabled: true, title: 'Song', durationSec: 10 },
     } }));
+    const master = (await loadHistory()).find(row => row.id === 'render-1').filename;
+    // The source really carries the tags, so the stripped exports below are a real check.
+    expect(await privateTagKeys(join(PATHS.videos, master))).toEqual(['comment', 'location', 'location-eng', 'title']);
     const { jobId } = await kit.startPublishKitBuild(id, { vertical: { mode: 'auto', span: 'song' } });
     expect((await buildEnded(jobId)).type).toBe('complete');
-    const vertical = (await projects.getProject(id)).publishKit.exports.find(e => e.kind === 'vertical-9x16');
+    const exports = (await projects.getProject(id)).publishKit.exports;
+    const vertical = exports.find(e => e.kind === 'vertical-9x16');
     expect(vertical).toMatchObject({ layout: 'fit', startSec: 0, endSec: 26 });
     expect(await ffmpegService.probeVideoDuration(join(PATHS.videos, vertical.filename))).toBeCloseTo(26, 1);
+    // Every encode the kit writes drops the master's location, title and comment tags (#25714).
+    expect(exports.length).toBeGreaterThan(1);
+    for (const exported of exports) expect(await privateTagKeys(join(PATHS.videos, exported.filename))).toEqual([]);
   });
 
   // Pins measured output metadata and no-upscale/aspect behavior through the actual build.

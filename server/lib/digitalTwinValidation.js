@@ -337,7 +337,7 @@ export const tasteReactionsQuerySchema = z.object({
 }).strict();
 
 export const tasteLearnInputSchema = z.object({
-  providerId: z.string().min(1).max(128).optional(),
+  providerId: z.string().min(1).max(200).optional(),
   model: z.string().min(1).max(300).optional(),
   effort: z.string().min(1).max(40).optional()
 }).strict();

@@ -146,15 +146,6 @@ export const DEFAULT_CONFIG = {
   completedAgentRetentionMs: 86400000,
   embeddingProviderId: 'lmstudio',
   embeddingModel: '',
-  // Optional gate, off by default (ETHOS §4): when on, a task type whose success
-  // rate is below `lowThreshold` after `minSamples` runs waits for approval.
-  // Task learning reads the thresholds for routing either way.
-  confidenceAutoApproval: {
-    enabled: false,
-    highThreshold: 80,
-    lowThreshold: 50,
-    minSamples: 5
-  },
   // Kinds of task held for the user's approval (#2440). The default list is
   // acting in public as the user; `federation` and `external-pr` are selectable.
   safetyKindApproval: {

@@ -9,6 +9,7 @@ vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('.
 // Only the stores with the evidence and the model are fakes; profile, document and briefing are real.
 const fake = vi.hoisted(() => ({ annotationsError: null, commissions: [], settings: {}, reply: null, prompts: [], provider: null }));
 vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: async () => fake.commissions }));
+vi.mock('../creativeSketches/store.js', () => ({ listSketches: async () => [] }));
 vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: async () => { if (fake.annotationsError) throw fake.annotationsError; return {}; } }));
 vi.mock('../moodBoard/index.js', () => ({ listBoards: async () => [] }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: async () => [] }));
@@ -37,7 +38,7 @@ function react(count, { rating = 'up', note = '', intent = 'worn tape footage' }
   const feedback = Array.from({ length: count }, () => {
     day += 1;
     const at = new Date(Date.UTC(2026, 0, day)).toISOString();
-    return { id: `f-${day}`, runId: `run-${day}`, rating, note, tags: [], at };
+    return { id: `cfeedback-run-${day}`, runId: `run-${day}`, rating, note, tags: [], at };
   });
   fake.commissions = [...fake.commissions, { id: `c-${day}`, name: `Commission ${day}`, targetAbility: 'video', brief: { intent: `${intent} ${day}` }, feedback }];
 }

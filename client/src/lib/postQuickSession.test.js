@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   QUICK_DURATION_MINUTES,
+  buildCognitiveDrillConfig,
   buildQuickDrillConfig,
   composeQuickSession,
   deriveQuickObservedDurations,
@@ -75,6 +76,43 @@ describe('postQuickSession', () => {
     expect(buildQuickDrillConfig({
       type: 'multiplication', source: 'math', cfg: { count: 8, steps: 4, maxDigits: 2 },
     })).toMatchObject({ count: 5, steps: 4, maxDigits: 2 });
+  });
+
+  it('forwards all 25 manual cognitive fields in buildQuickDrillConfig while capping count at 10', () => {
+    const fullCognitiveCfg = {
+      n: 3,
+      length: 24,
+      stimulusMs: 1800,
+      direction: 'backward',
+      startLength: 4,
+      maxLength: 9,
+      showMs: 900,
+      count: 20,
+      incongruentPct: 80,
+      size: 6,
+      rotationComplexity: 3,
+      optionCount: 4,
+      mode: 'choice',
+      minDelayMs: 900,
+      maxDelayMs: 2500,
+      choices: 4,
+      ruleCount: 3,
+      switchRatePct: 65,
+      cueStimulusIntervalMs: 350,
+      responseDeadlineMs: 1400,
+      noGoPct: 35,
+      lureSimilarity: 'high',
+      congruentPct: 45,
+      flankerDistance: 1,
+      flankerStrength: 3,
+    };
+
+    const quick = buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: fullCognitiveCfg });
+    expect(Object.keys(quick)).toHaveLength(25);
+    expect(quick).toEqual({ ...fullCognitiveCfg, count: 10 });
+
+    const full = buildCognitiveDrillConfig(fullCognitiveCfg);
+    expect(full).toEqual(fullCognitiveCfg);
   });
 
   // Issue #5319: a domain with several enabled drills used to resolve to

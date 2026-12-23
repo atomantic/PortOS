@@ -50,7 +50,7 @@ const SOURCE_LABELS = {
   voice: 'voice services',
 };
 
-const btnClass = 'flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded transition-colors disabled:opacity-50';
+const btnClass = 'flex shrink-0 items-center gap-1.5 px-2 py-1 text-xs font-medium rounded transition-colors disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:px-3';
 
 function Row({ icon: Icon, title, subtitle, status, action, danger }) {
   return (
@@ -223,16 +223,16 @@ export default function MemoryManagement({ onLoadedModelsChange } = {}) {
   const anyActionRunning =
     unloadingModel || unloadingLmStudio || stoppingWhisper || startingWhisper || freeingAll;
    // The banner is the nag the user can opt out of per backend, so it drops
-   // user-disabled backends. The free-everything guard and empty-state check
-   // below still use the full unavailableSources, so a disabled-but-running
-   // backend can't be silently freed as "nothing resident."
+   // user-disabled backends. The free-everything guard and the empty state
+   // still use the full unavailableSources, so an unread backend is named
+   // instead of counted as "nothing resident."
   const bannerSources = unavailableSources.filter((source) => !disabledSources.includes(source));
 
   return (
       <div className="bg-port-card border border-port-border rounded mb-4">
-      <div className="flex items-center justify-between px-3 py-2 border-b border-port-border">
+      <div className="flex flex-col gap-2 px-3 py-2 border-b border-port-border sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="text-sm font-semibold text-gray-200">Memory Management</div>
+          <div className="text-sm font-semibold text-port-text">Loaded in memory</div>
           <div className="text-xs text-gray-500">
             Free unified memory before running large diffusion / video models
           </div>
@@ -273,10 +273,11 @@ export default function MemoryManagement({ onLoadedModelsChange } = {}) {
           </div>
          )}
 
-      {loadedOllama.length === 0 && loadedLmStudio.length === 0
-        && !whisperRunning && unavailableSources.length === 0 ? (
-        <div className="px-3 py-3 text-xs text-gray-500 italic">
-          No models or voice services monitored by this panel are reported as loaded. This does not measure free system memory.
+      {!anythingLoaded ? (
+        <div className="px-3 py-3 text-xs text-port-text-muted">
+          {unavailableSources.length > 0
+            ? `No loaded models were found. Not checked: ${unavailableSources.map((source) => SOURCE_LABELS[source] || source).join(', ')}.`
+            : 'No models or voice services monitored by this panel are reported as loaded. This does not measure free system memory.'}
         </div>
       ) : (
         <div>

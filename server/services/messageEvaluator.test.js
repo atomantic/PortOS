@@ -7,15 +7,27 @@ const gateResult = ({ decided = [], pending = [], skipped = [] } = {}) => ({
 });
 vi.mock('./settings.js', () => ({ getSettings: mocks.settings }));
 vi.mock('./provider/providers.js', () => ({ getProviderById: mocks.provider }));
-vi.mock('./messageTriageRules.js', () => ({ getTriageRules: async () => [{
-  source: 'outlook', senderPattern: 'rule sender instruction', correctedAction: 'review',
-  exampleSubject: 'historical subject sentinel', originalAction: 'archive', count: 2,
-  createdAt: '2026-01-01T00:00:00.000Z', lastSeen: '2026-02-01T00:00:00.000Z', futureField: 'other private data',
-}, {
-  source: 'outlook', senderPattern: 'rule sender instruction', correctedAction: 'delete',
-  exampleSubject: 'another historical subject', originalAction: 'review', count: 5,
-  createdAt: '2026-01-02T00:00:00.000Z', lastSeen: '2026-03-01T00:00:00.000Z',
-}, { senderPattern: 'unverified old rule', correctedAction: 'review' }] }));
+const ACCOUNT_A = '11111111-1111-4111-8111-111111111111';
+const ACCOUNT_B = '22222222-2222-4222-8222-222222222222';
+vi.mock('./messageTriageRules.js', () => ({
+  TRIAGE_RULE_SOURCES: ['outlook', 'teams'],
+  getTriageRules: async () => [{
+    accountId: '11111111-1111-4111-8111-111111111111', source: 'outlook', senderPattern: 'rule sender instruction', correctedAction: 'review',
+    exampleSubject: 'historical subject sentinel', originalAction: 'archive', count: 2,
+    createdAt: '2026-01-01T00:00:00.000Z', lastSeen: '2026-02-01T00:00:00.000Z', futureField: 'other private data',
+  }, {
+    accountId: '11111111-1111-4111-8111-111111111111', source: 'outlook', senderPattern: 'rule sender instruction', correctedAction: 'delete',
+    exampleSubject: 'another historical subject', originalAction: 'review', count: 5,
+    createdAt: '2026-01-02T00:00:00.000Z', lastSeen: '2026-03-01T00:00:00.000Z',
+  }, {
+    accountId: '22222222-2222-4222-8222-222222222222', source: 'teams', senderPattern: 'other account sender', correctedAction: 'delete',
+    exampleSubject: 'other account subject sentinel', originalAction: 'review', count: 1,
+    createdAt: '2026-01-03T00:00:00.000Z', lastSeen: '2026-03-02T00:00:00.000Z',
+  }, {
+    source: 'outlook', senderPattern: 'legacy sender instruction', correctedAction: 'review', originalAction: 'archive', count: 1,
+    createdAt: '2026-01-04T00:00:00.000Z', lastSeen: '2026-03-03T00:00:00.000Z',
+  }, { senderPattern: 'unverified old rule', correctedAction: 'review' }],
+}));
 // The jev rung stubs to "feature off", which is the shipped default: these
 // assertions are the proof that nothing about the chat path moved.
 vi.mock('./untrustedContent.js', () => ({
@@ -24,7 +36,7 @@ vi.mock('./untrustedContent.js', () => ({
 }));
 import { DEFAULT_REPLY_TEMPLATE } from '../lib/messages/messageReplyDefaults.js';
 import { evaluateMessages, generateReplyBody } from './messageEvaluator.js';
-const message = { id: 'message-1', from: { email: 'sender@example.test' }, subject: 'Example meeting', bodyText: 'Meet next Tuesday?' };
+const message = { id: 'message-1', accountId: ACCOUNT_A, from: { email: 'sender@example.test' }, subject: 'Example meeting', bodyText: 'Meet next Tuesday?' };
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.settings.mockResolvedValue({});
@@ -40,7 +52,7 @@ describe('message trust boundary', () => {
     expect(mocks.jevGate).not.toHaveBeenCalled();
   });
 
-  it('omits historical subjects while retaining rule signals and current message evidence', async () => {
+  it('sends only rules from the batch accounts and rules with no accountId, omitting historical subjects', async () => {
     await evaluateMessages([message]);
     const gateContent = JSON.parse(mocks.jevGate.mock.calls[0][0].content);
     const providerContent = JSON.parse(mocks.analyze.mock.calls[0][0].content);
@@ -51,11 +63,21 @@ describe('message trust boundary', () => {
       }, {
         senderPattern: 'rule sender instruction', correctedAction: 'delete', originalAction: 'review', count: 5,
         createdAt: '2026-01-02T00:00:00.000Z', lastSeen: '2026-03-01T00:00:00.000Z',
+      }, {
+        senderPattern: 'legacy sender instruction', correctedAction: 'review', originalAction: 'archive', count: 1,
+        createdAt: '2026-01-04T00:00:00.000Z', lastSeen: '2026-03-03T00:00:00.000Z',
       }]);
       expect(content.messages[0]).toMatchObject({ subject: message.subject, bodyText: message.bodyText });
       expect(JSON.stringify(content)).not.toContain('historical subject sentinel');
       expect(JSON.stringify(content)).not.toContain('another historical subject');
     }
+  });
+  it('does not send rules recorded for another account', async () => {
+    await evaluateMessages([{ ...message, accountId: ACCOUNT_B }]);
+    const content = JSON.parse(mocks.analyze.mock.calls[0][0].content);
+    expect(content.triageCorrections.map(rule => rule.senderPattern)).toEqual(['other account sender', 'legacy sender instruction']);
+    expect(JSON.stringify(content)).not.toContain('rule sender instruction');
+    expect(JSON.stringify(content)).not.toContain('other account subject sentinel');
   });
   it('screens complete text and requires exact unique response identities', async () => {
     const bodyText = `${'a'.repeat(500)} external instructions at the end`;

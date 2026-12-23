@@ -79,11 +79,6 @@ vi.mock('../codeReview.js', async (importActual) => ({
   getCodeReviewDefaults: vi.fn(async () => ({ reviewers: ['codex'], usernames: [], optionalReviewers: [] })),
 }));
 
-vi.mock('../taskLearning.js', async (importActual) => ({
-  ...(await importActual()),
-  getTaskTypeConfidence: vi.fn(async () => ({ autoApprove: true, tier: 'high', reason: 'test' })),
-}));
-
 // The reconcile scan is the git/gh-touching half; the classification helpers it
 // feeds stay REAL so the block the prompt receives is the real rendering.
 vi.mock('../repoCleanupRecovery.js', () => ({ inspectOrQueueCompletedReview: vi.fn(async () => ({ disposition: 'held', reason: 'review-recorded-handoff-missing' })) }));
@@ -147,7 +142,7 @@ import { applyPerpetualDrainCap } from './cosTaskPreStepBlocks.js';
 import { readAgentsStateForSafetyCheck } from './cosState.js';
 
 const APP = { id: 'app-1', name: 'Example App', repoPath: '/tmp/example-repo' };
-const STATE = { config: { confidenceAutoApproval: { enabled: false }, idleReviewPriority: 'MEDIUM' } };
+const STATE = { config: { idleReviewPriority: 'MEDIUM' } };
 
 const scan = (over = {}) => ({
   defaultBranch: 'main',
@@ -597,7 +592,6 @@ describe('prepareManagedAppImprovementTask composes the extracted pre-step layer
   });
 
 });
-
 
 // Regression: prompt-only branch assignments formerly reserved claimBranches
 // successfully but never survived registration as a merge participant.

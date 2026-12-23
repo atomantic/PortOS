@@ -34,6 +34,7 @@ export * from './seriesAutopilot/diagnosisCore.js';
 export * from './seriesAutopilot/selfImprove.js';
 export * from './seriesAutopilot/observer.js';
 export * from './seriesAutopilot/modelPerformance.js';
+export * from './seriesAutopilot/runRoutes.js';
 export * from './seriesAutopilot/planningGateShared.js';
 export * from './seriesAutopilot/arcVerifyIsolate.js';
 export * from './seriesAutopilot/arcVerify.js';

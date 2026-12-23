@@ -360,6 +360,8 @@ export async function syncAccount(accountId, io, options = {}) {
   // `getAccount` is in flight must not pass `has()` and start another full sync.
   // Early refusals and thrown reads release it in the `finally` below.
   syncLocks.set(accountId, true);
+  // Announced after the lock is released, so a sync started on this event is not refused as a duplicate.
+  let announceEnd = null;
   try {
     const account = await getAccount(accountId);
     if (!account) return { error: 'Account not found' };
@@ -468,6 +470,14 @@ export async function syncAccount(accountId, io, options = {}) {
       // Legacy arrays and bounded/partial successes still merge, but never prune.
       const beforePrune = cache.messages.length;
       if (isBlocked) cache.messages = cache.messages.filter(row => !isBlocked(row));
+      // Disappearing messages an earlier version stored (#25712): drop the cached row and its event.
+      const expired = new Set(providerResult?.expiredExternalIds);
+      if (expired.size) {
+        cache.messages = cache.messages.filter(row => !expired.has(row.externalId));
+        const { deleteEventsByDedupeKey } = await import('./humanActivity.js');
+        await deleteEventsByDedupeKey(account.type, [...expired].map(id => `msg:${account.id}:${id}`)).catch(err =>
+          console.error(`🗓️  Disappearing-message cleanup failed for account ${accountId}, retrying next sync: ${messageLogError(err)}`));
+      }
       if (mode === 'full' && providerStatus === 'success' && providerResult?.inboxComplete === true) {
         const fetchedIds = new Set(newMessages.filter(m => m.externalId).map(m => m.externalId));
         cache.messages = cache.messages.filter(m => !m.externalId || fetchedIds.has(m.externalId));
@@ -553,10 +563,10 @@ export async function syncAccount(accountId, io, options = {}) {
           console.error(`🤝 Sent-ingest watermark failed for account ${accountId}: ${messageLogError(err)}`));
       }
 
-      emitToOperatorsOn(io, 'messages:sync:completed', { accountId, newMessages: uniqueNew.length, pruned, status: providerStatus, ...providerReason });
-      if (providerStatus === 'success') {
-        emitToOperatorsOn(io, 'messages:changed', {});
-      }
+      announceEnd = () => {
+        emitToOperatorsOn(io, 'messages:sync:completed', { accountId, newMessages: uniqueNew.length, pruned, status: providerStatus, ...providerReason });
+        if (providerStatus === 'success') emitToOperatorsOn(io, 'messages:changed', {});
+      };
       console.log(`📧 Sync complete for account ${account.id}: ${uniqueNew.length} new, ${pruned} pruned, status=${providerStatus}`);
 
       return { newMessages: uniqueNew.length, pruned, total: cache.messages.length, status: providerStatus, ...providerReason };
@@ -571,13 +581,14 @@ export async function syncAccount(accountId, io, options = {}) {
       await updateSyncStatus(accountId, 'error').catch((statusError) => {
         console.error(`📧 Sync error status write failed for account ${accountId}: ${messageLogError(statusError)}`);
       });
-      emitToOperatorsOn(io, 'messages:sync:failed', { accountId, error: error.message });
+      announceEnd = () => emitToOperatorsOn(io, 'messages:sync:failed', { accountId, error: error.message });
       return { error: error.message, status: 502 };
     });
 
     return result;
   } finally {
     syncLocks.delete(accountId);
+    announceEnd?.();
   }
 }
 

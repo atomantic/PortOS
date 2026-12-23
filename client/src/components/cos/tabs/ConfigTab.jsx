@@ -87,10 +87,6 @@ const getDefaultFormData = (config, avatarStyle) => ({
   appReviewCooldownMs: config?.appReviewCooldownMs ?? 1_800_000,
   avatarStyle: config?.avatarStyle || avatarStyle || 'svg',
   dynamicAvatar: config?.dynamicAvatar ?? true,
-  confidenceEnabled: config?.confidenceAutoApproval?.enabled ?? false,
-  confidenceHighThreshold: config?.confidenceAutoApproval?.highThreshold ?? 80,
-  confidenceLowThreshold: config?.confidenceAutoApproval?.lowThreshold ?? 50,
-  confidenceMinSamples: config?.confidenceAutoApproval?.minSamples ?? 5,
   safetyEnabled: config?.safetyKindApproval?.enabled ?? true,
   ...Object.fromEntries(SAFETY_KIND_FIELDS.map((item) => [
     item.field,
@@ -313,10 +309,6 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
     field === 'startOnBoot' ? { alwaysOn: value, autoStart: false } : { [field]: value }
   ));
 
-  const patchConfidence = (field, apiKey, value) => patchFormField(field, value, () => (
-    { confidenceAutoApproval: { [apiKey]: value } }
-  ));
-
   const patchSafetyEnabled = (value) => patchFormField('safetyEnabled', value, () => (
     { safetyKindApproval: { enabled: value } }
   ));
@@ -468,13 +460,9 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
         <div className="space-y-3" aria-labelledby="approval-gates-heading">
           <h4 id="approval-gates-heading" className="text-sm font-medium text-port-text">Approval gates</h4>
           <p className="text-xs leading-relaxed text-port-text-muted">
-            By default one thing waits for you: work that acts in public as you. That is a public post, an email or message from your account, or public media publication. The confidence gate is optional and off by default; turn it on to also hold task types with a low success rate. Any task type can still be marked Require approval on its schedule.
+            By default one thing waits for you: work that acts in public as you. That is a public post, an email or message from your account, or public media publication. A task type's success record never holds it. Any task type can still be marked Require approval on its schedule.
           </p>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <ConfigRow label="Confidence gate (optional)" description="Off by default. Hold low-success improvement work for review." type="checkbox" inputValue={formData.confidenceEnabled} onChange={(value) => patchConfidence('confidenceEnabled', 'enabled', value)} />
-            <ConfigRow label="High confidence" description="At or above this score, a task type counts as high confidence." type="number" inputValue={formData.confidenceHighThreshold} min={0} max={100} step={1} onChange={(value) => patchConfidence('confidenceHighThreshold', 'highThreshold', value)} />
-            <ConfigRow label="Low confidence" description="Below this score, work waits for review while the gate is on." type="number" inputValue={formData.confidenceLowThreshold} min={0} max={100} step={1} onChange={(value) => patchConfidence('confidenceLowThreshold', 'lowThreshold', value)} />
-            <ConfigRow label="Minimum samples" description="Runs required before a task type is scored." type="number" inputValue={formData.confidenceMinSamples} min={1} step={1} onChange={(value) => patchConfidence('confidenceMinSamples', 'minSamples', value)} />
             <ConfigRow label="Hold for approval" description="Hold the kinds of work checked below." type="checkbox" inputValue={formData.safetyEnabled} onChange={patchSafetyEnabled} />
             {SAFETY_KIND_FIELDS.map((item) => (
               <ConfigRow

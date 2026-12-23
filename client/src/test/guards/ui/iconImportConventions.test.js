@@ -16,19 +16,19 @@ const ICONS_DIR = 'src/components/icons';
 const SELF = 'src/test/guards/ui/iconImportConventions.test.js';
 const ICON_MODULE_PATHS = new Set([ICONS_DIR, `${ICONS_DIR}/index`, `${ICONS_DIR}/index.js`]);
 
-const NAMED_IMPORT_RE = /import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g;
+const NAMED_IMPORT_RE = /(import|export)\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g;
 const LUCIDE_RE = /['"]lucide-react(?:\/[^'"]*)?['"]/g;
 
-/** `{ name, line }` for each icon a file imports from the owned module by name. */
+/** `{ name, line, reexport }` for each icon a file imports, or re-exports as `navItemIconMap.js` does, from the owned module by name. */
 export function iconImports(rawSource, file) {
   const source = maskComments(rawSource);
   const found = [];
   for (const match of source.matchAll(NAMED_IMPORT_RE)) {
-    if (!match[2].startsWith('.')) continue;
-    if (!ICON_MODULE_PATHS.has(posix.join(dirname(file), match[2]))) continue;
-    for (const part of match[1].split(',')) {
+    if (!match[3].startsWith('.')) continue;
+    if (!ICON_MODULE_PATHS.has(posix.join(dirname(file), match[3]))) continue;
+    for (const part of match[2].split(',')) {
       const name = part.trim().split(/\s+as\s+/)[0];
-      if (name) found.push({ name, line: lineOf(source, match.index) });
+      if (name) found.push({ name, line: lineOf(source, match.index), reexport: match[1] === 'export' });
     }
   }
   return found;
@@ -51,6 +51,7 @@ describe('icon import conventions', () => {
     const source = "import { Bot, X as Close } from '../components/icons';\nimport { Bot as Other } from '../components/iconsPanel';\n// import { Ghost } from '../components/icons';\n";
     expect(iconImports(source, 'src/pages/Example.jsx').map(({ name }) => name)).toEqual(['Bot', 'X']);
     expect(iconImports("import { Bot } from './icons/index.js';", 'src/components/Example.jsx')).toHaveLength(1);
+    expect(iconImports("export {\n  Bot,\n} from '../components/icons';", 'src/lib/example.js').map(({ name }) => name)).toEqual(['Bot']);
     expect(lucideReferences("import { Bot } from 'lucide-react';\n// from 'lucide-react'\n", 'src/a.js')).toEqual(['src/a.js:1']);
   });
 
@@ -58,7 +59,7 @@ describe('icon import conventions', () => {
     const exported = new Set(Object.keys(await import('../../../components/icons/index.js')));
     const imports = importsBy([...sources, ...tests]);
     expect(imports.length).toBeGreaterThan(1000);
-    const missing = imports.filter(({ name }) => !exported.has(name)).map(({ file, line, name }) => `${file}:${line} — ${name}`);
+    const missing = imports.filter(({ name, reexport }) => !reexport && !exported.has(name)).map(({ file, line, name }) => `${file}:${line} — ${name}`);
     expect(missing).toEqual([]);
   });
 

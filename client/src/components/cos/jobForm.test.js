@@ -23,6 +23,11 @@ describe('validateJobForm', () => {
     expect(validateJobForm(valid(), { providers: [], activeProviderId: '' })).toBeNull();
   });
 
+  it('accepts a custom combination that runs a CLI or TUI, and refuses an API one', () => {
+    expect(validateJobForm(valid({ providerId: 'claude.tui@example' }), ctx)).toBeNull();
+    expect(validateJobForm(valid({ providerId: 'direct.api@example' }), ctx)).toMatch(/CLI\/TUI provider/);
+  });
+
   it('requires a recurrence or a 5-field cron expression in cron mode', () => {
     expect(validateJobForm(valid({ scheduleMode: 'cron', cronExpression: '* * *' }), ctx)).toMatch(/cron/);
     expect(validateJobForm(valid({ scheduleMode: 'cron', cronExpression: '0 9 * * 1' }), ctx)).toBeNull();

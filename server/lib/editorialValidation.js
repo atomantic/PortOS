@@ -23,7 +23,7 @@ export const editorialCheckConfigSchema = z.object({
 // providerId/model are optional overrides forwarded to LLM-kind checks.
 export const editorialChecksRunSchema = z.object({
   checkIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 }).strict();
 
@@ -68,7 +68,7 @@ export const editorialCustomCheckPreviewSchema = z.object({
   category: editorialCustomCheckShape.category.optional().default('custom'),
   severityDefault: editorialCustomCheckShape.severityDefault.optional().default('medium'),
   maxFindings: z.number().int().min(1).max(50).optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 }).strict();
 
@@ -190,7 +190,7 @@ export const pipelineEditorialChecksSettingsSchema = z.object({
 // Editorial reader-emotion analysis — provider/model optional (falls through
 // to the active or stage-pinned provider); `force` re-analyzes unchanged issues.
 export const editorialAnalyzeSchema = z.object({
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
   force: z.boolean().optional(),
 });
@@ -201,7 +201,7 @@ export const editorialAnalyzeSchema = z.object({
 // unchanged content. Runs ONLY from this explicit action (AI-provider policy).
 export const judgeIssueSchema = z.object({
   stageId: z.enum(MANUSCRIPT_STAGE_IDS).optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
   force: z.boolean().optional(),
 });
@@ -209,7 +209,7 @@ export const judgeIssueSchema = z.object({
 // Optional compare-judge provider/model override + Swiss rounds. Provider/model
 // fall through to the compare stage's own config when omitted.
 export const comparativeRankRunSchema = z.object({
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
   rounds: z.coerce.number().int().min(1).max(8).optional(),
 });
@@ -218,7 +218,7 @@ export const comparativeRankRunSchema = z.object({
 // readiness-gate override + `force` (re-judge an unchanged foundation).
 export const seriesReviewRunSchema = z.object({
   feedback: z.string().trim().max(4000).optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
   force: z.boolean().optional(),
   readinessGate: z.enum([...READINESS_GATES]).optional(),
@@ -226,7 +226,7 @@ export const seriesReviewRunSchema = z.object({
 
 export const seriesFixRunSchema = z.object({
   commentIds: z.array(z.string().min(1).max(120)).max(500).optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 

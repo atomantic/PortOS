@@ -38,18 +38,19 @@ export const isMeteredProjectRender = (job) => (job?.kind === 'image' || job?.ki
 /**
  * Record one job's spend and push the project's new summary. Returns the entry, or null. A job
  * that failed or was canceled after a billed-on-submit lane accepted it is recorded with that
- * `outcome`, priced from the stored estimate: it produced no asset and so no price of its own (#24697).
+ * `outcome`, priced from the stored estimate (#24697), or from the image it kept when only the local
+ * finish failed.
  */
 export async function recordCompletedRender(job) {
   if (!isMeteredProjectRender(job)) return null;
   const failed = job.status === 'failed' || job.status === 'canceled';
   if (failed && !isBilledFailure(job)) return null;
-  const record = failed ? { assetId: null, estimatedUsd: null, modelId: null } : await renderRecord(job);
+  const record = await renderRecord(job);
   const entry = renderSpendEntry({
     job,
     estimatedUsd: record.estimatedUsd ?? finite(job.params?.musicVideoCostUsd),
     modelId: record.modelId || job.params?.musicVideoCostModelId || null,
-    assetId: record.assetId,
+    assetId: failed ? null : record.assetId,
     outcome: failed ? job.status : null,
     at: job.completedAt || new Date().toISOString(),
   });

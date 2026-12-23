@@ -187,7 +187,9 @@ async function runGoogle(job, jobId, {
     if (entry.aborted) return finalizeCanceled(job, jobId);
     const request = buildGoogleImageRequest({ modelId: family.id, prompt: fullPrompt, negativePrompt, width, height, images, seed });
     const url = googleModelUrl(config, family.id, request.method, { location: request.location });
-    const payload = await googlePost(config, url, request.body, { signal, timeoutMs: GOOGLE_IMAGE_TIMEOUT_MS });
+    const payload = await googlePost(config, url, request.body, {
+      signal, timeoutMs: GOOGLE_IMAGE_TIMEOUT_MS, onAccepted: () => runner.markSubmitted(job),
+    });
     if (entry.aborted) return finalizeCanceled(job, jobId);
     const image = responseImage(family, payload);
     if (!image.bytes) return finalizeJobFailure(job, jobId, null, image.reason);
@@ -197,7 +199,7 @@ async function runGoogle(job, jobId, {
       doneNote: `Google ${family.id}`,
     });
   } catch (err) {
-    await runner.failRun(job, entry, `Google image generation failed: ${err?.message || err}`);
+    await runner.failRun(job, entry, `Google image generation failed: ${err?.message || err}`, err);
   } finally {
     clearInterval(heartbeat);
   }

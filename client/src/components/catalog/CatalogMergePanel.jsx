@@ -12,6 +12,7 @@ import { getSelfInstance } from '../../services/apiSystem';
 import { getCatalogIngredientDetails, listCatalogIngredients, previewCatalogMerge, applyCatalogMerge, listCatalogMergeHistory, getCatalogMergeReceipt, recoverCatalogMerge } from '../../services/apiCatalog';
 import { formatCount, formatDateTime } from '../../lib/formatters';
 import { humanizeIntegrityField } from '../../lib/characterIntegrity';
+import { payloadSnippet } from '../../lib/catalogTypes';
 
 const buttonClass = 'min-h-[44px] px-3 py-2 rounded border border-port-border text-sm text-port-accent disabled:opacity-50';
 const valueText = (value) => value == null ? 'Not set' : typeof value === 'string' ? value || 'Empty' : JSON.stringify(value, null, 2);
@@ -103,7 +104,7 @@ function MergeManager({ record, disabledReason, onChanged, onPendingChange }) {
               ? <MediaImage thumbnail src={ingredientCoverUrl(item)} alt={`${item.name} canonical image`} className="w-full h-full object-contain" loading="lazy" />
               : <span className="text-xs text-gray-500 text-center">No image</span>}
           </div>
-          <div className="min-w-0"><p className="break-words">{item.name}</p><p className="text-xs break-all text-gray-500">{item.id}</p>{item.payload?.locked !== false && <p className="text-xs text-port-warning">Locked · unlock in its profile before consolidating</p>}</div>
+          <div className="min-w-0"><p className="break-words" title={item.id}>{item.name}</p><p className="text-xs break-words line-clamp-2 text-port-text-muted">{payloadSnippet(item.payload, item.type)}</p>{item.payload?.locked !== false && <p className="text-xs text-port-warning">Locked · unlock in its profile before consolidating</p>}</div>
         </div>
         <button type="button" disabled={busy} className={buttonClass} onClick={() => chooseSource(item.id)} aria-pressed={sourceId === item.id}>Select {item.name}</button>
       </li>)}</ul>

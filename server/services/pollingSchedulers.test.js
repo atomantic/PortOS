@@ -5,12 +5,12 @@ import { startTwinEnrichmentScheduler } from './twinEnrichmentScheduler.js';
 import { startUpdateScheduler } from './updateChecker.js';
 import { cancelAll, getEvent, getScheduledEvents, pause } from './eventScheduler.js';
 import { checkDueSourceWatches } from './sourceWatches.js';
-import { loadMeta } from './brain/brainStorage.js';
+import { checkIdeaWorkbench } from './brain/ideaWorkbench.js';
+import { checkQueuedIdeaReviews } from './catalog/ideaReviews.js';
 import { getSettings } from './activityDigest.js';
 import { execGh } from './github/github.js';
 
-vi.mock('./brain/brainStorage.js', () => ({ loadMeta: vi.fn(async () => ({})) }));
-vi.mock('./brain/brain.js', () => ({}));
+vi.mock('./brain/ideaWorkbench.js', () => ({ checkIdeaWorkbench: vi.fn(async () => {}) }));
 vi.mock('./catalog/ideaReviews.js', () => ({ checkQueuedIdeaReviews: vi.fn(async () => {}) }));
 vi.mock('./sourceWatches.js', () => ({ checkDueSourceWatches: vi.fn(async () => {}) }));
 vi.mock('./activityDigest.js', () => ({ getSettings: vi.fn(async () => ({ enabled: false })) }));
@@ -37,7 +37,6 @@ describe('periodic checks', () => {
     startUpdateScheduler();
 
     const periods = {
-      'brain-schedule-check': 60_000,
       'brain-source-watch-check': 60_000,
       'brain-idea-workbench-check': 60_000,
       'catalog-idea-review-check': 60_000,
@@ -56,12 +55,12 @@ describe('periodic checks', () => {
     expect(execGh).not.toHaveBeenCalled();
   });
 
-  it('pauses the brain review check independently of source watches', async () => {
+  it('pauses one Brain check without stopping the others', async () => {
     startBrainScheduler();
-    expect(loadMeta).toHaveBeenCalledOnce();
-    pause('brain-schedule-check');
+    pause('catalog-idea-review-check');
     await vi.advanceTimersByTimeAsync(60_000);
     expect(checkDueSourceWatches).toHaveBeenCalledOnce();
-    expect(loadMeta).toHaveBeenCalledOnce();
+    expect(checkIdeaWorkbench).toHaveBeenCalledOnce();
+    expect(checkQueuedIdeaReviews).not.toHaveBeenCalled();
   });
 });

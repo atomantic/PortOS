@@ -1,0 +1,232 @@
+/** Store every small creative draft: Idea Workbench versions, commission sketches and Mind sketches.
+ *
+ * Storage: `db-primary` — machine-local records in normal database backups.
+ * No record events or peer write path; an idea draft keeps private owner context, and a synced
+ * sketch would arrive without its render job. The media and the reactions federate on their own.
+ *
+ * A sketch is `queued` or `running` until its text or render lands, then `ready` or `failed`.
+ * `request` holds what was asked for: an idea draft's snapshot, or a sketch's premise and prompt.
+ */
+import { randomUUID } from 'node:crypto';
+import { query, withTransaction } from '../../lib/db.js';
+import { toPgJson } from '../../lib/pgJson.js';
+import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
+import { ServerError } from '../../lib/errorHandler.js';
+
+const activeDraft = () => new ServerError('This idea already has an active draft. Review or park it before queuing again.', { status: 409, code: 'IDEA_DRAFT_CONFLICT' });
+const wrongState = () => new ServerError('This sketch changed and no longer allows that. Reload it.', { status: 409, code: 'SKETCH_STATE' });
+const missing = () => new ServerError('Sketch not found.', { status: 404, code: 'NOT_FOUND' });
+// A database copy restored onto another installation never inherits dispatch consent.
+const owner = async () => {
+  const id = await getInstanceId();
+  if (!id || id === UNKNOWN_INSTANCE_ID) throw new ServerError('This instance has not initialized its identity.', { status: 503, code: 'IDEA_DRAFT_INSTANCE' });
+  return id;
+};
+const EXPIRED_REASON = 'The draft did not finish before its night window ended.';
+const lock = client => client.query('SELECT pg_advisory_xact_lock($1)', [1196406704]);
+
+// Tell open pages and the Review Hub, which lists drafts waiting for the user.
+async function announce(ids) {
+  const [{ emitToOperators }, { invalidateQueueSnapshots }, { reviewEvents }] = await Promise.all([
+    import('../socketIo.js'), import('../reviewQueueSnapshots.js'), import('../reviewEvents.js'),
+  ]);
+  invalidateQueueSnapshots();
+  reviewEvents.emit('queue:changed');
+  emitToOperators('creative-sketch:changed', { ids });
+}
+
+async function insertRow(client, instanceId, sketch) {
+  const { rows: [row] } = await client.query(`INSERT INTO creative_sketches
+    (id, instance_id, kind, source, source_id, run_id, idea_id, version, title, status, request, parent_id, feedback, output, sent_prompt, seed, media_key)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15, $16::jsonb, $17) RETURNING *`,
+  [randomUUID(), instanceId, sketch.kind, sketch.source, sketch.sourceId ?? null, sketch.runId ?? null, sketch.ideaId ?? null,
+    sketch.version ?? 1, sketch.title, sketch.status, toPgJson(sketch.request ?? {}), sketch.parentId ?? null, sketch.feedback ?? null,
+    sketch.output ?? null, sketch.sentPrompt ?? null, sketch.seed ? toPgJson(sketch.seed) : null, sketch.mediaKey ?? null]);
+  return row;
+}
+
+/** Save one set together. A sketch that waits for a render starts `queued`; settleSketch finishes it. */
+export async function insertSketches(sketches) {
+  const instanceId = await owner();
+  const rows = await withTransaction(async client => {
+    const saved = [];
+    for (const sketch of sketches) saved.push(await insertRow(client, instanceId, sketch));
+    return saved;
+  });
+  await announce(rows.map(row => row.id));
+  return rows;
+}
+
+/** Work a restart ended: a tune, which this process writes, and a render that never got its queue job. A queued job survives. */
+export async function failInterruptedSketches() {
+  const { rows } = await query(`UPDATE creative_sketches SET status = 'failed', failure_reason = 'PortOS restarted before this sketch was finished.', updated_at = NOW()
+    WHERE ((kind = 'synth' AND status = 'running') OR (kind IN ('image', 'clip') AND status = 'queued' AND job_id IS NULL)) AND instance_id = $1 RETURNING id`, [await owner()]);
+  if (rows.length) await announce(rows.map(row => row.id));
+}
+
+export async function setSketchJob(id, jobId) {
+  await query('UPDATE creative_sketches SET job_id = $2 WHERE id = $1 AND instance_id = $3', [id, jobId, await owner()]);
+  await announce([id]);
+}
+
+/** Finish a queued or running sketch. Null when it was parked, or already settled. */
+export async function settleSketch(id, { status, output = null, mediaKey = null, failureReason = null }) {
+  const { rows: [row] } = await query(`UPDATE creative_sketches SET status = $2, output = COALESCE($3, output),
+      media_key = COALESCE($4, media_key), failure_reason = $5, updated_at = NOW()
+    WHERE id = $1 AND status IN ('queued', 'running') AND instance_id = $6 RETURNING *`,
+  [id, status, output, mediaKey, failureReason, await owner()]);
+  if (row) await announce([id]);
+  return row ?? null;
+}
+
+/**
+ * One page, latest work first: `updated_at` moves when a sketch's own text or render lands, never on
+ * a reaction, so a card stays put while the user goes through a page. `before` is the last id seen.
+ * A tune carries the audio file of its track, so a page can play it in place.
+ */
+export async function listSketches({ source = null, sourceId = null, runId = null, kind = null, statuses = null, unrated = false, limit = 30, before = null } = {}) {
+  const { rows } = await query(`SELECT id, kind, source, source_id, run_id, idea_id, version, title, status,
+      request->>'premise' AS premise, LEFT(output, 2000) AS excerpt, seed, media_key, job_id, failure_reason,
+      rating, note, rated_at, created_at, updated_at,
+      (SELECT data->>'audioFilename' FROM tracks WHERE id = substring(media_key FROM '^track:(.*)$') AND deleted = FALSE) AS audio_filename
+    FROM creative_sketches
+    WHERE instance_id = $1 AND ($2::text IS NULL OR source = $2) AND ($3::text IS NULL OR kind = $3)
+      AND ($4::text[] IS NULL OR status = ANY($4)) AND (NOT $5::boolean OR (status = 'ready' AND rating IS NULL))
+      AND ($6::uuid IS NULL OR (updated_at, id) < (SELECT updated_at, id FROM creative_sketches WHERE id = $6))
+      AND ($8::text IS NULL OR run_id = $8) AND ($9::text IS NULL OR source_id = $9)
+    ORDER BY updated_at DESC, id DESC LIMIT $7`, [await owner(), source, kind, statuses, unrated, before, limit, runId, sourceId]);
+  return rows;
+}
+
+/** What one commission made before and what the user said about it, newest first: about ten days of a daily set of four. */
+export async function listEarlierSketches(commissionId) {
+  const { rows } = await query(`SELECT title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
+    WHERE instance_id = $1 AND source = 'commission' AND source_id = $2
+    ORDER BY created_at DESC, id LIMIT 40`, [await owner(), commissionId]);
+  return rows;
+}
+
+/**
+ * Where every sketch started and how the user took it, for the seed picker. A failed sketch never
+ * showed its seed, so it is left out. A Workbench draft counts as a use of its idea.
+ */
+export async function listSeedHistory() {
+  const { rows } = await query(`SELECT COALESCE(seed, jsonb_build_object('type', 'idea', 'refs', jsonb_build_array(jsonb_build_object('kind', 'brain.idea', 'id', idea_id)))) AS seed,
+      rating, rated_at AS "ratedAt", created_at AS "createdAt" FROM creative_sketches
+    WHERE instance_id = $1 AND status <> 'failed' AND (seed IS NOT NULL OR idea_id IS NOT NULL)`, [await owner()]);
+  return rows;
+}
+
+export async function readSketch(id) {
+  const { rows: [row] } = await query('SELECT * FROM creative_sketches WHERE id = $1 AND instance_id = $2', [id, await owner()]);
+  if (!row) throw missing();
+  return row;
+}
+
+const DECISIONS = {
+  keep: { from: ['ready'], status: 'kept' },
+  park: { from: ['queued', 'ready', 'failed'], status: 'parked' },
+  revise: { from: ['ready', 'failed'], status: 'superseded' },
+};
+
+/** Keep, park or revise. A revision is a new queued version for the nightly run, so only an idea draft has one. */
+export async function decideSketch(id, { action, feedback }) {
+  const instanceId = await owner();
+  const result = await withTransaction(async client => {
+    await lock(client);
+    const { rows: [sketch] } = await client.query('SELECT * FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
+    if (!sketch) throw missing();
+    const { from, status } = DECISIONS[action];
+    if (!from.includes(sketch.status) || (action === 'revise' && !sketch.idea_id)) throw wrongState();
+    const { rows: [updated] } = await client.query('UPDATE creative_sketches SET status = $2 WHERE id = $1 RETURNING *', [id, status]);
+    if (action !== 'revise') return updated;
+    return insertRow(client, instanceId, { kind: sketch.kind, source: sketch.source, ideaId: sketch.idea_id, version: sketch.version + 1,
+      title: sketch.title, status: 'queued', request: sketch.request, parentId: sketch.id, feedback });
+  });
+  await announce([...new Set([id, result.id])]);
+  return result;
+}
+
+/** Save the user's reaction, then copy it to each store that already learns from one. */
+export async function rateSketch(id, input) {
+  const instanceId = await owner();
+  const sketch = await withTransaction(async client => {
+    const { rows: [current] } = await client.query('SELECT rating, note FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
+    if (!current) throw missing();
+    const { rating, note } = { ...current, ...input };
+    const { rows: [saved] } = await client.query(`UPDATE creative_sketches SET rating = $2, note = $3,
+        rated_at = CASE WHEN $2::text IS NULL THEN NULL ELSE NOW() END WHERE id = $1 RETURNING *`, [id, rating, note || null]);
+    return saved;
+  });
+  await announce([id]);
+  if (/^(image|video):/.test(sketch.media_key ?? '')) {
+    const { setAnnotation } = await import('../mediaAnnotations.js');
+    await setAnnotation(sketch.media_key, input);
+  }
+  if (sketch.source === 'commission' && sketch.run_id) await rateCommissionRun(sketch);
+  if (sketch.source === 'mind' && sketch.rating) await tellMind(sketch);
+  return sketch;
+}
+
+async function rateCommissionRun({ id: sketchId, source_id: commissionId, run_id: runId, rating, note }) {
+  const { submitCommissionFeedback, clearCommissionFeedback, ERR_NOT_FOUND, ERR_VALIDATION } = await import('../creativeCommissions/store.js');
+  const write = rating
+    ? submitCommissionFeedback(commissionId, { runId, sketchId, rating: rating === 'good' ? 'up' : 'down', note: note ?? '' })
+    : clearCommissionFeedback(commissionId, sketchId);
+  // A deleted commission, or a run its history no longer holds, has nothing left to steer.
+  await write.catch(err => { if (![ERR_NOT_FOUND, ERR_VALIDATION].includes(err?.code)) throw err; });
+}
+
+async function tellMind({ id, title, rating, note, rated_at: ratedAt }) {
+  const { appendPersistentMindAnnotation } = await import('../persistent/persistentMindContext.js');
+  const result = await appendPersistentMindAnnotation({
+    id: `sketch-feedback-${id}-${ratedAt.getTime()}`,
+    text: `Owner rated your sketch "${title}": thumbs ${rating === 'good' ? 'up' : 'down'}.${note ? ` Feedback: ${note}` : ''}`,
+    outputFeedback: { kind: 'research-draft', rating: rating === 'good' ? 'positive' : 'negative', target: id, link: `/creative-commission?sketch=${id}` },
+  });
+  if (result.error) throw new ServerError(result.error, { status: 409, code: 'MIND_OUTPUT_FEEDBACK_CONFLICT' });
+}
+
+// The Idea Workbench's nightly queue: explicit, one text draft a night, source `idea` only.
+
+export async function queueIdeaDraft(idea, input) {
+  const instanceId = await owner();
+  const draft = await withTransaction(async client => {
+    await lock(client);
+    const { rows: [prior] } = await client.query('SELECT version, status FROM creative_sketches WHERE idea_id = $1 AND instance_id = $2 ORDER BY version DESC LIMIT 1', [idea.id, instanceId]);
+    if (['queued', 'running', 'ready', 'failed'].includes(prior?.status)) throw activeDraft();
+    return insertRow(client, instanceId, { kind: input.kind, source: 'idea', ideaId: idea.id, version: (prior?.version || 0) + 1, title: idea.title, status: 'queued',
+      request: { ...input, idea: { title: idea.title, oneLiner: idea.oneLiner, notes: idea.notes || '' } } });
+  });
+  await announce([draft.id]);
+  return draft;
+}
+
+export async function claimNightlyDraft(day) {
+  const instanceId = await owner();
+  const claimed = await withTransaction(async client => {
+    await lock(client);
+    const { rowCount } = await client.query("SELECT 1 FROM creative_sketches WHERE instance_id = $2 AND source = 'idea' AND (attempted_day = $1 OR status = 'running') LIMIT 1", [day, instanceId]);
+    if (rowCount) return null;
+    const { rows: [draft] } = await client.query(`UPDATE creative_sketches SET status = 'running', attempted_day = $1, updated_at = NOW()
+      WHERE id = (SELECT id FROM creative_sketches WHERE status = 'queued' AND source = 'idea' AND instance_id = $2 ORDER BY created_at, id LIMIT 1)
+      RETURNING *`, [day, instanceId]);
+    return draft ?? null;
+  });
+  if (claimed) await announce([claimed.id]);
+  return claimed;
+}
+
+export async function updateRunningPrompt(id, prompt) {
+  const { rowCount } = await query('UPDATE creative_sketches SET sent_prompt = $2 WHERE id = $1 AND status = $3 AND instance_id = $4', [id, prompt, 'running', await owner()]);
+  if (rowCount) await announce([id]);
+  return rowCount === 1;
+}
+
+// Only the server process runs this scheduler. Claims from previous local
+// calendar days are never replayed; they can be explicitly revised or parked.
+export async function markExpiredDrafts(day) {
+  const { rows } = await query(`UPDATE creative_sketches SET status = 'failed', failure_reason = $3, updated_at = NOW()
+    WHERE status = 'running' AND attempted_day < $1 AND instance_id = $2 RETURNING id`, [day, await owner(), EXPIRED_REASON]);
+  if (rows.length) await announce(rows.map(row => row.id));
+}

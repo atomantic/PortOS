@@ -4,6 +4,7 @@ import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isMediaAdmissionRefusal } from '../mediaJobQueue/admission.js';
 import { creativeDirectorVideoLimitsSchema } from '../../lib/creative/creativeDirectorValidation.js';
+import { isUncertainRenderError } from '../../lib/provider/remoteMediaJobPoll.js';
 import { assertVideoOwner } from '../../lib/creative/creativeDirectorVideoReview.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL, coerceFalVideoSeconds, estimateFalVideoCostUsd, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../../lib/geminiWebVideo.js';
@@ -196,7 +197,7 @@ function isJobSubmissionUncertain(job) {
   if (!job) return true;
   const submissionUncertain = job.params?.videoProduction?.submissionUncertain;
   if (submissionUncertain === true) return true;
-  return submissionUncertain !== false && /interrupted|restart|timeout|timed out/i.test(job.error || '');
+  return submissionUncertain !== false && isUncertainRenderError(job.error);
 }
 
 function reconcileAttempt(attempt, { jobs, tasks, restarting, retryAttemptIds }) {

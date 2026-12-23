@@ -121,10 +121,9 @@ describe('workspace .npmrc guards', () => {
   // node_modules, and BLOCKS on it: a stalled request costs fetch-timeout (300s)
   // times fetch-retries (2) before npm moves on. On 2026-09-03 that endpoint began
   // accepting the TLS handshake and never answering, which cost a measured 153s per
-  // workspace — four workspaces per managed install path — for a summary that goes
-  // to a log file. Same local-prefix rule as above: the root file does not cover
-  // `cd client && npm install`, so a workspace missing this line silently reopens
-  // the stall for every install path at once.
+  // workspace for a summary that goes to a log file. Same local-prefix rule as
+  // above: the root file does not cover `cd client && npm install`, so a workspace
+  // missing this line silently reopens the stall for every install path at once.
   it.each(WORKSPACES)('%s/.npmrc pins audit=false', (label) => {
     expect(npmrcSettings(label), `${label}/.npmrc must set audit=false`).toContain('audit=false');
   });

@@ -432,7 +432,7 @@ export const musicVideoTreatmentUpdateSchema = z.object({
 export const musicVideoTreatmentCompileSchema = z.object({
   baseRevision: z.number().int().min(0),
   useAi: z.boolean().optional(),
-  providerId: z.string().max(64).optional(),
+  providerId: z.string().max(200).optional(),
   model: z.string().max(200).optional(),
 }).strict();
 
@@ -756,7 +756,7 @@ export const musicVideoPacingRecutSchema = z.object({ revision: z.string().regex
 // builder) so a caller can pin a specific provider instead of the active one.
 export const musicVideoPlanRequestSchema = z.object({
   seedPrompts: z.boolean().optional(),
-  providerId: z.string().max(64).optional(),
+  providerId: z.string().max(200).optional(),
   model: z.string().max(200).optional(),
   effort: z.enum(EFFORT_LEVELS).optional(),
   // Required once the board has scenes (409 PLAN_MODE_REQUIRED otherwise).

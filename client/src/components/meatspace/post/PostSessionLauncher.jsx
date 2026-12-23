@@ -86,7 +86,7 @@ export default function PostSessionLauncher({
   const {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
-    memoryItemsState, learnDueCount, cognitiveProgress, drillSourcesSettled,
+    memoryItemsState, learnDecksState, cognitiveProgress, drillSourcesSettled,
   } = usePostLauncherData(config, timezone);
 
   if (startOne && !(config && drillSourcesSettled)) return STARTING_ONE;
@@ -96,19 +96,19 @@ export default function PostSessionLauncher({
 
   const today = todayKeyInTimezone(timezone);
 
-  const drillCatalog = collectLauncherDrills(config, reviewReps, memoryItemsState, learnDueCount);
+  const drillCatalog = collectLauncherDrills(config, reviewReps, memoryItemsState, learnDecksState);
   const {
     topicAllowed, allowedReviewReps, allEnabledDrills, enabledDomains, sessionEnabledDomains,
     domainCount, hasSessionDrills, compositionExcludesAll,
   } = drillCatalog;
   if (startOne) {
     const needsHowTo = (type) => hasDrillTutorial(type) && !hasSeenDrillTutorial(type);
-    return <StartOneDrill pick={buildOneDrill(drillCatalog, { recentSessions, recommendations, needsHowTo })} onReady={onStartOne} />;
+    return <StartOneDrill pick={buildOneDrill(drillCatalog, { recentSessions, recommendations, recentPractice, needsHowTo })} onReady={onStartOne} />;
   }
   const quickPlan = buildLauncherQuickPlan(drillCatalog, { recommendations, quickDurationMin, recentSessions, recentPractice });
 
   function handleStart() {
-    const drillConfigs = buildFullSessionDrills(drillCatalog);
+    const drillConfigs = buildFullSessionDrills({ ...drillCatalog, allowedReviewReps });
     onStart({ drills: drillConfigs, conditions: buildCleanConditions(conditions), training: mode === 'train' });
   }
 
@@ -325,13 +325,13 @@ export default function PostSessionLauncher({
           />
 
           {/* Maintenance-review nudge (issue #2096) — mastered skills due for a
-              refresh, mixed into the next Quick session as labeled review reps. */}
+              refresh, mixed into the next Quick or Full POST session as labeled review reps. */}
           {allowedReviewReps.length > 0 && (
             <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-port-warning/10 border border-port-warning/30 text-sm text-port-warning">
               <Target size={16} className="mt-0.5 shrink-0" />
               <span>
                 {allowedReviewReps.length} skill{allowedReviewReps.length > 1 ? 's' : ''} due for a maintenance rep
-                {' '}— a Quick session will mix {allowedReviewReps.length > 1 ? 'them' : 'it'} in: {allowedReviewReps.slice(0, 2).map(r => r.label).join(', ')}
+                {' '}— a Quick or Full POST session will mix {allowedReviewReps.length > 1 ? 'them' : 'it'} in: {allowedReviewReps.slice(0, 2).map(r => r.label).join(', ')}
               </span>
             </div>
           )}

@@ -122,7 +122,7 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
 
   async function listProjects({ includeDeleted = false } = {}) {
     const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
-    const result = await query(`SELECT id, data FROM ${table}${where} ORDER BY created_at ASC`);
+    const result = await query(`SELECT id, data FROM ${table}${where} ORDER BY created_at ASC, id ASC`);
     return result.rows.map(rowToProject);
   }
 
@@ -131,7 +131,7 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     // Keep same-millisecond writes (including hydration between two writes) distinct.
     const { rows } = await query(`SELECT id${withRevision ? ', xmin::text AS revision' : ''},
       page_created_at AS "createdAt", page_updated_at AS "updatedAt", page_status AS status, name${extra ? extraHeaderColumns : ''}
-      FROM ${table}${where} ORDER BY created_at ASC`);
+      FROM ${table}${where} ORDER BY created_at ASC, id ASC`);
     return rows;
   }
 
@@ -139,7 +139,7 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     if (!compare && !filter) {
       const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
       const { rows: [{ ids, total }] } = await query(`
-        SELECT ARRAY(SELECT id FROM ${table}${where} ORDER BY created_at ASC LIMIT $1 OFFSET $2) AS ids,
+        SELECT ARRAY(SELECT id FROM ${table}${where} ORDER BY created_at ASC, id ASC LIMIT $1 OFFSET $2) AS ids,
                (SELECT COUNT(*)::int FROM ${table}${where}) AS total`, [limit, offset]);
       return { ids, total };
     }
@@ -170,7 +170,7 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     if (wanted.length === 0) return [];
     const live = includeDeleted ? '' : ' AND deleted = FALSE';
     const result = await query(
-      `SELECT id, ${dataColumn}${withRevision ? ', xmin::text AS revision' : ''} FROM ${table} WHERE id = ANY($1)${live} ORDER BY created_at ASC`,
+      `SELECT id, ${dataColumn}${withRevision ? ', xmin::text AS revision' : ''} FROM ${table} WHERE id = ANY($1)${live} ORDER BY created_at ASC, id ASC`,
       [wanted],
     );
     return withRevision
@@ -191,7 +191,7 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
   async function listProjectNames({ excludeArchived = false } = {}) {
     const archiveColumn = pageHeaderFields.libraryArchived;
     const activeOnly = excludeArchived && archiveColumn ? ` AND ${archiveColumn} = FALSE` : '';
-    const result = await query(`SELECT id, name FROM ${table} WHERE deleted = FALSE${activeOnly} ORDER BY created_at ASC`);
+    const result = await query(`SELECT id, name FROM ${table} WHERE deleted = FALSE${activeOnly} ORDER BY created_at ASC, id ASC`);
     return result.rows.map(({ id, name }) => ({ id, name: name ?? null }));
   }
 

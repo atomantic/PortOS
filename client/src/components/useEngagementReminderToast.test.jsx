@@ -51,11 +51,11 @@ describe('useEngagementReminderToast', () => {
     cleanup();
   });
 
-  it('keeps the action link and offers a per-instance disable button', async () => {
+  it('links the POST reminder CTA directly to a one-tap drill and offers a per-instance disable button', async () => {
     render(<MemoryRouter><Harness /><Toaster /></MemoryRouter>);
 
     const link = await screen.findByRole('link', { name: 'Open action' });
-    expect(link).toHaveAttribute('href', '/review/product%3Adaily-post?view=today');
+    expect(link).toHaveAttribute('href', '/post/launcher?start=one&from=reminder');
     expect(screen.getByRole('button', { name: 'Disable on this instance' })).toBeInTheDocument();
   });
 

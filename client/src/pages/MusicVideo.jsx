@@ -3,7 +3,7 @@ import useSingleFlight from '../hooks/useSingleFlight.js';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
-import { Download, Plus, Film, Wand2 } from '../components/icons';
+import { Plus, Film, Wand2 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import PageHeader from '../components/PageHeader';
@@ -12,6 +12,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
 import Banner from '../components/ui/Banner.jsx';
 import ImportedSourceTrust from '../components/musicVideo/bundle/ImportedSourceTrust.jsx';
+import { BundleExportButton, BundleExportNotice, ImportedOmissions, useBundleExport } from '../components/musicVideo/bundle/BundleExport.jsx';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import {
   listMusicVideoProjectSummaries,
@@ -27,6 +28,7 @@ import useListResource from '../hooks/useListResource.js';
 import MidiInstallModal from '../components/install/MidiInstallModal.jsx';
 import MidiGatedModal from '../components/install/MidiGatedModal.jsx';
 import { listTrackSummaries } from '../services/apiTracks.js';
+import { developIdea } from '../services/apiBrainThreads.js';
 import { trackLabel } from '../lib/trackReference.js';
 import CreateProjectDrawer from '../components/musicVideo/CreateProjectDrawer.jsx';
 import AutonomousStartDrawer from '../components/musicVideo/AutonomousStartDrawer.jsx';
@@ -42,6 +44,7 @@ import { resolveStageParam, compareMusicVideoProjectsNewestFirst } from '../lib/
 import { matchesMusicVideoLibraryFilter } from '../../../server/lib/musicVideo/musicVideoSummary.js';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
+const BUNDLE_SUPPORT_NOTE = 'Preview, not a full backup. Bundles support footage, code, and document compositions. Blender films, Eidoverse scenes and code shots are not supported; rebuildable outputs are left out. Phone clips in a bundle keep the place where they were filmed.';
 const loadProjectWorkspace = () => import('../components/musicVideo/ProjectWorkspace.jsx');
 
 // The open-project workspace (and, through it, every stage) is its own chunk, so
@@ -51,6 +54,8 @@ const ProjectWorkspace = lazyWithReload(loadProjectWorkspace);
 // Automation first: a new project defaults to autopilot with the free tools.
 const emptyCreateForm = () => ({
   name: '', mode: 'autonomous', trackId: '', characterStyleId: '', universeId: '', moodBoardId: '', automation: automationDraftFrom(null),
+  // An idea picked in the drawer: `{ source, title }`; `concept` starts as its text.
+  idea: null, concept: '',
 });
 
 // Format project label for the header dropdown: omit trailing media type parentheticals
@@ -110,6 +115,7 @@ export default function MusicVideo() {
   // single-record fetch (#10169), so neither load can fail the other.
   const [selectedProject, setSelectedProject] = useState(null);
   const [bundleImporting, setBundleImporting] = useState(false);
+  const [bundleImportError, setBundleImportError] = useState(null);
   // The last failed/absent read of the open project, keyed by id so it never
   // outlives a navigation; it stays up during a retry and clears on success.
   const [selectedFault, setSelectedFault] = useState(null);
@@ -136,6 +142,7 @@ export default function MusicVideo() {
   // treat it as the index until the summaries resolve, then redirect to the newest project at that stage.
   const stageOnlyParam = !routeStage && !routeSceneId && !routeArtifactId ? resolveStageParam(routeProjectId) : null;
   const selectedId = stageOnlyParam ? null : (routeProjectId || null);
+  const bundle = useBundleExport(selectedId);
   // Summaries load for the index, or once the header picker is used on a deep link;
   // once wanted they stay loaded (disabling the hook would reset its items).
   const [summariesWanted, setSummariesWanted] = useState(false);
@@ -429,7 +436,7 @@ export default function MusicVideo() {
       mediaMode: form.mediaMode || 'code-images-video',
       mode: form.mode,
       trackId: form.trackId || null,
-      concept: { universeId: form.universeId || null, ...(form.characterStyleId ? { characterStyleId: form.characterStyleId } : {}) },
+      concept: { universeId: form.universeId || null, ...(form.characterStyleId ? { characterStyleId: form.characterStyleId } : {}), ...(form.idea && form.concept.trim() ? { prompt: form.concept.trim() } : {}) },
       ...(form.moodBoardId ? { visualSpec: { moodBoardId: form.moodBoardId } } : {}),
       ...(form.mode === 'autonomous' ? { automation: automationFromDraft(form.automation) } : {}),
     }, { silent: true })
@@ -439,6 +446,8 @@ export default function MusicVideo() {
         setForm(emptyCreateForm());
         toast.success('Project created');
         if (proj.trackId) prepareSong(proj.id);
+        // The project page shows "Developed from" when the link lands; a failed link reports itself.
+        if (form.idea) developIdea(form.idea.source, 'music-video', { targetId: proj.id }).catch(() => {});
       })
       .catch((err) => toast.error(err?.message || 'Failed to create project'))
       .finally(() => setCreating(false));
@@ -522,13 +531,7 @@ export default function MusicVideo() {
   });
 
   const editing = selected && resolveStageParam(routeStage) === 'editor';
-  const bundleExport = selectedId && (
-    <a className="port-studio-btn shrink-0 pointer-coarse:min-w-11" href={`/api/music-video/${encodeURIComponent(selectedId)}/bundle-stream`} download
-      title="Export project bundle (preview)">
-      {editing && <Download size={15} aria-hidden="true" />}
-      <span className={editing ? 'sr-only' : undefined}>Export project bundle (preview)</span>
-    </a>
-  );
+  const bundleExport = selectedId && <BundleExportButton bundle={bundle} compact={editing} />;
   const reviewButton = selectedId && <ProjectReviewButton kind="music-video" targetId={selectedId} title={selected?.name} compact={editing} />;
   const projectPicker = (
     <>
@@ -563,13 +566,14 @@ export default function MusicVideo() {
           <>
             {reviewButton}
             {selectedId ? bundleExport
-              : <label className="port-studio-btn">{bundleImporting ? 'Importing…' : 'Import project bundle'}
+              : <label className="port-studio-btn" title={BUNDLE_SUPPORT_NOTE}>{bundleImporting ? 'Importing…' : 'Import project bundle'}
                 <input className="sr-only" type="file" accept=".zip,application/zip" disabled={bundleImporting} onChange={async event => {
                   const file = event.target.files?.[0]; event.target.value = '';
                   if (!file || bundleImporting) return;
                   setBundleImporting(true);
+                  setBundleImportError(null);
                   try { const result = await importMusicVideoBundle(file, { silent: true }); navigate(`/music-video/${encodeURIComponent(result.project.id)}`); }
-                  catch (error) { toast.error(error?.message || 'Could not import Music Video bundle'); }
+                  catch (error) { setBundleImportError(error?.message || 'Could not import Music Video bundle'); }
                   finally { setBundleImporting(false); }
                 }} /></label>}
             {projectPicker}
@@ -621,11 +625,16 @@ export default function MusicVideo() {
       />
 
       <div id={MUSIC_VIDEO_SCROLL_ID} className="min-h-0 flex-1 p-4 max-md:flex-none md:overflow-auto md:p-6">
-        {!selected && <p className="mb-4 text-xs text-port-text-muted">Preview, not a full backup. Bundles support footage, code, and document compositions. Blender and some external dependencies are not supported.</p>}
+        {!selected && bundleImportError && <Banner tone="error" size="md" title="Bundle not imported" className="mb-4">
+          <p>{bundleImportError}</p>
+          <p>{BUNDLE_SUPPORT_NOTE}</p>
+        </Banner>}
         {selected?.bundleImport && <Banner tone="warning" size="md" title="Imported project" className="mb-4">
           {(selected.bundleImport.notes || []).map(note => <p key={note}>{note}</p>)}
           {(selected.bundleImport.catalogReport || []).some(item => item.metadataMismatch || item.referenceMismatch) && <p>A reused Catalog item differs from the source. Review its references before rendering again.</p>}
         </Banner>}
+        {selected?.bundleImport && <ImportedOmissions key={selected.id} project={selected} />}
+        <BundleExportNotice bundle={bundle} />
         <ImportedSourceTrust project={selected} onTrusted={replaceProject} />
         {projectsError && !selected && (
           <Banner tone="error" size="md" title="Music video projects unavailable" className="mb-4" actions={(

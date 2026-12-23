@@ -27,6 +27,7 @@ vi.mock('../../services/apiTracks.js', async (importOriginal) => ({
 vi.mock('../../services/apiUniverseBuilder.js', () => ({
   getUniverse: vi.fn(() => Promise.resolve(null)),
 }));
+vi.mock('../../services/apiBrainIdeas.js', () => ({ getIdeaSuggestions: vi.fn(async () => ({ ideas: [] })) }));
 vi.mock('../moodBoard/MoodBoardReferenceStrip.jsx', () => ({ default: () => null }));
 vi.mock('./VocalStemControl.jsx', () => ({ default: () => null }));
 vi.mock('../ui/Toast');

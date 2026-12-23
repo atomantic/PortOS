@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { computeUnifiedStreak, hasPostActivityOnDay } from '../lib/post/postStreak.js';
 import {
   summarizePostEngagement,
   summarizeCreativeFeedback,
@@ -41,6 +42,24 @@ describe('summarizePostEngagement', () => {
       status: 'unavailable',
       reason: 'missing-local-day',
     });
+  });
+
+  it('agrees with computeUnifiedStreak and hasPostActivityOnDay on scored-only, training-only, and inactive days', () => {
+    const laTz = 'America/Los_Angeles';
+    const laToday = '2026-07-17';
+    const cases = [
+      { sessions: [{ date: '2026-07-17', startedAt: '2026-07-18T04:00:00.000Z' }], trainingEntries: [], expected: true },
+      { sessions: [], trainingEntries: [{ date: '2026-07-18', timestamp: '2026-07-18T04:00:00.000Z' }], expected: true },
+      { sessions: [], trainingEntries: [], expected: false },
+    ];
+    for (const { sessions, trainingEntries, expected } of cases) {
+      const engagement = summarizePostEngagement({ timezone: laTz, today: laToday, sessions, trainingEntries });
+      const unified = computeUnifiedStreak(sessions, trainingEntries, laToday, laTz);
+      const handled = hasPostActivityOnDay(sessions, trainingEntries, laToday, laTz);
+      expect(engagement.completedToday).toBe(expected);
+      expect(unified.completedToday).toBe(expected);
+      expect(handled).toBe(expected);
+    }
   });
 });
 
