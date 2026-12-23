@@ -40,12 +40,14 @@ function Stepper({ id, label, value, range, disabled, onSet, readout, less, more
  * second over the 24 fps grid, Offset in frames against the song, Reverse, Mirror, and
  * Hold last frame for a clip shorter than its shot.
  * `onChange(patch)` saves `{ speedFps }`, `{ offsetFrames }` (0 clears it), `{ reverse }`, `{ mirror }` or `{ holdLastFrame }`.
+ * `clipInSec` is where the shot's source edit opens the clip (the offset counts from it), and
+ * `onPreviewClipSec(fileSec)` seeks the card's player while the window is dragged.
  * `playheadOffset()`, when given, returns the offset that opens the shot on the frame the clip
  * player shows (or null), for the Offset row's "At playhead" button.
  */
 export default function SceneClipTiming({
   fieldId, scene, clipSec = null, shotSec = null, disabled = false, disabledReason = null,
-  mirrorAvailable = true, playheadOffset = null, onPreviewOffsetSec = null, onChange,
+  mirrorAvailable = true, playheadOffset = null, clipInSec = 0, onPreviewClipSec = null, onChange,
 }) {
   const speed = Number.isInteger(scene.speedFps) ? scene.speedFps : 0;
   const offset = Number.isInteger(scene.offsetFrames) ? scene.offsetFrames : 0;
@@ -58,14 +60,17 @@ export default function SceneClipTiming({
         <CutWindowScrubber
           clipSec={clipSec}
           shotSec={shotSec}
-          startSec={Math.max(0, offset / CLIP_TIMING_FPS)}
+          startSec={offset / CLIP_TIMING_FPS}
+          minStartSec={CLIP_OFFSET_FRAMES_RANGE.min / CLIP_TIMING_FPS}
+          inSec={clipInSec}
+          offsetFromEnd={clipReversed(scene)}
           rate={rate}
           fps={CLIP_TIMING_FPS}
           playheadSec={null}
           disabled={disabled}
-          onPreviewStartSec={onPreviewOffsetSec}
+          onPreviewStartSec={onPreviewClipSec && ((_offsetSec, fileSec) => onPreviewClipSec(fileSec))}
           onChangeStartSec={(nextSec) => {
-            const nextFrames = Math.min(CLIP_OFFSET_FRAMES_RANGE.max, Math.max(0, Math.round(nextSec * CLIP_TIMING_FPS)));
+            const nextFrames = Math.min(CLIP_OFFSET_FRAMES_RANGE.max, Math.max(CLIP_OFFSET_FRAMES_RANGE.min, Math.round(nextSec * CLIP_TIMING_FPS)));
             if (nextFrames !== offset) onChange({ offsetFrames: nextFrames || null });
           }}
         />
