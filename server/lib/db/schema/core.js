@@ -151,7 +151,8 @@ export const coreDdl = [
       memory_id UUID NOT NULL
     )`,
     // creative_sketches began as brain_idea_drafts. One atomic step gives an upgraded install the
-    // shape the CREATE TABLE below gives a new one; both names present means it already ran.
+    // shape the CREATE TABLE below gives a new one. Both names present means an older release ran in
+    // between and made its table again: take over the ideas only that one has, and drop it once empty.
     `DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'brain_idea_drafts')
@@ -179,6 +180,15 @@ BEGIN
       ALTER COLUMN idea_id DROP NOT NULL;
     UPDATE creative_sketches SET kind = request->>'kind', source = 'idea';
     ALTER TABLE creative_sketches ALTER COLUMN kind SET NOT NULL, ALTER COLUMN source SET NOT NULL;
+  ELSIF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'brain_idea_drafts') THEN
+    ALTER TABLE brain_idea_drafts ADD COLUMN IF NOT EXISTS failure_reason TEXT;
+    WITH moved AS (
+      DELETE FROM brain_idea_drafts draft WHERE NOT EXISTS (
+        SELECT 1 FROM creative_sketches known WHERE known.instance_id = draft.instance_id AND known.idea_id = draft.idea_id)
+      RETURNING *)
+    INSERT INTO creative_sketches (id, instance_id, idea_id, version, title, status, request, parent_id, feedback, output, sent_prompt, attempted_day, created_at, updated_at, failure_reason, kind, source)
+      SELECT id, instance_id, idea_id, version, title, status, request, parent_id, feedback, output, sent_prompt, attempted_day, created_at, updated_at, failure_reason, request->>'kind', 'idea' FROM moved;
+    IF NOT EXISTS (SELECT 1 FROM brain_idea_drafts) THEN DROP TABLE brain_idea_drafts; END IF;
   END IF;
 END$$`,
     // Machine-local; source snapshots and approved context never federate. kind and source are
