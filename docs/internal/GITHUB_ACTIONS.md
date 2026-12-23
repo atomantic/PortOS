@@ -3,7 +3,9 @@
 Run [local pregate](PREGATE.md) before pushing. On GitHub, the required check for
 `main` is **CI Gate** on the current head. It passes when every
 selected job succeeds. Skipped jobs are allowed and failed or cancelled jobs
-block the gate. See the impact job summary for selection and reasons.
+block the gate. A cancelled run does not run the gate: the check concludes
+`cancelled` without waiting for a runner, so a newer push starts at once. See
+the impact job summary for selection and reasons.
 
 | Event | Coverage |
 | --- | --- |
