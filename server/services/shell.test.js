@@ -5,7 +5,7 @@ vi.mock('../lib/windowsAgentProcess.js', () => ({
   spawnPreparedAgent: (launch, spawn, options) => spawn(launch.command, launch.args, options),
 }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, dirname, join } from 'path';
 import { MAX_TOTAL_SESSIONS } from '../lib/shellLimits.js';
@@ -925,6 +925,8 @@ describe.skipIf(process.platform === 'win32')('killSession with a real POSIX PTY
     spawnImpl = actual.spawn;
     // Empty HOME/ZDOTDIR keeps the developer's rc files and history out of the shells.
     home = mkdtempSync(join(tmpdir(), 'portos-shell-hup-'));
+    // Without one, a Linux zsh opens its new-user wizard instead of a prompt.
+    writeFileSync(join(home, '.zshrc'), '');
   });
 
   afterEach(() => {
