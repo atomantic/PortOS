@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from
 // session hook and drill runner. Only the HTTP wrappers are stubbed.
 
 const api = vi.hoisted(() => ({
-  config: null, sessions: [], reps: [], recommendations: [],
+  config: null, sessions: [], reps: [], recommendations: [], recentPractice: null,
   generatePostDrill: vi.fn(), submitPostSession: vi.fn(), reportPostFunnelStep: vi.fn(),
   getPostRecommendations: vi.fn(),
 }));
@@ -84,9 +84,13 @@ beforeEach(() => {
   api.sessions = [];
   api.reps = [];
   api.recommendations = [];
+  api.recentPractice = null;
   api.generatePostDrill.mockImplementation(async (type, config) => ({ type, config, questions: [{ prompt: '7 × 8', expected: 56 }], trials: [] }));
   api.submitPostSession.mockImplementation(async (body) => ({ ...body, id: 'saved-run', score: 100 }));
-  api.getPostRecommendations.mockImplementation(async () => ({ recommendations: api.recommendations }));
+  api.getPostRecommendations.mockImplementation(async () => ({
+    recommendations: api.recommendations,
+    ...(api.recentPractice ? { recentPractice: api.recentPractice } : {}),
+  }));
 });
 
 describe('PostTab one-tap drill', () => {
@@ -111,6 +115,7 @@ describe('PostTab one-tap drill', () => {
 
   it('opens a drill practiced before without its how-to card, on a browser that never showed it', async () => {
     api.sessions = [daysAgo(3, 'stroop')];
+    api.recommendations = [{ id: 'a', drillType: 'stroop' }];
     await open();
     expect(api.generatePostDrill.mock.calls[0][0]).toBe('stroop');
     expect(screen.queryByRole('button', { name: 'Start drill' })).toBeNull();
@@ -237,9 +242,9 @@ describe('PostTab one-tap drill', () => {
       api.sessions = [daysAgo(1, 'stroop')];
       api.reps = [{ skillId: 'powers:2', label: 'Powers of 2', type: 'powers', config: { count: 5, review: true, reviewSkillId: 'powers:2' } }];
     }, 'powers'],
-    ['the drill done most in the last 90 days', () => {
-      api.sessions = [...Array(4)].map(() => daysAgo(120, 'multiplication'))
-        .concat(daysAgo(20, 'stroop', 'powers'), daysAgo(10, 'stroop'), ...[...Array(5)].map(() => daysAgo(2, 'compound-chain')));
+    ['a non-recent drill over a recently practiced one', () => {
+      api.sessions = [daysAgo(1, 'multiplication')];
+      api.recentPractice = { dayKey: null, drillTypes: ['multiplication'], memoryItemIds: [] };
     }, 'stroop'],
     ['the first recommended drill without history', () => {
       api.recommendations = [{ id: 'a', drillType: 'compound-chain' }, { id: 'b', drillType: 'powers' }, { id: 'default:full-post' }];
