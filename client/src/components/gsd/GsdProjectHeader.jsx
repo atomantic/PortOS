@@ -44,19 +44,24 @@ export default function GsdProjectHeader({ project, appId, repoPath, onRefresh }
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-3 mb-2">
-            <h3 className="text-lg font-semibold text-white truncate">{projectName}</h3>
+            <h3 className="text-lg font-semibold text-port-text truncate">{projectName}</h3>
             <span className={`px-2 py-0.5 rounded-full text-xs font-medium bg-opacity-20 ${statusStyle}`}>
               {milestoneStatus}
             </span>
           </div>
           {milestoneName && (
-            <p className="text-sm text-gray-400 mb-3">{milestoneName}</p>
+            <p className="text-sm text-port-text-muted mb-3">{milestoneName}</p>
+          )}
+          {project?.configError && (
+            <p role="status" className="text-xs text-port-warning mb-3">
+              .planning/config.json {project.configError === 'unreadable' ? 'could not be read' : 'is not valid'}, so its settings are ignored.
+            </p>
           )}
 
           {/* Progress bars */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <div className="flex justify-between text-xs text-gray-500 mb-1">
+              <div className="flex justify-between text-xs text-port-text-muted mb-1">
                 <span>Phases</span>
                 <span>{completedPhases}/{phases.length}</span>
               </div>
@@ -67,7 +72,7 @@ export default function GsdProjectHeader({ project, appId, repoPath, onRefresh }
               />
             </div>
             <div>
-              <div className="flex justify-between text-xs text-gray-500 mb-1">
+              <div className="flex justify-between text-xs text-port-text-muted mb-1">
                 <span>Planned</span>
                 <span>{phasesWithPlans}/{phases.length}</span>
               </div>
@@ -83,12 +88,12 @@ export default function GsdProjectHeader({ project, appId, repoPath, onRefresh }
           {(mode || depth) && (
             <div className="flex gap-2 mt-3">
               {mode && (
-                <span className="px-2 py-0.5 bg-port-bg border border-port-border rounded text-xs text-gray-400 flex items-center gap-1">
+                <span className="px-2 py-0.5 bg-port-bg border border-port-border rounded text-xs text-port-text-muted flex items-center gap-1">
                   <Settings size={10} /> {mode}
                 </span>
               )}
               {depth && (
-                <span className="px-2 py-0.5 bg-port-bg border border-port-border rounded text-xs text-gray-400">
+                <span className="px-2 py-0.5 bg-port-bg border border-port-border rounded text-xs text-port-text-muted">
                   depth: {depth}
                 </span>
               )}
@@ -116,7 +121,7 @@ export default function GsdProjectHeader({ project, appId, repoPath, onRefresh }
           )}
           <button
             onClick={onRefresh}
-            className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs flex items-center gap-1"
+            className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-port-text rounded-lg text-xs flex items-center gap-1"
           >
             <RefreshCw size={14} /> Refresh
           </button>

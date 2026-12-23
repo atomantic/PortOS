@@ -1,5 +1,11 @@
-/** Request schemas for the GSD project routes (`/api/cos/gsd`). */
+/** Schemas for the GSD project routes (`/api/cos/gsd`) and the planning files they read. */
 import { z } from '../schema/index.js';
+
+/** `.planning/config.json` is agent-written; only the fields the UI renders are constrained. */
+export const gsdConfigSchema = z.looseObject({
+  mode: z.string().nullish(),
+  depth: z.string().nullish()
+});
 
 export const concernIdsSchema = z.object({
   concernIds: z.array(z.string()).optional(),
