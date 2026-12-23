@@ -2,7 +2,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname } from 'node:path';
 import { ServerError } from '../errorHandler.js';
-import { withoutLocationTag } from '../ffmpeg.js';
+import { mediaNamesLocation, withoutLocationTag } from '../ffmpeg.js';
 import { stripImageMetadataPreservingOrientation } from '../image/imageClean.js';
 
 const KINDS = [
@@ -32,6 +32,9 @@ async function imageNamesPlace(input) {
   const { exif, xmp } = await sharp(input).metadata();
   return Boolean((exif && exifNamesPlace(exif)) || (xmp && /gps(latitude|longitude)/i.test(xmp.toString('latin1'))));
 }
+
+/** Whether a picture, video or song can name the place it was taken: true, false, or null when that cannot be checked. */
+export const namesLocation = (path, kind) => (kind === 'image' ? imageNamesPlace(path).catch(() => null) : mediaNamesLocation(path));
 
 /** The picture's bytes to share: `input` as it is, or a clean copy when it can name a place. Rejects when it cannot tell. */
 export async function pictureWithoutLocation(input) {

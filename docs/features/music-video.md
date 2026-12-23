@@ -677,7 +677,8 @@ draft, a festival upload, a share bucket and a Telegram attachment get a copy
 without it; your own file stays as it is. PortOS stops the upload when it
 cannot make or check the copy. A copy goes when its browser tab closes, or
 after about a day. A share bucket filled by an earlier version keeps the files
-it already holds until you delete them there. A project bundle keeps your
+it already holds until you replace them: open the bucket in Sharing, then
+Settings, then **Check for filming locations**. A project bundle keeps your
 phone clips unchanged, with the place in them, unless you choose **Leave out
 filming locations** when you export it.
 
