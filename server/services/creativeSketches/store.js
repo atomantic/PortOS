@@ -104,6 +104,17 @@ export async function listEarlierSketches(commissionId) {
   return rows;
 }
 
+/**
+ * Where every sketch started and how the user took it, for the seed picker. A failed sketch never
+ * showed its seed, so it is left out. A Workbench draft counts as a use of its idea.
+ */
+export async function listSeedHistory() {
+  const { rows } = await query(`SELECT COALESCE(seed, jsonb_build_object('type', 'idea', 'refs', jsonb_build_array(jsonb_build_object('kind', 'brain.idea', 'id', idea_id)))) AS seed,
+      rating, rated_at AS "ratedAt", created_at AS "createdAt" FROM creative_sketches
+    WHERE instance_id = $1 AND status <> 'failed' AND (seed IS NOT NULL OR idea_id IS NOT NULL)`, [await owner()]);
+  return rows;
+}
+
 export async function readSketch(id) {
   const { rows: [row] } = await query('SELECT * FROM creative_sketches WHERE id = $1 AND instance_id = $2', [id, await owner()]);
   if (!row) throw missing();

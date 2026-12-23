@@ -358,7 +358,6 @@ export const dailySketchSetForm = () => toForm({
   name: 'Morning sketches',
   enabled: false,
   targetAbility: 'image',
-  brief: { intent: 'Moments in ordinary places where one thing is not doing what it should, and nobody there minds.' },
   sketchSet: {},
   schedule: { kind: 'DAILY', atLocalTime: '06:30' },
 });
@@ -449,7 +448,7 @@ export function validateForm(form) {
     if (!size || size > SKETCH_SET_MAX) return `Choose 1 to ${SKETCH_SET_MAX} sketches in total`;
   }
   if (!form.name.trim()) return 'Name is required';
-  if (!form.brief.intent.trim()) return 'Brief intent is required';
+  if (!form.sketchSet && !form.brief.intent.trim()) return 'Brief intent is required';
   const fw = Number(form.feedbackWindow);
   if (form.feedbackWindow === '' || !Number.isInteger(fw) || fw < 0 || fw > 50) {
     return 'Feedback window must be a whole number from 0 to 50';

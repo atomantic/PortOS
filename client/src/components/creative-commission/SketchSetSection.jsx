@@ -5,11 +5,17 @@ import { FormField } from '../ui/FormField';
 import { IMAGE_BACKEND_OPTIONS, RENDER_BACKEND_AUTO, VIDEO_BACKEND_OPTIONS, inputCls, labelCls, sketchSetSize } from './commissionForm.js';
 
 const COUNTS = [['image', 'Images'], ['clip', 'Clips'], ['synth', 'Tunes'], ['text', 'Texts']];
+const SOURCES = [
+  ['board', 'Mood boards'],
+  ['mashup', 'Two mood boards mixed into one new look'],
+  ['idea', 'Your Brain and catalog ideas'],
+  ['unfinished', 'Videos, films and storyboards you left unfinished'],
+];
 const CLIP_BACKENDS = VIDEO_BACKEND_OPTIONS.filter(([id]) => id !== RENDER_BACKEND_AUTO);
 const isPaid = (id) => MEDIA_BACKEND_BILLING.some((backend) => backend.id === id && backend.metered);
 
 export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) {
-  const { counts, imageMode, clipMode } = sketchSet;
+  const { counts, imageMode, clipMode, sources, explorePercent } = sketchSet;
   const size = sketchSetSize(sketchSet);
   const makes = (kind) => Number(counts[kind]) > 0;
   const backend = (field, label, value, options) => (
@@ -19,7 +25,7 @@ export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) 
       </select>
     </FormField>
   );
-  return (
+  return (<>
     <section className="space-y-3 border-t border-port-border pt-4">
       <h3 className="text-sm font-semibold text-port-text">Each run makes</h3>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -57,5 +63,34 @@ export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) 
         <p className="text-xs text-port-warning">Every run bills {counts.clip} {Number(counts.clip) === 1 ? 'clip' : 'clips'} to your account with this backend.</p>
       )}
     </section>
-  );
+    <section className="space-y-3 border-t border-port-border pt-4">
+      <fieldset>
+        <legend className="text-sm font-semibold text-port-text">Ideas start from</legend>
+        {SOURCES.map(([id, label]) => (
+          <label key={id} className="mt-2 flex items-center gap-2 text-sm text-port-text pointer-coarse:min-h-11">
+            <input
+              type="checkbox"
+              checked={sources.includes(id)}
+              onChange={(e) => patchForm(['sketchSet', 'sources'], e.target.checked ? [...sources, id] : sources.filter((source) => source !== id))}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      <FormField label={`Explore: ${explorePercent}%`} labelClassName={labelCls}>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          className="w-full pointer-coarse:min-h-11"
+          value={explorePercent}
+          onChange={(e) => patchForm(['sketchSet', 'explorePercent'], Number(e.target.value))}
+        />
+      </FormField>
+      <p className="text-xs text-port-text-muted">
+        This share of the ideas ignores what you liked before. It tries a part of your taste PortOS knows nothing about, or a board you have hardly used. The text of each starting point goes to the AI model below.
+      </p>
+    </section>
+  </>);
 }

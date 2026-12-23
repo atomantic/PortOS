@@ -5,6 +5,8 @@ import RenderHistory from './RenderHistory.jsx';
 
 const api = vi.hoisted(() => ({ listSketches: vi.fn(), getSketch: vi.fn() }));
 vi.mock('../../services/apiCreativeSketches.js', () => api);
+vi.mock('../../hooks/useVisionModelIds', () => ({ default: () => ({ idsByProvider: {} }) }));
+vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({ providers: [], availableModels: [], loading: false }) }));
 vi.mock('../creative-director/ProjectPreview.jsx', () => ({ default: () => <div>project preview</div> }));
 
 const recipe = {
@@ -110,6 +112,18 @@ describe('RenderHistory sketch sets', () => {
     expect(screen.queryByRole('button', { name: 'Like Title s-late' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dislike Title s-text' }));
     await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-text', 'down', '', []));
+  });
+
+  it('links what a sketch started from and offers a liked mashup as a mood board', async () => {
+    const mashup = { type: 'mashup', refs: [{ kind: 'mood-board', id: 'mb-1', label: 'Kiln' }, { kind: 'mood-board', id: 'mb-2', label: 'Harbour' }] };
+    const idea = { type: 'idea', refs: [{ kind: 'catalog.ingredient', id: 'idea-1', label: 'Glass orchard' }] };
+    mount({ sketchesByRun: new Map([[run.id, sketches.map((row) => ({ ...row, seed: { 's-image': mashup, 's-text': idea }[row.id] ?? null }))]]) });
+    expect(screen.getByRole('link', { name: 'Kiln' })).toHaveAttribute('href', '/mood-boards/mb-1');
+    expect(screen.getByRole('link', { name: 'Glass orchard' })).toHaveAttribute('href', '/catalog/idea/idea-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Save as mood board' }));
+    expect(await screen.findByLabelText('First board')).toHaveValue('mb-1');
+    expect(screen.getByLabelText('Second board')).toHaveValue('mb-2');
+    expect(screen.getByLabelText('New board name')).toHaveValue('Kiln and Harbour');
   });
 
   it('loads a run older than the page list on request', async () => {

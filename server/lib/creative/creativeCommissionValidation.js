@@ -19,7 +19,7 @@ import {
   CREATIVE_COMMISSION_ABILITIES, CREATIVE_COMMISSION_SCHEDULE_KINDS,
   COMMISSION_MUSIC_TASTE_ANCHOR_MAX, COMMISSION_MUSIC_TASTE_PERCENT_MAX,
   COMMISSION_MUSIC_TASTE_ENGINE_MAX, CREATIVE_COMMISSION_MUSIC_TASTE_WINDOWS,
-  SKETCH_SET_CLIP_MODES, SKETCH_SET_DEFAULTS, SKETCH_SET_KINDS, SKETCH_SET_MAX, sketchSetTotal,
+  SKETCH_SEED_SOURCES, SKETCH_SET_CLIP_MODES, SKETCH_SET_DEFAULTS, SKETCH_SET_KINDS, SKETCH_SET_MAX, sketchSetTotal,
 } from './creativeCommissionSpec.js';
 
 // Re-exported for every existing importer of this module (abilityAdapters.js,
@@ -129,7 +129,7 @@ const commissionConstraintsSchema = z.object({
 // lightweight tags (a real taxonomy arrives in Phase 5); `styleSpec` maps to the
 // CD project's styleSpec; `constraints` scopes the run to a universe/series.
 export const creativeCommissionBriefSchema = z.object({
-  intent: z.string().trim().min(1).max(COMMISSION_INTENT_MAX),
+  intent: z.string().trim().max(COMMISSION_INTENT_MAX),
   genre: z.string().trim().max(COMMISSION_BRIEF_TAG_MAX).nullable().optional(),
   category: z.string().trim().max(COMMISSION_BRIEF_TAG_MAX).nullable().optional(),
   styleSpec: z.string().max(COMMISSION_STYLE_SPEC_MAX).default(''),
@@ -277,7 +277,14 @@ const sketchSetSchema = z.object({
     .refine((counts) => sketchSetTotal(counts) >= 1 && sketchSetTotal(counts) <= SKETCH_SET_MAX, { message: `Choose 1 to ${SKETCH_SET_MAX} sketches in total` }),
   imageMode: z.enum(CREATIVE_COMMISSION_IMAGE_MODES).default(SKETCH_SET_DEFAULTS.imageMode),
   clipMode: z.enum(SKETCH_SET_CLIP_MODES).default(SKETCH_SET_DEFAULTS.clipMode),
+  sources: z.array(z.enum(SKETCH_SEED_SOURCES)).max(SKETCH_SEED_SOURCES.length).default([...SKETCH_SET_DEFAULTS.sources]),
+  explorePercent: z.number().int().min(0).max(100).default(SKETCH_SET_DEFAULTS.explorePercent),
 }).strict();
+
+// A sketch set finds its own starting points, so its brief is extra direction. Every other commission needs one.
+function refineIntent({ brief, sketchSet }, ctx) {
+  if (brief?.intent === '' && !sketchSet) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['brief', 'intent'], message: 'Say what this commission should make' });
+}
 
 export const creativeCommissionCreateSchema = z.object({
   dailySynth: dailySynthSchema.optional(),
@@ -295,7 +302,7 @@ export const creativeCommissionCreateSchema = z.object({
   // run's prompt (Phase 2 populates `feedback`; kept here so the field is stable
   // and editable from creation). 0 disables conditioning.
   feedbackWindow: z.number().int().min(0).max(50).default(5),
-}).superRefine(refineGenerationForAbility);
+}).superRefine(refineGenerationForAbility).superRefine(refineIntent);
 
 // Brief schema for the UPDATE path: every field optional and — critically — NO
 // defaults. The create-path `creativeCommissionBriefSchema` defaults
@@ -305,7 +312,7 @@ export const creativeCommissionCreateSchema = z.object({
 // an empty default (the absent-vs-empty footgun). With no defaults here, an
 // omitted key stays omitted and the merge preserves the stored value.
 export const creativeCommissionBriefUpdateSchema = z.object({
-  intent: z.string().trim().min(1).max(COMMISSION_INTENT_MAX).optional(),
+  intent: z.string().trim().max(COMMISSION_INTENT_MAX).optional(),
   genre: z.string().trim().max(COMMISSION_BRIEF_TAG_MAX).nullable().optional(),
   category: z.string().trim().max(COMMISSION_BRIEF_TAG_MAX).nullable().optional(),
   styleSpec: z.string().max(COMMISSION_STYLE_SPEC_MAX).optional(),
@@ -350,4 +357,4 @@ export const creativeCommissionUpdateSchema = z.object({
   assignment: creativeCommissionAssignmentSchema.optional(),
   feedbackWindow: z.number().int().min(0).max(50).optional(),
 }).refine((p) => Object.keys(p).length > 0, { message: 'patch must include at least one field' })
-  .superRefine(refineGenerationForAbilityIfTargetPresent);
+  .superRefine(refineGenerationForAbilityIfTargetPresent).superRefine(refineIntent);

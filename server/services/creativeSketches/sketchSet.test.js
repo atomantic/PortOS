@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerError } from '../../lib/errorHandler.js';
 
 const f = vi.hoisted(() => ({
-  settings: {}, provider: null, reply: null, earlier: [], sketches: [],
+  settings: {}, provider: null, reply: null, earlier: [], sketches: [], candidates: {}, fits: vi.fn(async () => {}),
   run: vi.fn(), enqueue: vi.fn(), video: vi.fn(), createProject: vi.fn(), usage: vi.fn(async () => {}), config: {},
   code: vi.fn(), wav: vi.fn(), saveTake: vi.fn(async () => ({})), deleteTrack: vi.fn(async () => {}),
 }));
@@ -27,7 +27,7 @@ vi.mock('../promptRunner.js', () => ({
 vi.mock('../cos/cosState.js', () => ({ loadState: async () => ({ config: {} }), getConfig: async () => f.config }));
 vi.mock('../../lib/domainAutonomy.js', () => ({ getCreativeAutonomyMode: () => 'execute' }));
 vi.mock('../domainUsage.js', () => ({ getDomainBudgetStatus: async () => ({ withinBudget: true }), recordDomainUsage: f.usage }));
-vi.mock('../creativeDirector/local.js', () => ({ createProject: f.createProject, listProjectsByCommissionId: async () => [] }));
+vi.mock('../creativeDirector/local.js', () => ({ createProject: f.createProject, listProjectsByCommissionId: async () => [], getProjectsByIds: async () => [] }));
 vi.mock('../digitalTwin/digital-twin-context.js', () => ({ getActiveTwinBriefing: async () => '## Digital Twin voice and taste\nLikes plain light.' }));
 vi.mock('../creativeStyleSources.js', () => ({
   resolveUniverseStyleSource: vi.fn(),
@@ -39,6 +39,8 @@ vi.mock('../musicCode.js', () => ({ writeMusicCode: f.code, saveCodeTakeToTrack:
 vi.mock('../../lib/songSynth/songSynthLocalRenderer.js', () => ({ renderLocalSongSynth: f.wav }));
 vi.mock('../tracks/index.js', () => ({ createTrack: async ({ title }) => ({ id: `track-${title}` }), deleteTrack: f.deleteTrack }));
 vi.mock('../creativeCommissions/surface.js', () => ({ surfaceCommissionBlocked: vi.fn(async () => {}), surfaceCommissionHistoryLoss: vi.fn(async () => {}) }));
+vi.mock('../promptRunner/windowCheck.js', () => ({ assertTextFitsKnownWindow: f.fits }));
+vi.mock('./seedSources.js', () => ({ readSeedCandidates: async () => f.candidates }));
 vi.mock('./store.js', () => ({
   insertSketches: async (rows) => {
     const saved = rows.map((row, index) => ({ ...row, id: `sketch-${index + 1}` }));
@@ -46,6 +48,7 @@ vi.mock('./store.js', () => ({
     return saved;
   },
   listEarlierSketches: async () => f.earlier,
+  listSeedHistory: async () => [],
   setSketchJob: async (id, jobId) => { f.sketches.find(row => row.id === id).jobId = jobId; },
   settleSketch: async (id, patch) => Object.assign(f.sketches.find(row => row.id === id), patch),
 }));
@@ -71,7 +74,7 @@ const runSet = async (counts, patch) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(f, { settings: { imageGen: { mode: 'codex', codex: { enabled: true } } }, provider: API, earlier: [], sketches: [], config: {} });
+  Object.assign(f, { settings: { imageGen: { mode: 'codex', codex: { enabled: true } } }, provider: API, earlier: [], sketches: [], candidates: {}, config: {} });
   f.run.mockImplementation(async () => ({ text: f.reply }));
   let jobs = 0;
   f.enqueue.mockImplementation(async () => ({ jobId: `job-${++jobs}` }));
@@ -111,6 +114,35 @@ describe('a sketch set', () => {
     expect(request.promptAdditions.map(({ id }) => id)).toEqual(['creative-latitude', 'sketch-rules', 'look', 'creative-twin', 'reactions', 'already-made']);
     for (const words of ['Things people leave outside at night.', 'chalky film, low sun', 'Likes plain light.', 'Liked "Low tide": A piano on the flats. The owner\'s note: The wet light.', '"Night bus", "Low tide"']) expect(prompt).toContain(words);
     expect(prompt).not.toContain('a red boat'); // A composed style replaces the notes on the pinned pictures.
+  });
+
+  it('sends each seed as a labeled addition and saves on each sketch what it started from', async () => {
+    f.candidates = { boards: ['Kiln', 'Harbour'].map(label => ({ kind: 'mood-board', id: label.toLowerCase(), label, text: `${label} style words` })) };
+    f.reply = items('text', 'image'); // The model answers out of order; the image still belongs to the first seed.
+    await runSet({ image: 1, text: 1 }, { sources: ['mashup'], explorePercent: 0 });
+    expect(f.run).toHaveBeenCalledOnce();
+    const { prompt } = f.run.mock.calls[0][0];
+    for (const words of ['1. image: starts from two mood boards at once, "Kiln" and "Harbour"', 'Kiln style words', 'Harbour style words', '2. short text: starts from whatever you choose.']) expect(prompt).toContain(words);
+    const [image, text] = f.sketches;
+    expect(image).toMatchObject({ kind: 'image', seed: { type: 'mashup', refs: [{ kind: 'mood-board', id: 'kiln', label: 'Kiln' }, { kind: 'mood-board', id: 'harbour', label: 'Harbour' }] } });
+    expect(image.seed).not.toHaveProperty('texts');
+    expect(text).toMatchObject({ kind: 'text', seed: null });
+    expect(prompt).toContain(image.request.promptAdditions.find(({ id }) => id === 'seeds').text);
+  });
+
+  it('refuses a prompt over the model window before the run is charged', async () => {
+    f.fits.mockRejectedValueOnce(new ServerError('The sketch prompt is 40000 characters, over the 20000-character budget', { status: 422 }));
+    const { runs } = await runSet({ image: 1 });
+    expect(runs).toEqual([expect.objectContaining({ status: 'failed', error: expect.stringContaining('40000 characters') })]);
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.usage).not.toHaveBeenCalled();
+  });
+
+  it('runs without a brief', async () => {
+    f.reply = items('image');
+    const { id } = await createCommission({ ...input({ image: 1 }), brief: { intent: '' } });
+    expect(await runCommissionNow(id)).toMatchObject({ status: 'completed' });
+    expect(f.run.mock.calls[0][0].prompt).not.toContain("## The owner's brief");
   });
 
   it('spends no text call when a renderer cannot run', async () => {

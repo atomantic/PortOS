@@ -10,6 +10,7 @@ import { normalizeImage } from '../media/normalize';
 import SentPromptPanel from '../media/SentPromptPanel';
 import CollapsibleText from '../ui/CollapsibleText';
 import { RunFeedback } from './RunFeedback.jsx';
+import SketchSeed from './SketchSeed.jsx';
 
 const KIND_LABEL = { image: 'Image', clip: 'Clip', synth: 'Synth tune', text: 'Text' };
 const WAITING = { queued: 'Waiting to render…', running: 'Making it…' };
@@ -25,7 +26,7 @@ function SketchMedia({ sketch, onOpen }) {
   }
   if (type === 'image') {
     return (
-      <button type="button" onClick={() => onOpen(ref, sketch)} aria-label={`Open ${sketch.title}`} className="block w-full">
+      <button type="button" onClick={() => onOpen(ref, sketch)} aria-label={`Open ${sketch.title}`} className="block w-full min-h-[44px] min-w-[44px]">
         <MediaImage thumbnail loading="lazy" src={`/data/images/${encodeURIComponent(ref)}`} alt={sketch.premise || sketch.title} className="block h-auto w-full" />
       </button>
     );
@@ -59,6 +60,7 @@ function SketchTile({ sketch, onOpen, onRate }) {
         <p className="text-port-text-muted">{KIND_LABEL[sketch.kind]}</p>
         <h4 className="text-sm font-medium text-port-text">{sketch.title}</h4>
         {sketch.premise && <p className="text-port-text-muted">{sketch.premise}</p>}
+        <SketchSeed sketch={sketch} />
         <SentPrompt id={sketch.id} />
         {sketch.status !== 'failed' && !WAITING[sketch.status] && (
           <div className="mt-auto pt-1">
