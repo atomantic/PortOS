@@ -18,6 +18,7 @@
 import { join } from 'path';
 import { stat } from 'fs/promises';
 import { query } from '../lib/db.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { isFileBackend } from '../lib/pgFileFacade.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -223,84 +224,202 @@ const fileStamp = (file) => stat(file).then((s) => `${s.size}:${s.mtimeMs}`, () 
 const VIDEO_HISTORY_FILE = () => join(PATHS.data, 'video-history.json');
 const VIDEO_PROJECTS_FILE = () => join(PATHS.data, 'video-projects.json');
 const CATALOG_MEDIA_FINGERPRINT = `SELECT count(*) || ':' || COALESCE(max(updated_at)::text, '') FROM catalog_ingredient_media WHERE deleted = FALSE`;
+const CATALOG_MEDIA_KEY = 'catalog-media';
+const VIDEO_TIMELINE_KEY = 'video-timeline';
+// Kept well below the 20-connection DB pool limit in server/lib/db.js so parallel
+// index refreshes cannot starve concurrent API requests.
+const SOURCE_CONCURRENCY = 5;
 
-async function fingerprint() {
-  const sql = [...USAGE_SOURCES.map((s) => s.fingerprint), CATALOG_MEDIA_FINGERPRINT]
-    .map((q, i) => `SELECT ${i} AS i, (${q}) AS f`).join(' UNION ALL ');
-  const [{ rows }, history, projects] = await Promise.all([query(sql), fileStamp(VIDEO_HISTORY_FILE()), fileStamp(VIDEO_PROJECTS_FILE())]);
-  return JSON.stringify([rows.sort((a, b) => a.i - b.i).map((r) => r.f), history, projects]);
-}
+const dedupeKey = (key, usage) => JSON.stringify([key, usage.source, usage.id, usage.role || '']);
 
 function addUsage(index, seen, key, usage) {
-  const dedupe = JSON.stringify([key, usage.source, usage.id, usage.role || '']);
+  const dedupe = dedupeKey(key, usage);
   if (seen.has(dedupe)) return;
   seen.add(dedupe);
   (index[key] ||= []).push(usage);
 }
 
-async function buildIndex() {
-  const videos = await videoLookup();
-  const index = {};
+function addSliceEntry(entries, seen, key, usage) {
+  const dedupe = dedupeKey(key, usage);
+  if (seen.has(dedupe)) return;
+  seen.add(dedupe);
+  entries.push({ key, usage });
+}
+
+function extractUsageSourceEntries(spec, rows, videos) {
+  const entries = [];
   const seen = new Set();
-  for (const spec of USAGE_SOURCES) {
-    const rows = spec.load ? await spec.load() : (await query(spec.sql)).rows;
-    for (const row of rows) {
-      const data = parseData(row.data);
-      if (!data || typeof data !== 'object') continue;
-      const title = typeof row.title === 'string' && row.title.trim() ? row.title.trim() : null;
-      for (const { key, path } of collectMediaRefs(data, videos)) {
-        if (spec.catalog) {
-          addUsage(index, seen, key, { source: 'catalog', label: catalogLabel(data.type), id: row.id, title, role: null, href: catalogHref(data.type, row.id, null) });
-          continue;
-        }
-        const place = spec.locate?.(path, data, row.id) || {};
-        addUsage(index, seen, key, {
-          source: spec.source, label: spec.label, id: row.id, title,
-          role: place.role || null, href: place.href || spec.href(row.id),
-        });
+  for (const row of rows) {
+    const data = parseData(row.data);
+    if (!data || typeof data !== 'object') continue;
+    const title = typeof row.title === 'string' && row.title.trim() ? row.title.trim() : null;
+    for (const { key, path } of collectMediaRefs(data, videos)) {
+      if (spec.catalog) {
+        addSliceEntry(entries, seen, key, { source: 'catalog', label: catalogLabel(data.type), id: row.id, title, role: null, href: catalogHref(data.type, row.id, null) });
+        continue;
       }
+      const place = spec.locate?.(path, data, row.id) || {};
+      addSliceEntry(entries, seen, key, {
+        source: spec.source, label: spec.label, id: row.id, title,
+        role: place.role || null, href: place.href || spec.href(row.id),
+      });
     }
   }
+  return entries;
+}
+
+async function fetchCatalogMediaRows() {
   // Attached Casting / Environments / Objects media, reported on the canonical
   // (merged) record so a merge never shows the same person twice.
   const identity = canonicalIngredientMapping('m.ingredient_id');
-  const { rows: media } = await query(`SELECT m.media_key, m.kind, m.role, i.id, i.name, i.type
+  const { rows } = await query(`SELECT m.media_key, m.kind, m.role, i.id, i.name, i.type
     FROM catalog_ingredient_media m
     ${identity.joins}
     JOIN catalog_ingredients i ON i.id = ${identity.id}
     WHERE m.deleted = FALSE AND i.deleted = FALSE`);
-  for (const row of media) {
+  return rows;
+}
+
+function extractCatalogMediaEntries(rows, videos) {
+  const entries = [];
+  const seen = new Set();
+  for (const row of rows) {
     const key = mediaKeyOf(row.media_key, videos);
     if (!key) continue;
     const place = catalogMediaPlace(row.type, row.kind, row.role);
-    addUsage(index, seen, key, {
+    addSliceEntry(entries, seen, key, {
       source: 'catalog', label: catalogLabel(row.type), id: row.id, title: row.name || null,
       role: place.role, href: catalogHref(row.type, row.id, place.tab),
     });
   }
+  return entries;
+}
+
+async function fetchVideoTimelineRows() {
   const { listProjects } = await import('./videoTimeline/local.js');
-  for (const project of await listProjects()) {
+  return listProjects();
+}
+
+function extractVideoTimelineEntries(projects, videos) {
+  const entries = [];
+  const seen = new Set();
+  for (const project of projects) {
     if (typeof project?.id !== 'string') continue;
     for (const { key } of collectMediaRefs(project, videos)) {
-      addUsage(index, seen, key, {
+      addSliceEntry(entries, seen, key, {
         source: 'video-timeline', label: 'Timeline', id: project.id, title: project.name || null,
         role: null, href: `/media/timeline/${enc(project.id)}`,
       });
     }
   }
+  return entries;
+}
+
+// Merge order matches the original sequential buildIndex: USAGE_SOURCES, then
+// catalog_ingredient_media, then video-timeline.
+const ALL_SOURCES = Object.freeze([
+  ...USAGE_SOURCES.map((spec) => ({
+    key: spec.source,
+    fetch: () => (spec.load ? spec.load() : query(spec.sql).then((res) => res.rows)),
+    extract: (rows, videos) => extractUsageSourceEntries(spec, rows, videos),
+  })),
+  { key: CATALOG_MEDIA_KEY, fetch: fetchCatalogMediaRows, extract: extractCatalogMediaEntries },
+  { key: VIDEO_TIMELINE_KEY, fetch: fetchVideoTimelineRows, extract: extractVideoTimelineEntries },
+]);
+
+async function fingerprint() {
+  const sql = [...USAGE_SOURCES.map((s) => s.fingerprint), CATALOG_MEDIA_FINGERPRINT]
+    .map((q, i) => `SELECT ${i} AS i, (${q}) AS f`).join(' UNION ALL ');
+  const [{ rows }, videoHistory, videoProjects] = await Promise.all([
+    query(sql),
+    fileStamp(VIDEO_HISTORY_FILE()),
+    fileStamp(VIDEO_PROJECTS_FILE()),
+  ]);
+  const byIndex = new Map();
+  for (const row of rows) byIndex.set(Number(row.i), row.f ?? null);
+  const sources = new Map();
+  USAGE_SOURCES.forEach((spec, i) => {
+    sources.set(spec.source, byIndex.has(i) ? byIndex.get(i) : null);
+  });
+  sources.set(CATALOG_MEDIA_KEY, byIndex.has(USAGE_SOURCES.length) ? byIndex.get(USAGE_SOURCES.length) : null);
+  sources.set(VIDEO_TIMELINE_KEY, videoProjects);
+  const overall = JSON.stringify([
+    rows.slice().sort((a, b) => a.i - b.i).map((r) => r.f),
+    videoHistory,
+    videoProjects,
+  ]);
+  return { overall, videoHistory, sources };
+}
+
+function mergeSlices(slicesByKey) {
+  const index = {};
+  const seen = new Set();
+  for (const source of ALL_SOURCES) {
+    const slice = slicesByKey.get(source.key);
+    if (!slice) continue;
+    for (const { key, usage } of slice.entries) {
+      addUsage(index, seen, key, usage);
+    }
+  }
   return index;
 }
 
+async function buildIndex(fp, snapshot) {
+  const needsFullRebuild = !snapshot.videos || snapshot.videoHistoryStamp !== fp.videoHistory;
+  const sourcesToRefresh = needsFullRebuild
+    ? ALL_SOURCES
+    : ALL_SOURCES.filter((source) => {
+      const nextStamp = fp.sources.get(source.key);
+      const prev = snapshot.slices.get(source.key);
+      return !prev || nextStamp == null || prev.stamp !== nextStamp;
+    });
+
+  let videos;
+  let fetchedRows;
+  if (needsFullRebuild) {
+    [videos, fetchedRows] = await Promise.all([
+      videoLookup(),
+      mapWithConcurrency(sourcesToRefresh, SOURCE_CONCURRENCY, (source) => source.fetch()),
+    ]);
+  } else {
+    videos = snapshot.videos;
+    fetchedRows = await mapWithConcurrency(sourcesToRefresh, SOURCE_CONCURRENCY, (source) => source.fetch());
+  }
+
+  const nextSlices = needsFullRebuild ? new Map() : new Map(snapshot.slices);
+  sourcesToRefresh.forEach((source, i) => {
+    nextSlices.set(source.key, {
+      stamp: fp.sources.get(source.key),
+      entries: source.extract(fetchedRows[i], videos),
+    });
+  });
+
+  return {
+    index: mergeSlices(nextSlices),
+    videos,
+    videoHistoryStamp: fp.videoHistory,
+    slices: nextSlices,
+  };
+}
+
 let cached = null;
+let cachedVideos = null;
+let cachedVideoHistoryStamp = null;
+let sourceCache = new Map();
 let building = null;
 // Bumped by invalidateMediaUsageCache so a build that started before a database
-// restore cannot publish its pre-restore index afterwards.
+// restore cannot publish its pre-restore index or source slices afterwards.
 let generation = 0;
+let buildSeq = 0;
+let latestPublishedSeq = 0;
 
-/** Drop the cached index and orphan any in-flight build (live database restore). */
+/** Drop the cached index, per-source slices, and orphan any in-flight build (live database restore). */
 export function invalidateMediaUsageCache() {
   generation += 1;
   cached = null;
+  cachedVideos = null;
+  cachedVideoHistoryStamp = null;
+  sourceCache.clear();
   building = null;
 }
 registerDbRestoreCacheReset(invalidateMediaUsageCache);
@@ -310,17 +429,29 @@ export async function getMediaUsageIndex() {
   // The file backend and test runners have no Postgres to scan (the same
   // escape hatch as mediaAssetIndex), so nothing reads as used there.
   if (isFileBackend()) return {};
-  const stamp = await fingerprint();
-  if (cached?.stamp === stamp) return cached.index;
-  if (building?.stamp === stamp) return building.promise;
+  const fp = await fingerprint();
+  if (cached?.stamp === fp.overall) return cached.index;
+  if (building?.stamp === fp.overall) return building.promise;
   const builtGeneration = generation;
-  const promise = buildIndex().then((index) => {
-    if (builtGeneration === generation) cached = { stamp, index };
-    return index;
+  const seq = ++buildSeq;
+  const snapshot = {
+    videos: cachedVideos,
+    videoHistoryStamp: cachedVideoHistoryStamp,
+    slices: new Map(sourceCache),
+  };
+  const promise = buildIndex(fp, snapshot).then((result) => {
+    if (builtGeneration === generation && seq >= latestPublishedSeq) {
+      latestPublishedSeq = seq;
+      cached = { stamp: fp.overall, index: result.index };
+      cachedVideos = result.videos;
+      cachedVideoHistoryStamp = result.videoHistoryStamp;
+      sourceCache = result.slices;
+    }
+    return result.index;
   }).finally(() => {
     if (building?.promise === promise) building = null;
   });
-  building = { stamp, promise };
+  building = { stamp: fp.overall, promise };
   return promise;
 }
 
