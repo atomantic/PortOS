@@ -149,9 +149,24 @@ const toForm = (jira) => ({
  */
 export default function JiraConfigPanel({ app, onSaved }) {
   const [form, setForm] = useState(() => toForm(app.jira));
-  const [savedForm, setSavedForm] = useState(form);
-  const guard = useUnsavedChangesGuard(changedFormKeys(savedForm, form).length > 0);
+  // `saved`: the stored settings the form was filled from. `app`: the read of the app they were last compared with.
+  // Only a later read can say that the settings changed elsewhere (a peer sync, another browser tab).
+  const [base, setBase] = useState({ saved: form, app });
   const [saving, setSaving] = useState(false);
+  const appRef = useRef(app);
+  appRef.current = app;
+  const dirty = changedFormKeys(base.saved, form).length > 0;
+  const guard = useUnsavedChangesGuard(dirty);
+  const changedElsewhere = !saving && app !== base.app && changedFormKeys(base.saved, toForm(app.jira)).length > 0;
+  const loadStored = useCallback(() => {
+    const saved = toForm(app.jira);
+    setForm(saved);
+    setBase({ saved, app });
+  }, [app]);
+  // Unsaved text stays until the user decides; a form without any follows the stored settings.
+  useEffect(() => {
+    if (changedElsewhere && !dirty) loadStored();
+  }, [changedElsewhere, dirty, loadStored]);
   const [error, setError] = useState(null);
   const { items: instances, state: instancesState, error: instancesError, retry: retryInstances } = useListResource(fetchJiraInstances);
   // Every read below asks JIRA itself, so while the switch is off there is no instance to ask.
@@ -331,7 +346,10 @@ export default function JiraConfigPanel({ app, onSaved }) {
     });
     setSaving(false);
     if (!updated) return;
-    setSavedForm(form);
+    const saved = toForm(updated.jira);
+    setBase({ saved, app: appRef.current });
+    // Text typed while the save was running stays, as an unsaved edit.
+    setForm(current => (current === form ? saved : current));
     toast.success('JIRA configuration saved');
     onSaved?.(updated);
   };
@@ -343,6 +361,14 @@ export default function JiraConfigPanel({ app, onSaved }) {
         <div role="alert" className="p-3 bg-port-error/20 border border-port-error rounded-lg text-port-error text-sm">
           {error}
         </div>
+      )}
+
+      {changedElsewhere && dirty && (
+        <Banner tone="warning" size="md" actions={(
+          <button type="button" onClick={loadStored} className="port-btn port-btn-secondary">Load the newer settings</button>
+        )}>
+          These settings changed elsewhere while you were editing. Saving replaces them with yours.
+        </Banner>
       )}
 
       <label className="flex items-center gap-2 cursor-pointer">

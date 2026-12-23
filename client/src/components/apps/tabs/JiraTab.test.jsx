@@ -95,6 +95,50 @@ describe('JiraTab', () => {
     expect(await screen.findByRole('button', { name: '/other' })).toBeInTheDocument();
   });
 
+  describe('when the stored settings change (#26050)', () => {
+    const tab = (app) => <MemoryRouter><JiraTab app={app} onRefresh={() => {}} /></MemoryRouter>;
+    const withLabels = (...labels) => ({ ...APP, jira: { ...APP.jira, labels } });
+    const labels = () => screen.getByLabelText('Labels (comma-separated)');
+
+    it('keeps text typed after a save once the app refresh lands', async () => {
+      const { rerender } = render(tab(APP));
+      const field = await screen.findByLabelText('Labels (comma-separated)');
+      const answer = Promise.withResolvers();
+      updateApp.mockReturnValue(answer.promise);
+      fireEvent.change(field, { target: { value: 'first,second' } });
+      fireEvent.click(screen.getByRole('button', { name: /Save JIRA Settings/ }));
+      fireEvent.change(field, { target: { value: 'first,second, typed while saving' } });
+      answer.resolve(withLabels('first', 'second'));
+      await screen.findByRole('button', { name: /Save JIRA Settings/ });
+      expect(field).toHaveValue('first,second, typed while saving');
+
+      fireEvent.change(field, { target: { value: 'first,second, typed after saving' } });
+      rerender(tab(withLabels('first', 'second')));
+      expect(labels()).toHaveValue('first,second, typed after saving');
+      expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
+    });
+
+    it('shows a change made elsewhere in an untouched form', async () => {
+      const { rerender } = render(tab(APP));
+      expect(await screen.findByLabelText('Labels (comma-separated)')).toHaveValue('cos-auto');
+      rerender(tab(withLabels('from-another-tab')));
+      expect(labels()).toHaveValue('from-another-tab');
+      expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
+    });
+
+    it('keeps unsaved text when a change is made elsewhere, says so, and loads the newer settings on request', async () => {
+      const { rerender } = render(tab(APP));
+      fireEvent.change(await screen.findByLabelText('Labels (comma-separated)'), { target: { value: 'mine' } });
+      rerender(tab(withLabels('from-another-tab')));
+      expect(labels()).toHaveValue('mine');
+      expect(screen.getByText(/changed elsewhere/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Load the newer settings' }));
+      expect(labels()).toHaveValue('from-another-tab');
+      expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
+    });
+  });
+
   it('collapses to just the config form when JIRA is not configured', async () => {
     renderTab({ id: 'app-2', name: 'No JIRA' });
 
