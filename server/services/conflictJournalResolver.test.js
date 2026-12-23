@@ -607,6 +607,15 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     expect((await seriesSvc.getSeries(id)).arc?.seriesDesign ?? null).toBeNull();
   });
 
+  it('brings the analyzed song along with a merged analysis', async () => {
+    const { id, entryId } = await overwrittenFilm(
+      { trackId: 'track-mine', audioAnalysis: { bpm: 120 } },
+      { trackId: 'track-theirs', audioAnalysis: { bpm: 90 } },
+    );
+    await resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['audioAnalysis'] });
+    expect(await videoSvc.getProject(id)).toMatchObject({ trackId: 'track-mine', audioAnalysis: { bpm: 120 } });
+  });
+
   it('refuses a render pointer and a deleted film, leaving the entry pending', async () => {
     const { id, entryId } = await overwrittenFilm({ filmLook: { grain: 0.4 } }, { filmLook: { grain: 0.9 } });
     await expect(resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['renderHistoryId'] }))
