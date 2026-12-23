@@ -84,7 +84,7 @@ describe('Film', () => {
     listWritersRoomWorks.mockResolvedValue({ items: [row], nextCursor: null, total: 1 });
     getWritersRoomWork.mockResolvedValue(row);
     open('/film?status=archived&sort=title');
-    fireEvent.click(await screen.findByRole('link', { name: 'Open editor for A Journey' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'A Journey' }));
     expect(await screen.findByRole('link', { name: /All drafts/ })).toHaveAttribute('href', '/film?status=archived&sort=title');
   });
 
@@ -304,7 +304,7 @@ describe('Film', () => {
     expect(await screen.findByText('1 shot with picture · 0 stills approved · 0 clips approved')).toBeInTheDocument();
     expect(listWritersRoomWorks).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'screenplay', sort: 'recent' }), expect.anything());
     fireEvent.change(screen.getByLabelText('Project type'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Sort projects'), { target: { value: 'title' } });
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'title' } });
     listWritersRoomWorks.mockResolvedValueOnce({ items: [], total: 0, nextCursor: null });
     fireEvent.change(screen.getByLabelText('Search projects'), { target: { value: 'Dawn' } });
     await screen.findByText('No matching projects');
@@ -430,7 +430,9 @@ describe('Film', () => {
       voiceBindings: [{ characterId: 'character-1', voiceId: 'kokoro:af_heart' }], sourceBibles: { characters: [{ id: 'character-1', name: 'Fictional captain' }] }, sourceVideoHistory: [{ id: 'fictional-video' }] } });
     open('/film');
     const file = new File(['fictional'], 'film.zip', { type: 'application/zip' });
-    fireEvent.change(screen.getByLabelText('Import Film bundle'), { target: { files: [file] } });
+    fireEvent.click(screen.getByRole('button', { name: 'More Film actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Import Film bundle' }));
+    fireEvent.change(screen.getByLabelText('Choose bundle file'), { target: { files: [file] } });
     await screen.findByText('A boat drifts.');
     expect(importFilmBundle).toHaveBeenCalledWith(file, { silent: true });
     expect(screen.getByText(/reference media is retained/i)).toBeInTheDocument();
@@ -782,6 +784,7 @@ describe('Film', () => {
     listWritersRoomWorks.mockResolvedValueOnce({ items: [], nextCursor: null, total: 0 });
     getWritersRoomWork.mockResolvedValue(draft);
     open('/film');
+    fireEvent.click(screen.getByRole('button', { name: 'New screenplay' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Start from an idea' }));
     fireEvent.click(screen.getByRole('button', { name: /Moon garden/ }));
     await waitFor(() => expect(getWritersRoomWork).toHaveBeenCalledWith(draft.id, expect.anything()));
@@ -793,6 +796,7 @@ describe('Film', () => {
     createWritersRoomWork.mockResolvedValueOnce({ id: draft.id });
     getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftBody: '' });
     open('/film');
+    fireEvent.click(screen.getByRole('button', { name: 'New screenplay' }));
     fireEvent.change(screen.getByLabelText('New screenplay in Writers Room'), { target: { value: 'A Journey' } });
     fireEvent.click(screen.getByText('Write screenplay'));
     const input = await screen.findByLabelText('Full screenplay');
