@@ -260,7 +260,7 @@ describe('tracks routes', () => {
       const r = await request(app).post('/api/tracks/import/youtube').send({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
       expect(r.status).toBe(202);
       expect(r.body).toEqual({ jobId: 'job-1' });
-      expect(ytImport.startYoutubeImport).toHaveBeenCalledWith('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+      expect(ytImport.startYoutubeImport).toHaveBeenCalledWith('https://www.youtube.com/watch?v=dQw4w9WgXcQ', { trackId: undefined });
     });
 
     it('POST /import/youtube accepts a youtu.be short link', async () => {
@@ -276,7 +276,7 @@ describe('tracks routes', () => {
     ])('POST /import/youtube accepts %s (#6014 — the drifted regex rejected these)', async (url) => {
       const r = await request(app).post('/api/tracks/import/youtube').send({ url });
       expect(r.status).toBe(202);
-      expect(ytImport.startYoutubeImport).toHaveBeenCalledWith(url);
+      expect(ytImport.startYoutubeImport).toHaveBeenCalledWith(url, { trackId: undefined });
     });
 
     it('POST /import/youtube rejects a non-YouTube URL (never reaches the service)', async () => {
@@ -325,7 +325,7 @@ describe('tracks routes', () => {
       const r = await request(app).post('/api/tracks/import/suno').send({ url });
       expect(r.status).toBe(202);
       expect(r.body).toEqual({ jobId: 'suno-job' });
-      expect(sunoImport.startSunoImport).toHaveBeenCalledWith(url);
+      expect(sunoImport.startSunoImport).toHaveBeenCalledWith(url, { trackId: undefined });
     });
 
     it('POST /import/suno rejects a non-Suno URL (never reaches the service)', async () => {

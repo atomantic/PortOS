@@ -33,6 +33,22 @@ node scripts/portos-api.js get /api/api-docs/catalog.json   # discover endpoints
 
 Details: [docs/AGENT_API_KEY.md](../../../docs/AGENT_API_KEY.md).
 
+## Music: one track per idea
+
+A take is an entry in a track's `renders`. Put another attempt at a song on its track instead of creating a new one.
+
+```bash
+node scripts/portos-api.js post /api/tracks/import/suno '{"url":"https://suno.com/song/<id>","trackId":"<track-id>"}'   # also import/youtube
+node scripts/portos-api.js patch /api/tracks/<track-id>/renders/<render-id> '{"rating":"up","note":"chorus lands"}'
+node scripts/portos-api.js get '/api/tracks?view=takes&rating=up'   # rated takes with style and lyrics
+node scripts/portos-api.js post /api/tracks/<track-id>/merge '{"intoTrackId":"<kept-track-id>"}'
+```
+
+- Import returns `{ jobId }`; `GET /api/tracks/import/<jobId>/events` ends in a frame with `trackId` and `renderId`. Without `trackId` a new track is made, and `takeCandidate` names an existing track it looks like. Merge only when the user asks.
+- A take import leaves the playing take alone. A Suno song already in the library is not added again (`reused: true`, possibly on another track).
+- `rating` is `up`, `down` or `null`, `note` up to 1,000 characters, `title` the take's name. Send only the fields to change; `null` or `""` clears.
+- Merge moves every take, repoints albums and DAW sessions, then deletes the emptied track. It refuses (409) while a Music Video, game, video project or Code Animation plays that track, and names it.
+
 For an outside terminal agent, use the assigned GitHub/GitLab repository and your authorized forge identity. The hosting provider enforces merge eligibility; pin the PR head and confirm its merged state. Do not require a PortOS admission lease, local attestation, preparation turn or additional configuration as merge certification. Never invent or borrow a CoS `agentId`. Local cleanup still uses authenticated PortOS APIs and verifies the exact target, active ownership and unique content.
 
 For durable state across runs of a recurring Autonomous Job (a watermark, cursor or digest hash), use the job's machine-local notepad: `notepad list|get|set|delete|clear JOB_ID [KEY] [VALUE|@file|-]`. Caps: 128-char key, 16 KB value, 64 KB per job; an overflow is a 400 that changes nothing. A job's non-empty notepad is appended to its prompt.
