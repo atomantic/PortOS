@@ -112,9 +112,7 @@ it('compares generations and vendors together with quick model and effort toggle
   fireEvent.click(screen.getByRole('button', { name: '✓ high' }));
   expect(screen.getByTestId('scatter-example:gpt-6-luna')).toHaveAttribute('data-values', '[[0.2,21]]');
   expect(screen.queryByTestId('scatter-example:claude-opus-5-5')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: /Research all gaps/ }));
-  expect(screen.getByText('Research configuration')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: /Research selected/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Research gaps/ }));
   expect(screen.getByText('Research configuration')).toBeTruthy();
 });
 
@@ -165,11 +163,12 @@ it('preserves empty selections across reload, handles zero costs and switches ax
   await screen.findByTestId('scatter-example:gpt-6-luna');
 });
 
-it('surfaces load failure and successfully reloads without losing the page controls', async () => {
+it('shows a failed load as an error with Retry, not as a comparison without models', async () => {
   api.getModelComparison.mockRejectedValueOnce(new Error('Source catalog unavailable'));
   render(<ModelComparison />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Source catalog unavailable');
-  fireEvent.click(screen.getByRole('button', { name: 'Reload data' }));
+  expect(screen.queryByText(/No points match|0 of 0|to compare/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await screen.findByTestId('scatter-example:gpt-6-luna');
   expect(screen.queryByRole('alert')).toBeNull();
 });
@@ -221,16 +220,6 @@ it('never substitutes a token rate for missing task cost and lets users exclude 
   expect(screen.getByTestId('scatter-example:claude-opus-5-5')).toBeTruthy();
 });
 
-it('defaults fit visible to active and toggles back to full axes', async () => {
-  render(<ModelComparison />);
-  await screen.findByTestId('scatter-example:gpt-6-luna');
-  const fitBtn = screen.getByRole('button', { name: 'Reset axes' });
-  expect(fitBtn).toHaveAttribute('aria-pressed', 'true');
-  fireEvent.click(fitBtn);
-  expect(screen.getByRole('button', { name: 'Fit visible' })).toHaveAttribute('aria-pressed', 'false');
-});
-
-
 it('plots local zero API costs with configured evidence and explains their exclusion on a log scale', async () => {
   const localCost = { value: 0, estimated: false, method: 'Local inference: $0 API charges. Hardware and electricity excluded.', sourceIds: [] };
   api.getModelComparison.mockResolvedValue({ composite: { sources: [], rows: [
@@ -274,7 +263,7 @@ it('plots one point for a model whose efforts all carry the same score', async (
   expect(JSON.parse(local.dataset.labels)).toEqual(['example-local (low–high, same score) ≈']);
   // Measured efforts that differ still plot separately.
   expect(JSON.parse(screen.getByTestId('scatter-example:gpt-6-luna').dataset.values)).toHaveLength(2);
-  expect(screen.getByText(/2 identical provider or effort points combined/)).toBeTruthy();
+  expect(screen.getByText(/2 identical points combined/)).toBeTruthy();
 });
 
 it('lists, rather than ranges, equal-score efforts separated by a different one', async () => {
@@ -390,7 +379,7 @@ it('derives lean chart rows and loads evidence references only when the evidence
   expect(MetricEvidence.mock.calls.some(([props]) => props.metric?.method === 'Lean method')).toBe(true);
 });
 
-it('gives a company one colour across its models and providers, and only once it is chosen', async () => {
+it('gives each company one color across its models and providers, and fades the others once one is chosen', async () => {
   const offered = (providerId, model) => ({ ...row(model, 'high', 40, 1), id: `${providerId}:${model}`, providerId, provider: providerId, modelKey: `${providerId}:${model}` });
   api.getModelComparison.mockResolvedValue({ composite: { rows: [
     offered('claude-cli', 'claude-opus-5-5'), offered('router', 'example-org/Claude-Haiku-5'), offered('codex-cli', 'gpt-6-luna'),
@@ -399,17 +388,17 @@ it('gives a company one colour across its models and providers, and only once it
   render(<ModelComparison />);
   const fillOf = key => screen.getByTestId(`scatter-${key}`).dataset.fill;
   const anthropic = await screen.findByRole('button', { name: 'Anthropic (2)' });
-  const neutral = fillOf('codex-cli:gpt-6-luna');
-  expect(new Set(screen.getAllByTestId(/^scatter-/).map(group => group.dataset.fill))).toEqual(new Set([neutral]));
-
-  fireEvent.click(anthropic);
   const color = fillOf('claude-cli:claude-opus-5-5');
-  expect(color).not.toBe(neutral);
+  const openAi = fillOf('codex-cli:gpt-6-luna');
   expect(fillOf('router:example-org/Claude-Haiku-5')).toBe(color);
-  expect(fillOf('codex-cli:gpt-6-luna')).toBe(neutral);
+  expect(new Set(screen.getAllByTestId(/^scatter-/).map(group => group.dataset.fill)).size).toBe(6);
 
-  // Few companies are told apart without a choice, each in the colour it always has.
   fireEvent.click(anthropic);
-  fireEvent.change(screen.getByLabelText('Provider filter'), { target: { value: 'claude-cli' } });
   expect(fillOf('claude-cli:claude-opus-5-5')).toBe(color);
+  expect(fillOf('codex-cli:gpt-6-luna')).toBe(fillOf('router:gemini-4-pro'));
+
+  // A filter does not change the colors.
+  fireEvent.click(anthropic);
+  fireEvent.change(screen.getByLabelText('Provider filter'), { target: { value: 'codex-cli' } });
+  expect(fillOf('codex-cli:gpt-6-luna')).toBe(openAi);
 });

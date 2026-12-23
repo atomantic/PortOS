@@ -35,15 +35,11 @@ function TooltipCard({ config, point }) {
   </div>;
 }
 
-export default function ChartFrame({ title, desc, points, tooltip, legend, series, onPoint, children }) {
+export default function ChartFrame({ title, desc, points, tooltip, legend, series, children }) {
   const id = useId();
   const { width, height } = useFrameSize();
-  const [selection, setSelection] = useState(null);
+  const [selection, select] = useState(null);
   const point = points[selection];
-  const select = index => {
-    setSelection(index);
-    onPoint?.(points[index] ?? null);
-  };
   const keyboard = (event) => {
     if (!points.length) return;
     if (event.key === 'Escape') return select(null);
