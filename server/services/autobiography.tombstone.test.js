@@ -178,6 +178,10 @@ describe('autobiography story tombstones (#3531)', () => {
     expect((await getStories()).map((s) => s.id)).toEqual(['peer-story-1']);
   });
 
+  it('does not abort the sync on a malformed peer story list when this machine has no stories file', async () => {
+    await expect(applyDigitalTwinRemote({ autobiography: { stories: { stories: {} } } })).resolves.toMatchObject({ applied: true });
+  });
+
   it('preserves local and peer stories when their writes start concurrently', async () => {
     await Promise.all([
       newStory('A local memory.'),
