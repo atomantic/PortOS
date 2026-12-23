@@ -19,13 +19,14 @@ export default function MemoryLinksPanel({ personId }) {
   const [term, setTerm] = useState('');
   // Searching runs on Enter, not per keystroke: each search may call the embedding provider.
   const [search, setSearch] = useState('');
-  const [loadingLinks, setLoadingLinks] = useState(false);
+  const [loadingLinks, setLoadingLinks] = useState(Boolean(personId));
   const [loadingMemories, setLoadingMemories] = useState(false);
   // Each read fails on its own: a failed link read must not say "No memories linked yet",
   // nor a failed picker read render an empty picker.
   const [linksError, setLinksError] = useState(null);
   const [memoriesError, setMemoriesError] = useState(null);
-  const [attempt, setAttempt] = useState(0);
+  const [linksAttempt, setLinksAttempt] = useState(0);
+  const [memoriesAttempt, setMemoriesAttempt] = useState(0);
 
   useEffect(() => {
     if (!personId) return;
@@ -37,7 +38,7 @@ export default function MemoryLinksPanel({ personId }) {
       .catch((err) => { if (!cancelled) setLinksError(asError(err)); })
       .finally(() => { if (!cancelled) setLoadingLinks(false); });
     return () => { cancelled = true; };
-  }, [personId, attempt]);
+  }, [personId, linksAttempt]);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,9 +54,14 @@ export default function MemoryLinksPanel({ personId }) {
       .catch((err) => { if (!cancelled) setMemoriesError(asError(err)); })
       .finally(() => { if (!cancelled) setLoadingMemories(false); });
     return () => { cancelled = true; };
-  }, [search, attempt]);
+  }, [search, memoriesAttempt]);
   const loading = loadingLinks || loadingMemories;
-  const retry = () => setAttempt((n) => n + 1);
+  const retryMemories = () => setMemoriesAttempt((n) => n + 1);
+  // Re-read only what failed, so a link retry never discards the chosen memory.
+  const retry = () => {
+    if (linksError) setLinksAttempt((n) => n + 1);
+    if (memoriesError) retryMemories();
+  };
 
   const changeTerm = (value) => {
     setTerm(value);
@@ -63,7 +69,10 @@ export default function MemoryLinksPanel({ personId }) {
   };
   const submitSearch = (event) => {
     event.preventDefault();
-    setSearch(term.trim());
+    const next = term.trim();
+    // Re-submitting a failed search changes no state, so retry it explicitly.
+    if (next === search && memoriesError) retryMemories();
+    setSearch(next);
   };
 
   const linkMemory = async () => {

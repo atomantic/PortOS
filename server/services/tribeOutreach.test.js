@@ -648,6 +648,7 @@ describe('generateOutreachDraft', () => {
     expect(generateReplyBody).toHaveBeenCalled();
     // The grounding query is scoped to the account.
     expect(listEvents).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acct-a', threadId: 't-9' }));
+    expect(generateReplyBody.mock.calls[0][2].templateOverride).toBeUndefined();
     // The stored draft key is account-namespaced.
     expect(createDraft).toHaveBeenCalledWith(expect.objectContaining({ conversationKey: 'thread:acct-a:t-9' }));
     expect(result.draft).toBeDefined();
