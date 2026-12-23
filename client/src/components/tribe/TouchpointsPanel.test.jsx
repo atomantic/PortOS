@@ -81,8 +81,10 @@ describe('TouchpointsPanel', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: /^Delete touchpoint/ }))[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
-    expect(await screen.findByText('Note 9')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Note 1')).toBeNull());
+    // The re-read after the row collapses restores the look-ahead row.
+    expect(await screen.findByRole('button', { name: 'Load more' })).toBeTruthy();
+    expect(screen.getByText('Note 9')).toBeTruthy();
   });
 
   it('loads more than the first page', async () => {
