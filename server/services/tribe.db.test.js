@@ -201,6 +201,106 @@ describe.skipIf(!runDb)('tribe touchpoint edit and delete (#25516)', () => {
     expect(await lastContact(person.id)).toBe('2026-06-01');
   });
 
+  // A person as an install from before this change holds them: touchpoints with no
+  // contact day and nothing saying which date was set by hand.
+  const legacy = async (label, lastContactOn, instants) => {
+    const person = await make(label);
+    const ids = [];
+    for (const happenedAt of instants) {
+      const { rows: [row] } = await query(
+        `INSERT INTO tribe_touchpoints (person_id, happened_at, source, summary) VALUES ($1, $2, 'user', 'Example note') RETURNING id`,
+        [person.id, happenedAt],
+      );
+      ids.push(row.id);
+    }
+    await query('UPDATE tribe_people SET last_contact_on = $2 WHERE id = $1', [person.id, lastContactOn]);
+    return { person, ids };
+  };
+
+  it('keeps a pre-upgrade hand-set date that is earlier than the misclick it corrected', async () => {
+    const { person, ids } = await legacy('legacy-earlier', '2026-04-15', ['2026-04-01T12:00:00Z', '2026-05-01T12:00:00Z']);
+    await tribe.deleteTouchpoint(person.id, ids[1]);
+    expect(await lastContact(person.id)).toBe('2026-04-15');
+  });
+
+  it('moves a pre-upgrade date back when the misclick was logged in another timezone', async () => {
+    // 20:00 UTC on 05-01 is already 05-02 for a browser east of UTC, which is what was stored.
+    const { person, ids } = await legacy('legacy-zone', '2026-05-02', ['2026-04-01T12:00:00Z', '2026-05-01T20:00:00Z']);
+    await tribe.deleteTouchpoint(person.id, ids[1]);
+    expect(await lastContact(person.id)).toBe('2026-04-01');
+  });
+
+  it('returns to a hand-set date that is earlier than an existing touchpoint', async () => {
+    const person = await make('correction');
+    await log(person.id, '2026-05-01');
+    await tribe.updatePerson(person.id, { lastContact: '2026-04-15' });
+    const later = await log(person.id, '2026-05-10');
+    expect(await lastContact(person.id)).toBe('2026-05-10');
+    await tribe.deleteTouchpoint(person.id, later.id);
+    expect(await lastContact(person.id)).toBe('2026-04-15');
+  });
+
+  it('does not jump forward past a hand-set date when a newer touchpoint is deleted', async () => {
+    const person = await make('no-jump');
+    await log(person.id, '2026-05-01');
+    const newest = await log(person.id, '2026-05-10');
+    await tribe.updatePerson(person.id, { lastContact: '2026-04-15' });
+    await tribe.deleteTouchpoint(person.id, newest.id);
+    expect(await lastContact(person.id)).toBe('2026-04-15');
+  });
+
+  const snapshotCount = async (id) => Number((await query(
+    `SELECT COUNT(*) FROM record_audit WHERE table_name = 'tribe_touchpoints' AND record_id = $1`, [id],
+  )).rows[0].count);
+
+  // Dated in 1999 so the unscoped range erase can only reach this suite's rows.
+  const synced = async (label) => {
+    const email = `${label}-${nonce}@example.com`;
+    const person = await make(label, { emails: [email] });
+    await tribe.autoLogTouchpoints([{ identities: [email], happenedAt: '1999-05-05T12:00:00.000Z', dedupeKey: `imsg:${label}-${nonce}:1`, source: 'imessage', summary: 'Example subject' }]);
+    const [row] = await tribe.listTouchpoints(person.id);
+    return { person, row };
+  };
+
+  it('erases the snapshot of a touchpoint deleted before its source was erased', async () => {
+    const { person, row } = await synced('erase-deleted');
+    await tribe.deleteTouchpoint(person.id, row.id);
+    expect(await snapshotCount(row.id)).toBe(1);
+    await tribe.deleteAutoTouchpoints({ dedupePrefix: `imsg:erase-deleted-${nonce}:` });
+    expect(await snapshotCount(row.id)).toBe(0);
+  });
+
+  it('erases a re-dated auto-logged touchpoint by the date its source gave it', async () => {
+    const { person, row } = await synced('erase-redated');
+    await tribe.updateTouchpoint(person.id, row.id, { happenedAt: '1998-01-10T12:00:00.000Z', localDate: '1998-01-10' });
+    await tribe.deleteAutoTouchpoints({ source: 'imessage', from: '1999-05-01', to: '1999-06-01' });
+    expect(await tribe.listTouchpoints(person.id)).toEqual([]);
+    expect(await snapshotCount(row.id)).toBe(0);
+  });
+
+  it('refuses another person\'s touchpoint and keeps overlapping writes consistent', async () => {
+    const owner = await make('owner');
+    const other = await make('other');
+    const touch = await log(owner.id, '2026-04-01');
+    expect(await tribe.updateTouchpoint(other.id, touch.id, { summary: 'x' })).toBeNull();
+    expect(await tribe.deleteTouchpoint(other.id, touch.id)).toBe(false);
+    expect((await tribe.listTouchpoints(owner.id))[0].summary).toBe('Example note');
+
+    await Promise.all([tribe.deleteTouchpoint(owner.id, touch.id), log(owner.id, '2026-03-01'), log(owner.id, '2026-02-01')]);
+    expect(await lastContact(owner.id)).toBe('2026-03-01');
+    expect(await tribe.listTouchpoints(owner.id)).toHaveLength(2);
+  });
+
+  it('pages through touchpoints that share an instant without skipping or repeating', async () => {
+    const person = await make('paging');
+    for (const day of ['2026-03-01', '2026-03-02', '2026-03-02', '2026-03-03']) await log(person.id, day);
+    const seen = [];
+    for (let before = null, page; (page = await tribe.listTouchpoints(person.id, 1, before)).length; before = page[0]) {
+      seen.push(page[0].id);
+    }
+    expect(new Set(seen).size).toBe(4);
+  });
+
   it('does not let a re-sync bring back a deleted auto-logged touchpoint', async () => {
     const email = `suppressed-${nonce}@example.com`;
     const person = await make('suppressed', { emails: [email] });

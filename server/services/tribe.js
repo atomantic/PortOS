@@ -345,8 +345,9 @@ export async function createPerson(data, { client } = {}) {
   const result = await (client ?? { query }).query(
     `INSERT INTO tribe_people (
       id, name, relationship, ring, cadence_days, last_contact_on, channel,
-      energy, tags, emails, phones, next_move, notes, updated_at, last_contact_manual_on
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW(),$6)
+      energy, tags, emails, phones, next_move, notes, updated_at, last_contact_manual_on, last_contact_manual_at
+    ) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8,$9,$10,$11,$12,$13,NOW(),$6::date,
+      CASE WHEN $6::date IS NULL THEN NULL ELSE clock_timestamp() END)
     RETURNING *, 0 AS touchpoint_count, 0 AS linked_memory_count`,
     [
       id,
@@ -437,7 +438,7 @@ export async function updatePerson(id, updates) {
            relationship = $3,
            ring = $4,
            cadence_days = $5,
-           last_contact_on = $6,
+           last_contact_on = $6::date,
            channel = $7,
            energy = $8,
            tags = $9,
@@ -445,7 +446,11 @@ export async function updatePerson(id, updates) {
            phones = $11,
            next_move = $12,
            notes = $13,
-           last_contact_manual_on = CASE WHEN $14::boolean THEN $6::date ELSE last_contact_manual_on END,
+           -- A hand edit is a changed date; echoing the stored one back is not.
+           last_contact_manual_on = CASE WHEN $14::boolean AND $6::date IS DISTINCT FROM last_contact_on
+             THEN $6::date ELSE last_contact_manual_on END,
+           last_contact_manual_at = CASE WHEN $14::boolean AND $6::date IS DISTINCT FROM last_contact_on
+             THEN clock_timestamp() ELSE last_contact_manual_at END,
            updated_at = NOW()
        WHERE id = $1 AND deleted = FALSE
        RETURNING *,
@@ -544,14 +549,17 @@ export async function purgeDeletedPeople({ olderThanDays = DELETED_PERSON_RETENT
   });
 }
 
-export async function listTouchpoints(personId, limit = 50) {
+/** Newest first. `before` (`{ happenedAt, id }`, the last row of a page) starts the next one. */
+export async function listTouchpoints(personId, limit = 50, before = null) {
   await ensureReady();
+  // Milliseconds on both sides: a cursor carries no finer time than that.
   const result = await query(
     `SELECT * FROM tribe_touchpoints
      WHERE person_id = $1
-     ORDER BY happened_at DESC
+       AND ($3::timestamptz IS NULL OR (date_trunc('milliseconds', happened_at), id) < ($3::timestamptz, $4::uuid))
+     ORDER BY date_trunc('milliseconds', happened_at) DESC, id DESC
      LIMIT $2`,
-    [personId, limit],
+    [personId, limit, before?.happenedAt ?? null, before?.id ?? null],
   );
   return result.rows.map(rowToTouchpoint);
 }
@@ -560,6 +568,9 @@ const escapeLike = (value) => String(value).replace(/[\\%_]/g, (ch) => `\\${ch}`
 
 const DIRECT_TOUCHPOINT_SOURCES = new Set(['calendar', 'imessage', 'signal']);
 const MESSAGE_TOUCHPOINT_SOURCES = new Set(MESSAGE_ACCOUNT_TYPES);
+// When the synced source says it happened: a re-dated row keeps that in
+// `originalHappenedAt`, so a range erase still reaches it.
+const SOURCE_TIME_SQL = `COALESCE((metadata->>'originalHappenedAt')::timestamptz, happened_at)`;
 
 /**
  * Erase the touchpoints a synced source wrote, plus their `record_audit`
@@ -641,13 +652,13 @@ export async function deleteAutoTouchpoints({
     const parsedFrom = isoDateTime(from);
     if (!parsedFrom) return { touchpoints: 0, auditRows: 0 };
     params.push(parsedFrom);
-    rangeClauses.push(`happened_at >= $${params.length}`);
+    rangeClauses.push(`${SOURCE_TIME_SQL} >= $${params.length}`);
   }
   if (to != null && String(to).length > 0) {
     const parsedTo = isoDateTime(to);
     if (!parsedTo) return { touchpoints: 0, auditRows: 0 };
     params.push(parsedTo);
-    rangeClauses.push(`happened_at < $${params.length}`);
+    rangeClauses.push(`${SOURCE_TIME_SQL} < $${params.length}`);
   }
 
   const selectorSql = clauses.length === 1 ? clauses[0] : `(${clauses.join(' OR ')})`;
@@ -661,20 +672,24 @@ export async function deleteAutoTouchpoints({
       params,
     );
     const ids = removed.rows.map((row) => String(row.id));
-    let auditRows = 0;
-    if (ids.length > 0) {
-      const snapshots = await client.query(
-        `DELETE FROM record_audit
-         WHERE table_name = 'tribe_touchpoints' AND record_id = ANY($1::text[])`,
-        [ids],
-      );
-      auditRows = snapshots.rowCount;
-    }
-    return { touchpoints: ids.length, auditRows };
+    // A row the user deleted earlier survives only in its snapshot, so the same
+    // selectors are matched against the snapshots too.
+    const snapshots = await client.query(
+      `DELETE FROM record_audit AS audit
+       WHERE audit.table_name = 'tribe_touchpoints'
+         AND (audit.record_id = ANY($${params.length + 1}::text[]) OR EXISTS (
+           SELECT 1 FROM jsonb_populate_record(NULL::tribe_touchpoints, audit.row_snapshot) AS tribe_touchpoints
+           WHERE ${whereSql}
+         ))`,
+      [...params, ids],
+    );
+    return { touchpoints: ids.length, auditRows: snapshots.rowCount };
   };
   const result = client ? await remove(client) : await withTransaction(remove);
-  if (result.touchpoints > 0) {
+  if (result.touchpoints > 0 || result.auditRows > 0) {
     console.log(`🧹 Erased ${result.touchpoints} touchpoint(s) and ${result.auditRows} audit snapshot(s)`);
+  }
+  if (result.touchpoints > 0) {
     // Inside a caller's transaction, wait for COMMIT so a re-read sees the delete.
     if (client) afterTransactionCommitOnce(client, 'tribe:changed', () => notifyTribeChanged());
     else notifyTribeChanged();
@@ -689,6 +704,8 @@ export async function createTouchpoint(personId, data = {}) {
   const contactDate = data.localDate || toUserDayKey(happenedAt, timezone) || happenedAt;
 
   const dedupeKey = data.dedupeKey || null;
+  // Server-owned metadata keys are never taken from the caller.
+  const { originalHappenedAt: _originalHappenedAt, ...metadata } = data.metadata || {};
   return withTransaction(async (client) => {
     if (!await lockPerson(client, personId)) throw new ServerError('Person not found', { status: 404 });
     await captureHandSetDates(client, [personId], timezone);
@@ -698,8 +715,8 @@ export async function createTouchpoint(personId, data = {}) {
     const result = await client.query(
       `INSERT INTO tribe_touchpoints (
         id, person_id, happened_at, channel, summary, source,
-        calendar_account_id, calendar_event_id, dedupe_key, metadata
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        calendar_account_id, calendar_event_id, dedupe_key, metadata, dated_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp())
       ON CONFLICT (person_id, dedupe_key) WHERE dedupe_key IS NOT NULL
       DO NOTHING
       RETURNING *`,
@@ -713,7 +730,7 @@ export async function createTouchpoint(personId, data = {}) {
         data.calendarAccountId || null,
         data.calendarEventId || null,
         dedupeKey,
-        { ...data.metadata, contactDay: contactDate },
+        { ...metadata, contactDay: contactDate },
       ],
     );
     if (!result.rows[0]) {
@@ -745,19 +762,18 @@ async function lockPerson(client, personId) {
   return rows.length > 0;
 }
 
-// Lock the person and one of their touchpoints. `wasSource` says whether that
-// touchpoint's day is (or is newer than) the person's last-contact date.
+// Lock the person and one of their touchpoints, with the day it counts as today.
 async function lockTouchpoint(client, personId, touchpointId, timezone) {
   if (!await lockPerson(client, personId)) return null;
   await captureHandSetDates(client, [personId], timezone);
   const { rows: [row] } = await client.query(
-    `SELECT t.dedupe_key, COALESCE(${touchpointDaySql} >= p.last_contact_on, FALSE) AS was_source
-     FROM tribe_touchpoints t JOIN tribe_people p ON p.id = t.person_id
-     WHERE t.id = $1 AND p.id = $3
+    `SELECT t.dedupe_key, ${touchpointDaySql}::text AS day
+     FROM tribe_touchpoints t
+     WHERE t.id = $1 AND t.person_id = $3
      FOR UPDATE OF t`,
     [touchpointId, timezone, personId],
   );
-  return row ? { dedupeKey: row.dedupe_key, wasSource: row.was_source } : null;
+  return row ? { dedupeKey: row.dedupe_key, day: row.day } : null;
 }
 
 /** Edit a touchpoint's note or date. Returns null when the person or touchpoint is gone. */
@@ -770,25 +786,21 @@ export async function updateTouchpoint(personId, touchpointId, updates) {
   return withTransaction(async (client) => {
     const target = await lockTouchpoint(client, personId, touchpointId, timezone);
     if (!target) return null;
+    // Right-hand sides read the old row, so the first move keeps the source's time.
     const { rows: [row] } = await client.query(
       `UPDATE tribe_touchpoints
        SET summary = COALESCE($2::text, summary),
            happened_at = COALESCE($3::timestamptz, happened_at),
-           metadata = CASE WHEN $4::text IS NULL THEN metadata
-                           ELSE metadata || jsonb_build_object('contactDay', $4::text) END
+           dated_at = CASE WHEN $5::boolean THEN clock_timestamp() ELSE dated_at END,
+           metadata = metadata
+             || CASE WHEN $4::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('contactDay', $4::text) END
+             || CASE WHEN $3::timestamptz IS NULL OR dedupe_key IS NULL OR metadata->>'originalHappenedAt' IS NOT NULL
+                  THEN '{}'::jsonb ELSE jsonb_build_object('originalHappenedAt', happened_at) END
        WHERE id = $1
        RETURNING *`,
-      [touchpointId, updates.summary ?? null, updates.happenedAt ?? null, day],
+      [touchpointId, updates.summary ?? null, updates.happenedAt ?? null, day, !!day && day !== target.day],
     );
-    if (day) {
-      if (target.wasSource) await recomputeLastContact(client, personId, timezone);
-      else {
-        await client.query(
-          'UPDATE tribe_people SET last_contact_on = GREATEST(last_contact_on, $2::date), updated_at = NOW() WHERE id = $1',
-          [personId, day],
-        );
-      }
-    }
+    if (day) await recomputeLastContact(client, personId, timezone);
     return rowToTouchpoint(row);
   });
 }
@@ -811,7 +823,7 @@ export async function deleteTouchpoint(personId, touchpointId) {
         [personId, target.dedupeKey],
       );
     }
-    if (target.wasSource) await recomputeLastContact(client, personId, timezone);
+    await recomputeLastContact(client, personId, timezone);
     return true;
   });
 }
@@ -861,10 +873,10 @@ export async function autoLogTouchpoints(candidates = []) {
     const { rows: inserted } = await client.query(
       `INSERT INTO tribe_touchpoints (
          id, person_id, happened_at, channel, summary, source,
-         calendar_account_id, calendar_event_id, dedupe_key, metadata
+         calendar_account_id, calendar_event_id, dedupe_key, metadata, dated_at
        )
        SELECT id, person_id, happened_at, channel, summary, source,
-              calendar_account_id, calendar_event_id, dedupe_key, metadata
+              calendar_account_id, calendar_event_id, dedupe_key, metadata, clock_timestamp()
        FROM unnest(
          $1::uuid[], $2::uuid[], $3::timestamptz[], $4::text[], $5::text[],
          $6::text[], $7::text[], $8::text[], $9::text[], $10::jsonb[]

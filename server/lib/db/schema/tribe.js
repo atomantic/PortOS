@@ -32,9 +32,11 @@ export const tribeDdl = [
     `CREATE INDEX IF NOT EXISTS idx_tribe_people_tags ON tribe_people USING gin (tags)`,
     `CREATE INDEX IF NOT EXISTS idx_tribe_people_emails ON tribe_people USING gin (emails)`,
     `CREATE INDEX IF NOT EXISTS idx_tribe_people_phones ON tribe_people USING gin (phones)`,
-    // The date the user set by hand, kept apart from the touchpoint-derived
-    // `last_contact_on` so deleting a touchpoint can recompute it (#25516).
+    // The date the user set by hand, and when, kept apart from the touchpoint-derived
+    // `last_contact_on` so deleting a touchpoint can recompute it (#25516). The
+    // invariant is in services/tribe/contactDate.js.
     `ALTER TABLE tribe_people ADD COLUMN IF NOT EXISTS last_contact_manual_on DATE`,
+    `ALTER TABLE tribe_people ADD COLUMN IF NOT EXISTS last_contact_manual_at TIMESTAMPTZ`,
     `CREATE TABLE IF NOT EXISTS tribe_touchpoints (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       person_id UUID NOT NULL REFERENCES tribe_people(id) ON DELETE CASCADE,
@@ -52,6 +54,8 @@ export const tribeDdl = [
     // thread+day). Partial unique index so re-syncs never double-log a person
     // for the same event/thread-day; NULL for hand-logged user touchpoints.
     `ALTER TABLE tribe_touchpoints ADD COLUMN IF NOT EXISTS dedupe_key TEXT`,
+    // When the row was logged or last re-dated (NULL: `created_at`).
+    `ALTER TABLE tribe_touchpoints ADD COLUMN IF NOT EXISTS dated_at TIMESTAMPTZ`,
     `CREATE INDEX IF NOT EXISTS idx_tribe_touchpoints_person ON tribe_touchpoints (person_id, happened_at DESC)`,
     `CREATE INDEX IF NOT EXISTS idx_tribe_touchpoints_calendar ON tribe_touchpoints (calendar_account_id, calendar_event_id)`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_tribe_touchpoints_dedupe ON tribe_touchpoints (person_id, dedupe_key) WHERE dedupe_key IS NOT NULL`,

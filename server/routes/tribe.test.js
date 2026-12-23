@@ -194,6 +194,39 @@ describe('Tribe Routes', () => {
     expect((await request(app).patch(path).send({ localDate: '2026-04-01' })).status).toBe(400);
   });
 
+  it('rejects a future time or an impossible calendar day on log and edit, and an unknown id', async () => {
+    const list = `/api/tribe/people/${PERSON_ID}/touchpoints`;
+    const item = `${list}/${MEMORY_ID}`;
+    tribe.createTouchpoint.mockClear();
+    tribe.updateTouchpoint.mockClear();
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+    const mismatched = { happenedAt: '2026-01-10T12:00:00.000Z', localDate: '2026-01-20' };
+    for (const body of [{ happenedAt: tomorrow }, mismatched]) {
+      expect((await request(app).post(list).send(body)).status).toBe(400);
+      expect((await request(app).patch(item).send(body)).status).toBe(400);
+    }
+    expect(tribe.createTouchpoint).not.toHaveBeenCalled();
+    expect(tribe.updateTouchpoint).not.toHaveBeenCalled();
+
+    tribe.updateTouchpoint.mockResolvedValue(null);
+    expect((await request(app).patch(item).send({ summary: 'x' })).status).toBe(404);
+  });
+
+  it('pages touchpoints by cursor', async () => {
+    const path = `/api/tribe/people/${PERSON_ID}/touchpoints`;
+    const row = (n) => ({ id: `${n}1111111-1111-4111-8111-111111111111`, happenedAt: `2026-01-0${9 - n}T12:00:00.000Z` });
+    tribe.listTouchpoints.mockResolvedValue([row(1), row(2), row(3)]);
+    const first = await request(app).get(`${path}?limit=2`);
+    expect(first.body.touchpoints).toHaveLength(2);
+    expect(tribe.listTouchpoints).toHaveBeenLastCalledWith(PERSON_ID, 3, null);
+
+    tribe.listTouchpoints.mockResolvedValue([row(3)]);
+    const second = await request(app).get(`${path}?limit=2&before=${encodeURIComponent(first.body.nextCursor)}`);
+    expect(second.body.nextCursor).toBeNull();
+    expect(tribe.listTouchpoints).toHaveBeenLastCalledWith(PERSON_ID, 3, { happenedAt: row(2).happenedAt, id: row(2).id });
+    expect((await request(app).get(`${path}?before=nonsense`)).status).toBe(400);
+  });
+
   it('forwards calendar fields on a manual touchpoint', async () => {
     const touchpoint = {
       id: 'touch-1',
