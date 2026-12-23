@@ -314,9 +314,9 @@ export const DOCKER_CONTAINMENT_LIVE_PATH_RE = /^(?:server\/package(?:-lock)?\.j
 export const MACOS_NATIVE_TESTS = [
   'server/lib/windowsAgentProcess.darwin.test.js',
 ];
-// The supervision path itself, the dependency manifests and Vitest harness the
-// job installs and loads, plus the workflow and the server setup and cache
-// actions the macOS job uses.
+// The supervision path itself, possible dependency inputs and Vitest harness,
+// plus the workflow and setup/cache actions. The planner uses the actual
+// dependency verdict to narrow manifest-only changes, not the filename alone.
 export const MACOS_NATIVE_PATH_RE = /^(?:server\/lib\/(?:windowsAgentProcess[^/]*\.js|darwinAgentSupervisor\.py)|server\/vitest\.(?:config|setup)\.js|scripts\/vitestTempRootSetup\.js|scripts\/trusted-rebuilds\.js|server\/(?:package(?:-lock)?\.json|\.npmrc)|\.github\/workflows\/ci\.yml|\.github\/actions\/(?:setup-server|vitest-cache)\/action\.yml)$/;
 // The `node-minimum` job installs every workspace and runs the runtime gate on
 // the oldest supported Node; only these files can change its answer.

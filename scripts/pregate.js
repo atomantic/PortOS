@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { assertNodeVersion } from './checkNodeVersion.js';
-import { collectPathContractTests } from './lib/ciPlanInputs.js';
+import { collectDependencyChanges, collectPathContractTests } from './lib/ciPlanInputs.js';
 import { isPythonScript, runnerForTest } from './lib/ciPlanRules.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { downgradeFullPlan, focusedLocalPlan } from './lib/pregateFocusedPlan.js';
@@ -138,6 +138,7 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
     });
     const { browserFiles, ...summary } = buildCiTestPlan(changedFiles, {
       trackedFiles: presentFiles,
+      dependencyChanges: collectDependencyChanges(changedFiles, { cwd: REPO_ROOT, baseSha }),
       pathContractTests,
       linuxContainmentInputs: [],
       supercolliderLiveInputs: [],

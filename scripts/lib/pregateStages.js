@@ -1,6 +1,7 @@
 /** Plan pregate stages, probe selected prerequisites, and run stages in dependency order. */
 import { constants } from 'node:os';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
+import { MACOS_NATIVE_TESTS } from './ciPlanRules.js';
 import { needsBrowserFidelity } from './browserFidelity.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles } from './actionlint.js';
 import { probeShellcheck, selectShellFiles } from './shellcheck.js';
@@ -46,7 +47,7 @@ export const UNCOVERED_SUITES = Object.freeze({
   linuxContainment: 'a Linux host with bubblewrap: PORTOS_REQUIRE_LINUX_CONTAINMENT=1 npm test --prefix server -- --run <LINUX_CONTAINMENT_TESTS>',
   supercolliderLive: 'a native amd64/arm64 Linux Docker engine: npm run setup:supercollider -- --yes, then PORTOS_SUPERCOLLIDER_LIVE=1 npx --no-install vitest run --configLoader native services/superColliderRender.live.test.js from server/',
   dockerContainmentLive: 'a local Docker engine with Linux containers and npm registry access: PORTOS_DOCKER_CONTAINMENT_LIVE=1 npx --no-install vitest run --configLoader native services/dockerContainment.live.test.js from server/',
-  macosNative: 'a Mac: npm test --prefix server -- --run lib/windowsAgentProcess.darwin.test.js',
+  macosNative: 'a Mac: python3 -I server/lib/darwinAgentSupervisor.py --probe && npm test --prefix server -- --run lib/windowsAgentProcess.darwin.test.js',
 });
 
 /**
@@ -96,7 +97,7 @@ function clientBrowserBlock(options, prerequisites) {
  * reason names the operator's own choice first. Windows and the Linux
  * containment job are always here when selected: neither has a local runner.
  */
-export function uncoveredSuites(plan, { options = {}, downgraded = false, prerequisites = {} } = {}) {
+export function uncoveredSuites(plan, { options = {}, downgraded = false, prerequisites = {}, platform = process.platform } = {}) {
   const flags = { db: options.skipDb, browser: options.skipBrowser, build: options.skipBuild, smoke: options.skipSmoke };
   const uncovered = [];
   for (const suite of ['build', 'smoke', 'browser', 'db']) {
@@ -140,8 +141,8 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
   if (suiteSelected(plan, 'dockerContainmentLive')) {
     uncovered.push({ suite: 'dockerContainmentLive', reason: 'needs a real Docker engine and pulls the pinned Node image', remedy: UNCOVERED_SUITES.dockerContainmentLive });
   }
-  if (suiteSelected(plan, 'macosNative')) {
-    uncovered.push({ suite: 'macosNative', reason: 'a dedicated macOS CI job; the focused local stages do not select it', remedy: UNCOVERED_SUITES.macosNative });
+  if (suiteSelected(plan, 'macosNative') && platform !== 'darwin') {
+    uncovered.push({ suite: 'macosNative', reason: 'requires a real macOS launchd domain', remedy: UNCOVERED_SUITES.macosNative });
   }
   for (const { source, count, hop = 1 } of plan.relatedOverflow ?? []) {
     const reason = hop === 'text'
@@ -183,6 +184,7 @@ export function describeBrowserSelection(files, { edited = [], related = [], inC
 
 /** Human spelling of a stage's command for plan output. */
 export function describeStageCommand(stage) {
+  if (stage.command) return [stage.command, ...stage.args].join(' ');
   return stage.npm ? `npm ${stage.npm.join(' ')}` : `node scripts/${stage.script}${stage.args.length ? ` ${stage.args.join(' ')}` : ''}`;
 }
 
@@ -197,7 +199,7 @@ export function describeStageCommand(stage) {
  * (see `uncoveredSuites`); `databaseEnv` is the pinned `portos_test`
  * environment from scripts/lib/pregateResources.js.
  */
-export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, databaseEnv = {}, guardPlan = null, shareGuardSlot = false, hygiene = true, runClientBrowser = true } = {}) {
+export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, databaseEnv = {}, guardPlan = null, shareGuardSlot = false, hygiene = true, runClientBrowser = true, platform = process.platform } = {}) {
   const base = baseSha ? { CI_BASE_SHA: baseSha } : {};
   const stages = [{
     name: 'hidden-content scan',
@@ -311,6 +313,18 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
       stages.push({ ...stage, name: `${stage.name} (shard ${index}/${count})`, env: { ...stage.env, CI_SHARD: `${index}/${count}` } });
     }
   });
+
+  // A real Mac can prove the same launchd boundary as the hosted job. Never
+  // use a memoized result or an inherited shard for this live native proof.
+  if (plan.macosNative && platform === 'darwin' && !skip.macosNative) {
+    stages.push(
+      { name: 'macOS launchd probe', suite: 'macosNative', command: 'python3',
+        args: ['-I', 'server/lib/darwinAgentSupervisor.py', '--probe'], env: {} },
+      { name: 'macOS native supervision tests', suite: 'macosNative',
+        npm: ['test', '--prefix', 'server', '--', '--run', ...MACOS_NATIVE_TESTS.map(file => file.slice('server/'.length))],
+        args: [], env: { PORTOS_TEST_MEMO: 'off', CI_SHARD: undefined } },
+    );
+  }
 
   // The focused client selection never holds a real-Chromium suite; an edited one runs here.
   const editedBrowser = plan.clientBrowser?.edited ?? [];

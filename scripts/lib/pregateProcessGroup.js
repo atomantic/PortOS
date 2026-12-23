@@ -36,8 +36,9 @@ export function stageSpawnEnv(baseEnv, stageEnv, { ownsGroup = !IS_WIN32 } = {})
   return env;
 }
 
-/** Spawn target for a stage: a repo script under node, or npm itself. */
+/** Spawn target for a stage: a fixed executable, repo script, or npm. */
 function stageSpawn(stage, env, repoRoot) {
+  if (stage.command) return { command: stage.command, args: stage.args };
   if (!stage.npm) return { command: process.execPath, args: [join(repoRoot, 'scripts', stage.script), ...stage.args] };
   // A bare `npm` is a `.cmd` shim on Windows; resolve and wrap it the way every
   // other npm spawn in this tree does (server/lib/bufferedSpawn.js).
