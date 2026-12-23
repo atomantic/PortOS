@@ -734,3 +734,17 @@ describe('orchestrated mode', () => {
     expect(screen.queryByLabelText('Art', { selector: '#mv-run-auto-approve-art' })).toBeNull();
   });
 });
+
+describe('a run waiting out a maintenance hold', () => {
+  const waiting = (over) => ({ autonomousRun: baseRun({ stages: stages({ style: { status: 'running', step: 'maintenance' } }), ...over }) });
+  const panel = (project) => <MemoryRouter><AutonomousRunPanel project={{ id: 'mv-1', ...project }} auto={{ busy: false }} /></MemoryRouter>;
+
+  it('says that it waits, and no longer once stopped or interrupted', () => {
+    const { rerender } = render(panel(waiting()));
+    expect(screen.getByText(/Waiting for maintenance to end/)).toBeTruthy();
+    rerender(panel(waiting({ status: 'stopped' })));
+    expect(screen.queryByText(/Waiting for maintenance to end/)).toBeNull();
+    rerender(panel(waiting({ interrupted: true })));
+    expect(screen.queryByText(/Waiting for maintenance to end/)).toBeNull();
+  });
+});
