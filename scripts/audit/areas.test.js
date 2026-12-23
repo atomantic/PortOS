@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
 describe('areas audit', () => {
@@ -33,6 +35,22 @@ describe('areas audit', () => {
     const tiers = collectTierInventory({ p3: ['gsd'], files: ['server/services/unownedExample.js'] });
     expect(formatTierInventory(tiers)).toBe('P1 server/services/unownedExample.js');
     expect(() => collectTierInventory({ p2: ['no-such-area'], files: [] })).toThrow('Unknown feature area: no-such-area');
+  });
+
+  it('runs the command an audit prompt prints: P3 leaves the output, and a bad id prints no inventory', () => {
+    const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./areas.js', import.meta.url)), ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+
+    const narrowed = run('--inventory', '--p0=brain', '--p3=gsd');
+    expect(narrowed.status, narrowed.stderr).toBe(0);
+    expect(narrowed.stdout).toMatch(/^P0 /);
+    expect(narrowed.stdout).toContain('\nP1 ');
+    expect(narrowed.stdout).not.toMatch(/^P3 /m);
+    expect(run('--inventory', '--keep-p3', '--p3=gsd').stdout).toMatch(/^P3 /m);
+
+    const unknown = run('--inventory', '--p3=no-such-area');
+    expect(unknown.status).toBe(1);
+    expect(unknown.stdout).toBe('');
+    expect(unknown.stderr).toContain('Unknown feature area: no-such-area');
   });
 
   it('counts every source file in exactly one bucket', async () => {
