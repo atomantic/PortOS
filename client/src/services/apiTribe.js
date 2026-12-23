@@ -42,8 +42,9 @@ export const updateTribePerson = (id, data, options = {}) => request(`/tribe/peo
 
 export const deleteTribePerson = (id, options = {}) => request(`/tribe/people/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 
-export const getTribeTouchpoints = (personId, limit = 50, options = {}) =>
-  request(`/tribe/people/${encodeURIComponent(personId)}/touchpoints?${new URLSearchParams({ limit })}`, options);
+// Newest first; `before` is the previous page's `nextCursor`.
+export const getTribeTouchpoints = (personId, { limit = 50, before } = {}, options = {}) =>
+  request(`/tribe/people/${encodeURIComponent(personId)}/touchpoints?${new URLSearchParams({ limit, ...(before ? { before } : {}) })}`, options);
 
 export const createTribeTouchpoint = (personId, data = {}, options = {}) => request(`/tribe/people/${encodeURIComponent(personId)}/touchpoints`, {
   method: 'POST',

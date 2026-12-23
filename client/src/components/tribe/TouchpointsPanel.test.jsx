@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../services/apiTribe.js', () => ({
   getTribeTouchpoints: vi.fn(),
@@ -7,6 +7,7 @@ vi.mock('../../services/apiTribe.js', () => ({
   updateTribeTouchpoint: vi.fn(),
   deleteTribeTouchpoint: vi.fn(),
 }));
+vi.mock('../ui/Toast', () => ({ default: { error: vi.fn() } }));
 vi.mock('../../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
 }));
@@ -18,6 +19,8 @@ import {
   updateTribeTouchpoint,
 } from '../../services/apiTribe.js';
 import { localDateKey } from '../../lib/formatters.js';
+import socket from '../../services/socket';
+import toast from '../ui/Toast';
 import TouchpointsPanel from './TouchpointsPanel';
 
 const person = { id: 'p1', lastContact: '2026-01-01' };
@@ -27,7 +30,42 @@ const row = (n, extra = {}) => ({ id: `t${n}`, happenedAt: late, source: 'user',
 
 afterEach(() => vi.clearAllMocks());
 
+// Serve a newest-first history the way the route does: one page and a cursor when more remain.
+const serve = (list) => getTribeTouchpoints.mockImplementation((_id, options) => {
+  const limit = typeof options === 'number' ? options : options.limit;
+  const start = options.before ? list.findIndex((item) => item.id === options.before) + 1 : 0;
+  const page = list.slice(start, start + limit);
+  return Promise.resolve({ touchpoints: page, nextCursor: start + limit < list.length ? page.at(-1).id : null });
+});
+// Row n is n days old, so the history reads Note 1, Note 2, ... from newest.
+const history = (count) => Array.from({ length: count }, (_, i) => row(i + 1, {
+  happenedAt: new Date(2026, 0, 31 - i, 12).toISOString(),
+}));
+const fireChanged = () => {
+  const handlers = socket.on.mock.calls.filter(([event]) => event === 'tribe:changed').map(([, handler]) => handler);
+  act(() => { handlers.forEach((handler) => handler({ personId: 'p1' })); });
+};
+
 describe('TouchpointsPanel', () => {
+  it('keeps an open edit and its typed note when a newer touchpoint arrives', async () => {
+    const list = history(9).slice(1);
+    serve(list);
+    render(<TouchpointsPanel personId="p1" />);
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Edit touchpoint/ }))[7]);
+    fireEvent.change(screen.getAllByLabelText('Note (optional)')[1], { target: { value: 'Half typed' } });
+
+    serve(history(9));
+    fireChanged();
+    expect(await screen.findByText('Note 1')).toBeTruthy();
+    expect(screen.getAllByLabelText('Note (optional)')[1].value).toBe('Half typed');
+  });
+
+  it('shows the stored contact day, not the day in this browser', async () => {
+    serve([row(1, { metadata: { contactDay: '2026-01-01' } })]);
+    render(<TouchpointsPanel personId="p1" />);
+    expect(await screen.findByText('2026-01-01')).toBeTruthy();
+  });
+
   it('shows the local day, not the UTC one', async () => {
     getTribeTouchpoints.mockResolvedValue({ touchpoints: [row(1)] });
     render(<TouchpointsPanel personId="p1" />);
@@ -71,10 +109,10 @@ describe('TouchpointsPanel', () => {
   });
 
   it('keeps "Load more" after deleting a row from a full page', async () => {
-    let rows = Array.from({ length: 12 }, (_, i) => row(i + 1));
-    getTribeTouchpoints.mockImplementation((_id, limit) => Promise.resolve({ touchpoints: rows.slice(0, limit) }));
+    const rows = history(12);
+    serve(rows);
     deleteTribeTouchpoint.mockImplementation(async (_person, id) => {
-      rows = rows.filter((item) => item.id !== id);
+      serve(rows.filter((item) => item.id !== id));
       return { success: true, person };
     });
     render(<TouchpointsPanel personId="p1" />);
@@ -82,15 +120,13 @@ describe('TouchpointsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(screen.queryByText('Note 1')).toBeNull());
-    // The re-read after the row collapses restores the look-ahead row.
-    expect(await screen.findByRole('button', { name: 'Load more' })).toBeTruthy();
-    expect(screen.getByText('Note 9')).toBeTruthy();
+    // The re-read after the row collapses fills the page again.
+    expect(await screen.findByText('Note 9')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
   });
 
   it('loads more than the first page', async () => {
-    getTribeTouchpoints.mockImplementation((_id, limit) => Promise.resolve({
-      touchpoints: Array.from({ length: Math.min(limit, 12) }, (_, i) => row(i + 1)),
-    }));
+    serve(history(12));
     render(<TouchpointsPanel personId="p1" />);
     expect(await screen.findByText('Note 8')).toBeTruthy();
     expect(screen.queryByText('Note 9')).toBeNull();
@@ -98,5 +134,53 @@ describe('TouchpointsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Note 12')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('shows a failed "Load more" and retries the same page', async () => {
+    serve(history(12));
+    render(<TouchpointsPanel personId="p1" />);
+    await screen.findByText('Note 8');
+
+    getTribeTouchpoints.mockRejectedValueOnce(new Error('Example outage'));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Example outage');
+    expect(screen.getByText('Note 8')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading' }));
+    expect(await screen.findByText('Note 12')).toBeTruthy();
+    expect(getTribeTouchpoints.mock.calls.at(-1)[1]).toMatchObject({ before: 't8' });
+  });
+
+  it('ignores a read that a saved edit superseded', async () => {
+    serve([row(1)]);
+    updateTribeTouchpoint.mockResolvedValue({ touchpoint: row(1, { summary: 'Fixed note' }), person });
+    render(<TouchpointsPanel personId="p1" />);
+    await screen.findByText('Note 1');
+
+    // A re-read is in flight, holding the old note, while the edit saves.
+    let answerStale;
+    serve([row(1, { summary: 'Fixed note' })]);
+    getTribeTouchpoints.mockImplementationOnce(() => new Promise((resolve) => { answerStale = resolve; }));
+    fireChanged();
+    fireEvent.click(screen.getByRole('button', { name: /^Edit touchpoint/ }));
+    fireEvent.change(screen.getAllByLabelText('Note (optional)')[1], { target: { value: 'Fixed note' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Fixed note');
+
+    await act(async () => { answerStale({ touchpoints: [row(1)], nextCursor: null }); });
+    expect(screen.getByText('Fixed note')).toBeTruthy();
+  });
+
+  it('keeps the typed note and says why when a save fails', async () => {
+    serve([row(1)]);
+    updateTribeTouchpoint.mockRejectedValue(new Error('Example outage'));
+    render(<TouchpointsPanel personId="p1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit touchpoint/ }));
+    fireEvent.change(screen.getAllByLabelText('Note (optional)')[1], { target: { value: 'Half typed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Example outage'));
+    expect(screen.getAllByLabelText('Note (optional)')[1].value).toBe('Half typed');
+    expect(screen.getByRole('button', { name: 'Save' }).disabled).toBe(false);
   });
 });

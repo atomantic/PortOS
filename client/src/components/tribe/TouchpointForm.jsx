@@ -6,12 +6,12 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea';
 
 const NOTE_LIMIT = 2000; // mirrors the server's touchpoint summary cap
 
-/** The instant and local day to store for a picked day, keeping the time of day of `from`. */
+/** The instant and local day to store for a picked day, keeping the time of day of `from`, never later than now. */
 export function touchpointInstant(day, from = new Date()) {
   const [year, month, date] = day.split('-').map(Number);
   const instant = new Date(from);
   instant.setFullYear(year, month - 1, date);
-  return { happenedAt: instant.toISOString(), localDate: day };
+  return { happenedAt: new Date(Math.min(instant.getTime(), Date.now())).toISOString(), localDate: day };
 }
 
 export default function TouchpointForm({ initialNote = '', initialDate, submitLabel, saving, onSubmit, onCancel }) {

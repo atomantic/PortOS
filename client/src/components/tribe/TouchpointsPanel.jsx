@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Calendar, MessageCircle, Pencil, Trash2, UserRound, Users } from '../icons';
 import {
   createTribeTouchpoint,
@@ -8,9 +8,10 @@ import {
 } from '../../services/apiTribe.js';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
-import useListResource from '../../hooks/useListResource';
+import { usePagedCollection } from '../../hooks/usePagedCollection';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { localDateKey } from '../../lib/formatters.js';
@@ -44,8 +45,11 @@ function TouchpointSource({ source }) {
   );
 }
 
-const dayOf = (touchpoint) => (touchpoint.happenedAt ? localDateKey(new Date(touchpoint.happenedAt)) : '');
-const newestFirst = (a, b) => String(b.happenedAt).localeCompare(String(a.happenedAt));
+// The day last contact was computed from; rows without one show this browser's day.
+const dayOf = (touchpoint) => touchpoint.metadata?.contactDay
+  || (touchpoint.happenedAt ? localDateKey(new Date(touchpoint.happenedAt)) : '');
+// The server's page order.
+const newestFirst = (a, b) => String(b.happenedAt).localeCompare(String(a.happenedAt)) || String(b.id).localeCompare(String(a.id));
 const ICON_BUTTON = 'inline-flex min-h-8 min-w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded text-port-text-muted';
 
 function TouchpointRow({ touchpoint, mode, saving, onMode, onSave, onDelete }) {
@@ -88,24 +92,17 @@ function TouchpointRow({ touchpoint, mode, saving, onMode, onSave, onDelete }) {
 }
 
 export default function TouchpointsPanel({ personId, onPersonChanged }) {
-  const limitRef = useRef(FIRST_PAGE);
-  // The page size of the rows on screen; `limitRef` runs ahead while "Load more" is in flight.
-  const loadedLimitRef = useRef(FIRST_PAGE);
-  // Each response carries its own page size, so a superseded one changes nothing.
-  const limitByList = useRef(new WeakMap());
-  // One row past the page tells whether there is more to load.
-  const fetchTouchpoints = useCallback(async () => {
-    const limit = limitRef.current;
-    const result = await getTribeTouchpoints(personId, limit + 1, { silent: true });
-    const list = [...(result?.touchpoints || [])];
-    limitByList.current.set(list, limit);
-    return list;
+  const fetchTouchpoints = useCallback(async ({ cursor, signal }) => {
+    const result = await getTribeTouchpoints(personId, { limit: cursor ? PAGE_STEP : FIRST_PAGE, before: cursor }, { silent: true, signal });
+    return { items: result?.touchpoints || [], nextCursor: result?.nextCursor ?? null };
   }, [personId]);
-  const { items, state, error, retry, setItems } = useListResource(fetchTouchpoints, { enabled: !!personId, retainOnRetry: true });
+  const { items, loaded, loading, error, hasMore, loadMore, setItems, removeItem, syncFirst } = usePagedCollection(
+    fetchTouchpoints, { enabled: !!personId, compare: newestFirst },
+  );
   // Background syncs and "Log touch" write touchpoints; payloads without a personId touch many people.
   useSocketEvent('tribe:changed', (payload) => {
-    if (personId && (!payload?.personId || payload.personId === personId)) retry();
-  }, { reconcile: personId ? retry : undefined });
+    if (personId && (!payload?.personId || payload.personId === personId)) syncFirst();
+  }, { reconcile: personId ? syncFirst : undefined });
   const [active, setActive] = useState(null); // { id, mode: 'edit' | 'delete' }
   // A set: a second delete can be confirmed while the first row is still collapsing.
   const [removing, setRemoving] = useState(() => new Set());
@@ -119,10 +116,6 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
     return result;
   });
 
-  // A local edit makes a new array, which keeps the last committed page size.
-  const loadedLimit = limitByList.current.get(items) ?? loadedLimitRef.current;
-  useEffect(() => { loadedLimitRef.current = loadedLimit; }, [loadedLimit]);
-
   if (!personId) return null;
 
   const log = async ({ note, date }) => {
@@ -131,7 +124,7 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
     }, { silent: true }), 'Failed to log touchpoint');
     if (!result) return false;
     const { person: _person, ...created } = result;
-    setItems((current) => [created, ...current.filter((item) => item.id !== created.id)].sort(newestFirst));
+    setItems((current) => [created, ...current.filter((item) => item.id !== created.id)]);
     return true;
   };
 
@@ -147,7 +140,7 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
     }
     const result = await write(() => updateTribeTouchpoint(personId, touchpoint.id, data, { silent: true }), 'Failed to save touchpoint');
     if (!result) return false;
-    setItems((current) => current.map((item) => (item.id === touchpoint.id ? result.touchpoint : item)).sort(newestFirst));
+    setItems((current) => current.map((item) => (item.id === touchpoint.id ? result.touchpoint : item)));
     setActive(null);
     return true;
   };
@@ -159,14 +152,7 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
     setRemoving((current) => new Set(current).add(touchpoint.id));
   };
 
-  const hasMore = items.length > loadedLimit;
-  const touchpoints = hasMore ? items.slice(0, loadedLimit) : items;
-
-  const loadMore = () => {
-    // Counted from what is on screen, so retrying a failed load asks for the same page.
-    limitRef.current = loadedLimit + PAGE_STEP;
-    retry();
-  };
+  const touchpoints = [...items].sort(newestFirst);
 
   return (
     <section className="mt-4 border border-port-border bg-port-card rounded p-4">
@@ -175,16 +161,14 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
         <TouchpointForm submitLabel="Log touchpoint" saving={saving} onSubmit={log} />
       </div>
       <div className="mt-3">
-        {state === 'error' && <ListLoadError what="touchpoints" error={error} onRetry={retry} className="mb-2" />}
+        {!loaded && error && <ListLoadError what="touchpoints" error={error} onRetry={loadMore} className="mb-2" />}
         {touchpoints.map((touchpoint) => (
           <CollapsibleListItem
             key={touchpoint.id}
             removing={removing.has(touchpoint.id)}
             onExited={() => {
-              setItems((current) => current.filter((item) => item.id !== touchpoint.id));
+              removeItem(touchpoint.id);
               setRemoving((current) => new Set([...current].filter((id) => id !== touchpoint.id)));
-              // Removing a row used up the look-ahead one: read it again.
-              if (hasMore) retry();
             }}
           >
             <TouchpointRow
@@ -197,11 +181,9 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
             />
           </CollapsibleListItem>
         ))}
-        {!touchpoints.length && state === 'ready' && <p className="text-sm text-port-text-muted">No touchpoints logged yet.</p>}
-        {hasMore && (
-          <button type="button" onClick={loadMore} disabled={state === 'loading'} className="port-btn port-btn-secondary">
-            Load more
-          </button>
+        {!touchpoints.length && loaded && !hasMore && !error && <p className="text-sm text-port-text-muted">No touchpoints logged yet.</p>}
+        {loaded && (hasMore || error) && (
+          <InfiniteScrollFooter hasMore={hasMore} loading={loading} error={error} onLoadMore={loadMore} autoLoad={false} />
         )}
       </div>
     </section>
