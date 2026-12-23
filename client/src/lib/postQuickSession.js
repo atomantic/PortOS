@@ -56,6 +56,45 @@ export function deriveQuickObservedDurations(sessions = []) {
   return byType;
 }
 
+/**
+ * Forward every cognitive drill parameter (all 25 manual knobs) with an
+ * optional `maxCount` cap for short Quick / one-drill sessions. Shared by
+ * `buildQuickDrillConfig` and `postLauncherBuilders.js` so full and quick
+ * sessions never drift on manual cognitive fields.
+ */
+export function buildCognitiveDrillConfig(cfg = {}, { maxCount } = {}) {
+  const count = maxCount != null
+    ? (cfg.count ? Math.min(cfg.count, maxCount) : undefined)
+    : cfg.count;
+  return {
+    n: cfg.n,
+    length: cfg.length,
+    stimulusMs: cfg.stimulusMs,
+    direction: cfg.direction,
+    startLength: cfg.startLength,
+    maxLength: cfg.maxLength,
+    showMs: cfg.showMs,
+    count,
+    incongruentPct: cfg.incongruentPct,
+    size: cfg.size,
+    rotationComplexity: cfg.rotationComplexity,
+    optionCount: cfg.optionCount,
+    mode: cfg.mode,
+    minDelayMs: cfg.minDelayMs,
+    maxDelayMs: cfg.maxDelayMs,
+    choices: cfg.choices,
+    ruleCount: cfg.ruleCount,
+    switchRatePct: cfg.switchRatePct,
+    cueStimulusIntervalMs: cfg.cueStimulusIntervalMs,
+    responseDeadlineMs: cfg.responseDeadlineMs,
+    noGoPct: cfg.noGoPct,
+    lureSimilarity: cfg.lureSimilarity,
+    congruentPct: cfg.congruentPct,
+    flankerDistance: cfg.flankerDistance,
+    flankerStrength: cfg.flankerStrength,
+  };
+}
+
 /** Mirror the launcher's existing short-form config rules in one pure helper. */
 export function buildQuickDrillConfig({ cfg = {}, source, memoryItemId, dueOnly = false } = {}) {
   if (source === 'math') {
@@ -73,21 +112,7 @@ export function buildQuickDrillConfig({ cfg = {}, source, memoryItemId, dueOnly 
     };
   }
   if (source === 'cognitive') {
-    return {
-      n: cfg.n,
-      length: cfg.length,
-      stimulusMs: cfg.stimulusMs,
-      direction: cfg.direction,
-      startLength: cfg.startLength,
-      maxLength: cfg.maxLength,
-      showMs: cfg.showMs,
-      count: cfg.count ? Math.min(cfg.count, 10) : undefined,
-      size: cfg.size,
-      mode: cfg.mode,
-      minDelayMs: cfg.minDelayMs,
-      maxDelayMs: cfg.maxDelayMs,
-      choices: cfg.choices,
-    };
+    return buildCognitiveDrillConfig(cfg, { maxCount: 10 });
   }
   const count = Math.min(cfg.count || 5, source === 'learn' ? 5 : 3);
   return source === 'memory'

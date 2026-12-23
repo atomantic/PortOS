@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readJSONFile } from '../../lib/fileUtils.js';
 import { submitPostSession, getMultiplicationProgress, getPostSessions, deriveTaskAccuracy, deriveTaskCompletion } from './meatspacePost.js';
 import { getPostStats } from './meatspacePostStats.js';
-import { resolveDrillConfig, getAdaptivePreview } from './meatspacePostAdaptive.js';
+import { resolveDrillConfig, getAdaptivePreview, getAdaptiveSignal } from './meatspacePostAdaptive.js';
 
 // Mock file I/O so submitPostSession tests stay pure. Shared by meatspacePost.js
 // AND meatspacePostMemory.js (imported transitively for advanceScheduleFromSession) —
@@ -240,10 +240,266 @@ describe('getAdaptivePreview — multiplication parity with resolveDrillConfig',
     expect(resolved.config.maxDigits).toBe(2);
   });
 
-  it('other math drill types are unaffected (still the generic Adaptive preview)', async () => {
+  it('doubling-chain previews the progressive ladder by default and generic Adaptive when progressive is off', async () => {
+    const defaultPreview = await getAdaptivePreview();
+    expect(defaultPreview.drills['doubling-chain'].ladder).toBe(true);
+    expect(defaultPreview.drills['doubling-chain'].value).toBe(4);
+
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve({ sessions: [] });
+      if (p.includes('post-config')) {
+        return Promise.resolve({ mentalMath: { drillTypes: { 'doubling-chain': { progressive: false } } } });
+      }
+      return Promise.resolve(defaultValue);
+    });
+    const manualPreview = await getAdaptivePreview();
+    expect(manualPreview.drills['doubling-chain'].field).toBe('steps');
+    expect(manualPreview.drills['doubling-chain'].ladder).toBeUndefined();
+  });
+});
+
+// =============================================================================
+// PROGRESSIVE APPLIED NUMERACY & NUMERIC MATH LADDERS + SIGNAL/PREVIEW PARITY
+// =============================================================================
+
+describe('resolveDrillConfig — progressive applied-numeracy ladder', () => {
+  const today = new Date().toISOString().split('T')[0];
+
+  function numeracySessions(difficulties, accuracy = 0.9, completion = 1) {
+    return [{
+      date: today,
+      tasks: difficulties.map((difficulty) => ({
+        module: 'mental-math',
+        type: 'applied-numeracy',
+        config: { difficulty },
+        accuracy,
+        completion,
+        questions: [],
+      })),
+    }];
+  }
+
+  function mockState({ sessions = [], training = [], configOverride } = {}) {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve({ sessions });
+      if (p.includes('post-training-log')) return Promise.resolve({ entries: training });
+      if (p.includes('post-config')) return Promise.resolve(configOverride ?? defaultValue);
+      return Promise.resolve(defaultValue);
+    });
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('starts at difficulty 1 and advances to 2 and 3 after meeting mastery thresholds', async () => {
+    mockState({ sessions: [] });
+    const level1 = await resolveDrillConfig('applied-numeracy', { count: 5, difficulty: 3 });
+    expect(level1.config.difficulty).toBe(1);
+    expect(level1.progression.difficulty).toBe(1);
+    expect(level1.progression.atHardest).toBe(false);
+
+    // 3 mastered runs at difficulty 1 → advances to difficulty 2.
+    mockState({ sessions: numeracySessions([1, 1, 1]) });
+    const level2 = await resolveDrillConfig('applied-numeracy', { count: 5 });
+    expect(level2.config.difficulty).toBe(2);
+    expect(level2.progression.difficulty).toBe(2);
+    expect(level2.progression.levels[0].mastered).toBe(true);
+
+    // 3 mastered runs at difficulty 1 and 3 at difficulty 2 → advances to difficulty 3.
+    mockState({ sessions: numeracySessions([1, 1, 1, 2, 2, 2]) });
+    const level3 = await resolveDrillConfig('applied-numeracy', { count: 5 });
+    expect(level3.config.difficulty).toBe(3);
+    expect(level3.progression.difficulty).toBe(3);
+    expect(level3.progression.atHardest).toBe(true);
+
+    // Preview matches live resolveDrillConfig.
     const preview = await getAdaptivePreview();
-    expect(preview.drills['doubling-chain'].field).toBe('steps');
-    expect(preview.drills['doubling-chain'].ladder).toBeUndefined();
+    expect(preview.drills['applied-numeracy'].ladder).toBe(true);
+    expect(preview.drills['applied-numeracy'].difficulty).toBe(3);
+  });
+
+  it('preserves manual difficulty when progressive is turned off', async () => {
+    mockState({
+      sessions: numeracySessions([1, 1, 1]),
+      configOverride: { mentalMath: { drillTypes: { 'applied-numeracy': { progressive: false, difficulty: 3 } } } },
+    });
+    const resolved = await resolveDrillConfig('applied-numeracy', { count: 5, difficulty: 3 });
+    expect(resolved.progression == null).toBe(true);
+    expect(resolved.config.difficulty).toBe(3);
+
+    const preview = await getAdaptivePreview();
+    expect(preview.drills['applied-numeracy'].ladder).toBeUndefined();
+    expect(preview.drills['applied-numeracy'].reason).toBe('unsupported');
+  });
+});
+
+describe('resolveDrillConfig — progressive doubling-chain, serial-subtraction, and estimation ladders', () => {
+  const today = new Date().toISOString().split('T')[0];
+
+  function mockState({ sessions = [], training = [], configOverride } = {}) {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve({ sessions });
+      if (p.includes('post-training-log')) return Promise.resolve({ entries: training });
+      if (p.includes('post-config')) return Promise.resolve(configOverride ?? defaultValue);
+      return Promise.resolve(defaultValue);
+    });
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('advances doubling-chain across consecutive mastered rungs up to steps=16', async () => {
+    const sessions = [];
+    const expectedSteps = [4, 6, 8, 10, 12, 14, 16];
+    for (let level = 0; level < expectedSteps.length; level++) {
+      mockState({ sessions });
+      const { config, progression } = await resolveDrillConfig('doubling-chain', { steps: 8 });
+      expect(config.steps).toBe(expectedSteps[level]);
+      expect(config.level).toBe(level);
+      expect(progression.level).toBe(level);
+
+      const preview = await getAdaptivePreview();
+      expect(preview.drills['doubling-chain'].ladder).toBe(true);
+      expect(preview.drills['doubling-chain'].value).toBe(expectedSteps[level]);
+
+      // Master this rung with 3 qualifying runs.
+      sessions.push({
+        date: today,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level, steps: expectedSteps[level] },
+          accuracy: 0.95,
+          completion: 1,
+          questions: [],
+        })),
+      });
+    }
+    mockState({ sessions });
+    const atTop = await resolveDrillConfig('doubling-chain', { steps: 8 });
+    expect(atTop.config.steps).toBe(16);
+    expect(atTop.progression.atHardest).toBe(true);
+    expect(atTop.progression.currentMastered).toBe(true);
+  });
+
+  it('advances serial-subtraction across consecutive mastered rungs up to steps=20', async () => {
+    const sessions = [];
+    const expectedSteps = [5, 7, 9, 11, 13, 15, 17, 19, 20];
+    for (let level = 0; level < expectedSteps.length; level++) {
+      mockState({ sessions });
+      const { config, progression } = await resolveDrillConfig('serial-subtraction', { steps: 10 });
+      expect(config.steps).toBe(expectedSteps[level]);
+      expect(progression.level).toBe(level);
+
+      sessions.push({
+        date: today,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'serial-subtraction',
+          config: { level, steps: expectedSteps[level] },
+          accuracy: 1,
+          completion: 1,
+          questions: [],
+        })),
+      });
+    }
+    mockState({ sessions });
+    const atTop = await resolveDrillConfig('serial-subtraction', { steps: 10 });
+    expect(atTop.config.steps).toBe(20);
+    expect(atTop.progression.atHardest).toBe(true);
+    expect(atTop.progression.currentMastered).toBe(true);
+  });
+
+  it('advances estimation across consecutive mastered rungs down to tolerancePct=3', async () => {
+    const sessions = [];
+    const expectedTolerances = [20, 17, 14, 11, 8, 5, 3];
+    for (let level = 0; level < expectedTolerances.length; level++) {
+      mockState({ sessions });
+      const { config, progression } = await resolveDrillConfig('estimation', { count: 5, tolerancePct: 10 });
+      expect(config.tolerancePct).toBe(expectedTolerances[level]);
+      expect(progression.level).toBe(level);
+
+      sessions.push({
+        date: today,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'estimation',
+          config: { level, tolerancePct: expectedTolerances[level] },
+          accuracy: 0.95,
+          completion: 1,
+          questions: [],
+        })),
+      });
+    }
+    mockState({ sessions });
+    const atTop = await resolveDrillConfig('estimation', { count: 5, tolerancePct: 10 });
+    expect(atTop.config.tolerancePct).toBe(3);
+    expect(atTop.progression.atHardest).toBe(true);
+    expect(atTop.progression.currentMastered).toBe(true);
+  });
+
+  it('getAdaptivePreview and getAdaptiveSignal return identical accuracy, sample count, and completion when training entries exist', async () => {
+    mockState({
+      sessions: [{
+        date: today,
+        score: 70,
+        tasks: [{
+          module: 'mental-math',
+          type: 'doubling-chain',
+          score: 70,
+          accuracy: 0.8,
+          completion: 0.5,
+          questions: [],
+        }],
+      }],
+      training: [
+        {
+          id: 'tr-1',
+          date: today,
+          timestamp: `${today}T10:00:00.000Z`,
+          module: 'mental-math',
+          drillType: 'doubling-chain',
+          questionCount: 8,
+          correctCount: 8,
+          accuracy: 1,
+          completion: 1,
+          totalMs: 12000,
+        },
+        {
+          id: 'tr-2',
+          date: today,
+          timestamp: `${today}T11:00:00.000Z`,
+          module: 'mental-math',
+          drillType: 'doubling-chain',
+          questionCount: 8,
+          correctCount: 8,
+          accuracy: 1,
+          completion: 1,
+          totalMs: 11000,
+        },
+      ],
+      configOverride: {
+        adaptive: { enabled: true },
+        mentalMath: { drillTypes: { 'doubling-chain': { steps: 8, progressive: false } } },
+      },
+    });
+
+    const [signal, preview, live] = await Promise.all([
+      getAdaptiveSignal('doubling-chain'),
+      getAdaptivePreview(),
+      resolveDrillConfig('doubling-chain', { steps: 8 }),
+    ]);
+
+    expect(signal.samples).toBe(3);
+    expect(signal.score).toBe(93);
+    expect(signal.completion).toBeCloseTo(2.5 / 3, 5);
+
+    expect(preview.drills['doubling-chain'].samples).toBe(signal.samples);
+    expect(preview.drills['doubling-chain'].score).toBe(signal.score);
+    expect(preview.drills['doubling-chain'].completion).toBeCloseTo(signal.completion, 5);
+    expect(preview.drills['doubling-chain'].to).toBe(live.adaptive.to);
+    expect(preview.drills['doubling-chain'].reason).toBe(live.adaptive.reason);
   });
 });
 
@@ -375,7 +631,7 @@ describe('adaptive signal is accuracy-driven — fast-sloppy vs slow-accurate di
       if (p.includes('post-sessions')) return Promise.resolve({ sessions });
       if (p.includes('post-config')) return Promise.resolve({
         adaptive: { enabled: true },
-        mentalMath: { drillTypes: { powers: { progressive: false } } },
+        mentalMath: { drillTypes: { powers: { progressive: false }, 'doubling-chain': { progressive: false } } },
       });
       return Promise.resolve(defaultValue);
     });
