@@ -43,6 +43,7 @@ const { jevHypotheses } = await import('../lib/jevDecisions.js');
 const accounts = await import('../services/messageAccounts.js');
 const drafts = await import('../services/messageDrafts.js');
 const sync = await import('../services/messageSync.js');
+const { sendDraft } = await import('../services/messageSender.js');
 const { default: routes } = await import('./messages.js');
 
 const io = recordingOperatorIo();
@@ -71,6 +72,46 @@ async function seedMailbox() {
   await drafts.createDraft({ accountId: account.id, to: ['recipient@example.com'], body: 'Example draft' });
   return account.id;
 }
+
+describe('draft withdrawal and deletion', () => {
+  // The real dispatcher: both refusals happen before any provider is contacted.
+  beforeEach(async () => {
+    const actual = await vi.importActual('../services/messageSender.js');
+    vi.mocked(sendDraft).mockImplementation(actual.sendDraft);
+  });
+  const create = accountId => drafts.createDraft({ accountId, to: ['recipient@example.com'], body: 'Example draft' });
+
+  it('refuses to send a withdrawn draft, and a deleted draft stays unsendable', async () => {
+    const accountId = await seedMailbox();
+    const { id } = await create(accountId);
+    const url = `/api/messages/drafts/${id}`;
+    expect((await request(app).post(`${url}/approve`)).status).toBe(200);
+    expect((await request(app).put(url).send({ status: 'draft' })).body.status).toBe('draft');
+    expect((await request(app).post(`${url}/send`)).status).toBe(409);
+
+    await drafts.approveDraft(id);
+    expect((await request(app).delete(url)).status).toBe(204);
+    expect((await request(app).post(`${url}/send`)).status).toBe(404);
+  });
+
+  it('keeps a sent opt-out request and deletes other sent drafts', async () => {
+    const accountId = await seedMailbox();
+    const plain = await create(accountId);
+    const optOut = await drafts.createDraft({ accountId, generatedBy: 'privacy-optout', body: 'Example request' });
+    for (const { id } of [plain, optOut]) {
+      await drafts.approveDraft(id);
+      const claimed = await drafts.claimDraftForSend(id, undefined, { id });
+      await drafts.finishDraftSend(id, claimed.sendAttemptId, true);
+      drafts.releaseDraftSend(id, claimed.sendAttemptId);
+    }
+
+    const refused = await request(app).delete(`/api/messages/drafts/${optOut.id}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('DRAFT_SENT_OPT_OUT_RETAINED');
+    expect((await request(app).delete(`/api/messages/drafts/${plain.id}`)).status).toBe(204);
+    expect((await request(app).post(`/api/messages/drafts/${plain.id}/send`)).status).toBe(404);
+  });
+});
 
 describe('mailbox deletion cleanup with isolated persisted stores', () => {
   it.each(['cache unlink', 'draft persistence'])('keeps a disabled account retryable after %s fails', async (failure) => {

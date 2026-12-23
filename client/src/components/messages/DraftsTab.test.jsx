@@ -11,6 +11,7 @@ vi.mock('../../services/apiMessages.js', () => ({
   reconcileMessageDraft: vi.fn(),
   approveMessageDraft: vi.fn(),
   updateMessageDraft: vi.fn(),
+  deleteMessageDraft: vi.fn(),
 }));
 
 const socketMock = vi.hoisted(() => {
@@ -35,6 +36,7 @@ import {
   reconcileMessageDraft,
   approveMessageDraft,
   updateMessageDraft,
+  deleteMessageDraft,
 } from '../../services/apiMessages.js';
 beforeEach(() => vi.clearAllMocks());
 
@@ -182,6 +184,7 @@ describe('DraftsTab pending sends', () => {
     sendMessageDraft.mockResolvedValueOnce({ success: true });
     fireEvent.click(first);
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Sent (1)' }));
     expect(screen.getByText('sent')).toBeInTheDocument();
     // The initial load plus the one reload after the failed send; the successful retry applies its response locally.
     expect(getMessageDrafts).toHaveBeenCalledTimes(2);
@@ -250,7 +253,8 @@ describe('DraftsTab interrupted delivery', () => {
     expect(screen.getByText('Delivery unknown')).toBeInTheDocument();
     reconcileMessageDraft.mockResolvedValueOnce({ ...unknown, status: 'sent' });
     fireEvent.click(screen.getByRole('button', { name: 'Confirm sent' }));
-    expect(await screen.findByText('sent')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sent (1)' }));
+    expect(screen.getByText('sent')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
     expect(sendMessageDraft).not.toHaveBeenCalled();
@@ -341,6 +345,7 @@ describe('DraftsTab editing and review', () => {
       id: 'd1', status, sendVia: 'api', subject: 'Locked', body: 'Body', sendAttemptId: 'attempt-1',
     }]);
     render(<DraftsTab accounts={[]} />);
+    if (status === 'sent') fireEvent.click(await screen.findByRole('button', { name: 'Sent (1)' }));
     expect(await screen.findByText(status === 'delivery_unknown' ? 'Delivery unknown' : status)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
   });
@@ -591,6 +596,7 @@ describe('DraftsTab live refresh', () => {
     await waitFor(() => expect(getMessageDrafts).toHaveBeenCalledTimes(2));
 
     await act(async () => second.resolve([{ id: 'd1', status: 'sent', subject: 'Sent draft' }]));
+    fireEvent.click(screen.getByRole('button', { name: 'Sent (1)' }));
     expect(screen.getByText('sent')).toBeInTheDocument();
 
     await act(async () => first.resolve([{ id: 'd1', status: 'approved', subject: 'Stale draft' }]));
@@ -705,5 +711,47 @@ describe('DraftsTab unsaved edit guard (#24351)', () => {
     await screen.findByLabelText('Body');
     await act(async () => { await router.navigate('/messages/inbox'); });
     expect(await screen.findByText('Inbox screen')).toBeInTheDocument();
+  });
+});
+
+describe('DraftsTab withdrawing and clearing drafts', () => {
+  const draft = (id, status, extra = {}) => ({ id, status, sendVia: 'api', subject: `Example ${id}`, body: 'Example body', ...extra });
+
+  it('withdraws an approval so Send is gone, and deletes an approved draft', async () => {
+    getMessageDrafts.mockResolvedValue([draft('d1', 'approved')]);
+    updateMessageDraft.mockResolvedValueOnce(draft('d1', 'draft'));
+    deleteMessageDraft.mockResolvedValueOnce(null);
+    render(<DraftsTab accounts={[]} />);
+
+    expect(await screen.findByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw approval' }));
+    expect(updateMessageDraft).toHaveBeenCalledWith('d1', { status: 'draft' });
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    expect(sendMessageDraft).not.toHaveBeenCalled();
+  });
+
+  it('keeps sent drafts collapsed, deletable except a tracked opt-out request', async () => {
+    getMessageDrafts.mockResolvedValue([draft('d1', 'sent'), draft('d2', 'sent', { generatedBy: 'privacy-optout' })]);
+    deleteMessageDraft.mockResolvedValueOnce(null);
+    render(<DraftsTab accounts={[]} />);
+
+    const toggle = await screen.findByRole('button', { name: 'Sent (2)' });
+    expect(screen.queryByText('Example d1')).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByText('Kept for Privacy Center tracking')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByText(/The message stays sent/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('Delete draft'));
+    await waitFor(() => expect(screen.queryByText('Example d1')).not.toBeInTheDocument());
+    expect(deleteMessageDraft).toHaveBeenCalledWith('d1');
+    expect(screen.getByText('Example d2')).toBeInTheDocument();
+  });
+
+  it.each(['sending', 'delivery_unknown'])('offers no Delete while a draft is %s', async (status) => {
+    getMessageDrafts.mockResolvedValue([draft('d1', status, { sendAttemptId: 'a1' })]);
+    render(<DraftsTab accounts={[]} />);
+    expect(await screen.findByText('Example d1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   });
 });

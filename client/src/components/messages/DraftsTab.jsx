@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { isBridgeAccountType } from '../../../../server/lib/messageTransport.js';
 import { normalizeEmail } from '../../../../server/lib/messageRecipientEmail.js';
 import { unfoldEmailHeader } from '../../../../server/lib/messageReplySubject.js';
-import { FileText, Trash2, Send, Check, RefreshCw, Copy, Pencil } from '../icons';
+import { FileText, Trash2, Send, Check, RefreshCw, Copy, Pencil, Undo2, ChevronDown, ChevronRight } from '../icons';
 import toast from '../ui/Toast';
 import {
   reconcileMessageDraft,
@@ -31,6 +31,11 @@ const DRAFT_EVENTS = ['messages:draft:created', 'messages:draft:sent', 'messages
 const EDITABLE_DRAFT_STATUSES = ['draft', 'pending_review', 'approved', 'failed'];
 // A definite send failure requires explicit reapproval before another attempt.
 const APPROVABLE_DRAFT_STATUSES = ['draft', 'pending_review', 'failed'];
+
+// Mirrors deleteDraft's refusals: a send that may still be in progress, and a sent
+// opt-out request that Privacy Center would otherwise draft and send again.
+const isRetainedOptOut = draft => draft.status === 'sent' && draft.generatedBy === 'privacy-optout';
+const canDeleteDraft = draft => !['sending', 'delivery_unknown'].includes(draft.status) && !isRetainedOptOut(draft);
 
 const draftFieldClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent';
 
@@ -132,6 +137,7 @@ export default function DraftsTab({ accounts }) {
   const [editAction, setEditAction] = useState(null);
   const savingEdit = editAction !== null;
   const [expandedIds, setExpandedIds] = useState(() => new Set());
+  const [showSent, setShowSent] = useState(false);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const handleCopy = async (draft) => {
@@ -191,6 +197,23 @@ export default function DraftsTab({ accounts }) {
     }
     setDrafts(prev => prev.map(d => d.id === id ? result : d));
     toast.success('Draft approved');
+  };
+
+  // Shares the approval lock so approve and withdraw cannot overlap on one draft.
+  const handleWithdraw = async (id) => {
+    if (approvingRef.current.has(id)) return;
+    approvingRef.current.add(id);
+    setApprovingIds(new Set(approvingRef.current));
+    const result = await updateMessageDraft(id, { status: 'draft' }).catch(() => null).finally(() => {
+      approvingRef.current.delete(id);
+      setApprovingIds(new Set(approvingRef.current));
+    });
+    if (!result) {
+      void fetchDrafts();
+      return;
+    }
+    setDrafts(prev => prev.map(d => d.id === id ? result : d));
+    toast.success('Approval withdrawn');
   };
 
   const openEdit = (draft) => {
@@ -344,6 +367,281 @@ export default function DraftsTab({ accounts }) {
     failed: 'bg-port-error/20 text-port-error'
   };
 
+  const activeDrafts = drafts.filter(draft => draft.status !== 'sent');
+  const sentDrafts = drafts.filter(draft => draft.status === 'sent');
+
+  const renderDraft = (draft) => (
+    <div
+      key={draft.id}
+      className="p-4 bg-port-card rounded-lg border border-port-border space-y-2"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className={`px-2 py-0.5 rounded text-xs ${statusColors[draft.status] || ''}`}>
+            {draft.status === 'delivery_unknown' ? 'Delivery unknown' : draft.needsDestinationApproval ? 'Needs approval' : draft.status}
+          </span>
+          <span className="text-xs text-gray-500">{getAccountName(draft.accountId)}</span>
+          {draft.generatedBy === 'ai' && (
+            <span className="text-xs text-port-accent-2">AI generated</span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {EDITABLE_DRAFT_STATUSES.includes(draft.status) && editingId !== draft.id && (
+            <button
+              type="button"
+              onClick={() => startEdit(draft)}
+              disabled={savingEdit}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-white transition-colors disabled:opacity-50"
+              title="Edit" aria-label="Edit"
+            >
+              <Pencil size={16} />
+            </button>
+          )}
+          {(APPROVABLE_DRAFT_STATUSES.includes(draft.status) || draft.needsDestinationApproval) && !isCopyOnly(draft) && editingId !== draft.id && (
+            <button
+              onClick={() => handleApprove(draft)}
+              data-voice-guard="exclude"
+              disabled={approvingIds.has(draft.id) || needsTeamsRecipient(draft) || destinationUnavailable(draft)}
+              aria-busy={approvingIds.has(draft.id)}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-success transition-colors disabled:opacity-50"
+              title="Approve" aria-label="Approve"
+            >
+              <Check size={16} />
+            </button>
+          )}
+          {draft.status === 'approved' && editingId !== draft.id && (
+            <button
+              type="button"
+              onClick={() => handleWithdraw(draft.id)}
+              disabled={approvingIds.has(draft.id) || sendingIds.has(draft.id)}
+              aria-busy={approvingIds.has(draft.id)}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-warning transition-colors disabled:opacity-50"
+              title="Withdraw approval" aria-label="Withdraw approval"
+            >
+              <Undo2 size={16} />
+            </button>
+          )}
+          {/* Review-only drafts (e.g. Tribe outreach for iMessage/Signal,
+              which have no programmatic send channel) never offer Send —
+              messageSender can't deliver them, so the button would only
+              fail. Send them yourself from the Messages/Signal app. */}
+          {/* Send goes out from the user's account and cannot be recalled, so
+              the click is the user's own: the control stays out of the voice
+              index (ETHOS §4). Approving a draft by voice still works. */}
+          {draft.status === 'approved' && !draft.needsDestinationApproval && !isCopyOnly(draft) && editingId !== draft.id && (
+            <button
+              onClick={() => handleSend(draft.id)}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-accent transition-colors disabled:opacity-50"
+              title="Send" aria-label="Send"
+              disabled={sendingIds.has(draft.id) || approvingIds.has(draft.id) || needsTeamsRecipient(draft) || destinationUnavailable(draft)}
+              aria-busy={sendingIds.has(draft.id)}
+              data-voice-guard="exclude"
+            >
+              {sendingIds.has(draft.id) ? <RefreshCw size={16} className="animate-spin" /> : <Send size={16} />}
+            </button>
+          )}
+          {isCopyOnly(draft) && (
+            <>
+              <span className="text-xs text-gray-500" title="No programmatic send — copy and send from your messaging app">
+                {draft.sendVia === 'review' ? 'Review only' : "Sending from this account isn't supported yet — copy the draft"}
+              </span>
+              <button
+                onClick={() => handleCopy(draft)}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-accent transition-colors"
+                title="Copy message"
+                aria-label="Copy message"
+              >
+                {copiedId === draft.id ? <Check size={16} /> : <Copy size={16} />}
+              </button>
+            </>
+          )}
+          {isRetainedOptOut(draft) && (
+            <span className="text-xs text-gray-500">Kept for Privacy Center tracking</span>
+          )}
+          {canDeleteDraft(draft) && (
+            <button
+              onClick={() => requestDelete(draft.id)}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-error transition-colors"
+              title="Delete" aria-label="Delete"
+            >
+              <Trash2 size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+      {EDITABLE_DRAFT_STATUSES.includes(draft.status) && !isCopyOnly(draft) && needsTeamsRecipient(draft) && (
+        <p className="text-sm text-port-warning">
+          {editingId === draft.id
+            ? 'Enter a valid Teams recipient email in the To field. Use an email address for each recipient.'
+            : 'Choose Edit and enter a valid Teams recipient email in the To field before approval or sending.'}
+        </p>
+      )}
+      {isBridgeDraft(draft) && (destinationUnavailable(draft) ? (
+        <p className="text-sm text-port-warning">Destination chat unavailable. Sync this account and refresh drafts.</p>
+      ) : (
+        <div className="text-sm break-words">
+          To: <bdi>{draft.destination.chatName}</bdi> · {draft.destination.transport} · <bdi>{draft.destination.accountLabel}</bdi>
+          {draft.destination.chatName !== draft.destination.chatId && (
+            <p className="text-xs text-gray-400">Chat ID <bdi>{draft.destination.chatId}</bdi></p>
+          )}
+        </div>
+      ))}
+      {!isBridgeDraft(draft) && (draft.privacyErased || editingId !== draft.id) && (
+        <>
+          <div className="text-sm text-white">{draft.subject || '(no subject)'}</div>
+          {draft.to?.length > 0 && (
+            <div className="text-xs text-gray-500 break-words">To: {formatRecipientList(draft.to)}</div>
+          )}
+        </>
+      )}
+      {!isBridgeDraft(draft) && draft.cc?.length > 0 && (editingId !== draft.id || !canEditCc) && (
+        <div className="text-xs text-gray-500 break-words">Cc: {formatRecipientList(draft.cc)}</div>
+      )}
+      {!draft.privacyErased && editingId === draft.id ? (
+        <form onSubmit={handleSaveEdit} className="space-y-2">
+          {!isBridgeDraft(draft) && (
+            <div>
+              <label htmlFor={`draft-to-${draft.id}`} className="block text-xs text-gray-400 mb-1">To</label>
+              <input
+                id={`draft-to-${draft.id}`}
+                value={editForm.to}
+                onChange={event => setEditForm(prev => ({ ...prev, to: event.target.value }))}
+                placeholder="one@example.com, two@example.com"
+                disabled={savingEdit}
+                className={draftFieldClass}
+              />
+            </div>
+          )}
+          {canEditCc && (
+            <div>
+              <label htmlFor={`draft-cc-${draft.id}`} className="block text-xs text-gray-400 mb-1">Cc</label>
+              <input
+                id={`draft-cc-${draft.id}`}
+                value={editForm.cc}
+                onChange={event => setEditForm(prev => ({ ...prev, cc: event.target.value }))}
+                placeholder="one@example.com, two@example.com"
+                disabled={savingEdit}
+                className={draftFieldClass}
+              />
+            </div>
+          )}
+          {!isBridgeDraft(draft) && !isTeamsDraft && (
+            <div>
+              <label htmlFor={`draft-subject-${draft.id}`} className="block text-xs text-gray-400 mb-1">Subject</label>
+              <input
+                id={`draft-subject-${draft.id}`}
+                value={isEmailReply ? draft.subject || '' : editForm.subject}
+                onChange={isEmailReply ? undefined : event => setEditForm(prev => ({ ...prev, subject: event.target.value }))}
+                readOnly={isEmailReply}
+                aria-describedby={isEmailReply ? `draft-subject-note-${draft.id}` : undefined}
+                disabled={savingEdit}
+                className={draftFieldClass}
+              />
+              {isEmailReply && (
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <p id={`draft-subject-note-${draft.id}`} className="text-xs text-gray-400">
+                    The mail provider keeps the conversation subject.
+                  </p>
+                  {draft.accountId && (
+                    <button
+                      type="button"
+                      onClick={handleRestoreSubject}
+                      disabled={savingEdit}
+                      aria-busy={editAction === 'restore'}
+                      className="min-h-[44px] px-3 rounded border border-port-border text-sm text-port-accent hover:bg-port-border disabled:opacity-50"
+                    >
+                      Restore original subject
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          <div>
+            <label htmlFor={`draft-body-${draft.id}`} className="block text-xs text-gray-400 mb-1">Body</label>
+            <textarea
+              id={`draft-body-${draft.id}`}
+              value={editForm.body}
+              onChange={event => setEditForm(prev => ({ ...prev, body: event.target.value }))}
+              rows={6}
+              disabled={savingEdit}
+              className={`${draftFieldClass} resize-y`}
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              disabled={savingEdit}
+              aria-busy={editAction === 'save'}
+              className="port-btn port-btn-primary min-h-[44px]"
+            >
+              Save draft
+            </button>
+            <button
+              type="button"
+              onClick={cancelEdit}
+              disabled={savingEdit}
+              className="min-h-[44px] px-3 rounded bg-port-border text-gray-300 text-sm disabled:opacity-50"
+            >
+              Cancel
+            </button>
+          </div>
+          {pendingDiscard && (
+            <InlineConfirmRow
+              tone="warning"
+              question="Discard your unsaved draft edits?"
+              confirmText="Discard"
+              cancelText="Keep editing"
+              onConfirm={confirmDiscard}
+              onCancel={() => setPendingDiscard(null)}
+              aria-label="Discard unsaved draft edits"
+            />
+          )}
+        </form>
+      ) : (
+        <>
+          {/* Review-only drafts are sent by hand, so show the full body (not
+              clamped) — it's the text the user copies into their messaging app. */}
+          <div
+            id={`draft-body-text-${draft.id}`}
+            className={`text-sm text-gray-400 whitespace-pre-wrap ${isCopyOnly(draft) || expandedIds.has(draft.id) ? '' : 'line-clamp-3'}`}
+          >
+            {draft.body}
+          </div>
+          {!isCopyOnly(draft) && draft.body && (
+            <button
+              type="button"
+              aria-expanded={expandedIds.has(draft.id)}
+              aria-controls={`draft-body-text-${draft.id}`}
+              onClick={() => toggleExpanded(draft.id)}
+              className="min-h-[44px] px-1 text-sm text-port-accent hover:text-white"
+            >
+              {expandedIds.has(draft.id) ? 'Show less' : 'Show full message'}
+            </button>
+          )}
+        </>
+      )}
+      {draft.status === 'delivery_unknown' && (
+        <DeliveryReconciliation key={draft.sendAttemptId} draft={draft}
+          onReconciled={updated => setDrafts(prev => prev.map(d =>
+            d.id === updated.id && d.sendAttemptId === updated.sendAttemptId ? updated : d
+          ))} />
+      )}
+      {isConfirming(draft.id) && (
+        <InlineConfirmRow
+          question={draft.status === 'sent'
+            ? 'Delete this record? The message stays sent. This cannot be undone.'
+            : 'Delete this draft? This cannot be undone.'}
+          confirmText="Delete"
+          confirmTitle="Delete draft"
+          cancelTitle="Cancel"
+          onConfirm={() => confirmDelete(() => handleDelete(draft.id))}
+          onCancel={cancelDelete}
+        />
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       <UnsavedChangesConfirm
@@ -383,264 +681,23 @@ export default function DraftsTab({ accounts }) {
       )}
 
       <div className="space-y-2">
-        {drafts.map((draft) => (
-          <div
-            key={draft.id}
-            className="p-4 bg-port-card rounded-lg border border-port-border space-y-2"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className={`px-2 py-0.5 rounded text-xs ${statusColors[draft.status] || ''}`}>
-                  {draft.status === 'delivery_unknown' ? 'Delivery unknown' : draft.needsDestinationApproval ? 'Needs approval' : draft.status}
-                </span>
-                <span className="text-xs text-gray-500">{getAccountName(draft.accountId)}</span>
-                {draft.generatedBy === 'ai' && (
-                  <span className="text-xs text-port-accent-2">AI generated</span>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {EDITABLE_DRAFT_STATUSES.includes(draft.status) && editingId !== draft.id && (
-                  <button
-                    type="button"
-                    onClick={() => startEdit(draft)}
-                    disabled={savingEdit}
-                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-white transition-colors disabled:opacity-50"
-                    title="Edit" aria-label="Edit"
-                  >
-                    <Pencil size={16} />
-                  </button>
-                )}
-                {(APPROVABLE_DRAFT_STATUSES.includes(draft.status) || draft.needsDestinationApproval) && !isCopyOnly(draft) && editingId !== draft.id && (
-                  <button
-                    onClick={() => handleApprove(draft)}
-                    data-voice-guard="exclude"
-                    disabled={approvingIds.has(draft.id) || needsTeamsRecipient(draft) || destinationUnavailable(draft)}
-                    aria-busy={approvingIds.has(draft.id)}
-                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-success transition-colors disabled:opacity-50"
-                    title="Approve" aria-label="Approve"
-                  >
-                    <Check size={16} />
-                  </button>
-                )}
-                {/* Review-only drafts (e.g. Tribe outreach for iMessage/Signal,
-                    which have no programmatic send channel) never offer Send —
-                    messageSender can't deliver them, so the button would only
-                    fail. Send them yourself from the Messages/Signal app. */}
-                {/* Send goes out from the user's account and cannot be recalled, so
-                    the click is the user's own: the control stays out of the voice
-                    index (ETHOS §4). Approving a draft by voice still works. */}
-                {draft.status === 'approved' && !draft.needsDestinationApproval && !isCopyOnly(draft) && editingId !== draft.id && (
-                  <button
-                    onClick={() => handleSend(draft.id)}
-                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-accent transition-colors disabled:opacity-50"
-                    title="Send" aria-label="Send"
-                    disabled={sendingIds.has(draft.id) || needsTeamsRecipient(draft) || destinationUnavailable(draft)}
-                    aria-busy={sendingIds.has(draft.id)}
-                    data-voice-guard="exclude"
-                  >
-                    {sendingIds.has(draft.id) ? <RefreshCw size={16} className="animate-spin" /> : <Send size={16} />}
-                  </button>
-                )}
-                {isCopyOnly(draft) && (
-                  <>
-                    <span className="text-xs text-gray-500" title="No programmatic send — copy and send from your messaging app">
-                      {draft.sendVia === 'review' ? 'Review only' : "Sending from this account isn't supported yet — copy the draft"}
-                    </span>
-                    <button
-                      onClick={() => handleCopy(draft)}
-                      className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-accent transition-colors"
-                      title="Copy message"
-                      aria-label="Copy message"
-                    >
-                      {copiedId === draft.id ? <Check size={16} /> : <Copy size={16} />}
-                    </button>
-                  </>
-                )}
-                {/* Review-only drafts never reach a 'sent' state (there's no send
-                    channel), so keep Delete available at any status — otherwise an
-                    approved iMessage/Signal draft would be stuck with no action. */}
-                {(['draft', 'pending_review', 'failed', 'erased'].includes(draft.status) || isCopyOnly(draft)) && (
-                  <button
-                    onClick={() => requestDelete(draft.id)}
-                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-error transition-colors"
-                    title="Delete" aria-label="Delete"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                )}
-              </div>
-            </div>
-            {EDITABLE_DRAFT_STATUSES.includes(draft.status) && !isCopyOnly(draft) && needsTeamsRecipient(draft) && (
-              <p className="text-sm text-port-warning">
-                {editingId === draft.id
-                  ? 'Enter a valid Teams recipient email in the To field. Use an email address for each recipient.'
-                  : 'Choose Edit and enter a valid Teams recipient email in the To field before approval or sending.'}
-              </p>
-            )}
-            {isBridgeDraft(draft) && (destinationUnavailable(draft) ? (
-              <p className="text-sm text-port-warning">Destination chat unavailable. Sync this account and refresh drafts.</p>
-            ) : (
-              <div className="text-sm break-words">
-                To: <bdi>{draft.destination.chatName}</bdi> · {draft.destination.transport} · <bdi>{draft.destination.accountLabel}</bdi>
-                {draft.destination.chatName !== draft.destination.chatId && (
-                  <p className="text-xs text-gray-400">Chat ID <bdi>{draft.destination.chatId}</bdi></p>
-                )}
-              </div>
-            ))}
-            {!isBridgeDraft(draft) && (draft.privacyErased || editingId !== draft.id) && (
-              <>
-                <div className="text-sm text-white">{draft.subject || '(no subject)'}</div>
-                {draft.to?.length > 0 && (
-                  <div className="text-xs text-gray-500 break-words">To: {formatRecipientList(draft.to)}</div>
-                )}
-              </>
-            )}
-            {!isBridgeDraft(draft) && draft.cc?.length > 0 && (editingId !== draft.id || !canEditCc) && (
-              <div className="text-xs text-gray-500 break-words">Cc: {formatRecipientList(draft.cc)}</div>
-            )}
-            {!draft.privacyErased && editingId === draft.id ? (
-              <form onSubmit={handleSaveEdit} className="space-y-2">
-                {!isBridgeDraft(draft) && (
-                  <div>
-                    <label htmlFor={`draft-to-${draft.id}`} className="block text-xs text-gray-400 mb-1">To</label>
-                    <input
-                      id={`draft-to-${draft.id}`}
-                      value={editForm.to}
-                      onChange={event => setEditForm(prev => ({ ...prev, to: event.target.value }))}
-                      placeholder="one@example.com, two@example.com"
-                      disabled={savingEdit}
-                      className={draftFieldClass}
-                    />
-                  </div>
-                )}
-                {canEditCc && (
-                  <div>
-                    <label htmlFor={`draft-cc-${draft.id}`} className="block text-xs text-gray-400 mb-1">Cc</label>
-                    <input
-                      id={`draft-cc-${draft.id}`}
-                      value={editForm.cc}
-                      onChange={event => setEditForm(prev => ({ ...prev, cc: event.target.value }))}
-                      placeholder="one@example.com, two@example.com"
-                      disabled={savingEdit}
-                      className={draftFieldClass}
-                    />
-                  </div>
-                )}
-                {!isBridgeDraft(draft) && !isTeamsDraft && (
-                  <div>
-                    <label htmlFor={`draft-subject-${draft.id}`} className="block text-xs text-gray-400 mb-1">Subject</label>
-                    <input
-                      id={`draft-subject-${draft.id}`}
-                      value={isEmailReply ? draft.subject || '' : editForm.subject}
-                      onChange={isEmailReply ? undefined : event => setEditForm(prev => ({ ...prev, subject: event.target.value }))}
-                      readOnly={isEmailReply}
-                      aria-describedby={isEmailReply ? `draft-subject-note-${draft.id}` : undefined}
-                      disabled={savingEdit}
-                      className={draftFieldClass}
-                    />
-                    {isEmailReply && (
-                      <div className="flex flex-wrap items-center gap-2 mt-1">
-                        <p id={`draft-subject-note-${draft.id}`} className="text-xs text-gray-400">
-                          The mail provider keeps the conversation subject.
-                        </p>
-                        {draft.accountId && (
-                          <button
-                            type="button"
-                            onClick={handleRestoreSubject}
-                            disabled={savingEdit}
-                            aria-busy={editAction === 'restore'}
-                            className="min-h-[44px] px-3 rounded border border-port-border text-sm text-port-accent hover:bg-port-border disabled:opacity-50"
-                          >
-                            Restore original subject
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div>
-                  <label htmlFor={`draft-body-${draft.id}`} className="block text-xs text-gray-400 mb-1">Body</label>
-                  <textarea
-                    id={`draft-body-${draft.id}`}
-                    value={editForm.body}
-                    onChange={event => setEditForm(prev => ({ ...prev, body: event.target.value }))}
-                    rows={6}
-                    disabled={savingEdit}
-                    className={`${draftFieldClass} resize-y`}
-                  />
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="submit"
-                    disabled={savingEdit}
-                    aria-busy={editAction === 'save'}
-                    className="port-btn port-btn-primary min-h-[44px]"
-                  >
-                    Save draft
-                  </button>
-                  <button
-                    type="button"
-                    onClick={cancelEdit}
-                    disabled={savingEdit}
-                    className="min-h-[44px] px-3 rounded bg-port-border text-gray-300 text-sm disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
-                </div>
-                {pendingDiscard && (
-                  <InlineConfirmRow
-                    tone="warning"
-                    question="Discard your unsaved draft edits?"
-                    confirmText="Discard"
-                    cancelText="Keep editing"
-                    onConfirm={confirmDiscard}
-                    onCancel={() => setPendingDiscard(null)}
-                    aria-label="Discard unsaved draft edits"
-                  />
-                )}
-              </form>
-            ) : (
-              <>
-                {/* Review-only drafts are sent by hand, so show the full body (not
-                    clamped) — it's the text the user copies into their messaging app. */}
-                <div
-                  id={`draft-body-text-${draft.id}`}
-                  className={`text-sm text-gray-400 whitespace-pre-wrap ${isCopyOnly(draft) || expandedIds.has(draft.id) ? '' : 'line-clamp-3'}`}
-                >
-                  {draft.body}
-                </div>
-                {!isCopyOnly(draft) && draft.body && (
-                  <button
-                    type="button"
-                    aria-expanded={expandedIds.has(draft.id)}
-                    aria-controls={`draft-body-text-${draft.id}`}
-                    onClick={() => toggleExpanded(draft.id)}
-                    className="min-h-[44px] px-1 text-sm text-port-accent hover:text-white"
-                  >
-                    {expandedIds.has(draft.id) ? 'Show less' : 'Show full message'}
-                  </button>
-                )}
-              </>
-            )}
-            {draft.status === 'delivery_unknown' && (
-              <DeliveryReconciliation key={draft.sendAttemptId} draft={draft}
-                onReconciled={updated => setDrafts(prev => prev.map(d =>
-                  d.id === updated.id && d.sendAttemptId === updated.sendAttemptId ? updated : d
-                ))} />
-            )}
-            {isConfirming(draft.id) && (
-              <InlineConfirmRow
-                question="Delete this draft? This cannot be undone."
-                confirmText="Delete"
-                confirmTitle="Delete draft"
-                cancelTitle="Cancel"
-                onConfirm={() => confirmDelete(() => handleDelete(draft.id))}
-                onCancel={cancelDelete}
-              />
-            )}
-          </div>
-        ))}
+        {activeDrafts.map(renderDraft)}
       </div>
+
+      {sentDrafts.length > 0 && (
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowSent(open => !open)}
+            aria-expanded={showSent}
+            className="min-h-[44px] inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white"
+          >
+            {showSent ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            Sent ({sentDrafts.length})
+          </button>
+          {showSent && sentDrafts.map(renderDraft)}
+        </div>
+      )}
     </div>
   );
 }
