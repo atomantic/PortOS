@@ -183,7 +183,9 @@ describe('taskSchedule', () => {
           }
         })
         expect(await shouldContinuePerpetualDrain('claim-issue', null, { featureEnabled, ...idle }))
-          .toEqual({ shouldRun: false, reason: 'waiting-on-dependencies', pendingDeps: ['security'] })
+          // A refused hop also reports the drain's slot, so the queue can hold it.
+          .toEqual({ shouldRun: false, reason: 'waiting-on-dependencies', pendingDeps: ['security'],
+            blockedSlotAt: expect.any(String), heldSlotAt: null, nextRunAt: expect.any(String) })
       })
     })
 
