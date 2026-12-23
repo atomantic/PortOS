@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 import toast from '../ui/Toast';
 
+// A textarea holds LF only. The draft does too, and a save writes the file's own line endings back;
+// otherwise the first typed character would rewrite every line of a CRLF file.
+const toDraftText = (content) => content.replaceAll('\r\n', '\n');
+const toFileText = ({ text, base }) => (base.crlf ? text.replaceAll('\n', '\r\n') : text);
+
 /**
  * Edits one markdown file of an app's repo and commits it, for the Documents and GSD tabs.
  *
@@ -15,7 +20,7 @@ import toast from '../ui/Toast';
  * The `?doc=` parameter selects the document in both tabs, so changing it is an exit like any other.
  */
 export default function useRepoDocumentEditor({ read, save, onContent, onSaved }) {
-  // `base` is the file the edit started from; its revision is null for a file that does not exist yet.
+  // `base` is the file the edit started from, `{ text, crlf, revision }`; the revision is null for a file that does not exist yet.
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(null); // 'opening' | 'saving'
   const [conflict, setConflict] = useState(false);
@@ -27,7 +32,7 @@ export default function useRepoDocumentEditor({ read, save, onContent, onSaved }
   const wasEditing = useRef(false);
 
   const editing = draft !== null;
-  const dirty = editing && draft.text !== draft.base.content;
+  const dirty = editing && draft.text !== draft.base.text;
   // Stays armed while a save runs: a refused save still has text to lose, and a good one lets the parked exit go.
   const guard = useUnsavedChangesGuard(dirty, { searchParam: 'doc' });
 
@@ -47,31 +52,33 @@ export default function useRepoDocumentEditor({ read, save, onContent, onSaved }
     setPendingDiscard(null);
   };
   const close = () => show(null);
-  const create = (filename) => show({ filename, text: '', base: { content: '', revision: null } });
+  const create = (filename) => show({ filename, text: '', base: { text: '', crlf: false, revision: null } });
 
   /** Opens the file as it is now, replacing the draft only once it has been read. */
   const open = async (filename) => {
     const id = session.current += 1;
     setBusy('opening');
-    const base = await read(filename).catch((err) => {
+    const file = await read(filename).catch((err) => {
       if (id === session.current) toast.error(`Could not open ${filename}: ${err?.message || 'the read failed'}`);
       return null;
     });
     if (id !== session.current) return;
     setBusy(null);
-    if (!base) return;
-    show({ filename, text: base.content, base });
-    onContent(filename, base.content);
+    if (!file) return;
+    const text = toDraftText(file.content);
+    show({ filename, text, base: { text, crlf: file.content.includes('\r\n'), revision: file.revision } });
+    onContent(filename, file.content);
   };
 
   const commit = async (baseRevision) => {
     const id = session.current;
-    const { filename, text } = draft;
+    const { filename } = draft;
+    const content = toFileText(draft);
     setBusy('saving');
     setConflict(false);
     let result;
     try {
-      result = await save(filename, { content: text, baseRevision });
+      result = await save(filename, { content, baseRevision });
     } catch (err) {
       const stillOpen = id === session.current;
       if (stillOpen && err?.code === 'DOCUMENT_CHANGED') {
@@ -85,7 +92,7 @@ export default function useRepoDocumentEditor({ read, save, onContent, onSaved }
       // draft's own, so the next save starts from it instead of reporting it as someone else's.
       const current = await read(filename).catch(() => null);
       if (id !== session.current) return;
-      if (current?.content === text) setDraft((prev) => ({ ...prev, base: { ...prev.base, revision: current.revision } }));
+      if (current?.content === content) setDraft((prev) => ({ ...prev, base: { ...prev.base, revision: current.revision } }));
       setBusy(null);
       return;
     }
@@ -96,7 +103,7 @@ export default function useRepoDocumentEditor({ read, save, onContent, onSaved }
     const stillOpen = id === session.current;
     if (stillOpen) {
       close();
-      onContent(filename, text);
+      onContent(filename, content);
     }
     onSaved?.(filename, stillOpen);
   };
