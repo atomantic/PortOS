@@ -488,9 +488,12 @@ export function restoreProjectRecord(project, patch) {
     next.treatment = (project.peerReplica && releasePeerRunState({ treatment: archived }).treatment) || archived;
   }
   // Cuts made from the overwritten treatment or plan do not show the returned one.
-  if (project.workspace === 'video' && ['treatment', 'plan'].some((key) => Object.hasOwn(changed, key)) && next.videoWorkRevision === project.videoWorkRevision) {
-    next.videoWorkRevision = (project.videoWorkRevision || 0) + 1;
-    Object.assign(next, invalidateVideoCuts(project));
+  if (project.workspace === 'video' && ['treatment', 'plan'].some((key) => Object.hasOwn(changed, key))) {
+    // A creative setting restored alongside may already have dropped them.
+    if (next.videoWorkRevision === project.videoWorkRevision) {
+      next.videoWorkRevision = (project.videoWorkRevision || 0) + 1;
+      Object.assign(next, invalidateVideoCuts(project));
+    }
     if (next.status === 'complete') next.status = 'paused';
   }
   return next;
