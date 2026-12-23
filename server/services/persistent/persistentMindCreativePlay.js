@@ -71,8 +71,8 @@ async function chooseSeeds() {
 const asked = ({ text }) => `- ${text}`;
 const list = (heading, lines) => lines.length > 0 && [heading, ...lines].join('\n');
 
-/** The wake's offer: four moves, and the seeds, taste, reactions and questions to make one of them with. A render the media policy refuses is not offered. */
-export async function buildCreativePlayPrompt(mediaPolicy) {
+/** Offer `wake` one of four moves, with the seeds, taste, reactions and questions to make it from. A render the media policy refuses is not offered. */
+export async function buildCreativePlayPrompt(mediaPolicy, wake) {
   const kinds = Object.keys(ONE).filter((kind) => !MEDIA_KIND[kind] || mindMediaRule(mediaPolicy, MEDIA_KIND[kind], 'local') === 'allow');
   const [seeds, ratings, memory] = await Promise.all([chooseSeeds(), listLatestRatings(5), readTaste()]);
   const open = openQuestions(memory);
@@ -83,6 +83,7 @@ export async function buildCreativePlayPrompt(mediaPolicy) {
     ...(open.length < MAX_OPEN_QUESTIONS ? ['- Ask with creative.ask-taste: one question about the owner\'s taste, only when the answer would change what you make next. Never one that is open or closed below, in any words.'] : []),
     '- Do nothing. Doing nothing is a good result: nobody waits for this, and a sketch you do not care about is worth less than none. It needs no explanation.',
   ];
+  offered.add(wake);
   return [
     `# Room to play
 The owner turned creative play on, and no saved post or failed job waits for you. If anything else in this wake needs work, do that and leave this alone. Otherwise you may make ONE of these moves, once:
@@ -101,15 +102,18 @@ What you make goes to the owner's Ideas page, and what they think of it comes ba
   ].join('\n\n');
 }
 
+// The wakes that carry the offer and have not used it. A Mind can name a tool it was never shown, so a call is checked here.
+const offered = new WeakSet();
+
 async function readSettings() {
   const { getConfig } = await import('../cos/cosState.js');
   return normalizePersistentMindWakeSignals((await getConfig()).persistentMindWakeSignals).signals[MADE_BY];
 }
 
-// One at a time, so two calls of one wake cannot both take the last place of the day.
+// One at a time, so two calls cannot both use one offer or the last place of the day.
 const inTurn = createFileWriteQueue();
 const play = (wake, move) => inTurn(async () => {
-  if (wake?.kind !== 'self') return skipped('not-a-self-directed-wake');
+  if (!offered.has(wake)) return skipped('not-offered-in-this-wake');
   const settings = await readSettings();
   return settings.enabled ? move(settings) : skipped('creative-play-off');
 });
@@ -132,6 +136,7 @@ export const makeCreativeSketch = ({ kind, title, premise, prompt, seed }, wake)
     kind, title, source: 'mind', sourceId: MADE_BY, seed: seed ? await resolveSeed(seed) : null,
     status: mediaKind ? 'queued' : 'ready', output: mediaKind ? null : prompt, request: { premise, ...(mediaKind && { prompt }) },
   }]);
+  offered.delete(wake);
   const receipt = { sketchId: sketch.id, link: `/creative-commission?sketch=${sketch.id}` };
   if (!mediaKind) return { status: 'saved', ...receipt };
   try {
@@ -149,5 +154,6 @@ export const askAboutTaste = ({ domain, question, why }, wake) => play(wake, asy
   if (await countToday() >= timesPerDay) return skipped('day-used');
   const { askTasteQuestion } = await import('../digitalTwin/tasteMemory.js');
   await askTasteQuestion({ domain, text: question, why });
+  offered.delete(wake);
   return { status: 'asked', link: '/digital-twin/taste' };
 });

@@ -304,7 +304,7 @@ export async function loadTurnPromptSections({ root, taskAccess, context, provid
   const { responsibilitiesPrompt, maintenancePrompt, maintenanceWakeSummary, workWaiting } = await loadMaintenancePromptSections({
     config: root.config, visibility, wake,
   });
-  const wakeSignalsPrompt = await readPersistentMindWakeSignalsPrompt(root, { workWaiting, onSuggestedTools: names => { wakeToolNames = names; } });
+  const wakeSignalsPrompt = await readPersistentMindWakeSignalsPrompt(root, { wake, workWaiting, onSuggestedTools: names => { wakeToolNames = names; } });
   // Only the very first build of the turn ages the lease and traces —
   // every later rebuild (after a tool round) reuses the same turnId with
   // isUserTurn omitted so a multi-round turn can't age its own tools out
