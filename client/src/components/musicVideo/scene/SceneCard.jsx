@@ -43,6 +43,8 @@ function SceneAboveBodyNotices({
   onEditLocal, applyPatch, moveEnd, onStoryboardBoard,
 }) {
   // These rows sit above the card body in their own fieldset, so a locked shot still disables them.
+  // Do not move them into the body's fieldset: Chrome 149 lays the @container body out at 0×0
+  // when the coverage notice is inserted above it there (fixed by Chrome 159).
   if (!showSongRevision && !storyboardShot && !clipPlayback.underCovered && !showSpanWarning) return null;
   const spanKind = { card: 'title card', code: 'code-drawn shot' }[layer] || 'still';
   return (
