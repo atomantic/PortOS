@@ -166,8 +166,8 @@ file and folder restores the same way. After a full restore, the data
 migrations that the snapshot predates run in the same start.
 
 - Renders and other work in the server process stop at the restart.
-- PortOS refuses the restore while a backup runs, while another restore waits
-  or, for the message drafts, while a draft is being sent.
+- PortOS refuses the restore while a backup or a database restore runs, while
+  another file restore waits or, for the message drafts, while a draft is being sent.
 - PortOS restarts itself only under PM2. Otherwise the Backup page asks you to
   restart it by hand and offers to cancel the restore. A request that waits for
   more than a day is not run.
