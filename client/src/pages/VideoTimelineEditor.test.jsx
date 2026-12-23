@@ -537,7 +537,7 @@ describe('workspace layout', () => {
 
   it('reveals a stacked inspector on selection without animating for reduced motion', async () => {
     prefersReducedMotion = true;
-    api.project = project({ segments: [clipSegment] });
+    api.project = project({ segments: [clipSegment, stillSegment] });
     await renderEditor();
 
     const inspector = screen.getByRole('region', { name: 'Inspector' });
@@ -550,7 +550,12 @@ describe('workspace layout', () => {
     expect(screen.getByRole('spinbutton', { name: 'In (s)' })).toBeInTheDocument();
     expect(reveal).toHaveBeenCalledWith({ block: 'nearest', behavior: 'instant' });
 
+    // Its own buttons do not move it, so a second tap hits the same one.
     reveal.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Next clip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move earlier' }));
+    expect(screen.getByText('Clip 1 of 2')).toBeInTheDocument();
+    expect(reveal).not.toHaveBeenCalled();
     inspectorRect.mockReturnValue({ top: 250 });
     fireEvent.click(clip);
     expect(reveal).not.toHaveBeenCalled();
