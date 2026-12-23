@@ -485,6 +485,9 @@ describe('World Builder scene', () => {
     expect(await readFile(join(src, 'kit', 'stage.py'), 'utf8')).toBe(await readFile(join(STARTER, 'kit/stage.py'), 'utf8'));
   });
 
+  // An animate run tiles real images into contact sheets (sharp); a busy CI worker takes seconds for a dozen.
+  const SHEET_RUN_WAIT = { timeout: 15_000 };
+
   describe('beats (#25622)', () => {
     const anchors = [
       { id: 'desk_front', label: 'At the desk', position: [0, 0, 0], facingDeg: 0, slug: null },
@@ -576,7 +579,7 @@ describe('World Builder scene', () => {
       expect(preview.body.prompt).toMatch(/- desk_front: At the desk, at \[0, 0, 0\]/);
       const res = await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'She comes in and reads by the lamp.' });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
-      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
 
       const run = world.rows.get('world-1').runs.at(-1);
       expect(run, JSON.stringify(run)).toMatchObject({ kind: 'animate', status: 'complete', brief: 'She comes in and reads by the lamp.', verdict: 'pass' });
@@ -615,7 +618,7 @@ describe('World Builder scene', () => {
       const prompts = [];
       world.prompt = async (args) => { prompts.push(args); return answers.shift()(); };
       await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'Then the lamp opens.' });
-      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
 
       const run = world.rows.get('world-1').runs.at(-1);
       expect(run, JSON.stringify(run)).toMatchObject({ status: 'complete', verdict: 'pass' });
@@ -633,7 +636,7 @@ describe('World Builder scene', () => {
       const prompts = [];
       world.prompt = async (args) => { prompts.push(args); return { text: JSON.stringify({ beats }) }; };
       await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'She takes the lamp and leaves.' });
-      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
 
       const run = world.rows.get('world-1').runs.at(-1);
       expect(run.status).toBe('failed');
@@ -649,7 +652,7 @@ describe('World Builder scene', () => {
       const prompts = [];
       world.prompt = async (args) => { prompts.push(args); return answers.shift(); };
       await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'The lamp opens and closes.' });
-      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
 
       const shown = [1, 3, 4, 6, 7, 9, 10, 12];
       expect(prompts[1].screenshots.map((path) => path.split('/').at(-1))).toEqual(shown.map((n) => `beat-${n}.png`));
