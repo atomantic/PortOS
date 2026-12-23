@@ -520,6 +520,38 @@ describe('AppDetailView fetch lifecycle', () => {
 });
 
 
+describe('AppDetailView Tasks tab', () => {
+  afterEach(() => { APP_READS.agents = { agents: [] }; });
+
+  it('keeps a half-filled task and the run list while Refresh reads the runs again, also when that read fails (#26051)', async () => {
+    getApp.mockResolvedValue(APP);
+    const run = (id, taskDescription) => ({ id, status: 'completed', startedAt: '2026-09-10T16:00:00.000Z', completedAt: '2026-09-10T16:00:15.000Z', metadata: { taskDescription } });
+    APP_READS.agents = { agents: [run('agent-1', 'First run')], summary: { total: 1 } };
+    renderDetail('/apps/app-1/tasks');
+    fireEvent.click(await screen.findByRole('button', { name: 'More options' }));
+    fireEvent.click(screen.getByLabelText('Include Digital Twin'));
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    const transport = globalThis.fetch;
+    const answer = Promise.withResolvers();
+    vi.stubGlobal('fetch', (url, options) => (String(url).includes('/agents') ? answer.promise : transport(url, options)));
+
+    fireEvent.click(refresh);
+    expect(refresh).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'First run' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Include Digital Twin')).toBeChecked();
+    await act(async () => answer.reject(new Error('Server unreachable')));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load agent history');
+    expect(screen.getByRole('link', { name: 'First run' })).toBeInTheDocument();
+
+    vi.stubGlobal('fetch', transport);
+    APP_READS.agents = { agents: [run('agent-2', 'Second run')], summary: { total: 1 } };
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('link', { name: 'Second run' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Include Digital Twin')).toBeChecked();
+  });
+});
+
 describe('AppDetailView live process status', () => {
   const RUNNING = { ...APP, type: 'node', pm2ProcessNames: ['example-server'], uiPort: 4000 };
   const read = (overallStatus, status) => ({ ...RUNNING, overallStatus, pm2Status: { 'example-server': { name: 'example-server', status } } });
