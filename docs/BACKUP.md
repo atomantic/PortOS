@@ -147,7 +147,10 @@ and timestamp. Backup previews leave the trajectory untouched.
    checksum mismatch blocks the restore. Failed, incomplete, and
    interrupted snapshots cannot be restored through the UI.
 3. Confirm the file restore. PortOS restarts to copy the files and does not
-   answer until the copy ends. It overwrites matching files and keeps live
+   answer until the copy ends. That takes about as long as the preview, and
+   longer when many files change. PortOS keeps no copy of the files it
+   replaces. To be able to go back, run a backup first. The copy overwrites
+   matching files and keeps live
    files absent from the snapshot, except inside directories flagged for
    replacement in the preview. A conflicting directory and its contents are
    removed when the snapshot has a file or symbolic link at that path. Restore
@@ -165,7 +168,9 @@ opens its data, so nothing writes an older record over a restored file. Every
 file and folder restores the same way. After a full restore, the data
 migrations that the snapshot predates run in the same start.
 
-- Renders and other work in the server process stop at the restart.
+- Renders and other work in the server process stop at the restart. Agents
+  keep running, but a restore of `cos/` replaces their records, so PortOS
+  loses track of them. Let them finish first.
 - PortOS refuses the restore while a backup or a database restore runs, while
   another file restore waits or, for the message drafts, while a draft is being sent.
 - PortOS restarts itself only under PM2. Otherwise the Backup page asks you to
