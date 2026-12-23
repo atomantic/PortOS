@@ -227,9 +227,9 @@ export function abandonGoogleOperation(entry) {
   if (entry?.operationName) return cancelRemoteJobOnce(entry);
 }
 
-/** Submit a long-running prediction; resolves to the operation name. */
-export async function submitGoogleOperation(config, modelId, body, { signal } = {}) {
-  const payload = await googlePost(config, googleModelUrl(config, modelId, 'predictLongRunning'), body, { signal, timeoutMs: GOOGLE_REQUEST_TIMEOUT_MS });
+/** Submit a long-running prediction; resolves to the operation name. `onAccepted` as in `googlePost`. */
+export async function submitGoogleOperation(config, modelId, body, { signal, onAccepted } = {}) {
+  const payload = await googlePost(config, googleModelUrl(config, modelId, 'predictLongRunning'), body, { signal, onAccepted });
   if (typeof payload.name !== 'string' || !payload.name) {
     maintenance.markCurrentUnsettled();
     throw new ServerError('Google accepted the request but returned no operation name', { status: 502, code: 'GOOGLE_REQUEST_FAILED' });
