@@ -975,6 +975,21 @@ describe('World Builder asset build (#25620)', () => {
       expect(blender.kept.size).toBe(0);
     });
 
+    it('drops the rig label and says why when a rebuild is published but cannot be saved on the item', async () => {
+      const { uploadIngredientMediaFile } = await import('../../services/catalog/catalogMedia.js');
+      uploadIngredientMediaFile.mockRejectedValueOnce(new Error('No space left.'));
+      Object.assign(world.rows.get(ID).concepts.find((c) => c.catalogId === 'kim'), { rigRunId: 'run-rig', rigActions: ['walk'] });
+      blender.reports = [{ publishable: true, findings: [] }];
+      say(answer(MODEL_PY.replace('pass', 'return None'), {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: kim });
+      await settled();
+      const run = lastRun();
+      expect(run).toMatchObject({ status: 'failed', modelMediaKey: null, publishedBuildId: blender.models.get(KIM_MODEL).publishedBuildId,
+        error: 'The model was built and published, but it could not be saved on the catalog item. Run it again to save it. Reason: No space left.' });
+      expect(blender.models.get(KIM_MODEL).builds.at(-1).id).toBe(run.publishedBuildId);
+      expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ blenderModelId: KIM_MODEL, modelBuildId: run.id, rigRunId: null, rigActions: null });
+    });
+
     it('never writes a model made elsewhere: a rig or build of a shared model works in the concept\'s own model', async () => {
       const kimConcept = () => project().concepts.find((c) => c.catalogId === 'kim');
       Object.assign(world.rows.get(ID).concepts.find((c) => c.catalogId === 'kim'), { modelShared: true, modelBuildId: null });

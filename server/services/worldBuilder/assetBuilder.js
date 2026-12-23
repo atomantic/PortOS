@@ -232,7 +232,8 @@ export async function saveModelToCatalog(item, views, modelId, buildId, extra = 
  * prompt, `checkBuild(modelId, build)` adds error findings a clean build can
  * still have, `catalogLibrary(modelId, build)` adds fields to the saved
  * model's catalog media, and `seedModelPy` is the source a rig of a shared
- * model starts from. Returns the run's final fields.
+ * model starts from. Returns the run's final fields; `error` is set when the
+ * model was published but could not be saved on the catalog item.
  */
 export async function runAssetBuild({
   concept, context, prompt, ask, review, record, signal, onModel,
@@ -351,7 +352,14 @@ export async function runAssetBuild({
     await publishBlenderModelBuild(modelId, clean.build.id);
     // Published: a Stop from here on is too late, so the run finishes and the item gets the model.
     published = true;
-    const modelMediaKey = await saveModelToCatalog(context.item, context.views, modelId, clean.build.id, await catalogLibrary(modelId, clean.build));
-    return { attempts, ...clean.choice, blenderModelId: modelId, publishedBuildId: clean.build.id, modelMediaKey };
+    const result = { attempts, ...clean.choice, blenderModelId: modelId, publishedBuildId: clean.build.id, modelMediaKey: null, error: null };
+    try {
+      result.modelMediaKey = await saveModelToCatalog(context.item, context.views, modelId, clean.build.id, await catalogLibrary(modelId, clean.build));
+    } catch (error) {
+      // Returned, not thrown: the concept has this model now, so its ownership and rig must follow it.
+      console.log(`⚠️ World Builder published ${modelId} but could not save it on ${context.item.id}: ${error.message}`);
+      result.error = `The ${noun} was built and published, but it could not be saved on the catalog item. Run it again to save it. Reason: ${error.message}`;
+    }
+    return result;
   }
 }
