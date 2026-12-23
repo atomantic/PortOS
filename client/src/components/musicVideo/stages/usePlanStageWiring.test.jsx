@@ -278,7 +278,7 @@ describe('stage checklist and project options', () => {
     const project = { ...PROJECT_ANALYZED, scenes: [{ sceneId: 's-a', order: 0, label: 'Drummer', startSec: 0, endSec: 4 }],
       productionReview: { draft: { storyboard: [] } },
       productionReadiness: { readyForProduction: false, basis: {}, art: { approved: true, problems: [] },
-        storyboard: { approved: false, problems: ['Remove 2 storyboard rows left from deleted shots.'],
+        storyboard: { approved: false, problems: ['Remove 2 storyboard rows left from deleted shots.'], problemItems: [{ code: 'stale-rows', message: 'Remove 2 storyboard rows left from deleted shots.' }],
           staleRows: [{ id: null, sceneId: 'gone-1', startSec: 62.5, endSec: 64.25, action: 'A figure skids across the floor' },
             { id: null, sceneId: 'gone-2', startSec: 70, endSec: 71, action: '' }] }, proof: { approved: false, problems: [] } } };
     await openProject(project, 'board');

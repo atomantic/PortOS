@@ -350,8 +350,6 @@ export function cloneProjectRecord(source, {
     // Festival lines carry over; their renders and published links belong to the source's final.
     ...(source.festivalVariants ? { festivalVariants: normalizeFestivalVariants(source.festivalVariants).map((variant) => ({ ...variant, render: null, published: {} })) } : {}),
     ...(source.dcpExports ? { dcpExports: [] } : {}),
-    // Finished outside PortOS describes the source's video; the new version is made here.
-    ...(source.finishedOutside ? { finishedOutside: null } : {}),
     // The director's completion mark judged the source's video.
     ...(source.completion ? { completion: null } : {}),
     ...(source.libraryArchived === true ? { libraryArchived: false } : {}),

@@ -356,7 +356,6 @@ export {
   measureMusicVideoColorMatch,
   setMusicVideoColorMatchReference,
   labelMusicVideoReferencesFromCatalog,
-  setMusicVideoFinishedOutside,
   setMusicVideoCompletion,
   setMusicVideoLibraryArchive,
   deleteMusicVideoProject,
