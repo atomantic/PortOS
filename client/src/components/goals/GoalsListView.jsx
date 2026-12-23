@@ -117,7 +117,7 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
     <>
       <div
         ref={(node) => { setDragRef(node); setDropRef(node); }}
-        className={`flex items-center gap-1 @md/goal-list:gap-1.5 @xl/goal-list:gap-2 pr-2 py-2 pl-[calc(8px+var(--goal-depth)*4px)] @xl/goal-list:pl-[calc(8px+var(--goal-depth)*16px)] transition-colors border-b border-port-border/50 ${
+        className={`flex flex-wrap @sm/goal-list:flex-nowrap items-center gap-x-1 gap-y-0 @md/goal-list:gap-x-1.5 @xl/goal-list:gap-x-2 pr-2 py-2 pl-[calc(8px+var(--goal-depth)*4px)] @xl/goal-list:pl-[calc(8px+var(--goal-depth)*16px)] transition-colors border-b border-port-border/50 ${
           isSelected ? 'bg-port-accent/10' : ''
         } ${isOver && !isDragging ? 'bg-port-accent/20 border-port-accent' : 'hover:bg-port-border/30'} ${
           isDragging ? 'opacity-30' : ''
@@ -155,7 +155,7 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
           type="button"
           onClick={() => onSelect(goal)}
           aria-current={isSelected ? 'true' : undefined}
-          className="flex flex-1 items-center gap-1 @md/goal-list:gap-1.5 @xl/goal-list:gap-2 min-w-0 min-h-[44px] text-left cursor-pointer"
+          className="flex flex-1 basis-[calc(100%-56px)] @sm/goal-list:basis-0 items-center gap-1 @md/goal-list:gap-1.5 @xl/goal-list:gap-2 min-w-0 min-h-[44px] text-left cursor-pointer"
         >
           <span className={`p-1 rounded ${cat.bg} shrink-0`}>
             <CatIcon className={`w-3.5 h-3.5 ${cat.color}`} />
@@ -198,7 +198,7 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
           )}
 
           {goal.tags?.length > 0 && (
-            <span className="hidden @min-[60rem]/goal-list:flex items-center gap-1 shrink-0">
+            <span className="hidden @min-[63rem]/goal-list:flex items-center gap-1 shrink-0">
               {goal.tags.slice(0, 3).map(tag => (
                 <span key={tag} title={tag} className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-port-accent/10 text-port-accent text-xs">
                   <Tag className="w-2.5 h-2.5 shrink-0" />
@@ -218,6 +218,7 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
             destinationsLabel="Move under"
             destinations={parentDestinations}
             controlRef={registerControl(goal.id)}
+            className="ml-auto @sm/goal-list:ml-0"
             stopPropagation
           />
         )}
@@ -226,7 +227,7 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
           type="button"
           onClick={() => onAddChild(goal.id)}
           aria-label={`Add sub-goal under ${goal.title}`}
-          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-600 hover:text-port-accent shrink-0"
+          className={`${parentDestinations.length <= 1 ? 'ml-auto @sm/goal-list:ml-0 ' : ''}min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-600 hover:text-port-accent shrink-0`}
           title="Add sub-goal"
         >
           <Plus className="w-3.5 h-3.5" />
