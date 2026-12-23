@@ -266,6 +266,29 @@ describe('World Builder scene', () => {
     expect(removed.body.findings).toEqual([]);
   });
 
+  it('keeps one asset per concept after its catalog item is merged into another, in the scene or outside it', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    const before = await worldJson();
+    // The desk is merged into an item no world holds, and the lamp into the desk's new item.
+    world.items['oak-desk'] = { ...world.items.desk, id: 'oak-desk', name: 'Oak desk' };
+    world.items.desk = world.items['oak-desk'];
+    world.items.lamp = world.items['oak-desk'];
+    const res = await request(app).post(`${BASE}/scene/models`).send({});
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.findings.map((f) => f.code)).not.toContain('PLACED_TWICE');
+    let data = await worldJson();
+    expect(data.assets.map((a) => [a.slug, a.catalogId])).toEqual([['writing-desk', 'desk'], ['desk-lamp', 'lamp']]);
+    expect(data.placements).toEqual(before.placements);
+
+    // Update still relinks each asset to its own concept's model.
+    await writeFile(world.models['bmodel-lamp'].glb, 'lamp-v2');
+    const updated = await request(app).post(`${BASE}/scene/models/desk-lamp/update`).send({});
+    expect(updated.body.assets.map((a) => [a.slug, a.updateAvailable])).toEqual([['writing-desk', false], ['desk-lamp', false]]);
+    expect(await readFile(join(world.root, 'film-1', 'src', 'models', 'desk-lamp.glb'), 'utf8')).toBe('lamp-v2');
+    data = await worldJson();
+    expect(data.assets.map((a) => a.slug)).toEqual(['writing-desk', 'desk-lamp']);
+  });
+
   it('surfaces a republished model and re-copies it on request, and reports layout problems', async () => {
     await request(app).post(`${BASE}/scene`).send({});
     await writeFile(world.models['bmodel-desk'].glb, 'desk-v2');

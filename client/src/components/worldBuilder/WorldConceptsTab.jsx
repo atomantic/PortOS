@@ -178,7 +178,7 @@ export default function WorldConceptsTab({ project, onSaved }) {
           </ul>
           </>
         )}
-      <IngredientPicker open={picking} type={type} excludeIds={items.map((c) => c.catalogId)}
+      <IngredientPicker open={picking} type={type} excludeIds={items.flatMap((c) => [c.catalogId, c.item?.id]).filter(Boolean)}
         onClose={() => setPicking(false)} onSelect={(ingredient) => { setPicking(false); link(ingredient.id); }} />
     </div>
   );
