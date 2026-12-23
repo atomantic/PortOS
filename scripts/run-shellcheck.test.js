@@ -1,7 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -13,7 +12,7 @@ import {
 } from './lib/shellcheck.js';
 import { allShellFiles, resolveTargets } from './run-shellcheck.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = join(import.meta.dirname, '..');
 
 describe('shellcheck probe', () => {
   it('parses the version from `shellcheck --version` output', () => {

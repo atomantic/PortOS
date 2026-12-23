@@ -8,13 +8,12 @@ import { access, cp, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } f
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { isDirectlyInvoked } from '../lib/directInvocation.js';
 import { createFixtureStartup } from './collectionFixtureStartup.js';
 import { collectionFixtureSources } from './collectionFixtureSources.js';
 
-const codeRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const codeRoot = resolve(import.meta.dirname, '../..');
 const SOURCE_COPY_BATCH_SIZE = 16;
 
 export function validateFixtureEnvironment(env = process.env, host = '127.0.0.1') {

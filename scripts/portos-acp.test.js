@@ -11,11 +11,10 @@ import { PassThrough } from 'node:stream';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { parseCliArgs, serve } from './portos-acp.js';
 
-const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'portos-acp.js');
+const SCRIPT = join(import.meta.dirname, 'portos-acp.js');
 const TOKEN = 'test-token';
 
 const sse = (res) => {

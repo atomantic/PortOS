@@ -1,15 +1,14 @@
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ACTIONLINT_SHA256_LINUX_AMD64, ACTIONLINT_VERSION, parseActionlintVersion, probeActionlint, selectWorkflowFiles } from './lib/actionlint.js';
 import { archiveUrl, DOWNLOAD_ATTEMPTS, downloadArchive, installActionlint, verifySha256 } from './install-actionlint.js';
 import { resolveTargets } from './run-actionlint.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = join(import.meta.dirname, '..');
 
 describe('pinned actionlint', () => {
   const roots = [];

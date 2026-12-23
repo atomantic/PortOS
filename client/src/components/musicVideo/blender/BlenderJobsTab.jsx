@@ -7,12 +7,12 @@ import { useTimeTick } from '../../../hooks/useTimeTick.js';
 import {
   BLENDER_JOB_PARAM, blenderJobPercent, blenderJobStatusLabel, blenderJobTitle, isBlenderJobActive, sortBlenderJobs,
 } from '../../../lib/musicVideoBlender.js';
+import { jobStatusTone } from '../../../lib/jobStatusTone.js';
 import { useFilmApi } from './FilmApiContext.jsx';
 import { formatCount, formatDurationMs } from '../../../lib/formatters.js';
 import { buttonCls } from './blenderStyles.js';
 
 export { BLENDER_JOB_PARAM };
-const STATUS_TONES = { queued: 'muted', running: 'accent', encoding: 'accent', done: 'success', error: 'error', canceled: 'warning' };
 
 // A running job's clock ticks once a second; a finished one shows how long it took.
 function JobElapsed({ job }) {
@@ -116,7 +116,7 @@ export default function BlenderJobsTab({ blender, emptyText = null }) {
             <li key={job.id} className={`min-w-0 space-y-1 px-2 py-1.5 ${selected?.id === job.id ? 'bg-port-accent/10' : ''}`}>
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                 <span className="min-w-0 break-words text-sm">{blenderJobTitle(job)}</span>
-                <Pill size="xs" tone={STATUS_TONES[job.status] || 'muted'}>{blenderJobStatusLabel(job)}</Pill>
+                <Pill size="xs" tone={jobStatusTone(job.status)}>{blenderJobStatusLabel(job)}</Pill>
                 <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-port-text-muted">
                   {/* A render counts frames; a cut reports how far its assembly is. */}
                   {job.kind === 'render' && job.total > 0 && Number.isFinite(job.index) && <span>frame {formatCount(job.index)} of {formatCount(job.total)}</span>}

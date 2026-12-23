@@ -24,7 +24,6 @@
 import { beforeAll, describe, it, expect } from 'vitest';
 import { existsSync, readdirSync } from 'fs';
 import { dirname, join, posix, relative, sep } from 'path';
-import { fileURLToPath } from 'url';
 import { staticImportClosure as walkImportClosure, staticImportSpecifiersFromSource } from './staticImportGraph.js';
 import { guardCorpus, readText, trackedFiles } from '../../scripts/lib/guardCorpus.js';
 import {
@@ -38,7 +37,7 @@ import {
 } from '../../scripts/lib/importGrowth.js';
 import { createModuleGraph, moduleSpecifiers } from '../../scripts/lib/moduleGraph.js';
 
-const SERVER_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
+const SERVER_DIR = dirname(import.meta.dirname);
 const REPO_ROOT = dirname(SERVER_DIR);
 const REPO_ROOT_PREFIX = REPO_ROOT.endsWith(sep) ? REPO_ROOT : `${REPO_ROOT}${sep}`;
 

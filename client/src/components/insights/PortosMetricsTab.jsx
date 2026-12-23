@@ -4,6 +4,7 @@ import { Minus, RefreshCw, TrendingDown, TrendingUp } from '../icons';
 import { getPortosMetrics } from '../../services/apiSystem.js';
 import { formatCount, formatPercent, timeAgo } from '../../lib/formatters';
 import ListLoadError from '../ui/ListLoadError';
+import PortosMetricsOutputs from './PortosMetricsOutputs';
 import StitchReportingCard from './StitchReportingCard';
 
 const pct = (value) => formatPercent(value, { decimals: 0 });
@@ -94,12 +95,30 @@ function PostMetrics({ post, daily }) {
             <Stat label="Memory items" value={formatCount(learning.memory.items, { fallback: '0' })} hint={`${formatCount(learning.memory.due, { fallback: '0' })} due`} />
             <Stat label="Memory mastery" value={pct(learning.memory.averageMasteryPct)} />
             <Stat label="Skill retention" value={pct(learning.skillRetentionPct)} />
+            <Stat label="Delayed recall (30 days)" value={pct(learning.memory.delayedRecallPct)} hint="First try on due items" />
           </div>
+          <NewMaterial learn={learning.newMaterial} />
         </>
       ) : (
         <p className="text-sm text-port-warning">Learning progress could not be read. This is not zero progress.</p>
       )}
     </div>
+  );
+}
+
+function NewMaterial({ learn }) {
+  if (learn?.status === 'unavailable') {
+    return <p className="text-sm text-port-warning">Learn cards could not be read. This is not zero progress.</p>;
+  }
+  if (!learn) return null;
+  return (
+    <Section title={`New material (last ${learn.windowDays} days)`}>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <Stat label="Cards added" value={formatCount(learn.cardsAdded)} />
+        <Stat label="Recalled on first try" value={pct(learn.recallPct)} hint={`${formatCount(learn.reviews)} reviews`} />
+        <Stat label="Retained at 7 days" value={formatCount(learn.cardsRetainedAt7Days)} hint={`${formatCount(learn.cardsCheckedAt7Days)} checked`} />
+      </div>
+    </Section>
   );
 }
 
@@ -158,6 +177,11 @@ export default function PortosMetricsTab() {
       <Section title="Creative feedback">
         <CreativeMetrics creative={report.creativeCommissions} />
       </Section>
+      {report.outputs && (
+        <Section title="Outputs (your verdicts)">
+          <PortosMetricsOutputs outputs={report.outputs} />
+        </Section>
+      )}
       <Section title="External reporting">
         <StitchReportingCard />
       </Section>

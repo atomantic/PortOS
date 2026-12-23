@@ -22,6 +22,15 @@ vi.mock('../components/sharing/SyncToPeerButton', () => ({
   default: ({ recordKind, recordId }) => <button type="button">sync {recordKind} {recordId}</button>,
 }));
 
+const socketHandlers = vi.hoisted(() => new Map());
+vi.mock('../services/socket', () => ({
+  default: {
+    on: (event, fn) => { socketHandlers.set(event, [...(socketHandlers.get(event) || []), fn]); },
+    off: (event, fn) => { socketHandlers.set(event, (socketHandlers.get(event) || []).filter((h) => h !== fn)); },
+    emit: vi.fn(),
+  },
+}));
+
 const navigate = vi.fn();
 vi.mock('../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -80,6 +89,16 @@ describe('FableLoom index', () => {
     expect(screen.getByText('Audience helper')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'sync fableLoom loom-1' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Aria Verse')).toBeInTheDocument());
+  });
+
+  it('follows a loom renamed elsewhere', async () => {
+    await renderPage();
+    expect(await screen.findByText('The Hollow Crown')).toBeInTheDocument();
+
+    listLooms.mockResolvedValue([{ ...looms[0], name: 'The Iron Crown' }]);
+    await act(async () => { socketHandlers.get('fableloom:changed').forEach((fn) => fn({ id: 'loom-1' })); });
+
+    expect(await screen.findByText('The Iron Crown', {}, { timeout: 3000 })).toBeInTheDocument();
   });
 
   it('opens the loom by its link and keeps its action buttons outside the link', async () => {

@@ -1,13 +1,12 @@
 /** Checkout-scoped wrappers for the shared repository corpus. */
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { createGuardCorpus as createCorpus } from '../../lib/guardCorpus.js';
 import { trackedFiles as gitTrackedFiles, workingTreeFiles as gitWorkingTreeFiles } from './trackedFiles.js';
 
 export { pathspecMatcher } from '../../lib/guardCorpus.js';
-export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 // Babel belongs to the server workspace. Resolve it only when an AST check runs
 // so standalone scripts and the pre-install CI planner can still use the corpus.
 const requireServer = createRequire(new URL('../../server/package.json', import.meta.url));

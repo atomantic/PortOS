@@ -9,8 +9,9 @@ import { BIOME_BIN, SERVER_LINT_ARGS } from '../../run-ci-lint.js';
 
 const repoRoot = join(import.meta.dirname, '..', '..', '..');
 const copyServerLintConfig = (root) => {
+  const rootPlugins = readdirSync(repoRoot).filter((file) => file.endsWith('.grit'));
   const serverPlugins = readdirSync(join(repoRoot, 'server')).filter((file) => file.endsWith('.grit'));
-  for (const file of ['biome.jsonc', 'biome.rules.jsonc', 'lint-no-raw-pm2-jlist.grit', 'server/biome.jsonc',
+  for (const file of ['biome.jsonc', 'biome.rules.jsonc', ...rootPlugins, 'server/biome.jsonc',
     ...serverPlugins.map((file) => `server/${file}`)]) {
     cpSync(join(repoRoot, file), join(root, file));
   }
@@ -114,6 +115,18 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
     for (const helper of ['fileWriteQueue', 'asyncMutex', 'createKeyCachedQueue', 'aiToolkit/tool']) {
       fixture(`server/lib/${helper}.js`, ['let tail = Promise.resolve();']);
     }
+    const importMetaCases = [
+      'const dir = dirname(fileURLToPath(import.meta.url));',
+      'const file = fileURLToPath(import.meta.url);',
+      'const ns = url.fileURLToPath(import.meta.url);',
+      "const asset = fileURLToPath(new URL('./asset.txt', import.meta.url));",
+      'const nativeDir = import.meta.dirname;',
+      'const nativeFile = import.meta.filename;',
+      "const note = 'fileURLToPath(import.meta.url)';",
+    ];
+    fixture('scripts/paths.js', importMetaCases);
+    fixture('server/services/paths.js', importMetaCases);
+    fixture('server/services/paths.test.js', ['const dir = dirname(fileURLToPath(import.meta.url));']);
     const diagnostics = (cwd, paths) => {
       const result = spawnSync(process.execPath, [BIOME_BIN, 'lint', '--only=plugin', '--reporter=json', ...paths],
         { cwd, encoding: 'utf8' });
@@ -124,7 +137,12 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
         return `${location.path.replaceAll('\\', '/')}:${location.start.line}`;
       }).sort();
     };
-    assert.deepEqual(diagnostics(root, ['autofixer']), ['autofixer/runner.mjs:1']);
+    assert.deepEqual(diagnostics(root, ['autofixer', 'scripts']), [
+      'autofixer/runner.mjs:1',
+      'scripts/paths.js:1',
+      'scripts/paths.js:2',
+      'scripts/paths.js:3',
+    ]);
     assert.deepEqual(diagnostics(serverDir, ['services', 'scripts', 'lib']), [
       'scripts/db-migrations/020-cos-agents-from-state.js:2',
       'scripts/db-migrations/032-strip-release-candidate-transfer-state.js:2',
@@ -138,6 +156,10 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
       'services/db.js:2',
       'services/db.js:6',
       'services/db.js:7',
+      'services/paths.js:1',
+      'services/paths.js:2',
+      'services/paths.js:3',
+      'services/paths.test.js:1',
       'services/promise-tails.js:1',
       'services/promise-tails.js:2',
       'services/promise-tails.js:3',

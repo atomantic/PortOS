@@ -217,3 +217,34 @@ describe('PostDrillRunner countdown resume', () => {
     expect(timeExpired).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('PostDrillRunner Learn cards', () => {
+  const session = (overrides = {}) => ({
+    currentDrill: { type: 'learn-cards', selfPaced: true, questions: [{ prompt: 'Prompt one', promptLabel: 'Example deck', expected: 'Alpha', cardId: 'card-1' }] },
+    currentQuestionIndex: 0, currentDrillIndex: 0, drillCount: 1, state: 'drilling', isTraining: false, lastAnswer: null,
+    submitAnswer: vi.fn(), skipQuestion: vi.fn(), acknowledgeAnswer: vi.fn(), timeExpired: vi.fn(),
+    // Long past any default limit: an untimed drill must not expire.
+    drillStartedAt: Date.now() - 60 * 60 * 1000,
+    ...overrides,
+  });
+
+  it('asks without a timer, even in a scored session', () => {
+    const props = session();
+    render(<PostDrillRunner session={props} />);
+    expect(props.timeExpired).not.toHaveBeenCalled();
+    expect(screen.queryByRole('progressbar', { name: 'Time remaining' })).toBeNull();
+    const input = screen.getByLabelText('Your answer');
+    expect(input).toHaveAttribute('type', 'text');
+    fireEvent.change(input, { target: { value: 'alpha' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    expect(props.submitAnswer).toHaveBeenCalledWith('alpha');
+    fireEvent.click(screen.getByRole('button', { name: 'Show the answer' }));
+    expect(props.skipQuestion).toHaveBeenCalled();
+  });
+
+  it('shows the right answer once after a miss', () => {
+    render(<PostDrillRunner session={session({ lastAnswer: { prompt: 'Prompt one', expected: 'Alpha', answered: null, correct: false } })} />);
+    expect(screen.getAllByText(/Alpha/)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
+  });
+});

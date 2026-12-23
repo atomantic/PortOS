@@ -103,6 +103,14 @@ const DEFAULT_CONFIG = {
       'memory-element-flash': { enabled: true }
     }
   },
+  // Recall practice on the user's own Learn cards. Free to run (no provider) and
+  // empty until the user adds a deck, so it is on by default.
+  learn: {
+    enabled: true,
+    drillTypes: {
+      'learn-cards': { enabled: true, count: 10 }
+    }
+  },
   // Morse participation (issue #3252) — on by default so existing installs keep
   // seeing Koch-progression recommendations; a user not learning CW turns it off
   // from the Practice Plan.
@@ -117,7 +125,9 @@ const DEFAULT_CONFIG = {
   // so existing installs keep exactly their prior daily session mix. Legacy
   // installs that persisted the old
   // `['mental-math']` default are upgraded to this by migration 159.
-  sessionModules: ['mental-math', 'cognitive'],
+  // `learn` is listed because adding cards is the opt-in: with none due it
+  // contributes no drill. Migration 508 adds it to saved configs.
+  sessionModules: ['mental-math', 'cognitive', 'learn'],
   // Quick-session target presets are persisted so a user's chosen budget is
   // stable across launcher visits and refreshes. The client mirrors these
   // four values; validation rejects anything outside the supported presets.
@@ -133,7 +143,7 @@ const DEFAULT_CONFIG = {
   // Per-module weight applied to a session's blended score (issue #2099).
   // Uniform 1.0 defaults reproduce the old unweighted-mean behavior exactly —
   // a user only sees a change once they actually adjust a weight.
-  scoring: { weights: { 'mental-math': 1.0, 'llm-drills': 1.0, 'cognitive': 1.0, 'memory': 1.0 } },
+  scoring: { weights: { 'mental-math': 1.0, 'llm-drills': 1.0, 'cognitive': 1.0, 'memory': 1.0, 'learn': 1.0 } },
   // Opt-in adaptive difficulty (default OFF). When enabled, math drills are
   // nudged harder/easier at generation time from recent scored performance.
   adaptive: { enabled: false },

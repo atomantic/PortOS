@@ -14,7 +14,6 @@ import { EventEmitter } from 'node:events';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { createZip } from '../lib/zipWriter.js';
@@ -793,7 +792,7 @@ describe('music-video composition documents', () => {
   });
 
   it('registers every historical still-effect module digest in upgradable or compatible sets', async () => {
-    const repoRoot = join(fileURLToPath(import.meta.url), '..', '..', '..');
+    const repoRoot = join(import.meta.filename, '..', '..', '..');
     const relPath = 'server/lib/musicVideo/musicVideoImageEffects.js';
     // Each commit is read at the path it had then: --follow crosses the move out of the flat
     // server/lib (#16561), and an older commit has no file at the current path.

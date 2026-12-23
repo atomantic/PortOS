@@ -22,7 +22,6 @@
  */
 
 import { dirname, posix } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createGuardCorpus } from '../lib/guardCorpus.js';
 import { readWorktreeGit, runWorktreeGit } from '../lib/gitWorktree.js';
 import { moduleImports } from './lib/sourceTokens.js';
@@ -164,7 +163,7 @@ function parseArgs(argv) {
 
 function main() {
   const options = parseArgs(process.argv.slice(2));
-  const { checked, mismatches } = checkImportCase({ ...options, cwd: dirname(dirname(fileURLToPath(import.meta.url))) });
+  const { checked, mismatches } = checkImportCase({ ...options, cwd: dirname(import.meta.dirname) });
   if (mismatches.length > 0) {
     console.error(`❌ check-import-case: ${mismatches.length} import path(s) differ from the tracked file only in case — Linux cannot resolve them:`);
     for (const { file, specifier, tracked } of mismatches) console.error(`  import ${file}: '${specifier}' → tracked as ${tracked}`);

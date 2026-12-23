@@ -5,6 +5,7 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 vi.mock('../../../services/apiMeatspace.js', () => ({
   updatePostConfig: vi.fn(),
   getMemoryItems: vi.fn(),
+  getLearnDecks: vi.fn(async () => []),
 }));
 
 vi.mock('../../ui/Toast');

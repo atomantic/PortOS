@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 import { stat } from 'fs/promises';
 import { dashboardEvents } from '../dashboardEvents.js';
-import { invalidateMeatspace, invalidateMortalLoomChanges } from '../meatspace/meatspaceEvents.js';
+import { invalidateMeatspace, invalidateMortalLoomChanges, meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { safeJSONParse, sleep } from '../../lib/fileUtils.js';
 import { ICLOUD_NOT_MATERIALIZED, isMaterializationBackedOff, materializeAndWait, readIfMaterialized, requestMaterialization } from '../../lib/icloudFile.js';
 import { isPlainObject } from '../../lib/objects.js';
@@ -271,7 +271,8 @@ export async function initMortalLoomStore() {
       const nextPath = active ? normalizePath(settings.mortalloom.path) : null;
       if (nextPath !== watchedPath) {
         configureStoreWatcher(settings);
-        invalidateMeatspace(['overview', 'alcohol', 'nicotine', 'body', 'blood', 'epigenetic', 'eyes', 'calendar']);
+        invalidateMeatspace(['overview', 'alcohol', 'nicotine', 'body', 'blood', 'epigenetic', 'eyes', 'calendar', 'bloodPressure']);
+        meatspaceEvents.emit('death-clock:changed', {});
         dashboardEvents.emit('goals:changed');
       }
       if (!active) {

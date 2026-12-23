@@ -326,7 +326,8 @@ async function dispatch(app) {
   // manual-start perpetual drain. Reuse its continuation gate to preserve
   // enablement, parks, failure backoff and run-after dependencies without
   // clearing brakes or changing the operator's autoStart setting.
-  const readiness = await taskSchedule.shouldContinuePerpetualDrain('claim-issue', app.id);
+  const hasActiveTask = await taskSchedule.loadActiveTypeCheck();
+  const readiness = await taskSchedule.shouldContinuePerpetualDrain('claim-issue', app.id, { hasActiveTask });
   if (!readiness.shouldRun) return { reason: readiness.reason };
   const requests = await taskSchedule.getOnDemandRequests();
   if (requests.some(request => request.appId === app.id && ['claim-issue', 'claim-work'].includes(request.taskType))) return { reason: 'claim-already-requested' };

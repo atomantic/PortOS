@@ -1,7 +1,6 @@
 // Builds the ffmpeg arguments and layout for a footage Music Video render: clips, transitions, effects, grade and audio.
 import { existsSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { BT709_CONTAINER_ARGS, H264_ENCODE_ARGS } from '../../../lib/ffmpeg.js';
 import { sumExpr } from '../../../lib/ffmpegExpr.js';
@@ -21,7 +20,7 @@ const DEFAULT_CANVAS = Object.freeze({ width: 1280, height: 720, fps: 24 });
 const evenPx = (n) => Math.max(2, Math.round(n / 2) * 2);
 
 // Bundled pixel face for the camcorder date. A missing font still draws the record box.
-const OSD_FONT = join(dirname(fileURLToPath(import.meta.url)), '../../../../client/public/fonts/GeistPixel-Square.ttf');
+const OSD_FONT = join(import.meta.dirname, '../../../../client/public/fonts/GeistPixel-Square.ttf');
 let osdFontCached;
 const osdFont = () => {
   if (osdFontCached === undefined) osdFontCached = existsSync(OSD_FONT) ? OSD_FONT : null;

@@ -64,6 +64,7 @@ vi.mock('../components/ui/Toast', () => ({
 let analysisDelay = null;
 vi.mock('../components/imageGen/GalleryImagePicker', () => ({ default: ({ open, onSelect }) => open ? <button onClick={() => onSelect({ key: 'image:pic.png', previewUrl: '/data/images/pic.png' })}>Choose fixture</button> : null }));
 vi.mock('../components/moodBoard/MoodBoardGeneratePanel', () => ({ default: () => <div data-testid="generate-more-panel" /> }));
+vi.mock('../components/moodBoard/MoodBoardUsedBy', () => ({ default: () => null }));
 vi.mock('../hooks/useVisionModelIds', () => ({ default: () => ({ idsByProvider: {} }) }));
 vi.mock('../hooks/useProviderModels', () => ({ default: () => ({ providers: [], availableModels: [], loading: false }) }));
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({ imageCfg: {}, backends: [] }) }));

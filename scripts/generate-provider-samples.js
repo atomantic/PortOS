@@ -56,8 +56,7 @@
  */
 
 import { writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { materializeRoute } from '../server/lib/provider/providerRouteRecipes.js';
 import { DEFAULT_MANAGED_OLLAMA_BASE_URL, DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from '../server/lib/aiToolkit/internal/ollamaBacked.js';
@@ -67,7 +66,7 @@ import { MKSERVE_MODEL, MKSERVE_ORIGIN } from '../server/lib/mkserveRuntime.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from '../server/lib/localAgentBenchmarkTargets.js';
 import { SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN, SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN } from '../server/lib/splashRuntime.js';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 export const REPO_ROOT = resolve(HERE, '..');
 
 export const SAMPLE_PATH = join(REPO_ROOT, 'server/lib/aiToolkit/defaults/providers.sample.json');

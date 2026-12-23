@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 // Vite compiles a template `import(`./dir/${name}.js`)` into a glob map of the
@@ -34,7 +33,7 @@ describe('template dynamic imports over a directory (#13087)', () => {
 
   it('no server source resolves a directory through a template import()', () => {
     const offenders = listSources(SERVER_ROOT)
-      .filter((file) => file !== fileURLToPath(import.meta.url))
+      .filter((file) => file !== import.meta.filename)
       .filter((file) => FILE_GLOB_IMPORT.test(readText(file).replace(/^\s*\/\/.*$/gm, '')))
       .map((file) => relative(SERVER_ROOT, file));
     expect(offenders).toEqual([]);

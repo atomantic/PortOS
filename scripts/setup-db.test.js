@@ -5,12 +5,11 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'fs';
 import { tmpdir } from 'node:os';
 import { runInNewContext } from 'node:vm';
 import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 
 const parseNativePort = (value) => databaseSettings.parsePort(value, 5432);
 const parseDockerPort = (value) => databaseSettings.parsePort(value, 5561);
 
-const here = dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const setupDbSrc = readFileSync(join(here, 'setup-db.js'), 'utf8');
 const dockerComposeSrc = readFileSync(join(here, '..', 'docker-compose.yml'), 'utf8');
 const dockerPortBindings = dockerComposeSrc.match(/^ {4}ports:\r?\n((?:^ {6}- .*(?:\r?\n|$))+)/m)?.[1]
@@ -86,10 +85,10 @@ async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady
   let exitCode = 0;
   let provisioned = false;
   const source = setupDbSrc.replace(/^#!.*\n/, '').replace(/^import .*;\n/gm, '')
-    .replace('import.meta.url', 'scriptUrl');
+    .replace('import.meta.dirname', 'scriptDir');
   try {
     await runInNewContext(`(async () => {${source}\n})()`, {
-      scriptUrl: new URL('./setup-db.js', import.meta.url).href, dirname, join, fileURLToPath,
+      scriptDir: here, dirname, join,
       databaseSettings,
       createRequire: () => (name) => {
         if (name !== 'pg' || pgMissing) throw new Error("Cannot find module 'pg'");

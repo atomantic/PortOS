@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
 import {
   PROTECTED_STAGE_KEYS,
@@ -55,7 +54,7 @@ describe('promptSystemStages', () => {
 // stage the user cannot see or configure. `cos-task-enhance` sat in that state
 // until it was given a real entry.
 describe('shipped stage catalog parity', () => {
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const repoRoot = resolve(import.meta.dirname, '..', '..');
   const referenceStagesDir = resolve(repoRoot, 'data.reference', 'prompts', 'stages');
   const shipped = JSON.parse(
     readFileSync(resolve(repoRoot, 'data.reference', 'prompts', 'stage-config.json'), 'utf8'),

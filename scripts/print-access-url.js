@@ -10,14 +10,13 @@
 import { hasTailscaleCert } from '../lib/tailscale-https.js';
 import { certPaths } from '../lib/certPaths.js';
 import { getTailscaleHttpsUrl, readCertMeta } from '../lib/certMeta.js';
-import { join, dirname } from 'path';
+import { join } from 'path';
 import { resolveHttpMirrorPortForRoot } from './lib/envFile.js';
 import { PORTS } from '../server/lib/ports.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-import { fileURLToPath } from 'url';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 const { dir: CERT_DIR, meta: META_PATH } = certPaths(join(ROOT, 'data'));
 // These maintenance commands target the PM2-managed server, whose PORT is fixed.
 const API_PORT = PORTS.API;

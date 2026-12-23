@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, cpSync, readFileSync, appendFileSync, readdirSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { homedir } from 'os';
 import { commandExists } from './ensure-ffmpeg.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const defaultRootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const defaultRootDir = join(import.meta.dirname, '..');
 
 /** Single-quotes a value for POSIX shells, where nothing inside expands. */
 const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;

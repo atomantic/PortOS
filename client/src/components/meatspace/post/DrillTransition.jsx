@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ChevronRight, Calculator, BookOpen, MessageCircle, Mic, Sparkles, Brain, Pause, Play } from '../../icons';
+import { ChevronRight, Calculator, BookOpen, GraduationCap, MessageCircle, Mic, Sparkles, Brain, Pause, Play } from '../../icons';
 import { DOMAINS, DRILL_TO_DOMAIN, DRILL_LABELS } from './constants';
 
 // One entry per DOMAINS key — a domain missing here would make `Icon` resolve
@@ -9,6 +9,7 @@ import { DOMAINS, DRILL_TO_DOMAIN, DRILL_LABELS } from './constants';
 const DOMAIN_ICONS = {
   math: Calculator,
   memory: BookOpen,
+  learn: GraduationCap,
   wordplay: MessageCircle,
   verbal: Mic,
   imagination: Sparkles,

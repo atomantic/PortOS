@@ -11,8 +11,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { FULL_SUITE_SHARDS } from './lib/ciPlanOutput.js';
@@ -27,7 +26,7 @@ export const MANIFEST_RELATIVE_PATHS = Object.freeze({
   client: 'scripts/lib/clientShardOwners.generated.json',
 });
 export const MANIFEST_RELATIVE_PATH = MANIFEST_RELATIVE_PATHS.server;
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = join(import.meta.dirname, '..');
 const timingArtifactPrefix = (scope) => `${scope}-test-timings-`;
 const JOB_NAME_LABELS = { server: 'Server', client: 'Client' };
 const USAGE = 'Usage: node scripts/rebalance-server-shards.js [--scope server|client] [--run <id>] [--input <path>] [--from-logs] [--window <n>] [--threshold-ms <ms>] [--dry-run]';

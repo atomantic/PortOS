@@ -18,6 +18,7 @@ import {
   AESTHETIC_LOCK_FIELDS,
   sanitizeSession,
   getStorySession,
+  saveSessionNow,
 } from './crud.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 
@@ -112,7 +113,7 @@ export async function mergeStorySessionsFromSync(remoteSessions) {
         // No local counterpart — adopt the remote session verbatim. It's
         // already sync:true (sanitizeSessionForWire enforced it), so it stays
         // syncable on this machine too.
-        await store().saveOneNow(remote.id, remote);
+        await saveSessionNow(remote.id, remote);
         return true;
       }
       // Don't resurrect / re-sync a session the LOCAL user opted out of. If the
@@ -123,7 +124,7 @@ export async function mergeStorySessionsFromSync(remoteSessions) {
       const localTs = local.updatedAt || '';
       const remoteTs = remote.updatedAt || '';
       if (remoteTs <= localTs) return false; // local wins (or tie — no churn)
-      await store().saveOneNow(remote.id, remote);
+      await saveSessionNow(remote.id, remote);
       return true;
     });
     if (applied) changed += 1;
@@ -286,7 +287,7 @@ async function writeSyncState(id, enabled, hashes) {
       ...(enabled === true ? { syncedHashes: hashes } : {}),
       updatedAt: nowIso(),
     });
-    await store().saveOneNow(next.id, next);
+    await saveSessionNow(next.id, next);
     return next;
   });
 }
@@ -391,7 +392,7 @@ export async function lockStep(id, stepId) {
         : {}),
       updatedAt: nowIso(),
     });
-    await store().saveOneNow(next.id, next);
+    await saveSessionNow(next.id, next);
     return next;
   });
 }
@@ -406,7 +407,7 @@ export async function unlockStep(id, stepId) {
     const steps = { ...cur.steps };
     steps[stepId] = { status: 'ready', locked: false, lockedAt: null, upstreamHash: null };
     const next = sanitizeSession({ ...cur, steps, updatedAt: nowIso() });
-    await store().saveOneNow(next.id, next);
+    await saveSessionNow(next.id, next);
     return next;
   });
 }

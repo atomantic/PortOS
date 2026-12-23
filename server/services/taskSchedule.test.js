@@ -37,6 +37,8 @@ import { NO_CHANGE_SCHEDULED_TYPES } from '../lib/noChangeCompletion.js'
 import { readJSONFile } from '../lib/fileUtils.js'
 import { writeFile } from 'fs/promises'
 
+const idle = { hasActiveTask: () => false };
+
 describe('taskSchedule', () => {
   installScheduleHooks();
 
@@ -236,7 +238,7 @@ describe('taskSchedule', () => {
       for (const taskType of PROGRAMMATIC_SCHEDULED_TASK_TYPES) {
         expect(await shouldRunTask(taskType), taskType).toMatchObject({ shouldRun: false, reason: 'on-demand-only' });
       }
-      const due = await getDueTasks();
+      const due = await getDueTasks(null, idle);
       expect(due.map((t) => t.taskType)).not.toEqual(expect.arrayContaining([...PROGRAMMATIC_SCHEDULED_TASK_TYPES]));
     });
 

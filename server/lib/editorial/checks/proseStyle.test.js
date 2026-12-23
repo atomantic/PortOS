@@ -1,12 +1,11 @@
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { describe, it, expect } from 'vitest';
 
 import { getCheck } from '../checkRegistry.js';
 
-const STAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../../data.reference/prompts/stages');
+const STAGE_DIR = join(import.meta.dirname, '../../../../data.reference/prompts/stages');
 const readStage = (file) => readFileSync(join(STAGE_DIR, file), 'utf-8');
 
 // Three checks now judge interiority and a fourth judges told emotion, all over

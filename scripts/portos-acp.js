@@ -41,7 +41,6 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { resolveCredentials, validateRequestTransport } from './portos-api.js';
@@ -74,7 +73,7 @@ import {
   upsertSessionRecord,
 } from '../server/lib/acp/acpProtocol.js';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 
 export const ACP_SESSIONS_FILE_ENV = 'PORTOS_ACP_SESSIONS_FILE';
 // The newest trajectory page GET /api/cos/mind serves; a mind session replays

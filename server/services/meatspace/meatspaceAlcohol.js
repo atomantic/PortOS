@@ -10,6 +10,8 @@ import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { ymdShift } from '../../lib/post/postStreak.js';
 import { GRAMS_PER_STD_DRINK, GRAM_THRESHOLDS, computeStandardDrinks, drinkThresholds, drinksToGrams } from '../../lib/alcoholUnits.js';
 import { createSubstanceLog } from './meatspaceSubstanceLog.js';
+import { mlGetProfileIfEnabled } from '../mortalLoomStore.js';
+import { overlayMortalLoomProfile } from './effectiveProfile.js';
 const MEATSPACE_DIR = PATHS.meatspace;
 const CONFIG_FILE = join(MEATSPACE_DIR, 'config.json');
 
@@ -106,7 +108,8 @@ const substanceLog = createSubstanceLog({
   computeTotal: item => computeStandardDrinks((item.oz || 0) * (item.count || 1), item.abv || 0),
   computeLogAmount: item => computeStandardDrinks(item.oz * item.count, item.abv),
   computeAverages: (entries, today, now, config) => computeRollingAverages(entries, today, now, config?.sex || 'male'),
-  summaryConfig: () => readJSONFile(CONFIG_FILE, { sex: 'male' }),
+  summaryConfig: async () => overlayMortalLoomProfile(
+    await readJSONFile(CONFIG_FILE, { sex: 'male' }), await mlGetProfileIfEnabled()),
   describe: {
     icon: '🍺', noun: 'drink'
   },

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
+import { getFeatureArea } from '../lib/featureAreas.js';
 
 const script = fileURLToPath(new URL('./complexity-report.js', import.meta.url));
 const tempDirs = [];
@@ -166,6 +167,24 @@ it('drops --exclude matches from both shortlists, reports how many, and is uncha
   const none = run('--exclude', 'lib/**');
   expect(none.stdout).toContain('Excluded: 0 file(s) matching 1 --exclude glob(s)');
   expect(none.stdout.replace(/^Excluded: .*\n/m, '')).toBe(all.stdout);
+});
+
+it('drops the files of each --exclude-area id and refuses an unknown one', () => {
+  const { write, run } = fixtureRepo();
+  write('src/keep.js', 'export function keep() {}');
+  const [glob] = getFeatureArea('gsd').codeGlobs.filter((entry) => !/[*{(]/.test(entry));
+  write(glob, 'export function dormant() {}');
+
+  const result = run('--exclude-area=gsd');
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain('Excluded: 1 file(s)');
+  expect(result.stdout).not.toContain(glob);
+
+  const unknown = run('--exclude-area', 'no-such-area');
+  expect(unknown.status).toBe(1);
+  expect(unknown.stderr).toContain('Unknown feature area: no-such-area');
+  expect(unknown.stdout).toBe('');
+  expect(run('--exclude-area=,').status).toBe(1);
 });
 
 it('fails on a mistyped flag or a missing glob instead of scanning unfiltered', () => {

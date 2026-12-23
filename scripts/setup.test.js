@@ -13,11 +13,10 @@ import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { basename, dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { basename, join } from 'path';
 import { buildSetupSteps, runSetup } from './setup.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = join(import.meta.dirname, '..');
 const read = (relativePath) => readFileSync(join(REPO_ROOT, relativePath), 'utf8');
 
 const STEP_SCRIPTS = [

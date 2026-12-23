@@ -17,7 +17,6 @@
 // (there's no HTTP hop to gate) while still applying the same SSRF pinning
 // (`assertPublicHttpUrl` + `verifyRemoteIp`) the route applies.
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { hasTailscaleCert } from '../lib/tailscale-https.js';
 import { certPaths } from '../lib/certPaths.js';
 import { isLoopbackHostname } from '../lib/portosAuthCore.js';
@@ -29,7 +28,7 @@ import { PORTS } from '../server/lib/ports.js';
 import { navigateToUrlPinned, cdpRequest } from '../server/services/browserService.js';
 import { assertPublicHttpUrl, isBlockedIngestHost } from '../server/lib/safeUrlFetch.js';
 
-const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const ROOT = dirname(import.meta.dirname);
 const { dir: CERT_DIR } = certPaths(join(ROOT, 'data'));
 // These maintenance commands target the PM2-managed server, whose PORT is fixed.
 const API_PORT = PORTS.API;

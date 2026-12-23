@@ -30,6 +30,7 @@ const {
   scanVault,
   searchVaultMetadata,
   getVaultTags,
+  getVaultGraph,
   upsertNote,
   getNote,
   createNote,
@@ -254,5 +255,38 @@ describe('Wiki vault operations', () => {
     expect(created).toHaveLength(1);
     expect(results.find(result => result.error)).toMatchObject({ error: 'NOTE_EXISTS' });
     expect((await getNote(vaultId, path)).content).toBe(created[0].content);
+  });
+});
+
+describe('wikilink resolution', () => {
+  const write = (path, content) => writeFileSync(join(VAULT_DIR, path), content);
+  const targetsOf = async source => (await getVaultGraph(vaultId)).edges
+    .filter(edge => edge.source === source).map(edge => edge.target).sort();
+  const backlinksOf = async path => (await getNote(vaultId, path)).backlinks.map(link => link.path).sort();
+
+  it('resolves titles, aliases and slug filenames for the graph, backlinks and scan', async () => {
+    write('source.md', '[[Lantern Field Guide]] [[lantern-guide]] [[Harbor Ledger|ledger]] [[Page Title]] [[Nowhere]]');
+    write('lantern-guide.md', '---\ntitle: "Lantern Field Guide"\n---\n');
+    write('ledger.md', '---\naliases:\n  - Harbor Ledger\n---\n');
+    write('page-title.md', '---\ntype: page\n---\n\n# Page Title\n');
+
+    // A title and a filename naming one page make one edge; a missing page none.
+    expect(await targetsOf('source.md')).toEqual(['lantern-guide.md', 'ledger.md', 'page-title.md']);
+    for (const path of ['lantern-guide.md', 'ledger.md', 'page-title.md']) {
+      expect(await backlinksOf(path)).toEqual(['source.md']);
+    }
+    const scan = await scanVault(vaultId);
+    expect(scan.notes.find(note => note.name === 'lantern-guide').title).toBe('Lantern Field Guide');
+    expect(scan.notes.find(note => note.name === 'ledger').aliases).toEqual(['Harbor Ledger']);
+  });
+
+  it('prefers an exact filename over another page title', async () => {
+    write('source.md', '[[Atlas]]');
+    write('atlas.md', 'body');
+    write('a-other.md', '---\ntitle: Atlas\n---\n');
+
+    expect(await targetsOf('source.md')).toEqual(['atlas.md']);
+    expect(await backlinksOf('atlas.md')).toEqual(['source.md']);
+    expect(await backlinksOf('a-other.md')).toEqual([]);
   });
 });

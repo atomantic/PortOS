@@ -14,9 +14,10 @@ import {
 import toast from '../../ui/Toast';
 import { safeReadJsonSession, safeRemoveSession, safeWriteJsonSession } from '../../../lib/safeStorage.js';
 import { uuidv4 } from '../../../lib/uuid.js';
+import { isLearnAnswerCorrect } from '../../../../../server/lib/post/postLearnCards.js';
 import { resolveEstimationTolerancePct } from '../../../../../server/lib/post/postScoring.js';
 import {
-  LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_TO_DOMAIN, countLlmCorrect,
+  LLM_DRILL_TYPES, LEARN_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_TO_DOMAIN, countLlmCorrect,
   WORDPLAY_LLM_DRILL_TYPES, LLM_TRAINING_CORRECT_THRESHOLD, appliedNumeracyAnswerCorrect,
 } from './constants';
 
@@ -82,10 +83,12 @@ function computeSessionScoreFromResults(results) {
 // chunkId on memory-sequence questions (via findChunkForLine), element on
 // memory-element-flash questions. Non-memory questions never have these, so
 // this only adds fields when present rather than sending explicit nulls.
-function memoryAttribution(q) {
+// Learn questions carry the card their answer schedules.
+function questionAttribution(q) {
   const attrs = {};
   if (q?.chunkId != null) attrs.chunkId = q.chunkId;
   if (q?.element != null) attrs.element = q.element;
+  if (q?.cardId != null) attrs.cardId = q.cardId;
   return attrs;
 }
 
@@ -205,7 +208,14 @@ export function usePostSession() {
   const [sessionPlan, setSessionPlan] = useState(restored?.sessionPlan ?? null);
   const [benchmark, setBenchmark] = useState(restored?.benchmark ?? null);
   const [drillError, setDrillError] = useState(null); // last next-drill generation failure (not persisted)
-  const [lastAnswer, setLastAnswer] = useState(null); // { correct, expected, answered } for training feedback
+  // { correct, expected, answered } shown as feedback before the next question.
+  // A reload during feedback resumes it: asking the question again, with its
+  // answer already seen, would record a second "first" attempt.
+  const [lastAnswer, setLastAnswer] = useState(() => (
+    restored?.state === STATES.DRILLING && restored.answers?.length > restored.currentQuestionIndex
+      ? restored.answers.at(-1)
+      : null
+  ));
   // Seed the timing refs from the restored snapshot so a mid-drill refresh keeps
   // measuring elapsed time from the ORIGINAL question/drill start — otherwise the
   // in-flight question's responseMs (and the drill's totalMs) would reset to 0 on
@@ -307,12 +317,16 @@ export function usePostSession() {
     const totalResponseMs = answered.reduce((sum, a) => sum + a.responseMs, 0);
     const avgResponseMs = answered.length > 0 ? totalResponseMs / answered.length : timeLimitMs;
     const speedBonus = Math.max(0, 1 - avgResponseMs / timeLimitMs);
-    const score = Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100)));
+    const isLearnDrill = LEARN_DRILL_TYPES.includes(currentDrill.type);
+    // Learn is untimed recall, so its score is the share recalled (as the server scores it).
+    const score = isLearnDrill
+      ? Math.round(correctRatio * 100)
+      : Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100)));
 
     const isMemoryDrill = MEMORY_DRILL_TYPES.includes(currentDrill.type);
     const result = {
       id: newRunId(),
-      module: isMemoryDrill ? 'memory' : 'mental-math',
+      module: isMemoryDrill ? 'memory' : isLearnDrill ? 'learn' : 'mental-math',
       type: currentDrill.type,
       config: currentDrill.config,
       questions: finalAnswers,
@@ -356,6 +370,9 @@ export function usePostSession() {
       const entries = buildFillBlankAnswerEntries(q, value);
       answered = entries;
       correct = entries.length > 0 && entries.every(entry => entry.correct);
+    } else if (LEARN_DRILL_TYPES.includes(currentDrill.type)) {
+      answered = value;
+      correct = isLearnAnswerCorrect(value, q.expected);
     } else if (isTextAnswer) {
       answered = value;
       correct = isAppliedNumeracy
@@ -381,14 +398,14 @@ export function usePostSession() {
       correct,
       responseMs,
       ...(q.method ? { method: q.method } : {}),
-      ...memoryAttribution(q),
+      ...questionAttribution(q),
     };
 
     const newAnswers = [...answers, answer];
     setAnswers(newAnswers);
 
-    // Training mode: pause to show feedback before advancing
-    if (isTraining) {
+    // Training and self-paced drills pause to show feedback before advancing
+    if (isTraining || currentDrill.selfPaced) {
       setLastAnswer(answer);
       return;
     }
@@ -457,7 +474,7 @@ export function usePostSession() {
         correct: false,
         responseMs: 0,
         ...(q.method ? { method: q.method } : {}),
-        ...memoryAttribution(q)
+        ...questionAttribution(q)
       };
     });
 
@@ -572,7 +589,7 @@ export function usePostSession() {
           ? (r.responses || []).length
           : (r.questions || []).filter((question) => question?.answered != null).length;
         const inputMode = r.inputMode || (
-          isLlmDrill || MEMORY_DRILL_TYPES.includes(r.type) || r.type === 'applied-numeracy'
+          isLlmDrill || [...MEMORY_DRILL_TYPES, ...LEARN_DRILL_TYPES].includes(r.type) || r.type === 'applied-numeracy'
             ? 'text'
             : r.module === 'cognitive' ? 'interactive' : 'numeric'
         );

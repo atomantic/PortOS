@@ -1,6 +1,6 @@
 /** Merges and snapshots the explicitly federated MeatSpace files under their local write queues. */
 
-import { meatspaceEvents } from '../../meatspace/meatspaceEvents.js';
+import { invalidateMeatspace, meatspaceEvents } from '../../meatspace/meatspaceEvents.js';
 import { join } from 'path';
 import { atomicWrite, readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { canonicalStringify, isEmptyScalar, isPlainObject } from '../../../lib/objects.js';
@@ -24,9 +24,9 @@ export const MEATSPACE_DIR = PATHS.meatspace;
 // the file whose rows are addressed by id (id-less rows get their content key).
 export const MEATSPACE_FILES = {
   'daily-log.json': { type: 'daily-log' }, // mergeDailyLogFile
-  'blood-tests.json': { type: 'row-union', arrayKey: 'tests', mergeReferenceRanges: true },
-  'epigenetic-tests.json': { type: 'row-union', arrayKey: 'tests' },
-  'eyes.json': { type: 'row-union', arrayKey: 'exams', legacyIds: true },
+  'blood-tests.json': { type: 'row-union', arrayKey: 'tests', mergeReferenceRanges: true, resource: 'blood' },
+  'epigenetic-tests.json': { type: 'row-union', arrayKey: 'tests', resource: 'epigenetic' },
+  'eyes.json': { type: 'row-union', arrayKey: 'exams', legacyIds: true, resource: 'eyes' },
   'config.json': { type: 'object-lww' }
 };
 
@@ -420,7 +420,10 @@ export async function applyMeatspaceRemote(remoteData) {
         await atomicWrite(filePath, merged, { mode: 0o600, dirMode: 0o700 });
         return true;
       });
-      if (written) totalApplied++;
+      if (written) {
+        invalidateMeatspace([config.resource]);
+        totalApplied++;
+      }
     }
   }
 

@@ -104,8 +104,12 @@ vi.mock('../../../server/lib/realtime/client.js', () => ({
 // application socket client. Keep this route suite at its API boundary: the
 // real client eagerly opens a Socket.IO connection at module load, which turns
 // a passing route test into a localhost request outside its fixtures.
+const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../services/socket', () => ({
-  default: { on: vi.fn(), off: vi.fn() },
+  default: {
+    on: vi.fn((event, fn) => { socketHandlers.set(event, [...(socketHandlers.get(event) || []), fn]); }),
+    off: vi.fn((event, fn) => { socketHandlers.set(event, (socketHandlers.get(event) || []).filter((h) => h !== fn)); }),
+  },
 }));
 
 const mediaJobs = vi.hoisted(() => ({ getMediaJob: vi.fn() }));
@@ -293,6 +297,19 @@ describe('StoryBuilder — index', () => {
 
     await waitFor(() => expect(screen.queryByLabelText('Loading your stories')).toBeNull());
     expect(screen.getByText('Example Story')).toBeTruthy();
+  });
+
+  it('session list: follows a session changed elsewhere, keeping the typed draft', async () => {
+    api.listStorySessions.mockResolvedValue([{ id: 'stb-1', title: 'Example Story', currentStep: 'idea' }]);
+    renderAt('/story-builder');
+    expect(await screen.findByText('Example Story')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Universe / story name'), { target: { value: 'Unsaved title' } });
+
+    api.listStorySessions.mockResolvedValue([{ id: 'stb-1', title: 'Renamed Story', currentStep: 'idea' }]);
+    await act(async () => { socketHandlers.get('story-builder:changed').forEach((fn) => fn({ id: 'stb-1' })); });
+
+    expect(await screen.findByText('Renamed Story', {}, { timeout: 3000 })).toBeTruthy();
+    expect(screen.getByLabelText('Universe / story name').value).toBe('Unsaved title');
   });
 
   it('session list: a failed fetch shows an error banner with Retry, and Retry restores the list (#3906)', async () => {

@@ -6,11 +6,10 @@
  */
 
 import { readFile } from 'fs/promises';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { pathWithin } from '../../../../lib/pathWithin.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
+const REPO_ROOT = join(import.meta.dirname, '..', '..', '..', '..');
 
 /**
  * Read a SHIPPED stage prompt from `data.reference/`, not the gitignored,

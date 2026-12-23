@@ -58,7 +58,6 @@
 
 import { describe, it, expect } from 'vitest';
 import { join, relative, sep } from 'path';
-import { fileURLToPath } from 'url';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 // Derived, not hardcoded: this file quotes the forbidden spellings in its own
@@ -67,7 +66,7 @@ import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guard
 // `git ls-files` always prints POSIX separators; `relative()` yields backslashes
 // on Windows, so without the normalize the exemption misses and the guard fails
 // there reporting itself as the sole offender.
-const SELF = relative(REPO_ROOT, fileURLToPath(import.meta.url)).split(sep).join('/');
+const SELF = relative(REPO_ROOT, import.meta.filename).split(sep).join('/');
 
 // Deliberate exemptions. Both READ the live install on purpose and write nothing
 // into it, so neither can corrupt the user's data — the reason the rule exists.

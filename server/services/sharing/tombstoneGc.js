@@ -42,17 +42,15 @@
 import { TOMBSTONE_GRACE_MS } from '../../lib/tombstones.js';
 import {
   pruneTombstonedUniverses,
-  listLiveIds as listLiveUniverseIds,
   listIds as listUniverseIds,
 } from '../universeBuilder.js';
 import {
   pruneTombstonedSeries,
-  listLiveIds as listLiveSeriesIds,
   listIds as listSeriesIds,
 } from '../pipeline/series.js';
-import { pruneTombstonedIssues, listIssueIds } from '../pipeline/issues.js';
+import { pruneTombstonedIssues } from '../pipeline/issues.js';
 import {
-  pruneTombstonedCollections, pruneCollectionItemRemovals, listCollections, listCollectionIds,
+  pruneTombstonedCollections, pruneCollectionItemRemovals, listCollectionIds,
 } from '../mediaCollections.js';
 import { pruneTombstonedAuthors, listAuthorIds } from '../authors/index.js';
 import { pruneTombstonedArtists, listArtistIds } from '../artists/index.js';
@@ -65,7 +63,7 @@ import {
 } from '../musicVideo/projects/projects.js';
 import { pruneTombstonedBoards, listBoardIds } from '../moodBoard/index.js';
 import { pruneTombstonedLooms } from '../fableLoom/records.js';
-import { listLiveIds as listLiveLoomIds, listIds as listLoomIds } from '../fableLoom/store.js';
+import { listIds as listLoomIds } from '../fableLoom/store.js';
 import {
   pruneTombstonedWorks, listWorkIdsForSync,
   pruneTombstonedFolders, listFolderIdsForSync,
@@ -80,6 +78,7 @@ import {
 import { listDeckIdsForSync, pruneTombstonedDecks } from '../decks.js';
 import { listStoryboardIdsForSync, pruneTombstonedStoryboards } from '../storyboards/index.js';
 import { pruneOrphanedBaseHashes } from '../../lib/conflictJournal.js';
+import { LIVE_ID_LISTERS } from './liveRecordIds.js';
 import { listPeerSubscriptions, pruneOrphanedPeerSubscriptions } from './peerSync.js';
 import { getMinAckAcrossPeers } from './peerTombstoneCursors.js';
 import { getPeers } from '../instances.js';
@@ -89,40 +88,7 @@ import { getPeers } from '../instances.js';
 // leaf of the peer-sync module graph.
 import { PEER_SUBSCRIBABLE_KINDS } from './peerSyncShared.js';
 
-// Each kind's UNCAPPED live-id source (default args exclude tombstoned/deleted).
-// Used to build the orphan-sweep resolver's per-kind id-sets. A kind absent
-// from this map is unknown → the resolver keeps its keys (never strips).
-// `listIssueIds` (not `listIssues`) because the latter caps at 1000 — a capped
-// source would report a live record beyond the cap as missing and the sweep
-// would strip its base hash, silently disabling conflict detection for it.
-//
-// universe/series/fableLoom read id-only projections (`listLiveIds` — a SQL
-// `WHERE deleted = FALSE`, or the file-backend hydrate+filter twin) instead of
-// the full-record listers: this sweep runs every tick and almost never finds
-// anything to strip, so it must not pay for every universe/series/loom body
-// (#6851). mediaCollection is file-backed with `deleted` living inside the
-// record, so there's no cheaper live projection — it still hydrates.
-export const LIVE_ID_LISTERS = Object.freeze({
-  universe: () => listLiveUniverseIds(),
-  series: () => listLiveSeriesIds(),
-  issue: () => listIssueIds(),
-  mediaCollection: async () => (await listCollections()).map((r) => r.id),
-  author: () => listAuthorIds(),
-  artist: () => listArtistIds(),
-  album: () => listAlbumIds(),
-  track: () => listTrackIds(),
-  creativeDirectorProject: () => listProjectIds(),
-  musicVideoProject: () => listMusicVideoProjectIds(),
-  moodBoard: () => listBoardIds(),
-  fableLoom: () => listLiveLoomIds(),
-  writersRoomWork: () => listWorkIdsForSync(),
-  writersRoomFolder: () => listFolderIdsForSync(),
-  writersRoomExercise: () => listExerciseIdsForSync(),
-  commissionFeedback: () => listCommissionFeedbackIdsForSync(),
-  creativeCommission: () => listCommissionIdsForSync(),
-  deck: () => listDeckIdsForSync(),
-  storyboard: () => listStoryboardIdsForSync(),
-});
+export { LIVE_ID_LISTERS };
 
 // Each peer-subscribable kind's UNCAPPED id source INCLUDING tombstones —
 // used by the orphan peer-subscription sweep. A tombstoned record still owns
@@ -135,7 +101,7 @@ export const LIVE_ID_LISTERS = Object.freeze({
 // universe/series/fableLoom/mediaCollection read id-only projections here too
 // (`listIds`/`listCollectionIds` — every row, no JSONB body) instead of the
 // full-record `{ includeDeleted: true }` listers, same hydration-avoidance
-// reasoning as LIVE_ID_LISTERS above. mediaCollection's projection is a
+// reasoning as LIVE_ID_LISTERS (liveRecordIds.js). mediaCollection's projection is a
 // directory listing (collectionStore.listIds()), not a SQL query — the file
 // layout has no `deleted` column to filter live vs. tombstoned rows on, but a
 // plain id listing needs no hydration either way.

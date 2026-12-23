@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'fs';
-import { fileURLToPath } from 'url';
 
 // The generative-upscale runtimes are BYO-venv checkouts that do not exist on
 // CI (and are the capability gate that keeps #6511 off until #6512/#6513 land),
@@ -22,7 +21,7 @@ const runtimes = await import('./runtimes.js');
 // so nothing about the developer's install leaks into the fixture.
 // fileURLToPath, NOT `new URL(...).pathname` — the latter yields `/D:/a/...` on
 // Windows, which existsSync rejects.
-const REFERENCE = fileURLToPath(import.meta.url);
+const REFERENCE = import.meta.filename;
 
 const upscale = (extra = {}) => ({
   runtime: 'ltx25',

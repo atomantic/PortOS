@@ -22,12 +22,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { instanceAppIconBootAssets } from '../server/lib/http/instanceAppIcons.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const SCRIPT_DIR = import.meta.dirname;
 const ROOT_DIR = dirname(SCRIPT_DIR);
 const DEFAULT_CLIENT_DIR = join(ROOT_DIR, 'client');
 const STAGE_PREFIX = '.dist-stage-';

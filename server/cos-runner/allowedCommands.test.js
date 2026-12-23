@@ -1,11 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { isAllowedCommand } from './allowedCommands.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = join(import.meta.dirname, '..', '..');
 
 /** Every `command` declared by a provider in a shipped provider catalog. */
 function shippedProviderCommands(relativePath) {

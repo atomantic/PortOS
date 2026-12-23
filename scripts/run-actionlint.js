@@ -2,12 +2,11 @@
 
 import { spawnSync } from 'child_process';
 import { existsSync, readdirSync } from 'fs';
-import { dirname, join, relative, resolve } from 'path';
-import { fileURLToPath } from 'url';
+import { join, relative, resolve } from 'path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles, WORKFLOW_FILE_RE } from './lib/actionlint.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = join(import.meta.dirname, '..');
 
 /** Every committed workflow, for a full run. */
 export function allWorkflowFiles() {

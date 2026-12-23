@@ -22,6 +22,8 @@
  *   GET  /api/insights/portos-metrics/stitch   — optional Stitch Loop reporting status
  *   PUT  /api/insights/portos-metrics/stitch   — save or clear the Stitch workspace id
  *   POST /api/insights/portos-metrics/stitch/send — send (or dry-run) the report now
+ *   POST /api/insights/portos-metrics/stitch/login — start the Stitch CLI's Google sign-in
+ *   GET  /api/insights/portos-metrics/stitch/workspaces — workspaces the sign-in can see
  */
 
 import { Router } from '../lib/http/index.js';
@@ -31,6 +33,7 @@ import {
   scorecardComputeSchema,
   scorecardSettingsSchema,
   scorecardRulesSchema,
+  stitchLoginSchema,
   stitchSendSchema,
   stitchWorkspaceSchema,
 } from '../lib/insightsValidation.js';
@@ -67,6 +70,17 @@ router.post('/portos-metrics/stitch/send', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { dryRun = false } = validateRequest(stitchSendSchema, req.body ?? {});
   res.json(await (await stitchReporting()).sendStitchReport({ dryRun, reason: dryRun ? 'dry-run' : 'manual' }));
+}));
+
+router.post('/portos-metrics/stitch/login', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(stitchLoginSchema, req.body ?? {});
+  res.json(await (await stitchReporting()).startStitchLogin());
+}));
+
+router.get('/portos-metrics/stitch/workspaces', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await (await stitchReporting()).listStitchWorkspaces());
 }));
 
 // GET /api/insights/genome-health

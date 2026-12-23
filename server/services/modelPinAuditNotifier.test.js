@@ -11,8 +11,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { join } from 'path';
 
 const stripCommentsAndNormalize = (src) => src
   .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -348,7 +347,7 @@ describe('bootstrap wiring', () => {
   // `createToolkit` has no unit harness — building it arms the whole toolkit —
   // so the fact the audit depends on is asserted against the source.
   const SRC = stripCommentsAndNormalize(
-    readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'bootstrap/servicesPhase.js'), 'utf-8'),
+    readFileSync(join(import.meta.dirname, 'bootstrap/servicesPhase.js'), 'utf-8'),
   );
 
   it('runs the pin audit from the providers-saved hook alongside the graph reconcile', () => {

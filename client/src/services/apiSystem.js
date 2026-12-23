@@ -576,6 +576,12 @@ export const sendStitchReport = (dryRun = false, options = {}) => request('/insi
   body: JSON.stringify({ dryRun }),
   ...options,
 });
+export const startStitchLogin = (options = {}) => request('/insights/portos-metrics/stitch/login', {
+  method: 'POST',
+  body: JSON.stringify({}),
+  ...options,
+});
+export const getStitchWorkspaces = (options) => request('/insights/portos-metrics/stitch/workspaces', options);
 export const computeGoalScorecard = (weekStart) => request('/insights/goal-scorecard/compute', {
   method: 'POST',
   body: JSON.stringify(weekStart ? { weekStart } : {})

@@ -2,10 +2,10 @@ import { DOMAINS, DRILL_TO_DOMAIN, isTopicEnabled, selectMemoryItemForDrill, res
 import { QUICK_DURATION_TOLERANCE_SEC, deriveQuickObservedDurations, composeQuickSession } from '../../../lib/postQuickSession.js';
 
 // Canonical domain visiting order for interleaved "Full POST" composition
-// (issue #2100): alternate domains — math → cognitive → memory → verbal — so a
+// (issue #2100): alternate domains — math → cognitive → memory → learn → verbal — so a
 // session is spaced/varied rather than blocked (all math, then all cognitive).
 // Domains not listed here interleave after, in first-seen order.
-export const INTERLEAVE_DOMAIN_ORDER = ['math', 'cognitive', 'memory', 'verbal', 'wordplay', 'imagination'];
+export const INTERLEAVE_DOMAIN_ORDER = ['math', 'cognitive', 'memory', 'learn', 'verbal', 'wordplay', 'imagination'];
 
 /**
  * Round-robin interleave drill configs by their `domain` tag: one drill from
@@ -101,9 +101,9 @@ const cognitiveDrillConfig = (cfg) => ({
 });
 
 
-const SOURCE_TO_MODULE = { math: 'mental-math', llm: 'llm-drills', cognitive: 'cognitive', memory: 'memory' };
+const SOURCE_TO_MODULE = { math: 'mental-math', llm: 'llm-drills', cognitive: 'cognitive', memory: 'memory', learn: 'learn' };
 
-export function collectLauncherDrills(config, reviewReps, memoryItemsState) {
+export function collectLauncherDrills(config, reviewReps, memoryItemsState, learnDueCount = 0) {
   // Practice-topic gate (issue #3252). Applied at the SOURCE of every enabled-
   // drill list so a switched-off topic disappears from composed sessions, Quick
   // sessions, domain-focus practice, and the "Up next" actions alike — that's
@@ -146,6 +146,14 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState) {
         && selectMemoryItemForDrill(enabledMemoryItems, type))
     : [];
 
+  // Learn joins a session only while cards are due, and never asks for more
+  // than are due: extra repetitions are not recall evidence.
+  const enabledLearnDrills = config.learn?.enabled !== false && learnDueCount > 0
+    ? Object.entries(config.learn?.drillTypes || {})
+      .filter(([type, cfg]) => cfg.enabled !== false && topicAllowed(type))
+      .map(([type, cfg]) => [type, { ...cfg, count: Math.min(cfg.count || 10, learnDueCount) }])
+    : [];
+
   // Composed sessions (Full POST / Quick) honor `sessionModules` (issue #2100):
   // a module's drills are only added when it's listed. The default
   // (mental-math + cognitive) excludes Memory and LLM drills, so both remain
@@ -167,6 +175,7 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState) {
     ...enabledLlmDrills.map(([type, cfg]) => ({ type, cfg, source: 'llm' })),
     ...enabledCognitiveDrills.map(([type, cfg]) => ({ type, cfg, source: 'cognitive' })),
     ...enabledMemoryDrills.map(([type, cfg]) => ({ type, cfg, source: 'memory' })),
+    ...enabledLearnDrills.map(([type, cfg]) => ({ type, cfg, source: 'learn' })),
   ];
 
   const enabledDomains = {};
@@ -186,7 +195,7 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState) {
     if (allowed.length) sessionEnabledDomains[domainKey] = allowed;
   }
 
-  const hasAnyDrills = enabledMathDrills.length > 0 || enabledLlmDrills.length > 0 || enabledCognitiveDrills.length > 0 || enabledMemoryDrills.length > 0;
+  const hasAnyDrills = allEnabledDrills.length > 0;
   // Quick-session domain count reflects the sessionModules-filtered set, so the
   // Quick button and preview match what the composer can actually run.
   const domainCount = Object.keys(sessionEnabledDomains).length;
@@ -201,7 +210,7 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState) {
 
   return {
     topicAllowed, allowedReviewReps, enabledMathDrills, enabledLlmDrills, enabledCognitiveDrills,
-    enabledMemoryItems, enabledMemoryDrills, llmProviderId, llmModel, moduleAllowed,
+    enabledMemoryItems, enabledMemoryDrills, enabledLearnDrills, llmProviderId, llmModel, moduleAllowed,
     allEnabledDrills, enabledDomains, sessionEnabledDomains, hasAnyDrills, domainCount,
     hasSessionDrills, compositionExcludesAll,
   };
@@ -209,7 +218,7 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState) {
 
 export function buildFullSessionDrills({
   moduleAllowed, enabledMathDrills, enabledLlmDrills, enabledCognitiveDrills,
-  enabledMemoryDrills, enabledMemoryItems, llmProviderId, llmModel,
+  enabledMemoryDrills, enabledLearnDrills, enabledMemoryItems, llmProviderId, llmModel,
 }) {
   const mathConfigs = (moduleAllowed('math') ? enabledMathDrills : []).map(([type, cfg]) => ({
     type,
@@ -242,11 +251,18 @@ export function buildFullSessionDrills({
     timeLimitSec: DOMAINS.memory.timeBudgetSec,
   }));
 
+  // Self-paced, so no timeLimitSec.
+  const learnConfigs = (moduleAllowed('learn') ? enabledLearnDrills : []).map(([type, cfg]) => ({
+    type,
+    domain: 'learn',
+    config: { count: cfg.count },
+  }));
+
   // Interleave across domains (math → cognitive → memory → verbal …) rather
   // than running each module blocked, so a full session spaces varied work
   // for better retention (issue #2100). Full coverage is preserved — every
   // enabled drill still runs, just reordered.
-  return interleaveByDomain([...mathConfigs, ...llmConfigs, ...cognitiveConfigs, ...memoryConfigs]);
+  return interleaveByDomain([...mathConfigs, ...llmConfigs, ...cognitiveConfigs, ...memoryConfigs, ...learnConfigs]);
 }
 
 export function buildLauncherQuickPlan({
