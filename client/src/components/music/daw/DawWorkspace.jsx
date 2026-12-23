@@ -33,7 +33,7 @@ import { fetchTrackMidiBytes } from '../../../services/apiTrackMidi.js';
 import { DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
 import { PRIMARY_BTN } from '../designerStyles';
 import {
-  SNAP_MODES, arrangementSeconds, duplicateClip, isCodeLane, laneCodeField, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop,
+  SNAP_MODES, arrangementSeconds, duplicateClip, isCodeLane, laneCodeField, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop, trimClipEnd, trimClipStart,
 } from './dawArrangement.js';
 import { DAW_ARRANGE_LAYOUT, DAW_LAYOUT_PRESETS, DAW_PANEL_IDS } from './dawDockLayout.js';
 import { CommitNumber, CommitSlider, CommitText } from './DawFields';
@@ -58,6 +58,7 @@ import useDawSession from './useDawSession';
 import { dawSessionPath } from './useDawSessionList.js';
 import useDawSynthCompiler from './useDawSynthCompiler';
 
+const MIN_CLIP_SEC = 0.01;
 const DENOMINATORS = [1, 2, 4, 8, 16, 32];
 const SAVE_LABELS = { saved: 'Saved', dirty: 'Unsaved changes', saving: 'Saving…', error: 'Save failed' };
 const ICON_BTN = 'port-studio-btn min-w-7 px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
@@ -71,9 +72,11 @@ const DAW_PANEL_META = [
   { id: 'track', title: 'Track', icon: FileText },
 ];
 
-function ClipInspector({ lane, clip, onSplit, onEdit, onSelect }) {
+function ClipInspector({ lane, clip, sourceSeconds, onSplit, onEdit, onSelect }) {
   const change = (next) => onEdit((session) => mapClip(session, lane.id, clip.id, () => next));
   const prefix = `daw-clip-${clip.id}`;
+  // A one-shot ends with its source, as when its right edge is dragged.
+  const longest = clip.loop ? undefined : (Math.max(clip.outSec, sourceSeconds ?? 0) - clip.inSec) / clip.playbackRate;
   return (
     <section aria-label="Clip inspector" className="@container space-y-2.5">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-port-border/60 pb-2">
@@ -118,6 +121,12 @@ function ClipInspector({ lane, clip, onSplit, onEdit, onSelect }) {
       <div className="grid grid-cols-2 gap-2 @md:grid-cols-3">
         <CommitText id={`${prefix}-label`} label="Label" value={clip.label} maxLength={200} onCommit={(label) => change({ ...clip, label })} className="col-span-2" />
         <CommitNumber id={`${prefix}-start`} label="Start (s)" value={clip.startSec} min={0} onCommit={(startSec) => change({ ...clip, startSec })} />
+        <CommitNumber id={`${prefix}-length`} label="Length (s)" value={clip.durationSec} min={MIN_CLIP_SEC} max={longest}
+          onCommit={(length) => change(trimClipEnd(clip, clip.startSec + length, sourceSeconds))} />
+        {!clip.loop && (
+          <CommitNumber id={`${prefix}-trim`} label="Trim start (s)" value={clip.inSec} min={Math.max(0, clip.inSec - clip.startSec * clip.playbackRate)} max={clip.outSec - MIN_CLIP_SEC}
+            onCommit={(inSec) => change(trimClipStart(clip, clip.startSec + (inSec - clip.inSec) / clip.playbackRate))} />
+        )}
         <CommitNumber id={`${prefix}-gain`} label="Gain (dB)" value={clip.gainDb} min={-60} max={12} onCommit={(gainDb) => change({ ...clip, gainDb })} />
         <CommitNumber id={`${prefix}-rate`} label="Rate" value={clip.playbackRate} min={0.25} max={4} step={0.01} onCommit={(rate) => change(setClipRate(clip, rate))} />
         <CommitNumber id={`${prefix}-fade-in`} label="Fade in (s)" value={clip.fadeInSec} min={0} onCommit={(fadeInSec) => change(setClipFades(clip, { fadeInSec }))} />
@@ -633,7 +642,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
       title: 'Inspector',
       icon: SlidersHorizontal,
       content: session && clip ? (
-        <ClipInspector lane={lane} clip={clip} onSplit={splitSelected} onEdit={edit} onSelect={setSelection} />
+        <ClipInspector lane={lane} clip={clip} sourceSeconds={sources[clip.audioFilename]?.seconds ?? null} onSplit={splitSelected} onEdit={edit} onSelect={setSelection} />
       ) : session && lane ? (
         <LaneInspector
           session={session}

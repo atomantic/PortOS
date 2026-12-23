@@ -525,6 +525,20 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[0].clips).toHaveLength(3), { timeout: 2000 });
   });
 
+  it('trims a clip from the inspector as its edges do', async () => {
+    getDawSession.mockResolvedValue(session());
+    renderAt(`/music/daw/${SESSION_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Clip Verse' }));
+    const set = (label, value) => {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      fireEvent.blur(screen.getByLabelText(label));
+    };
+    set('Trim start (s)', '1');
+    set('Length (s)', '2');
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[0].clips[0])
+      .toMatchObject({ startSec: 3, inSec: 1, durationSec: 2, outSec: 3 }), { timeout: 2000 });
+  });
+
   it('keeps a place for the keyboard when a clip, a lane or the last undo step goes away', async () => {
     const two = session();
     two.lanes.push({ ...two.lanes[0], id: 'lane-2', name: 'Chorus', clips: [{ ...two.lanes[0].clips[0], id: 'clip-2', label: 'Hook' }] });
