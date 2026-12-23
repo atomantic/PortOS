@@ -466,13 +466,7 @@ export function managedAgentOptionsFor(config, overrideMetadata) {
 export function setMetadataField(metadata, field, value) {
   const newMeta = { ...metadata, [field]: value };
   // openPR requires useWorktree
-  if (newMeta.openPR && !newMeta.useWorktree) {
-    newMeta.useWorktree = true;
-  }
-  // useWorktree off means openPR must be off
-  if (newMeta.useWorktree === false && newMeta.openPR) {
-    newMeta.openPR = false;
-  }
+  if (newMeta.openPR) newMeta.useWorktree = true;
   return newMeta;
 }
 
