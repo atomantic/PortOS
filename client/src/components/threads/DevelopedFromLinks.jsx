@@ -1,4 +1,4 @@
-/** DevelopedFromLinks — "Developed from" link to the idea a screenplay or Music Video was developed from (#24710), or the conversation a Writers Room work was opened from (#25758). Reads threads of every status, so a finished thread still names its source. */
+/** DevelopedFromLinks — "Developed from" link to the idea or sketch a screenplay or Music Video was developed from (#24710), or the conversation a Writers Room work was opened from (#25758). Reads threads of every status, so a finished thread still names its source. */
 
 import { useCallback } from 'react';
 import { Link } from '../../lib/router/index.js';
@@ -30,7 +30,7 @@ export default function DevelopedFromLinks({ kind, id }) {
   const seen = new Set();
   for (const thread of data.threads) {
     for (const ref of thread.refs || []) {
-      const url = ref.kind === 'brain.idea' || (kind === 'work' && ref.kind === 'brain.memory') ? threadRefUrl(ref.kind, ref.id)
+      const url = ['brain.idea', 'creative.sketch'].includes(ref.kind) || (kind === 'work' && ref.kind === 'brain.memory') ? threadRefUrl(ref.kind, ref.id)
         : ref.kind === 'catalog.ingredient' && data.ideaIds.has(ref.id) ? threadRefUrl(ref.kind, ref.id, { catalogType: 'idea' }) : null;
       if (!url || seen.has(url)) continue;
       seen.add(url);
