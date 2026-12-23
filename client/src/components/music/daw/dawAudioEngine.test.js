@@ -195,6 +195,28 @@ describe('createDawEngine', () => {
     expect(engine.position()).toBeCloseTo(1.47);
   });
 
+  it('taps the master output after its analyser for recording, and releases the tap', () => {
+    const audio = fakeAudio();
+    const Ctor = function (options) {
+      const context = audio.AudioContextCtor(options);
+      context.createMediaStreamDestination = () => ({ type: 'stream', stream: { id: 'out' } });
+      return context;
+    };
+    const engine = createDawEngine({ AudioContextCtor: Ctor });
+    engine.setSession(session([lane('a')]));
+    const capture = engine.captureStream();
+    expect(capture.stream).toEqual({ id: 'out' });
+    const analyser = engine.analyser();
+    expect(analyser.links.map((link) => link.target.type)).toEqual(['destination', 'stream']);
+    capture.release();
+    expect(analyser.links).toEqual([]);
+  });
+
+  it('cannot capture where the browser has no media stream destination', () => {
+    const { engine } = setup([lane('a')]);
+    expect(engine.captureStream()).toBeNull();
+  });
+
   it('keeps a Synth lane silent until its compiled score plays live', async () => {
     const { engine, context } = setup([lane('synth', { kind: 'synth' })]);
     // Audio under the lane's timeline key is never played as the lane.

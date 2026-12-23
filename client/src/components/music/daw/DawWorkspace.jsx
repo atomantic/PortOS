@@ -42,6 +42,7 @@ import DawRecordUpload from './DawRecordUpload';
 import DawBounceDialog from './DawBounceDialog';
 import DawMixerDrawer from './DawMixerDrawer';
 import DawSunoDrawer from './DawSunoDrawer';
+import DawVisualizer from './DawVisualizer';
 import DawAddLaneModal from './DawAddLaneModal';
 import DawIntelPanel from './DawIntelPanel';
 import { DawIntelScope } from './DawIntelProvider';
@@ -219,6 +220,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
   const [adding, setAdding] = useState(false);
   const [bouncing, setBouncing] = useState(false);
   const [sunoOpen, setSunoOpen] = useState(false);
+  const [visualizing, setVisualizing] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
   const [trackOverrideId, setTrackOverrideId] = useState(null);
   const [positionRevision, setPositionRevision] = useState(0);
@@ -769,6 +771,9 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
                 <Disc3 className="h-3.5 w-3.5" aria-hidden="true" /> Bounce
               </button>
               <button type="button" className="port-studio-btn" onClick={() => setSunoOpen(true)}>Suno</button>
+              <button type="button" className="port-studio-btn" disabled={!session.lanes.length} onClick={() => setVisualizing(true)}>
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Visualizer
+              </button>
               <DockLayoutMenu
                 presets={DAW_LAYOUT_PRESETS}
                 activePresetId={dock.activePresetId}
@@ -820,6 +825,10 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
             <DawBounceDialog open onClose={() => setBouncing(false)} session={session} live={live} flush={daw.flush}
               onSavedToTrack={(trackId) => edit((current) => (current.trackId === trackId ? current : { ...current, trackId }))}
               onOpenTrack={openTrackPanel} />
+          )}
+          {visualizing && (
+            <DawVisualizer session={session} engine={engine} controls={controls} transport={transport} live={live} sources={sources}
+              onClose={() => setVisualizing(false)} />
           )}
           <DawSunoDrawer open={sunoOpen} onClose={() => setSunoOpen(false)} session={session} live={live} flush={daw.flush} onEdit={edit} onImportTake={importTake} />
         </>
