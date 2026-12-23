@@ -598,7 +598,7 @@ export async function startCodeAnimationGeneration(input) {
   try {
     await saveCodeAnimationJobRecord(job);
   } catch (error) {
-    activeJobs.delete(id);
+    await activeJobs.release(id);
     throw error;
   }
   emitCodeAnimationChanged(id);
@@ -641,7 +641,9 @@ export async function startCodeAnimationGeneration(input) {
         onWait: () => console.log(`⏸️ Code animation ${id.slice(0, 8)} waiting for the backup to finish before saving`),
       });
       if (!committed) throw canceledError();
-      activeJobs.delete(id);
+      // Announce only once the permit is gone: `delete` drops Live Activity at
+      // once but releases admission later, so an update would still be refused.
+      await activeJobs.release(id);
       emitCodeAnimationChanged(id);
       console.log(`✅ Code animation generation ${id.slice(0, 8)} completed (${html.length} chars)`);
       // Detached: the gallery shows a placeholder until the poster lands.
@@ -661,7 +663,7 @@ export async function startCodeAnimationGeneration(input) {
         activeJobs.markUnsettled(id);
         console.error(`❌ Code animation generation ${id.slice(0, 8)} status could not be saved: ${persistError.message}`);
       });
-      activeJobs.delete(id);
+      await activeJobs.release(id);
       if (saved) emitCodeAnimationChanged(id);
       if (canceled) console.log(`🛑 Code animation generation ${id.slice(0, 8)} canceled`);
       else console.error(`❌ Code animation generation ${id.slice(0, 8)} failed: ${message}`);
