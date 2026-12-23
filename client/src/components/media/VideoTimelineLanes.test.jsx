@@ -241,6 +241,32 @@ describe('FloatingLane', () => {
     />,
   );
 
+  // The block's place inside its lane.
+  const top = (name) => Number.parseFloat(screen.getByRole('button', { name }).parentElement.style.top);
+
+  it('gives entries that play together a row each, and entries that only touch the same row', () => {
+    const at = (assetFile, startSec, durationSec) => overlay({ _key: assetFile, assetFile, startSec, durationSec });
+    const onSelect = vi.fn();
+    const onRemove = vi.fn();
+    renderLane({
+      entries: [at('a.png', 0, 10), at('b.png', 0, 10), at('c.png', 9.9999, 5), at('d.png', 20, 5)], onSelect, onRemove,
+    });
+    expect(top('b.png')).toBeGreaterThan(top('a.png'));
+    expect(top('c.png')).toBe(top('a.png'));
+    expect(top('d.png')).toBe(top('a.png'));
+    for (const name of ['a.png', 'b.png']) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      expect(onSelect).toHaveBeenLastCalledWith(name);
+      fireEvent.click(screen.getByRole('button', { name: `Remove ${name} from timeline` }));
+      expect(onRemove).toHaveBeenLastCalledWith(name);
+    }
+  });
+
+  it('separates two entries whose smallest targets would cover each other', () => {
+    renderLane({ entries: [overlay({ durationSec: 0.1 }), overlay({ _key: 'ov-2', assetFile: 'next.png', startSec: 1.1, durationSec: 0.1 })] });
+    expect(top('next.png')).toBeGreaterThan(top('logo.png'));
+  });
+
   it('shows the empty hint instead of a bare lane', () => {
     renderLane({ entries: [] });
     expect(screen.getByText('Add an overlay from the Stills tab')).toBeInTheDocument();
@@ -250,8 +276,9 @@ describe('FloatingLane', () => {
     renderLane({ entries: [overlay(), overlay({ _key: 'ov-2', assetFile: 'badge.png' })], selectedKey: 'ov-2' });
     // Match the selected-only fill, not `border-port-accent` — every block
     // carries that as a `hover:` variant.
-    expect(screen.getByText('badge.png').closest('div').className).toContain('bg-port-accent/20');
-    expect(screen.getByText('logo.png').closest('div').className).not.toContain('bg-port-accent/20');
+    const fill = (name) => screen.getByRole('button', { name }).firstElementChild.className;
+    expect(fill('badge.png')).toContain('bg-port-accent/20');
+    expect(fill('logo.png')).not.toContain('bg-port-accent/20');
   });
 });
 

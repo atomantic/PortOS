@@ -5,6 +5,7 @@ import {
   IMAGE_ASSET_KINDS,
   AUDIO_ASSET_KINDS,
   TIMELINE_NAME_MAX,
+  TRACK_LABEL_MAX,
   MAX_SEGMENTS,
   MAX_OVERLAYS,
   MAX_FADE_SEC,
@@ -107,6 +108,7 @@ const overlaySchema = z.object({
 
 const audioTrackSchema = z.object({
   ...assetFields(AUDIO_ASSET_KINDS),
+  label: z.string().trim().max(TRACK_LABEL_MAX).optional(),
   startSec: z.number().min(0),
   offsetSec: z.number().min(0).optional(),
   durationSec: z.number().gt(0).max(MAX_STILL_SEC),

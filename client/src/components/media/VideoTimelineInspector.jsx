@@ -137,7 +137,7 @@ const MIN_ENTRY_SEC = 0.05;
 const MAX_ENTRY_SEC = 600;
 const MAX_VOLUME = 4;
 
-export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, isSegmentMissing, patchLane, removeFromLane, updateLanes }) {
+export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, bedName, isSegmentMissing, patchLane, removeFromLane, updateLanes }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -276,7 +276,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
         <>
           <div className="flex items-center gap-2 text-[11px] text-gray-300">
             <Music className="w-3 h-3 text-gray-500" aria-hidden="true" />
-            <span className="truncate" title={selectedBed.assetFile}>{selectedBed.assetFile}</span>
+            <span className="truncate" title={selectedBed.assetFile}>{bedName(selectedBed)}</span>
           </div>
           <NumberField id="bed-start" label="Start (s)" value={selectedBed.startSec}
             onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ startSec: n }))} />

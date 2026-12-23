@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useVideoAudioTrackLimit from '../hooks/useVideoAudioTrackLimit.js';
-import { audioTrackLimitMessage, MAX_SEGMENTS, MAX_OVERLAYS } from '../../../server/lib/video/videoTimelineConstraints.js';
+import { audioTrackLimitMessage, MAX_SEGMENTS, MAX_OVERLAYS, TRACK_LABEL_MAX } from '../../../server/lib/video/videoTimelineConstraints.js';
 import toast from '../components/ui/Toast';
 import { getTimelineProject, getVideoHistoryByIds, getGalleryImages, updateTimelineProject } from '../services/apiImageVideo.js';
 import { listMusicLibrary } from '../services/apiTracks.js';
@@ -185,7 +185,7 @@ export function useTimelineProjectData(projectId) {
   const metaFor = useCallback((clipId) => clipMetadata.get(clipId), [clipMetadata]);
 
   const imageNames = useMemo(() => new Set([...images, ...stills.items].map((i) => i.filename)), [images, stills.items]);
-  const musicNames = useMemo(() => new Set(musicTracks.map((m) => m.filename)), [musicTracks]);
+  const musicTitles = useMemo(() => new Map(musicTracks.map((m) => [m.filename, m.title || m.label])), [musicTracks]);
 
   // A lane entry is "missing" when its source is gone from the catalogue it
   // came from — the render would 404, so the editor flags it up front.
@@ -196,14 +196,18 @@ export function useTimelineProjectData(projectId) {
   // and let the render's MISSING_CLIPS report be the authority.
   const knownAbsent = useCallback((kind, file) => {
     if (kind === 'images') return checkedImageNames.has(file) && !imageNames.has(file);
-    if (kind === 'music') return musicLoaded && !musicNames.has(file);
+    if (kind === 'music') return musicLoaded && !musicTitles.has(file);
     return false; // 'video-thumbnails' / 'audio' — no catalogue to check against
-  }, [musicLoaded, imageNames, musicNames, checkedImageNames]);
+  }, [musicLoaded, imageNames, musicTitles, checkedImageNames]);
 
   const isSegmentMissing = useCallback((seg) => (seg.type === 'still'
     ? knownAbsent(seg.assetKind, seg.assetFile)
     : checkedClipIds.has(seg.clipId) && !clipMetadata.has(seg.clipId)), [knownAbsent, checkedClipIds, clipMetadata]);
   const isOverlayMissing = useCallback((ov) => knownAbsent(ov.assetKind, ov.assetFile), [knownAbsent]);
+  const bedName = useCallback(
+    (track) => track.label || (track.assetKind === 'music' && musicTitles.get(track.assetFile)) || track.assetFile,
+    [musicTitles],
+  );
   const isBedMissing = useCallback((tr) => knownAbsent(tr.assetKind, tr.assetFile), [knownAbsent]);
 
   // Save the whole timeline (debounced via the caller). The server validates
@@ -432,10 +436,12 @@ export function useTimelineProjectData(projectId) {
   }, [addToLane]);
 
   const addBed = useCallback((track, playhead, total) => {
+    const label = (track.title || track.label || '').trim().slice(0, TRACK_LABEL_MAX);
     addToLane('audio', {
       _key: laneKey('bed', 0),
       assetKind: 'music',
       assetFile: track.filename,
+      ...(label ? { label } : {}),
       startSec: Math.min(playhead, Math.max(0, total - 0.1)),
       offsetSec: 0,
       // The client can't probe the file; the server clamps this down to the
@@ -526,6 +532,7 @@ export function useTimelineProjectData(projectId) {
     isSegmentMissing,
     isOverlayMissing,
     isBedMissing,
+    bedName,
     library: {
       libraryTab, setLibraryTab, clipQuery, setClipQuery, clips, imageQuery, setImageQuery, stills,
       usedClipIds, musicTracks, musicStatus, retryMusic,

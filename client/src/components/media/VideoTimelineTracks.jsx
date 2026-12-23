@@ -19,7 +19,7 @@ const TIMELINE_KEYBOARD_CODES = {
   end: ['Space', 'Tab'],
 };
 
-const assetLabel = (entry) => entry.assetFile;
+const overlayName = (overlay) => overlay.assetFile;
 
 const SortableVideoLane = memo(function SortableVideoLane({
   playSegments, metaFor, selectedKey, isSegmentMissing, pxPerSec, selectSegment, removeSegment, updateLanes,
@@ -169,7 +169,7 @@ function useLaneScroll({ playheadSec, playing, pxPerSec }) {
 
 export default function VideoTimelineTracks({
   playSegments, overlays, playTracks, selection, setSelection, removeFromLane, updateLanes,
-  metaFor, isSegmentMissing, isOverlayMissing, isBedMissing, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec,
+  metaFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec,
 }) {
   // `show`: the user picked this clip, so a paused preview goes to it.
   const selectSegment = useCallback((key) => setSelection({ lane: 'segment', key, show: true }), [setSelection]);
@@ -224,7 +224,7 @@ export default function VideoTimelineTracks({
             entries={overlays}
             emptyHint="Add an overlay from the Stills tab"
             tone="bg-port-accent/15 border-port-accent/40"
-            labelOf={assetLabel}
+            labelOf={overlayName}
             isMissing={isOverlayMissing}
             selectedKey={selection?.lane === 'overlay' ? selection.key : null}
             pxPerSec={pxPerSec}
@@ -237,7 +237,7 @@ export default function VideoTimelineTracks({
             entries={playTracks}
             emptyHint="Add a bed from the Audio tab"
             tone="bg-port-success/15 border-port-success/40"
-            labelOf={assetLabel}
+            labelOf={bedName}
             isMissing={isBedMissing}
             selectedKey={selection?.lane === 'audio' ? selection.key : null}
             pxPerSec={pxPerSec}
