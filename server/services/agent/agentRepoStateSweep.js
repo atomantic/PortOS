@@ -127,7 +127,8 @@ async function replayDeferredDeliverySettlements(agents) {
     if (replayed >= COMPLETION_RECOVERY_BATCH_SIZE) break;
     if (agent.result?.success === true && !await agentRunDeliveryNeedsReconciliation(agent)) continue;
     replayed++;
-    await recordRepoStateVerification(agentIdOf(agent), agent.metadata.repoStateVerification).catch(error => {
+    // Settling an old record must not dispatch work, so its drain is not continued.
+    await recordRepoStateVerification(agentIdOf(agent), agent.metadata.repoStateVerification, { announceSettlement: false }).catch(error => {
       emitLog('warn', `Deferred delivery settlement retained: ${error.code || 'receipt-unavailable'}`);
     });
   }

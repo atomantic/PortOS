@@ -100,11 +100,13 @@ export async function init() {
     }
   });
 
+  const refillSwarm = agentId => import('../swarmCleanupRefill.js')
+    .then(({ refillDeliveredCleanupSwarm }) => refillDeliveredCleanupSwarm(agentId, {
+      wake: async () => { await dequeueNextTask(); }, refillPlan: perpetualRefillPlan,
+    }));
+
   cosEvents.on('swarm:cleanup-delivery-verified', ({ agentId }) => {
-    import('../swarmCleanupRefill.js').then(({ refillDeliveredCleanupSwarm }) => refillDeliveredCleanupSwarm(agentId, {
-      wake: () => dequeueNextTask(), refillPlan: perpetualRefillPlan,
-    }))
-      .catch(err => console.error(`❌ Swarm cleanup continuation failed: ${err.message}`));
+    refillSwarm(agentId).catch(err => console.error(`❌ Swarm cleanup continuation failed: ${err.message}`));
   });
 
   // Record autonomous job execution only after the agent actually spawns.
@@ -186,13 +188,16 @@ export async function init() {
     }
   });
 
+  const { bindCompletionRetirementEvents, isManualCleanupRecheck, verificationPassesDone } = await import('../agent/agentRepoStateVerification.js');
+
   // A task that left the queue can be the dependency another task waits for.
-  // Let the completion continuation go first: it queues the next hop of a drain,
-  // and a dependent waits for the whole drain.
+  // Let the completion or cleanup continuation go first: it queues the next hop
+  // of a drain, and a dependent waits for the whole drain.
   cosEvents.on('tasks:changed', (data) => {
     if (!isDaemonRunning() || data?.suppressCompletionWake || !data?.task) return;
     if (!isActiveTaskStatus(data.previousStatus) || isActiveTaskStatus(data.task.status)) return;
-    completionWork
+    verificationPassesDone()
+      .then(() => completionWork)
       .then(() => (isHostShuttingDown() ? null : queueDependentsOfFinishedTask(data.task)))
       .catch(err => console.error(`❌ Starting the tasks that wait for ${data.task.id} failed: ${err.message}`));
   });
@@ -200,8 +205,25 @@ export async function init() {
   // A delivery follow-up owns a parent continuation, not a new cron obligation.
   // Replay of the same completed observation is safe: the parent verifier binds
   // its exact cleanup owner and receipt, and coalesces concurrent wake-ups.
-  const { bindCompletionRetirementEvents } = await import('../agent/agentRepoStateVerification.js');
   bindCompletionRetirementEvents(cosEvents);
+
+  // A run published while its checkout cleanup was held is unsuccessful, so the
+  // completion refill above skipped it. Its one settlement continues that drain.
+  cosEvents.on('agent:cleanup-settled', (agent) => {
+    if (isManualCleanupRecheck()) return;
+    const continuation = new Promise(resolve => setImmediate(() => resolve(outsideGitMutationLifetime(() => Promise.resolve()
+      .then(() => {
+        if (isHostShuttingDown()) return null;
+        // Verified swarm delivery may have started the next batch during the
+        // hold; only that path's marker knows.
+        return agent.metadata?.swarmCleanupDelivery ? refillSwarm(agent.id) : refillPerpetualForCompletedAgent(agent);
+      })
+      .catch(err => console.error(`❌ Perpetual refill after cleanup of ${agent.id} failed: ${err.message}`))
+      .then(() => dequeueNextTask({ ignoreTaskId: agent.taskId }))
+      .catch(err => console.error(`❌ Dequeue after ${agent.id} cleanup failed: ${err.message}`))))));
+    completionWork = Promise.all([completionWork, continuation]).then(() => {});
+  });
+
   const { bindInvestigationDependencyEvents, reconcileInvestigationDependencies } = await import('../investigationDependencyWait.js');
   bindInvestigationDependencyEvents(cosEvents);
   await reconcileInvestigationDependencies().catch(error => console.warn(`⚠️ Investigation dependency recovery deferred: ${error.message}`));

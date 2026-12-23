@@ -12,7 +12,7 @@ import { loadAgentIndex, getAgentDir, writeArchivedAgentMetadata } from './cosAg
 /** Persist completion work after live-state retention expires. The same state
  * lock serializes live updates and archive rewrites; no transcript is loaded.
  */
-export function recordRepoStateVerification(agentId, verification) {
+export function recordRepoStateVerification(agentId, verification, options) {
   return updateCompletionReceipt(agentId, (metadata, agent) => {
     const capture = metadata.checkoutCapture;
     const verifiedBy = metadata.completionCleanup?.stages?.[COMPLETION_STAGE.WORKTREE]?.verifiedBy;
@@ -35,7 +35,7 @@ export function recordRepoStateVerification(agentId, verification) {
       return { ...metadata, completionCleanup: settled, repoStateVerification: { ...metadata.repoStateVerification, ...next } };
     }
     return { ...metadata, repoStateVerification: { ...metadata.repoStateVerification, ...next } };
-  });
+  }, options);
 }
 
 /** Reserve a cognitive recovery once per exact observation on its original run.
@@ -168,8 +168,9 @@ function resultAfterCompletionReceipt(agent, metadata) {
     taskOutcome: { status: 'completed', reason: 'Delivery and repository cleanup verified by server completion receipts.' } };
 }
 
-export async function updateCompletionReceipt(agentId, update, { preserveResult = false } = {}) {
-  return withBackupAssetPublication(() => withStateLock(async () => {
+export async function updateCompletionReceipt(agentId, update, { preserveResult = false, announceSettlement = true } = {}) {
+  let settled = null;
+  const saved = await withBackupAssetPublication(() => withStateLock(async () => {
     const state = await loadState();
     let agent = state.agents[agentId];
     const date = agent?.completedAt?.slice(0, 10) || (await loadAgentIndex()).get(agentId);
@@ -196,8 +197,14 @@ export async function updateCompletionReceipt(agentId, update, { preserveResult 
     }
     if (state.agents[agentId]) { state.agents[agentId] = updated; await saveState(state, { changedAgentIds: [agentId] }); }
     cosEvents.emit('agent:updated', updated);
+    // Only this write turns a held run successful; every later write and restart
+    // replay reads it settled. A run already successful at completion had its refill.
+    if (result !== agent.result && agent.result.success !== true) settled = updated;
     return true;
   }, 'updateCompletionReceipt'));
+  // Outside the state lock and backup lease, so the continuation inherits neither.
+  if (settled && announceSettlement) cosEvents.emit('agent:cleanup-settled', settled);
+  return saved;
 }
 
 /** An archived completed run's audit receipt; the execution verdict is unchanged. */
