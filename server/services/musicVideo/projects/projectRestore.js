@@ -7,7 +7,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { assertMusicVideoMediaSelections } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
-import { emptyMakingOfStory } from '../../../lib/musicVideo/musicVideoMakingOfStoryShared.js';
+import { emptyMakingOfStory, MAKING_OF_STORY_LIMITS } from '../../../lib/musicVideo/musicVideoMakingOfStoryShared.js';
 // Reuse the frozen v53 -> v54 transform for a snapshot archived before it ran.
 import { migrateMusicVideoPreviz } from '../../../../scripts/migrations/459-music-video-previz-timeline.js';
 import { applyProjectPatch } from './projectRecordLogic.js';
@@ -26,9 +26,20 @@ const BOARD_SHOT_FIELDS = ['sceneId', 'panelId', 'order', 'startSec', 'endSec', 
   'sectionIndex', 'sectionLabel', 'setReference', 'visualIntent', 'panelRev', 'panelArt'];
 const boardView = (scenes) => (scenes || []).map((scene) => pickDefined(scene, BOARD_SHOT_FIELDS));
 
+const itemIdsOf = (posts) => new Set(posts.flatMap((post) => [...(post.itemIds || []), ...(post.partItemIds || []).flat()]));
+
+// The first `max` entries by ascending rank, left in their original order.
+function keepByRank(list, max, rank) {
+  if (list.length <= max) return list;
+  const kept = new Set([...list].sort((a, b) => rank(a) - rank(b)).slice(0, max));
+  return list.filter((entry) => kept.has(entry));
+}
+
 /**
  * The archived making-of story with every thread posted since kept as posted, and the media it
  * went out with. Drafting refuses a second post only while the record says `posted`.
+ * Held to the story limits, or the wire sanitizer drops the whole story and the peer keeps its
+ * old one: what was posted stays first, then what it used.
  */
 function keepPostedThreads(current, archived) {
   const posted = new Map((current?.posts || []).filter((post) => post.status === 'posted').map((post) => [post.id, post]));
@@ -36,13 +47,44 @@ function keepPostedThreads(current, archived) {
   const story = archived || emptyMakingOfStory();
   const posts = story.posts.map((post) => posted.get(post.id) || post);
   const listed = new Set(posts.map((post) => post.id));
-  const used = new Set([...posted.values()].flatMap((post) => [...(post.itemIds || []), ...(post.partItemIds || []).flat()]));
-  const kept = new Set(story.items.map((item) => item.id));
+  const keptPosts = keepByRank(
+    [...posts, ...[...posted.values()].filter((post) => !listed.has(post.id))],
+    MAKING_OF_STORY_LIMITS.maxPosts,
+    (post) => (posted.has(post.id) ? 0 : post.status === 'posted' ? 1 : 2),
+  );
+
+  const used = itemIdsOf([...posted.values()]);
+  const referenced = itemIdsOf(keptPosts);
+  const archivedIds = new Set(story.items.map((item) => item.id));
+  const items = [...story.items, ...(current.items || []).filter((item) => used.has(item.id) && !archivedIds.has(item.id))];
+  const keptItems = keepByRank(items, MAKING_OF_STORY_LIMITS.maxItems,
+    (item) => (used.has(item.id) ? 0 : referenced.has(item.id) ? 1 : 2));
+  if (keptItems === items) return { ...story, posts: keptPosts, items };
+
+  const keptIds = new Set(keptItems.map((item) => item.id));
+  const present = (ids) => ids.filter((id) => keptIds.has(id));
   return {
     ...story,
-    posts: [...posts, ...[...posted.values()].filter((post) => !listed.has(post.id))],
-    items: [...story.items, ...(current.items || []).filter((item) => used.has(item.id) && !kept.has(item.id))],
+    items: keptItems,
+    posts: keptPosts.map((post) => ({
+      ...post,
+      ...(post.itemIds ? { itemIds: present(post.itemIds) } : {}),
+      ...(post.partItemIds ? { partItemIds: post.partItemIds.map(present) } : {}),
+    })),
   };
+}
+
+/** What a restore did beyond writing the archived values, for the person who asked for it. */
+export function restoreEffects(project, archived, next) {
+  const effects = {};
+  if (project.storyboardSync === true && next.storyboardSync !== true) effects.storyboardSyncStopped = true;
+  const leftOut = (key) => {
+    const kept = new Set((next.makingOfStory?.[key] || []).map((entry) => entry.id));
+    return (archived.makingOfStory?.[key] || []).filter((entry) => !kept.has(entry.id)).length;
+  };
+  const makingOfLeftOut = { posts: leftOut('posts'), items: leftOut('items') };
+  if (makingOfLeftOut.posts || makingOfLeftOut.items) effects.makingOfLeftOut = makingOfLeftOut;
+  return effects;
 }
 
 /** Next record with the archived `patch` written back. `replace` is the whole-version restore. */
@@ -81,6 +123,8 @@ export function restoreProjectRecord(project, archived, { replace = false } = {}
   if (Object.hasOwn(values, 'makingOfStory')) values.makingOfStory = keepPostedThreads(project.makingOfStory, values.makingOfStory);
 
   const next = migrateMusicVideoPreviz(touchProjectRecord(base, values));
+  // As after an analysis run: a merged analysis (and the song it brings) leaves no draft behind.
+  if (!patch.status && patch.audioAnalysis && next.status === 'draft') next.status = 'analyzed';
   // A whole restore returns to a state that already existed; a partial one can combine a policy with media it forbids.
   // `automation` counts too: its tool list sets the media mode of a film that names none.
   const touchesMedia = 'mediaMode' in patch || patch.automation || patch.scenes || patch.visualSpec || patch.styleReferences;

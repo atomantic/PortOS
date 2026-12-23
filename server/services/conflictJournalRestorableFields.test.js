@@ -3,7 +3,7 @@
 // writes it back) or a named exception with a reason. An unclassified field is one a
 // sync overwrite loses silently.
 import { describe, it, expect } from 'vitest';
-import { RESTORABLE_FIELDS, RESTORE_COMPANIONS } from '../lib/conflictJournal.js';
+import { RESTORABLE_FIELDS, RESTORE_COMPANIONS, RESTORE_COMPANION_LABELS } from '../lib/conflictJournal.js';
 import { resolveSchema } from '../lib/conflictJournalValidation.js';
 import { sanitizeRecordForWire } from '../lib/syncWire.js';
 import { universePatchSchema } from '../lib/universe/universeBuilderValidation.js';
@@ -171,6 +171,11 @@ const KINDS = {
 describe('conflict journal restorable-field classification', () => {
   it.each(Object.keys(RESTORABLE_FIELDS))('lets one merge request name every restorable %s field', (kind) => {
     expect(resolveSchema.safeParse({ action: 'merge-fields', fields: RESTORABLE_FIELDS[kind] }).success).toBe(true);
+  });
+
+  it('names every companion field for the merge list', () => {
+    const companions = Object.values(RESTORE_COMPANIONS).flatMap((byField) => Object.values(byField).flat());
+    expect(companions.filter((field) => !RESTORE_COMPANION_LABELS[field])).toEqual([]);
   });
 
   it('covers every kind in RESTORABLE_FIELDS', () => {

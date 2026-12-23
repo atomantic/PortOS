@@ -9,6 +9,7 @@ vi.mock('../../services/apiSyncReview.js', () => ({
   deleteConflict: vi.fn(),
 }));
 vi.mock('../ui/Toast');
+import toast from '../ui/Toast';
 vi.mock('../ui/InlineDiff', () => ({ default: ({ oldText, newText }) => <div data-testid="diff">{oldText}|{newText}</div> }));
 
 import { listConflicts, getConflict, resolveConflict } from '../../services/apiSyncReview.js';
@@ -143,6 +144,31 @@ describe('ConflictsTab', () => {
     await user.click(checkboxes[0]); // starterPrompt
     await user.click(screen.getByRole('button', { name: /Merge 1 selected field/ }));
     await waitFor(() => expect(resolveConflict).toHaveBeenCalledWith('entry-1', { action: 'merge-fields', fields: ['starterPrompt'] }, expect.anything()));
+  });
+
+  // The resolve response is the journal entry, plus `restoreEffects` only when there is something to report.
+  it.each([
+    ['nothing beyond the listed fields', {}, 'Restored your version.'],
+    ['storyboard sync stopped', { restoreEffects: { storyboardSyncStopped: true } },
+      'Restored your version. Storyboard sync is off for this video, so the board does not overwrite the restored shots.'],
+    ['making-of entries left out', { restoreEffects: { makingOfLeftOut: { posts: 1, items: 0 } } },
+      'Restored your version. The making-of story is full: 1 unposted thread from your version did not fit beside the posted threads.'],
+  ])('confirms a restore that did %s', async (_label, extra, message) => {
+    resolveConflict.mockResolvedValue({ ...entry, status: 'resolved', resolution: 'restore-all', ...extra });
+    const user = userEvent.setup();
+    render(<ConflictsTab />);
+    await user.click(await screen.findByRole('button', { name: /Restore mine/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(toast.success.mock.calls[0][0]).toBe(message);
+  });
+
+  it('names what else a field restores beside its checkbox', async () => {
+    getConflict.mockResolvedValue({ ...entry, diffSummary: [{ ...entry.diffSummary[0], field: 'audioAnalysis', alsoRestores: ['the song'] }, entry.diffSummary[1]] });
+    const user = userEvent.setup();
+    render(<ConflictsTab />);
+    await user.click(await screen.findByText(/u-123456789012/));
+    expect(await screen.findByRole('checkbox', { name: /audioAnalysis .*also restores the song/ })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /logline/ })).not.toHaveAccessibleName(/also restores/);
   });
 
   it('discard keeps the synced version', async () => {
