@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCreativeRows, CREATIVE_SUITES, creativeFilmGlance, creativeNextStepText, creativeProjectPath, creativeProjectPhase, creativeProjectStatusLabel,
-  creativeResumePath, indexThreadsByRecord, pickContinueRow, threadForProject,
+  creativeResumePath, indexThreadsByRecord, pickContinueRow, pickFirstRows, threadForProject,
 } from './creativeProjectPhase.js';
 
 const LOCKED_STEPS = Object.fromEntries(['idea', 'universeAesthetic', 'plotArc', 'readerMap', 'characters', 'issues', 'production']
@@ -200,4 +200,10 @@ describe('storyboards and finished code-animation films', () => {
     const unpinned = buildCreativeRows({ film: [newer, older] }, indexThreadsByRecord([]));
     expect(unpinned.map((row) => row.project.id)).toEqual(['new', 'pinned']);
   });
+});
+
+it('never holds a pinned row back, and counts it against its kind', () => {
+  const row = (suite, id, pinned = false) => ({ suite, project: { id }, thread: pinned ? { pinned: true } : null });
+  const rows = [...['p1', 'p2', 'p3', 'p4'].map((id) => row('daw', id, true)), row('daw', 'd5'), row('film', 'f1'), row('film', 'f2')];
+  expect(pickFirstRows(rows, 6, 3).map(({ project }) => project.id)).toEqual(['p1', 'p2', 'p3', 'p4', 'f1', 'f2']);
 });

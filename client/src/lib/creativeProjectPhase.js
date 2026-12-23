@@ -39,7 +39,7 @@ export const CREATIVE_SOURCE_LISTS = Object.freeze({
 });
 
 /** The Brain thread ref kind each source's records are attached under (`server/lib/threadRefKinds.js`); mood boards and DAW projects have none. */
-export const CREATIVE_THREAD_KINDS = Object.freeze({
+const CREATIVE_THREAD_KINDS = Object.freeze({
   'music-video': 'music-video',
   film: 'work',
   'creative-director': 'creative-director',
@@ -127,10 +127,19 @@ export function readCreativeVisits() {
   };
 }
 
+const recordIdentity = (suite, project) => recentNavIdentity(creativeProjectPath(suite, project));
+
 const visitIndex = (suite, project, visits) => {
-  const identity = recentNavIdentity(creativeProjectPath(suite, project));
+  const identity = recordIdentity(suite, project);
   return visits.recent.findIndex((path) => recentNavIdentity(path) === identity);
 };
+
+/** Whether Recent names a record of this kind that `projects` does not hold, such as an old board opened but not edited. */
+export function missesVisit(suite, projects, visits) {
+  const route = recordIdentity(suite, { id: '-' }).slice(0, -1);
+  const held = new Set(projects.map((project) => recordIdentity(suite, project)));
+  return visits.recent.map(recentNavIdentity).some((identity) => identity.startsWith(route) && !held.has(identity));
+}
 
 /** The page this project was last left on: its stage, shot or tab in Recent, else the project's own page. */
 export function creativeResumePath(suite, project, visits) {
@@ -188,6 +197,22 @@ export function buildCreativeRows(sources, threads = null, now = Date.now()) {
     }
   }
   return rows.sort((a, b) => pinned(b) - pinned(a) || newestFirst(a, b));
+}
+
+/**
+ * The `count` rows to show first, in their own order. One kind takes at most `perKind` of them while other kinds
+ * have rows left, so a run of quick sketches cannot fill the page. Pinned rows always count and are never held back.
+ */
+export function pickFirstRows(rows, count, perKind) {
+  const taken = {};
+  const [first, held] = [[], []];
+  for (const row of rows) {
+    const used = taken[row.suite] || 0;
+    if (!pinned(row) && used >= perKind) held.push(row);
+    else { taken[row.suite] = used + 1; first.push(row); }
+  }
+  const shown = new Set([...first, ...held].slice(0, count));
+  return rows.filter((row) => shown.has(row));
 }
 
 /** The row to continue with: the one opened most recently in this browser, else the newest update. */

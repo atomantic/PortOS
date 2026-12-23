@@ -2,7 +2,7 @@
 // Each source loads and fails on its own so one outage never blanks the others; threads are one more read,
 // refreshed on `brain:threads:changed`.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { AlertTriangle, ArrowRight, Pin } from '../../icons';
 import MediaImage from '../../MediaImage';
@@ -23,13 +23,16 @@ import { imageSrcForJob, videoPosterForJob } from '../../../lib/creativeDirector
 import { moodBoardItemSrc, moodBoardPosterSrc } from '../../../lib/moodBoardItemSrc.js';
 import {
   CREATIVE_SOURCE_LISTS, CREATIVE_SUITES, buildCreativeRows, creativeFilmGlance, creativeNextStepText,
-  creativeProjectStatusLabel, creativeResumePath, pickContinueRow, readCreativeVisits,
+  creativeProjectStatusLabel, creativeResumePath, missesVisit, pickContinueRow, pickFirstRows, readCreativeVisits,
 } from '../../../lib/creativeProjectPhase.js';
 import { timeAgo } from '../../../lib/formatters';
 import './creativeInProgress.css';
 
 const TILE_COUNT = 8;
-const SOURCE_LIMIT = TILE_COUNT + 1;
+const TILES_PER_KIND = 3;
+// The large project, the tiles and one more, so a list cut off here always leads to "Show all".
+const SOURCE_LIMIT = TILE_COUNT + 2;
+const FULL_LIMIT = 100;
 // Show what has arrived after this long, so one slow source does not hold the picture back.
 const SETTLE_MS = 2500;
 
@@ -46,14 +49,21 @@ const DAW_EVENTS = ['daw:changed'];
 
 const itemsOf = (page) => (Array.isArray(page) ? page : page.items);
 
-const fetchMusicVideo = async () => itemsOf(await listMusicVideoProjectSummaries({ limit: SOURCE_LIMIT, statusFilter: 'in-progress', sort: 'updated' }, { silent: true }));
+/** Reads the newest projects of a kind. One opened lately can be older than those, and then the full list is read. */
+const newest = (suite, list) => async (limit, visits) => {
+  const items = itemsOf(await list(limit));
+  if (limit === FULL_LIMIT || items.length < limit || !missesVisit(suite, items, visits)) return items;
+  return itemsOf(await list(FULL_LIMIT));
+};
+
+const fetchMusicVideo = newest('music-video', (limit) => listMusicVideoProjectSummaries({ limit, statusFilter: 'in-progress', sort: 'updated' }, { silent: true }));
 const fetchFilm = async () => itemsOf(await listWritersRoomWorks({ kind: 'screenplay', status: 'active', sort: 'recent', limit: 50 }, { silent: true }));
 const fetchCreativeDirector = async () => itemsOf(await listCreativeDirectorProjects({ view: 'summary', silent: true }));
-const fetchPipelineIssues = async () => itemsOf(await listRecentPipelineIssues({ limit: SOURCE_LIMIT, status: 'draft,running,needs-review' }, { silent: true }));
-const fetchCodeAnimation = async () => itemsOf(await listCodeAnimationProjects({ limit: SOURCE_LIMIT, kind: 'film', sort: 'updated' }));
-const fetchStories = async () => itemsOf(await listStorySessionsPage({ limit: SOURCE_LIMIT, status: 'in-progress' }, { silent: true }));
-const fetchStoryboards = async () => itemsOf(await listStoryboards({ silent: true }, { limit: SOURCE_LIMIT, offset: 0 }));
-const fetchMoodBoards = async () => itemsOf(await listMoodBoards({ view: 'summary', limit: SOURCE_LIMIT, silent: true }));
+const fetchPipelineIssues = newest('pipeline-issue', (limit) => listRecentPipelineIssues({ limit, status: 'draft,running,needs-review' }, { silent: true }));
+const fetchCodeAnimation = newest('code-animation', (limit) => listCodeAnimationProjects({ limit, kind: 'film', sort: 'updated' }));
+const fetchStories = newest('story-builder', (limit) => listStorySessionsPage({ limit, status: 'in-progress' }, { silent: true }));
+const fetchStoryboards = newest('storyboard', (limit) => listStoryboards({ silent: true }, { limit, offset: 0 }));
+const fetchMoodBoards = newest('mood-board', (limit) => listMoodBoards({ view: 'summary', limit, silent: true }));
 const fetchDawSessions = async () => itemsOf(await listDawSessions({ silent: true }));
 
 const pictureOf = (src) => (src ? { src } : null);
@@ -188,15 +198,16 @@ export default function CreativeInProgressWidget() {
   const [settled, setSettled] = useState(false);
   // Read once per visit to the page, so the large project does not change under the pointer.
   const [visits] = useState(readCreativeVisits);
+  const limit = useRef(SOURCE_LIMIT);
   const sources = [
-    { suite: 'music-video', ...useSocketResource(fetchMusicVideo, { events: MV_EVENTS }) },
+    { suite: 'music-video', ...useSocketResource(() => fetchMusicVideo(limit.current, visits), { events: MV_EVENTS }) },
     { suite: 'film', ...useSocketResource(fetchFilm, { events: FILM_EVENTS, coalesceMs: 2000 }) },
     { suite: 'creative-director', ...useSocketResource(fetchCreativeDirector, { events: CD_EVENTS }) },
-    { suite: 'pipeline-issue', ...useSocketResource(fetchPipelineIssues, { events: ISSUE_EVENTS, coalesceMs: 2000 }) },
-    { suite: 'code-animation', ...useSocketResource(fetchCodeAnimation, { namespace: 'code-animation', events: CODE_ANIMATION_EVENTS, coalesceMs: 2000 }) },
-    { suite: 'story-builder', ...useSocketResource(fetchStories, { events: STORY_EVENTS, coalesceMs: 2000 }) },
-    { suite: 'storyboard', ...useSocketResource(fetchStoryboards, { events: STORYBOARD_EVENTS }) },
-    { suite: 'mood-board', ...useSocketResource(fetchMoodBoards, { events: MOOD_BOARD_EVENTS, coalesceMs: 2000 }) },
+    { suite: 'pipeline-issue', ...useSocketResource(() => fetchPipelineIssues(limit.current, visits), { events: ISSUE_EVENTS, coalesceMs: 2000 }) },
+    { suite: 'code-animation', ...useSocketResource(() => fetchCodeAnimation(limit.current, visits), { namespace: 'code-animation', events: CODE_ANIMATION_EVENTS, coalesceMs: 2000 }) },
+    { suite: 'story-builder', ...useSocketResource(() => fetchStories(limit.current, visits), { events: STORY_EVENTS, coalesceMs: 2000 }) },
+    { suite: 'storyboard', ...useSocketResource(() => fetchStoryboards(limit.current, visits), { events: STORYBOARD_EVENTS }) },
+    { suite: 'mood-board', ...useSocketResource(() => fetchMoodBoards(limit.current, visits), { events: MOOD_BOARD_EVENTS, coalesceMs: 2000 }) },
     { suite: 'daw', ...useSocketResource(fetchDawSessions, { events: DAW_EVENTS, coalesceMs: 2000 }) },
   ];
   const { threads, index: threadIndex } = useOpenThreadIndex();
@@ -208,33 +219,37 @@ export default function CreativeInProgressWidget() {
   const reads = [...sources.map((source) => ({ ...source, list: CREATIVE_SOURCE_LISTS[source.suite] })), { ...threads, list: 'next steps' }];
   const failed = reads.filter((read) => !read.data && read.error);
   const pending = reads.some((read) => !read.data && !read.error);
-  const rows = buildCreativeRows(Object.fromEntries(sources.map(({ suite, data }) => [suite, data])), threadIndex)
-    .map((row) => ({
-      row,
-      name: projectName(row.suite, row.project),
-      picture: projectPicture(row.suite, row.project),
-      to: creativeResumePath(row.suite, row.project, visits),
-    }));
-  const heroRow = pickContinueRow(rows.map(({ row }) => row), visits);
-  const hero = rows.find(({ row }) => row === heroRow);
-  const others = rows.filter((item) => item !== hero);
-  const tiles = showAll ? others : others.slice(0, TILE_COUNT);
+  const rows = buildCreativeRows(Object.fromEntries(sources.map(({ suite, data }) => [suite, data])), threadIndex);
+  const hero = pickContinueRow(rows, visits);
+  const others = rows.filter((row) => row !== hero);
+  const tiles = showAll ? others : pickFirstRows(others, TILE_COUNT, TILES_PER_KIND);
   const loading = pending && !(settled && hero);
-  // A new picture starts loading from scratch.
-  const mountKey = ({ row, picture }) => `${row.suite}:${row.project.id}:${picture?.src}`;
+  const card = (row) => ({
+    row,
+    name: projectName(row.suite, row.project),
+    picture: projectPicture(row.suite, row.project),
+    to: creativeResumePath(row.suite, row.project, visits),
+  });
+  const keyOf = ({ suite, project }) => `${suite}:${project.id}`;
+  const toggleAll = () => {
+    setShowAll((value) => !value);
+    if (limit.current === FULL_LIMIT) return;
+    limit.current = FULL_LIMIT;
+    sources.filter(({ data }) => data?.length === SOURCE_LIMIT).forEach(({ refetch }) => refetch());
+  };
 
   return (
     <div className="@container h-full min-w-0 overflow-hidden rounded-xl border border-port-border bg-port-card">
       <h2 className={hero || loading ? 'sr-only' : 'px-4 pt-4 text-sm font-semibold text-port-text'}>Continue</h2>
       {loading && <LoadingCard />}
-      {!loading && hero && <Hero key={mountKey(hero)} {...hero} />}
+      {!loading && hero && <Hero key={keyOf(hero)} {...card(hero)} />}
       {!loading && tiles.length > 0 && (
         <ul aria-label="More projects" className="continue-grid p-4">
-          {tiles.map((item) => <Tile key={mountKey(item)} {...item} />)}
+          {tiles.map((row) => <Tile key={keyOf(row)} {...card(row)} />)}
         </ul>
       )}
       {!loading && others.length > TILE_COUNT && (
-        <button type="button" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)} className="port-hit-target-24 mb-3 ml-4 block text-sm text-port-accent hover:underline">
+        <button type="button" aria-expanded={showAll} onClick={toggleAll} className="port-hit-target-24 mb-3 ml-4 block text-sm text-port-accent hover:underline">
           {showAll ? 'Show fewer' : 'Show all'}
         </button>
       )}

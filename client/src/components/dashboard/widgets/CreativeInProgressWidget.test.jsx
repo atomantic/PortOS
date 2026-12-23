@@ -1,5 +1,5 @@
 import { MemoryRouter } from '../../../lib/router/index.js';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { api, socket } = vi.hoisted(() => {
@@ -145,13 +145,39 @@ describe('CreativeInProgressWidget', () => {
     expect(screen.getByRole('link', { name: 'Continue The Long Road' })).toBeInTheDocument();
   });
 
-  it('shows eight tiles and reveals the rest on request', async () => {
-    api.listMusicVideoProjectSummaries.mockResolvedValue(page(Array.from({ length: 9 }, (_, i) => ({ ...song, id: `mv-${i}`, name: `Take ${i}`, updatedAt: ago(10 + i) }))));
+  it('holds one kind to three tiles while others have projects, and lists everything by time on request', async () => {
+    const sketches = (count) => Array.from({ length: count }, (_, i) => ({ id: `daw-${i}`, title: `Sketch ${i}`, updatedAt: ago(0.1 + i / 100) }));
+    api.listDawSessions.mockResolvedValue(sketches(9));
+    api.listMoodBoards.mockResolvedValue(page([{ id: 'mb-1', name: 'Coastal Fog', previewItems: [], updatedAt: ago(30) }]));
+    renderWidget();
+    expect(within(await hero()).getByRole('heading', { name: 'Sketch 0' })).toBeInTheDocument();
+    expect(names()).toEqual(['Sketch 1', 'Sketch 2', 'Sketch 3', 'The Long Road', 'Night Drive', 'Harbor Reel', 'Coastal Fog', 'Glass Sea']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(names()).toEqual([...sketches(9).slice(1).map(({ title }) => title), 'The Long Road', 'Night Drive', 'Harbor Reel', 'Coastal Fog', 'Glass Sea']);
+  });
+
+  it('fills the tiles with one kind when there is nothing else', async () => {
+    for (const read of Object.values(api)) read.mockResolvedValue(page([]));
+    api.listDawSessions.mockResolvedValue(Array.from({ length: 12 }, (_, i) => ({ id: `daw-${i}`, title: `Sketch ${i}`, updatedAt: ago(i) })));
     renderWidget();
     await hero();
-    expect(tiles()).toHaveLength(8);
+    expect(names()).toEqual(Array.from({ length: 8 }, (_, i) => `Sketch ${i + 1}`));
+  });
+
+  it('reads the full list for "Show all", and at once when the board opened last is not among the newest', async () => {
+    const boards = Array.from({ length: 30 }, (_, i) => ({ id: `mb-${i}`, name: `Board ${i}`, previewItems: [], updatedAt: ago(100 + i) }));
+    api.listMoodBoards.mockImplementation(async ({ limit }) => page(boards.slice(0, limit)));
+    renderWidget();
+    await hero();
+    expect(api.listMoodBoards).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
-    expect(tiles()).toHaveLength(10);
+    await waitFor(() => expect(tile('Board 29')).toBeTruthy());
+    expect(api.listMusicVideoProjectSummaries).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    visited('/mood-boards/mb-25');
+    renderWidget();
+    expect(within(await hero()).getByRole('heading', { name: 'Board 25' })).toBeInTheDocument();
   });
 
   it('shows the name in place of a picture that is absent or cannot load, and the picture once it does', async () => {
