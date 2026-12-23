@@ -11,7 +11,7 @@ import ProgressBar from '../ui/ProgressBar';
  * evaluation carries its own `label` per row, so adding a move there shows up
  * here with no edit — this component renders whatever rows it is handed.
  */
-export default function StoryCraftPanel({ evaluation }) {
+export default function StoryCraftPanel({ evaluation, stale = false }) {
   if (!evaluation) return null;
 
   return (
@@ -21,6 +21,7 @@ export default function StoryCraftPanel({ evaluation }) {
         <span className="text-sm font-medium text-emerald-300">
           Storytelling craft: {evaluation.overallScore}/{evaluation.maxScore}
         </span>
+        {stale && <Pill tone="warning">From an earlier version</Pill>}
         {evaluation.answersQuestion === false && (
           <Pill tone="warning">Doesn&apos;t answer its question yet</Pill>
         )}

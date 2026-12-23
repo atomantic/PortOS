@@ -44,6 +44,8 @@ vi.mock('./aiProvider.js', () => ({
   parseLLMJSON: (raw) => JSON.parse(raw)
 }));
 
+vi.mock('./userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
+
 // Mock fileUtils.js
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const fsPromises = await import('fs/promises');
@@ -228,10 +230,7 @@ describe('Autobiography - getNextPrompt', () => {
       Array.from({ length: t.promptCount }, (_, i) => `${t.id}-${i}`)
     );
 
-    let savedData = null;
-    writeFile.mockImplementation(async (_path, content) => {
-      savedData = JSON.parse(content);
-    });
+    const savedStories = captureSavedStories();
 
     const data = makeStoriesData({ usedPrompts: allIds });
     setupMocks(data, makeConfigData());
@@ -246,7 +245,7 @@ describe('Autobiography - getNextPrompt', () => {
     });
     expect(prompt.text.length).toBeGreaterThan(0);
     // usedPrompts should have been reset
-    expect(savedData.usedPrompts).toEqual([]);
+    expect(savedStories.value.usedPrompts).toEqual([]);
   });
 
   it('should exclude the specified prompt ID when skipping', async () => {
@@ -1283,6 +1282,72 @@ describe('Autobiography - model pick and window refusal', () => {
 
     expect(failure.status).toBe(422);
     expect(failure.message).toMatch(/is \d{5,} characters, over the \d+-character budget for small\/m/);
+    expect(mockCallProviderAISimple).not.toHaveBeenCalled();
+  });
+});
+
+describe('Autobiography - recently shown prompts', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useRealTimers();
+    mockAddNotification.mockResolvedValue({});
+  });
+
+  const skip = async (times, first) => {
+    const seen = [first ?? await getNextPrompt()];
+    for (let i = 0; i < times; i++) seen.push(await getNextPrompt(seen.at(-1).id));
+    return seen;
+  };
+
+  it('gives ten different prompts over ten skips from a fresh bank', async () => {
+    setupPersistentMocks(makeStoriesData(), makeConfigData());
+
+    const seen = await skip(9);
+
+    expect(new Set(seen.map(p => p.id)).size).toBe(10);
+  });
+
+  it('does not bounce back to a skipped menu suggestion', async () => {
+    setupPersistentMocks(makeStoriesData(), makeConfigData());
+    const [suggestion] = await getPromptSuggestions();
+
+    const seen = await skip(9, suggestion);
+
+    expect(new Set(seen.map(p => p.id)).size).toBe(10);
+  });
+
+  it('spends the least-written theme first, then moves on rather than repeating', async () => {
+    const written = getThemes().filter(t => t.promptCount && t.id !== 'joy')
+      .map(t => ({ id: t.id, themeId: t.id }));
+    setupPersistentMocks(makeStoriesData({ stories: written }), makeConfigData());
+
+    const seen = await skip(9);
+
+    expect(seen.slice(0, 5).every(p => p.themeId === 'joy')).toBe(true);
+    expect(new Set(seen.map(p => p.id)).size).toBe(10);
+  });
+
+  it('leads two unanswered reminders with different prompts and holds the menu for the day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-03-01T09:00:00.000Z'));
+    setupPersistentMocks(makeStoriesData(), makeConfigData());
+
+    const first = await sendStoryPrompt();
+    // The menu matches the morning's notification, even after skipping.
+    await skip(3);
+    expect(await getPromptSuggestions()).toEqual(first.suggestions);
+
+    vi.setSystemTime(new Date('2026-03-02T09:00:00.000Z'));
+    const second = await sendStoryPrompt();
+    vi.useRealTimers();
+
+    expect(second.prompt.id).not.toBe(first.prompt.id);
+  });
+
+  it('leaves updatedAt alone when a save changes nothing', async () => {
+    setupPersistentMocks(makeStoriesData({ stories: [{ id: 's1', content: 'Same text' }] }), makeConfigData());
+
+    expect(await updateStory('s1', 'Same text')).not.toHaveProperty('updatedAt');
     expect(mockCallProviderAISimple).not.toHaveBeenCalled();
   });
 });
