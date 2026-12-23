@@ -21,10 +21,11 @@ import {
   VIVIX_AVATAR_MODEL, VIVIX_DEFAULT_VIDEO_MODEL, VIVIX_FRAME_ROLE_LINE, buildVivixAvatarRequest, buildVivixVideoRequest, getVivixVideoModel,
   isVivixAvatarModel, vivixAvatarClipQuote,
 } from '../../lib/video/vivixVideoModels.js';
-import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { findFfmpeg, probeVideoDuration } from '../../lib/ffmpeg.js';
 import { videoGenEvents } from './events.js';
 import { emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
 import { createHostedVideoJobRunner } from './hostedJobRunner.js';
+import { saveHlsTake } from './hlsTake.js';
 import { getSettings } from '../settings.js';
 import { frameDataUriAtAspect } from './falFrameAspect.js';
 import {
@@ -222,21 +223,15 @@ async function runVivixVideo(job, jobId, {
   }
 }
 
-const HLS_PLAYLIST = /\.m3u8(?:$|\?)/i;
-
-/** Save the delivered A1 take: an MP4 as bytes, an HLS playlist remuxed by ffmpeg into the job's stage. */
+/** Save the delivered A1 take: an MP4 as bytes, an HLS playlist remuxed into the job's stage. */
 async function fetchAvatarTake({ entry, url, stageOutput }) {
-  if (!HLS_PLAYLIST.test(new URL(url).pathname)) {
-    return { buffer: await runner.download(entry, url, { timeoutMs: VIVIX_DOWNLOAD_TIMEOUT_MS, label: 'Vivix avatar video' }) };
-  }
+  const deadline = Date.now() + VIVIX_DOWNLOAD_TIMEOUT_MS;
+  const read = (from) => runner.download(entry, from, { timeoutMs: deadline - Date.now(), label: 'Vivix avatar video' });
+  if (!/\.m3u8$/i.test(new URL(url).pathname)) return { buffer: await read(url) };
   const bin = await findFfmpeg();
   if (!bin) throw new ServerError('ffmpeg is required to save a streamed Vivix avatar take', { status: 503, code: 'FFMPEG_MISSING' });
   const stagedPath = await stageOutput();
-  const result = await runFfmpegProcess({
-    bin, signal: entry.controller.signal, timeoutMs: VIVIX_DOWNLOAD_TIMEOUT_MS, label: 'vivix-avatar-hls',
-    // The playlist and its segments come from Vivix's CDN over HTTPS; nothing else may be opened.
-    args: ['-v', 'error', '-protocol_whitelist', 'https,tls,tcp,crypto,file', '-i', url, '-c', 'copy', '-movflags', '+faststart', '-f', 'mp4', '-y', stagedPath],
-  });
+  const result = await saveHlsTake({ url, read, outPath: stagedPath, bin, signal: entry.controller.signal, timeoutMs: VIVIX_DOWNLOAD_TIMEOUT_MS });
   if (!result.ok) throw new ServerError(`Could not save the Vivix avatar take: ${result.reason}`, { status: 502, code: 'VIVIX_DOWNLOAD_FAILED' });
   return { buffer: null };
 }
