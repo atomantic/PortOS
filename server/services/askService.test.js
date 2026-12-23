@@ -4,7 +4,8 @@ import { GROK_NO_TOOL_ARGS } from '../lib/grok.js';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
-import { VALID_MODES } from '../lib/askConversationIds.js';
+import { readFileSync } from 'fs';
+import { ASK_SOURCE_KINDS, VALID_MODES } from '../lib/askConversationIds.js';
 
 // All upstream services are mocked so the unit under test is the
 // orchestration logic itself: parallel retrieval, ranking, prompt assembly,
@@ -1430,5 +1431,30 @@ describe('runAsk with an MoA preset', () => {
     expect(events.filter((e) => e.type === 'delta').map((e) => e.text)).toEqual(['council answer']);
     expect(events.at(-1)).toMatchObject({ type: 'done', answer: 'council answer', providerId: 'moa:council', model: 'agg-big' });
     expect(await askService.resolveAskProvider('moa:council', { hasHostControl: false })).toMatchObject({ type: 'moa' });
+  });
+});
+
+describe('Ask source kinds', () => {
+  // The delete path that erases each non-reversible kind's saved citations.
+  const ERASERS = {
+    memory: ['./memory/purgeEffects.js', "askSourceId('memory'"],
+    'brain-note': ['./brain/brainAskSources.js', "askSourceId('brain-note'"],
+    autobiography: ['./autobiographyDeletedCopies.js', "askSourceId('autobiography'"],
+    goal: ['./identity/goals.js', "askSourceId('goal'"],
+    calendar: ['./calendarSync.js', "askSourceId('calendar'"],
+  };
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+  it('gives every kind Ask cites an eraser or a reversible mark', () => {
+    const retrieval = read('./askService.js');
+    const cited = new Set([...retrieval.matchAll(/kind: '([a-z-]+)'/g)].map((m) => m[1]));
+    expect([...cited].sort()).toEqual(Object.keys(ASK_SOURCE_KINDS).sort());
+    for (const [kind, fate] of Object.entries(ASK_SOURCE_KINDS)) {
+      if (fate === 'reversible') continue;
+      const [path, call] = ERASERS[kind] ?? [];
+      expect(path, `no eraser for ${kind}`).toBeDefined();
+      expect(read(path)).toContain(call);
+      expect(read(path)).toMatch(/eraseSource(s|Ids)\(/);
+    }
   });
 });
