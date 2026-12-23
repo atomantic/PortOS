@@ -45,11 +45,11 @@ export default function ItermSessionTabs({ sessions, activeSessionId, onSelect }
               title={`iTerm2 — ${where} — ${label}${s.cwd ? ` — ${s.cwd}` : ''}`}
             >
               <AppWindow size={12} className="shrink-0 text-port-warning" aria-label="iTerm2" />
-              <span className="text-[10px] opacity-70 shrink-0">
+              <span className="text-[10px] shrink-0">
                 T{s.tabIndex}{s.paneCount > 1 ? ` · P${s.paneIndex}/${s.paneCount}` : ''}
               </span>
               <span className="truncate max-w-[9rem] sm:max-w-[16rem]">{label}</span>
-              {folder && <span className="hidden sm:inline text-[10px] opacity-60 truncate max-w-[8rem]">{folder}</span>}
+              {folder && <span className="hidden sm:inline text-[10px] truncate max-w-[8rem]">{folder}</span>}
             </button>
           </div>
         );
