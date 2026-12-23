@@ -565,6 +565,29 @@ describe('"Run after" an on-demand dependency', () => {
     expect((await taskSchedule.getUpcomingTasks()).map(entry => entry.taskType)).not.toContain('feature-ideas');
   });
 
+  it('does not show a task as waiting when only another app runs the dependency', async () => {
+    install({ 'do-replan': manual, 'feature-ideas': { ...drain, runAfter: ['do-replan'] } });
+    f.tasks.push({ id: 'elsewhere', status: 'in_progress', metadata: { app: 'other-app', analysisType: 'do-replan' } });
+    at('01T08:00');
+
+    const { tasks } = await taskSchedule.getScheduleStatus();
+
+    expect(tasks['feature-ideas'].status).toMatchObject({ shouldRun: true, reason: 'perpetual-drain' });
+  });
+
+  it('shows a clock drain with a held slot as waiting after its minute', async () => {
+    install({ 'do-replan': manual, 'feature-ideas': { ...daily(8), perpetual: true, runAfter: ['do-replan'] } },
+      { 'task:feature-ideas': { perApp: { [APP]: { heldSlotAt: '2026-06-01T08:00:00.000Z' } } } });
+    run();
+    at('01T08:20');
+
+    const { tasks } = await taskSchedule.getScheduleStatus();
+
+    expect(tasks['feature-ideas'].status)
+      .toMatchObject({ shouldRun: false, reason: 'waiting-on-dependencies', nextRunAt: '2026-06-02T08:00:00.000Z' });
+    expect(tasks['feature-ideas'].status.idleUntil).toBeUndefined();
+  });
+
   // The global check reads the dependency's global cadence; only the app's own has the slot.
   it('shows a drain as waiting when only its app is held', async () => {
     install({ 'do-replan': manual, 'feature-ideas': { ...drain, runAfter: ['do-replan'] } }, {}, ['do-replan', 'feature-ideas']);
