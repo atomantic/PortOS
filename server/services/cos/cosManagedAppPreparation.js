@@ -395,7 +395,8 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
       taskType, appId: app.id, appName: app.name, targetPullRequest: withheldPR,
       outcome: 'withheld', reason: securityPreflight.reason, note,
     });
-    return skipped('security-preflight', { reason: securityPreflight.reason, detail: note });
+    // Its own gate: the card above is the record, so no failure card is added for it.
+    return skipped('review-withheld', { reason: securityPreflight.reason, detail: note });
   }
   if (securityPreflight.skipped) return skipped('security-preflight', { reason: securityPreflight.reason || null, detail: securityPreflight.detail || null });
   if (!skipPreconditions && shouldSkipForPrecondition(metadata, app, taskType)) return skipped('precondition');
