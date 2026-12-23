@@ -12,8 +12,11 @@ import useCompletionSave from './useCompletionSave';
 import { startRetryableSave } from './completionSave';
 import useListResource from '../../../hooks/useListResource';
 import ListLoadError from '../../ui/ListLoadError';
+import MemoryTrackPlayer from './MemoryTrackPlayer.jsx';
 import { MEMORY_PRACTICE_MODES as MODES } from './trainerModes';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
+import { shuffle } from '../../../../../server/lib/arrayUtils.js';
+import { isRecallMatch, normalizeRecall, recallableWords } from '../../../../../server/lib/post/postMemoryText.js';
 
 // Verdict container shared by the three answer-driven modes: it stays mounted for the whole question so the polite live region exists before its text changes, and takes focus (tabIndex -1, never a button) when the answer is submitted so keyboard focus is not dropped to <body>.
 const VERDICT_REGION_PROPS = { role: 'status', 'aria-live': 'polite', tabIndex: -1 };
@@ -183,13 +186,8 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   // Blank out ~40% of words — recompute when line text changes
   const blanks = useMemo(() => {
     if (mode !== 'fill-blank' || !fillBlankText) return new Set();
-    const words = fillBlankText.split(/\s+/).filter(Boolean);
-    const blankSet = new Set();
-    const count = Math.max(1, Math.floor(words.length * 0.4));
-    while (blankSet.size < count && blankSet.size < words.length) {
-      blankSet.add(Math.floor(Math.random() * words.length));
-    }
-    return blankSet;
+    const recallable = recallableWords(fillBlankWords);
+    return new Set(shuffle(recallable).slice(0, Math.max(1, Math.floor(recallable.length * 0.4))));
   }, [mode, fillBlankText]);
 
   useEffect(() => {
@@ -260,6 +258,9 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           </button>
           <h2 className="text-xl font-bold text-white">{item.title}</h2>
         </div>
+
+        {/* Hearing the words right before a due recall check would give them away. */}
+        {item.trackId && !spotCheckDue && <MemoryTrackPlayer trackId={item.trackId} />}
 
         <p className="text-gray-400 text-sm">Choose a practice mode:</p>
 
@@ -564,6 +565,8 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
         </div>
 
         <PracticeProgress current={currentIdx + 1} total={lines.length} />
+
+        {item.trackId && <MemoryTrackPlayer trackId={item.trackId} />}
 
         <div className="bg-port-card border border-port-border rounded-lg p-6">
           <div className="space-y-2">
@@ -917,11 +920,12 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
       });
       return;
     }
-    const chunkId = findChunkForLine(item, currentIdx);
+    // These modes walk the text line by line, so each answer counts toward its own section.
     await submitMemoryPractice(item.id, {
       mode: practiceMode,
-      chunkId,
-      results: practiceResults.map(r => ({
+      chunkId: null,
+      results: practiceResults.map((r, line) => ({
+        chunkId: findChunkForLine(item, line) ?? undefined,
         correct: r.correct,
         word: r.expected?.split(' ')[0],
         element: r.element || null,
@@ -1097,14 +1101,17 @@ function PracticeProgress({ current, total }) {
 }
 
 export function fuzzyMatch(input, expected) {
-  const normalize = s => s.toLowerCase().replace(/[,.\-!?'"]/g, '').replace(/\s+/g, ' ').trim();
-  const a = normalize(input);
-  const b = normalize(expected);
+  const a = normalizeRecall(input);
+  const b = normalizeRecall(expected);
   if (a === b) return true;
-  // Allow 80% word match
-  const aWords = a.split(' ');
+  // Allow 80% word match. Each typed word counts once, so one "la" is not "la la la".
+  const typed = a.split(' ');
   const bWords = b.split(' ');
-  const matches = bWords.filter(w => aWords.includes(w)).length;
+  const matches = bWords.filter((word) => {
+    const at = typed.indexOf(word);
+    if (at >= 0) typed.splice(at, 1);
+    return at >= 0;
+  }).length;
   return matches / bWords.length >= 0.8;
 }
 
@@ -1123,8 +1130,8 @@ export function findChunkForLine(item, lineIndex) {
 // the component's handleCheckFillBlank wrapper is the only caller and owns
 // the setResults/setShowResult side effects.
 export function checkFillBlank(answer, blankWords, skipped = false) {
-  const userWords = skipped ? [] : answer.split(',').map(w => w.trim().toLowerCase());
-  const correct = blankWords.every((bw, i) => userWords[i] && userWords[i] === bw.toLowerCase());
+  const userWords = skipped ? [] : answer.split(',');
+  const correct = blankWords.every((word, i) => isRecallMatch(userWords[i], word));
   return {
     correct,
     expected: blankWords.join(', '),

@@ -1,6 +1,7 @@
 import { Check, X, MinusCircle, AlertTriangle } from '../../icons';
 import { powersBreakdownFromPrompt } from '../../../lib/powersBreakdown.js';
 import EstimationPrecision from './EstimationPrecision';
+import ColorSwatch from './ColorSwatch';
 
 // Sub-second precision — most drill response times are under a few seconds,
 // so the shared `formatDurationMs` (client/src/lib/formatters.js), which
@@ -78,6 +79,10 @@ function formatGenericValue(type, value) {
   return String(value);
 }
 
+const formatGenericPrompt = (q) => (q.color
+  ? <><ColorSwatch color={q.color} className="mr-1.5 h-3.5 w-6 align-middle" />{q.prompt}</>
+  : q.prompt);
+
 // memory-fill-blank carries one indexed response per generated blank. Use the
 // response-local answer key in history so partial credit is visible even after
 // the original generated question is no longer present.
@@ -108,7 +113,7 @@ function GenericReview({ questions, missed, type, config }) {
       {type === 'estimation' && (
         <EstimationPrecision tolerancePct={config?.tolerancePct} className="text-xs text-gray-500 mb-2" />
       )}
-      <MissedSummary missed={missed} formatPrompt={(q) => q.prompt} />
+      <MissedSummary missed={missed} formatPrompt={formatGenericPrompt} />
       <TableShell>
         <thead>
           <tr className="text-gray-500 text-left border-b border-port-border">
@@ -124,7 +129,7 @@ function GenericReview({ questions, missed, type, config }) {
             const unanswered = isUnanswered(q);
             return (
               <tr key={i} className={`border-b border-port-border/30 ${rowTint(q.correct, unanswered)}`}>
-                <td className="py-1 pr-2 font-mono text-white">{q.prompt}</td>
+                <td className="py-1 pr-2 font-mono text-white">{formatGenericPrompt(q)}</td>
                 <td className="py-1 pr-2 font-mono">
                   {unanswered
                     ? <span className="italic text-gray-500">skipped</span>

@@ -14,9 +14,11 @@ Adaptive math difficulty is opt-in. Preview its changes before enabling it. Whil
 
 ## Learn
 
-Open **POST → Learn** to learn new facts from your own cards. Paste a list or choose a text file with one card per line: the prompt, then `|` and the answer. `::` and two tab-separated columns also work. A deck holds up to 500 cards.
+Open **POST → Learn** to learn new facts from your own cards. Paste a list or choose a text file with one card per line: the prompt, then `|` and the answer. `::` and two tab-separated columns also work. A third part such as `#008080` shows that color with the prompt. A deck holds up to 500 cards.
 
-A new card is due right away. While you keep recalling it, it comes back after 1, 3, 7, 30 and 90 days, and it is learned after six passes in a row. A miss brings it back the next day. Your first answer decides the result. Showing the answer counts as a miss. Capital letters, spacing and closing punctuation do not matter, but accents do.
+**Starter decks** cover color names, intervals and chord qualities, and key signatures. **Add** installs one deck. None is installed for you.
+
+A new card is due right away. While you keep recalling it, it comes back after 1, 3, 7, 30 and 90 days, and it is learned after six passes in a row. A miss brings it back the next day. Your first answer decides the result. Showing the answer counts as a miss. Capital letters, spacing and closing punctuation do not matter, but accents do. Starter cards also take common spellings, such as `perfect 5th`, `Bb` or `F#`.
 
 Due cards also join Quick and Full sessions in **Test** and **Train**. Turn this off under **Practice Plan** or **Config → Session Composition**. When nothing is due, extra practice leaves the schedule alone.
 
@@ -26,7 +28,11 @@ Cards stay on this machine and are included in backups. Deleting a deck deletes 
 
 Add a song, poem, speech or sequence, then practice progressively revealed chunks, fill-in-the-blank, continuation, speed runs or spaced review. The spaced mode brings weaker chunks back sooner. A mastered text comes due once more after 30 to 90 days. That recall check scores your first attempt without hints, and reading the text while it is due means the attempt does not count as recalled. The built-in Elements song has a periodic-table practice view.
 
-Use `PUT /api/meatspace/post/memory-items/:id` in the API Explorer to edit an existing memory item by ID.
+To learn a track's lyrics, open **Music → Generate → Lyrics** and choose **Memorize these lyrics**. Section tags are left out and each section becomes a chunk. The button then reads **Practice these lyrics** and opens the item, which plays the track when it has audio. If you change the lyrics, **Update from track** replaces the text. Sections whose words did not change keep their progress.
+
+Capital letters and punctuation do not matter in recall. A repeated line that leads to different lines is not used for continuation questions in a session.
+
+Use `PUT /api/meatspace/post/memory-items/:id` in the API Explorer to edit any other memory item by ID. New `lines` replace the text, and a blank line ends a chunk.
 
 ## Learning outcomes in PortOS Metrics
 

@@ -8,6 +8,7 @@ import { randomUUID } from 'crypto';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { defaultSchedule } from '../../../lib/spacedRepetition.js';
+import { memoryLineText, normalizeRecall } from '../../../lib/post/postMemoryText.js';
 import { ELEMENTS_SONG } from './elementsSongSeed.js';
 import { autoChunk, remapChunksAfterFilter } from './chunking.js';
 import {
@@ -78,33 +79,33 @@ export function createMemoryItem(data) {
   return queueMemoryWrite(() => createMemoryItemLocked(data));
 }
 
+/** Practice lines and their chunks from raw lines, in which a blank line ends a chunk. */
+function buildContent(lines, chunks) {
+  const rawLines = lines.map(line => ({
+    text: memoryLineText(line),
+    ...(line.elements ? { elements: line.elements } : {})
+  }));
+  const contentLines = rawLines.filter(line => line.text.trim().length > 0);
+  return {
+    lines: contentLines,
+    chunks: remapChunksAfterFilter(rawLines, contentLines, chunks || autoChunk(rawLines)),
+  };
+}
+
 async function createMemoryItemLocked(data) {
   const items = await loadMemoryItems();
+  // A track has one item: asking again returns it with its progress.
+  const forTrack = data.trackId && items.find(i => i.trackId === data.trackId);
+  if (forTrack) return forTrack;
   const now = new Date().toISOString();
-
-  const rawLines = (data.lines || []).map(l => ({
-    text: l.text || l,
-    ...(l.elements ? { elements: l.elements } : {})
-  }));
-
-  // Auto-chunk uses all lines (including blanks for boundary detection)
-  const chunks = data.chunks || autoChunk(rawLines);
-
-  // Store only non-empty lines for practice
-  const contentLines = rawLines.filter(l => l.text.trim().length > 0);
-
-  // Remap chunk lineRanges to match filtered line indices
-  const remappedChunks = remapChunksAfterFilter(rawLines, contentLines, chunks);
 
   const item = {
     id: randomUUID(),
     title: data.title,
     type: data.type || 'text',
     builtin: false,
-    content: {
-      lines: contentLines,
-      chunks: remappedChunks,
-    },
+    ...(data.trackId ? { trackId: data.trackId } : {}),
+    content: buildContent(data.lines || [], data.chunks),
     mastery: { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } },
     // Honor a client-provided schedule (e.g. importing an item with progress),
     // else stamp a fresh "due now" default.
@@ -115,7 +116,7 @@ async function createMemoryItemLocked(data) {
 
   items.push(item);
   await saveMemoryItems(items);
-  console.log(`🧠 Memory item created: ${item.id} (${contentLines.length} lines, ${remappedChunks.length} chunks)`);
+  console.log(`🧠 Memory item created: ${item.id} (${item.content.lines.length} lines, ${item.content.chunks.length} chunks)`);
   return item;
 }
 
@@ -124,6 +125,33 @@ async function createMemoryItemLocked(data) {
 function replaceMastery(item, mastery) {
   const recallChecks = item.mastery?.recallChecks;
   return recallChecks ? { ...mastery, recallChecks } : mastery;
+}
+
+const chunkText = ({ lines }, { lineRange: [start, end] }) => normalizeRecall(
+  lines.slice(start, end + 1).map(memoryLineText).join(' ')
+);
+
+/**
+ * Replace an item's text. A chunk whose words did not change keeps its mastery;
+ * a new or changed one starts over, which makes the item due and ends an earned
+ * mastery that no longer covers the whole text.
+ */
+function replaceContent(item, content, now) {
+  const earned = new Map();
+  for (const chunk of item.content.chunks || []) {
+    const text = chunkText(item.content, chunk);
+    // A repeated chorus is several chunks; any practiced one counts.
+    earned.set(text, item.mastery.chunks[chunk.id] ?? earned.get(text));
+  }
+  item.content = { ...item.content, ...content };
+  const texts = content.chunks.map(chunk => chunkText(content, chunk));
+  item.mastery.chunks = Object.fromEntries(
+    content.chunks.map((chunk, index) => [chunk.id, earned.get(texts[index])]).filter(([, stat]) => stat)
+  );
+  item.mastery.overallPct = computeOverallMastery(item);
+  if (texts.every(text => earned.has(text))) return;
+  item.mastery.retention = { status: 'learning' };
+  item.schedule = defaultSchedule(now);
 }
 
 export function updateMemoryItem(id, updates) {
@@ -147,20 +175,14 @@ async function updateMemoryItemLocked(id, updates) {
   }
 
   const item = items[idx];
+  const now = new Date().toISOString();
+  if (updates.lines) replaceContent(item, buildContent(updates.lines, updates.chunks), now);
+  else if (updates.chunks) item.content.chunks = updates.chunks;
   if (updates.title) item.title = updates.title;
   if (updates.type) item.type = updates.type;
   if (updates.schedule) item.schedule = updates.schedule;
   if (updates.mastery) item.mastery = replaceMastery(item, updates.mastery);
-  if (updates.lines) {
-    item.content.lines = updates.lines.map(l => ({
-      text: l.text || l,
-      ...(l.elements ? { elements: l.elements } : {})
-    }));
-  }
-  if (updates.chunks) {
-    item.content.chunks = updates.chunks;
-  }
-  item.updatedAt = new Date().toISOString();
+  item.updatedAt = now;
   await saveMemoryItems(items);
   console.log(`🧠 Memory item updated: ${item.id}`);
   return item;

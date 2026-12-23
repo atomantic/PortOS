@@ -15,6 +15,7 @@ import toast from '../../ui/Toast';
 import { safeReadJsonSession, safeRemoveSession, safeWriteJsonSession } from '../../../lib/safeStorage.js';
 import { uuidv4 } from '../../../lib/uuid.js';
 import { isLearnAnswerCorrect } from '../../../../../server/lib/post/postLearnCards.js';
+import { isRecallMatch } from '../../../../../server/lib/post/postMemoryText.js';
 import { resolveEstimationTolerancePct } from '../../../../../server/lib/post/postScoring.js';
 import {
   LLM_DRILL_TYPES, LEARN_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_TO_DOMAIN, countLlmCorrect,
@@ -83,17 +84,14 @@ function computeSessionScoreFromResults(results) {
 // chunkId on memory-sequence questions (via findChunkForLine), element on
 // memory-element-flash questions. Non-memory questions never have these, so
 // this only adds fields when present rather than sending explicit nulls.
-// Learn questions carry the card their answer schedules.
+// Learn questions carry the card their answer schedules and its swatch.
 function questionAttribution(q) {
   const attrs = {};
   if (q?.chunkId != null) attrs.chunkId = q.chunkId;
   if (q?.element != null) attrs.element = q.element;
   if (q?.cardId != null) attrs.cardId = q.cardId;
+  if (q?.color != null) attrs.color = q.color;
   return attrs;
-}
-
-function normalizeFillBlankValue(value) {
-  return String(value ?? '').toLowerCase().trim();
 }
 
 function fillBlankAnswerKeys(question) {
@@ -124,7 +122,7 @@ export function buildFillBlankAnswerEntries(question, value) {
         index: key.index,
         value: answered,
         expected: key.expected,
-        correct: answered !== null && normalizeFillBlankValue(answered) === normalizeFillBlankValue(key.expected),
+        correct: isRecallMatch(answered, key.expected),
         ...(key.element == null ? {} : { element: key.element }),
       };
     });
@@ -133,7 +131,7 @@ export function buildFillBlankAnswerEntries(question, value) {
   const answered = value == null || String(value).trim() === '' ? null : String(value).trim();
   const matched = answered === null
     ? null
-    : keys.find(key => normalizeFillBlankValue(key.expected) === normalizeFillBlankValue(answered));
+    : keys.find(key => isRecallMatch(answered, key.expected));
   const target = matched || keys[0];
   return [{
     index: target.index,
@@ -372,7 +370,10 @@ export function usePostSession() {
       correct = entries.length > 0 && entries.every(entry => entry.correct);
     } else if (LEARN_DRILL_TYPES.includes(currentDrill.type)) {
       answered = value;
-      correct = isLearnAnswerCorrect(value, q.expected);
+      correct = isLearnAnswerCorrect(value, q.expected, q.accept);
+    } else if (currentDrill.type === 'memory-sequence') {
+      answered = value;
+      correct = isRecallMatch(value, q.expected);
     } else if (isTextAnswer) {
       answered = value;
       correct = isAppliedNumeracy

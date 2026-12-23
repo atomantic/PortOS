@@ -39,6 +39,10 @@ vi.mock('./MusicGenPanel', () => ({
   ),
 }));
 
+vi.mock('../meatspace/post/MemorizeLyrics.jsx', () => ({
+  default: ({ trackId, title, lyrics }) => <div data-testid="memorize" data-track={trackId} data-title={title} data-lyrics={lyrics} />,
+}));
+
 // One test renders the real panel, so a layout change cannot hide the part mixer unnoticed.
 const codePanelStub = vi.hoisted(() => ({ enabled: true }));
 vi.mock('./CodePanel', async (importOriginal) => {
