@@ -1,15 +1,18 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { DEFAULT_NEW_PROJECT_TEMPLATE_EFFECTS, TEMPLATE_EFFECT_CONTROLS, templateEffects } from '../../../../server/lib/musicVideo/musicVideoTemplateEffects.js';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { normalizeFilmLook } from '../../lib/filmLook.js';
 import { formatCount } from '../../lib/formatters.js';
 
-/** Built-in composition additions; selected effects and the film look remain independent. */
+/**
+ * Built-in composition additions; selected effects and the film look remain independent.
+ * With `onChange` the caller applies each slider step at once. Without it the steps are held here
+ * until `onCommit`, so a caller that swaps `scene` in place gives each shot its own `key`.
+ */
 export default function TemplateEffectsControls({ project, scene = null, onChange, onCommit }) {
   const prefix = useId();
   const value = (scene || project).templateEffects;
   const [draft, setDraft] = useState(null);
-  useEffect(() => { setDraft(null); }, [project.id, scene?.sceneId, value]);
   const current = draft ?? value;
   const resolved = templateEffects({ ...project, ...(!scene ? { templateEffects: current } : {}) }, scene ? { ...scene, templateEffects: current } : null);
   const look = scene ? shotFilmLook(project, scene) : normalizeFilmLook(project.filmLook);
@@ -25,9 +28,11 @@ export default function TemplateEffectsControls({ project, scene = null, onChang
         <div key={id} className="flex flex-wrap items-center gap-2">
           <label htmlFor={`${prefix}-${id}`} className="w-32 shrink-0">{label}</label>
           <input id={`${prefix}-${id}`} type="range" min={0} max={1} step={0.01} value={resolved[id]}
-            onChange={(event) => { const next = patch(id, Number(event.target.value)); setDraft(next.templateEffects); onChange?.(next); }}
+            onChange={(event) => { const next = patch(id, Number(event.target.value)); if (onChange) onChange(next); else setDraft(next.templateEffects); }}
             onPointerUp={(event) => commit(patch(id, Number(event.currentTarget.value)))}
             onKeyUp={(event) => commit(patch(id, Number(event.currentTarget.value)))}
+            // A canceled touch drag ends with no pointer up; save it here so it cannot hide later saved values.
+            onBlur={() => { if (draft) commit({ templateEffects: draft }); }}
             className="min-h-[44px] min-w-16 flex-1 pointer-fine:sm:min-h-0" />
           <span className="w-10 text-right tabular-nums">{resolved[id] === 0 ? 'Off' : `${formatCount(Math.round(resolved[id] * 100))}%`}</span>
           {scene && <button type="button" disabled={value?.[id] == null} onClick={() => commit(patch(id, null))}

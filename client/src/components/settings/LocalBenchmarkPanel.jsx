@@ -239,12 +239,12 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled,
           {candidates.map((m) => {
             const id = `bench-${encodeLocalModelAssessmentKey({ backend: m.backend, modelId: m.modelId })}`;
             return (
-              <div key={keyOf(m)} className="flex items-center gap-1.5 rounded-lg border border-port-border px-2 py-1.5 min-w-0 max-w-full">
+              <label key={keyOf(m)} htmlFor={id} className="flex items-center gap-1.5 rounded-lg border border-port-border px-2 py-1.5 min-w-0 max-w-full pointer-coarse:min-h-11">
                 <input id={id} type="checkbox" checked={selectedKeys.has(keyOf(m))} onChange={() => toggle(m)} className="accent-port-accent" />
-                <label htmlFor={id} className="text-[11px] text-gray-300 break-all min-w-0">
-                  <span className="text-gray-500">{runtimeLabelFor(m.backend)} · </span>{m.modelId}
-                </label>
-              </div>
+                <span className="text-[11px] text-port-text break-all min-w-0">
+                  <span className="text-port-text-muted">{runtimeLabelFor(m.backend)} · </span>{m.modelId}
+                </span>
+              </label>
             );
           })}
         </fieldset>
@@ -258,7 +258,7 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled,
               value={runs}
               onChange={(e) => setPickedRuns(Number(e.target.value))}
               disabled={starting}
-              className="min-h-8 rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200"
+              className="min-h-8 pointer-coarse:min-h-11 rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200"
             >
               {runOptions.map((n) => <option key={n} value={n}>{n} per model</option>)}
             </select>
@@ -267,7 +267,7 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled,
         <button
           onClick={() => setShowConsent(true)}
           disabled={disabled || starting || tooFew || tooMany || !profile}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent hover:bg-port-accent/80 text-port-on-accent font-medium transition-colors disabled:opacity-50"
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent hover:bg-port-accent/80 text-port-on-accent font-medium transition-colors disabled:opacity-50 pointer-coarse:min-h-11"
         >
           <PlayCircle size={13} /> Benchmark {selected.length || ''} selected
         </button>
@@ -275,7 +275,7 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled,
           {tooFew ? `Pick at least ${profile?.minModels ?? 2} models.` : tooMany ? `Pick at most ${profile.maxModels} models per run.` : disabled ? 'Waiting for the current measurement to finish.' : null}
         </span>
         {selected.length > 0 && (
-          <button onClick={() => writeSelection([])} className="px-3 py-1.5 text-xs rounded-lg border border-port-border text-gray-300 hover:border-port-accent">
+          <button onClick={() => writeSelection([])} className="px-3 py-1.5 text-xs pointer-coarse:min-h-11 rounded-lg border border-port-border text-gray-300 hover:border-port-accent">
             Clear selection
           </button>
         )}

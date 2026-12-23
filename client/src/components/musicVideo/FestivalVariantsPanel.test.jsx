@@ -65,6 +65,28 @@ describe('Festival variants panel', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save lines' })).toBeEnabled());
   });
 
+  it('keeps unsaved lines when a refresh changes the saved ones, then shows what the server saved', async () => {
+    const saved = (creditsRole) => listing([variant({ lines: { ...variant().lines, creditsRole } })]);
+    api.getMusicVideoFestivalVariants.mockResolvedValue(saved('Official submission'));
+    const { rerender } = render(<FestivalVariantsPanel project={project} />);
+    const refresh = async (creditsRole, renderHistoryId) => {
+      api.getMusicVideoFestivalVariants.mockResolvedValue(saved(creditsRole));
+      await act(async () => { rerender(<FestivalVariantsPanel project={{ ...project, renderHistoryId }} />); });
+    };
+    const role = await screen.findByLabelText('Credits role');
+    await refresh('Finalist', 'master-2');
+    expect(role).toHaveValue('Finalist');
+    fireEvent.change(role, { target: { value: '' } });
+    await refresh('Winner', 'master-3');
+    expect(role).toHaveValue('');
+    // The server fills a blank line, here with the value it already had.
+    api.updateMusicVideoFestivalVariant.mockResolvedValue(saved('Winner'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save lines' })); });
+    expect(api.updateMusicVideoFestivalVariant).toHaveBeenCalledWith('mv-example', 'fv-example-1', expect.objectContaining({ creditsRole: '' }), { silent: true });
+    expect(role).toHaveValue('Winner');
+    expect(screen.getByRole('button', { name: 'Save lines' })).toBeDisabled();
+  });
+
   const startRender = async () => {
     api.getMusicVideoFestivalVariants.mockResolvedValue(listing([variant()]));
     render(<FestivalVariantsPanel project={project} />);

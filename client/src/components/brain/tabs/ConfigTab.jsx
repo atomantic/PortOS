@@ -5,12 +5,10 @@ import { getEmbeddingStatus } from '../../../services/apiMemory.js';
 import { filterSelectableModels } from '../../../lib/providers/providerModels';
 import { isCompositeProviderId } from '../../../lib/providers/providerRef.js';
 import ProviderModelSelector from '../../ProviderModelSelector';
-import { formatDateTime, formatPercent } from '../../../lib/formatters';
+import { formatPercent } from '../../../lib/formatters';
 import {Settings,
   Save,
   Zap,
-  Clock,
-  Calendar,
   TrendingUp,
   CheckCircle,
   Database,
@@ -20,55 +18,22 @@ import BrailleSpinner from '../../BrailleSpinner';
 import toast from '../../ui/Toast';
 import YoutubeIngestSettings from '../YoutubeIngestSettings';
 import ListLoadError from '../../ui/ListLoadError';
-import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import useListResource from '../../../hooks/useListResource';
 import EmbeddingSourceNotice from '../../settings/EmbeddingSourceNotice';
 
-const DAYS_OF_WEEK = [
-  'monday',
-  'tuesday',
-  'wednesday',
-  'thursday',
-  'friday',
-  'saturday',
-  'sunday'
-];
-
 // Module-level so useListResource sees a stable fetcher; the pickers own the error UI.
 const fetchProviders = async () => (await getProviders({ silent: true }))?.providers || [];
-
-function ScheduleError({ error }) {
-  if (!error) return null;
-  return (
-    <div className="flex items-start gap-2 text-amber-400" role="status">
-      <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-      <span className="min-w-0 break-words">
-        {error.message}
-        {error.code === 'TOOL_FREE_REQUIRED' && ' In Brain Config, change AI Provider & Model → Default Provider to one that can run without tools.'}
-      </span>
-    </div>
-  );
-}
 
 export default function ConfigTab({ onRefresh }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState(null);
-  const [liveScheduleStatus, setLiveScheduleStatus] = useState(null);
-  const scheduleStatus = liveScheduleStatus ?? settings;
-  useSocketEvent('brain:changed', ({ type, scheduleStatus: status }) => {
-    if (type === 'meta' && status) setLiveScheduleStatus(status);
-  });
   // A failed read must not render hard-coded defaults as the stored values.
   const [settingsFailed, setSettingsFailed] = useState(false);
   const { items: providers, state: providersState, error: providersError, retry: retryProviders } = useListResource(fetchProviders);
   const [selectedProvider, setSelectedProvider] = useState('');
   const [selectedModel, setSelectedModel] = useState('');
   const [confidenceThreshold, setConfidenceThreshold] = useState(0.6);
-  const [scheduledReviewsEnabled, setScheduledReviewsEnabled] = useState(false);
-  const [dailyDigestTime, setDailyDigestTime] = useState('09:00');
-  const [weeklyReviewDay, setWeeklyReviewDay] = useState('sunday');
-  const [weeklyReviewTime, setWeeklyReviewTime] = useState('16:00');
   // The embedding provider/model is the shared settings.embeddings store
   // (#18296), edited only on Models → Embeddings; this tab shows it, its live
   // status and the brain re-embed action.
@@ -92,10 +57,6 @@ export default function ConfigTab({ onRefresh }) {
       setSelectedProvider(settingsData.defaultProvider || '');
       setSelectedModel(settingsData.defaultModel || '');
       setConfidenceThreshold(settingsData.confidenceThreshold ?? 0.6);
-      setScheduledReviewsEnabled(settingsData.scheduledReviewsEnabled === true);
-      setDailyDigestTime(settingsData.dailyDigestTime || '09:00');
-      setWeeklyReviewDay(settingsData.weeklyReviewDay || 'sunday');
-      setWeeklyReviewTime(settingsData.weeklyReviewTime || '16:00');
     }
 
     if (embStatus) setEmbeddingStatus(embStatus);
@@ -128,11 +89,7 @@ export default function ConfigTab({ onRefresh }) {
     const updatedSettings = {
       defaultProvider: selectedProvider,
       defaultModel: selectedModel,
-      confidenceThreshold: parseFloat(confidenceThreshold),
-      scheduledReviewsEnabled,
-      dailyDigestTime,
-      weeklyReviewDay,
-      weeklyReviewTime
+      confidenceThreshold: parseFloat(confidenceThreshold)
     };
 
     const result = await updateBrainSettings(updatedSettings, { silent: true }).catch(err => {
@@ -160,11 +117,7 @@ export default function ConfigTab({ onRefresh }) {
     return (
       selectedProvider !== settings.defaultProvider ||
       selectedModel !== settings.defaultModel ||
-      parseFloat(confidenceThreshold) !== settings.confidenceThreshold ||
-      scheduledReviewsEnabled !== (settings.scheduledReviewsEnabled === true) ||
-      dailyDigestTime !== settings.dailyDigestTime ||
-      weeklyReviewDay !== settings.weeklyReviewDay ||
-      weeklyReviewTime !== settings.weeklyReviewTime
+      parseFloat(confidenceThreshold) !== settings.confidenceThreshold
     );
   };
 
@@ -242,7 +195,7 @@ export default function ConfigTab({ onRefresh }) {
               />
             )}
             <p className="mt-1 text-xs text-gray-500">
-              Used for thought classification, digests, and reviews
+              Used to classify captured thoughts
             </p>
           </div>
         </div>
@@ -334,134 +287,6 @@ export default function ConfigTab({ onRefresh }) {
       {/* YouTube ingest — owns its own load/save (like the embeddings block
           above, its settings live in a separate store from brain settings). */}
       <YoutubeIngestSettings />
-
-      {/* Schedule Settings */}
-      <section className="p-4 bg-port-card border border-port-border rounded-lg space-y-4">
-        <div className="flex items-center gap-2 mb-4">
-          <Clock className="w-5 h-5 text-port-accent" />
-          <h3 className="text-md font-semibold text-white">Schedule Settings</h3>
-        </div>
-
-        {settingsFailed ? settingsLoadError : (
-        <div className="space-y-4">
-          <div>
-            <label htmlFor="scheduledReviewsEnabled" className="flex items-center gap-2 text-sm font-medium text-gray-300">
-              <input
-                id="scheduledReviewsEnabled"
-                type="checkbox"
-                checked={scheduledReviewsEnabled}
-                onChange={(e) => setScheduledReviewsEnabled(e.target.checked)}
-                className="w-4 h-4"
-              />
-              Run daily digest and weekly review automatically
-            </label>
-            <p className="mt-1 text-xs text-gray-500">
-              Off by default. When on, scheduled runs (and one catch-up after a restart) call{' '}
-              <span className="text-gray-300">{selectedProvider || 'no provider selected'}</span>
-              {' / '}
-              <span className="text-gray-300">{selectedModel || 'no model selected'}</span>
-              {' '}(Default Provider and Model above).
-            </p>
-          </div>
-
-          {/* Daily Digest Time */}
-          <div>
-            <label htmlFor="digestTime" className="block text-sm font-medium text-gray-300 mb-2">
-              Daily Digest Time
-            </label>
-            <input
-              id="digestTime"
-              type="time"
-              value={dailyDigestTime}
-              onChange={(e) => setDailyDigestTime(e.target.value)}
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:outline-hidden focus:ring-2 focus:ring-port-accent"
-            />
-            <p className="mt-1 text-xs text-gray-500">
-              Time when the daily digest is generated automatically, in your timezone (Settings &gt; General)
-            </p>
-          </div>
-
-          {/* Weekly Review Day */}
-          <div>
-            <label htmlFor="reviewDay" className="block text-sm font-medium text-gray-300 mb-2">
-              Weekly Review Day
-            </label>
-            <select
-              id="reviewDay"
-              value={weeklyReviewDay}
-              onChange={(e) => setWeeklyReviewDay(e.target.value)}
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:outline-hidden focus:ring-2 focus:ring-port-accent"
-            >
-              {DAYS_OF_WEEK.map(day => (
-                <option key={day} value={day}>
-                  {day.charAt(0).toUpperCase() + day.slice(1)}
-                </option>
-              ))}
-            </select>
-            <p className="mt-1 text-xs text-gray-500">
-              Day of the week for weekly review generation, in your timezone (Settings &gt; General)
-            </p>
-          </div>
-
-          {/* Weekly Review Time */}
-          <div>
-            <label htmlFor="reviewTime" className="block text-sm font-medium text-gray-300 mb-2">
-              Weekly Review Time
-            </label>
-            <input
-              id="reviewTime"
-              type="time"
-              value={weeklyReviewTime}
-              onChange={(e) => setWeeklyReviewTime(e.target.value)}
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:outline-hidden focus:ring-2 focus:ring-port-accent"
-            />
-            <p className="mt-1 text-xs text-gray-500">
-              Time when the weekly review is generated automatically, in your timezone (Settings &gt; General)
-            </p>
-          </div>
-        </div>
-        )}
-      </section>
-
-      {/* Current Schedule Summary */}
-      {settings && (
-        <section className="p-4 bg-port-bg border border-port-border rounded-lg">
-          <div className="flex items-center gap-2 mb-3">
-            <Calendar className="w-4 h-4 text-gray-400" />
-            <h4 className="text-sm font-medium text-gray-400">Schedule Summary</h4>
-          </div>
-          <div className="space-y-2 text-sm text-gray-300">
-            {scheduledReviewsEnabled ? (
-              <>
-                <div className="flex items-center gap-2">
-                  {!scheduleStatus.lastDailyDigestError && <CheckCircle size={14} className="text-port-accent" />}
-                  <span>Daily digest at {dailyDigestTime}</span>
-                </div>
-                <ScheduleError error={scheduleStatus.lastDailyDigestError} />
-                <div className="flex items-center gap-2">
-                  {!scheduleStatus.lastWeeklyReviewError && <CheckCircle size={14} className="text-port-accent-2" />}
-                  <span>Weekly review on {weeklyReviewDay.charAt(0).toUpperCase() + weeklyReviewDay.slice(1)}s at {weeklyReviewTime}</span>
-                </div>
-                <ScheduleError error={scheduleStatus.lastWeeklyReviewError} />
-              </>
-            ) : (
-              <div className="text-gray-400">Scheduled reviews are off</div>
-            )}
-            {scheduleStatus.lastDailyDigest && (
-              <div className="flex items-center gap-2 text-gray-500">
-                <Clock size={14} />
-                <span>Last digest: {formatDateTime(scheduleStatus.lastDailyDigest)}</span>
-              </div>
-            )}
-            {scheduleStatus.lastWeeklyReview && (
-              <div className="flex items-center gap-2 text-gray-500">
-                <Clock size={14} />
-                <span>Last review: {formatDateTime(scheduleStatus.lastWeeklyReview)}</span>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
       </div>
 
       {/* Save button at bottom for mobile */}

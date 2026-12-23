@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { act, render as renderView, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
@@ -21,6 +22,16 @@ vi.mock('../ProviderModelSelector', () => ({
     </div>
   )),
 }));
+
+const render = (ui) => renderView(
+  <MemoryRouter initialEntries={['/models/fallbacks']}>
+    <Link to="/models/comparison">Comparison</Link>
+    <Routes>
+      <Route path="/models/fallbacks" element={ui} />
+      <Route path="*" element={<p>Comparison page</p>} />
+    </Routes>
+  </MemoryRouter>,
+);
 
 afterEach(() => {
   cleanup();
@@ -63,5 +74,36 @@ describe('ProviderFallbacks', () => {
     await waitFor(() => expect(saveProviderFallbacks).toHaveBeenCalledWith([
       { providerId: 'custom.route', model: 'chosen-model', effort: 'high' },
     ]));
+  });
+
+  it('keeps a step that was changed while the save ran', async () => {
+    getProviders.mockResolvedValue({ providers: [{ id: 'preset-a', enabled: true, models: [] }] });
+    getProviderFallbacks.mockResolvedValue({ entries: [{ providerId: 'preset-a', model: 'one' }, { providerId: 'preset-a', model: 'two' }] });
+    const { promise, resolve } = Promise.withResolvers();
+    saveProviderFallbacks.mockReturnValue(promise);
+    render(<ProviderFallbacks />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Move step 1 down' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove step 1' }));
+    await act(async () => resolve({ entries: [{ providerId: 'preset-a', model: 'two' }, { providerId: 'preset-a', model: 'one' }] }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('asks before a changed order is left behind, and not once it is saved', async () => {
+    getProviders.mockResolvedValue({ providers: [{ id: 'preset-a', enabled: true, models: [] }] });
+    getProviderFallbacks.mockResolvedValue({ entries: [{ providerId: 'preset-a', model: 'one' }, { providerId: 'preset-a', model: 'two' }] });
+    saveProviderFallbacks.mockResolvedValue({ entries: [{ providerId: 'preset-a', model: 'two' }, { providerId: 'preset-a', model: 'one' }] });
+    render(<ProviderFallbacks />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Move step 1 down' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Comparison' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(screen.getAllByRole('status', { name: '' })[0]).toHaveTextContent('two');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
+    fireEvent.click(screen.getByRole('link', { name: 'Comparison' }));
+    expect(await screen.findByText('Comparison page')).toBeInTheDocument();
   });
 });

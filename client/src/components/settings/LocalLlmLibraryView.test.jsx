@@ -88,20 +88,20 @@ const LocationProbe = () => {
   return <output data-testid="location">{location.pathname}{location.search}</output>;
 };
 
-const mountLibrary = () => {
+const mountLibrary = (source) => {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[`/models/llms${source ? `?source=${source}` : ''}`]}>
       <LocalLlmLibraryView />
       <LocationProbe />
     </MemoryRouter>,
   );
 };
 
-const renderLibrary = async () => {
-  mountLibrary();
+const renderLibrary = async (source) => {
+  mountLibrary(source);
   await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'llm-management-panel-library'));
   expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'llm-library-heading');
-  await waitFor(() => expect(screen.getByText(/Installed on (Ollama|LM Studio)/)).toBeTruthy());
+  await waitFor(() => expect(getLocalLlmStatus).toHaveBeenCalled());
   await act(async () => {});
   await act(async () => {});
 };
@@ -142,7 +142,7 @@ describe('LocalLlmLibraryView information architecture', () => {
   it('gives model installation its own panel without mounting runtime management', async () => {
     const { getLlamaServerStatus, getMtplxServerStatus, getSlotstreamServerStatus } = await import('../../services/apiLocalLlm.js');
 
-    await renderLibrary();
+    await renderLibrary('recommended');
 
     expect(screen.getByRole('heading', { name: 'Models' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Local Runtime Servers' })).not.toBeInTheDocument();
@@ -153,7 +153,7 @@ describe('LocalLlmLibraryView information architecture', () => {
   });
 
   it('lists externally served Conversational Gemma without offering an invalid backend install', async () => {
-    await renderLibrary();
+    await renderLibrary('recommended');
     fireEvent.click(screen.getByText('Externally served voice models'));
     const heading = screen.getByRole('heading', { name: 'Conversational Gemma 4 31B' });
     const entry = heading.closest('article');
@@ -165,7 +165,7 @@ describe('LocalLlmLibraryView information architecture', () => {
   it('offers terms and retries the download access check without starting a download', async () => {
     checkConversationalGemmaAccess.mockResolvedValueOnce({ status: 'terms-required' })
       .mockResolvedValueOnce({ status: 'ready' });
-    await renderLibrary();
+    await renderLibrary('recommended');
     fireEvent.click(screen.getByText('Externally served voice models'));
     expect(checkConversationalGemmaAccess).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Check download access' }));
@@ -194,6 +194,51 @@ describe('LocalLlmLibraryView information architecture', () => {
   });
 });
 
+describe('LocalLlmLibraryView source choice', () => {
+  const setInstalled = (ollama) => getLocalLlmStatus.mockResolvedValue({
+    backend: 'ollama',
+    ollama: { installed: true, available: true, models: [], ...ollama },
+    lmstudio: { installed: false, available: false, models: [] },
+  });
+  const pressed = () => within(screen.getByRole('group', { name: 'Model source' })).getByRole('button', { pressed: true });
+
+  it('opens on the installed models without asking for the catalog', async () => {
+    await renderLibrary();
+    expect(pressed()).toHaveTextContent('Installed (1)');
+    expect(screen.getByText(LONG_ID)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Search the/)).not.toBeInTheDocument();
+    expect(getLocalLlmCatalog).not.toHaveBeenCalled();
+  });
+
+  it('opens on the recommendations when nothing is installed, and stays there after the first install', async () => {
+    setInstalled({});
+    await renderLibrary();
+    expect(pressed()).toHaveTextContent('Recommended');
+
+    setInstalled({ models: [{ id: 'example:7b', name: 'example:7b' }] });
+    const progressHandler = socket.on.mock.calls.find(([event]) => event === 'localLlm:progress')[1];
+    await act(async () => progressHandler({ event: 'complete', message: 'example:7b installed' }));
+    expect(screen.getByRole('button', { name: 'Installed (1)' })).toBeInTheDocument();
+    expect(pressed()).toHaveTextContent('Recommended');
+  });
+
+  it('keeps the choice in the URL', async () => {
+    await renderLibrary('huggingface');
+    expect(pressed()).toHaveTextContent('Hugging Face');
+    fireEvent.click(screen.getByRole('button', { name: /^Installed/ }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/models/llms?source=installed');
+    expect(screen.getByText(LONG_ID)).toBeInTheDocument();
+  });
+
+  it('does not report a stopped backend as having no models', async () => {
+    setInstalled({ available: false });
+    await renderLibrary();
+    expect(pressed()).toHaveTextContent(/^Installed$/);
+    expect(screen.getByText(/PortOS can list these models once Ollama is running/)).toBeInTheDocument();
+    expect(screen.queryByText(/No models installed yet/)).not.toBeInTheDocument();
+  });
+});
+
 describe('LocalLlmLibraryView model-list diagnostics', () => {
   it('shows an Ollama list failure and clears it after a successful empty refresh', async () => {
     const emptyOllama = {
@@ -212,7 +257,7 @@ describe('LocalLlmLibraryView model-list diagnostics', () => {
 
     const error = await screen.findByRole('alert');
     expect(error).toHaveTextContent('Ollama model list returned no data');
-    expect(screen.queryByText('No models installed yet.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/No models installed yet/)).not.toBeInTheDocument();
 
     getLocalLlmStatus.mockResolvedValueOnce({
       backend: 'ollama',
@@ -220,7 +265,7 @@ describe('LocalLlmLibraryView model-list diagnostics', () => {
       lmstudio: { installed: false, available: false, modelCount: 0, models: [] },
     });
     fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('No models installed yet.')).toBeInTheDocument();
+    expect(await screen.findByText(/No models installed yet/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
@@ -235,8 +280,8 @@ describe('LocalLlmLibraryView Ollama auto-upgrade', () => {
     // Never resolves — the banner has to be readable while the upgrade runs.
     upgradeLocalLlmBackend.mockReturnValue(new Promise(() => {}));
 
-    await renderLibrary();
-    fireEvent.change(screen.getByLabelText('Install a Ollama model by id'), { target: { value: 'llama3.2' } });
+    await renderLibrary('recommended');
+    fireEvent.change(screen.getByLabelText('Install a model by id from Ollama'), { target: { value: 'llama3.2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
     await clickStartDownload();
 
@@ -251,8 +296,8 @@ describe('LocalLlmLibraryView Ollama auto-upgrade', () => {
       .mockResolvedValueOnce({ success: true });
     upgradeLocalLlmBackend.mockResolvedValue({ started: true, jobId });
 
-    await renderLibrary();
-    fireEvent.change(screen.getByLabelText('Install a Ollama model by id'), { target: { value: 'llama3.2' } });
+    await renderLibrary('recommended');
+    fireEvent.change(screen.getByLabelText('Install a model by id from Ollama'), { target: { value: 'llama3.2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
     await clickStartDownload();
     expect(await screen.findByText('Upgrading Ollama')).toBeInTheDocument();
@@ -500,7 +545,7 @@ describe('LocalLlmLibraryView recommendations', () => {
       category: 'security', recommendedFor: ['security'], reducedSafeguards: false,
       publisherReview: 'established-publisher', capabilities: ['chat', 'reasoning'],
     }] });
-    await renderLibrary();
+    await renderLibrary('recommended');
     expect(await screen.findByText('Security candidate')).toBeTruthy();
     expect(screen.getByRole('note')).toHaveTextContent('sandbox without secrets');
     expect(screen.getByRole('note')).toHaveClass('text-port-warning');
@@ -515,9 +560,9 @@ describe('LocalLlmLibraryView recommendations', () => {
 
   it('searches Hugging Face with the selected category and keeps the query when switching sources', async () => {
     getLocalLlmHuggingFaceSearch.mockResolvedValue({ models: [] });
-    await renderLibrary();
+    await renderLibrary('recommended');
 
-    const sources = within(screen.getByRole('group', { name: 'Catalog source' }));
+    const sources = within(screen.getByRole('group', { name: 'Model source' }));
     const recommended = sources.getByRole('button', { name: 'Recommended', pressed: true });
     const huggingFace = sources.getByRole('button', { name: 'Hugging Face', pressed: false });
     expect(recommended).toHaveAttribute('type', 'button');
@@ -563,7 +608,7 @@ describe('LocalLlmLibraryView recommendations', () => {
       }],
     });
 
-    await renderLibrary();
+    await renderLibrary('recommended');
 
     const termsLink = await screen.findByRole('link', { name: 'Accept terms' });
     expect(termsLink).toHaveAttribute('href', 'https://huggingface.co/orcarouter/Qwen3.8-27B-Uncensored-MLX');
@@ -591,7 +636,7 @@ describe('LocalLlmLibraryView recommendations', () => {
       }],
     });
 
-    await renderLibrary();
+    await renderLibrary('recommended');
 
     expect(await screen.findByText('Best Qwen3.8 path')).toBeTruthy();
     expect(screen.getAllByText('General purpose').length).toBeGreaterThan(0);
@@ -623,7 +668,7 @@ describe('LocalLlmLibraryView recommendations', () => {
         capabilities: ['chat'],
       }],
     });
-    await renderLibrary();
+    await renderLibrary('recommended');
     expect(await screen.findByText('Qwen3.8 27B')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Redownload$/ }));
     await clickStartDownload();
@@ -660,7 +705,7 @@ describe('LocalLlmLibraryView measured fit badge', () => {
         assessedAt: '2026-01-02T00:00:00.000Z',
       })],
     });
-    await renderLibrary();
+    await renderLibrary('recommended');
 
     const badge = await screen.findByText(/exceeds RAM \(measured\)/);
     expect(badge).toBeInTheDocument();
@@ -671,7 +716,7 @@ describe('LocalLlmLibraryView measured fit badge', () => {
 
   it('labels an unmeasured verdict as the estimate it is', async () => {
     getLocalLlmCatalog.mockResolvedValue({ models: [catalogEntry({ fit: 'comfortable', fitSource: 'estimated', estimatedFit: 'comfortable', measuredFit: null })] });
-    await renderLibrary();
+    await renderLibrary('recommended');
 
     const badge = await screen.findByText('fits comfortably');
     expect(badge.getAttribute('title')).toMatch(/Estimated fit/);
@@ -682,7 +727,7 @@ describe('LocalLlmLibraryView measured fit badge', () => {
     // No amount of free RAM fixes a backend refusing a model, so `incompatible`
     // only ever comes from a real run.
     getLocalLlmCatalog.mockResolvedValue({ models: [catalogEntry({ fit: 'incompatible', fitSource: 'measured', estimatedFit: 'comfortable', measuredFit: 'incompatible', disagrees: true })] });
-    await renderLibrary();
+    await renderLibrary('recommended');
 
     expect(await screen.findByText(/backend refused it \(measured\)/)).toBeInTheDocument();
   });
@@ -704,7 +749,7 @@ describe('audio library installation terminal evidence', () => {
     } }) }));
     getLocalLlmCatalog.mockResolvedValue({ models: [{ id: 'example/audio', key: 'example-audio', name: 'Example audio',
       repository: 'example/audio', engine: 'musicgen', category: 'audio', size: '1 GB', params: '1B' }] });
-    await renderLibrary();
+    await renderLibrary('recommended');
     const card = (await screen.findByText('Example audio')).closest('.flex-col');
     fireEvent.click(within(card).getByRole('button', { name: /^Install$/ }));
     await waitFor(() => expect(api.installAudioModel).toHaveBeenCalled());
@@ -720,12 +765,12 @@ it('shows loading before the first status read and retries a failed installed-mo
 
   expect(screen.getByRole('status', { name: 'Loading installed models' })).toBeInTheDocument();
   expect(screen.queryByText(/Installed on Ollama/)).not.toBeInTheDocument();
-  expect(screen.queryByText('No models installed yet.')).not.toBeInTheDocument();
+  expect(screen.queryByText(/No models installed yet/)).not.toBeInTheDocument();
 
   await act(async () => rejectStatus(new Error('Offline')));
   const error = await screen.findByRole('alert');
   expect(error).toHaveTextContent('Could not load installed Ollama models');
-  expect(screen.queryByText('No models installed yet.')).not.toBeInTheDocument();
+  expect(screen.queryByText(/No models installed yet/)).not.toBeInTheDocument();
   fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText(LONG_ID)).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -733,7 +778,7 @@ it('shows loading before the first status read and retries a failed installed-mo
 
 it('retries a failed catalog read and shows the empty copy only when the retry succeeds', async () => {
   getLocalLlmCatalog.mockRejectedValueOnce(new Error('Offline'));
-  mountLibrary();
+  mountLibrary('recommended');
   expect(screen.queryByText(/No catalog matches/)).not.toBeInTheDocument();
 
   const error = await screen.findByRole('alert');

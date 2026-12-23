@@ -8,26 +8,17 @@ import { getGoals } from '../../../services/apiGoals.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { useTimeTick } from '../../../hooks/useTimeTick';
 import { equalListByKeys } from '../../../lib/compareHelpers';
+import { goalStall, STALL_DAYS } from '../../../../../server/lib/goalTimeline.js';
 import { CATEGORY_CONFIG, GOAL_TYPE_CONFIG } from '../../goals/GoalDetailPanel';
-import { GOALS_LIST_PATH, goalDetailPath } from '../../goals/goalConstants';
+import { GOALS_LIST_PATH, GOAL_AREA_ICONS, goalDetailPath } from '../../goals/goalConstants';
+import { getGoalFeatureAreas } from '../../../lib/goalFeatureMap.js';
+import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
 
 const RESOURCE_EVENTS = ['goals:changed'];
 
 const HORIZON_LABELS = {
   '1-year': '1Y', '3-year': '3Y', '5-year': '5Y',
   '10-year': '10Y', '20-year': '20Y', 'lifetime': 'Life'
-};
-
-const STALL_THRESHOLD_DAYS = 14;
-
-const getLastProgressDate = (goal) => {
-  if (!goal.progressHistory?.length) return goal.createdAt || null;
-  return goal.progressHistory.reduce((a, b) => b.timestamp > a.timestamp ? b : a).timestamp;
-};
-
-const getDaysSince = (dateStr) => {
-  if (!dateStr) return null;
-  return Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000);
 };
 
 const GoalProgressWidget = memo(function GoalProgressWidget() {
@@ -42,13 +33,14 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
       // the goal set and every rendered/derived per-goal field are unchanged.
       // Covers: title, category, horizon, goalType (rendered as labels/icons),
       // progress (bar + % label), status + parentId + urgency (filter/sort
-      // inputs), and the last-progress timestamp + createdAt fallback that
-      // drive `daysSinceUpdate` / `isStalled` (a backfilled or corrected
-      // progressHistory entry mutates the latest timestamp without changing
-      // array length).
+      // inputs), and the last update and stall time that drive
+      // `daysSinceUpdate` / `isStalled` (a backfilled or corrected history
+      // entry or check-in changes them without changing array length).
       compare: (prev, next) => prev != null && equalListByKeys(prev.goals, next.goals, [
         'id', 'title', 'category', 'horizon', 'goalType', 'progress',
-        'status', 'parentId', 'urgency', 'createdAt', getLastProgressDate,
+        'status', 'parentId', 'urgency', (goal) => goalStall(goal).lastUpdate, (goal) => goalStall(goal).stalledAt,
+        // Related-page links are rendered per goal, so a changed override must re-render.
+        (goal) => (goal.featureAreas || []).join(','),
       ]),
     },
   );
@@ -58,6 +50,14 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
   // re-render. Day-level precision doesn't need a per-minute tick.
   const tick = useTimeTick(3600000);
 
+  // Dashboard widgets fail closed on an unreadable feature list: a gated page
+  // link stays hidden rather than pointing at a feature this install does not run.
+  const { features } = useInstanceFeatures();
+  const isFeatureEnabled = (featureId) => (
+    !featureId
+    || (Array.isArray(features) && features.some((feature) => feature.id === featureId && feature.enabled === true))
+  );
+
   const { goals, stalledCount, avgProgress } = useMemo(() => {
     if (!goalsData?.goals?.length) return { goals: [], stalledCount: 0, avgProgress: 0 };
 
@@ -65,11 +65,11 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
       .filter(g => !g.parentId && g.status === 'active')
       .sort((a, b) => (b.urgency || 0) - (a.urgency || 0))
       .map(g => {
-        const daysSinceUpdate = getDaysSince(getLastProgressDate(g));
+        const { lastUpdate, stalledAt } = goalStall(g);
         return {
           ...g,
-          daysSinceUpdate,
-          isStalled: daysSinceUpdate !== null && daysSinceUpdate >= STALL_THRESHOLD_DAYS
+          daysSinceUpdate: Math.floor((Date.now() - Date.parse(lastUpdate)) / 86400000),
+          isStalled: stalledAt !== null && stalledAt <= Date.now(),
         };
       });
 
@@ -110,37 +110,57 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
         {goals.map((goal) => {
           const cat = CATEGORY_CONFIG[goal.category] || CATEGORY_CONFIG.mastery;
           const CatIcon = cat.icon;
+          const areas = getGoalFeatureAreas(goal, isFeatureEnabled);
 
           return (
-            <Link key={goal.id} to={goalDetailPath(goal.id)} className="block group">
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2 min-w-0">
-                  <CatIcon size={14} className={`shrink-0 ${cat.color}`} aria-hidden="true" />
-                  {goal.goalType && goal.goalType !== 'standard' && (
-                    <span className={`shrink-0 text-[10px] px-1 py-0.5 rounded ${GOAL_TYPE_CONFIG[goal.goalType]?.bg} ${GOAL_TYPE_CONFIG[goal.goalType]?.color}`}>
-                      {GOAL_TYPE_CONFIG[goal.goalType]?.label}
+            <div key={goal.id} className="space-y-1.5">
+              <Link to={goalDetailPath(goal.id)} className="block group">
+                <div className="flex items-center justify-between mb-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CatIcon size={14} className={`shrink-0 ${cat.color}`} aria-hidden="true" />
+                    {goal.goalType && goal.goalType !== 'standard' && (
+                      <span className={`shrink-0 text-[10px] px-1 py-0.5 rounded ${GOAL_TYPE_CONFIG[goal.goalType]?.bg} ${GOAL_TYPE_CONFIG[goal.goalType]?.color}`}>
+                        {GOAL_TYPE_CONFIG[goal.goalType]?.label}
+                      </span>
+                    )}
+                    <span className="text-sm font-medium text-gray-300 truncate group-hover:text-white transition-colors">
+                      {goal.title}
                     </span>
-                  )}
-                  <span className="text-sm font-medium text-gray-300 truncate group-hover:text-white transition-colors">
-                    {goal.title}
-                  </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 ml-2">
+                    {goal.isStalled && (
+                      <AlertTriangle size={12} className="text-port-warning" title={`No progress in ${goal.daysSinceUpdate}d`} />
+                    )}
+                    <span className="text-xs text-gray-600">{HORIZON_LABELS[goal.horizon] || goal.horizon}</span>
+                    <span className="text-xs font-medium text-gray-400">{goal.progress || 0}%</span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0 ml-2">
-                  {goal.isStalled && (
-                    <AlertTriangle size={12} className="text-port-warning" title={`No progress in ${goal.daysSinceUpdate}d`} />
-                  )}
-                  <span className="text-xs text-gray-600">{HORIZON_LABELS[goal.horizon] || goal.horizon}</span>
-                  <span className="text-xs font-medium text-gray-400">{goal.progress || 0}%</span>
+                <ProgressBar
+                  percent={goal.progress || 0}
+                  label={`${goal.title} progress`}
+                  valueText={`${goal.progress || 0}%`}
+                  track="border"
+                  duration={500}
+                />
+              </Link>
+              {areas.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {areas.map((area) => {
+                    const Icon = GOAL_AREA_ICONS[area.icon] || Target;
+                    return (
+                      <Link
+                        key={area.area}
+                        to={area.to}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 rounded-full bg-port-accent/15 text-port-accent text-xs hover:bg-port-accent/25 transition-colors"
+                      >
+                        <Icon size={11} aria-hidden="true" />
+                        {area.label}
+                      </Link>
+                    );
+                  })}
                 </div>
-              </div>
-              <ProgressBar
-                percent={goal.progress || 0}
-                label={`${goal.title} progress`}
-                valueText={`${goal.progress || 0}%`}
-                track="border"
-                duration={500}
-              />
-            </Link>
+              )}
+            </div>
           );
         })}
       </div>
@@ -149,7 +169,7 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
         <div className="mt-4 pt-3 border-t border-port-border">
           <div className="flex items-center gap-1.5 text-xs text-port-warning">
             <AlertTriangle size={12} />
-            <span>{stalledCount} goal{stalledCount !== 1 ? 's' : ''} stalled ({STALL_THRESHOLD_DAYS}+ days idle)</span>
+            <span>{stalledCount} goal{stalledCount !== 1 ? 's' : ''} stalled ({STALL_DAYS}+ days idle)</span>
           </div>
         </div>
       )}

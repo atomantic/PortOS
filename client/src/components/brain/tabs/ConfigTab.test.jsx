@@ -1,13 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
-
-vi.mock('../../../services/socket', async () => {
-  const { EventEmitter } = await import('node:events');
-  return { default: new EventEmitter() };
-});
-import socket from '../../../services/socket';
 
 vi.mock('../../ui/Toast');
 vi.mock('../YoutubeIngestSettings', () => ({ default: () => null }));
@@ -49,53 +43,6 @@ beforeEach(() => {
   api.getEmbeddingConfig.mockResolvedValue({ source: 'settings', provider: 'ollama', model: 'nomic-embed-text', endpoint: 'http://192.0.2.10:11434/v1/embeddings', disabled: false });
 });
 
-describe('brain ConfigTab scheduled reviews opt-in', () => {
-  it('shows stored and live schedule failures and clears them without refetching or changing form edits', async () => {
-    const at = '2026-12-12T01:00:00Z';
-    const digestError = { at, code: 'TOOL_FREE_REQUIRED', message: 'Provider cannot run without tools' };
-    const weeklyError = { at, code: 'RUN_FAILED', message: 'Weekly provider unavailable' };
-    api.getBrainSettings.mockResolvedValue({
-      defaultProvider: 'local',
-      confidenceThreshold: 0.6,
-      scheduledReviewsEnabled: true,
-      dailyDigestTime: '09:00',
-      lastDailyDigestSkippedAt: at,
-      lastDailyDigestError: digestError,
-    });
-    render(<ConfigTab />);
-    expect(await screen.findByText(/Provider cannot run without tools/)).toHaveTextContent(/change AI Provider & Model → Default Provider/);
-    expect(screen.queryByText(/Last digest:/)).not.toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText('Default Provider'), 'chat-only');
-
-    const publishStatus = async (scheduleStatus) => act(async () => {
-      socket.emit('brain:changed', { type: 'meta', scheduleStatus });
-    });
-    await publishStatus({ lastDailyDigestError: digestError, lastWeeklyReviewError: weeklyError });
-    expect(screen.getByText(weeklyError.message)).toBeInTheDocument();
-
-    await publishStatus({ lastDailyDigest: at, lastWeeklyReview: at, lastDailyDigestError: null, lastWeeklyReviewError: null });
-    expect(screen.queryByText(/Provider cannot run without tools/)).not.toBeInTheDocument();
-    expect(screen.queryByText(weeklyError.message)).not.toBeInTheDocument();
-    expect(screen.getByText(/Last digest:/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Default Provider')).toHaveValue('chat-only');
-    expect(api.getBrainSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it('names the provider/model and persists the toggle', async () => {
-    api.getBrainSettings.mockResolvedValue({ defaultProvider: 'local', defaultModel: 'llama3.2:latest', confidenceThreshold: 0.6, scheduledReviewsEnabled: false });
-    api.updateBrainSettings.mockResolvedValue({ scheduledReviewsEnabled: true });
-    render(<ConfigTab />);
-
-    const toggle = await screen.findByLabelText(/Run daily digest and weekly review automatically/);
-    expect(toggle).not.toBeChecked();
-    expect(screen.getByText('llama3.2:latest', { selector: 'span' })).toBeInTheDocument();
-    await userEvent.click(toggle);
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save Changes' })[0]);
-
-    expect(api.updateBrainSettings).toHaveBeenCalledWith(expect.objectContaining({ scheduledReviewsEnabled: true }), { silent: true });
-  });
-});
-
 describe('brain ConfigTab provider pickers', () => {
   it('seeds the provider default into the classification model on a provider change', async () => {
     render(<ConfigTab />);
@@ -106,8 +53,8 @@ describe('brain ConfigTab provider pickers', () => {
   });
 
   // A saved model the provider stopped listing (removed from Ollama) used to
-  // render as "Select a model...", hiding the pin every scheduled digest and
-  // review still ran on and failed with model-not-found.
+  // render as "Select a model...", hiding the pin every classification still ran
+  // on and failed with model-not-found.
   it('shows a saved model the provider no longer lists as a stale, disabled pin', async () => {
     api.getBrainSettings.mockResolvedValue({ defaultProvider: 'local', defaultModel: 'removed-model:27b', confidenceThreshold: 0.6 });
     render(<ConfigTab />);
@@ -170,18 +117,18 @@ describe('brain ConfigTab settings read failures', () => {
   it('shows a retryable error instead of default-valued controls when brain settings fail, and recovers', async () => {
     api.getBrainSettings
       .mockRejectedValueOnce(new Error('settings down'))
-      .mockResolvedValue({ defaultProvider: 'local', defaultModel: 'llama3.2:latest', confidenceThreshold: 0.8, scheduledReviewsEnabled: false, dailyDigestTime: '07:30', weeklyReviewDay: 'friday', weeklyReviewTime: '18:00' });
+      .mockResolvedValue({ defaultProvider: 'local', defaultModel: 'llama3.2:latest', confidenceThreshold: 0.8 });
     render(<ConfigTab />);
 
     const alerts = await screen.findAllByRole('alert');
-    expect(alerts).toHaveLength(3);
+    expect(alerts).toHaveLength(2);
     expect(alerts[0]).toHaveTextContent('Could not load Brain settings');
-    expect(screen.queryByLabelText('Daily Digest Time')).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Default Provider')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getAllByRole('button', { name: 'Retry' })[0]);
 
-    expect(await screen.findByLabelText('Daily Digest Time')).toHaveValue('07:30');
+    expect(await screen.findByRole('slider')).toHaveValue('0.8');
     expect(screen.getByLabelText('Default Provider')).toHaveValue('local');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

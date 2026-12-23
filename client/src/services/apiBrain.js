@@ -278,21 +278,9 @@ export const uploadChatgptZip = (file, { tags = '', skipEmpty = true, ...options
 export const getChatgptArchive = (name, { preview, ...options } = {}) =>
   request(`/brain/import/chatgpt/archive/${encodeURIComponent(name)}${preview === 'images' ? '?preview=images' : ''}`, options);
 
-// Brain - Digests & Reviews
-export const getBrainLatestDigest = (options = {}) => request('/brain/digest/latest', options);
-export const getBrainDigests = (limit = 10, options = {}) => request(`/brain/digests?${new URLSearchParams({ limit })}`, options);
-export const runBrainDigest = (providerOverride, modelOverride, options = {}) => request('/brain/digest/run', {
-  method: 'POST',
-  body: JSON.stringify({ providerOverride, modelOverride }),
-  ...options
-});
-export const getBrainLatestReview = (options = {}) => request('/brain/review/latest', options);
-export const getBrainReviews = (limit = 10, options = {}) => request(`/brain/reviews?${new URLSearchParams({ limit })}`, options);
-export const runBrainReview = (providerOverride, modelOverride, options = {}) => request('/brain/review/run', {
-  method: 'POST',
-  body: JSON.stringify({ providerOverride, modelOverride }),
-  ...options
-});
+// Resolves `{ question: { id, title, summary, link: { to, label }, answers: [{ id, label }] } | null, staleProjects: [{ id, name,
+// nextAction, daysUntouched }] }`. Answer with `resolveReviewQueueItem('brain-question:<id>', { operation })`; a project's id is `project:<id>`.
+export const getBrainQuestion = (options = {}) => request('/brain/question', options);
 
 // Brain - Links
 export const getBrainLinks = (options = {}) => {
