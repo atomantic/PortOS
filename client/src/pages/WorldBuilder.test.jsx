@@ -296,7 +296,8 @@ describe('World Project workspace', () => {
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null },
       assets: [], anchors: [], findings: [], renders: [{ shotId: 's010', label: 'Wide', path: 's010/stills/t000000001.png' }] });
     const run = { id: 'run-a', kind: 'assemble', status: 'complete', agent: null, startedAt: null, finishedAt: null, error: null, target: null, verdict: 'pass',
-      attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'OVERLAP' }] }, { round: 0, attempt: 2, saved: true, notes: 'Desk by the wall.', findings: [] }],
+      attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'OVERLAP' }] }, { round: 0, attempt: 2, saved: false, changed: true, notes: '', findings: [] },
+        { round: 0, attempt: 3, saved: true, notes: 'Desk by the wall.', findings: [] }],
       reviews: [{ round: 0, verdict: 'pass', findings: [] }], findings: [] };
     api.startWorldRun.mockResolvedValue(project({ concepts, conceptItems: [], runs: [{ ...run, status: 'running', verdict: undefined, attempts: [], reviews: [] }], scene }));
     renderAt(`/world-builder/${ID}/scene`);
@@ -310,7 +311,8 @@ describe('World Project workspace', () => {
     renderAt(`/world-builder/${ID}/runs`);
     const layouts = await screen.findByRole('list', { name: 'Layouts' });
     expect(within(layouts).getByText(/Layout 1: failed the checks \(OVERLAP\)/)).toBeInTheDocument();
-    expect(within(layouts).getByText(/Layout 2: passed the checks and saved. Desk by the wall./)).toBeInTheDocument();
+    expect(within(layouts).getByText(/Layout 2: not saved: the scene changed meanwhile/)).toBeInTheDocument();
+    expect(within(layouts).getByText(/Layout 3: passed the checks and saved. Desk by the wall./)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/Review 1: passes/)).toBeInTheDocument();
     expect(screen.getByText(/· the scene/)).toBeInTheDocument();
   });

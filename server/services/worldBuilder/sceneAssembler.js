@@ -31,10 +31,10 @@ const fixed = (n) => Number(n.toFixed(2));
 /**
  * What the assembler works from: the world, the scene's data, each asset's
  * description, and the images in order: the environment's views and depth
- * map, then each asset's front view.
+ * map, then each asset's front view. `revision` is the world.json the layout is made from.
  */
 export async function assemblerContext(projectId) {
-  const { project, owner, data } = await readWorldScene(projectId);
+  const { project, owner, data, revision } = await readWorldScene(projectId);
   const items = new Map();
   for (const asset of data.assets) items.set(asset.catalogId, await getIngredient(asset.catalogId).catch(() => null));
   const images = [];
@@ -51,7 +51,7 @@ export async function assemblerContext(projectId) {
     const path = front ? resolveImageInputPath(front.mediaKey) : null;
     if (path) images.push({ label: `${asset.slug} front view`, mediaKey: front.mediaKey, path });
   }
-  return { project, owner, data, items, images };
+  return { project, owner, data, revision, items, images };
 }
 
 const imageList = (images) => images.map((image, i) => `Image ${i + 1}: ${image.label}`).join('\n');
@@ -148,8 +148,10 @@ async function waitForFilmJob(filmId, owner, jobId, signal) {
 /** Sync the scene film and render one still of each shot; returns `[{ label, path }]`. */
 export async function renderSceneStills(filmId, owner, signal) {
   const [{ startBlenderSync }, { enqueueBlenderRenders }] = await Promise.all([import('../film/sync.js'), import('../film/queue.js')]);
+  signal.throwIfAborted();
   const sync = await startBlenderSync(owner);
   await waitForFilmJob(filmId, owner, sync.job.id, signal);
+  signal.throwIfAborted();
   const { jobs } = await enqueueBlenderRenders(owner, { quality: 'still' });
   await Promise.all(jobs.map((job) => waitForFilmJob(filmId, owner, job.id, signal)));
   const stills = (await sceneStills(owner)).map(({ label, absolute }) => ({ label: `${label} render`, path: absolute }));
@@ -163,36 +165,55 @@ const blocking = (findings) => findings.filter((f) => f.severity === 'blocker' |
  * Lay out the scene, check it, render and review it. `ask(prompt, screenshots)`
  * returns the assembler's parsed answer and `review(prompt, screenshots)` the
  * reviewer's; `record(patch)` keeps progress on the run. Returns the run's result.
+ *
+ * Each answer is saved only onto the world.json it was made from: when the file
+ * changed meanwhile (a person's edit, or models added), the agent is asked again
+ * from the scene as it is now. A review counts only for the layout its stills
+ * show: when world.json changes while they render or are reviewed, the run stops.
  */
 export async function runSceneAssembly({ projectId, context, ask, review, record, signal, render = renderSceneStills }) {
   const references = context.images.map(({ label, path }) => ({ label, path }));
   const attempts = [];
   const reviews = [];
   let reviewFindings = [];
-  let saved = null;
+  let saved = false;
+  let current = context;
   for (let round = 0; round <= MAX_REVIEW_ROUNDS; round += 1) {
     let layoutFindings = [];
-    let clean = null;
-    for (let attempt = 1; attempt <= MAX_ASSEMBLE_ATTEMPTS && !clean; attempt += 1) {
+    let savedRevision = null;
+    for (let attempt = 1; attempt <= MAX_ASSEMBLE_ATTEMPTS && !savedRevision; attempt += 1) {
       signal.throwIfAborted();
-      // Each round works from the scene as it stands now, with the last saved layout in it.
-      const current = round === 0 && attempt === 1 ? context : { ...context, data: (await readWorldScene(projectId)).data };
       const answer = await ask(buildAssemblerPrompt(current, { layoutFindings, reviewFindings }), references.map((image) => image.path));
       signal.throwIfAborted();
-      const result = await applyWorldLayout(projectId, answer);
-      attempts.push({ round, attempt, saved: result.saved, notes: answer.notes || '', findings: result.findings });
+      const result = await applyWorldLayout(projectId, answer, { expectedRevision: current.revision, signal });
+      attempts.push({ round, attempt, saved: result.saved, changed: result.changed, notes: answer.notes || '', findings: result.findings });
       await record({ attempts });
-      if (result.saved) clean = answer;
-      else layoutFindings = result.findings.filter((f) => f.severity === 'error');
+      if (result.saved) savedRevision = result.revision;
+      // The scene changed under the answer: work from it as it is now, with nothing to fix in it yet.
+      if (result.changed) layoutFindings = [];
+      else if (!result.saved) layoutFindings = result.findings.filter((f) => f.severity === 'error');
+      if (!result.saved) current = { ...context, ...(await readWorldScene(projectId)) };
     }
-    if (!clean) {
+    if (!savedRevision) {
       if (saved) break;
-      throw new Error(`The assembler's layouts kept failing the checks: ${layoutFindings.map((f) => f.message).join(' ')}`.slice(0, 1500));
+      throw new Error(layoutFindings.length
+        ? `The assembler's layouts kept failing the checks: ${layoutFindings.map((f) => f.message).join(' ')}`.slice(0, 1500)
+        : 'The scene kept changing while the assembler worked. Assemble again once it is settled.');
     }
-    saved = clean;
+    saved = true;
+    signal.throwIfAborted();
     const stills = await render(context.project.scene.filmId, context.owner, signal);
-    const current = { ...context, data: (await readWorldScene(projectId)).data };
+    current = { ...context, ...(await readWorldScene(projectId)) };
+    const unchanged = () => {
+      if (current.revision !== savedRevision) {
+        throw new Error('The scene changed while its layout was rendered or reviewed, so the review would not match it. Assemble again.');
+      }
+    };
+    unchanged();
     const verdict = await review(buildSceneReviewPrompt(current, references, stills), [...references, ...stills].map((image) => image.path));
+    signal.throwIfAborted();
+    current = { ...context, ...(await readWorldScene(projectId)) };
+    unchanged();
     reviews.push({ round, verdict: verdict.verdict, findings: verdict.findings });
     await record({ reviews });
     reviewFindings = blocking(verdict.findings);

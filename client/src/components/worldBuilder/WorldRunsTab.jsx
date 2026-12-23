@@ -40,7 +40,7 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
       {run.error && <p role="status" className="text-xs text-port-error">{run.error}</p>}
       {run.kind === 'assemble' && Array.isArray(run.attempts) && run.attempts.length > 0 && (
         <ul className="space-y-1 text-xs" aria-label="Layouts">{run.attempts.map((a) => (
-          <li key={`${a.round}-${a.attempt}`}>Layout {a.attempt}{a.round ? ` (round ${a.round + 1})` : ''}: {a.saved ? 'passed the checks and saved' : `failed the checks (${a.findings.map((f) => f.code).join(', ')})`}{a.notes ? `. ${a.notes}` : ''}</li>
+          <li key={`${a.round}-${a.attempt}`}>Layout {a.attempt}{a.round ? ` (round ${a.round + 1})` : ''}: {a.saved ? 'passed the checks and saved' : a.changed ? 'not saved: the scene changed meanwhile, so it was asked again' : `failed the checks (${a.findings.map((f) => f.code).join(', ')})`}{a.notes ? `. ${a.notes}` : ''}</li>
         ))}</ul>
       )}
       {run.kind === 'assemble' && Array.isArray(run.reviews) && run.reviews.length > 0 && (
