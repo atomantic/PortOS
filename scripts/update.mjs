@@ -245,13 +245,14 @@ async function fetchRelease() {
  */
 async function fetchPinnedCommit() {
   const short = targetCommit.slice(0, 10);
+  // A repair run names the checked-out commit, which can be local work that origin never saw.
+  if (await contains('HEAD', targetCommit)) return { target: 'HEAD', message: `Checkout already includes ${short}` };
   const upstream = 'refs/remotes/origin/main';
   if ((await git('fetch', 'origin')).code || !await contains(upstream, targetCommit)) {
     step('git-pull', 'failed', `Could not confirm ${short} on origin/main`);
     fail();
   }
   const target = await rebaseTargetFor(targetCommit, upstream);
-  if (target === 'HEAD') return { target, message: `Checkout already includes ${short}` };
   if (target) return { target, message: `Installed ${short}, the newest commit CI passed` };
   return { target: 'HEAD', message: `Kept the current checkout: its history has diverged from ${short}` };
 }
