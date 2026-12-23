@@ -26,6 +26,10 @@ vi.mock('../../services/apiSystem.js', () => ({
   patchSettingsSlice: vi.fn(),
 }));
 
+vi.mock('../meatspace/post/MemorizeLyrics.jsx', () => ({
+  default: ({ trackId, title, lyrics }) => <div data-testid="memorize" data-track={trackId} data-title={title} data-lyrics={lyrics} />,
+}));
+
 // The render step hosts MusicGenPanel unchanged; stub it to a props readout so
 // the wizard's hand-off (prompt = the enriched description, lyrics = possibly
 // empty) is directly assertable without the engine-list fetch.
@@ -37,10 +41,6 @@ vi.mock('./MusicGenPanel', () => ({
       ] })}>Finish generation</button>
     </div>
   ),
-}));
-
-vi.mock('../meatspace/post/MemorizeLyrics.jsx', () => ({
-  default: ({ trackId, title, lyrics }) => <div data-testid="memorize" data-track={trackId} data-title={title} data-lyrics={lyrics} />,
 }));
 
 // One test renders the real panel, so a layout change cannot hide the part mixer unnoticed.
