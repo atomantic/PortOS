@@ -23,6 +23,7 @@ const { getPostRecommendations, toastSuccess } = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
 }));
 
+vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
 vi.mock('../../ui/Toast', () => ({ default: { success: toastSuccess, error: vi.fn() } }));
 
 vi.mock('../../../services/apiMeatspace.js', () => ({

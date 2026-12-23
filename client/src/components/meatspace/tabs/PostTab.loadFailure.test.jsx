@@ -9,6 +9,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostSessions,
   getPostStats: () => Promise.resolve(null),
 }));
+vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
 vi.mock('../post/PostSessionLauncher', () => ({
   default: ({ recentSessions, config }) => <div data-testid="launcher">{recentSessions.length} sessions {config?.marker}</div>,
 }));
@@ -27,8 +28,10 @@ vi.mock('../post/WordplayTrainer', () => ({
 }));
 
 import PostTab from './PostTab';
+import { reportPostFunnelStep } from '../../../services/apiPostFunnel.js';
 
 beforeEach(() => {
+  reportPostFunnelStep.mockClear();
   getPostConfig.mockResolvedValue({ marker: 'saved' });
   getPostSessions.mockResolvedValue([]);
 });
@@ -83,7 +86,10 @@ it.each([
   render(<MemoryRouter><PostTab tab={tab} subtab={subtab} /></MemoryRouter>);
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load POST configuration — config down');
   expect(getPostConfig).toHaveBeenLastCalledWith({ silent: true });
+  // The trainer never opened, so its run did not start.
+  expect(reportPostFunnelStep).not.toHaveBeenCalled();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByTestId(tab)).toHaveTextContent('saved');
+  expect(reportPostFunnelStep.mock.calls).toEqual(subtab ? [['started']] : []);
 });

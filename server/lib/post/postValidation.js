@@ -737,17 +737,18 @@ export const morseLevelUpdateSchema = z.object({
   }).optional(),
 });
 
+// Daily-prompt funnel step. `started` is attributed server-side; `completed` is recorded by the submit routes.
+export const postFunnelStepSchema = z.union([
+  z.strictObject({ step: z.enum(['shown', 'opened']), surface: z.enum(POST_PROMPT_SURFACES) }),
+  z.strictObject({ step: z.literal('started') }),
+]);
+
 // =============================================================================
 // PROGRESS DASHBOARD QUERY (issue #2091)
 // =============================================================================
 
 // Scalar-only query strings for the lenient meatspace POST reads: the handlers keep their own
 // parse/clamp (garbage falls back to the default), so only a repeated key (array) is refused.
-// `started` is attributed server-side; `completed` is recorded by the submit routes.
-export const postFunnelStepSchema = z.union([
-  z.strictObject({ step: z.enum(['shown', 'opened']), surface: z.enum(POST_PROMPT_SURFACES) }),
-  z.strictObject({ step: z.literal('started') }),
-]);
 export const postDaysQuerySchema = z.object({ days: z.string().optional() });
 export const postLimitQuerySchema = z.object({ limit: z.string().optional(), offset: z.string().optional() });
 export const postSessionRangeQuerySchema = z.object({ from: z.string().optional(), to: z.string().optional() });

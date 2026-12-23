@@ -72,8 +72,8 @@ prompt was `shown`, the launcher `opened` from it, and practice `started` and
 `completed`, with step conversion percentages. A step counts once per surface per
 day and implies the earlier steps. `started` and `completed` are credited to
 every surface the launcher was opened from that day, so rows are not additive.
-Morse, wordplay, rhetoric and memory trainers report no separate start, so an
-abandoned run there stays at `opened`. The counts are machine-local in
+A session starts when its run begins; a Morse, wordplay, rhetoric or memory
+trainer starts when a practice mode is entered. The counts are machine-local in
 `data/meatspace/post-funnel.json`; an unreadable file reports `unavailable`.
 
 ## Optional Stitch Loop reporting
