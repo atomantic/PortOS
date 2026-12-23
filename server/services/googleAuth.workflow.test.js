@@ -2,7 +2,7 @@ import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 
-const fixture = vi.hoisted(() => ({ files: new Map(), account: { id: '11111111-1111-4111-8111-111111111111', type: 'gmail', enabled: true }, onGetAccount: null }));
+const fixture = vi.hoisted(() => ({ files: new Map(), account: { id: '11111111-1111-4111-8111-111111111111', type: 'gmail', enabled: true } }));
 vi.mock('../lib/fileUtils.js', async importOriginal => ({
   ...await importOriginal(),
   PATHS: { calendar: '/mock/calendar', messages: '/mock/messages' },
@@ -16,7 +16,7 @@ vi.mock('../lib/secureAuthStore.js', () => ({
   writeSecureJson: async (path, data) => { fixture.files.set(path, JSON.stringify(data)); }
 }));
 vi.mock('./messageAccounts.js', () => ({
-  getAccount: async () => { fixture.onGetAccount?.(); return fixture.account; },
+  getAccount: async () => fixture.account,
   updateSyncStatus: async () => {},
   updateSendAsAliases: async () => {},
   markSentIngested: async () => {}
@@ -94,22 +94,26 @@ describe('Google OAuth deadline through message workflows', () => {
     ownedPromises.push(refreshError);
     const firstTokenSignal = await tokenStarted.promise;
     const syncStarted = Promise.withResolvers();
-    const syncEnteredProvider = Promise.withResolvers();
-    let getAccountCalls = 0;
-    fixture.onGetAccount = () => {
-      getAccountCalls += 1;
-      // Call 1 is syncAccount's pre-lock check; call 2 is inside providerSync after async backup admission.
-      if (getAccountCalls === 2) syncEnteredProvider.resolve();
-    };
+    // Sync and send reach the shared refresh only after real disk reads and lazy imports, which the
+    // fake clock does not control. Moving the clock before then leaves their later deadlines unfired.
+    const joinsRefresh = method => new Promise(resolve => {
+      const original = client[method];
+      vi.spyOn(client, method).mockImplementation((...args) => {
+        const pending = original(...args);
+        resolve();
+        return pending;
+      });
+    });
+    const syncJoined = joinsRefresh('request');
+    const sendJoined = joinsRefresh('getAccessToken');
     const sync = syncAccount(fixture.account.id, recordingOperatorIo(event => {
       if (event === 'messages:sync:started') syncStarted.resolve();
     }));
     ownedPromises.push(sync);
     await syncStarted.promise;
-    await syncEnteredProvider.promise;
-    fixture.onGetAccount = null;
     const send = sendGmail(fixture.account, { id: 'example-draft', to: ['alice@example.com'] });
     ownedPromises.push(send);
+    await Promise.all([syncJoined, sendJoined]);
     expect(await syncAccount(fixture.account.id)).toMatchObject({ status: 409 });
     await vi.advanceTimersByTimeAsync(29_999);
     expect(firstTokenSignal.aborted).toBe(false);

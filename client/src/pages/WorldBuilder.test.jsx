@@ -1,0 +1,149 @@
+/** World Builder's list and workspace through their real routes; only the API modules and the socket are doubled. */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
+import { NAV_COMMANDS } from '../../../server/lib/navManifest.js';
+import { WORLD_BUILDER_TABS } from '../lib/worldBuilder.js';
+
+const socketHandlers = vi.hoisted(() => new Map());
+vi.mock('../services/socket', () => ({ default: {
+  on: (event, fn) => { if (!socketHandlers.has(event)) socketHandlers.set(event, new Set()); socketHandlers.get(event).add(fn); },
+  off: (event, fn) => socketHandlers.get(event)?.delete(fn),
+} }));
+vi.mock('../services/apiWorldBuilder.js', () => ({
+  listWorldProjects: vi.fn(), createWorldProject: vi.fn(), getWorldProject: vi.fn(), updateWorldProject: vi.fn(), deleteWorldProject: vi.fn(),
+}));
+vi.mock('../services/apiUniverseBuilder.js', () => ({
+  listUniverseNames: vi.fn(async () => [{ id: 'u1', name: 'Paper City' }]), listUniverseStyles: vi.fn(async () => []),
+}));
+vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => [{ id: 'b1', name: 'Dusk' }]) }));
+import * as api from '../services/apiWorldBuilder.js';
+import WorldBuilderRoutes from '../routes/WorldBuilderRoutes';
+
+const ID = 'world-1';
+const project = (extra = {}) => ({
+  id: ID, name: 'Reading room', description: 'A quiet room', updatedAt: '2026-01-01T00:00:00.000Z',
+  style: { universeId: null, moodBoardId: null, styleSnapshot: null },
+  tool: { ready: true, reason: null, executionMode: 'trusted-local', version: '5.3.0' }, ...extra,
+});
+const changed = () => act(async () => { for (const fn of socketHandlers.get('world-project:changed') || []) fn({ id: ID }); });
+
+function Probe() {
+  return <output aria-label="Current location">{useLocation().pathname}</output>;
+}
+const renderAt = (entry) => render(
+  <MemoryRouter initialEntries={[entry]}>
+    <Routes><Route path="/world-builder/*" element={<WorldBuilderRoutes />} /></Routes>
+    <Probe />
+  </MemoryRouter>,
+);
+const location = () => screen.getByLabelText('Current location').textContent;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  socketHandlers.clear();
+  api.listWorldProjects.mockResolvedValue([project()]);
+  api.getWorldProject.mockResolvedValue(project());
+  api.updateWorldProject.mockImplementation(async (_id, patch) => project(patch));
+});
+
+describe('World Builder list', () => {
+  it('creates a project and opens it', async () => {
+    api.listWorldProjects.mockResolvedValue([]);
+    api.createWorldProject.mockResolvedValue(project());
+    renderAt('/world-builder');
+    expect(await screen.findByText('No World Projects yet')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Name'), 'Reading room');
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    expect(api.createWorldProject).toHaveBeenCalledWith({ name: 'Reading room', description: '' }, { silent: true });
+    await waitFor(() => expect(location()).toBe(`/world-builder/${ID}`));
+  });
+
+  it('shows a project made elsewhere, and a failed read as an error instead of an empty list', async () => {
+    api.listWorldProjects.mockRejectedValueOnce(new Error('offline'));
+    renderAt('/world-builder');
+    expect(await screen.findByText(/offline/)).toBeInTheDocument();
+    expect(screen.queryByText('No World Projects yet')).not.toBeInTheDocument();
+    await changed();
+    expect(await screen.findByRole('link', { name: /Reading room/ })).toHaveAttribute('href', `/world-builder/${ID}`);
+  });
+
+  it.each(WORLD_BUILDER_TABS.map((tab) => tab.id))('offers %s in navigation and opens it for the chosen project', async (tab) => {
+    expect(NAV_COMMANDS.some((command) => command.path === `/world-builder/${tab}`)).toBe(true);
+    renderAt(`/world-builder/${tab}`);
+    expect(await screen.findByRole('link', { name: /Reading room/ })).toHaveAttribute('href', `/world-builder/${ID}/${tab}`);
+  });
+});
+
+describe('World Project workspace', () => {
+  it('renames the project and keeps an unsaved edit across a tab switch', async () => {
+    renderAt(`/world-builder/${ID}`);
+    const name = await screen.findByLabelText('Name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Library');
+    await userEvent.click(screen.getByRole('tab', { name: 'Concepts' }));
+    expect(location()).toBe(`/world-builder/${ID}/concepts`);
+    expect(await screen.findByText('Concepts is not available yet')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Library');
+    await userEvent.click(screen.getByRole('button', { name: 'Save details' }));
+    expect(api.updateWorldProject).toHaveBeenCalledWith(ID, { name: 'Library', description: 'A quiet room' }, { silent: true });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save details' })).toBeDisabled();
+  });
+
+  it('links a universe and a board, then refreshes the saved copy with the same links', async () => {
+    const style = { universeId: 'u1', moodBoardId: 'b1' };
+    const styleSnapshot = { universe: { id: 'u1', name: 'Paper City', text: 'cut paper' }, moodBoard: { id: 'b1', name: 'Dusk', text: 'warm lamps' }, capturedAt: '2026-01-01T00:00:00.000Z' };
+    api.updateWorldProject.mockResolvedValue(project({ style: { ...style, styleSnapshot } }));
+    renderAt(`/world-builder/${ID}`);
+    await screen.findByRole('option', { name: 'Paper City' });
+    expect(screen.getByRole('button', { name: 'Save style' })).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText('Universe'), 'u1');
+    await userEvent.selectOptions(screen.getByLabelText('Mood board'), 'b1');
+    await userEvent.click(screen.getByRole('button', { name: 'Save style' }));
+    expect(api.updateWorldProject).toHaveBeenLastCalledWith(ID, { style }, { silent: true });
+    expect(await screen.findByText('cut paper')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh style copy' }));
+    expect(api.updateWorldProject).toHaveBeenCalledTimes(2);
+    expect(api.updateWorldProject).toHaveBeenLastCalledWith(ID, { style }, { silent: true });
+  });
+
+  it('keeps the edit when saving fails', async () => {
+    api.updateWorldProject.mockRejectedValue(new Error('offline'));
+    renderAt(`/world-builder/${ID}`);
+    await userEvent.type(await screen.findByLabelText('Name'), ' two');
+    await userEvent.click(screen.getByRole('button', { name: 'Save details' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save details' })).toBeEnabled());
+    expect(screen.getByLabelText('Name')).toHaveValue('Reading room two');
+  });
+
+  it('says why Blender is not ready and links to its setup', async () => {
+    api.getWorldProject.mockResolvedValue(project({ tool: { ready: false, reason: 'Needs Trusted local mode.' } }));
+    renderAt(`/world-builder/${ID}/scene`);
+    expect(await screen.findByText(/Needs Trusted local mode/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Blender execution' })).toHaveAttribute('href', '/code-animation/production#blender-execution');
+  });
+
+  it('deletes after a confirmation and returns to the list', async () => {
+    api.deleteWorldProject.mockResolvedValue({ ok: true });
+    renderAt(`/world-builder/${ID}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete project' }));
+    expect(api.deleteWorldProject).not.toHaveBeenCalled();
+    await userEvent.click(within(screen.getByRole('group', { name: /Confirm deleting/ })).getByRole('button', { name: 'Delete' }));
+    expect(api.deleteWorldProject).toHaveBeenCalledWith(ID, { silent: true });
+    await waitFor(() => expect(location()).toBe('/world-builder'));
+  });
+
+  it('follows a change made elsewhere, including a deletion', async () => {
+    renderAt(`/world-builder/${ID}`);
+    await screen.findByRole('heading', { level: 1, name: 'Reading room' });
+    api.getWorldProject.mockResolvedValue(project({ name: 'Library' }));
+    await changed();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
+    api.getWorldProject.mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }));
+    await changed();
+    expect(await screen.findByText('This project no longer exists.')).toBeInTheDocument();
+  });
+});

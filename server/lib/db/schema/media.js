@@ -143,6 +143,20 @@ export const mediaDdl = [
     )`,
     `CREATE INDEX IF NOT EXISTS idx_blender_models_live_updated ON blender_models (updated_at DESC) WHERE deleted = FALSE`,
 
+    // World Builder projects (issue #25617): style links, concepts, assets, scenes, agent roles,
+    // runs and shots in JSONB. Machine-local (never federated), soft-deleted.
+    `CREATE TABLE IF NOT EXISTS world_projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      status VARCHAR(32) NOT NULL DEFAULT 'idle',
+      data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW(),
+      deleted BOOLEAN DEFAULT FALSE,
+      deleted_at TIMESTAMPTZ
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_world_projects_live_updated ON world_projects (updated_at DESC) WHERE deleted = FALSE`,
+
     // HTML Pages bench runs: one local model's generated pages for the fixed
     // creative brief, kept as a reference gallery. The full record, generated
     // HTML included (at most five bounded pages), lives in `data` JSONB; a

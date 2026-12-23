@@ -186,6 +186,7 @@ export const NAV_PRESENTATION = {
   '/x': { icon: AtSign },
   '/3d': { icon: Boxes },
   '/3d/threejs': { icon: Boxes },
+  '/world-builder': { icon: Boxes },
   '/authors': { icon: FilePen },
   '/catalog': { icon: Sparkles, activePathPrefixes: ['/catalog', '/casting', '/environments', '/objects'] },
   '/catalog/voices': { icon: AudioLines },
