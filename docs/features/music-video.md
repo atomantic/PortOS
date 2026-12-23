@@ -446,7 +446,8 @@ API: `GET /api/music-video/:id/take-repair-pins`,
 (read-only: the request diff, check times, neighbors, whether the pinned media
 is still a take and the candidate's recorded check). `baseRevision` is the
 pin's own revision (null for a shot without one); a stale write answers 409
-`TAKE_REPAIR_PIN_CONFLICT`. Film uses the same bodies under
+`TAKE_REPAIR_PIN_CONFLICT`. When `pin.request` has no `prompt`, or says
+`promptOmitted: true`, the server uses the prompt stored on that take. Film uses the same bodies under
 `/api/writers-room/works/:id/film/take-repair-pins` and
 `/api/writers-room/works/:id/film/shots/:shotId/take-repair-pin`.
 

@@ -7,7 +7,6 @@ import Modal from '../../ui/Modal.jsx';
 import { SECONDARY_BUTTON } from './sceneCardProps.js';
 import TakeComparePane from './TakeComparePane.jsx';
 import useTakeCompareTransport from './useTakeCompareTransport.js';
-import useTakePrompts from '../hooks/useTakePrompts.js';
 import TakeRepairPanel from '../../media/TakeRepairPanel.jsx';
 import useTakeRepairPin from '../../../hooks/useTakeRepairPin.js';
 import { resolveTakeRepairPin, takeRepairNeighbors } from '../../../../../server/lib/film/takeRepair/takeRepairPin.js';
@@ -23,12 +22,12 @@ function newestFirst(a, b) {
 }
 
 // What a clip take recorded about its own request (#25126). A field it never recorded stays null (unknown).
-// The whole request is null while its prompt is unread (#25799): pinning it then would save the prompt as never recorded.
+// The open project leaves out some prompts (`promptOmitted`, #25799); the server then pins the one stored on the take.
 function takeRequest(take) {
-  if (take.promptOmitted) return null;
   const sheets = take.castInputs?.sheets;
   return {
     prompt: typeof take.prompt === 'string' ? take.prompt : null,
+    ...(take.promptOmitted ? { promptOmitted: true } : {}),
     model: take.modelId ?? null,
     references: Array.isArray(sheets) ? sheets.map((sheet) => ({ id: sheet.imageId, role: 'character' })) : null,
   };
@@ -78,11 +77,10 @@ export default function SceneTakeCompareModal({ project = null, scene, videoTake
   const pair = { A: a, B: b };
 
   // The repair pin (#25126): independent of the active take, approval and recency.
-  const takePrompts = useTakePrompts(project?.id, scene.sceneId, videoTakes);
   const repair = useTakeRepairPin({ domain: 'musicVideo', ownerId: project?.id ?? null, shotId: scene.sceneId });
   const repairTake = (take) => (take ? {
     kind: 'clip', id: take.assetId, takeId: take.takeId ?? null,
-    label: take.originalName || `Take ${videoTakes.indexOf(take) + 1}`, request: takeRequest(takePrompts.resolve(take)), version: project?.updatedAt ?? null,
+    label: take.originalName || `Take ${videoTakes.indexOf(take) + 1}`, request: takeRequest(take), version: project?.updatedAt ?? null,
   } : null);
   const proposed = useMemo(() => (project ? nextRequest(project, scene) : null), [project, scene]);
   const pinnedId = repair.pin?.media.id;
@@ -92,7 +90,7 @@ export default function SceneTakeCompareModal({ project = null, scene, videoTake
     if (!project || repair.status !== 'ready') return null;
     if (take.assetId === pinnedId) return <span className="text-xs font-medium text-port-accent">Repair baseline</span>;
     const pinTake = repairTake(take);
-    return <button type="button" className={SECONDARY_BUTTON} disabled={repair.busy || !pinTake.request} onClick={() => repair.keep(pinTake, pinTake)}>Keep from this take</button>;
+    return <button type="button" className={SECONDARY_BUTTON} disabled={repair.busy} onClick={() => repair.keep(pinTake, pinTake)}>Keep from this take</button>;
   };
 
   const cutStart = Number.isFinite(scene.startSec) ? scene.startSec : 0;
@@ -217,11 +215,6 @@ export default function SceneTakeCompareModal({ project = null, scene, videoTake
               ) : <p key={label} className="text-sm text-port-text-muted">{neighbor ? `${label}: no clip yet` : `${label}: sequence boundary`}</p>;
             })}
           </section>
-        )}
-        {takePrompts.failed && [a, b].some((take) => takePrompts.resolve(take)?.promptOmitted) && (
-          <p role="alert" className="text-sm text-port-warning">
-            Could not read the prompt of a take this shot does not use, so it cannot become the repair baseline yet. <button type="button" className="underline" onClick={takePrompts.retry}>Retry</button>
-          </p>
         )}
         {project && (
           <TakeRepairPanel repair={repair} candidate={candidate} proposed={proposed}

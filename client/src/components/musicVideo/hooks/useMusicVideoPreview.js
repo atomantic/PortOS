@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import useHydratedPreviewRoute from '../../../hooks/useHydratedPreviewRoute.js';
 import buildMusicVideoPreviewItems from '../buildMusicVideoPreviewItems.js';
-import useTakePrompts from './useTakePrompts.js';
+import useTakePrompt from './useTakePrompt.js';
 
 /**
  * The workspace's shared lightbox: every still and clip of the open video, addressed by `?preview=`.
@@ -20,14 +20,13 @@ export default function useMusicVideoPreview(project, finalVideoSrc, blenderShot
   }, [previewItems, setPreview]);
 
   const omitted = useMemo(() => previewItems.find((item) => item.key === hydrated?.key)?.promptOmittedFrom ?? null, [previewItems, hydrated?.key]);
-  const { resolve, failed } = useTakePrompts(project?.id, omitted?.sceneId, omitted ? [omitted.take] : []);
+  const { prompt, failed } = useTakePrompt(project?.id, omitted?.sceneId, omitted?.takeId);
   const preview = useMemo(() => {
     const recordPrompt = hydrated && !hydrated.compact && hydrated.prompt !== '(no prompt)';
     if (!omitted || recordPrompt) return hydrated;
-    const take = resolve(omitted.take);
-    return take.promptOmitted
+    return prompt === undefined
       ? { ...hydrated, compact: true, detailError: failed, prompt: undefined }
-      : { ...hydrated, compact: false, detailError: false, prompt: take.prompt };
-  }, [hydrated, omitted, resolve, failed]);
+      : { ...hydrated, compact: false, detailError: false, prompt };
+  }, [hydrated, omitted, prompt, failed]);
   return { previewItems, preview, setPreview, openPreview };
 }
