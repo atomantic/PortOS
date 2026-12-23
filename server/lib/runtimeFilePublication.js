@@ -16,12 +16,12 @@ const queues = createKeyCachedQueue();
  * the record and its rewrite.
  */
 export function withRuntimeFileTurn(path, work) {
-  return withBackupAssetPublication(() => queues(path, work));
+  return queues(path, () => withBackupAssetPublication(work));
 }
 
 /** Publish a bounded runtime recording pair; failure restores its prior bytes. */
 export function publishRuntimeFiles(paths, work, { createParent = true } = {}) {
-  return withBackupAssetPublication(() => queues(paths[0], async () => {
+  return queues(paths[0], () => withBackupAssetPublication(async () => {
     const previous = await Promise.all(paths.map(path => readFile(path).catch(error => {
       if (error.code === 'ENOENT') return null;
       throw error;
