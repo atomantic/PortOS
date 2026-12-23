@@ -50,7 +50,6 @@ vi.mock('./settings.js', async () => {
 });
 vi.mock('./cos/cosAgentLifecycle.js', () => ({ getAgents: async () => [] }));
 vi.mock('./digitalTwin/digital-twin-meta.js', () => ({ loadMeta: async () => ({}), saveMeta: vi.fn(), withMetaLock: (fn) => fn(), digitalTwinEvents: { emit: vi.fn() } }));
-vi.mock('./taste-questionnaire.js', () => ({ applyTasteProfileMerge: vi.fn() }));
 
 import { PATHS } from '../lib/fileUtils.js';
 let { mergeIntoDay } = {};
@@ -206,6 +205,13 @@ it('blocks Digital Twin merge and export on unreadable local records, then prese
   await seed(path, JSON.stringify({ stories: [{ id: 'retained', content: 'Earlier', createdAt: '2026-01-01' }] }));
   await applyDigitalTwinRemote(incoming);
   expect(JSON.parse(await readFile(path, 'utf8')).stories.map(story => story.id).sort()).toEqual(['incoming', 'retained']);
+});
+
+it('blocks a Digital Twin merge on an unreadable taste record and leaves the file as it is', async () => {
+  const path = join(PATHS.digitalTwin, 'taste-profile.json');
+  await seed(path, '{');
+  await expect(applyDigitalTwinRemote({ taste: { sections: {}, updatedAt: '2026-02-01T00:00:00.000Z' } })).rejects.toThrow(/Unreadable JSON file/);
+  expect(await readFile(path, 'utf8')).toBe('{');
 });
 
 it('checks the legacy goals mirror before changing the canonical birth date', async () => {
