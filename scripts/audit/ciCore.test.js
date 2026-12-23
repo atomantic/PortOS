@@ -58,6 +58,9 @@ describe('audit:ci core', () => {
       id, conclusion, head_branch, event: 'pull_request', created_at: `2026-12-20T00:${minute}:00Z`,
     });
     const runs = [
+      // Finished before the next run on its branch existed, so it held nothing.
+      run(7, '15', 'success', 'done'),
+      run(6, '10', 'cancelled', 'done'),
       run(5, '30', 'cancelled'),
       run(4, '05', 'success'),
       run(3, '03', 'success', 'other'),
@@ -67,9 +70,9 @@ describe('audit:ci core', () => {
     const job = (runner_id, start, end) => ({
       conclusion: 'cancelled', runner_id, started_at: `2026-12-20T00:${start}:00Z`, completed_at: `2026-12-20T00:${end}:00Z`,
     });
-    const jobs = { 1: [job(7, '00', '09'), job(0, '00', '20')], 2: [job(0, '01', '02')] };
+    const jobs = { 1: [job(7, '00', '09'), job(0, '00', '20')], 2: [job(0, '01', '02')], 6: [job(7, '10', '12')] };
     const report = await runCiAudit({
-      runs: 5,
+      runs: 7,
       gh: async ([command, path]) => {
         if (command === 'auth') return '';
         if (path.includes('/workflows/')) return JSON.stringify({ workflow_runs: runs });
@@ -81,12 +84,12 @@ describe('audit:ci core', () => {
     // Run 1 is followed on its branch by run 2 (created 00:01) and ran until 00:09.
     expect(report.cancelled).toEqual({
       neverStarted: 1,
-      startedThenSuperseded: 1,
+      startedThenSuperseded: 2,
       unknown: 1,
-      jobSeconds: 540,
+      jobSeconds: 660,
       hold: { runs: 1, totals: 480, p50s: 480, maxs: 480 },
     });
-    expect(renderCiAuditMarkdown(report)).toContain('Never started: 1. Started then superseded: 1 (540 job-seconds). Jobs not fetched: 1.');
+    expect(renderCiAuditMarkdown(report)).toContain('Never started: 1. Started then superseded: 2 (660 job-seconds). Jobs not fetched: 1.');
   });
 
   it('normalizes job families and computes linear-interpolated percentiles', () => {
