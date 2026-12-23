@@ -28,7 +28,7 @@ const probe = async (url, headers = {}) => {
   } catch (err) {
     const name = err?.name || '';
     const code = err?.cause?.code || err?.code || '';
-    if (name === 'AbortError') return { ok: false, state: 'timeout', latencyMs: Date.now() - started };
+    if (name === 'TimeoutError' || name === 'AbortError') return { ok: false, state: 'timeout', latencyMs: Date.now() - started };
     if (code === 'ECONNREFUSED') return { ok: false, state: 'down', error: code };
     return { ok: false, state: 'error', error: err?.message || String(err) };
   }

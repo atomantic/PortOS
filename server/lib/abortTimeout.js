@@ -21,7 +21,7 @@
  */
 export async function withAbortTimeout(timeoutMs, fn) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(new DOMException(`Operation timed out after ${timeoutMs} ms`, 'TimeoutError')), timeoutMs);
   try {
     return await fn(controller.signal);
   } finally {

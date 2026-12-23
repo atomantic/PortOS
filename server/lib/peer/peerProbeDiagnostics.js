@@ -89,6 +89,7 @@ export function classifyPeerProbeFailure(err, { peer = null, tunnelError = null,
   }
 
   const timedOut = code === 'ETIMEDOUT'
+    || err?.name === 'TimeoutError'
     || err?.name === 'AbortError'
     || err?.message === 'Request aborted';
   if (timedOut) {

@@ -43,6 +43,13 @@ const status = {
   consecutiveErrors: 0
 }
 
+// The daemon never answered: 504 for a deadline, 502 otherwise. A caller's cancel gets neither.
+const unreachableError = (err) => Object.assign(new Error(err.message, { cause: err }), {
+  unreachable: true,
+  ...(err.name === 'TimeoutError' ? { status: 504 }
+    : err.name === 'AbortError' ? {} : { status: 502, code: 'UPSTREAM_UNREACHABLE' })
+})
+
 /**
  * Make a request to LM Studio API
  * @param {string} endpoint - API endpoint
@@ -60,7 +67,7 @@ async function lmStudioRequestAt(baseUrl, endpoint, options = {}) {
       ...headers
     }
   }, timeout || config.timeout).catch((err) => {
-    throw Object.assign(new Error(err.message, { cause: err }), { unreachable: true })
+    throw unreachableError(err)
   })
 
   if (!response.ok) {
@@ -70,7 +77,7 @@ async function lmStudioRequestAt(baseUrl, endpoint, options = {}) {
 
   return response.json().catch((err) => {
     if (err instanceof SyntaxError) throw err
-    throw Object.assign(new Error(err.message, { cause: err }), { unreachable: true })
+    throw unreachableError(err)
   })
 }
 
@@ -138,7 +145,7 @@ export async function getLoadedModelsAt(baseUrl, { timeout } = {}) {
   }
 
   // Older servers may only expose the OpenAI-compatible list.
-  if (!nativeError?.status) {
+  if (!nativeError?.status || nativeError.unreachable) {
     return {
       models: [],
       error: nativeError?.message || 'LM Studio native loaded-model endpoint returned no model list',
