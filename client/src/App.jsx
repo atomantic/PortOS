@@ -108,6 +108,7 @@ const ROUTE_CHUNK_LOADERS = {
     if (import.meta.env.MODE !== 'test') import('./pages/Media3DWorkspace').catch(() => {});
     return import('./routes/ThreeDRoutes');
   },
+  'world-builder': () => import('./routes/WorldBuilderRoutes'),
   rounds: () => import('./routes/RoundsRoutes'),
   songbook: () => import('./routes/SongbookRoutes'),
 };
@@ -234,6 +235,7 @@ const UniversesRoutes = lazyDomainRoutes(() => import('./routes/UniversesRoutes'
 const PipelineRoutes = lazyDomainRoutes(() => import('./routes/PipelineRoutes'));
 const MediaRoutes = lazyDomainRoutes(ROUTE_CHUNK_LOADERS.media);
 const ThreeDRoutes = lazyDomainRoutes(ROUTE_CHUNK_LOADERS['3d']);
+const WorldBuilderRoutes = lazyDomainRoutes(ROUTE_CHUNK_LOADERS['world-builder']);
 const RoundsRoutes = lazyDomainRoutes(() => import('./routes/RoundsRoutes'));
 const SongbookRoutes = lazyDomainRoutes(() => import('./routes/SongbookRoutes'));
 
@@ -476,6 +478,7 @@ const routeContent = (
         <Route path="pipeline/*" element={<PipelineRoutes />} />
         <Route path="media/*" element={<MediaRoutes />} />
         <Route path="3d/*" element={<ThreeDRoutes />} />
+        <Route path="world-builder/*" element={<WorldBuilderRoutes />} />
         <Route path="rounds/*" element={<RoundsRoutes />} />
         <Route path="songbook/*" element={<SongbookRoutes />} />
         {/* One redirect per NAV_COMMANDS[].previousPaths entry (server/lib/navManifest.js):

@@ -506,9 +506,15 @@ describe('resolveNavCommand — fuzzy matching', () => {
     // Promoted out of /media/universe-builder; renamed to /universes when the
     // list/table index landed (command id stays nav.create.universe-builder).
     // Nav alias must follow.
-    const hit = resolveNavCommand('world builder');
+    const hit = resolveNavCommand('universe builder');
     expect(hit?.path).toBe('/universes');
     expect(hit?.command?.id).toBe('nav.create.universe-builder');
+  });
+
+  it('resolves World Builder to its own page, not Universes', () => {
+    for (const said of ['world builder', 'worldbuilder', 'World Builder']) {
+      expect(resolveNavCommand(said)?.path).toBe('/world-builder');
+    }
   });
 
   it('resolves bare "health" to System Resources (the retired CoS Health tab lives on there; meatspace keeps meatspace-health)', () => {

@@ -1,0 +1,101 @@
+import { useState } from 'react';
+import { useNavigate } from '../../lib/router/index.js';
+import { Trash2 } from '../icons';
+import FormField from '../ui/FormField';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseMoodBoardPicker';
+import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
+import useAsyncAction from '../../hooks/useAsyncAction';
+import { formatDateTime } from '../../lib/formatters';
+import { boardChoiceFromRecord, boardIdFromChoice } from '../../lib/styleSourceChoice.js';
+import { deleteWorldProject, updateWorldProject } from '../../services/apiWorldBuilder.js';
+
+const DESCRIPTION_LIMIT = 2000;
+
+/**
+ * A World Project's name and description, its linked style and deleting it.
+ * `draft` holds only edited fields, so a change made elsewhere shows in the rest.
+ */
+export default function WorldOverviewTab({ project, draft, setDraft, onSaved }) {
+  const navigate = useNavigate();
+  const lists = useStyleSourceLists();
+  const [confirming, setConfirming] = useState(false);
+  const { styleSnapshot } = project.style;
+  const saved = {
+    name: project.name,
+    description: project.description,
+    universeId: project.style.universeId ?? '',
+    moodBoardChoice: boardChoiceFromRecord(project.style.moodBoardId),
+  };
+  const shown = { ...saved, ...draft };
+  const changed = (keys) => keys.some((key) => shown[key].trim() !== saved[key]);
+  const detailsDirty = changed(['name', 'description']);
+  const detailsValid = shown.name.trim() && !isTextOverLimit(shown.description, DESCRIPTION_LIMIT);
+  const styleDirty = changed(['universeId', 'moodBoardChoice']);
+  const edit = (patch) => setDraft((current) => ({ ...current, ...patch }));
+
+  const [save, saving] = useAsyncAction(async (keys, patch) => {
+    onSaved(await updateWorldProject(project.id, patch, { silent: true }));
+    setDraft((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !keys.includes(key))));
+  }, { errorMessage: 'Could not save the project' });
+  const saveDetails = () => save(['name', 'description'], { name: shown.name.trim(), description: shown.description.trim() });
+  const saveStyle = () => save(['universeId', 'moodBoardChoice'], {
+    style: { universeId: shown.universeId || null, moodBoardId: boardIdFromChoice(shown.moodBoardChoice) },
+  });
+  const [remove, removing] = useAsyncAction(async () => {
+    await deleteWorldProject(project.id, { silent: true });
+    navigate('/world-builder');
+  }, { errorMessage: 'Could not delete the project' });
+
+  return (
+    <div className="max-w-3xl min-w-0 space-y-5">
+      <form aria-label="Project details" onSubmit={(event) => { event.preventDefault(); if (detailsDirty && detailsValid && !saving) saveDetails(); }}>
+        <fieldset disabled={saving} className="min-w-0 space-y-3">
+          <FormField label="Name" labelClassName={labelCls}>
+            <input value={shown.name} maxLength={120} onChange={(event) => edit({ name: event.target.value })} className={inputCls} />
+          </FormField>
+          <FormField label="Description" labelClassName={labelCls}>
+            <LimitedTextarea value={shown.description} limit={DESCRIPTION_LIMIT} rows={3} onChange={(event) => edit({ description: event.target.value })} className={inputCls} />
+          </FormField>
+          <button type="submit" className="port-btn port-btn-primary" disabled={!detailsDirty || !detailsValid}>Save details</button>
+        </fieldset>
+      </form>
+
+      <form aria-label="Style" className="border-t border-port-border pt-4" onSubmit={(event) => { event.preventDefault(); if (!saving) saveStyle(); }}>
+        <fieldset disabled={saving} className="min-w-0 space-y-3">
+          <h2 className="text-sm font-medium text-port-text">Style</h2>
+          <p className="text-xs text-port-text-muted">Saving copies the style of the universe and mood board into this project. Later edits to them change nothing here until you refresh the copy.</p>
+          <UniverseMoodBoardPicker lists={lists} universeId={shown.universeId} moodBoardChoice={shown.moodBoardChoice}
+            onUniverseChange={(universeId) => edit({ universeId })} onBoardChoiceChange={(moodBoardChoice) => edit({ moodBoardChoice })}
+            idPrefix="world-style" labelClass={labelCls} inputClass={inputCls} />
+          <button type="submit" className="port-btn port-btn-secondary" disabled={!styleDirty && !styleSnapshot}>
+            {styleDirty || !styleSnapshot ? 'Save style' : 'Refresh style copy'}
+          </button>
+          {styleSnapshot && (
+            <details className="min-w-0 rounded border border-port-border p-2 text-xs">
+              <summary className="cursor-pointer text-port-text">Saved style copy, {formatDateTime(styleSnapshot.capturedAt)}</summary>
+              {[['Universe', styleSnapshot.universe], ['Mood board', styleSnapshot.moodBoard]].map(([label, source]) => source && (
+                <section key={label} aria-label={`${label} style copy`} className="mt-2 min-w-0">
+                  <h3 className="font-medium text-port-text">{label}: {source.name}</h3>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-port-text-muted">{source.text || 'It has no style text yet.'}</p>
+                </section>
+              ))}
+            </details>
+          )}
+        </fieldset>
+      </form>
+
+      <section aria-label="Delete project" className="min-w-0 space-y-2 border-t border-port-border pt-4">
+        <button type="button" className="port-btn port-btn-danger" disabled={confirming || removing} onClick={() => setConfirming(true)}>
+          <Trash2 size={14} aria-hidden="true" /> {removing ? 'Deleting…' : 'Delete project'}
+        </button>
+        {confirming && (
+          <InlineConfirmRow autoFocus aria-label={`Confirm deleting ${project.name}`}
+            question={`Delete "${project.name}"? The linked universe and mood board are kept.`}
+            onConfirm={() => { setConfirming(false); remove(); }} onCancel={() => setConfirming(false)} />
+        )}
+      </section>
+    </div>
+  );
+}

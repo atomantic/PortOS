@@ -387,7 +387,7 @@ export const FEATURE_AREAS = Object.freeze([
   }),
   area({
     id: 'media-gen', label: 'Media generation',
-    navPathPrefixes: ['/media', '/video', '/html-pages', '/code-animation', '/sprites', '/3d'],
+    navPathPrefixes: ['/media', '/video', '/html-pages', '/code-animation', '/sprites', '/3d', '/world-builder'],
     codeGlobs: [
       'server/routes/{image,media,video,htmlPages,htmlComposition,codeAnimation,sprites,threejs,loras,runwayCreative,footageArchive}*',
       'server/routes/videoGen/**',
@@ -402,6 +402,10 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/exportReview/**',
       'client/src/services/apiExportReview.js',
       'server/routes/blenderModels*',
+      'server/lib/worldBuilder*',
+      'server/{routes,services}/worldBuilder/**',
+      'client/src/{lib/worldBuilder,pages/WorldBuilder,routes/WorldBuilderRoutes,services/apiWorldBuilder}*',
+      'client/src/components/worldBuilder/**',
       'server/{lib,routes}/continuity*',
       'server/lib/continuity/**',
       'server/services/continuityAudit/**',

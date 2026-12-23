@@ -49,6 +49,10 @@ animation atlases for your apps. Game tools also cover tabletop design.
 - [Music Video](./music-video.md), [PortOS Synth](./portos-synth.md), and [music renderer benchmarks](./music-renderer-benchmarks.md)
 - [Blender models](./blender-models.md)
 
+**World Builder** keeps projects for 3D worlds. Name a project and link a
+universe or mood board, and PortOS saves a copy of its style. The concept,
+asset, scene, direction and run stages are not available yet.
+
 The dashboard's **Creative in progress** widget lists Music Video projects,
 Film screenplays and Creative Director projects that are still being made.
 Work waiting on you (a Music Video run awaiting approval, or a paused or
