@@ -1,6 +1,6 @@
 /**
  * Open the built-in Everything and Studio layouts on creative work: the widget
- * goes full width at the top, under the one-line `daily-actions` row when that
+ * goes full width at the top, under the full-width `daily-actions` row when that
  * row leads. A layout is touched only while the widget sits where migration 502
  * put it. A widget the user moved, resized or removed stays as it is, and so do
  * custom layouts.
@@ -28,7 +28,7 @@ function moveInEverything(layout) {
   const grid = readingOrder(layout.grid);
   if (!placedAt(grid.at(-1), [WIDGET_ID, 0, 6]) || !layout.widgets.includes(WIDGET_ID)) return false;
   const others = grid.slice(0, -1);
-  const lead = others[0]?.id === 'daily-actions' ? 1 : 0;
+  const lead = placedAt(others[0], ['daily-actions', 0, 12]) ? 1 : 0;
   layout.grid = withOrder([...others.slice(0, lead), { ...FULL_WIDTH }, ...others.slice(lead)]);
   const widgets = layout.widgets.filter((id) => id !== WIDGET_ID);
   layout.widgets = lead ? ['daily-actions', WIDGET_ID, ...widgets.filter((id) => id !== 'daily-actions')] : [WIDGET_ID, ...widgets];

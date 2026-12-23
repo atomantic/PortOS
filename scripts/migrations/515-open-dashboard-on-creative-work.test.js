@@ -70,6 +70,13 @@ describe('migration 515 — open the dashboard on creative work', () => {
     expect(layout.grid.map(({ id }) => id)).toEqual([CREATIVE, 'actions', 'apps']);
   });
 
+  it('does not come between the actions row and a card the user put beside it', async () => {
+    const { layouts: [layout] } = await run(everything({ grid: everything().grid.map((item) => ({
+      ...item, ...(item.id === 'daily-actions' ? { w: 7 } : item.id === 'quick-task' ? { x: 7 } : {}),
+    })) }));
+    expect(layout.grid.map(({ id }) => id)).toEqual([CREATIVE, 'daily-actions', 'quick-task', 'apps']);
+  });
+
   it.each([
     ['moved up', everything().grid.map((item) => ({ ...item, order: item.id === CREATIVE ? -1 : item.order }))],
     ['moved sideways', everything().grid.map((item) => (item.id === CREATIVE ? { ...item, x: 6 } : item))],
