@@ -1,11 +1,12 @@
 /** Reads clip lengths, output sizes and audio switches from the hosted video catalogs. */
 
-import { getFalVideoModel, falVideoResolutions } from './falVideoModels.js';
-import { getRunwayVideoModel, runwayVideoResolutions } from './runwayVideoModels.js';
-import { getHiggsfieldVideoModel } from './higgsfieldVideoModels.js';
-import { getGoogleVideoModel } from './googleVideoModels.js';
-import { getVivixVideoModel } from './video/vivixVideoModels.js';
+import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL, getFalVideoModel, falVideoResolutions } from './falVideoModels.js';
+import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel, runwayVideoResolutions } from './runwayVideoModels.js';
+import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from './higgsfieldVideoModels.js';
+import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from './googleVideoModels.js';
+import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel } from './video/vivixVideoModels.js';
 import { coverOrLongest, durationLengths, matchResolution } from './hostedVideoClipRules.js';
+import { normalizeRenderPinValue } from './renderTargets.js';
 
 function clipOptions(model, rule, resolutions, defaultResolution = null, hasAudioSwitch = false) {
   const lengths = durationLengths(rule);
@@ -46,4 +47,17 @@ export function hostedVideoClipOptions(backend, modelId, { mode } = {}) {
     default:
       return null;
   }
+}
+
+/** The clip options of a render pin's model, or of the model its provider's worker uses when the pin names none. */
+export function videoShotClipOptions(pin, hasImage = false) {
+  const { mode, modelId } = pin ?? {};
+  const defaults = {
+    fal: hasImage ? FAL_DEFAULT_IMAGE_VIDEO_MODEL : FAL_DEFAULT_TEXT_VIDEO_MODEL,
+    runway: RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL,
+    higgsfield: HIGGSFIELD_DEFAULT_VIDEO_MODEL,
+    google: GOOGLE_DEFAULT_VIDEO_MODEL,
+    vivix: VIVIX_DEFAULT_VIDEO_MODEL,
+  };
+  return hostedVideoClipOptions(mode, normalizeRenderPinValue(modelId) || defaults[mode]);
 }

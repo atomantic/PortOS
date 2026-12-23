@@ -9,6 +9,7 @@ import { readImageSidecar } from '../imageGen/local.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../imageGen/modes.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
+import { shotClipLength } from '../../lib/video/shotClipLength.js';
 import { getSettings } from '../settings.js';
 import { listVideoModels } from '../videoGen/local.js';
 import { loadHistory as loadVideoHistory } from '../videoGen/history.js';
@@ -30,6 +31,7 @@ import { getLoom, findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
   normalizedRenderOptions,
+  requestedLocalVideoModelId,
   requestedVideoBackend,
   unverifiableCanonMessage,
 } from './productionConditioning.js';
@@ -223,6 +225,19 @@ function videoEnvironmentIssues(render, settings) {
     : [];
 }
 
+/** The clip length of each video the batch will render, so it is on screen before a start. */
+function addClipLengths(plan, episode, render, settings) {
+  const modelId = render.videoMode === VIDEO_GEN_MODE.LOCAL ? requestedLocalVideoModelId(settings, render) : null;
+  const model = modelId && listVideoModels().find((candidate) => candidate.id === modelId);
+  const shotById = new Map((episode.nodes || []).map((node) => [node.id, node.shot]));
+  for (const asset of plan.plannedAssets) {
+    if (!asset.type.startsWith('video_') || ['already_rendered', 'skipped'].includes(asset.status)) continue;
+    const shotSeconds = shotById.get(asset.nodeId)?.durationSeconds;
+    const clip = shotClipLength(render.videoMode, shotSeconds, { model });
+    if (clip) asset.clip = { shotSeconds, seconds: clip.seconds };
+  }
+}
+
 /** Plan production assets and topological execution for an episode. */
 export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   const { mode = FABLELOOM_PRODUCTION_MODE_DEFAULT } = options;
@@ -257,6 +272,7 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   // An exact replay takes its backend from the recording.
   if (mode !== 'exact_inputs') render.videoMode = requestedVideoBackend(settings, render);
   await flagRenderFormatMismatches(plan, episode, render);
+  if (render.videoMode) addClipLengths(plan, episode, render, settings);
   const episodeOrderReadiness = inspectEpisodeProductionOrder(loom, episode);
   plan.episodeOrderReadiness = episodeOrderReadiness;
   if (!episodeOrderReadiness.ready) {

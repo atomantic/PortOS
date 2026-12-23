@@ -45,6 +45,7 @@ import LoomEpisodeOutline from '../components/fableloom/LoomEpisodeOutline';
 import LoomEpisodeFeedback from '../components/fableloom/LoomEpisodeFeedback';
 import LoomMediaJobWatchers from '../components/fableloom/LoomMediaJobWatchers';
 import LoomNodeEditor from '../components/fableloom/LoomNodeEditor';
+import useSceneClipLabel from '../components/fableloom/useSceneClipLabel';
 import LoomValidationPanel from '../components/fableloom/LoomValidationPanel';
 import LoomAiRunStatus from '../components/fableloom/LoomAiRunStatus';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
@@ -99,6 +100,7 @@ export default function FableLoomStory({ view = 'graph' }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [loom, setLoom] = useState(null);
+  const clipLabel = useSceneClipLabel(loom);
   useRecordTitle(loom && loom.id === loomId ? loom.name : null);
   // The series this loom is soft-linked to, resolved for the header backlink.
   // `seriesId` is a soft ref: deleting the series is allowed and leaves the id
@@ -800,6 +802,7 @@ export default function FableLoomStory({ view = 'graph' }) {
                 mediaJobs={mediaJobs}
                 onGenerateImage={queueSceneImage}
                 onGenerateVideo={queueSceneVideo}
+                clipLabel={clipLabel}
                 onAutomateFalVideo={automateFalSceneVideo}
                 generationDisabled={styleContextLoading || styleContextUnavailable || mediaWorkflowBlocked}
                 generationDisabledReason={mediaGenerationDisabledReason}
@@ -877,6 +880,7 @@ export default function FableLoomStory({ view = 'graph' }) {
                   mediaJobs={mediaJobs[node.id]}
                   onGenerateImage={queueSceneImage}
                   onGenerateVideo={queueSceneVideo}
+                  clipLabel={clipLabel}
                   onAutomateFalVideo={automateFalSceneVideo}
                   onCancelFalVideo={cancelFalSceneVideo}
                   generationDisabled={styleContextLoading || styleContextUnavailable || mediaWorkflowBlocked}

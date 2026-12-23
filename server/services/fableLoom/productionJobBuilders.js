@@ -11,9 +11,10 @@ import { imageJob, resolveQueueableImage } from '../imageGen/queueableParams.js'
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { maxInputImages, resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
 import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
+import { localClipFps, shotClipLength } from '../../lib/video/shotClipLength.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { getSettings } from '../settings.js';
-import { DEFAULT_NUM_FRAMES, defaultVideoModelId, resolveVideoModel } from '../videoGen/local.js';
+import { DEFAULT_NUM_FRAMES, resolveVideoModel } from '../videoGen/local.js';
 import { videoBackendJobParams } from '../videoGen/backendPin.js';
 import { REACTOR_MODEL_ID, validateReactorRequest } from '../videoGen/reactor.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
@@ -29,6 +30,7 @@ import {
   productionTag,
   loadRunLoom,
   requestedImageModel,
+  requestedLocalVideoModelId,
   resolveImageBackend,
   resolveVideoBackend,
   conditionRequest,
@@ -152,7 +154,7 @@ function geometryFields(geometry) {
   return { width: geometry.width, height: geometry.height, aspectRatio: geometry.aspectRatio };
 }
 
-function localVideoJob({ run, asset, settings, model, conditioned, sourceImagePath, geometry, replayParameters }) {
+function localVideoJob({ run, asset, settings, model, conditioned, sourceImagePath, geometry, clip, replayParameters }) {
   const supportedModes = Array.isArray(model.supportedModes) ? model.supportedModes : [];
   const videoMode = sourceImagePath ? 'image' : 'text';
   if (!supportedModes.includes(videoMode)) {
@@ -171,8 +173,8 @@ function localVideoJob({ run, asset, settings, model, conditioned, sourceImagePa
       ...videoPromptFields(conditioned, asset),
       modelId: model.id,
       ...geometryFields(geometry),
-      numFrames: model.defaultFrames || DEFAULT_NUM_FRAMES,
-      fps: model.defaultFps || model.fpsOptions?.[0] || 24,
+      numFrames: clip?.numFrames || model.defaultFrames || DEFAULT_NUM_FRAMES,
+      fps: localClipFps(model),
       steps: model.steps,
       guidanceScale: model.guidance,
       seed: randomInt(0, 2_147_483_647),
@@ -193,7 +195,7 @@ const HOSTED_VIDEO_MODEL_IDS = Object.freeze({
 });
 
 function hostedVideoJob({
-  run, asset, backend, settings, conditioned, sourceImagePath, geometry, durationSeconds, replayParameters,
+  run, asset, backend, settings, conditioned, sourceImagePath, geometry, clip, replayParameters,
 }) {
   const params = {
     ...videoBackendJobParams(settings, { mode: backend }, {
@@ -201,7 +203,7 @@ function hostedVideoJob({
       ...geometryFields(geometry),
       sourceImagePath,
       ...jobProvenanceFields(run, asset, conditioned),
-    }, { durationSeconds }),
+    }, { durationSeconds: clip?.seconds }),
     // Grok's configured aspect ratio must not replace the loom's format.
     ...geometryFields(geometry),
     ...replayParameters,
@@ -214,10 +216,7 @@ function hostedVideoJob({
 }
 
 function localVideoModel(settings, render, recordedConditioning) {
-  const modelId = recordedConditioning?.capability?.modelId
-    || render.videoModel
-    || settings.videoGen?.defaultModelId
-    || defaultVideoModelId();
+  const modelId = recordedConditioning?.capability?.modelId || requestedLocalVideoModelId(settings, render);
   const model = resolveVideoModel(modelId);
   if (!model) {
     throw new ServerError(`Unknown video model: ${modelId}`, { status: 400, code: 'VIDEO_GEN_UNKNOWN_MODEL' });
@@ -248,12 +247,11 @@ async function prepareVideoJob(run, asset) {
     conditioned,
     sourceImagePath: conditioned ? conditioned.sourceImagePath : requestedSourceImagePath,
     geometry: renderGeometry(run, recordedConditioning),
+    clip: shotClipLength(backend, await shotSeconds(run, asset), { model }),
     replayParameters: exactRenderParameters(run, recordedConditioning),
   };
   if (backend === VIDEO_GEN_MODE.LOCAL) return localVideoJob({ ...job, model });
-  return hostedVideoJob({
-    ...job, backend, durationSeconds: backend === VIDEO_GEN_MODE.REACTOR ? await shotSeconds(run, asset) : undefined,
-  });
+  return hostedVideoJob({ ...job, backend });
 }
 
 export async function prepareJob(run, asset) {

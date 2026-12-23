@@ -10,6 +10,7 @@ import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES, resolveQueueImageMode } from '..
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET, normalizeRenderPinValue } from '../../lib/renderTargets.js';
 import { assertVideoBackendUsable } from '../videoGen/backendPin.js';
+import { defaultVideoModelId } from '../videoGen/local.js';
 import { VIDEO_GEN_MODE, VIDEO_GEN_MODES, resolveVideoMode } from '../videoGen/modes.js';
 import { compileFableLoomVisualRequest } from './visualConditioning.js';
 import { exactRenderParameterIssues } from '../../lib/fableLoom/fableLoomProduction.js';
@@ -231,6 +232,10 @@ export function resolveImageBackend(settings, render, recordedConditioning = nul
 export const requestedVideoBackend = (settings, render) => render.videoMode
   || (render.videoModel ? VIDEO_GEN_MODE.LOCAL : normalizeRenderPinValue(settings?.videoGen?.mode))
   || VIDEO_GEN_MODE.LOCAL;
+
+export const requestedLocalVideoModelId = (settings, render) => render.videoModel
+  || settings.videoGen?.defaultModelId
+  || defaultVideoModelId();
 
 /** The video backend for one FableLoom render: the recorded one for an exact replay, else the requested one or a refusal. */
 export function resolveVideoBackend(settings, render, recordedConditioning = null) {

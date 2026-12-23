@@ -52,6 +52,9 @@ export function buildFableLoomImageRequest({ loom, episodeId, node }) {
   };
 }
 
+/** The provider one scene's video renders on: the loom's own choice, else this machine. */
+export const sceneVideoBackend = (preferences) => preferences.videoMode || 'local';
+
 export function buildFableLoomVideoRequest({ loom, episodeId, node }) {
   const authoredPrompt = (node?.videoPrompt || '').trim() || (node?.prose || '').trim();
   const movement = FABLELOOM_CAMERA_MOVEMENTS.find((move) => move.value === node?.cameraMovement);
@@ -64,7 +67,7 @@ export function buildFableLoomVideoRequest({ loom, episodeId, node }) {
   const preferences = asFableLoomRenderPreferences(loom?.renderSettings);
   return {
     ...composed,
-    backend: preferences.videoMode || 'local',
+    backend: sceneVideoBackend(preferences),
     ...(preferences.videoModel ? { modelId: preferences.videoModel } : {}),
     mode: node?.image ? 'image' : 'text',
     ...(node?.image ? { sourceImageFile: node.image } : {}),

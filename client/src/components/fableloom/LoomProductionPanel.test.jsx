@@ -230,9 +230,12 @@ describe('LoomProductionPanel', () => {
     expect(startLoomEpisodeProductionBatch).not.toHaveBeenCalled();
   });
 
-  it('names the video provider and lets an unusable one block clips, not storyboard images', async () => {
+  it('names the video provider and clip lengths, and lets an unusable provider block clips, not storyboard images', async () => {
     const issue = 'The selected Vivix video backend is unavailable.';
-    planLoomEpisodeProduction.mockResolvedValue({ ...samplePlan, videoIssues: [issue], renderOptions: { videoMode: 'vivix' } });
+    const clip = { id: 'a-2', nodeId: 'n-1', nodeTitle: 'Example', type: 'video_entry', status: 'ready', stageIndex: 1, clip: { shotSeconds: 10, seconds: 8 } };
+    planLoomEpisodeProduction.mockResolvedValue({
+      ...samplePlan, plannedAssets: [clip], videoIssues: [issue], renderOptions: { videoMode: 'vivix' },
+    });
     render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />);
 
     expect(await screen.findByText('Generate Storyboard Images')).toBeEnabled();
@@ -240,6 +243,7 @@ describe('LoomProductionPanel', () => {
     fireEvent.change(screen.getByLabelText('Production target:'), { target: { value: 'all' } });
     expect(screen.getByText(issue)).toBeInTheDocument();
     expect(screen.getByText('Clips render on Vivix')).toBeInTheDocument();
+    expect(screen.getByText('10 s shot, 8 s clip (longest available)')).toBeInTheDocument();
     expect(screen.getByText('Start Batch Production')).toBeDisabled();
   });
 
