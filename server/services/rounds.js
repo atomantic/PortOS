@@ -679,7 +679,7 @@ export async function deleteRound(id) {
     const songs = await readRounds();
     const idx = songs.findIndex((s) => s.id === id);
     if (idx === -1) throw codedError(`Song ${id} not found`, ERR_NOT_FOUND);
-    const [removed] = songs.splice(idx, 1);
+    songs.splice(idx, 1);
     await atomicWrite(STATE_PATH, { rounds: songs });
     console.log(`🗑️ Deleted song ${id}`);
     return { id };
