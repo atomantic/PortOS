@@ -65,7 +65,7 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
 
   it('keeps setup-action cache saves behind the single designated writer and never fails the job', () => {
     // Parallel jobs race any unguarded save of the same key (409), and setup-node's npm cache adds a duplicate.
-    for (const action of ['setup-server', 'setup-client', 'setup-node-server']) {
+    for (const action of ['setup-server', 'setup-client']) {
       const body = readFileSync(new URL(`../.github/actions/${action}/action.yml`, import.meta.url), 'utf8');
       expect(body, action).not.toContain('uses: actions/cache@');
       expect(body, action).not.toContain('cache: npm');

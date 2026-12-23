@@ -203,23 +203,6 @@ describe('ci.yml required checks', () => {
 
 });
 
-describe('setup-node-server dependency cache', () => {
-  const action = readFileSync(join(import.meta.dirname, '..', '.github', 'actions', 'setup-node-server', 'action.yml'), 'utf8');
-  const jobs = readCiJobs();
-
-  it('restores by platform, Node major and all server package inputs, saving only when opted in on main', () => {
-    expect(action).toContain('actions/cache/restore@');
-    expect(action).toContain("key: server-modules-ignore-scripts-${{ runner.os }}-${{ runner.arch }}-node26-${{ hashFiles('server/package-lock.json', 'server/package.json', 'server/.npmrc') }}");
-    expect(action).toContain("default: 'false'");
-    expect(action).toMatch(/inputs\.save-cache == 'true'.*github\.event_name != 'pull_request'.*github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
-    for (const id of ['linux-containment', 'docker-containment-live', 'supercollider-live']) {
-      expect(jobs[id], id).toContain('uses: ./.github/actions/setup-node-server');
-    }
-    expect(jobs['supercollider-live']).toContain("save-cache: 'true'");
-    expect(jobs['supercollider-live']).not.toContain('supercollider-server-ignore-scripts');
-  });
-});
-
 describe('ci.yml server node_modules cache', () => {
   const jobs = readCiJobs();
 
@@ -235,8 +218,10 @@ describe('ci.yml server node_modules cache', () => {
   }
 
   it('caches the installed tree on every job that installs it', () => {
-    expect(installers.map(([id]) => id).sort())
-      .toEqual(['browser', 'database', 'macos-native', 'server', 'windows-server']);
+    expect(installers.map(([id]) => id).sort()).toEqual([
+      'browser', 'database', 'docker-containment-live', 'linux-containment', 'macos-native',
+      'server', 'supercollider-live', 'windows-server',
+    ]);
     // One definition: each job installs through the setup-server action.
     for (const [id, body] of installers) expect(body, id).toContain('uses: ./.github/actions/setup-server');
 
@@ -304,7 +289,10 @@ describe('ci.yml server node_modules cache', () => {
     // where a near miss is revalidated rather than trusted.
     for (const [id, body] of installers) {
       expect(cacheEntry(body), id).not.toMatch(/restore-keys/);
-      expect(body, id).toMatch(/key: vitest-server-[^\n]*\n {10}restore-keys:/);
+      // Containment jobs run a handful of suites and cache no transforms.
+      if (body.includes('Cache Vitest transform artifacts')) {
+        expect(body, id).toMatch(/key: vitest-server-[^\n]*\n {10}restore-keys:/);
+      }
     }
   });
 
@@ -382,10 +370,14 @@ describe('ci.yml node_modules restore/save separation', () => {
       return step.match(/^ {10}save-cache:\s*(.+)$/m)?.[1] ?? null;
     };
 
-    // Linux server: only server shard 1 writes; database and browser only restore.
+    // Linux x64 server: only server shard 1 writes; every other x64 job restores.
     expect(saveCacheSetting(raw.server, 'setup-server')).toBe('${{ matrix.shard == 1 }}');
     expect(saveCacheSetting(raw.database, 'setup-server')).toBeNull();
     expect(saveCacheSetting(raw.browser, 'setup-server')).toBeNull();
+    expect(saveCacheSetting(raw['linux-containment'], 'setup-server')).toBeNull();
+    expect(saveCacheSetting(raw['docker-containment-live'], 'setup-server')).toBeNull();
+    // Linux arm64 has one installer, the SuperCollider arm64 leg.
+    expect(saveCacheSetting(raw['supercollider-live'], 'setup-server')).toBe("${{ matrix.arch == 'arm64' }}");
 
     // Linux client: only client shard 1 writes; client-build, lint and browser only restore.
     expect(saveCacheSetting(raw.client, 'setup-client')).toBe('${{ matrix.shard == 1 }}');

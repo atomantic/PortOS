@@ -248,9 +248,9 @@ jobs:
           workspace: server
           vitest-key-suffix: -${{ matrix.shard }}of${{ strategy.job-total }}
 
-      # The submodule ships no source into this checkout by default (see
-      # AGENTS.md "Slashdo Commands"), so the planner's `slashdo` output is
-      # the only signal that the selected tests need it — an unrelated scoped
+      # The submodule ships no source into this checkout by default, so the
+      # planner's `slashdo` output is the only signal that the selected tests
+      # need it — an unrelated scoped
       # PR must not pay for the fetch. `CI_EXPECT_SLASHDO_SUBMODULE` below
       # tells the two contract suites to fail instead of skip if this step
       # somehow leaves the checkout without it.
@@ -1002,7 +1002,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-node-server
+      - uses: ./.github/actions/setup-server
       - name: Install containment prerequisite and exercise real namespaces, seccomp, limits and cancellation
         env:
           PORTOS_REQUIRE_LINUX_CONTAINMENT: '1'
@@ -1027,9 +1027,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-node-server
-        with:
-          save-cache: 'true'
+      # Restore only: server shard 1 writes the Linux x64 entry.
+      - uses: ./.github/actions/setup-server
       - name: Prove the profile under a real engine
         working-directory: server
         env:
@@ -1104,9 +1103,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-node-server
+      # This matrix is the only Linux arm64 installer, so it writes that entry;
+      # server shard 1 writes the x64 one.
+      - uses: ./.github/actions/setup-server
         with:
-          save-cache: 'true'
+          save-cache: ${{ matrix.arch == 'arm64' }}
 
       - name: Verify the native Docker host
         run: |

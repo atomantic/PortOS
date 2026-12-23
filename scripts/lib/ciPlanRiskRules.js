@@ -277,7 +277,7 @@ export const LINUX_CONTAINMENT_ENTRIES = [
   'scripts/vitestTempRootSetup.js',
 ];
 // The job installs server dependencies from these before running anything.
-export const LINUX_CONTAINMENT_PATH_RE = /^(?:server\/package(?:-lock)?\.json|scripts\/ci-install-containment-tools\.sh|\.github\/workflows\/ci\.yml)$/;
+export const LINUX_CONTAINMENT_PATH_RE = /^(?:server\/package(?:-lock)?\.json|scripts\/ci-install-containment-tools\.sh|\.github\/workflows\/ci\.yml|\.github\/actions\/setup-server\/action\.yml)$/;
 // The `supercollider-live` job builds docker/supercollider/ through the setup
 // script and runs the opt-in live suite on native amd64 and arm64 runners. The
 // setup script and the live test reach the runtime, render service and the
@@ -293,7 +293,7 @@ export const SUPERCOLLIDER_LIVE_ENTRIES = [
 ];
 // The recipe directory and the dependency manifests the job installs from are
 // not modules, so the closure cannot see them.
-export const SUPERCOLLIDER_LIVE_PATH_RE = /^(?:docker\/supercollider\/|server\/package(?:-lock)?\.json|package(?:-lock)?\.json|\.github\/workflows\/ci\.yml$)/;
+export const SUPERCOLLIDER_LIVE_PATH_RE = /^(?:docker\/supercollider\/|server\/package(?:-lock)?\.json|package(?:-lock)?\.json|\.github\/workflows\/ci\.yml$|\.github\/actions\/setup-server\/action\.yml$)/;
 // The `docker-containment-live` job runs the opt-in live suite of the Docker
 // containment profile (#12844) against the runner's native Docker Engine. The
 // suite reaches the profile, the executor, the egress proxy and the engine
@@ -305,7 +305,7 @@ export const DOCKER_CONTAINMENT_LIVE_ENTRIES = [
   'scripts/vitestTempRootSetup.js',
 ];
 // The job installs server dependencies from these before running anything.
-export const DOCKER_CONTAINMENT_LIVE_PATH_RE = /^(?:server\/package(?:-lock)?\.json|\.github\/workflows\/ci\.yml)$/;
+export const DOCKER_CONTAINMENT_LIVE_PATH_RE = /^(?:server\/package(?:-lock)?\.json|\.github\/workflows\/ci\.yml|\.github\/actions\/setup-server\/action\.yml)$/;
 // The `macos-native` job runs the macOS launchd-coalition release-agent
 // boundary (#14781): suites that skip on every other platform, so the Linux
 // and Windows jobs can never prove them. macOS runners are the scarcest hosted
