@@ -13,6 +13,14 @@ describe('describeCreativeDirectorStatus', () => {
     expect(describeCreativeDirectorStatus(project({ workspace: 'video' })).next).toMatchObject({ id: 'edit-draft' });
   });
 
+  it('sends a paused project to its held scenes when Resume can do nothing, and offers Resume while other scenes can render', () => {
+    const held = { order: 0, status: 'failed', renderHold: { kind: 'uncertain', reason: 'Scene 1 waits.' } };
+    const only = project({ status: 'paused', treatment: { scenes: [held] } });
+    expect(describeCreativeDirectorStatus(only)).toMatchObject({ headline: 'Paused · 1 scene needs your decision', next: { id: 'goto', tab: 'segments' } });
+    const more = project({ status: 'paused', treatment: { scenes: [held, { order: 1, status: 'pending' }] } });
+    expect(describeCreativeDirectorStatus(more).next).toMatchObject({ id: 'resume' });
+  });
+
   it('sends a video with a cut to review, but not when the review tab is already open', () => {
     const video = project({ workspace: 'video', status: 'stitching', videoRoughCut: { filename: 'cut.mp4' } });
     const status = describeCreativeDirectorStatus(video, { activeTab: 'overview' });
