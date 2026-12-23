@@ -9,7 +9,7 @@
  * `world-project:changed` with the id only.
  */
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_WORLD_DEPTH_PROVIDER, worldProjectSchema } from '../../lib/worldBuilderValidation.js';
+import { DEFAULT_WORLD_DEPTH_PROVIDER, worldProjectSchema } from '../../lib/worldBuilder/worldBuilderValidation.js';
 import { createJsonRowStore } from '../modelStore.js';
 
 const worldProjectStatus = (project) => (project.runs.some((run) => run.status === 'running') ? 'running' : 'idle');

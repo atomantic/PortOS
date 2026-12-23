@@ -6,8 +6,8 @@
  * route. Stored objects are loose, so a stage can add fields without breaking
  * older records.
  */
-import { z } from './schema/index.js';
-import { IMAGE_GEN_MODE } from './generationModes.js';
+import { z } from '../schema/index.js';
+import { IMAGE_GEN_MODE } from '../generationModes.js';
 
 const id = z.string().trim().min(1).max(128);
 const name = z.string().trim().min(1).max(120);

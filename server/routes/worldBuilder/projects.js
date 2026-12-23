@@ -6,7 +6,7 @@
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { createWorldProjectSchema, patchWorldProjectSchema } from '../../lib/worldBuilderValidation.js';
+import { createWorldProjectSchema, patchWorldProjectSchema } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
 const projects = () => import('../../services/worldBuilder/projects.js');
