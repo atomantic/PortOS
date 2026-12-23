@@ -34,6 +34,7 @@ export const SOFTWARE_SOCKET_CONTRACTS = {
   'software:blender': softwareProgress('Managed Blender installation output.', {
     ...softwareStepProperties, version: { type: 'string' },
   }, ['step', 'status', 'version']),
+  'software:ffmpeg': softwareProgress('FFmpeg installation output.'),
   'software:homebrew': softwareProgress('Homebrew upgrade and repair output.', {
     ...softwareStepProperties, name: { type: ['string', 'null'] },
   }, ['step', 'status', 'name']),

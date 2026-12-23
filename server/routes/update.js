@@ -279,6 +279,13 @@ router.post('/software/blender', asyncHandler(async (req, res) => {
   res.status(202).json(await startBlenderInstall({ acknowledgeBusy, expectedVersion, io: req.app.get('io') }));
 }));
 
+// POST /api/update/software/ffmpeg — install FFmpeg where scripts/ensure-ffmpeg.js
+// can run unattended. Progress streams on `software:ffmpeg`.
+router.post('/software/ffmpeg', asyncHandler(async (req, res) => {
+  const { startFfmpegInstall } = await import('../services/ffmpegInstall.js');
+  res.status(202).json(startFfmpegInstall({ io: req.app.get('io') }));
+}));
+
 // GET /api/update/software/homebrew — outdated Homebrew packages with the risk each
 // upgrade carries for PortOS, and problems visible now (macOS). `fresh=1` runs
 // `brew update` first.

@@ -65,6 +65,7 @@ const USED_BY = Object.freeze({
   'embedding-head': 'Decisions',
   'prompt-guard': 'Untrusted content',
   'prompt-guard-candidate': 'Shadow scoring',
+  ffmpeg: 'Film, Music Video, Video Gen and DAW',
   'yt-dlp': 'Video download',
   blender: 'Code animation',
   supercollider: 'Music',
@@ -103,6 +104,7 @@ const nodeJobLines = ({ job, lastJob }, kind) => jobLines(
 
 const nodeBusyLabel = (job) => (job ? `${job.kind === 'pm2-update' ? 'pm2' : 'Node'} update running` : null);
 const ytDlpBusyLabel = (job) => (job ? (job.kind === 'ytdlp-install' ? 'Installing yt-dlp' : 'Updating yt-dlp') : null);
+const ffmpegBusyLabel = (job) => (job ? 'Installing FFmpeg' : null);
 const ollamaBusyLabel = (job) => (job ? 'Updating Ollama' : null);
 const blenderBusyLabel = (job) => (job ? `Installing Blender ${job.version}` : null);
 const managedRuntimeBusyLabel = (busy) => (busy ? 'Runtime operation in progress' : null);
@@ -278,6 +280,19 @@ function ytDlpRow(status) {
         : !status.installed && status.canInstall
           ? { kind: 'ytdlp-install', label: 'Install yt-dlp', restarts: false }
           : null,
+  });
+}
+
+// Required by the media features, so the client lists it even while missing.
+function ffmpegRow(status) {
+  return entry({
+    id: 'ffmpeg', name: 'FFmpeg', group: 'Media tools', required: true,
+    installed: status.installed, version: status.version,
+    state: !status.installed ? 'missing' : status.version ? 'current' : 'unknown',
+    summary: status.installed
+      ? (status.version ? null : 'FFmpeg was found but its version could not be read.')
+      : status.blockedReason || 'Media features need FFmpeg.',
+    action: status.canInstall ? { kind: 'ffmpeg-install', label: 'Install FFmpeg', restarts: false } : null,
   });
 }
 
@@ -524,6 +539,12 @@ const COLLECTORS = [
     read: async ({ fresh }) => [promptGuardRow(await (await import('./modelAbuseGuard.js')).getModelAbuseGuardStatus({ reuseProbe: !fresh }))] },
   { id: 'prompt-guard-candidate', name: 'Injection guard candidate', group: 'Local AI', home: HOMES.promptGuard,
     read: async () => [guardCandidateRow(await (await import('./modelAbuseGuardCandidate.js')).getModelAbuseGuardCandidateStatus())] },
+  { id: 'ffmpeg', name: 'FFmpeg', group: 'Media tools', home: null,
+    read: async () => {
+      const { getFfmpegStatus, ffmpegJobs } = await import('./ffmpegInstall.js');
+      const status = await getFfmpegStatus();
+      return [applyJobOverlay(ffmpegBusyLabel)(ffmpegRow(status), ffmpegJobs.status())];
+    } },
   { id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', home: HOMES.ytdlp,
     read: async () => [ytDlpRow(await (await import('./ytdlpUpdate.js')).getYtDlpUpdateStatus())] },
   { id: 'blender', name: 'Blender', group: 'Media tools', home: HOMES.codeAnimation,
@@ -615,6 +636,18 @@ const applyOperationOverlay = (row, { operation }) => ({
 
 const JOB_OVERLAY_SOURCES = [
   {
+    ids: ['ffmpeg'],
+    read: async () => {
+      const { ffmpegJobs, getLastFfmpegInstallProbe } = await import('./ffmpegInstall.js');
+      return { ...ffmpegJobs.status(), probe: getLastFfmpegInstallProbe() };
+    },
+    // An install run that finished after the snapshot was taken is newer evidence.
+    apply: (row, state, checkedAt) => applyJobOverlay(ffmpegBusyLabel)(
+      state.probe && state.probe.at >= Date.parse(checkedAt) ? ffmpegRow(state.probe.status) : row,
+      state,
+    ),
+  },
+  {
     ids: ['node', 'pm2', 'pm2-boot-privacy'],
     read: async () => {
       const { getNodeRuntimeJobs } = await import('./nodeRuntime.js');
@@ -676,7 +709,7 @@ async function readLiveJobStates(components, sources = JOB_OVERLAY_SOURCES) {
   const overlays = new Map();
   for (const [source, state] of entries) {
     if (!state) continue;
-    for (const id of source.ids) overlays.set(id, (row) => source.apply(row, state));
+    for (const id of source.ids) overlays.set(id, (row, checkedAt) => source.apply(row, state, checkedAt));
   }
   return overlays;
 }
@@ -689,7 +722,7 @@ async function overlayJobStates(snapshot, readJobs = readLiveJobStates) {
     ...snapshot,
     components: snapshot.components.map((row) => {
       const apply = overlays.get(row.id);
-      return apply ? apply(row) : row;
+      return apply ? apply(row, snapshot.checkedAt) : row;
     }),
   };
 }
@@ -748,6 +781,6 @@ export async function getAdditionalSoftwareUpdateEvidence() {
 
 export const __testing = {
   COLLECTORS, UPDATE_COLLECTOR_IDS, managedRuntimeRow, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows,
-  decisionEngineRow, promptGuardRow, guardCandidateRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows,
+  decisionEngineRow, promptGuardRow, guardCandidateRow, ffmpegRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows,
   inventoryRefresh: () => inventoryRefresh?.promise || null,
 };

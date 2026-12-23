@@ -5,6 +5,7 @@ import SoftwareTab from './SoftwareTab';
 import {
   getSoftwareHistory,
   getSoftwareInventory,
+  installFfmpeg,
   installManagedBlender,
   repairPm2BootPrivacy,
   updateNodeRuntime,
@@ -33,6 +34,7 @@ vi.mock('../../services/apiSystem.js', () => ({
   updatePm2Runtime: vi.fn(),
   repairPm2BootPrivacy: vi.fn(),
   installManagedBlender: vi.fn(),
+  installFfmpeg: vi.fn(),
 }));
 vi.mock('../../services/apiCodeAnimation.js', () => ({ probeCodeAnimationExecution: vi.fn() }));
 vi.mock('../../services/apiHarnesses.js', () => ({ runHarnessAction: vi.fn() }));
@@ -76,6 +78,28 @@ beforeEach(() => {
 });
 
 describe('Settings › Software', () => {
+  const ffmpeg = (fields) => ({ groups: ['Media tools'], components: [
+    { id: 'ffmpeg', name: 'FFmpeg', group: 'Media tools', state: 'missing', required: true, ...fields },
+  ] });
+
+  it('lists a missing FFmpeg without expanding hidden rows and installs it', async () => {
+    getSoftwareInventory.mockResolvedValue(ffmpeg({ action: { kind: 'ffmpeg-install', label: 'Install FFmpeg' } }));
+    installFfmpeg.mockResolvedValue({ started: true, jobId: 'job-example' });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Install FFmpeg' }));
+    await waitFor(() => expect(installFfmpeg).toHaveBeenCalled());
+    await act(async () => fire('software:ffmpeg', { kind: 'ffmpeg-install', jobId: 'job-example', event: 'error', message: 'FFmpeg is still missing' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('still missing')));
+  });
+
+  it('says why FFmpeg cannot be installed and offers no button', async () => {
+    getSoftwareInventory.mockResolvedValue(ffmpeg({ summary: 'Install Homebrew first.' }));
+    renderTab();
+    expect(await screen.findByText('Install Homebrew first.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install FFmpeg' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /not installed/ })).not.toBeInTheDocument();
+  });
+
   it('groups installed components with versions and home links, hiding not-installed rows until asked', async () => {
     renderTab();
     expect(await screen.findByText('Node.js')).toBeInTheDocument();
