@@ -51,8 +51,8 @@ async function readCommission(id) {
  * work already in flight without rewriting any project record.
  *
  * The pin is passed on as picked. A provider that is gone, turned off or has no agent
- * harness blocks the stage's task at dispatch, naming the provider, and editing the
- * commission restarts that stage.
+ * harness skips the next fire and pauses a project already under way, naming the
+ * provider (agentBridge `stageProviderProblem`).
  */
 export async function commissionStagePin(commissionId) {
   const commission = await readCommission(commissionId);
