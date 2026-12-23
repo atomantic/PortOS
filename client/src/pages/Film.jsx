@@ -209,7 +209,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         label="Discard screenplay changes"
         onDiscard={draft.discardAndExit}
       />
-      <SectionErrorBoundary label="Film editor">
+      <SectionErrorBoundary label="Film editor" resetKey={data.activeDraftVersionId}>
         <Suspense fallback={<div className="min-h-0 flex-1"><PageSkeleton header="none" label="Loading editor" sidebar={false} padded fullHeight /></div>}>
           <FilmWorkspace
             key={data.activeDraftVersionId}

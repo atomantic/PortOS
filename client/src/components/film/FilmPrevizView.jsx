@@ -59,7 +59,7 @@ export default function FilmPrevizView({ model, setNotes, duration, position, re
             {!frame && onBuildShot && <button type="button" className="port-studio-btn" onClick={onBuildShot}>Block this shot</button>}
           </div>
         ) : (
-          <SectionErrorBoundary label="3D view" variant="card">
+          <SectionErrorBoundary label="3D view" variant="card" resetKey={frame.cut.sceneId}>
             <Suspense fallback={<p role="status" className="flex h-full items-center justify-center text-xs text-port-text-muted">Loading 3D view…</p>}>
               <PrevizCanvas frame={frame} labelPortal={labelPortal} orbit={orbit} />
             </Suspense>
