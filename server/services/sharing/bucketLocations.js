@@ -99,12 +99,6 @@ async function addCleanCopy(bucketPath, { hash, kind, refs }) {
     if (await sha256File(source) !== hash) return null;
     const clean = await copyBlobWithoutLocation(source, blobKind(kind), bucketPath);
     if (!clean) return null;
-    // The old file is deleted next, so the bytes in the folder must be whole. An earlier copy can have been cut short
-    // by a full disk or a restart; without it the next run writes a new one.
-    if (await sha256File(bucketBlobPath(bucketPath, clean)) !== clean) {
-      await rmGuarded(bucketBlobPath(bucketPath, clean));
-      return null;
-    }
     const sidecar = await readBucketFile(bucketPath, bucketBlobSidecarPath(bucketPath, hash), SIDECAR_MAX_BYTES).catch(() => null);
     if (sidecar) await writeSharedSidecar(bucketPath, clean, sidecar);
     return clean;
