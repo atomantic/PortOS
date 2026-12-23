@@ -45,6 +45,7 @@ if (args.length === 0) {
     }
   } catch (err) {
     console.error(`❌ boot: the waiting file restore could not run: ${err.message}`);
+    if (err.code === 'BACKUP_RESTORE_PORTOS_RUNS') process.exit(1);
   }
   await import('./services/databaseBootFence.js');
   await import('./index.js');

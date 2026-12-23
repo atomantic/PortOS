@@ -12,6 +12,7 @@ import { lstat, readFile, rm } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { z } from '../schema/index.js';
 import { atomicWrite, PATHS } from '../fileUtils.js';
+import { processLiveness, processStartedAt } from '../processIdentity.js';
 import { isSafeSnapshotSource, isSafeSubdirFilter } from '../sharedSchemas.js';
 
 const REQUEST_FILE = 'request.json';
@@ -31,6 +32,9 @@ const requestSchema = z.object({
   manifestSha256: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
   // Starts that began this restore. A start that is killed never lowers it.
   attempts: z.number().int().nonnegative(),
+  // The PortOS process that saved this: the one that staged it, then each start that copies.
+  pid: z.number().int().positive(),
+  processStartedAt: z.number().nullable(),
 }).strict();
 
 const resultSchema = z.object({
@@ -55,7 +59,13 @@ const writeRecord = (name, record) => atomicWrite(filePath(name), record, { mode
 
 /** The waiting request, or null. Throws when a request exists but cannot be read or trusted. */
 export const readRestoreRequest = () => readRecord(REQUEST_FILE, requestSchema);
-export const writeRestoreRequest = request => writeRecord(REQUEST_FILE, requestSchema.parse(request));
+export const writeRestoreRequest = request => writeRecord(REQUEST_FILE, requestSchema.parse({
+  ...request, pid: process.pid, processStartedAt: processStartedAt(process.pid),
+}));
+
+/** Whether the process that saved the request still runs. A start time that cannot be read proves nothing. */
+export const requestOwnerRuns = ({ pid, processStartedAt: startedAt }) => pid !== process.pid && startedAt !== null
+  && processLiveness(pid) === 'alive' && processStartedAt(pid) === startedAt;
 export const removeRestoreRequest = () => rm(filePath(REQUEST_FILE), { recursive: true, force: true });
 
 export const hasRestoreRequest = () => lstat(filePath(REQUEST_FILE)).then(() => true, error => {
