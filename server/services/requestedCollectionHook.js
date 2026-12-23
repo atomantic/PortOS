@@ -55,10 +55,12 @@ async function addCollectionItemOnce(collectionId, item) {
 const SKETCH_TITLE_MAX = 90;
 
 /** File one finished Mind draft in Research and put it in the Ideas feed, where the user looks at it and rates it. */
-async function fileMindResearchRender(item, prompt) {
+async function fileMindResearchRender(item, { prompt, creativeSketch }) {
   await findOrCreateResearchCollection()
     .then(({ id }) => addCollectionItemOnce(id, item))
     .catch((err) => console.error(`❌ Research collection filing failed: ${err?.message || err}`));
+  // A creative-play sketch is in the feed since the Mind thought of it; its own hook gives it this media.
+  if (creativeSketch) return;
   const { insertFinishedSketches } = await import('./creativeSketches/store.js');
   await insertFinishedSketches([{
     kind: item.kind === 'video' ? 'clip' : 'image', source: 'mind', mediaKey: `${item.kind}:${item.ref}`,
@@ -72,7 +74,7 @@ export function initRequestedCollectionHook() {
     const target = requestedTarget(job);
     if (!target) return;
     const handled = (target.research
-      ? serialize.admitted('research', withBackupAssetPublication, () => fileMindResearchRender(target.item, job.params.prompt))
+      ? serialize.admitted('research', withBackupAssetPublication, () => fileMindResearchRender(target.item, job.params))
       : fileIntoRequestedCollection(target.name, target.item))
       .catch((err) => console.error(`❌ requested-collection hook failed for "${target.name}": ${err?.message || err}`));
     inFlight.add(handled);

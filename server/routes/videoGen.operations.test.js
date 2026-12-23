@@ -444,6 +444,24 @@ describe('videoGen routes', () => {
       expect(present.defaultModel).toBe('fastmetal_5b_qad');
     });
 
+    it('reports the LTX-2.3 remix modes unavailable only when no ltx2 model has weights on disk', async () => {
+      const ltx23 = { id: 'ltx23_dgrauet_q4', name: 'LTX-2.3 Q4', runtime: 'ltx2', repo: 'dgrauet/ltx-2.3-mlx-q4', supportedModes: ['text'] };
+      const read = async (snapshotPath) => {
+        videoGenService.listVideoModels.mockReturnValueOnce([ltx23]).mockReturnValueOnce([ltx23]);
+        inspectModelCache.mockResolvedValue({ cached: false, sizeBytes: 0, snapshotPath });
+        return (await request(app).get('/api/video-gen/model-context')).body;
+      };
+      const actual = await vi.importActual('../lib/hfCache.js');
+      expect((await read(null)).ltx2Available).toBe(false);
+      expect(videoGenService.listVideoModels).toHaveBeenCalledWith({ includeDisabled: true });
+      expect((await read('/example/hub/snapshots/abc')).ltx2Available).toBe(true);
+      // A probe that fails is unknown, not "not installed".
+      inspectModelCache.mockRejectedValue(new Error('EIO'));
+      videoGenService.listVideoModels.mockReturnValueOnce([ltx23]).mockReturnValueOnce([ltx23]);
+      expect((await request(app).get('/api/video-gen/model-context')).body.ltx2Available).toBe(true);
+      inspectModelCache.mockImplementation(actual.inspectModelCache);
+    });
+
     it('uses the saved local video model as the form default when available', async () => {
       const { getSettings } = await import('../services/settings.js');
       getSettings.mockResolvedValueOnce({ videoGen: { defaultModelId: 'preferred-video-model' } });

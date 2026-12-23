@@ -50,7 +50,7 @@ const decorateVideoModel = (m) => (m ? {
 export const resolveVideoModel = (modelId) =>
   decorateVideoModel(getVideoModels().find((m) => m.id === modelId) || null);
 
-export const listVideoModels = () => getVideoModels().map(decorateVideoModel);
+export const listVideoModels = (options) => getVideoModels(options).map(decorateVideoModel);
 
 export const defaultVideoModelId = (capabilities, preferredId) => getDefaultVideoModelId(capabilities, preferredId);
 

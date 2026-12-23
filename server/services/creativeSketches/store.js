@@ -139,6 +139,20 @@ export async function listSketchVerdicts({ source, since }) {
   return rows;
 }
 
+/** How many sketches one maker started in the day `day`. A failed one counts, so a broken renderer is not tried all day. */
+export async function countSketches({ source, sourceId, day: { startDate, endDate } }) {
+  const { rows: [{ count }] } = await query(`SELECT COUNT(*)::int AS count FROM creative_sketches
+    WHERE instance_id = $1 AND source = $2 AND source_id = $3 AND created_at BETWEEN $4 AND $5`, [await owner(), source, sourceId, startDate, endDate]);
+  return count;
+}
+
+/** The user's last ratings of any sketch, with their notes, newest first. */
+export async function listLatestRatings(limit) {
+  const { rows } = await query(`SELECT title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
+    WHERE instance_id = $1 AND rating IS NOT NULL ORDER BY rated_at DESC, id LIMIT $2`, [await owner(), limit]);
+  return rows;
+}
+
 /** What one commission made before and what the user said about it, newest first: about ten days of a daily set of four. */
 export async function listEarlierSketches(commissionId) {
   const { rows } = await query(`SELECT title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches

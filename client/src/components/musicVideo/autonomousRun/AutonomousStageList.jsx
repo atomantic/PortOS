@@ -1,10 +1,14 @@
 import { CheckCircle2, Circle, CircleDot, Loader2, XCircle } from '../../icons';
 import {
-  AUTONOMOUS_LYRICS_STEP_LABELS, AUTONOMOUS_PRODUCE_STEP_LABELS, AUTONOMOUS_SONG_STEP_LABELS, AUTONOMOUS_VIEWABLE_STAGES,
+  AUTONOMOUS_LYRICS_STEP_LABELS, AUTONOMOUS_MAINTENANCE_STEP, AUTONOMOUS_PRODUCE_STEP_LABELS, AUTONOMOUS_SONG_STEP_LABELS, AUTONOMOUS_VIEWABLE_STAGES,
 } from '../../../lib/musicVideoAutonomous.js';
 
 // The stages that report a sub-step while they run (the server's `stages[id].step`).
 const STEP_LABELS = { lyrics: AUTONOMOUS_LYRICS_STEP_LABELS, produce: AUTONOMOUS_PRODUCE_STEP_LABELS, song: AUTONOMOUS_SONG_STEP_LABELS };
+
+// Any stage can wait out a maintenance hold.
+const stepLabel = (row) => (row.step === AUTONOMOUS_MAINTENANCE_STEP
+  ? 'Waiting for maintenance to end' : STEP_LABELS[row.id] && (STEP_LABELS[row.id][row.step] || row.step));
 
 const STAGE_MARKS = {
   done: { Icon: CheckCircle2, cls: 'text-port-success', label: 'done' },
@@ -44,8 +48,8 @@ export default function AutonomousStageList({ rows, selected, onSelectStage }) {
             ) : (
               <span className={`flex min-w-0 items-center gap-1 ${rowTone}`}>{content}</span>
             )}
-            {STEP_LABELS[row.id] && row.status === 'running' && row.step && (
-              <p role="status" className="pl-[17px] text-port-accent break-words">{STEP_LABELS[row.id][row.step] || row.step}…</p>
+            {row.status === 'running' && row.step && stepLabel(row) && (
+              <p role="status" className="pl-[17px] text-port-accent break-words">{stepLabel(row)}…</p>
             )}
           </li>
         );

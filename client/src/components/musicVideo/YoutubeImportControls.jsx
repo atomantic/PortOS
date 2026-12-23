@@ -1,8 +1,9 @@
-import { Activity, Download } from '../icons';
+import { Download, X } from '../icons';
+import TrackImportStatus from '../music/TrackImportStatus.jsx';
 
-// The URL input + Import/Cancel button pairing for a useMusicVideoYoutubeImport
+// The URL input + Import/Cancel button pairing, and the line saying what the import does, for a useMusicVideoYoutubeImport
 // slot (a YouTube video or a Suno song link) — shared by the create form (full-size) and the detail view's
-// track-change row (compact, inline in a flex-wrap toolbar). #1945
+// track-change row (compact). Both parents are flex-wrap rows. #1945
 export default function YoutubeImportControls({ id, url, onUrlChange, job, onStart, compact = false, disabled = false }) {
   const size = compact ? 12 : 13;
   const py = compact ? 'py-1' : 'py-1.5';
@@ -22,8 +23,8 @@ export default function YoutubeImportControls({ id, url, onUrlChange, job, onSta
       />
       {job.active ? (
         <button type="button" onClick={job.cancel}
-          className={`flex items-center gap-1 bg-port-warning/20 text-port-warning border border-port-border rounded px-2 ${py} ${btnExtra}`}>
-          <Activity size={size} className="animate-spin" /> {job.percent}%
+          className={`flex items-center gap-1 bg-port-bg border border-port-border rounded px-2 ${py} ${btnExtra}`}>
+          <X size={size} aria-hidden="true" /> Cancel
         </button>
       ) : (
         <button type="button" onClick={onStart} disabled={!url.trim() || disabled}
@@ -32,6 +33,7 @@ export default function YoutubeImportControls({ id, url, onUrlChange, job, onSta
           <Download size={size} /> Import
         </button>
       )}
+      <TrackImportStatus job={job} className="basis-full text-xs" />
     </>
   );
 }

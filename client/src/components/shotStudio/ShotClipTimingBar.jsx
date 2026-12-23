@@ -1,6 +1,7 @@
 // Shared visual clip offset scrubber and frame-accurate timing controls for Film and Music Video.
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { Minus, Plus, RotateCcw, Scissors } from '../icons';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
@@ -201,11 +202,10 @@ export default function ShotClipTimingBar({
   const rate = clipSpeedRate({ speedFps });
   const shortSource = clipSec != null ? cutSource({ startSec, inSec, shotSec, rate }).to - clipSec : 0;
   const shortBy = clipSec != null ? roundSec(shortSource / rate) : 0;
-  const [startText, setStartText] = useState(String(roundSec(startSec)));
-
-  useEffect(() => {
-    setStartText(String(roundSec(startSec)));
-  }, [startSec]);
+  const startDraft = useFieldDraft(roundSec(startSec), (text) => {
+    const next = Number(text);
+    if (onChangeStartSec && Number.isFinite(next) && next >= minStartSec && next !== startSec) onChangeStartSec(next);
+  });
 
   const maxStart = clipSec != null ? Math.max(0, clipSec - inSec - 1 / fps) : 3600;
 
@@ -213,7 +213,7 @@ export default function ShotClipTimingBar({
     if (!onChangeStartSec) return;
     const clamped = roundFrameSec(clamp(next, minStartSec, maxStart), fps);
     if (Number.isFinite(clamped) && clamped !== startSec) onChangeStartSec(clamped);
-    else setStartText(String(roundSec(startSec)));
+    else startDraft.reset();
   };
 
   const stepFrame = (delta) => {
@@ -280,15 +280,11 @@ export default function ShotClipTimingBar({
               step="0.1"
               disabled={disabled}
               className={`${field} w-16`}
-              value={startText}
+              value={startDraft.value}
               aria-describedby={clipSec != null ? `${idPrefix}-length` : undefined}
-              onChange={(event) => setStartText(event.target.value)}
+              onChange={startDraft.onChange}
               onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-              onBlur={() => {
-                const next = Number(startText);
-                if (Number.isFinite(next) && next >= minStartSec && next !== startSec) onChangeStartSec(next);
-                else setStartText(String(roundSec(startSec)));
-              }}
+              onBlur={startDraft.onBlur}
             />
             <button
               type="button"
