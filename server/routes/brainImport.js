@@ -23,7 +23,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { chatgptArchiveQuerySchema } from '../lib/brainValidation.js';
 import { uploadSingle } from '../lib/multipart.js';
 import { parseExport, stripPreview, importConversations, readArchivedConversation } from '../services/chatgptImport.js';
-import { importChatgptZip } from '../services/chatgptZipImport.js';
+import { importChatgptZip, listStoredAssets, makeAssetResolver } from '../services/chatgptZipImport.js';
 
 const router = Router();
 
@@ -39,7 +39,7 @@ router.post('/chatgpt/preview', asyncHandler(async (req, res) => {
 
 router.post('/chatgpt', asyncHandler(async (req, res) => {
   const { data, tags, skipEmpty } = validateRequest(importSchema, req.body);
-  const parsed = parseExport(data);
+  const parsed = parseExport(data, { assetResolver: makeAssetResolver(await listStoredAssets()) });
   if (!parsed.ok) {
     throw new ServerError(parsed.error, { status: 400, code: 'INVALID_CHATGPT_EXPORT' });
   }

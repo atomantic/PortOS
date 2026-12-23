@@ -10,7 +10,9 @@ vi.mock('../services/chatgptImport.js', () => ({
   readArchivedConversation: vi.fn()
 }));
 vi.mock('../services/chatgptZipImport.js', () => ({
-  importChatgptZip: vi.fn()
+  importChatgptZip: vi.fn(),
+  listStoredAssets: vi.fn(async () => new Map()),
+  makeAssetResolver: vi.fn()
 }));
 
 let brainImportRoutes;
@@ -26,7 +28,9 @@ beforeEach(async () => {
     readArchivedConversation: vi.fn()
   }));
   vi.doMock('../services/chatgptZipImport.js', () => ({
-    importChatgptZip: vi.fn()
+    importChatgptZip: vi.fn(),
+    listStoredAssets: vi.fn(async () => new Map()),
+    makeAssetResolver: vi.fn()
   }));
   brainImportRoutes = (await import('./brainImport.js')).default;
   chatgptImport = await import('../services/chatgptImport.js');
