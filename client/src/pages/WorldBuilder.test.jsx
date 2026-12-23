@@ -343,6 +343,34 @@ describe('World Project workspace', () => {
     expect(screen.getByText(/· the scene/)).toBeInTheDocument();
   });
 
+  it('animates the scene from a brief and reports the beat lists and reviews on the Runs tab', async () => {
+    const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));
+    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], beats: [], findings: [], renders: [] });
+    const brief = 'She walks to the desk and reads.';
+    const run = { id: 'run-b', kind: 'animate', status: 'complete', brief, agent: null, startedAt: null, finishedAt: null, error: null, target: null, verdict: 'needs-work',
+      attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'BEAT_NOT_HOLDING' }] }, { round: 0, attempt: 2, saved: true, notes: 'Walks, then reads.', findings: [] }],
+      reviews: [{ round: 0, verdict: 'needs-work', findings: [{ severity: 'minor', target: 'beat 2', summary: 'The book is small in frame.' }] }], findings: [] };
+    api.startWorldRun.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [{ ...run, status: 'running', verdict: undefined, attempts: [], reviews: [] }], scene }));
+    renderAt(`/world-builder/${ID}/scene`);
+    const animate = await screen.findByRole('button', { name: 'Animate' });
+    expect(animate).toBeDisabled();
+    await userEvent.type(screen.getByRole('textbox', { name: 'What happens' }), brief);
+    await userEvent.click(animate);
+    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'animate', brief }, { silent: true });
+    expect(await screen.findByText(/Animating the scene now/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Animate' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Assemble' })).toBeDisabled();
+
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [run], scene }));
+    renderAt(`/world-builder/${ID}/runs`);
+    const lists = await screen.findByRole('list', { name: 'Beat lists' });
+    expect(within(lists).getByText(/Beats 1: failed the checks \(BEAT_NOT_HOLDING\)/)).toBeInTheDocument();
+    expect(within(lists).getByText(/Beats 2: passed the checks and saved. Walks, then reads./)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/beat 2: The book is small in frame./)).toBeInTheDocument();
+    expect(screen.getByText(`Brief: ${brief}`)).toBeInTheDocument();
+  });
+
   it('says when the scene film\'s own code was edited and refreshes the starter on request', async () => {
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));

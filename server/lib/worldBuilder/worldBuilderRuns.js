@@ -11,6 +11,7 @@
  */
 import { z } from '../schema/index.js';
 import { DIMENSION_MAX_M, SURFACE_MAP_TYPES, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
+import { MAX_SCENE_BEATS } from './sceneBeats.js';
 import { MAX_ROOM_OPENINGS, MAX_SCENE_ANCHORS, MAX_SCENE_PLACEMENTS, anchorSchema, openingSchema, placementSchema } from './sceneLayout.js';
 
 /** Catalog record types a world can hold as concepts. */
@@ -25,7 +26,7 @@ export const ROLE_FOR_RUN_KIND = Object.freeze({
 });
 
 /** The kinds a person can start today; the others arrive with their stages. */
-export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'rig', 'assemble', 'review', 'improve']);
+export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'rig', 'assemble', 'animate', 'review', 'improve']);
 
 // Runs kept on a project, newest last.
 export const MAX_WORLD_RUNS = 40;
@@ -132,6 +133,14 @@ export const assemblerResponseSchema = z.object({
   notes: z.string().trim().max(2000).optional(),
 });
 export const isAssemblerResponse = (value) => assemblerResponseSchema.safeParse(value).success;
+
+// The animator's beats (#25622) for world.json. Each beat is checked when it is saved
+// (`saveWorldBeats`), so a malformed one goes back to the agent as a finding to fix.
+export const animatorResponseSchema = z.object({
+  beats: z.array(z.record(z.string(), z.unknown())).max(MAX_SCENE_BEATS),
+  notes: z.string().trim().max(2000).optional(),
+});
+export const isAnimatorResponse = (value) => animatorResponseSchema.safeParse(value).success;
 
 // The rigger's rig (#25622): the built model's model.py again, with controls on its moving
 // parts and named actions posing them. A cast member needs the actions scene beats are made

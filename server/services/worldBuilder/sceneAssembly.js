@@ -255,26 +255,35 @@ export const updateWorldSceneModel = (projectId, slug) => queueSceneWrite(projec
  * prop placed and rigged with the actions its beats need, anchors present,
  * no beat starting before the same actor's last one ends. The film's timeline
  * grows to hold them (one second after the last beat ends), never shrinks.
- * Returns `{ saved, findings, end }`; nothing is written when any finding is an error.
+ * Returns `{ saved, findings, end, revision }`; nothing is written when any finding is an
+ * error, or when `signal` (a stopped run) aborted while the write waited its turn.
  */
-export const saveWorldBeats = (projectId, beats) => queueSceneWrite(projectId, async () => {
+export const saveWorldBeats = (projectId, beats, { signal } = {}) => queueSceneWrite(projectId, async () => {
+  signal?.throwIfAborted();
   const project = await requireProject(projectId);
   const owner = await requireScene(project);
   const data = await readWorldData(owner);
   if (!data) {
     throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
   }
-  const next = { ...data, beats: beatsSchema.parse(beats) };
+  const parsed = beatsSchema.safeParse(beats);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = typeof issue?.path?.[0] === 'number' ? `Beat ${issue.path[0] + 1}` : 'The beats';
+    return { saved: false, end: 0, revision: null, findings: [{ severity: 'error', code: 'BEATS_INVALID', target: 'beats', message: `${where} is not a beat world.json can hold${issue?.path?.length > 1 ? ` (${issue.path.slice(1).join('.')}: ${issue.message})` : ''}.` }] };
+  }
+  const next = { ...data, beats: parsed.data };
   const plan = planBeats(next);
-  if (plan.findings.some((f) => f.severity === 'error')) return { saved: false, findings: plan.findings, end: plan.end };
-  await writeWorldData(owner, next);
+  if (plan.findings.some((f) => f.severity === 'error')) return { saved: false, findings: plan.findings, end: plan.end, revision: null };
+  signal?.throwIfAborted();
+  const revision = await writeWorldData(owner, next);
   const { requireFilmProject, patchFilmProject } = await film();
   const timeline = (await requireFilmProject(project.scene.filmId)).film?.timeline;
   const needed = Math.ceil(plan.end + 1);
   if (timeline && needed > timeline.durationSec) {
     await patchFilmProject(project.scene.filmId, { timeline: { ...timeline, durationSec: needed } });
   }
-  return { saved: true, findings: plan.findings, end: plan.end };
+  return { saved: true, findings: plan.findings, end: plan.end, revision };
 });
 
 /**
@@ -301,6 +310,37 @@ export async function sceneStills(owner) {
     stills.push({ shotId: shot.id, label: shot.label || shot.id, absolute, path: blenderMediaPath(owner, absolute) });
   }
   return stills;
+}
+
+/**
+ * The scene film's stills at song times `times` (seconds), as rendered by a still job asking
+ * for those times: `[{ time, shotId, label, absolute }]` in the order asked, a time with no
+ * still left out. Each time is in exactly one shot, so its still is found by its file name.
+ */
+export async function sceneStillsAt(owner, times) {
+  const [{ readBlenderManifest }, { blenderShotDir }, { blenderStillsFile }, { blenderStillName }] = await Promise.all([
+    import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'), import('../film/renderJob.js'),
+  ]);
+  const manifest = await readBlenderManifest(owner).catch(() => null);
+  if (!manifest) return [];
+  const found = new Map();
+  for (const shot of manifest.shots) {
+    let listed;
+    try {
+      listed = JSON.parse(await readFile(blenderStillsFile(owner, shot.id), 'utf8'));
+    } catch {
+      continue;
+    }
+    for (const still of Array.isArray(listed) ? listed : []) {
+      if (typeof still?.file === 'string' && !found.has(still.file)) {
+        found.set(still.file, { shotId: shot.id, label: shot.label || shot.id, absolute: join(blenderShotDir(owner, shot.id, 'stills'), still.file) });
+      }
+    }
+  }
+  return times.flatMap((time) => {
+    const still = found.get(blenderStillName(Math.round(time * manifest.fps), manifest.fps));
+    return still ? [{ time, ...still }] : [];
+  });
 }
 
 /** The scene for the Scene tab: its film, each asset with its copy's state, the layout's anchors and its checks. */

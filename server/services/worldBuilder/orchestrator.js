@@ -13,7 +13,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import {
-  ROLE_FOR_RUN_KIND, assemblerResponseSchema, conceptResponseSchema, isAssemblerResponse, editorResponseSchema, isConceptResponse, isEditorResponse, isReviewResponse,
+  ROLE_FOR_RUN_KIND, animatorResponseSchema, assemblerResponseSchema, isAnimatorResponse, conceptResponseSchema, isAssemblerResponse, editorResponseSchema, isConceptResponse, isEditorResponse, isReviewResponse,
   reviewResponseSchema, trimWorldRuns,
 } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { runCancellablePrompt } from '../cancellablePrompt.js';
@@ -26,6 +26,7 @@ import { buildModelerPrompt, modelerContext, runAssetBuild } from './assetBuilde
 import { buildConceptDesignPrompt, proposalRecord } from './conceptDesign.js';
 import { buildRiggerPrompt, rigBuildFindings, rigContext, rigMotion } from './rigging.js';
 import { assemblerContext, buildAssemblerPrompt, requireSceneForAssembly, runSceneAssembly } from './sceneAssembler.js';
+import { animatorContext, buildAnimatorPrompt, runSceneAnimation } from './sceneAnimator.js';
 import { assertRoleCapable, resolveWorldAgent } from './roles.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
@@ -110,6 +111,16 @@ async function prepareRun(project, { kind, target, agent: override, parentRunId,
     const context = await assemblerContext(project.id);
     return { provider, agent, reviewer, context, prompt: buildAssemblerPrompt(context), screenshots: context.images.map((image) => image.path) };
   }
+  if (kind === 'animate') {
+    requireSceneForAssembly(project);
+    const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
+    assertRoleCapable(role, provider);
+    // The reviewer checks contact sheets of the saved beats against the brief.
+    const reviewer = await resolveWorldAgent(project.roles.reviewer || null);
+    assertRoleCapable('reviewer', reviewer.provider);
+    const context = await animatorContext(project.id, brief);
+    return { provider, agent, reviewer, context, prompt: buildAnimatorPrompt(context), screenshots: [] };
+  }
   requireLinkedConcept(project, target);
   if (kind === 'build') {
     requireApprovedConcept(project, target);
@@ -149,7 +160,7 @@ export async function startWorldRun(projectId, input) {
   const project = await requireProject(projectId);
   const prepared = await prepareRun(project, input);
   if (BLENDER_RUN_KINDS.has(input.kind)) await refuseBuild(project, input.target);
-  if (input.kind === 'assemble') await refuseAssemble(project);
+  if (SCENE_RUN_KINDS.has(input.kind)) await refuseSceneRun(project);
   const runId = `run-${randomUUID()}`;
   // From here to the reservation nothing awaits: the checks and the reservation see the same state.
   let queued = false;
@@ -183,6 +194,7 @@ export async function startWorldRun(projectId, input) {
         target: input.target || null,
         parentRunId: input.parentRunId || null,
         ...(input.kind === 'concept' ? { brief: input.brief, conceptType: input.conceptType || null } : {}),
+        ...(input.kind === 'animate' ? { brief: input.brief } : {}),
         // The exact text sent, kept with the run (unattended work records its input).
         prompt: prepared.prompt,
         images: prepared.screenshots.length ? prepared.context.images.map(({ label, mediaKey }) => ({ label, mediaKey })) : [],
@@ -193,7 +205,7 @@ export async function startWorldRun(projectId, input) {
     active.delete(runId);
     if (queued) pendingQueued -= 1;
     if (releaseBuild(runId)) kickBuildQueue();
-    if (input.kind === 'assemble') assembling.delete(projectId);
+    if (SCENE_RUN_KINDS.has(input.kind)) sceneRuns.delete(projectId);
     throw error;
   }
   const job = { projectId, runId, input, prepared, controller };
@@ -282,26 +294,25 @@ async function refuseBuild(project, target) {
   await requireBlenderModelTool();
 }
 
-// projectId of every assemble run admitted and not finished: one layout at a time per world.
-const assembling = new Set();
+// Runs that write the scene's world.json and render its film: one at a time per world.
+const SCENE_RUN_KINDS = new Set(['assemble', 'animate']);
+// projectId of every scene run admitted and not finished.
+const sceneRuns = new Set();
+const sceneBusy = () => new ServerError('This scene is already being assembled or animated. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
 
-/** An assemble run renders the scene film, so it needs Trusted local Blender, and one runs per world at a time. */
-async function refuseAssemble(project) {
-  const running = settleOrphanedRuns(project.runs).some((run) => run.kind === 'assemble' && run.status === 'running');
-  if (running || assembling.has(project.id)) {
-    throw new ServerError('This scene is already being assembled. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
-  }
+/** A scene run renders the scene film, so it needs Trusted local Blender, and one runs per world at a time. */
+async function refuseSceneRun(project) {
+  const running = settleOrphanedRuns(project.runs).some((run) => SCENE_RUN_KINDS.has(run.kind) && run.status === 'running');
+  if (running || sceneRuns.has(project.id)) throw sceneBusy();
   const [{ requireBlenderFilmTool }, { readySceneStarter }] = await Promise.all([import('../film/driver.js'), import('./sceneAssembly.js')]);
   await requireBlenderFilmTool();
   const edited = await readySceneStarter(project.id);
   if (edited.length) {
-    throw new ServerError(`The scene film's own code was edited (${edited.join(', ')}), so it may not build everything the assembler lays out. Refresh the starter on the Scene tab, or lay the scene out by hand.`,
+    throw new ServerError(`The scene film's own code was edited (${edited.join(', ')}), so it may not build or play everything world.json holds. Refresh the starter on the Scene tab, or edit world.json by hand.`,
       { status: 409, code: 'WORLD_SCENE_STARTER_EDITED' });
   }
-  if (assembling.has(project.id)) {
-    throw new ServerError('This scene is already being assembled. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
-  }
-  assembling.add(project.id);
+  if (sceneRuns.has(project.id)) throw sceneBusy();
+  sceneRuns.add(project.id);
 }
 
 /** The run's agent answer as text. */
@@ -409,10 +420,25 @@ async function executeAssemble(projectId, runId, prepared, signal) {
   await finishRun(projectId, runId, { status: 'complete', ...result });
 }
 
+async function executeAnimate(projectId, runId, prepared, signal) {
+  const result = await runSceneAnimation({
+    projectId,
+    context: prepared.context,
+    ask: (prompt) => askAgent(prepared, { predicate: isAnimatorResponse, schema: animatorResponseSchema, source: 'world-builder-animate' }, signal, prompt),
+    review: (prompt, screenshots) => askAgent({ ...prepared.reviewer, screenshots },
+      { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-animate-review' }, signal, prompt),
+    record: (patch) => patchRun(projectId, runId, patch),
+    signal,
+  });
+  await finishRun(projectId, runId, { status: 'complete', ...result });
+}
+
 async function executeRun(projectId, runId, input, prepared, signal) {
   try {
     if (input.kind === 'assemble') {
       await executeAssemble(projectId, runId, prepared, signal);
+    } else if (input.kind === 'animate') {
+      await executeAnimate(projectId, runId, prepared, signal);
     } else if (input.kind === 'build') {
       await executeBuild(projectId, runId, input, prepared, signal);
     } else if (input.kind === 'rig') {
@@ -444,7 +470,7 @@ async function executeRun(projectId, runId, input, prepared, signal) {
     controllers.delete(runId);
     active.delete(runId);
     if (releaseBuild(runId)) kickBuildQueue();
-    if (input.kind === 'assemble') assembling.delete(projectId);
+    if (SCENE_RUN_KINDS.has(input.kind)) sceneRuns.delete(projectId);
   }
 }
 
@@ -484,4 +510,4 @@ export async function followUpWorldRun(projectId, runId, { agent } = {}) {
   return startWorldRun(projectId, { kind: 'review', target: run.target, agent, parentRunId: run.id });
 }
 
-export const __testing = { controllers, buildQueue, runningBuilds, buildingConcepts, assembling };
+export const __testing = { controllers, buildQueue, runningBuilds, buildingConcepts, sceneRuns };

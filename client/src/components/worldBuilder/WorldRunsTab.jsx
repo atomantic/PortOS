@@ -13,9 +13,9 @@ const ROLES = [
   ['modeler', 'Modeler', 'Builds an approved concept into a Blender model now. Needs a provider that can look at images without host tools.', 'imageReview'],
   ['assembler', 'Assembler', 'Lays out the scene on the Scene tab now: where each asset stands and the named anchors. Needs a provider that can look at images without host tools.', 'imageReview'],
   ['rigger', 'Rigger', 'Rigs a built cast member or object now: joints on its moving parts and the actions scenes use. Needs a provider that can look at images without host tools.', 'imageReview'],
-  ['animator', 'Animator', 'Animates (with the animation stage).'],
+  ['animator', 'Animator', 'Writes what the cast and props do in the scene from a brief on the Scene tab now. Runs without host tools.', 'authoringOneShot'],
   ['director', 'Director', 'Directs shots (with the direct stage).'],
-  ['reviewer', 'Reviewer', 'Reviews concepts and their maps, renders of each built model against its views, and renders of the scene layout. Needs a provider that can look at images without host tools.', 'imageReview'],
+  ['reviewer', 'Reviewer', 'Reviews concepts and their maps, renders of each built model against its views, renders of the scene layout, and contact sheets of the scene\'s beats. Needs a provider that can look at images without host tools.', 'imageReview'],
   ['editor', 'Editor', 'Acts on a review now. Runs without host tools.', 'authoringOneShot'],
 ];
 const SEVERITY_TONE = { blocker: 'text-port-error', major: 'text-port-warning', minor: 'text-port-text-muted' };
@@ -25,7 +25,11 @@ const STATUS_TONE = { running: 'text-port-accent', complete: 'text-port-success'
 const agentBody = (value) => (value?.providerId ? { providerId: value.providerId, model: value.model || null, effort: value.effort || null } : undefined);
 const agentText = (agent) => (agent ? [agent.providerId, agent.model, agent.effort && `${agent.effort} effort`].filter(Boolean).join(' · ') : 'Active provider');
 
+// Runs on the whole scene: their attempts are layouts or beat lists, reviewed in rounds.
+const SCENE_RUN_KINDS = new Set(['assemble', 'animate']);
+
 function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
+  const sceneRun = SCENE_RUN_KINDS.has(run.kind);
   return (
     <li className="rounded border border-port-border p-3 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -38,12 +42,12 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
       {run.brief && <p className="text-xs text-port-text-muted">Brief: {run.brief}</p>}
       {Array.isArray(run.proposals) && <p className="text-xs text-port-text">Proposed: {run.proposals.map((p) => `${p.name}${p.catalogId ? ' (saved)' : ''}`).join(', ')}</p>}
       {run.error && <p role="status" className="text-xs text-port-error">{run.error}</p>}
-      {run.kind === 'assemble' && Array.isArray(run.attempts) && run.attempts.length > 0 && (
-        <ul className="space-y-1 text-xs" aria-label="Layouts">{run.attempts.map((a) => (
-          <li key={`${a.round}-${a.attempt}`}>Layout {a.attempt}{a.round ? ` (round ${a.round + 1})` : ''}: {a.saved ? 'passed the checks and saved' : a.changed ? 'not saved: the scene changed meanwhile, so it was asked again' : `failed the checks (${a.findings.map((f) => f.code).join(', ')})`}{a.notes ? `. ${a.notes}` : ''}</li>
+      {sceneRun && Array.isArray(run.attempts) && run.attempts.length > 0 && (
+        <ul className="space-y-1 text-xs" aria-label={run.kind === 'animate' ? 'Beat lists' : 'Layouts'}>{run.attempts.map((a) => (
+          <li key={`${a.round}-${a.attempt}`}>{run.kind === 'animate' ? 'Beats' : 'Layout'} {a.attempt}{a.round ? ` (round ${a.round + 1})` : ''}: {a.saved ? 'passed the checks and saved' : a.changed ? 'not saved: the scene changed meanwhile, so it was asked again' : `failed the checks (${a.findings.map((f) => f.code).join(', ')})`}{a.notes ? `. ${a.notes}` : ''}</li>
         ))}</ul>
       )}
-      {run.kind === 'assemble' && Array.isArray(run.reviews) && run.reviews.length > 0 && (
+      {sceneRun && Array.isArray(run.reviews) && run.reviews.length > 0 && (
         <ul className="space-y-1 text-xs" aria-label="Scene reviews">{run.reviews.map((r) => (
           <li key={r.round}>Review {r.round + 1}: {r.verdict === 'pass' ? 'passes' : 'needs work'}
             {r.findings.length > 0 && (
@@ -53,7 +57,7 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
             )}</li>
         ))}</ul>
       )}
-      {run.kind !== 'assemble' && Array.isArray(run.attempts) && run.attempts.length > 0 && (
+      {!sceneRun && Array.isArray(run.attempts) && run.attempts.length > 0 && (
         <ul className="space-y-1 text-xs" aria-label="Builds">{run.attempts.map((a, i) => (
           <li key={a.buildId}>Build {i + 1}: {a.publishable ? 'no errors' : a.status === 'complete' ? `${a.findings.filter((f) => f.severity === 'error').length} error(s)` : a.status}
             {a.findings.length > 0 && ` (${a.findings.map((f) => f.code).join(', ')})`}{a.error ? `. ${a.error}` : ''}
@@ -73,7 +77,7 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
           {run.modelMediaKey ? 'Published and saved on the item. Open the Blender model' : 'Open the Blender model'}
         </Link>
       )}
-      {run.kind !== 'assemble' && Array.isArray(run.findings) && (run.findings.length
+      {!sceneRun && Array.isArray(run.findings) && (run.findings.length
         ? <ul className="space-y-1 text-xs" aria-label="Findings">{run.findings.map((f, i) => (
             <li key={`${run.id}-${i}`}><span className={`font-medium ${SEVERITY_TONE[f.severity]}`}>{f.severity}</span> · {f.target}: {f.summary}{f.suggestedFix ? ` Fix: ${f.suggestedFix}` : ''}</li>
           ))}</ul>
@@ -171,7 +175,7 @@ export default function WorldRunsTab({ project, onSaved }) {
         {runs.length === 0 ? <p className="text-xs text-port-text-muted">No runs yet.</p> : (
           <ul className="space-y-2">
             {runs.map((run) => (
-              <RunCard key={run.id} run={run} name={run.target ? nameOf(run.target.catalogId) : run.kind === 'assemble' ? 'the scene' : 'new concepts'} busy={busy}
+              <RunCard key={run.id} run={run} name={run.target ? nameOf(run.target.catalogId) : SCENE_RUN_KINDS.has(run.kind) ? 'the scene' : 'new concepts'} busy={busy}
                 onStop={() => act(() => cancelWorldRun(project.id, run.id, { silent: true }))}
                 onImprove={() => act(() => startWorldRun(project.id, { kind: 'improve', target: run.target, parentRunId: run.id,
                   ...(agentBody(override) ? { agent: agentBody(override) } : {}) }, { silent: true }))}

@@ -19,7 +19,7 @@ import { MAX_ASSEMBLE_ATTEMPTS, MAX_REVIEW_ROUNDS, findingsBrief } from '../../l
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
 import { conceptContext } from './reviewLoop.js';
-import { applyWorldLayout, readWorldScene, sceneStills } from './sceneAssembly.js';
+import { applyWorldLayout, readWorldScene, sceneStills, sceneStillsAt } from './sceneAssembly.js';
 
 // Assets whose front view is attached, so the agent sees which way each faces.
 const MAX_ASSET_IMAGES = 8;
@@ -28,6 +28,13 @@ const DESCRIPTION_CHARS = 400;
 const describe = (item) => String(item?.payload?.description || item?.payload?.physicalDescription || '').trim().slice(0, DESCRIPTION_CHARS);
 const fixed = (n) => Number(n.toFixed(2));
 
+/** Each scene asset's catalog item by catalog id (null when it is gone), for the asset descriptions. */
+export async function sceneItems(data) {
+  const items = new Map();
+  for (const asset of data.assets) items.set(asset.catalogId, await getIngredient(asset.catalogId).catch(() => null));
+  return items;
+}
+
 /**
  * What the assembler works from: the world, the scene's data, each asset's
  * description, and the images in order: the environment's views and depth
@@ -35,8 +42,7 @@ const fixed = (n) => Number(n.toFixed(2));
  */
 export async function assemblerContext(projectId) {
   const { project, owner, data, revision } = await readWorldScene(projectId);
-  const items = new Map();
-  for (const asset of data.assets) items.set(asset.catalogId, await getIngredient(asset.catalogId).catch(() => null));
+  const items = await sceneItems(data);
   const images = [];
   const place = project.concepts.find((c) => c.type === 'place');
   if (place) {
@@ -60,7 +66,7 @@ const openingText = (o) => `a ${o.kind} in the ${o.wall} wall, ${fixed(o.widthM)
 const plainRoom = (room) => `Plain floor and back, left and right walls; the front (-Y) is open for the camera. ${
   room.openings?.length ? `Openings: ${room.openings.map(openingText).join('; ')}.` : 'No doors or windows yet.'} ${room.ceiling ? 'It has a ceiling.' : 'No ceiling yet.'}`;
 
-function sceneLines({ project, data, items }) {
+export function sceneLines({ project, data, items }) {
   const { room } = data;
   const placed = new Map(data.placements.map((p) => [p.slug, p]));
   return [
@@ -152,15 +158,20 @@ async function waitForFilmJob(filmId, owner, jobId, signal) {
   if (settled.status !== 'done') throw new Error(settled.error || `The scene ${settled.kind} was ${settled.status === 'canceled' ? 'canceled' : 'not finished'}.`);
 }
 
-/** Sync the scene film and render one still of each shot; returns `[{ label, path }]`. */
-export async function renderSceneStills(filmId, owner, signal) {
+/**
+ * Sync the scene film and render one still of each shot; returns `[{ label, path }]`.
+ * With `times` (song seconds) it renders those moments instead, in whichever shot holds
+ * each, and returns `sceneStillsAt` for them.
+ */
+export async function renderSceneStills(filmId, owner, signal, { times = null } = {}) {
   const [{ startBlenderSync }, { enqueueBlenderRenders }] = await Promise.all([import('../film/sync.js'), import('../film/queue.js')]);
   signal.throwIfAborted();
   const sync = await startBlenderSync(owner);
   await waitForFilmJob(filmId, owner, sync.job.id, signal);
   signal.throwIfAborted();
-  const { jobs } = await enqueueBlenderRenders(owner, { quality: 'still' });
+  const { jobs } = await enqueueBlenderRenders(owner, { quality: 'still', ...(times ? { times } : {}) });
   await Promise.all(jobs.map((job) => waitForFilmJob(filmId, owner, job.id, signal)));
+  if (times) return sceneStillsAt(owner, times);
   const stills = (await sceneStills(owner)).map(({ label, absolute }) => ({ label: `${label} render`, path: absolute }));
   if (!stills.length) throw new Error('The scene rendered no stills to review.');
   return stills;
