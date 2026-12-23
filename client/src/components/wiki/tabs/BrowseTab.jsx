@@ -19,6 +19,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard.js';
+import { createWikilinkResolver } from '../../../../../server/lib/notes/wikilinkResolver.js';
 
 const WIKI_FOLDERS = WIKI_CATEGORIES.map(c => ({ key: c.folder, label: c.label, icon: c.icon, color: c.textClass }));
 const RAW_FOLDER = { key: 'raw', label: 'Raw Sources', icon: FolderOpen, color: 'text-gray-400' };
@@ -89,9 +90,7 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
   const closeNote = (options) => updateParams({ note: null, folder: isRaw ? 'raw' : folderParam }, options);
 
   const openWikilink = target => {
-    const name = target.toLowerCase().replace(/\.md$/, '');
-    const match = allNotes.find(note => note.path.toLowerCase() === `${name}.md`)
-      ?? allNotes.find(note => note.name.toLowerCase() === name);
+    const match = createWikilinkResolver(allNotes)(target);
     if (match) handleSelectNote(match.path);
     else toast.error(`Page “${target}” was not found in this vault.`);
   };
