@@ -58,7 +58,6 @@ vi.mock('../../lib/db.js', () => ({ ensureSchema: vi.fn(), query: vi.fn(async (_
 }) }));
 vi.mock('../apps.js', () => ({ getAppById: vi.fn(async () => null) }));
 vi.mock('../codeReview.js', () => ({
-  getGoalFidelityConfig: vi.fn(async () => null), runLocalGoalFidelityReview: vi.fn(),
   resolveReviewLoopOptions: vi.fn(async () => ({})),
 }));
 vi.mock('../../lib/primaryCheckoutGuard.js', async importOriginal => ({

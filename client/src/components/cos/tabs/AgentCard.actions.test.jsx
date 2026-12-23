@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { typeSettled } from '../../../test/settledInput';
-import { submitCosAgentFeedback, sendCosAgentBtw, getCosAgentPrompt, addCosTask } from '../../../services/apiAgents.js';
+import { submitCosAgentFeedback, sendCosAgentBtw } from '../../../services/apiAgents.js';
 import AgentCard from './AgentCard';
 
 installTestHooks();
@@ -350,18 +350,16 @@ describe('AgentCard agent ID', () => {
   });
 });
 
-// #5994: the goal-fidelity verdict — whether the run built what the task asked
-// for, which no quality reviewer can answer because none of them see the request.
-describe('AgentCard goal fidelity', () => {
+// The goal-fidelity review was removed (#25527); records written before that
+// (or synced from an older peer) keep rendering, with no action of their own.
+describe('AgentCard goal fidelity on older records', () => {
   const withReview = (goalFidelity) => ({ ...agent, result: { ...agent.result, goalFidelity } });
 
-  it('shows an unsuccessful review attempt and links to reviewer settings', () => {
+  it('shows an unsuccessful review attempt', () => {
     render(<MemoryRouter><AgentCard agent={withReview({
       notJudged: true, reason: 'reviewer-timeout', checkedAt: '2026-01-01T00:00:00Z',
     })} completed /></MemoryRouter>);
     expect(screen.getByText('Goal fidelity: not judged (reviewer timed out)')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Code Reviewers' })).toHaveAttribute('href', '/models/code-reviewers');
-    expect(screen.queryByRole('button', { name: 'Investigate findings' })).not.toBeInTheDocument();
   });
 
   it('names a reply cut at the output limit apart from a generic reviewer failure', () => {
@@ -379,44 +377,6 @@ describe('AgentCard goal fidelity', () => {
     })} completed /></MemoryRouter>);
     expect(screen.getByText(/forge-verified/)).toBeInTheDocument();
     expect(screen.getByText('Goal fidelity:', { exact: false })).toHaveTextContent('Delivers the objective');
-    expect(screen.queryByRole('button', { name: 'Investigate findings' })).not.toBeInTheDocument();
-  });
-
-  it('queues an isolated investigation with the original prompt and app, then links to the task', async () => {
-    const originalPrompt = Promise.withResolvers();
-    getCosAgentPrompt.mockReturnValueOnce(originalPrompt.promise);
-    addCosTask.mockResolvedValue({ id: 'task-investigation', approvalRequired: false });
-    render(<MemoryRouter><AgentCard agent={{ ...withReview({ verdict: 'rethink', missing: ['Example gap'] }),
-      metadata: { ...agent.metadata, taskApp: 'example-app' } }} completed /></MemoryRouter>);
-    const investigate = screen.getByRole('button', { name: 'Investigate findings' });
-    act(() => {
-      fireEvent.click(investigate);
-      fireEvent.click(investigate);
-    });
-    expect(investigate).toBeDisabled();
-    expect(getCosAgentPrompt).toHaveBeenCalledTimes(1);
-    await act(async () => originalPrompt.resolve({ prompt: 'Resolve issue #123 acceptance criteria' }));
-    await waitFor(() => expect(addCosTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      app: 'example-app', type: 'user', isInvestigation: true,
-      prompt: expect.stringContaining('Resolve issue #123 acceptance criteria'),
-    }), { silent: true }));
-    expect(addCosTask.mock.calls[0][0].prompt).toContain('Example gap');
-    expect(await screen.findByRole('link', { name: 'View queued investigation' })).toHaveAttribute('href', '/cos/tasks?task=task-investigation&source=user');
-    expect(screen.queryByRole('button', { name: 'Investigate findings' })).not.toBeInTheDocument();
-  });
-
-  it('keeps prompt retrieval failures visible and permits retry without queuing incomplete context', async () => {
-    getCosAgentPrompt.mockRejectedValue(new Error('Prompt unavailable'));
-    render(<MemoryRouter><AgentCard agent={withReview({ verdict: 'fix-first' })} completed /></MemoryRouter>);
-    await userEvent.click(screen.getByRole('button', { name: 'Investigate findings' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Prompt unavailable');
-    expect(addCosTask).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Investigate findings' })).toBeEnabled();
-  });
-
-  it('does not dispatch remote findings into the local repository', () => {
-    render(<MemoryRouter><AgentCard agent={withReview({ verdict: 'rethink' })} completed remote /></MemoryRouter>);
-    expect(screen.queryByRole('button', { name: 'Investigate findings' })).not.toBeInTheDocument();
   });
 
   it('names the missing and unrequested work behind a rethink verdict', () => {
@@ -436,9 +396,10 @@ describe('AgentCard goal fidelity', () => {
     expect(screen.getByText('the retry backoff')).toBeInTheDocument();
     expect(screen.getByText('an unrelated logging refactor')).toBeInTheDocument();
     expect(screen.getByText('no tests were run')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /investigate/i })).not.toBeInTheDocument();
   });
 
-  it('shows an overturned verdict recorded on an older run with its context gap, and still offers the investigation action', () => {
+  it('shows an overturned verdict recorded on an older run with its context gap', () => {
     render(
       <MemoryRouter>
         <AgentCard agent={withReview({
@@ -455,7 +416,6 @@ describe('AgentCard goal fidelity', () => {
 
     expect(screen.getByText('Goal fidelity:', { exact: false })).toHaveTextContent('Overturned');
     expect(screen.getByText(/context gap: work-outside-diff/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Investigate findings' })).toBeInTheDocument();
   });
 
   // Runs recorded before the automatic follow-up was removed still carry what it did.
@@ -536,17 +496,6 @@ describe('AgentCard goal fidelity', () => {
       </MemoryRouter>
     );
     expect(screen.getByRole('link', { name: 'Folded into the follow-up task already open' })).toBeInTheDocument();
-  });
-
-  // Nothing queues a task automatically any more, so the button shows for every
-  // fix-first/rethink verdict, including runs recorded with an older follow-up.
-  it('offers the manual button for every finding, even on a run with a recorded follow-up task', () => {
-    render(
-      <MemoryRouter>
-        <AgentCard agent={withReview({ verdict: 'rethink', followUp: { taskId: 'cos-9' } })} completed />
-      </MemoryRouter>
-    );
-    expect(screen.getByRole('button', { name: 'Investigate findings' })).toBeInTheDocument();
   });
 
   it('shows a clean ship verdict, and renders nothing at all for a run the gate never judged', () => {

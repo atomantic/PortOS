@@ -10,9 +10,9 @@
  * The completion outcome `finalizeAgent` (services/agent/agentFinalization.js)
  * persists, as one pure function of the evidence it gathered: the agent's
  * reported result, primary-checkout drift, the PR claim check, and the
- * programmatic-I/O output hook (a goal-fidelity review is a note and never an input, #21612). Kept out of the finalization
- * module so the precedence ladder can be read — and tested — without the
- * agent-state graph that module drags in.
+ * programmatic-I/O output hook. Kept out of the finalization module so the
+ * precedence ladder can be read — and tested — without the agent-state graph
+ * that module drags in.
  */
 
 import { PR_MISSING_CATEGORY } from '../prDisposition.js';

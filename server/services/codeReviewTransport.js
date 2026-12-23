@@ -258,7 +258,7 @@ const OLLAMA_CLASSIFIER_OUTPUT_TOKENS = 2048
 // Native Ollama replies carry `message` and `done_reason` at top level.
 function chatReply(backend, data) {
   return backend === 'ollama'
-    ? { content: data?.message?.content, finishReason: data?.done_reason, outputTokens: data?.eval_count }
+    ? { content: data?.message?.content, finishReason: data?.done_reason }
     : { content: data?.choices?.[0]?.message?.content, finishReason: data?.choices?.[0]?.finish_reason }
 }
 
@@ -650,11 +650,10 @@ async function sendLocalReview({ backend, baseUrl, model, messages, numCtx, cont
   if (data?._nonJson !== undefined) {
     return { ok: false, backend, model, error: `${backend} returned a non-JSON response: ${data._nonJson.slice(0, 300)}` }
   }
-  const { content, finishReason, outputTokens } = chatReply(backend, data)
-  const outputMetrics = boundedOllamaReply && Number.isSafeInteger(outputTokens) && outputTokens >= 0 ? { outputTokens } : {}
+  const { content, finishReason } = chatReply(backend, data)
   if (boundedOllamaReply && finishReason === 'length') {
     console.log(`✂️ ${backend} review reply cut at its ${numPredict}-token output limit (${model})`)
-    return { ok: false, backend, model, code: REVIEW_OUTPUT_LIMIT, ...outputMetrics, error: `${backend} review reached its output token limit.` }
+    return { ok: false, backend, model, code: REVIEW_OUTPUT_LIMIT, error: `${backend} review reached its output token limit.` }
   }
   // Backstop for an estimate that ran short: Ollama truncates an over-window
   // prompt to the window and still answers, so a prompt that filled it is
@@ -677,7 +676,6 @@ async function sendLocalReview({ backend, baseUrl, model, messages, numCtx, cont
     backend,
     model,
     effort: resolvedThinking || null,
-    ...outputMetrics,
     ...(requestedEffort && thinkingUnsupported ? { effortUnsupported: true } : {}),
     content: content.trim(),
     finishReason: normalizeReviewFinishReason(finishReason),

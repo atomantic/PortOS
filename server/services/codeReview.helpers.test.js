@@ -130,11 +130,6 @@ describe('codeReview helpers', () => {
     // derives its keys the same way: a hand-listed copy would have to be edited
     // in lockstep with every future addition and says nothing extra when it is.
     const NO_MODELS = Object.fromEntries(MODEL_SELECTABLE_REVIEWERS.map((r) => [`${r}Model`, null]))
-    // The gate's own stored choices — all unset here, which reads as "on, and
-    // inheriting whatever the chain runs". Deliberately its own block rather
-    // than more `<reviewer>*` scalars: it is a different review with a different
-    // question, and the user can run it on a different model.
-    const NO_GOAL_FIDELITY = { goalFidelity: { enabled: true, backend: null, model: null, effort: null } }
     it('returns no reviewers when settings has no codeReview slice', () => {
       expect(pickCodeReviewDefaults(null)).toEqual({
         reviewers: [],
@@ -145,7 +140,6 @@ describe('codeReview helpers', () => {
         reviewerApplies: false,
         ...NO_MODELS,
         ...NO_EFFORTS,
-        ...NO_GOAL_FIDELITY,
       })
       expect(pickCodeReviewDefaults({})).toEqual({
         reviewers: [],
@@ -156,7 +150,6 @@ describe('codeReview helpers', () => {
         reviewerApplies: false,
         ...NO_MODELS,
         ...NO_EFFORTS,
-        ...NO_GOAL_FIDELITY,
       })
     })
 
@@ -234,7 +227,6 @@ describe('codeReview helpers', () => {
         kimiModel: null,
         mtplxModel: null,
         ...NO_EFFORTS,
-        ...NO_GOAL_FIDELITY,
       })
     })
 

@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from '../../lib/router/index.js';
-import { CircleHelp, ListTree, ScanSearch } from '../icons';
+import { useSearchParams } from '../../lib/router/index.js';
+import { CircleHelp } from '../icons';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import Banner from '../ui/Banner';
 import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
 import Drawer from '../Drawer';
-import TabPills, { tabButtonId } from '../ui/TabPills';
 import { getCodeReviewDefaults, getReviewerIdentities } from '../../services/apiReview.js';
 import ReviewerGroupsEditor from '../cos/ReviewerGroupsEditor';
-import GoalFidelityControls from './GoalFidelityControls';
 import CodeReviewHelp from './CodeReviewHelp';
 import useReviewerModelOptions from '../../hooks/useReviewerModelOptions';
 import { reviewerModelsFromDefaults, reviewerModelsToDefaults, reviewerEffortsFromDefaults, reviewerEffortsToDefaults } from '../../lib/reviewerModels';
@@ -22,34 +20,17 @@ import {
 // task-type config didn't pin its own reviewers. Owns Models → Code Reviewers.
 // Every per-reviewer control (model, `~opt`, `~max`) lives in the shared
 // ReviewerPicker table (#3133), so this tab owns the fetch of the model option
-// lists (via useReviewerModelOptions), the save, and which task view is open.
-//
-// Review chain and Follow-up are route-backed task views. The help drawer holds
-// the tier rules once; the cards themselves stay the controls.
+// lists (via useReviewerModelOptions) and the save. The help drawer holds the
+// tier rules once; the cards themselves stay the controls.
 
-const REVIEW_VIEWS = [
-  { id: 'chain', label: 'Review chain', icon: ListTree },
-  { id: 'follow-up', label: 'Follow-up', icon: ScanSearch },
-];
-const CHAIN_PATH = '/models/code-reviewers';
-const FOLLOW_UP_PATH = '/models/code-reviewers/follow-up';
+const PAGE_PATH = '/models/code-reviewers';
 
 const CONFIG_FAULT_REMEDIES = {
-  NO_MODEL: 'Select a model on Review chain.',
+  NO_MODEL: 'Select a model in the review chain.',
   REVIEWER_COMMAND_PERMISSION_DENIED: 'Use a compatible non-interactive review transport or supported tool-free vendor configuration; keep command, network and write permissions disabled.',
   REVIEWER_ACCESS_DENIED: 'Select an accessible service or model, or correct provider access.',
   REVIEWER_UNSUPPORTED: 'Set its command or switch it to API mode in AI Providers.',
 };
-
-// `null` when the URL is not this page (unit tests render the panel alone).
-// A slug under the page that is not a known view is returned so the caller can
-// replace it with the chain.
-function viewFromPath(pathname) {
-  const path = String(pathname || '').replace(/\/+$/, '');
-  if (path === CHAIN_PATH) return 'chain';
-  if (!path.startsWith(`${CHAIN_PATH}/`)) return null;
-  return path.slice(CHAIN_PATH.length + 1).split('/')[0] || 'chain';
-}
 
 const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const validList = (value) => Array.isArray(value) && value.every((token) => typeof token === 'string' && !token.startsWith('@'));
@@ -62,9 +43,6 @@ const INITIAL_FORM = {
   reviewerEfforts: {},
   stopMode: DEFAULT_REVIEW_STOP_MODE,
   reviewerApplies: false,
-  goalFidelity: {
-    enabled: true, backend: null, model: null, effort: null,
-  },
   reviewerFallbackGroups: [],
   // What the server reports about the saved roster; shown, never edited, so never a change.
   context: { installed: {}, providerReviewUnsupported: {}, reviewerNotices: {}, reviewerHealth: {}, reviewerConfigFaults: {} },
@@ -88,14 +66,6 @@ function readDefaults(defaults) {
     reviewerEfforts: reviewerEffortsFromDefaults(defaults),
     stopMode: defaults.stopMode || DEFAULT_REVIEW_STOP_MODE,
     reviewerApplies: defaults.reviewerApplies === true,
-    // `enabled` defaults ON, so an absent block must read as on — not as a stored `false` the next save
-    // would then persist.
-    goalFidelity: {
-      enabled: defaults.goalFidelity?.enabled !== false,
-      backend: defaults.goalFidelity?.backend || null,
-      model: defaults.goalFidelity?.model || null,
-      effort: defaults.goalFidelity?.effort || null,
-    },
     reviewerFallbackGroups: configured.map((reviewers, index) => ({ id: `tier-${index}`, reviewers })),
     context: {
       installed: isRecord(defaults.installed) ? defaults.installed : {},
@@ -110,7 +80,6 @@ function readDefaults(defaults) {
 const loadDefaults = () => getCodeReviewDefaults({ silent: true });
 
 function writeDefaults(values) {
-  const { goalFidelity } = values;
   const groups = values.reviewerFallbackGroups.filter((group) => group.reviewers.length);
   return {
     reviewers: groups[0]?.reviewers || [],
@@ -122,15 +91,6 @@ function writeDefaults(values) {
     reviewerApplies: values.reviewerApplies,
     ...reviewerModelsToDefaults(values.reviewerModels),
     ...reviewerEffortsToDefaults(values.reviewerEfforts),
-    // Absent keys are dropped rather than sent as null: the schema treats an absent scalar as
-    // "inherit", and persisting an explicit null would be a pin the resolver can't tell from a
-    // deliberate one.
-    goalFidelity: {
-      enabled: goalFidelity.enabled,
-      ...(goalFidelity.backend ? { backend: goalFidelity.backend } : {}),
-      ...(goalFidelity.model ? { model: goalFidelity.model } : {}),
-      ...(goalFidelity.effort ? { effort: goalFidelity.effort } : {}),
-    },
   };
 }
 
@@ -140,13 +100,8 @@ const normalizeDefaults = (values) => ({
   reviewerFallbackGroups: values.reviewerFallbackGroups.filter((group) => group.reviewers.length),
 });
 
-export default function CodeReviewersTab({ view } = {}) {
-  const location = useLocation();
-  const navigate = useNavigate();
+export default function CodeReviewersTab() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const pathView = viewFromPath(location.pathname);
-  const requested = pathView ?? (view === 'follow-up' ? 'follow-up' : 'chain');
-  const activeView = requested === 'follow-up' ? 'follow-up' : 'chain';
   const helpOpen = searchParams.get('help') === '1';
   const { values, set, state, loadError: loadFailure, retry, save, saving, discard, guard } = useSettingsSlice({
     read: readDefaults,
@@ -159,13 +114,13 @@ export default function CodeReviewersTab({ view } = {}) {
     successMessage: 'Code Review Defaults saved',
     failureLabel: 'Failed to save Code Review Defaults',
     guardUnsaved: true,
-    guardScopePath: CHAIN_PATH,
+    guardScopePath: PAGE_PATH,
   });
   const loading = state === 'loading';
   const loadError = state === 'load-failed';
   const {
     usernames, optionalReviewers, reviewerMaxRounds, reviewerModels, reviewerEfforts, stopMode, reviewerApplies,
-    goalFidelity, reviewerFallbackGroups,
+    reviewerFallbackGroups,
     context: { installed, providerReviewUnsupported, reviewerNotices, reviewerHealth, reviewerConfigFaults },
   } = values;
   const [reviewerIdentities, setReviewerIdentities] = useState([]);
@@ -186,15 +141,6 @@ export default function CodeReviewersTab({ view } = {}) {
     if (!loading && !loadError) loadIdentities();
   }, [loading, loadError, loadIdentities]);
 
-  useEffect(() => {
-    if (pathView && pathView !== 'chain' && pathView !== 'follow-up') {
-      navigate({ pathname: CHAIN_PATH, search: location.search }, { replace: true });
-    }
-  }, [location.search, navigate, pathView]);
-
-  const openView = (next) => {
-    navigate({ pathname: next === 'follow-up' ? FOLLOW_UP_PATH : CHAIN_PATH, search: location.search });
-  };
   const setHelp = (open) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -210,41 +156,27 @@ export default function CodeReviewersTab({ view } = {}) {
 
   return (
     <div className="space-y-4 min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <TabPills
-          tabs={REVIEW_VIEWS}
-          activeTab={activeView}
-          onChange={openView}
-          ariaLabel="Code review tasks"
-          controlsIdPrefix="code-review-task"
-          mobileCompact
-        />
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => setHelp(true)}
+          className="inline-flex min-h-11 items-center gap-1.5 px-3 text-sm text-gray-300 border border-port-border rounded hover:text-white hover:border-port-accent"
+        >
+          <CircleHelp size={16} aria-hidden="true" />
+          How this works
+        </button>
+        {!loading && (
           <button
             type="button"
-            onClick={() => setHelp(true)}
-            className="inline-flex min-h-11 items-center gap-1.5 px-3 text-sm text-gray-300 border border-port-border rounded hover:text-white hover:border-port-accent"
+            onClick={handleSave}
+            disabled={saving || loadError}
+            className="port-btn port-btn-primary min-h-11"
           >
-            <CircleHelp size={16} aria-hidden="true" />
-            How this works
+            {saving ? 'Saving…' : 'Save defaults'}
           </button>
-          {!loading && (
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving || loadError}
-              className="port-btn port-btn-primary min-h-11"
-            >
-              {saving ? 'Saving…' : 'Save defaults'}
-            </button>
-          )}
-        </div>
+        )}
       </div>
-      <p className="text-sm text-gray-400">
-        {activeView === 'follow-up'
-          ? 'After a run ships, compare its diff with the task it was given.'
-          : 'Primary runs first. One paused reviewer skips that whole tier. Tap a fallback to make it Primary.'}
-      </p>
+      <p className="text-sm text-gray-400">Primary runs first. One paused reviewer skips that whole tier. Tap a fallback to make it Primary.</p>
 
       {loadError && <ListLoadError what="code review defaults" error={loadFailure} onRetry={retry} />}
       <UnsavedChangesConfirm
@@ -271,46 +203,33 @@ export default function CodeReviewersTab({ view } = {}) {
                 : 'It is optional, so runs skip it and continue without its review.'} Your saved list is unchanged.
             </Banner>
           ))}
-          {activeView === 'chain' ? (
-            <div role="tabpanel" id="code-review-task-chain" aria-labelledby={tabButtonId('code-review-task', 'chain')}>
-              <ReviewerGroupsEditor
-                headingLevel={2}
-                groups={reviewerFallbackGroups}
-                onGroupsChange={(groups) => set('reviewerFallbackGroups', groups)}
-                reviewerHealth={reviewerHealth}
-                usernames={usernames}
-                optionalReviewers={optionalReviewers}
-                reviewerMaxRounds={reviewerMaxRounds}
-                reviewerModels={reviewerModels}
-                reviewerEfforts={reviewerEfforts}
-                modelOptions={modelOptions}
-                installed={installed}
-                providerReviewUnsupported={providerReviewUnsupported}
-                reviewerNotices={reviewerNotices}
-                stopMode={stopMode}
-                reviewerApplies={reviewerApplies}
-                disabled={saving || loadError}
-                onChange={({ usernames: u, optionalReviewers: o, reviewerMaxRounds: m, reviewerModels: dm, reviewerEfforts: de, stopMode: s, reviewerApplies: a }) => {
-                  set('usernames', u);
-                  set('optionalReviewers', o);
-                  set('reviewerMaxRounds', m);
-                  set('reviewerModels', dm);
-                  set('reviewerEfforts', de);
-                  set('stopMode', s);
-                  set('reviewerApplies', a);
-                }}
-              />
-            </div>
-          ) : (
-            <div role="tabpanel" id="code-review-task-follow-up" aria-labelledby={tabButtonId('code-review-task', 'follow-up')}>
-              <GoalFidelityControls
-                value={goalFidelity}
-                modelOptions={modelOptions}
-                disabled={saving || loadError}
-                onChange={(next) => set('goalFidelity', next)}
-              />
-            </div>
-          )}
+          <ReviewerGroupsEditor
+            headingLevel={2}
+            groups={reviewerFallbackGroups}
+            onGroupsChange={(groups) => set('reviewerFallbackGroups', groups)}
+            reviewerHealth={reviewerHealth}
+            usernames={usernames}
+            optionalReviewers={optionalReviewers}
+            reviewerMaxRounds={reviewerMaxRounds}
+            reviewerModels={reviewerModels}
+            reviewerEfforts={reviewerEfforts}
+            modelOptions={modelOptions}
+            installed={installed}
+            providerReviewUnsupported={providerReviewUnsupported}
+            reviewerNotices={reviewerNotices}
+            stopMode={stopMode}
+            reviewerApplies={reviewerApplies}
+            disabled={saving || loadError}
+            onChange={({ usernames: u, optionalReviewers: o, reviewerMaxRounds: m, reviewerModels: dm, reviewerEfforts: de, stopMode: s, reviewerApplies: a }) => {
+              set('usernames', u);
+              set('optionalReviewers', o);
+              set('reviewerMaxRounds', m);
+              set('reviewerModels', dm);
+              set('reviewerEfforts', de);
+              set('stopMode', s);
+              set('reviewerApplies', a);
+            }}
+          />
         </>
       )}
       <Drawer

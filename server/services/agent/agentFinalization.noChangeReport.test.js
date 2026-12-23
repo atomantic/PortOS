@@ -3,12 +3,6 @@
  * (#21625), refused when the server holds evidence of a change, and never extends to a reported completion.
  */
 
-// The goal-fidelity gate reaches a local model at completion; pinned off here.
-vi.mock('../codeReview.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getGoalFidelityConfig: vi.fn(async () => null),
-}));
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../lib/execGit.js', () => ({

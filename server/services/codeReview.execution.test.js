@@ -81,7 +81,7 @@ import { mockJsonResponse, mockTextResponse } from '../lib/testHelper.js'
 const localReply = (url, content) => mockJsonResponse(String(url).endsWith('/api/chat')
   ? { message: { role: 'assistant', content }, done: true, done_reason: 'stop' }
   : { choices: [{ message: { content } }] })
-import { runLocalCodeReview, getLocalCodeReviewTimeoutMs, LOCAL_CODE_REVIEW_TIMEOUT_FLOOR_MS, LOCAL_CODE_REVIEW_TIMEOUT_CEILING_MS, reportReviewerFailure, reportReviewerSuccess, __resetCodeReviewDefaultsCache, __resetReviewerCliInstalledCache, __resetThinkingUnsupportedCache } from './codeReview.js'
+import { runLocalCodeReview, getLocalCodeReviewTimeoutMs, LOCAL_CODE_REVIEW_TIMEOUT_FLOOR_MS, LOCAL_CODE_REVIEW_TIMEOUT_CEILING_MS, reportReviewerFailure, __resetCodeReviewDefaultsCache, __resetReviewerCliInstalledCache, __resetThinkingUnsupportedCache } from './codeReview.js'
 import { getAIToolkitInstance } from '../lib/aiToolkitState.js'
 import { estimateReviewPromptTokens } from './localReviewWindow.js'
 
@@ -169,17 +169,6 @@ describe('codeReview helpers', () => {
       expect(result).toMatchObject({ ok: false, verdict: 'findings', coverage: { complete: false, reviewedFiles: [0], remainingFiles: [1, 2], calls: 2 } })
       expect(result.findings).toContain('Record can be lost.')
       expect(global.fetch).toHaveBeenCalledTimes(2)
-    })
-
-    it('records repeated local fidelity failures and clears them on success without pausing code review', async () => {
-      const observation = { reason: 'provider_error', error: 'Goal-fidelity reviewer timed out' }
-      await reportReviewerFailure('ollama', observation, 100)
-      await reportReviewerFailure('ollama', observation, 200)
-      expect(mockedSettings.current.codeReview.reviewerHealth.ollama).toEqual({
-        reason: 'provider_error', message: observation.error, failureCount: 2, lastFailureAt: 200,
-      })
-      expect(await reportReviewerSuccess('ollama', 300)).toBe(true)
-      expect(mockedSettings.current.codeReview.reviewerHealth?.ollama).toBeUndefined()
     })
 
     it('does not grant another iteration budget to each batch or call after the shared deadline', async () => {

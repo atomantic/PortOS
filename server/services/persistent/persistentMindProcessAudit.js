@@ -164,6 +164,9 @@ async function candidates(appId, cursor = '', sweep = null) {
   }
   return { records, missingMetadata, unknownApp, scanned: selected.length, nextCursor: page.length > selected.length ? selected.at(-1)?.key : null };
 }
+// `result.goalFidelity.followUp` exists only on records written by older installs
+// (that review is gone, #25527); it still keeps an already-filed issue from being
+// filed again.
 function project(record, evidence, receipt) {
   return { receiptId: receipt.id, agentId: record.id, taskId: record.taskId, completedAt: record.completedAt,
     taskIntent: String(record.metadata?.taskDescription || '').slice(0, 500), taskType: record.metadata?.taskType || null,

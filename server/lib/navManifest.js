@@ -43,7 +43,7 @@ export const SECTION_FEATURE = new Map([
 
 export const PROVIDERS_PAGE_PATH = '/ai/presets';
 export const ABUSE_GUARD_PAGE_PATH = '/models/llms/abuse';
-export const CODE_REVIEWERS_PAGE_PATH = '/models/code-reviewers';
+const CODE_REVIEWERS_PAGE_PATH = '/models/code-reviewers';
 export const EMBEDDINGS_PAGE_PATH = '/models/embeddings';
 
 const RAW_NAV_COMMANDS = [
@@ -401,11 +401,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.models.fallbacks', path: '/models/fallbacks', label: 'Fallbacks', section: 'Models', tabId: 'fallbacks', navGroup: 'Connect' },
   { id: 'nav.models.3d', path: '/models/3d', label: '3D', section: 'Models', tabId: '3d', navGroup: 'Library' },
   { id: 'nav.models.decision-classifiers', path: '/models/decision-classifiers', label: 'Decision Classifiers', section: 'Models', tabId: 'decision-classifiers', navGroup: 'Policies' },
-  { id: 'nav.models.code-reviewers', path: '/models/code-reviewers', label: 'Code Reviewers', section: 'Models', tabId: 'code-reviewers', navGroup: 'Policies', previousPaths: ['/settings/code-reviewers'] },
-  // A task view of Code Reviewers, not a second sidebar destination. No tabId,
-  // so the section navigator stays on Code Reviewers while ⌘K and voice can
-  // still open the follow-up check directly.
-  { id: 'nav.models.code-reviewers.follow-up', path: '/models/code-reviewers/follow-up', label: 'Reviewer follow-up', section: 'Models' },
+  { id: 'nav.models.code-reviewers', path: '/models/code-reviewers', label: 'Code Reviewers', section: 'Models', tabId: 'code-reviewers', navGroup: 'Policies', previousPaths: ['/settings/code-reviewers', '/models/code-reviewers/follow-up'] },
   { id: 'nav.settings.embeddings', path: '/models/embeddings', label: 'Embeddings', section: 'Models', tabId: 'embeddings', navGroup: 'Library', previousPaths: ['/settings/embeddings'] },
   { id: 'nav.settings.local-llm', path: '/models/llms', label: 'Model Library', section: 'Models', tabId: 'llms', navGroup: 'Library', previousPaths: ['/settings/local-llm'] },
   { id: 'nav.models.llms.abuse', path: ABUSE_GUARD_PAGE_PATH, label: 'Abuse Guard', section: 'Models', tabId: 'abuse', navGroup: 'Policies' },

@@ -86,7 +86,7 @@ function landedChangeRequestRefs(summary) {
  * workspace is gone / not a repo / detached. Read at finalize time, while the
  * worktree still exists (cleanup runs after finalizeAgent in every spawn path).
  */
-export async function resolveWorkspaceBranch(workspacePath) {
+async function resolveWorkspaceBranch(workspacePath) {
   if (!workspacePath) return null;
   const result = await execGit(['rev-parse', '--abbrev-ref', 'HEAD'], workspacePath, { ignoreExitCode: true })
     .catch(() => null);

@@ -105,10 +105,10 @@ describe('declaresNoCommitCriterion', () => {
 
 /**
  * `isClaimFlowDispatch` — the claim-flow predicate. Deliberately NOT folded into
- * `declaresNoCommitCriterion`: that predicate also gates the goal-fidelity gate's
- * no-diff bail, which claim flows must not take (their claim-worktree diff is what
- * the fidelity review reads). Its only consumers are the success-criteria commit
- * probe and the history-backfill fossil sanitizer.
+ * `declaresNoCommitCriterion`: that predicate also lets `resolveTaskOutcome`
+ * accept an unprobed no-action-needed report, and a claim flow commits. Its only
+ * consumers are the success-criteria commit probe and the history-backfill fossil
+ * sanitizer.
  */
 describe('isClaimFlowDispatch', () => {
   it('recognizes every claim-flow type on analysisType', () => {
@@ -122,10 +122,9 @@ describe('isClaimFlowDispatch', () => {
   // CALLER boundary in agentFinalization.successCriteria.test.js, which also
   // asserts the commit probe is not invoked — the stronger contract.
 
-  it('is NOT a declaresNoCommitCriterion shape — the goal-fidelity gate depends on the distinction', () => {
-    // If claim flows ever satisfy declaresNoCommitCriterion, the goal-fidelity
-    // gate's no-diff bail (agentFinalization.js) fires before its claimFlow
-    // branch and the claimed-issue review silently stops running.
+  it('is NOT a declaresNoCommitCriterion shape — a claim flow is still a committing task', () => {
+    // If claim flows ever satisfy declaresNoCommitCriterion, an unverified
+    // no-action-needed report is accepted as the delivery result.
     expect(declaresNoCommitCriterion(task({ analysisType: 'claim-issue' }))).toBe(false);
     expect(declaresNoCommitCriterion(task({ claimFlow: true }))).toBe(false);
   });

@@ -28,7 +28,7 @@ vi.mock('../appQualitySnapshotFile.js', () => snapshotFile);
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'path';
 
-// Shared finalize-path mocks (the goal-fidelity gate is pinned OFF there).
+// Shared finalize-path mocks.
 import {
   addTask,
   completeAgent,

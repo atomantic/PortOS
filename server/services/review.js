@@ -18,7 +18,6 @@ export { reviewEvents };
 
 const SOURCE_OWNED_REVIEW_CATEGORIES = new Set([
   'content-review',
-  'goal-fidelity',
   'memory-approval',
   'plan-question',
   'task-approval',

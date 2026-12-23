@@ -39,7 +39,7 @@ describe.skipIf(!chrome)('AgentCard touch targets in Chromium', () => {
             if (id === '../../ui/Toast') return '\0agent-card-touch-toast';
           },
           load(id) {
-            if (id === '\0agent-card-touch-api') return `export const getCosAgentStats = async () => null; export const getCosAgent = async () => ({output:[]}); export const getCosAgentPrompt = async () => null; export const hydrateCosAgentDescription = async agent => agent; export const normalizeBrainScanReportPath = path => path; export const submitCosAgentFeedback = async () => ({success:true}); export const sendCosAgentBtw = async () => ({success:true}); export const addCosTask = async () => ({success:true});`;
+            if (id === '\0agent-card-touch-api') return `export const getCosAgentStats = async () => null; export const getCosAgent = async () => ({output:[]}); export const getCosAgentPrompt = async () => null; export const hydrateCosAgentDescription = async agent => agent; export const normalizeBrainScanReportPath = path => path; export const submitCosAgentFeedback = async () => ({success:true}); export const sendCosAgentBtw = async () => ({success:true});`;
             if (id === '\0agent-card-touch-socket') return `export default {on(){},off(){},emit(){}};`;
             if (id === '\0agent-card-touch-clipboard') return `export const copyToClipboard = async () => true;`;
             if (id === '\0agent-card-touch-toast') return `export default {success(){},error(){}};`;

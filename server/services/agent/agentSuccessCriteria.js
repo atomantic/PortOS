@@ -101,7 +101,7 @@ async function evaluateCriterion({ agentId = null, task, terminatedByUser, works
     return resolveProgrammaticIoVerdict({ success, hookResult });
   }
   // Only the server-owned claim disposition verifier supplies this proof. Ordinary
-  // claim shipping keeps its existing PR/fidelity gates and undeclared criterion.
+  // claim shipping keeps its existing PR gate and undeclared criterion.
   if (success && hasClaimFlowContract(task) && claimDisposition?.status === 'verified') return true;
   if (success && runtimeContinuation?.status === 'verified') return true;
   if (success && prWatcherTargetsSettled?.status === 'verified') return true;
@@ -156,11 +156,10 @@ async function evaluateCriterion({ agentId = null, task, terminatedByUser, works
   // probe is workspace-scoped, so it sees nothing and the declared false OVERRIDES
   // the exit code in task-learning, scoring every successful claim run a failure
   // and pinning the type's bucket at ~0% — the #2696 artifact by a new route.
-  // The goal-fidelity gate still judges the run against the claimed issue's
-  // requirements, so the exit code (not the probe) is the honest criterion here.
-  // Not folded into declaresNoCommitCriterion: that predicate also gates the
-  // goal-fidelity gate's no-diff bail, which claim flows must NOT take — their
-  // claim-worktree diff is exactly what the fidelity review reads.
+  // The exit code (not the probe) is the honest criterion here.
+  // Not folded into declaresNoCommitCriterion: that predicate also lets
+  // resolveTaskOutcome accept a reported no-action-needed on an unprobed run,
+  // and a claim flow is a committing task whose no-op needs checking.
   if (isClaimFlowDispatch(task)) return null;
   // No usable run window means no way to attribute a commit to THIS run — the
   // sentinel, not a false verdict (#3637).
