@@ -163,7 +163,9 @@ const ID = 'world-1';
 const lamp = { type: 'concept', catalogId: 'lamp' };
 const project = () => world.rows.get(ID);
 const lastRun = () => project().runs.at(-1);
-const settled = () => vi.waitFor(() => expect(__testing.controllers.size).toBe(0));
+// The first run loads and transforms its whole module graph, seconds on a cold or busy machine. The bound only ends a wait that never comes true.
+const until = (check) => vi.waitFor(check, { timeout: 20_000, interval: 10 });
+const settled = () => until(() => expect(__testing.controllers.size).toBe(0));
 const review = { verdict: 'needs-work', findings: [
   { severity: 'minor', target: 'front view', summary: 'Slight crop.', suggestedFix: '' },
   { severity: 'blocker', target: 'side normal map', summary: 'Shows the photo, not normals.', suggestedFix: 'Make a new one.' },
@@ -304,7 +306,7 @@ describe('World Builder runs', () => {
       return new Promise((_resolve, reject) => { release = reject; });
     });
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
-    await vi.waitFor(() => expect(runPromptThroughProvider).toHaveBeenCalled());
+    await until(() => expect(runPromptThroughProvider).toHaveBeenCalled());
     const runId = lastRun().id;
     await request(app).post(`${BASE}/${ID}/runs/${runId}/cancel`).send({});
     release(new Error('aborted'));
@@ -556,7 +558,7 @@ describe('World Builder asset build (#25620)', () => {
     say(answer(MODEL_PY, {}));
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     const { startBlenderModelBuild, cancelBlenderModelBuild } = await import('../../services/blenderModels/build.js');
-    await vi.waitFor(() => expect(startBlenderModelBuild).toHaveBeenCalled());
+    await until(() => expect(startBlenderModelBuild).toHaveBeenCalled());
     await request(app).post(`${BASE}/${ID}/runs/${lastRun().id}/cancel`).send({});
     releaseStart();
     await settled();
@@ -575,7 +577,7 @@ describe('World Builder asset build (#25620)', () => {
     say(answer(MODEL_PY, {}));
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     const { startBlenderModelBuild } = await import('../../services/blenderModels/build.js');
-    await vi.waitFor(() => expect(startBlenderModelBuild).toHaveBeenCalled());
+    await until(() => expect(startBlenderModelBuild).toHaveBeenCalled());
     const refused = await request(app).put(`${BASE}/${ID}/concepts/lamp/model`).send({ blenderModelId: 'bmodel-other' });
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe('WORLD_BUILD_RUNNING');
@@ -658,15 +660,15 @@ describe('World Builder asset build (#25620)', () => {
       const gate = holdRecording();
       const posts = ['lamp', 'chair', 'desk', 'lamp'].map((id) => request(app).post(`${BASE}/${ID}/runs`).send(target(id)));
       const pending = Promise.all(posts.map((p) => p.then((res) => res)));
-      await vi.waitFor(() => expect(gate.held).toHaveLength(3));
+      await until(() => expect(gate.held).toHaveLength(3));
       gate.releaseAll();
       const results = await pending;
       expect(results.map((r) => r.body.code ?? r.status)).toEqual([200, 200, 200, 'WORLD_BUILD_RUNNING']);
       const statuses = Object.fromEntries(project().runs.map((r) => [r.target.catalogId, r.status]));
       expect(statuses).toEqual({ lamp: 'running', chair: 'running', desk: 'queued' });
-      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(2));
+      await until(() => expect(runningBuilds()).toHaveLength(2));
       for (let i = 0; i < 3; i += 1) {
-        await vi.waitFor(() => expect(runningBuilds().length).toBeGreaterThan(0));
+        await until(() => expect(runningBuilds().length).toBeGreaterThan(0));
         expect(runningBuilds().length).toBeLessThanOrEqual(2);
         runningBuilds()[0].finish();
       }
@@ -684,12 +686,12 @@ describe('World Builder asset build (#25620)', () => {
       say(answer(MODEL_PY, {}));
       for (const id of ['lamp', 'chair', 'desk']) await request(app).post(`${BASE}/${ID}/runs`).send(target(id));
       await request(app).post(`${BASE}/world-2/runs`).send(target('mug'));
-      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(2));
+      await until(() => expect(runningBuilds()).toHaveLength(2));
       const held = runningBuilds();
       runPromptThroughProvider.mockClear();
 
       expect((await request(app).delete(`${BASE}/${ID}`)).status).toBe(200);
-      await vi.waitFor(() => expect(runningBuilds().map((b) => held.includes(b))).toEqual([false]));
+      await until(() => expect(runningBuilds().map((b) => held.includes(b))).toEqual([false]));
       expect(held.map((b) => b.status)).toEqual(['canceled', 'canceled']);
       runningBuilds()[0].finish();
       await settled();
@@ -705,17 +707,17 @@ describe('World Builder asset build (#25620)', () => {
       say(answer(MODEL_PY, {}));
       await request(app).post(`${BASE}/${ID}/runs`).send(target('lamp'));
       await request(app).post(`${BASE}/${ID}/runs`).send(target('chair'));
-      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(2));
+      await until(() => expect(runningBuilds()).toHaveLength(2));
       const gate = holdRecording();
       const third = request(app).post(`${BASE}/${ID}/runs`).send(target('desk')).then((res) => res);
-      await vi.waitFor(() => expect(gate.held).toHaveLength(1));
+      await until(() => expect(gate.held).toHaveLength(1));
       // Both running builds end while the third is still being recorded as queued.
       world.holdMutate = null;
       for (const build of runningBuilds()) build.finish();
-      await vi.waitFor(() => expect(project().runs.filter((r) => r.status === 'complete')).toHaveLength(2));
+      await until(() => expect(project().runs.filter((r) => r.status === 'complete')).toHaveLength(2));
       gate.releaseAll();
       expect((await third).status).toBe(200);
-      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(1));
+      await until(() => expect(runningBuilds()).toHaveLength(1));
       runningBuilds()[0].finish();
       await settled();
       expect(project().runs.find((r) => r.target.catalogId === 'desk')).toMatchObject({ status: 'complete' });
@@ -765,11 +767,11 @@ describe('World Builder asset build (#25620)', () => {
 
     // When a running build ends, the queued one starts.
     const finishOne = async () => {
-      await vi.waitFor(() => expect([...blender.models.values()].flatMap((m) => m.builds).some((b) => b.status === 'running')).toBe(true));
+      await until(() => expect([...blender.models.values()].flatMap((m) => m.builds).some((b) => b.status === 'running')).toBe(true));
       [...blender.models.values()].flatMap((m) => m.builds).find((b) => b.status === 'running').finish();
     };
     await finishOne();
-    await vi.waitFor(() => expect(byTarget().desk).toBe('running'));
+    await until(() => expect(byTarget().desk).toBe('running'));
     await finishOne();
     await finishOne();
     await settled();
@@ -791,9 +793,9 @@ describe('World Builder asset build (#25620)', () => {
     expect(res.body.buildAll).toEqual({ started: 45, skipped: [] });
     expect(project().runs).toHaveLength(45);
     blender.holdBuild = false;
-    await vi.waitFor(() => expect(building()).toHaveLength(2));
+    await until(() => expect(building()).toHaveLength(2));
     for (const build of building()) build.finish();
-    await vi.waitFor(() => expect(__testing.controllers.size).toBe(0), { timeout: 5000 });
+    await until(() => expect(__testing.controllers.size).toBe(0));
     expect(project().runs.map((r) => r.status)).toEqual(Array(45).fill('complete'));
     expect(project().concepts.every((c) => c.blenderModelId)).toBe(true);
 
@@ -811,7 +813,7 @@ describe('World Builder asset build (#25620)', () => {
     runPromptThroughProvider.mockImplementationOnce(() => new Promise((_resolve, reject) => { release = reject; }));
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp })).body.code).toBe('WORLD_BUILD_RUNNING');
-    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    await until(() => expect(release).toBeTypeOf('function'));
     release(new Error('stopped'));
     await settled();
     expect(project().runs.filter((r) => r.kind === 'build')).toHaveLength(1);
@@ -942,7 +944,7 @@ describe('World Builder asset build (#25620)', () => {
       blender.holdBuild = true;
       blender.reports = [{ publishable: true, findings: [] }];
       await start('build');
-      await vi.waitFor(() => expect(blender.models.get(KIM_MODEL).builds.at(-1).status).toBe('running'));
+      await until(() => expect(blender.models.get(KIM_MODEL).builds.at(-1).status).toBe('running'));
       expect(source()).not.toBe(MODEL_PY);
       // What a restart now would put back.
       expect(blender.kept.get(KIM_MODEL)).toEqual({ original: MODEL_PY, written: source(), publishedBuildId: blender.models.get(KIM_MODEL).publishedBuildId });
@@ -1060,7 +1062,7 @@ describe('World Builder asset build (#25620)', () => {
       runPromptThroughProvider.mockImplementationOnce(() => new Promise((_resolve, reject) => { release = reject; }));
       await start(kim);
       expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: kim })).body.code).toBe('WORLD_BUILD_RUNNING');
-      await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+      await until(() => expect(release).toBeTypeOf('function'));
       release(new Error('stopped'));
       await settled();
     });
