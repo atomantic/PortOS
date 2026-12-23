@@ -122,6 +122,11 @@ describe('.githooks/pre-push real git push integration', () => {
     });
   }
 
+  const readRun = logFile => {
+    const { root, gitDir } = JSON.parse(readFileSync(logFile, 'utf8'));
+    return { root: realpathSync(root), gitDir };
+  };
+
   function setupGitRepos() {
     const base = makeTempDir('portos-prepush-git-');
     const remote = join(base, 'remote.git');
@@ -141,13 +146,13 @@ describe('.githooks/pre-push real git push integration', () => {
     copyFileSync(HOOK, join(primary, '.githooks', 'pre-push'));
     chmodSync(join(primary, '.githooks', 'pre-push'), 0o755);
 
-    // Minimal pregate stub that records the directory it ran in and honors PREGATE_STUB_EXIT.
+    // Minimal pregate stub that records its checkout and inherited GIT_DIR and honors PREGATE_STUB_EXIT.
     writeFileSync(join(primary, 'scripts', 'pregate.js'), [
       "import { appendFileSync } from 'node:fs';",
       "import { dirname, join } from 'node:path';",
       "import { fileURLToPath } from 'node:url';",
       "const root = join(dirname(fileURLToPath(import.meta.url)), '..');",
-      "if (process.env.PREGATE_LOG) appendFileSync(process.env.PREGATE_LOG, `${root}\\n`);",
+      "if (process.env.PREGATE_LOG) appendFileSync(process.env.PREGATE_LOG, JSON.stringify({ root, gitDir: process.env.GIT_DIR ?? null }));",
       "process.exit(Number(process.env.PREGATE_STUB_EXIT || '0'));",
     ].join('\n'));
 
@@ -166,7 +171,7 @@ describe('.githooks/pre-push real git push integration', () => {
       PREGATE_STUB_EXIT: '1',
     });
     expect(failPush.status).not.toBe(0);
-    expect(realpathSync(readFileSync(logFile, 'utf8').trim())).toBe(realpathSync(primary));
+    expect(readRun(logFile).root).toBe(realpathSync(primary));
 
     // Passing pregate completes push
     writeFileSync(logFile, '');
@@ -175,7 +180,7 @@ describe('.githooks/pre-push real git push integration', () => {
       PREGATE_STUB_EXIT: '0',
     });
     expect(passPush.status, passPush.stderr).toBe(0);
-    expect(realpathSync(readFileSync(logFile, 'utf8').trim())).toBe(realpathSync(primary));
+    expect(readRun(logFile).root).toBe(realpathSync(primary));
 
     // Push a feature branch, then delete it on remote — delete skips pregate even when stub would fail
     execFileSync('git', ['checkout', '-q', '-b', 'feature-delete'], { cwd: primary });
@@ -204,7 +209,7 @@ describe('.githooks/pre-push real git push integration', () => {
     expect(readFileSync(logFile, 'utf8')).toBe('');
   });
 
-  shellTest('validates the linked worktree root rather than the primary checkout', () => {
+  shellTest('validates the linked worktree root and drops the GIT_DIR Git exports there', () => {
     const { base, primary } = setupGitRepos();
     const logFile = join(base, 'pregate.log');
     expect(gitExec(primary, ['push', '-u', 'origin', 'main'], { PREGATE_STUB_EXIT: '0' }).status).toBe(0);
@@ -220,8 +225,6 @@ describe('.githooks/pre-push real git push integration', () => {
       PREGATE_STUB_EXIT: '0',
     });
     expect(wtPush.status, wtPush.stderr).toBe(0);
-    const ranRoot = realpathSync(readFileSync(logFile, 'utf8').trim());
-    expect(ranRoot).toBe(realpathSync(worktree));
-    expect(ranRoot).not.toBe(realpathSync(primary));
+    expect(readRun(logFile)).toEqual({ root: realpathSync(worktree), gitDir: null });
   });
 });

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,6 +47,36 @@ describe('real workspace runner temp lifecycle', () => {
       }, 25000);
     }
   });
+
+  it('keeps a suite\'s `git init` out of the repository an inherited GIT_DIR names', () => {
+    const host = mkdtempSync(join(tmpdir(), 'vrt-'));
+    recordTempRootOwner(host);
+    try {
+      const primary = join(host, 'primary');
+      const git = (...args) => execFileSync('git', args, { cwd: primary, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+      mkdirSync(primary);
+      git('init', '-q');
+      git('-c', 'user.name=Test User', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'initial');
+      git('worktree', 'add', '-q', join(host, 'linked'));
+      const configFile = join(primary, '.git', 'config');
+      const before = readFileSync(configFile, 'utf8');
+      const { args, options } = createVitestTempFixture(host, 'server', `
+        const { execFileSync } = await import('node:child_process');
+        const { existsSync, mkdtempSync, rmSync } = await import('node:fs');
+        const repo = mkdtempSync(join(tmpdir(), 'repo-'));
+        execFileSync('git', ['init', '-q'], { cwd: repo });
+        const created = existsSync(join(repo, '.git'));
+        rmSync(repo, { recursive: true, force: true });
+        expect(created).toBe(true);
+      `, SERVER_CONFIGS['vitest.config.js']);
+      options.env.GIT_DIR = join(primary, '.git', 'worktrees', 'linked');
+      const result = spawnSync(process.execPath, args, options);
+      expect(readFileSync(configFile, 'utf8')).toBe(before);
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    } finally {
+      rmSync(host, { recursive: true, force: true });
+    }
+  }, 25000);
 
   owned.it('reuses config ownership on reimport and reclaims it after interruption, preserving a live owner', async () => {
     const host = mkdtempSync(join(tmpdir(), 'vrt-'));
