@@ -4,7 +4,7 @@ import {
   BookOpen, Clapperboard, Clock, Columns3, ExternalLink, FileSignature, Film, GitCommit, History, Loader2,
   MapPin, Moon, MoreHorizontal, Pencil, Quote, Save, Sparkles, Sun, Timer, Users, Wand2, Zap,
 } from '../icons';
-import useClickOutside from '../../hooks/useClickOutside';
+import useDismissablePopover from '../../hooks/useDismissablePopover';
 import useMounted from '../../hooks/useMounted';
 import { promoteWritersRoomWorkToPipeline } from '../../services/apiWritersRoom';
 import { modKey } from '../../lib/platform';
@@ -33,7 +33,8 @@ export default function WorkEditorToolbar({
   const [promoting, setPromoting] = useState(false);
   const [overflowOpen, setOverflowOpen] = useState(false);
   const overflowRef = useRef(null);
-  useClickOutside(overflowRef, overflowOpen, () => setOverflowOpen(false));
+  const overflowTriggerRef = useRef(null);
+  useDismissablePopover(overflowOpen, () => setOverflowOpen(false), { triggerRef: overflowTriggerRef, ref: overflowRef });
 
   const handlePromoteToPipeline = async () => {
     if (dirty) {
@@ -142,6 +143,7 @@ export default function WorkEditorToolbar({
       </button>
       <div className={headerCollapsed ? 'hidden' : 'relative'} ref={overflowRef}>
         <button
+          ref={overflowTriggerRef}
           onClick={() => setOverflowOpen((v) => !v)}
           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center justify-center px-3 sm:px-2 py-1 min-h-[44px] sm:min-h-0 text-xs rounded bg-port-bg border border-port-border text-gray-300 hover:text-white"
           aria-label="Work menu"

@@ -152,3 +152,19 @@ describe('DockWorkspace', () => {
     expect(screen.getByRole('button', { name: 'Fold Prompt' })).toBeInTheDocument();
   });
 });
+
+describe('dock menus', () => {
+  it.each(['Workspace layout', 'Arrange Stage'])('"%s" steps with arrows, then Escape returns focus to its trigger', (name) => {
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name });
+    fireEvent.click(trigger);
+    const first = document.activeElement;
+    expect(screen.getByRole('menu')).toContainElement(first);
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(document.activeElement).not.toBe(first);
+
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+});

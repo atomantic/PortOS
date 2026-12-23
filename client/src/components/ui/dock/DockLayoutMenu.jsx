@@ -3,8 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, LayoutGrid, RotateCcw } from '../../icons';
-
-const MENU_ITEM_SELECTOR = '[role^="menuitem"]:not(:disabled)';
+import useDismissablePopover from '../../../hooks/useDismissablePopover.js';
+import { MENU_ITEM_SELECTOR, onRovingMenuKeyDown } from '../../../lib/a11yKeyboard.js';
 
 export default function DockLayoutMenu({
   presets = [],
@@ -32,48 +32,12 @@ export default function DockLayoutMenu({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return undefined;
-    menuRef.current?.querySelector(MENU_ITEM_SELECTOR)?.focus();
-    const onKey = (event) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    const onPointerDown = (event) => {
-      if (menuRef.current?.contains(event.target) || triggerRef.current?.contains(event.target)) return;
-      setOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerdown', onPointerDown);
-    };
+    if (open) menuRef.current?.querySelector(MENU_ITEM_SELECTOR)?.focus();
   }, [open]);
 
-  const onMenuKeyDown = (event) => {
-    const nodes = Array.from(menuRef.current?.querySelectorAll(MENU_ITEM_SELECTOR) || []);
-    if (!nodes.length) return;
-    const idx = nodes.indexOf(document.activeElement);
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      nodes[idx === -1 ? 0 : (idx + 1) % nodes.length]?.focus();
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      nodes[idx === -1 ? nodes.length - 1 : (idx - 1 + nodes.length) % nodes.length]?.focus();
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      nodes[0]?.focus();
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      nodes[nodes.length - 1]?.focus();
-    } else if (event.key === 'Tab') {
-      setOpen(false);
-      triggerRef.current?.focus();
-    }
-  };
+  useDismissablePopover(open, () => setOpen(false), { triggerRef, ref: [menuRef, triggerRef], event: 'pointerdown' });
+
+  const closeToTrigger = () => { setOpen(false); triggerRef.current?.focus(); };
 
   const itemCls = 'flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs text-port-text hover:bg-port-border/40 pointer-coarse:min-h-11';
 
@@ -98,7 +62,7 @@ export default function DockLayoutMenu({
           ref={menuRef}
           role="menu"
           aria-label={label}
-          onKeyDown={onMenuKeyDown}
+          onKeyDown={(event) => onRovingMenuKeyDown(event, closeToTrigger)}
           className="port-opaque-surface fixed z-[9980] w-56 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border p-1.5 shadow-xl"
           style={{ top: pos.top, left: pos.left, maxHeight: `calc(100dvh - ${pos.top + 8}px)` }}
         >

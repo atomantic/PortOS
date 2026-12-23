@@ -38,6 +38,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe('SceneCard debug menu', () => {
+  it('runs the chosen action and leaves focus on the trigger', async () => {
+    const onDebug = vi.fn();
+    const scene = { id: 's1', heading: 'Kitchen', visualPrompt: 'a kitchen at dawn' };
+    render(<SceneCard scene={scene} workId="w1" analysisId="a1" workTitle="Example Work" onDebug={onDebug} />);
+    const trigger = screen.getByRole('button', { name: 'Debug this scene' });
+    fireEvent.click(trigger);
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Why this image?' })); });
+    expect(onDebug).toHaveBeenCalledWith({ kind: 'why-image', scene });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+});
+
 describe('SceneCard reconnect settle', () => {
   const scene = { id: 's1', heading: 'Kitchen', visualPrompt: 'a kitchen at dawn' };
   const analysis = { id: 'a1', sceneImages: { s1: { filename: 'job-1.png', jobId: 'job-1' } } };

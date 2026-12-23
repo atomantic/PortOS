@@ -5,7 +5,7 @@ import {
   ArrowUpCircle, Edit3, FolderTree, Loader2, Lock, Play, Plus,
   Sparkles, Trash2, Unlock, X,
 } from '../icons';
-import useClickOutside from '../../hooks/useClickOutside';
+import useDismissablePopover from '../../hooks/useDismissablePopover';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import {
   TRUNK_BY_KIND,
@@ -59,27 +59,13 @@ export function CategoryEditor({
   const pickerWrapRef = useRef(null);
   const assignWrapRef = useRef(null);
 
-  useClickOutside(genWrapRef, genOpen, () => setGenOpen(false));
-  useClickOutside(pickerWrapRef, pickerIdx !== null, () => setPickerIdx(null));
-  useClickOutside(assignWrapRef, assignOpen, () => setAssignOpen(false));
-  useEffect(() => {
-    if (!genOpen) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') setGenOpen(false); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [genOpen]);
-  useEffect(() => {
-    if (pickerIdx === null) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') setPickerIdx(null); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [pickerIdx]);
-  useEffect(() => {
-    if (!assignOpen) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') setAssignOpen(false); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [assignOpen]);
+  const genTriggerRef = useRef(null);
+  const pickerTriggerRef = useRef(null);
+  const assignTriggerRef = useRef(null);
+
+  useDismissablePopover(genOpen, () => setGenOpen(false), { triggerRef: genTriggerRef, ref: genWrapRef });
+  useDismissablePopover(pickerIdx !== null, () => setPickerIdx(null), { triggerRef: pickerTriggerRef, ref: pickerWrapRef });
+  useDismissablePopover(assignOpen, () => setAssignOpen(false), { triggerRef: assignTriggerRef, ref: assignWrapRef });
 
   const editorMountedRef = useMounted();
   const runPromote = async (idx, variation, opts) => {
@@ -190,6 +176,7 @@ export function CategoryEditor({
           {onAssignBucketKind && requiresTargetKind && (
             <div className="relative" ref={assignWrapRef}>
               <button
+                ref={assignTriggerRef}
                 onClick={() => setAssignOpen((v) => !v)}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-accent hover:bg-port-accent/20 rounded"
                 title="Move this bucket into a canon trunk (variations stay in place)"
@@ -229,6 +216,7 @@ export function CategoryEditor({
           {onGenerate && (
             <div className="relative" ref={genWrapRef}>
               <button
+                ref={genTriggerRef}
                 onClick={() => setGenOpen((v) => !v)}
                 disabled={generating}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-accent hover:bg-port-accent/20 disabled:opacity-30 disabled:cursor-not-allowed rounded"
@@ -381,6 +369,7 @@ export function CategoryEditor({
               pickerIdx={pickerIdx}
               setPickerIdx={setPickerIdx}
               pickerWrapRef={pickerWrapRef}
+              pickerTriggerRef={pickerTriggerRef}
               runPromote={runPromote}
               onRenderVariation={onRenderVariation}
               canRender={canRender}
@@ -403,7 +392,7 @@ function VariationCard({
   editLabel, editPrompt, setEditLabel, setEditPrompt,
   saveEdit, cancelEdit, startEdit, toggleLock, remove,
   onPromote, canPromote, requiresTargetKind, promotingIdx,
-  pickerIdx, setPickerIdx, pickerWrapRef, runPromote,
+  pickerIdx, setPickerIdx, pickerWrapRef, pickerTriggerRef, runPromote,
   onRenderVariation, canRender,
   onPreviewVariation = null,
   inFlightJobId = null, onJobCompleted = null, onJobFailed = null,
@@ -495,6 +484,7 @@ function VariationCard({
       {onPromote && (
         <div className="relative" ref={pickerIdx === idx ? pickerWrapRef : null}>
           <button
+            ref={pickerIdx === idx ? pickerTriggerRef : null}
             onClick={() => {
               if (requiresTargetKind) {
                 setPickerIdx(pickerIdx === idx ? null : idx);
