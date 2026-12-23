@@ -1,11 +1,13 @@
 // Own the current location, apply PUSH/REPLACE/POP navigations to a history, and park ones a blocker refuses.
 //
 // Navigations commit synchronously: there are no loaders, so nothing sits
-// between deciding to navigate and writing history. Only one blocker is
-// consulted, the most recently registered, matching React Router's "a router
-// only supports one blocker at a time". A blocked Back/Forward has already
-// moved the URL by the time popstate fires, so it is undone with
-// `history.go(-delta)` and redone on `proceed()` once that revert lands.
+// between deciding to navigate and writing history. Blockers are asked from
+// newest to oldest and the navigation parks on the first that refuses it, so only
+// one is `blocked` at a time. `proceed()` continues that navigation past every
+// blocker already answered (`proceeding`); `reset()` or a new navigation forgets
+// those answers. A blocked Back/Forward has already moved the URL by the time
+// popstate fires, so it is undone with `history.go(-delta)` and redone on
+// `proceed()` once that revert lands.
 
 import { createBrowserHistory, createLocation, createMemoryHistory, createPath, NavigationType, rejectExternalNavigation } from './history.js';
 import { getResolveToMatches, matchRoutes, resolveTo } from './matching.js';
@@ -42,34 +44,57 @@ export function createRouter({ history, routes = null, scrollRestoration = false
   const blockerFunctions = new Map();
   // Keep the initiating POP parked until the browser returns to this entry.
   let pendingPopRevert;
+  // The blockers already answered for the Back/Forward that `proceed()` is replaying.
+  let pendingRedo;
+  // Identifies the parked navigation, so a repeated or superseded `proceed()` does nothing.
+  let parked;
 
   const updateState = (patch) => {
     state = { ...state, ...patch };
     for (const subscriber of [...subscribers]) subscriber(state);
   };
 
-  const setBlocker = (key, blocker) => {
-    const blockers = new Map(state.blockers);
-    blockers.set(key, blocker);
-    updateState({ blockers });
-  };
+  const idleBlockers = () => new Map([...state.blockers.keys()].map((key) => [key, IDLE_BLOCKER]));
 
-  const blockingKey = (args) => {
-    if (blockerFunctions.size === 0) return undefined;
-    const [key, shouldBlock] = [...blockerFunctions].at(-1);
-    if (state.blockers.get(key)?.state === 'proceeding') return undefined;
-    return shouldBlock(args) ? key : undefined;
+  const blockingKey = (args, passed) => [...blockerFunctions]
+    .reverse()
+    .find(([key, shouldBlock]) => !passed.has(key) && shouldBlock(args))?.[0];
+
+  // Park a navigation to `location` on `key`; `resume` receives every blocker answered once it proceeds.
+  const park = (key, location, passed, resume) => {
+    const token = {};
+    parked = token;
+    pendingRedo = undefined;
+    const proceeding = { state: 'proceeding', proceed: undefined, reset: undefined, location };
+    const blockers = new Map([...blockerFunctions.keys()].map((other) => [other, passed.has(other) ? proceeding : IDLE_BLOCKER]));
+    blockers.set(key, {
+      state: 'blocked',
+      location,
+      proceed() {
+        if (parked !== token) return;
+        parked = undefined;
+        updateState({ blockers: new Map(state.blockers).set(key, proceeding) });
+        resume(new Set(passed).add(key));
+      },
+      reset() {
+        if (parked !== token) return;
+        parked = undefined;
+        updateState({ blockers: idleBlockers() });
+      },
+    });
+    updateState({ blockers });
   };
 
   const commit = (historyAction, location) => {
     if (historyAction === NavigationType.Push) history.push(location);
     else if (historyAction === NavigationType.Replace) history.replace(location);
-    let { blockers } = state;
-    if (blockers.size > 0) blockers = new Map([...blockers.keys()].map((key) => [key, IDLE_BLOCKER]));
+    pendingRedo = undefined;
+    const blockers = state.blockers.size > 0 ? idleBlockers() : state.blockers;
     updateState({ historyAction, location, blockers });
   };
 
-  function navigate(to, opts = {}) {
+  // `passed` is set only when `proceed()` re-runs a parked navigation.
+  function navigate(to, opts = {}, passed = new Set()) {
     if (typeof to === 'number') {
       history.go(to);
       return Promise.resolve();
@@ -84,17 +109,9 @@ export function createRouter({ history, routes = null, scrollRestoration = false
       ? createPath(currentLocation) === createPath(nextLocation)
       : opts.replace === true;
     const historyAction = replace ? NavigationType.Replace : NavigationType.Push;
-    const key = blockingKey({ currentLocation, nextLocation, historyAction });
+    const key = blockingKey({ currentLocation, nextLocation, historyAction }, passed);
     if (key) {
-      setBlocker(key, {
-        state: 'blocked',
-        location: nextLocation,
-        proceed() {
-          setBlocker(key, { state: 'proceeding', proceed: undefined, reset: undefined, location: nextLocation });
-          navigate(to, opts);
-        },
-        reset() { setBlocker(key, IDLE_BLOCKER); },
-      });
+      park(key, nextLocation, passed, (answered) => navigate(to, opts, answered));
       return Promise.resolve();
     }
     commit(historyAction, nextLocation);
@@ -115,21 +132,18 @@ export function createRouter({ history, routes = null, scrollRestoration = false
       }
       return;
     }
-    const key = blockingKey({ currentLocation: state.location, nextLocation: location, historyAction: action });
+    const passed = pendingRedo?.key === location.key ? pendingRedo.passed : new Set();
+    pendingRedo = undefined;
+    const key = blockingKey({ currentLocation: state.location, nextLocation: location, historyAction: action }, passed);
     // Without a signed distance there is no history traversal to undo.
     if (key && delta) {
       const reverted = new Promise((finish) => {
         pendingPopRevert = { key: state.location.key, distance: -delta, finish };
       });
       history.go(-delta);
-      setBlocker(key, {
-        state: 'blocked',
-        location,
-        proceed() {
-          setBlocker(key, { state: 'proceeding', proceed: undefined, reset: undefined, location });
-          reverted.then(() => history.go(delta));
-        },
-        reset() { setBlocker(key, IDLE_BLOCKER); },
+      park(key, location, passed, (answered) => {
+        pendingRedo = { key: location.key, passed: answered };
+        reverted.then(() => history.go(delta));
       });
       return;
     }
@@ -159,10 +173,13 @@ export function createRouter({ history, routes = null, scrollRestoration = false
       if (blockerFunctions.get(key) !== fn) blockerFunctions.set(key, fn);
       return state.blockers.get(key) || IDLE_BLOCKER;
     },
-    // An unmounting blocker drops out without a re-render; nothing else reads its entry.
+    // An unmounting blocker drops out without a re-render, unless a navigation was parked on it:
+    // nothing can answer that one any more, so the blockers it had passed go idle again.
     deleteBlocker(key) {
+      const wasParked = state.blockers.get(key)?.state === 'blocked';
       blockerFunctions.delete(key);
       state.blockers.delete(key);
+      if (wasParked) updateState({ blockers: idleBlockers() });
     },
   };
 }
