@@ -117,6 +117,13 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
 
   useEffect(() => { loadData(); }, []);
 
+  // Background saves persist while the user stays on the results screen;
+  // refresh launcher stats/history immediately so leaving without clicking
+  // Done still reflects the completed session.
+  useEffect(() => {
+    if (session.state === 'saved') loadData();
+  }, [session.state]);
+
   // A live/restored run is the source of truth for /post/session/run; if we land
   // there with nothing to run (direct nav, or after reset), bounce to launcher.
   useEffect(() => {
@@ -290,13 +297,13 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
           />
         );
       }
-      // Completed but not yet saved → live results screen with the Save button.
-      if (session.state === 'complete' || session.state === 'saving') {
+      // Completed, saving, or background-saved → live results screen with completion actions.
+      if (session.state === 'complete' || session.state === 'saving' || session.state === 'saved') {
         return (
           <PostSessionResults
             session={session}
             conditions={{}}
-            autoSave={isOneDrillRun(location.search) && !session.lapsed}
+            autoNavigate={isOneDrillRun(location.search)}
             onSaved={handleSaved}
             onBack={handleBack}
           />
