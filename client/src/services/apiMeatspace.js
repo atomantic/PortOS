@@ -314,23 +314,24 @@ export const getTrainingStats = (days, options) => request(`/meatspace/post/trai
 // MeatSpace - POST Morse Trainer progress (server-side Koch level, round history,
 // accuracy/WPM trends, per-character confusion matrix). Callers own their error
 // UI (fire-and-forget from the trainer), so pass { silent: true }.
-const writeMorse = (endpoint, options) => request(endpoint, options)
+const afterMorseWrite = (write) => write
   .finally(() => invalidateReads('/meatspace/post/morse/progress'));
-export const submitMorseRound = (data, options = {}) => writeMorse('/meatspace/post/morse/rounds', {
+export const submitMorseRound = (data, options = {}) => afterMorseWrite(request('/meatspace/post/morse/rounds', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
-});
+}));
 export const getMorseProgress = (days, options = {}) => {
-  const endpoint = `/meatspace/post/morse/progress${days != null ? `?${new URLSearchParams({ days })}` : ''}`;
+  const query = days != null ? `?${new URLSearchParams({ days })}` : '';
   const { signal, ...shared } = options;
-  return singleFlightRead(endpoint, () => request(endpoint, shared), options, { signalSafe: true });
+  return singleFlightRead(`/meatspace/post/morse/progress${query}`,
+    () => request(`/meatspace/post/morse/progress${query}`, shared), options, { signalSafe: true });
 };
-export const updateMorseLevel = (data, options = {}) => writeMorse('/meatspace/post/morse/level', {
+export const updateMorseLevel = (data, options = {}) => afterMorseWrite(request('/meatspace/post/morse/level', {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
-});
+}));
 
 // Life Calendar
 export const getLifeCalendar = (options) => request('/meatspace/calendar', options);
