@@ -91,6 +91,6 @@ export async function getFileRestoreStatus({ detailed }) {
   const pick = ({ id, snapshotId, subdirFilter }) => ({ id, snapshotId, subdirFilter });
   return {
     waiting: request && { ...pick(request), requestedAt: request.requestedAt, restarting },
-    result: result && (detailed ? result : { ...pick(result), outcome: result.outcome, finishedAt: result.finishedAt }),
+    result: result && (detailed ? result : { ...pick(result), outcome: result.outcome, partial: result.partial, finishedAt: result.finishedAt }),
   };
 }
