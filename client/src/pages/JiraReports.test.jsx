@@ -70,6 +70,41 @@ it.each([false, true])('retries a failed reports read (has reports: %s)', async 
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+describe('opening a report', () => {
+  const stored = { appId: 'app-example', appName: 'Example report', date: '2026-01-01', summary: { done: 1, inProgress: 0, todo: 0 } };
+  const openLink = async () => {
+    api.getApps.mockResolvedValue([]);
+    api.getJiraReports.mockResolvedValue([stored]);
+    render(<MemoryRouter initialEntries={['/?reportApp=app-example&reportDate=2026-01-01']}><JiraReports /></MemoryRouter>);
+    await act(async () => {});
+  };
+
+  it('shows a failed load with Retry instead of the placeholder, and links a key with digits', async () => {
+    api.getJiraReport
+      .mockRejectedValueOnce(Object.assign(new Error('Offline'), { status: 500 }))
+      .mockResolvedValueOnce({
+        ...stored,
+        statusSummary: '- Sample work (AB2-12)',
+        tickets: { done: [{ key: 'AB2-12', url: 'https://jira.example.com/browse/AB2-12' }] },
+      });
+    await openLink();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the selected report');
+    expect(screen.queryByText('Select a report to view details')).not.toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Retry' })));
+    expect(screen.getByRole('link', { name: 'AB2-12' })).toHaveAttribute('href', 'https://jira.example.com/browse/AB2-12');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the placeholder for a deleted report', async () => {
+    api.getJiraReport.mockRejectedValue(Object.assign(new Error('Report not found'), { status: 404 }));
+    await openLink();
+
+    expect(screen.getByText('Select a report to view details')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
 describe('Generate all', () => {
   const generateAll = async () => {
     api.getJiraReports.mockResolvedValue([]);
