@@ -23,7 +23,7 @@ describe('maintenanceJournal async I/O', () => {
   it('yields the event loop during lock contention while timers and HTTP handlers continue to run', async () => {
     const root = makeRoot();
     const syncCalls = vi.fn(() => { throw new Error('unexpected sync syscall'); });
-    const io = { ...fs, fsyncSync: syncCalls, openSync: syncCalls, writeFileSync: syncCalls, renameSync: syncCalls, readFileSync: syncCalls };
+    const io = { ...fs, fsyncSync: syncCalls, openSync: syncCalls, writeFileSync: syncCalls, readFileSync: syncCalls };
     const journal = createMaintenanceJournal(root, { io, ioPromises: fsPromises, lockRetryAttempts: 100, lockRetryDelayMs: 5 });
     // Initialize directory
     await journal.transactionAsync(() => {});
@@ -182,5 +182,181 @@ describe('maintenanceJournal async I/O', () => {
     expect(finalState.operations).toHaveLength(20);
     expect(finalState.revision).toBe(20);
     expect(journal.isUncertain()).toBe(false);
+  });
+
+  it('never submits an async rename and preserves acknowledged sync writes on crash/reopen at every async suspension point', async () => {
+    const root = makeRoot();
+    const makeOp = (suffix, kind) => ({
+      id: `00000000-0000-4000-8000-000000000${suffix}`,
+      kind,
+      resource: `res-${suffix}`,
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+    });
+    const reopenRead = () => createMaintenanceJournal(root).read();
+
+    // Seed an initial state.json so readAsync exercises ioPromises.readFile
+    const seed = createMaintenanceJournal(root);
+    seed.transaction(state => { state.operations.push(makeOp('001', 'seed')); });
+
+    let pauseRead = false;
+    let onReadPaused;
+    let releaseRead;
+    let pauseWrite = false;
+    let onWritePaused;
+    let releaseWrite;
+    let pauseDirSync = false;
+    let onDirSyncPaused;
+    let releaseDirSync;
+
+    const asyncRename = vi.fn(() => { throw new Error('unexpected async rename'); });
+    const renameHistory = [];
+    const io = {
+      ...fs,
+      renameSync(from, to) {
+        const snapshot = JSON.parse(fs.readFileSync(from, 'utf8'));
+        renameHistory.push({ revision: snapshot.revision, ids: snapshot.operations.map(op => op.id) });
+        return fs.renameSync(from, to);
+      },
+    };
+    const ioPromises = {
+      ...fsPromises,
+      rename: asyncRename,
+      async readFile(...args) {
+        if (pauseRead) {
+          pauseRead = false;
+          onReadPaused();
+          await new Promise(resolve => { releaseRead = resolve; });
+        }
+        return fsPromises.readFile(...args);
+      },
+      async open(filePath, flags, mode) {
+        const handle = await fsPromises.open(filePath, flags, mode);
+        if (flags === 'wx' && pauseWrite) {
+          pauseWrite = false;
+          const origWrite = handle.writeFile.bind(handle);
+          handle.writeFile = async (...args) => {
+            onWritePaused();
+            await new Promise(resolve => { releaseWrite = resolve; });
+            return origWrite(...args);
+          };
+        } else if (flags === 'r' && pauseDirSync) {
+          pauseDirSync = false;
+          const origSync = handle.sync.bind(handle);
+          handle.sync = async (...args) => {
+            onDirSyncPaused();
+            await new Promise(resolve => { releaseDirSync = resolve; });
+            return origSync(...args);
+          };
+        }
+        return handle;
+      },
+    };
+    const journal = createMaintenanceJournal(root, { io, ioPromises, lockRetryAttempts: 5, lockRetryDelayMs: 5 });
+
+    // 1. Interleave during readAsync: sync write is immediately durable on reopen and retained after async commits
+    pauseRead = true;
+    const readPaused = new Promise(resolve => { onReadPaused = resolve; });
+    const tx1 = journal.transactionAsync(state => { state.operations.push(makeOp('101', 'async')); });
+    await readPaused;
+    journal.transaction(state => { state.operations.push(makeOp('102', 'sync')); });
+    expect(reopenRead().operations.map(op => op.id)).toEqual([makeOp('001', 'seed').id, makeOp('102', 'sync').id]);
+    releaseRead();
+    await tx1;
+    expect(reopenRead().operations.map(op => op.id)).toEqual([
+      makeOp('001', 'seed').id, makeOp('102', 'sync').id, makeOp('101', 'async').id,
+    ]);
+
+    // 2. Two sync writes during publishAsyncState: each is immediately durable on reopen and superseded async never renames
+    pauseWrite = true;
+    const writePaused = new Promise(resolve => { onWritePaused = resolve; });
+    const tx2 = journal.transactionAsync(state => { state.operations.push(makeOp('201', 'async')); });
+    await writePaused;
+    journal.transaction(state => { state.operations.push(makeOp('202', 'sync')); });
+    expect(reopenRead().revision).toBe(5);
+    expect(reopenRead().operations.map(op => op.id)).toContain(makeOp('202', 'sync').id);
+    journal.transaction(state => { state.operations.push(makeOp('203', 'sync')); });
+    expect(reopenRead().revision).toBe(6);
+    expect(reopenRead().operations.map(op => op.id)).toContain(makeOp('203', 'sync').id);
+    const renamesBeforeResume = renameHistory.length;
+    releaseWrite();
+    await tx2;
+    // Superseded async tx must NOT rename its stale pending file over state.json
+    expect(renameHistory.length).toBe(renamesBeforeResume);
+    expect(reopenRead().revision).toBe(6);
+    expect(reopenRead().operations.map(op => op.id)).toContain(makeOp('201', 'async').id);
+    expect(reopenRead().operations.map(op => op.id)).toContain(makeOp('202', 'sync').id);
+    expect(reopenRead().operations.map(op => op.id)).toContain(makeOp('203', 'sync').id);
+
+    // 3. Interleave during post-rename directory sync: state.json is already updated before sync runs and never reverts
+    pauseDirSync = true;
+    const dirSyncPaused = new Promise(resolve => { onDirSyncPaused = resolve; });
+    const tx3 = journal.transactionAsync(state => { state.operations.push(makeOp('301', 'async')); });
+    await dirSyncPaused;
+    expect(reopenRead().revision).toBe(7);
+    expect(reopenRead().operations.map(op => op.id)).toContain(makeOp('301', 'async').id);
+    journal.transaction(state => { state.operations.push(makeOp('302', 'sync')); });
+    expect(reopenRead().revision).toBe(8);
+    expect(reopenRead().operations.map(op => op.id)).toContain(makeOp('302', 'sync').id);
+    releaseDirSync();
+    await tx3;
+    expect(reopenRead().revision).toBe(8);
+    expect(reopenRead().operations.map(op => op.id)).toContain(makeOp('302', 'sync').id);
+
+    // Every single rename to state.json was strictly monotonic — never regressed to an older revision
+    for (let i = 1; i < renameHistory.length; i++) {
+      expect(renameHistory[i].revision).toBeGreaterThan(renameHistory[i - 1].revision);
+    }
+    expect(asyncRename).not.toHaveBeenCalled();
+    expect(journal.isUncertain()).toBe(false);
+  });
+
+  it('fails closed without renaming if a piggybacking sync transaction trips uncertain while async write is in flight', async () => {
+    const root = makeRoot();
+    let onWritePaused;
+    const writePaused = new Promise(resolve => { onWritePaused = resolve; });
+    let releaseWrite;
+    const holdWrite = new Promise(resolve => { releaseWrite = resolve; });
+    let failSyncRename = false;
+    const renameSpy = vi.fn((from, to) => {
+      if (failSyncRename) throw Object.assign(new Error('injected rename failure'), { code: 'EIO' });
+      return fs.renameSync(from, to);
+    });
+    const io = { ...fs, renameSync: renameSpy };
+    const ioPromises = {
+      ...fsPromises,
+      async open(filePath, flags, mode) {
+        const handle = await fsPromises.open(filePath, flags, mode);
+        if (flags === 'wx') {
+          const origWrite = handle.writeFile.bind(handle);
+          handle.writeFile = async (...args) => {
+            onWritePaused();
+            await holdWrite;
+            return origWrite(...args);
+          };
+        }
+        return handle;
+      },
+    };
+    const journal = createMaintenanceJournal(root, { io, ioPromises, lockRetryAttempts: 5, lockRetryDelayMs: 5 });
+    const asyncTx = journal.transactionAsync(state => {
+      state.operations.push({ id: '00000000-0000-4000-8000-000000000401', kind: 'async', resource: 'a', pid: process.pid, startedAt: new Date().toISOString() });
+    });
+    await writePaused;
+
+    failSyncRename = true;
+    expect(() => journal.transaction(state => {
+      state.operations.push({ id: '00000000-0000-4000-8000-000000000402', kind: 'sync', resource: 's', pid: process.pid, startedAt: new Date().toISOString() });
+    })).toThrow(/needs recovery/);
+    expect(journal.isUncertain()).toBe(true);
+
+    // Clear the injected rename error before resuming asyncTx to prove asyncTx itself refuses to publish
+    failSyncRename = false;
+    const callsBeforeResume = renameSpy.mock.calls.length;
+    releaseWrite();
+    await expect(asyncTx).rejects.toMatchObject({ code: 'MAINTENANCE_UNAVAILABLE' });
+    expect(renameSpy.mock.calls.length).toBe(callsBeforeResume);
+    expect(fs.existsSync(journal.lock)).toBe(true);
+    expect(createMaintenanceJournal(root).read().operations).toEqual([]);
   });
 });
