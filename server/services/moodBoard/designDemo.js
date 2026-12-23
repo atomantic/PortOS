@@ -5,6 +5,8 @@
  * Markup and CSS only.
  */
 
+import { escapeHtml } from '../../lib/http/protocol.js';
+
 const SCOPE = '.taste-root';
 const DEMO_HTML_MAX = 100_000;
 const REGION_HTML_MAX = 6_000;
@@ -151,12 +153,6 @@ export function normalizeTokens(raw, palette) {
     font: pickFont(tokens.font),
     radius: pickRadius(tokens.radius),
   };
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (ch) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[ch]));
 }
 
 function commentSafe(value) {

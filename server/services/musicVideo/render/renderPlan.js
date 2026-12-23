@@ -10,6 +10,7 @@ import { shotImageTreatmentAspect } from '../../../lib/musicVideo/musicVideoImag
 import { stat } from 'fs/promises';
 import { basename } from 'path';
 import { PATHS } from '../../../lib/fileUtils.js';
+import { pathExists as fileExists } from '../../../lib/fileCore.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { findFfmpeg, hasAudioStream, safeUnder, probeVideoDuration, probeVideoGeometryResult } from '../../../lib/ffmpeg.js';
 import { assertMusicVideoMediaSelections } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
@@ -40,10 +41,7 @@ import { round3 } from '../../../lib/primitives/roundNumber.js';
 export const CLIP_PROBE_UNAVAILABLE = 'CLIP_PROBE_UNAVAILABLE';
 
 const PROBE_CONCURRENCY = 4;
-const pathExists = async (path) => {
-  if (!path) return false;
-  try { await stat(path); return true; } catch { return false; }
-};
+const pathExists = async (path) => Boolean(path) && fileExists(path);
 const newProbeCache = () => ({ geometry: new Map(), audio: new Map() });
 const hasRecordedGeometry = (entry) => entry && [entry.numFrames, entry.fps, entry.width, entry.height]
   .every(value => Number.isFinite(Number(value)) && Number(value) > 0);
