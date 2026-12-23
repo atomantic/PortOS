@@ -70,8 +70,7 @@ jobs:
       # new gated job adds a key there and reads it in its own `if:`.
       # The browser pre-filter below replaces `plan` only to drop the browser job
       # when the memo covers every shard on a run that needs no browser evidence.
-      # TEMPORARY gate proof (reverted before merge): only lint and client-build run.
-      plan: '{"server_mode":"skip","client_mode":"skip","build":true,"lint_mode":"full","lint_files":[],"workflow_lint":false,"full":false}'
+      plan: ${{ steps.browser-prune.outputs.plan || steps.plan.outputs.plan }}
       # JSON arrays of shard indexes — `[1]` for a scoped plan, `[1..n]` for a
       # full one. Each leaf job builds its matrix from these, because a
       # job-level `if` cannot read `matrix` and so cannot skip extra shards on
@@ -447,12 +446,10 @@ jobs:
     needs: impact
     if: fromJSON(needs.impact.outputs.plan).build
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - name: TEMPORARY gate proof, run past the job timeout
-        run: sleep 150
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -488,9 +485,6 @@ jobs:
       # No `fetch-depth` and no `Resolve the pull-request diff base`, unlike the
       # test jobs: the linter's file list arrives from the impact plan, so this
       # job never diffs and a single-commit checkout is everything it needs.
-      - name: TEMPORARY gate proof, fail this job
-        run: exit 1
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
