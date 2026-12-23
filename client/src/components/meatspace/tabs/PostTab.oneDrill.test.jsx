@@ -8,6 +8,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from
 const api = vi.hoisted(() => ({
   config: null, sessions: [], reps: [], recommendations: [],
   generatePostDrill: vi.fn(), submitPostSession: vi.fn(), reportPostFunnelStep: vi.fn(),
+  getPostRecommendations: vi.fn(),
 }));
 vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: api.reportPostFunnelStep }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: async () => ({ activeProvider: null, providers: [] }) }));
@@ -17,7 +18,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostSessions: async () => api.sessions,
   getPostStats: async () => ({ currentStreak: 0 }),
   getPostReviewReps: async () => ({ reps: api.reps }),
-  getPostRecommendations: async () => ({ recommendations: api.recommendations }),
+  getPostRecommendations: api.getPostRecommendations,
   getMemoryItems: async () => [],
   getLearnDecks: async () => [],
   getPostCognitiveProgress: async () => ({}),
@@ -85,6 +86,7 @@ beforeEach(() => {
   api.recommendations = [];
   api.generatePostDrill.mockImplementation(async (type, config) => ({ type, config, questions: [{ prompt: '7 × 8', expected: 56 }], trials: [] }));
   api.submitPostSession.mockImplementation(async (body) => ({ ...body, id: 'saved-run', score: 100 }));
+  api.getPostRecommendations.mockImplementation(async () => ({ recommendations: api.recommendations }));
 });
 
 describe('PostTab one-tap drill', () => {
@@ -158,6 +160,32 @@ describe('PostTab one-tap drill', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Back to Dashboard' }));
     await settle();
     expect(screen.getByText('dashboard page')).toBeInTheDocument();
+  });
+
+  it('does not pull back into POST when Continue recommendations resolve after leaving for the dashboard', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    await open('/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    await answer('56');
+
+    let resolveRecs;
+    api.getPostRecommendations.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveRecs = resolve;
+    }));
+
+    fireEvent.click(screen.getByRole('button', { name: "Continue Today's Routine" }));
+    await waitFor(() => expect(api.getPostRecommendations).toHaveBeenCalledWith(1));
+
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Dashboard' }));
+    await settle();
+    expect(screen.getByText('dashboard page')).toBeInTheDocument();
+
+    resolveRecs({
+      recommendations: [{ id: 'rec-next', deepLink: '/post/launcher', drillType: 'powers', practicedToday: false }],
+    });
+    await settle();
+
+    expect(screen.getByText('dashboard page')).toBeInTheDocument();
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
   });
 
   it('omits continuation bar when opening a past session without completed=1 and returns to history on back', async () => {
