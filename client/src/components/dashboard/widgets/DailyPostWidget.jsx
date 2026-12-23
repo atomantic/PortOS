@@ -9,12 +9,16 @@ import { streakGlyph } from '../../../lib/streakGlyph.js';
 import { computeGoalProgress } from '../../meatspace/post/constants';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
 import WidgetUnavailable from '../WidgetUnavailable.jsx';
+import PostMoreOptionsLink from '../../meatspace/post/PostMoreOptionsLink.jsx';
 import PostPromptShown from '../../meatspace/post/PostPromptShown.jsx';
+
+// Stretches a link over the whole card, so a tap anywhere on it counts.
+const CARD_LINK = 'rounded after:absolute after:inset-0 after:rounded-xl focus-visible:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-port-accent';
 
 // Surfaces the daily POST cognitive self-test on the dashboard: today's
 // completion status, the current practice streak, the top "what to practice
-// next" recommendation, and goal progress — plus a one-click way into the
-// launcher. Self-fetches (the dashboardState payload doesn't carry POST data),
+// next" recommendation, and goal progress. Until today's session is done, a tap
+// on the card starts one drill. Self-fetches (the dashboardState payload doesn't carry POST data),
 // mirroring DeathClockWidget.
 export default function DailyPostWidget() {
   const [attempt, setAttempt] = useState(0);
@@ -64,7 +68,7 @@ export default function DailyPostWidget() {
 
   if (!stats) return (
     <div className="bg-port-card border border-port-border rounded-xl p-4">
-      <h2 className="mb-2 text-sm font-semibold text-white">{WORKSPACES.brainTraining.widgetTitle}</h2>
+      <h2 className="mb-2 text-sm font-semibold text-port-text">{WORKSPACES.brainTraining.widgetTitle}</h2>
       <WidgetUnavailable onRetry={() => setAttempt(n => n + 1)} />
     </div>
   );
@@ -83,39 +87,43 @@ export default function DailyPostWidget() {
   }).slice(0, 2);
 
   return (
-    <Link
-      to={completedToday ? '/post/launcher' : '/post/launcher?from=dashboard'}
-      className="bg-port-card border border-port-border rounded-xl p-4 h-full block hover:border-gray-600 transition-colors"
-    >
-      {!completedToday && <PostPromptShown surface="dashboard" />}
+    <div className="relative bg-port-card border border-port-border rounded-xl p-4 h-full hover:border-port-text-muted/50 transition-colors">
       <div className="flex items-center gap-2 mb-3">
-        <Brain size={16} className="text-gray-500" />
-        <h2 className="text-sm font-semibold text-white">{WORKSPACES.brainTraining.widgetTitle}</h2>
+        <Brain size={16} className="text-port-text-muted" />
+        <h2 className="text-sm font-semibold text-port-text">{WORKSPACES.brainTraining.widgetTitle}</h2>
         {completedToday ? (
           <span className="ml-auto px-2 py-0.5 bg-port-success/20 text-port-success text-xs rounded-full">
             Done today{typeof todayScore === 'number' ? ` · ${todayScore}%` : ''}
           </span>
         ) : (
-          <span className="ml-auto flex items-center gap-1 text-xs text-port-accent">
-            Start <ArrowRight size={12} />
-          </span>
+          // Above the stretched link, and tall without making the header row taller.
+          <span className="relative z-10 -my-3 -mr-2 ml-auto"><PostMoreOptionsLink from="dashboard" /></span>
         )}
       </div>
+
+      {completedToday ? (
+        <Link to="/post/launcher" aria-label={`Open ${WORKSPACES.brainTraining.widgetTitle}`} className={CARD_LINK} />
+      ) : (
+        <div className="mb-2">
+          <PostPromptShown surface="dashboard" />
+          <Link to="/post/launcher?start=one&from=dashboard" className={`flex min-h-[44px] items-center gap-1 text-sm font-medium text-port-accent ${CARD_LINK}`}>
+            One drill, about a minute <ArrowRight size={14} aria-hidden="true" />
+          </Link>
+        </div>
+      )}
 
       <div className="flex items-center gap-3">
         <div className="text-2xl" aria-hidden="true">{streakGlyph(streak)}</div>
         <div>
-          <div className="text-xl font-bold text-white">
+          <div className="text-xl font-bold text-port-text">
             {streak} day{streak !== 1 ? 's' : ''}
           </div>
-          <div className="text-xs text-gray-500">
-            {streak > 0 ? 'Current streak' : 'No streak — start one today'}
-          </div>
+          <div className="text-xs text-port-text-muted">Current streak</div>
         </div>
         {longest > streak && (
           <div className="ml-auto text-right">
             <div className="text-sm font-semibold text-port-accent">{longest} days</div>
-            <div className="text-xs text-gray-500">Best</div>
+            <div className="text-xs text-port-text-muted">Best</div>
           </div>
         )}
         {streak > 0 && streak === longest && (
@@ -125,13 +133,15 @@ export default function DailyPostWidget() {
         )}
       </div>
 
-      {/* Top "what to practice next" recommendation (issue #2100). */}
-      {topRec && (
+      {/* Top "what to practice next" recommendation (issue #2100). Shown once today is
+          done and the card opens the launcher; until then the card starts one drill,
+          which need not be this one. */}
+      {completedToday && topRec && (
         <div className="mt-3 flex items-start gap-2 pt-3 border-t border-port-border">
           <Compass size={14} className="text-port-accent mt-0.5 shrink-0" />
           <div className="min-w-0">
-            <div className="text-xs font-medium text-gray-400">Up next</div>
-            <div className="text-sm text-white truncate">{topRec.title}</div>
+            <div className="text-xs font-medium text-port-text-muted">Up next</div>
+            <div className="text-sm text-port-text truncate">{topRec.title}</div>
           </div>
         </div>
       )}
@@ -140,12 +150,12 @@ export default function DailyPostWidget() {
       {goalRows.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs">
           {goalRows.map(g => (
-            <span key={g.key} className={g.met ? 'text-port-success' : 'text-gray-400'}>
+            <span key={g.key} className={g.met ? 'text-port-success' : 'text-port-text-muted'}>
               {g.label}: <span className="font-mono">{g.current}/{g.target}</span>
             </span>
           ))}
         </div>
       )}
-    </Link>
+    </div>
   );
 }

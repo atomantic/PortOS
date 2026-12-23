@@ -16,7 +16,7 @@ vi.mock('../services/socket', () => ({ onSocketReconnect: () => vi.fn(), default
 
 const required = { id: 'health:disk', source: 'health', required: true, title: 'Disk needs attention', reason: 'Free space is low' };
 const requiredThread = { id: 'thread:follow-up', source: 'thread', required: true, title: 'Thread needs follow-up', reason: 'A reply is waiting' };
-const optional = { id: 'product:daily-post', source: 'product', required: false, isRecommendation: true, title: 'Daily POST', reason: 'Practice today' };
+const optional = { id: 'product:daily-post', source: 'product', required: false, isRecommendation: true, title: 'Daily POST', reason: 'Practice today', drillTo: '/post/launcher?start=one&from=review', drillLabel: 'One drill, about a minute' };
 const envelope = (items = [required, requiredThread, optional], partial = false) => ({ items, partial, sources: {} });
 
 function Surfaces() {
@@ -86,7 +86,8 @@ describe('canonical action previews', () => {
     }
     expect(screen.getAllByRole('link', { name: /Thread needs follow-up/, hidden: true })).toHaveLength(2);
     expect(screen.getAllByRole('link', { name: /Disk needs attention/, hidden: true })).toHaveLength(3);
-    expect(screen.getAllByRole('link', { name: /Daily POST/, hidden: true })).toHaveLength(4);
+    const dailyPost = screen.getAllByRole('link', { name: 'Daily POST One drill, about a minute', hidden: true });
+    expect(dailyPost.map((link) => link.getAttribute('href'))).toEqual(Array(4).fill('/post/launcher?start=one&from=review'));
     fireEvent.click(within(panel).getByRole('button', { name: 'Mark all notifications as read' }));
     expect(bell).toHaveAccessibleName('Notifications (2 required actions)');
     expect(within(panel).queryByText('An event')).not.toBeInTheDocument();

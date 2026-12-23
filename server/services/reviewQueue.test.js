@@ -463,8 +463,8 @@ describe('reviewQueue.buildQueue', () => {
           id: 'daily-post',
           type: 'post_engagement',
           severity: 'high',
-          title: 'Daily POST is waiting',
-          detail: 'No POST activity today.',
+          title: 'Daily POST',
+          detail: 'A short brain exercise.',
           link: '/post/launcher',
           occurrence: '2026-09-20',
         },
@@ -495,6 +495,8 @@ describe('reviewQueue.buildQueue', () => {
         required: false,
         isRecommendation: true,
         occurrence: '2026-09-20',
+        drillTo: '/post/launcher?start=one&from=review',
+        drillLabel: 'One drill, about a minute',
         triageOperations: [
           { id: 'snooze', label: 'Snooze', available: true },
           { id: 'dismiss', label: 'Dismiss', available: true },
@@ -536,8 +538,8 @@ describe('reviewQueue.buildQueue', () => {
     const action = {
       id: 'daily-post',
       type: 'post_engagement',
-      title: 'Daily POST is waiting',
-      detail: 'No POST activity today.',
+      title: 'Daily POST',
+      detail: 'A short brain exercise.',
       occurrence: '2026-09-20',
     };
     productMetrics.getProductEngagement.mockResolvedValue({
