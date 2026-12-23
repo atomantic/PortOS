@@ -10,7 +10,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { spawnBudgetCount } from './cosSpawnBudget.js';
 import { DEVELOPMENT_ACTIVE_STATUSES, developmentWorkIdentity, sameDevelopmentWork } from '../../lib/developmentWorkIdentity.js';
 import { isScheduledClaimBatchSwarmTask } from '../../lib/cos/scheduledClaimBatches.js';
-import { isTruthyMeta, sameMetaValue } from '../../lib/metadataFlags.js';
+import { sameMetaValue } from '../../lib/metadataFlags.js';
 import { hasKnownPrefix, toRepresentableTask, PRIORITY_VALUES } from '../../lib/taskParser.js';
 import { cosTaskTypeSchema } from '../../lib/cos/cosTaskMetadata.js';
 import { validateRequest } from '../../lib/validateRequest.js';
@@ -150,42 +150,15 @@ export async function addTask(taskData, taskType = 'user', options = {}) {
   }
 }
 
-async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = null, now = Date.now(), suppressDequeue = false, idempotencyKey = null, repoRepairContract = null, gitConflictTarget = null, expectedSourceTask = null }) {
+async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = null, now = Date.now(), suppressDequeue = false, repoRepairContract = null, gitConflictTarget = null, expectedSourceTask = null }) {
   validateRequest(cosTaskTypeSchema, taskType);
   if (!raw && taskData.metadata) taskData = { ...taskData, metadata: newAuditMetadata(taskData.metadata) };
   return withStateLock(async () => {
-  // Durable dispatchers replay the same row, including old completed history.
-  // Ordinary clock-generated tasks retain uniqueTaskId's suffix behavior.
-  if (idempotencyKey !== null) {
-    if (!raw || !taskData.id || typeof idempotencyKey !== 'string' || !idempotencyKey) throw new Error('Idempotent task dispatch requires a raw task id and nonempty key');
-    const stored = await getStoredTask(taskData.id, taskType);
-    if (stored) {
-      if (stored.task.metadata?.idempotencyKey !== idempotencyKey) throw new Error('Idempotent task id belongs to a different dispatch');
-      return { ...stored.task, duplicate: true };
-    }
-    taskData = { ...taskData, metadata: { ...taskData.metadata, idempotencyKey } };
-  }
   const tasks = await readTaskFile(taskType);
   // An approval-held release may change while its investigation is being
   // prepared. Check that episode under the same lock and queue version as the
   // new task, so a cancellation cannot dispatch stale diagnostic work.
   if (!matchesInvestigationSource(tasks, taskType, expectedSourceTask)) return { error: 'Investigation source changed before admission' };
-
-  if (taskData.metadata?.cleanupRefillSource) {
-    const valid = await (await import('../swarmCleanupDelivery.js')).validCleanupRefillSource(
-      taskData.metadata.cleanupRefillSource, taskData.metadata.analysisType, taskData.metadata.app,
-    ).catch(() => false);
-    if (!valid) return { error: 'The swarm cleanup continuation source changed before admission' };
-  }
-
-  // A verified, delivered swarm may still own retained checkouts. Its cleanup
-  // task stays in progress, but it no longer owns the unpinned drain slot.
-  // Resolve the server's agent receipt under the same lock as admission.
-  const cleanupOnlyIds = isTruthyMeta(taskData.metadata?.perpetual)
-    && isTruthyMeta(taskData.metadata?.claimFlow) && !taskData.metadata?.claimTarget
-    ? await (await import('../swarmCleanupDelivery.js')).verifiedCleanupSwarmTaskIds(tasks,
-      { allowSourceAgentId: taskData.metadata?.cleanupRefillSource }).catch(() => new Set())
-    : new Set();
 
   // One state lock covers BOTH queues: manual and autonomous producers
   // must acquire the same durable work identity even with different titles.
@@ -197,7 +170,7 @@ async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = 
     const snapshot = await readTaskSnapshot(otherSource);
     const other = cloneTaskSnapshot(snapshot);
     dependencies[otherSource] = snapshot.version;
-    const owner = [...tasks, ...other].find(task => task.id !== ignoreTaskId && !cleanupOnlyIds.has(task.id)
+    const owner = [...tasks, ...other].find(task => task.id !== ignoreTaskId
       && DEVELOPMENT_ACTIVE_STATUSES.has(task.status) && sameDevelopmentWork(task, taskData)
       // Targeted claims and the backlog drain coexist in either admission order.
       // Otherwise a completed drain cannot refill while a targeted claim runs:
@@ -247,7 +220,7 @@ async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = 
   // one blocked duplicate per cadence tick, forever (nothing reaps blocked
   // tasks automatically).
   const duplicate = tasks.find(t =>
-    t.id !== ignoreTaskId && !cleanupOnlyIds.has(t.id) &&
+    t.id !== ignoreTaskId &&
     (t.status === 'pending' || t.status === 'in_progress' || t.status === 'blocked') &&
     firstLine(t.description).toLowerCase() === normalizedDesc &&
     (t.metadata?.app || null) === targetApp &&

@@ -4,6 +4,7 @@ import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
 import { INSTALL_WIDE_TASK_TYPES } from '../../lib/taskTargetScope.js';
 import { TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { RECURRING_IMPROVEMENT_COORDINATOR_TYPES } from '../taskTypeHooks.js';
+import { isRefillRequest } from '../taskScheduleConstants.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
 
 const IMPROVEMENT_APP_HOLD_MS = 2 * 60 * 60 * 1000;
@@ -22,14 +23,14 @@ export const isActiveTaskStatus = status => status === 'pending' || status === '
  * install-wide run of a type that has one. `continuation` names a drain that is about to
  * take its next hop, so its dependents keep waiting between two hops.
  */
-export function createActiveTypeCheck(tasks, { ignoreTaskId = null, cleanupOnlyIds = new Set(), continuation = null } = {}) {
+export function createActiveTypeCheck(tasks, { ignoreTaskId = null, continuation = null } = {}) {
   const appsByType = new Map();
   const add = (taskType, appId) => {
     if (!appsByType.has(taskType)) appsByType.set(taskType, new Set());
     appsByType.get(taskType).add(appId ?? null);
   };
   for (const task of tasks) {
-    if (task.id === ignoreTaskId || cleanupOnlyIds.has(task.id) || !isActiveTaskStatus(task.status)) continue;
+    if (task.id === ignoreTaskId || !isActiveTaskStatus(task.status)) continue;
     add(improvementTaskType(task), task.metadata?.app);
   }
   if (continuation) add(continuation.taskType, continuation.appId);
@@ -38,6 +39,17 @@ export function createActiveTypeCheck(tasks, { ignoreTaskId = null, cleanupOnlyI
     if (!apps) return false;
     return !appId || apps.has(appId) || (apps.has(null) && INSTALL_WIDE_TASK_TYPES.has(taskType));
   };
+}
+
+/**
+ * True for a drain's refill request while a batch of that drain is held for
+ * checkout cleanup. Admission would drop it as a duplicate of the held task and
+ * end the drain, so it waits in the queue. An older version could queue one.
+ */
+export function refillWaitsForCleanup(request, tasks, { ignoreTaskId = null } = {}) {
+  return isRefillRequest(request) && tasks.some(({ id, status, metadata }) => id !== ignoreTaskId && status === 'in_progress'
+    && metadata?.deliveryRecovery === 'cleanup' && !metadata.claimTarget
+    && metadata.app === request.appId && metadata.analysisType === request.taskType);
 }
 
 export function isFailureBlockedImprovement(task) {

@@ -14,10 +14,6 @@ import { readClaimOwnershipAgents } from '../cos/cosClaimOwnership.js';
 import { CLAIM_OWNER_HOLDS, agentIdOf, createCompletionRetirement } from './agentCompletionRetirement.js';
 import { abandonDeletedTaskAudit, withAbsentCompletionCheckouts } from './agentAbsentCheckoutSettlement.js';
 
-const awaitsSwarmContinuation = row => row.status === 'completed' && row.result?.success === true
-  && row.metadata?.swarmCleanupDelivery?.version === 1
-  && !row.metadata.swarmCleanupDelivery.continuationIssued;
-
 const ownsUnverifiedDeliveryRecovery = agent => agent.status === 'completed'
   && agent.result?.deliveryRecoveryOwned === true && agent.result.executionSuccess === true
   && !completionAuditDormant(agent.metadata)
@@ -134,31 +130,10 @@ async function replayDeferredDeliverySettlements(agents) {
   }
 }
 
-// Mark any durable request whose agent was recorded before a crash. Its fence
-// remains until admission settles, and then either side can remove it.
-async function acknowledgeIssuedSwarmRefills(agents) {
-  const issuedAgents = new Set(agents.filter(row => row.metadata?.swarmCleanupDelivery?.continuationIssued === true)
-    .map(agentIdOf));
-  if (!issuedAgents.size) return;
-  const { loadSchedule } = await import('../taskScheduleStore.js');
-  const schedule = await loadSchedule().catch(() => null);
-  const fences = schedule?.swarmCleanupRefillPending || {};
-  const staleFences = Object.keys(fences).filter(id => {
-    const handoff = schedule.onDemandHandoffs?.[fences[id].id];
-    return issuedAgents.has(id) && (!fences[id].sourceMarked || (handoff && handoff.status !== 'preparing'));
-  }).slice(0, COMPLETION_RECOVERY_BATCH_SIZE);
-  if (!staleFences.length) return;
-  const { acknowledgeSwarmCleanupRefill } = await import('../taskSchedule.js');
-  for (const id of staleFences) await acknowledgeSwarmCleanupRefill(id).catch(error => {
-    emitLog('warn', `Swarm refill receipt cleanup deferred: ${error.message}`, { agentId: id });
-  });
-}
-
 export function createRepoStateSweep({
   verificationRuns,
   manualCleanupContext,
   verifyAgentRepoState,
-  notifyDeliveredSwarmCleanup,
   readAbsentTaskSnapshot,
   recordedCheckoutScope,
   pendingCheckoutScope,
@@ -261,26 +236,6 @@ export function createRepoStateSweep({
     }
   }
 
-  // A crash can occur after retirement settled the task but before the verified
-  // drain's refill was queued. Its exact source receipt survives in the agent
-  // archive, so replay that continuation without rerunning work.
-  async function replaySwarmCleanupContinuations(agents) {
-    const replays = agents.filter(awaitsSwarmContinuation)
-      .sort((a, b) => (a.metadata.swarmCleanupDelivery.lastAttemptAt || '')
-        .localeCompare(b.metadata.swarmCleanupDelivery.lastAttemptAt || ''))
-      .slice(0, COMPLETION_RECOVERY_BATCH_SIZE);
-    for (const agent of replays) {
-      const agentId = agentIdOf(agent);
-      const { recordSwarmCleanupContinuationAttempt } = await import('../cos/cosAgentLifecycle.js');
-      await recordSwarmCleanupContinuationAttempt(agentId).catch(error => {
-        emitLog('warn', `Swarm continuation attempt could not be recorded: ${error.message}`, { agentId });
-      });
-      await notifyDeliveredSwarmCleanup(agentId).catch(error => {
-        emitLog('warn', `Swarm continuation replay deferred: ${error.message}`, { agentId });
-      });
-    }
-  }
-
   // Replay completed handoffs after restart as well as at their event. Only
   // terminal parents with unfinished delivery qualify; ordinary completed history
   // never incurs a forge probe. Existing batch bounds still apply.
@@ -299,8 +254,6 @@ export function createRepoStateSweep({
     if (legacyRepairs) await reconcileReleasedSelectionHistory(agents);
     await replayPendingCheckoutRetirements(agents);
     if (legacyRepairs) await replayDeferredDeliverySettlements(agents);
-    await replaySwarmCleanupContinuations(agents);
-    await acknowledgeIssuedSwarmRefills(agents);
     await resumeVerifiedFollowUpParents(agents);
     const { reconcileCleanupThreads } = await import('../brain/brainTaskThreads.js');
     await reconcileCleanupThreads({ dryRun: false }).catch(error => emitLog('warn', `Cleanup thread reconciliation deferred: ${error.message}`));

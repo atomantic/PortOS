@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   markAppReviewCooldown: vi.fn(async () => {}),
   bindAppReviewAgent: vi.fn(async () => {}),
   addTask: vi.fn(async () => ({ id: 'persisted-1' })),
+  getCosTasks: vi.fn(async () => ({ tasks: [] })),
   reviveBlockedTask: vi.fn(async () => {}),
   loadSchedule: vi.fn(async () => ({ tasks: { 'code-quality': { enabled: true } } })),
   getOnDemandRequests: vi.fn(async () => []),
@@ -39,12 +40,8 @@ const mocks = vi.hoisted(() => ({
   reportPreflightStep: vi.fn(async () => {}),
   finishPreflightCard: vi.fn(async () => null),
   finishPreflightDispatch: vi.fn(async () => null),
-  validCleanupRefillSource: vi.fn(async () => true),
-  isPerpetualParkActive: vi.fn(async () => false),
   settleOnDemandRequest: vi.fn(async () => true),
 }));
-
-vi.mock('./swarmCleanupDelivery.js', () => ({ validCleanupRefillSource: (...args) => mocks.validCleanupRefillSource(...args) }));
 
 vi.mock('./onDemandHandoff.js', () => ({
   reconcileOnDemandHandoffs: vi.fn(async () => {}),
@@ -65,6 +62,7 @@ vi.mock('./appActivity.js', () => ({
 }));
 vi.mock('./cos/cosTaskStore.js', () => ({
   addTask: (...a) => mocks.addTask(...a),
+  getCosTasks: (...a) => mocks.getCosTasks(...a),
   reviveBlockedTask: (...a) => mocks.reviveBlockedTask(...a),
 }));
 vi.mock('./taskSchedule.js', () => ({
@@ -73,7 +71,6 @@ vi.mock('./taskSchedule.js', () => ({
   clearOnDemandRequest: (...a) => mocks.clearOnDemandRequest(...a),
   applyOnDemandRunResets: (...a) => mocks.applyOnDemandRunResets(...a),
   recordExecution: (...a) => mocks.recordExecution(...a),
-  isPerpetualParkActive: (...a) => mocks.isPerpetualParkActive(...a),
 }));
 // Only the card's I/O is doubled. `cardIdForRequest` keeps the REAL origin
 // policy (`isUserOriginRequest` is a pure leaf), so the 'opens no card for an
@@ -143,12 +140,11 @@ beforeEach(() => {
   mocks.applyOnDemandRunResets.mockResolvedValue(true);
   mocks.getActiveApps.mockResolvedValue([APP]);
   mocks.addTask.mockResolvedValue({ id: 'persisted-1' });
+  mocks.getCosTasks.mockResolvedValue({ tasks: [] });
   mocks.prepareManagedAppImprovementTask.mockResolvedValue({ task: { id: 'gen-1', priority: 'HIGH' }, pendingPerpetualDispatch: null, skip: null });
   mocks.generateSelfImprovementTaskForType.mockResolvedValue({ id: 'self-1', priority: 'HIGH' });
   mocks.drainProgrammaticOnDemandRequests.mockResolvedValue(new Set());
   mocks.applyOnDemandConsent.mockImplementation((t) => t);
-  mocks.validCleanupRefillSource.mockResolvedValue(true);
-  mocks.isPerpetualParkActive.mockResolvedValue(false);
 });
 
 // ── The #6618 defect ────────────────────────────────────────────────────────
@@ -212,45 +208,31 @@ describe.each(ENGINES)('%s — registry read cost', (_name, makeAdapter) => {
 
 // ── Drain contracts ─────────────────────────────────────────────────────────
 describe.each(ENGINES)('%s — on-demand metadata stamp', (_name, makeAdapter) => {
-  it('rechecks a cleanup refill and uses one idempotent successor', async () => {
-    mocks.getOnDemandRequests.mockResolvedValue([appRequest({ origin: 'refill', cleanupSourceAgentId: 'agent-original' })]);
-    mocks.addTask.mockResolvedValue({ id: 'sys-swarm-refill-agent-original' });
-    const { spawned, adapter } = makeAdapter();
-    await drainOnDemandRequests({ state: STATE }, adapter);
-    expect(mocks.validCleanupRefillSource).toHaveBeenCalledWith('agent-original', 'code-quality', 'acme');
-    expect(spawned[0]).toMatchObject({ id: 'sys-swarm-refill-agent-original', metadata: { cleanupRefillSource: 'agent-original' } });
-    expect(mocks.addTask.mock.calls[0][2]).toMatchObject({ idempotencyKey: 'swarm-cleanup-refill:agent-original' });
+  it('keeps a drain refill queued only while a batch of that drain is held for cleanup', async () => {
+    const held = { id: 'held', status: 'in_progress', metadata: { app: 'acme', analysisType: 'code-quality', deliveryRecovery: 'cleanup' } };
+    const patch = (metadata, status = held.status) => [{ ...held, status, metadata: { ...held.metadata, ...metadata } }];
+    // An older version wrote `cleanupSourceAgentId`; the field no longer matters.
+    const refill = appRequest({ origin: 'refill', cleanupSourceAgentId: 'agent-original' });
+    for (const [request, tasks, waits] of [
+      [refill, [held], true],
+      [refill, patch({}, 'completed'), false],
+      [refill, patch({ app: 'other' }), false],
+      [refill, patch({ analysisType: 'security' }), false],
+      [refill, patch({ claimTarget: '42' }), false],
+      [refill, patch({ deliveryRecovery: undefined }), false],
+      [appRequest(), [held], false],
+    ]) {
+      mocks.addTask.mockClear();
+      mocks.clearOnDemandRequest.mockClear();
+      mocks.getOnDemandRequests.mockResolvedValue([request]);
+      mocks.getCosTasks.mockResolvedValue({ tasks });
+      const { spawned, adapter } = makeAdapter();
+      await drainOnDemandRequests({ state: STATE }, adapter);
+      expect(mocks.clearOnDemandRequest).toHaveBeenCalledTimes(waits ? 0 : 1);
+      expect(spawned).toHaveLength(waits ? 0 : 1);
+    }
   });
 
-  it('defers a cleanup refill whose source no longer owns its delivery', async () => {
-    mocks.getOnDemandRequests.mockResolvedValue([appRequest({ origin: 'refill', cleanupSourceAgentId: 'agent-original' })]);
-    mocks.validCleanupRefillSource.mockResolvedValue(false);
-    const { spawned, adapter } = makeAdapter();
-    await drainOnDemandRequests({ state: STATE }, adapter);
-    expect(spawned).toEqual([]);
-    expect(mocks.addTask).not.toHaveBeenCalled();
-    expect(mocks.prepareManagedAppImprovementTask).not.toHaveBeenCalled();
-    expect(mocks.clearOnDemandRequest).not.toHaveBeenCalled();
-  });
-
-  it('does not revive a blocked successor when a cleanup refill is replayed', async () => {
-    mocks.getOnDemandRequests.mockResolvedValue([appRequest({ origin: 'refill', cleanupSourceAgentId: 'agent-original' })]);
-    mocks.addTask.mockResolvedValue({ id: 'sys-swarm-refill-agent-original', status: 'blocked', duplicate: true });
-    const { spawned, adapter } = makeAdapter();
-    await drainOnDemandRequests({ state: STATE }, adapter);
-    expect(mocks.reviveBlockedTask).not.toHaveBeenCalled();
-    expect(spawned).toEqual([]);
-  });
-
-  it.each([false, true])('retries an empty cleanup refill unless its drain has parked (parked=%s)', async parked => {
-    mocks.getOnDemandRequests.mockResolvedValue([appRequest({ origin: 'refill', cleanupSourceAgentId: 'agent-original' })]);
-    mocks.applyOnDemandRunResets.mockResolvedValue(false);
-    mocks.prepareManagedAppImprovementTask.mockResolvedValue({ task: null, skip: { gate: 'perpetual-work' } });
-    mocks.isPerpetualParkActive.mockResolvedValue(parked);
-    const { adapter } = makeAdapter();
-    await drainOnDemandRequests({ state: STATE }, adapter);
-    expect(mocks.settleOnDemandRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ retry: !parked, taskId: null }));
-  });
   it('stamps onDemand + the request origin onto the task before addTask', async () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest({ origin: 'refill' })]);
     const { spawned, adapter } = makeAdapter();

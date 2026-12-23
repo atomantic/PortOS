@@ -35,11 +35,9 @@ import { getDeliveryActivity, withDeliveryActivity } from './agentDeliveryActivi
 import { findValidCheckoutCaptures } from '../completedCheckoutEvidence.js';
 import { createRepoStateSweep } from './agentRepoStateSweep.js';
 import { reopenUnresolvedAudit } from './agentCompletionRetirement.js';
-import { cosEvents, emitLog } from '../cos/cosEvents.js';
 import { updateTask, getTaskById } from '../cos/cosTaskStore.js';
 import { leavesPrForHuman, prStaysOpen } from '../../lib/prDisposition.js';
 import { REPO_STATE_SKIPS } from '../../lib/repoStateExpectations.js';
-import { getInstanceId } from '../instanceIdentity.js';
 import {
   COMPLETION_RECEIPT_VERSION, COMPLETION_STAGE, REPOSITORY_HOLD, completionReceiptDone,
   completionAuditDormant, completionWaitingOnRepository, verifiedRepositoryWorktreeStage,
@@ -75,30 +73,6 @@ function manualCleanupProvenanceValid(agent) {
     && result.validationPassed !== false && result.taskOutcome?.status === 'incomplete'
     && result.taskOutcome?.recovery?.mode === 'cleanup' && !result.executionInterruption
     && !metadata?.executionInterruption && !metadata?.blocker;
-}
-
-function manualSwarmContinuationPending(agent) {
-  const proof = agent?.metadata?.swarmCleanupDelivery;
-  return !!proof && proof.continuationIssued !== true;
-}
-
-async function notifyDeliveredSwarmCleanup(agentId, { notify = true } = {}) {
-  const [{ getAgentRecord }, contract] = await Promise.all([
-    import('../cos/cosAgentLifecycle.js'), import('../swarmCleanupDelivery.js'),
-  ]);
-  let agent = await getAgentRecord(agentId);
-  const task = agent && await getTaskById(agent.taskId);
-  const instance = await getInstanceId();
-  if (!contract.cleanupRefillSourceMatches(task, agent, instance)) {
-    const proof = await contract.proveSwarmCleanupDelivery(task, agent, instance);
-    if (!proof) return;
-    const { recordSwarmCleanupDelivery } = await import('../cos/cosAgentLifecycle.js');
-    if (!await recordSwarmCleanupDelivery(agentId, agent, proof)) return;
-    agent = await getAgentRecord(agentId);
-  }
-  if (notify && contract.cleanupRefillSourceMatches(task, agent, instance) && !agent.metadata.swarmCleanupDelivery.continuationIssued) {
-    cosEvents.emit('swarm:cleanup-delivery-verified', { agentId });
-  }
 }
 
 /** A removed task is never recreated. Its immutable replay only authorizes
@@ -366,13 +340,6 @@ export async function verifyAgentRepoState(input) {
   const swarmCleanup = cleanupPending && input.agentState?.metadata?.configClaimFlow === true
     && input.agentState.metadata.isWorktree === false;
   const run = withDeliveryActivity(input.agentId, 'Checking delivery and repository preservation', async () => {
-    if (swarmCleanup && !input.manualCleanupOnly) {
-      // Persist delivery proof before cleanup can settle the task, but let the
-      // first retirement pass finish before a new picker enters the repository.
-      await notifyDeliveredSwarmCleanup(input.agentId, { notify: false }).catch(error => {
-        emitLog('warn', `Swarm delivery verification deferred: ${error.message}`, { agentId: input.agentId });
-      });
-    }
     const resolved = await resolveVerificationState(input, cleanupPending);
     const { state } = resolved;
     const result = resolved.skipResult || await verifyRunBranches(resolved.branchInput);
@@ -392,11 +359,6 @@ export async function verifyAgentRepoState(input) {
       return { ...result, verified: false, skipReason: 'cleanup-ledger-settlement-unverified' };
     }
     await recordPendingRepoStateStatus(state, result, { cleanupPending });
-    if (swarmCleanup && !state.manualCleanupOnly) {
-      await notifyDeliveredSwarmCleanup(state.agentId).catch(error => {
-        emitLog('warn', `Swarm delivery verification deferred: ${error.message}`, { agentId: state.agentId });
-      });
-    }
     return result;
   }).finally(() => verificationRuns.delete(input.agentId));
   verificationRuns.set(input.agentId, run);
@@ -425,7 +387,6 @@ export async function recheckAgentCleanup(agentId, taskId) {
   }
   if (verificationRuns.has(agentId) || getDeliveryActivity(agentId)) return { ok: false, reason: 'cleanup-already-running' };
   if (!manualCleanupProvenanceValid(agent)) return { ok: true, verified: false, reasons: ['cleanup-provenance-unverified'] };
-  if (manualSwarmContinuationPending(agent)) return { ok: true, verified: false, reasons: ['swarm-continuation-pending'] };
   const mode = manualCompletionMode(agent.metadata?.completionCleanup);
   if (!mode) return { ok: true, verified: false, reasons: ['completion-stages-pending'] };
   if (completionAuditDormant(agent.metadata)) {
@@ -437,7 +398,6 @@ export async function recheckAgentCleanup(agentId, taskId) {
     if (!isDeepStrictEqual(currentTask, task) || currentAgent?.status !== 'completed' || currentAgent.result?.cleanupPending !== true
       || currentAgent.taskId !== taskId || currentAgent.startedAt !== agent.startedAt) throw new Error('cleanup-owner-changed');
     if (!manualCleanupProvenanceValid(currentAgent)) throw new Error('cleanup-provenance-unverified');
-    if (manualSwarmContinuationPending(currentAgent)) throw new Error('swarm-continuation-pending');
     // A held run never settles here, even if its stages finish concurrently.
     const current = manualCompletionMode(currentAgent.metadata?.completionCleanup);
     if (!current || (mode === 'ready' && current !== 'ready')) throw new Error('completion-stages-pending');
@@ -459,7 +419,6 @@ const {
   verificationRuns,
   manualCleanupContext,
   verifyAgentRepoState,
-  notifyDeliveredSwarmCleanup,
   readAbsentTaskSnapshot,
   recordedCheckoutScope,
   pendingCheckoutScope,

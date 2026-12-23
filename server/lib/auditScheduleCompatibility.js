@@ -133,7 +133,7 @@ export function foldAuditSchedule(schedule, matchesShippedPrompt) {
     }
   }
   const pending = Array.isArray(schedule.onDemandRequests) ? schedule.onDemandRequests : [];
-  for (const request of [...pending, ...Object.values(schedule.swarmCleanupRefillPending || {})]) {
+  for (const request of pending) {
     const domain = auditDomainFor(request?.taskType);
     if (domain === request?.taskType) continue;
     request.taskType = domain;

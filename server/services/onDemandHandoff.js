@@ -1,4 +1,4 @@
-/** Durable handoff for asynchronous quota, maintenance and swarm refill requests. A nonce fences
+/** Durable handoff for asynchronous quota and maintenance requests. A nonce fences
  * settlement, while only a proven missing owner PID permits crash reconciliation.
  * Live or ambiguous owners never expire. All transitions share the schedule queue.
  *
@@ -9,6 +9,7 @@ import { isPidConfirmedDead } from '../lib/processLiveness.js';
 import { randomUUID } from 'node:crypto';
 import { loadSchedule, updateSchedule } from './taskScheduleStore.js';
 import { quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
+import { isRefillRequest } from './taskScheduleConstants.js';
 
 const owner = randomUUID();
 const ownerPid = process.pid;
@@ -32,28 +33,17 @@ export async function claimOnDemandRequest(requestId) {
   });
 }
 
-export async function settleOnDemandRequest(claim, { taskId = null, reason = null, retry = false } = {}) {
+export async function settleOnDemandRequest(claim, { taskId = null, reason = null } = {}) {
   return updateSchedule(async (schedule) => {
     const current = schedule.onDemandHandoffs?.[claim.request.id];
     if (current?.token !== claim.token || current.owner !== owner || current.ownerPid !== ownerPid || current.status !== 'preparing') {
       return { result: false, changed: false };
     }
-    if (retry && current.request.cleanupSourceAgentId) {
-      delete schedule.onDemandHandoffs[claim.request.id];
-      schedule.onDemandRequests ||= [];
-      if (!schedule.onDemandRequests.some(row => row.id === current.request.id)) schedule.onDemandRequests.push(current.request);
-      return { result: true, changed: true };
-    }
     const now = new Date();
     Object.assign(current, { status: taskId ? 'accepted' : 'refused', taskId, reason, settledAt: now.toISOString() });
-    const source = current.request.cleanupSourceAgentId;
-    const pending = source && schedule.swarmCleanupRefillPending?.[source];
-    if (pending?.id === current.request.id && pending.sourceMarked) delete schedule.swarmCleanupRefillPending[source];
     const cutoff = now.getTime() - SETTLED_RETENTION_MS;
     for (const [requestId, receipt] of Object.entries(schedule.onDemandHandoffs)) {
       if (receipt.status === 'preparing' || !(Date.parse(receipt.settledAt) < cutoff)) continue;
-      // A cleanup source can still replay this ID until its own receipt is acknowledged.
-      if (schedule.swarmCleanupRefillPending?.[receipt.request?.cleanupSourceAgentId]?.id === requestId) continue;
       delete schedule.onDemandHandoffs[requestId];
     }
     return { result: true, changed: true };
@@ -72,20 +62,11 @@ export async function reconcileOnDemandHandoffs() {
     let changed = false;
     for (const claim of Object.values(schedule.onDemandHandoffs || {})) {
       if (claim.status !== 'preparing' || !ownerIsGone(claim)) continue;
-      const source = claim.request.cleanupSourceAgentId;
-      if (source) {
-        const task = tasks.find(entry => entry.id === `sys-swarm-refill-${source}`
-          && entry.metadata?.cleanupRefillSource === source
-          && entry.metadata?.idempotencyKey === `swarm-cleanup-refill:${source}`);
-        if (task) {
-          Object.assign(claim, { status: 'accepted', taskId: task.id, reason: null, settledAt: new Date().toISOString() });
-          const pending = schedule.swarmCleanupRefillPending?.[source];
-          if (pending?.id === claim.request.id && pending.sourceMarked) delete schedule.swarmCleanupRefillPending[source];
-        } else {
-          delete schedule.onDemandHandoffs[claim.request.id];
-          schedule.onDemandRequests ||= [];
-          if (!schedule.onDemandRequests.some(row => row.id === claim.request.id)) schedule.onDemandRequests.push(claim.request);
-        }
+      // Only an older version claimed drain refills. Queue one again: admission
+      // drops it as a duplicate when its task was already stored.
+      if (isRefillRequest(claim.request)) {
+        delete schedule.onDemandHandoffs[claim.request.id];
+        (schedule.onDemandRequests ??= []).push(claim.request);
         changed = true;
         continue;
       }
