@@ -15,6 +15,8 @@ let byPointer = false;
 let scrolled = false;
 // The control that took a replaced one's place while a key was down.
 let arrived = null;
+// The first key that the page itself used while the control was disabled (Space in a player), else the last key pressed there.
+let pageKey = null;
 let observer = null;
 let users = 0;
 
@@ -24,6 +26,7 @@ const isDisabled = (element) => element.matches(':disabled');
 function remember(element) {
   if (element === control) return;
   observer.disconnect();
+  pageKey = null;
   control = element?.matches?.(CONTROLS) ? element : null;
   // A fieldset disables its controls without an attribute on them.
   for (let node = control; node; node = node.parentElement?.closest('fieldset')) {
@@ -33,7 +36,8 @@ function remember(element) {
 
 function returnFocus() {
   // Gone and nothing took its place in the same change: a later control has no claim to it.
-  if (!control?.isConnected) remember(null);
+  // Its user gave the page a key meanwhile: the next Space belongs to the player, not to this control.
+  if (!control?.isConnected || pageKey?.defaultPrevented) remember(null);
   else if (!isDisabled(control) && nothingFocused()) control.focus({ preventScroll: true });
 }
 
@@ -49,6 +53,7 @@ const listeners = {
     // A held Enter pressed the control that went away. It must not press the one that arrived.
     if (event.repeat && event.key === 'Enter' && event.target === arrived) event.preventDefault();
     if (!event.repeat) arrived = null;
+    if (nothingFocused() && !pageKey?.defaultPrevented) pageKey = event;
     onKeyboard();
   },
   // Assistive technology clicks the focused control without a press.
