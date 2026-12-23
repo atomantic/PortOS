@@ -198,6 +198,16 @@ describe('IMessageTab — timeline link day', () => {
   });
 });
 
+describe('IMessageTab — Tribe link', () => {
+  it('opens the identified person', async () => {
+    api.getImessageConversations.mockResolvedValue({
+      conversations: [{ chatKey: 'chat-1', title: 'Example Chat', eventCount: 1, personId: 'person 1' }],
+    });
+    renderTab('/messages/imessage/chat-1');
+    expect(await screen.findByRole('link', { name: 'Open Tribe' })).toHaveAttribute('href', '/tribe?person=person%201');
+  });
+});
+
 describe('IMessageTab — conversation switch during destructive confirm/purge', () => {
   it('clears an armed purge confirmation when switching to another conversation', async () => {
     api.getImessageConversations.mockResolvedValue({

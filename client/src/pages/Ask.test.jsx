@@ -322,3 +322,14 @@ describe('Ask', () => {
     expect(options).toEqual(['Pick a goal…', 'Build habit', 'Write book']);
   });
 });
+
+it('says Google Calendar was not searched for an answer that excluded it', async () => {
+  listAskConversations.mockResolvedValue({ conversations: [] });
+  getAskConversation.mockResolvedValue({
+    conversation: { id, turns: [
+      { id: 'a1', role: 'assistant', content: 'Answer', context: { turnsSent: 0, turnsOmitted: 0, googleCalendarExcluded: true } },
+    ] },
+  });
+  showAsk(`/ask/${id}`);
+  expect(await screen.findByText(/Google Calendar was not searched/)).toBeInTheDocument();
+});
