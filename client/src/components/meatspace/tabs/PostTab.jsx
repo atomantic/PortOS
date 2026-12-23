@@ -246,8 +246,14 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     if (continueDaily) await continueDailyRoutine();
     else if (savedSession?.id && !savedSession.training) {
       const oneDrill = isOneDrillRun(location.search);
-      const returnTo = oneDrill && readReturnPath(location.search);
-      navigate(`/post/session/${savedSession.id}${returnTo ? `?${new URLSearchParams({ returnTo })}` : ''}`, { replace: oneDrill });
+      const params = new URLSearchParams();
+      if (oneDrill) {
+        params.set('completed', '1');
+        const returnTo = readReturnPath(location.search);
+        if (returnTo) params.set('returnTo', returnTo);
+      }
+      const query = params.toString();
+      navigate(`/post/session/${savedSession.id}${query ? `?${query}` : ''}`, { replace: oneDrill });
     }
     else navigate('/post/launcher');
   }
@@ -282,11 +288,15 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
       if (!isRunSubroute(subtab)) {
         // Any non-`run` subtab is a saved session id.
         const returnPath = readReturnPath(location.search);
+        const justCompleted = new URLSearchParams(location.search).get('completed') === '1';
         return (
           <PostSessionDetail
             id={subtab}
             onBack={() => navigate('/post/history')}
             returnPath={returnPath}
+            justCompleted={justCompleted}
+            onContinue={continueDailyRoutine}
+            onOpenLauncher={() => navigate('/post/launcher')}
           />
         );
       }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from '../../../lib/router/index.js';
 
 // `?start=one` from the prompt link to the saved result, through the real launcher,
@@ -28,7 +28,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
 
 const PostTab = (await import('./PostTab')).default;
 await Promise.all([
-  import('../post/PostSessionResults'), import('../post/PostSessionDetail'), import('../post/PostCognitiveDrillRunner'),
+  import('../post/PostSessionResults'), import('../post/PostSessionDetail'), import('../post/PostCognitiveDrillRunner'), import('../post/PostHistory'),
 ]);
 
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -52,6 +52,7 @@ async function open(url = START) {
   const view = render(
     <MemoryRouter initialEntries={[RENDER_PAGE, url]} initialIndex={1}>
       <Routes>
+        <Route path="/" element={<p>dashboard page</p>} />
         <Route path="/music-video/*" element={<p>render page</p>} />
         <Route path="/post/:tab" element={<PostRoute />} />
         <Route path="/post/:tab/:subtab" element={<PostRoute />} />
@@ -96,8 +97,9 @@ describe('PostTab one-tap drill', () => {
     await answer('56');
     expect(api.submitPostSession).toHaveBeenCalledTimes(1);
     expect(api.submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
-    expect(loc()).toBe(`/post/session/saved-run?${new URLSearchParams({ returnTo: RENDER_PAGE })}`);
+    expect(loc()).toBe(`/post/session/saved-run?${new URLSearchParams({ completed: '1', returnTo: RENDER_PAGE })}`);
     expect(screen.getByRole('link', { name: 'Back to Music Video' })).toHaveAttribute('href', RENDER_PAGE);
+    expect(screen.getByRole('button', { name: "Continue Today's Routine" })).toBeInTheDocument();
     expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render'], ['started']]);
 
     fireEvent.click(screen.getByRole('button', { name: 'browser back' }));
@@ -118,8 +120,54 @@ describe('PostTab one-tap drill', () => {
     await answer('56');
     fireEvent.click(screen.getByRole('button', { name: 'Save Session' }));
     await settle();
-    expect(loc()).toBe('/post/session/saved-run');
+    expect(loc()).toBe('/post/session/saved-run?completed=1');
     expect(screen.queryByRole('link', { name: /^Back to/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open Launcher' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: "Continue Today's Routine" })).toBeInTheDocument();
+  });
+
+  it('continues today\'s routine into the next recommendation after a dashboard one-drill run', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    api.recommendations = [{ id: 'rec-next', deepLink: '/post/launcher', drillType: 'powers', practicedToday: false }];
+    await open('/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    await answer('56');
+
+    expect(loc()).toBe('/post/session/saved-run?completed=1&returnTo=%2F');
+    expect(screen.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/');
+
+    fireEvent.click(screen.getByRole('button', { name: "Continue Today's Routine" }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.generatePostDrill.mock.calls.at(-1)[0]).toBe('powers');
+  });
+
+  it('opens the launcher from Continue Today\'s Routine when today\'s routine is complete', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    api.recommendations = [{ id: 'rec-done', deepLink: '/post/launcher', practicedToday: true }];
+    await open('/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    await answer('56');
+
+    fireEvent.click(screen.getByRole('button', { name: "Continue Today's Routine" }));
+    await waitFor(() => expect(loc()).toBe('/post/launcher'));
+  });
+
+  it('navigates directly to / when clicking Back to Dashboard after a dashboard one-drill run', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    await open('/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    await answer('56');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Dashboard' }));
+    await settle();
+    expect(screen.getByText('dashboard page')).toBeInTheDocument();
+  });
+
+  it('omits continuation bar when opening a past session without completed=1 and returns to history on back', async () => {
+    await open('/post/session/past-run');
+    expect(screen.getByText('2026-05-06')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: "Continue Today's Routine" })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^Back to/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(loc()).toBe('/post/history'));
   });
 
   it.each([
