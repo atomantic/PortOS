@@ -316,6 +316,20 @@ export default function Tribe() {
     }, { replace: true });
   };
 
+  // A touchpoint write answers with the person it changed; apply it to the roster
+  // and to the open editor's date without discarding unsaved edits.
+  const applyPerson = (person) => {
+    const { id } = person;
+    const lastContact = person.lastContact || '';
+    setContacts((current) => current.map((contact) => (contact.id === id ? person : contact)));
+    setBaseline((current) => current.id === id ? { ...current, lastContact, loadedLastContact: lastContact } : current);
+    setDraft((current) => current.id === id ? {
+      ...current,
+      lastContact: current.lastContact === current.loadedLastContact ? lastContact : current.lastContact,
+      loadedLastContact: lastContact,
+    } : current);
+  };
+
   const logTouch = useSingleFlight(async (id) => {
     const now = new Date();
     const date = localDateStr(now);
@@ -324,14 +338,7 @@ export default function Tribe() {
       channel: contacts.find((contact) => contact.id === id)?.channel || '',
       summary: 'Manual touchpoint', source: 'user',
     }, { silent: true }).catch((err) => { toast.error(err.message || 'Failed to log touchpoint'); return null; });
-    if (!result?.id) return;
-    setContacts((current) => current.map((contact) => (contact.id === id ? { ...contact, lastContact: date } : contact)));
-    setBaseline((current) => current.id === id ? { ...current, lastContact: date, loadedLastContact: date } : current);
-    setDraft((current) => current.id === id ? {
-      ...current,
-      lastContact: current.lastContact === current.loadedLastContact ? date : current.lastContact,
-      loadedLastContact: date,
-    } : current);
+    if (result?.person) applyPerson(result.person);
   }, (id) => id);
 
   const clearFilters = () => setSearchParams((prev) => {
@@ -407,6 +414,7 @@ export default function Tribe() {
                   onClearFilters={clearFilters}
                   onSelectContact={selectContact}
                   onLogTouch={logTouch}
+                  onPersonChanged={applyPerson}
                   cardRefs={cardRefs}
                   formProps={formProps}
                   switchConfirm={switchConfirm}

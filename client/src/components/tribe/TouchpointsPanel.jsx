@@ -1,9 +1,23 @@
-import { useCallback } from 'react';
-import { Calendar, MessageCircle, UserRound, Users } from '../icons';
-import { getTribeTouchpoints } from '../../services/apiTribe.js';
+import { useCallback, useRef, useState } from 'react';
+import { Calendar, MessageCircle, Pencil, Trash2, UserRound, Users } from '../icons';
+import {
+  createTribeTouchpoint,
+  deleteTribeTouchpoint,
+  getTribeTouchpoints,
+  updateTribeTouchpoint,
+} from '../../services/apiTribe.js';
+import CollapsibleListItem from '../ui/CollapsibleListItem';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ListLoadError from '../ui/ListLoadError';
+import toast from '../ui/Toast';
 import useListResource from '../../hooks/useListResource';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
+import { localDateKey } from '../../lib/formatters.js';
+import TouchpointForm, { touchpointInstant } from './TouchpointForm';
+
+const FIRST_PAGE = 8;
+const PAGE_STEP = 20;
 
 // Icon + label per touchpoint source so an auto-logged calendar/message
 // touchpoint is visually distinct from a hand-logged one (#2033).
@@ -30,36 +44,145 @@ function TouchpointSource({ source }) {
   );
 }
 
-export default function TouchpointsPanel({ personId }) {
-  const fetchTouchpoints = useCallback(
-    () => getTribeTouchpoints(personId, 8, { silent: true }).then((result) => result?.touchpoints || []),
-    [personId],
+const dayOf = (touchpoint) => (touchpoint.happenedAt ? localDateKey(new Date(touchpoint.happenedAt)) : '');
+const newestFirst = (a, b) => String(b.happenedAt).localeCompare(String(a.happenedAt));
+const ICON_BUTTON = 'inline-flex min-h-8 min-w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded text-port-text-muted';
+
+function TouchpointRow({ touchpoint, mode, saving, onMode, onSave, onDelete }) {
+  const day = dayOf(touchpoint);
+  return (
+    <div className="rounded border border-port-border bg-port-bg p-3">
+      <div className="flex items-center justify-between gap-3 text-xs text-port-text-muted">
+        <span>{day}</span>
+        <div className="flex items-center gap-1">
+          <TouchpointSource source={touchpoint.source} />
+          <button type="button" className={`${ICON_BUTTON} hover:text-port-text`} aria-label={`Edit touchpoint from ${day}`} title="Edit" onClick={() => onMode('edit')}>
+            <Pencil size={13} aria-hidden="true" />
+          </button>
+          <button type="button" className={`${ICON_BUTTON} hover:text-port-error`} aria-label={`Delete touchpoint from ${day}`} title="Delete" onClick={() => onMode('delete')}>
+            <Trash2 size={13} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      {mode === 'edit' ? (
+        <div className="mt-2">
+          <TouchpointForm initialNote={touchpoint.summary} initialDate={day} submitLabel="Save" saving={saving} onSubmit={onSave} onCancel={() => onMode(null)} />
+        </div>
+      ) : (
+        <p className="mt-1 text-sm text-port-text break-words">{touchpoint.summary || touchpoint.channel || 'Touchpoint'}</p>
+      )}
+      {mode === 'delete' && (
+        <InlineConfirmRow
+          className="mt-2"
+          question="Delete this touchpoint?"
+          aria-label={`Delete touchpoint from ${day}?`}
+          autoFocus
+          dismissOnEscape
+          confirmDisabled={saving}
+          onConfirm={onDelete}
+          onCancel={() => onMode(null)}
+        />
+      )}
+    </div>
   );
-  const { items: touchpoints, state, error, retry } = useListResource(fetchTouchpoints, { enabled: !!personId, retainOnRetry: true });
+}
+
+export default function TouchpointsPanel({ personId, onPersonChanged }) {
+  const limitRef = useRef(FIRST_PAGE);
+  // One row past the page tells whether there is more to load.
+  const fetchTouchpoints = useCallback(async () => {
+    const limit = limitRef.current;
+    const result = await getTribeTouchpoints(personId, limit + 1, { silent: true });
+    const list = result?.touchpoints || [];
+    setHasMore(list.length > limit);
+    return list.slice(0, limit);
+  }, [personId]);
+  const [hasMore, setHasMore] = useState(false);
+  const { items: touchpoints, state, error, retry, setItems } = useListResource(fetchTouchpoints, { enabled: !!personId, retainOnRetry: true });
   // Background syncs and "Log touch" write touchpoints; payloads without a personId touch many people.
   useSocketEvent('tribe:changed', (payload) => {
     if (personId && (!payload?.personId || payload.personId === personId)) retry();
   }, { reconcile: personId ? retry : undefined });
+  const [active, setActive] = useState(null); // { id, mode: 'edit' | 'delete' }
+  const [removing, setRemoving] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const write = useSingleFlight(async (request, failure) => {
+    setSaving(true);
+    const result = await request().catch((err) => { toast.error(err.message || failure); return null; });
+    setSaving(false);
+    if (result?.person) onPersonChanged?.(result.person);
+    return result;
+  });
 
   if (!personId) return null;
 
+  const log = async ({ note, date }) => {
+    const result = await write(() => createTribeTouchpoint(personId, {
+      ...touchpointInstant(date), summary: note, source: 'user',
+    }, { silent: true }), 'Failed to log touchpoint');
+    if (!result) return false;
+    const { person: _person, ...created } = result;
+    setItems((current) => [created, ...current.filter((item) => item.id !== created.id)].sort(newestFirst));
+    return true;
+  };
+
+  const save = async (touchpoint, { note, date }) => {
+    const data = { summary: note };
+    // An unchanged day keeps the stored instant.
+    if (date !== dayOf(touchpoint)) Object.assign(data, touchpointInstant(date, touchpoint.happenedAt));
+    const result = await write(() => updateTribeTouchpoint(personId, touchpoint.id, data, { silent: true }), 'Failed to save touchpoint');
+    if (!result) return false;
+    setItems((current) => current.map((item) => (item.id === touchpoint.id ? result.touchpoint : item)).sort(newestFirst));
+    setActive(null);
+    return true;
+  };
+
+  const remove = async (touchpoint) => {
+    const result = await write(() => deleteTribeTouchpoint(personId, touchpoint.id, { silent: true }), 'Failed to delete touchpoint');
+    if (!result) return;
+    setActive(null);
+    setRemoving(touchpoint.id);
+  };
+
+  const loadMore = () => {
+    limitRef.current += PAGE_STEP;
+    retry();
+  };
+
   return (
     <section className="mt-4 border border-port-border bg-port-card rounded p-4">
-      <h2 className="text-sm font-semibold text-white">Touchpoints</h2>
-      <div className="mt-3 grid gap-2">
-        {state === 'error' ? (
-          <ListLoadError what="touchpoints" error={error} onRetry={retry} />
-        ) : touchpoints.length ? touchpoints.map((touchpoint) => (
-          <div key={touchpoint.id} className="rounded border border-port-border bg-port-bg p-3">
-            <div className="flex items-center justify-between gap-3 text-xs text-gray-500">
-              <span>{touchpoint.happenedAt?.slice(0, 10)}</span>
-              <TouchpointSource source={touchpoint.source} />
-            </div>
-            <p className="mt-1 text-sm text-gray-300">{touchpoint.summary || touchpoint.channel || 'Touchpoint'}</p>
-          </div>
-        )) : state === 'ready' ? (
-          <p className="text-sm text-gray-500">No touchpoints logged yet.</p>
-        ) : null}
+      <h2 className="text-sm font-semibold text-port-text">Touchpoints</h2>
+      <div className="mt-3">
+        <TouchpointForm submitLabel="Log touchpoint" saving={saving} onSubmit={log} />
+      </div>
+      <div className="mt-3">
+        {state === 'error' && <ListLoadError what="touchpoints" error={error} onRetry={retry} className="mb-2" />}
+        {touchpoints.map((touchpoint) => (
+          <CollapsibleListItem
+            key={touchpoint.id}
+            removing={removing === touchpoint.id}
+            onExited={() => {
+              setItems((current) => current.filter((item) => item.id !== touchpoint.id));
+              setRemoving(null);
+            }}
+          >
+            <TouchpointRow
+              touchpoint={touchpoint}
+              mode={active?.id === touchpoint.id ? active.mode : null}
+              saving={saving}
+              onMode={(mode) => setActive(mode ? { id: touchpoint.id, mode } : null)}
+              onSave={(values) => save(touchpoint, values)}
+              onDelete={() => remove(touchpoint)}
+            />
+          </CollapsibleListItem>
+        ))}
+        {!touchpoints.length && state === 'ready' && <p className="text-sm text-port-text-muted">No touchpoints logged yet.</p>}
+        {hasMore && (
+          <button type="button" onClick={loadMore} disabled={state === 'loading'} className="port-btn port-btn-secondary">
+            Load more
+          </button>
+        )}
       </div>
     </section>
   );

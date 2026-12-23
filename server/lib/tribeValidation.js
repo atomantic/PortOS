@@ -46,6 +46,17 @@ export const touchpointSchema = z.object({
   metadata: z.record(z.unknown()).optional().default({}),
 });
 
+// Edit of a logged touchpoint. `localDate` is the browser's calendar day for `happenedAt`.
+export const touchpointUpdateSchema = z.object({
+  happenedAt: instantSchema.optional(),
+  localDate: calendarDateSchema.optional(),
+  summary: z.string().max(2000).optional(),
+}).refine((d) => d.happenedAt !== undefined || d.summary !== undefined, {
+  message: 'Provide a summary or a date to change',
+}).refine((d) => d.localDate === undefined || d.happenedAt !== undefined, {
+  message: 'localDate needs happenedAt', path: ['localDate'],
+});
+
 export const memoryLinkSchema = z.object({
   memoryId: z.string().guid(),
   note: z.string().max(1000).optional().default(''),

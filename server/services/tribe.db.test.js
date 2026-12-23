@@ -159,6 +159,62 @@ describe.skipIf(!runDb)('tribe batch auto-logging', () => {
 });
 
 
+describe.skipIf(!runDb)('tribe touchpoint edit and delete (#25516)', () => {
+  const make = async (label, extra = {}) => {
+    const person = await tribe.createPerson({ name: `Example ${label} ${nonce}`, ...extra });
+    createdPersonIds.push(person.id);
+    return person;
+  };
+  const log = (personId, day) => tribe.createTouchpoint(personId, { happenedAt: `${day}T12:00:00.000Z`, localDate: day, summary: 'Example note' });
+  const lastContact = async (id) => (await tribe.getPerson(id)).lastContact;
+
+  it('restores the hand-set date, then an earlier touchpoint, as newer ones are deleted', async () => {
+    const person = await make('delete', { lastContact: '2026-03-01' });
+    const older = await log(person.id, '2026-04-01');
+    const newest = await log(person.id, '2026-05-01');
+
+    expect(await tribe.deleteTouchpoint(person.id, newest.id)).toBe(true);
+    expect(await lastContact(person.id)).toBe('2026-04-01');
+    expect(await tribe.deleteTouchpoint(person.id, older.id)).toBe(true);
+    expect(await lastContact(person.id)).toBe('2026-03-01');
+    expect(await tribe.deleteTouchpoint(person.id, older.id)).toBe(false);
+  });
+
+  it('keeps a date written before the hand-set column existed', async () => {
+    const person = await make('legacy', { lastContact: '2026-03-01' });
+    await query('UPDATE tribe_people SET last_contact_manual_on = NULL WHERE id = $1', [person.id]);
+    const touch = await log(person.id, '2026-05-01');
+    await tribe.deleteTouchpoint(person.id, touch.id);
+    expect(await lastContact(person.id)).toBe('2026-03-01');
+  });
+
+  it('saves a backdated note and moves the date when an edit re-dates the newest touchpoint', async () => {
+    const person = await make('edit');
+    const first = await log(person.id, '2026-04-01');
+    const backdated = await log(person.id, '2026-02-01');
+    expect(await lastContact(person.id)).toBe('2026-04-01');
+
+    const edited = await tribe.updateTouchpoint(person.id, first.id, { happenedAt: '2026-01-15T12:00:00.000Z', localDate: '2026-01-15', summary: 'Edited note' });
+    expect(edited.summary).toBe('Edited note');
+    expect(await lastContact(person.id)).toBe('2026-02-01');
+    await tribe.updateTouchpoint(person.id, backdated.id, { happenedAt: '2026-06-01T12:00:00.000Z', localDate: '2026-06-01' });
+    expect(await lastContact(person.id)).toBe('2026-06-01');
+  });
+
+  it('does not let a re-sync bring back a deleted auto-logged touchpoint', async () => {
+    const email = `suppressed-${nonce}@example.com`;
+    const person = await make('suppressed', { emails: [email] });
+    const candidate = { identities: [email], happenedAt: '2026-05-01T12:00:00.000Z', dedupeKey: `cal:example:${nonce}`, source: 'calendar' };
+    await tribe.autoLogTouchpoints([candidate]);
+    const [logged] = await tribe.listTouchpoints(person.id);
+    await tribe.deleteTouchpoint(person.id, logged.id);
+
+    expect(await tribe.autoLogTouchpoints([candidate])).toEqual({ created: 0, matched: 1 });
+    expect(await tribe.listTouchpoints(person.id)).toEqual([]);
+    expect(await lastContact(person.id)).toBeNull();
+  });
+});
+
 describe.skipIf(!runDb)('Tribe palette search', () => {
   it('matches literal fields, projects safe display data and skips deleted contacts', async () => {
     const marker = `${nonce}%_`;

@@ -24,6 +24,7 @@ export default function CirclePanel({
   onClearFilters,
   onSelectContact,
   onLogTouch,
+  onPersonChanged,
   cardRefs,
   formProps,
   switchConfirm,
@@ -121,7 +122,7 @@ export default function CirclePanel({
         {switchConfirm}
         <ContactForm {...formProps} />
         {draftId && <MemoryLinksPanel key={draftId} personId={draftId} />}
-        {draftId && <TouchpointsPanel personId={draftId} />}
+        {draftId && <TouchpointsPanel key={`touchpoints-${draftId}`} personId={draftId} onPersonChanged={onPersonChanged} />}
       </aside>
     </div>
   );
