@@ -910,6 +910,11 @@ describe('path-gated single-purpose jobs', () => {
       expect(gates(realPlan([file])), file).toEqual({ linuxContainment: true, supercolliderLive: true });
       expect(realPlan([file]).dockerContainmentLive, file).toBe(true);
     }
+    // What that action reads and runs to build server dependencies.
+    for (const file of ['server/.npmrc', 'scripts/trusted-rebuilds.js', 'scripts/trusted-rebuild-stamp.js']) {
+      expect(gates(realPlan([file])), file).toEqual({ linuxContainment: true, supercolliderLive: true });
+      expect(realPlan([file]).dockerContainmentLive, file).toBe(true);
+    }
   });
 
   it('keeps fileUtils/jsonIo/auth/browser barrels out of containment closures (#18218)', () => {
