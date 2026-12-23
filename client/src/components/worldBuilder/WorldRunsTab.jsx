@@ -15,7 +15,7 @@ const ROLES = [
   ['rigger', 'Rigger', 'Rigs characters (with the rig stage).'],
   ['animator', 'Animator', 'Animates (with the animation stage).'],
   ['director', 'Director', 'Directs shots (with the direct stage).'],
-  ['reviewer', 'Reviewer', 'Reviews concepts and their maps now. Needs a provider that can look at images without host tools.', 'imageReview'],
+  ['reviewer', 'Reviewer', 'Reviews concepts and their maps, and renders of each built model against its views. Needs a provider that can look at images without host tools.', 'imageReview'],
   ['editor', 'Editor', 'Acts on a review now. Runs without host tools.', 'authoringOneShot'],
 ];
 const SEVERITY_TONE = { blocker: 'text-port-error', major: 'text-port-warning', minor: 'text-port-text-muted' };
@@ -33,7 +33,7 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
           <span className="capitalize">{run.kind}</span> · {name}
           <span className={`ml-2 text-xs ${STATUS_TONE[run.status] || ''}`}>{run.status}{run.verdict ? ` (${run.verdict === 'pass' ? 'passes' : 'needs work'})` : ''}</span>
         </p>
-        <p className="text-xs text-port-text-muted">{agentText(run.agent)} · {formatDateTime(run.startedAt)}</p>
+        <p className="text-xs text-port-text-muted">{agentText(run.agent)}{run.reviewer ? ` · reviewed by ${agentText(run.reviewer)}` : ''}{run.startedAt ? ` · ${formatDateTime(run.startedAt)}` : ''}</p>
       </div>
       {run.brief && <p className="text-xs text-port-text-muted">Brief: {run.brief}</p>}
       {Array.isArray(run.proposals) && <p className="text-xs text-port-text">Proposed: {run.proposals.map((p) => `${p.name}${p.catalogId ? ' (saved)' : ''}`).join(', ')}</p>}
@@ -41,7 +41,14 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
       {Array.isArray(run.attempts) && run.attempts.length > 0 && (
         <ul className="space-y-1 text-xs" aria-label="Builds">{run.attempts.map((a, i) => (
           <li key={a.buildId}>Build {i + 1}: {a.publishable ? 'no errors' : a.status === 'complete' ? `${a.findings.filter((f) => f.severity === 'error').length} error(s)` : a.status}
-            {a.findings.length > 0 && ` (${a.findings.map((f) => f.code).join(', ')})`}{a.error ? `. ${a.error}` : ''}</li>
+            {a.findings.length > 0 && ` (${a.findings.map((f) => f.code).join(', ')})`}{a.error ? `. ${a.error}` : ''}
+            {a.review?.verdict && `. Review: ${a.review.verdict === 'pass' ? 'passes' : 'needs work'}`}
+            {a.review?.findings?.length > 0 && (
+              <ul className="ml-4 space-y-0.5">{a.review.findings.map((f, j) => (
+                <li key={`${a.buildId}-${j}`}><span className={`font-medium ${SEVERITY_TONE[f.severity]}`}>{f.severity}</span> · {f.target}: {f.summary}</li>
+              ))}</ul>
+            )}
+            {a.review?.note && `. ${a.review.note}`}</li>
         ))}</ul>
       )}
       {run.notes && <p className="text-xs text-port-text-muted">Modeler: {run.notes}</p>}
@@ -67,9 +74,9 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
         </details>
       )}
       <div className="flex flex-wrap gap-1">
-        {run.status === 'running' && <button type="button" className="port-btn-secondary text-xs inline-flex items-center gap-1" disabled={busy} onClick={onStop}><Square size={12} aria-hidden="true" /> Stop</button>}
+        {(run.status === 'running' || run.status === 'queued') && <button type="button" className="port-btn-secondary text-xs inline-flex items-center gap-1" disabled={busy} onClick={onStop}><Square size={12} aria-hidden="true" /> Stop</button>}
         {run.kind === 'review' && run.status === 'complete' && run.findings?.length > 0 && <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onImprove}>Improve</button>}
-        {run.status !== 'running' && run.target && <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onReviewAgain}>Review again</button>}
+        {run.status !== 'running' && run.status !== 'queued' && run.target && <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onReviewAgain}>Review again</button>}
       </div>
     </li>
   );

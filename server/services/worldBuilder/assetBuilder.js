@@ -22,13 +22,16 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { ServerError } from '../../lib/errorHandler.js';
 import { VIEW_SLOTS } from '../../lib/catalog/catalogSurfaceMaps.js';
-import { MAX_BUILD_ATTEMPTS, parseModelerAnswer } from '../../lib/worldBuilder/worldBuilderRuns.js';
+import { MAX_BUILD_ATTEMPTS, MAX_REVIEW_ROUNDS, findingsBrief, parseModelerAnswer } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { conceptContext, subjectLines } from './reviewLoop.js';
 
 const STARTER_MODEL = fileURLToPath(new URL('../blenderModels/py/starter/model.py', import.meta.url));
 // Candidates per view and map type the modeler is shown, newest first.
 const MODELER_MAPS_PER_TYPE = 3;
 const MAX_FINDINGS_SENT = 12;
+// Review renders the reviewer compares with the views: the fixed directions plus one three-quarter look.
+const RENDER_VIEWS = ['front', 'right', 'back', 'left', 'three-quarter'];
+const needsWork = (review) => review.verdict === 'needs-work' && review.findings.some((f) => f.severity !== 'minor');
 
 /** The concept's item and the images the modeler sees: every view, then its passing map candidates. */
 export const modelerContext = (catalogId) => conceptContext(catalogId, { mapsPerType: MODELER_MAPS_PER_TYPE, skipFailed: true });
@@ -62,7 +65,11 @@ export async function buildModelerPrompt(context, { previous = null } = {}) {
     starter.trim(),
     '```',
   ];
-  if (previous) {
+  if (previous?.review) {
+    lines.push('', 'Your previous model.py built, and a reviewer compared renders of it with the views. Their findings, most severe first:',
+      findingsBrief(previous.review), 'Previous model.py:', '```python', previous.modelPy.trim(), '```',
+      'Fix the blocker and major findings and keep what was right.');
+  } else if (previous) {
     lines.push('', 'Your previous model.py did not build cleanly.', previous.error ? `Build error: ${previous.error}` : '',
       'Errors from its build report:', ...previous.findings.map((f) => `- ${f.code}: ${f.message}`),
       'Previous model.py:', '```python', previous.modelPy.trim(), '```', 'Fix every error and keep what was right.');
@@ -72,10 +79,12 @@ export async function buildModelerPrompt(context, { previous = null } = {}) {
   return lines.filter((line) => line !== '').join('\n');
 }
 
-/** Wait for one build of a Blender model to leave `running`; resolves to its record. */
-export async function waitForBlenderBuild(modelId, buildId, signal) {
+/**
+ * Wait until `read()` gives a value, reading again on each change of the
+ * Blender model; `read` returns undefined to keep waiting and throws to fail.
+ */
+async function waitForModel(modelId, read, signal) {
   const [{ modelLifecycleEvents }, store] = await Promise.all([import('../modelLifecycleEvents.js'), import('../blenderModels/store.js')]);
-  const current = async () => (await store.getModel(modelId))?.builds?.find((b) => b.id === buildId) ?? null;
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     // A change announced while a read is in flight queues one more read, so the final one is never missed.
@@ -93,10 +102,15 @@ export async function waitForBlenderBuild(modelId, buildId, signal) {
       checking = true;
       do {
         again = false;
-        const build = await current().catch(() => null);
+        let value;
+        try {
+          value = await read();
+        } catch (error) {
+          if (!done) finish(() => reject(error));
+          break;
+        }
         if (done) break;
-        if (!build) finish(() => reject(new Error('The build record disappeared.')));
-        else if (build.status !== 'running') finish(() => resolve(build));
+        if (value !== undefined) finish(() => resolve(value));
       } while (again && !done);
       checking = false;
     };
@@ -106,6 +120,58 @@ export async function waitForBlenderBuild(modelId, buildId, signal) {
     signal?.addEventListener('abort', onAbort, { once: true });
     void check();
   });
+}
+
+/** Wait for one build of a Blender model to leave `running`; resolves to its record. */
+export async function waitForBlenderBuild(modelId, buildId, signal) {
+  const store = await import('../blenderModels/store.js');
+  return waitForModel(modelId, async () => {
+    const build = (await store.getModel(modelId))?.builds?.find((b) => b.id === buildId);
+    if (!build) throw new Error('The build record disappeared.');
+    return build.status === 'running' ? undefined : build;
+  }, signal);
+}
+
+/**
+ * The review renders of a completed build: PortOS renders them right after the
+ * build, so wait for its jobs to settle. Returns `[{ label, path }]`, empty when
+ * none rendered (no ffmpeg is fine; a failed render leaves none).
+ */
+export async function buildRenders(modelId, buildId, signal) {
+  const [{ blenderModelJobsSettled }, { resolveBlenderModelReviewFile }] = await Promise.all([
+    import('../blenderModels/jobs.js'), import('../blenderModels/review.js'),
+  ]);
+  signal.throwIfAborted();
+  await new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error('aborted'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    blenderModelJobsSettled(modelId).then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+  const renders = await Promise.all(RENDER_VIEWS.map(async (view) => {
+    const file = await resolveBlenderModelReviewFile(modelId, buildId, `${view}-textured.png`).catch(() => null);
+    return file ? { label: `render of the model from the ${view}`, path: file.absolute } : null;
+  }));
+  return renders.filter(Boolean);
+}
+
+/** The reviewer's images: the concept's view images, then renders of the built model. */
+export const modelReviewImages = (context, renders) => [
+  ...context.images.filter((image) => !image.type).map((image) => ({ label: `${image.label} (reference)`, path: image.path })),
+  ...renders,
+];
+
+/** The reviewer prompt for `modelReviewImages(context, renders)`. */
+export function buildModelReviewPrompt(context, renders) {
+  return [
+    'You are the reviewer for a 3D world. Compare a built 3D model with the reference views it was built from.',
+    ...subjectLines(context),
+    'Attached images, in order:',
+    ...modelReviewImages(context, renders).map((image, index) => `${index + 1}. ${image.label}`),
+    '',
+    'The renders use flat light and the model\'s own colours. Judge silhouette, proportions, size, part placement and colours against the references.',
+    'A blocker means the model is not recognisably the subject; major means a clearly wrong shape, part or proportion; minor is a detail.',
+    'Answer with JSON only: {"verdict":"pass"|"needs-work","findings":[{"severity":"blocker"|"major"|"minor","target":"<part or view>","summary":"…","suggestedFix":"…"}]}',
+  ].join('\n');
 }
 
 async function ensureBlenderModel(concept, item) {
@@ -147,11 +213,16 @@ async function saveModelToCatalog(item, views, modelId, buildId) {
 }
 
 /**
- * Run the modeler → build loop for one concept. `ask(prompt)` asks the run's
- * agent and returns its text; `record(patch)` stores progress on the run.
+ * Run the modeler → build → review loop for one concept. `ask(prompt)` asks
+ * the modeler; `review(prompt, images)` asks the reviewer and returns
+ * `{ verdict, findings }`, or is null to skip the review. `record(patch)`
+ * stores progress on the run. A build with errors goes back to the modeler
+ * (MAX_BUILD_ATTEMPTS in all); a clean build the reviewer finds blocker or
+ * major problems in goes back too (MAX_REVIEW_ROUNDS). The last clean build
+ * is published even when the review rounds run out, with its findings kept.
  * Returns the run's final fields.
  */
-export async function runAssetBuild({ concept, context, prompt, ask, record, signal, onModel }) {
+export async function runAssetBuild({ concept, context, prompt, ask, review, record, signal, onModel }) {
   const { startBlenderModelBuild, cancelBlenderModelBuild } = await import('../blenderModels/build.js');
   const { publishBlenderModelBuild, writeBlenderModelFile } = await import('../blenderModels/models.js');
   const modelId = await ensureBlenderModel(concept, context.item);
@@ -159,7 +230,9 @@ export async function runAssetBuild({ concept, context, prompt, ask, record, sig
   const attempts = [];
   let nextPrompt = prompt;
   let choice = { mapsUsed: {}, notes: '' };
-  for (let attempt = 1; attempt <= MAX_BUILD_ATTEMPTS; attempt += 1) {
+  let reviewRounds = 0;
+  let clean = null;
+  for (let attempt = 1; attempt <= MAX_BUILD_ATTEMPTS + MAX_REVIEW_ROUNDS; attempt += 1) {
     signal.throwIfAborted();
     const answer = parseModelerAnswer(await ask(nextPrompt));
     if (!answer) throw new Error('The modeler did not answer with a model.py that defines describe(ctx) and build(ctx).');
@@ -177,19 +250,39 @@ export async function runAssetBuild({ concept, context, prompt, ask, record, sig
     signal.addEventListener('abort', stop, { once: true });
     const build = await waitForBlenderBuild(modelId, started.id, signal).finally(() => signal.removeEventListener('abort', stop));
     const findings = await buildFindings(modelId, build);
-    attempts.push({ buildId: build.id, status: build.status, publishable: build.publishable === true, error: build.error ?? null, findings });
+    const entry = { buildId: build.id, status: build.status, publishable: build.publishable === true, error: build.error ?? null, findings };
+    attempts.push(entry);
     await record({ attempts, ...choice });
-    if (build.status === 'complete' && build.publishable) {
-      signal.throwIfAborted();
-      await publishBlenderModelBuild(modelId, build.id);
-      signal.throwIfAborted();
-      const modelMediaKey = await saveModelToCatalog(context.item, context.views, modelId, build.id);
-      return { attempts, ...choice, blenderModelId: modelId, publishedBuildId: build.id, modelMediaKey };
+    const errorAttempts = attempts.filter((a) => !a.publishable).length;
+    if (!entry.publishable) {
+      if (errorAttempts >= MAX_BUILD_ATTEMPTS) break;
+      nextPrompt = await buildModelerPrompt(context, { previous: {
+        modelPy: answer.modelPy, error: build.error, findings: findings.filter((f) => f.severity === 'error'),
+      } });
+      continue;
     }
-    nextPrompt = await buildModelerPrompt(context, { previous: {
-      modelPy: answer.modelPy, error: build.error, findings: findings.filter((f) => f.severity === 'error'),
-    } });
+    clean = { build, choice };
+    if (!review) break;
+    const renders = await buildRenders(modelId, build.id, signal);
+    if (!renders.length) {
+      entry.review = { verdict: null, findings: [], note: 'No review renders were made, so the model was not reviewed.' };
+      await record({ attempts, ...choice });
+      break;
+    }
+    const verdict = await review(buildModelReviewPrompt(context, renders), modelReviewImages(context, renders).map((image) => image.path));
+    entry.review = verdict;
+    await record({ attempts, ...choice });
+    if (!needsWork(verdict) || reviewRounds >= MAX_REVIEW_ROUNDS) break;
+    reviewRounds += 1;
+    nextPrompt = await buildModelerPrompt(context, { previous: { modelPy: answer.modelPy, review: verdict.findings } });
   }
-  throw new ServerError(`The model still had build errors after ${MAX_BUILD_ATTEMPTS} attempts. Open it in the Blender model editor, or run the build again.`,
-    { status: 422, code: 'WORLD_BUILD_UNRESOLVED' });
+  if (!clean) {
+    throw new ServerError(`The model still had build errors after ${MAX_BUILD_ATTEMPTS} attempts. Open it in the Blender model editor, or run the build again.`,
+      { status: 422, code: 'WORLD_BUILD_UNRESOLVED' });
+  }
+  signal.throwIfAborted();
+  await publishBlenderModelBuild(modelId, clean.build.id);
+  signal.throwIfAborted();
+  const modelMediaKey = await saveModelToCatalog(context.item, context.views, modelId, clean.build.id);
+  return { attempts, ...clean.choice, blenderModelId: modelId, publishedBuildId: clean.build.id, modelMediaKey };
 }

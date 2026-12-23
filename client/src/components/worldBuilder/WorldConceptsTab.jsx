@@ -8,7 +8,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
 import { createCatalogIngredient } from '../../services/apiCatalog';
-import { addWorldConcept, removeWorldConcept, startWorldRun, updateWorldConcept } from '../../services/apiWorldBuilder.js';
+import { addWorldConcept, buildAllWorldConcepts, removeWorldConcept, startWorldRun, updateWorldConcept } from '../../services/apiWorldBuilder.js';
 
 const TYPES = ['character', 'object', 'place'];
 const MAP_LABELS = { depth: 'depth', normals: 'normals', mask: 'mask' };
@@ -24,6 +24,7 @@ function readiness(item) {
 }
 
 function ConceptRow({ concept, busy, building, buildBlocker, onApprove, onBuild, onRemove }) {
+  // `building` is null, 'queued' or 'running'.
   const [confirming, setConfirming] = useState(false);
   const { item } = concept;
   const library = libraryForType(concept.type);
@@ -55,7 +56,7 @@ function ConceptRow({ concept, busy, building, buildBlocker, onApprove, onBuild,
         {concept.approved && (
           <button type="button" disabled={busy || building || Boolean(buildBlocker)} onClick={onBuild} title={buildBlocker || 'The modeler builds it in Blender and saves the model on the item'}
             className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1">
-            <Box size={12} aria-hidden="true" />{building ? 'Building' : item.models ? 'Rebuild model' : 'Build model'}
+            <Box size={12} aria-hidden="true" />{building === 'queued' ? 'Queued' : building ? 'Building' : item.models ? 'Rebuild model' : 'Build model'}
           </button>
         )}
         {confirming
@@ -78,7 +79,9 @@ export default function WorldConceptsTab({ project, onSaved }) {
   const [picking, setPicking] = useState(false);
   const [name, setName] = useState('');
   const items = Array.isArray(project.conceptItems) ? project.conceptItems : [];
-  const buildingIds = new Set((project.runs || []).filter((r) => r.kind === 'build' && r.status === 'running').map((r) => r.target?.catalogId));
+  const buildState = new Map((project.runs || []).filter((r) => r.kind === 'build' && (r.status === 'running' || r.status === 'queued'))
+    .map((r) => [r.target?.catalogId, r.status]));
+  const [buildAllResult, setBuildAllResult] = useState(null);
   const buildBlocker = project.tool?.ready ? null : 'Building needs Blender in Trusted local mode';
   const library = libraryForType(type);
 
@@ -118,13 +121,31 @@ export default function WorldConceptsTab({ project, onSaved }) {
         : (
           <>
           {items.some((c) => c.approved) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={busy || Boolean(buildBlocker)} title={buildBlocker || undefined}
+                onClick={() => run(async () => {
+                  const { buildAll, ...next } = await buildAllWorldConcepts(project.id, {}, { silent: true });
+                  setBuildAllResult(buildAll);
+                  return next;
+                })}>
+                <Box size={14} aria-hidden="true" /> Build all
+              </button>
+              {buildAllResult && (
+                <p role="status" className="text-xs text-port-text-muted">
+                  {buildAllResult.started ? `Started ${buildAllResult.started}.` : 'Nothing to build.'}
+                  {buildAllResult.skipped.length > 0 && ` Skipped: ${buildAllResult.skipped.map((s) => `${s.name} (${s.reason})`).join(', ')}.`}
+                </p>
+              )}
+            </div>
+          )}
+          {items.some((c) => c.approved) && (
             <p className="text-xs text-port-text-muted">
               Build model has the modeler write a Python script from the concept's images, then runs that script in Blender on this computer with your permissions (Trusted local). It is asked not to touch files or the network, but nothing stops it, so build only concepts whose images and text you trust.
             </p>
           )}
           <ul className="space-y-2" aria-label="Concepts">
             {items.map((concept) => (
-              <ConceptRow key={concept.catalogId} concept={concept} busy={busy} building={buildingIds.has(concept.catalogId)} buildBlocker={buildBlocker}
+              <ConceptRow key={concept.catalogId} concept={concept} busy={busy} building={buildState.get(concept.catalogId) || null} buildBlocker={buildBlocker}
                 onApprove={(approved) => run(() => updateWorldConcept(project.id, concept.catalogId, { approved }, { silent: true }))}
                 onBuild={() => run(() => startWorldRun(project.id, { kind: 'build', target: { type: 'concept', catalogId: concept.catalogId } }, { silent: true }))}
                 onRemove={() => run(() => removeWorldConcept(project.id, concept.catalogId, { silent: true }))} />

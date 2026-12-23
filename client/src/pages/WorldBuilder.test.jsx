@@ -14,7 +14,7 @@ vi.mock('../services/socket', () => ({ default: {
 vi.mock('../services/apiWorldBuilder.js', () => ({
   listWorldProjects: vi.fn(), createWorldProject: vi.fn(), getWorldProject: vi.fn(), updateWorldProject: vi.fn(), deleteWorldProject: vi.fn(),
   addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
-  setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(),
+  setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(), buildAllWorldConcepts: vi.fn(),
   saveWorldProposal: vi.fn(),
 }));
 vi.mock('../components/worldBuilder/WorldAgentPicker', () => ({ default: ({ label, value, onChange }) => (
@@ -227,7 +227,7 @@ describe('World Project workspace', () => {
       ...building, status: 'complete', blenderModelId: 'bmodel-1', modelMediaKey: 'models/lamp.glb', notes: 'Used the front depth map.',
       attempts: [
         { buildId: 'b1', status: 'complete', publishable: false, error: null, findings: [{ severity: 'error', code: 'SIZE_MISMATCH', message: 'Too tall' }] },
-        { buildId: 'b2', status: 'complete', publishable: true, error: null, findings: [] },
+        { buildId: 'b2', status: 'complete', publishable: true, error: null, findings: [], review: { verdict: 'pass', findings: [] } },
       ],
     }] }));
     await changed();
@@ -235,9 +235,26 @@ describe('World Project workspace', () => {
     expect(screen.getByRole('link', { name: 'Open its Blender model' })).toHaveAttribute('href', '/3d/blender/bmodel-1');
     await userEvent.click(screen.getByRole('tab', { name: /Runs/ }));
     const builds = await screen.findByRole('list', { name: 'Builds' });
-    expect(within(builds).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Build 1: 1 error(s) (SIZE_MISMATCH)', 'Build 2: no errors']);
+    expect(within(builds).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Build 1: 1 error(s) (SIZE_MISMATCH)', 'Build 2: no errors. Review: passes']);
     expect(screen.getByText('Modeler: Used the front depth map.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Published and saved on the item/ })).toHaveAttribute('href', '/3d/blender/bmodel-1');
+  });
+
+  it('builds all approved concepts and says what started, what waits queued and what was skipped', async () => {
+    const item = (id, name) => ({ id, name, type: 'object', imageKey: null, views: ['front'], passingMaps: { depth: 0, normals: 0, mask: 0 }, models: 0, staleModels: 0, dimensions: null });
+    const lamp = { catalogId: 'lamp', type: 'object', approved: true, modelBuildId: null };
+    const chair = { catalogId: 'chair', type: 'object', approved: true, modelBuildId: null };
+    const conceptItems = [{ ...lamp, item: item('lamp', 'Desk lamp') }, { ...chair, item: item('chair', 'Chair') }];
+    api.getWorldProject.mockResolvedValue(project({ concepts: [lamp, chair], conceptItems, runs: [] }));
+    const run = (catalogId, status) => ({ id: `run-${catalogId}`, kind: 'build', status, target: { type: 'concept', catalogId }, agent: null, startedAt: null });
+    api.buildAllWorldConcepts.mockResolvedValue({ ...project({ concepts: [lamp, chair], conceptItems, runs: [run('lamp', 'running'), run('chair', 'queued')] }),
+      buildAll: { started: 2, skipped: [{ catalogId: 'shelf', name: 'Shelf', reason: 'has an up-to-date model' }] } });
+    renderAt(`/world-builder/${ID}/concepts`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Build all' }));
+    expect(api.buildAllWorldConcepts).toHaveBeenCalledWith(ID, {}, { silent: true });
+    expect(await screen.findByText('Started 2. Skipped: Shelf (has an up-to-date model).')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Building' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Queued' })).toBeDisabled();
   });
 
   it('holds the build until Blender is ready in Trusted local mode', async () => {

@@ -39,6 +39,10 @@ export const composeWorldRun = (id, input, options) => request(`/world-builder/p
 
 export const startWorldRun = (id, input, options) => request(`/world-builder/projects/${encodeURIComponent(id)}/runs`, { ...json('POST', input), ...options });
 
+/** Build every approved concept without an up-to-date model; answers the project plus `buildAll: { started, skipped }`. */
+export const buildAllWorldConcepts = (id, input, options) =>
+  request(`/world-builder/projects/${encodeURIComponent(id)}/runs/build-all`, { ...json('POST', input), ...options });
+
 export const cancelWorldRun = (id, runId, options) =>
   request(`/world-builder/projects/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/cancel`, { ...json('POST', {}), ...options });
 
