@@ -125,7 +125,8 @@ const FILLER_WORDS = new Set(['a', 'an', 'and', 'for', 'from', 'in', 'of', 'on',
 
 // Ordinary words and the names the helpers actually use. Each alternative is matched as one string.
 const SYNONYM_GROUPS = [
-  { triggers: ['slugify', 'slug', 'kebab'], alternatives: ['slugify', 'slug', 'kebabcase', 'kebab'] },
+  // `kebab` is already a helper's own word, so it does not widen to `slugify` helpers.
+  { triggers: ['slugify', 'slug'], alternatives: ['slugify', 'slug', 'kebabcase', 'kebab'] },
   { triggers: ['relative time', 'time ago'], alternatives: ['timeago'] },
   { triggers: ['timeout', 'deadline'], alternatives: ['timeout', 'deadline'] },
   { triggers: ['retry', 'backoff'], alternatives: ['retry', 'backoff'] },
@@ -313,9 +314,10 @@ export function formatEntry(
 
 const matchesArea = ({ id, label, codeGlobs }, query) => `${id} ${label} ${codeGlobs.join(' ')}`.toLowerCase().includes(query.toLowerCase());
 
-// Areas a title names exactly, spaces or hyphens alike. A nav label alone may be only one area's sub-page,
-// so every other area matching the word is then a candidate too.
-async function areasForLabel(label) {
+// Areas a title names exactly, spaces or hyphens alike. A nav label alone may be only one area's sub-page, so
+// areas with a page of that name, or the whole word in their id or label, are candidates too. A code glob alone
+// does not dispute a single page: a word in a file name says nothing about the page.
+export async function areasForLabel(label) {
   const [{ FEATURE_AREAS, areaForNavPath }, { NAV_COMMANDS_WITH_SEARCH }] = await Promise.all([
     import('../server/lib/featureAreas.js'),
     import('../server/lib/navSearchMetadata.js'),
@@ -328,8 +330,17 @@ async function areasForLabel(label) {
     const area = slug(command.label) === wanted && areaForNavPath(command.path);
     if (area) found.add(area);
   }
-  if (found.size && (!own.length || found.size > 1)) {
+  if (found.size > 1) {
+    // Already a list, so offer everything that mentions the word.
     for (const area of FEATURE_AREAS) if (matchesArea(area, label)) found.add(area);
+  } else if (found.size && !own.length) {
+    const phrase = ` ${words(wanted).join(' ')} `;
+    const has = (text) => ` ${words(text).join(' ')} `.includes(phrase);
+    for (const command of NAV_COMMANDS_WITH_SEARCH) {
+      const area = command.path.split('/').pop() === wanted && areaForNavPath(command.path);
+      if (area) found.add(area);
+    }
+    for (const area of FEATURE_AREAS) if (has(area.id) || has(area.label)) found.add(area);
   }
   return [...found];
 }
@@ -523,7 +534,8 @@ function runModuleSearch(args, { log = console.log, error = console.error, cache
   const shownPartial = partial.slice(0, PARTIAL_LIMIT);
   const shown = [...shownFull, ...shownPartial];
   if (json) {
-    log(JSON.stringify({ total: matches.length, entries: shown }, null, 2));
+    // `total` is what `--all` can print; `partialTotal` also counts the partial matches past the cap.
+    log(JSON.stringify({ total: full.length + shownPartial.length, partialTotal: partial.length, entries: shown }, null, 2));
     return matches.length ? 0 : 1;
   }
   for (const entry of shownFull) log(formatEntry(entry, { terms, allExports }));
