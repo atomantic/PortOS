@@ -18,7 +18,8 @@ export const rateSketch = (id, body, options = {}) => request(sketchPath(id, '/r
   method: 'POST', body: JSON.stringify(body), ...options,
 });
 
-// `{ action: 'keep' | 'park' | 'restore' }`, or `{ action: 'revise', feedback }` for a new version of an idea draft.
+// `{ action: 'keep' | 'park' | 'restore' }`, `{ action: 'retry' }` to render a commission's failed picture or clip
+// again, or `{ action: 'revise', feedback }` for a new version of an idea draft.
 export const decideSketch = (id, body, options = {}) => request(sketchPath(id, '/decision'), {
   method: 'POST', body: JSON.stringify(body), ...options,
 });
