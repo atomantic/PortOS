@@ -673,6 +673,21 @@ describe('InboxTab paging', () => {
     expect(await screen.findByText('Showing 100 of 120')).toBeInTheDocument();
   });
 
+  it('neither skips nor strands rows when new mail arrives before the next page loads', async () => {
+    api.getMessageInbox.mockImplementation(serve(mailbox));
+    renderInbox([syncedAccount]);
+    await screen.findByText('Showing 50 of 120');
+
+    // 60 newer rows, unannounced: an appended offset page would add nothing.
+    const newer = Array.from({ length: 60 }, (_, i) => ({ ...mailbox[0], id: `new-${i}`, subject: `Paged subject new ${i}` }));
+    api.getMessageInbox.mockImplementation(serve([...newer, ...mailbox]));
+    loadMore();
+
+    expect(await screen.findByText('Showing 100 of 180')).toBeInTheDocument();
+    expect(screen.getByText('Paged subject new 0')).toBeInTheDocument();
+    expect(shown()).toBe(100);
+  });
+
   it('does not strand the spinner when the filter changes while a page loads', async () => {
     api.getMessageInbox.mockImplementation(serve(mailbox));
     renderInbox([syncedAccount]);

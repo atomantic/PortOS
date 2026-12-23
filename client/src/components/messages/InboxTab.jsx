@@ -600,7 +600,7 @@ export default function InboxTab({ accounts }) {
         className="-mx-1 px-1"
       />
 
-      {loadFailed && !loading && (
+      {loadFailed && !loading && !moreError && (
         <LoadFailedState
           title="Could not load messages."
           hint="Retry. An empty inbox is shown only after the list loads."
