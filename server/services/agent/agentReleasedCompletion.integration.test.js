@@ -28,7 +28,7 @@ vi.mock('../prProbe.js', async original => ({ ...await original(), readMergedPrT
 vi.mock('../codexAppServer.js', () => ({ archivePortosCodexChat: async ({ binding }) => { fixture.archived.push(binding.token); return 'thread-example'; } }));
 
 const { runAgentCompletionCleanup } = await import('./agentCompletionCleanup.js');
-const { finishPendingCompletions, finishReleasedCompletion } = await import('./agentReleasedCompletion.js');
+const { finishFollowUpSource, finishPendingCompletions, finishReleasedCompletion } = await import('./agentReleasedCompletion.js');
 const { captureCompletedCheckouts } = await import('../completedCheckoutEvidence.js');
 const { PATHS } = await import('../../lib/paths.js');
 
@@ -103,7 +103,7 @@ describe('a completed run after its process released the checkout', () => {
     expect(await refExists()).toBe(true);
   });
 
-  it.each(['exits', 'is gone after a restart'])('cleans a merged run whose checkout was still busy once its process %s', async when => {
+  it.each(['its process exits', 'PortOS restarts', 'its review follow-up completes'])('cleans a merged run whose checkout was still busy once %s', async when => {
     await complete('claim', { metadata: { instanceId: 'fixture-instance', codexArchiveBinding: { token: 'example-token' } } });
     await git(['worktree', 'lock', '--reason', 'process running', checkout]);
     await merge();
@@ -114,8 +114,12 @@ describe('a completed run after its process released the checkout', () => {
     expect(fixture.archived).toEqual([]);
 
     await git(['worktree', 'unlock', checkout]);
-    if (when === 'exits') await finishReleasedCompletion(id);
-    else expect(await finishPendingCompletions(async () => null)).toEqual({ checked: 1 });
+    if (when === 'its process exits') await finishReleasedCompletion(id);
+    else if (when === 'its review follow-up completes') {
+      await finishFollowUpSource({ metadata: { sourceAgentId: id } });
+      expect(existsSync(checkout)).toBe(true);
+      await finishFollowUpSource({ metadata: { reviewLoopFollowUp: true, sourceAgentId: id } });
+    } else expect(await finishPendingCompletions(async () => null)).toEqual({ checked: 1 });
     expect(existsSync(checkout)).toBe(false);
     expect(await refExists()).toBe(false);
     expect(run().metadata.completionCleanup.status).toBe('completed');
