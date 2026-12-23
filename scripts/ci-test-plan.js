@@ -485,9 +485,9 @@ function collectExplicitTests({
   }
 
   // Every other changed source rides the same basename `git grep` lookup, but
-  // additively: unlike a file known only by name, a JS/TS source is already reachable through the
-  // import graph or a feature directory, so an empty hit list here is not an
-  // error — it just means nothing reads this file as text.
+  // additively: unlike a file known only by name, a JS/TS source is already
+  // reachable through the import graph or a feature directory, so an empty hit
+  // list here is not an error — it just means nothing reads this file as text.
   for (const source of jsSources) selectedTests.push(...namingTests(source));
 
   // Scope feature-directory matching by workspace (#17895): a client-only
