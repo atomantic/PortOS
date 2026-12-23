@@ -646,12 +646,6 @@ export const developIdeaSchema = z.object({
   targetId: z.string().trim().min(1).max(128).optional(),
 }).strict();
 
-// POST /api/brain/idea-matches/refuse: "Not this" for a proposed idea-to-project match (#25753).
-export const refuseIdeaMatchSchema = z.object({
-  ideaId: z.string().trim().min(1).max(128),
-  projectId: z.string().trim().min(1).max(128),
-}).strict();
-
 // POST /api/brain/develop/undo: unlink an idea from a project it was linked to; the project stays.
 export const undevelopIdeaSchema = z.object({
   source: z.object({ kind: z.enum(['brain.idea', 'catalog.ingredient']), id: z.string().trim().min(1).max(128) }).strict(),

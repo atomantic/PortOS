@@ -9,7 +9,7 @@ import * as notifications from './notifications.js';
 import { NOTIFICATION_ACTION_POLICY } from '../lib/notificationTypes.js';
 import { ServerError } from '../lib/errorHandler.js';
 import * as reviewQueueTriageStore from './reviewQueueTriageStore.js';
-import { QUESTION_ANSWER_IDS } from '../lib/brain/questionAnswers.js';
+import { QUESTION_OPERATION_IDS } from '../lib/brain/questionAnswers.js';
 import { isTerminalThreadStatus } from '../lib/brainThreads.js';
 import { ACTION_KINDS, PRODUCERS_BY_SOURCE, __resetAlertsCache } from './reviewQueueProducers.js';
 import { invalidateQueueSnapshots, scheduleQueueClockInvalidation } from './reviewQueueSnapshots.js';
@@ -100,13 +100,13 @@ async function resolveSourceOwnedHold(actionSource, sourceRef) {
   return resolvedCount > 0 ? { resolved: resolvedCount } : null;
 }
 
-const answerBrainQuestion = (answer) => async (id) => {
+const answerBrainQuestion = (operation) => async (id) => {
   const { answerQuestion } = await import('./brain/brainQuestion.js');
-  return answerQuestion(id, answer);
+  return answerQuestion(id, operation);
 };
 
 const SOURCE_ACTIONS = Object.freeze({
-  'brain-question': Object.freeze(Object.fromEntries(QUESTION_ANSWER_IDS.map((answer) => [answer, answerBrainQuestion(answer)]))),
+  'brain-question': Object.freeze(Object.fromEntries(QUESTION_OPERATION_IDS.map((operation) => [operation, answerBrainQuestion(operation)]))),
   memory: Object.freeze({
     approve: (id) => resolveMemoryAction(id, 'approve'),
     reject: (id) => resolveMemoryAction(id, 'reject'),

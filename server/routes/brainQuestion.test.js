@@ -22,15 +22,16 @@ vi.mock('../services/brain/ideaProjects.js', async () => ({
   developedIdeaKeys: async () => new Set(),
   proposeIdeaMatches: async () => state.matches,
   refuseIdeaMatch: async (ideaId, projectId) => { state.matches = state.matches.filter((match) => match.ideaId !== ideaId || match.project.id !== projectId); return { id: ideaId }; },
+  allowIdeaMatch: async (ideaId, projectId) => { state.undone.push([ideaId, projectId]); return { id: ideaId }; },
 }));
 vi.mock('../services/brain/developIdea.js', () => ({ developIdea: async ({ source, target, targetId }) => {
   state.linked.push([source.id, target, targetId]);
   state.matches = state.matches.filter((match) => match.ideaId !== source.id);
   return { thread: {} };
-} }));
+}, undevelopIdea: async ({ source, ref }) => { state.undone.push([source.id, ref.kind, ref.id]); return { unlinked: true }; } }));
 vi.mock('../services/catalogDB/ingredients.js', () => ({
   listIngredients: async () => ({ items: state.catalog }),
-  setIngredientPayloadKey: async (id, key, value) => { const note = state.catalog.find((entry) => entry.id === id); note.payload[key] = value; return note; },
+  setIngredientPayloadKey: async (id, key, value) => { const note = state.catalog.find((entry) => entry.id === id); if (value === null) delete note.payload[key]; else note.payload[key] = value; return note; },
 }));
 vi.mock('../services/musicVideo/projects/projects.js', () => ({ listProjectFields: async () => state.videos }));
 vi.mock('../services/identity.js', () => ({ getGoals: async () => ({ goals: state.goals }) }));
@@ -56,7 +57,7 @@ const old = (n) => `2025-01-0${n}T00:00:00.000Z`;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T12:00:00.000Z') });
   Object.assign(state, {
-    meta: {}, projects: [], ideas: [], matches: [], catalog: [], videos: [], goals: [], prompts: [], linked: [], triage: [], autobiography: false,
+    meta: {}, projects: [], ideas: [], matches: [], catalog: [], videos: [], goals: [], prompts: [], linked: [], undone: [], triage: [], autobiography: false,
   });
 });
 afterEach(() => vi.useRealTimers());
@@ -152,6 +153,24 @@ describe('GET /api/brain/question', () => {
     expect(await ask()).toBeNull();
     state.autobiography = true;
     expect(await ask()).toMatchObject({ id: 'autobiography:childhood-0', title: 'Your first home?', answers: [], link: { to: '/digital-twin/autobiography?prompt=childhood-0' } });
+  });
+
+  it('takes every answer back: a dropped idea or note is open again and is asked about once more', async () => {
+    state.ideas = [{ id: 'i1', title: 'Lighthouse', oneLiner: 'A keeper counts ships', createdAt: old(1) }];
+    state.catalog = [{ id: 'c1', name: 'Old note', payload: { summary: 'Words from years ago', status: 'done' }, createdAt: old(2) }];
+    state.projects = [{ id: 'p1', name: 'Project', status: 'done', updatedAt: old(1) }];
+    const first = await ask();
+    await answer(first, 'drop');
+    expect(await ask()).toBeNull();
+    await answer(first, 'undo-drop');
+    expect(await ask()).toEqual(first);
+    await answerQuestion('idea:catalog.ingredient:c1', 'undo-drop');
+    expect(state.catalog[0].payload).toEqual({ summary: 'Words from years ago' });
+    await answerQuestion('project:p1', 'undo-done');
+    expect(state.projects[0].status).toBe('active');
+    await answerQuestion('match:i1:screenplay:w1', 'undo-link');
+    await answerQuestion('match:i1:music-video:mv', 'undo-not-this');
+    expect(state.undone).toEqual([['i1', 'work', 'w1'], ['i1', 'mv']]);
   });
 
   it('refuses an answer that does not belong to the question', async () => {

@@ -1,20 +1,18 @@
 // Today's Brain question, then every active project nobody has touched for 60 days with the same one-click answers.
 
 import { Link } from '../../../lib/router/index.js';
-import { answersOf } from '../../../../../server/lib/brain/questionAnswers.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { formatCount } from '../../../lib/formatters';
 import { getBrainQuestion } from '../../../services/apiBrain.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import BrainQuestionCard from '../BrainQuestionCard';
-import QuestionButtons from '../QuestionButtons';
+import QuestionActions from '../QuestionActions';
 
 const EVENTS = ['review:queue:changed', 'brain:threads:changed', 'goals:changed', 'brain:changed'];
 const ASKED_ABOUT = new Set(['ideas', 'projects']);
 const matchesEvent = (payload, event) => event !== 'brain:changed' || ASKED_ABOUT.has(payload?.type);
 const readQuestion = ({ signal }) => getBrainQuestion({ signal, silent: true });
-const PROJECT_ANSWERS = answersOf('project');
 
 export default function QuestionTab() {
   const { data, loading, error, refetch, updateData } = useSocketResource(readQuestion, { events: EVENTS, matchesEvent });
@@ -33,7 +31,7 @@ export default function QuestionTab() {
       <section aria-labelledby="brain-question-today">
         <h2 id="brain-question-today" className="mb-2 text-lg font-semibold text-port-text">Today’s question</h2>
         {question
-          ? <BrainQuestionCard question={question} onAnswered={answered} />
+          ? <BrainQuestionCard question={question} onAnswered={answered} onUndone={refetch} />
           : <p className="text-sm text-port-text-muted">Nothing to ask today.</p>}
       </section>
       {quiet.length > 0 && (
@@ -48,7 +46,7 @@ export default function QuestionTab() {
                   <p className="text-xs text-port-text-muted line-clamp-2 break-words">{formatCount(daysUntouched)} days{nextAction && `. Next was: ${nextAction}`}</p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
-                  <QuestionButtons questionId={`project:${id}`} answers={PROJECT_ANSWERS} about={name} onAnswered={answered} />
+                  <QuestionActions questionId={`project:${id}`} answersOnly plain about={name} onSettled={answered} onUndone={refetch} />
                 </div>
               </li>
             ))}

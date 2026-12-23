@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 import NotificationDropdown from './NotificationDropdown';
+import { Toaster } from './ui/Toast';
 import ReviewHubCard from './dashboard/widgets/ReviewHubCard';
 import DailyActionsWidget from './dashboard/widgets/DailyActionsWidget';
 import ProactiveAlertsWidget from './dashboard/widgets/ProactiveAlertsWidget';
@@ -78,12 +79,35 @@ describe('canonical action previews', () => {
     await waitFor(() => expect(card).not.toBeInTheDocument());
     expect(mock.resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('brain-question:project:p1', { operation: 'keep' });
 
-    // The dashboard's copy of the same question: "Not now" puts it off for a week.
+    // The dashboard's copy of the same question: "Not now" puts it off for four weeks.
     mock.triageReviewQueueItem.mockResolvedValue({});
     fireEvent.click(screen.getByRole('button', { name: 'Not now', hidden: true }));
     await waitFor(() => expect(screen.queryByText(question.title)).not.toBeInTheDocument());
     const [id, { operation, snoozedUntil }] = mock.triageReviewQueueItem.mock.calls[0];
-    expect([id, operation, Math.round((Date.parse(snoozedUntil) - Date.now()) / 86_400_000)]).toEqual([question.id, 'snooze', 7]);
+    expect([id, operation, Math.round((Date.parse(snoozedUntil) - Date.now()) / 86_400_000)]).toEqual([question.id, 'snooze', 28]);
+  });
+
+  it('shows an idea question with the same buttons in the bell and on the dashboard, and offers Undo after Drop', async () => {
+    const question = {
+      id: 'brain-question:idea:brain.idea:i1', source: 'brain-question', required: false, isRecommendation: true,
+      title: 'Make something from “Paper boats”?', summary: '', drillTo: '/brain/ideas/ideas/i1', drillLabel: 'Open it',
+      operations: [{ id: 'drop', label: 'Drop', available: true }],
+    };
+    mock.getReviewQueue.mockResolvedValue(envelope([question]));
+    mock.resolveReviewQueueItem.mockResolvedValue({ resolved: true });
+    render(<MemoryRouter><Surfaces /><Toaster /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Notifications (no action items)' }));
+    const cards = await screen.findAllByRole('group', { name: question.title, hidden: true });
+    expect(cards.length).toBeGreaterThan(1);
+    for (const card of cards) {
+      const buttons = [...card.querySelectorAll('a, button')];
+      expect(buttons.map((button) => button.textContent)).toEqual(['Develop as…', 'Not now', 'Open it', 'Drop']);
+      expect(buttons.filter((button) => button.className.includes('port-btn-tint'))).toEqual([buttons[0]]);
+    }
+    fireEvent.click(within(cards[0]).getByRole('button', { name: 'Drop', hidden: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo', hidden: true }));
+    await waitFor(() => expect(mock.resolveReviewQueueItem).toHaveBeenLastCalledWith(question.id, { operation: 'undo-drop' }));
+    await waitFor(() => expect(screen.getAllByRole('group', { name: question.title, hidden: true })).toHaveLength(cards.length));
   });
 
   it('shares IDs and required counts across the bell and saved widgets; history controls cannot complete actions', async () => {
