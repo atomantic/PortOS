@@ -24,7 +24,7 @@
  * `buildTwoWayGate` for the per-account gate.
  */
 
-import { requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
+import { isGoogleWorkspaceSource, requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
 
 import { ServerError } from '../lib/errorHandler.js';
 import { cachedDetection, dropCachedDetection } from './tribe/outreachCache.js';
@@ -132,22 +132,11 @@ export function buildTwoWayGate(accounts = [], { now = Date.now(), coverageMs = 
   return { sources: [...sources], emailAccounts, isTwoWay };
 }
 
-// Channel-appropriate reply prompt for chat outreach. It places the instructions
-// block itself, so generateReplyBody substitutes {{from}}/{{body}}/{{instructions}}
-// and does not append the instructions a second time.
+// Reply prompt for chat outreach. Email threads never reach generation: Gmail is the
+// only two-way email source and its content is refused (googleWorkspaceAccess.js).
+// The template places the instructions block itself, so generateReplyBody
+// substitutes {{from}}/{{body}}/{{instructions}} and does not append them again.
 const OUTREACH_CHAT_TEMPLATE = 'Write a brief, warm, casual reply to reconnect over a text message. Keep it short and personal — no email subject line, no formal salutation or sign-off.{{#instructions}}\n\nAdditional guidance: {{instructions}}{{/instructions}}\n\nFrom: {{from}}\nTheir message:\n{{body}}';
-
-// Channel-appropriate reply prompt for EMAIL outreach (#2796). The chat template
-// above forbids a salutation/sign-off, which is wrong for email; this one asks for a
-// natural greeting + sign-off. Like the chat one it places the instructions block
-// itself, so generateReplyBody does not append them again.
-const OUTREACH_EMAIL_TEMPLATE = 'Write a brief, warm, personal email reply to reconnect. Keep it genuine and concise, with a natural greeting and a friendly sign-off.{{#instructions}}\n\nAdditional guidance: {{instructions}}{{/instructions}}\n\nFrom: {{from}}\nTheir message:\n{{body}}';
-
-// Chat sources are the two-way messaging apps; everything else here is email-shaped.
-// Picks the channel-appropriate outreach reply template.
-export function outreachTemplateForSource(source) {
-  return TWO_WAY_CHAT_SOURCES.has(source) ? OUTREACH_CHAT_TEMPLATE : OUTREACH_EMAIL_TEMPLATE;
-}
 
 // A conversation is keyed by the most specific stable identifier available:
 // chatGuid (iMessage), conversationId (Signal — its outbound turns carry no
@@ -180,6 +169,9 @@ function threadFields(inbound, eventCount, ageMs) {
     personName: inbound.personName || 'someone',
     ring: inbound.ring || null,
     source: inbound.source || null,
+    // False when the source's content may not reach a model, so the client
+    // offers no draft button that could only return 422.
+    canDraft: !isGoogleWorkspaceSource(inbound.source),
     // The detected conversation key must round-trip to draft generation so the
     // reply is grounded in THIS conversation. chatGuid (iMessage) /
     // conversationId (Signal) / threadId (email) are the per-source keys; handle
@@ -479,11 +471,11 @@ const inflightOutreach = new Map();
  * it through the existing draft-then-approve pipeline. USER-ACTION-GATED: only ever
  * called from an explicit request (the Tribe Outreach panel / an opt-in automation)
  * — it is the single LLM entry point here and must never be wired into a boot/sweep
- * path. Detection surfaces the two-way sources — chat (iMessage/Signal) plus
- * sent-ingesting Gmail accounts (#2796) — grounding the reply from the timeline by
- * the detected conversation key (chatGuid / conversationId / threadId / handle). The
- * draft is always filed as review-only (`sendVia: 'review'`) — never auto-sent, even
- * for email, which the user approves/sends through the existing draft pipeline.
+ * path. Detection also surfaces sent-ingesting Gmail accounts (#2796), but those
+ * are refused here (`canDraft: false`); chat (iMessage/Signal) drafts are grounded
+ * from the timeline by the detected conversation key (chatGuid / conversationId /
+ * threadId / handle). The draft is always filed as review-only
+ * (`sendVia: 'review'`), never auto-sent.
  *
  * @returns {Promise<{ draft, person: { id, name } | null }>}
  */
@@ -620,9 +612,7 @@ async function generateOutreachDraftImpl({
     source: source === 'imessage' || source === 'signal' ? source : 'email',
     useVoice,
     threadMessages,
-    // Channel-appropriate template: casual/no-signoff for chat, greeting+signoff for
-    // email (Gmail threads now reach here via #2796).
-    templateOverride: outreachTemplateForSource(source),
+    templateOverride: OUTREACH_CHAT_TEMPLATE,
   });
   // The provider's own error (message, status, code) propagates untouched; only an
   // empty successful reply is refused here.
