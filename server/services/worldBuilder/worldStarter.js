@@ -15,9 +15,10 @@ import { createHash } from 'node:crypto';
 
 // sha256 of each world starter file as earlier PortOS versions shipped it.
 const SHIPPED_BEFORE = Object.freeze({
-  'film.py': ['a551f055dfd0f97b7056315d0087ba54539a7d86efb728976912a1e1f49a04ec'],
+  'film.py': ['a551f055dfd0f97b7056315d0087ba54539a7d86efb728976912a1e1f49a04ec', '24fe766c16712d17cb26cad770a59bc1ec49e779d44764cadb579af4ab4907e9'],
   'kit/layout.py': ['15b5f01d7072072b2c089036eb3c8b33d7014b5f69f3a0a3566b6f93ba9e7de8'],
-  'kit/stage.py': ['50db097b85a261a22e78be74e3fb58a5094d04ea9db1ccbf5bf1e3e83c8a0e18', '7d778c0e394970069f40a012e2ca5ddce68bc7bacd55e6d9eed3e48552a34d51'],
+  'kit/stage.py': ['50db097b85a261a22e78be74e3fb58a5094d04ea9db1ccbf5bf1e3e83c8a0e18', '7d778c0e394970069f40a012e2ca5ddce68bc7bacd55e6d9eed3e48552a34d51',
+    'b2c29d17710c2f9b6c29f6dc6e1a96ab8a1cee120b3d63ed404b556e9799fb52'],
 });
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');

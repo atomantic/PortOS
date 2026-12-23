@@ -21,6 +21,7 @@ import { viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
 import {
   DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, autoPlace, catalogSize, checkSceneLayout, worldSceneSchema,
 } from '../../lib/worldBuilder/sceneLayout.js';
+import { beatsSchema, planBeats } from '../../lib/worldBuilder/sceneBeats.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
@@ -57,7 +58,9 @@ async function builtConcepts(project) {
     // The catalog's measured size is the real one; the build's declared box stands in without it.
     const sizeMeters = catalogSize(item.payload?.dimensions) || report?.describe?.sizeMeters || null;
     if (!sizeMeters) continue;
-    out.push({ concept, item, modelId: model.id, sizeMeters: { x: sizeMeters.x, y: sizeMeters.y, z: sizeMeters.z } });
+    // What its rig can play (#25622): the actions the published build evaluated.
+    const actions = (report?.checks?.motion?.actions || []).filter((a) => !a.error).map((a) => a.id);
+    out.push({ concept, item, modelId: model.id, sizeMeters: { x: sizeMeters.x, y: sizeMeters.y, z: sizeMeters.z }, actions });
   }
   return out;
 }
@@ -111,6 +114,7 @@ function reconcileShell(previous, assets) {
 async function worldData(project, copies, previous) {
   const assets = copies.map(({ built, slug }) => ({
     slug, catalogId: built.item.id, name: String(built.item.name).slice(0, 200), type: built.item.type, sizeMeters: built.sizeMeters,
+    ...(built.actions.length ? { actions: built.actions } : {}),
   }));
   const shell = copies.find(({ built }) => built.item.type === 'place')?.slug ?? null;
   // An earlier asset stays while its concept is in the world (its model may be unpublished for now);
@@ -128,6 +132,7 @@ async function worldData(project, copies, previous) {
     // A newly chosen shell stands at the center, wherever it stood as an ordinary asset.
     placements: autoPlace(room, kept, (previous?.placements || []).filter((p) => p.slug !== room.shell || room.shell === previous.room.shell)),
     anchors,
+    ...(previous?.beats ? { beats: previous.beats } : {}),
   };
 }
 
@@ -221,13 +226,43 @@ export const addNewWorldSceneModels = (projectId) => queueSceneWrite(projectId, 
   return getWorldScene(projectId);
 });
 
-/** Re-copy one asset whose model was published again. */
-export async function updateWorldSceneModel(projectId, slug) {
-  const owner = await requireScene(await requireProject(projectId));
+/** Re-copy one asset whose model was published again, and take in what the new model can play. */
+export const updateWorldSceneModel = (projectId, slug) => queueSceneWrite(projectId, async () => {
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
   const { updateFilmModel } = await filmModels();
   await updateFilmModel(owner, slug);
+  const previous = await readWorldData(owner);
+  if (previous) await writeWorldData(owner, await worldData(project, await copyModels(owner, await builtConcepts(project), previous.assets), previous));
   return getWorldScene(projectId);
-}
+});
+
+/**
+ * Save the scene's beats (#25622; the Animator writes them) when they parse and play: every actor and
+ * prop placed and rigged with the actions its beats need, anchors present,
+ * no beat starting before the same actor's last one ends. The film's timeline
+ * grows to hold them (one second after the last beat ends), never shrinks.
+ * Returns `{ saved, findings, end }`; nothing is written when any finding is an error.
+ */
+export const saveWorldBeats = (projectId, beats) => queueSceneWrite(projectId, async () => {
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  const data = await readWorldData(owner);
+  if (!data) {
+    throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
+  }
+  const next = { ...data, beats: beatsSchema.parse(beats) };
+  const plan = planBeats(next);
+  if (plan.findings.some((f) => f.severity === 'error')) return { saved: false, findings: plan.findings, end: plan.end };
+  await writeWorldData(owner, next);
+  const { requireFilmProject, patchFilmProject } = await film();
+  const timeline = (await requireFilmProject(project.scene.filmId)).film?.timeline;
+  const needed = Math.ceil(plan.end + 1);
+  if (timeline && needed > timeline.durationSec) {
+    await patchFilmProject(project.scene.filmId, { timeline: { ...timeline, durationSec: needed } });
+  }
+  return { saved: true, findings: plan.findings, end: plan.end };
+});
 
 /**
  * The newest still of each of the scene film's shots, in shot order:
@@ -276,6 +311,7 @@ export async function getWorldScene(projectId) {
       sourceMissing: copies.get(asset.slug)?.sourceMissing === true,
     })),
     anchors: data.anchors,
+    beats: data.beats ? planBeats(data).beats : [],
     findings: checkSceneLayout(data),
     renders: (await sceneStills(owner)).map(({ shotId, label, path }) => ({ shotId, label, path })),
     // Starter files someone edited, so the film may not build all of world.json.

@@ -10,6 +10,7 @@
  * `rotationDeg` turns an asset about Z; 0 keeps the model's own front at -Y.
  */
 import { z } from '../schema/index.js';
+import { beatsSchema, planBeats, sceneAnchorId, sceneSlug } from './sceneBeats.js';
 
 export const WORLD_SCENE_SCHEMA = 1;
 // The scene film's timeline: three shots (Wide, Plan, Hero) of three seconds each.
@@ -26,8 +27,8 @@ const GAP_M = 0.3;
 
 const meters = z.number().finite().positive().max(1000);
 const coordinate = z.number().finite().min(-1000).max(1000);
-const slug = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/);
-const anchorId = z.string().regex(/^[a-z0-9][a-z0-9_]{0,63}$/);
+const slug = sceneSlug;
+const anchorId = sceneAnchorId;
 const size = z.object({ x: meters, y: meters, z: meters });
 
 export const placementSchema = z.object({
@@ -75,9 +76,13 @@ export const worldSceneSchema = z.object({
   assets: z.array(z.object({
     slug, catalogId: z.string().max(128), name: z.string().max(200),
     type: z.enum(['character', 'object', 'place']), sizeMeters: size,
+    // The actions its rig can play (#25622), for the beats; none until it is rigged.
+    actions: z.array(z.string().max(48)).max(32).optional(),
   })).max(200),
   placements: z.array(placementSchema).max(MAX_SCENE_PLACEMENTS),
   anchors: z.array(anchorSchema).max(MAX_SCENE_ANCHORS),
+  // What the cast and props do over the timeline (#25622).
+  beats: beatsSchema.optional(),
 });
 
 /** A catalog item's measured size as the model's box (width X, depth Y, height Z), or null. */
@@ -150,7 +155,8 @@ export function autoPlace(room, assets, placements = []) {
  * What is wrong with a layout, as findings `{ severity, code, target, message }`
  * (error or warning). Checks every asset is placed once, stands on the floor or
  * on another asset, stays inside the room and does not pass through another
- * asset, and that anchors are inside the room and name placed assets.
+ * asset, that anchors are inside the room and name placed assets, and that
+ * the beats (sceneBeats.js) can be played.
  */
 export function checkSceneLayout(data) {
   const findings = [];
@@ -209,6 +215,8 @@ export function checkSceneLayout(data) {
   }
   // Doors and windows shape the plain walls only; an environment model brings its own.
   if (!room.shell) checkOpenings(room, boxes, add);
+  // The beats name assets and anchors, so a layout that moves them away is caught too.
+  if (data.beats?.length) findings.push(...planBeats(data).findings);
   return findings;
 }
 

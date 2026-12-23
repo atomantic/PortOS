@@ -47,6 +47,7 @@ export default function WorldSceneTab({ project, onSaved }) {
   const lastAssemble = (project.runs || []).filter((run) => run.kind === 'assemble').at(-1) || null;
   const assembling = lastAssemble?.status === 'running' || lastAssemble?.status === 'queued';
   const runsPath = `/world-builder/${encodeURIComponent(project.id)}/runs`;
+  const names = new Map((scene?.assets || []).map((a) => [a.slug, a.name]));
 
   if (!filmId) {
     return (
@@ -161,6 +162,25 @@ export default function WorldSceneTab({ project, onSaved }) {
               <li key={a.id}><span className="font-mono text-port-text">{a.id}</span> · {a.label} · {placeText({ position: a.position, rotationDeg: 0 })}, facing {a.facingDeg}°</li>
             ))}</ul>}
       </section>
+      <section aria-labelledby="world-scene-beats" className="space-y-1">
+        <h2 id="world-scene-beats" className="text-sm font-semibold text-port-text">Beats</h2>
+        {(scene?.beats || []).length === 0
+          ? <p className="text-xs text-port-text-muted">Nothing happens yet. Beats say what the cast and props do over time (walk to an anchor, pick up, sit, read, put down); rig them on the Concepts tab first, then add beats to world.json.</p>
+          : <ul className="space-y-0.5 text-xs" aria-label="Scene beats">{scene.beats.map((b) => (
+              <li key={b.index}><span className="font-mono text-port-text-muted">{b.start.toFixed(1)}–{b.end.toFixed(1)} s</span> · {beatText(b, names)}</li>
+            ))}</ul>}
+      </section>
     </div>
   );
+}
+
+const BEAT_VERBS = { walk_to: 'walks to', sit: 'sits', stand: 'stands up', pick_up: 'picks up', place_on: 'puts down', read: 'reads', use: 'plays' };
+
+/** One beat in a sentence, with each asset's name. */
+function beatText(beat, names) {
+  const who = names.get(beat.actor ?? beat.prop) || beat.actor || beat.prop;
+  const what = beat.kind === 'use' ? `${beat.action}${beat.reverse ? ' backward' : ''}`
+    : beat.prop ? names.get(beat.prop) || beat.prop : '';
+  const where = beat.anchor ? `${beat.kind === 'walk_to' ? '' : 'at '}${beat.anchor}` : '';
+  return [who, BEAT_VERBS[beat.kind], what, where].filter(Boolean).join(' ');
 }
