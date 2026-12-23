@@ -114,17 +114,23 @@ async function copyModels(owner, built, existing) {
 const copyBehind = (copy, modelId) => copy?.updateAvailable === true || Boolean(copy && modelId && copy.sourceId !== modelId);
 
 /**
- * The room's shell once the scene's assets change, keeping the room's measured
- * size and camera. A shell whose asset left the scene gives way to another
- * environment asset, or to the plain walls; an environment model new to the
- * scene becomes the shell when the room had none. A shell cleared by hand while
- * its environment stays in the scene stays cleared.
+ * The room's shell once the scene's assets change. A shell whose asset left
+ * the scene gives way to another environment asset, or to the plain walls; an
+ * environment model new to the scene becomes the shell when the room had none.
+ * A shell cleared by hand while its environment stays in the scene stays cleared.
  */
 function reconcileShell(previous, assets) {
   const places = assets.filter((a) => a.type === 'place');
   const { shell } = previous.room;
   if (shell) return assets.some((a) => a.slug === shell) ? shell : places[0]?.slug ?? null;
   return places.find((a) => !previous.assets.some((b) => b.slug === a.slug))?.slug ?? null;
+}
+
+/** The room once the scene's assets change: a newly chosen shell gives it its size, else size and camera stay as they are. */
+function reconcileRoom(previous, assets) {
+  const shell = reconcileShell(previous, assets);
+  const size = shell && shell !== previous.room.shell ? assets.find((a) => a.slug === shell).sizeMeters : null;
+  return { ...previous.room, shell, ...(size ? { widthM: size.x, depthM: size.y, heightM: size.z } : {}) };
 }
 
 /** world.json for these assets, keeping the room, placements and anchors of `previous`. */
@@ -145,7 +151,7 @@ async function worldData(project, copies, previous) {
   const earlier = (previous?.assets || []).filter((a) => !assets.some((b) => b.slug === a.slug)
     && project.concepts.some((c) => c.catalogId === a.catalogId));
   const kept = [...earlier, ...assets];
-  const room = previous ? { ...previous.room, shell: reconcileShell(previous, kept) } : await roomFor(copies.map((c) => c.built), project, shell);
+  const room = previous ? reconcileRoom(previous, kept) : await roomFor(copies.map((c) => c.built), project, shell);
   const anchors = previous?.anchors || [];
   return {
     schema: WORLD_SCENE_SCHEMA,

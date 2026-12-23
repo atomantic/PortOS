@@ -289,6 +289,34 @@ describe('World Builder scene', () => {
     expect(data.assets.map((a) => a.slug)).toEqual(['writing-desk', 'desk-lamp']);
   });
 
+  it('gives the room the size of an environment that joins the world after the scene is made, and keeps an edited size afterwards', async () => {
+    const env = world.rows.get('world-1').concepts.shift();
+    await request(app).post(`${BASE}/scene`).send({});
+    const made = (await worldJson()).room;
+    expect(made).toMatchObject({ widthM: 6, depthM: 5, heightM: 2.8, shell: null });
+
+    await addModel('bmodel-study', 'Study', 'study-v1', { x: 9, y: 9, z: 9 });
+    world.rows.get('world-1').concepts.push({ ...env, blenderModelId: 'bmodel-study' });
+    await request(app).post(`${BASE}/scene/models`).send({});
+    expect((await worldJson()).room).toEqual({ ...made, widthM: 4, depthM: 3, heightM: 2.6, shell: 'study' });
+
+    // Edited by hand, then another model added and the environment's own model updated: the room stays as edited.
+    const edited = await worldJson();
+    edited.room.widthM = 4.5;
+    await writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify(edited));
+    await addModel('bmodel-girl', 'Reader', 'girl-v1');
+    world.rows.get('world-1').concepts.find((c) => c.catalogId === 'girl').blenderModelId = 'bmodel-girl';
+    await request(app).post(`${BASE}/scene/models`).send({});
+    await writeFile(world.models['bmodel-study'].glb, 'study-v2');
+    await request(app).post(`${BASE}/scene/models/study/update`).send({});
+    expect((await worldJson()).room).toEqual(edited.room);
+
+    // The environment leaves the world: plain walls again, at the size the room has.
+    world.rows.get('world-1').concepts = world.rows.get('world-1').concepts.filter((c) => c.catalogId !== 'study');
+    await request(app).post(`${BASE}/scene/models`).send({});
+    expect((await worldJson()).room).toEqual({ ...edited.room, shell: null });
+  });
+
   it('surfaces a republished model and re-copies it on request, and reports layout problems', async () => {
     await request(app).post(`${BASE}/scene`).send({});
     await writeFile(world.models['bmodel-desk'].glb, 'desk-v2');
