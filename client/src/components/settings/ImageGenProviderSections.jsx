@@ -14,6 +14,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { AlertTriangle, Check, Sparkles, Terminal } from '../icons';
 import FormField from '../ui/FormField';
+import DraftNumber from '../ui/DraftNumber.jsx';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
@@ -991,36 +992,27 @@ function ParallelLimitField({
   warningThreshold = 5,
   warningText,
 }) {
-  const [draft, setDraft] = useState(String(value ?? bounds.default));
-  useEffect(() => {
-    setDraft(String(value ?? bounds.default));
-  }, [value, bounds.default]);
-
   const numValue = Number(value ?? bounds.default);
 
   return (
-    <FormField label={label} labelClassName={FIELD_LABEL_CLASS}>
-      <input
-        type="number"
-        min={bounds.min}
-        max={bounds.max}
-        step={1}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          const clamped = clampParallel(draft, bounds);
-          onChange(clamped);
-          setDraft(String(clamped));
-        }}
-        className="w-24 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
-      />
-      {helpText && <p className="text-xs text-gray-500 mt-1">{helpText}</p>}
-      {numValue > warningThreshold && warningText && (
-        <span className="block mt-1 text-xs text-port-warning">
-          ⚠️ {warningText}
-        </span>
+    <DraftNumber value={numValue} min={bounds.min} max={bounds.max} integer onCommit={onChange}>
+      {(field) => (
+        <FormField label={label} labelClassName={FIELD_LABEL_CLASS}>
+          <input
+            type="number"
+            step={1}
+            {...field}
+            className="w-24 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+          />
+          {helpText && <p className="text-xs text-gray-500 mt-1">{helpText}</p>}
+          {numValue > warningThreshold && warningText && (
+            <span className="block mt-1 text-xs text-port-warning">
+              ⚠️ {warningText}
+            </span>
+          )}
+        </FormField>
       )}
-    </FormField>
+    </DraftNumber>
   );
 }
 
