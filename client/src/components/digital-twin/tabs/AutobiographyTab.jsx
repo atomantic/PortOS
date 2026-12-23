@@ -397,6 +397,16 @@ export default function AutobiographyTab({ onRefresh }) {
 
   const wordCount = countWords(storyContent);
 
+  // "Go Deeper" drops questions written for text that has since changed (the story
+  // card still lists them, labelled). Cleared from state, so a theme filter that
+  // hides the story can't bring them back.
+  const followUpStory = stories.find(s => s.id === followUps?.storyId);
+  const followUpsOutdated = !!followUps?.prompts && !!followUpStory
+    && predatesEdit(followUpStory, followUpStory.followUpsGeneratedAt);
+  useEffect(() => {
+    if (followUpsOutdated) setFollowUps(null);
+  }, [followUpsOutdated]);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -408,11 +418,6 @@ export default function AutobiographyTab({ onRefresh }) {
   // The settings panel needs loaded config, so the toggle's expanded state
   // follows the panel's presence rather than the raw click state.
   const configPanelOpen = showConfig && !!config;
-  // "Go Deeper" drops questions written for text that has since changed; the
-  // story card still lists them, labelled.
-  const followUpStory = stories.find(s => s.id === followUps?.storyId);
-  const followUpsOutdated = !!followUps?.prompts && !!followUpStory
-    && predatesEdit(followUpStory, followUpStory.followUpsGeneratedAt);
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -584,7 +589,7 @@ export default function AutobiographyTab({ onRefresh }) {
       )}
 
       {/* Follow-up Suggestions (shown after saving a story) */}
-      {followUps && !followUpsOutdated && !writing && (
+      {followUps && !writing && (
         <div className="bg-port-card border border-amber-500/30 rounded-lg p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">

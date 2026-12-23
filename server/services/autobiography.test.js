@@ -1375,4 +1375,21 @@ describe('Autobiography - result stamps', () => {
     expect(result.followUpsGeneratedAt).toBe(story.followUpsGeneratedAt);
     expect(Date.parse(story.updatedAt)).toBeGreaterThan(Date.parse(story.followUpsGeneratedAt));
   });
+
+  it('dates evaluations from before the run too', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-03-01T09:00:00.000Z'));
+    const persisted = setupPersistentMocks(makeStoriesData({ stories: [{ id: 's1', content: 'x', promptText: 'p' }] }), makeConfigData());
+    mockCallProviderAISimple.mockImplementation(async () => {
+      vi.setSystemTime(new Date('2026-03-01T09:01:00.000Z'));
+      await updateStory('s1', 'rewritten');
+      return { text: '{"moves":{"curiosity":{"score":3}}}' };
+    });
+
+    await evaluateStory('s1');
+    vi.useRealTimers();
+
+    const [story] = persisted.getStories().stories;
+    expect(Date.parse(story.updatedAt)).toBeGreaterThan(Date.parse(story.evaluation.evaluatedAt));
+  });
 });
