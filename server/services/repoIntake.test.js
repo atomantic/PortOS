@@ -338,12 +338,15 @@ describe('restudyRepoLink', () => {
   // A force-pushed or re-tagged upstream must not make a repo permanently
   // un-studyable — the clone on disk is still readable.
   it('still queues the study when the pull fails, and reports the failure', async () => {
-    pullRepo.mockRejectedValue(new Error('diverged'));
+    pullRepo.mockRejectedValue(new Error('diverged\nhint: rebase'));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
     const result = await restudyRepoLink(LINK, {});
 
-    expect(result).toMatchObject({ queued: true, pulled: { ok: false, error: 'diverged' } });
+    expect(result).toMatchObject({ queued: true, pulled: { ok: false, error: 'diverged\nhint: rebase' } });
     expect(addTask).toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^⚠️ Pull before repo study failed[^\n]*diverged hint: rebase$/));
+    log.mockRestore();
   });
 
   it('refuses to pull or queue against a clone that is gone from disk', async () => {
