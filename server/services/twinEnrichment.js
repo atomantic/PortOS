@@ -517,7 +517,7 @@ export async function getObservedEvidence() {
 
 // Render the observed evidence into a compact deterministic brief for the
 // aesthetic memory's learning run: numbers only, no raw event bodies (privacy).
-export function buildConsumptionBrief(taste, chronotype) {
+export function buildConsumptionBrief(taste) {
   const lines = [];
   const fmtTop = (list) => (Array.isArray(list) && list.length
     ? list.map((x) => `${x.name} (${x.count})`).join(', ')
@@ -533,11 +533,6 @@ export function buildConsumptionBrief(taste, chronotype) {
     lines.push(`Watching (last ${days}d): ${month.watch?.total || 0} videos.`);
     lines.push(`  Top channels: ${fmtTop(month.watch?.topChannels)}.`);
     if (month.watch?.topTopics?.length) lines.push(`  Top topics: ${fmtTop(month.watch.topTopics)}.`);
-  }
-  if (chronotype) {
-    lines.push(`Observed chronotype: ${chronotype.observedType || 'unknown'} (activity center-of-mass hour ${chronotype.centerHour ?? 'n/a'}, ${chronotype.sampleSize || 0} events).`);
-    const pk = chronotype.peakHours || {};
-    lines.push(`  Peak hours — messages: ${pk.messages ?? 'n/a'}, media: ${pk.media ?? 'n/a'}, overall: ${pk.overall ?? 'n/a'}.`);
   }
   return lines.join('\n');
 }

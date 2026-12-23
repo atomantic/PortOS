@@ -55,7 +55,7 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   startActivityDigestScheduler();
   // Initialize twin-enrichment scheduler — LLM-free daily rollup of observed
   // taste + chronotype evidence from the Human Activity timeline (#2156). No
-  // provider calls; the AI interpretation is a separate explicit-button action.
+  // provider calls.
   startTwinEnrichmentScheduler();
   // Learn taste from the user's own reactions, off until they turn it on in Digital Twin > Taste (#25739).
   startTasteMemoryScheduler().catch(err => logBootstrapFailure('❌ Taste memory scheduler init failed', err));
