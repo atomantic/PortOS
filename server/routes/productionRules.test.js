@@ -4,6 +4,9 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';
 
+const takes = vi.hoisted(() => ({ music: [], film: [] }));
+vi.mock('../services/musicVideo/projects/projects.js', () => ({ listProjectFields: async () => takes.music }));
+vi.mock('../services/writersRoom/filmTakeUsage.js', () => ({ listFilmTakeOutcomes: async () => takes.film }));
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-production-rules-') }));
 afterAll(cleanupTempDataRoots);
 
@@ -35,6 +38,19 @@ it('starts empty, keeps an agent\'s rule as the agent\'s, and changes, switches 
   expect((await request(app).delete(`${base}/${id}`)).status).toBe(204);
   expect(await list()).toMatchObject({ rules: [], projectsOff: [] });
   expect((await request(app).patch(`${base}/${id}`).send({ enabled: true })).status).toBe(404);
+});
+
+it('suggests a rule from the owner\'s reasons, shows how many takes led to it, and stops when dismissed', async () => {
+  const take = (assetId, reason) => ({ kind: 'video', assetId, status: 'rejected', reasons: [reason], selected: false });
+  takes.music = [{ id: 'mv-1', takes: ['a', 'b', 'c'].flatMap((id) => [take(id, 'talking-mouth'), take(`x${id}`, 'extra-people')]) }];
+  takes.film = [{ id: 'wr-1', takes: ['d', 'e'].flatMap((id) => [take(id, 'talking-mouth'), take(`x${id}`, 'extra-people')]) }];
+  const [people, mouth] = (await list()).suggestions;
+  expect([people.reason, mouth.reason]).toEqual(['extra-people', 'talking-mouth']);
+  await request(app).post(base).send({ ...mouth.rule, source: { by: 'suggestion', reason: mouth.reason } });
+  await request(app).post(`${base}/suggestions/extra-people/dismiss`).send({});
+  expect(await list()).toMatchObject({ suggestions: [], rules: [{ text: mouth.rule.text, takes: 5 }] });
+  expect((await request(app).post(`${base}/suggestions/unknown/dismiss`).send({})).status).toBe(400);
+  await request(app).delete(`${base}/${(await list()).rules[0].id}`);
 });
 
 // Uniquely catches rules that stay on one machine: the snapshot must carry them and a peer's snapshot must reach the list.

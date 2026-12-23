@@ -43,7 +43,12 @@ export const PERSONAL_SOCKET_CONTRACTS = {
   },
   'production-rules:changed': {
     direction: 'server-to-client',
-    summary: 'Invalidate house rules after a rule, a project switch or a suggestion changed, here or by peer sync.',
+    summary: 'Invalidate house rules after a rule, a project switch or a dismissal changed, here or by peer sync.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  'production-rules:reasons': {
+    direction: 'server-to-client',
+    summary: 'A rejected or bad take got a reason, so the suggested house rules may have changed.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   'meatspace:death-clock:changed': {

@@ -422,13 +422,19 @@ and a rule already written in it is not repeated.
 - One video or film: untick **House rules in this video** on the Board, or **House
   rules in this film** on the Shots panel.
 
+When five rejected or bad takes over two or more videos and films have the same
+[reason](#reject-a-take), the Board and the Shots panel suggest one rule with its
+text ready. **Add** it, **Edit** the words first, or **Dismiss** it to stop
+suggesting a rule for that reason. PortOS only counts here; no model is asked.
+
 Refining a take, extending a clip, sequence coverage and a one-take prompt you
 typed yourself are sent without house rules.
 
-API: `GET /api/production-rules` lists `{ rules, projectsOff }`. `POST` adds
+API: `GET /api/production-rules` lists `{ rules, projectsOff, suggestions }`. `POST` adds
 `{ text, appliesTo, tags, enabled }`, `PATCH /:id` changes one and `DELETE /:id`
 removes it. `PUT /projects/:kind/:id` with `{ "off": true }` switches the rules off
-for one `music-video` or `film`. A render request takes `houseRules: false` in its
+for one `music-video` or `film`. `POST /suggestions/:reason/dismiss` dismisses a
+suggestion. A render request takes `houseRules: false` in its
 card, `musicVideo` or `filmShot` fields.
 
 ## Compare takes

@@ -53,6 +53,12 @@ export async function setProjectHouseRules(project, off) {
   changed();
 }
 
+/** Stop suggesting a rule for this reason. */
+export async function dismissRuleSuggestion(reason) {
+  await store.mutate((data) => { data.dismissed[reason] = new Date().toISOString(); });
+  changed();
+}
+
 /** Peer sync: merge another machine's snapshot. Resolves whether anything changed. */
 export async function applyProductionRulesMerge(remote) {
   let applied = false;
