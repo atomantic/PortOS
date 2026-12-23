@@ -45,7 +45,7 @@ describe('Catalog3dPanel', () => {
     expect(screen.getByText('about 2 m tall')).toBeTruthy();
     expect(screen.getByText('No side view yet.')).toBeTruthy();
     expect(screen.getByText('Depth map · 2')).toBeTruthy();
-    expect(screen.getAllByText('Passed')).toHaveLength(2);
+    expect(screen.getAllByText('Format OK')).toHaveLength(2);
     expect(screen.getAllByText('The depth map is nearly flat.').length).toBeGreaterThan(0);
     expect(screen.getByText('Out of date')).toBeTruthy();
   });

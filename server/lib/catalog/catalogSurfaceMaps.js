@@ -6,7 +6,8 @@
  * view the camera height and field of view it was shot with. Each view can hold
  * any number of candidate surface maps: reference media with role `map:<type>`
  * whose `library.derivedFrom` names the view image and whose `library.map`
- * records which model made it and whether it passed its alignment check. The
+ * records which model made it and whether it passed its format check (a cheap
+ * plausibility check, not proof that it registers with the outline). The
  * modeling stage sees every candidate and picks the best.
  *
  * The record's measured size lives in its payload as `dimensions` (meters), and

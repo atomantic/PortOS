@@ -35,6 +35,19 @@ beforeAll(async () => {
   paths.normals = join(dir, 'normals.png');
   paths.mask = join(dir, 'mask.png');
   paths.wide = join(dir, 'wide.png');
+  paths.balanced = join(dir, 'balanced.png');
+  paths.smallDepth = join(dir, 'small-depth.png');
+  // A color render whose red, green and blue regions balance out in channel means.
+  await pixels(3, (x, y) => {
+    const band = Math.floor((x / W) * 3);
+    const shade = Math.round(60 + (y / H) * 190);
+    return band === 0 ? [shade, 0, 0] : band === 1 ? [0, shade, 0] : [0, 0, shade];
+  }).png().toFile(paths.balanced);
+  // A small subject on a far (black) background that fills most of the frame.
+  await pixels(1, (x, y) => {
+    const d = Math.hypot(x - W / 2, y - H / 2) / (W * 0.25);
+    return [d < 1 ? Math.round(120 + 120 * Math.sqrt(1 - d * d)) : 0];
+  }).png().toFile(paths.smallDepth);
   // A colorful "photo": saturated stripes, not a map of anything.
   await pixels(3, (x, y) => [(x * 37) % 256, (y * 53) % 256, ((x + y) * 29) % 256]).png().toFile(paths.image);
   await pixels(1, (x, y) => { const s = sphere(x, y); return [s ? Math.round(80 + 175 * s.nz) : 20]; }).png().toFile(paths.depth);
@@ -65,6 +78,15 @@ describe('surface map checks', () => {
     expect(normals.ok).toBe(false);
     expect(normals.reasons.join(' ')).toMatch(/blue|surface directions/);
     expect((await check('mask', 'image')).ok).toBe(false);
+  });
+
+  it('fails a color render as depth even when its channels balance out, but passes a far black background', async () => {
+    const color = await check('depth', 'balanced');
+    expect(color.ok).toBe(false);
+    expect(color.reasons.join(' ')).toMatch(/in color/);
+    const small = await check('depth', 'smallDepth');
+    expect(small.stats.clippedFraction).toBe(0);
+    expect(small.ok, small.reasons.join(' ')).toBe(true);
   });
 
   it('names a different framing', async () => {

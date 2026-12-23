@@ -41,8 +41,9 @@ const RUNNER = join(PATHS.root, 'scripts', 'ml', 'run_depth_map.py');
 const RUNTIME_PROBE_TIMEOUT_MS = 30_000;
 // Stats are measured on a small copy: the checks are about shape, not detail.
 const CHECK_SAMPLE_PX = 256;
-const CLIP_LOW = 2;
 const CLIP_HIGH = 253;
+// A pixel whose channels differ by more than this is colored, not gray.
+const COLOR_TOLERANCE = 24;
 // A mask pixel within this distance of pure black or white counts as binary.
 const MASK_LOW = 16;
 const MASK_HIGH = 239;
@@ -146,6 +147,7 @@ export async function measureSurfaceMap(mapPath) {
   let min = 255;
   let max = 0;
   let clipped = 0;
+  let colored = 0;
   let binary = 0;
   let foreground = 0;
   let blueFacing = 0;
@@ -160,7 +162,8 @@ export async function measureSurfaceMap(mapPath) {
     lumaSq += luma * luma;
     if (luma < min) min = luma;
     if (luma > max) max = luma;
-    if (luma <= CLIP_LOW || luma >= CLIP_HIGH) clipped += 1;
+    if (luma >= CLIP_HIGH) clipped += 1;
+    if (Math.max(r, g, b) - Math.min(r, g, b) > COLOR_TOLERANCE) colored += 1;
     if (luma <= MASK_LOW || luma >= MASK_HIGH) binary += 1;
     if (luma >= 128) foreground += 1;
     if (b > 128) blueFacing += 1;
@@ -178,6 +181,7 @@ export async function measureSurfaceMap(mapPath) {
     min,
     max,
     clippedFraction: clipped / pixels,
+    colorFraction: colored / pixels,
     binaryFraction: binary / pixels,
     foregroundFraction: foreground / pixels,
     blueFacing: blueFacing / pixels,

@@ -1,5 +1,5 @@
 /**
- * Alignment checks for normal maps and cutout masks an image model drew from a
+ * Format checks for normal maps and cutout masks an image model drew from a
  * concept image (#25639), beside `assessDepthMap` for depth.
  *
  * Each judges facts measured on the map (see `measureSurfaceMap` in

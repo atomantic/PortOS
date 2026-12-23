@@ -38,10 +38,10 @@ function MapTile({ m, missing, onDetach, armedDetach, onArmDetach }) {
   const check = map.check;
   const source = [map.source?.model || map.source?.mode].filter(Boolean).join('');
   const badge = check ? (
-    <span title={check.ok ? 'Lines up with its image' : check.reasons.join(' ')}
+    <span title={check.ok ? 'Passes the format check (size, encoding, range). It is not proof the map lines up with the outline.' : check.reasons.join(' ')}
       className={`absolute top-1 left-1 inline-flex items-center gap-0.5 text-[9px] px-1 py-0.5 rounded border ${check.ok
         ? 'bg-port-success/20 text-port-success border-port-success/40' : 'bg-port-error/20 text-port-error border-port-error/40'}`}>
-      {check.ok ? <Check size={10} aria-hidden="true" /> : <X size={10} aria-hidden="true" />}{check.ok ? 'Passed' : 'Failed'}
+      {check.ok ? <Check size={10} aria-hidden="true" /> : <X size={10} aria-hidden="true" />}{check.ok ? 'Format OK' : 'Failed'}
     </span>
   ) : null;
   return (
