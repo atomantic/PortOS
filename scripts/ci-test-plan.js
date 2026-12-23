@@ -20,7 +20,7 @@ import {
   fullTriggersFor, getAlwaysRunTests, hasWindowsRiskFile, isDocumentationOnly, isExecutable, isGateToolingTest, isGeneratedData,
   isLintSurface, isPythonScript, isRouteOnlyAppDiff, isServerRunnerFile, isServerSeed, isSharedClientDependency,
   isTestFile, pathMatchesFeature, runnerForTest, serverSeedTestsFor, splitByRunner,
-  structuralTestsFor, toolingTestsFor, touchesJobInputs, uniqueSorted, windowsContractTests, windowsSelectionFor,
+  structuralTestsFor, toolingTestsFor, touchesJobInputs, tracedSources, uniqueSorted, windowsContractTests, windowsSelectionFor,
 } from './lib/ciPlanRules.js';
 import {
   FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, emitGitHubPlan, reachCount, runnerShardCount, shardIndexes,
@@ -266,25 +266,29 @@ function buildSuitePlan(changedFiles, {
   // file passed as an exact Vitest selector makes the runner exit non-zero on
   // an otherwise-valid deletion PR — trackedSet (git ls-files) excludes it.
   const directTests = executable.filter(isTestFile).filter((path) => trackedSet.has(path));
+  const traced = (sources) => tracedSources(sources, ciTier);
   const { jsSources, pythonSources, serverSources, clientSources, serverSeeds, unscopedReason } =
-    classifySources(executable, trackedSet, clientDependencies);
+    classifySources(executable, trackedSet, clientDependencies, traced);
   if (unscopedReason) return fullPlan(changed, unscopedReason, { appRouteOnly, trackedSet, browserProfile: effectiveBrowserProfile });
 
   const hasServerSource = serverSources.length > 0;
   const hasClientSource = clientSources.length > 0;
   const hasServerSeed = serverSeeds.length > 0;
-  const serverFeatures = uniqueSorted(serverSources.map(featureDirectory).filter(Boolean));
-  const clientFeatures = uniqueSorted(clientSources.map(featureDirectory).filter(Boolean));
+  const tracedServer = traced(serverSources);
+  const tracedClient = traced(clientSources);
+  const tracedJs = traced(jsSources);
+  const serverFeatures = uniqueSorted(tracedServer.map(featureDirectory).filter(Boolean));
+  const clientFeatures = uniqueSorted(tracedClient.map(featureDirectory).filter(Boolean));
   const { selectedTests, serverFiles, clientFiles, missingPythonContract } = collectExplicitTests({
     changed, trackedFiles, trackedSet, directTests, fixtureTests, serverSeeds,
-    serverFeatures, clientFeatures, pythonSources, jsSources, clientTestDependencies, pathContractTests,
+    serverFeatures, clientFeatures, pythonSources, jsSources: tracedJs, clientTestDependencies, pathContractTests,
   });
   if (missingPythonContract) {
     return fullPlan(changed, `python script with no parsing contract: ${missingPythonContract}`, { appRouteOnly, trackedSet, browserProfile: effectiveBrowserProfile });
   }
 
-  const server = buildRunnerSelection(serverFiles, serverSources);
-  const client = buildRunnerSelection(clientFiles, clientSources);
+  const server = buildRunnerSelection(serverFiles, tracedServer);
+  const client = buildRunnerSelection(clientFiles, tracedClient);
 
   const dbTests = new Set(resolveDbTestFiles(trackedFiles));
   const dbLiveRestore = executable.some((path) => DB_RISK_RULES.some((rule) => rule.test(path)))
@@ -294,9 +298,11 @@ function buildSuitePlan(changedFiles, {
 
   const windows = hasWindowsRiskFile(changed);
 
-  const reason = selectScopedReason({
-    serverFeatures, clientFeatures, serverSources, clientSources, pythonSources, jsSources, fixtureTests, serverSeeds,
-  });
+  const reason = jsSources.length > 0 && tracedJs.length === 0
+    ? 'light PR gate: edited tests, contracts and guards'
+    : selectScopedReason({
+      serverFeatures, clientFeatures, serverSources, clientSources, pythonSources, jsSources, fixtureTests, serverSeeds,
+    });
 
   // Deleted paths cannot be passed as exact lint selectors.
   const lintFiles = changed.filter((path) => isLintSurface(path) && trackedSet.has(path));
@@ -427,7 +433,7 @@ function classifyNonExecutableChanges(relevant, trackedSet) {
   return { executable, fixtureTests, unknown, missingFixtureOwners };
 }
 
-function classifySources(executable, trackedSet, clientDependencies) {
+function classifySources(executable, trackedSet, clientDependencies, traced) {
   const sourceFiles = executable.filter((path) => !isTestFile(path));
   const unsupportedSource = sourceFiles.find((path) => (
     !isServerRunnerFile(path) && !isServerSeed(path) && !path.startsWith('client/')
@@ -435,7 +441,7 @@ function classifySources(executable, trackedSet, clientDependencies) {
   if (unsupportedSource) {
     return { unscopedReason: `unmapped executable surface: ${unsupportedSource}` };
   }
-  const deletedSource = sourceFiles.find((path) => !trackedSet.has(path));
+  const deletedSource = traced(sourceFiles).find((path) => !trackedSet.has(path));
   if (deletedSource) {
     // `vitest related` needs a real source path. A deleted module can still
     // affect importers, so widening is safer than silently dropping its side of
@@ -660,6 +666,7 @@ async function main() {
     forceFull,
     changedFiles: changedFilesOverride,
     gatedBaseSha,
+    ciTier,
     onModuleGraph: (graph) => { moduleGraph = graph; },
   });
   const options = {

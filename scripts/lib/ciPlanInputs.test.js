@@ -222,14 +222,14 @@ it('sizes server related shards from diff-dependent reach rather than cold uncer
   const unknown = Array.from({ length: MAX_TARGETED_TEST_FILES - 1 }, (_, i) => `server/routes/uncertain${i}.test.js`);
   const changedFiles = [source, explicit, db];
   const unitEnv = { PORTOS_CI_BROWSER_OWNER: 'unit' };
-  const inspect = (files = changedFiles) => {
+  const inspect = (files = changedFiles, env = {}) => {
     const output = join(root, 'impact-output');
     writeFileSync(output, '');
     execFileSync(process.execPath, [join(import.meta.dirname, '..', 'ci-test-plan.js')], {
       cwd: root,
       env: {
         ...process.env, CI_BASE_SHA: 'HEAD', CI_FORCE_FULL: 'false', CI_CHANGED_FILES: JSON.stringify(files),
-        GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '',
+        GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '', ...env,
       },
     });
     const entries = readFileSync(output, 'utf8').trim().split('\n');
@@ -294,6 +294,15 @@ it('sizes server related shards from diff-dependent reach rather than cold uncer
     expect(unionFanOut.plan).toMatchObject({ full: false, server_mode: 'related', server_sources: [source] });
     expect(unionFanOut.plan.suite_reasons.server).toContain(`related selection of at least ${MAX_TARGETED_TEST_FILES + 1} suites`);
     expect(unionFanOut.server_shards).toEqual(matrix);
+
+    // A pull request sizes its runner by the sources it traces, not by a hub whose tests wait for main.
+    const traced = 'server/services/auth.js';
+    write(traced, 'export const auth = 1;\n');
+    write(explicit, "import './uncertain.js';\n");
+    git('add', '--all');
+    const mixed = inspect([source, traced], { CI_EVENT_TIER: 'pr' });
+    expect(mixed.plan).toMatchObject({ full: false, server_mode: 'related', server_sources: [traced] });
+    expect(mixed.server_shards).toEqual([1]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

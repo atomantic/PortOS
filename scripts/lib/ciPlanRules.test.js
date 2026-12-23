@@ -11,8 +11,21 @@ import {
   sourceReferencePattern,
   splitByRunner,
   structuralTestsFor,
+  tracedSources,
   WINDOWS_CONTRACT_TESTS,
 } from './ciPlanRules.js';
+
+it('traces on a pull request only the sources whose damage a later fix cannot undo', () => {
+  const irreversible = [
+    'server/lib/db/schema/privacy.js', 'server/services/backup/restore.js', 'server/lib/fileUtils.js', 'server/services/worktree/remove.js',
+    'scripts/ensure-deps.js', 'server/services/auth.js', 'server/lib/vaultCrypto.js', 'server/lib/untrustedContent.js',
+    'server/services/peerSync.js', 'server/services/messageSender.js', 'server/services/musicVideo/publish/youtube.js',
+  ];
+  const ordinary = ['server/services/musicVideo/publishKit.js', 'server/routes/authors.js', 'server/lib/textUtils.js', 'client/src/pages/Film.jsx'];
+
+  expect(tracedSources([...irreversible, ...ordinary], 'pr')).toEqual(irreversible);
+  expect(tracedSources(ordinary, 'push')).toEqual(ordinary);
+});
 
 it('selects checkout-cache contracts only in their installed-dependency runners', () => {
   const serverContract = 'scripts/workspaceCaches.test.js';

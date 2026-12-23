@@ -138,6 +138,8 @@ export const DB_RISK_RULES = [
   /^\.github\/actions\/db-tools\//i,
   /^scripts\/(?:ci-install-db-tools(?:\.sh|\.test\.js)|setup-db(?:\.test)?\.js|db\.sh|lib\/dbPgvector\.sh)$/i,
   /^docker-compose\.yml$/i,
+  // A record version changes with the shape the database stores.
+  /^server\/lib\/schemaVersions(?:\/|\.js$)/i,
   /^server\/lib\/databaseMaintenanceSchema(?:[./]|$)/i,
   /^server\/services\/backupDatabaseDump(?:[./]|$)/i,
   /^server\/lib\/db(?:\/|\.|$)/i,
@@ -146,6 +148,30 @@ export const DB_RISK_RULES = [
   /^server\/services\/.*\.db\.test\.js$/i,
   /^server\/routes\/catalog(?:Ingest|Ingredients|Media|Scenes|Stories|Types)?\.js$/i,
   /^scripts\/(?:init-db\.sql|migrations\/.*(?:db|postgres|catalog|privacy))/i,
+];
+
+// Sources whose damage a later commit cannot undo on an install that already ran them. A pull request
+// runs every test that reaches one of these; for any other source, `main` does (docs/TESTING_STRATEGY.md).
+export const IRREVERSIBLE_RULES = [
+  ...DB_RISK_RULES,
+  // Stored records: migrations, shipped seeds, backup and restore, the shared file writers and the code that deletes.
+  /^(?:server\/)?scripts\/(?:(?:db-)?migrations\/|migrate|prune|lib\/migration)/,
+  /^data\.reference\//,
+  /^server\/(?:lib|routes|services)\/(?:backup|databaseRestore)/,
+  /^server\/lib\/(?:atomicWrite|collectionStore|dataRoot|dualCollectionStore|fileUtils|fileWriteQueue)/,
+  /^server\/(?:lib|routes|services)\/.*(?:dataManager|Gc\.js$|[pP]urge|[pP]rune|[tT]rash|[tT]ombstone|[cC]leanup|Delete\.js$|Erasure|Retention\.js$|\/re(?:move|set)\.js$)/,
+  // The updater: a broken one cannot install its own fix.
+  /^(?:update\.(?:sh|ps1)$|scripts\/(?:update|deferred-update|manual-update|ensure-deps))/,
+  /^server\/(?:lib|routes|services)\/(?:update|autoUpdate|automaticUpdate|portosSelfUpdate)/,
+  // Sign-in, host control, secrets, and the screens between public content, private data and an agent.
+  /^(?:lib\/(?:portosAuth|sidecarAuth)|scripts\/reset-password|autofixer\/sandbox)/,
+  /^server\/(?:sessionRevocation|(?:lib|routes|services)\/(?:(?:agent|cos|socket)\/)?(?:auth(?!or)|secureAuth|agentApi|agentGuard|cosRunnerAuth|apiAccessPolicy|hostControl))/,
+  /^server\/(?:lib|routes|services)\/(?:.*(?:[vV]ault|[cC]redential)|secret|untrusted|managedUntrusted|privateSecuritySandbox|sandboxDelegation|pii|privacy)/,
+  // Records and commands that reach another install.
+  /^server\/(?:lib|routes|services)\/(?:peer|sharing|dataSync|federat|instances|sync)/,
+  /^server\/services\/(?:[^/]+\/)+(?:sync|[^/]*(?:Sync|syncMerge|peerMerge))\.js$/,
+  // Posts, messages, approvals and spending in the owner's name.
+  /^server\/(?:lib|routes|services)\/(?:message|imessage|telegram|gmailApi|tribeOutreach|publicClaim|issueWatcher|prReviewer|.*(?:[pP]ublish(?!Kit)|Spend))/,
 ];
 
 export const DOCUMENTATION_RULES = [
