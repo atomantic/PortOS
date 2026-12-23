@@ -24,6 +24,26 @@ describe('useCopied', () => {
     expect(copyToClipboard).toHaveBeenLastCalledWith('second', null);
   });
 
+  it('ignores an earlier write that settles after a newer one', async () => {
+    let settleFirst;
+    copyToClipboard.mockReturnValueOnce(new Promise((resolve) => { settleFirst = resolve; }));
+    const { result } = renderHook(() => useCopied());
+    let first;
+    act(() => { first = result.current[1]('first', 'a'); });
+    await act(() => result.current[1]('second', 'b'));
+    await act(async () => { settleFirst(true); await first; });
+
+    expect(result.current[0]).toBe('b');
+  });
+
+  it('leaves no timer behind after unmount', async () => {
+    const { result, unmount } = renderHook(() => useCopied());
+    await act(() => result.current[1]('text'));
+    unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('keeps the tick for 2 s after a repeat copy', async () => {
     const { result } = renderHook(() => useCopied());
     await act(() => result.current[1]('text'));

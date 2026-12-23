@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyToClipboard } from '../lib/clipboard.js';
-import useMounted from './useMounted.js';
+import useLatestRequest from './useLatestRequest.js';
 
 const COPIED_RESET_MS = 2000;
 
@@ -16,19 +16,21 @@ const COPIED_RESET_MS = 2000;
 export default function useCopied() {
   const [copiedKey, setCopiedKey] = useState(null);
   const timerRef = useRef(null);
-  const mountedRef = useMounted();
+  const begin = useLatestRequest();
 
   useEffect(() => () => clearTimeout(timerRef.current), []);
 
   const copy = useCallback(async (text, key = true, successMessage = null) => {
+    const isCurrent = begin();
     const ok = await copyToClipboard(text, successMessage);
-    if (!mountedRef.current) return ok;
+    // A slower earlier write, or one outliving the component, must not move the tick.
+    if (!isCurrent()) return ok;
     clearTimeout(timerRef.current);
     // A failed write drops any earlier tick so it cannot read as this one succeeding.
     setCopiedKey(ok ? key : null);
     if (ok) timerRef.current = setTimeout(() => setCopiedKey(null), COPIED_RESET_MS);
     return ok;
-  }, [mountedRef]);
+  }, [begin]);
 
   return [copiedKey, copy];
 }
