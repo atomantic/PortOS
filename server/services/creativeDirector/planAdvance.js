@@ -33,7 +33,8 @@ import { listJobs, mediaJobEvents } from '../mediaJobQueue/index.js';
 // autopilot cluster in and is what closed the old import cycle through this file.
 import { autopilotEvents, AUTOPILOT_TERMINAL_TYPES } from '../pipeline/seriesAutopilot/state.js';
 import { isAutopilotActive } from '../pipeline/seriesAutopilot/session.js';
-import { getSeries } from '../pipeline/series.js';
+import { getSeries, ERR_NOT_FOUND as SERIES_NOT_FOUND } from '../pipeline/series.js';
+import { nullIfMissing } from '../../lib/codedError.js';
 import { MAX_REPLAN_ROUNDS, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creative/creativeDirectorPresets.js';
 import { blockedStageReason, closeDeliverableStreak, exhaustedDeliverableStreak } from './deliverableGate.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
@@ -669,7 +670,7 @@ async function settleAutopilotStep(projectId, stepId, runId, payload, expectedPr
 // event fired and won't repeat). Returns a synthetic terminal frame or null when
 // the run is still `running`/absent (the live listener will catch the real one).
 async function readAutopilotMarker(seriesId) {
-  const series = await getSeries(seriesId).catch(() => null);
+  const series = await getSeries(seriesId).catch(nullIfMissing(SERIES_NOT_FOUND));
   const marker = series?.autopilot;
   if (!marker) return null;
   if (marker.status === 'done') {

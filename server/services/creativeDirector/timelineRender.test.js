@@ -28,7 +28,7 @@ describe('ensureTimelineProject', () => {
 
   it('creates a fresh timeline project when timelineProjectId is absent or missing', async () => {
     const timeline = {
-      getProject: vi.fn(async () => { throw new Error('ENOENT'); }),
+      getProject: vi.fn(async () => null),
       createProject: vi.fn(async name => ({ id: 'tl-new', name })),
     };
     const result = await ensureTimelineProject(
@@ -37,6 +37,15 @@ describe('ensureTimelineProject', () => {
     );
     expect(result).toEqual({ timelineProject: { id: 'tl-new', name: 'Sample Cut — Final Cut' }, created: true });
     expect(timeline.createProject).toHaveBeenCalledWith('Sample Cut — Final Cut');
+  });
+
+  it('rejects a failed read without creating a replacement project', async () => {
+    const timeline = {
+      getProject: vi.fn(async () => { throw new Error('read failed'); }),
+      createProject: vi.fn(),
+    };
+    await expect(ensureTimelineProject({ id: 'proj-1', timelineProjectId: 'tl-1' }, timeline)).rejects.toThrow('read failed');
+    expect(timeline.createProject).not.toHaveBeenCalled();
   });
 });
 

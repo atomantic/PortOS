@@ -13,7 +13,7 @@ export const TIMELINE_RENDER_TIMEOUT_MS = 30 * 60 * 1000;
 export async function ensureTimelineProject(project, timeline, { logLabel } = {}) {
   let timelineProject = null;
   if (project.timelineProjectId) {
-    timelineProject = await timeline.getProject(project.timelineProjectId).catch(() => null);
+    timelineProject = await timeline.getProject(project.timelineProjectId);
     if (logLabel) {
       if (timelineProject) {
         console.log(`🔁 ${logLabel}: reusing timeline project ${timelineProject.id.slice(0, 8)} from prior attempt for ${project.id}`);
