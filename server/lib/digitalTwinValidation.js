@@ -18,7 +18,7 @@ import {
   enrichmentCategoryEnum,
   listItemSchema,
   documentFilenameSchema,
-  soulSettingsSchema,
+  digitalTwinSettingsSchema,
   bigFiveSchema,
   valuedTraitSchema,
   communicationProfileSchema,
@@ -145,7 +145,7 @@ export const avatarBioPolishInputSchema = z.object({
 });
 
 // Settings update input
-export const settingsUpdateInputSchema = partialWithoutDefaults(soulSettingsSchema);
+export const settingsUpdateInputSchema = partialWithoutDefaults(digitalTwinSettingsSchema);
 
 // Test history query
 export const testHistoryQuerySchema = z.object({

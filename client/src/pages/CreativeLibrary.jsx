@@ -56,7 +56,7 @@ function parseStoryParam(value) {
 }
 
 const sideItemClass = (active) => `w-full min-h-[36px] flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-sm ${
-  active ? 'bg-port-accent/20 text-white' : 'text-gray-300 hover:bg-port-border/40 hover:text-white'}`;
+  active ? 'bg-port-accent/20 text-port-text' : 'text-gray-300 hover:bg-port-border/40 hover:text-white'}`;
 const chipClass = (active) => `shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap text-xs px-3 py-2 rounded-full border ${
   active ? 'bg-port-accent border-port-accent text-port-on-accent' : 'border-port-border text-gray-300 hover:text-white'}`;
 
@@ -81,7 +81,7 @@ function StoryHeader({ story, library, onDraft, onAddExisting, onLinked }) {
           <button type="button" onClick={onAddExisting} className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-lg border border-port-border text-sm text-gray-200 hover:text-white">
             <UserPlus size={15} aria-hidden="true" /> Add existing
           </button>
-          <button type="button" onClick={onDraft} className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-lg bg-port-accent/20 border border-port-accent/50 text-sm text-white">
+          <button type="button" onClick={onDraft} className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-lg bg-port-accent/20 border border-port-accent/50 text-sm text-port-text">
             <Wand2 size={15} aria-hidden="true" /> New from prompt
           </button>
         </div>

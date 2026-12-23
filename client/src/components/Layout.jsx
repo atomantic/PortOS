@@ -11,8 +11,10 @@ import { useSharingNotifications } from './useSharingNotifications';
 import { useAIStatusNotifications } from './useAIStatusNotifications';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { openCmdKSearch } from '../hooks/useCmdKSearch.js';
+import { useFocusTrapPortalRef } from '../hooks/useFocusTrap.js';
 import ActionActivityBar from './ui/ActionActivityBar';
 import CmdKSearchGate from './CmdKSearchGate';
+import DatabaseStatusBanner from './DatabaseStatusBanner.jsx';
 import DocumentTitleContext from './DocumentTitleContext.js';
 import KeyboardHelpGate from './KeyboardHelpGate';
 import Logo from './Logo';
@@ -38,13 +40,16 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
   const location = useLocation();
   const navigationType = useNavigationType();
   const previousLocation = useRef(location);
-  const previousAnnouncementLocation = useRef(location);
+  const lastAnnouncement = useRef({ key: location.key, title: documentTitle, active: false });
+  const announcedTextRef = useRef('');
   const [routeAnnouncement, setRouteAnnouncement] = useState('');
   const [collapsed, setCollapsed] = useState(() => safeReadStorage(SIDEBAR_KEY) === 'true');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showVersionGuide, setShowVersionGuide] = useState(false);
   const [desktopNav, setDesktopNav] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   const menuButtonRef = useRef(null);
+  const sidebarRef = useRef(null);
+  const mobileScrimRef = useFocusTrapPortalRef(sidebarRef);
   const mobileNavActive = mobileOpen && !desktopNav;
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1024px)');
@@ -69,10 +74,38 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
     }
   }, [location, mobileNavActive, navigationType]);
   useEffect(() => {
-    if (previousAnnouncementLocation.current === location) return;
-    previousAnnouncementLocation.current = location;
-    if (navigationType !== 'REPLACE') setRouteAnnouncement(documentTitle);
-  }, [documentTitle, location, navigationType]);
+    const previous = lastAnnouncement.current;
+    if (previous.key === location.key) {
+      if (!previous.active || previous.title === documentTitle) {
+        lastAnnouncement.current = { ...previous, title: documentTitle };
+        return undefined;
+      }
+      lastAnnouncement.current = { key: location.key, title: documentTitle, active: true };
+      announcedTextRef.current = documentTitle;
+      setRouteAnnouncement(documentTitle);
+      return undefined;
+    }
+
+    if (navigationType === 'REPLACE') {
+      lastAnnouncement.current = { key: location.key, title: documentTitle, active: false };
+      return undefined;
+    }
+
+    lastAnnouncement.current = { key: location.key, title: documentTitle, active: true };
+    if (documentTitle && announcedTextRef.current === documentTitle) {
+      announcedTextRef.current = '';
+      setRouteAnnouncement('');
+      const frame = requestAnimationFrame(() => {
+        announcedTextRef.current = documentTitle;
+        setRouteAnnouncement(documentTitle);
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+
+    announcedTextRef.current = documentTitle;
+    setRouteAnnouncement(documentTitle);
+    return undefined;
+  }, [documentTitle, location.key, navigationType]);
   useEffect(() => { safeWriteStorage(SIDEBAR_KEY, String(collapsed)); }, [collapsed]);
   const sidebarCollapsed = collapsed && !mobileOpen;
   const sidebarContext = useMemo(
@@ -102,7 +135,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
             voice is enabled. */}
         <VoiceWidgetGate>
           <NotificationBellProvider>
-            <div className="sr-only" aria-live="polite" aria-atomic="true">{routeAnnouncement}</div>
+            <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{routeAnnouncement}</div>
             {/* Skip to main content link for keyboard users */}
             <a
               href="#main-content"
@@ -117,6 +150,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
             {/* Pointer-only scrim: the drawer's own button and Esc are the accessible dismissals. */}
             {mobileNavActive && (
               <div
+                ref={mobileScrimRef}
                 aria-hidden="true"
                 data-testid="mobile-nav-scrim"
                 className="fixed inset-0 bg-black/50 z-40 lg:hidden"
@@ -125,6 +159,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
             )}
 
             <SidebarNav
+              sidebarRef={sidebarRef}
               collapsed={collapsed}
               setCollapsed={setCollapsed}
               mobileOpen={mobileOpen}
@@ -135,8 +170,6 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
 
             {/* Main area — print drops the sidebar offset so printed pages aren't shifted right */}
             <div
-              inert={mobileNavActive}
-              aria-hidden={mobileNavActive || undefined}
               className={`flex-1 flex flex-col min-w-0 max-w-full transition-all duration-300 print:ml-0 ${collapsed ? 'lg:ml-16' : 'lg:ml-64'}`}
             >
               {/* Mobile header */}
@@ -186,6 +219,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
                   push the page instead of covering a bottom-anchored composer (#3786) */}
               <UpdateBanners />
               <SetupBanner />
+              <DatabaseStatusBanner />
               <PasswordRiskWarning>
                 <MaintenanceBanner />
 

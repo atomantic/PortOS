@@ -57,3 +57,18 @@ export async function pruneFilmDraftBindings(workId, keepDraftIds, execute) {
   await execute(`DELETE FROM shot_continuity_bindings
     WHERE project_kind = 'film' AND project_id = $1 AND draft_id <> ALL($2::text[])`, [workId, keepDraftIds]);
 }
+
+/** Drop Film continuity bindings for draft versions removed across a chunk of works in one statement. */
+export async function pruneFilmDraftBindingsBatch(workIds, keepWorkIds, keepDraftIds, execute) {
+  if (!workIds.length) return;
+  await execute(
+    `DELETE FROM shot_continuity_bindings b
+     WHERE b.project_kind = 'film'
+       AND b.project_id = ANY($1::text[])
+       AND NOT EXISTS (
+         SELECT 1 FROM UNNEST($2::text[], $3::text[]) AS keep(project_id, draft_id)
+         WHERE keep.project_id = b.project_id AND keep.draft_id = b.draft_id
+       )`,
+    [workIds, keepWorkIds, keepDraftIds],
+  );
+}

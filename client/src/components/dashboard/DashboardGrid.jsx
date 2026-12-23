@@ -7,6 +7,7 @@ import {
 import { GRID_COLS, GRID_DEFAULT_H, WIDTH_TO_COLS, WIDGETS_BY_ID } from './widgetRegistry.jsx';
 import useContainerWidth from '../../hooks/useContainerWidth';
 import { dndTransformToCss } from '../../lib/dndTransform';
+import ReorderControls, { useReorderFeedback } from '../ui/ReorderControls.jsx';
 
 // Free-form 12-column grid with snap-to-column drag, resize, and
 // content-sized cells that float up into whatever whitespace is above them.
@@ -356,7 +357,7 @@ function DragHandle({ kind, item, onPointerDown, onClick, onKeyDown, onBlur, gra
   // string are decided by the stylesheet, not by which came last here — the
   // same trap `client/src/AGENTS.md` records for `inline-flex`.
   const stateClass = grabbed
-    ? 'bg-port-accent/20 border-port-accent text-white ring-1 ring-port-accent'
+    ? 'bg-port-accent/20 border-port-accent text-port-text ring-1 ring-port-accent'
     : 'bg-port-bg/90 border-port-border text-gray-300 hover:text-white hover:border-port-accent';
   return (
     <button
@@ -466,9 +467,9 @@ export function readingOrderIds(grid) {
 // a drag re-renders the grid, and without this each tick would re-run
 // `renderItem` for all ~12 widgets to move one card.
 const GridCell = memo(function GridCell({
-  item, isMobile, editable, sortable, left, top, width, height, autoHeight, isGridDragging,
+  item, index, total, isMobile, editable, sortable, left, top, width, height, autoHeight, isGridDragging,
   widthKnown, suppressTransition, onStartGridDrag, onHandleKeyDown, onHandleBlur, grabbedKind,
-  onClearFixedHeight, onMeasure, renderItem,
+  onClearFixedHeight, onMeasure, onMoveUp, onMoveDown, controlRef, renderItem,
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
@@ -579,6 +580,20 @@ const GridCell = memo(function GridCell({
         {sortable && (
           <DragHandle kind="reorder" item={item} handleProps={{ ...attributes, ...listeners }} />
         )}
+        {editable && total > 1 && (
+          <ReorderControls
+            itemLabel={widgetLabel(item)}
+            menuLabel={`Position options for ${widgetLabel(item)}`}
+            canMoveUp={index > 0}
+            canMoveDown={index < total - 1}
+            onMoveUp={onMoveUp}
+            onMoveDown={onMoveDown}
+            controlRef={controlRef}
+            stopPropagation
+            className="absolute top-1.5 left-1.5 z-20"
+            triggerClassName="min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-7 pointer-fine:sm:min-w-7 inline-flex items-center justify-center rounded border bg-port-bg/90 border-port-border text-gray-300 hover:text-white hover:border-port-accent transition-colors focus:outline-hidden focus:ring-2 focus:ring-port-accent"
+          />
+        )}
       </div>
     </div>
   );
@@ -607,6 +622,7 @@ export default function DashboardGrid({ items, editable, onChange, onLayoutModeC
   // writes it: a pointer drag is already visible to the person doing it, and
   // narrating 60 snaps a second would flood the speech queue.
   const [announcement, setAnnouncement] = useState('');
+  const { registerControl, announceMove } = useReorderFeedback();
 
   const onMeasure = useCallback((id, px) => {
     setHeights((prev) => (prev[id] === px ? prev : { ...prev, [id]: px }));
@@ -897,13 +913,23 @@ export default function DashboardGrid({ items, editable, onChange, onLayoutModeC
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
+  const reorderWidget = useCallback((from, to, { focusId = null } = {}) => {
+    if (from < 0 || to < 0 || to >= orderedIds.length || from === to) return;
+    const movedItem = ordered[from];
+    onChange(reflowToOrder(items, arrayMove(orderedIds, from, to)));
+    if (movedItem && focusId) {
+      const msg = `${widgetLabel(movedItem)} moved to position ${to + 1} of ${orderedIds.length}.`;
+      setAnnouncement(msg);
+      announceMove(msg, focusId);
+    }
+  }, [orderedIds, ordered, items, onChange, announceMove]);
+
   const onSortEnd = useCallback(({ active, over }) => {
     if (!over || active.id === over.id) return;
     const from = orderedIds.indexOf(active.id);
     const to = orderedIds.indexOf(over.id);
-    if (from < 0 || to < 0) return;
-    onChange(reflowToOrder(items, arrayMove(orderedIds, from, to)));
-  }, [orderedIds, items, onChange]);
+    reorderWidget(from, to);
+  }, [orderedIds, reorderWidget]);
 
   // Hand a pinned cell's height back to its content. The cell re-renders
   // unconstrained, the observer reports its natural height, and the pack
@@ -941,7 +967,7 @@ export default function DashboardGrid({ items, editable, onChange, onLayoutModeC
           className={isMobile ? 'space-y-4' : 'relative w-full'}
           style={isMobile ? undefined : { height: containerWidth ? containerHeight : 'auto', minHeight: '4rem' }}
         >
-          {ordered.map((item) => {
+          {ordered.map((item, index) => {
             const dragged = drag?.ghost.id === item.id;
             const rect = rects.get(item.id);
             const { left, width } = columnRect(dragged ? drag.ghost : item, colWidth);
@@ -953,6 +979,8 @@ export default function DashboardGrid({ items, editable, onChange, onLayoutModeC
               <GridCell
                 key={item.id}
                 item={item}
+                index={index}
+                total={ordered.length}
                 isMobile={isMobile}
                 editable={editable && containerWidth > 0}
                 sortable={sortable}
@@ -970,6 +998,9 @@ export default function DashboardGrid({ items, editable, onChange, onLayoutModeC
                 grabbedKind={drag?.keyboard && drag.ghost.id === item.id ? drag.kind : null}
                 onClearFixedHeight={clearFixedHeight}
                 onMeasure={onMeasure}
+                onMoveUp={() => reorderWidget(index, index - 1, { focusId: item.id })}
+                onMoveDown={() => reorderWidget(index, index + 1, { focusId: item.id })}
+                controlRef={registerControl(item.id)}
                 renderItem={renderItem}
               />
             );

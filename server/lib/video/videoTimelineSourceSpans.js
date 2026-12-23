@@ -8,6 +8,7 @@
  */
 
 import { fitFades } from './videoTimelineFades.js';
+import { clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
 
 // Floor for a probe-clamped audio slice: atrim with start === end produces an empty stream that amix rejects.
 export const MIN_MEDIA_SEC = 0.05;
@@ -22,13 +23,14 @@ export function historySourceDuration(entry) {
   return fromFrames ?? knownSeconds(entry?.durationSec);
 }
 
-/** The trim a clip segment actually plays: `outSec` clamped to the source length (when known) and the fade pair refit to what's left, so a fade authored for the stored trim can't outlast a shortened clip (ffmpeg renders a negative-start fade as an all-black segment). `duration` is the trim alone and never negative: an `inSec` past the end resolves to 0 and the caller decides (export rejects, preview skips). A segment's `holdSec` (its last frame held after the trim) is not in `duration`, but the fades fit the held span. */
+/** The trim a clip segment actually plays: `outSec` clamped to the source length (when known) and the fade pair refit to what's left, so a fade authored for the stored trim can't outlast a shortened clip (ffmpeg renders a negative-start fade as an all-black segment). `duration` is the trim alone and never negative: an `inSec` past the end resolves to 0 and the caller decides (export rejects, preview skips). `duration` is in source seconds; a segment's `holdSec` (its last frame held after the trim) is not in it, but the fades fit the span the segment plays: the retimed trim plus the hold. */
 export function resolveClipSpan(segment, sourceDurationSec) {
   const source = knownSeconds(sourceDurationSec);
   const inSec = Math.max(0, segment.inSec || 0);
   const outSec = source != null ? Math.min(segment.outSec || 0, source) : (segment.outSec || 0);
   const duration = Math.max(0, outSec - inSec);
-  return { inSec, outSec, duration, ...fitFades(segment.fadeInSec, segment.fadeOutSec, duration + Math.max(0, segment.holdSec || 0)) };
+  const played = duration / clipSpeedRate(segment) + Math.max(0, segment.holdSec || 0);
+  return { inSec, outSec, duration, ...fitFades(segment.fadeInSec, segment.fadeOutSec, played) };
 }
 
 /** A still's fade pair refit against its own hold. */

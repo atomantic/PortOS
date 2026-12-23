@@ -60,4 +60,45 @@ describe('MediaCompareDialog', () => {
     expect(props.onOpen).toHaveBeenCalledWith(expect.objectContaining({ key: 'image:b.png' }));
     expect(screen.queryByRole('button', { name: /delete/i })).toBeNull();
   });
+
+  it('shows directional pan and reset controls when zoomed and pans with single clicks', async () => {
+    render(<MediaCompareDialog items={[image('a.png'), image('b.png')]} {...handlers()} />);
+    const [a, b] = await screen.findAllByRole('img');
+
+    // Pan controls are hidden at 1x zoom.
+    expect(screen.queryByRole('button', { name: 'Pan up' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    const panUp = screen.getByRole('button', { name: 'Pan up' });
+    const panDown = screen.getByRole('button', { name: 'Pan down' });
+    const panLeft = screen.getByRole('button', { name: 'Pan left' });
+    const panRight = screen.getByRole('button', { name: 'Pan right' });
+    const resetPan = screen.getByRole('button', { name: 'Reset pan' });
+
+    expect(panUp.className).toContain('min-h-[44px]');
+    expect(panUp.className).toContain('min-w-[44px]');
+    expect(resetPan).toBeDisabled();
+
+    fireEvent.click(panUp);
+    expect(a.style.transform).toContain('translate(0px, 60px)');
+    expect(b.style.transform).toBe(a.style.transform);
+    expect(resetPan).not.toBeDisabled();
+
+    fireEvent.click(panRight);
+    expect(a.style.transform).toContain('translate(-60px, 60px)');
+
+    fireEvent.click(panDown);
+    expect(a.style.transform).toContain('translate(-60px, 0px)');
+
+    fireEvent.click(panLeft);
+    expect(a.style.transform).toContain('translate(0px, 0px)');
+
+    fireEvent.click(panUp);
+    fireEvent.click(resetPan);
+    expect(a.style.transform).toContain('translate(0px, 0px) scale(1.5)');
+    expect(resetPan).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }));
+    expect(screen.queryByRole('button', { name: 'Pan up' })).toBeNull();
+  });
 });

@@ -1,8 +1,8 @@
 /** Probe registered peers, handle announcements and wake peers in backoff. */
 import net from 'net';
 import dns from 'dns/promises';
-import crypto from 'crypto';
-import { NEW_PEER_MEDIA_SYNC_MODE, PROBE_TIMEOUT_MS, peerLogLabel, validHost, validName } from './peerRecord.js';
+import { PROBE_TIMEOUT_MS, peerLogLabel, validHost, validName } from './peerRecord.js';
+import { listPendingDiscoveries, recordPendingDiscovery } from './peerDiscoveryQueue.js';
 import { connectToPeer, disconnectFromPeer } from '../peer/peerSocketRelay.js';
 import { UNKNOWN_INSTANCE_ID, getInstanceId, loadData, withData } from '../instanceIdentity.js';
 import { instanceEvents } from '../instanceEvents.js';
@@ -13,7 +13,6 @@ import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
 import { getSelfHost } from '../../lib/peer/peerSelfHost.js';
 import { buildLastProbeRecord, classifyPeerProbeFailure, formatProbeDiagnosticLog } from '../../lib/peer/peerProbeDiagnostics.js';
 import { peerFetch, readPeerBody } from '../../lib/peer/peerHttpClient.js';
-import { DEFAULT_SYNC_CATEGORIES } from '../../lib/instanceSyncCategories.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 
@@ -338,38 +337,86 @@ export async function probeAllPeers() {
 
 // --- Announce (Bidirectional Registration) ---
 
+function findAnnouncePeer(peers, { instanceId, address, port, viaRemoteIngress }) {
+  // Check for existing peer by instanceId
+  let existing = peers.find(p => p.instanceId === instanceId);
+  // instanceId is public (GET /api/system/health returns it unauthenticated),
+  // so a match on instanceId alone does not prove the caller IS that peer —
+  // only that it knows a public value. Track whether the match instead came
+  // through the address+port fallback below, where the caller's address is
+  // already part of the match.
+  let matchedByAddress = false;
+  // Fallback: check by address + port
+  // Tailcat peers sit on local forward coordinates (127.0.0.1:15555+), so an
+  // address+port match would let any caller on that hop hijack them.
+  if (!existing && !viaRemoteIngress) {
+    existing = peers.find(p => p.transport !== 'tailcat' && p.address === address && p.port === port);
+    matchedByAddress = Boolean(existing);
+  }
+  if (viaRemoteIngress && existing?.transport !== 'tailcat') {
+    existing = undefined;
+    matchedByAddress = false;
+  }
+  return { existing, matchedByAddress };
+}
+
+function queueUnverifiedAnnounce({ address, port, instanceId, name, viaRemoteIngress }) {
+  if (viaRemoteIngress || isBlockedIngestHost(address)) {
+    throw new ServerError('Announce refused: caller address is not a dialable peer address', { status: 400 });
+  }
+  // Drop caller-supplied `host` until an operator approves the peer so
+  // unauthenticated announcements can never store arbitrary third-party hosts.
+  const queued = recordPendingDiscovery({ address, port, instanceId, name });
+  if (queued.queued) {
+    console.log(`🌐 Peer announced (pending approval): ${peerLogLabel()}`);
+    instanceEvents.emit('discoveries:updated', listPendingDiscoveries());
+  } else {
+    console.log(`🌐 Peer announce discovery skipped (${queued.reason}): ${peerLogLabel()}`);
+  }
+  return {
+    created: false,
+    pending: true,
+    queued: queued.queued,
+    peer: null,
+    discovery: queued.discovery,
+  };
+}
+
 // `viaRemoteIngress`: the request is remote Tailcat traffic that arrived over
 // loopback, so `address` (127.0.0.1) is the ingress hop, never a dialable
 // caller. Such an announce may only refresh an existing tailcat peer by
 // instanceId; it can never create, address-match or probe a loopback peer.
 export async function handleAnnounce({ address, port, instanceId, name, host, viaRemoteIngress = false }) {
+  // Check without taking the writer lock or persisting to disk so unknown
+  // announcements never write data/instances.json or trigger outbound probes.
+  const snapshot = await loadData();
+  const { existing: initialMatch } = findAnnouncePeer(snapshot.peers || [], {
+    instanceId,
+    address,
+    port,
+    viaRemoteIngress,
+  });
+  if (!initialMatch) {
+    return queueUnverifiedAnnounce({ address, port, instanceId, name, viaRemoteIngress });
+  }
+
   // Set only when this announce marked the peer online (not the forged-address
   // branch, which records a sighting without trusting it).
   let markedOnlinePeer = null;
   let peerToWake = null;
   const result = await withData(async (data, afterCommit) => {
-    // Check for existing peer by instanceId
-    let existing = data.peers.find(p => p.instanceId === instanceId);
-    // instanceId is public (GET /api/system/health returns it unauthenticated),
-    // so a match on instanceId alone does not prove the caller IS that peer —
-    // only that it knows a public value. Track whether the match instead came
-    // through the address+port fallback below, where the caller's address is
-    // already part of the match.
-    let matchedByAddress = false;
-    // Fallback: check by address + port
-    // Tailcat peers sit on local forward coordinates (127.0.0.1:15555+), so an
-    // address+port match would let any caller on that hop hijack them.
-    if (!existing && !viaRemoteIngress) {
-      existing = data.peers.find(p => p.transport !== 'tailcat' && p.address === address && p.port === port);
-      matchedByAddress = true;
-    }
-    if (viaRemoteIngress && existing?.transport !== 'tailcat') existing = undefined;
-    if (!existing && (viaRemoteIngress || isBlockedIngestHost(address))) {
-      throw new ServerError('Announce refused: caller address is not a dialable peer address', { status: 400 });
+    const { existing, matchedByAddress } = findAnnouncePeer(data.peers || [], {
+      instanceId,
+      address,
+      port,
+      viaRemoteIngress,
+    });
+    if (!existing) {
+      return queueUnverifiedAnnounce({ address, port, instanceId, name, viaRemoteIngress });
     }
 
-    const instanceIdMatches = !existing || !existing.instanceId || existing.instanceId === instanceId;
-    if (existing && existing.enabled !== false && instanceIdMatches) {
+    const instanceIdMatches = !existing.instanceId || existing.instanceId === instanceId;
+    if (existing.enabled !== false && instanceIdMatches) {
       if (shouldWakePeer(existing.id)) {
         if (existing.nextProbeAt) existing.nextProbeAt = null;
         peerToWake = existing;
@@ -378,7 +425,7 @@ export async function handleAnnounce({ address, port, instanceId, name, host, vi
 
     const normalizedHost = announcedHost(host);
 
-    if (existing?.syncSecret) return { created: false, peer: { instanceId: existing.instanceId } };
+    if (existing.syncSecret) return { created: false, peer: { instanceId: existing.instanceId } };
 
     // A forged announce: instanceId matches a stored peer, but the caller's
     // source address does not match the stored one. Record the sighting only
@@ -389,74 +436,40 @@ export async function handleAnnounce({ address, port, instanceId, name, host, vi
     // loopback address, never the remote caller's — a mismatch there is the
     // normal case, not a forgery signal, and its host/port are already pinned
     // to the local forward by the `transport !== 'tailcat'` guards below.
-    if (existing && !matchedByAddress && existing.transport !== 'tailcat' && existing.address !== address) {
+    if (!matchedByAddress && existing.transport !== 'tailcat' && existing.address !== address) {
       console.warn(`⚠️ Peer announce instanceId matched but address mismatched — ignoring host/port/name update`);
       existing.lastSeen = new Date().toISOString();
       afterCommit(() => instanceEvents.emit('peers:updated', data.peers));
       return { created: false, peer: { instanceId: existing.instanceId } };
     }
 
-    if (existing) {
-      existing.lastSeen = new Date().toISOString();
-      existing.status = 'online';
-      existing.nextProbeAt = null;
-      existing.consecutiveFailures = 0;
-      markedOnlinePeer = existing;
-      existing.instanceId = instanceId;
-      // A managed forward uses local coordinates, not the remote listen port.
-      if (existing.transport !== 'tailcat') existing.port = port;
-      // Only auto-update name if still an IP address (preserve user-set names)
-      const sanitized = validName(name, null);
-      if (sanitized && isIPAddress(existing.name)) {
-        existing.name = sanitized;
-      }
-      // Adopt host from inbound announce only when we don't already have one
-      // AND the user hasn't manually intervened. The hostManual flag covers
-      // the "user explicitly cleared this — stay on IP" case that the
-      // existing.host check alone can't distinguish from "never set".
-      if (existing.transport !== 'tailcat' && normalizedHost && !existing.host && !existing.hostManual) {
-        existing.host = normalizedHost;
-        console.log(`🌐 Peer host learned via announce: ${peerLogLabel()}`);
-      }
-      // Mark that this peer has announced to us (inbound connection)
-      existing.directions = existing.directions || [];
-      if (!existing.directions.includes('inbound')) existing.directions.push('inbound');
-      console.log(`🌐 Peer announced (existing): ${peerLogLabel()}`);
-      afterCommit(() => instanceEvents.emit('peers:updated', data.peers));
-      return { created: false, peer: existing };
+    existing.lastSeen = new Date().toISOString();
+    existing.status = 'online';
+    existing.nextProbeAt = null;
+    existing.consecutiveFailures = 0;
+    markedOnlinePeer = existing;
+    existing.instanceId = instanceId;
+    // A managed forward uses local coordinates, not the remote listen port.
+    if (existing.transport !== 'tailcat') existing.port = port;
+    // Only auto-update name if still an IP address (preserve user-set names)
+    const sanitized = validName(name, null);
+    if (sanitized && isIPAddress(existing.name)) {
+      existing.name = sanitized;
     }
-
-    // Create new peer entry from remote announcement
-    const peer = {
-      id: crypto.randomUUID(),
-      address,
-      host: normalizedHost || null,
-      // A credential can only be entered locally, never learned from an
-      // announce — start null. If this peer needs auth, our probe to it will
-      // 401 and the user sets the password from the Instances UI.
-      auth: null,
-      // The host came from the peer's announce, not from a user — leave
-      // hostManual false so subsequent updates from the peer can still refine.
-      hostManual: false,
-      port,
-      name: validName(name, normalizedHost || address),
-      instanceId,
-      addedAt: new Date().toISOString(),
-      lastSeen: new Date().toISOString(),
-      lastHealth: null,
-      status: 'online',
-      enabled: true,
-      syncEnabled: false,
-      syncCategories: { ...DEFAULT_SYNC_CATEGORIES },
-      mediaSyncMode: NEW_PEER_MEDIA_SYNC_MODE,
-      consecutiveFailures: 0,
-      nextProbeAt: null,
-      directions: ['inbound']
-    };
-    data.peers.push(peer);
-    console.log(`🌐 Peer announced (new): ${peerLogLabel()}`);
+    // Adopt host from inbound announce only when we don't already have one
+    // AND the user hasn't manually intervened. The hostManual flag covers
+    // the "user explicitly cleared this — stay on IP" case that the
+    // existing.host check alone can't distinguish from "never set".
+    if (existing.transport !== 'tailcat' && normalizedHost && !existing.host && !existing.hostManual) {
+      existing.host = normalizedHost;
+      console.log(`🌐 Peer host learned via announce: ${peerLogLabel()}`);
+    }
+    // Mark that this peer has announced to us (inbound connection)
+    existing.directions = existing.directions || [];
+    if (!existing.directions.includes('inbound')) existing.directions.push('inbound');
+    console.log(`🌐 Peer announced (existing): ${peerLogLabel()}`);
     afterCommit(() => instanceEvents.emit('peers:updated', data.peers));
-    return { created: true, peer };
+    return { created: false, peer: existing };
   });
 
   // The announce path sets status = 'online' without a probe, so it needs the
@@ -465,12 +478,8 @@ export async function handleAnnounce({ address, port, instanceId, name, host, vi
     instanceEvents.emit('peer:online', markedOnlinePeer);
   }
 
-  // Immediately probe newly announced peers to populate health data
-  if (result.created) {
-    probePeer(result.peer).catch(err => {
-      console.log(`⚠️ Initial probe failed for announced ${peerLogLabel()}: ${err.message}`);
-    });
-  } else if (peerToWake) {
+  // Wake an existing peer in backoff; unapproved discoveries never probe here.
+  if (peerToWake) {
     probePeer(peerToWake).catch(err => {
       console.log(`⚠️ Wake probe failed for ${peerLogLabel()}: ${err.message}`);
     });

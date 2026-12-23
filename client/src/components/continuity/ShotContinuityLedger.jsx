@@ -2,8 +2,9 @@ import { useCallback, useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { continuityHandoffUrl } from '../../lib/continuityHandoff.js';
 import {
-  compileContinuity, continuityAffectedShots, continuityRangeIssues, resolveShotBindings,
+  compileContinuity, continuityAffectedShots, continuityCoverageGaps, continuityRangeIssues, resolveShotBindings,
 } from '../../../../server/lib/continuity/continuityBindings.js';
+import { shotRangesText } from '../../../../server/lib/musicVideo/musicVideoRouteMaps.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
 import useListResource from '../../hooks/useListResource.js';
 import {
@@ -43,6 +44,28 @@ function RangeIssues({ ledger, saving, onRemove }) {
       </li>)}
     </ul>
   </div>;
+}
+
+// Advice, never a gate: something in the scene is unbound in a later shot of it, so it can vanish from the picture.
+function CoverageGaps({ ledger, saving, onExtend }) {
+  const gaps = continuityCoverageGaps(ledger);
+  if (!gaps.length) return null;
+  const names = new Map(ledger.entities.map(entity => [entity.id, entity.name]));
+  return <section aria-label="Missing partway through a scene" className="space-y-1 rounded border border-port-border p-2 text-sm">
+    <p>These start in a scene but are not bound in every later shot of it. The shots listed are prompted and checked without them.
+      If something leaves on purpose, ignore this or mute it in those shots.</p>
+    <ul className="list-disc space-y-1 pl-5">
+      {gaps.map(gap => {
+        const numbers = gap.missingShotIds.map(id => ledger.shotIds.indexOf(id) + 1);
+        const shots = `${numbers.length === 1 ? 'shot' : 'shots'} ${shotRangesText(numbers)}`;
+        return <li key={`${gap.entityId}:${gap.shotId}`} className="break-words">
+          {names.get(gap.entityId)} is in {ledger.shotScenes[ledger.shotIds.indexOf(gap.endShotId)]} but not in {shots} of that scene.
+          {onExtend && <button type="button" className={`ml-2 ${continuityButton}`} disabled={saving}
+            onClick={() => onExtend(gap)}>Extend to {shots}</button>}
+        </li>;
+      })}
+    </ul>
+  </section>;
 }
 
 function BindingEditor({ entity, binding, otherShots, saving, onSave, onCancel }) {
@@ -101,12 +124,18 @@ function LedgerContents({ kind, projectId, draftId, shotId, bindable, unbindable
     setEditor(null);
     onChange?.();
   });
-  const setBinding = (entityId, input) => mutate(
-    () => saveContinuityBinding(scope, shotId, entityId, input, silent),
+  const setBinding = (entityId, input, onShotId = shotId) => mutate(
+    () => saveContinuityBinding(scope, onShotId, entityId, input, silent),
     (current, binding) => ({ ...current, bindings: [
-      ...current.bindings.filter(row => row.entityId !== entityId || row.shotId !== shotId), binding,
+      ...current.bindings.filter(row => row.entityId !== entityId || row.shotId !== onShotId), binding,
     ] }),
   );
+  // Only the range changes: the starting shot keeps its own mute and exception.
+  const extendBinding = ({ entityId, shotId: from, endShotId }) => {
+    const { muted = false, override = null, fromSeconds = null } = ledger.bindings
+      .find(row => row.entityId === entityId && row.shotId === from) ?? {};
+    return setBinding(entityId, { muted, override, fromSeconds, range: { kind: 'through', shotId: endShotId } }, from);
+  };
   const clearBinding = (entityId, fromShotId = shotId) => mutate(
     () => removeContinuityBinding(scope, fromShotId, entityId, silent),
     current => ({ ...current, bindings: current.bindings.filter(row => row.entityId !== entityId || row.shotId !== fromShotId) }),
@@ -147,6 +176,7 @@ function LedgerContents({ kind, projectId, draftId, shotId, bindable, unbindable
     </div>}
     {!bindable && <p role="status" className="text-sm text-port-text-muted">{unbindableReason}</p>}
     <RangeIssues ledger={ledger} saving={saving} onRemove={bindable ? issue => clearBinding(issue.entityId, issue.shotId) : null} />
+    <CoverageGaps ledger={ledger} saving={saving} onExtend={bindable ? extendBinding : null} />
     {ledger.entities.length === 0 && <p className="text-port-text-muted">No continuity entities in this project.</p>}
     {ledger.entities.map(item => {
       const bound = active.get(item.id);

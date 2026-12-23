@@ -3,6 +3,14 @@ import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
+const readFileHook = vi.hoisted(() => ({ wrap: null }));
+vi.mock('fs/promises', async (orig) => {
+  const actual = await orig();
+  return {
+    ...actual,
+    readFile: (...args) => (readFileHook.wrap ? readFileHook.wrap(actual.readFile, ...args) : actual.readFile(...args)),
+  };
+});
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-film-take-usage-' });
 vi.mock('../../lib/fileUtils.js', async original => makeProxy(await original()));
 vi.mock('../../lib/paths.js', async original => makeProxy(await original()));
@@ -26,7 +34,10 @@ async function seed(bodies, { kind = 'screenplay', activeId = active } = {}) {
   store.works = [{ id: workId, title: 'Example Film', kind, activeDraftVersionId: activeId, drafts: Object.keys(bodies).map(id => ({ id })) }];
 }
 
-beforeEach(() => { store.works = []; });
+beforeEach(() => {
+  store.works = [];
+  readFileHook.wrap = null;
+});
 
 describe('listFilmTakeUsageRows', () => {
   it('lists every take file of the active draft by shot, rejected takes included', async () => {
@@ -71,5 +82,46 @@ describe('listFilmTakeUsageRows', () => {
   it('reads a story that Film opened as well as a screenplay', async () => {
     await seed({ [active]: script('[[TAKE still-a.png]]') }, { kind: 'short-story' });
     expect((await listFilmTakeUsageRows())[0].data.shots).toHaveLength(1);
+  });
+
+  it('reads multiple works concurrently within its concurrency bound while preserving work order', async () => {
+    const works = [];
+    for (let i = 0; i < 16; i += 1) {
+      const id = `wr-work-00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+      const draftId = `wr-draft-00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+      await mkdir(join(PATHS.data, 'writers-room', 'works', id, 'drafts'), { recursive: true });
+      await writeFile(
+        join(PATHS.data, 'writers-room', 'works', id, 'drafts', `${draftId}.md`),
+        script(`[[TAKE work-${i}-a.png]]`, `[[TAKE work-${i}-b.png]]`),
+      );
+      works.push({ id, title: `Film ${i}`, kind: 'screenplay', activeDraftVersionId: draftId, drafts: [{ id: draftId }] });
+    }
+    store.works = works;
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    readFileHook.wrap = async (actualReadFile, ...args) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return await actualReadFile(...args);
+      } finally {
+        inFlight -= 1;
+      }
+    };
+
+    const rows = await listFilmTakeUsageRows();
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(8);
+    expect(rows.map((r) => r.id)).toEqual(works.map((w) => w.id));
+    expect(rows[0].data.shots).toEqual([
+      { shotId: 's1', file: 'work-0-a.png', earlier: false },
+      { shotId: 's1', file: 'work-0-b.png', earlier: false },
+    ]);
+    expect(rows[15].data.shots).toEqual([
+      { shotId: 's1', file: 'work-15-a.png', earlier: false },
+      { shotId: 's1', file: 'work-15-b.png', earlier: false },
+    ]);
   });
 });

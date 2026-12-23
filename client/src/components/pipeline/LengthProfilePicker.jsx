@@ -109,7 +109,7 @@ export default function LengthProfilePicker({ issue, onChange, disabled = false 
                 type="button"
                 onClick={() => choose(id)}
                 className={`w-full text-left px-2 py-1.5 rounded text-xs ${
-                  active ? 'bg-port-accent/15 text-white' : 'text-gray-300 hover:bg-port-bg hover:text-white'
+                  active ? 'bg-port-accent/15 text-port-text' : 'text-gray-300 hover:bg-port-bg hover:text-white'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">

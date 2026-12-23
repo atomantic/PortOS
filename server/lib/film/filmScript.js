@@ -161,6 +161,9 @@ export function filmScript(body) {
   return { scenes, sections, chapters, tracks, duration: startSec, issues, notes: filmNotes };
 }
 
+/** Whether a shot's `heading` is a scene heading (INT., EXT., …), not a chapter title or the "Opening" default. */
+export const isFilmSceneHeading = (label) => heading.test(label);
+
 export const isProvisionalFilmShotId = (id) => /^auto-\d+$/i.test(id);
 
 /** A speaker without parentheticals such as (V.O.) or (CONT'D), so one character keeps one voice. */

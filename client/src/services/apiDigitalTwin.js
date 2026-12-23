@@ -21,15 +21,15 @@ export const updateDigitalTwinDocument = (id, data, options = {}) => request(`/d
   body: JSON.stringify(data),
   ...options
 });
-const deleteDigitalTwinDocument = (id) => request(`/digital-twin/documents/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const deleteDigitalTwinDocument = (id) => request(`/digital-twin/documents/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 // Digital Twin - Testing
 export const getDigitalTwinTests = (options) => request('/digital-twin/tests', options);
-const runDigitalTwinTests = (providerId, model, testIds = null, personaId = null) => request('/digital-twin/tests/run', {
+export const runDigitalTwinTests = (providerId, model, testIds = null, personaId = null) => request('/digital-twin/tests/run', {
   method: 'POST',
   body: JSON.stringify({ providerId, model, testIds, personaId })
 });
-const runDigitalTwinMultiTests = (providers, testIds = null, personaId = null, requestId = undefined) => request('/digital-twin/tests/run-multi', {
+export const runDigitalTwinMultiTests = (providers, testIds = null, personaId = null, requestId = undefined) => request('/digital-twin/tests/run-multi', {
   method: 'POST',
   body: JSON.stringify({ providers, testIds, personaId, requestId })
 });
@@ -67,7 +67,7 @@ export const getDigitalTwinEnrichQuestion = (category, providerOverride, modelOv
   body: JSON.stringify({ category, providerOverride, modelOverride, ...(skipIndices?.length ? { skipIndices } : {}), ...(structuredOnly ? { structuredOnly: true } : {}) }),
   ...options
 });
-const submitDigitalTwinEnrichAnswer = (data, options = {}) => request('/digital-twin/enrich/answer', {
+export const submitDigitalTwinEnrichAnswer = (data, options = {}) => request('/digital-twin/enrich/answer', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
@@ -75,7 +75,7 @@ const submitDigitalTwinEnrichAnswer = (data, options = {}) => request('/digital-
 
 // Digital Twin - Export
 export const getDigitalTwinExportFormats = (options = {}) => request('/digital-twin/export/formats', options);
-const exportDigitalTwin = (format, documentIds = null, includeDisabled = false) => request('/digital-twin/export', {
+export const exportDigitalTwin = (format, documentIds = null, includeDisabled = false) => request('/digital-twin/export', {
   method: 'POST',
   body: JSON.stringify({ format, documentIds, includeDisabled })
 });
@@ -111,7 +111,7 @@ export const downloadLegacyExport = async ({ sections = null, includePdf = false
 
 // Digital Twin - Settings
 export const getDigitalTwinSettings = (options) => request('/digital-twin/settings', options);
-const updateDigitalTwinSettings = (settings) => request('/digital-twin/settings', {
+export const updateDigitalTwinSettings = (settings) => request('/digital-twin/settings', {
   method: 'PUT',
   body: JSON.stringify(settings)
 });
@@ -135,12 +135,12 @@ export const setActiveDigitalTwinPersona = (personaId) => request('/digital-twin
 
 // Digital Twin - Validation & Analysis
 export const getDigitalTwinCompleteness = (options = {}) => request('/digital-twin/validate/completeness', options);
-const detectDigitalTwinContradictions = (providerId, model, options = {}) => request('/digital-twin/validate/contradictions', {
+export const detectDigitalTwinContradictions = (providerId, model, options = {}) => request('/digital-twin/validate/contradictions', {
   method: 'POST',
   body: JSON.stringify({ providerId, model }),
   ...options
 });
-const generateDigitalTwinTests = (providerId, model, options = {}) => request('/digital-twin/tests/generate', {
+export const generateDigitalTwinTests = (providerId, model, options = {}) => request('/digital-twin/tests/generate', {
   method: 'POST',
   body: JSON.stringify({ providerId, model }),
   ...options
@@ -378,18 +378,6 @@ export const interpretTwinConsumption = (providerId, model, options = {}) => req
   body: JSON.stringify({ providerId, model }),
   ...options
 });
-
-// Soul aliases (used by digital-twin UI components)
-export const createSoulDocument = createDigitalTwinDocument;
-export const updateSoulDocument = updateDigitalTwinDocument;
-export const deleteSoulDocument = deleteDigitalTwinDocument;
-export const updateSoulSettings = updateDigitalTwinSettings;
-export const detectSoulContradictions = detectDigitalTwinContradictions;
-export const submitSoulEnrichAnswer = submitDigitalTwinEnrichAnswer;
-export const runSoulTests = runDigitalTwinTests;
-export const runSoulMultiTests = runDigitalTwinMultiTests;
-export const generateSoulTests = generateDigitalTwinTests;
-export const exportSoul = exportDigitalTwin;
 
 // Model Personality — LLM personality self-profile testing with optional
 // digital-twin alignment scoring (issue #2610).

@@ -1,6 +1,5 @@
 // Grows a controlled textarea with its content using value, onChange, and className.
 
-import { forwardRef } from 'react';
 import useAutoSizeTextarea from './useAutoSizeTextarea';
 
 /**
@@ -9,10 +8,7 @@ import useAutoSizeTextarea from './useAutoSizeTextarea';
  * sets the inline height to the content height above that. Forwards every other
  * textarea prop (value, onChange, onBlur, disabled, placeholder, aria-label…).
  */
-const AutoSizeTextarea = forwardRef(function AutoSizeTextarea(
-  { value, onChange, className = '', ...rest },
-  forwardedRef
-) {
+function AutoSizeTextarea({ value, onChange, className = '', ref: forwardedRef, ...rest }) {
   const [ref, resize] = useAutoSizeTextarea(value, forwardedRef);
   return (
     <textarea
@@ -23,6 +19,6 @@ const AutoSizeTextarea = forwardRef(function AutoSizeTextarea(
       {...rest}
     />
   );
-});
+}
 
 export default AutoSizeTextarea;

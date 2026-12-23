@@ -24,7 +24,6 @@ import {
 } from '../../../lib/cameraMovements.js';
 
 export const MAX_FAMILY_RUN = 2;
-export const CAMERA_ENERGY_MODES = Object.freeze(['match-song', 'restrained']);
 export const SOFTENED_NOTE = 'softened by the Restrained camera setting';
 /** The project's saved camera energy setting; anything unknown reads as the default. */
 export const cameraEnergyOf = (project) => (project?.productionReview?.draft?.cameraEnergy === 'restrained' ? 'restrained' : 'match-song');

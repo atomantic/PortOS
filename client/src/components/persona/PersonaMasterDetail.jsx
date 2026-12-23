@@ -240,7 +240,7 @@ export default function PersonaMasterDetail({
                   <button
                     type="button"
                     onClick={() => navigate(`${basePath}/${encodeURIComponent(record.id)}`)}
-                    className={`w-full text-left px-3 py-2 rounded text-sm truncate ${record.id === selectedId ? 'bg-port-accent/20 text-white' : 'text-gray-300 hover:bg-port-bg'}`}
+                    className={`w-full text-left px-3 py-2 rounded text-sm truncate ${record.id === selectedId ? 'bg-port-accent/20 text-port-text' : 'text-gray-300 hover:bg-port-bg'}`}
                   >
                     {record.name}
                     {listSecondaryKey && record[listSecondaryKey] ? <span className="block text-[11px] text-gray-500 truncate">{record[listSecondaryKey]}</span> : null}

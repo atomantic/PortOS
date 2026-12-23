@@ -253,7 +253,7 @@ export default function TitleCardPanel({ project, onEditLocal, onSave, onPreview
                 return (
                 <button key={value} type="button" role="radio" aria-checked={card.font === value} tabIndex={index === selectedIndex ? 0 : -1} onClick={() => commit({ font: value })}
                   style={{ fontFamily: stack, fontWeight: weight }}
-                  className={`min-h-[44px] truncate rounded border px-2 py-1 text-sm pointer-fine:sm:min-h-0 ${card.font === value ? 'border-port-accent bg-port-accent/15 text-white' : 'border-port-border bg-port-bg text-port-text-muted'}`}>
+                  className={`min-h-[44px] truncate rounded border px-2 py-1 text-sm pointer-fine:sm:min-h-0 ${card.font === value ? 'border-port-accent bg-port-accent/15 text-port-text' : 'border-port-border bg-port-bg text-port-text-muted'}`}>
                   {label}
                 </button>
                 );

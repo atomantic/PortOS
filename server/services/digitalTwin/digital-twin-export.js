@@ -257,5 +257,3 @@ async function exportAsLegacyPortrait(docs) {
     tokenEstimate: estimateTokens(content)
   };
 }
-
-export const exportSoul = exportDigitalTwin; // Alias for backwards compatibility

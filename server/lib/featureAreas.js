@@ -77,6 +77,7 @@ export const SHARED_CODE_FILES = Object.freeze({
   'client/src/services/apiPlanCoverage.js': 'Calls the read-only Plan coverage API shared by the Film and Music Video editors.',
   'client/src/services/apiSystem.js': 'Groups system, usage, update and settings-slice calls consumed by several areas.',
   'client/src/services/appUrls.js': 'Computes candidate launch URLs for apps from page context.',
+  'client/src/services/databaseStatus.js': 'Tracks PostgreSQL availability across HTTP and socket error channels for the global outage banner.',
   'client/src/services/domIndex.js': 'Indexes interactable DOM elements for voice accessibility mode on every page.',
   'client/src/services/executionSelectionCache.js': 'Hands a saved execution selection to model hooks while provider lists refresh.',
   'client/src/services/navReadInvalidation.js': 'Clears shared nav read snapshots when record events make them stale.',
