@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
@@ -129,6 +130,13 @@ const renderAt = (path) => render(
   </MemoryRouter>,
 );
 
+/** The session with its audio decoded, so nothing is still loading when a test ends. */
+const openSession = async (saved = session()) => {
+  getDawSession.mockResolvedValue(saved);
+  renderAt(`/music/daw/${SESSION_ID}`);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled());
+};
+
 describe('<DawStudio>', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -220,8 +228,8 @@ describe('<DawStudio>', () => {
     expect(screen.getByText('Copper Pulse')).toBeInTheDocument();
     expect(screen.queryByText('Field recording')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Takes' }));
-    const openButtons = await screen.findAllByRole('button', { name: 'Open in DAW' });
+    fireEvent.click(screen.getByRole('button', { name: /^Takes of / }));
+    const openButtons = await screen.findAllByRole('button', { name: /^Open in DAW/ });
     fireEvent.click(openButtons[1]); // older take 'old'
     await waitFor(() => expect(openDawTrackProject).toHaveBeenCalledWith('song', { renderId: 'old', silent: true }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
@@ -235,7 +243,7 @@ describe('<DawStudio>', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Audio Files' }));
     expect(await screen.findByText('Room tone')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Open project' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open project from / }));
     await waitFor(() => expect(createDawSession).toHaveBeenCalledWith({
       title: 'room tone.wav', bpm: 120, source: { libraryFilename: 'room tone.wav' },
     }, { silent: true }));
@@ -367,7 +375,7 @@ describe('<DawStudio>', () => {
     window.dispatchEvent(closing);
     expect(closing.defaultPrevented).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open DAW project' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open DAW project/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Close project' }));
     expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`);
@@ -397,7 +405,7 @@ describe('<DawStudio>', () => {
     getDawSession.mockImplementation(async (id) => (id === nextId ? { ...session(), id, title: 'Morning edit' } : session()));
     renderAt(`/music/daw/${SESSION_ID}`);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Open DAW project' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Open DAW project/ }));
     const dialog = await screen.findByRole('dialog', { name: 'DAW projects and tracks' });
     fireEvent.click(await within(dialog).findByRole('button', { name: /^Morning edit/ }));
     expect(await screen.findByDisplayValue('Morning edit')).toBeInTheDocument();
@@ -431,7 +439,7 @@ describe('<DawStudio>', () => {
     window.dispatchEvent(saved);
     expect(saved.defaultPrevented).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open DAW project' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open DAW project/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Close project' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
     expect(screen.queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
@@ -449,7 +457,7 @@ describe('<DawStudio>', () => {
     fireEvent.change(bpm, { target: { value: '108' } });
     fireEvent.blur(bpm);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open DAW project' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open DAW project/ }));
     const dialog = await screen.findByRole('dialog', { name: 'DAW projects and tracks' });
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Delete Night drive' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
@@ -458,6 +466,154 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
     expect(screen.queryByRole('dialog', { name: 'DAW projects and tracks' })).not.toBeInTheDocument();
     expect(patchDawSession).not.toHaveBeenCalled();
+  });
+
+  it('leaves the arrow keys to a focused dock tab or splitter and seeks from anywhere else', async () => {
+    await openSession();
+    const press = (key) => fireEvent.keyDown(document.activeElement, { key });
+
+    act(() => screen.getByRole('tab', { name: 'Inspector' }).focus());
+    press('ArrowRight');
+    expect(screen.getByRole('tab', { name: 'Code' })).toHaveAttribute('aria-selected', 'true');
+    press('End');
+    await act(async () => {}); // the Track panel mounts and reads its lists
+    expect(screen.getByRole('tab', { name: 'Track' })).toHaveFocus();
+    press('Home');
+    expect(screen.getByRole('tab', { name: 'Inspector' })).toHaveFocus();
+
+    const splitter = screen.getByRole('separator', { name: 'Resize Arrangement and Inspector' });
+    const before = splitter.getAttribute('aria-valuenow');
+    act(() => splitter.focus());
+    press('ArrowRight');
+    expect(splitter).not.toHaveAttribute('aria-valuenow', before);
+    expect(engine.current.seek).not.toHaveBeenCalled();
+
+    // Position 3 s is in bar two: the ruler and an ordinary button each move one bar, once.
+    act(() => screen.getByRole('slider', { name: 'Timeline ruler' }).focus());
+    press('ArrowRight');
+    expect(engine.current.seek.mock.calls).toEqual([[4]]);
+    act(() => screen.getByRole('button', { name: 'Bounce' }).focus());
+    press('ArrowRight');
+    expect(engine.current.seek).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves Space and the arrows with the song after a mouse press, and with the control after a key press', async () => {
+    const user = userEvent.setup();
+    await openSession();
+    const mute = screen.getByRole('button', { name: 'Mute Vocal' });
+    for (const control of [screen.getByRole('button', { name: 'Clip Verse' }), mute, screen.getByRole('tab', { name: 'Code' })]) {
+      engine.current.start.mockClear();
+      engine.current.seek.mockClear();
+      await user.click(control);
+      await user.keyboard('{ArrowRight}');
+      expect(engine.current.seek).toHaveBeenCalledTimes(1);
+      await user.keyboard(' ');
+      await waitFor(() => expect(engine.current.start).toHaveBeenCalledTimes(1));
+      await user.click(screen.getByRole('button', { name: 'Stop' }));
+    }
+    expect(mute).toHaveAttribute('aria-pressed', 'true');
+
+    // A slider keeps its arrows and lets Space through.
+    act(() => screen.getByRole('slider', { name: 'Vocal level' }).focus());
+    engine.current.start.mockClear();
+    engine.current.seek.mockClear();
+    await user.keyboard('{ArrowRight}');
+    expect(engine.current.seek).not.toHaveBeenCalled();
+    await user.keyboard(' ');
+    await waitFor(() => expect(engine.current.start).toHaveBeenCalledTimes(1));
+
+    act(() => mute.focus());
+    await user.keyboard(' ');
+    expect(mute).toHaveAttribute('aria-pressed', 'false');
+    expect(mute).toHaveFocus();
+  });
+
+  it('gives a text field its text before a mouse press elsewhere takes the keys', async () => {
+    const user = userEvent.setup();
+    await openSession();
+    const title = screen.getByRole('textbox', { name: 'Project' });
+    await user.clear(title);
+    await user.type(title, 'Day drive');
+    await user.click(screen.getByRole('button', { name: 'Mute Vocal' }));
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].title).toBe('Day drive'), { timeout: 2000 });
+  });
+
+  it('works on the clip that has keyboard focus, also when another one is selected', async () => {
+    const two = session();
+    two.lanes[0].clips.push({ ...two.lanes[0].clips[0], id: 'clip-2', label: 'Hook', startSec: 8 });
+    await openSession(two);
+    fireEvent.click(screen.getByRole('button', { name: 'Clip Verse' }));
+    act(() => screen.getByRole('button', { name: 'Clip Hook' }).focus());
+    fireEvent.keyDown(document.activeElement, { key: 'd' });
+    const copy = screen.getAllByRole('button', { name: 'Clip Hook' })[1];
+    expect(copy).toHaveFocus();
+    fireEvent.keyDown(copy, { key: 'Delete' });
+    expect(screen.getAllByRole('button', { name: /^Clip / }).map((clip) => clip.getAttribute('aria-label'))).toEqual(['Clip Verse', 'Clip Hook']);
+  });
+
+  it('changes the bars of a Synth track from the inspector and keeps the fields while the song compiles', async () => {
+    const saved = session();
+    saved.lanes = [{ id: 'lane-synth', name: 'Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }];
+    getDawSession.mockResolvedValue(saved);
+    compiler.compile = vi.fn(async (source) => validateSynthScore({ score: compileSongSynth(source) }, source));
+    renderAt(`/music/daw/${SESSION_ID}`);
+    await screen.findByRole('button', { name: 'Mute bass' });
+    fireEvent.click(screen.getByTitle('Inspect bass'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Inspector' }));
+
+    const fields = await screen.findByRole('group', { name: 'Bars bass plays in' });
+    const set = (label, value) => {
+      const field = within(fields).getByLabelText(label);
+      act(() => field.focus());
+      fireEvent.change(field, { target: { value } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(field).toBeInTheDocument();
+    };
+    set('First bar', '2');
+    set('Last bar', '3');
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[0].synthSource).toContain('.gain(0.4).during("1-3");'), { timeout: 2000 });
+    expect(within(fields).getByLabelText('Last bar')).toHaveValue(3);
+  });
+
+  it('keeps Apply in place and says what became of the code', async () => {
+    const saved = session();
+    saved.lanes = [{ id: 'lane-synth', name: 'Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }];
+    getDawSession.mockResolvedValue(saved);
+    compiler.compile = vi.fn(async (source) => {
+      if (source.includes('broken')) throw new Error('Line 6 is broken');
+      return validateSynthScore({ score: compileSongSynth(source) }, source);
+    });
+    renderAt(`/music/daw/${SESSION_ID}`);
+    const panel = within(await screen.findByRole('region', { name: 'DAW code viewer' }));
+    const live = await panel.findByText(/^Live ·/);
+    const box = live.closest('[role="status"]');
+    const apply = panel.getByRole('button', { name: /^Apply \(/ });
+    expect(apply).toHaveAttribute('aria-disabled', 'true');
+
+    const editor = panel.getByLabelText('PortOS Synth source');
+    act(() => editor.focus());
+    fireEvent.change(editor, { target: { value: `${MULTI_TRACK_SYNTH_SONG}\nbroken` } });
+    expect(apply).toHaveAttribute('aria-disabled', 'false');
+    fireEvent.keyDown(editor, { key: 'Enter', metaKey: true });
+    expect(apply).toHaveAttribute('aria-disabled', 'true');
+    expect(await panel.findByRole('alert')).toHaveTextContent('Line 6 is broken The last version keeps playing.');
+    expect(box).toBeInTheDocument();
+    expect(editor).toHaveFocus();
+  });
+
+  it('keeps the transport readout, the playhead and the next key press together while the song is stopped', async () => {
+    await openSession();
+    const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });
+    let held = 0;
+    engine.current.position.mockImplementation(() => held);
+    engine.current.seek.mockImplementation((at) => { held = at; });
+
+    fireEvent.keyDown(ruler, { key: 'End' });
+    expect(screen.getByLabelText('Current bar')).toHaveTextContent('Bar 08.1');
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(held).toBe(12);
+    expect(ruler).toHaveAttribute('aria-valuetext', 'Bar 7');
+    expect(document.querySelector('[data-playhead]').style.transform).toBe('translateX(480px)');
   });
 
   it('splits and duplicates the selected clip from the keyboard', async () => {
@@ -476,6 +632,48 @@ describe('<DawStudio>', () => {
 
     act(() => { fireEvent.keyDown(window, { key: 'd' }); });
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[0].clips).toHaveLength(3), { timeout: 2000 });
+  });
+
+  it('trims a clip from the inspector as its edges do', async () => {
+    await openSession();
+    fireEvent.click(screen.getByRole('button', { name: 'Clip Verse' }));
+    const set = (label, value) => {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      fireEvent.blur(screen.getByLabelText(label));
+    };
+    set('Trim start (s)', '1');
+    set('Length (s)', '2');
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[0].clips[0])
+      .toMatchObject({ startSec: 3, inSec: 1, durationSec: 2, outSec: 3 }), { timeout: 2000 });
+  });
+
+  it('keeps a place for the keyboard when a clip, a lane or the last undo step goes away', async () => {
+    const two = session();
+    two.lanes.push({ ...two.lanes[0], id: 'lane-2', name: 'Chorus', clips: [{ ...two.lanes[0].clips[0], id: 'clip-2', label: 'Hook' }] });
+    await openSession(two);
+    const press = (name) => {
+      const button = screen.getByRole('button', { name });
+      act(() => button.focus());
+      fireEvent.click(button);
+    };
+    press('Clip Verse');
+    fireEvent.keyDown(document.activeElement, { key: 'Delete' });
+    expect(screen.queryByRole('button', { name: 'Clip Verse' })).toBeNull();
+    expect(screen.getByRole('group', { name: two.lanes[0].name })).toHaveFocus();
+
+    press('Clip Hook');
+    press('Delete');
+    expect(screen.getByRole('tabpanel', { name: 'Inspector' })).toHaveFocus();
+
+    press('Remove Chorus');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm remove Chorus' })).getByRole('button', { name: 'Remove' }));
+    expect(screen.queryByRole('group', { name: 'Chorus' })).toBeNull();
+    expect(screen.getByRole('group', { name: two.lanes[0].name })).toHaveFocus();
+
+    for (let step = 0; step < 3; step += 1) press('Undo');
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
   });
 
   it('opens a /music/daw/new take handoff straight into a DAW session without an intermediate form', async () => {
@@ -838,7 +1036,7 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(importDawTrack).toHaveBeenLastCalledWith(SESSION_ID, { trackId: 'track-ai', renderId: 'take-2', laneId }, { silent: true }));
 
     const earlier = (await within(inspector).findByText(/keys-1\.wav/)).closest('li');
-    fireEvent.click(within(earlier).getByRole('button', { name: 'Use' }));
+    fireEvent.click(within(earlier).getByRole('button', { name: /^Use / }));
     await waitFor(() => expect(importDawTrack).toHaveBeenLastCalledWith(SESSION_ID, { trackId: 'track-ai', renderId: 'take-1', laneId }, { silent: true }));
   });
 

@@ -126,6 +126,8 @@ export const undoMusicVideoBoardEdit = (id, options = {}) =>
 // addMusicVideoSceneTake body: { kind: 'image'|'video', assetId, source?, provider?, originalName? }
 // → { scene, take }. select / review resolve to the updated scene.
 const takesPath = (id, sceneId) => `/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/takes`;
+// A shot's takes in full → { takes }; the open project leaves out the prompt of takes the shot does not use (`promptOmitted`).
+export const getMusicVideoSceneTakes = (id, sceneId, options = {}) => request(takesPath(id, sceneId), options);
 export const addMusicVideoSceneTake = (id, sceneId, body, options = {}) => request(takesPath(id, sceneId), {
   method: 'POST', body: JSON.stringify(body), ...options,
 });

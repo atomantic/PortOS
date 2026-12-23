@@ -9,7 +9,6 @@ import { getAllTasks } from '../services/cos/cosTaskStore.js';
 import { getHealthStatus } from '../services/cos/cosHealthMonitor.js';
 import { getPendingAgentFeedbackCount } from '../services/cos/cosAgentFeedback.js';
 import { getRecentTasks, getTodayActivity } from '../services/cos/cosReports.js';
-import * as taskLearning from '../services/taskLearning.js';
 import { getActivityCalendar } from '../services/cos/cosActivityCalendar.js';
 import * as goalProgress from '../services/goalProgress.js';
 import * as decisionLog from '../services/decisionLog.js';
@@ -37,9 +36,8 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
   // the persisted health snapshot and never triggers PM2 sweeps or restarts
   // (active sweeps live exclusively on `POST /api/cos/health/check`).
   validateRequest(cosCachedHealthQuerySchema, req.query);
-  const [tasksData, learningSummary, healthCheck, notificationsModule, pendingFeedbackCount, agents] = await Promise.all([
+  const [tasksData, healthCheck, notificationsModule, pendingFeedbackCount, agents] = await Promise.all([
     getAllTasks().catch(err => { console.error(`❌ Failed to load tasks: ${err.message}`); return { user: null, cos: null }; }),
-    taskLearning.getLearningInsights().catch(err => { console.error(`❌ Failed to load learning insights: ${err.message}`); return null; }),
     getHealthStatus().catch(err => { console.error(`❌ Failed to load health status: ${err.message}`); return null; }),
     import('../services/notifications.js').catch(err => { console.error(`❌ Failed to load notifications: ${err.message}`); return null; }),
     getPendingAgentFeedbackCount().catch(err => { console.error(`❌ Failed to load pending agent feedback: ${err.message}`); return 0; }),
@@ -170,21 +168,7 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
     });
   }
 
-  // 5. Historical learning recommendations (not scheduler state)
-  const skippedTypes = learningSummary?.skippedTypes || [];
-  if (skippedTypes.length > 0) {
-    insights.push({
-      type: 'learning',
-      priority: 'low',
-      icon: 'Brain',
-      title: `${skippedTypes.length} task type${skippedTypes.length > 1 ? 's' : ''} with low historical success`,
-      description: `Historical performance only; scheduling is unchanged: ${skippedTypes.slice(0, 2).map(t => t.type).join(', ')}`,
-      action: { label: 'View Learning', route: '/cos/learning' },
-      count: skippedTypes.length
-    });
-  }
-
-  // 6. Unread notifications (briefings, reviews, etc.)
+  // 5. Unread notifications (briefings, reviews, etc.)
   const briefingNotifs = notificationsData.filter(n => n.type === 'briefing_ready');
   if (briefingNotifs.length > 0) {
     insights.push({
@@ -198,7 +182,7 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
     });
   }
 
-  // 7. Pending user tasks (informational)
+  // 6. Pending user tasks (informational)
   const pendingUserTasks = withoutSpawningTasks(tasksData.user?.grouped?.pending, runningAgents);
   if (pendingUserTasks.length > 0 && insights.length < 4) {
     insights.push({

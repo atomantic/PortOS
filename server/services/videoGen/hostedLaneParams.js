@@ -22,6 +22,8 @@ export const submissionTagParams = (body) => ({
   ...(body.musicVideo ? { musicVideo: body.musicVideo } : {}),
   ...(body.fableLoom ? { fableLoom: body.fableLoom } : {}),
   ...(body.filmShot ? { filmShot: body.filmShot } : {}),
+  // Set by the sketch set after validation; a request body cannot carry it.
+  ...(body.creativeSketch ? { creativeSketch: body.creativeSketch } : {}),
   ...(body.musicVideoProjectId ? { musicVideoProjectId: body.musicVideoProjectId } : {}),
   ...(body.collectionName ? { collectionName: body.collectionName } : {}),
   ...(body.visualConditioning ? { visualConditioning: body.visualConditioning } : {}),

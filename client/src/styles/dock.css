@@ -126,6 +126,11 @@
   border-radius: 0 0 calc(var(--port-dock-radius) - 1px) calc(var(--port-dock-radius) - 1px);
 }
 
+/* The next pane covers a ring drawn outside this one. */
+.port-dock-layer:focus-visible {
+  outline-offset: -2px;
+}
+
 .port-dock-layer[hidden] {
   display: none !important;
 }

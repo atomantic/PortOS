@@ -8,7 +8,7 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
-import { pointerFocusSuppressedElement } from '../lib/a11yKeyboard.js';
+import { pointerFocusOpener } from '../lib/a11yKeyboard.js';
 
 // Keyboard focus management for modal surfaces (dialogs, drawers, lightboxes).
 // When `active` flips true it:
@@ -205,6 +205,7 @@ export default function useFocusTrap(
   // the modal's own auto-focused input instead of the control that opened it,
   // breaking restoration for autoFocus modals like ResumeAgentModal.
   const restoreRef = useRef(null);
+  const releaseRef = useRef(false);
   const wasActive = useRef(false);
   if (active && !wasActive.current) {
     const focused = typeof document !== 'undefined' ? document.activeElement : null;
@@ -212,9 +213,9 @@ export default function useFocusTrap(
     // refuses pointer focus (`noPointerFocusSurfaceProps` — e.g. an OpenWorld HUD
     // button opening this very drawer). Fall back to it so closing still returns
     // the user to what they clicked instead of stranding focus on <body>.
-    restoreRef.current = focused && focused !== document.body
-      ? focused
-      : (pointerFocusSuppressedElement() || focused);
+    const opener = focused && focused !== document.body ? { control: focused, passed: false } : pointerFocusOpener();
+    restoreRef.current = opener.control || focused;
+    releaseRef.current = opener.passed;
   }
   wasActive.current = active;
 
@@ -225,6 +226,7 @@ export default function useFocusTrap(
 
     const doc = container.ownerDocument;
     const previouslyFocused = restoreRef.current;
+    const releaseOpener = releaseRef.current;
 
     // An empty panel remains focusable if its controls disappear while open.
     const focusContainer = () => {
@@ -319,7 +321,11 @@ export default function useFocusTrap(
         if (previouslyFocused && previouslyFocused !== doc.body
           && ![...background].some(element => element.contains(previouslyFocused))) {
           previouslyFocused.focus?.();
-          if (doc.activeElement === previouslyFocused) return;
+          if (doc.activeElement === previouslyFocused) {
+            // Clicked on a surface that owns Space and the arrows: Tab goes on from the opener, the keys go back to the surface.
+            if (releaseOpener) previouslyFocused.blur();
+            return;
+          }
         }
         if (next && (highPriority || nextModal) && !next.container.contains(doc.activeElement)) next.focusInitial();
       });

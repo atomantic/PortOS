@@ -358,7 +358,8 @@ describe('runSceneRender — Gemini pin', () => {
 
 
 describe('Video production review boundary', () => {
-  it.each(['Automatic Reactor runtime preparation failed', 'Reactor connecting failed (BadRequestError)', 'Reactor session connection failed (BadRequestError; HTTP 400)'])('preserves native audio and pauses without retrying shared failure: %s', async error => {
+  it.each(['Automatic Reactor runtime preparation failed', 'Reactor connecting failed (BadRequestError)', 'Reactor session connection failed (BadRequestError; HTTP 400)',
+    'Example download failed: HTTP 503. This render may be billed: look for request-7 in your Example account before you render it again'])('preserves native audio and pauses without retrying shared failure: %s', async error => {
     reviewState.allowsDispatch = true;
     const shot = scene({ workRevision: 0, status: 'pending' });
     const video = project({ workspace: 'video', status: 'rendering', videoOwnerInstanceId: 'example-owner', disableAudio: true,

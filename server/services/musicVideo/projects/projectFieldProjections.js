@@ -49,6 +49,17 @@ export const PROJECTIONS = {
     sql: `jsonb_build_object('id', id, 'name', name, 'moodBoardId', data#>'{visualSpec,moodBoardId}')`,
     pick: ({ id, name, visualSpec }) => ({ id, name: name ?? null, moodBoardId: visualSpec?.moodBoardId ?? null }),
   },
+  // What a sketch set needs to know about a video nobody finished: its concept, and whether it is done.
+  unfinished: {
+    sql: `jsonb_build_object('id', id, 'name', name, 'status', status, 'updatedAt', data->'updatedAt', 'libraryArchived', data->'libraryArchived',
+      'completion', data->'completion', 'renderHistoryId', data->'renderHistoryId',
+      'concept', jsonb_build_object('prompt', data#>'{concept,prompt}', 'style', data#>'{concept,style}'))`,
+    pick: ({ id, name, status, updatedAt, libraryArchived, completion, renderHistoryId, concept }) => ({
+      id, name: name ?? null, status: status ?? null, updatedAt: updatedAt ?? null, libraryArchived: libraryArchived ?? null,
+      completion: completion ?? null, renderHistoryId: renderHistoryId ?? null,
+      concept: { prompt: concept?.prompt ?? null, style: concept?.style ?? null },
+    }),
+  },
   // What the catalog cast importer reads: subjects, the Cast & Sets image keys
   // and status, the universe pointer and the pulled look references.
   castCandidates: {

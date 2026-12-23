@@ -22,10 +22,9 @@ import { readFile } from 'fs/promises';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { SKIP_LEARNING_VERDICT } from '../../lib/learningVerdict.js';
 import { clearLearningCache, computeWindowedStats } from './store.js';
-import { recordTaskCompletion, recalculateModelTierMetrics } from './metrics.js';
-import { getLearningInsights } from './insights.js';
+import { recordTaskCompletion } from './metrics.js';
 
-describe('TaskLearning - recordTaskCompletion routing accuracy', () => {
+describe('TaskLearning - recordTaskCompletion declared verdict', () => {
   let savedData;
 
   beforeEach(() => {
@@ -37,63 +36,7 @@ describe('TaskLearning - recordTaskCompletion routing accuracy', () => {
     });
   });
 
-  it('should record routing accuracy for successful task', async () => {
-    readFile.mockResolvedValue(JSON.stringify(makeLearningData()));
-
-    const agent = {
-      metadata: { modelTier: 'heavy', taskDescription: 'Fix some UI bugs' },
-      result: { success: true, duration: 60000 }
-    };
-    const task = { description: 'Fix some UI bugs', taskType: 'user', metadata: {} };
-
-    await recordTaskCompletion(agent, task);
-
-    expect(savedData.routingAccuracy).toBeDefined();
-    expect(savedData.routingAccuracy['user-task']).toBeDefined();
-    expect(savedData.routingAccuracy['user-task']['heavy']).toBeDefined();
-    expect(savedData.routingAccuracy['user-task']['heavy'].succeeded).toBe(1);
-    expect(savedData.routingAccuracy['user-task']['heavy'].failed).toBe(0);
-  });
-
-  it('should record routing accuracy for failed task', async () => {
-    readFile.mockResolvedValue(JSON.stringify(makeLearningData()));
-
-    const agent = {
-      metadata: { modelTier: 'light', taskDescription: 'Fix UI' },
-      result: { success: false, duration: 30000 }
-    };
-    const task = { description: 'Fix UI', taskType: 'user', metadata: {} };
-
-    await recordTaskCompletion(agent, task);
-
-    expect(savedData.routingAccuracy['user-task']['light'].succeeded).toBe(0);
-    expect(savedData.routingAccuracy['user-task']['light'].failed).toBe(1);
-    expect(savedData.routingAccuracy['user-task']['light'].lastAttempt).toBeDefined();
-  });
-
-  it('should accumulate routing accuracy across multiple completions', async () => {
-    let currentData = JSON.stringify(makeLearningData());
-    readFile.mockImplementation(async () => currentData);
-    atomicWrite.mockImplementation(async (_path, data) => {
-      currentData = JSON.stringify(data);
-      savedData = data;
-    });
-
-    const makeAgent = (tier, success) => ({
-      metadata: { modelTier: tier, taskDescription: 'Test task' },
-      result: { success, duration: 30000 }
-    });
-    const task = { description: 'Test task', taskType: 'user', metadata: {} };
-
-    await recordTaskCompletion(makeAgent('medium', true), task);
-    await recordTaskCompletion(makeAgent('medium', true), task);
-    await recordTaskCompletion(makeAgent('medium', false), task);
-
-    expect(savedData.routingAccuracy['user-task']['medium'].succeeded).toBe(2);
-    expect(savedData.routingAccuracy['user-task']['medium'].failed).toBe(1);
-  });
-
-  it('counts a clean exit that MISSED its declared criterion as a tier failure (#2344)', async () => {
+  it('counts a clean exit that MISSED its declared criterion as a failure (#2344)', async () => {
     readFile.mockResolvedValue(JSON.stringify(makeLearningData()));
 
     // Runner exit-code success, but the declared success criterion was not met
@@ -107,20 +50,15 @@ describe('TaskLearning - recordTaskCompletion routing accuracy', () => {
 
     await recordTaskCompletion(agent, task);
 
-    const routing = savedData.routingAccuracy['internal-task']['heavy'];
-    expect(routing.succeeded).toBe(0);
-    expect(routing.failed).toBe(1);
-    expect(savedData.byModelTier['heavy'].succeeded).toBe(0);
-    expect(savedData.byModelTier['heavy'].failed).toBe(1);
     expect(savedData.byTaskType['internal-task'].succeeded).toBe(0);
     expect(savedData.byTaskType['internal-task'].failed).toBe(1);
   });
 
-  it('counts a non-zero exit that MET its declared criterion as a tier success (#2344)', async () => {
+  it('counts a non-zero exit that MET its declared criterion as a success (#2344)', async () => {
     readFile.mockResolvedValue(JSON.stringify(makeLearningData()));
 
     // Runner reported failure, but a task-referencing commit was found — the
-    // criterion was met, so the tier gets credit.
+    // criterion was met, so the run counts.
     const agent = {
       metadata: { modelTier: 'medium', taskDescription: 'Ship the fix' },
       result: { success: false, validationPassed: true, duration: 60000 }
@@ -129,9 +67,7 @@ describe('TaskLearning - recordTaskCompletion routing accuracy', () => {
 
     await recordTaskCompletion(agent, task);
 
-    const routing = savedData.routingAccuracy['internal-task']['medium'];
-    expect(routing.succeeded).toBe(1);
-    expect(routing.failed).toBe(0);
+    expect(savedData.byTaskType['internal-task']).toMatchObject({ succeeded: 1, failed: 0 });
   });
 });
 
@@ -210,7 +146,6 @@ describe('TaskLearning - skip-recording verdict (#4107)', () => {
     expect(atomicWrite).toHaveBeenCalledTimes(1);
     expect(savedData.byTaskType['internal-task'].succeeded).toBe(0);
     expect(savedData.byTaskType['internal-task'].failed).toBe(1);
-    expect(savedData.byModelTier['heavy'].failed).toBe(1);
   });
 });
 
@@ -250,10 +185,6 @@ describe('TaskLearning - environmental failures (#2618)', () => {
       successRate: baseline.byTaskType['user-task'].successRate
     });
     expect(savedData.byTaskType['user-task'].recentOutcomes).toBeUndefined();
-    // byModelTier untouched — the heavy tier bucket is not even initialized.
-    expect(savedData.byModelTier['heavy']).toBeUndefined();
-    // routingAccuracy untouched.
-    expect(savedData.routingAccuracy?.['user-task']).toBeUndefined();
     // totals untouched — the overall rate is an aggregate too.
     expect(savedData.totals).toMatchObject({
       completed: baseline.totals.completed,
@@ -320,8 +251,6 @@ describe('TaskLearning - environmental failures (#2618)', () => {
 
     // timeout is deliberately NOT environmental — it can be genuine task/model signal.
     expect(savedData.byTaskType['user-task'].failed).toBe(baseline.byTaskType['user-task'].failed + 1);
-    expect(savedData.byModelTier['light'].failed).toBe(1);
-    expect(savedData.routingAccuracy['user-task']['light'].failed).toBe(1);
     expect(savedData.totals.failed).toBe(baseline.totals.failed + 1);
     expect(savedData.environmentalFailures).toBeUndefined();
   });
@@ -343,155 +272,6 @@ describe('TaskLearning - environmental failures (#2618)', () => {
       .toBe(makeLearningData().byTaskType['user-task'].succeeded + 1);
   });
 
-  it('surfaces environmentalFailures via getLearningInsights, sorted by count', async () => {
-    readFile.mockResolvedValue(JSON.stringify(makeLearningData({
-      environmentalFailures: {
-        'auth': { count: 2, lastOccurred: '2026-07-01T00:00:00.000Z', taskTypes: { 'user-task': 2 } },
-        'rate-limit': { count: 7, lastOccurred: '2026-07-02T00:00:00.000Z', taskTypes: { 'user-task': 4, 'auto-fix': 3 } }
-      }
-    })));
-
-    const insights = await getLearningInsights();
-
-    expect(insights.insights.environmentalFailures).toEqual([
-      { category: 'rate-limit', count: 7, lastOccurred: '2026-07-02T00:00:00.000Z', affectedTypes: ['user-task', 'auto-fix'] },
-      { category: 'auth', count: 2, lastOccurred: '2026-07-01T00:00:00.000Z', affectedTypes: ['user-task'] }
-    ]);
-  });
-
-  it('surfaces an empty environmentalFailures list for a learning.json that predates the key', async () => {
-    readFile.mockResolvedValue(JSON.stringify(makeLearningData()));
-    const insights = await getLearningInsights();
-    expect(insights.insights.environmentalFailures).toEqual([]);
-  });
-});
-
-describe('TaskLearning - recalculateModelTierMetrics', () => {
-  let savedData;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    clearLearningCache();
-    savedData = null;
-    atomicWrite.mockImplementation(async (_path, data) => {
-      savedData = data;
-    });
-  });
-
-  it('should rebuild byModelTier from routingAccuracy data', async () => {
-    const data = makeLearningData({
-      byModelTier: {
-        heavy: {
-          completed: 650, succeeded: 3, failed: 647,
-          totalDurationMs: 19500000, avgDurationMs: 30000
-        },
-        medium: {
-          completed: 200, succeeded: 150, failed: 50,
-          totalDurationMs: 40000000, avgDurationMs: 200000
-        }
-      },
-      byTaskType: {
-        'user-task': {
-          completed: 40, succeeded: 30, failed: 10,
-          totalDurationMs: 4000000, avgDurationMs: 100000,
-          successRate: 75
-        },
-        'internal-task': {
-          completed: 20, succeeded: 18, failed: 2,
-          totalDurationMs: 2000000, avgDurationMs: 100000,
-          successRate: 90
-        }
-      },
-      routingAccuracy: {
-        'user-task': {
-          medium: { succeeded: 25, failed: 5, lastAttempt: '2026-01-26T00:00:00.000Z' },
-          low: { succeeded: 8, failed: 0, lastAttempt: '2026-01-26T00:00:00.000Z' }
-        },
-        'internal-task': {
-          medium: { succeeded: 15, failed: 1, lastAttempt: '2026-01-26T00:00:00.000Z' }
-        }
-      }
-    });
-    readFile.mockResolvedValue(JSON.stringify(data));
-
-    const result = await recalculateModelTierMetrics();
-
-    expect(result.recalculated).toBe(true);
-    expect(result.changes.length).toBeGreaterThan(0);
-
-    // heavy tier should be gone (not in routingAccuracy)
-    expect(savedData.byModelTier.heavy).toBeUndefined();
-
-    // medium tier should reflect routing accuracy: 25+15=40 succeeded, 5+1=6 failed
-    expect(savedData.byModelTier.medium.completed).toBe(46);
-    expect(savedData.byModelTier.medium.succeeded).toBe(40);
-    expect(savedData.byModelTier.medium.failed).toBe(6);
-
-    // low tier: 8 succeeded, 0 failed
-    expect(savedData.byModelTier.low.completed).toBe(8);
-    expect(savedData.byModelTier.low.succeeded).toBe(8);
-    expect(savedData.byModelTier.low.failed).toBe(0);
-  });
-
-  it('should not save when nothing changes', async () => {
-    const data = makeLearningData({
-      byModelTier: {
-        medium: { completed: 3, succeeded: 2, failed: 1, totalDurationMs: 300000, avgDurationMs: 100000 }
-      },
-      routingAccuracy: {
-        'user-task': {
-          medium: { succeeded: 2, failed: 1, lastAttempt: '2026-01-26T00:00:00.000Z' }
-        }
-      }
-    });
-    readFile.mockResolvedValue(JSON.stringify(data));
-
-    const result = await recalculateModelTierMetrics();
-
-    expect(result.recalculated).toBe(false);
-    expect(atomicWrite).not.toHaveBeenCalled();
-  });
-
-  it('should handle empty routingAccuracy', async () => {
-    const data = makeLearningData({
-      byModelTier: {
-        heavy: { completed: 100, succeeded: 1, failed: 99, totalDurationMs: 100000, avgDurationMs: 1000 }
-      },
-      routingAccuracy: {}
-    });
-    readFile.mockResolvedValue(JSON.stringify(data));
-
-    const result = await recalculateModelTierMetrics();
-
-    expect(result.recalculated).toBe(true);
-    // All tiers should be cleared since no routing accuracy data exists
-    expect(savedData.byModelTier).toEqual({});
-  });
-
-  it('should estimate durations from task type averages', async () => {
-    const data = makeLearningData({
-      byModelTier: {},
-      byTaskType: {
-        'user-task': {
-          completed: 10, succeeded: 8, failed: 2,
-          totalDurationMs: 1000000, avgDurationMs: 100000,
-          successRate: 80
-        }
-      },
-      routingAccuracy: {
-        'user-task': {
-          medium: { succeeded: 5, failed: 1, lastAttempt: '2026-01-26T00:00:00.000Z' }
-        }
-      }
-    });
-    readFile.mockResolvedValue(JSON.stringify(data));
-
-    await recalculateModelTierMetrics();
-
-    // 6 agents × 100000ms avg = 600000ms total, 600000/6 = 100000ms avg
-    expect(savedData.byModelTier.medium.totalDurationMs).toBe(600000);
-    expect(savedData.byModelTier.medium.avgDurationMs).toBe(100000);
-  });
 });
 
 describe('TaskLearning - recordTaskCompletion aggregate folds', () => {
@@ -514,19 +294,15 @@ describe('TaskLearning - recordTaskCompletion aggregate folds', () => {
     ...overrides
   });
 
-  it('folds a success into the model tier and totals with success-only ETA fields', async () => {
-    readFile.mockResolvedValue(JSON.stringify(makeLearningData({ byModelTier: {}, totals: { completed: 0, succeeded: 0, failed: 0, totalDurationMs: 0 } })));
+  it('folds a success into the totals with success-only ETA fields', async () => {
+    readFile.mockResolvedValue(JSON.stringify(makeLearningData({ totals: { completed: 0, succeeded: 0, failed: 0, totalDurationMs: 0 } })));
 
     await recordTaskCompletion({ id: 'agent-ok', metadata: { modelTier: 'medium' }, result: { success: true, duration: 40000 } }, task);
 
-    expect(savedData.byModelTier.medium).toEqual({
-      completed: 1, succeeded: 1, failed: 0, totalDurationMs: 40000, successDurationMs: 40000, avgDurationMs: 40000
-    });
     expect(savedData.totals).toMatchObject({
       completed: 1, succeeded: 1, failed: 0, totalDurationMs: 40000,
       successDurationMs: 40000, successMaxDurationMs: 40000, avgDurationMs: 40000, maxDurationMs: 40000
     });
-    expect(savedData.routingAccuracy['user-task'].medium.lastAttempt).toEqual(expect.any(String));
   });
 
   it('falls back to the wall-minus-queue execution split for the recency sample when the runner stamped no duration', async () => {
@@ -543,57 +319,17 @@ describe('TaskLearning - recordTaskCompletion aggregate folds', () => {
     expect(savedData.byTaskType['user-task'].recentOutcomes.at(-1)).toMatchObject({ s: true, d: 60000 });
   });
 
-  it('counts an error pattern with its time and keeps a trimmed sample only for unknown failures', async () => {
+  it('counts an error pattern per task type with the time it last occurred', async () => {
     readFile.mockResolvedValue(JSON.stringify(makeLearningData({ errorPatterns: {} })));
 
-    await recordTaskCompletion(failedAgent({ category: 'unknown', message: 'm'.repeat(300), details: 'd'.repeat(600) }), task);
-
-    expect(savedData.errorPatterns.unknown).toEqual({ count: 1, taskTypes: { 'user-task': 1 }, lastOccurred: expect.any(String) });
-    expect(savedData.recentUnknownErrors).toEqual([{
-      taskType: 'user-task',
-      message: 'm'.repeat(200),
-      details: 'd'.repeat(500),
-      agentId: 'agent-fold',
-      recordedAt: expect.any(String)
-    }]);
-
-    clearLearningCache();
-    readFile.mockResolvedValue(JSON.stringify(makeLearningData({ errorPatterns: {} })));
     await recordTaskCompletion(failedAgent({ category: 'timeout', message: 'slow' }), task);
-    expect(savedData.recentUnknownErrors).toBeUndefined();
-  });
 
-  it('keeps only the last 20 unknown-error samples', async () => {
-    const earlier = Array.from({ length: 20 }, (_, i) => ({ taskType: 'user-task', message: `old-${i}`, details: '', agentId: `a-${i}`, recordedAt: '2026-01-01T00:00:00.000Z' }));
-    readFile.mockResolvedValue(JSON.stringify(makeLearningData({ recentUnknownErrors: earlier })));
-
-    await recordTaskCompletion(failedAgent({ category: 'unknown', message: 'newest' }), task);
-
-    expect(savedData.recentUnknownErrors).toHaveLength(20);
-    expect(savedData.recentUnknownErrors[0].message).toBe('old-1');
-    expect(savedData.recentUnknownErrors.at(-1).message).toBe('newest');
-  });
-
-  it('records a recurrence insight only when the category count lands on a milestone', async () => {
-    // The fixture's `unknown` pattern sits at 10; a third occurrence of a fresh
-    // category reaches the first milestone (3).
-    readFile.mockResolvedValue(JSON.stringify(makeLearningData({
-      errorPatterns: { timeout: { count: 2, taskTypes: { 'user-task': 2 }, lastOccurred: null } }
-    })));
-    await recordTaskCompletion(failedAgent({ category: 'timeout', message: 'slow' }), task);
-    expect(savedData.insights).toEqual([expect.objectContaining({ origin: 'auto-incident', originatingAgentId: 'agent-fold' })]);
-
-    clearLearningCache();
-    readFile.mockResolvedValue(JSON.stringify(makeLearningData({
-      errorPatterns: { timeout: { count: 3, taskTypes: { 'user-task': 3 }, lastOccurred: null } }
-    })));
-    await recordTaskCompletion(failedAgent({ category: 'timeout', message: 'slow' }), task);
-    expect(savedData.insights ?? []).toEqual([]);
+    expect(savedData.errorPatterns.timeout).toEqual({ count: 1, taskTypes: { 'user-task': 1 }, lastOccurred: expect.any(String) });
   });
 
   it('writes no predictor samples when a run is recorded', async () => {
     await recordTaskCompletion({ id: 'agent-heavy', metadata: { modelTier: 'heavy' }, result: { success: true, duration: 1000 } }, task);
-    expect(savedData.routingAccuracy['user-task'].heavy.succeeded).toBe(1);
+    expect(savedData.byTaskType['user-task'].succeeded).toBe(makeLearningData().byTaskType['user-task'].succeeded + 1);
     expect(savedData).not.toHaveProperty('correlationWindow');
   });
 });
@@ -626,9 +362,7 @@ describe('TaskLearning - recordTaskCompletion preserves agent.completedAt (#2401
     const bucket = savedData.byTaskType['user-task'];
     expect(bucket.recentOutcomes.at(-1).t).toBe(old);
     expect(computeWindowedStats(bucket.recentOutcomes).windowedFailed).toBe(0);
-    expect(savedData.routingAccuracy['user-task'].heavy.lastAttempt).toBe(old);
     expect(savedData.errorPatterns.unknown.lastOccurred).toBe(old);
-    expect(savedData.recentUnknownErrors.at(-1).recordedAt).toBe(old);
     expect(savedData.failureSignatures.unknown.recent.at(-1).recordedAt).toBe(old);
     expect(savedData.failureSignatures.unknown.lastOccurred).toBe(old);
   });
@@ -649,7 +383,6 @@ describe('TaskLearning - recordTaskCompletion preserves agent.completedAt (#2401
 
     const bucket = savedData.byTaskType['user-task'];
     expect(bucket.lastCompleted).toBe(recent);
-    expect(savedData.routingAccuracy['user-task'].heavy.lastAttempt).toBe(recent);
     expect(savedData.errorPatterns.unknown.lastOccurred).toBe(recent);
     expect(savedData.failureSignatures.unknown.lastOccurred).toBe(recent);
     const ts = bucket.recentOutcomes.map(o => o.t);

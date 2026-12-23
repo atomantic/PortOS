@@ -52,7 +52,6 @@ const CASES = [
   ['./codeAnimation.js', 'get', '/projects/00000000-0000-4000-8000-000000000000/history?limit=1&limit=2'],
   ['./cosInsightRoutes.js', 'get', '/activity-calendar?weeks=1&weeks=2'],
   ['./cosInsightRoutes.js', 'get', '/recent-tasks?limit=1&limit=2'],
-  ['./cosLearningRoutes.js', 'get', '/learning/insights?limit=1&limit=2'],
   ['./cosScheduleRoutes.js', 'get', '/upcoming?limit=1&limit=2'],
   ['./cosTemplateRoutes.js', 'get', '/templates/popular?limit=1&limit=2'],
   ['./cosWorkflowRoutes.js', 'get', '/workflow?hours=24&hours=168'],

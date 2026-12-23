@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../lib/router/index.js';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm.jsx';
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker.jsx';
 import VivixCatalogStatus from '../components/videoGen/VivixCatalogStatus.jsx';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard.js';
 import { useVivixCatalog } from '../hooks/useVivixCatalog.js';
 import { useVivixLiveSession } from '../hooks/useVivixLiveSession.js';
 import { chatEvents, liveCredits, scriptAudioMime, scriptEvent } from '../lib/vivixLiveControl.js';
@@ -38,7 +40,8 @@ export default function AvatarStudio() {
   const [motionPrompt, setMotionPrompt] = useState('');
   const [audioFile, setAudioFile] = useState(null);
   const [chat, setChat] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(null);
   const [notice, setNotice] = useState(null);
 
@@ -54,6 +57,9 @@ export default function AvatarStudio() {
     return () => { current = false; };
   }, []);
 
+  // A take exists only in this tab until it is saved.
+  const guard = useUnsavedChangesGuard(live.recording || !!live.take);
+  const busy = uploading || saving;
   const balance = catalog?.balances?.find((row) => row.scope === 'A')?.available;
   const enabled = !catalog || catalog.bundled || !Array.isArray(catalog.available) || catalog.available.includes('vivix-a1-stream');
   const isLive = LIVE_STATES.has(live.status);
@@ -73,9 +79,9 @@ export default function AvatarStudio() {
     if (audioFile) {
       const mimeType = scriptAudioMime(audioFile);
       if (!mimeType) { setNotice('Scripted audio must be WAV or MP3.'); return; }
-      setBusy(true);
+      setUploading(true);
       const uploaded = await uploadVivixLiveAudio(audioFile, QUIET).catch((err) => { setNotice(err.message); return null; });
-      setBusy(false);
+      setUploading(false);
       if (!uploaded) return;
       audio = { audioUrl: uploaded.url, mimeType };
     }
@@ -99,13 +105,13 @@ export default function AvatarStudio() {
 
   // Saves with the details captured when the take started, not whatever the form shows now.
   const saveTake = async ({ blob, meta }) => {
-    setBusy(true);
+    setSaving(true);
     setNotice(null);
     const record = await saveVivixLiveRecording(blob, {
       sessionId: meta.sessionId, persona: meta.persona, script: meta.lines.join('\n'),
       aspectRatio: meta.aspectRatio, sourceImageFile: meta.sourceImageFile,
     }, QUIET).catch((err) => { setNotice(`Could not save the take: ${err.message}`); return null; });
-    setBusy(false);
+    setSaving(false);
     // A failed save keeps the take so it can be retried.
     if (!record) return;
     setSaved(record);
@@ -123,9 +129,24 @@ export default function AvatarStudio() {
     await saveTake(finished);
   };
 
+  // With no take left the guard lets the held navigation go, and leaving ends the session.
+  const discardAndLeave = async () => {
+    await live.stopRecording();
+    live.discardTake();
+  };
+
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-3 sm:p-4">
       <h2 className="text-lg font-semibold text-port-text">Avatar Studio</h2>
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!saving}
+        question={live.recording ? 'Leave and discard the take you are recording?' : 'Leave and discard your unsaved take?'}
+        label="Discard the unsaved avatar take"
+        confirmText="Discard take"
+        cancelText="Stay"
+        onDiscard={discardAndLeave}
+      />
       <p className="text-sm text-port-text-muted">
         A Vivix Streaming Avatar session costs {formatCount(2.5, { maximumFractionDigits: 1 })} A credits a second while it is open
         {balance != null ? `; this key has ${formatCount(balance, { maximumFractionDigits: 1 })} A credits` : ''}.

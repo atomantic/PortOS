@@ -3,12 +3,12 @@ import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
-const f = vi.hoisted(() => ({ queue: vi.fn(), listProviders: vi.fn(), decide: vi.fn(), list: vi.fn(), read: vi.fn(), signal: vi.fn(), session: vi.fn(), fits: vi.fn() }));
+const f = vi.hoisted(() => ({ queue: vi.fn(), listProviders: vi.fn(), decide: vi.fn(), list: vi.fn(), read: vi.fn(), session: vi.fn(), fits: vi.fn() }));
 vi.mock('../services/brain/ideaWorkbench.js', () => ({
-  queueBrainIdeaDraft: f.queue, listIdeaDraftProviders: f.listProviders, signalIdeaDraftReview: f.signal,
+  queueBrainIdeaDraft: f.queue, listIdeaDraftProviders: f.listProviders,
   assertRevisionFits: f.fits, withRevisability: draft => ({ ...draft, revisable: true }),
 }));
-vi.mock('../services/brain/ideaWorkbenchStore.js', () => ({ decideDraft: f.decide, listDrafts: f.list, readDraft: f.read }));
+vi.mock('../services/creativeSketches/store.js', () => ({ decideSketch: f.decide, listSketches: f.list, readSketch: f.read }));
 
 vi.mock('../services/auth.js', () => ({ verifyRequestSessionIdentity: f.session }));
 

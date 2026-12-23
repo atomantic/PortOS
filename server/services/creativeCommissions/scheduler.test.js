@@ -44,7 +44,7 @@ vi.mock('./store.js', () => ({
 const surfaceMock = vi.fn(async () => {});
 const surfaceLossMock = vi.fn(async () => {});
 vi.mock('./surface.js', () => ({
-  surfaceCommissionSkip: (...a) => surfaceMock(...a),
+  surfaceCommissionBlocked: (...a) => surfaceMock(...a),
   surfaceCommissionHistoryLoss: (...a) => surfaceLossMock(...a),
 }));
 
@@ -391,24 +391,6 @@ describe('runScheduledCommission gates', () => {
     await runCommissionNow('commission-1');
     expect(surfaceMock).toHaveBeenCalledTimes(1);
     creativeModeMock.mockReturnValue('execute');
-  });
-
-  it('leaves no row and no notification when the Synth sketch already finished today', async () => {
-    const synth = videoCommission({
-      targetAbility: 'music', dailySynth: { styleNotes: [] },
-      schedule: { kind: 'DAILY', atLocalTime: '09:00', timezone: 'UTC' },
-      runs: [{ synthTrackId: 'track-1', synthDay: new Date().toISOString().slice(0, 10) }],
-    });
-    getCommissionMock.mockResolvedValue(synth);
-    recordRunMock.mockResolvedValue({ id: 'run-1' });
-    await runScheduledCommission('commission-1');
-    expect(recordRunMock).not.toHaveBeenCalled();
-    expect(surfaceMock).not.toHaveBeenCalled();
-
-    getCommissionMock.mockResolvedValue({ ...synth, runs: [] });
-    await runScheduledCommission('commission-1');
-    expect(surfaceMock).toHaveBeenCalledTimes(1);
-    recordRunMock.mockResolvedValue({});
   });
 
   it('sends the seed catalog entries to the planner and skips missing ids', async () => {

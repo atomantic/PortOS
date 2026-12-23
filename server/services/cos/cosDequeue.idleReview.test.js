@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   emitLog: vi.fn(),
   recordDecision: vi.fn(async () => {}),
   apps: [], requests: [], activity: {}, cards: {}, persisted: [], executions: [], perpetualDispatches: [],
-  autoApprove: true, noWork: false, budget: { exceeded: null, budget: {}, usage: {} }, preflightInputs: [], hookInputs: [], userTasks: [],
+  noWork: false, budget: { exceeded: null, budget: {}, usage: {} }, preflightInputs: [], hookInputs: [], userTasks: [],
 }));
 
 // Measurement only, covered by cosPublicActionSignal.test.js. Doubled so this suite never reads the machine's engine state.
@@ -126,10 +126,6 @@ vi.mock('../taskTypeHooks.js', async (importActual) => ({
     return mocks.noWork ? { skip: { reason: 'no-work' } } : { prompt: 'Review Example App' };
   },
 }));
-vi.mock('../taskLearning.js', async (importActual) => ({
-  ...(await importActual()),
-  getTaskTypeConfidence: async () => ({ autoApprove: mocks.autoApprove }),
-}));
 vi.mock('./cosTaskPreStepBlocks.js', async (importActual) => ({
   ...(await importActual()),
   applyPerpetualDrainCap: async () => ({ skip: false }),
@@ -191,7 +187,6 @@ beforeEach(() => {
   mocks.executions = [];
   mocks.perpetualDispatches = [];
   mocks.noWork = false;
-  mocks.autoApprove = true;
   mocks.budget = { exceeded: null, budget: {}, usage: {} };
   mocks.preflightInputs = [];
   mocks.hookInputs = [];
@@ -280,9 +275,6 @@ describe('dequeueNextTask idle admission public boundary', () => {
     mocks.requestsAfterPriority0 = true;
     mocks.cards['preflight-demand-1'] = { outcome: 'waiting' };
     mocks.noWork = noWork;
-    // A manual receipt supplies consent even when the ordinary scheduled
-    // task would need approval because its learned confidence is low.
-    mocks.autoApprove = false;
     mocks.interval.perpetual = true;
     await run();
     expect(mocks.requests).toEqual([]);
