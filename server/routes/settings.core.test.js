@@ -36,15 +36,6 @@ vi.mock('../services/mergeQueue.js', () => ({ clearPendingMergeAssessmentHolds }
 const syncSoftwareAutoMaintenanceSchedule = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('../services/software/softwareAutoMaintenance.js', () => ({ syncSoftwareAutoMaintenanceSchedule }));
 
-const onboardingMocks = vi.hoisted(() => ({
-  getGettingStarted: vi.fn(),
-  reserveSetupPresentation: vi.fn(),
-  acknowledgeSetupPresentation: vi.fn(),
-  setSetupRecipeDecision: vi.fn(),
-  setRecoveryCoverage: vi.fn(),
-}));
-vi.mock('../services/gettingStarted.js', () => ({ getGettingStarted: onboardingMocks.getGettingStarted }));
-
 const listLocalMediaShareCandidates = vi.hoisted(() => vi.fn());
 vi.mock('../services/federatedMediaProvider.js', () => ({ listLocalMediaShareCandidates }));
 
@@ -61,10 +52,6 @@ vi.mock('../services/settings.js', async () => {
   const settingsEvents = new EventEmitter();
   return {
     settingsEvents,
-    reserveSetupPresentation: onboardingMocks.reserveSetupPresentation,
-    acknowledgeSetupPresentation: onboardingMocks.acknowledgeSetupPresentation,
-    setSetupRecipeDecision: onboardingMocks.setSetupRecipeDecision,
-    setRecoveryCoverage: onboardingMocks.setRecoveryCoverage,
     refreshSettingsIfChangedOnDisk: vi.fn(),
     getSettings: vi.fn(async () => ({ ...store })),
     getSettingsWithStatus: vi.fn(async () => ({ corrupt: false, settings: { ...store } })),
@@ -395,6 +382,13 @@ describe('Settings routes — apiAccess slice', () => {
     expect(saved.status).toBe(200);
     expect(saved.body.usageNativeAccountSelections).toBeUndefined();
     expect(store.usageNativeAccountSelections).toBeUndefined();
+  });
+
+  it('saves other settings on an install with a stored onboarding value, and never writes one an older client echoes', async () => {
+    store = { onboarding: { welcomeRevision: 1, recipes: {} } };
+    const saved = await request(buildApp()).put('/api/settings').send({ theme: 'dark', onboarding: { welcomeRevision: 0 } });
+    expect(saved.status).toBe(200);
+    expect(store).toMatchObject({ theme: 'dark', onboarding: { welcomeRevision: 1, recipes: {} } });
   });
 
   it('drops the retired calendarSync assignment instead of persisting or rejecting it', async () => {

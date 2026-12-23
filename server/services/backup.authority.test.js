@@ -9,6 +9,7 @@ import { spawn } from '../lib/childProcess.js';
 import { PATHS } from '../lib/fileUtils.js';
 import * as fs from 'fs/promises';
 import { createDatabaseAuthority } from '../lib/databaseAuthority.js';
+import { createPeerExecutionAuthority } from '../lib/peer/peerExecutionAuthority.js';
 import { resolveRsyncBinary } from './backup.js';
 import { restoreSnapshot } from './backup/restore.js';
 
@@ -67,7 +68,6 @@ describe('restoreSnapshot manifest verification', () => {
     ]) {
       it(`installs instance identity bytes for ${name}, invalidating execution grants first`, async context => {
         await withRealRsync(context, async () => {
-          const { createPeerExecutionAuthority } = await import('../lib/peer/peerExecutionAuthority.js');
           const path = joinPath(PATHS.data, 'peer-execution-authority.json');
           const identityPath = joinPath(PATHS.data, 'instances.json');
           await realFs.rm(path, { force: true });
@@ -126,8 +126,6 @@ describe('restoreSnapshot manifest verification', () => {
         finally {
           await realFs.rm(identityPath(), { force: true });
           await realFs.rm(joinPath(PATHS.data, 'peer-execution-authority.json'), { force: true });
-          const { resetInstanceIdCache } = await import('./instanceIdentity.js');
-          resetInstanceIdCache();
         }
       });
 
@@ -168,8 +166,6 @@ describe('restoreSnapshot manifest verification', () => {
         it(`a ${name} keeps a different live identity byte-for-byte and reports it in preview and execution`, async context => {
           await withRealRsync(context, async () => {
             await seedOtherMachine();
-            const { getInstanceId } = await import('./instanceIdentity.js');
-            expect(await getInstanceId()).toBe(LIVE_ID);
             const identityPreserved = { liveInstanceId: LIVE_ID, snapshotInstanceId: OTHER_ID };
 
             const preview = await restoreSnapshot(tmpRoot, 'snap-1', { dryRun: true, ...options });
@@ -179,7 +175,6 @@ describe('restoreSnapshot manifest verification', () => {
             const result = await restoreSnapshot(tmpRoot, 'snap-1', { dryRun: false, ...options });
             expect(result).toMatchObject({ identityPreserved });
             expect(await realFs.readFile(identityPath(), 'utf8')).toBe(LIVE_IDENTITY);
-            expect(await getInstanceId()).toBe(LIVE_ID);
             expect(existsSync(joinPath(PATHS.data, RECORD))).toBe(!options.subdirFilter);
           });
         });
@@ -204,7 +199,7 @@ describe('restoreSnapshot manifest verification', () => {
           // Never federated when checked; paired while verification runs.
           await realFs.rm(identityPath(), { force: true });
           fs.readFile.mockImplementation(async (path, ...rest) => {
-            if (String(path).endsWith('manifest.json')) await realFs.writeFile(identityPath(), LIVE_IDENTITY);
+            if (String(path).endsWith('authority-neighbor.json')) await realFs.writeFile(identityPath(), LIVE_IDENTITY);
             return realFs.readFile(path, ...rest);
           });
 
@@ -231,15 +226,13 @@ describe('restoreSnapshot manifest verification', () => {
         });
       });
 
-      it('installs an adopted identity and serves it without a restart', async context => {
+      it('installs an adopted identity and reports it', async context => {
         await withRealRsync(context, async () => {
           await seedOtherMachine();
           await writeManifest({
             'instances.json': createHash('sha256').update(OTHER_IDENTITY).digest('hex'),
             [RECORD]: createHash('sha256').update('{"value":"snapshot"}').digest('hex'),
           });
-          const { getInstanceId } = await import('./instanceIdentity.js');
-          expect(await getInstanceId()).toBe(LIVE_ID);
           const identityAdopted = { liveInstanceId: LIVE_ID, snapshotInstanceId: OTHER_ID };
 
           const preview = await restoreSnapshot(tmpRoot, 'snap-1', { dryRun: true, adoptIdentity: true });
@@ -250,7 +243,6 @@ describe('restoreSnapshot manifest verification', () => {
           const result = await restoreSnapshot(tmpRoot, 'snap-1', { dryRun: false, adoptIdentity: true });
           expect(result).toMatchObject({ identityAdopted });
           expect(await realFs.readFile(identityPath(), 'utf8')).toBe(OTHER_IDENTITY);
-          expect(await getInstanceId()).toBe(OTHER_ID);
         });
       });
     });

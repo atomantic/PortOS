@@ -23,7 +23,7 @@ vi.mock('../lib/fileUtils.js', () => ({
 
 const {
   listDrafts, createDraft, updateDraft, approveDraft, claimDraftForSend, finishDraftSend, releaseDraftSend,
-  reconcileDraftSend, withLiveRestore, erasePrivacyDrafts, scrubLegacyPrivacyDraftValues,
+  reconcileDraftSend, assertNoDraftIsSending, erasePrivacyDrafts, scrubLegacyPrivacyDraftValues,
   PRIVACY_DRAFT_REDACTION_NOTICE, PRIVACY_DRAFT_SUBJECT_REDACTION_NOTICE
 } = await import('./messageDrafts.js');
 const { eraseVaultRecordDrafts, eraseSubjectDrafts, eraseCaseDrafts } = await import('./privacy/privacyDraftErasure.js');
@@ -242,67 +242,20 @@ describe('privacy draft erasure (#17233)', () => {
   });
 });
 
-describe('messageDrafts.withLiveRestore', () => {
+describe('messageDrafts.assertNoDraftIsSending', () => {
   beforeEach(() => fileStore.clear());
 
-  it('fails fast with 409 while an outbound draft send is active and succeeds once released', async () => {
+  it('refuses until the dispatcher released its send', async () => {
     seed([{ id: 'd-1', accountId: 'acct-1', status: 'approved', body: 'Hello', createdAt: '2026-01-01T00:00:00.000Z' }]);
+    const busy = expect.objectContaining({ status: 409, code: 'MESSAGE_DRAFTS_RESTORE_BUSY' });
     const claimed = await claimDraftForSend('d-1');
-    const transfer = vi.fn();
     try {
-      await expect(withLiveRestore(transfer)).rejects.toMatchObject({
-        status: 409,
-        code: 'MESSAGE_DRAFTS_RESTORE_BUSY',
-      });
-      expect(transfer).not.toHaveBeenCalled();
-
+      expect(assertNoDraftIsSending).toThrow(busy);
       await finishDraftSend('d-1', claimed.sendAttemptId, true);
-      // Still held until dispatcher calls releaseDraftSend in finally.
-      await expect(withLiveRestore(transfer)).rejects.toMatchObject({
-        status: 409,
-        code: 'MESSAGE_DRAFTS_RESTORE_BUSY',
-      });
+      expect(assertNoDraftIsSending).toThrow(busy);
     } finally {
       releaseDraftSend('d-1', claimed.sendAttemptId);
     }
-
-    await withLiveRestore(transfer);
-    expect(transfer).toHaveBeenCalledTimes(1);
-  });
-
-  it('drains in-flight draft writes before transfer and holds concurrent writes until restore settles', async () => {
-    seed([{ id: 'before', accountId: 'acct-1', status: 'draft', body: 'Original', createdAt: '2026-01-01T00:00:00.000Z' }]);
-    const editEntered = Promise.withResolvers();
-    const releaseEdit = Promise.withResolvers();
-    const inFlightEdit = updateDraft('before', { body: 'Edited in flight' }, async () => {
-      editEntered.resolve();
-      await releaseEdit.promise;
-    });
-    await editEntered.promise;
-
-    const restoreEntered = Promise.withResolvers();
-    const releaseRestore = Promise.withResolvers();
-    let restoreRan = false;
-    const restoring = withLiveRestore(async () => {
-      restoreRan = true;
-      restoreEntered.resolve();
-      await releaseRestore.promise;
-    });
-
-    await new Promise(resolve => setImmediate(resolve));
-    expect(restoreRan).toBe(false);
-    releaseEdit.resolve();
-    await inFlightEdit;
-    await restoreEntered.promise;
-
-    const queuedCreate = createDraft({ accountId: 'acct-1', body: 'Created after restore' });
-    await new Promise(resolve => setImmediate(resolve));
-    expect(JSON.parse(fileStore.get('/mock/messages/drafts.json')).map(d => d.id)).toEqual(['before']);
-
-    seed([{ id: 'restored', accountId: 'acct-1', status: 'draft', body: 'Restored', createdAt: '2026-01-02T00:00:00.000Z' }]);
-    releaseRestore.resolve();
-    await restoring;
-    const created = await queuedCreate;
-    expect(JSON.parse(fileStore.get('/mock/messages/drafts.json')).map(d => d.id)).toEqual(['restored', created.id]);
+    expect(assertNoDraftIsSending).not.toThrow();
   });
 });

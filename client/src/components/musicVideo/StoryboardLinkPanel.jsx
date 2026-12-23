@@ -138,7 +138,7 @@ export default function StoryboardLinkPanel({ project, onLink, openPath, refresh
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor="mv-storyboard-link" className="sr-only">Link a storyboard</label>
         <select id="mv-storyboard-link" value="" onFocus={loadBoards} onPointerDown={loadBoards} onChange={(e) => e.target.value && onLink(e.target.value)}
-          className="min-h-[44px] min-w-0 flex-1 bg-port-bg border border-port-border rounded px-2 text-sm text-white">
+          className="min-h-[44px] min-w-0 grow basis-full sm:basis-0 bg-port-bg border border-port-border rounded px-2 text-sm text-white">
           <option value="">{boards === undefined ? 'Reading storyboards…' : boards && !boards.length ? 'No storyboards yet' : 'Link a storyboard…'}</option>
           {sortByLabel(boards || []).map((row) => <option key={row.id} value={row.id}>{row.name} ({plural(row.panelCount, 'panel')})</option>)}
         </select>

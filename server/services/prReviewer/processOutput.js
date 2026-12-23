@@ -7,7 +7,7 @@ import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent
 import { trimTo } from '../../lib/textUtils.js';
 import { MAX_DIFF_CHARS, eligibilityFactsStillCurrent, notifyPendingApproval, advanceApprovedPullRequest, createDropLog, assessCurrentPullRequest, formatAssessmentFailureReason, withdrawClosedPullRequestWarnings } from './pullRequestApprovals.js';
 import { readState, persistState, approvalEntries, approvalStatePatch } from './state.js';
-import { runGh, resolveContext, readPullRequest, submitReview, postReviewFallback } from './forgeClient.js';
+import { resolveContext, readPullRequest, readDiff, submitReview, postReviewFallback } from './forgeClient.js';
 import { createHandbackTracker, handbackStatePatch, applyPullRequestHandback } from './handback.js';
 
 /** Changed RIGHT-side lines that GitHub accepts as inline review anchors. */
@@ -181,7 +181,7 @@ async function verifyScreenedPullRequest(ctx, raw, expectedPullRequests, toolFre
   if (toolFreeReview && Array.isArray(raw.testEvidence) && raw.testEvidence.some(item => item?.status !== 'not-run')) {
     return { number, pr, reason: 'the tool-free reviewer reported a test run', notify: true };
   }
-  const diff = await runGh(['pr', 'diff', String(number), '--repo', ctx.repoSpec], ctx).catch(() => null);
+  const diff = await readDiff(ctx, number);
   if (diff === null) return { number, reason: 'its diff could not be re-read for verification' };
   // A PR description can change without changing its head SHA. Require the
   // exact content screened before cognition, not merely the same revision,

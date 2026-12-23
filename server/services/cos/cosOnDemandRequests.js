@@ -196,7 +196,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
       note: `PR review stopped before an agent started (${reason}). No PR actions were taken. `
         + (reason.startsWith('security-guard-')
           ? `Open ${ABUSE_GUARD_PAGE_BREADCRUMB}, check its setup and repair it if needed, then retry PR review. The classifier did not return a usable safety verdict; this is not a finding against the PR.`
-          : 'Check the repository connection and security scan configuration, then retry PR review.'),
+          : skip.detail || 'Check the repository connection and security scan configuration, then retry PR review.'),
     });
   } else {
     // An ordinary empty outcome — parked, transient, plain nothing to do. Only

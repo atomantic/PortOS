@@ -319,8 +319,7 @@ async function retryPendingBatch() {
  * the user's write. Earlier failures are retried first so local ops mostly keep
  * their order in the log; while those still fail, the new entries queue behind
  * them. Order is not load-bearing — peers and compaction resolve by the LWW
- * clock, never by log position. Keep the retry bookkeeping inside the log lock
- * so a restore cannot leave a pre-restore retry batch in flight.
+ * clock, never by log position.
  */
 export async function appendLocalChanges(entries) {
   if (!entries?.length) return;
@@ -336,13 +335,6 @@ export async function appendLocalChanges(entries) {
     });
   });
 }
-
-export const withLiveRestore = restore => withLock(() => restore(async () => {
-  pendingAppends = [];
-  // The synchronous sequence getter must advertise the restored head as soon
-  // as restore returns, even if no delta read or append has run yet.
-  await loadIndex();
-}));
 
 /**
  * Get changes since a given sequence number

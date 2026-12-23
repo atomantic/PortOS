@@ -1,19 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  addTask,
   cleanupAgentWorktree,
   deleteRemoteBranchAtHeadMock,
   execGitMock,
   findPullRequestForBranchMock,
   getAgent,
-  getAgentRecord,
   getPullRequestStateMock,
   git,
   mockWorktreeAgent,
   queuePendingMergeMock,
   removeWorktree,
   resolveWorktreeDisposition,
-  spawnMergeRecoveryTask,
   usePrCreationDefaults,
 } from './agentWorktreeCleanup.testFixtures.js';
 
@@ -53,42 +50,6 @@ describe('cleanupAgentWorktree - PR-creation path', () => {
     expect(removeWorktree).toHaveBeenCalledWith(
       'agent-1', '/mock/workspace', 'cos/task-abc123', { merge: true }
     );
-  });
-});
-
-describe('cleanup warning recovery', () => {
-  it('leaves failed persistence unresolved instead of claiming recovery was recorded', async () => {
-    const { recordRepoStateVerification } = await import('../cos/cosAgentLifecycle.js');
-    vi.mocked(recordRepoStateVerification).mockResolvedValueOnce(false);
-    await expect(spawnMergeRecoveryTask(['cleanup unavailable'], 'agent-1', { id: 'original' }, 'Example', '/mock/workspace'))
-      .rejects.toThrow('cleanup-warning-replay-unavailable');
-  });
-
-  it('keeps repeated failures on the original durable receipt without successor tasks', async () => {
-    const { recordCleanupOutcome, recordRepoStateVerification } = await import('../cos/cosAgentLifecycle.js');
-    vi.clearAllMocks();
-    for (let i = 0; i < 3; i++) {
-      await spawnMergeRecoveryTask(['PR creation failed for branch claim/example: unavailable forge'], 'agent-1',
-        { id: 'original', metadata: { isRecovery: true } }, 'Example', '/mock/workspace');
-    }
-    expect(addTask).not.toHaveBeenCalled();
-    expect(recordCleanupOutcome).toHaveBeenCalledWith('agent-1', expect.objectContaining({
-      status: 'pending', reason: 'cleanup-warning-pending', taskId: 'original',
-    }));
-    expect(recordRepoStateVerification).toHaveBeenCalledWith('agent-1', { status: 'pending', reasons: ['cleanup-warning-pending'] });
-  });
-
-  it('passes the registered worktree workspacePath to recordCleanupOutcome', async () => {
-    const { recordCleanupOutcome } = await import('../cos/cosAgentLifecycle.js');
-    vi.clearAllMocks();
-    getAgentRecord.mockResolvedValueOnce({
-      metadata: { isWorktree: true, worktreeBranch: 'claim/example', workspacePath: '/mock/worktrees/agent-1' },
-    });
-    await spawnMergeRecoveryTask(['PR creation failed for branch claim/example: unavailable forge'], 'agent-1',
-      { id: 'original' }, 'Example', '/mock/workspace');
-    expect(recordCleanupOutcome).toHaveBeenCalledWith('agent-1', expect.objectContaining({
-      status: 'pending', reason: 'cleanup-warning-pending', branch: 'claim/example', path: '/mock/worktrees/agent-1', taskId: 'original',
-    }));
   });
 });
 
@@ -263,8 +224,7 @@ describe('cleanupAgentWorktree — re-entrancy (duplicate completion paths)', ()
 describe('cleanupAgentWorktree - remote copy of a locally merged branch', () => {
   // The auto-merge posture (worktree, no PR) lands the branch by local merge and
   // deletes it. An agent that pushed the branch anyway leaves origin a copy
-  // nothing reads, which the repo-state audit then reports and files a recovery
-  // agent for. Cleanup deletes that copy itself — off the shared clone's
+  // nothing reads. Cleanup deletes that copy itself — off the shared clone's
   // remote-tracking ref (a worktree push updates it, so the common no-push case
   // never touches the network), only when the pushed tip is already merged, and
   // lease-protected so a copy origin moved past is refused rather than deleted.
@@ -324,7 +284,7 @@ describe('cleanupAgentWorktree - remote copy of a locally merged branch', () => 
     expect(deleteRemoteBranchAtHeadMock).not.toHaveBeenCalled();
   });
 
-  it('a refused delete is not a cleanup warning — the repo-state audit reports what is left', async () => {
+  it('a refused delete is not a cleanup warning — branch reconcile takes what is left', async () => {
     mergedLocally();
     execGitMock.mockResolvedValueOnce(tracking(SHA));
     deleteRemoteBranchAtHeadMock.mockResolvedValueOnce('remote branch head changed');
@@ -360,7 +320,9 @@ describe('resolveWorktreeDisposition', () => {
     [true, 'if-missing', { ok: true, branch: null }, {}, 'stand-down-uncertain', true],
     [true, 'if-missing', { category: 'forge-unreachable' }, {}, 'stand-down-uncertain', true],
     [true, 'if-missing', null, {}, 'stand-down-uncertain', true],
-    [false, 'if-missing', { status: 'found', url: 'https://github.com/test/repo/pull/1' }, {}, 'stranded-pr-handoff', false],
+    [false, 'if-missing', { status: 'found', detail: 'OPEN', url: 'https://github.com/test/repo/pull/1' }, {}, 'stranded-pr-handoff', false],
+    [false, 'if-missing', { status: 'found', detail: 'MERGED', url: 'https://github.com/test/repo/pull/1' }, {}, 'merge-or-preserve', false],
+    [false, 'if-missing', { status: 'found', detail: 'CLOSED', url: 'https://github.com/test/repo/pull/1' }, {}, 'merge-or-preserve', false],
     [false, 'if-missing', { status: 'found' }, {}, 'merge-or-preserve', false],
     [false, 'if-missing', { status: 'unavailable' }, {}, 'merge-or-preserve', false],
     [false, 'if-missing', { status: 'none' }, {}, 'merge-or-preserve', false],

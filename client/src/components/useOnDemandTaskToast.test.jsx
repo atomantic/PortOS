@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, renderHook, cleanup, screen } from '@testing-library/react';
+import { Wrench } from './icons';
 
 // Capture the socket handler the hook registers so tests can drive the
 // `cos:schedule:on-demand-empty` event, and record toast calls.
@@ -312,6 +313,7 @@ it('shows one submission notification with an agent link and expires terminal pr
   update(run);
   expect(toastSpy).toHaveBeenCalledTimes(1);
   expect(toastSpy.mock.calls[0][1]).toMatchObject({ id: 'maintenance-maint-example', duration: 5000 });
+  expect(toastSpy.mock.calls[0][1].icon.type).toBe(Wrench);
   expect(toastSpy.mock.calls[0][0]().props.run.active.agentId).toBe('agent-example');
   // onDismiss dismisses the toast
   expect(typeof toastSpy.mock.calls[0][0]().props.onDismiss).toBe('function');

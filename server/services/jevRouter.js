@@ -60,7 +60,6 @@ const shadowStore = () => (store ??= createCachedStore(
 
 /** Test seam, mirroring `resetModelManifestCache` on the sibling store. */
 export const resetJevShadowCache = () => store?.invalidateCache();
-export const withLiveRestore = restore => shadowStore().withLiveRestore(restore);
 
 const COUNTER_KEYS = ['observed', 'decided', 'abstained', 'unavailable', 'compared', 'agreed'];
 const emptyTotals = () => Object.fromEntries(COUNTER_KEYS.map((key) => [key, 0]));

@@ -61,12 +61,7 @@ export default function PerAppOverrideList({ taskType, config, apps, providers, 
             key={app.id}
             app={app}
             taskType={taskType}
-            globalIntervalType={config.type}
-            globalTaskMetadata={config.taskMetadata}
-            managedAgentOptions={config.managedAgentOptions}
-            fileIssuesCapable={config.fileIssuesCapable}
-            defaultFileIssues={config.defaultFileIssues}
-            doWorkRequiresWorktree={config.doWorkRequiresWorktree}
+            config={config}
             inheritedProviderText={inheritedProviderText}
             providers={providers}
             providersLoaded={providersLoaded}

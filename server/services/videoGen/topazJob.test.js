@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdir, writeFile, stat, readdir, unlink, readFile, utimes } from 'node:fs/promises';
+import { link, mkdir, writeFile, stat, readdir, rm, unlink, readFile, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 
@@ -55,7 +55,7 @@ vi.mock('./upscaleFfmpeg.js', () => ({
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } = await import('../../lib/backupSnapshotBoundary.js');
 const { quoteTopaz } = await import('./topazQuote.js');
-const { topazPreparedPath, topazOutputPath, registerStaging, releaseTopazStaging, cleanupTopazStaging, cleanupOrphanTopazStaging } = await import('./topazStaging.js');
+const { topazPreparedPath, topazOutputPath, topazFinalPath, registerStaging, releaseTopazStaging, cleanupTopazStaging, cleanupOrphanTopazStaging } = await import('./topazStaging.js');
 const { assertNoPendingTopaz, enqueueTopazUpscale, runVideoUpscale, cancel, recoverTopazResult, reconcileTopazStatus } = await import('./topazJob.js');
 const { videoGenEvents } = await import('./events.js');
 const sourceId = '11111111-1111-4111-8111-111111111111';
@@ -69,7 +69,7 @@ beforeEach(async () => {
   state.key = 'test-key'; state.rows = [{ id: sourceId, filename: 'source.mp4' }]; state.job = { result: {} }; state.related = []; state.updates = []; state.fetches = []; state.audio = true; state.invalid = false; state.failPreparedProbe = false; state.invalidOutput = false; state.failHistoryOnce = false; state.pixelAspect = { numerator: 1, denominator: 1 };
   Object.assign(state, { finalInfo: null, finalDuration: null, finalAudio: undefined, squarePixels: true });
   state.failResultPersistence = false;
-  Object.assign(state, { failResultFor: null, onHistory: null, unsettled: [] });
+  Object.assign(state, { failResultFor: null, onHistory: null, unsettled: [], enqueued: null });
   await mkdir(PATHS.videos, { recursive: true });
   await unlink(join(PATHS.videos, `${jobId}.mp4`)).catch(() => {});
   await writeFile(join(PATHS.videos, 'source.mp4'), 'source');
@@ -117,6 +117,60 @@ describe('Topaz job boundary', () => {
     expect(state.result.topazUncertain).toBe(true);
     expect(fetch.mock.calls.every(([, options]) => !options.method || options.method === 'GET')).toBe(true);
   });
+  describe('requests that could be paid twice', () => {
+    const otherId = '44444444-4444-4444-8444-444444444444';
+    const requestUrl = `https://api.topazlabs.com/video/${requestId}`;
+    const openRequest = patch => ({ id: otherId, params: { mode: 'topaz', historyId: sourceId }, ...patch });
+    const lastJob = (status, result) => { state.job = { kind: 'video-upscale', status, params: { mode: 'topaz', requestId, historyId: sourceId }, result }; };
+    const answerStatus = status => vi.stubGlobal('fetch', vi.fn(async (url, { method }) => {
+      state.fetches.push([url, method]);
+      return response(method === 'DELETE' ? {} : { status });
+    }));
+    afterEach(() => rm(join(PATHS.videos, '.topaz-staging'), { recursive: true, force: true }));
+
+    it.each([
+      ['queued', { status: 'queued' }],
+      ['running', { status: 'running' }],
+      ['uncertain', { status: 'failed', result: { topazUncertain: true } }],
+    ])('refuses a second upscale while a request for the clip is %s', async (_label, patch) => {
+      const { token } = await quoteTopaz(sourceId);
+      state.related = [openRequest(patch)];
+      await expect(enqueueTopazUpscale(sourceId, token)).rejects.toMatchObject({ status: 409, code: 'TOPAZ_PENDING' });
+      expect(state.enqueued).toBeNull();
+    });
+
+    it('cancels an uncertain request at Topaz before it settles the job', async () => {
+      lastJob('failed', { topazUncertain: true });
+      answerStatus('canceled');
+      await expect(reconcileTopazStatus(jobId, { cancelRemote: true })).resolves.toMatchObject({ status: 'canceled' });
+      expect(state.fetches).toEqual([[requestUrl, 'DELETE'], [`${requestUrl}/status`, 'GET']]);
+      expect(state.result).toEqual({ topazUncertain: false, topazProviderStatus: 'canceled', topazRecoveryAvailable: false });
+    });
+
+    it.each([
+      ['queued', true, 'TOPAZ_JOB_ACTIVE'],
+      ['running', true, 'TOPAZ_JOB_ACTIVE'],
+      ['failed', false, 'TOPAZ_JOB_SETTLED'],
+    ])('sends no remote cancel for a %s job with topazUncertain=%s', async (status, topazUncertain, code) => {
+      lastJob(status, { topazUncertain });
+      answerStatus('canceled');
+      await expect(reconcileTopazStatus(jobId, { cancelRemote: true })).rejects.toMatchObject({ status: 409, code });
+      expect(state.fetches).toEqual([]);
+      expect(state.updates).toEqual([]);
+    });
+
+    it.each([
+      ['Topaz is still processing it', 'processing', [], 'TOPAZ_RECOVERY_UNAVAILABLE'],
+      ['the clip has another open request', 'complete', [openRequest({ status: 'running' })], 'TOPAZ_PENDING'],
+    ])('does not retrieve a result while %s', async (_label, providerStatus, related, code) => {
+      lastJob('failed', { topazRecoveryAvailable: true });
+      state.related = related;
+      answerStatus(providerStatus);
+      await expect(recoverTopazResult(jobId)).rejects.toMatchObject({ status: 409, code });
+      expect(state.enqueued).toBeNull();
+    });
+  });
+
   it.each([true, false])('estimates without upload, then preserves the original with audio=%s', async audio => {
     state.audio = audio;
     const { estimate, params } = await queued();
@@ -825,6 +879,119 @@ describe('Topaz job boundary', () => {
       expect(state.rows).toHaveLength(1);
       expect(state.result.topazRecoveryAvailable).toBe(true);
       await expect(stat(join(PATHS.videos, `${jobId}.mp4`))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it('saves each step before its request and confirms the upload before it polls', async () => {
+      const { params } = await queued();
+      const steps = [];
+      const base = fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+        steps.push([state.result.topazPhase, opts.method || 'GET', url.replace(`https://api.topazlabs.com/video/${requestId}`, '')]);
+        return base(url, opts);
+      }));
+      await expect(runVideoUpscale(params)).resolves.toMatchObject({ id: jobId });
+      const [, confirmation] = fetch.mock.calls.find(([url]) => url.endsWith('/complete-upload/'));
+      expect(JSON.parse(confirmation.body)).toEqual({ uploadResults: [{ partNum: 1, eTag: 'unused' }] });
+      expect(steps).toEqual([
+        ['accepting', 'PATCH', '/accept'],
+        ['accepted', 'PUT', 'https://bucket.s3.amazonaws.com/upload'],
+        ['completing', 'PATCH', '/complete-upload/'],
+        ['processing', 'GET', '/status'],
+        ['processing', 'GET', 'https://bucket.s3.amazonaws.com/output'],
+      ]);
+    });
+
+    it('returns the receipt of every part when Topaz splits the upload', async () => {
+      const { params } = await queued();
+      state.result.topazPhase = 'accepted';
+      const parts = [];
+      let uploadResults;
+      const base = fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+        if (url.endsWith('/status') && !uploadResults) return response({ status: 'accepted', urls: [1, 2].map(n => `https://bucket.s3.amazonaws.com/part-${n}`) });
+        if (url.endsWith('/complete-upload/')) ({ uploadResults } = JSON.parse(opts.body));
+        if (opts.method !== 'PUT') return base(url, opts);
+        parts.push([url.at(-1), opts.headers['content-length']]);
+        return new Response('', { headers: { etag: `"receipt-${url.at(-1)}"` } });
+      }));
+      // `resumeOnly` skips the check of the prepared file, so the record can need a second 500 MB part without one on disk.
+      await expect(runVideoUpscale({ ...params, resumeOnly: true, source: { ...params.source, size: 500_000_001 } })).resolves.toMatchObject({ id: jobId });
+      expect(parts).toEqual([['1', '500000000'], ['2', '1']]);
+      expect(uploadResults).toEqual([{ partNum: 1, eTag: '"receipt-1"' }, { partNum: 2, eTag: '"receipt-2"' }]);
+    });
+
+    it.each([
+      ['plain http', 'http://bucket.s3.amazonaws.com/upload'],
+      ['another host', 'https://uploads.example.com/upload'],
+      ['an allowed host inside another name', 'https://bucket.s3.amazonaws.com.example.com/upload'],
+      ['a name that only ends like an allowed host', 'https://exampleamazonaws.com/upload'],
+      ['a user name', 'https://user@bucket.s3.amazonaws.com/upload'],
+      ['a password', 'https://:password@bucket.s3.amazonaws.com/upload'],
+      ['a port', 'https://bucket.s3.amazonaws.com:8443/upload'],
+      ['no host', '/upload'],
+    ])('does not send the video to a transfer URL with %s', async (_label, uploadUrl) => {
+      const { params } = await queued();
+      const base = fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url, opts) => url.endsWith('/accept') ? response({ urls: [uploadUrl] }) : base(url, opts)));
+      expect(await runFailing(params)).toBe('Topaz returned an unsupported transfer URL.');
+      expect(fetch.mock.calls.filter(([, opts]) => opts?.method === 'PUT')).toEqual([]);
+      expect(state.result.topazUncertain).toBe(true);
+    });
+
+    it.each(['completing', 'processing'])('stops as uncertain when a restart finds %s and Topaz still waits for the upload', async phase => {
+      const { params } = await queued();
+      state.result.topazPhase = phase;
+      state.fetches = [];
+      const base = fetch;
+      let reads = 0;
+      vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+        reads += 1;
+        // The third answer ends the poll, so a run that does not stop here publishes instead of waiting forever.
+        return reads <= 2 ? response({ status: 'accepted' }) : base(url, opts);
+      }));
+      expect(await runFailing(params)).toMatch(/upload completion is uncertain/);
+      expect(fetch.mock.calls.every(([url, opts]) => url.endsWith('/status') && opts.method === 'GET')).toBe(true);
+      expect(state.result.topazUncertain).toBe(true);
+      expect(state.rows).toHaveLength(1);
+    });
+
+    describe('after a crash between the file link and the history row', () => {
+      const outputPath = () => join(PATHS.videos, `${jobId}.mp4`);
+      const crashAfterLink = async () => {
+        const { params } = await queued();
+        await writeFile(topazFinalPath(params.preparedId), 'before the crash');
+        await link(topazFinalPath(params.preparedId), outputPath());
+        state.result.topazPhase = 'processing';
+        return params;
+      };
+
+      it('publishes the clip once', async () => {
+        const params = await crashAfterLink();
+        await expect(runVideoUpscale(params)).resolves.toMatchObject({ id: jobId, filename: `${jobId}.mp4` });
+        expect(state.rows.map(row => row.id)).toEqual([jobId, sourceId]);
+        expect(await readFile(outputPath(), 'utf8')).toBe('final');
+        expect((await stat(outputPath())).nlink).toBe(1);
+        expect(state.unsettled).toEqual([]);
+      });
+
+      it.each([
+        ['another history row names it', async () => { state.rows.unshift({ id: 'other-row', filename: `${jobId}.mp4` }); }],
+        ['another link to it exists', async () => { await link(outputPath(), join(PATHS.videos, 'kept.mp4')); }],
+      ])('keeps the file when %s', async (_label, claim) => {
+        const params = await crashAfterLink();
+        await claim();
+        const rows = [...state.rows];
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          expect(await runFailing(params)).toBe('The existing output is referenced elsewhere.');
+        } finally {
+          log.mockRestore();
+          await rm(join(PATHS.videos, 'kept.mp4'), { force: true });
+        }
+        expect(await readFile(outputPath(), 'utf8')).toBe('before the crash');
+        expect(state.rows).toEqual(rows);
+        expect(state.result.topazRecoveryAvailable).toBe(true);
+      });
     });
 
     const good = { width: 1920, height: 1080, fps: 24, frameCount: 24 };

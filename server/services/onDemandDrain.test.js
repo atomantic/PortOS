@@ -208,31 +208,6 @@ describe.each(ENGINES)('%s — registry read cost', (_name, makeAdapter) => {
 
 // ── Drain contracts ─────────────────────────────────────────────────────────
 describe.each(ENGINES)('%s — on-demand metadata stamp', (_name, makeAdapter) => {
-  it('keeps a drain refill queued only while a batch of that drain is held for cleanup', async () => {
-    const held = { id: 'held', status: 'in_progress', metadata: { app: 'acme', analysisType: 'code-quality', deliveryRecovery: 'cleanup' } };
-    const patch = (metadata, status = held.status) => [{ ...held, status, metadata: { ...held.metadata, ...metadata } }];
-    // An older version wrote `cleanupSourceAgentId`; the field no longer matters.
-    const refill = appRequest({ origin: 'refill', cleanupSourceAgentId: 'agent-original' });
-    for (const [request, tasks, waits] of [
-      [refill, [held], true],
-      [refill, patch({}, 'completed'), false],
-      [refill, patch({ app: 'other' }), false],
-      [refill, patch({ analysisType: 'security' }), false],
-      [refill, patch({ claimTarget: '42' }), false],
-      [refill, patch({ deliveryRecovery: undefined }), false],
-      [appRequest(), [held], false],
-    ]) {
-      mocks.addTask.mockClear();
-      mocks.clearOnDemandRequest.mockClear();
-      mocks.getOnDemandRequests.mockResolvedValue([request]);
-      mocks.getCosTasks.mockResolvedValue({ tasks });
-      const { spawned, adapter } = makeAdapter();
-      await drainOnDemandRequests({ state: STATE }, adapter);
-      expect(mocks.clearOnDemandRequest).toHaveBeenCalledTimes(waits ? 0 : 1);
-      expect(spawned).toHaveLength(waits ? 0 : 1);
-    }
-  });
-
   it('stamps onDemand + the request origin onto the task before addTask', async () => {
     mocks.getOnDemandRequests.mockResolvedValue([appRequest({ origin: 'refill' })]);
     const { spawned, adapter } = makeAdapter();

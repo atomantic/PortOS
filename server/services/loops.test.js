@@ -68,7 +68,6 @@ import {
   deleteLoop,
   triggerLoop,
   updateLoop,
-  withLiveRestore,
   getAvailableProviders,
   loopEvents
 } from './loops.js';
@@ -1003,7 +1002,7 @@ describe('loops.js', () => {
   });
 
   // ===========================================================================
-  // Durable-store safety, stop/delete races, live-restore fencing (#23787)
+  // Durable-store safety and stop/delete races (#23787)
   // ===========================================================================
   describe('store integrity and lifecycle fencing', () => {
     let disk;
@@ -1097,34 +1096,6 @@ describe('loops.js', () => {
 
       await stopLoop('stop-fails');
       expect(JSON.parse(disk)[0].status).toBe('stopped');
-    });
-
-    it('withLiveRestore disarms loops during the restore and re-arms from the restored file', async () => {
-      useDisk(JSON.stringify([record('old-loop')]));
-      await restoreLoops();
-      expect(getEvent('loop:old-loop')).toBeTruthy();
-
-      await withLiveRestore(async (reload) => {
-        expect(getEvent('loop:old-loop')).toBeFalsy();
-        expect((await getLoop('old-loop')).isRunning).toBe(false);
-        disk = JSON.stringify([record('new-loop')]);
-        await reload();
-      });
-
-      expect(getEvent('loop:old-loop')).toBeFalsy();
-      expect(getEvent('loop:new-loop')).toBeTruthy();
-      expect((await getLoop('new-loop')).isRunning).toBe(true);
-      await stopLoop('new-loop');
-    });
-
-    it('withLiveRestore re-arms the prior loops when the restore fails before reloading', async () => {
-      useDisk(JSON.stringify([record('kept')]));
-      await restoreLoops();
-
-      await expect(withLiveRestore(async () => { throw new Error('transfer refused'); })).rejects.toThrow('transfer refused');
-
-      expect(getEvent('loop:kept')).toBeTruthy();
-      await stopLoop('kept');
     });
   });
 

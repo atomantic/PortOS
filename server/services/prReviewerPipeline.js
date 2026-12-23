@@ -33,7 +33,7 @@ import {
   processTaskOutput as processReviewOutput,
 } from './prReviewer/processOutput.js';
 import { persistState, readState } from './prReviewer/state.js';
-import { handlePreflightDisposition, HEAD_SHA_RE, queueSweepContinuation, securityScanRejections } from './prReviewer/scanDisposition.js';
+import { handlePreflightDisposition, HEAD_SHA_RE, noteUnreadablePullRequest, queueSweepContinuation, securityScanRejections } from './prReviewer/scanDisposition.js';
 export { buildSecurityScanPipelineOutput } from './prReviewer/scanDisposition.js';
 
 const RETRYABLE_GUARD_FAILURES = new Set(['security-guard-timeout', 'security-guard-process-failed']);
@@ -214,8 +214,9 @@ async function filterEligibilityRejections(app, target, contentMatches) {
   return target.prs.filter(pr => !held.has(pr.number));
 }
 
+/** The one-request targets this run may screen, in order. A run reviews the first one it can read. */
 async function selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFeedback, step, security }) {
-  const { listExternalOpenPullRequests, eligibilityRejectionContentMatches, securityScanFingerprint } = security;
+  const { listExternalOpenPullRequests, eligibilityRejectionContentMatches } = security;
   await step('list-prs', targetPullRequest ? { detail: `Scoped to pull request #${targetPullRequest}` } : undefined);
   const operatorTargeted = Boolean(targetPullRequest && allowPatchFeedback);
   let target = await listExternalOpenPullRequests(app, { deferDependabot: !operatorTargeted });
@@ -250,50 +251,49 @@ async function selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFee
     }
     // The maintainer explicitly targeted this PR. Preserve the existing
     // server-stamped assignment waiver, bound to the screened input.
-    target = {
+    metadata.targetPullRequest = targetPullRequest;
+    return { targets: [{
       ...target,
       prs: scoped.map((pr) => ({ ...pr, eligibilityFacts: { ...normalizeEligibilityFacts(pr.eligibilityFacts), maintainerTargeted: true } })),
-    };
-    metadata.targetPullRequest = targetPullRequest;
-  } else {
-    // Process one PR per sweep so local reasoning models stay within a fast
-    // prompt/output budget and each PR lands independently without blocking
-    // behind or sharing a batch verdict with unrelated PRs.
-    const unhandled = target.prs.filter((pr) => !isSweepPullRequestAlreadyHandled(app, target.repoFullName, pr));
-    if (unhandled.length === 0) {
-      const reason = 'no-unreviewed-external-prs';
-      emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
-      return { skipped: true, reason };
-    }
-    const activePrs = await activePrReviewerPullRequestNumbers(app.id);
-    if (activePrs.unavailable) {
-      const reason = 'security-scan-task-state-unavailable';
-      emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
-      return { skipped: true, reason };
-    }
-    const unclaimed = unhandled
-      .filter((pr) => !activePrs.numbers.has(pr.number))
-      .sort((a, b) => a.number - b.number);
-    if (unclaimed.length === 0) {
-      emitLog('info', `Skipping pr-reviewer for ${app.name}: security-scan-report-pending`, { appId: app.id, analysisType: 'pr-reviewer' });
-      return { skipped: true, reason: 'security-scan-report-pending' };
-    }
-    const [selected] = unclaimed;
-    target = { ...target, prs: [selected] };
-    metadata.pipeline = {
-      ...metadata.pipeline,
-      sweepPullRequest: selected.number,
-      sweepContinue: unclaimed.length > 1,
-    };
+    }] };
   }
-  await step('list-prs', {
-    status: 'done',
-    detail: metadata.targetPullRequest || metadata.pipeline?.sweepPullRequest
-      ? `Scoped to pull request #${metadata.targetPullRequest || metadata.pipeline.sweepPullRequest}`
-      : `${target.prs.length} reviewable pull request${target.prs.length === 1 ? '' : 's'}`,
-  });
+  const unhandled = target.prs.filter((pr) => !isSweepPullRequestAlreadyHandled(app, target.repoFullName, pr));
+  if (unhandled.length === 0) {
+    const reason = 'no-unreviewed-external-prs';
+    emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
+    return { skipped: true, reason };
+  }
+  const activePrs = await activePrReviewerPullRequestNumbers(app.id);
+  if (activePrs.unavailable) {
+    const reason = 'security-scan-task-state-unavailable';
+    emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
+    return { skipped: true, reason };
+  }
+  const unclaimed = unhandled
+    .filter((pr) => !activePrs.numbers.has(pr.number))
+    .sort((a, b) => a.number - b.number);
+  if (unclaimed.length === 0) {
+    emitLog('info', `Skipping pr-reviewer for ${app.name}: security-scan-report-pending`, { appId: app.id, analysisType: 'pr-reviewer' });
+    return { skipped: true, reason: 'security-scan-report-pending' };
+  }
+  return { targets: unclaimed.map((pr) => ({ ...target, prs: [pr] })) };
+}
+
+/**
+ * Scope the run to one target, unless a task already carries its scan. A sweep
+ * reviews one PR per run so local reasoning models stay within a fast
+ * prompt/output budget and each PR lands independently, without sharing a batch
+ * verdict with unrelated PRs. `unreadable` numbers the ones it already passed.
+ */
+async function scopeRunToTarget({ app, metadata, target, hasLater, unreadable, step, security }) {
+  const [{ number }] = target.prs;
+  if (!metadata.targetPullRequest) {
+    metadata.pipeline = { ...metadata.pipeline, sweepPullRequest: number, sweepContinue: hasLater };
+  }
+  const passed = unreadable.length ? `. Could not read #${unreadable.join(', #')}` : '';
+  await step('list-prs', { status: 'done', detail: `Scoped to pull request #${number}${passed}` });
   await step('in-flight');
-  const scanKey = securityScanFingerprint(target);
+  const scanKey = security.securityScanFingerprint(target);
   const active = await findActiveSecurityScanTask(app.id, scanKey);
   if (active.unavailable) {
     const reason = 'security-scan-task-state-unavailable';
@@ -304,7 +304,7 @@ async function selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFee
     emitLog('info', `Skipping pr-reviewer for ${app.name}: security-scan-report-pending`, { appId: app.id, analysisType: 'pr-reviewer', taskId: active.task.id });
     return { skipped: true, reason: 'security-scan-report-pending', task: active.task };
   }
-  return { target, scanKey };
+  return { scanKey };
 }
 
 async function runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFeedback, targetPullRequest, step, security }) {
@@ -359,11 +359,24 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
   const security = await import('./prReviewerSecurity.js');
   const selected = await selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFeedback, step, security });
   if (selected.skipped) return selected;
-  const { target, scanKey } = selected;
-  const scan = await runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFeedback, targetPullRequest, step, security });
-  return handlePreflightDisposition({
-    app, metadata, target, targetPullRequest, allowPatchFeedback, scanKey, scan, stages, securityStage, nextStage, step,
-  });
+  const unreadable = [];
+  for (const [index, target] of selected.targets.entries()) {
+    const hasLater = index < selected.targets.length - 1;
+    const scoped = await scopeRunToTarget({ app, metadata, target, hasLater, unreadable, step, security });
+    if (scoped.skipped) return scoped;
+    const scan = await runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFeedback, targetPullRequest, step, security });
+    if (scan.unreadable && !targetPullRequest) {
+      await noteUnreadablePullRequest({ app, target, scan });
+      unreadable.push(scan.unreadable);
+      if (hasLater) {
+        emitLog('warn', `${scan.message} Going on with the next one.`, { appId: app.id, analysisType: taskType });
+        continue;
+      }
+    }
+    return handlePreflightDisposition({
+      app, metadata, target, targetPullRequest, allowPatchFeedback, scanKey: scoped.scanKey, scan, stages, securityStage, nextStage, step,
+    });
+  }
 }
 
 function normalizedExpectedPullRequests(task) {

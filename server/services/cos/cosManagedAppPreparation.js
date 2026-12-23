@@ -395,7 +395,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     });
     return skipped('security-preflight', { reason: securityPreflight.reason, detail: note });
   }
-  if (securityPreflight.skipped) return skipped('security-preflight', { reason: securityPreflight.reason || null });
+  if (securityPreflight.skipped) return skipped('security-preflight', { reason: securityPreflight.reason || null, detail: securityPreflight.detail || null });
   if (!skipPreconditions && shouldSkipForPrecondition(metadata, app, taskType)) return skipped('precondition');
 
   // Programmatic-I/O input hook. A task type may register a buildTaskInput hook

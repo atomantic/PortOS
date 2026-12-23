@@ -5,7 +5,7 @@ import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
   claimNightlyDraft, decideSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listSeedHistory, listSketches, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
-  readNewSketches, readSketch, setSketchJob, settleSketch, updateRunningPrompt,
+  readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, updateRunningPrompt,
 } from './store.js';
 
 const identity = vi.hoisted(() => ({ id: 'fixture-instance' }));
@@ -138,6 +138,31 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(await readSketch(sketch.id)).toMatchObject({ status: 'parked', media_key: null });
     });
 
+    it('sends a failed picture back once for another render and keeps what the first try ended with', async () => {
+      const [sketch, tune, minds] = await insertSketches([image(), image({ kind: 'synth', status: 'running' }), image({ source: 'mind', sourceId: null })]);
+      await expect(requeueSketch(sketch.id)).rejects.toMatchObject({ status: 409, code: 'SKETCH_STATE' });
+      await setSketchJob(sketch.id, 'job-1');
+      for (const { id } of [sketch, tune, minds]) await settleSketch(id, { status: 'failed', failureReason: 'The image model is not installed.' });
+      const presses = await Promise.allSettled([requeueSketch(sketch.id), requeueSketch(sketch.id)]);
+      expect(presses.map(({ status, reason }) => reason?.code ?? status).sort()).toEqual(['SKETCH_STATE', 'fulfilled']);
+      const firstTry = { failedAt: expect.any(String), failureReason: 'The image model is not installed.', jobId: 'job-1' };
+      expect(await readSketch(sketch.id)).toMatchObject({ status: 'queued', job_id: null, failure_reason: null, request: { prompt: 'A piano on wet sand.', attempts: [firstTry] } });
+      for (const { id } of [tune, minds]) await expect(requeueSketch(id)).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+
+      await failInterruptedSketches(); // A restart before the new render is in the queue.
+      await requeueSketch(sketch.id);
+      await settleSketch(sketch.id, { status: 'ready', mediaKey: 'image:a.png' });
+      expect(await readSketch(sketch.id)).toMatchObject({ status: 'ready', failure_reason: null, request: { attempts: [firstTry, { failureReason: expect.stringMatching(/restarted/), jobId: null }] } });
+      await expect(requeueSketch(sketch.id)).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+    });
+
+    it('takes a picture that arrives after its sketch failed', async () => {
+      const [sketch] = await insertSketches([image()]);
+      await settleSketch(sketch.id, { status: 'failed', failureReason: 'The render was canceled.' });
+      expect(await settleSketch(sketch.id, { status: 'failed', failureReason: 'Again.' })).toBeNull();
+      expect(await settleSketch(sketch.id, { status: 'ready', mediaKey: 'image:a.png' })).toMatchObject({ status: 'ready', media_key: 'image:a.png', failure_reason: null });
+    });
+
     it('fails what a restart ended and leaves queued jobs and idea drafts alone', async () => {
       const [tune, lost, queued] = await insertSketches([image({ kind: 'synth', status: 'running' }), image(), image({ kind: 'clip' })]);
       await setSketchJob(queued.id, 'job-1');
@@ -198,6 +223,8 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       await query("INSERT INTO creative_commissions (id, name, data) VALUES ('commission-named', 'Morning studies', '{}'::jsonb)");
       await insertSketches([image({ sourceId: 'commission-named' }), image({ source: 'mind', sourceId: null })]);
       expect((await listSketches()).map(row => row.source_name).sort()).toEqual(['Morning studies', null]);
+      await query("UPDATE creative_commissions SET deleted = TRUE WHERE id = 'commission-named'");
+      expect((await listSketches()).map(row => row.source_name)).toEqual([null, null]);
       await query('DELETE FROM creative_commissions WHERE id = $1', ['commission-named']);
     });
 

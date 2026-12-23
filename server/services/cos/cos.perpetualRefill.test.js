@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 
-const calls = vi.hoisted(() => ({ log: [], parkActive: false, refillGate: null, paused: false, manualRecheck: false, verificationPass: null, agents: {} }));
+const calls = vi.hoisted(() => ({ log: [], parkActive: false, refillGate: null, paused: false }));
 const baseConfig = vi.hoisted(() => ({
   improvementEnabled: true, idleReviewEnabled: true, domainAutonomy: { cos: 'execute' }, maxConcurrentAgents: 3,
 }));
@@ -21,19 +21,10 @@ vi.mock('../../lib/maintenanceAdmission.js', async original => {
 vi.mock('./cosState.js', async importOriginal => ({
   ...(await importOriginal()),
   ensureDirectories: vi.fn(async () => {}),
-  loadState: vi.fn(async () => ({ running: false, paused: calls.paused, agents: calls.agents, config: structuredClone(baseConfig) })),
+  loadState: vi.fn(async () => ({ running: false, paused: calls.paused, agents: {}, config: structuredClone(baseConfig) })),
   saveState: vi.fn(async () => {}),
 }));
-vi.mock('../agent/agentRunTracking.js', async importOriginal => ({
-  ...(await importOriginal()),
-  reconcileAgentRunDelivery: vi.fn(async () => {}),
-}));
 vi.mock('../instanceIdentity.js', async importOriginal => ({ ...(await importOriginal()), getInstanceId: vi.fn(async () => 'local') }));
-vi.mock('../agent/agentRepoStateVerification.js', async importOriginal => ({
-  ...(await importOriginal()),
-  isManualCleanupRecheck: () => calls.manualRecheck,
-  verificationPassesDone: async () => { await calls.verificationPass; },
-}));
 vi.mock('./cosTaskStore.js', async importOriginal => ({
   ...(await importOriginal()),
   getCosTasks: vi.fn(async () => ({ tasks: [] })),
@@ -57,8 +48,6 @@ vi.mock('../blockedSystemInvestigation.js', () => ({ recoverBlockedSystemTask: v
 const { init } = await import('./cos.js');
 const { cosEvents } = await import('./cosEvents.js');
 const { setDaemonRunning } = await import('./cosState.js');
-const { recordRepoStateVerification, recordCompletionCleanup, recordCleanupOutcome } = await import('./cosCompletionReceipts.js');
-const { COMPLETION_STAGE } = await import('../../lib/agent/agentCompletionStages.js');
 const taskSchedule = await import('../taskSchedule.js');
 const { queueEligibleImprovementTasks } = await import('./cosImprovementTasks.js');
 
@@ -85,9 +74,6 @@ beforeEach(() => {
   calls.parkActive = false;
   calls.refillGate = null;
   calls.paused = false;
-  calls.manualRecheck = false;
-  calls.verificationPass = null;
-  calls.agents = {};
   setDaemonRunning(true);
   vi.clearAllMocks();
 });
@@ -163,132 +149,5 @@ describe('agent:completed → perpetual refill → dequeue', () => {
     queueEligibleImprovementTasks.mockRejectedValueOnce(new Error('boom'));
     await complete(agentOf());
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Perpetual refill after agent-1 failed'));
-  });
-});
-
-describe('checkout cleanup settlement → perpetual refill (#25664)', () => {
-  const stages = Object.fromEntries(Object.values(COMPLETION_STAGE).map(key => [key, { status: 'done' }]));
-  // A run whose delivery is done but whose checkout retirement is still held,
-  // one receipt (the repository verification) short of settling.
-  const heldRun = (metadata = {}) => ({
-    id: 'agent-held', taskId: 'task-held', status: 'completed', startedAt: '2026-01-01T00:00:00Z', completedAt: '2026-01-01T00:01:00Z',
-    result: { success: false, executionSuccess: true, cleanupPending: true, deliveryRecoveryOwned: true,
-      taskOutcome: { status: 'incomplete', recovery: { mode: 'cleanup' } } },
-    metadata: { taskAnalysisType: 'claim-issue', taskApp: 'app-1', taskOnDemand: true, checkoutCapture: { status: 'captured' },
-      repoStateVerification: { status: 'pending' }, completionCleanup: { version: 1, status: 'completed', stages },
-      cleanupOutcome: { status: 'verified', unresolved: 0, committedIntegrationVerified: true }, ...metadata },
-  });
-  const hold = (run = heldRun()) => { calls.agents = { [run.id]: run }; return run; };
-  const settle = () => recordRepoStateVerification('agent-held', { status: 'completed' });
-  const quiesce = async () => { for (let i = 0; i < 200; i++) await new Promise(r => setImmediate(r)); };
-
-  it('continues a manual drain once, only after cleanup settles', async () => {
-    await complete(hold());
-    await recordRepoStateVerification('agent-held', { status: 'pending' });
-    await quiesce();
-    expect(calls.log).toEqual(['dequeue']);
-
-    calls.log.length = 0;
-    await settle();
-    await waitForLog('dequeue');
-    expect(calls.agents['agent-held'].result).toMatchObject({ success: true, cleanupPending: false });
-    expect(calls.log).toEqual(['refill:onDemand', 'dequeue']);
-    expect(taskSchedule.queuePerpetualRefill).toHaveBeenCalledExactlyOnceWith('claim-issue', 'app-1');
-
-    // Replayed receipts, as after a restart, read an already settled run.
-    calls.log.length = 0;
-    await settle();
-    await recordCompletionCleanup('agent-held', '2026-01-01T00:00:00Z', { status: 'completed' });
-    await quiesce();
-    expect(calls.log).toEqual([]);
-  });
-
-  it('continues a scheduled drain past the settled task when auto-run is on', async () => {
-    hold(heldRun({ taskOnDemand: false }));
-    await settle();
-    await waitForLog('dequeue');
-    expect(queueEligibleImprovementTasks).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(),
-      expect.objectContaining({ ignoreTaskId: 'task-held' }));
-    expect(calls.log).toEqual(['refill:queue', 'dequeue']);
-  });
-
-  it('keeps dependents waiting until the drain has continued', async () => {
-    taskSchedule.loadSchedule.mockResolvedValue({ tasks: {
-      'claim-issue': { enabled: true, perpetual: true },
-      'feature-ideas': { enabled: true, runAfter: ['claim-issue'] },
-    } });
-    hold();
-    let endPass;
-    calls.verificationPass = new Promise(resolve => { endPass = resolve; });
-    // One verification pass completes the task first, then settles the run.
-    cosEvents.emit('tasks:changed', { type: 'internal', action: 'updated', previousStatus: 'in_progress',
-      task: { id: 'task-held', status: 'completed', metadata: { app: 'app-1', analysisType: 'claim-issue' } } });
-    await quiesce();
-    expect(calls.log).toEqual([]);
-
-    await settle();
-    endPass();
-    await waitForLog('refill:queue');
-    expect(calls.log.slice(0, 3)).toEqual(['refill:onDemand', 'dequeue', 'refill:queue']);
-  });
-
-  it('does not repeat the refill of a run that was successful at completion', async () => {
-    const run = hold();
-    await complete({ ...run, result: { ...run.result, success: true } });
-    run.result.success = true;
-    calls.log.length = 0;
-    await settle();
-    await quiesce();
-    expect(calls.log).toEqual([]);
-  });
-
-  it.each([
-    ['failed', () => recordCompletionCleanup('agent-held', '2026-01-01T00:00:00Z', { status: 'failed' })],
-    ['abandoned', () => recordCompletionCleanup('agent-held', '2026-01-01T00:00:00Z', { status: 'abandoned' })],
-    ['blocked', () => recordCleanupOutcome('agent-held', { status: 'blocked', reason: 'worktree-dirty' })],
-  ])('starts nothing when cleanup is %s', async (_label, refuse) => {
-    hold();
-    await refuse();
-    await settle();
-    await quiesce();
-    expect(calls.agents['agent-held'].result.cleanupPending).toBe(true);
-    expect(calls.log).toEqual([]);
-  });
-
-  it.each(['a repair of an old record', 'a manual cleanup recheck'])('stays quiet when %s settles it', async source => {
-    hold();
-    // A recheck still announces the settlement; the listener has to decline it.
-    const manual = source === 'a manual cleanup recheck';
-    calls.manualRecheck = manual;
-    await recordRepoStateVerification('agent-held', { status: 'completed' }, { announceSettlement: manual });
-    await quiesce();
-    expect(calls.agents['agent-held'].result.success).toBe(true);
-    expect(calls.log).toEqual([]);
-  });
-
-  it('starts nothing while CoS is paused or the daemon is stopped', async () => {
-    hold();
-    calls.paused = true;
-    await settle();
-    await waitForLog('dequeue');
-    expect(calls.log).toEqual(['dequeue']);
-
-    calls.log.length = 0;
-    calls.paused = false;
-    setDaemonRunning(false);
-    hold();
-    await settle();
-    await waitForLog('dequeue');
-    expect(calls.log).toEqual(['dequeue']);
-  });
-
-  it.each([
-    ['refills a swarm an older version proved but did not continue', { version: 1, branches: [] }, ['refill:onDemand', 'dequeue']],
-    ['does not refill again a swarm an older version already continued', { version: 1, branches: [], continuationIssued: true }, ['dequeue']],
-  ])('%s', async (_label, swarmCleanupDelivery, expected) => {
-    hold(heldRun({ swarmCleanupDelivery }));
-    await settle();
-    await waitForLog('dequeue');
-    expect(calls.log).toEqual(expected);
   });
 });

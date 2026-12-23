@@ -86,20 +86,23 @@ export async function setSketchJob(id, jobId) {
   await announce([id]);
 }
 
-/** Finish a queued or running sketch. Null when it was parked, or already settled. */
+/**
+ * Finish a queued or running sketch. Null when it was parked, or already settled. A failed one still takes a
+ * picture or clip that arrives after all, such as from a retry in the Render Queue.
+ */
 export async function settleSketch(id, { status, output = null, mediaKey = null, failureReason = null }) {
   const { rows: [row] } = await query(`UPDATE creative_sketches SET status = $2, output = COALESCE($3, output),
       media_key = COALESCE($4, media_key), failure_reason = $5, updated_at = NOW()
-    WHERE id = $1 AND status IN ('queued', 'running') AND instance_id = $6 RETURNING *`,
+    WHERE id = $1 AND (status IN ('queued', 'running') OR (status = 'failed' AND $4::text IS NOT NULL)) AND instance_id = $6 RETURNING *`,
   [id, status, output, mediaKey, failureReason, await owner()]);
   if (row) await announce([id]);
   return row ?? null;
 }
 
 // A tune carries the audio file of its track, so a page can play it in place, and a commission's
-// sketch the name of its commission.
+// sketch the name of its commission, null once that is deleted.
 const FROM_OTHER_RECORDS = `(SELECT data->>'audioFilename' FROM tracks WHERE id = substring(media_key FROM '^track:(.*)$') AND deleted = FALSE) AS audio_filename,
-      (SELECT name FROM creative_commissions WHERE id = creative_sketches.source_id) AS source_name`;
+      (SELECT name FROM creative_commissions WHERE id = creative_sketches.source_id AND deleted = FALSE) AS source_name`;
 
 /**
  * One page, latest work first: `updated_at` moves when a sketch's own text or render lands, never on
@@ -133,6 +136,20 @@ export async function readNewSketches() {
 export async function listSketchVerdicts({ source, since }) {
   const { rows } = await query(`SELECT created_at, rating, rated_at FROM creative_sketches
     WHERE instance_id = $1 AND source = $2 AND created_at >= $3 AND status <> 'failed'`, [await owner(), source, since]);
+  return rows;
+}
+
+/** How many sketches one maker started in the day `day`. A failed one counts, so a broken renderer is not tried all day. */
+export async function countSketches({ source, sourceId, day: { startDate, endDate } }) {
+  const { rows: [{ count }] } = await query(`SELECT COUNT(*)::int AS count FROM creative_sketches
+    WHERE instance_id = $1 AND source = $2 AND source_id = $3 AND created_at BETWEEN $4 AND $5`, [await owner(), source, sourceId, startDate, endDate]);
+  return count;
+}
+
+/** The user's last ratings of any sketch, with their notes, newest first. */
+export async function listLatestRatings(limit) {
+  const { rows } = await query(`SELECT title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
+    WHERE instance_id = $1 AND rating IS NOT NULL ORDER BY rated_at DESC, id LIMIT $2`, [await owner(), limit]);
   return rows;
 }
 
@@ -192,6 +209,20 @@ export async function decideSketch(id, { action, feedback }) {
   });
   await announce([...new Set([id, result.id])]);
   return result;
+}
+
+/**
+ * Send a commission's failed image or clip back for one more render: one conditional update, so a second press
+ * finds nothing to do. What the last try ended with moves to `request.attempts`.
+ */
+export async function requeueSketch(id) {
+  const { rows: [row] } = await query(`UPDATE creative_sketches SET status = 'queued', job_id = NULL, failure_reason = NULL,
+      request = jsonb_set(request, '{attempts}', COALESCE(request->'attempts', '[]'::jsonb)
+        || jsonb_build_array(jsonb_build_object('failedAt', updated_at, 'failureReason', failure_reason, 'jobId', job_id)))
+    WHERE id = $1 AND status = 'failed' AND source = 'commission' AND kind IN ('image', 'clip') AND instance_id = $2 RETURNING *`, [id, await owner()]);
+  if (!row) throw wrongState();
+  await announce([id]);
+  return row;
 }
 
 // A changed mind is a second request soon after the first. Each waits for the one before it, so every store ends with the last word.

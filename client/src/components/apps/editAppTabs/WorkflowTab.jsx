@@ -185,20 +185,6 @@ export default function WorkflowTab({
           Non-maintainer GitHub users whose issues are accepted automatically under the collaborators claim filter, for this GitHub repository only. Never grants forge write trust or bypasses PR screening. Leave blank to clear.
         </p>
       </div>
-      <label htmlFor="edit-app-verify-repo-state" className="flex items-center gap-2 cursor-pointer">
-        <input
-          id="edit-app-verify-repo-state"
-          type="checkbox"
-          checked={formData.verifyRepoStateOnCompletion}
-          onChange={e => setFormData(prev => ({ ...prev, verifyRepoStateOnCompletion: e.target.checked }))}
-          className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
-        />
-        <ShieldCheck size={14} className="text-amber-400" />
-        <span className="text-sm text-white">Verify repo state after each agent</span>
-      </label>
-      <p className="ml-6 text-xs text-gray-500">
-        Audits git and the forge once an agent completes. A leftover worktree, an undeleted branch, or an unmerged PR files a recovery task instead of being silently left behind.
-      </p>
       <label htmlFor="edit-app-publish-quality-snapshot" className="flex items-center gap-2 cursor-pointer">
         <input
           id="edit-app-publish-quality-snapshot"

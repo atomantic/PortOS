@@ -1,5 +1,5 @@
 /** Develop every kind of sketch as everything the menu offers, against real stores: mood boards, Catalog and sketches in disposable PostgreSQL, the rest in files. */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // Before db.js: the paths mock below needs it.
@@ -17,6 +17,7 @@ vi.mock('../instances.js', async (original) => mockNoPeers(await original()));
 vi.mock('../sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('../instanceIdentity.js', async (original) => ({ ...(await original()), getInstanceId: async () => 'fixture-instance' }));
 vi.mock('../promptRunner.js', async (original) => ({ ...(await original()), runPromptThroughProvider: vi.fn() }));
+vi.mock('../../lib/video/handoffFrame.js', async (original) => ({ ...(await original()), extractHandoffFrame: vi.fn() }));
 const threads = vi.hoisted(() => []);
 vi.mock('./brainStorage.js', async (original) => ({
   ...(await original()),
@@ -40,6 +41,7 @@ const { getIngredient } = await import('../catalogDB/ingredients.js');
 const { listMediaForIngredient } = await import('../catalogDB/media.js');
 const { resolveThreadRefs } = await import('../threadRefs.js');
 const { runPromptThroughProvider } = await import('../promptRunner.js');
+const { extractHandoffFrame, handoffFrameName } = await import('../../lib/video/handoffFrame.js');
 
 const health = await checkHealth().catch(() => ({ connected: false }));
 const runDb = requireDbOrSkip('brain/developSketch', health.connected, 'disposable PostgreSQL unavailable');
@@ -57,7 +59,14 @@ describe.runIf(runDb)('develop a sketch', () => {
     await ensureSchema();
     await clean();
     threads.length = 0;
-    mkdirSync(join(fixture.root, 'images'), { recursive: true });
+    rmSync(join(fixture.root, 'images'), { recursive: true, force: true });
+    for (const folder of ['images', 'videos']) mkdirSync(join(fixture.root, folder), { recursive: true });
+    writeFileSync(join(fixture.root, 'videos', 'timeline-a-1.mp4'), 'x');
+    extractHandoffFrame.mockReset().mockImplementation(async ({ clipId, atSec }) => {
+      const name = handoffFrameName(clipId, atSec);
+      writeFileSync(join(fixture.root, 'images', name), 'x');
+      return name;
+    });
     for (const file of ['boat.png', 'kiln.png']) writeFileSync(join(fixture.root, 'images', file), 'x');
     writeFileSync(join(fixture.root, 'video-history.json'), JSON.stringify([{ id: 'clip-1', filename: 'timeline-a-1.mp4', thumbnail: 'clip-1.jpg', prompt: 'x', createdAt: '2026-01-01T00:00:00.000Z' }]));
     kiln = await createBoard({ name: 'Kiln' });
@@ -121,6 +130,46 @@ describe.runIf(runDb)('develop a sketch', () => {
     const { target } = await develop('clip', 'music-video');
     const pool = await getMusicVideoMediaPool(await getProject(target.id));
     expect(pool.items).toEqual([expect.objectContaining({ kind: 'video', assetId: 'clip-1', inUseBy: [] })]);
+  });
+
+  describe('from a clip', () => {
+    // What each project that starts from a picture shows, by the kind of project.
+    const pictures = async () => {
+      const id = async (target) => (await develop('clip', target)).target.id;
+      const storyboard = await getStoryboard(await id('storyboard'));
+      return {
+        storyboard: (storyboard.recipe?.nodes.find((node) => node.type === 'references').images ?? []).map(({ image }) => image),
+        film: (await getWork(await id('screenplay'))).posterFile ?? null,
+        musicVideo: (await getProject(await id('music-video'))).visualSpec?.references.map(({ imageId }) => imageId) ?? [],
+      };
+    };
+
+    it('gives a Storyboard, a Film and a Music Video one still of it, also the second time', async () => {
+      const still = 'handoff-timeline-a-1-0.png';
+      const all = { storyboard: [still], film: still, musicVideo: [still] };
+      expect(await pictures()).toEqual(all);
+      expect(extractHandoffFrame).toHaveBeenCalledWith(expect.objectContaining({ videoPath: join(fixture.root, 'videos', 'timeline-a-1.mp4'), atSec: 0,
+        source: { handoffFrom: { clip: 'timeline-a-1.mp4', atSec: 0 } } }));
+      expect(await pictures()).toEqual(all);
+      expect(readdirSync(join(fixture.root, 'images')).filter((file) => file.startsWith('handoff-'))).toEqual([still]);
+      expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    });
+
+    it('makes them without a still when there is no ffmpeg or no file', async () => {
+      extractHandoffFrame.mockRejectedValue(new Error('ffmpeg not found on PATH'));
+      const none = { storyboard: [], film: null, musicVideo: [] };
+      expect(await pictures()).toEqual(none);
+      rmSync(join(fixture.root, 'videos', 'timeline-a-1.mp4'));
+      extractHandoffFrame.mockClear();
+      expect(await pictures()).toEqual(none);
+      expect(extractHandoffFrame).not.toHaveBeenCalled();
+    });
+
+    it('takes no still for a target that holds the clip itself, or for a picture', async () => {
+      for (const target of ['mood-board', 'catalog-idea', 'track', 'story-builder']) await develop('clip', target);
+      await develop('image', 'storyboard');
+      expect(extractHandoffFrame).not.toHaveBeenCalled();
+    });
   });
 
   it('makes every target without the picture, clip or tune the user deleted', async () => {

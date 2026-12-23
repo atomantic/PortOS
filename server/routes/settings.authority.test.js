@@ -1,10 +1,7 @@
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
-import { SETUP_RECIPES } from '../lib/setupRecipes.js';
-import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
-import { setIo } from '../services/socketIo.js';
 
 registerLateBoundService('eidoverse', () => import('../services/eidoverse/eidoverse.js'));
 registerLateBoundService('eidoverseRuntime', () => import('../services/eidoverse/eidoverseRuntime.js'));
@@ -38,15 +35,6 @@ vi.mock('../services/mergeQueue.js', () => ({ clearPendingMergeAssessmentHolds }
 const syncSoftwareAutoMaintenanceSchedule = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('../services/software/softwareAutoMaintenance.js', () => ({ syncSoftwareAutoMaintenanceSchedule }));
 
-const onboardingMocks = vi.hoisted(() => ({
-  getGettingStarted: vi.fn(),
-  reserveSetupPresentation: vi.fn(),
-  acknowledgeSetupPresentation: vi.fn(),
-  setSetupRecipeDecision: vi.fn(),
-  setRecoveryCoverage: vi.fn(),
-}));
-vi.mock('../services/gettingStarted.js', () => ({ getGettingStarted: onboardingMocks.getGettingStarted }));
-
 const listLocalMediaShareCandidates = vi.hoisted(() => vi.fn());
 vi.mock('../services/federatedMediaProvider.js', () => ({ listLocalMediaShareCandidates }));
 
@@ -63,10 +51,6 @@ vi.mock('../services/settings.js', async () => {
   const settingsEvents = new EventEmitter();
   return {
     settingsEvents,
-    reserveSetupPresentation: onboardingMocks.reserveSetupPresentation,
-    acknowledgeSetupPresentation: onboardingMocks.acknowledgeSetupPresentation,
-    setSetupRecipeDecision: onboardingMocks.setSetupRecipeDecision,
-    setRecoveryCoverage: onboardingMocks.setRecoveryCoverage,
     refreshSettingsIfChangedOnDisk: vi.fn(),
     getSettings: vi.fn(async () => ({ ...store })),
     getSettingsWithStatus: vi.fn(async () => ({ corrupt: false, settings: { ...store } })),
@@ -447,19 +431,13 @@ it('persists a bundled instance icon but refuses custom URLs, keeping the saved 
   expect((await request(app).get('/api/settings')).body.instanceAppIcon).toBe('violet');
 });
 
-describe('Settings routes — local media catalog and onboarding', () => {
+describe('Settings routes — local media catalog', () => {
   const base = '/api/settings';
-  const onboarding = `${base}/onboarding`;
-  const recovery = SETUP_RECIPES.find(({ id }) => id === 'recovery-plan');
-  const presentationId = '23284b3b-8830-4b50-aaa6-12ca96e02370';
-  const emit = vi.fn();
 
   beforeEach(() => {
     store = {};
     vi.clearAllMocks();
-    setIo(recordingOperatorIo(emit));
   });
-  afterEach(() => setIo(null));
 
   it('returns the local media candidates for sharing configuration', async () => {
     const candidates = { image: [{ engine: 'local', modelId: 'example-image' }], video: [] };
@@ -468,83 +446,5 @@ describe('Settings routes — local media catalog and onboarding', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual(candidates);
     expect(listLocalMediaShareCandidates).toHaveBeenCalledExactlyOnceWith();
-  });
-
-  it('keeps the current onboarding state when the settings form echoes stale preferences', async () => {
-    store = { onboarding: { welcomeRevision: 1, recipes: { [recovery.id]: { decision: 'not_interested' } } } };
-    const current = structuredClone(store.onboarding);
-    const app = buildApp();
-    const res = await request(app).put(base).send({ hideFirstRunCard: true, onboarding: { welcomeRevision: 0 } });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ hideFirstRunCard: true, onboarding: current });
-    expect(store.onboarding).toEqual(current);
-  });
-
-  it('reserves a dashboard presentation and acknowledges its returned ID', async () => {
-    const recipe = { id: recovery.id, revision: recovery.revision, suggest: true };
-    onboardingMocks.getGettingStarted.mockResolvedValueOnce({ welcome: true, recipes: [recipe] });
-    const reservation = { welcome: true, suggestions: [recipe.id], presentationId };
-    onboardingMocks.reserveSetupPresentation.mockResolvedValueOnce(reservation);
-    const app = buildApp();
-    const presented = await request(app).post(`${onboarding}/present`).send({});
-    expect(presented.status).toBe(200);
-    expect(presented.body).toEqual(reservation);
-    expect(onboardingMocks.getGettingStarted).toHaveBeenCalledExactlyOnceWith({ dashboard: true });
-    expect(onboardingMocks.reserveSetupPresentation).toHaveBeenCalledExactlyOnceWith({
-      welcome: true,
-      recipes: [{ id: recipe.id, revision: recipe.revision, suggested: true }],
-    }, SETUP_RECIPES);
-
-    const acknowledged = await request(app).post(`${onboarding}/presented`).send({ presentationId: presented.body.presentationId });
-    expect(acknowledged.status).toBe(200);
-    expect(acknowledged.body).toEqual({ success: true });
-    expect(onboardingMocks.acknowledgeSetupPresentation).toHaveBeenCalledExactlyOnceWith(presentationId);
-  });
-
-  it('returns an empty dashboard presentation without reserving a slot', async () => {
-    onboardingMocks.getGettingStarted.mockResolvedValueOnce({ welcome: false, recipes: [] });
-    const res = await request(buildApp()).post(`${onboarding}/present`).send({});
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ welcome: false, suggestions: [] });
-    expect(onboardingMocks.reserveSetupPresentation).not.toHaveBeenCalled();
-  });
-
-  it('records external recovery coverage and notifies operators', async () => {
-    const coverage = { kind: 'time-machine', recordedAt: '2026-01-01T00:00:00.000Z' };
-    onboardingMocks.setRecoveryCoverage.mockResolvedValueOnce(coverage);
-    const res = await request(buildApp()).put(`${onboarding}/recovery-coverage`).send({ kind: coverage.kind });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual(coverage);
-    expect(onboardingMocks.setRecoveryCoverage).toHaveBeenCalledExactlyOnceWith(coverage.kind);
-    expect(emit).toHaveBeenCalledExactlyOnceWith('onboarding:changed', { id: recovery.id, decision: 'coverage' });
-  });
-
-  it('updates a recipe decision at the current recipe revision and notifies operators', async () => {
-    const saved = { decision: 'remind_later', presentedRevision: recovery.revision };
-    onboardingMocks.setSetupRecipeDecision.mockResolvedValueOnce(saved);
-    const res = await request(buildApp()).patch(`${onboarding}/${recovery.id}`).send({ decision: saved.decision });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual(saved);
-    expect(onboardingMocks.setSetupRecipeDecision).toHaveBeenCalledExactlyOnceWith(recovery.id, saved.decision, recovery.revision);
-    expect(emit).toHaveBeenCalledExactlyOnceWith('onboarding:changed', { id: recovery.id, decision: saved.decision });
-  });
-
-  it.each([
-    ['post', 'present', { welcome: true }],
-    ['post', 'presented', { presentationId: 'invalid' }],
-    ['put', 'recovery-coverage', { kind: 'unknown' }],
-    ['patch', 'missing-recipe', { decision: 'interested' }],
-    ['patch', recovery.id, { decision: 'unknown' }],
-    ['post', 'present?unexpected=1', {}],
-  ])('rejects invalid onboarding requests to %s %s before side effects', async (method, suffix, payload) => {
-    const res = await request(buildApp())[method](`${onboarding}/${suffix}`).send(payload);
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe('VALIDATION_ERROR');
-    expect(onboardingMocks.getGettingStarted).not.toHaveBeenCalled();
-    expect(onboardingMocks.reserveSetupPresentation).not.toHaveBeenCalled();
-    expect(onboardingMocks.acknowledgeSetupPresentation).not.toHaveBeenCalled();
-    expect(onboardingMocks.setRecoveryCoverage).not.toHaveBeenCalled();
-    expect(onboardingMocks.setSetupRecipeDecision).not.toHaveBeenCalled();
-    expect(emit).not.toHaveBeenCalled();
   });
 });

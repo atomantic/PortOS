@@ -4,7 +4,7 @@ import MediaImage from '../MediaImage';
 import { Bookmark, Play, ThumbsDown, ThumbsUp } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import TunePlayer from './TunePlayer';
-import { KINDS, WAITING, ideaPicture, ideaText } from './ideaRows';
+import { KINDS, ideaPicture, ideaText, waitingText } from './ideaRows';
 
 // The gallery thumbnail's short side is 512 px; a larger picture uses the 1920 px cover, so it stays sharp.
 const THUMBNAIL_REACH = 576;
@@ -33,7 +33,7 @@ function IdeaCard({ sketch, width, height, onOpen, onReact }) {
   const [missing, setMissing] = useState(false);
   const { id, title, kind, status } = sketch;
   const picture = missing ? null : ideaPicture(sketch);
-  const waiting = WAITING[status];
+  const waiting = waitingText(sketch);
   const words = ideaText(sketch);
   const isTune = kind === 'synth';
   const small = !width || Math.min(width, height) * window.devicePixelRatio <= THUMBNAIL_REACH;

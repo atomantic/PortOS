@@ -19,7 +19,6 @@ import { join } from 'path';
 import { readdir, rename, stat, unlink } from 'fs/promises';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
-import { createFileWorkFence } from '../../lib/fileWriteQueue.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { SHARING_SCHEMA_VERSION } from './version.js';
 import { universeCollectionNameFor, seriesCollectionNameFor } from '../mediaCollections.js';
@@ -38,12 +37,8 @@ export function annotationManifestFilename(senderInstanceId) {
   return `annotations-${safeId}.json`;
 }
 
-// Cursor files serialize per bucket; the shared fence lets a live restore drain
-// every bucket's in-flight write and hold new ones until the transfer settles.
-const cursorWrites = createFileWorkFence();
-const queueBucketCursor = createKeyCachedQueue();
-const queueCursorWrite = (bucketId, work) => queueBucketCursor(bucketId, () => cursorWrites.run(work));
-export const withLiveRestore = (restore) => cursorWrites.exclusive(() => restore());
+// Cursor files serialize per bucket.
+const queueCursorWrite = createKeyCachedQueue();
 
 const cursorPath = (bucketId) => join(PATHS.data, 'sharing', 'cursors', `${bucketId}.json`);
 

@@ -431,9 +431,6 @@ export function setMetadataOverride(taskMetadata, field, value) {
   return Object.keys(next).length ? next : null;
 }
 
-// Toggle a global taskMetadata field, enforcing the openPR→useWorktree invariant.
-// Persists both true and false values so explicit overrides survive the server-side
-// merge with task-type defaults (e.g., feature-ideas defaults openPR to true).
 // Effective file-issues mode for an audit-capable task: an explicit stored
 // boolean wins, otherwise the catalog default the schedule status published.
 export function fileIssuesEffective(config, overrideMetadata) {
@@ -442,14 +439,17 @@ export function fileIssuesEffective(config, overrideMetadata) {
   return config?.defaultFileIssues === true;
 }
 
-// When file-issues is on, worktree/PR/simplify are meaningless — the UI treats
-// them as managed so the user cannot turn them on under that mode.
+// When file-issues is on, worktree/PR/simplify are off for the run whatever is
+// stored (the server stamps them at dispatch), so the UI shows them off and locked.
 export const FILE_ISSUES_MANAGED_FIELDS = ['useWorktree', 'openPR', 'simplify'];
+
+export const filesIssuesOnly = (config, overrideMetadata) =>
+  config?.fileIssuesCapable === true && fileIssuesEffective(config, overrideMetadata);
 
 export function managedAgentOptionsFor(config, overrideMetadata) {
   const managed = [...(config?.managedAgentOptions || [])];
   const fileIssues = fileIssuesEffective(config, overrideMetadata);
-  if (config?.fileIssuesCapable && fileIssues) {
+  if (filesIssuesOnly(config, overrideMetadata)) {
     for (const field of FILE_ISSUES_MANAGED_FIELDS) {
       if (!managed.includes(field)) managed.push(field);
     }
@@ -460,29 +460,13 @@ export function managedAgentOptionsFor(config, overrideMetadata) {
   return managed;
 }
 
-export function toggleFileIssuesMetadata(metadata, next, doWorkRequiresWorktree = false) {
-  const taskMetadata = { ...(metadata || {}), fileIssues: next };
-  if (next) {
-    taskMetadata.useWorktree = false;
-    taskMetadata.openPR = false;
-    taskMetadata.simplify = false;
-  } else if (doWorkRequiresWorktree) {
-    taskMetadata.useWorktree = true;
-  }
-  return taskMetadata;
-}
-
-export function toggleMetadataField(metadata, field) {
-  const current = metadata || {};
-  const newMeta = { ...current, [field]: !current[field] };
+// Set a global taskMetadata field, enforcing the openPR→useWorktree invariant.
+// Persists both true and false values so explicit overrides survive the server-side
+// merge with task-type defaults (e.g., feature-ideas defaults openPR to true).
+export function setMetadataField(metadata, field, value) {
+  const newMeta = { ...metadata, [field]: value };
   // openPR requires useWorktree
-  if (newMeta.openPR && !newMeta.useWorktree) {
-    newMeta.useWorktree = true;
-  }
-  // useWorktree off means openPR must be off
-  if (newMeta.useWorktree === false && newMeta.openPR) {
-    newMeta.openPR = false;
-  }
+  if (newMeta.openPR) newMeta.useWorktree = true;
   return newMeta;
 }
 

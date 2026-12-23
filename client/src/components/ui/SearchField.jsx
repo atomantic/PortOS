@@ -14,7 +14,7 @@ export default function SearchField({ label, value, onChange, placeholder = 'Sea
 
   return (
     <div className={`relative w-full ${className}`.trim()}>
-      <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
+      <Search size={14} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-gray-500" aria-hidden="true" />
       <input
         ref={inputRef}
         type="search"

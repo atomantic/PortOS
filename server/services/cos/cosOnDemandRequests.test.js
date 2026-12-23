@@ -349,6 +349,24 @@ describe('emitOnDemandEmpty', () => {
     }
   });
 
+  it('records why one pull request could not be read, not general setup advice', async () => {
+    const persist = vi.spyOn(taskStore, 'addTask').mockResolvedValue({ id: 'diagnostic' });
+    try {
+      const detail = 'Pull request #42 could not be read: its diff is empty.';
+      await emitOnDemandEmpty({
+        taskScheduleMod: stubMod,
+        request: { id: 'req-unreadable', taskType: 'pr-reviewer', targetPullRequest: 42 },
+        targetApp: { id: 'app-1', name: 'Example App' },
+        skip: { gate: 'security-preflight', reason: 'security-scan-empty-diff', detail },
+      });
+      const { note } = persist.mock.calls[0][0].metadata;
+      expect(note).toContain(detail);
+      expect(note).not.toContain('repository connection');
+    } finally {
+      persist.mockRestore();
+    }
+  });
+
   it.each([
     ['none', null, null],
     ['later gate', { gate: 'precondition', reason: 'ignored' }, null],
