@@ -3,7 +3,8 @@ import { useParams, useSearchParams, Navigate } from '../lib/router/index.js';
 import { Settings as SettingsIcon } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import { GeneralTab } from '../components/settings/GeneralTab';
-import SettingsTabsHeader from '../components/settings/SettingsTabsHeader';
+import SettingsTabsHeader, { TABS } from '../components/settings/SettingsTabsHeader';
+import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import PageSkeleton from '../components/ui/PageSkeleton';
 
@@ -73,9 +74,15 @@ export default function Settings() {
       <SettingsTabsHeader activeTab={activeTab} />
 
       <div className="flex-1 min-w-0 overflow-auto p-4">
-        <Suspense fallback={<PageSkeleton header="none" label="Loading settings tab" cards={3} sidebar={false} />}>
-          {renderTabContent()}
-        </Suspense>
+        <SectionErrorBoundary
+          variant="panel"
+          label={TABS.find(({ id }) => id === activeTab)?.label || activeTab}
+          resetKey={activeTab}
+        >
+          <Suspense fallback={<PageSkeleton header="none" label="Loading settings tab" cards={3} sidebar={false} />}>
+            {renderTabContent()}
+          </Suspense>
+        </SectionErrorBoundary>
       </div>
     </div>
   );

@@ -12,6 +12,7 @@ const DashboardDockView = lazyWithReload(() => import('../components/dashboard/D
 import { WIDGETS_BY_ID, FALLBACK_LAYOUT } from '../components/dashboard/widgetRegistry.jsx';
 import { readLayoutCache, streamsForWidgets, writeLayoutCache } from '../components/dashboard/dashboardBoot.js';
 import WidgetSkeleton from '../components/dashboard/WidgetSkeleton';
+import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import FirstRunCard from '../components/onboarding/FirstRunCard.jsx';
 import { DASHBOARD_LAYOUT_CHANGED } from '../constants/events.js';
 import PageHeader from '../components/PageHeader';
@@ -316,13 +317,19 @@ export default function Dashboard() {
   const renderWidget = useCallback((item) => {
     const meta = WIDGETS_BY_ID[item.id];
     if (!meta) return null;
-    // Per-cell Suspense so a slow widget can't block sibling cells.
+    // Per-cell ErrorBoundary + Suspense so a crashing or slow widget can't take down sibling cells.
     return (
-      <Suspense fallback={<WidgetSkeleton label={meta.label} />}>
-        <WidgetBody Component={meta.Component} dashboardState={meta.needs ? dashboardState : undefined} />
-      </Suspense>
+      <SectionErrorBoundary
+        variant="card"
+        label={meta.label}
+        resetKey={`${activeLayoutId ?? 'default'}:${item.id}`}
+      >
+        <Suspense fallback={<WidgetSkeleton label={meta.label} />}>
+          <WidgetBody Component={meta.Component} dashboardState={meta.needs ? dashboardState : undefined} />
+        </Suspense>
+      </SectionErrorBoundary>
     );
-  }, [dashboardState]);
+  }, [dashboardState, activeLayoutId]);
 
   const startGridEdit = () => {
     setDraftGrid(renderGrid);
