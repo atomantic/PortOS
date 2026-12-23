@@ -241,10 +241,17 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, ioProm
       }
       if (tx.superseded) {
         // A same-process sync transaction already durably published our state + its own
-        // via publishSyncState. Never rename `pending` over state.json; only remove it.
+        // via publishSyncState. Never rename `pending` over state.json; remove `pending`
+        // and verify on-disk state.json durably reflects at least the superseded revision
+        // before releasing the lock.
+        const expectedRevision = tx.state.revision;
         tx.stage = 'post-rename';
         tx.state = null;
         await ioPromises.unlink(pending).catch(() => {});
+        const onDisk = await readAsync();
+        if (onDisk.revision < expectedRevision) {
+          throw unavailable(new Error(`Superseded maintenance journal revision ${expectedRevision} missing on disk (found ${onDisk.revision})`));
+        }
       } else {
         // Execute the same-directory metadata rename synchronously in the same JS turn
         // as the tx.superseded check so no same-process sync transaction() can ever

@@ -103,6 +103,15 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
     return { version: 1, id: makeId(), generation, pid: process.pid, kind, ...(purpose ? { purpose } : {}), startedAt: new Date().toISOString(),
       ...(Number.isFinite(processStart) ? { processStartedAt: processStart } : {}) };
   };
+  // Split directory ancestry sync by lease kind: a non-durable publication lease
+  // lives under `readers` (`backup-admission/publications/<id>`) and its parent
+  // `readers` entry may still be buffered, whereas a durable snapshot cut lives
+  // directly under `directory` (`backup-admission/cut`).
+  const uncertainAncestry = (path, durable) => (
+    durable
+      ? [path, directory, dirname(directory)]
+      : [path, readers, directory, dirname(directory)]
+  );
   const makeLease = (path, owner, durable) => {
     let active = true;
     return {
@@ -113,11 +122,7 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
         const fd = io.openSync(marker, 'wx', 0o600);
         try { io.writeFileSync(fd, 'Publication rollback failed; reconcile both stores before retiring this owner.\n'); io.fsyncSync(fd); }
         finally { io.closeSync(fd); }
-        syncDir(path);
-        // The plain lease entry and its control ancestry might still be buffered.
-        if (!durable) syncDir(readers);
-        syncDir(directory);
-        syncDir(dirname(directory));
+        for (const dir of uncertainAncestry(path, durable)) syncDir(dir);
       },
       async markUncertainAsync() {
         const marker = join(path, 'uncertain');
@@ -126,11 +131,7 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
           await handle.writeFile('Publication rollback failed; reconcile both stores before retiring this owner.\n');
           await handle.sync();
         } finally { await handle.close(); }
-        await syncDirAsync(path);
-        // The plain lease entry and its control ancestry might still be buffered.
-        if (!durable) await syncDirAsync(readers);
-        await syncDirAsync(directory);
-        await syncDirAsync(dirname(directory));
+        for (const dir of uncertainAncestry(path, durable)) await syncDirAsync(dir);
       },
       release() {
         if (!active) return;
