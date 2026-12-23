@@ -15,6 +15,11 @@ checkout or linked worktree root with `git rev-parse --show-toplevel` and runs
 names) skip pregate and exit 0. Use `git push --no-verify` for the standard
 Git bypass.
 
+If Git answers `this operation must be run in a work tree` after a push from a
+linked worktree, a hook older than #25839 marked the shared repository bare:
+run `git config --file <repo>/.git/config core.bare false`, then `git reset` in
+that worktree to unstage the deletions it recorded.
+
 ## Focused and full runs
 
 | Command | Runs |

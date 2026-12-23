@@ -4,6 +4,12 @@ set -eu
 ROOT=$(git rev-parse --show-toplevel)
 cd "$ROOT"
 
+# A push from a linked worktree exports GIT_DIR, which outranks the working
+# directory. Left set, a test fixture's `git init` rewrites this repository.
+for name in $(git rev-parse --local-env-vars); do
+  unset "$name"
+done
+
 # Git passes "<local ref> <local object name> <remote ref> <remote object name>"
 # lines on stdin. Skip pregate when every ref update is a deletion (40-char
 # SHA-1 or 64-char SHA-256 all-zero local object name) or no refs are pushed.
