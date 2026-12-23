@@ -133,7 +133,6 @@ it.concurrent.each([1, 2])('runs parallel units before exclusive, nonduplicated 
       ['html', 'services/htmlComposition/index.test.js'],
       ['music', 'services/musicVideo/composition/documentRender.browser.test.js'],
       ['music-generation', 'services/musicVideo/composition/documentRenderGeneration.browser.test.js'],
-      ['suno', 'services/musicVideo/publish/sunoHook.browser.test.js'],
       ['cutover', 'services/databaseMaintenanceCutover.test.js'],
       ['ownership-recheck', 'routes/cosAgentRoutes.ownershipResponse.test.js'],
       ['assembly', 'services/creativeDirector/videoAssembly.test.js'],
@@ -167,11 +166,11 @@ export default config;
     const { stdout, stderr } = await execFileAsync(process.execPath, [join(server, 'node_modules/vitest/vitest.mjs'), 'run', '--configLoader', 'native',
       '--config', config, '--root', fixture, '--maxWorkers', String(maxWorkers),
     ], { cwd: server, env, encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
-    expect(stripVTControlCharacters(stdout), `${stdout}\n${stderr}`).toMatch(/Isolate\s+15 workers spawned/);
+    expect(stripVTControlCharacters(stdout), `${stdout}\n${stderr}`).toMatch(/Isolate\s+14 workers spawned/);
     const events = readFileSync(join(fixture, 'events'), 'utf8').trim().split('\n');
     expect(events.slice(0, 2).sort()).toEqual(['unit-a', 'unit-b']);
-    expect(events.slice(2).sort()).toEqual(['animatic', 'assembly', 'cutover', 'film-look', 'greybox', 'html', 'music', 'music-generation', 'ownership-recheck', 'poster', 'shared-git-recovery', 'suno', 'workspace-caches']);
-    expect(events).toHaveLength(15);
+    expect(events.slice(2).sort()).toEqual(['animatic', 'assembly', 'cutover', 'film-look', 'greybox', 'html', 'music', 'music-generation', 'ownership-recheck', 'poster', 'shared-git-recovery', 'workspace-caches']);
+    expect(events).toHaveLength(14);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

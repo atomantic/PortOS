@@ -3,7 +3,7 @@ import react from './vite.react.js';
 import { fileURLToPath } from 'node:url';
 import { bootstrapVitestTempRoot } from '../scripts/lib/vitestTempRoot.js';
 import { VITEST_WATCH_OPTIONS } from '../scripts/lib/vitestWatch.js';
-import { CLIENT_TEST_EXCLUDE, CLIENT_TEST_INCLUDE } from '../scripts/lib/workspaceTests.js';
+import { CLIENT_TEST_EXCLUDE, CLIENT_TEST_INCLUDE, clientBrowserExcludes } from '../scripts/lib/workspaceTests.js';
 
 import { applyRunnerSelection, vitestCaptureProjects, vitestCiPool, vitestRunnerSelection } from '../scripts/vitestCiPool.js';
 import { TEST_TIMEOUT_MS } from './src/test/timeouts.js';
@@ -35,6 +35,8 @@ const config = defineConfig({
       // The runner's selection is for THIS Vitest process only: a suite that
       // spawns a nested Vitest on a fixture must not inherit it.
       PORTOS_CI_TEST_SELECTION: '',
+      // Warn-only PR temp-leak mode belongs to the outer CI runner only; worker tests stay fail-closed.
+      PORTOS_TEMP_LEAK_WARN_ONLY: '',
       // Same for the memo store: a nested Vitest must point at its own directory or stay off.
       PORTOS_TEST_MEMO_DIR: '',
       PORTOS_TEST_MEMO_READ_DIRS: '',
@@ -66,7 +68,7 @@ const config = defineConfig({
     // starts (scripts/lib/workspaceTests.js). The exclude is Vitest's own
     // default, spelled out so a runner selection can extend it.
     include: [...CLIENT_TEST_INCLUDE],
-    exclude: [...CLIENT_TEST_EXCLUDE],
+    exclude: [...CLIENT_TEST_EXCLUDE, ...clientBrowserExcludes()],
   },
 });
 

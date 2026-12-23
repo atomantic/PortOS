@@ -31,7 +31,7 @@ describe('browser test profiles', () => {
 
   it('omits only the explicitly fidelity-only suite from smoke selection', () => {
     const mixed = 'server/services/musicVideo/composition/documentRenderAudioTimeline.browser.test.js';
-    const smoke = 'server/lib/musicVideo/musicVideoTitleCard.browser.test.js';
+    const smoke = 'server/routes/autofixerUi.browser.test.js';
     const files = [mixed, smoke, ...BROWSER_FIDELITY_ONLY_FILES];
     expect(browserTestProfileFiles('smoke', files)).toEqual([mixed, smoke]);
     expect(browserTestProfileFiles('fidelity', files)).toEqual([mixed, ...BROWSER_FIDELITY_ONLY_FILES]);

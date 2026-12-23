@@ -272,6 +272,14 @@ function reportLeakedEntries(root, entries) {
     console.warn(`⚠️ test temp leak: ${prefix} ×${count}${by}`);
   }
   if (!entries.length) return;
+  // On ordinary pull_request runs in ephemeral GitHub runners, warn instead of
+  // failing an otherwise-green PR; schedule, push, release and local runs stay
+  // fail-closed (docs/TESTING_STRATEGY.md). Both workspace Vitest configs clear
+  // this variable in `test.env` so worker unit tests and nested fixtures never inherit it.
+  if (process.env.PORTOS_TEMP_LEAK_WARN_ONLY === '1') {
+    console.warn(`⚠️ test temp leak guard: ${entries.length} leaked ${entries.length === 1 ? 'entry' : 'entries'} under the run temp root (warn-only on pull_request)`);
+    return;
+  }
   // This runs in vitest.onClose, after the reporter's exit-code snapshot, and
   // is the only place a run whose every assertion passed is made to fail.
   // Name it so the nonzero exit never reads as unexplained (#12536).

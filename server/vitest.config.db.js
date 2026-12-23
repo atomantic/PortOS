@@ -77,6 +77,8 @@ const config = defineConfig({
       npm_config_logs_max: '0',
       // The runner's selection and memo directory are for THIS Vitest process only.
       PORTOS_CI_TEST_SELECTION: '',
+      // Warn-only PR temp-leak mode belongs to the outer CI runner only; worker tests stay fail-closed.
+      PORTOS_TEMP_LEAK_WARN_ONLY: '',
       PORTOS_TEST_MEMO_DIR: '',
       PORTOS_TEST_MEMO_READ_DIRS: '',
     },
