@@ -69,6 +69,13 @@ describe('resolveQueueableImage and imageJob', () => {
     expect((await imageJob(target, { prompt: 'p' })).params).toMatchObject({ prompt: 'p', modelId: 'dev', pythonPath: PYTHON });
   });
 
+  it('refuses an exact model that is gone instead of the one the surface picked beside it', async () => {
+    const target = await resolveQueueableImage(local, {
+      needsInputImages: false, pickLocalModel: () => ({ id: 'dev' }), localModelId: 'missing-model',
+    }, refusal);
+    await expect(imageJob(target, { prompt: 'p' })).rejects.toMatchObject({ status: 400, code: 'IMAGE_GEN_UNKNOWN_MODEL' });
+  });
+
   it('keeps cleaner flags the surface set, and adds none when it opts out', async () => {
     const settings = { imageGen: { mode: 'codex', codex: { enabled: true, denoise: true } } };
     const params = async (route, common) => (await queueableImageParams(settings, route, common, refusal)).params;

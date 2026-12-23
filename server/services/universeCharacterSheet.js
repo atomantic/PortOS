@@ -661,7 +661,8 @@ export async function buildSheetRenderParams({
     // Multi-zone sheets edit from references; External can render neither.
     needsInputImages: true,
     pickLocalModel: () => selectLocalImageModelFromSettings(settings, options.modelId),
-    // A preview shows these params too, also before the local runtime is set up.
+    // The sheet's own negatives are dropped below for a model that takes none, so the inputs are not final here.
+    // The preview and the worker check the finished params.
     checkLocalRuntime: false,
     noLocalModel: {
       message: `No local image model is available. Enable one in ${getNavPageForPath('/models/media')?.breadcrumb || 'the media models page'}, then try again.`,
