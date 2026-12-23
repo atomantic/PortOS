@@ -106,7 +106,7 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
   return (
     <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby={`${id}-heading`}>
       <h3 id={`${id}-heading`} className="text-sm font-semibold text-port-text">Development maintainer</h3>
-      <p className="mt-1 text-xs text-port-text-muted">Save your repository selection and rehearse with the role off. Enable the role when you want scheduled checks.</p>
+      <p className="mt-1 text-xs text-port-text-muted">Save your repository selection and rehearse with the role off. Enable the role when you want Mind to check these repositories.</p>
       {error && <p role="alert" className="mt-2 text-xs text-port-error">{error}</p>}
       {!draft ? <p className="mt-2 text-xs text-port-text-muted">{error ? 'Settings unavailable.' : 'Loading maintainer settings…'}</p> : <form onSubmit={save} className="mt-3 space-y-3">
         <MindDraftServerChanged draft={form} />
@@ -140,6 +140,7 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
           <div className="max-w-xs">
             <label htmlFor={`${id}-cadence`} className="text-xs font-medium text-port-text">Check interval (minutes)</label>
             <input id={`${id}-cadence`} type="number" min="5" max="10080" step="1" required value={draft.intervalMinutes} onChange={event => change({ intervalMinutes: event.target.value === '' ? '' : Number(event.target.value) })} className="mt-1 block w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text" />
+            <p className="mt-1 text-xs text-port-text-muted">Mind checks the repositories when it wakes and the last check is older than this. It never starts issue claims: those start from each app’s claim schedule or Run now.</p>
           </div>
           <div className="max-w-xs space-y-1">
             <label htmlFor={`${id}-priority-classifier`} className="text-xs font-medium text-port-text">Priority classifier</label>
@@ -167,10 +168,9 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
           </button>
           {onOpenTools && <button type="button" onClick={onOpenTools} className="min-h-9 rounded border border-port-border px-3 py-1.5 text-xs text-port-text hover:bg-port-bg">Review app permissions</button>}
         </div>
-        <p className="text-xs text-port-text-muted">A rehearsal checks the saved scope without starting Mind or queuing work. Save scope changes before rehearsing.</p>
+        <p className="text-xs text-port-text-muted">A rehearsal checks the saved scope without starting Mind. Save scope changes before rehearsing.</p>
         {previewError && <p role="alert" className="text-xs text-port-error">{previewError}</p>}
         {rehearsal && <MaintenanceRehearsal result={rehearsal} applications={apps} />}
-        {data.schedule?.requiresWatchdog && <p className="text-xs text-port-text-muted">The programmatic watchdog must be available before scheduled checks can run.</p>}
         <details className="rounded border border-port-border p-3">
           <summary className="cursor-pointer text-xs font-medium text-port-text">Maintainer charter preview (saved scope)</summary>
           <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs text-port-text-muted">{data.instructions || 'Charter unavailable.'}</pre>
@@ -182,29 +182,20 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
 
 function MaintenanceRehearsal({ result, applications }) {
   const names = new Map(applications.map(app => [app.id, app.name]));
-  const decisions = result.decisions || [];
-  const queued = decisions.filter(item => item.outcome === 'would-queue');
+  const blockers = [...new Set((result.blockers || []).map(blocker => blocker.reason ?? blocker))];
   return (
     <section className="space-y-2 rounded border border-port-border bg-port-bg/50 p-3 text-xs" aria-label="Maintenance rehearsal results">
       <p role="status" className="font-medium text-port-text">
-        {result.complete ? 'Rehearsal complete.' : 'Rehearsal incomplete.'} {queued.length} candidates for queueing; nothing was queued.
+        {result.complete ? 'Rehearsal complete.' : 'Rehearsal incomplete.'}
       </p>
-      {result.blockers?.length > 0 && <ul className="list-disc space-y-1 pl-4 text-port-warning">
-        {result.blockers.map(blocker => <li key={blocker}>{String(blocker).replaceAll('-', ' ')}</li>)}
+      {blockers.length > 0 && <ul className="list-disc space-y-1 pl-4 text-port-warning">
+        {blockers.map(blocker => <li key={blocker}>{blocker.replaceAll('-', ' ')}</li>)}
       </ul>}
       {(result.apps || []).map(row => (
         <p key={row.appId} className="break-words text-port-text-muted">
-          {names.get(row.appId) || row.appId}: {row.complete ? `${row.issues?.length || 0} issues · ${row.pullRequests?.length || 0} PRs inspected` : 'could not inspect this repository completely'}
+          {names.get(row.appId) || row.appId}: {row.complete ? `${plural(row.issues.length, 'issue')}, ${formatCount(row.eligibleCount)} ready to claim · ${plural(row.pullRequests.length, 'PR')}` : 'could not inspect this repository completely'}
         </p>
       ))}
-      {decisions.length > 0 && <details>
-        <summary className="cursor-pointer font-medium text-port-text">Proposed actions and holds ({decisions.length})</summary>
-        <ul className="mt-2 list-disc space-y-1 pl-4 text-port-text-muted">
-          {decisions.map(item => <li key={`${item.appId}:${item.kind}:${item.number}`}>
-            {names.get(item.appId) || item.appId}: {item.kind === 'pr' ? `PR #${item.number}` : 'issue backlog'} · {item.outcome.replaceAll('-', ' ')}{item.reason === 'task-grant-or-execution-unavailable' ? ' · Task permission or CoS execution is unavailable' : ''}
-          </li>)}
-        </ul>
-      </details>}
     </section>
   );
 }

@@ -1,50 +1,47 @@
 # Development watchdog
 
-The instance-local Persistent Mind maintainer role selects managed repositories.
-The watchdog intersects that scope with the live `readPortos`, `createTasks`, and
-managed-app grants. Enabling a role does not enable inference or widen grants.
-GitHub repositories are supported; other forges report an explicit blocker.
+The development watchdog reads the open issues and pull requests of the
+repositories selected in the Persistent Mind maintainer role, with their
+owners. The Mind uses the result as evidence. The watchdog starts no work:
+issue claims start from each app's **claim-issue** schedule or from Run now.
 
-The existing CoS health scheduler checks the configurable interval (hourly by
-default), and evaluation and configuration changes reconcile the same service.
-A cadence may fire late by one health-check interval. There is no additional
-polling timer. Paused CoS, revoked grants, full capacity, unknown ownership and
-exhausted autonomy budgets defer writes. The generic Improve switch does not
-stop this separately opted-in role from scanning, but it must be enabled before
-the watchdog queues new issue-claim batches. Agent execution retains normal provider budget and capacity gates.
+The scan covers the role's repositories that the `readPortos` and managed-app
+grants also allow. GitHub repositories are supported; other forges report an
+explicit blocker. Enabling the role does not enable inference or widen grants.
 
-The Schedule page's **Development Watchdog** Run Now invokes the programmatic
-handler. `POST /api/cos/mind/maintainer/watchdog` with `{ "dryRun": true }` performs
-a fresh nonmutating scan; omit `dryRun` for Run Now. The GET endpoint returns the
-latest persisted receipt. Both route bodies and task handlers enter the same
-serialized service. Maintenance cannot be used as a quota-spending job.
+## When it scans
 
-`runDevelopmentWatchdog({ dryRun, force, source })` returns a receipt.
-`readDevelopmentWatchdogSnapshot()` only reads the last persisted receipt;
-callers requiring fresh read-only context should use a forced dry run. Automatic
-runs respect the interval and invalidate cached decisions when role/grants,
-CoS pause or autonomy changes. Disabled roles create no runtime state.
+- When the Mind builds its maintenance context, on a wake or through the
+  `maintenance.refresh` tool, and the saved result is older than the role's
+  check interval (60 minutes by default) or the role or grants changed.
+- When someone presses **Rehearse maintenance**. A rehearsal always reads
+  again, works with the role off and saves nothing.
 
-Receipts contain `schemaVersion`, `checkedAt`, `complete`, `source`, `dryRun`,
-`availableSlots`, `blockers`, scoped `apps`, `decisions`, `counts`, and bounded
-`recovery` provenance. Each app includes issues and all open PR dispositions.
-PR rows carry current head SHA, first observed time and an evidence fingerprint.
-Counts distinguish queued work, owned skips and duplicate admissions prevented;
-none claims to measure an agent that was actually duplicated. The service makes
-zero model calls and never adopts a pull request: a PR's review loop belongs to
-the agent that opened it and to the operator's PR automations (`pr-watcher`,
-`pr-reviewer`). A trusted PR quiet for two hours is reported as `idle` so the
-maintainer can surface it, never resolved, reviewed or merged by the watchdog.
+No timer runs it. While the Mind sleeps, it makes no GitHub calls.
 
-The latest receipt and 24 historical receipts use the existing machine-local
-CoS runtime state, not a new record store. Queue admission shares structured work identity across the user/internal task queues and
-existing scheduler/manual follow-up producers. Untargeted claims reserve their
-app's issue lane. Full-sync peers participate in ownership reads; unrelated
-peers do not block the scan. Failed or capped participating-peer and forge reads
-remain unknown. A claim branch alone is not an active agent: an open in-progress
-claim without local task evidence remains an explicit unresolved owner.
+`POST /api/cos/mind/maintainer/watchdog` with `{ "dryRun": true }` is the
+rehearsal, the only run the route accepts. `GET` on the same path returns the
+last saved result without a scan.
 
-Recovery metadata identifies source tasks/agents and blocked categories without
-copying private transcripts. This watchdog neither spawns cleanup agents nor
-runs destructive git cleanup. Existing deterministic completion cleanup retains
-ownership of that work.
+## What a result contains
+
+`schemaVersion`, `checkedAt`, `complete`, `dryRun`, `blockers`, `apps` and
+bounded `recovery` provenance. Each app lists its open issues and pull requests
+with a disposition. Pull request rows carry the head SHA, the first observed
+time and an evidence fingerprint. A trusted pull request quiet for two hours is
+`idle`, so the maintainer can surface it. The watchdog never adopts, resolves,
+reviews or merges a pull request: its review loop belongs to the agent that
+opened it and to the operator's PR automations (`pr-watcher`, `pr-reviewer`).
+
+A saving scan with the `createTasks` grant also completes review follow-up
+tasks whose pull request is already merged or closed.
+
+Only the latest result is kept, in the machine-local CoS runtime state.
+Full-sync peers take part in ownership reads; unrelated peers do not block the
+scan. Failed or capped peer and forge reads stay unknown. A claim branch alone
+is not an active agent: an open in-progress claim without local task evidence
+remains an explicit unresolved owner.
+
+Recovery rows identify source tasks, agents and blocked categories without
+copying private transcripts. The watchdog spawns no cleanup agents and runs no
+destructive git cleanup.

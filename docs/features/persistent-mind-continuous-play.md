@@ -32,7 +32,7 @@ The maintainer role is opt-in per install. Preview it in Mind context settings,
 select the managed repositories and cadence, then grant only the required
 tools for those apps. Any Mind provider can run the role; a local API model
 keeps curation free, and the Mind never switches itself to a paid route.
-Configure coding access separately. Check the effective context and watchdog before
+Configure coding access separately. Check the effective context before
 leaving it unattended. Role enablement itself grants no tools or inference
 fallback. Local inference has no daily call or reserved-time cap. Per-turn
 limits, request timeouts and context checks still apply. Remote inference still
@@ -40,8 +40,9 @@ uses the daily allowance and any separate paid escalation allowance. The config
 stays local to this install.
 
 For GitHub work, configure the managed app's **claim-issue** scheduled task
-and the master Improve switch. The maintainer hands off through the existing
-claim workflow. Pauses, dependencies, backoff and active claims still apply.
+and the master Improve switch. Claims start from that schedule or from Run now;
+the maintainer files issues and never starts a claim. Pauses, dependencies,
+backoff and active claims still apply.
 
 Scheduled maintainer wakes get an advisory shortlist from observed automation
 failures, blocked work, software updates and a connected Eidoverse world. The Mind
@@ -55,9 +56,9 @@ Nexus still shows disk usage, but a high percentage alone does not raise an
 alert when free space is known. At 85% used it needs 20 GiB or less free to warn;
 at 95% used it needs 5 GiB or less free to show critical.
 
-The watchdog's recovery follow-up count measures distinct review follow-ups,
-investigations and recovery tasks in the scoped CoS working set, including
-retained completions. The same task can appear in several receipts, including
+The [maintenance scan](development-watchdog.md)'s recovery follow-up count
+measures distinct review follow-ups, investigations and recovery tasks in the
+scoped CoS working set, including retained completions. The same task can appear in several receipts, including
 after a refresh. The total describes the receipt's inventory and has no
 daily target. The breakdown uses the originating scheduled job type when the
 parent task is retained in the same app, and reports unknown otherwise.
