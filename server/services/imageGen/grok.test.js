@@ -198,10 +198,9 @@ describe('grok provider — generateImage', () => {
       expect.arrayContaining(['run_terminal_command', 'read_file', 'write', 'search_replace', 'use_tool']),
     );
     // The unified CLI maps image_gen/image_edit onto GenerateImage, so disallowing them would remove it.
-    expect(args[args.indexOf('--disallowed-tools') + 1].split(',')).not.toEqual(
-      expect.arrayContaining(['image_gen']),
-    );
-    expect(args[args.indexOf('--disallowed-tools') + 1].split(',')).not.toContain('image_edit');
+    const disallowed = args[args.indexOf('--disallowed-tools') + 1].split(',');
+    expect(disallowed).not.toContain('image_gen');
+    expect(disallowed).not.toContain('image_edit');
     expect(args).toEqual(expect.arrayContaining([
       '--prompt-file', expect.stringMatching(/[\\/]\.grok[\\/]media-prompt\.txt$/),
     ]));
