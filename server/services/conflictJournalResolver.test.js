@@ -590,6 +590,7 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
   const synced = (endSec, takes = []) => ({ storyboardId: 'board-1', storyboardSync: true, scenes: [{ sceneId: 'scene-1', order: 0, panelId: 'panel-1', startSec: 0, endSec, takes }] });
   it.each([
     ['retimed shots, which the board would write over', synced(2), synced(4), false],
+    ['shots timed differently from a copy that had stopped following', synced(2), { ...synced(4), storyboardSync: false }, false],
     ['shots the board times the same', synced(4, [{ takeId: 'take-1' }]), synced(4), true],
   ])('leaves storyboard sync right after restoring %s', async (_label, local, peer, following) => {
     // Written directly: a restore used as the setter would apply the rule under test.
