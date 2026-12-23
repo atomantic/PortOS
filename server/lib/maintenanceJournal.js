@@ -171,7 +171,6 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, ioProm
       if (piggyback) {
         if (piggyback.stage === 'reading') piggyback.reread = true;
         else if (piggyback.stage === 'writing') { piggyback.state = state; piggyback.superseded = true; }
-        else if (piggyback.stage === 'renaming') { piggyback.state = state; piggyback.republishAfterRename = true; }
       }
       published = true;
     } catch (err) {
@@ -207,6 +206,7 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, ioProm
     try {
       await ioPromises.mkdir(directory, { recursive: true, mode: 0o700 });
       for (let attempt = 0; ; attempt++) {
+        if (uncertain) throw unavailable();
         // Acquire the lock directory synchronously so activeAsyncTx is set in the
         // same turn with zero window for a same-process sync transaction() to
         // observe our lock and self-deadlock in Atomics.wait. Contention still
@@ -218,7 +218,7 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, ioProm
         }
       }
     } catch (err) { reportFailure(err); throw unavailable(); }
-    const tx = { stage: 'reading', state: null, reread: false, superseded: false, republishAfterRename: false };
+    const tx = { stage: 'reading', state: null, reread: false, superseded: false };
     activeAsyncTx = tx;
     let published = false;
     let result;
@@ -228,27 +228,32 @@ export function createMaintenanceJournal(dataDir = PATHS.data, { io = fs, ioProm
         tx.reread = false;
         state = await readAsync();
       }
-      result = await change(state);
+      if (uncertain) throw unavailable();
+      result = change(state);
       state.revision++;
       validate(state);
       tx.state = state;
       tx.stage = 'writing';
       const pending = await publishAsyncState(state);
+      if (uncertain) {
+        await ioPromises.unlink(pending).catch(() => {});
+        throw unavailable();
+      }
       if (tx.superseded) {
-        // A same-process sync transaction already durably published our state + its own.
+        // A same-process sync transaction already durably published our state + its own
+        // via publishSyncState. Never rename `pending` over state.json; only remove it.
+        tx.stage = 'post-rename';
+        tx.state = null;
         await ioPromises.unlink(pending).catch(() => {});
       } else {
-        tx.stage = 'renaming';
-        await ioPromises.rename(pending, file);
-        if (tx.republishAfterRename) {
-          // Ensure a sync transaction that ran during rename cannot be clobbered.
-          const latest = await publishAsyncState(tx.state);
-          await ioPromises.rename(latest, file);
-        }
+        // Execute the same-directory metadata rename synchronously in the same JS turn
+        // as the tx.superseded check so no same-process sync transaction() can ever
+        // interleave with an in-flight rename and have its acknowledged state replaced.
+        io.renameSync(pending, file);
+        tx.stage = 'post-rename';
+        tx.state = null;
+        await syncMaintenanceDirectoryAsync(directory, ioPromises);
       }
-      tx.stage = 'post-rename';
-      tx.state = null;
-      await syncMaintenanceDirectoryAsync(directory, ioPromises);
       published = true;
     } catch (err) {
       if (['MAINTENANCE_HELD', 'MAINTENANCE_STALE'].includes(err.code)) published = true;
