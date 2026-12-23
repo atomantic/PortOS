@@ -2,7 +2,15 @@
 
 import { parseArgs } from 'node:util';
 import { FULL_SUITE_SHARDS } from '../lib/ciPlanOutput.js';
+import { aggregateTimingRuns, rebalanceServerShards, shardRatio } from '../lib/serverShardRebalance.js';
 import { table } from './report.js';
+
+// A committed cold-run ratio above this means the owner manifest should be regenerated.
+const REBALANCE_RATIO = 1.3;
+const REBALANCE_COMMANDS = Object.freeze({
+  server: 'node scripts/rebalance-server-shards.js',
+  client: 'node scripts/rebalance-server-shards.js --scope client',
+});
 
 export const DEFAULT_RUNS = 30;
 export const MAX_RUNS = 200;
@@ -199,6 +207,26 @@ function summarizeCancelled(runs, jobsByRunId) {
   };
 }
 
+/** Slowest files and predicted cold-run shard balance for one workspace's timing sample. */
+function summarizeWorkspaceTimings(scope, { status = 'none', timingRuns, failedRuns = 0, inventory, committedOwners } = {}) {
+  if (status !== 'ok') return { status, runs: 0, failedRuns: 0, slowestFiles: [], balance: null };
+  const merged = aggregateTimingRuns(timingRuns);
+  // Older runs still time suites that have since been deleted.
+  const slowestFiles = merged.filter(({ file }) => inventory.fileExists(file))
+    .sort((a, b) => (b.ms - a.ms) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
+    .slice(0, 10);
+  const { committedShardMs, predictedShardMs } = rebalanceServerShards({
+    scope, timings: merged, committedOwners, ...inventory,
+  });
+  return {
+    status,
+    runs: timingRuns.length,
+    failedRuns,
+    slowestFiles,
+    balance: { committedRatio: shardRatio(committedShardMs), predictedRatio: shardRatio(predictedShardMs) },
+  };
+}
+
 /**
  * Aggregate CI runs, per-run job details, and per-file timing artifacts into
  * the structured `audit:ci` report.
@@ -206,8 +234,7 @@ function summarizeCancelled(runs, jobsByRunId) {
 export function buildCiAuditReport({
   runs = [],
   jobsByRunId = new Map(),
-  timingFiles = [],
-  timingSourceRunId = null,
+  timings = {},
   sinceMatched = true,
   shardCount = FULL_SUITE_SHARDS.server,
   clientShardCount = FULL_SUITE_SHARDS.client,
@@ -281,12 +308,6 @@ export function buildCiAuditReport({
     }))
     .sort((a, b) => (b.jobSeconds - a.jobSeconds) || a.family.localeCompare(b.family));
 
-  const slowestFiles = [...timingFiles]
-    .filter((entry) => entry?.file && Number.isFinite(entry?.ms))
-    .sort((a, b) => (b.ms - a.ms) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
-    .slice(0, 10)
-    .map(({ file, ms }) => ({ file, ms: Math.round(ms) }));
-
   const dated = runs.filter((run) => Number.isFinite(Date.parse(runStart(run))))
     .sort((a, b) => Date.parse(runStart(a)) - Date.parse(runStart(b)));
   const describeRun = (run) => (run ? { at: new Date(runStart(run)).toISOString(), sha: String(run.head_sha ?? '').slice(0, 7) } : null);
@@ -310,8 +331,10 @@ export function buildCiAuditReport({
     },
     serverShards: summarizeShardStats(shardStats.server),
     clientShards: summarizeShardStats(shardStats.client),
-    timingSourceRunId,
-    slowestFiles,
+    timings: {
+      server: summarizeWorkspaceTimings('server', timings.server),
+      client: summarizeWorkspaceTimings('client', timings.client),
+    },
   };
 }
 
@@ -344,6 +367,28 @@ function cancelledSection({ neverStarted, startedThenSuperseded, unknown, jobSec
   ];
 }
 
+const NO_TIMINGS = Object.freeze({
+  none: 'no timing artifacts in recent green main runs.',
+  unavailable: 'timing artifacts could not be fetched.',
+});
+
+function balanceLine(scope, { status, balance }) {
+  if (status !== 'ok') return `${scope}: ${NO_TIMINGS[status]}`;
+  const { committedRatio, predictedRatio } = balance;
+  const command = committedRatio > REBALANCE_RATIO ? ` Run \`${REBALANCE_COMMANDS[scope]}\`.` : '';
+  return `${scope}: committed owners ${fmtRatio(committedRatio)}, ${fmtRatio(predictedRatio)} after regeneration.${command}`;
+}
+
+function slowestSection(scope, { status, runs, failedRuns, slowestFiles }) {
+  const heading = `## Slowest ten ${scope} test files`;
+  if (status !== 'ok') return [heading, NO_TIMINGS[status]];
+  const source = `${runs} green main runs${failedRuns ? `; ${failedRuns} more failed to download` : ''}`;
+  return [
+    `${heading} (${source})`,
+    table(['File', 'Duration'], slowestFiles.map(({ file, ms }) => [file, `${(ms / 1000).toFixed(2)}s`])),
+  ];
+}
+
 function renderWindow(window) {
   if (!window?.oldest) return 'Window: no runs.';
   const label = ({ at, sha }) => `${at.slice(0, 16).replace('T', ' ')} UTC ${sha || 'unknown SHA'}`;
@@ -355,7 +400,7 @@ function renderWindow(window) {
 
 /** Render the `audit:ci` report as Markdown. */
 export function renderCiAuditMarkdown(report) {
-  const { serverShards, clientShards, queueWait } = report;
+  const { serverShards, clientShards, queueWait, timings } = report;
   const sections = [
     `# CI audit (last ${report.runsFetched} completed runs)`,
     renderWindow(report.window),
@@ -377,15 +422,9 @@ export function renderCiAuditMarkdown(report) {
       : 'No job queue-wait samples available.',
     ...shardSection('server', serverShards),
     ...shardSection('client', clientShards),
-    report.timingSourceRunId
-      ? `## Slowest ten server test files (run ${report.timingSourceRunId})`
-      : '## Slowest ten server test files',
-    report.slowestFiles.length > 0
-      ? table(
-        ['File', 'Duration'],
-        report.slowestFiles.map(({ file, ms }) => [file, `${(ms / 1000).toFixed(2)}s`]),
-      )
-      : 'No server-test-timings artifacts found in recent green main runs yet.',
+    '## Shard balance (predicted cold run, from timing artifacts)',
+    Object.entries(timings).map(([scope, entry]) => balanceLine(scope, entry)).join('\n'),
+    ...Object.entries(timings).flatMap(([scope, entry]) => slowestSection(scope, entry)),
   ];
   return sections.join('\n\n');
 }

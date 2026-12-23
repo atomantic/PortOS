@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCiAudit } from './ci.js';
@@ -135,12 +136,7 @@ describe('audit:ci core', () => {
         { name: 'Client tests (1/1)', conclusion: 'success', created_at: '2026-12-19T01:00:00Z', started_at: '2026-12-19T01:00:30Z', completed_at: '2026-12-19T01:02:30Z', steps: [] },
       ]],
     ]);
-    const timingFiles = [
-      { file: 'server/lib/slowest.test.js', ms: 32500 },
-      { file: 'scripts/ci-test-plan.test.js', ms: 21000 },
-    ];
-
-    const report = buildCiAuditReport({ runs, jobsByRunId, timingFiles, timingSourceRunId: 1 });
+    const report = buildCiAuditReport({ runs, jobsByRunId });
     expect(report.runsAnalyzed).toBe(2);
     expect(report.cancelledSkipped).toBe(1);
     expect(report.serverShards.fullRuns).toBe(1);
@@ -148,7 +144,6 @@ describe('audit:ci core', () => {
     expect(report.serverShards.medianRatio).toBe(2);
     expect(report.jobFamilyShare.map((f) => f.family)).toEqual(['Server tests', 'Client tests']);
     expect(report.queueWait.jobs).toBe(5);
-    expect(report.slowestFiles[0]).toEqual({ file: 'server/lib/slowest.test.js', ms: 32500 });
 
     const md = renderCiAuditMarkdown(report);
     expect(md).toContain('## Wall time by event');
@@ -156,7 +151,57 @@ describe('audit:ci core', () => {
     expect(md).toContain('## Queue wait');
     expect(md).toContain('## Server test shards ("Run server tests" step, 1 full runs)');
     expect(md).toContain('Max/min shard ratio: p50 2.00x, p90 2.00x, median-to-median 2.00x.');
-    expect(md).toContain('| server/lib/slowest.test.js | 32.50s |');
+  });
+
+  it('prints the rebalance command for stale committed owners only', () => {
+    const allFiles = Array.from({ length: 12 }, (_, i) => `client/src/heavy${i}.test.jsx`);
+    const timingRuns = [allFiles.map((file) => ({ file, ms: 20000 }))];
+    const inventory = { repoRoot: '/repo', allFiles, fileExists: (file) => allFiles.includes(file) };
+    const render = (committedOwners) => renderCiAuditMarkdown(buildCiAuditReport({
+      timings: { client: { status: 'ok', timingRuns, inventory, committedOwners }, server: { status: 'unavailable' } },
+    }));
+    const command = 'Run `node scripts/rebalance-server-shards.js --scope client`.';
+
+    const stale = render(Object.fromEntries(allFiles.map((file, i) => [file, i < 7 ? 1 : (i % 5) + 2])));
+    expect(stale).toContain(`client: committed owners 2.33x, 1.00x after regeneration. ${command}`);
+    expect(stale).toContain('server: timing artifacts could not be fetched.');
+
+    const balanced = render(Object.fromEntries(allFiles.map((file, i) => [file, (i % 6) + 1])));
+    expect(balanced).toContain('client: committed owners 1.00x, 1.00x after regeneration.');
+    expect(balanced).not.toContain(command);
+  });
+
+  it('fills both slowest tables from green main runs when the audited window holds only PR runs', async () => {
+    const prRuns = Array.from({ length: 30 }, (_, i) => ({
+      id: 1000 + i, event: 'pull_request', conclusion: 'success', head_branch: 'topic', created_at: '2026-12-19T00:00:00Z',
+    }));
+    const report = await runCiAudit({
+      runs: 30,
+      gh: async (args) => {
+        const [command, path] = args;
+        if (command === 'auth') return '';
+        if (command === 'run') {
+          // Real suites plus a deleted one, which the tables leave out.
+          const file = args.includes('server-test-timings-*') ? 'scripts/audit/ciCore.test.js' : 'client/src/App.routes.test.jsx';
+          writeFileSync(join(args[args.indexOf('--dir') + 1], 'timings.json'), JSON.stringify([
+            { file, ms: 9000 }, { file: 'server/deleted.test.js', ms: 99000 },
+          ]));
+          return '';
+        }
+        if (path.includes('branch=main')) return JSON.stringify({ workflow_runs: [{ id: 1, event: 'push', conclusion: 'success' }] });
+        if (path.includes('/workflows/')) return JSON.stringify({ workflow_runs: prRuns });
+        if (path.includes('/artifacts')) {
+          return JSON.stringify({ artifacts: [{ name: 'server-test-timings-1of4' }, { name: 'client-test-timings-1of6' }] });
+        }
+        return JSON.stringify({ jobs: [] });
+      },
+    });
+    const md = renderCiAuditMarkdown(report);
+    expect(md).toContain('## Slowest ten server test files (1 green main runs)');
+    expect(md).toContain('| scripts/audit/ciCore.test.js | 9.00s |');
+    expect(md).toContain('## Slowest ten client test files (1 green main runs)');
+    expect(md).toContain('| client/src/App.routes.test.jsx | 9.00s |');
+    expect(md).not.toContain('deleted.test.js');
   });
 
   it('reports client shard p50/p90/max and max/min ratio from the "Run client tests" step', () => {
