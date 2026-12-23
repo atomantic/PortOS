@@ -103,7 +103,8 @@ describe('RenderHistory sketch sets', () => {
 
   it('shows every idea of the set in its own order and rates one of them', async () => {
     const onRateSketch = vi.fn(async () => {});
-    mount({ sketchesByRun: new Map([[run.id, sketches]]), onRateSketch });
+    mount({ runs: [{ ...run, reason: 'The model wrote 4 of 5 sketches.' }], sketchesByRun: new Map([[run.id, sketches]]), onRateSketch });
+    expect(screen.getByText('The model wrote 4 of 5 sketches.')).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 4 }).map((el) => el.textContent)).toEqual(['Title s-image', 'Title s-text', 'Title s-late', 'Title s-bad']);
     expect(screen.getByText('The dog came back wearing it.')).toBeInTheDocument();
     expect(screen.getByText('Waiting to render…')).toBeInTheDocument();

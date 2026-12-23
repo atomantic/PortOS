@@ -105,9 +105,9 @@ const chooseSeeds = async ({ counts, sources, explorePercent }) => {
 };
 
 const saveIdeas = (items, { commission, runId, writer, seeds, sentPrompt, promptAdditions }) => insertSketches(
-  items.map(({ kind, title, premise, prompt }, i) => ({
+  items.map((item, i) => ({ item, seed: seeds[i] })).filter(({ item }) => item).map(({ item: { kind, title, premise, prompt }, seed }) => ({
     kind, title, source: 'commission', sourceId: commission.id, runId, sentPrompt,
-    seed: seeds[i] && { type: seeds[i].type, refs: seeds[i].refs },
+    seed: seed && { type: seed.type, refs: seed.refs },
     status: { text: 'ready', synth: 'running' }[kind] ?? 'queued', output: kind === 'text' ? prompt : null,
     request: { premise, ...(kind === 'text' ? {} : { prompt }), promptAdditions, providerId: writer.provider.id, model: writer.model },
   })),
@@ -153,12 +153,12 @@ async function writeSet({ commission, charge }) {
   };
   // A set of nothing but tunes has used its note only when one of them plays.
   const onlyTunes = tunes.length === sketches.length;
-  if (note && (queued || counts.text)) await useNote();
+  if (note && (queued || sketches.some(({ kind }) => kind === 'text'))) await useNote();
   return {
     runId, sketchIds: sketches.map(({ id }) => id), onlyTunes,
     ...(renders.length === sketches.length && !queued
       ? { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' }
-      : { status: 'completed' }),
+      : { status: 'completed', reason: sketches.length < items.length ? `The model wrote ${sketches.length} of ${items.length} sketches.` : null }),
     // Writing a tune can take a local model an hour, so nothing waits for it.
     tunes: makeTunes(tunes, writer).then(made => (note && onlyTunes && made ? useNote() : null))
       .catch(err => console.error(`❌ Creative commission ${commission.id} could not finish its tunes: ${err.message}`)),
