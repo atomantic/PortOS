@@ -1,6 +1,6 @@
 # Bounded #22399 regeneration: uv 0.13.7; cutoff 2026-12-08T00:00:00Z; filelock only.
-# Prompt Guard + jev classifier runtime — fully-resolved, hash-pinned lock for the
-# dedicated model-abuse-guard and jev virtualenvs (CPython 3.11+). Do not edit by hand.
+# Prompt Guard + jev + depth map runtime — fully-resolved, hash-pinned lock for the
+# dedicated model-abuse-guard, jev and depth-map virtualenvs (CPython 3.11+). Do not edit by hand.
 #
 # server/lib/pythonSetup.js `installLockedRuntime` installs this with
 # `--require-hashes --no-deps --only-binary :all:`, so every transitive package is version- and
