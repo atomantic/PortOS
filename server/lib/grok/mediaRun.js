@@ -14,6 +14,29 @@ const IMAGE_TOOLS = new Set(['GenerateImage', 'image_gen', 'image_edit']);
 // Grok 1.x tools observed asking a person to approve each call (1.0.112).
 const LEGACY_APPROVAL_TOOLS = new Set(['image_edit', 'image_to_video']);
 const OPERATOR_TOOLS = ['run_terminal_command', 'read_file', 'write', 'search_replace'];
+// The unified CLI maps the 1.x media tool names onto its own tools, so naming a
+// 1.x name in --disallowed-tools also removes the unified tool it maps to:
+// disallowing image_gen or image_edit removes GenerateImage, and image_to_video
+// removes GenerateVideo (observed on 2.0.21). Each group lists names that must
+// never be disallowed while any one of them is allowed.
+const MEDIA_TOOL_ALIASES = [
+  ['GenerateImage', 'image_gen', 'image_edit'],
+  ['GenerateVideo', 'image_to_video'],
+];
+
+/**
+ * Built-in tools a media run removes: every tool not allowed, except a name that
+ * aliases an allowed tool, since removing it would remove the allowed tool too.
+ * @param {string[]} allowed
+ * @returns {string[]}
+ */
+export function grokMediaDisallowedTools(allowed) {
+  const kept = new Set(allowed);
+  for (const group of MEDIA_TOOL_ALIASES) {
+    if (group.some(name => kept.has(name))) group.forEach(name => kept.add(name));
+  }
+  return GROK_BUILTIN_TOOLS.filter(tool => !kept.has(tool));
+}
 const IMAGE_OUTPUT = /^(?:[1-9][0-9]*|output|base|first-frame)\.(?:png|jpe?g|webp)$/i;
 const VIDEO_OUTPUT = /^(?:[1-9][0-9]*|output)\.mp4$/i;
 const DIR_KEYS = ['hooks', 'plugins', 'mcpServers', 'lspServers'];
@@ -162,7 +185,7 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, cata
   const scopedArgs = [
     ...scoped, '--session-id', sessionId, '--output-format', 'plain',
     '--permission-mode', coding ? 'bypassPermissions' : 'dontAsk', '--tools', allowed.join(','),
-    '--disallowed-tools', GROK_BUILTIN_TOOLS.filter(tool => !allowed.includes(tool)).join(','),
+    '--disallowed-tools', grokMediaDisallowedTools(allowed).join(','),
     // Grok classifies GenerateImage/GenerateVideo's native artifact save as
     // Edit. Restricted renders still use dontAsk and expose no coding tools.
     '--allow', 'Edit', ...grants,
