@@ -6,6 +6,7 @@ import { GOOGLE_IMAGE_DEFAULT_MODEL, googleImageFamily } from '../../lib/googleI
 import { cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 import { PATHS } from '../../lib/paths.js';
 import { imageGenEvents } from '../imageGenEvents.js';
+import { planTransientRetry } from '../mediaJobQueue/transientRetry.js';
 import { getSettings } from '../settings.js';
 import { cancel, cancelAll, checkConnection, generateImage, getActiveJobs, googleImageSentPrompt } from './google.js';
 
@@ -220,6 +221,15 @@ describe('Google image generation', () => {
       type: 'failed', error: `Google returned no image: ${reason}`, remoteSubmittedAt: expect.any(String),
     });
     await expect(access(sidecarPath(job.jobId))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('lets the queue send a rate-limited request again', async () => {
+    fetchMock.mockImplementationOnce(async () => Response.json({ error: { message: 'Resource exhausted. Please try again later.' } }, { status: 429 }));
+    const job = await generateImage({ prompt: 'Paint the garden' });
+    const failed = await waitForTerminal(job.jobId);
+    expect(failed).toMatchObject({ type: 'failed', upstreamStatus: 429, notRendered: true });
+    expect(failed).not.toHaveProperty('remoteSubmittedAt');
+    expect(planTransientRetry({ kind: 'image', params: { mode: 'google' } }, failed, 0)).toMatchObject({ attempt: 1 });
   });
 
   it('does not count a request Google refused as accepted', async () => {

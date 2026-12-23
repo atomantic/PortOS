@@ -199,7 +199,7 @@ async function runGoogle(job, jobId, {
       doneNote: `Google ${family.id}`,
     });
   } catch (err) {
-    await runner.failRun(job, entry, `Google image generation failed: ${err?.message || err}`);
+    await runner.failRun(job, entry, `Google image generation failed: ${err?.message || err}`, err);
   } finally {
     clearInterval(heartbeat);
   }
