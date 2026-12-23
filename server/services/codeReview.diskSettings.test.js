@@ -118,7 +118,7 @@ it('observes a bridge write landing after local persistence but before save comp
   expect(await getCodeReviewDefaults()).toMatchObject({ reviewers: ['claude'], reviewerHealth: health });
 });
 
-it.each(['getSettings', 'reloadSettings'])('finishes metadata before reading a %s snapshot', async method => {
+it.each(['getSettings', 'refreshSettingsIfChangedOnDisk'])('finishes metadata before reading a %s snapshot', async method => {
   await writeFile(file, JSON.stringify({ codeReview: { reviewers: ['codex'] } }));
   let release;
   let entered;
