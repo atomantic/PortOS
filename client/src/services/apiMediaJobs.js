@@ -2,7 +2,7 @@
  * Media generation job tracking + `refineMediaPrompt` / `promptFromMedia` (vision reverse-prompt).
  */
 
-import { request } from './apiCore.js';
+import { request, singleFlightRead, invalidateReads } from './apiCore.js';
 
 export const listMediaJobs = (filters = {}, options = {}) => {
   const qs = new URLSearchParams(
@@ -90,11 +90,16 @@ export const promptFromNativeVideo = (data, options) => request('/media-jobs/pro
 });
 
 // Every hold, local-video cohort and hosted-provider lane alike. Holds outlive queued jobs, so status stays available when a batch is canceled.
-export const listMediaHolds = (options = {}) => request('/media-jobs/holds', options);
+// Concurrent mounts (the per-kind queues) share one read.
+export const listMediaHolds = (options = {}) => {
+  const { signal, ...shared } = options;
+  return singleFlightRead('/media-jobs/holds', () => request('/media-jobs/holds', shared), options, { signalSafe: true });
+};
 
 // Resume only the retained jobs covered by this hold.
 export const resumeMediaHold = (holdId, options = {}) =>
-  request(`/media-jobs/holds/${encodeURIComponent(holdId)}/resume`, { method: 'POST', ...options });
+  request(`/media-jobs/holds/${encodeURIComponent(holdId)}/resume`, { method: 'POST', ...options })
+    .finally(() => invalidateReads('/media-jobs/holds'));
 
 export const listMediaPromptExaminations = (offset = 0, options) => request(`/media-jobs/prompt-history?${new URLSearchParams({ offset })}`, options);
 export const getMediaPromptExamination = (id, options) => request(`/media-jobs/prompt-history/${encodeURIComponent(id)}`, options);
