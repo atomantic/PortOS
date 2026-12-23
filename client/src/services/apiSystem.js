@@ -404,7 +404,7 @@ export const getBackupStatus = (options) => request('/backup/status', options);
 export const triggerBackup = (options) => request('/backup/run', { method: 'POST', ...options });
 export const getBackupSnapshots = (options) => request('/backup/snapshots', options);
 export const restoreBackup = (data, options = {}) => request('/backup/restore', { method: 'POST', body: JSON.stringify(data), ...options });
-export const dismissFileRestore = (id, options) => request(`/backup/restore/${id}`, { method: 'DELETE', ...options });
+export const dismissFileRestore = (id, options) => request(`/backup/restore/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 export async function downloadBackupSnapshot(snapshotId, source) {
   // The server names the file the same way; deriving it here too lets the save
   // picker open BEFORE the fetch, while the click's transient user activation is
