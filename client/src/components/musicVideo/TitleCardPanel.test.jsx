@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 
 const api = vi.hoisted(() => ({ getMusicVideoPublishPlatforms: vi.fn() }));
@@ -24,6 +25,22 @@ beforeEach(() => {
 });
 
 describe('TitleCardPanel', () => {
+  // Catches the cleared box refilling with the default mid-typing: 4 cleared to "6" used to save 26.
+  it('saves exactly the typed start time, and keeps it when left blank', async () => {
+    const onSave = vi.fn().mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<Harness initial={{ ...base, titleCard: { enabled: true, title: 'Example Song', startSec: 4, endSec: 9 } }} onSave={onSave} />);
+    const start = screen.getByLabelText('In (s)');
+    await user.clear(start);
+    await user.type(start, '6');
+    expect(start).toHaveValue(6);
+    await user.tab();
+    expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ startSec: 6 }) });
+    await user.clear(start);
+    await user.tab();
+    expect(start).toHaveValue(6);
+  });
+
   it('turns on prefilled with the song title, the DistroKid artist, this year and a window ending before the first sung line', async () => {
     const onSave = vi.fn().mockResolvedValue({});
     render(<Harness initial={{ ...base, audioAnalysis: { durationSec: 120 } }} onSave={onSave} />);
