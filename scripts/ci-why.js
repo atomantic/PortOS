@@ -10,7 +10,7 @@ import { stripVTControlCharacters, promisify } from 'node:util';
 
 import { findOpenMainRedIssue } from './ci-nightly-report.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { extractFailingTests, sanitizeLogText, workspaceForJob } from './lib/flakyTestRecorder.js';
+import { extractFailingTests, nameKey, sanitizeLogText, workspaceForJob } from './lib/flakyTestRecorder.js';
 import { classifyRunJobs, githubJson, githubText, resolveApiBase } from './lib/githubActionsApi.js';
 
 export const OUTPUT_BUDGET = 3000;
@@ -45,20 +45,27 @@ export function parseRemote(remoteUrl) {
   return match ? { host: match[1].toLowerCase(), owner: match[2], repo: match[3] } : null;
 }
 
+/** Suites that skip themselves (and pass) without their opt-in variable. */
+const LIVE_SWITCHES = {
+  'server/services/backupDatabaseDump.restore.live.test.js': 'PORTOS_DB_RESTORE_LIVE',
+  'server/services/dockerContainment.live.test.js': 'PORTOS_DOCKER_CONTAINMENT_LIVE',
+  'server/services/superColliderRender.live.test.js': 'PORTOS_SUPERCOLLIDER_LIVE',
+};
+
 /** The command that reruns one repo-relative test file, from the workspace whose Vitest collects it. */
 export function localCommand(file, jobName) {
   const workspace = file.startsWith('client/') ? 'client' : 'server';
   const selector = file.startsWith(`${workspace}/`) ? file.slice(workspace.length + 1) : `../${file}`;
   // The DB job also runs one live restore test that the DB config does not collect.
-  return jobName === 'DB tests' && /(?:^|[./])db\.test\.js$/.test(file)
-    ? `npm run test:db --prefix server -- ${selector}`
-    : `npm test --prefix ${workspace} -- ${selector}`;
+  if (jobName === 'DB tests' && /(?:^|[./])db\.test\.js$/.test(file)) return `npm run test:db --prefix server -- ${selector}`;
+  const live = LIVE_SWITCHES[file] ? `${LIVE_SWITCHES[file]}=1 ` : '';
+  return `${live}npm test --prefix ${workspace} -- ${selector}`;
 }
 
 const cleanLine = (line) => sanitizeLogText(
   stripVTControlCharacters(line)
     .replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?/, '')
-    .replace(/(?:[A-Za-z]:)?[\\/](?:home[\\/]runner[\\/]work|a|__w)[\\/][^\\/\s]+[\\/][^\\/\s]+[\\/]/g, ''),
+    .replace(/(?:[A-Za-z]:)?[\\/](?:(?:home|Users)[\\/]runner[\\/]work|a|__w)[\\/][^\\/\s]+[\\/][^\\/\s]+[\\/]/g, ''),
   MAX_LINE,
 );
 
@@ -238,7 +245,7 @@ export async function explainRun({ target, token, repoPath, fetchImpl = globalTh
     for (const [file, tests] of extracted.files) {
       workspaces.add(file.startsWith('client/') ? 'client' : 'server');
       const entry = files.get(file) ?? { job: job.name, tests: [] };
-      for (const test of tests) if (!entry.tests.some((known) => known.name === test.name)) entry.tests.push(test);
+      for (const test of tests) if (!entry.tests.some((known) => nameKey(known.name) === nameKey(test.name))) entry.tests.push(test);
       files.set(file, entry);
     }
     if (!extracted.files.size || extracted.unplaced) blocks.push([title, ...failedStepTail(log).map((line) => `  ${line}`)]);

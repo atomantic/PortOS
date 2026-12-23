@@ -163,6 +163,8 @@ describe('ci:why', () => {
     expect(localCommand('scripts/a.test.js', 'Server tests (1/4)')).toBe('npm test --prefix server -- ../scripts/a.test.js');
     expect(localCommand('server/a.db.test.js', 'DB tests')).toBe('npm run test:db --prefix server -- a.db.test.js');
     expect(localCommand('server/a.restore.live.test.js', 'DB tests')).toBe('npm test --prefix server -- a.restore.live.test.js');
+    expect(localCommand('server/services/dockerContainment.live.test.js', 'Docker containment live'))
+      .toBe('PORTOS_DOCKER_CONTAINMENT_LIVE=1 npm test --prefix server -- services/dockerContainment.live.test.js');
   });
 
   it('exits non-zero with one line, without the token, when GitHub is unreachable', async () => {
