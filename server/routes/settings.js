@@ -232,6 +232,7 @@ const withoutHostDetails = (safe) => {
   }
   if (isPlainObject(next.telegram)) next.telegram = omitKeys(next.telegram, ['chatId']);
   if (isPlainObject(next.backup)) next.backup = omitKeys(next.backup, ['destPath', 'excludePaths']);
+  // `skills` belongs to the removed Agent Skills library; installs keep the stored block.
   if (isPlainObject(next.skills)) next.skills = omitKeys(next.skills, ['externalDirs']);
   if (isPlainObject(next.imageGen)) {
     const imageGen = { ...next.imageGen };

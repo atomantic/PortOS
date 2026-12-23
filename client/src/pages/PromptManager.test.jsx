@@ -66,6 +66,13 @@ describe('PromptManager tab routes', () => {
     expect(currentPathname()).toBe('/prompts/stages');
   });
 
+  it('sends the removed Agent Skills address to the first tab', async () => {
+    await renderPage('/prompts/agent-skills');
+
+    await screen.findByLabelText('Search prompt stages');
+    expect(currentPathname()).toBe('/prompts/stages');
+  });
+
   it('switches tabs through the route, carrying each tab\'s open record', async () => {
     await renderPage('/prompts/stages');
     await screen.findByLabelText('Search prompt stages');

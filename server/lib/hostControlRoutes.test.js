@@ -118,8 +118,6 @@ describe('isHostControlRoute (#16018)', () => {
     expect(readAccessMountFor('/api/apps/example-app/reference-repos')).toBe('/api/apps/:appId/reference-repos');
     expect(hostControlGetRouteFor('GET', '/api/apps/example-app/reference-repos')).toBeNull();
     expect(isHostControlRoute('HEAD', '/API/Apps/Example-App/Reference-Repos/')).toBe(true);
-    expect(isHostControlRoute('GET', '/api/skills/config')).toBe(true);
-    expect(isHostControlRoute('GET', '/api/skills')).toBe(false);
     expect(readAccessMountFor('/api/cos/gsd/projects')).toBe('/api/cos/gsd');
     expect(isHostControlRoute('GET', '/api/cos/gsd/example-new-read')).toBe(true);
     expect(isHostControlRoute('GET', '/api/cos/example-new-read')).toBe(false);

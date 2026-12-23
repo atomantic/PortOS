@@ -92,7 +92,6 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `schemaVersions/` | Versioned schema identifiers for creative media, music, platform, and story canon. |
 | `setupScript/` | Shared media runtime setup-script launch, cancellation and streamed install progress, plus the offline Python runtime's environment, probe and virtualenv path helpers. |
 | `sharing/` | Shared peer sync result codes and user-facing labels. |
-| `skills/` | Skill applicability, linting, and registry metadata. |
 | `socketContracts/` | Domain-owned Socket.IO payload contracts composed by `socketEventContracts.js`. |
 | `apiContracts/` | Domain-owned OpenAPI operation contracts composed by `apiOperationContracts.js`, and the loader that publishes each route's own request schema (`routeInputs.js`). |
 | `image/` | Pure Image Gen helpers and request schemas (`image*.js`): generation capabilities, limits and runtime remedies, cleaning and watermark removal, frame statistics, RGBA decoding, thumbnails, input provenance, quota signals, render-quality and review-provider criteria, the Image Verifier, and image-to-3D bounds. Orchestration stays in `server/services/imageGen/` and its sibling services. |

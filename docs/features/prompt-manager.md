@@ -38,7 +38,7 @@ PortOS refuses to delete a stage that ships with the app or that the server's co
 
 ## UI
 
-- `/prompts` opens Stages by default. Use the Variables, Job Skills and [Agent Skills](./agent-skills.md) tabs to open their editors.
+- `/prompts` opens Stages by default. Use the Variables and Job Skills tabs to open their editors.
 - Live preview with test variables
 - Insert variable references
 

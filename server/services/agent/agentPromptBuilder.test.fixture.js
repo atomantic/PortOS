@@ -100,12 +100,6 @@ vi.mock('../codeReview.js', () => ({
   getCodeReviewDefaults: vi.fn().mockResolvedValue({ reviewers: ['copilot'] }),
 }));
 
-// Skill Registry index (#17387): empty by default so unrelated cases see no
-// section; the dedicated case below supplies one.
-const skillIndex = vi.hoisted(() => ({ build: vi.fn(async () => '') }));
-
-vi.mock('../skills/skillService.js', () => ({ buildSkillIndexPromptSection: skillIndex.build }));
-
 function makeTask(overrides = {}) {
   return {
     id: 'task-test-1',
@@ -121,7 +115,6 @@ function installPromptBuilderHooks() {
 }
 
 export {
-  skillIndex,
   makeTask,
   installPromptBuilderHooks,
   homeStub,

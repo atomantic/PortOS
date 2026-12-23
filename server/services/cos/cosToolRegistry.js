@@ -51,7 +51,6 @@ import {
   artistProfileTool,
   browserVaultTools,
   sandboxTools,
-  skillTools,
   userActionsQueryTool,
   workspaceAdapterHandlers,
 } from './tools/workspaceTools.js';
@@ -124,7 +123,6 @@ const staticToolCatalog = [
   artistProfileTool,
   ...browserVaultTools,
   maintenanceRefreshTool,
-  ...skillTools,
   ...eidoverseTools,
   ...continuityTools,
   ...xSavedTools,
@@ -164,7 +162,6 @@ const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'mind.request-thinking-preset': 'mind',
   'mind.local-context': 'mind',
   'mind.adjust-local-context': 'mind',
-  'skills.list': 'mind',
   'continuity.list_ledger': 'mind',
   'continuity.audit_shot': 'mind',
   'portos.decide': 'mind',
@@ -176,8 +173,6 @@ const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'media.render-draft': 'tasks',
   'media.quiet-wake-image': 'tasks',
   'x-saved.close': 'tasks',
-  'skills.view': 'mind',
-  'skills.manage': 'mind',
 });
 
 const familyForTool = (tool) => {
@@ -211,7 +206,6 @@ const normalizeToolCapabilities = (raw) => ({
   manageMind: raw?.manageMind === true,
   chooseThinkingPreset: raw?.chooseThinkingPreset === true,
   adjustLocalContext: raw?.adjustLocalContext === true,
-  manageSkills: raw?.manageSkills === true,
   promoteEidoverseFoundations: raw?.promoteEidoverseFoundations === true,
   installEidoverseControllers: raw?.installEidoverseControllers === true,
   callToolRecipes: raw?.callToolRecipes === true,

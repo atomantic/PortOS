@@ -142,7 +142,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Remove reviewer verdict stats | 2026-12-22: 0 verdicts in 1,113 records, but none of 1,096 prompts asked for one | Costs nothing in the sample | Prompts ask for verdicts and none are recorded |
 | Remove branch reconcile | 2026-12-22: 412 lifetime runs, 7 in the last week | Still used | A month with no runs |
 | Remove the automation optimizer | 2026-12-22: 1,499 lines; 3 weekly runs, one of which applied 4 changes | It works | Several weeks apply nothing |
-| Remove the skills curator, repo sync or Layered Intelligence | 2026-12-22: little or no recent use | Each is a user feature that can be switched on | Owner decision |
+| Remove repo sync or Layered Intelligence | 2026-12-22: little or no recent use | Each is a user feature that can be switched on | Owner decision |
 | Slim the claim prompt's "Selection exit" section | 2026-12-22: 5.2 KB in 108 prompts; already slimmed in #17471 | Carries eligibility and security rules | It grows again |
 | Stop repeating the system prompt in the task prompt | 2026-12-22: median 0 duplicated bytes across 98 runs | No duplication measured | The median rises above 0 |
 | Reduce confirmations app-wide | 2026-12-22: 326 uses in 269 files, mostly deletes and unsaved changes | They guard destructive actions | - |

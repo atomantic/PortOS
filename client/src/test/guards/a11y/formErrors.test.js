@@ -48,7 +48,6 @@ const PREEXISTING_UNBOUND_FORM_ERROR_ALLOWLIST = new Set([
   'src/components/musicVideo/cast/CastAndSetsItemActions.jsx',
   'src/components/musicVideo/scene/SceneGreyboxReference.jsx',
   'src/components/musicVideo/scene/SceneImageTreatments.jsx',
-  'src/components/prompts/AgentSkillsEditor.jsx',
   'src/components/providers/FleetProviderSetup.jsx',
   'src/components/providers/MoaPresetsSection.jsx',
   'src/components/review/RequiredCiMigrationApproval.jsx',

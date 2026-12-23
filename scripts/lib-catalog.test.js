@@ -357,7 +357,7 @@ describe('auto-discovery', () => {
   it('walks shared and nested lib dirs but skips internals, vendored code, and fixture dirs', () => {
     expect(dirs).toEqual(expect.arrayContaining([
       'server/lib', 'server/lib/editorial', 'server/lib/db/schema', 'server/lib/agentGuard',
-      'server/lib/skills', 'server/lib/aiToolkit', 'scripts/lib', 'client/src/hooks', 'lib',
+      'server/lib/story', 'server/lib/aiToolkit', 'scripts/lib', 'client/src/hooks', 'lib',
     ]));
     expect(dirs).not.toContain('server/lib/aiToolkit/internal');
     expect(dirs).not.toContain('lib/slashdo');

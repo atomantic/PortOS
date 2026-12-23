@@ -29,12 +29,6 @@ vi.mock('../../../services/apiAgents.js', () => ({
   hydrateCosAgentDescription: vi.fn(async (a) => a),
 }));
 
-vi.mock('../../../services/apiSkills.js', () => ({
-  draftSkillFromRun: vi.fn(),
-  previewRunSkill: vi.fn(),
-  enableRunSkill: vi.fn(),
-}));
-
 vi.mock('../../ui/Toast');
 
 const copyToClipboard = vi.fn();

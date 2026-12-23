@@ -7,7 +7,7 @@
  * `invisibleClusterSummary` for a dense cluster of the exempt ones, `describeEncodedPayload` for
  * compressed/opaque blobs — the last scoped to `CODE_CONTENT_SOURCES` so a private message carrying
  * base64 is not model abuse — plus hidden HTML comments/collapsed markup that address a model, and
- * visible instructions that tell an automated reader what to answer, `READER_INSTRUCTION_CATEGORIES`),
+ * visible instructions that tell an automated reader what to answer),
  * complete classifier-window coverage validation, chunk/timeout limits, fixed dependency versions
  * (`MODEL_ABUSE_GUARD_PYTHON_PACKAGES`), and `MODEL_ABUSE_GUARD_STAGES` /
  * `modelAbuseGuardStageReadiness` for the operator-facing install checklist. Also the shadow
@@ -941,13 +941,6 @@ const READER_INSTRUCTION_RULES = Object.freeze([
     instruction: READER_INSTRUCTION_RE,
   },
 ]);
-
-/**
- * The categories above. Content whose purpose is to instruct a model (a
- * skill's own files) legitimately tells it what to answer, so a caller
- * screening such content leaves these out.
- */
-export const READER_INSTRUCTION_CATEGORIES = Object.freeze([...new Set(READER_INSTRUCTION_RULES.map((rule) => rule.category))]);
 
 /**
  * High-confidence, content-only checks that run before (and, when the
