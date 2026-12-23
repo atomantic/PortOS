@@ -51,6 +51,8 @@ vi.mock('../../services/codeAnimation/films.js', () => ({
     }
     return { kind: 'code-animation', id, workspaceDir: join(world.root, id), workspaceLabel: `films/${id}` };
   }),
+  requireFilmProject: vi.fn(async (id) => ({ id, film: { timeline: world.films.find((f) => f.id === id).timeline } })),
+  patchFilmProject: vi.fn(async (id, patch) => { Object.assign(world.films.find((f) => f.id === id), patch); }),
 }));
 vi.mock('../../services/codeAnimation/projectStore.js', () => ({ deleteProjectRecord: vi.fn(async (id) => { world.deletedFilms.push(id); }) }));
 vi.mock('../../services/blenderModels/models.js', () => ({
@@ -61,7 +63,10 @@ vi.mock('../../services/blenderModels/models.js', () => ({
   getBlenderModelAsset: vi.fn(async (id) => ({ absolute: world.models[id].glb, filename: `${id}.glb` })),
 }));
 vi.mock('../../services/blenderModels/review.js', () => ({
-  readBuildReport: vi.fn(async (id) => ({ describe: { sizeMeters: world.models[id].declared } })),
+  readBuildReport: vi.fn(async (id) => ({
+    describe: { sizeMeters: world.models[id].declared },
+    checks: { motion: world.models[id].actions ? { actions: world.models[id].actions.map((a) => ({ id: a, error: null })) } : null },
+  })),
 }));
 
 vi.mock('../../services/provider/providers.js', () => ({
@@ -117,6 +122,7 @@ vi.mock('../../services/film/sources.js', async (original) => {
 
 const { default: routes } = await import('./projects.js');
 const { __testing: orchestratorState } = await import('../../services/worldBuilder/orchestrator.js');
+const { getWorldScene, saveWorldBeats } = await import('../../services/worldBuilder/sceneAssembly.js');
 
 const app = express();
 app.use(express.json());
@@ -466,4 +472,80 @@ describe('World Builder scene', () => {
     expect(refreshed.body.starter).toEqual({ edited: [] });
     expect(await readFile(join(src, 'kit', 'stage.py'), 'utf8')).toBe(await readFile(join(STARTER, 'kit/stage.py'), 'utf8'));
   });
+
+  describe('beats (#25622)', () => {
+    const anchors = [
+      { id: 'desk_front', label: 'At the desk', position: [0, 0, 0], facingDeg: 0, slug: null },
+      { id: 'door', label: 'Door', position: [-1.5, -1, 0], facingDeg: 0, slug: null },
+    ];
+    const beats = [
+      { kind: 'walk_to', actor: 'reader', anchor: 'desk_front', start: 0 },
+      { kind: 'pick_up', actor: 'reader', prop: 'desk-lamp', start: 2 },
+      { kind: 'walk_to', actor: 'reader', anchor: 'door', start: 8, speedMps: 0.5 },
+    ];
+
+    beforeEach(async () => {
+      await addModel('bmodel-girl', 'Reader', 'girl-v1', { x: 0.45, y: 0.3, z: 1.6 });
+      world.models['bmodel-girl'].actions = ['walk', 'sit', 'reach', 'carry'];
+      world.models['bmodel-lamp'].actions = ['open'];
+      world.rows.get('world-1').concepts[3].blenderModelId = 'bmodel-girl';
+      await request(app).post(`${BASE}/scene`).send({});
+      const data = await worldJson();
+      await writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify({ ...data, anchors }));
+    });
+
+    it('saves beats that play, grows the timeline to hold them, and refuses ones that cannot play', async () => {
+      const data = await worldJson();
+      expect(data.assets.find((a) => a.slug === 'reader').actions).toEqual(['walk', 'sit', 'reach', 'carry']);
+      expect(data.assets.find((a) => a.slug === 'writing-desk').actions).toBeUndefined();
+
+      const refused = await saveWorldBeats('world-1', [{ kind: 'read', actor: 'reader', prop: 'desk-lamp', start: 0 }]);
+      expect(refused).toMatchObject({ saved: false, findings: [expect.objectContaining({ code: 'BEAT_NOT_HOLDING' })] });
+      expect((await worldJson()).beats).toBeUndefined();
+      await expect(saveWorldBeats('world-1', [{ kind: 'dance', actor: 'reader', start: 0 }])).rejects.toThrow();
+
+      const saved = await saveWorldBeats('world-1', beats);
+      expect(saved).toMatchObject({ saved: true, findings: [] });
+      const end = 8 + Math.hypot(1.5, 1) / 0.5;
+      expect(saved.end.toFixed(4)).toBe(end.toFixed(4));
+      expect((await worldJson()).beats).toEqual(beats);
+      expect(world.films[0].timeline).toEqual({ durationSec: Math.ceil(end + 1), fps: 24 });
+      const scene = (await request(app).get(`${BASE}/scene`)).body;
+      expect(scene.beats.map((b) => b.end.toFixed(4))).toEqual([Math.max(0.25, Math.hypot(...placed(data, 'reader')) / 1.2), 3.2, end].map((n) => n.toFixed(4)));
+      expect((await getWorldScene('world-1')).beats).toHaveLength(3);
+
+      // Shorter beats never shrink the timeline.
+      await saveWorldBeats('world-1', beats.slice(0, 1));
+      expect(world.films[0].timeline.durationSec).toBe(Math.ceil(end + 1));
+    });
+
+    it('describes each copy as copied: a republished model waiting for Update keeps its old actions', async () => {
+      const actionsOf = async (slug) => (await worldJson()).assets.find((a) => a.slug === slug).actions;
+      expect(await actionsOf('desk-lamp')).toEqual(['open']);
+      world.models['bmodel-girl'].actions = ['walk'];
+      world.models['bmodel-lamp'].actions = ['open', 'tilt'];
+      await writeFile(world.models['bmodel-girl'].glb, 'girl-v2');
+      await writeFile(world.models['bmodel-lamp'].glb, 'lamp-v2');
+      await request(app).post(`${BASE}/scene/models/desk-lamp/update`).send({});
+      expect(await actionsOf('desk-lamp')).toEqual(['open', 'tilt']);
+      expect(await actionsOf('reader')).toEqual(['walk', 'sit', 'reach', 'carry']);
+      await request(app).post(`${BASE}/scene/models`).send({});
+      expect(await actionsOf('reader')).toEqual(['walk', 'sit', 'reach', 'carry']);
+      await request(app).post(`${BASE}/scene/models/reader/update`).send({});
+      expect(await actionsOf('reader')).toEqual(['walk']);
+    });
+
+    it('takes in what a republished model can play, and keeps the beats when models are added', async () => {
+      await saveWorldBeats('world-1', beats);
+      world.models['bmodel-girl'].actions = ['walk'];
+      await writeFile(world.models['bmodel-girl'].glb, 'girl-v2');
+      const scene = (await request(app).post(`${BASE}/scene/models/reader/update`).send({})).body;
+      expect((await worldJson()).assets.find((a) => a.slug === 'reader').actions).toEqual(['walk']);
+      expect(scene.findings.map((f) => f.code)).toContain('BEAT_ACTION_MISSING');
+      await request(app).post(`${BASE}/scene/models`).send({});
+      expect((await worldJson()).beats).toEqual(beats);
+    });
+  });
 });
+
+const placed = (data, slug) => data.placements.find((p) => p.slug === slug).position.slice(0, 2);

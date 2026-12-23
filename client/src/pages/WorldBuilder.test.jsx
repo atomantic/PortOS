@@ -289,7 +289,8 @@ describe('World Project workspace', () => {
       placement: { slug: 'writing-desk', position: [0, 1, 0], rotationDeg: 0 }, copied: true, updateAvailable: true, sourceMissing: false };
     const scene = { filmId: 'film-9', dataValid: true, room, assets: [desk],
       anchors: [{ id: 'desk_chair', label: 'Desk chair', position: [0, 0.4, 0], facingDeg: 180, slug: 'writing-desk' }],
-      findings: [{ severity: 'error', code: 'FLOATING', target: 'writing-desk', message: 'Writing desk floats 0.10 m above the floor with nothing under it.' }] };
+      findings: [{ severity: 'error', code: 'FLOATING', target: 'writing-desk', message: 'Writing desk floats 0.10 m above the floor with nothing under it.' }],
+      beats: [{ index: 0, kind: 'use', prop: 'writing-desk', action: 'open', start: 0, end: 1 }, { index: 1, kind: 'use', prop: 'writing-desk', action: 'open', reverse: true, start: 1, end: 2.5 }] };
     renderAt(`/world-builder/${ID}/scene`);
     api.getWorldScene.mockResolvedValue(scene);
     await userEvent.click(await screen.findByRole('button', { name: 'Make scene' }));
@@ -298,6 +299,8 @@ describe('World Project workspace', () => {
     expect(await screen.findByText(/Room 4 m wide, 3 m deep, 2.6 m high, plain walls/)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Layout problems' })).getByText(/floats 0.10 m/)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Scene anchors' })).getByText('desk_chair')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Scene beats' })).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual(['0.0–1.0 s · Writing desk plays open', '1.0–2.5 s · Writing desk plays open backward']);
 
     api.updateWorldSceneModel.mockResolvedValue({ ...scene, assets: [{ ...desk, updateAvailable: false }], findings: [] });
     await userEvent.click(screen.getByRole('button', { name: 'Update model' }));

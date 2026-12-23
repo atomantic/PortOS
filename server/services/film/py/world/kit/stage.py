@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import bpy
 from mathutils import Matrix, Vector
 
-from portos_film import models
+from portos_film import actions, models
 
 from kit import layout
 
@@ -122,6 +122,7 @@ def build(ctx, data, kind):
     _light("Window", "SUN", 2.0, (room["widthM"], -room["depthM"], height * 2.0), (0.0, 0.0, 0.0), collection)
 
     placed = {}
+    bases = {}
     for placement in data.get("placements") or []:
         root, _actions = models.load(ctx, placement["slug"], settle=_rest)
         x, y, z = placement["position"]
@@ -135,6 +136,8 @@ def build(ctx, data, kind):
         root.location = (x, y, root.location.z + z)
         root.rotation_euler = (0.0, 0.0, math.radians(placement.get("rotationDeg") or 0.0))
         placed[placement["slug"]] = root
+        bases[placement["slug"]] = {"location": tuple(root.location), "rotation": placement.get("rotationDeg") or 0.0,
+                                    "ground": root.location.z - z}
     for anchor in data.get("anchors") or []:
         marker = bpy.data.objects.new("anchor:%s" % anchor["id"], None)
         marker.empty_display_type = "SINGLE_ARROW"
@@ -148,7 +151,14 @@ def build(ctx, data, kind):
     collection.objects.link(camera)
     scene.camera = camera
     bpy.context.view_layer.update()
-    return SimpleNamespace(camera=camera, placed=placed)
+    return SimpleNamespace(camera=camera, placed=placed, bases=bases, data=data, timeline=actions.plan(data),
+                           sizes={asset["slug"]: asset["sizeMeters"] for asset in data.get("assets") or []})
+
+
+def act(stage, t):
+    """Pose the cast and props as the beats have them at `t` (portos_film/actions.py)."""
+    if stage.timeline["beats"]:
+        actions.apply(actions.state_at(stage.data, stage.timeline, t), stage.placed, stage.bases, stage.sizes)
 
 
 def pose(stage, cam):

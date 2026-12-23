@@ -9,7 +9,11 @@ stages aim at. src/models/<slug>.glb are the published asset models.
 
     describe(ctx)               three shots tiling the timeline: Wide, Plan, Hero
     build_shot(ctx, shot)       the room, its lights and every placed asset
-    frame(ctx, shot, t, frame)  the shot's camera at time `t`
+    frame(ctx, shot, t, frame)  the shot's camera, and the cast and props as the beats have them, at time `t`
+
+world.json's `beats` say what the cast and props do over the timeline (walk to
+an anchor, sit, pick up, read...); portos_film/actions.py poses them at each
+frame from the rigs' actions.
 
 The layout is data: edit world.json (by hand, or with the Assembler on the
 Scene tab) and the shots follow. kit/layout.py turns it into cameras with the
@@ -57,3 +61,4 @@ def build_shot(ctx, shot):
 def frame(ctx, shot, t, frame):
     cam = layout.camera(current["data"], current["entry"], t, ctx.width / ctx.height)
     current["stage_module"].pose(current["stage"], cam)
+    current["stage_module"].act(current["stage"], t)
