@@ -75,19 +75,27 @@ export async function waitForBlenderBuild(modelId, buildId, signal) {
   const [{ modelLifecycleEvents }, store] = await Promise.all([import('../modelLifecycleEvents.js'), import('../blenderModels/store.js')]);
   const current = async () => (await store.getModel(modelId))?.builds?.find((b) => b.id === buildId) ?? null;
   return new Promise((resolve, reject) => {
+    // A change announced while a read is in flight queues one more read, so the final one is never missed.
     let checking = false;
+    let again = false;
+    let done = false;
     const finish = (fn) => {
+      done = true;
       modelLifecycleEvents.off(store.BLENDER_MODEL_CHANGED, onChange);
       signal?.removeEventListener('abort', onAbort);
       fn();
     };
     const check = async () => {
-      if (checking) return;
+      if (checking) { again = true; return; }
       checking = true;
-      const build = await current().catch(() => null);
+      do {
+        again = false;
+        const build = await current().catch(() => null);
+        if (done) break;
+        if (!build) finish(() => reject(new Error('The build record disappeared.')));
+        else if (build.status !== 'running') finish(() => resolve(build));
+      } while (again && !done);
       checking = false;
-      if (!build) finish(() => reject(new Error('The build record disappeared.')));
-      else if (build.status !== 'running') finish(() => resolve(build));
     };
     const onChange = ({ id }) => { if (id === modelId) void check(); };
     const onAbort = () => finish(() => reject(signal.reason ?? new Error('aborted')));
