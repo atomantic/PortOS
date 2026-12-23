@@ -8,7 +8,7 @@ describe('jobStatusTone', () => {
     ['completed', 'success'], ['complete', 'success'], ['done', 'success'],
     ['failed', 'error'], ['error', 'error'],
     ['paused', 'warning'], ['interrupted', 'warning'], ['blocked', 'warning'], ['stale', 'warning'],
-    ['partial', 'warning'], ['orphaned', 'warning'],
+    ['partial', 'warning'], ['orphaned', 'warning'], ['held', 'warning'],
     ['unknown', 'muted'], [undefined, 'muted'], ['toString', 'muted'],
   ])('%s is %s', (status, tone) => {
     expect(jobStatusTone(status)).toBe(tone);
