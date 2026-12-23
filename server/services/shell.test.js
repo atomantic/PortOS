@@ -932,7 +932,7 @@ describe.skipIf(process.platform === 'win32')('killSession with a real POSIX PTY
 
   afterEach(() => {
     for (const pid of pids) {
-      if (isAlive(pid)) process.kill(pid, 'SIGKILL');
+      try { process.kill(pid, 'SIGKILL'); } catch { /* already exited */ }
     }
     pids = [];
     rmSync(home, { recursive: true, force: true });
@@ -947,9 +947,11 @@ describe.skipIf(process.platform === 'win32')('killSession with a real POSIX PTY
       env: { HOME: home, ZDOTDIR: home, HISTFILE: '/dev/null' },
       onData: (chunk) => { output += chunk; },
     });
+    // Recorded before any wait, so a failing one still leaves no shell behind.
+    pids.push(shell.getSessionProcess(id).pid);
     shell.writeToSession(id, `${line}\r`);
     const match = await vi.waitFor(() => {
-      const found = output.match(/READY:(\d+):(\d+)/);
+      const found = output.match(/READY:(\d+):(\d+)\r\n/);
       expect(found).not.toBeNull();
       return found;
     }, { timeout: 10_000 });
