@@ -36,6 +36,8 @@ vi.mock('../services/apiWritersRoom.js', () => ({
     characters: [{ id: 'c-1', type: 'character', name: 'Captain', physicalDescription: 'A long white beard.' }], places: [],
   })),
   listWritersRoomAnalyses: vi.fn(), getWritersRoomAnalysis: vi.fn(),
+  listFilmVersions: vi.fn(async () => ({ versions: [] })),
+  getFilmVersionChanges: vi.fn(async (_workId, draftId) => ({ draftId, since: null, shots: null, soundtrack: null, look: null })),
 }));
 vi.mock('../services/apiFilm.js', () => ({
   createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), listFilmCuts: vi.fn(async () => []), updateFilmCut: vi.fn(),
