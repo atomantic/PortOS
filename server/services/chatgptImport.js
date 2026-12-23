@@ -27,6 +27,7 @@ import { atomicWrite, ensureDir, PATHS, tryReadFile, safeJSONParse, safeDate } f
 import { createMemoryEntry, updateMemoryEntry, query as queryBrain } from './brain/brainStorage.js';
 
 const MAX_MEMORY_CONTENT = 9800;
+const CUT_NOTE = '…(transcript truncated — open the full conversation to see everything)';
 const MAX_TITLE_LEN = 200;
 const MAX_TAG_LEN = 50;
 const ROLE_LABEL = { user: 'You', assistant: 'ChatGPT', system: 'System', tool: 'Tool' };
@@ -460,7 +461,7 @@ async function archiveConversation(summary, fname = conversationArchiveName(summ
   return fname;
 }
 
-const buildContent = (summary) => {
+const fullContent = (summary) => {
   const header = [
     `Source: ChatGPT export`,
     summary.createTime ? `Started: ${summary.createTime}` : null,
@@ -468,12 +469,27 @@ const buildContent = (summary) => {
     `Messages: ${summary.messageCount}`,
     summary.assetCount ? `Assets: ${summary.assetCount}` : null
   ].filter(Boolean).join('\n');
-  const body = summary.transcript;
-  const combined = `${header}\n\n${body}`;
-  if (combined.length <= MAX_MEMORY_CONTENT) return combined;
-  const truncated = combined.slice(0, MAX_MEMORY_CONTENT - 80).trimEnd();
-  return `${truncated}\n\n…(transcript truncated — open the full conversation to see everything)`;
+  return `${header}\n\n${summary.transcript}`;
 };
+
+const buildContent = (summary) => {
+  const combined = fullContent(summary);
+  if (combined.length <= MAX_MEMORY_CONTENT) return combined;
+  return `${combined.slice(0, MAX_MEMORY_CONTENT - 80).trimEnd()}\n\n${CUT_NOTE}`;
+};
+
+/**
+ * The complete text of an imported conversation, for a caller that keeps or sends it.
+ * A long conversation's memory holds only a shortened preview; the whole is in the archive.
+ * `cut` is true when the archive is not on this machine (archives do not sync to peers)
+ * and the preview is all there is.
+ */
+export async function importedConversationText(memory) {
+  const text = memory.content || '';
+  if (!text.endsWith(CUT_NOTE)) return { text, cut: false };
+  const archive = await readArchivedConversation(memory.sourceRef);
+  return archive?.transcript ? { text: fullContent(archive), cut: false } : { text, cut: true };
+}
 
 /**
  * Create a Brain Memory entry for each summarised conversation. Conversations

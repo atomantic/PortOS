@@ -15,6 +15,7 @@ import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel
 import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
 import toast from '../components/ui/Toast';
+import Banner from '../components/ui/Banner';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import Modal from '../components/ui/Modal';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
@@ -106,6 +107,8 @@ export default function CatalogIngest() {
   const [isStructuredDraft, setIsStructuredDraft] = useState(false);
   const [optedOutRelationships, setOptedOutRelationships] = useState(new Set());
   const [overflow, setOverflow] = useState(null);
+  // Only the shortened preview of a long imported conversation was on this machine.
+  const [sourceCut, setSourceCut] = useState(false);
   // The draft returned by extractFromCatalogScrap(): per-kind candidate arrays
   // editable inline + checkbox-gated. Defaults all to selected.
   const [draft, setDraft] = useState({ characters: [], places: [], objects: [], ideas: [], scenes: [], concepts: [] });
@@ -231,6 +234,7 @@ export default function CatalogIngest() {
     setIsStructuredDraft(false);
     setOptedOutRelationships(new Set());
     setOverflow(null);
+    setSourceCut(false);
     setDraft({ characters: [], places: [], objects: [], ideas: [], scenes: [], concepts: [] });
     setSelected({ characters: new Set(), places: new Set(), objects: new Set(), ideas: new Set(), scenes: new Set(), concepts: new Set() });
   };
@@ -269,6 +273,7 @@ export default function CatalogIngest() {
     setOptedOutRelationships(new Set());
     setPlan(result.draft.plan || null);
     setOverflow(result.draft.overflow || null);
+    setSourceCut(result.sourceCut === true);
     // Prefer server-supplied stage list; otherwise mark defaults completed.
     // The bundled `ideasScenesConcepts` stage has no matching `d[id]` array,
     // so its count is the sum of the three light kinds it backs.
@@ -858,6 +863,11 @@ export default function CatalogIngest() {
                   </select>
                 </div>
               </div>
+              {sourceCut && (
+                <Banner tone="warning" title="Only the start of this conversation was read">
+                  The full conversation is not on this machine. Import the ChatGPT export here, or send it from the machine that imported it.
+                </Banner>
+              )}
               {(isOverLimit || hasExtractedOverflow) && (
                 <div role="alert" className="bg-port-card border border-port-error rounded-lg p-4 text-sm space-y-1 text-port-error">
                   <p className="font-semibold">Draft exceeds capacity limits</p>

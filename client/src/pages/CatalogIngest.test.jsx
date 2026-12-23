@@ -132,6 +132,17 @@ it('defaults a brain-bridge ingest to the Reality universe even though it starts
   ));
 });
 
+it('says when only the start of an imported conversation could be sent', async () => {
+  ingestCatalogBrain.mockResolvedValue({ sourceCut: true, scrap: { id: 'brain-scrap' }, draft: { ideas: [{ name: 'Lighthouse', summary: 'From a conversation.' }] } });
+  render(
+    <MemoryRouter initialEntries={[{ pathname: '/catalog/ingest', state: { brainIngest: { brainType: 'memories', brainId: 'mem-1' } } }]}>
+      <CatalogIngest />
+    </MemoryRouter>,
+  );
+  await screen.findByDisplayValue('Lighthouse');
+  expect(screen.getByText('Only the start of this conversation was read')).toBeInTheDocument();
+});
+
 it('keeps partial extraction failures visible in review and excludes draft metadata from legacy payloads', async () => {
   createCatalogScrap.mockResolvedValue({ scrap: { id: 'partial-scrap' } });
   extractFromCatalogScrap.mockResolvedValue({ scrap: { id: 'partial-scrap' }, draft: {
