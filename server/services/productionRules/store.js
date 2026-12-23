@@ -19,7 +19,6 @@ import { digitalTwinEvents } from '../digitalTwin/digitalTwinEvents.js';
 const store = createCachedStore(join(PATHS.digitalTwin, 'production-rules.json'), emptyProductionRules(), { context: 'house rules', mode: 0o600, dirMode: 0o700 });
 
 export const loadProductionRules = store.load;
-export const withLiveRestore = store.withLiveRestore;
 
 const changed = () => digitalTwinEvents.emit('production-rules:changed');
 const missing = () => new ServerError('That house rule no longer exists', { status: 404, code: 'NOT_FOUND' });
