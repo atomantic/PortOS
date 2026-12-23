@@ -298,7 +298,8 @@ When the backup process stops, PortOS settles its identified copy or dump
 processes, reports the interrupted run in backup status, and releases its
 reservation. Startup and the next backup both check for interrupted runs.
 Startup, a new cut, or a waiting publication also retires a cut explicitly
-owned by a dead backup. A partial snapshot remains ineligible for restore.
+owned by a dead backup. A `cut` folder without an `owner.json` holds nothing,
+and the next cut replaces it. A partial snapshot remains ineligible for restore.
 
 A start that runs an interrupted file restore again retires the cut of the
 earlier try. Other restore and database maintenance cuts, legacy cuts without a
