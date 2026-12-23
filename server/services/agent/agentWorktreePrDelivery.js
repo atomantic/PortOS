@@ -348,9 +348,9 @@ async function queueWorktreeMerge({ agentId, worktreeBranch, originalTask, descr
 // add` refuses while the old checkout still holds it. When cleanup could not
 // release the branch, dispatching now just blocks the task and orphans the PR it
 // exists to land — so the dispatch is withheld and the state is reported as a
-// retryable cleanup warning (the post-cleanup repo-state audit independently
-// observes the surviving worktree and files the recovery that retries removal
-// and drives the PR). The PR itself is untouched: it stays open/merged as it was.
+// retryable cleanup warning. That warning holds the worktree step, so the replay
+// when the process exits or PortOS starts retries the removal and hands the PR
+// over; branch reconcile drives a PR whose branch is still held then. The PR itself is untouched: it stays open/merged as it was.
 export function deferFollowUpWhileBranchHeld({ agentId, worktreeBranch, worktreePath, warnings }, prUrl) {
   // The failed removal that left the branch held reported itself; this line only records the deferral.
   emitLog('info', `🌳 Deferring follow-up for ${prUrl} — worktree ${agentId} still holds ${worktreeBranch}`, { agentId, prUrl, branchName: worktreeBranch });

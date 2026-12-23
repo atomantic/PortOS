@@ -559,7 +559,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/cos/**',
       'autofixer/**',
       'server/sockets/agentProcesses.js',
-      'server/services/{featureAgents,issueWatcher,issueReconcile,codeReview,autoFix,automationOptimizer,blockedClaim,blockedIssue,blockedPr,heldCheckout,deliveryRecovery,opencodeTask,onDemand,orchestrationProfiles,prConflictReview,subAgentSpawner}*',
+      'server/services/{featureAgents,issueWatcher,issueReconcile,codeReview,autoFix,automationOptimizer,blockedClaim,blockedIssue,blockedPr,heldCheckout,opencodeTask,onDemand,orchestrationProfiles,prConflictReview,subAgentSpawner}*',
       'server/services/issueWatcher/**',
       'server/routes/{autoFixMetrics,sourceWatches,userActions}*',
       'server/services/{sourceWatch,userAction,adHocDecision,decisionLog}*',

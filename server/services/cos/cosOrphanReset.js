@@ -3,7 +3,7 @@
  */
 
 import { isInternalTaskId } from '../../lib/taskParser.js';
-import { isRetryHeld, isStaleRetryHold, isDeliveryCleanupHeld } from '../../lib/taskRetryHold.js';
+import { isRetryHeld, isStaleRetryHold } from '../../lib/taskRetryHold.js';
 import { loadState } from './cosState.js';
 import { emitLog } from './cosEvents.js';
 import { getAllTasks, getTaskById, updateTask } from './cosTaskStore.js';
@@ -128,7 +128,6 @@ export async function resetOrphanedTasks({ bootRecovery = false } = {}) {
       // bypasses: the hold is armed AFTER `completeAgent`, so a crash-restart
       // inside that 60s window would otherwise skip the very task the boot pass
       // exists to recover and strand it until the 15-minute periodic sweep.
-      if (isDeliveryCleanupHeld(task.metadata)) continue;
       const held = isRetryHeld(task.metadata);
       const recoverHold = held && (bootRecovery || isStaleRetryHold(task.metadata));
       if (held && !recoverHold) {
@@ -157,6 +156,13 @@ export async function resetOrphanedTasks({ bootRecovery = false } = {}) {
       // lease expires on its own if the peer actually died.
       if (isHeldByOther(task.metadata, instanceId)) {
         emitLog('debug', `Skipping task ${task.id} — live lease held by instance ${getClaimOwner(task.metadata)}`, { taskId: task.id });
+        continue;
+      }
+      // Older versions parked a delivered task here until an audit of its
+      // repository passed. Its run had delivered, so finish it instead of running it again.
+      if (task.metadata?.deliveryRecovery === 'cleanup') {
+        await updateTask(task.id, { status: 'completed', metadata: { deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined,
+          taskOutcome: { status: 'completed', reason: task.metadata.taskOutcome?.reason } } }, task.taskType || (isInternalTaskId(task.id) ? 'internal' : 'user'));
         continue;
       }
       emitLog('info', `Found orphaned in_progress task ${task.id}, routing through retry handler`, { taskId: task.id });

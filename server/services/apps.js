@@ -402,10 +402,6 @@ async function createAppUnlocked(appData) {
     ...(appData.forgeAccount?.trim() ? { forgeAccount: appData.forgeAccount.trim() } : {}),
     ...(appData.deploymentModel?.trim() ? { deploymentModel: appData.deploymentModel.trim() } : {}),
     ...(Array.isArray(appData.featurePriorities) && appData.featurePriorities.length ? { featurePriorities: appData.featurePriorities } : {}),
-    // Only persisted when explicitly sent. Absent means ON (see
-    // repoStateVerificationEnabled), so writing a default here would freeze the
-    // app against a future change of that default — but an explicit `false` on
-    // create MUST survive, or a new app cannot opt out through POST at all.
     ...(Number.isSafeInteger(appData.mergeHandoffMinQueuedRuns) && appData.mergeHandoffMinQueuedRuns > 0
       ? { mergeHandoffMinQueuedRuns: appData.mergeHandoffMinQueuedRuns } : {}),
     ...(typeof appData.useAutoMerge === 'boolean' ? { useAutoMerge: appData.useAutoMerge } : {}),
@@ -418,9 +414,6 @@ async function createAppUnlocked(appData) {
     ...(appData.skillDiscovery === true ? { skillDiscovery: true } : {}),
     ...(typeof appData.publishQualitySnapshot === 'boolean'
       ? { publishQualitySnapshot: appData.publishQualitySnapshot }
-      : {}),
-    ...(typeof appData.verifyRepoStateOnCompletion === 'boolean'
-      ? { verifyRepoStateOnCompletion: appData.verifyRepoStateOnCompletion }
       : {}),
     taskTypeOverrides: Object.fromEntries(
       SELF_IMPROVEMENT_TASK_TYPES.map(t => [t, { enabled: false }])
