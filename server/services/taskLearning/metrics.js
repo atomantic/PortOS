@@ -23,8 +23,6 @@ import {
   executionDurationKey,
   ENVIRONMENTAL_ERROR_CATEGORIES
 } from './store.js';
-import { deriveFailureSignalAvoidance, isNonRoutableLearnedTier } from './routing.js';
-import { recordCorrelationSample } from './correlationQuality.js';
 import { isSkipLearningVerdict, toValidationVerdict } from '../../lib/learningVerdict.js';
 
 // Cap on retained per-category signature samples — bounds file growth the same
@@ -258,8 +256,7 @@ export function buildTaskTelemetryContext(agent, task) {
   // Validation-authoritative outcome (issue #2344): a declared verdict overrides
   // the runner's exit code. Failure telemetry keys off THIS, not raw `success`,
   // so a commit-found run (success:false, validationPassed:true) is NOT harvested
-  // as a failure (which would poison the #2329 failure-signal window that routing
-  // consumes), and a criterion-missed clean exit is treated as the failure it is.
+  // as a failure (which would poison the #2329 failure telemetry), and a criterion-missed clean exit is treated as the failure it is.
   const outcomeSuccess = validationPassed === null ? success : validationPassed;
   const taskType = extractTaskType(task);
 
@@ -438,15 +435,6 @@ export function buildLiExecutionVerdict({ liProposal, success, validationPassed,
     validationPassed: vp,
     executedAt: typeof executedAt === 'string' && executedAt ? executedAt : new Date().toISOString()
   };
-}
-
-/**
- * Routing can never flag the unknown tier or a non-routable learned tier
- * (minimal/low), so a "predicted safe" sample for one would encode "no routable
- * prediction" as a true-negative and skew the correlation gauge.
- */
-function isRoutablePredictionTier(modelTier) {
-  return Boolean(modelTier) && modelTier !== 'unknown' && !isNonRoutableLearnedTier(modelTier);
 }
 
 /**
@@ -676,8 +664,8 @@ export async function recordTaskCompletion(agent, task) {
   const taskType = telemetry.taskType;
   const modelTier = agent.metadata?.modelTier || 'unknown';
   // Validation-authoritative learning outcome (issue #2344) — computed once in
-  // buildTaskTelemetryContext so aggregates, the correlation window, and failure
-  // telemetry all key off the same value. A clean exit that produced no committed
+  // buildTaskTelemetryContext so aggregates and failure telemetry key off the
+  // same value. A clean exit that produced no committed
   // work is NOT a tier success; a commit-found run is a success even on a non-zero
   // exit; with no criterion declared it falls back to the runner's exit-code
   // `success` (so legacy completions/tests are unchanged).
@@ -711,18 +699,6 @@ export async function recordTaskCompletion(agent, task) {
   // domain, exactly as it is barred from denting the byTaskType aggregate below.
   liExecPayload = isEnvironmentalFailure ? null : deriveLiExecutionPayload(task, outcomeSuccess, { errorCategory, validationPassed: telemetry.validationPassed });
 
-  // Correlation-quality prediction snapshot (issue #2344) — captured HERE, before
-  // ANY of this run's aggregates (byModelTier, routingAccuracy, failureSignatures)
-  // are folded in below, so the prediction reflects history strictly BEFORE this
-  // completion. `deriveFailureSignalAvoidance` reads routingAccuracy for its
-  // proven cross-check, so computing it after those mutations would leak this
-  // run's own outcome into its own prediction and inflate the gauge. Uses the
-  // signal's BASE sensitivity (default aggressive bar) as a fixed predictor —
-  // measuring the gate against its own correlation-gated output would be circular.
-  const correlationPredictedRisk = isRoutablePredictionTier(modelTier)
-    ? deriveFailureSignalAvoidance(data, taskType).avoidTiers.includes(modelTier)
-    : null;
-
   if (isEnvironmentalFailure) {
     // Divert to the separate environmental record (issue #2618): the event stays
     // visible (count + lastOccurred + affected task types) without touching any
@@ -735,15 +711,6 @@ export async function recordTaskCompletion(agent, task) {
   }
 
   if (errorCategory) recordErrorPattern(data, { agent, taskType, errorCategory, at: completedAt });
-
-  // Correlation-quality window (issue #2344): pair the pre-mutation prediction
-  // snapshot with the actual outcome, using the same `outcomeSuccess` the
-  // aggregates learn from so the `bad` label and the routing counts can never
-  // disagree about a run. Environmental failures are excluded (issue #2618): an
-  // outage-shaped `bad` sample would grade the predictor on something it can't predict.
-  if (correlationPredictedRisk !== null && !isEnvironmentalFailure) {
-    recordCorrelationSample(data, { taskType, tier: modelTier, predictedRisk: correlationPredictedRisk, bad: !outcomeSuccess, at: completedAt });
-  }
 
   // Aggregate the enriched failure signature (category + snippet + position +
   // execution context + latency) — a no-op on success (issue #2329). It runs

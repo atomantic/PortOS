@@ -700,7 +700,7 @@ describe('live file restore caches', () => {
       fs.writeFile(learningPath, JSON.stringify({
         version: 2, lastUpdated: nowIso, byTaskType: {}, byTaskTypeExecution: {},
         byModelTier: {}, errorPatterns: {}, failureSignatures: {}, routingAccuracy: {},
-        environmentalFailures: {}, correlationWindow: [],
+        environmentalFailures: {},
         totals: { completed: 1, succeeded: 1, failed: 0, totalDurationMs: 100, avgDurationMs: 100 },
       })),
       fs.writeFile(classifierPath, JSON.stringify({ enabled: true, model: 'before-model', timeout: 11111 })),
@@ -746,7 +746,7 @@ describe('live file restore caches', () => {
         fs.writeFile(learningPath, JSON.stringify({
           version: 2, lastUpdated: nowIso, byTaskType: {}, byTaskTypeExecution: {},
           byModelTier: {}, errorPatterns: {}, failureSignatures: {}, routingAccuracy: {},
-          environmentalFailures: {}, correlationWindow: [],
+          environmentalFailures: {},
           totals: { completed: 42, succeeded: 40, failed: 2, totalDurationMs: 4200, avgDurationMs: 100 },
         })),
         fs.writeFile(classifierPath, JSON.stringify({ enabled: false, model: 'restored-model', timeout: 33333 })),

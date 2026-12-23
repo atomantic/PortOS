@@ -8,69 +8,15 @@
  * these mutate the store.
  */
 
-import { loadLearningData, isSandboxedTaskType, computeEffectiveSuccessRate, isSkipCandidate, DEFAULT_WINDOW_MAX_AGE_MS, ENVIRONMENTAL_ERROR_CATEGORIES } from './store.js';
-import { computeCorrelationQuality, isCorrelationProven } from './correlationQuality.js';
-
-/**
- * Relative resource cost of each tier name that can land in
- * `routingAccuracy`, lightest → heaviest. Used to break ties between tiers
- * that both clear the high-success threshold: prefer the cheapest tier that
- * still works well.
- *
- * The keys here are whatever `selectModelForTask` recorded as `tier`
- * (agentModelSelection.js → agentLifecycle.js `modelTier`). Today that is a
- * literal tier (`light`/`default`/`medium`/`heavy`/`ultra`) or
- * `user-specified`, but learning data recorded before #8149 also carries the
- * retired thinking-level names (`off`/`minimal`/`low`/`medium`/`high`/
- * `xhigh`, where `minimal`/`low` were local-preferred and therefore the
- * cheapest, and `high`/`xhigh` mapped to the provider's heavy model). An unknown name
- * (e.g. `user-specified`, or a future tier) must NOT be treated as cheap, or
- * the "prefer lightest" logic would pick it over a known-light tier — so the
- * fallback ranks unknowns as heaviest.
- */
-const TIER_WEIGHT = {
-  minimal: 0,   // local-small (thinking level)
-  low: 1,       // local-medium (thinking level)
-  light: 2,     // provider light model (e.g. haiku)
-  off: 3,       // no extended thinking → provider default
-  default: 3,   // provider default model
-  medium: 4,    // provider default + standard cloud thinking
-  high: 5,      // provider-heavy (thinking level)
-  heavy: 6,     // provider heavy model
-  xhigh: 7      // opus / heaviest (thinking level)
-};
-const HEAVIEST_WEIGHT = Math.max(...Object.values(TIER_WEIGHT)) + 1;
-const tierWeight = (tier) => TIER_WEIGHT[tier] ?? HEAVIEST_WEIGHT;
-
-/**
- * Tier names the learning→selection path can't actually route to. The
- * local-preferred thinking levels (`minimal`/`low`) resolve to a local model
- * (LM Studio/Ollama), but `selectModelForTask` doesn't switch the active
- * provider for them (the `localPreferred` flag is unwired) — so a task can't
- * be routed there from a learned suggestion. Excluding them from suggestion
- * candidates is what keeps "prefer the lightest tier" honest: recommending a
- * tier nothing can run would make the selector fall through to the provider
- * default instead of the lightest tier it CAN run (e.g. `light`). They stay in
- * TIER_WEIGHT (the cost ordering is still accurate) — they're just not offered.
- */
-// Ultra is an explicit capability request, never an automatic learned upgrade.
-const NON_ROUTABLE_LEARNED_TIERS = new Set(['minimal', 'low', 'ultra']);
-
-/**
- * True for a learned tier the selection path can't actually route to
- * (`minimal`/`low`). Exported so the correlation window (metrics.js) can skip
- * these the same way `deriveFailureSignalAvoidance` does — recording a
- * never-flaggable tier as "predicted safe" would skew the global gauge (#2344).
- */
-export const isNonRoutableLearnedTier = (tier) => NON_ROUTABLE_LEARNED_TIERS.has(tier);
+import { loadLearningData, isSandboxedTaskType, computeEffectiveSuccessRate, isSkipCandidate } from './store.js';
 
 /**
  * A recorded tier name → the tier a user can actually pin today, or null.
  * Learning data from before #8149 carries the retired thinking-level names;
  * pinning one (`high`) would be read as a literal model id, so advice maps them
  * onto the tier they resolved to (`off` → the provider default, `high`/`xhigh`
- * → heavy). `user-specified` and the local-only levels name no pinnable tier,
- * so they never appear as advice — their history stays in the matrix.
+ * → heavy). `user-specified` and the local-only levels (`minimal`/`low`) name no
+ * pinnable tier, so they never appear as advice — their history stays in the matrix.
  */
 const ADVISORY_TIERS = Object.freeze({
   light: 'light', medium: 'medium', heavy: 'heavy', ultra: 'ultra', default: 'default',
@@ -78,320 +24,33 @@ const ADVISORY_TIERS = Object.freeze({
 });
 const advisoryTier = (tier) => (Object.hasOwn(ADVISORY_TIERS, tier) ? ADVISORY_TIERS[tier] : null);
 
-/** Minimum success rate (%) for a tier to count as "proven" for a task type. */
+/** Tiers advice may recommend, cheapest first. Ultra is an explicit capability request, never a learned upgrade. */
+const SUGGESTABLE_TIERS = ['light', 'default', 'medium', 'heavy'];
+
+/** Success rate (%) a tier needs to be suggested, and the rate below which it is avoided (a misroute). */
 const HIGH_SUCCESS_THRESHOLD = 80;
+const MISROUTE_THRESHOLD = 40;
+/** A tier needs this many attempts on a task type before either threshold applies. */
+const MIN_TIER_ATTEMPTS = 3;
+
+const isMisroute = ({ successRate, total }) => total >= MIN_TIER_ATTEMPTS && successRate < MISROUTE_THRESHOLD;
 
 /**
- * Minimum recent failure samples on a single tier (scoped to a task type) before
- * the enriched failure signatures can steer routing away from it. Matches the
- * routingAccuracy "≥3 attempts" bar so a one-off failure never condemns a tier.
- * This is the AGGRESSIVE bar, used once the correlation-quality window has proven
- * the signal predicts outcomes well (>0.8, issue #2344).
+ * The tier advice for one matrix row: the cheapest pinnable tier with enough
+ * success, plus the misrouted ones to avoid. ADVISORY ONLY (#8149) — dispatch
+ * never reads it. Returns null when history says neither.
  */
-const MIN_FAILURE_SAMPLES = 3;
-
-/**
- * Conservative failure-sample bar used until the correlation-quality window
- * proves the enriched signal actually predicts bad outcomes (issue #2344). While
- * the signal is unproven, require MORE recent failures before steering off a
- * tier, so the system doesn't over-correct on a signal that hasn't earned it.
- */
-const CONSERVATIVE_MIN_FAILURE_SAMPLES = 5;
-
-/** NUL separator joining provider+model into one tally key (safe: neither contains NUL). */
-const PAIR_SEP = '\x00';
-
-/** Key with the highest count in a `{ key: count }` tally (null when empty). */
-function topKey(counts) {
-  let best = null;
-  let bestCount = -1;
-  for (const [key, count] of Object.entries(counts)) {
-    if (count > bestCount) { best = key; bestCount = count; }
-  }
-  return best;
-}
-
-/**
- * Consume the enriched failure signatures (issue #2329) to derive a
- * recency-weighted tier avoidance for a task type. Pure — no I/O.
- *
- * `routingAccuracy` tracks per-tier success/failure counts but carries no
- * provider/model attribution and is all-time (slow to react). The
- * `failureSignatures.recent[]` samples (recorded by #2332) DO carry
- * provider/model/tier attribution and are recency-bounded. This cross-references
- * the two: a tier is steered away from only when it BOTH accumulates ≥
- * MIN_FAILURE_SAMPLES recent failures for this task type AND is *unproven* in
- * routingAccuracy (success rate < HIGH_SUCCESS_THRESHOLD, or no success data).
- *
- * Proven tiers (≥80% success) keep their slot despite a few absolute failures —
- * failureSignatures records failures ONLY, so raw counts can never condemn a
- * tier on their own (a tier with 100 successes + 3 failures is fine). The
- * cross-check is what keeps this from starving a good tier.
- *
- * `minFailureSamples` (issue #2344) is the failure-sample bar a tier must clear
- * before it is steered away from. Callers pass the conservative bar until the
- * correlation-quality window proves the signal predicts outcomes (>0.8); default
- * stays at the aggressive `MIN_FAILURE_SAMPLES` for back-compat with direct
- * callers/tests.
- *
- * `maxAgeMs` (issue #2619) windows the recent samples by age at read time,
- * mirroring `computeWindowedStats`: a failure sample older than the window is
- * ignored, so a fixed low-frequency type stops being steered off a tier by an
- * outage-era sample that never gets pushed out of the count-capped ring. An
- * undated sample (unparseable `recordedAt`) is kept — the count cap still bounds
- * it. Defaults to the shared 30-day window.
- *
- * @returns {{ avoidTiers: string[], sampleCount: number,
- *   dominant: { tier, failures, provider, model }|null }}
- */
-export function deriveFailureSignalAvoidance(data, taskType, {
-  minFailureSamples = MIN_FAILURE_SAMPLES,
-  maxAgeMs = DEFAULT_WINDOW_MAX_AGE_MS,
-  now = Date.now()
-} = {}) {
-  const signatures = data?.failureSignatures || {};
-  const routing = data?.routingAccuracy?.[taskType] || {};
-  const ageCutoff = Number.isFinite(maxAgeMs) && maxAgeMs > 0 ? now - maxAgeMs : null;
-
-  // Gather recent failure samples scoped to this task type across all
-  // categories — except environmental ones (issue #2618): failureSignatures
-  // deliberately still records outage-class samples for diagnostics, but a
-  // burst of rate-limit failures says nothing about the tier, so it must not
-  // reach avoidTiers through this secondary signal either.
-  const byTier = {};
-  let sampleCount = 0;
-  for (const [category, bucket] of Object.entries(signatures)) {
-    if (ENVIRONMENTAL_ERROR_CATEGORIES.has(category)) continue;
-    for (const sample of bucket?.recent || []) {
-      if (sample?.taskType !== taskType || !sample.modelTier) continue;
-      if (NON_ROUTABLE_LEARNED_TIERS.has(sample.modelTier)) continue;
-      // Age-window (#2619): drop a sample with a parseable timestamp older than
-      // the window; keep an undated one (the count cap still bounds it).
-      if (ageCutoff !== null) {
-        const ts = Date.parse(sample.recordedAt);
-        if (Number.isFinite(ts) && ts < ageCutoff) continue;
-      }
-      sampleCount++;
-      const tier = (byTier[sample.modelTier] ||= { failures: 0, pairs: {} });
-      tier.failures++;
-      // Tally provider+model as ONE pair so the reported attribution is a
-      // combination that actually failed together (not a top-provider crossed
-      // with an unrelated top-model). NUL-joined; '' encodes an absent side.
-      const pairKey = `${sample.provider ?? ''}${PAIR_SEP}${sample.model ?? ''}`;
-      tier.pairs[pairKey] = (tier.pairs[pairKey] || 0) + 1;
-    }
-  }
-
-  const avoidTiers = [];
-  let dominant = null;
-  for (const [tier, stats] of Object.entries(byTier)) {
-    const r = routing[tier];
-    const attempts = r ? (r.succeeded + r.failed) : 0;
-    // null = no success data (not "0% success") — an unproven tier by default.
-    const successRate = attempts > 0 ? Math.round((r.succeeded / attempts) * 100) : null;
-    const proven = successRate !== null && successRate >= HIGH_SUCCESS_THRESHOLD;
-    if (proven || stats.failures < minFailureSamples) continue;
-    avoidTiers.push(tier);
-    // `dominant` is the AVOIDED tier with the most recent failures — the tier we
-    // actually steer away from — so the attribution surfaced in logs/reasons can
-    // never name a proven tier that isn't in avoidTiers. null when nothing avoided.
-    if (!dominant || stats.failures > dominant.failures) {
-      const [provider, model] = (topKey(stats.pairs) || PAIR_SEP).split(PAIR_SEP);
-      dominant = { tier, failures: stats.failures, provider: provider || null, model: model || null };
-    }
-  }
-
-  return { avoidTiers, sampleCount, dominant };
-}
-
-/** Union two tier lists, preserving order and dropping duplicates. */
-function mergeAvoidTiers(...lists) {
-  return [...new Set(lists.flat().filter(Boolean))];
-}
-
-/**
- * Tiers with at least one RECENT failure sample for this task type, read from
- * the enriched `failureSignatures.recent[]` rings (issue #2617). Pure.
- *
- * The task-type `recentOutcomes` ring carries no tier identity, so a healthy
- * task-wide recent window alone cannot prove that a specific tier's failure
- * evidence is stale — the recent successes may all have run on a DIFFERENT
- * tier. The failure samples DO carry `modelTier` + `recordedAt`, so this is
- * the tier-scoped recency signal: a failing tier that appears here failed
- * recently and must keep being steered away from; one that doesn't has only
- * stale (pre-window) failure evidence.
- */
-function tiersWithRecentFailures(data, taskType, { now = Date.now(), maxAgeMs = DEFAULT_WINDOW_MAX_AGE_MS } = {}) {
-  const tiers = new Set();
-  for (const [category, bucket] of Object.entries(data?.failureSignatures || {})) {
-    // Environmental categories can't mark a tier as recently-failing (#2618).
-    if (ENVIRONMENTAL_ERROR_CATEGORIES.has(category)) continue;
-    for (const sample of bucket?.recent || []) {
-      if (sample?.taskType !== taskType || !sample.modelTier) continue;
-      const t = Date.parse(sample.recordedAt);
-      if (Number.isFinite(t) && now - t <= maxAgeMs) tiers.add(sample.modelTier);
-    }
-  }
-  return tiers;
-}
-
-/**
- * Suggest model tier based on historical performance for a task type
- * Enhanced with negative signal awareness: avoids tiers that consistently fail
- * and prefers tiers with proven success for the task type.
- *
- * ADVISORY ONLY (#8149): surfaced per task type by `summarizeRoutingAccuracy` for the
- * CoS Learning view. Dispatch never reads it — a tier the user did not ask for
- * silently replaced a task's configured default model (#8148).
- */
-export async function suggestModelTier(taskType) {
-  // Sandboxed fallback (issue #2333): the `external/untyped` bucket aggregates
-  // heterogeneous work, so its tier success rates are meaningless — never let it
-  // drive a model-tier suggestion.
-  if (isSandboxedTaskType(taskType)) return null;
-  return suggestModelTierFrom(await loadLearningData(), taskType);
-}
-
-// `suggestModelTier` over an already-loaded snapshot, so a caller walking every
-// task type (summarizeRoutingAccuracy) loads — and clones — the store once, not per row.
-function suggestModelTierFrom(data, taskType) {
-  if (isSandboxedTaskType(taskType)) return null;
-
-  // Auto-adjustment aggressiveness gate (issue #2344): the enriched failure
-  // signal steers routing more aggressively only once the correlation-quality
-  // window proves it actually predicts bad outcomes (>0.8). Until then, require a
-  // higher failure-sample bar so the system doesn't over-correct on an unproven
-  // signal. Computed synchronously from the already-loaded window — no extra I/O.
-  const correlationQuality = computeCorrelationQuality(data.correlationWindow);
-  const aggressive = isCorrelationProven(correlationQuality);
-  const minFailureSamples = aggressive ? MIN_FAILURE_SAMPLES : CONSERVATIVE_MIN_FAILURE_SAMPLES;
-
-  // Recency-weighted, provider-attributed avoidance from the enriched failure
-  // signatures (#2329) — folded into every suggestion below so a tier that's
-  // freshly degrading is steered away from before its all-time routingAccuracy
-  // rate crosses the hard misroute line. Computed BEFORE the completions guard:
-  // the signal has its own failure-sample bar, so recent failures on a tier can
-  // steer selection even before routingAccuracy has enough data to suggest a
-  // tier at all.
-  const failureAvoidance = deriveFailureSignalAvoidance(data, taskType, { minFailureSamples });
-  const withFailureSignal = (suggestion, existingAvoid = []) => {
-    const avoidTiers = mergeAvoidTiers(existingAvoid, failureAvoidance.avoidTiers);
-    // If the tier we were about to suggest is itself failure-flagged (a 60-79%
-    // "successful" tier, or the generic `heavy` fallback), don't route to it —
-    // drop to avoidance-only (suggested: null) so selection steers off it and
-    // picks the best non-avoided tier instead of the tier the signal condemned.
-    const suggested = avoidTiers.includes(suggestion.suggested) ? null : suggestion.suggested;
-    return {
-      ...suggestion,
-      suggested,
-      avoidTiers,
-      ...(failureAvoidance.dominant ? { failureSignal: failureAvoidance.dominant } : {})
-    };
-  };
-  // Avoidance-only suggestion (no positive tier pick) built purely from the
-  // failure signal — used both below the completions threshold and as the final
-  // fallback when routingAccuracy is quiet.
-  const avoidanceOnlySuggestion = () => {
-    const { dominant } = failureAvoidance;
-    return withFailureSignal({
-      suggested: null,
-      reason: `${taskType} shows ${dominant.failures} recent failure(s) on ${dominant.tier} tier`
-        + (dominant.provider ? ` via ${dominant.provider}${dominant.model ? `/${dominant.model}` : ''}` : '')
-        + ' — avoiding it'
-    });
-  };
-
-  const metrics = data.byTaskType[taskType];
-  if (!metrics || metrics.completed < 5) {
-    // Not enough completions for a routingAccuracy-based tier suggestion, but a
-    // strong recency signal can still steer selection off a freshly-failing tier.
-    return failureAvoidance.avoidTiers.length > 0 ? avoidanceOnlySuggestion() : null;
-  }
-
-  // Effective (windowed-when-available) task-type rate (issue #2617). Used both
-  // to gate the all-time failing-tier branch below and in the low-success
-  // fallback: routingAccuracy's per-tier counters have no recency window of
-  // their own, so after a since-fixed failure burst a tier reads "failing"
-  // forever — when the type's recent window is healthy, that all-time evidence
-  // is stale and must not steer routing (to `heavy`, or away from the very tier
-  // that is currently succeeding).
-  const effective = computeEffectiveSuccessRate(metrics);
-  const recentlyHealthy = effective.source === 'windowed' && effective.successRate >= 60;
-
-  // Check routing accuracy for tier-specific signals
-  const routingData = data.routingAccuracy?.[taskType];
-  if (routingData) {
-    // Find tiers with enough data and their success rates
-    const tierResults = Object.entries(routingData)
-      .filter(([tier, r]) => (r.succeeded + r.failed) >= 3 && !NON_ROUTABLE_LEARNED_TIERS.has(tier))
-      .map(([tier, r]) => {
-        const total = r.succeeded + r.failed;
-        return { tier, successRate: Math.round((r.succeeded / total) * 100), total };
-      })
-      .sort((a, b) => b.successRate - a.successRate);
-
-    // Among tiers that clear the high-success threshold, prefer the LIGHTEST
-    // (cheapest) one — there's no reason to spend a heavier model when a
-    // lighter tier already succeeds reliably. tierResults is sorted by success
-    // rate, so without this a heavy tier at 85% would beat a light tier at 82%
-    // and silently over-allocate compute for the same outcome.
-    const provenTiers = tierResults.filter(t => t.successRate >= HIGH_SUCCESS_THRESHOLD);
-    if (provenTiers.length > 0) {
-      const lightest = provenTiers.reduce((a, b) =>
-        tierWeight(b.tier) < tierWeight(a.tier) ? b : a);
-      const reason = provenTiers.length > 1
-        ? `${taskType} succeeds with ${lightest.tier} tier (${lightest.successRate}%) — using lightest of ${provenTiers.length} proven tiers`
-        : `${taskType} has ${lightest.successRate}% success with ${lightest.tier} tier`;
-      return withFailureSignal(
-        { suggested: lightest.tier, reason },
-        tierResults.filter(t => t.successRate < 40).map(t => t.tier)
-      );
-    }
-
-    // If current default tier is failing, find a better one. Recency gate
-    // (issue #2617): skip this branch only when the type's recent window is
-    // healthy AND none of the "failing" tiers has a recent failure on record
-    // (tiersWithRecentFailures) — then the all-time tier rates are stale
-    // evidence from a since-fixed burst, and acting on them would route a
-    // currently-working type to `heavy` (and steer selection off the tier it
-    // is presently succeeding on) indefinitely. A failing tier with RECENT
-    // failure samples keeps its evidence: the task-wide recovery may have
-    // happened on a different tier, and the ring carries no tier identity.
-    const failingTiers = tierResults.filter(t => t.successRate < 40);
-    const recentFailTiers = tiersWithRecentFailures(data, taskType);
-    const failingEvidenceStale = recentlyHealthy && !failingTiers.some(t => recentFailTiers.has(t.tier));
-    if (failingTiers.length > 0 && !failingEvidenceStale) {
-      const successfulTier = tierResults.find(t => t.successRate >= 60);
-      return withFailureSignal(
-        {
-          suggested: successfulTier?.tier || 'heavy',
-          reason: `${taskType} fails with ${failingTiers.map(t => t.tier).join(', ')} (${failingTiers.map(t => `${t.successRate}%`).join(', ')})`
-        },
-        failingTiers.map(t => t.tier)
-      );
-    }
-  }
-
-  // Fallback: if the overall EFFECTIVE success rate is low (issue #2617:
-  // windowed when the ring has enough samples, else lifetime), suggest a
-  // heavier model. On the lifetime rate alone, a type that recovered from a
-  // since-fixed failure burst would be routed to `heavy` forever.
-  if (effective.successRate !== null && effective.successRate < 60) {
-    return withFailureSignal({
-      suggested: 'heavy',
-      reason: `${taskType} has ${effective.successRate}% success rate - heavier model may help`
-    });
-  }
-
-  // No tier-level or overall signal, but the enriched failure signatures flagged
-  // a currently-degrading tier — emit an avoidance-only suggestion so selection
-  // steers off it (agentModelSelection picks the best non-avoided tier) even
-  // though the all-time routingAccuracy rate hasn't crossed the misroute line.
-  if (failureAvoidance.avoidTiers.length > 0) {
-    return avoidanceOnlySuggestion();
-  }
-
-  return null; // Current selection is working fine
+function tierAdvice(tiers) {
+  const avoidTiers = [...new Set(tiers.filter(isMisroute).map(t => advisoryTier(t.tier)).filter(Boolean))];
+  const proven = new Set(tiers
+    .filter(t => t.total >= MIN_TIER_ATTEMPTS && t.successRate >= HIGH_SUCCESS_THRESHOLD)
+    .map(t => advisoryTier(t.tier)));
+  const tier = SUGGESTABLE_TIERS.find(name => proven.has(name) && !avoidTiers.includes(name)) ?? null;
+  if (!tier && avoidTiers.length === 0) return null;
+  const reason = tier
+    ? `Lightest tier with at least ${HIGH_SUCCESS_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`
+    : `Under ${MISROUTE_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`;
+  return { tier, avoidTiers, reason };
 }
 
 /**
@@ -428,7 +87,7 @@ export function summarizeRoutingAccuracy(data) {
       tierSummary[tier].succeeded += counts.succeeded;
       tierSummary[tier].failed += counts.failed;
       tierSummary[tier].taskTypes++;
-      if (successRate < 40 && total >= 3) {
+      if (isMisroute({ successRate, total })) {
         tierSummary[tier].misroutes++;
       }
     }
@@ -456,7 +115,7 @@ export function summarizeRoutingAccuracy(data) {
   const misroutes = [];
   for (const entry of matrix) {
     for (const tier of entry.tiers) {
-      if (tier.successRate < 40 && tier.total >= 3) {
+      if (isMisroute(tier)) {
         misroutes.push({
           taskType: entry.taskType,
           tier: tier.tier,
@@ -470,14 +129,11 @@ export function summarizeRoutingAccuracy(data) {
   misroutes.sort((a, b) => a.successRate - b.successRate);
 
   // Advice, not routing: the tier each task type's history recommends, for the
-  // user to pin on the task or schedule if they agree.
+  // user to pin on the task or schedule if they agree. The sandboxed
+  // `external/untyped` bucket aggregates unrelated work (#2333), so gets none.
   for (const entry of matrix) {
-    const suggestion = suggestModelTierFrom(data, entry.taskType);
-    const tier = advisoryTier(suggestion?.suggested);
-    const avoidTiers = [...new Set((suggestion?.avoidTiers || []).map(advisoryTier).filter(Boolean))];
-    if (tier || avoidTiers.length > 0) {
-      entry.suggestion = { tier, avoidTiers, reason: suggestion.reason || null };
-    }
+    const suggestion = isSandboxedTaskType(entry.taskType) ? null : tierAdvice(entry.tiers);
+    if (suggestion) entry.suggestion = suggestion;
   }
 
   return { matrix, tierOverview, misroutes, totalMisroutes: misroutes.length };

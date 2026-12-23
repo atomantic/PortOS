@@ -175,7 +175,7 @@ export function isSkipCandidate(metrics) {
 // Environmental/infrastructure failure categories (#2618): outage, exhausted quota,
 // revoked key, dead network, agent never started. They say nothing about the task or
 // model, so they are EXCLUDED from every success-rate aggregate (byTaskType,
-// byModelTier, routingAccuracy, totals, recentOutcomes, correlation window) and counted
+// byModelTier, routingAccuracy, totals, recentOutcomes) and counted
 // in `data.environmentalFailures`; they still feed errorPatterns / failureSignatures.
 //
 // Covers both classifier vocabularies that stamp `errorAnalysis.category`
@@ -227,7 +227,7 @@ const DEFAULT_LEARNING_DATA = {
   // used (issue #8001) — a flat map keyed by `executionDurationKey`. Additive:
   // older learning.json files predate this key and load fine; the recording path
   // initializes it on first use, exactly as `failureSignatures` /
-  // `environmentalFailures` / `correlationWindow` did. Bounded by the prune +
+  // `environmentalFailures` did. Bounded by the prune +
   // EXECUTION_BUCKET_CAP sweep in `saveLearningData`.
   byTaskTypeExecution: {},
 
@@ -254,12 +254,6 @@ const DEFAULT_LEARNING_DATA = {
   // in metrics.js). Additive: older learning.json files predate this key and load
   // fine — the recording path initializes it on first use.
   environmentalFailures: {},
-
-  // Rolling correlation-quality window (issue #2344): prediction/outcome pairs
-  // measuring how well the enriched failure signals predict actual outcomes.
-  // Gates auto-adjustment aggressiveness (see correlationQuality.js). Additive:
-  // older learning.json files predate this key and load fine.
-  correlationWindow: [],
 
   // Overall stats
   totals: {
@@ -338,6 +332,8 @@ export function markAgentCounted(data, agentId) {
  */
 export async function saveLearningData(data) {
   data.lastUpdated = new Date().toISOString();
+  // Retired predictor samples (#25530): older learning.json files still carry them.
+  delete data.correlationWindow;
 
   // Prune task types with fewer than 2 completions and last seen > 30 days ago
   const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;

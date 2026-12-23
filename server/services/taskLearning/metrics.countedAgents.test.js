@@ -29,7 +29,7 @@ const agent = (id, success = true) => ({
 const taskOf = (a) => ({ id: a.taskId, description: a.metadata.taskDescription, taskType: a.metadata.taskType, metadata: a.metadata });
 const freshData = () => ({
   version: 2, byTaskType: {}, byTaskTypeExecution: {}, byModelTier: {}, errorPatterns: {},
-  failureSignatures: {}, routingAccuracy: {}, environmentalFailures: {}, correlationWindow: [],
+  failureSignatures: {}, routingAccuracy: {}, environmentalFailures: {},
   totals: { completed: 0, succeeded: 0, failed: 0, totalDurationMs: 0, avgDurationMs: 0 },
 });
 

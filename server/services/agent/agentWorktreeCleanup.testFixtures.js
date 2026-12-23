@@ -116,10 +116,6 @@ vi.mock('../digitalTwin/digital-twin.js', () => ({
   getDigitalTwinForPrompt: vi.fn()
 }));
 
-vi.mock('../taskLearning.js', () => ({
-  suggestModelTier: vi.fn()
-}));
-
 vi.mock('../../lib/fileUtils.js', () => ({
 tryReadFile: vi.fn().mockResolvedValue(null),
   ensureDir: vi.fn().mockResolvedValue(undefined),

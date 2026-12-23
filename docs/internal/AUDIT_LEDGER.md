@@ -48,6 +48,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Merge the job queues (CoS, media queue core, AI runs, Music Video resume) or share an "interrupted on read" helper | 2026-12-03 | Different lifecycles; the helper would be speculative concurrency on regenerable state | - |
 | Merge the checkout lifecycle modules | 2026-12-03 | The paths differ in substance; the remote-branch delete paths were unified separately (#21593) | - |
 | Send Ask through the hub | 2026-12-03 | Its streaming contract is its own; the concrete gaps were filed separately | - |
+| Bring back a per-run model-tier failure predictor for Learning advice (removed in #25530) | 2026-12-22: over 200 graded samples it scored 0.20 against its own 0.8 bar, missed 10 of 12 failures and raised 4 false alarms; no client read the grade | Advice now comes from per-tier success rates alone | A signal is measured that predicts run failures well enough to change the advice |
 | Remove the autofixer daemon | 2026-12-03: never fired in five weeks | A deliberate out-of-process safety net | - |
 | Remove the headless-via-runner spawn path | 2026-12-04: 0 runs in 30 days | It gives restart durability for non-TUI CLI providers on other installs | Owner decision |
 | Merge the sharing per-kind tables into one descriptor | 2026-12-11 | A parity test already guards drift; merging risks import cycles | A new record kind is added and the edit list hurts |

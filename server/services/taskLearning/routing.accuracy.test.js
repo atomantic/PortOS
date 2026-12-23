@@ -102,6 +102,28 @@ describe('TaskLearning - summarizeRoutingAccuracy', () => {
     expect(byType['user-task'].suggestion).toBeUndefined();
   });
 
+  it('suggests the lightest tier at 80%+ over 3+ runs and avoids tiers under 40%, never Ultra', () => {
+    const data = makeLearningData({
+      routingAccuracy: {
+        'user-task': {
+          ultra: { succeeded: 20, failed: 0 },
+          heavy: { succeeded: 10, failed: 0 },
+          medium: { succeeded: 4, failed: 1 }, // exactly 80%
+          light: { succeeded: 2, failed: 0 }, // too few attempts
+          default: { succeeded: 1, failed: 2 } // 33%
+        },
+        // Legacy `high` resolves to `heavy`, which is misrouted today: never both.
+        'legacy-conflict': { high: { succeeded: 3, failed: 0 }, heavy: { succeeded: 0, failed: 3 } },
+        'external/untyped': { light: { succeeded: 9, failed: 0 } }
+      }
+    });
+    const byType = Object.fromEntries(summarizeRoutingAccuracy(data).matrix.map((entry) => [entry.taskType, entry]));
+
+    expect(byType['user-task'].suggestion).toMatchObject({ tier: 'medium', avoidTiers: ['default'] });
+    expect(byType['legacy-conflict'].suggestion).toMatchObject({ tier: null, avoidTiers: ['heavy'] });
+    expect(byType['external/untyped'].suggestion).toBeUndefined();
+  });
+
   it('advises only pinnable tiers: retired thinking-level names map to their tier, user-specified never appears', () => {
     const outcome = { completed: 15, succeeded: 12, failed: 3, totalDurationMs: 1500000, avgDurationMs: 100000, successRate: 80 };
     const data = makeLearningData({

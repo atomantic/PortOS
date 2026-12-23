@@ -95,7 +95,7 @@ export async function resetTaskTypeLearning(taskType) {
  *
  * Unwinds: `totals` (+ recomputed max/ETA), `errorPatterns`, `byModelTier` (via
  * `routingAccuracy`, which must be read BEFORE it is deleted), `routingAccuracy`,
- * `byTaskType`, `byTaskTypeExecution`, `failureSignatures` (#2619), and `correlationWindow` (#2619).
+ * `byTaskType`, `byTaskTypeExecution`, and `failureSignatures` (#2619).
  *
  * Does NOT touch `environmentalFailures` — that is a separate ledger fed only by
  * real outages, so removing it is a policy decision belonging to the caller (see
@@ -183,9 +183,8 @@ export function removeTaskTypeFromLearningData(data, taskType) {
   }
 
   // Purge the task type's samples from the enriched failure signatures (#2619).
-  // Each `recent[]` sample carries its `taskType` and drives
-  // deriveFailureSignalAvoidance, so a leftover sample would keep steering a
-  // just-reset type off a tier. Decrement each bucket's rolling count by the
+  // Each `recent[]` sample carries its `taskType`, so a leftover sample would
+  // keep attributing failures to a just-reset type. Decrement each bucket's rolling count by the
   // samples removed and drop a bucket left with nothing.
   if (data.failureSignatures && typeof data.failureSignatures === 'object') {
     for (const [category, bucket] of Object.entries(data.failureSignatures)) {
@@ -199,12 +198,6 @@ export function removeTaskTypeFromLearningData(data, taskType) {
         delete data.failureSignatures[category];
       }
     }
-  }
-
-  // Drop the task type's rows from the cross-type correlation window (#2619) so a
-  // reset type contributes no stale prediction/outcome pairs to the gauge.
-  if (Array.isArray(data.correlationWindow)) {
-    data.correlationWindow = data.correlationWindow.filter((row) => row?.taskType !== taskType);
   }
 
   return {

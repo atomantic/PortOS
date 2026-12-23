@@ -1,9 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
-  deriveFailureSignalAvoidance,
   findLowSuccessTaskTypes,
   getTaskTypeConfidence,
-  suggestModelTier,
   getPerformanceSummary
 } from './routing.js';
 import { loadLearningData } from './store.js';
@@ -14,190 +12,6 @@ import { loadLearningData } from './store.js';
 vi.mock('./store.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, loadLearningData: vi.fn(), emitLog: vi.fn() };
-});
-
-// deriveFailureSignalAvoidance is the pure "routing consumes the enriched
-// failure signatures" core added for issue #2329. It takes learning data + a
-// task type and returns a recency-weighted tier avoidance cross-referenced
-// against routingAccuracy — no I/O, so every branch is exercised directly.
-
-const sample = (over = {}) => ({
-  modelTier: 'heavy', provider: 'claude', model: 'opus', taskType: 'user-task',
-  messageSnippet: 'boom', failurePosition: 'testing', wallMs: 1000, executionMs: 900,
-  ...over
-});
-
-const dataWith = (recent, routingAccuracy = {}) => ({
-  failureSignatures: { 'test-failure': { count: recent.length, recent } },
-  routingAccuracy
-});
-
-describe('deriveFailureSignalAvoidance (#2329)', () => {
-  it('returns no avoidance below the minimum sample bar', () => {
-    const data = dataWith([sample(), sample()]); // only 2 < MIN_FAILURE_SAMPLES(3)
-    const out = deriveFailureSignalAvoidance(data, 'user-task');
-    expect(out.avoidTiers).toEqual([]);
-    expect(out.sampleCount).toBe(2);
-  });
-
-  it('ignores environmental-category signatures entirely (issue #2618)', () => {
-    // An hour of provider rate-limiting piles samples into the 'rate-limit'
-    // bucket; those must not reach avoidTiers through the signature signal.
-    const data = {
-      failureSignatures: {
-        'rate-limit': { count: 5, recent: [sample(), sample(), sample(), sample(), sample()] }
-      },
-      routingAccuracy: {}
-    };
-    const out = deriveFailureSignalAvoidance(data, 'user-task');
-    expect(out.avoidTiers).toEqual([]);
-    expect(out.sampleCount).toBe(0);
-
-    // Mixed buckets: only the non-environmental samples count.
-    const mixed = {
-      failureSignatures: {
-        'rate-limit': { count: 3, recent: [sample(), sample(), sample()] },
-        'test-failure': { count: 2, recent: [sample(), sample()] }
-      },
-      routingAccuracy: {}
-    };
-    const outMixed = deriveFailureSignalAvoidance(mixed, 'user-task');
-    expect(outMixed.sampleCount).toBe(2); // below MIN_FAILURE_SAMPLES(3)
-    expect(outMixed.avoidTiers).toEqual([]);
-  });
-
-  it('flags an unproven tier with enough recent failures and attributes provider/model', () => {
-    const data = dataWith([
-      sample({ modelTier: 'heavy', provider: 'claude', model: 'opus' }),
-      sample({ modelTier: 'heavy', provider: 'claude', model: 'opus' }),
-      sample({ modelTier: 'heavy', provider: 'codex', model: 'gpt' })
-    ]); // no routingAccuracy → tier is unproven (no success data)
-    const out = deriveFailureSignalAvoidance(data, 'user-task');
-    expect(out.avoidTiers).toContain('heavy');
-    expect(out.dominant).toMatchObject({ tier: 'heavy', failures: 3, provider: 'claude', model: 'opus' });
-  });
-
-  it('does NOT flag a proven tier (>=80% in routingAccuracy) despite absolute failures', () => {
-    // failureSignatures only records failures — a tier with 40 successes + 3
-    // failures is fine and must keep its slot.
-    const data = dataWith(
-      [sample(), sample(), sample()],
-      { 'user-task': { heavy: { succeeded: 40, failed: 3 } } } // ~93%
-    );
-    const out = deriveFailureSignalAvoidance(data, 'user-task');
-    expect(out.avoidTiers).toEqual([]);
-    // dominant is scoped to AVOIDED tiers only — a proven tier that isn't being
-    // steered away from must never be reported as the dominant "avoided" tier.
-    expect(out.dominant).toBeNull();
-  });
-
-  it('flags an unproven tier that is below the high-success threshold in routingAccuracy', () => {
-    const data = dataWith(
-      [sample(), sample(), sample()],
-      { 'user-task': { heavy: { succeeded: 3, failed: 7 } } } // 30% < 80%
-    );
-    expect(deriveFailureSignalAvoidance(data, 'user-task').avoidTiers).toContain('heavy');
-  });
-
-  it('scopes samples to the requested task type', () => {
-    const data = dataWith([
-      sample({ taskType: 'other-task' }),
-      sample({ taskType: 'other-task' }),
-      sample({ taskType: 'other-task' })
-    ]);
-    const out = deriveFailureSignalAvoidance(data, 'user-task');
-    expect(out.sampleCount).toBe(0);
-    expect(out.avoidTiers).toEqual([]);
-  });
-
-  it('ignores non-routable learned tiers (minimal/low)', () => {
-    const data = dataWith([
-      sample({ modelTier: 'minimal' }),
-      sample({ modelTier: 'low' }),
-      sample({ modelTier: 'minimal' })
-    ]);
-    const out = deriveFailureSignalAvoidance(data, 'user-task');
-    expect(out.sampleCount).toBe(0);
-    expect(out.avoidTiers).toEqual([]);
-  });
-
-  it('tolerates a pre-#2329 learning file with no failureSignatures key', () => {
-    const out = deriveFailureSignalAvoidance({ routingAccuracy: {} }, 'user-task');
-    expect(out).toEqual({ avoidTiers: [], sampleCount: 0, dominant: null });
-  });
-
-  it('respects a caller-supplied minFailureSamples bar (issue #2344 aggressiveness gate)', () => {
-    // 3 unproven-tier failures: steered off at the aggressive default bar (3)...
-    const data = dataWith([sample(), sample(), sample()]);
-    expect(deriveFailureSignalAvoidance(data, 'user-task').avoidTiers).toContain('heavy');
-    // ...but held back at the conservative bar (5) the routing gate uses until
-    // the correlation-quality window proves the signal predicts outcomes.
-    expect(deriveFailureSignalAvoidance(data, 'user-task', { minFailureSamples: 5 }).avoidTiers).toEqual([]);
-    // Once enough failures accumulate, even the conservative bar steers off.
-    const more = dataWith([sample(), sample(), sample(), sample(), sample()]);
-    expect(deriveFailureSignalAvoidance(more, 'user-task', { minFailureSamples: 5 }).avoidTiers).toContain('heavy');
-  });
-
-  describe('age windowing (issue #2619)', () => {
-    const NOW = Date.parse('2026-06-25T12:00:00.000Z');
-    const at = (days) => new Date(NOW - days * 24 * 60 * 60 * 1000).toISOString();
-
-    it('ignores failure samples older than the window (outage-era samples stop steering)', () => {
-      // Three heavy-tier failures, all >30 days old — a since-fixed outage.
-      const data = dataWith([
-        sample({ recordedAt: at(40) }),
-        sample({ recordedAt: at(45) }),
-        sample({ recordedAt: at(50) })
-      ]);
-      const out = deriveFailureSignalAvoidance(data, 'user-task', { now: NOW });
-      expect(out.sampleCount).toBe(0);
-      expect(out.avoidTiers).toEqual([]);
-    });
-
-    it('still steers off a tier whose recent failures are within the window', () => {
-      const data = dataWith([
-        sample({ recordedAt: at(1) }),
-        sample({ recordedAt: at(2) }),
-        sample({ recordedAt: at(3) })
-      ]);
-      const out = deriveFailureSignalAvoidance(data, 'user-task', { now: NOW });
-      expect(out.sampleCount).toBe(3);
-      expect(out.avoidTiers).toContain('heavy');
-    });
-
-    it('counts only in-window samples toward the failure-sample bar', () => {
-      // 2 fresh + 2 stale: below the aggressive bar (3) once the stale two drop.
-      const data = dataWith([
-        sample({ recordedAt: at(1) }),
-        sample({ recordedAt: at(2) }),
-        sample({ recordedAt: at(40) }),
-        sample({ recordedAt: at(45) })
-      ]);
-      const out = deriveFailureSignalAvoidance(data, 'user-task', { now: NOW });
-      expect(out.sampleCount).toBe(2);
-      expect(out.avoidTiers).toEqual([]);
-    });
-
-    it('keeps an undated sample (unparseable recordedAt), mirroring computeWindowedStats', () => {
-      const data = dataWith([
-        sample(), // no recordedAt
-        sample({ recordedAt: 'not-a-date' }),
-        sample({ recordedAt: at(1) })
-      ]);
-      const out = deriveFailureSignalAvoidance(data, 'user-task', { now: NOW });
-      expect(out.sampleCount).toBe(3);
-      expect(out.avoidTiers).toContain('heavy');
-    });
-
-    it('disables the age filter when maxAgeMs is null/0 (back-compat with direct callers)', () => {
-      const data = dataWith([
-        sample({ recordedAt: at(40) }),
-        sample({ recordedAt: at(45) }),
-        sample({ recordedAt: at(50) })
-      ]);
-      expect(deriveFailureSignalAvoidance(data, 'user-task', { now: NOW, maxAgeMs: 0 }).avoidTiers).toContain('heavy');
-    });
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -240,7 +54,6 @@ const learningWith = (byTaskType) => ({
   byTaskType,
   routingAccuracy: {},
   failureSignatures: {},
-  correlationWindow: [],
   totals: { completed: 0, succeeded: 0, failed: 0, totalDurationMs: 0, avgDurationMs: 0 }
 });
 
@@ -301,68 +114,6 @@ describe('windowed-rate decisions (issue #2617)', () => {
       const out = await getTaskTypeConfidence('never-seen');
       expect(out.tier).toBe('new');
       expect(out.successRate).toBeNull();
-    });
-  });
-
-  describe('suggestModelTier', () => {
-    it('keeps explicit Ultra outcomes out of automatic tier suggestions', async () => {
-      const data = learningWith({ 'self-improve:x': recoveredMetrics() });
-      data.routingAccuracy = { 'self-improve:x': { ultra: { succeeded: 20, failed: 0 }, medium: { succeeded: 10, failed: 0 } } };
-      loadLearningData.mockResolvedValue(data);
-      expect(await suggestModelTier('self-improve:x')).not.toMatchObject({ suggested: 'ultra' });
-    });
-
-    it('no longer suggests heavy for a recovered type (effective rate in the low-success fallback)', async () => {
-      loadLearningData.mockResolvedValue(learningWith({ 'self-improve:x': recoveredMetrics() }));
-      expect(await suggestModelTier('self-improve:x')).toBeNull();
-    });
-
-    it('still suggests heavy on the lifetime rate when the window is too thin', async () => {
-      loadLearningData.mockResolvedValue(learningWith({ 'self-improve:x': thinWindowMetrics() }));
-      const out = await suggestModelTier('self-improve:x');
-      expect(out).toMatchObject({ suggested: 'heavy' });
-      expect(out.reason).toContain('27%');
-    });
-
-    it('gates the all-time failing-tier branch on the recent window (populated routingAccuracy)', async () => {
-      // The issue's scenario with REAL routing data: all 55 runs on one tier →
-      // that tier's all-time routingAccuracy is 27% (<40 "failing"), which
-      // pre-fix returned `heavy` before the effective-rate fallback ever ran.
-      const data = learningWith({ 'self-improve:x': recoveredMetrics() });
-      data.routingAccuracy = { 'self-improve:x': { default: { succeeded: 15, failed: 40 } } };
-      loadLearningData.mockResolvedValue(data);
-      expect(await suggestModelTier('self-improve:x')).toBeNull();
-    });
-
-    it('still escalates on failing tier data when the window is too thin (lifetime behavior preserved)', async () => {
-      const data = learningWith({ 'self-improve:x': thinWindowMetrics() });
-      data.routingAccuracy = { 'self-improve:x': { default: { succeeded: 15, failed: 40 } } };
-      loadLearningData.mockResolvedValue(data);
-      const out = await suggestModelTier('self-improve:x');
-      expect(out).toMatchObject({ suggested: 'heavy' });
-      expect(out.avoidTiers).toContain('default');
-    });
-
-    it('keeps tier-failure evidence when the failing tier failed RECENTLY (recovery may be on another tier)', async () => {
-      // Task-wide window is healthy, but the `default` tier has fresh failure
-      // samples in failureSignatures — the recent successes may all have run on
-      // a different tier (the ring carries no tier identity), so the failing
-      // tier must stay steered away from, not be cleared by task-wide recovery.
-      const data = learningWith({ 'self-improve:x': recoveredMetrics() });
-      data.routingAccuracy = { 'self-improve:x': { default: { succeeded: 0, failed: 10 } } };
-      data.failureSignatures = {
-        'tool-error': {
-          count: 2,
-          recent: [
-            { taskType: 'self-improve:x', modelTier: 'default', recordedAt: new Date().toISOString() },
-            { taskType: 'self-improve:x', modelTier: 'default', recordedAt: new Date().toISOString() }
-          ]
-        }
-      };
-      loadLearningData.mockResolvedValue(data);
-      const out = await suggestModelTier('self-improve:x');
-      expect(out).toMatchObject({ suggested: 'heavy' });
-      expect(out.avoidTiers).toContain('default');
     });
   });
 

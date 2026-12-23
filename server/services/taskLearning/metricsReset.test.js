@@ -18,7 +18,7 @@ vi.mock('./store.js', async (importActual) => {
 import { resetTaskTypeLearning } from './metrics.js';
 import { loadLearningData } from './store.js';
 
-// A learning fixture whose failure signatures + correlation window carry samples
+// A learning fixture whose failure signatures carry samples
 // for TWO task types, so a reset of one must leave the other's samples intact.
 const fixture = () => ({
   version: 2,
@@ -50,13 +50,9 @@ const fixture = () => ({
       ]
     }
   },
-  correlationWindow: [
-    { taskType: 'self-improve:x', tier: 'heavy', predictedRisk: true, bad: true, recordedAt: '2026-06-01T00:00:00.000Z' },
-    { taskType: 'self-improve:y', tier: 'light', predictedRisk: false, bad: false, recordedAt: '2026-06-01T00:00:00.000Z' }
-  ]
 });
 
-describe('resetTaskTypeLearning — failure-signature + correlation purge (#2619)', () => {
+describe('resetTaskTypeLearning — failure-signature purge (#2619)', () => {
   beforeEach(() => {
     store.saved = null;
     vi.mocked(loadLearningData).mockReset();
@@ -76,13 +72,6 @@ describe('resetTaskTypeLearning — failure-signature + correlation purge (#2619
     expect(sig.oom).toBeUndefined();
   });
 
-  it('drops the reset type rows from correlationWindow, keeping others', async () => {
-    vi.mocked(loadLearningData).mockResolvedValue(fixture());
-    await resetTaskTypeLearning('self-improve:x');
-    expect(store.saved.correlationWindow).toHaveLength(1);
-    expect(store.saved.correlationWindow[0].taskType).toBe('self-improve:y');
-  });
-
   it('never decrements a rebuilt count below zero (defensive against a corrupt count)', async () => {
     const data = fixture();
     data.failureSignatures.timeout.count = 0; // corrupt: fewer than recent[] implies
@@ -93,7 +82,7 @@ describe('resetTaskTypeLearning — failure-signature + correlation purge (#2619
     expect(store.saved.failureSignatures.timeout.recent).toHaveLength(1);
   });
 
-  it('is a no-op on the signature/window purge for an unknown task type', async () => {
+  it('is a no-op on the signature purge for an unknown task type', async () => {
     vi.mocked(loadLearningData).mockResolvedValue(fixture());
     const result = await resetTaskTypeLearning('never-seen');
     expect(result.reset).toBe(false);
@@ -101,10 +90,9 @@ describe('resetTaskTypeLearning — failure-signature + correlation purge (#2619
     expect(store.saved).toBeNull();
   });
 
-  it('tolerates a store that predates the failureSignatures / correlationWindow keys', async () => {
+  it('tolerates a store that predates the failureSignatures key', async () => {
     const data = fixture();
     delete data.failureSignatures;
-    delete data.correlationWindow;
     vi.mocked(loadLearningData).mockResolvedValue(data);
     const result = await resetTaskTypeLearning('self-improve:x');
     expect(result.reset).toBe(true);

@@ -124,7 +124,7 @@ async function evaluateCriterion({ agentId = null, task, terminatedByUser, works
   if (success && permitsNoChangeCompletion(task) && emptyBranchInconclusiveEvidence?.inconclusive === true) return null;
   // Pipeline/media tasks deliver artifacts, not a commit — the
   // commit criterion doesn't apply, so don't mislabel a clean artifact run as a
-  // validation miss (which would also pollute the correlation window). null =
+  // validation miss (which would also pollute the learned success rates). null =
   // no commit criterion declared for this task shape. Unlike programmatic-I/O
   // tasks they register no output hook, so there is no deliverable signal to
   // judge them by — they stay exit-code-judged (unchanged by #2727).
