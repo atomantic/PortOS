@@ -38,10 +38,23 @@ export default function AppQualityRunner({ app, children }) {
     setError('');
   }, [app.id]);
   const picker = useProviderModels({ filter: enabledProcessProviderFilter, withEffort: true, silent: true });
-  const selectedCategories = selectQualityCategories(app.quality, selection);
-  const taskTypes = selectedCategories.map(category => category.id);
   const batchSelection = selection === 'missing' || selection === 'all' || selection === BELOW_COMPOSITE;
-  const emptySelectionMessage = selection === BELOW_COMPOSITE
+  const { data, loading, error: loadError, refetch: loadRuns, updateData: setRuns } = useSocketResource(
+    () => getMaintenanceRuns({ silent: true }).then(response => response.runs.filter(entry => entry.appId === app.id)),
+    { namespace: 'cos', events: RUN_EVENTS, resourceKey: app.id, matchesEvent: run => run?.appId === app.id },
+  );
+  const runs = data ?? [];
+  // The server refuses a second open task for the same check and stops that
+  // batch, so checks a running batch has not finished stay out of a new one.
+  const openChecks = new Set(runs.filter(run => run.status === 'running').flatMap(run => (run.steps || [])
+    .filter(step => !run.completed?.[step.id]).map(step => step.taskRef?.taskType)));
+  const matching = selectQualityCategories(app.quality, selection);
+  const openCount = matching.filter(category => openChecks.has(category.id)).length;
+  const selectedCategories = batchSelection ? matching.filter(category => !openChecks.has(category.id)) : matching;
+  const taskTypes = selectedCategories.map(category => category.id);
+  const emptySelectionMessage = openCount
+    ? 'Every matching check is already running or queued.'
+    : selection === BELOW_COMPOSITE
     ? compositeScore == null
       ? 'No overall composite score is available, so below-score checks cannot be selected.'
       : `No applicable checks currently score below the target of ${QUALITY_HEALTHY_THRESHOLD}/100 and the overall score of ${compositeScore}/100.`
@@ -50,16 +63,12 @@ export default function AppQualityRunner({ app, children }) {
       : 'No checks need evidence. Recent unavailable assessments and categories that do not apply to this repository are excluded.';
   const runDisabledReason = busy ? null
     : app.quality?.unavailable ? 'Quality data is unavailable — refresh to retry.'
+    : !batchSelection && openCount ? 'This check is already running or queued.'
     : picker.loading ? 'Loading providers and models…'
     : picker.error ? 'Providers could not be loaded.'
     : (!picker.selectedProviderId || !picker.selectedModel) ? 'Select a provider and model to run checks.'
-    : !taskTypes.length ? 'No matching checks selected.'
+    : !taskTypes.length ? (batchSelection ? emptySelectionMessage : 'No matching checks selected.')
     : null;
-  const { data, loading, error: loadError, refetch: loadRuns, updateData: setRuns } = useSocketResource(
-    () => getMaintenanceRuns({ silent: true }).then(response => response.runs.filter(entry => entry.appId === app.id)),
-    { namespace: 'cos', events: RUN_EVENTS, resourceKey: app.id, matchesEvent: run => run?.appId === app.id },
-  );
-  const runs = data ?? [];
   const showArchived = params.get('qualityHistory') === 'archived';
   const visibleRuns = runs.filter(run => Boolean(run.archivedAt) === showArchived);
   const archive = async (id, archived) => {
@@ -130,9 +139,10 @@ export default function AppQualityRunner({ app, children }) {
     </p>}
     <p className="text-xs text-gray-400">Batch execution: selected checks run one after another. A separately launched batch can run in parallel. {mode === 'file-issues' && 'Findings become issues; no fixes.'}</p>
     <details className="text-xs"><summary className="cursor-pointer text-port-accent">Selected checks ({taskTypes.length})</summary><p className="mt-1">{selectedCategories.map(category => category.label).join(', ') || emptySelectionMessage}</p></details>
+    {batchSelection && openCount > 0 && taskTypes.length > 0 && <p className="text-xs text-gray-400">Left out: {formatCount(openCount)} already running or queued.</p>}
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" onClick={start} disabled={busy || Boolean(runDisabledReason)}
-        className="port-btn port-btn-primary pointer-coarse:min-h-11">{taskTypes.length === 1 ? 'Run now' : `Run ${taskTypes.length} checks now`}</button>
+        className="port-btn port-btn-primary pointer-coarse:min-h-11">{taskTypes.length > 1 ? `Run ${taskTypes.length} checks now` : 'Run now'}</button>
       <button type="button" className={RUNNER_ACTION} onClick={() => setParams(previous => {
         const next = new URLSearchParams(previous);
         if (showArchived) next.delete('qualityHistory'); else next.set('qualityHistory', 'archived');

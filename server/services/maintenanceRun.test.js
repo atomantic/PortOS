@@ -575,9 +575,9 @@ it('holds the scheduler during durable preparation, then stops on refusal until 
   expect(state.invoked).toHaveLength(before);
   await stopMaintenanceRun(run.id);
   expect((await resumeMaintenanceRun(run.id)).result.dispatched).toBe(false);
-  claim.status = 'interrupted'; claim.reason = 'Server restarted during preparation; resume explicitly.';
+  claim.status = 'refused'; claim.reason = 'This check is already queued or running for this app.';
   await evaluateMaintenanceRun(run.id);
-  expect((await getMaintenanceRun(run.id)).status).toBe('stopped');
+  expect(await getMaintenanceRun(run.id)).toMatchObject({ status: 'stopped', reason: claim.reason });
   await __retryMaintenanceRuns();
   expect(state.invoked).toHaveLength(before);
   expect((await resumeMaintenanceRun(run.id)).result.dispatched).toBe(true);
