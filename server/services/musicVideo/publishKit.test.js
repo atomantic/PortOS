@@ -98,13 +98,13 @@ const copyMaster = (target, audio, durationSec) => copyFixture(target, [
 const cue = (text, startSec, endSec) => ({ id: `lc-${startSec}`, text, startSec, endSec });
 const scene = (startSec, endSec, sectionLabel, shotMode = 'performance') => ({ sceneId: `mvs-${startSec}`, order: startSec, startSec, endSec, sectionLabel, shotMode, takes: [] });
 
-// The 25s teaser floor pins a 36s song, so the fixture shrinks per-second cost instead (#10479, #10643): 1 fps keeps
-// the 1080x1920 vertical encode to ~25 frames, and 8 kHz audio cuts the AAC re-encode every kit encode repeats.
 async function buildKit(id, options) {
   const { jobId } = await kit.startPublishKitBuild(id, options);
   expect((await buildEnded(jobId)).type).toBe('complete');
 }
 
+// The 25s teaser floor pins a 36s song, so the fixture shrinks per-second cost instead (#10479, #10643): 1 fps keeps
+// the 1080x1920 vertical encode to ~25 frames, and 8 kHz audio cuts the AAC re-encode every kit encode repeats.
 async function renderedProject(audio = 'sine=frequency=440:duration=36:sample_rate=8000') {
   const created = await projects.createProject({ name: 'Example Song' });
   await mkdir(PATHS.videos, { recursive: true });
