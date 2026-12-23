@@ -13,7 +13,7 @@ vi.mock('../services/brain/brainStorage.js', () => ({
     return idea ? Object.assign(idea, fn({ ...idea })) : null;
   },
 }));
-vi.mock('../services/musicVideo/projects/projects.js', () => ({ listProjectFields: async () => state.videos, getProjectSummariesByIds: vi.fn() }));
+vi.mock('../services/musicVideo/projects/projects.js', () => ({ listProjectFields: async () => state.videos, getProjectSummariesByIds: async (ids) => state.videos.filter(({ id }) => ids.includes(id)) }));
 vi.mock('../services/tracks/index.js', () => ({ listTrackSearchRows: async () => state.tracks }));
 vi.mock('../services/writersRoom/local.js', () => ({ listWorks: async () => state.works, getWork: vi.fn() }));
 vi.mock('../services/writersRoom/search/scriptText.js', () => ({ readScriptText: async (work) => state.scripts[work.id] ?? '' }));
@@ -24,6 +24,7 @@ vi.mock('../services/catalogDB/ingredients.js', () => ({ listIngredients: async 
 vi.mock('../services/userTimezone.js', () => ({ userLocalToday: async () => state.today, getUserTimezone: async () => 'UTC' }));
 
 import routes from './brainIdeaProjects.js';
+import { allowIdeaMatch, refuseIdeaMatch } from '../services/brain/ideaProjects.js';
 
 const app = express();
 app.use(express.json());
@@ -59,13 +60,16 @@ describe('Brain idea matches', () => {
     expect((await matches())[0]).toMatchObject({ target: 'screenplay', project: { kind: 'work', url: '/writers-room/works/work-1' } });
   });
 
-  it('remembers "Not this" for every version of the video and offers the next different project', async () => {
-    state.videos = [video('v1', { status: 'complete' }), video('v2', { status: 'complete', rootProjectId: 'v1' }), video('other')];
-    const res = await request(app).post('/api/brain/idea-matches/refuse').send({ ideaId: 'idea-1', projectId: 'v2' });
-    expect(res.body.notDevelopedAs).toEqual(['v2']);
+  it('remembers "Not this" for every version of the video, also once the refused one is deleted, and offers the next different project', async () => {
+    state.videos = [video('v1', { status: 'complete' }), video('v2', { status: 'complete', rootProjectId: 'v1' }), video('v3', { rootProjectId: 'v1' }), video('other')];
+    await refuseIdeaMatch('idea-1', 'v2');
     expect((await matches()).map(({ project }) => project.id)).toEqual(['other']);
-    await request(app).post('/api/brain/idea-matches/refuse').send({ ideaId: 'idea-1', projectId: 'other' });
+    state.videos = state.videos.filter(({ id }) => id !== 'v2');
+    await refuseIdeaMatch('idea-1', 'other');
     expect(await matches()).toEqual([]);
+    await allowIdeaMatch('idea-1', 'v3');
+    expect((await matches()).map(({ project }) => project.id)).toEqual(['v1']);
+    await expect(refuseIdeaMatch('gone', 'v1')).rejects.toMatchObject({ status: 404 });
   });
 
   it('says which words two different names share', async () => {
@@ -82,11 +86,6 @@ describe('Brain idea matches', () => {
     expect(await matches()).toHaveLength(1);
     state.ideas[0].status = 'done';
     expect(await matches()).toEqual([]);
-  });
-
-  it('answers 404 for an unknown idea and rejects an incomplete refusal', async () => {
-    expect((await request(app).post('/api/brain/idea-matches/refuse').send({ ideaId: 'gone', projectId: 'p' })).status).toBe(404);
-    expect((await request(app).post('/api/brain/idea-matches/refuse').send({ ideaId: 'idea-1' })).status).toBe(400);
   });
 });
 

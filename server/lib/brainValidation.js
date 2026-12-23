@@ -6,6 +6,7 @@ import { z } from './schema/index.js';
 import { THREAD_STATUSES } from './brainThreads.js';
 import { partialWithoutDefaults, optionalBooleanMap } from './zodCompat.js';
 import { REPO_INTAKE_KEYS } from './repoIntakeActions.js';
+import { DEVELOPED_REF_KIND_IDS } from './brain/developTargets.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { MAX_QUALITY } from './spacedRepetition.js';
 import { httpUrlSchema, nullishString } from './sharedSchemas.js';
@@ -649,6 +650,12 @@ export const developIdeaSchema = z.object({
 export const refuseIdeaMatchSchema = z.object({
   ideaId: z.string().trim().min(1).max(128),
   projectId: z.string().trim().min(1).max(128),
+}).strict();
+
+// POST /api/brain/develop/undo: unlink an idea from a project it was linked to; the project stays.
+export const undevelopIdeaSchema = z.object({
+  source: z.object({ kind: z.enum(['brain.idea', 'catalog.ingredient']), id: z.string().trim().min(1).max(128) }).strict(),
+  ref: z.object({ kind: z.enum(DEVELOPED_REF_KIND_IDS), id: z.string().trim().min(1).max(128) }).strict(),
 }).strict();
 
 // GET /api/brain/idea-suggestions: today's ideas to start from, or a search over every open one (#25755).

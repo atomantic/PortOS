@@ -4,12 +4,13 @@
  * A Brain thread that references an idea and a Film work, Music Video, Storyboard or Story Builder story is
  * the link (`developIdea` writes it). For an open idea without one, `proposeIdeaMatches` compares its text with
  * every Music Video and Writers Room work and names the best candidate with its reason. Nothing is linked until
- * the user says so; "Not this" is remembered on the idea as `notDevelopedAs: [projectId]`, a server-managed
- * field the idea edit form cannot clear.
+ * the user says so; "Not this" is remembered on the idea as `notDevelopedAs: [projectId]` (a Music Video's first
+ * version, so deleting a version keeps the refusal). The field is server-managed, federates with the idea and
+ * cannot be cleared by its edit form.
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { DEVELOP_TARGETS, isDevelopedRef } from '../../lib/brain/developTargets.js';
+import { DEVELOP_TARGETS, PLAN_SCENES_ACTION, isDevelopedRef } from '../../lib/brain/developTargets.js';
 import { matchIdeasToProjects } from '../../lib/brain/ideaProjectMatch.js';
 import { isMusicVideoCompleted } from '../../lib/musicVideo/musicVideoSummary.js';
 import { AUTONOMOUS_LIVE_STATUSES } from '../../lib/musicVideo/musicVideoAutonomous.js';
@@ -50,7 +51,7 @@ export async function remainingAction(target, id) {
   if (target !== 'music-video') return nextAction;
   const [project] = await getProjectSummariesByIds([id]);
   if (isMusicVideoCompleted(project) || AUTONOMOUS_LIVE_STATUSES.includes(project?.autonomousRun?.status)) return '';
-  return project?.trackId || project?.uploadedAudioFilename ? 'Plan the scenes' : nextAction;
+  return project?.trackId || project?.uploadedAudioFilename ? PLAN_SCENES_ACTION : nextAction;
 }
 
 // Finished before unfinished, then newest: the order equal matches are offered in. Versions of one
@@ -102,9 +103,21 @@ export async function proposeIdeaMatches({ ideas, developed } = {}) {
   return [...best.values()];
 }
 
+// The first version of a Music Video; the id itself for a work, a first version or a project that is gone.
+const familyIdOf = async (projectId) => (await getProjectSummariesByIds([projectId]))[0]?.rootProjectId || projectId;
+
 /** "Not this": never propose this project (or another version of it) for the idea again. */
 export async function refuseIdeaMatch(ideaId, projectId) {
-  const idea = await brainStorage.updateWith('ideas', ideaId, (fresh) => ({ notDevelopedAs: [...new Set([...(fresh.notDevelopedAs || []), projectId])] }));
+  const family = await familyIdOf(projectId);
+  const idea = await brainStorage.updateWith('ideas', ideaId, (fresh) => ({ notDevelopedAs: [...new Set([...(fresh.notDevelopedAs || []), family])] }));
+  if (!idea) throw new ServerError('Idea not found', { status: 404, code: 'NOT_FOUND' });
+  return idea;
+}
+
+/** Take "Not this" back: the project may be proposed again. */
+export async function allowIdeaMatch(ideaId, projectId) {
+  const family = await familyIdOf(projectId);
+  const idea = await brainStorage.updateWith('ideas', ideaId, (fresh) => ({ notDevelopedAs: (fresh.notDevelopedAs || []).filter((id) => id !== family && id !== projectId) }));
   if (!idea) throw new ServerError('Idea not found', { status: 404, code: 'NOT_FOUND' });
   return idea;
 }
