@@ -213,7 +213,7 @@ describe('Tribe care filter', () => {
 
   it('records a manual touch on the local calendar date', async () => {
     vi.setSystemTime(new Date(2026, 0, 1, 20));
-    createTribeTouchpoint.mockResolvedValue({ id: 'touch-1' });
+    createTribeTouchpoint.mockResolvedValue({ id: 'touch-1', person: { ...PEOPLE[0], lastContact: '2026-01-01' } });
 
     renderAt('/tribe');
     await screen.findByText('Example Person');

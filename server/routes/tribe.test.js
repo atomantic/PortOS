@@ -20,6 +20,8 @@ vi.mock('../services/tribe.js', () => ({
   deletePerson: vi.fn(),
   listTouchpoints: vi.fn(),
   createTouchpoint: vi.fn(),
+  updateTouchpoint: vi.fn(),
+  deleteTouchpoint: vi.fn(),
   listMemoryLinks: vi.fn(),
   linkMemory: vi.fn(),
   unlinkMemory: vi.fn(),
@@ -168,6 +170,28 @@ describe('Tribe Routes', () => {
     expect(response.status).toBe(200);
     expect(tribe.updatePerson).toHaveBeenCalledWith(PERSON_ID, { nextMove: 'Coffee' });
     expect(emit).toHaveBeenCalledWith('tribe:changed', { personId: PERSON_ID });
+  });
+
+  it('edits and deletes a touchpoint, answering with the person and announcing the change', async () => {
+    const path = `/api/tribe/people/${PERSON_ID}/touchpoints/${MEMORY_ID}`;
+    tribe.updateTouchpoint.mockResolvedValue({ id: MEMORY_ID });
+    tribe.deleteTouchpoint.mockResolvedValue(true);
+    tribe.getPerson.mockResolvedValue({ id: PERSON_ID, lastContact: '2026-04-01' });
+
+    const edited = await request(app).patch(path).send({ summary: 'Edited note' });
+    expect(edited.body.person.lastContact).toBe('2026-04-01');
+    expect(tribe.updateTouchpoint).toHaveBeenCalledWith(PERSON_ID, MEMORY_ID, { summary: 'Edited note' });
+    expect(emit).toHaveBeenCalledWith('tribe:changed', { personId: PERSON_ID });
+
+    emit.mockClear();
+    const removed = await request(app).delete(path);
+    expect(removed.status).toBe(200);
+    expect(removed.body.person.lastContact).toBe('2026-04-01');
+    expect(emit).toHaveBeenCalledWith('tribe:changed', { personId: PERSON_ID });
+
+    tribe.deleteTouchpoint.mockResolvedValue(false);
+    expect((await request(app).delete(path)).status).toBe(404);
+    expect((await request(app).patch(path).send({ localDate: '2026-04-01' })).status).toBe(400);
   });
 
   it('forwards calendar fields on a manual touchpoint', async () => {

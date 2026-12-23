@@ -31,6 +31,7 @@ const UNAUDITED_SYSTEM = [
   // Machine-local operational state, runs, renders and event streams
   'human_activity_events', 'post_runs', 'post_attempts', 'commission_feedback', 'user_action_events',
   'feature_usage_days',
+  'tribe_touchpoint_suppressions', // Key hashes that stop a re-sync from re-logging a deleted touchpoint.
   'brain_idea_drafts', // No deletion route; private prompt content stays in version history.
   // Explicitly toggled local display preferences; unmute is intentional and re-creatable.
   'github_notification_mutes',

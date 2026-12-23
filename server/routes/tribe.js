@@ -2,6 +2,7 @@ import {
   personSchema,
   personUpdateSchema,
   touchpointSchema,
+  touchpointUpdateSchema,
   memoryLinkSchema,
   outreachDraftSchema,
   listQuerySchema,
@@ -30,6 +31,7 @@ const guidParam = (label) => (req, res, next, value) => {
 };
 router.param('id', guidParam('person id'));
 router.param('memoryId', guidParam('memory id'));
+router.param('touchpointId', guidParam('touchpoint id'));
 
 router.get('/people', asyncHandler(async (req, res) => {
   const query = validateRequest(listQuerySchema, req.query);
@@ -104,16 +106,34 @@ router.delete('/people/:id', asyncHandler(async (req, res) => {
 }));
 
 router.get('/people/:id/touchpoints', asyncHandler(async (req, res) => {
-  const { limit } = parsePagination(validateRequest(paginationQuerySchema, req.query), { defaultLimit: 50, maxLimit: 200 });
+  // The panel's "Load more" grows the limit, so the cap covers a long history.
+  const { limit } = parsePagination(validateRequest(paginationQuerySchema, req.query), { defaultLimit: 50, maxLimit: 5000 });
   const touchpoints = await tribe.listTouchpoints(req.params.id, limit);
   res.json({ touchpoints });
 }));
 
+// Each touchpoint write answers with the person it changed (last contact, count),
+// so the client applies it without a re-read.
 router.post('/people/:id/touchpoints', asyncHandler(async (req, res) => {
   const data = validateRequest(touchpointSchema, req.body);
   const touchpoint = await tribe.createTouchpoint(req.params.id, data);
   notifyTribeChanged(req, { personId: req.params.id });
-  res.status(201).json(touchpoint);
+  res.status(201).json({ ...touchpoint, person: await tribe.getPerson(req.params.id) });
+}));
+
+router.patch('/people/:id/touchpoints/:touchpointId', asyncHandler(async (req, res) => {
+  const data = validateRequest(touchpointUpdateSchema, req.body);
+  const touchpoint = await tribe.updateTouchpoint(req.params.id, req.params.touchpointId, data);
+  if (!touchpoint) throw new ServerError('Touchpoint not found', { status: 404 });
+  notifyTribeChanged(req, { personId: req.params.id });
+  res.json({ touchpoint, person: await tribe.getPerson(req.params.id) });
+}));
+
+router.delete('/people/:id/touchpoints/:touchpointId', asyncHandler(async (req, res) => {
+  const deleted = await tribe.deleteTouchpoint(req.params.id, req.params.touchpointId);
+  if (!deleted) throw new ServerError('Touchpoint not found', { status: 404 });
+  notifyTribeChanged(req, { personId: req.params.id });
+  res.json({ success: true, person: await tribe.getPerson(req.params.id) });
 }));
 
 router.get('/people/:id/memories', asyncHandler(async (req, res) => {

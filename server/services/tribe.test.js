@@ -234,10 +234,13 @@ describe('tribe service — createTouchpoint', () => {
   });
 
   it('persists the browser-local date independently from the UTC timestamp', async () => {
-    query.mockResolvedValue({ rows: [{ id: 'person-1', name: 'Example Person', ring: 'tribe', cadence_days: 45 }] });
-    const clientQuery = vi.fn()
-      .mockResolvedValueOnce({ rows: [{ id: 'touch-1', person_id: 'person-1', happened_at: '2026-01-02T04:00:00.000Z' }] })
-      .mockResolvedValueOnce({ rows: [] });
+    const clientQuery = vi.fn().mockImplementation(async (sql) => {
+      if (sql.includes('FOR UPDATE')) return { rows: [{ id: 'person-1' }] };
+      if (sql.includes('INSERT INTO tribe_touchpoints')) {
+        return { rows: [{ id: 'touch-1', person_id: 'person-1', happened_at: '2026-01-02T04:00:00.000Z' }] };
+      }
+      return { rows: [] };
+    });
     withTransaction.mockImplementation(async (fn) => fn({ query: clientQuery }));
 
     await createTouchpoint('person-1', {
@@ -245,9 +248,8 @@ describe('tribe service — createTouchpoint', () => {
       localDate: '2026-01-01',
     });
 
-    expect(clientQuery).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining('SET last_contact_on'),
+    expect(clientQuery).toHaveBeenCalledWith(
+      expect.stringContaining('SET last_contact_on = GREATEST'),
       ['person-1', '2026-01-01', ''],
     );
   });
@@ -417,12 +419,12 @@ describe('tribe service — autoLogTouchpoints', () => {
 
   it('inserts matched candidates in one transaction and updates only newly inserted contact days', async () => {
     mockPeople();
-    const clientQuery = vi.fn()
-      // The middle candidate conflicts in Postgres and must contribute no contact date.
-      .mockImplementationOnce(async (_sql, [ids, personIds]) => ({
-        rows: [0, 2].map((index) => ({ id: ids[index], person_id: personIds[index] })),
-      }))
-      .mockResolvedValueOnce({ rows: [] });
+    // The middle candidate conflicts in Postgres and must contribute no contact date.
+    const clientQuery = vi.fn().mockImplementation(async (sql, [ids, personIds]) => ({
+      rows: sql.includes('INSERT INTO tribe_touchpoints')
+        ? [0, 2].map((index) => ({ id: ids[index], person_id: personIds[index] }))
+        : [],
+    }));
     withTransaction.mockImplementation(async (fn) => fn({ query: clientQuery }));
 
     const result = await autoLogTouchpoints([
@@ -437,10 +439,8 @@ describe('tribe service — autoLogTouchpoints', () => {
     expect(emitToOperators).toHaveBeenCalledWith('tribe:changed', {});
     expect(getUserTimezone).toHaveBeenCalledTimes(1);
     expect(withTransaction).toHaveBeenCalledTimes(1);
-    expect(clientQuery).toHaveBeenCalledTimes(2);
-    expect(clientQuery).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining('UPDATE tribe_people'),
+    expect(clientQuery).toHaveBeenLastCalledWith(
+      expect.stringContaining('SET last_contact_on'),
       [['ada', 'ada'], ['2026-06-01', '2026-06-02']],
     );
   });
@@ -448,7 +448,7 @@ describe('tribe service — autoLogTouchpoints', () => {
   it('counts a matched-but-duplicate insert (ON CONFLICT no row) as matched, not created', async () => {
     mockPeople();
     // INSERT returns no row → duplicate; UPDATE must not run.
-    const clientQuery = vi.fn().mockResolvedValueOnce({ rows: [] });
+    const clientQuery = vi.fn().mockResolvedValue({ rows: [] });
     withTransaction.mockImplementation(async (fn) => fn({ query: clientQuery }));
 
     const result = await autoLogTouchpoints([
@@ -457,7 +457,8 @@ describe('tribe service — autoLogTouchpoints', () => {
 
     expect(result).toEqual({ created: 0, matched: 1 });
     expect(emitToOperators).not.toHaveBeenCalled();
-    expect(clientQuery).toHaveBeenCalledTimes(1); // no last_contact_on UPDATE on a dup
+    // No last-contact advance on a duplicate.
+    expect(clientQuery).not.toHaveBeenCalledWith(expect.stringContaining('SET last_contact_on = GREATEST'), expect.anything());
   });
 
   it('skips candidates without a dedupeKey (idempotency required)', async () => {

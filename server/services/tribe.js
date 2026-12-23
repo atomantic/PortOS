@@ -28,6 +28,7 @@ import { toUserDayKey } from '../lib/activeDays.js';
 import { getUserTimezone } from './userTimezone.js';
 import { emitToOperators } from './socketIo.js';
 import { invalidateUnansweredThreadsCache } from './tribe/outreachCache.js';
+import { captureHandSetDates, recomputeLastContact, touchpointDaySql } from './tribe/contactDate.js';
 
 // Unanswered-thread detection resolves handles through Tribe people and rings and
 // is cached, so every Tribe change must drop it or the re-read gets the old verdict.
@@ -344,8 +345,8 @@ export async function createPerson(data, { client } = {}) {
   const result = await (client ?? { query }).query(
     `INSERT INTO tribe_people (
       id, name, relationship, ring, cadence_days, last_contact_on, channel,
-      energy, tags, emails, phones, next_move, notes, updated_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
+      energy, tags, emails, phones, next_move, notes, updated_at, last_contact_manual_on
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW(),$6)
     RETURNING *, 0 AS touchpoint_count, 0 AS linked_memory_count`,
     [
       id,
@@ -444,6 +445,7 @@ export async function updatePerson(id, updates) {
            phones = $11,
            next_move = $12,
            notes = $13,
+           last_contact_manual_on = CASE WHEN $14::boolean THEN $6::date ELSE last_contact_manual_on END,
            updated_at = NOW()
        WHERE id = $1 AND deleted = FALSE
        RETURNING *,
@@ -463,6 +465,7 @@ export async function updatePerson(id, updates) {
         normalizePhones(next.phones),
         next.nextMove || '',
         next.notes || '',
+        updates.lastContact !== undefined,
       ],
     );
     return result.rows[0] ? rowToPerson(result.rows[0]) : null;
@@ -681,13 +684,14 @@ export async function deleteAutoTouchpoints({
 
 export async function createTouchpoint(personId, data = {}) {
   await ensureReady();
-  const person = await getPerson(personId);
-  if (!person) throw new ServerError('Person not found', { status: 404 });
+  const timezone = await getUserTimezone();
   const happenedAt = data.happenedAt || new Date().toISOString();
-  const contactDate = data.localDate || happenedAt;
+  const contactDate = data.localDate || toUserDayKey(happenedAt, timezone) || happenedAt;
 
   const dedupeKey = data.dedupeKey || null;
   return withTransaction(async (client) => {
+    if (!await lockPerson(client, personId)) throw new ServerError('Person not found', { status: 404 });
+    await captureHandSetDates(client, [personId], timezone);
     // With a dedupeKey the insert is idempotent per person (partial unique index
     // idx_tribe_touchpoints_dedupe): a retry, a double-click, or an event the
     // calendar sync already auto-logged returns the existing row untouched.
@@ -709,7 +713,7 @@ export async function createTouchpoint(personId, data = {}) {
         data.calendarAccountId || null,
         data.calendarEventId || null,
         dedupeKey,
-        data.metadata || {},
+        { ...data.metadata, contactDay: contactDate },
       ],
     );
     if (!result.rows[0]) {
@@ -729,6 +733,86 @@ export async function createTouchpoint(personId, data = {}) {
       [personId, contactDate, data.channel || ''],
     );
     return rowToTouchpoint(result.rows[0]);
+  });
+}
+
+// Every touchpoint writer takes the person row first, so writes to one person serialize.
+async function lockPerson(client, personId) {
+  const { rows } = await client.query(
+    'SELECT id FROM tribe_people WHERE id = $1 AND deleted = FALSE FOR UPDATE',
+    [personId],
+  );
+  return rows.length > 0;
+}
+
+// Lock the person and one of their touchpoints. `wasSource` says whether that
+// touchpoint's day is (or is newer than) the person's last-contact date.
+async function lockTouchpoint(client, personId, touchpointId, timezone) {
+  if (!await lockPerson(client, personId)) return null;
+  await captureHandSetDates(client, [personId], timezone);
+  const { rows: [row] } = await client.query(
+    `SELECT t.dedupe_key, COALESCE(${touchpointDaySql} >= p.last_contact_on, FALSE) AS was_source
+     FROM tribe_touchpoints t JOIN tribe_people p ON p.id = t.person_id
+     WHERE t.id = $1 AND p.id = $3
+     FOR UPDATE OF t`,
+    [touchpointId, timezone, personId],
+  );
+  return row ? { dedupeKey: row.dedupe_key, wasSource: row.was_source } : null;
+}
+
+/** Edit a touchpoint's note or date. Returns null when the person or touchpoint is gone. */
+export async function updateTouchpoint(personId, touchpointId, updates) {
+  await ensureReady();
+  const timezone = await getUserTimezone();
+  const day = updates.happenedAt
+    ? updates.localDate || toUserDayKey(updates.happenedAt, timezone)
+    : null;
+  return withTransaction(async (client) => {
+    const target = await lockTouchpoint(client, personId, touchpointId, timezone);
+    if (!target) return null;
+    const { rows: [row] } = await client.query(
+      `UPDATE tribe_touchpoints
+       SET summary = COALESCE($2::text, summary),
+           happened_at = COALESCE($3::timestamptz, happened_at),
+           metadata = CASE WHEN $4::text IS NULL THEN metadata
+                           ELSE metadata || jsonb_build_object('contactDay', $4::text) END
+       WHERE id = $1
+       RETURNING *`,
+      [touchpointId, updates.summary ?? null, updates.happenedAt ?? null, day],
+    );
+    if (day) {
+      if (target.wasSource) await recomputeLastContact(client, personId, timezone);
+      else {
+        await client.query(
+          'UPDATE tribe_people SET last_contact_on = GREATEST(last_contact_on, $2::date), updated_at = NOW() WHERE id = $1',
+          [personId, day],
+        );
+      }
+    }
+    return rowToTouchpoint(row);
+  });
+}
+
+/**
+ * Delete one touchpoint. An auto-logged one leaves a suppression behind so the
+ * next sync does not bring it back. Returns false when there is nothing to delete.
+ */
+export async function deleteTouchpoint(personId, touchpointId) {
+  await ensureReady();
+  const timezone = await getUserTimezone();
+  return withTransaction(async (client) => {
+    const target = await lockTouchpoint(client, personId, touchpointId, timezone);
+    if (!target) return false;
+    await client.query('DELETE FROM tribe_touchpoints WHERE id = $1', [touchpointId]);
+    if (target.dedupeKey) {
+      await client.query(
+        `INSERT INTO tribe_touchpoint_suppressions (person_id, dedupe_hash)
+         VALUES ($1, md5($2::text)) ON CONFLICT DO NOTHING`,
+        [personId, target.dedupeKey],
+      );
+    }
+    if (target.wasSource) await recomputeLastContact(client, personId, timezone);
+    return true;
   });
 }
 
@@ -764,6 +848,14 @@ export async function autoLogTouchpoints(candidates = []) {
     return Array.from(personIds, (personId) => ({ id: uuidv4(), personId, happenedAt, contactDay, candidate }));
   });
   const result = await withTransaction(async (client) => {
+    // Lock the people (in a stable order) before the insert: a concurrent delete
+    // then commits its suppression first, where the insert's snapshot sees it.
+    const personIds = [...new Set(rows.map(({ personId }) => personId))];
+    await client.query(
+      'SELECT id FROM tribe_people WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE',
+      [personIds],
+    );
+    await captureHandSetDates(client, personIds, timezone);
     // Order shared dedupe keys consistently across batches and keep the first
     // candidate when the same person and key appear more than once in a batch.
     const { rows: inserted } = await client.query(
@@ -779,6 +871,10 @@ export async function autoLogTouchpoints(candidates = []) {
        ) WITH ORDINALITY AS input(
          id, person_id, happened_at, channel, summary, source,
          calendar_account_id, calendar_event_id, dedupe_key, metadata, position
+       )
+       WHERE NOT EXISTS (
+         SELECT 1 FROM tribe_touchpoint_suppressions s
+         WHERE s.person_id = input.person_id AND s.dedupe_hash = md5(input.dedupe_key)
        )
        ORDER BY input.person_id, input.dedupe_key, input.position
        ON CONFLICT (person_id, dedupe_key) WHERE dedupe_key IS NOT NULL

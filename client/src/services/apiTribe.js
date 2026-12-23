@@ -51,6 +51,18 @@ export const createTribeTouchpoint = (personId, data = {}, options = {}) => requ
   ...options,
 });
 
+const touchpointPath = (personId, touchpointId) =>
+  `/tribe/people/${encodeURIComponent(personId)}/touchpoints/${encodeURIComponent(touchpointId)}`;
+
+export const updateTribeTouchpoint = (personId, touchpointId, data, options = {}) => request(touchpointPath(personId, touchpointId), {
+  method: 'PATCH',
+  body: JSON.stringify(data),
+  ...options,
+});
+
+export const deleteTribeTouchpoint = (personId, touchpointId, options = {}) =>
+  request(touchpointPath(personId, touchpointId), { method: 'DELETE', ...options });
+
 export const getTribeMemoryLinks = (personId, options = {}) => request(`/tribe/people/${encodeURIComponent(personId)}/memories`, options);
 
 export const linkTribeMemory = (personId, data, options = {}) => request(`/tribe/people/${encodeURIComponent(personId)}/memories`, {

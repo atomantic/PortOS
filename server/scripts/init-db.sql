@@ -283,6 +283,8 @@ CREATE INDEX IF NOT EXISTS idx_tribe_people_emails ON tribe_people USING gin (em
 
 CREATE INDEX IF NOT EXISTS idx_tribe_people_phones ON tribe_people USING gin (phones);
 
+ALTER TABLE tribe_people ADD COLUMN IF NOT EXISTS last_contact_manual_on DATE;
+
 CREATE TABLE IF NOT EXISTS tribe_touchpoints (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       person_id UUID NOT NULL REFERENCES tribe_people(id) ON DELETE CASCADE,
@@ -304,6 +306,13 @@ CREATE INDEX IF NOT EXISTS idx_tribe_touchpoints_person ON tribe_touchpoints (pe
 CREATE INDEX IF NOT EXISTS idx_tribe_touchpoints_calendar ON tribe_touchpoints (calendar_account_id, calendar_event_id);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tribe_touchpoints_dedupe ON tribe_touchpoints (person_id, dedupe_key) WHERE dedupe_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS tribe_touchpoint_suppressions (
+      person_id UUID NOT NULL REFERENCES tribe_people(id) ON DELETE CASCADE,
+      dedupe_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      PRIMARY KEY (person_id, dedupe_hash)
+    );
 
 CREATE TABLE IF NOT EXISTS tribe_memory_links (
       person_id UUID NOT NULL REFERENCES tribe_people(id) ON DELETE CASCADE,
