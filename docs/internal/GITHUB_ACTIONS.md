@@ -39,12 +39,13 @@ to restore. Other jobs check out unseeded.
 
 `scripts/ci-test-plan.js` and `scripts/lib/ciPlan*.js` own the impact rules.
 For a PR, the planner uses the merge-base diff. It selects changed tests, contracts
-and guards. For a source in `IRREVERSIBLE_RULES` it also selects feature tests, tests
-that name the source, and its importers through static, dynamic and mock edges; a
-deleted one requires full CI. The push to `main` runs the tests that reach any other
-source. Python sidecars select tests that name those scripts. Unknown artifacts,
-unmapped sidecars, shared roots, test infrastructure or dependency changes, and
-broad diffs can require full CI.
+and guards. For a source in `IRREVERSIBLE_RULES`, or one whose code deletes files or
+rows (`DELETION_RE`), it also selects feature tests, tests that name the source, and
+its importers through static, dynamic and mock edges. Removing a listed source
+requires full CI. The push to `main` runs the tests that reach any other source.
+Python sidecars select tests that name those scripts. Unknown artifacts, unmapped
+sidecars, shared roots, test infrastructure or dependency changes, and broad diffs
+can require full CI.
 DB adapter, schema, migration and restore paths can require the serial database
 suite or live restore probe against `portos_test`.
 

@@ -235,6 +235,8 @@ function buildSuitePlan(changedFiles, {
   // Includes literal deferred imports; null means discovery was inconclusive.
   dbDependencies = [],
   dbLiveRestoreInputs = [],
+  // Changed sources that delete files or rows, which a pull request traces.
+  deletingSources = [],
   // Registered suite → reachable files; null retains that suite conservatively.
   browserDependencies = {},
   // Changed dependency manifest → classifyDependencyChange() verdict. A
@@ -266,7 +268,7 @@ function buildSuitePlan(changedFiles, {
   // file passed as an exact Vitest selector makes the runner exit non-zero on
   // an otherwise-valid deletion PR — trackedSet (git ls-files) excludes it.
   const directTests = executable.filter(isTestFile).filter((path) => trackedSet.has(path));
-  const traced = (sources) => tracedSources(sources, ciTier);
+  const traced = (sources) => tracedSources(sources, ciTier, deletingSources);
   const { jsSources, pythonSources, serverSources, clientSources, serverSeeds, unscopedReason } =
     classifySources(executable, trackedSet, clientDependencies, traced);
   if (unscopedReason) return fullPlan(changed, unscopedReason, { appRouteOnly, trackedSet, browserProfile: effectiveBrowserProfile });
@@ -658,7 +660,7 @@ async function main() {
   let moduleGraph = null;
   const {
     changedFiles, trackedFiles, appDiff, pathContractTests, clientDependencies, clientTestDependencies,
-    dbDependencies, dbLiveRestoreInputs, browserDependencies,
+    dbDependencies, dbLiveRestoreInputs, deletingSources, browserDependencies,
     dependencyChanges, linuxContainmentInputs, supercolliderLiveInputs, dockerContainmentLiveInputs, serverReach,
     clientReach, clientBrowserReach, gatedChangedFiles, gatedDependencyChanges,
   } = collectPlanInputs({
@@ -682,6 +684,7 @@ async function main() {
     clientTestDependencies,
     dbDependencies,
     dbLiveRestoreInputs,
+    deletingSources,
     browserDependencies,
     dependencyChanges,
     linuxContainmentInputs,

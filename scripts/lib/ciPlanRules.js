@@ -267,9 +267,10 @@ export const isGeneratedData = (path) => GENERATED_DATA_RULES.some((rule) => rul
 /**
  * The changed sources a plan traces to every test that reaches them. A pull request traces only those whose
  * damage a later fix cannot undo; `main` runs both full suites after the merge (docs/TESTING_STRATEGY.md).
+ * `deletingSources` are the changed sources that match DELETION_RE.
  */
-export const tracedSources = (sources, ciTier) => (ciTier === 'pr'
-  ? sources.filter((path) => IRREVERSIBLE_RULES.some((rule) => rule.test(path)))
+export const tracedSources = (sources, ciTier, deletingSources = []) => (ciTier === 'pr'
+  ? sources.filter((path) => deletingSources.includes(path) || IRREVERSIBLE_RULES.some((rule) => rule.test(path)))
   : sources);
 export const isServerRunnerFile = (path) => RUNNER_ROOTS.server.some((root) => path.startsWith(root));
 const isClientRunnerFile = (path) => RUNNER_ROOTS.client.some((root) => path.startsWith(root));

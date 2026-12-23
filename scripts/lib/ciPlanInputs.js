@@ -23,6 +23,7 @@ import {
   browserSuitesIn, fullTriggersFor, isDocumentationOnly, isExecutable, isGeneratedData, isRouteOnlyAppDiff,
   isServerRunnerFile, isSharedClientDependency, isTestFile, sourceReferencePattern, tracedSources, uniqueSorted,
 } from './ciPlanRules.js';
+import { DELETION_RE } from './ciPlanRiskRules.js';
 import { DEPENDENCY_MANIFEST_RE, classifyDependencyChange } from './ciPlanDependencies.js';
 
 /**
@@ -384,6 +385,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   let clientTestDependencies = {};
   let dbDependencies = [];
   let dbLiveRestoreInputs = [];
+  let deletingSources = [];
   let browserDependencies = {};
   let serverReach = null;
   let clientReach = null;
@@ -421,6 +423,10 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
     const relatedServerSources = collectedChangedFiles.filter((path) => isServerRunnerFile(path)
       && MODULE_SOURCE_RE.test(path) && !isTestFile(path));
     const hasRelatedServerSource = relatedServerSources.length > 0;
+    if (ciTier === 'pr') {
+      deletingSources = relatedServerSources.filter((path) => existsSync(join(cwd, path))
+        && DELETION_RE.test(readFileSync(join(cwd, path), 'utf8')));
+    }
     const plansSuiteClosures = hasRelatedServerSource && ciTier !== 'pr';
     dbDependencies = plansSuiteClosures
       ? collectSuiteDependencies(graph, resolveDbTestFiles(dependencyFiles))
@@ -446,11 +452,11 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
         return null;
       }
     };
-    serverReach = measureReach('server', tracedSources(relatedServerSources, ciTier), serverRunnerTestPredicate(), isServerReachFile);
+    serverReach = measureReach('server', tracedSources(relatedServerSources, ciTier, deletingSources), serverRunnerTestPredicate(), isServerReachFile);
     // The client runner's related sources (buildSuitePlan's isClientSource): any
     // client source, plus a shared server/lib module the browser bundle imports.
     const clientDependencySet = new Set(clientDependencies ?? []);
-    clientReach = measureReach('client', tracedSources(collectedChangedFiles, ciTier).filter((path) => MODULE_SOURCE_RE.test(path)
+    clientReach = measureReach('client', tracedSources(collectedChangedFiles, ciTier, deletingSources).filter((path) => MODULE_SOURCE_RE.test(path)
       && !isTestFile(path) && (path.startsWith('client/') || clientDependencySet.has(path))),
     clientRunnerTestPredicate(), isClientReachFile);
     // Real-Chromium client suites cost tens of seconds each, so a handful of them
@@ -486,7 +492,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   if (onModuleGraph && moduleGraph) onModuleGraph(moduleGraph);
 
   return { changedFiles: collectedChangedFiles, trackedFiles: presentFiles, appDiff, pathContractTests,
-    clientDependencies, clientTestDependencies, dbDependencies, dbLiveRestoreInputs, browserDependencies, dependencyChanges,
+    clientDependencies, clientTestDependencies, dbDependencies, dbLiveRestoreInputs, deletingSources, browserDependencies, dependencyChanges,
     linuxContainmentInputs, supercolliderLiveInputs, dockerContainmentLiveInputs, serverReach, clientReach, clientBrowserReach,
     gatedChangedFiles, gatedDependencyChanges };
 }

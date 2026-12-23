@@ -303,6 +303,18 @@ it('sizes server related shards from diff-dependent reach rather than cold uncer
     const mixed = inspect([source, traced], { CI_EVENT_TIER: 'pr' });
     expect(mixed.plan).toMatchObject({ full: false, server_mode: 'related', server_sources: [traced] });
     expect(mixed.server_shards).toEqual([1]);
+
+    // It also traces a source that deletes something, whatever its file is called.
+    const deleting = {
+      'server/services/film/sources.js': 'export const drop = (dirs, path) => deleteSourceFile(dirs, path);\n',
+      'server/services/models/builds.js': 'export const clear = (dir) => rm(dir, { recursive: true });\n',
+      'server/services/notes/rows.js': 'export const drop = (id) => query(`DELETE FROM notes WHERE id = $1`, [id]);\n',
+    };
+    const ordinary = 'server/services/notes/ask.js';
+    for (const [path, text] of Object.entries(deleting)) write(path, text);
+    write(ordinary, 'export const ask = (text) => confirm(text);\n');
+    git('add', '--all');
+    expect(inspect([...Object.keys(deleting), ordinary], { CI_EVENT_TIER: 'pr' }).plan.server_sources).toEqual(Object.keys(deleting));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

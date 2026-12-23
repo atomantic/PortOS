@@ -150,11 +150,14 @@ export const DB_RISK_RULES = [
   /^scripts\/(?:init-db\.sql|migrations\/.*(?:db|postgres|catalog|privacy))/i,
 ];
 
-// Sources whose damage a later commit cannot undo on an install that already ran them. A pull request
-// runs every test that reaches one of these; for any other source, `main` does (docs/TESTING_STRATEGY.md).
+// Code that deletes files or rows, whatever its file is called.
+export const DELETION_RE = /\b(?:rm|rmdir|unlink)(?:Sync)?\(|\bdelete[A-Z]\w*Files?\(|\b(?:DELETE\s+FROM|TRUNCATE\s|DROP\s+(?:TABLE|COLUMN|SCHEMA|DATABASE))/;
+
+// Sources whose damage a later commit cannot undo on an install that already ran them. A pull request runs every
+// test that reaches one of these or matches DELETION_RE; for any other source, `main` does (docs/TESTING_STRATEGY.md).
 export const IRREVERSIBLE_RULES = [
   ...DB_RISK_RULES,
-  // Stored records: migrations, shipped seeds, backup and restore, the shared file writers and the code that deletes.
+  // Stored records: migrations, shipped seeds, backup and restore, the shared file writers and what picks the records to delete.
   /^(?:server\/)?scripts\/(?:(?:db-)?migrations\/|migrate|prune|lib\/migration)/,
   /^data\.reference\//,
   /^server\/(?:lib|routes|services)\/(?:backup|databaseRestore)/,
