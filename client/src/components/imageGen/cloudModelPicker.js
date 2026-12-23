@@ -44,7 +44,7 @@ const CLOUD_MODEL_PICKERS = {
 };
 
 export function resolveCloudModelPicker({
-  mode, cloudModelsByMode, savedCloudModelsByMode, liveModelsByMode, setCloudModel,
+  mode, cloudModelsByMode, savedCloudModelsByMode, liveModelsByMode, setCloudModel, presetDefaultsByMode = {},
 }) {
   if (!Object.hasOwn(CLOUD_MODEL_PICKERS, mode)) {
     return { controlProps: {}, resolvedModel: null, unavailable: false };
@@ -54,7 +54,8 @@ export function resolveCloudModelPicker({
   const live = liveModelsByMode[mode];
   const models = options ?? (optionsFrom ? optionsFrom(live ?? []) : live);
   const override = cloudModelsByMode[mode];
-  const savedModel = savedCloudModelsByMode[mode] || defaultModel;
+  // A backend whose default follows a provider preset (Agy) names that model, not the shipped pin.
+  const savedModel = savedCloudModelsByMode[mode] || presetDefaultsByMode[mode] || defaultModel;
   // Runway keeps a catalog ID when availability changes so the picker can
   // explain the blocked selection and the user can choose a different model.
   const cloudModel = accepts

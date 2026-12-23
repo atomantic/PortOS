@@ -321,6 +321,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
   const localLimits = localImageInputLimits(localModel);
   const cloudModelPicker = resolveCloudModelPicker({
     mode: effectiveMode, cloudModelsByMode, savedCloudModelsByMode, setCloudModel,
+    presetDefaultsByMode: { [IMAGE_GEN_MODE.AGY]: backend.agy.presetDefault },
     liveModelsByMode: {
       [IMAGE_GEN_MODE.AGY]: backend.agy.models,
       [IMAGE_GEN_MODE.RUNWAY]: backend.runwayImageModels,

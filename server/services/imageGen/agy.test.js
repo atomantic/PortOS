@@ -37,7 +37,7 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => {
 // fresh install / uninitialized toolkit produces.
 const catalog = vi.hoisted(() => ({ models: [] }));
 vi.mock('../provider/providers.js', () => ({
-  getProviderById: async (id) => (id === 'antigravity-cli' ? { id, models: catalog.models } : null),
+  getProviderById: async (id) => (id === 'antigravity-cli' ? { id, models: catalog.models, defaultModel: catalog.defaultModel } : null),
 }));
 
 const TEST_ROOT = join(tmpdir(), `portos-agy-test-${process.pid}-${Date.now()}`);
@@ -264,6 +264,47 @@ describe('agy image provider', () => {
     expect(args).toEqual(expect.arrayContaining(['--model', 'gemini-4.2-flash', '--effort', 'low']));
     expect(args).not.toContain(AGY_IMAGEGEN_DEFAULT_MODEL);
     await closeChild();
+  });
+
+  // With no model chosen anywhere, renders follow the Antigravity provider preset's default.
+  it('drives with the preset default model when no agent model is chosen', async () => {
+    catalog.models = ['gemini-5-neon-high', 'gemini-5-neon-medium', 'gemini-5-neon-low'];
+    catalog.defaultModel = 'gemini-5-neon-medium';
+    try {
+      const job = await agy.generateImage({ prompt: 'a fox', model: AGY_IMAGEGEN_DEFAULT_MODEL, modelIsShippedDefault: true });
+      expect(job.model).toBe('gemini-5-neon-medium');
+      expect(spawnCalls[0].args).toEqual(expect.arrayContaining(['--model', 'gemini-5-neon', '--effort', 'medium']));
+      await closeChild();
+    } finally { delete catalog.defaultModel; }
+  });
+
+  it('leaves the model to agy when the preset default is the configured-default sentinel', async () => {
+    catalog.models = ['antigravity-configured-default', 'gemini-5-neon-low'];
+    catalog.defaultModel = 'antigravity-configured-default';
+    try {
+      const job = await agy.generateImage({ prompt: 'a fox', model: AGY_IMAGEGEN_DEFAULT_MODEL, modelIsShippedDefault: true });
+      expect(job.model).toBeNull();
+      expect(spawnCalls[0].args).not.toContain('--model');
+      expect(spawnCalls[0].args).not.toContain('--effort');
+      await closeChild();
+    } finally { delete catalog.defaultModel; }
+  });
+
+  it('keeps a chosen model over the preset default', async () => {
+    catalog.models = ['gemini-5-neon-medium', 'gemini-5-neon-low'];
+    catalog.defaultModel = 'gemini-5-neon-medium';
+    try {
+      const job = await agy.generateImage({ prompt: 'a fox', model: 'gemini-5-neon-low' });
+      expect(job.model).toBe('gemini-5-neon-low');
+      await closeChild();
+    } finally { delete catalog.defaultModel; }
+  });
+
+  it('explains a refused model or effort in one actionable line', () => {
+    const refused = 'error: invalid model selection (--model "gemini-3.8-flash" --effort "low"): --effort is not supported for model "gemini-3.8-flash"';
+    expect(agy.describeAgyFailure('', refused, 'gemini-3.8-flash-low')).toMatch(/^Agy refused the agent model gemini-3\.8-flash-low, so no image was made\..*Media Gen Settings/);
+    expect(agy.describeAgyFailure('model foo is not recognized as a known model', '', null)).toMatch(/its default agent model/);
+    expect(agy.describeAgyFailure('', 'rate limited', 'x')).toBeNull();
   });
 
   // A pin the USER typed is a deliberate choice: substituting it would render

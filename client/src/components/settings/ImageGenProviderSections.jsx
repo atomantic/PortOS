@@ -10,7 +10,7 @@ import FalCatalogStatus from '../imageGen/FalCatalogStatus.jsx';
  * so a running install stream survives a tab switch.
  */
 
-import { useState, useEffect, useCallback, useId } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { AlertTriangle, Check, Sparkles, Terminal } from '../icons';
 import FormField from '../ui/FormField';
@@ -30,7 +30,7 @@ import { getProviders } from '../../services/apiProviders.js';
 import {
   isLocalImageConfigured, IMAGE_GEN_MODE, FAL_IMAGE_DEFAULT_MODEL, falImageFamily, HIGGSFIELD_IMAGE_DEFAULT_MODEL, higgsfieldImageFamily,
   GOOGLE_IMAGE_DEFAULT_MODEL, googleImageFamily,
-  AGY_IMAGEGEN_DEFAULT_MODEL, AGY_IMAGEGEN_IMAGE_MODEL, CODEX_IMAGEGEN_DEFAULT_EFFORT, CODEX_IMAGEGEN_DEFAULT_MODEL,
+  AGY_IMAGEGEN_IMAGE_MODEL, CODEX_IMAGEGEN_DEFAULT_EFFORT, CODEX_IMAGEGEN_DEFAULT_MODEL,
   GROK_ASPECT_RATIOS, localModelSelectOptions, getRunwayImageModel, RUNWAY_IMAGE_DISCLOSURE,
 } from '../../lib/imageGenBackends';
 import { withUnlistedOption } from '../../lib/withUnlistedOption';
@@ -147,6 +147,7 @@ export default function ImageGenProviderSections({ mediaTab, form, parallelBound
   // server-side, so an unopened tab must not pay for a child process.
   const {
     models: agyModels,
+    presetDefault: agyPresetDefault,
     error: agyModelsError,
     loading: agyModelsLoading,
     refresh: refreshAgyModels,
@@ -306,6 +307,7 @@ export default function ImageGenProviderSections({ mediaTab, form, parallelBound
           parallelBounds={parallelBounds}
           toggleProvider={toggleProvider}
           agyModels={agyModels}
+          agyPresetDefault={agyPresetDefault}
           agyModelsError={agyModelsError}
           agyModelsLoading={agyModelsLoading}
           refreshAgyModels={refreshAgyModels}
@@ -528,17 +530,27 @@ function GrokSection({ form, parallelBounds, toggleProvider }) {
   );
 }
 
-function AgySection({ form, parallelBounds, toggleProvider, agyModels, agyModelsError, agyModelsLoading, refreshAgyModels }) {
+// "Preset default (<id>)" for the empty choice: renders with no agent model drive with the
+// Antigravity provider preset's default model, or agy's own default when the preset names none.
+const agyDefaultLabel = (presetDefault) => (presetDefault ? `Preset default (${presetDefault})` : 'Preset default (Agy picks)');
+
+function AgySection({ form, parallelBounds, toggleProvider, agyModels, agyPresetDefault, agyModelsError, agyModelsLoading, refreshAgyModels }) {
   const { set } = form;
   const { agyEnabled, agyPath, agyModel, agyImageParallelLimit } = form.values;
-  const agyModelsListId = useId();
+  // A saved model Agy no longer lists stays selectable, marked, so the page never hides a pin
+  // the server still sends (a render with it fails with Agy's refusal).
+  const agyModelOptions = withUnlistedOption(
+    agyModels.map((id) => ({ id, label: id })),
+    agyModel.trim(),
+    (id) => ({ id, label: agyModels.length ? `${id} (not offered by Agy now)` : id }),
+  );
 
   return (
     <ProviderSection title="Agy CLI Imagegen" icon={Terminal}>
       <p className="text-xs text-gray-500">
-        Route text-to-image generation through Antigravity's built-in
-        <code className="text-gray-400"> generate_image </code> tool. Agy runs in an isolated scratch
-        directory and PortOS imports only the directed image output. Image editing is not supported.
+        Route image generation and image edits through Antigravity&apos;s built-in image tool. Edits pass
+        the source and reference images to it. Agy runs in an isolated scratch directory and PortOS
+        imports only the directed image output.
       </p>
       <label className="flex items-center gap-3 cursor-pointer">
         <input type="checkbox" checked={agyEnabled} onChange={toggleProvider('agyEnabled', IMAGE_GEN_MODE.AGY)} className="rounded" />
@@ -557,14 +569,14 @@ function AgySection({ form, parallelBounds, toggleProvider, agyModels, agyModels
           </FormField>
           <div className="flex items-end justify-between gap-3 mb-1">
             <FormField label="Agent model (drives the session — not the image model)" labelClassName="block text-xs font-medium text-gray-400" className="flex-1">
-              <input
-                list={agyModelsListId}
-                type="text"
-                value={agyModel}
+              <select
+                value={agyModel.trim()}
                 onChange={(e) => set('agyModel', e.target.value)}
                 className={INPUT_CLASS}
-                placeholder={`${AGY_IMAGEGEN_DEFAULT_MODEL} (default)`}
-              />
+              >
+                <option value="">{agyDefaultLabel(agyPresetDefault)}</option>
+                {agyModelOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              </select>
             </FormField>
             <button
               type="button"
@@ -576,25 +588,18 @@ function AgySection({ form, parallelBounds, toggleProvider, agyModels, agyModels
             </button>
           </div>
           <div>
-            <datalist id={agyModelsListId}>
-              {agyModels.map((modelId) => <option key={modelId} value={modelId} />)}
-            </datalist>
-            {agyModelsError && <p role="status" className="text-xs text-port-warning mt-1">{agyModelsError}. You can still enter a custom model id.</p>}
+            {agyModelsError && <p role="status" className="text-xs text-port-warning mt-1">{agyModelsError}. The list shows only the saved model until Agy answers.</p>}
             {/* This is the model `agy --model` runs the SESSION on — the agent that
-                calls the built-in generate_image tool. Agy exposes no knob for the
-                underlying image model (generate_image takes Prompt / ImageName /
-                AspectRatio / ImagePaths and nothing else — schema re-dumped from a
-                live session 2026-07-30, agy 1.1.8), so there is no imagen-* option to
-                pick here — the image model is fixed server-side (see the read-only
+                calls the image tool. Agy exposes no knob for the underlying image
+                model, so there is no imagen-* option to pick here (see the read-only
                 row below and AGY_IMAGEGEN_IMAGE_MODEL). An id outside `agy models`
                 makes agy exit non-zero before generating, which is why the list is a
-                live probe. */}
+                live probe and not free text. */}
             {!agyModelsError && (
               <p className="text-xs text-gray-500 mt-1">
-                The agent model Agy runs the session on — it drives the built-in{' '}
-                <code className="text-gray-400">generate_image</code> tool. Leave empty to
-                use the cheap default (<code className="text-gray-400">{AGY_IMAGEGEN_DEFAULT_MODEL}</code>).
-                Renders can pin a different agent model per queue item on the Image Gen page.
+                The agent model Agy runs the session on. It drives Agy&apos;s built-in image tool.
+                Leave it on Preset default to use the default model of the Antigravity provider in
+                Settings → Providers. Renders can pin a different agent model per queue item on the Image Gen page.
               </p>
             )}
           </div>

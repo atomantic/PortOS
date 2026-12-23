@@ -193,7 +193,7 @@ export function createCliImageJobRunner({ mode, provider, logName = provider, de
       if (job.canceled) return finish({ canceled: true });
       const failure = cliExitFailure(exit, { bin, provider });
       if (failure) {
-        const hint = invocation.describeFailure?.(exit.stdoutTail);
+        const hint = invocation.describeFailure?.(exit.stdoutTail, exit.stderrTail);
         return finish({ error: hint ? `${hint}${/max turns reached/i.test(failure) ? ' Max turns reached.' : ''}` : failure });
       }
       const { stdoutTail, stderrTail } = exit;
