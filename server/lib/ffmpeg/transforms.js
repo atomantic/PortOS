@@ -655,7 +655,7 @@ export const stripMediaContainerMetadata = async (sourcePath, outPath, { kind = 
   }
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) {
-    throw new ServerError('ffmpeg is required to strip media metadata before upload', { status: 500, code: 'FFMPEG_MISSING' });
+    throw new ServerError('FFmpeg is required to remove private tags before this file leaves PortOS. Install it from Settings → Software.', { status: 500, code: 'FFMPEG_MISSING' });
   }
   await ensureDir(dirname(outPath));
   const args = kind === 'audio'
