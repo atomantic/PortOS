@@ -84,7 +84,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Proposal | Measured | Why left | Re-open when |
 |---|---|---|---|
 | Replace hand-rolled loaders (`setLoading(true)` in about 150 files) | 2026-12-04 | The files read had stale-response guards a regex cannot see; a count is not evidence here | A fix class traces to them |
-| Split the Film page chunk | 2026-12-20: `npm run audit:health` lists `Film-*.js` at 343 KB uncompressed (re-measured later 2026-12-20 at 412 KB; `/film` transfers 1.6 MB in the live page audit), the third largest chunk; the largest transfer on `/film` is a cover image (#24736) | Declined on size alone: no load-time measurement shows a cost | Script bytes are the largest part of `/film` load after #24736 |
+| Split the Film page chunk | Declined on size 2026-12-20; re-open condition met and done 2026-12-22 (#25545): library closure 2,822 KB raw / 774 KB brotli to 852 / 243; editor 2,075 / 593 with 3D off | `FilmWorkspace` and `PrevizCanvas` load lazily, pinned by `viteChunkGroups.test.js`; splitting `FilmPrevizPanel` too is left (saves 18 KB raw) | `/film` script load is measured as a cost again |
 | Unify the `role="switch"` buttons in Music Video and Storyboards with `ui/ToggleChip` | 2026-12-11 | A different affordance | - |
 | Share `SourcePill` between its two users | 2026-12-04 | They close over different tooltip tables | - |
 | Unify `q` and `search` query parameters | 2026-12-11: 13 route files against 5; client name settled 2026-12-19 | Client list pages use `q` through `ui/SearchField` (#24203); the five server routes that still take `search` are unchanged | Rename those five server routes when next touched |
