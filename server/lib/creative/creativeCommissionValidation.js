@@ -19,7 +19,7 @@ import {
   CREATIVE_COMMISSION_ABILITIES, CREATIVE_COMMISSION_SCHEDULE_KINDS,
   COMMISSION_MUSIC_TASTE_ANCHOR_MAX, COMMISSION_MUSIC_TASTE_PERCENT_MAX,
   COMMISSION_MUSIC_TASTE_ENGINE_MAX, CREATIVE_COMMISSION_MUSIC_TASTE_WINDOWS,
-  SKETCH_NOTE_MAX_LENGTH, SKETCH_NOTES_MAX, SKETCH_SEED_SOURCES, SKETCH_SET_CLIP_MODES, SKETCH_SET_DEFAULTS, SKETCH_SET_KINDS, SKETCH_SET_MAX, sketchSetTotal,
+  SKETCH_NOTE_MAX_LENGTH, SKETCH_NOTES_MAX, SKETCH_SEED_SOURCES, SKETCH_SET_CLIP_MODES, SKETCH_SET_DEFAULTS, SKETCH_SET_IMAGE_MODES, SKETCH_SET_KINDS, SKETCH_SET_MAX, sketchSetTotal,
 } from './creativeCommissionSpec.js';
 
 // Re-exported for every existing importer of this module (abilityAdapters.js,
@@ -271,7 +271,7 @@ export const creativeCommissionAssignmentSchema = z.object({
 const sketchSetSchema = z.object({
   counts: z.object(Object.fromEntries(SKETCH_SET_KINDS.map((kind) => [kind, z.number().int().min(0).max(SKETCH_SET_MAX).default(0)]))).strict()
     .refine((counts) => sketchSetTotal(counts) >= 1 && sketchSetTotal(counts) <= SKETCH_SET_MAX, { message: `Choose 1 to ${SKETCH_SET_MAX} sketches in total` }),
-  imageMode: z.enum(CREATIVE_COMMISSION_IMAGE_MODES).default(SKETCH_SET_DEFAULTS.imageMode),
+  imageMode: z.enum(SKETCH_SET_IMAGE_MODES).default(SKETCH_SET_DEFAULTS.imageMode),
   clipMode: z.enum(SKETCH_SET_CLIP_MODES).default(SKETCH_SET_DEFAULTS.clipMode),
   sources: z.array(z.enum(SKETCH_SEED_SOURCES)).max(SKETCH_SEED_SOURCES.length).default([...SKETCH_SET_DEFAULTS.sources]),
   explorePercent: z.number().int().min(0).max(100).default(SKETCH_SET_DEFAULTS.explorePercent),
