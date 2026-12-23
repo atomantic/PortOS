@@ -67,6 +67,9 @@ export const SECOND_HOP_RUN_CAP = 60;
 /** A change reaching more pages than this is shared, so no page's suites are its owners (#25555). */
 export const PAGE_OWNER_CAP = 6;
 
+/** When the caps would leave this many suites or fewer unrun in total, run them all (#25555). */
+export const OVERFLOW_RUN_LIMIT = 30;
+
 const PAGE_MODULE = /^client\/src\/pages\/[^/]+\.jsx$/;
 const isClientSource = path => path.startsWith('client/src/') && MODULE_FILE.test(path)
   && !/\.(?:test|fixture)\./.test(path) && !path.startsWith('client/src/test/');
@@ -317,7 +320,10 @@ async function pagesReaching(sources, modules, readText) {
  * run, nearest hop first (hop one is never displaced) and never a HEAVY_SUITES
  * member. When a cap bites, suites most likely to break win (`rankByBreakage`): those that
  * factory-mock a module the changed source imports, then its directory neighbours. Whatever a cap leaves out is recorded in `relatedOverflow` and
- * reported as skipped. Client real-Chromium suites are listed apart in
+ * reported as skipped, unless everything the caps left out is at most
+ * OVERFLOW_RUN_LIMIT suites, which then all run. A client change reaching at most
+ * PAGE_OWNER_CAP pages also selects those pages' own `<Page>.*test.*` suites,
+ * whatever the import distance. Client real-Chromium suites are listed apart in
  * `clientBrowser`: `edited` ones run here, `related` ones (same stem, or owned by a
  * reached page) are only reported. A supplied basePlan is the caller-owned copy to augment.
  */
@@ -351,6 +357,7 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
     }
   }
   const relatedOverflow = [];
+  const capDropped = new Set();
   const testTexts = new Map();
   const readWithTestMemo = path => {
     // Only test files are scanned again by later passes.
@@ -362,6 +369,7 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
     const fresh = tests.filter(test => !focused.has(test));
     const take = fresh.slice(0, Math.min(RELATED_SUITE_CAP, budget));
     take.forEach(test => { focused.add(test); });
+    fresh.slice(take.length).forEach(test => { capDropped.add(test); });
     if (fresh.length > take.length) relatedOverflow.push({ source, count: fresh.length - take.length, hop });
     return take.length;
   };
@@ -419,6 +427,12 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
     ? await pagesReaching(pageSources, trackedFiles.filter(isClientSource), readText)
     : [];
   const pageOwned = path => pages.some(page => path.startsWith(`${page.replace(MODULE_FILE, '')}.`));
+  unitTests.forEach(test => { if (pageOwned(test)) focused.add(test); });
+  const unrun = [...capDropped].filter(test => !focused.has(test));
+  if (unrun.length <= OVERFLOW_RUN_LIMIT) {
+    unrun.forEach(test => { focused.add(test); });
+    relatedOverflow.length = 0;
+  }
   const clientBrowserSuites = trackedFiles.filter(isClientBrowserSuite);
   const changed = new Set(changedFiles);
   const sameStem = path => changedSources.some(source => path.startsWith(`${source.replace(MODULE_FILE, '')}.`));
