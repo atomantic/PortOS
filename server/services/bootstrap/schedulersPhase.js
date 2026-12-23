@@ -22,6 +22,7 @@ import { startYoutubeCommentWatcher } from '../youtubeCommentWatcher.js';
 import { startXSavedWatchScheduler } from '../xSavedScheduler.js';
 import { startActivityDigestScheduler } from '../activityDigestScheduler.js';
 import { startTwinEnrichmentScheduler } from '../twinEnrichmentScheduler.js';
+import { startTasteMemoryScheduler } from '../digitalTwin/tasteMemoryScheduler.js';
 import { startOrphanShellGc } from '../importerOrphanGc.js';
 import { startImageRefsGc } from '../imageRefsGc.js';
 import { startImageCleanTmpGc } from '../imageCleanTmpGc.js';
@@ -54,8 +55,10 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   startActivityDigestScheduler();
   // Initialize twin-enrichment scheduler — LLM-free daily rollup of observed
   // taste + chronotype evidence from the Human Activity timeline (#2156). No
-  // provider calls; the AI interpretation is a separate explicit-button action.
+  // provider calls.
   startTwinEnrichmentScheduler();
+  // Learn taste from the user's own reactions, off until they turn it on in Digital Twin > Taste (#25739).
+  startTasteMemoryScheduler().catch(err => logBootstrapFailure('❌ Taste memory scheduler init failed', err));
   // Initialize brain→memory bridge (mirrors brain data into CoS memory for semantic search)
   initBrainMemoryBridge();
   // Deleting a Brain record also blanks its copies in saved Ask conversations.

@@ -1,16 +1,22 @@
 /** Production persistence is data-only; later stages own contained execution. */
 import { randomUUID } from 'crypto';
+import { join } from 'path';
+import { PATHS } from '../../lib/paths.js';
+import { pathExists } from '../../lib/fileCore.js';
+import { moveToNativeTrash } from '../../lib/nativeTrash.js';
 import { codeAnimationPackageSchema, summarizeCodeAnimationPackage } from '../../lib/codeAnimation/package.js';
 import { codeAnimationProjectSchema, codeAnimationProjectPatchSchema } from '../../lib/codeAnimation/projects.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { emitCodeAnimationChanged } from './events.js';
+import { codeAnimationFilmOwner } from './films.js';
 import * as store from './projectStore.js';
 import { stageProjectFiles, readProjectFiles, sourceHashOf, ownedStorageRetained } from './projectFiles.js';
-import { activeStageRunIds } from './stages.js';
+import { activeStageRunIds, hasActiveStageRun } from './stages.js';
 
-const activeImports = new Set();
+// runId → projectId of every package import still writing its files.
+const activeImports = new Map();
 
 export async function getProductionProject(id) {
   const project = await store.getProjectRecord(id);
@@ -30,10 +36,50 @@ export async function patchProductionProject(id, input) {
   return project;
 }
 
+const productionBusy = () => new ServerError('A job is still running for this production. Cancel it or let it finish, then delete the production.',
+  { status: 409, code: 'CODE_ANIMATION_PRODUCTION_BUSY' });
+
+// Files and row leave together, so a backup never holds one without the other.
+const trashProduction = (id, directory) => withBackupAssetPublication(async () => {
+  if (await pathExists(directory)) {
+    await moveToNativeTrash([directory]).catch(error => {
+      throw new ServerError(`Could not move the production's files to the Trash (${error.code || error.message}). Nothing was deleted.`, {
+        status: 500, code: 'CODE_ANIMATION_TRASH_FAILED',
+      });
+    });
+  }
+  await store.deleteProjectRecord(id);
+});
+
+/**
+ * Delete a film or a package project. Its own files (source, renders, runs) go to the system Trash
+ * before the row is removed, so a refused Trash leaves it as it was. Finished videos in Media
+ * History, its soundtrack, Catalog items and Music Video copies are separate items and stay.
+ */
+export async function deleteProductionProject(id) {
+  const project = await getProductionProject(id);
+  if (project.kind === 'film') {
+    const owner = await codeAnimationFilmOwner(id);
+    const [{ activeBlenderJobs, reserveBlenderSync }, { withBlenderRenderAdmission }] = await Promise.all([import('../film/jobs.js'), import('../film/queue.js')]);
+    // On the film's render queue: a render asked for meanwhile waits, then finds no film. A sync is held off the same way.
+    await withBlenderRenderAdmission(owner, async () => {
+      const release = activeBlenderJobs(owner).length ? null : reserveBlenderSync(owner);
+      if (!release) throw productionBusy();
+      await trashProduction(id, owner.workspaceDir).finally(release);
+    });
+  } else {
+    if (hasActiveStageRun(id) || [...activeImports.values()].includes(id)) throw productionBusy();
+    await trashProduction(id, join(PATHS.data, 'code-animations', 'projects', id));
+  }
+  emitCodeAnimationChanged(id, 'deleted');
+  console.log(`🗑️ Production ${id.slice(0, 8)} deleted`);
+  return { id, deleted: true };
+}
+
 export const listProductionProjects = page => store.pageProjectRecords(page);
 export async function getProductionHistory(id, page) {
   await getProductionProject(id);
-  await store.interruptImports(id, [...activeImports]);
+  await store.interruptImports(id, [...activeImports.keys()]);
   await store.interruptStageRuns(id, activeStageRunIds);
   return store.pageProjectHistory(id, page);
 }
@@ -45,7 +91,7 @@ export async function importProductionPackage(projectId, input) {
   const revisionId = randomUUID();
   const totalBytes = summarizeCodeAnimationPackage(pkg).totalBytes;
   let staged = false;
-  activeImports.add(runId);
+  activeImports.set(runId, projectId);
   try {
     const allowed = await store.startImportRecord(runId, projectId, {
       kind: 'package-import', packageHash: pkg.revisionHash, executed: false,

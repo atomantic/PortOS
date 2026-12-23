@@ -4,6 +4,8 @@
  * `cos.js` listeners, completion receipts, schedule evaluator and store,
  * improvement queue, on-demand drain and dequeue on a scratch data root. Only
  * the clock, the prompt preparation and the agent spawn are doubled.
+ *
+ * The same root also shows both ways a claim batch starts at all.
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -62,7 +64,7 @@ const { __resetTaskCache, addTask, getCosTasks, updateTask } = await import('./c
 const { __resetCosTaskRepository } = await import('./cosTaskRepository.js');
 const { queueEligibleImprovementTasks } = await import('./cosImprovementTasks.js');
 const { loadSchedule, updateSchedule } = await import('../taskScheduleStore.js');
-const { DEFAULT_TASK_INTERVALS } = await import('../taskSchedule.js');
+const { DEFAULT_TASK_INTERVALS, getScheduleStatus, triggerOnDemandTask } = await import('../taskSchedule.js');
 const { invalidateCache } = await import('../apps.js');
 const { COMPLETION_STAGE } = await import('../../lib/agent/agentCompletionStages.js');
 
@@ -91,19 +93,27 @@ const onReady = task => {
 const batches = async () => (await getCosTasks()).tasks.filter(task => task.id !== 'sys-swarm-1');
 const requests = async () => (await loadSchedule()).onDemandRequests || [];
 
-/** Batch 1 finished with both pull requests merged and checkout retirement held. */
-async function holdSwarm({ claimIssue, onDemand, autonomy = 'execute', proof = undefined }) {
-  at(START);
+/** One app with claims on, on a schedule where every other shipped task type is off. */
+function install(tasks) {
   const disabled = Object.fromEntries(Object.keys(DEFAULT_TASK_INTERVALS).map(type => [type, { enabled: false }]));
   mkdirSync(dataPath('cos'), { recursive: true });
   writeFileSync(dataPath('cos', 'task-schedule.json'), JSON.stringify({ version: 2,
     executions: { 'task:claim-issue': { lastRun: START, count: 1, perApp: { [APP]: { lastRun: START, count: 1 } } } },
-    tasks: { ...disabled, 'claim-issue': { enabled: true, perpetual: true, runAfter: [], ...claimIssue } } }));
+    tasks: { ...disabled, ...tasks } }));
   writeFileSync(dataPath('apps.json'), JSON.stringify({ apps: { [APP]: { name: 'Example App', repoPath: '/tmp/example-app',
     taskTypeOverrides: { 'claim-issue': { enabled: true } } } } }));
   // An earlier case leaves the app bound to its run, which hides it from idle review.
   rmSync(dataPath('cos', 'app-activity.json'), { force: true });
   invalidateCache();
+}
+
+const claims = settings => ({ 'claim-issue': { enabled: true, perpetual: true, runAfter: [], ...settings } });
+const configure = autonomy => saveConfig({ ...structuredClone(DEFAULT_CONFIG), appReviewCooldownMs: 1, domainAutonomy: { cos: autonomy } });
+
+/** Batch 1 finished with both pull requests merged and checkout retirement held. */
+async function holdSwarm({ claimIssue, onDemand, autonomy = 'execute', proof = undefined }) {
+  at(START);
+  install(claims(claimIssue));
   await addTask({ id: 'sys-swarm-1', status: 'pending', priority: 'LOW', description: 'Claim the next issues', metadata: {
     app: APP, analysisType: 'claim-issue', perpetual: true, claimFlow: true, swarmCount: 6, ...(onDemand && { onDemand: true, onDemandOrigin: 'user' }),
   } }, 'internal', { raw: true, suppressDequeue: true });
@@ -118,7 +128,7 @@ async function holdSwarm({ claimIssue, onDemand, autonomy = 'execute', proof = u
         repoPath: '/repo', path: `/tree/${index}`, branch, head: String(index + 1).repeat(40) })),
       checkoutCapture: { status: 'captured' }, repoStateVerification: { status: 'pending' }, completionCleanup: { version: 1, status: 'completed', stages },
       cleanupOutcome: { status: 'verified', unresolved: 0, committedIntegrationVerified: true }, ...(proof && { swarmCleanupDelivery: proof }) } };
-  await saveConfig({ ...structuredClone(DEFAULT_CONFIG), appReviewCooldownMs: 1, domainAutonomy: { cos: autonomy } });
+  await configure(autonomy);
   await saveState({ ...(await loadState()), agents: { [agent.id]: agent } });
   at('2026-06-01T07:40:00.000Z');
   cosEvents.emit('agent:completed', agent);
@@ -244,5 +254,27 @@ describe('a hold that an older version had already continued', () => {
     expect(spawned).toHaveLength(1);
     expect((await batches()).filter(task => task.status !== 'completed')).toHaveLength(1);
     expect(await requests()).toEqual([]);
+  });
+});
+
+describe('a schedule that still stores the retired development watchdog', () => {
+  it.each([
+    ['the claim schedule', { type: 'cron', cronExpression: '0 9 * * *' }, async () => {}],
+    ['Run now', manual, () => triggerOnDemandTask('claim-issue', APP)],
+  ])('loads, and a claim batch starts from %s', async (_starter, claimIssue, start) => {
+    at(START);
+    install({ 'development-watchdog': { type: 'on-demand', enabled: true, taskMetadata: null }, ...claims(claimIssue) });
+    await configure('execute');
+    await saveState({ ...(await loadState()), agents: {} });
+    expect((await getScheduleStatus()).tasks['claim-issue']).toMatchObject({ enabled: true });
+    await hourlyCheck('2026-06-01T08:00:00.000Z');
+    expect(await batches()).toEqual([]);
+
+    await start();
+    await hourlyCheck('2026-06-01T09:00:00.000Z');
+    // Run now also leaves its finished progress card.
+    const started = (await batches()).filter(task => task.status === 'in_progress');
+    expect(started).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ app: APP, analysisType: 'claim-issue' }) })]);
+    expect(spawned).toEqual([started[0].id]);
   });
 });

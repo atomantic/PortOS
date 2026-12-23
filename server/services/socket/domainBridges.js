@@ -67,6 +67,7 @@ export const RECORD_KIND_CHANNELS = {
   author: 'author:changed',
   fableLoom: 'fableloom:changed',
   storySession: 'story-builder:changed',
+  dawSession: 'daw:changed',
   // Mapped onto the work-changed payload below, so every Film and Writers Room listener follows a synced work.
   writersRoomWork: 'writers-room:work-changed',
 };

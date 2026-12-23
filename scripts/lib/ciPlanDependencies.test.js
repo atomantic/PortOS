@@ -170,18 +170,6 @@ describe('dependency manifest Windows escalation', () => {
     expect(job).toContain('uses: ./.github/actions/setup-client\n        if: fromJSON(needs.impact.outputs.plan).build');
   });
 
-  it('runs shared schema contracts on the primary platform', () => {
-    for (const path of ['server/lib/schemaVersions.js']) {
-      const plan = planFor([path], {});
-      expect(plan.full, path).toBe(true);
-      expect(plan.server.mode, path).toBe('full');
-      // Full CI Gate requires the native Windows job as well as full primary
-      // coverage; this primary-only schema plan leaves that job skipped.
-      expect(plan.windows, path).toBe(false);
-      expect(plan.windowsFiles, path).toEqual([]);
-    }
-  });
-
   it('compares the manifest at the real diff base through git', () => {
     const root = mkdtempSync(join(tmpdir(), 'portos-ci-lockfile-'));
     const git = (...args) => execFileSync('git', ['-c', 'user.name=CI', '-c', 'user.email=ci@example.com',

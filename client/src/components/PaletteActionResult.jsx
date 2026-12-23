@@ -53,7 +53,7 @@ export default function PaletteActionResult({ item, result, summary, onBack, onD
         tabIndex={0}
         role="region"
         aria-labelledby={headingId}
-        className="min-h-0 overflow-y-auto px-4 py-3 text-sm whitespace-pre-wrap wrap-anywhere text-gray-200 focus-visible:outline-2 focus-visible:outline-port-accent focus-visible:-outline-offset-2"
+        className="min-h-0 overflow-y-auto px-4 py-3 text-sm whitespace-pre-wrap wrap-anywhere text-gray-200 focus-visible:outline-2 focus-visible:outline-port-accent focus-visible:-outline-offset-2!"
       >
         {text}
       </div>

@@ -9,6 +9,8 @@ Open **Create → Writers Room**. Organize works in the library, open a work to 
 - Review characters, places and objects in the **Story Bible**. Extraction can supplement entries and preserves authored character-framework values. Clear or edit those values directly when you want to revise them.
 - Use **Synchronized Review** to compare prose, script and media. Selecting prose highlights its mapped scenes and renders. Unmapped older images remain visible as orphaned. The Cast pane identifies missing authored fields. **Sharpen** offers a proposal, and you choose which individual changes to apply.
 
+To continue a story that is in an imported ChatGPT conversation, open it from [Brain → Memory](./brain-system.md#continue-a-story-from-an-imported-chatgpt-conversation).
+
 ## Adapt a work
 
 **Adapt** creates storyboard scenes and queues images for all scenes missing one. Check the renderer and expected cost before running it. Review results and replace an individual scene image from the storyboard. Images land in the work's media collection.

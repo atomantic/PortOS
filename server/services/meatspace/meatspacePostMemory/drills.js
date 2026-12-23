@@ -4,6 +4,7 @@
 
 import { shuffle } from '../../../lib/arrayUtils.js';
 import { isMemoryItemEnabled } from '../../../lib/post/postTopics.js';
+import { fillBlankLines, recallableWords, sequenceStarts } from '../../../lib/post/postMemoryText.js';
 import { loadMemoryItems } from './store.js';
 import { findChunkForLine, findElementForWord } from './chunking.js';
 
@@ -56,19 +57,19 @@ export async function generateMemoryDrill(config = {}, postConfig = null) {
 }
 
 function generateFillBlank(item, count) {
-  const lines = item.content.lines.filter(l => l.text.trim().length > 0);
-  if (!lines.length) return null;
+  const { lines } = item.content;
+  const usable = fillBlankLines(lines);
+  if (!usable.length) return null;
 
   const questions = [];
-  const shuffled = shuffle(lines).slice(0, Math.min(count, lines.length));
 
-  for (const line of shuffled) {
+  for (const line of shuffle(usable).slice(0, count)) {
     const words = line.text.split(/\s+/);
-    if (words.length < 3) continue;
+    const recallable = recallableWords(words);
 
     // Blank out ~30-50% of words, preferring element names if present
     const blankedIndices = new Set();
-    const blankCount = Math.max(1, Math.floor(words.length * (0.3 + Math.random() * 0.2)));
+    const blankCount = Math.max(1, Math.floor(recallable.length * (0.3 + Math.random() * 0.2)));
 
     // Prioritize element names for blanking
     if (line.elements?.length) {
@@ -83,7 +84,7 @@ function generateFillBlank(item, count) {
 
     // Fill remaining blanks randomly
     while (blankedIndices.size < blankCount) {
-      blankedIndices.add(Math.floor(Math.random() * words.length));
+      blankedIndices.add(recallable[Math.floor(Math.random() * recallable.length)]);
     }
 
     const display = words.map((w, i) => blankedIndices.has(i) ? '____' : w).join(' ');
@@ -116,13 +117,13 @@ function generateFillBlank(item, count) {
 }
 
 function generateSequenceRecall(item, count) {
-  const lines = item.content.lines.filter(l => l.text.trim().length > 0);
-  if (lines.length < 2) return null;
+  const { lines } = item.content;
+  const starts = sequenceStarts(lines);
+  if (!starts.length) return null;
 
   const questions = [];
-  const indices = shuffle([...Array(lines.length - 1).keys()]).slice(0, Math.min(count, lines.length - 1));
 
-  for (const idx of indices) {
+  for (const idx of shuffle(starts).slice(0, count)) {
     questions.push({
       prompt: lines[idx].text,
       promptLabel: 'What comes next?',

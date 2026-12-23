@@ -8,7 +8,7 @@ export default function GitTab({ agent }) {
       <div className="bg-port-card border border-port-border rounded-xl p-5">
         <div className="flex items-center gap-2 mb-4">
           <GitBranch size={16} className="text-port-accent" />
-          <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Branch Info</h3>
+          <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Branch Info</h2>
         </div>
         <p className="text-sm text-gray-400">
           Each new run starts from the app’s default branch in its own worktree. PR creation,

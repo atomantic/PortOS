@@ -25,7 +25,7 @@ import { findEnabledByRole } from '../../../test/enabledBarrier.js';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import toast from '../../ui/Toast';
 import { createTestPhaseDiagnostics } from '../../../../../lib/testPhaseDiagnostics.js';
-import { listMusicVideoProjects, renderMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene, moveMusicVideoSceneEnd, addMusicVideoSceneTake, getMusicVideoProject, } from '../../../services/apiMusicVideo.js';
+import { listMusicVideoProjects, renderMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene, moveMusicVideoSceneEnd, addMusicVideoSceneTake, getMusicVideoProject, getMusicVideoSceneTakes, } from '../../../services/apiMusicVideo.js';
 import { getVideoHistoryItem, } from '../../../services/apiImageVideo.js';
 import { problem, withProblems } from '../../../test/musicVideoProblems.js';
 import { openDisclosure } from '../../../test/openDisclosure.js';
@@ -292,6 +292,39 @@ describe('MusicVideo media lightbox (#3718)', () => {
     expect(screen.getByText(PROJECT_WITH_CLIP.name, { selector: 'h2' })).toBeInTheDocument();
     const dialog = await screen.findByRole('dialog', { name: /Media viewer/i });
     expect(dialog.getAttribute('aria-label')).toMatch(/img1|image:img1/);
+  });
+
+  // The open project leaves out the prompt of a take its shot does not use (#25799); 'spare' has no gallery record either.
+  describe('an unused take', () => {
+    const omitted = { takeId: 'take-spare', kind: 'video', assetId: 'spare', status: 'candidate', promptOmitted: true };
+    const [scene] = PROJECT_WITH_CLIP.scenes;
+    const project = { ...PROJECT_WITH_CLIP, scenes: [{ ...scene, prompt: 'The present shot wording', takes: [omitted] }] };
+    const open = async () => {
+      listMusicVideoProjects.mockResolvedValue([project]);
+      await act(async () => { renderMV('/music-video/mv-1?preview=video%3Aspare'); });
+      return screen.findByRole('dialog', { name: /Media viewer/i });
+    };
+
+    it('opens with the prompt it was made from, never the shot\'s present one', async () => {
+      let answer;
+      getMusicVideoSceneTakes.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      const dialog = await open();
+      expect(await within(dialog).findByText('Loading full details…')).toBeInTheDocument();
+      expect(dialog).not.toHaveTextContent('The present shot wording');
+      expect(getMusicVideoSceneTakes).toHaveBeenCalledWith('mv-1', scene.sceneId, { silent: true });
+      const { promptOmitted, ...take } = omitted;
+      await act(async () => { answer({ takes: [{ ...take, prompt: 'The wording this take was made from' }] }); });
+      expect(within(dialog).getByText('The wording this take was made from')).toBeInTheDocument();
+      expect(within(dialog).queryByText('Loading full details…')).toBeNull();
+    });
+
+    it('says its prompt could not be loaded instead of naming none', async () => {
+      getMusicVideoSceneTakes.mockRejectedValueOnce(new Error('offline'));
+      const dialog = await open();
+      expect(await within(dialog).findByText(/Full details could not be loaded/)).toBeInTheDocument();
+      expect(dialog).not.toHaveTextContent('The present shot wording');
+      expect(dialog).not.toHaveTextContent('(no prompt)');
+    });
   });
 });
 

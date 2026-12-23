@@ -979,7 +979,7 @@ describe('persistent mind operational routes', () => {
   });
 
   it('reads the latest watchdog snapshot without running the watchdog', async () => {
-    const snapshot = { source: 'manual', dryRun: true, actions: [] };
+    const snapshot = { id: 'saved', dryRun: false, apps: [] };
     mocks.readDevelopmentWatchdogSnapshot.mockResolvedValueOnce(snapshot);
     const res = await get('/mind/maintainer/watchdog');
     expect(res.status).toBe(200);
@@ -987,17 +987,17 @@ describe('persistent mind operational routes', () => {
     expect(mocks.runDevelopmentWatchdog).not.toHaveBeenCalled();
   });
 
-  it.each([[{ dryRun: true }, true], [{}, false]])('runs the watchdog manually for %j', async (body, dryRun) => {
-    const receipt = { source: 'manual', dryRun, actions: [] };
+  it('rehearses the watchdog without saving', async () => {
+    const receipt = { dryRun: true, apps: [] };
     mocks.runDevelopmentWatchdog.mockResolvedValueOnce(receipt);
-    const res = await post('/mind/maintainer/watchdog', body);
+    const res = await post('/mind/maintainer/watchdog', { dryRun: true });
     expect(res.status).toBe(200);
     expect(res.body).toEqual(receipt);
-    expect(mocks.runDevelopmentWatchdog).toHaveBeenCalledExactlyOnceWith({ source: 'manual', dryRun, force: true });
+    expect(mocks.runDevelopmentWatchdog).toHaveBeenCalledExactlyOnceWith({ dryRun: true });
   });
 
-  it('rejects an invalid dry-run flag before invoking the watchdog', async () => {
-    const res = await post('/mind/maintainer/watchdog', { dryRun: 'true' });
+  it.each([{}, { dryRun: false }, { dryRun: 'true' }])('refuses a run that is not a rehearsal: %j', async body => {
+    const res = await post('/mind/maintainer/watchdog', body);
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('VALIDATION_ERROR');
     expect(mocks.runDevelopmentWatchdog).not.toHaveBeenCalled();

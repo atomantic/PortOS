@@ -169,9 +169,6 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
     return { shouldRun: false, reason: TASK_READINESS_REASON.FEATURE_DISABLED, feature: interval.feature };
   }
 
-  // The maintainer role owns recurring cadence; this card is its manual door.
-  if (taskType === 'development-watchdog') return { shouldRun: false, reason: TASK_READINESS_REASON.ON_DEMAND_ONLY };
-
   // Fetch timezone once for reuse across weekday and cron checks
   const timezone = await getUserTimezone();
 

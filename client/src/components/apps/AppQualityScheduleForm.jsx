@@ -202,7 +202,7 @@ export default function AppQualityScheduleForm({ app }) {
   };
 
   if (error && !data) return <section aria-label="Weekly quality schedule">
-    <h4 className="sr-only">Weekly quality schedule</h4>
+    <h3 className="sr-only">Weekly quality schedule</h3>
     <p role="alert" className="text-sm text-port-error">{error}</p>
     <button type="button" onClick={() => { setError(''); setReloadToken(token => token + 1); }}
       className="mt-2 px-2.5 py-1 pointer-coarse:min-h-11 rounded border border-port-border text-xs text-port-accent hover:border-port-accent">Try again</button>
@@ -240,7 +240,7 @@ export default function AppQualityScheduleForm({ app }) {
 
   return (
     <section aria-label="Weekly quality schedule" className="space-y-3">
-      <h4 className="sr-only">Weekly quality schedule</h4>
+      <h3 className="sr-only">Weekly quality schedule</h3>
       <UnsavedChangesConfirm
         guard={guard}
         when={!busy}

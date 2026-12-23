@@ -97,7 +97,8 @@ async function copyModels(owner, built, existing) {
   const taken = new Set(existing.map((a) => a.slug));
   const out = [];
   for (const entry of built) {
-    let known = existing.find((a) => a.catalogId === entry.item.id)?.slug;
+    // By the concept's own id: a catalog merge changes which item it reads as, never which asset it is.
+    let known = existing.find((a) => a.catalogId === entry.concept.catalogId)?.slug;
     // A copy no asset claims yet (world.json was replaced) is this item's when it is of its model.
     known ||= copies.find((m) => m.kind === 'blender-model' && m.sourceId === entry.modelId && !taken.has(m.slug))?.slug;
     const slug = known || (await addFilmModel(owner, { kind: 'blender-model', id: entry.modelId })).model.slug;
@@ -113,11 +114,10 @@ async function copyModels(owner, built, existing) {
 const copyBehind = (copy, modelId) => copy?.updateAvailable === true || Boolean(copy && modelId && copy.sourceId !== modelId);
 
 /**
- * The room's shell once the scene's assets change, keeping the room's measured
- * size and camera. A shell whose asset left the scene gives way to another
- * environment asset, or to the plain walls; an environment model new to the
- * scene becomes the shell when the room had none. A shell cleared by hand while
- * its environment stays in the scene stays cleared.
+ * The room's shell once the scene's assets change. A shell whose asset left
+ * the scene gives way to another environment asset, or to the plain walls; an
+ * environment model new to the scene becomes the shell when the room had none.
+ * A shell cleared by hand while its environment stays in the scene stays cleared.
  */
 function reconcileShell(previous, assets) {
   const places = assets.filter((a) => a.type === 'place');
@@ -126,16 +126,22 @@ function reconcileShell(previous, assets) {
   return places.find((a) => !previous.assets.some((b) => b.slug === a.slug))?.slug ?? null;
 }
 
+/** The room once the scene's assets change: a newly chosen shell gives it its size, else size and camera stay as they are. */
+function reconcileRoom(previous, assets) {
+  const shell = reconcileShell(previous, assets);
+  const size = shell && shell !== previous.room.shell ? assets.find((a) => a.slug === shell).sizeMeters : null;
+  return { ...previous.room, shell, ...(size ? { widthM: size.x, depthM: size.y, heightM: size.z } : {}) };
+}
+
 /** world.json for these assets, keeping the room, placements and anchors of `previous`. */
 async function worldData(project, copies, previous) {
   const assets = copies.map(({ built, slug, current }) => {
-    // A copy not yet updated is still the model it was: keep what world.json said of it.
     // A copy not yet updated is still the model it was: keep what world.json said of it, and
     // claim no actions for one it never described.
     const was = !current && previous?.assets.find((a) => a.slug === slug);
     if (was) return was;
     return {
-      slug, catalogId: built.item.id, name: String(built.item.name).slice(0, 200), type: built.item.type, sizeMeters: built.sizeMeters,
+      slug, catalogId: built.concept.catalogId, name: String(built.item.name).slice(0, 200), type: built.item.type, sizeMeters: built.sizeMeters,
       ...(current && built.actions.length ? { actions: built.actions } : {}),
     };
   });
@@ -145,7 +151,7 @@ async function worldData(project, copies, previous) {
   const earlier = (previous?.assets || []).filter((a) => !assets.some((b) => b.slug === a.slug)
     && project.concepts.some((c) => c.catalogId === a.catalogId));
   const kept = [...earlier, ...assets];
-  const room = previous ? { ...previous.room, shell: reconcileShell(previous, kept) } : await roomFor(copies.map((c) => c.built), project, shell);
+  const room = previous ? reconcileRoom(previous, kept) : await roomFor(copies.map((c) => c.built), project, shell);
   const anchors = previous?.anchors || [];
   return {
     schema: WORLD_SCENE_SCHEMA,
@@ -194,10 +200,10 @@ async function writeWorldData(owner, data) {
   return revisionOf(text);
 }
 
-/** Make the world's scene film. A world that has one already, or has no built model yet, is refused. */
+/** Make the world's scene film. A world that still has one, or has no built model yet, is refused. */
 export async function createWorldScene(projectId) {
   const project = await requireProject(projectId);
-  if (project.scene?.filmId) throw new ServerError('This world already has a scene. Add new models to it instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
+  if (await sceneFilmOwner(project)) throw new ServerError('This world already has a scene. Add new models to it instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
   const built = await builtConcepts(project);
   if (!built.length) {
     throw new ServerError('No concept has a published model yet. Build models on the Concepts tab first.', { status: 409, code: 'WORLD_SCENE_NO_MODELS' });
@@ -212,7 +218,7 @@ export async function createWorldScene(projectId) {
     const copies = await copyModels(owner, built, []);
     await writeWorldData(owner, await worldData(project, copies, null));
     const next = await mutateWorldProject(projectId, (current) => {
-      if (current.scene?.filmId) throw new ServerError('This world already has a scene.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
+      if (current.scene?.filmId !== project.scene?.filmId) throw new ServerError('This world already has a scene.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
       return { ...current, scene: { filmId: record.id, createdAt: new Date().toISOString() } };
     });
     console.log(`🌍 Made the scene film ${record.id.slice(0, 8)} for World Project ${projectId.slice(0, 14)} with ${copies.length} model(s)`);
@@ -227,13 +233,21 @@ export async function createWorldScene(projectId) {
   }
 }
 
-async function requireScene(project) {
-  if (!project.scene?.filmId) throw new ServerError('This world has no scene yet. Make it first.', { status: 409, code: 'WORLD_SCENE_MISSING' });
+/** The scene film's workspace owner; null when the world has no scene or its film was deleted. */
+async function sceneFilmOwner(project) {
+  if (!project.scene?.filmId) return null;
   const { codeAnimationFilmOwner } = await film();
   return codeAnimationFilmOwner(project.scene.filmId).catch((error) => {
-    if (error?.status === 404) throw new ServerError('The scene film was deleted. Make the scene again.', { status: 409, code: 'WORLD_SCENE_FILM_MISSING' });
+    if (error?.status === 404) return null;
     throw error;
   });
+}
+
+async function requireScene(project) {
+  if (!project.scene?.filmId) throw new ServerError('This world has no scene yet. Make it first.', { status: 409, code: 'WORLD_SCENE_MISSING' });
+  const owner = await sceneFilmOwner(project);
+  if (!owner) throw new ServerError('The scene film was deleted. Make the scene again.', { status: 409, code: 'WORLD_SCENE_FILM_MISSING' });
+  return owner;
 }
 
 /** Copy in models built since the scene was made; every placement, anchor and room edit stays. */

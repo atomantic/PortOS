@@ -7,9 +7,10 @@
  * that logs `❌` and keeps running sat in `<PM2_HOME>/logs/*-error.log` unread.
  *
  * Stages, all deterministic with zero provider calls until the last:
- *   1. collect — read each `portos-*-error.log` from a persisted byte cursor
- *      (rotation and truncation restart at 0; a first sighting reads only the
- *      tail budget), grouping stack lines under their head line;
+ *   1. collect — read the error log of each process PortOS owns from a persisted
+ *      byte cursor (rotation and truncation restart at 0; a first sighting reads
+ *      only the tail budget and keeps only timed entries from the last 7 days),
+ *      grouping stack lines under their head line;
  *   2. fingerprint — redact, normalize and hash each head line
  *      (lib/errorLogFingerprint.js);
  *   3. dedupe — map a fingerprint to a tracker issue (searched once a day
@@ -40,9 +41,14 @@ import { fingerprintEntry, groupStderrEntries, templateSearchExcerpt } from '../
 
 export const ERROR_LOG_TRIAGE_TASK_TYPE = 'error-log-triage';
 const ERROR_LOG_TRIAGE_STATE_FILE = join(PATHS.cos, 'error-log-triage.json');
-const ERROR_LOG_FILE_PATTERN = /^(portos-[a-z0-9-]+?)-error(?:-\d+)?\.log$/;
+// A fixed list: the PM2 home also holds `portos-*` model runtimes, which write
+// normal progress to stderr, and the logs of retired apps.
+const PORTOS_PROCESSES = ['portos-server', 'portos-cos', 'portos-autofixer', 'portos-browser'];
+const ERROR_LOG_FILE_PATTERN = new RegExp(`^(${PORTOS_PROCESSES.join('|')})-error(?:-\\d+)?\\.log$`);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// A log read for the first time may reach back months, to faults long fixed.
+const FIRST_SIGHT_MAX_AGE_MS = 7 * DAY_MS;
 // A fingerprint already investigated may be investigated again only after
 // this long, and only for occurrences logged after that investigation. The
 // shared producer's loop policy still holds a repeat for a human.
@@ -159,7 +165,10 @@ async function collectNewStderr({ logDir, cursors = {}, now = new Date().toISOSt
       // A line without its own timestamp is known only to postdate the last
       // read of this same file.
       const writtenAfter = sameFile ? prev.readAt || null : null;
-      for (const entry of groupStderrEntries(text)) entries.push({ ...entry, processName, writtenAfter });
+      for (const entry of groupStderrEntries(text)) {
+        if (!prev && !(toMs(entry.timestamp) >= toMs(now) - FIRST_SIGHT_MAX_AGE_MS)) continue;
+        entries.push({ ...entry, processName, writtenAfter });
+      }
     }
     nextCursors[file] = { ino: info.ino, offset: start + consumed, anchor: await cursorAnchor(path, start + consumed), readAt: now };
   }
@@ -378,7 +387,7 @@ export async function runErrorLogTriage({
       run.lastSeen = laterIso(run.lastSeen, seenAt);
       // The latest moment this run can PROVE an occurrence happened at — the
       // basis for "recurred after close". A line with no timestamp from a
-      // first sighting proves nothing.
+      // replaced log proves nothing.
       run.latestKnownAt = laterIso(run.latestKnownAt, timestamp || entry.writtenAfter);
       touched.set(fingerprint, run);
     }

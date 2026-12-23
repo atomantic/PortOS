@@ -476,7 +476,7 @@ async function doRunSync({ state, saveResult }) {
   // re-processing the batch a harmless no-op, but skipping past unpersisted
   // messages loses them permanently. Hold the cursor so the batch retries.
   let persistFailed = false;
-  const activityResult = await recordEvents(activityCandidates).catch((err) => {
+  const activityResult = await recordEvents(activityCandidates, { fromSync: true }).catch((err) => {
     console.error(`❌ Signal activity record failed: ${scrubHomePath(err?.message || err)}`);
     persistFailed = true;
     return { recorded: 0, skipped: activityCandidates.length };

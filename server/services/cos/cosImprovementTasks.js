@@ -545,7 +545,6 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
  */
 export async function generateSelfImprovementTaskForType(taskType, state, options = {}) {
   const { providerOverride = null, targetModels = null } = options;
-  if (taskType === 'development-watchdog') return null;
   const taskSchedule = await import('../taskSchedule.js');
   const { getTaskPrompt } = await import('../taskPromptService.js');
   const interval = await taskSchedule.getTaskInterval(taskType);

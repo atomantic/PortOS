@@ -22,6 +22,9 @@ import { round3 } from '../primitives/roundNumber.js';
 // `endImage` is an optional style-break frame a clip ends on (#11173).
 export const TAKE_SLOT = Object.freeze({ image: 'referenceImageId', video: 'videoHistoryId', endImage: 'endImageId' });
 
+/** Whether a shot uses this take's file now, as its start frame, end frame or clip. */
+export const sceneUsesTake = (scene, take) => Boolean(take?.assetId) && Object.values(TAKE_SLOT).some((field) => scene?.[field] === take.assetId);
+
 export const MUSIC_VIDEO_VISUAL_LAYERS = ['footage', 'still', 'card', 'code'];
 
 /** Layers the composition draws itself: no reference frame and no clip to generate. */

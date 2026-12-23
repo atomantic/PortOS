@@ -31,6 +31,22 @@ describe('recordVisit', () => {
     ])).toEqual(['/apps/portos-default/quality', '/apps/other-app/overview', '/apps/issues', '/brain/inbox']);
   });
 
+  it('keeps one row per creative record, at the last step, shot or tab visited', () => {
+    const visits = [
+      '/music-video/mv-1', '/music-video/mv-1/story', '/music-video/mv-1/board/panel/p-2',
+      '/music-video/mv-1/produce/scene/s-3', '/music-video/mv-1/editor',
+      '/mood-boards/b-1', '/film/w-1/shot/1', '/film/w-1/shot/2', '/film/w-2/script',
+    ];
+    expect(visits.reduce((list, path) => recordVisit(path, list), [])).toEqual([
+      '/film/w-2/script', '/film/w-1/shot/2', '/mood-boards/b-1', '/music-video/mv-1/editor',
+    ]);
+  });
+
+  it('does not merge library pages with the records under them', () => {
+    expect(recordVisit('/music-video', ['/music-video/mv-1', '/mood-boards', '/mood-boards/b-1']))
+      .toEqual(['/music-video', '/music-video/mv-1', '/mood-boards', '/mood-boards/b-1']);
+  });
+
   it('caps the list at RECENT_CAP entries', () => {
     const result = recordVisit('/new', ['/1', '/2', '/3', '/4', '/5']);
     expect(result).toEqual(['/new', '/1', '/2', '/3', '/4']);

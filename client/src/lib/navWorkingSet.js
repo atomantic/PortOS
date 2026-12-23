@@ -22,11 +22,17 @@ export const RECENT_CAP = 5;
 const asList = (list) => (Array.isArray(list) ? list : []);
 const isPath = (p) => typeof p === 'string' && /^\/(?!\/)/.test(p);
 
-// App detail tabs share a record identity. Keep the latest actual destination so
-// opening a recent app returns to the tab the user last visited.
-export const recentNavIdentity = (path) => (
-  typeof path === 'string' ? (/^(\/apps\/[^/?#]+)(?:\/[^/?#]+)?\/?$/.exec(path)?.[1] ?? path) : path
-);
+// Pages that show one record at `<route>/<id>`. Every step, shot or tab below that is the same record.
+const RECORD_ROUTES = [
+  '/apps', '/music-video', '/film', '/creative-director', '/storyboards', '/mood-boards', '/universes',
+  '/writers-room/works', '/pipeline/series', '/pipeline/issues', '/story-builder', '/code-animation/production/films',
+  '/casting', '/environments', '/objects',
+];
+const RECORD_PATH = new RegExp(`^((?:${RECORD_ROUTES.join('|')})/[^/?#]+)(?:[/?#]|$)`);
+
+// One record is one Recent row. The list keeps the latest actual path, so reopening
+// it returns to the step, shot or tab the user last visited.
+export const recentNavIdentity = (path) => (typeof path === 'string' ? (RECORD_PATH.exec(path)?.[1] ?? path) : path);
 
 // Move/insert `path` to the front of the MRU list, dedup, cap at RECENT_CAP.
 export const recordVisit = (path, list) => {

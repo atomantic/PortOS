@@ -8,11 +8,11 @@
  * `legacy` take rather than hiding it.
  */
 
-import { TAKE_SLOT } from '../../../server/lib/musicVideo/musicVideoLayers.js';
+import { TAKE_SLOT, sceneUsesTake } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 import { sequenceTakeSelectionPatch } from '../../../server/lib/musicVideo/musicVideoSequenceTake.js';
 import { imageThumbnailSrc } from './imageThumbnailSrc.js';
 
-export { TAKE_SLOT };
+export { TAKE_SLOT, sceneUsesTake };
 
 /** The takes of one kind for a scene, with an un-materialized selection appended. */
 export function sceneTakeList(scene, kind) {

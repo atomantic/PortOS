@@ -2,11 +2,12 @@ import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'rea
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { useNavigate, useParams, useLocation, useSearchParams } from '../../../lib/router/index.js';
 import { getMemoryBackendStatus } from '../../../services/apiMemory.js';
-import { Plus, X, Search, AlertTriangle } from '../../icons';
+import { Plus, X, Search, AlertTriangle, NotebookPen } from '../../icons';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import { MEMORY_TABS, DESTINATIONS } from '../constants';
 import BrailleSpinner from '../../BrailleSpinner';
+import ToggleChip from '../../ui/ToggleChip';
 import CollapsibleListItem from '../../ui/CollapsibleListItem';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
@@ -64,6 +65,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   const navigate = useNavigate();
   const { recordType, recordId } = useParams();
   const location = useLocation();
+  const [params, setParams] = useSearchParams();
   const basePath = fixedType ? '/brain/ideas' : '/brain/memory';
   const closeReader = () => navigate(basePath + location.search);
   const [activeType, setActiveType] = useState(fixedType || recordType || 'memories');
@@ -105,6 +107,8 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   const [statusFilter, setStatusFilter] = useState('');
   const currentStatusFilter = useRef(statusFilter);
   currentStatusFilter.current = statusFilter;
+  // Imported conversations that hold a long text of the user's own. In the URL, so a reload or Back keeps it.
+  const yourWriting = activeType === 'memories' && params.get('writing') === '1';
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [backendStatus, setBackendStatus] = useState(null);
@@ -136,6 +140,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
       cursor,
       search: debouncedSearch || undefined,
       status: statusFilter || undefined,
+      ...(yourWriting ? { yourWriting } : {}),
       limit: 25,
       silent: true,
       signal
@@ -149,7 +154,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
       total: res.total ?? unarchived.length,
       nextCursor: res.nextCursor ?? null
     };
-  }, [activeType, debouncedSearch, statusFilter]);
+  }, [activeType, debouncedSearch, statusFilter, yourWriting]);
 
   const paged = usePagedCollection(fetchPage);
   const records = useMemo(() => {
@@ -431,6 +436,21 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
           Add
         </button>
 
+        {activeType === 'memories' && (
+          <ToggleChip
+            id="memory-your-writing"
+            label="Your writing"
+            hint="Only imported conversations with a long text you wrote"
+            Icon={NotebookPen}
+            checked={yourWriting}
+            onToggle={() => setParams((prev) => {
+              const next = new URLSearchParams(prev);
+              if (yourWriting) next.delete('writing'); else next.set('writing', '1');
+              return next;
+            }, { replace: true })}
+          />
+        )}
+
         {/* Status filter for projects/ideas/admin */}
         {(activeType === 'projects' || activeType === 'ideas' || activeType === 'admin') && (
           <select
@@ -523,6 +543,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
             <p className="text-gray-500 text-center py-8">
               {searchQuery
                 ? `No matches for "${searchQuery}"`
+                : yourWriting ? 'No imported conversation with a long text of yours on this machine. The full conversations stay on the machine that imported them.'
                 : `No ${DESTINATIONS[activeType]?.label?.toLowerCase() || 'records'} yet. Add one or capture thoughts in the Inbox.`}
             </p>
           ) : (

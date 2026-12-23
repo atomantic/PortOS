@@ -221,9 +221,9 @@ router.get('/mind/maintainer/watchdog', asyncHandler(async (_req, res) => {
   res.json(await readDevelopmentWatchdogSnapshot());
 }));
 router.post('/mind/maintainer/watchdog', asyncHandler(async (req, res) => {
-  const request = validateRequest(watchdogRunSchema, req.body || {});
+  validateRequest(watchdogRunSchema, req.body || {});
   const { runDevelopmentWatchdog } = await import('../services/developmentWatchdog.js');
-  res.json(await runDevelopmentWatchdog({ dryRun: request.dryRun === true, force: true, source: 'manual' }));
+  res.json(await runDevelopmentWatchdog({ dryRun: true }));
 }));
 
 router.get('/mind/maintainer', asyncHandler(async (_req, res) => {

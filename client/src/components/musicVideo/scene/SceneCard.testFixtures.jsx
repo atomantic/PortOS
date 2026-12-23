@@ -4,6 +4,8 @@ import { GROK_VIDEO_DURATIONS } from '../../../lib/grokVideoClip.js';
 
 vi.mock('../../../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));
 
+// The practice link reads feature and POST state of its own; its suite covers when it shows.
+vi.mock('../../meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => <i data-testid="practice-offer" /> }));
 vi.mock('../../../hooks/useFilmLookPresets.js', () => ({ default: () => ({ presets: [], loaded: true, save: vi.fn(), remove: vi.fn() }) }));
 
 vi.mock('../../../hooks/useVideoFileSrc.js', () => ({ useVideoFileSrc: vi.fn(() => ({})) }));

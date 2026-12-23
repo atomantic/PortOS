@@ -36,4 +36,10 @@ export const humanActivityDdl = [
     `CREATE INDEX IF NOT EXISTS idx_human_activity_happened_id ON human_activity_events (happened_at DESC, id DESC)`,
     `CREATE INDEX IF NOT EXISTS idx_human_activity_participants ON human_activity_events USING gin (participants jsonb_path_ops)`,
     `CREATE INDEX IF NOT EXISTS idx_human_activity_account_happened ON human_activity_events (account_id, happened_at DESC) WHERE account_id IS NOT NULL`,
+    // When the user last erased a whole source (#25713). Background syncs re-read their caches and
+    // history pages, so they skip anything that happened before this. File imports ignore it.
+    `CREATE TABLE IF NOT EXISTS human_activity_sync_floors (
+      source TEXT PRIMARY KEY,
+      floor TIMESTAMPTZ NOT NULL
+    )`,
 ];

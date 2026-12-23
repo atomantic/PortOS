@@ -21,6 +21,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { getDomainAutonomyMode } from '../cos/cosState.js';
 import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
 import { deleteMemoryAssets } from '../chatgptImport.js';
+import { hasLinkedRecord } from './threadLinks.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { createLinkFromUrl } from './brainLinks.js';
 import { parseBareUrl } from '../../lib/bareUrl.js';
@@ -1019,7 +1020,9 @@ async function deleteMemoryEntryLeased(id) {
   if (deleted && record?.source === 'chatgpt-import') {
     const survivors = (await storage.getMemoryEntries())
       .filter((m) => m.id !== id && m.source === 'chatgpt-import');
-    await deleteMemoryAssets(record, survivors);
+    // A Writers Room draft opened from this conversation can hold links to its images.
+    const keepAssets = await hasLinkedRecord({ kind: 'brain.memory', id }, 'work');
+    await deleteMemoryAssets(record, survivors, { keepAssets });
   }
   return deleted;
 }
