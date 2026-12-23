@@ -32,6 +32,7 @@ vi.mock('../agent/agentRepoStateVerification.js', () => ({
   sweepRepoStateVerifications: (...args) => completionWake.run(...args),
   resumeDeferredRepoStateVerifications: async blocked => { const reason = await blocked(); return reason ? { checked: 0, skipReason: reason } : completionWake.run(); },
   bindCompletionRetirementEvents: () => () => {},
+  isManualCleanupRecheck: () => false,
 }));
 let persisted = { running: false, paused: false, agents: {}, config: { healthCheckIntervalMs: 900000 } };
 vi.mock('./cosState.js', async (importOriginal) => ({

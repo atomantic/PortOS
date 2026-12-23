@@ -403,6 +403,9 @@ export async function verifyAgentRepoState(input) {
   return run;
 }
 
+/** True inside a manual recheck, whose settlement must wake no follow-on work. */
+export const isManualCleanupRecheck = () => manualCleanupContext.getStore() === true;
+
 /** Recheck one current cleanup owner without starting another provider task. */
 export async function recheckAgentCleanup(agentId, taskId) {
   const { getAgentRecord } = await import('../cos/cosAgentLifecycle.js');

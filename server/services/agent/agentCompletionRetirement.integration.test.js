@@ -63,7 +63,8 @@ vi.mock('../taskScheduleStore.js', async original => ({ ...await original(), loa
 }));
 const { verifyAgentRepoState, sweepRepoStateVerifications, resumeDeferredRepoStateVerifications } = await import('./agentRepoStateVerification.js');
 const { bindCompletionTaskDispatch, prepareCompletionTaskHandoff } = await import('./agentCompletionTaskHandoff.js');
-const { completeAgent, getAgentRecord } = await import('../cos/cosAgentLifecycle.js');
+const { completeAgent, getAgentRecord, recordCompletionCleanup } = await import('../cos/cosAgentLifecycle.js');
+const { COMPLETION_STAGE } = await import('../../lib/agent/agentCompletionStages.js');
 const { getBranchReconcileOutcome } = await import('../branchReconcileOutcome.js');
 const { activeAgents } = await import('./agentState.js');
 const { PATHS } = await import('../../lib/paths.js');
@@ -177,11 +178,15 @@ describe('completion to in-place retirement (real Git and persisted service stat
       const intent = fixture.agents[running.id].metadata.completionCleanup.taskHandoff;
       intent.expected = intent.expected.map(([key, value]) => [key, key === 'totalSpawnCount' ? Number(value) : value]);
     }
-    const agent = await completeAgent(running.id, { success: false, cleanupPending: true, executionSuccess: true });
+    const agent = await completeAgent(running.id, { success: false, cleanupPending: true, executionSuccess: true,
+      deliveryRecoveryOwned: true, taskOutcome: { status: 'incomplete', reason: 'retirement pending', recovery: { mode: 'cleanup' } } });
     expect(agent.result).toMatchObject({ success: false, cleanupPending: true, executionSuccess: true });
     expect(agent.metadata.completedCheckouts).toHaveLength(1);
     await completeAgent(running.id, { success: false, cleanupPending: true, executionSuccess: true });
     expect(cosEvents.emit.mock.calls.filter(([event]) => event === 'agent:completed')).toHaveLength(1);
+    // Every completion stage ran; only the checkout retirement is still held.
+    expect(await recordCompletionCleanup(running.id, startedAt, { status: 'completed', stages: Object.fromEntries(
+      Object.values(COMPLETION_STAGE).map(key => [key, { status: key === COMPLETION_STAGE.WORKTREE ? 'held' : 'done' }])) })).toBe(true);
     // Crash after terminal agent durability, BEFORE the normal task update.
     expect(JSON.parse(await readFile(join(fixture.root, 'task.json'), 'utf8')).metadata.deliveryRecovery).toBeUndefined();
     fixture.agents = JSON.parse(await readFile(join(fixture.root, 'agents-state.json'), 'utf8')).agents;
@@ -207,6 +212,7 @@ describe('completion to in-place retirement (real Git and persisted service stat
       expect((await execGit(['rev-parse', 'HEAD'], path)).stdout.trim()).toBe(head);
       expect(await readFile(privatePath, 'utf8')).toBe('private preserved bytes\n');
       expect(await getBranchReconcileOutcome(fixture.app.id)).toBeNull();
+      expect(cosEvents.emit).not.toHaveBeenCalledWith('agent:cleanup-settled', expect.anything());
       return;
     }
     expect(existsSync(legacyReceiptPath)).toBe(true);
@@ -222,6 +228,9 @@ describe('completion to in-place retirement (real Git and persisted service stat
     expect(existsSync(legacyReceiptPath)).toBe(false);
     expect(existsSync(privatePath)).toBe(false);
     await verify(); expect((await getBranchReconcileOutcome(fixture.app.id)).retired).toHaveLength(1);
+    // The drain continuation's one signal: concurrent and repeated verification
+    // passes publish the held-to-settled write exactly once.
+    expect(cosEvents.emit.mock.calls.filter(([event]) => event === 'agent:cleanup-settled')).toHaveLength(1);
   // Completion capture, held retirement, recovery and fresh receipt proof are
   // separate real-Git workflows. Keep their existing public-boundary budget.
   }, 60_000);

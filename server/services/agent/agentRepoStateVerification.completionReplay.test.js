@@ -138,9 +138,11 @@ describe('durable completion replay', () => {
     readBranchCompletionPolicies.mockResolvedValue([...ineligible, receipt('write-failed'), receipt('settle-next'), ...alreadyRepaired, settled]);
     recordRepoStateVerification.mockRejectedValueOnce(new Error('fixture receipt write failed'));
     expect(await resumeDeferredRepoStateVerifications(async () => null)).toMatchObject({ checked: 0 });
+    // Old records settle without announcing it, so no drain is restarted at boot.
+    const silent = { announceSettlement: false };
     expect(recordRepoStateVerification.mock.calls).toEqual([
-      ['write-failed', { status: 'completed' }], ['settle-next', { status: 'completed' }],
-      ['settled-run-projection', { status: 'completed' }],
+      ['write-failed', { status: 'completed' }, silent], ['settle-next', { status: 'completed' }, silent],
+      ['settled-run-projection', { status: 'completed' }, silent],
     ]);
     expect(needsRun).toHaveBeenCalledTimes(13);
     needsRun.mockRestore();

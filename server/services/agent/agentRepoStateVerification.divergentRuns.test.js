@@ -56,6 +56,7 @@ import {
   verifyAgentRepoState,
   WORKTREE,
 } from './agentRepoStateVerification.testFixtures.js';
+import { isManualCleanupRecheck } from './agentRepoStateVerification.js';
 
 describe('verifyAgentRepoState — divergent runs', () => {
   it.each([
@@ -77,7 +78,13 @@ describe('verifyAgentRepoState — divergent runs', () => {
     readMergedDelivery.mockResolvedValue(true);
     retireInventoriedCheckout.mockImplementation(async (_input, options) => { await options.beforeMutation(); return { ok: true, branchDeleted: true }; });
 
+    // The settlement listener reads this at the receipt write to stay quiet.
+    const manualAtReceipt = [];
+    recordRepoStateVerification.mockImplementation(async () => manualAtReceipt.push(isManualCleanupRecheck()) > 0);
+
     expect(await recheckAgentCleanup(owner.id, pending.id)).toMatchObject({ ok: true, verified: true });
+    expect(manualAtReceipt).toEqual([true]);
+    expect(isManualCleanupRecheck()).toBe(false);
     expect(retireInventoriedCheckout).toHaveBeenCalledOnce();
     expect(assertAutomaticRetirementAllowed).not.toHaveBeenCalled();
     expect(updateTask).toHaveBeenCalledWith(pending.id, expect.objectContaining({ status: 'completed' }), 'user',
