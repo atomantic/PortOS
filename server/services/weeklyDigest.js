@@ -143,26 +143,49 @@ async function resolveWeek(weekId) {
 const coversWholeWeek = (digest, week) =>
   Boolean(digest?.summary) && Date.parse(digest.generatedAt) >= week.endMs;
 
-/** The totals to compare a week with: the one before it. Null when nothing is known about that week. */
-async function previousWeekSummary(week, stateAgents) {
-  const stored = await loadDigest(week.weekId);
-  if (coversWholeWeek(stored, week)) return stored.summary;
-  const counted = summarize(await loadWeekAgents(week, stateAgents));
-  const storedSummary = stored?.summary ?? null;
-  // Fewer runs than the digest once counted means old agent records are gone.
-  return counted.totalTasks < (storedSummary?.totalTasks ?? 1) ? storedSummary : counted;
+/** Totals of every week that has archived runs, by week id, without reading the records themselves. */
+async function countArchivedWeeks(timezone) {
+  const weeks = new Map();
+  for (const { projection } of await selectArchivedCompletions({ includeIncomplete: true })) {
+    const completedMs = Date.parse(projection.completedAt);
+    if (projection.handoff || !Number.isFinite(completedMs)) continue;
+    const weekId = getWeekIdForDay(todayInTimezone(timezone, new Date(completedMs)));
+    if (!weeks.has(weekId)) weeks.set(weekId, []);
+    weeks.get(weekId).push({ result: { success: projection.success, duration: projection.resultDuration } });
+  }
+  return new Map([...weeks].map(([weekId, runs]) => [weekId, summarize(runs)]));
 }
 
 /**
- * Generate a weekly digest for a specific week. Null, with nothing written, for a week
- * that does not exist or has not started.
+ * The totals opening a week shows: its stored digest's when that counted the whole week,
+ * or more runs than are left, because old agent records may be gone. Null with neither.
  */
-export async function generateWeeklyDigest(weekId = null) {
-  const week = await resolveWeek(weekId);
-  if (!week) return null;
+function knownTotals(week, stored, counted) {
+  const keepStored = !counted || coversWholeWeek(stored, week) || stored?.summary?.totalTasks > counted.totalTasks;
+  return keepStored ? stored?.summary ?? null : counted;
+}
+
+async function previousWeekTotals(week, timezone) {
+  const stored = await loadDigest(week.weekId);
+  if (coversWholeWeek(stored, week)) return stored.summary;
+  return knownTotals(week, stored, (await countArchivedWeeks(timezone)).get(week.weekId));
+}
+
+/** Count a week again. Only a finished week is stored, so no file holds a part of one. */
+async function countWeek(week) {
   const digest = await buildDigest(week);
+  if (!coversWholeWeek(digest, week)) return digest;
+  const stored = await loadDigest(week.weekId);
+  // A finished week cannot lose runs, so fewer of them means old agent records are gone.
+  if (stored?.summary?.totalTasks > digest.summary.totalTasks) return withWeekDates(stored);
   await saveDigest(digest);
   return digest;
+}
+
+/** Count a week again, also one that has a complete digest. Null as in `getWeeklyDigest`. */
+export async function generateWeeklyDigest(weekId = null) {
+  const week = await resolveWeek(weekId);
+  return week && countWeek(week);
 }
 
 async function buildDigest(week) {
@@ -171,8 +194,7 @@ async function buildDigest(week) {
 
   emitLog('info', `Generating weekly digest for ${week.weekId}`, { weekId: week.weekId }, '📊 WeeklyDigest');
 
-  const stateAgents = await getAgents();
-  const weekAgents = await loadWeekAgents(week, stateAgents);
+  const weekAgents = await loadWeekAgents(week, await getAgents());
   const summary = summarize(weekAgents);
   const { totalTasks, successRate, totalWorkTimeMs } = summary;
 
@@ -232,7 +254,7 @@ async function buildDigest(week) {
 
   // Calculate week-over-week changes
   const prevWeek = localWeekAt(new Date(week.startMs - 1), week.timezone);
-  const prevSummary = await previousWeekSummary(prevWeek, stateAgents);
+  const prevSummary = await previousWeekTotals(prevWeek, week.timezone);
   const weekOverWeek = {
     tasksChange: prevSummary ? percentChange(totalTasks, prevSummary.totalTasks) : null,
     successRateChange: prevSummary ? successRate - prevSummary.successRate : null,
@@ -389,41 +411,20 @@ function formatTaskType(taskType) {
 }
 
 /**
- * Get digest for a specific week. A finished week is computed once, after it ended; until
- * then every read rebuilds it. Null for a week that does not exist or has not started.
+ * Get digest for a specific week. A finished week is counted and stored once, after it
+ * ended; until then every read counts it again. Null for a week that does not exist or
+ * has not started.
  */
 export async function getWeeklyDigest(weekId = null) {
   const week = await resolveWeek(weekId);
   if (!week) return null;
-
   const stored = await loadDigest(week.weekId);
-  if (coversWholeWeek(stored, week)) return withWeekDates(stored);
-
-  const digest = await buildDigest(week);
-  // A finished week cannot lose runs, so fewer of them means old agent records are gone.
-  if (week.endMs <= Date.now() && stored?.summary?.totalTasks > digest.summary.totalTasks) return withWeekDates(stored);
-  await saveDigest(digest);
-  return digest;
-}
-
-/** Totals of every week that has archived runs, by week id, without reading the records themselves. */
-async function countArchivedWeeks(timezone) {
-  const weeks = new Map();
-  for (const { projection } of await selectArchivedCompletions({ includeIncomplete: true })) {
-    const completedMs = Date.parse(projection.completedAt);
-    if (projection.handoff || !Number.isFinite(completedMs)) continue;
-    const weekId = getWeekIdForDay(todayInTimezone(timezone, new Date(completedMs)));
-    const week = weeks.get(weekId) ?? { totalTasks: 0, succeededTasks: 0 };
-    week.totalTasks++;
-    if (projection.success) week.succeededTasks++;
-    weeks.set(weekId, week);
-  }
-  return weeks;
+  return coversWholeWeek(stored, week) ? withWeekDates(stored) : countWeek(week);
 }
 
 /**
- * List every week that has a digest or runs, newest first. A week without a digest has
- * `generatedAt: null`; opening it generates one.
+ * List the current week and every week that has a digest or runs, newest first. A week
+ * without a stored digest has `generatedAt: null`; opening it counts it.
  */
 export async function listWeeklyDigests() {
   await ensureDigestDir();
@@ -441,26 +442,23 @@ export async function listWeeklyDigests() {
   );
 
   const digests = new Map(loaded.filter(Boolean).map(digest => [digest.weekId, digest]));
-  const counted = await countArchivedWeeks(timezone);
+  const counted = new Map([[currentWeekId, summarize([])], ...await countArchivedWeeks(timezone)]);
 
   return [...new Set([...digests.keys(), ...counted.keys()])]
+    // A digest could once be saved for a week that does not exist or had not started.
+    .filter(weekId => weekDatesFromWeekId(weekId) && weekId <= currentWeekId)
+    .sort((a, b) => b.localeCompare(a))
     .map(weekId => {
       const digest = digests.get(weekId);
-      const runs = counted.get(weekId);
-      // The same choice opening the week makes, so the list and the page agree.
-      const useDigest = !runs || digest?.summary?.totalTasks > runs.totalTasks
-        || coversWholeWeek(digest, localWeek(weekId, timezone));
+      const totals = knownTotals(localWeek(weekId, timezone), digest, counted.get(weekId));
       return {
         weekId,
         ...weekDatesFromWeekId(weekId),
-        totalTasks: useDigest ? digest.summary?.totalTasks : runs.totalTasks,
-        successRate: useDigest ? digest.summary?.successRate : rate(runs.succeededTasks, runs.totalTasks),
+        totalTasks: totals?.totalTasks,
+        successRate: totals?.successRate,
         generatedAt: digest?.generatedAt ?? null
       };
-    })
-    // A digest could once be saved for a week that does not exist or had not started.
-    .filter(({ weekId, weekStart }) => weekStart && weekId <= currentWeekId)
-    .sort((a, b) => b.weekId.localeCompare(a.weekId));
+    });
 }
 
 /**
