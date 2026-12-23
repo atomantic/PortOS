@@ -153,7 +153,9 @@ router.post('/projects/:id/scene/starter', asyncHandler(async (req, res) => {
 
 router.delete('/projects/:id', asyncHandler(async (req, res) => {
   const { deleteWorldProject } = await store();
-  res.json(await deleteWorldProject(req.params.id));
+  const deleted = await deleteWorldProject(req.params.id);
+  (await orchestrator()).stopWorldRuns(req.params.id);
+  res.json(deleted);
 }));
 
 export default router;

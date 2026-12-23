@@ -33,7 +33,7 @@ vi.mock('../../services/modelStore.js', async () => {
       listModels: async () => [],
       getModel: async (id) => live(id),
       insertRecord: vi.fn(),
-      deleteModel: vi.fn(),
+      deleteModel: async (id) => { world.rows.set(id, { ...world.rows.get(id), deleted: true }); return { ok: true }; },
     }),
   };
 });
@@ -415,7 +415,7 @@ describe('World Builder scene', () => {
       world.rows.get('world-1').roles = { assembler: api, reviewer: api };
     });
 
-    it('writes nothing and renders nothing when Stop lands while the layout waits to be saved', async () => {
+    it.each(['Stop lands', 'the world is deleted'])('writes nothing and renders nothing when %s while the layout waits to be saved', async (how) => {
       const before = await worldJson();
       let release;
       world.prompt = async () => {
@@ -425,13 +425,16 @@ describe('World Builder scene', () => {
       await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
       await vi.waitFor(() => expect(world.held).toBe(true));
       const runId = world.rows.get('world-1').runs.at(-1).id;
-      expect((await request(app).post(`${BASE}/runs/${runId}/cancel`).send({})).status).toBe(200);
+      const stop = how === 'Stop lands' ? request(app).post(`${BASE}/runs/${runId}/cancel`).send({}) : request(app).delete(BASE);
+      expect((await stop).status).toBe(200);
+      expect(orchestratorState.controllers.get(runId).signal.aborted).toBe(true);
       world.holdRead = null;
       release();
       await finished();
-      expect(world.rows.get('world-1').runs.at(-1)).toMatchObject({ status: 'canceled' });
+      if (how === 'Stop lands') expect(world.rows.get('world-1').runs.at(-1)).toMatchObject({ status: 'canceled' });
       expect(await worldJson()).toEqual(before);
       expect(world.renders).toBe(0);
+      expect(orchestratorState.sceneRuns.size).toBe(0);
     });
 
     it('asks again from the edited scene instead of overwriting an edit made while the agent worked', async () => {
