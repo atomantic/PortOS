@@ -125,8 +125,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.create.world-builder', path: '/world-builder', label: 'World Builder', section: 'Create' },
   // ⌘K / voice only, no sidebar rows: these tabs belong to one project, so each opens the list to choose it.
   { id: 'nav.create.world-builder.overview', path: '/world-builder/overview', label: 'World Builder Overview', section: 'Create' },
-  { id: 'nav.create.world-builder.concepts', path: '/world-builder/concepts', label: 'World Builder Concepts', section: 'Create' },
-  { id: 'nav.create.world-builder.assets', path: '/world-builder/assets', label: 'World Builder Assets', section: 'Create' },
+  { id: 'nav.create.world-builder.concepts', path: '/world-builder/concepts', label: 'World Builder Concepts', section: 'Create', previousPaths: ['/world-builder/assets'] },
   { id: 'nav.create.world-builder.scene', path: '/world-builder/scene', label: 'World Builder Scene', section: 'Create' },
   { id: 'nav.create.world-builder.direct', path: '/world-builder/direct', label: 'World Builder Direct', section: 'Create' },
   { id: 'nav.create.world-builder.runs', path: '/world-builder/runs', label: 'World Builder Runs', section: 'Create' },

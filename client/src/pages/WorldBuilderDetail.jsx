@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
-import { Activity, ArrowLeft, Box, Boxes, Clapperboard, Images, Mountain, SlidersHorizontal } from '../components/icons';
+import { Activity, ArrowLeft, Boxes, Clapperboard, Images, Mountain, SlidersHorizontal } from '../components/icons';
 import BlenderModelReadiness from '../components/blenderModels/BlenderModelReadiness.jsx';
-import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -19,7 +18,7 @@ import { useValidTab } from '../hooks/useValidTab';
 import { WORLD_BUILDER_TABS, WORLD_PROJECT_EVENTS, worldProjectPath } from '../lib/worldBuilder.js';
 import { getWorldProject } from '../services/apiWorldBuilder.js';
 
-const ICONS = { overview: SlidersHorizontal, concepts: Images, assets: Box, scene: Mountain, direct: Clapperboard, runs: Activity };
+const ICONS = { overview: SlidersHorizontal, concepts: Images, scene: Mountain, direct: Clapperboard, runs: Activity };
 const TABS = WORLD_BUILDER_TABS.map(({ id, label }) => ({ id, label, icon: ICONS[id] }));
 
 /** One World Project (`/world-builder/:id/:tab?`). */
@@ -49,7 +48,6 @@ function WorldProjectPage({ id }) {
     );
   }
 
-  const { label, holds } = WORLD_BUILDER_TABS.find((entry) => entry.id === tab);
   return (
     <PageLayout
       header={(
@@ -62,17 +60,15 @@ function WorldProjectPage({ id }) {
     >
       {error && <ListLoadError className="mb-3" what="the latest state. What is shown may be out of date" error={error} onRetry={refetch} />}
       <TabPanel prefix="world-project-panel" tabId={tab} className="min-w-0">
-        {holds
-          ? <EmptyState icon={ICONS[tab]} title={`${label} is not available yet`} message={`This tab will hold ${holds}.`} messageClassName="max-w-md" />
-          : tab === 'concepts'
-            ? <WorldConceptsTab project={project} {...briefProps('concept')} onSaved={updateData} />
-            : tab === 'runs'
+        {tab === 'concepts'
+          ? <WorldConceptsTab project={project} {...briefProps('concept')} onSaved={updateData} />
+          : tab === 'runs'
             ? <WorldRunsTab project={project} onSaved={updateData} />
             : tab === 'scene'
-            ? <WorldSceneTab project={project} {...briefProps('animate')} onSaved={updateData} />
-            : tab === 'direct'
-            ? <WorldDirectTab project={project} draft={direction} setDraft={setDirection} {...briefProps('direct')} onSaved={updateData} />
-            : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={updateData} />}
+              ? <WorldSceneTab project={project} {...briefProps('animate')} onSaved={updateData} />
+              : tab === 'direct'
+                ? <WorldDirectTab project={project} draft={direction} setDraft={setDirection} {...briefProps('direct')} onSaved={updateData} />
+                : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={updateData} />}
       </TabPanel>
     </PageLayout>
   );
