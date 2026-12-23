@@ -37,7 +37,7 @@ import TabletopRulebookPanel from '../components/tabletop/TabletopRulebookPanel.
 import TabletopPrintPanel from '../components/tabletop/TabletopPrintPanel.jsx';
 import TabletopRulesPanel from '../components/tabletop/TabletopRulesPanel.jsx';
 import TabletopPlayPanel, { newTabletopPlay } from '../components/tabletop/TabletopPlayPanel.jsx';
-import TabletopSimulatePanel from '../components/tabletop/TabletopSimulatePanel.jsx';
+import TabletopSimulatePanel, { newTabletopSimulation } from '../components/tabletop/TabletopSimulatePanel.jsx';
 import { TABLETOP_COMPONENT_KIND, TABLETOP_FORMAT, TABLETOP_FORMAT_LABELS, tabletopCompletion, TABLETOP_LIMITS } from '../lib/tabletop.js';
 import { timeAgo } from '../lib/formatters.js';
 import {
@@ -61,7 +61,7 @@ const SUBTITLE = 'Design a board or card game: components, art, rulebook, playab
 const TITLE = 'Board & Card Games';
 const EMPTY_WRITER = { request: '', running: false, preview: null, result: null, kept: new Set(), adding: false };
 // What each tab keeps while the game is open. A panel unmounts on a tab change (the component forms on the
-// gallery switch too), which must not drop an AI draft, a typed name or a running match.
+// gallery switch too), which must not drop an AI draft, a typed name, a running match or the simulation to compare with.
 const newPanelState = () => ({
   componentsWriter: EMPTY_WRITER,
   rulebookWriter: EMPTY_WRITER,
@@ -69,6 +69,7 @@ const newPanelState = () => ({
   newComponent: { kind: TABLETOP_COMPONENT_KIND.CARD, name: '', adding: false },
   newSection: { title: '', adding: false },
   play: newTabletopPlay(),
+  simulation: newTabletopSimulation(),
 });
 // How a new card game's cards start: empty, a standard roster, or a deck from Decks (`deck:<id>`).
 const START_EMPTY = '';
@@ -416,7 +417,7 @@ function TabletopEditor({ id }) {
           {tab === 'rulebook' && <TabletopRulebookPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={panel('rulebookWriter')} newSection={panel('newSection')} />}
           {tab === 'rules' && <TabletopRulesPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={panel('rulesWriter')} />}
           {tab === 'play' && <TabletopPlayPanel game={game} play={panel('play')} />}
-          {tab === 'simulate' && <TabletopSimulatePanel game={game} />}
+          {tab === 'simulate' && <TabletopSimulatePanel game={game} simulation={panel('simulation')} />}
           {tab === 'print' && <TabletopPrintPanel game={game} />}
         </div>
       </div>
