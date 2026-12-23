@@ -52,8 +52,10 @@ export default function AppQualityRunner({ app, children }) {
   const openCount = matching.filter(category => openChecks.has(category.id)).length;
   const selectedCategories = batchSelection ? matching.filter(category => !openChecks.has(category.id)) : matching;
   const taskTypes = selectedCategories.map(category => category.id);
+  // A failed check holds its batch until its task is retried or the batch is stopped.
+  const blocked = runs.some(run => run.status === 'running' && run.active?.status === 'blocked' && run.active.taskType === selection);
   const emptySelectionMessage = openCount
-    ? 'Every matching check is already running or queued.'
+    ? 'Every matching check is already in another batch.'
     : selection === BELOW_COMPOSITE
     ? compositeScore == null
       ? 'No overall composite score is available, so below-score checks cannot be selected.'
@@ -63,6 +65,8 @@ export default function AppQualityRunner({ app, children }) {
       : 'No checks need evidence. Recent unavailable assessments and categories that do not apply to this repository are excluded.';
   const runDisabledReason = busy ? null
     : app.quality?.unavailable ? 'Quality data is unavailable — refresh to retry.'
+    : !data ? 'Checks can start once runner status has loaded.'
+    : blocked ? 'This check is blocked in another batch. Retry its task, or stop that batch and run the check again.'
     : !batchSelection && openCount ? 'This check is already running or queued.'
     : picker.loading ? 'Loading providers and models…'
     : picker.error ? 'Providers could not be loaded.'
@@ -139,7 +143,7 @@ export default function AppQualityRunner({ app, children }) {
     </p>}
     <p className="text-xs text-gray-400">Batch execution: selected checks run one after another. A separately launched batch can run in parallel. {mode === 'file-issues' && 'Findings become issues; no fixes.'}</p>
     <details className="text-xs"><summary className="cursor-pointer text-port-accent">Selected checks ({taskTypes.length})</summary><p className="mt-1">{selectedCategories.map(category => category.label).join(', ') || emptySelectionMessage}</p></details>
-    {batchSelection && openCount > 0 && taskTypes.length > 0 && <p className="text-xs text-gray-400">Left out: {formatCount(openCount)} already running or queued.</p>}
+    {batchSelection && openCount > 0 && taskTypes.length > 0 && <p className="text-xs text-gray-400">Left out: {formatCount(openCount)} already in another batch.</p>}
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" onClick={start} disabled={busy || Boolean(runDisabledReason)}
         className="port-btn port-btn-primary pointer-coarse:min-h-11">{taskTypes.length > 1 ? `Run ${taskTypes.length} checks now` : 'Run now'}</button>

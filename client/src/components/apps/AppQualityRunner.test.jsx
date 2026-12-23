@@ -209,7 +209,7 @@ it('leaves checks a running batch has not finished out of a new batch', async ()
   startMaintenanceRun.mockResolvedValue({ run: { id: 'next', appId: app.id, status: 'running',
     steps: ['security', 'performance'].map(id => ({ id, taskRef: { taskType: id } })) } });
   render(<MemoryRouter><AppQualityRunner app={{ ...app, quality }} /></MemoryRouter>);
-  await screen.findByText('Left out: 1 already running or queued.');
+  await screen.findByText('Left out: 1 already in another batch.');
 
   fireEvent.change(screen.getByLabelText('Checks'), { target: { value: 'ux' } });
   expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
@@ -219,8 +219,28 @@ it('leaves checks a running batch has not finished out of a new batch', async ()
   fireEvent.click(await findEnabledByRole('button', { name: 'Run 2 checks now' }));
   await waitFor(() => expect(startMaintenanceRun).toHaveBeenCalledWith(expect.objectContaining({ taskTypes: ['security', 'performance'] }), { silent: true }));
   // The new batch now holds the rest, so nothing matching is left to start.
-  expect((await screen.findAllByText('Every matching check is already running or queued.')).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText('Every matching check is already in another batch.')).length).toBeGreaterThan(0);
   expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+});
+
+it('explains a blocked check, and lets it run again once its batch is stopped', async () => {
+  const held = { id: 'held', appId: app.id, status: 'running', steps: [{ id: 'step', taskRef: { taskType: 'security' } }],
+    active: { stepId: 'step', taskType: 'security', status: 'blocked', taskId: 'task-example' }, reason: 'waiting for blocked task task-example' };
+  getMaintenanceRuns.mockResolvedValue({ runs: [held] });
+  stopMaintenanceRun.mockResolvedValue({ run: { ...held, status: 'stopped', reason: 'stopped by the user' } });
+  render(<MemoryRouter initialEntries={['/apps/example/quality?qualityCheck=security']}><AppQualityRunner app={app} /></MemoryRouter>);
+  expect(await screen.findByText(/This check is blocked in another batch/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Stop remaining checks' }));
+  await findEnabledByRole('button', { name: 'Run now' });
+});
+
+it('does not start checks before it knows which ones other batches hold', async () => {
+  getMaintenanceRuns.mockRejectedValueOnce(new Error('Offline'));
+  render(<MemoryRouter><AppQualityRunner app={app} /></MemoryRouter>);
+  expect(screen.getByRole('button', { name: 'Run 2 checks now' })).toBeDisabled();
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+  await findEnabledByRole('button', { name: 'Run 2 checks now' });
 });
 
 it('shows active, queued and held checks on the status card and stops only the selected batch', async () => {
@@ -346,10 +366,11 @@ it('discards a previous app read when the selected app changes', async () => {
 
 it('keeps a start response when an older status request resolves afterwards', async () => {
   let resolveRead;
-  getMaintenanceRuns.mockImplementationOnce(() => new Promise(resolve => { resolveRead = resolve; }));
   startMaintenanceRun.mockResolvedValue({ run: { id: 'started', appId: app.id, status: 'running', steps: [] } });
   render(<MemoryRouter><AppQualityRunner app={app} /></MemoryRouter>);
-  await act(async () => {});
+  await findEnabledByRole('button', { name: 'Run 2 checks now' });
+  getMaintenanceRuns.mockImplementationOnce(() => new Promise(resolve => { resolveRead = resolve; }));
+  await act(async () => socket.fire('cos:maintenance:updated', { appId: app.id }));
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Run 2 checks now' })));
   expect(screen.getByRole('button', { name: 'Stop remaining checks' })).toBeInTheDocument();
   await act(async () => resolveRead({ runs: [] }));
