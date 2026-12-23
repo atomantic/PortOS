@@ -300,6 +300,7 @@ const WRITE_GENERATION = Symbol('cosWriteGeneration');
 const stateRecovery = { generation: 0, required: false };
 const configRecovery = { generation: 0, required: false };
 let restoreGeneration = 0;
+export const getRestoreGeneration = () => restoreGeneration;
 function stampGeneration(value, recovery) {
   value[RESTORE_GENERATION] = restoreGeneration;
   value[WRITE_GENERATION] = recovery.generation;
