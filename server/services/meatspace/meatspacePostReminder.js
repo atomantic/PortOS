@@ -17,6 +17,7 @@ import { createDailyReminderScheduler } from '../dailyReminderScheduler.js';
 import { isLocalDay } from '../../lib/timezone.js';
 import { getPostConfig, postConfigEvents } from './postConfig.js';
 import { getPostSessions } from './postSessionHistory.js';
+import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { claimQueueDelivery } from '../reviewQueueDelivery.js';
 import { recordPostFunnelStep } from './meatspacePostFunnel.js';
@@ -36,8 +37,12 @@ const scheduler = createDailyReminderScheduler({
   // `startedAt` instead, which is correct whatever time of day, relative to
   // either boundary, a session actually completed.
   alreadyHandledToday: async ({ timezone, todayStr }) => {
-    const sessions = await getPostSessions();
-    return sessions.some(s => isLocalDay(s?.startedAt, timezone, todayStr));
+    const [sessions, trainingEntries] = await Promise.all([
+      getPostSessions(),
+      getAllTrainingEntries(),
+    ]);
+    return sessions.some(s => isLocalDay(s?.startedAt, timezone, todayStr))
+      || trainingEntries.some(e => isLocalDay(e?.timestamp ?? e?.startedAt ?? e?.completedAt, timezone, todayStr));
   },
   notify: async ({ todayStr }) => {
     const delivery = await claimQueueDelivery('product:daily-post', 'scheduled', todayStr);

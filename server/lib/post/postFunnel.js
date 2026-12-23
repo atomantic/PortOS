@@ -51,10 +51,38 @@ function countWindow(days, surface, from, today) {
   };
 }
 
+const ALL_FUNNEL_SURFACES = [...POST_PROMPT_SURFACES, POST_DIRECT_SURFACE];
+
+function reconcileActiveDays(days, activeDates) {
+  if (!Array.isArray(activeDates) || activeDates.length === 0) return days;
+  const reconciled = { ...days };
+  for (const date of activeDates) {
+    if (typeof date !== 'string' || !date) continue;
+    const existing = reconciled[date] || {};
+    const hasCompletion = ALL_FUNNEL_SURFACES.some((surface) => Boolean(existing[surface]?.completed));
+    if (!hasCompletion) {
+      reconciled[date] = markPostFunnelStep(existing, 'completed', POST_DIRECT_SURFACE);
+    }
+  }
+  return reconciled;
+}
+
 /** Per-surface counts of local days on which each step happened. */
-export function summarizePostFunnel(days, today) {
-  return Object.fromEntries([...POST_PROMPT_SURFACES, POST_DIRECT_SURFACE].map((surface) => [surface, {
-    last7: countWindow(days, surface, ymdShift(today, -6), today),
-    last30: countWindow(days, surface, ymdShift(today, -29), today),
-  }]));
+export function summarizePostFunnel(days, today, { reminderStatus = 'ok', activeDates = [] } = {}) {
+  const reconciledDays = reconcileActiveDays(days, activeDates);
+  return Object.fromEntries(ALL_FUNNEL_SURFACES.map((surface) => {
+    if (surface === 'reminder') {
+      if (reminderStatus === 'disabled') return [surface, { status: 'disabled' }];
+      if (reminderStatus === 'unavailable') return [surface, { status: 'unavailable', reason: 'reminder-config-read-failed' }];
+      return [surface, {
+        status: 'ok',
+        last7: countWindow(reconciledDays, surface, ymdShift(today, -6), today),
+        last30: countWindow(reconciledDays, surface, ymdShift(today, -29), today),
+      }];
+    }
+    return [surface, {
+      last7: countWindow(reconciledDays, surface, ymdShift(today, -6), today),
+      last30: countWindow(reconciledDays, surface, ymdShift(today, -29), today),
+    }];
+  }));
 }
