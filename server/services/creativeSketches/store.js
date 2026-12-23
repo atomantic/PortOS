@@ -57,6 +57,22 @@ export async function insertSketches(sketches) {
   return rows;
 }
 
+/** Add finished media another part of PortOS made. A media item that is already here, in any state, is not added again. */
+export async function insertFinishedSketches(sketches) {
+  const instanceId = await owner();
+  const rows = await withTransaction(async client => {
+    await lock(client);
+    const { rows: known } = await client.query('SELECT media_key FROM creative_sketches WHERE instance_id = $1 AND media_key = ANY($2)',
+      [instanceId, sketches.map(sketch => sketch.mediaKey)]);
+    const keys = new Set(known.map(row => row.media_key));
+    const saved = [];
+    for (const sketch of sketches) if (!keys.has(sketch.mediaKey)) saved.push(await insertRow(client, instanceId, { ...sketch, status: 'ready' }));
+    return saved;
+  });
+  if (rows.length) await announce(rows.map(row => row.id));
+  return rows;
+}
+
 /** Work a restart ended: a tune, which this process writes, and a render that never got its queue job. A queued job survives. */
 export async function failInterruptedSketches() {
   const { rows } = await query(`UPDATE creative_sketches SET status = 'failed', failure_reason = 'PortOS restarted before this sketch was finished.', updated_at = NOW()
@@ -79,22 +95,43 @@ export async function settleSketch(id, { status, output = null, mediaKey = null,
   return row ?? null;
 }
 
+// A tune carries the audio file of its track, so a page can play it in place, and a commission's
+// sketch the name of its commission.
+const FROM_OTHER_RECORDS = `(SELECT data->>'audioFilename' FROM tracks WHERE id = substring(media_key FROM '^track:(.*)$') AND deleted = FALSE) AS audio_filename,
+      (SELECT name FROM creative_commissions WHERE id = creative_sketches.source_id) AS source_name`;
+
 /**
  * One page, latest work first: `updated_at` moves when a sketch's own text or render lands, never on
  * a reaction, so a card stays put while the user goes through a page. `before` is the last id seen.
- * A tune carries the audio file of its track, so a page can play it in place.
  */
 export async function listSketches({ source = null, sourceId = null, runId = null, kind = null, statuses = null, unrated = false, limit = 30, before = null } = {}) {
   const { rows } = await query(`SELECT id, kind, source, source_id, run_id, idea_id, version, title, status,
       request->>'premise' AS premise, LEFT(output, 2000) AS excerpt, seed, media_key, job_id, failure_reason,
       rating, note, rated_at, created_at, updated_at,
-      (SELECT data->>'audioFilename' FROM tracks WHERE id = substring(media_key FROM '^track:(.*)$') AND deleted = FALSE) AS audio_filename
+      ${FROM_OTHER_RECORDS}
     FROM creative_sketches
     WHERE instance_id = $1 AND ($2::text IS NULL OR source = $2) AND ($3::text IS NULL OR kind = $3)
       AND ($4::text[] IS NULL OR status = ANY($4)) AND (NOT $5::boolean OR (status = 'ready' AND rating IS NULL))
       AND ($6::uuid IS NULL OR (updated_at, id) < (SELECT updated_at, id FROM creative_sketches WHERE id = $6))
       AND ($8::text IS NULL OR run_id = $8) AND ($9::text IS NULL OR source_id = $9)
     ORDER BY updated_at DESC, id DESC LIMIT $7`, [await owner(), source, kind, statuses, unrated, before, limit, runId, sourceId]);
+  return rows;
+}
+
+/**
+ * What waits for a first look: the ready sketches of the last week that nobody rated, kept or parked.
+ * Older ones stay in the feed and out of the count, so time away never makes it grow.
+ */
+export async function readNewSketches() {
+  const { rows: [row] } = await query(`SELECT COUNT(*)::int AS count, MAX(updated_at) AS newest_at FROM creative_sketches
+    WHERE instance_id = $1 AND status = 'ready' AND rating IS NULL AND updated_at > NOW() - INTERVAL '7 days'`, [await owner()]);
+  return row;
+}
+
+/** When one source made each sketch since `since`, and what the user said about it and when. */
+export async function listSketchVerdicts({ source, since }) {
+  const { rows } = await query(`SELECT created_at, rating, rated_at FROM creative_sketches
+    WHERE instance_id = $1 AND source = $2 AND created_at >= $3 AND status <> 'failed'`, [await owner(), source, since]);
   return rows;
 }
 
@@ -118,7 +155,7 @@ export async function listSeedHistory() {
 }
 
 export async function readSketch(id) {
-  const { rows: [row] } = await query('SELECT * FROM creative_sketches WHERE id = $1 AND instance_id = $2', [id, await owner()]);
+  const { rows: [row] } = await query(`SELECT *, ${FROM_OTHER_RECORDS} FROM creative_sketches WHERE id = $1 AND instance_id = $2`, [id, await owner()]);
   if (!row) throw missing();
   return row;
 }
@@ -126,10 +163,14 @@ export async function readSketch(id) {
 const DECISIONS = {
   keep: { from: ['ready'], status: 'kept' },
   park: { from: ['queued', 'ready', 'failed'], status: 'parked' },
+  restore: { from: ['kept', 'parked'], status: 'ready' },
   revise: { from: ['ready', 'failed'], status: 'superseded' },
 };
 
-/** Keep, park or revise. A revision is a new queued version for the nightly run, so only an idea draft has one. */
+/**
+ * Keep, park, restore or revise. `restore` takes a keep or a park back, for a sketch that has something to show.
+ * A revision is a new queued version for the nightly run, so only an idea draft has one.
+ */
 export async function decideSketch(id, { action, feedback }) {
   const instanceId = await owner();
   const result = await withTransaction(async client => {
@@ -137,11 +178,16 @@ export async function decideSketch(id, { action, feedback }) {
     const { rows: [sketch] } = await client.query('SELECT * FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
     if (!sketch) throw missing();
     const { from, status } = DECISIONS[action];
-    if (!from.includes(sketch.status) || (action === 'revise' && !sketch.idea_id)) throw wrongState();
+    if (!from.includes(sketch.status) || (action === 'revise' && !sketch.idea_id)
+      || (action === 'restore' && !sketch.output && !sketch.media_key)) throw wrongState();
     const { rows: [updated] } = await client.query('UPDATE creative_sketches SET status = $2 WHERE id = $1 RETURNING *', [id, status]);
     if (action !== 'revise') return updated;
     return insertRow(client, instanceId, { kind: sketch.kind, source: sketch.source, ideaId: sketch.idea_id, version: sketch.version + 1,
       title: sketch.title, status: 'queued', request: sketch.request, parentId: sketch.id, feedback });
+  }).catch(err => {
+    // One idea has one active draft: a newer version took the place of the draft that was put away.
+    if (err?.code === '23505') throw activeDraft();
+    throw err;
   });
   await announce([...new Set([id, result.id])]);
   return result;

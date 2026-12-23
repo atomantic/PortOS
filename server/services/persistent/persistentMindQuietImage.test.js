@@ -15,10 +15,9 @@ it('only grants the opted-in local still and does not open ordinary standalone r
 
 it('defers a quiet-wake image behind existing local work, unreviewed work, or a recent attempt', () => {
   const now = Date.parse('2026-12-21T05:00:00Z');
-  const env = { capacity: { lanes: { gpu: { running: 0, queued: 0 } } }, jobs: [], notifications: [], now };
+  const env = { capacity: { lanes: { gpu: { running: 0, queued: 0 } } }, jobs: [], unrated: [], now };
   expect(quietImageHold(env)).toBeNull();
   expect(quietImageHold({ ...env, capacity: { lanes: { gpu: { running: 1, queued: 0 } } } })).toBe('local-media-busy');
-  expect(quietImageHold({ ...env, notifications: [{ actionCompleted: false }] })).toBe('mind-research-awaiting-review');
-  expect(quietImageHold({ ...env, notifications: [{ actionCompleted: true }] })).toBeNull();
+  expect(quietImageHold({ ...env, unrated: [{ id: 'sketch-1' }] })).toBe('mind-research-awaiting-review');
   expect(quietImageHold({ ...env, jobs: [{ queuedAt: '2026-12-20T22:00:00Z', params: { mindMediaOrigin: { quietWakeImage: true } } }] })).toBe('quiet-image-made-recently');
 });
