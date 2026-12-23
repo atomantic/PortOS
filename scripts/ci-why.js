@@ -8,6 +8,7 @@
 import { execFile } from 'node:child_process';
 import { stripVTControlCharacters, promisify } from 'node:util';
 
+import { CI_FAILURE_LABELS } from './audit/ciOutcomesCore.js';
 import { findOpenMainRedIssue } from './ci-nightly-report.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { extractFailingTests, nameKey, sanitizeLogText, workspaceForJob } from './lib/flakyTestRecorder.js';
@@ -275,6 +276,9 @@ export async function explainRun({ target, token, repoPath, fetchImpl = globalTh
     footer.push('main is red: could not check the open issues.');
   } else {
     footer.push(issue ? `main is red: open issue #${issue.number}` : 'main is red: no open issue');
+  }
+  if (jobs.length) {
+    footer.push(`End the fixing commit with "CI-Failure: <label> <test file or job>". Labels: ${Object.keys(CI_FAILURE_LABELS).join(', ')} (docs/TESTING_STRATEGY.md).`);
   }
   if (!jobs.length) blocks.push([run.conclusion ? 'No failed job in this run.' : 'No job has failed yet; the run has not finished.']);
   return { text: assemble(header, [...fileBlocks, ...blocks], footer), ok };

@@ -44,7 +44,7 @@
     "repo-sync": "0a648d35d43b023b758226b9c709c8ea",
     "security": "d0783f583cc7609aca12c0db1e2ff717",
     "stash-cleanup": "1c12bac5aac6bb27008c40981e7db08c",
-    "test-quality-coverage": "edd3e259c9977b74ceeabc8cc94af4b7",
+    "test-quality-coverage": "ea93f90733c07da0f8a86d0ae28b58b7",
     "ui-runtime-bugs": "172f2c0441d4c7133b8e8962cf39d482",
     "user-action-review": "28c1b49e5ca806568077f56fe982ce08"
   },
@@ -90,7 +90,7 @@
     "repo-sync": 1,
     "security": 8,
     "stash-cleanup": 2,
-    "test-quality-coverage": 3,
+    "test-quality-coverage": 4,
     "ui-runtime-bugs": 2,
     "user-action-review": 3
   },
@@ -699,7 +699,8 @@
       "ab53a477cd194a5c4fbda09d901a3775",
       "8e305f986e9c9066da5db2aee76fc024",
       "bef6502f8636efe71f9103891ae3f698",
-      "0ddf30e8cb672c4e154cca715201766d"
+      "0ddf30e8cb672c4e154cca715201766d",
+      "edd3e259c9977b74ceeabc8cc94af4b7"
     ],
     "ui-runtime-bugs": [
       "34741422196f77c3f7c96ed36668aa87",

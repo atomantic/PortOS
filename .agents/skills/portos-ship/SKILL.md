@@ -24,6 +24,8 @@ Check branch, upstream and working-tree state, preserve unrelated changes, and c
 
 Run `npm run ci:why -- <run id or PR number>` before reading job logs or changing code. It names each failing file, its first assertion line and local command, and whether other branches or `main` failed it in the last 24 hours. A file that also fails elsewhere, or an open `main is red` issue, is likely inherited: confirm it in that run or issue and don't file a second fix. It is read-only and exits non-zero when a GitHub read fails.
 
+End the commit that fixes the failure with `CI-Failure: <label> <test file, or job when no test failed>`, one line per cause. Choose the label from the fix and not from the failing test: [the labels](../../../docs/TESTING_STRATEGY.md#label-each-ci-failure) separate a real bug from a test that only followed an intended change, and `npm run audit:ci-outcomes` uses them to decide which tests stay.
+
 ## PR attribution labels
 
 - **Best-effort, never verified.** Nothing reads the `implementer:` label back, so attribution is one label call at PR creation with no read-back, repair or failure report; a failed label never blocks a PR.

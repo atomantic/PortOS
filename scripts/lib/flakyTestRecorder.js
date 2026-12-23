@@ -62,9 +62,10 @@ const SAFE_PATH = /^[A-Za-z0-9_.@-]+(?:\/[A-Za-z0-9_.@-]+)*$/;
 const ABSOLUTE_PATH = /(?:[A-Za-z]:)?[\\/](?:home|Users|a|__w|runner|opt)[\\/]\S*/g;
 const TOKEN_LIKE = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[A-Za-z0-9_-]{20,}|Bearer\s+\S+)/g;
 
-const isFailingJob = (job) => job?.conclusion === 'failure' || job?.conclusion === 'timed_out'
+export const isFailingJob = (job) => job?.conclusion === 'failure' || job?.conclusion === 'timed_out'
   || (Array.isArray(job?.steps) && job.steps.some((step) => step?.conclusion === 'failure'));
-const onlyInfraSteps = (job) => {
+/** Every failed step belongs to the runner or container setup, so no test or build ran to a verdict. */
+export const onlyInfraSteps = (job) => {
   const failed = (Array.isArray(job?.steps) ? job.steps : []).filter((step) => step?.conclusion === 'failure');
   return failed.length > 0 && failed.every((step) => INFRA_STEP.test(String(step?.name || '')));
 };
