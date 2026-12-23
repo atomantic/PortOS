@@ -96,10 +96,10 @@ describe('pinned actionlint', () => {
     const seen = [];
     const run = (cmd) => {
       seen.push(cmd);
-      return cmd === '/opt/tools/actionlint' ? `${ACTIONLINT_VERSION}\n` : '0.11.0\n';
+      return cmd === '/opt/tools/actionlint' ? `${ACTIONLINT_VERSION}\n` : 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n';
     };
     expect(probeActionlint({ env: { ACTIONLINT_BIN: '/opt/tools/actionlint' }, run }))
-      .toEqual({ ok: true, bin: '/opt/tools/actionlint', version: ACTIONLINT_VERSION });
+      .toEqual({ ok: true, bin: '/opt/tools/actionlint', version: ACTIONLINT_VERSION, shellcheckVersion: '0.11.0' });
     expect(seen).toEqual(['/opt/tools/actionlint', 'shellcheck']);
   });
 });
