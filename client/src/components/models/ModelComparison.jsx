@@ -156,6 +156,11 @@ function ComparisonPlot({ plotted, groups, axis, scoredModels, log, zoom, height
   const drawn = groups.map(group => ({ ...group, maker: modelMaker(group.points[0].model) }))
     .sort((a, b) => plottedChoice.includes(a.maker.name) - plottedChoice.includes(b.maker.name));
   const lit = pointed ? [...plottedChoice, pointed] : plottedChoice;
+  // Points that all have one x value stand in the middle instead of on the y axis.
+  const onlyX = plotted.every(point => point.x === plotted[0].x) ? plotted[0].x : null;
+  let xDomain = log || zoom ? ['dataMin', 'dataMax'] : [0, 'auto'];
+  if (scoreOnly) xDomain = [-0.5, scoredModels.length - 0.5];
+  else if (onlyX > 0) xDomain = [log ? onlyX / 2 : 0, onlyX * 2];
   const fillOf = ({ name, color }) => (!lit.length || lit.includes(name) ? color : UNLIT);
   return <>
     <div className="my-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Chart legend">
@@ -173,7 +178,7 @@ function ComparisonPlot({ plotted, groups, axis, scoredModels, log, zoom, height
       <div style={{ height, minWidth: scoreOnly ? scoredModels.length * 30 + 104 : undefined }}>
       <ResponsiveContainer width="100%" height="100%"><ScatterChart title={`Intelligence index versus ${axisNoun}`} desc={scoreOnly ? 'Intelligence scores grouped by model. Exact values and versions are in the table below.' : `Scatter plot of Artificial Analysis intelligence scores against ${axisNoun}; ${axis.better} ${axisNoun} and higher intelligence are preferred. Exact values are in the table below.`} margin={{ top: 35, right: 30, bottom: scoreOnly ? 150 : 35, left: 20 }}>
         <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--port-border))" />
-        <XAxis tick={{ fill: 'rgb(var(--port-text-muted))' }} type="number" dataKey="x" tickAngle={scoreOnly ? -90 : undefined} ticks={scoreOnly ? scoredModels.map((_, i) => i) : undefined} scale={log ? 'log' : 'auto'} domain={scoreOnly ? [-0.5, scoredModels.length - 0.5] : log || zoom ? ['dataMin', 'dataMax'] : [0, 'auto']} tickFormatter={value => scoreOnly ? (scoredModels[value].length > 23 ? scoredModels[value].slice(0, 22) + '…' : scoredModels[value]) : money ? formatUsd(value, { maximumFractionDigits: 4 }) : formatCount(value, { maximumFractionDigits: 0 })} label={scoreOnly ? undefined : { value: `${axis.axis} (${axis.better} is better)`, fill: 'rgb(var(--port-text-muted))', position: 'insideBottom', offset: -20 }} />
+        <XAxis tick={{ fill: 'rgb(var(--port-text-muted))' }} type="number" dataKey="x" tickAngle={scoreOnly ? -90 : undefined} ticks={scoreOnly ? scoredModels.map((_, i) => i) : undefined} scale={log ? 'log' : 'auto'} domain={xDomain} tickFormatter={value => scoreOnly ? (scoredModels[value].length > 23 ? scoredModels[value].slice(0, 22) + '…' : scoredModels[value]) : money ? formatUsd(value, { maximumFractionDigits: 4 }) : formatCount(value, { maximumFractionDigits: 0 })} label={scoreOnly ? undefined : { value: `${axis.axis} (${axis.better} is better)`, fill: 'rgb(var(--port-text-muted))', position: 'insideBottom', offset: -20 }} />
         <YAxis tick={{ fill: 'rgb(var(--port-text-muted))' }} type="number" dataKey="y" domain={zoom ? [dataMin => Number.isFinite(dataMin) ? Math.max(0, Math.floor(dataMin - 2)) : 0, dataMax => Number.isFinite(dataMax) ? Math.ceil(dataMax + 2) : 'auto'] : [0, 'auto']} tickFormatter={value => formatCount(value, { maximumFractionDigits: 1 })} label={{ value: 'Artificial Analysis intelligence index', fill: 'rgb(var(--port-text-muted))', angle: -90, position: 'insideLeft' }} />
         <Tooltip content={<ComparisonTooltip axis={axis} />} />
         {drawn.map(({ key, points, maker }) => (
