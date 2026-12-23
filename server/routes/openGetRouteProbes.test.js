@@ -355,12 +355,9 @@ const probeRepeatedReads = async (get, paths) => {
   await quiet();
   const unattributed = repeated();
 
-  let offenders = await readOneByOne(get, byDesign);
-  if (unattributed.length) {
-    offenders = await readOneByOne(get, paths);
-    // Work that does not recur one route at a time still failed the repeat.
-    if (!offenders.length) offenders = [`no single route repeats it: ${unattributed.join('; ')}`];
-  }
+  const offenders = await readOneByOne(get, unattributed.length ? paths : byDesign);
+  // Work that does not recur one route at a time still failed the repeat.
+  if (unattributed.length && !offenders.length) offenders.push(`no single route repeats it: ${unattributed.join('; ')}`);
   return { unexercised, offenders };
 };
 
