@@ -30,6 +30,9 @@ if [[ " $* " = *" update "* ]]; then
     available) if [[ "$count" -eq 1 ]]; then echo 'Temporary failure resolving azure.archive.ubuntu.com' >&2; exit 100; fi ;;
     exhausted) echo 'Temporary failure resolving azure.archive.ubuntu.com' >&2; exit 100 ;;
     other-error) echo 'The repository is not signed.' >&2; exit 100 ;;
+    timeout) if [[ "$count" -eq 1 ]]; then exit 124; fi ;;
+    killed) if [[ "$count" -eq 1 ]]; then exit 137; fi ;;
+    timeout-twice) exit 124 ;;
   esac
 fi
 `);
@@ -37,7 +40,7 @@ fi
   writeFileSync(testCommand, `#!/bin/bash\necho "test $*" >> '${log}'\nexit ${testStatus}\n`, { mode: 0o755 });
   const result = spawnSync('/bin/bash', [script, testCommand, 'suite-arg'], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, APT_UPDATE_TIMEOUT_SECONDS: '2', APT_INSTALL_TIMEOUT_SECONDS: '2' },
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, APT_UPDATE_FIRST_TIMEOUT_SECONDS: '2', APT_UPDATE_TIMEOUT_SECONDS: '2', APT_INSTALL_TIMEOUT_SECONDS: '2' },
   });
   const calls = readFileSync(log, 'utf8').trim().split('\n');
   rmSync(dir, { recursive: true, force: true });
@@ -55,10 +58,38 @@ describe.skipIf(process.platform === 'win32')('CI Linux containment prerequisite
     expect(result.calls.at(-1)).toBe('test suite-arg');
   });
 
+  it.each([
+    ['124', 'timeout'],
+    ['137', 'killed'],
+  ])('retries exactly once after a timed-out index update (exit %s) and runs containment tests', (_status, mode) => {
+    const result = run({ mode });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('timed out after');
+    expect(result.stdout).toContain('Retrying APT index update once after a timeout.');
+    expect(result.stdout).toContain('APT index update attempt 2/2');
+    expect(result.calls.filter((call) => call.includes(' update '))).toHaveLength(2);
+    expect(result.calls.at(-2)).toContain('apt-get install -y bubblewrap');
+    expect(result.calls.at(-1)).toBe('test suite-arg');
+  });
+
+  it('prints the empty-log note for a silent timed-out attempt', () => {
+    const result = run({ mode: 'timeout' });
+    expect(result.stdout).toContain('APT index update attempt 1 printed no output');
+  });
+
+  it('fails closed after a second timeout without installing or testing', () => {
+    const result = run({ mode: 'timeout-twice' });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('still failed on the retry after a timeout; no containment test ran.');
+    expect(result.calls.filter((call) => call.includes(' update '))).toHaveLength(2);
+    expect(result.calls.some((call) => call.includes('install -y bubblewrap'))).toBe(false);
+    expect(result.calls.some((call) => call.startsWith('test '))).toBe(false);
+  });
+
   it('fails closed after the one DNS recovery attempt without installing or testing', () => {
     const result = run({ mode: 'exhausted' });
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain('still failed after one temporary-DNS recovery attempt');
+    expect(result.stderr).toContain('still failed on the retry after a temporary DNS resolution error; no containment test ran.');
     expect(result.calls.filter((call) => call.includes(' update '))).toHaveLength(2);
     expect(result.calls.some((call) => call.includes('install -y bubblewrap'))).toBe(false);
     expect(result.calls.some((call) => call.startsWith('test '))).toBe(false);
@@ -67,7 +98,8 @@ describe.skipIf(process.platform === 'win32')('CI Linux containment prerequisite
   it('does not retry unrelated APT failures', () => {
     const result = run({ mode: 'other-error' });
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain('failed without a temporary DNS resolution error');
+    expect(result.stderr).toContain('failed with exit 100 without a timeout or temporary DNS resolution error');
+    expect(result.stdout).toContain('The repository is not signed.');
     expect(result.calls.filter((call) => call.includes(' update '))).toHaveLength(1);
     expect(result.calls.some((call) => call.includes('install -y bubblewrap'))).toBe(false);
   });
