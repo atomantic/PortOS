@@ -8,7 +8,6 @@
  * attempt, while this script explains the remaining human-only actions.
  */
 import { join } from 'node:path';
-import { atomicWrite } from '../server/lib/fileCore.js';
 import { certPaths } from '../lib/certPaths.js';
 import {
   getTailscaleCertHostname,
@@ -138,11 +137,10 @@ export async function getCliSetupGuide({ assumeActive = null } = {}) {
 }
 
 // A healthy listener can still be the previous build. Match the boot identity on
-// the local API, also for same-version main updates. The hint is dispensable.
+// the local API, also for same-version main updates. The link is dispensable.
 export async function reportUpdatedBuild(expectedCommit, {
   localPort = hasTailscaleCert(CERT_DIR) ? MIRROR_PORT : API_PORT,
   token = process.env.PORTOS_API_TOKEN,
-  writeHint = commit => atomicWrite(join(DATA_DIR, 'setup-guide-build.json'), JSON.stringify({ commit })),
 } = {}) {
   if (!/^[a-f0-9]{40}$/.test(expectedCommit || '')) return null;
   const base = `http://127.0.0.1:${localPort}`;
@@ -152,8 +150,7 @@ export async function reportUpdatedBuild(expectedCommit, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok || (await response.json())?.commit !== expectedCommit) return null;
-  await writeHint(expectedCommit);
-  return `Getting started: ${base}/capabilities`;
+  return `Setup & Capabilities: ${base}/capabilities`;
 }
 
 async function main() {
@@ -169,7 +166,7 @@ async function main() {
     return;
   }
   // Older updaters also pass --assume-active on their failed-health branch.
-  // They carry no verified target. Let dashboard discovery handle that jump.
+  // They carry no verified target, so print nothing.
   if (process.argv.includes('--assume-active') &&
       (process.env.PORTOS_DEFERRED_UPDATE_ID || process.env.PORTOS_PEER_UPDATE_OPERATION_ID)) return;
   const guide = await getCliSetupGuide({
