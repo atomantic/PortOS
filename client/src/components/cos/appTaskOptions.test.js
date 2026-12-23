@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { applyAppWorktreeDefault } from '../../../../server/services/cos/cosImprovementPolicy.js';
-import { sanitizeTaskMetadata } from '../../../../server/lib/cos/cosTaskMetadata.js';
+import { resolveAppTaskDelivery } from '../../../../server/lib/cos/appTaskDelivery.js';
 import { appTaskOptions, toggleAppFileIssues, toggleAppTaskOption } from './appTaskOptions';
 
 const CHOICES = [undefined, null, true, false];
@@ -9,11 +8,12 @@ const pairs = (a, b) => CHOICES.flatMap((first) => CHOICES.map((second) => ({ [a
 const APPS = pairs('defaultUseWorktree', 'defaultOpenPR').map((app) => ({ id: 'app-1', ...app }));
 
 describe('per-app worktree and PR', () => {
-  // What the generator puts on the dispatched task.
+  // What the generator puts on the dispatched task: it drops every value that is not a
+  // boolean, lays the app's choices over the schedule's, then applies the shared rule.
+  const chosen = (metadata) => Object.fromEntries(Object.entries(metadata || {}).filter(([, value]) => typeof value === 'boolean'));
   const dispatched = (schedule, own, app) => {
-    const metadata = { ...sanitizeTaskMetadata(schedule), ...sanitizeTaskMetadata(own) };
-    applyAppWorktreeDefault(metadata, app);
-    return { useWorktree: metadata.useWorktree === true, openPR: metadata.openPR === true };
+    const { useWorktree, openPR } = resolveAppTaskDelivery({ ...chosen(schedule), ...chosen(own) }, app);
+    return { useWorktree: useWorktree === true, openPR: openPR === true };
   };
   const shown = (schedule, own, app) => {
     const { useWorktree, openPR } = appTaskOptions({ taskMetadata: schedule }, own, app);

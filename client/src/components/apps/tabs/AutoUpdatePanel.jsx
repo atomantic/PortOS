@@ -69,8 +69,7 @@ export default function AutoUpdatePanel() {
     setDraft(config);
   }, [config]);
 
-  const loadError = error && <ListLoadError what="automatic updates" error={error} onRetry={refetch} />;
-  if (!draft) return loadError;
+  if (!draft) return error && <ListLoadError what="automatic updates" error={error} onRetry={refetch} />;
 
   const save = async (patch) => {
     // Clamp before sending, not just on blur: `onChange` writes whatever is in
@@ -99,7 +98,7 @@ export default function AutoUpdatePanel() {
 
   return (
     <div className="p-4 rounded-lg border border-port-border bg-port-card">
-      {loadError && <div className="mb-4">{loadError}</div>}
+      {error && <ListLoadError what="automatic updates" error={error} onRetry={refetch} className="mb-4" />}
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="text-sm text-white font-medium flex items-center gap-2">
