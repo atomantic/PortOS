@@ -453,7 +453,7 @@ describe('Tabletop page', () => {
     fireEvent.click(screen.getByRole('tab', { name: /components/i }));
     fireEvent.click(await screen.findByRole('checkbox', { name: /gale/i }));
 
-    fireEvent.click(screen.getByRole('button', { name: /^Box/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Boxes/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Gallery' }));
     fireEvent.click(screen.getByRole('button', { name: 'Gallery' }));
     expect(screen.getByRole('checkbox', { name: /squall/i })).toBeChecked();
