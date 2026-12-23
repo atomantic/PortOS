@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from 'react';
+import { useState } from 'react';
+import FilePickerButton from '../../ui/FilePickerButton';
 import { FormField } from '../../ui/FormField';
 import { Save, Upload } from '../../icons';
 import { plural } from '../../../lib/formatters.js';
@@ -17,8 +18,6 @@ export default function LearnCardForm({ withTitle = false, submitLabel, onSubmit
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const fileRef = useRef(null);
-  const fileId = useId();
 
   const { cards, skippedLines } = parseLearnCards(text);
   const tooMany = cards.length > LEARN_LIMITS.cardsPerDeck;
@@ -26,8 +25,6 @@ export default function LearnCardForm({ withTitle = false, submitLabel, onSubmit
 
   async function handleFile(event) {
     const file = event.target.files?.[0];
-    // Clearing the input lets the same file be chosen again after an edit.
-    event.target.value = '';
     if (!file) return;
     const loaded = await file.text().catch(() => null);
     if (loaded === null) {
@@ -68,7 +65,7 @@ export default function LearnCardForm({ withTitle = false, submitLabel, onSubmit
           />
         </FormField>
       )}
-      <FormField label="Cards" hint="One card per line: the prompt, then a | and the answer. Two columns copied from a spreadsheet also work.">
+      <FormField label="Cards" hint="One card per line: the prompt, then a | and the answer. Two columns copied from a spreadsheet also work." error={error}>
         <textarea
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -77,18 +74,6 @@ export default function LearnCardForm({ withTitle = false, submitLabel, onSubmit
           className={`${FIELD_CLASS} resize-y`}
         />
       </FormField>
-
-      {/* Reached through the button below; the input itself is never shown. */}
-      <label htmlFor={fileId} className="sr-only">Card list file</label>
-      <input
-        id={fileId}
-        ref={fileRef}
-        type="file"
-        accept=".txt,.tsv,.md,text/plain,text/tab-separated-values"
-        onChange={handleFile}
-        tabIndex={-1}
-        className="sr-only"
-      />
 
       {text.trim() !== '' && (
         <div className="space-y-1 text-sm" aria-live="polite">
@@ -107,17 +92,16 @@ export default function LearnCardForm({ withTitle = false, submitLabel, onSubmit
           )}
         </div>
       )}
-      {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
 
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={!ready || saving} className="port-btn port-btn-primary min-h-11 flex gap-1.5">
           <Save size={14} />
           {saving ? 'Saving...' : submitLabel}
         </button>
-        <button type="button" onClick={() => fileRef.current?.click()} className="port-btn port-btn-secondary min-h-11 flex gap-1.5">
+        <FilePickerButton onChange={handleFile} accept=".txt,.tsv,.md,text/plain,text/tab-separated-values" className="port-btn port-btn-secondary min-h-11 flex gap-1.5">
           <Upload size={14} />
           Choose a file
-        </button>
+        </FilePickerButton>
         {onCancel && (
           <button type="button" onClick={onCancel} className="port-btn port-btn-secondary min-h-11">Cancel</button>
         )}

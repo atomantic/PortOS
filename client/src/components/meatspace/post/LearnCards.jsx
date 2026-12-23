@@ -155,7 +155,7 @@ function LearnDeck({ deckId, onExit, onPractice }) {
     return (
       <div className="max-w-2xl space-y-4">
         <Header title={error?.status === 404 ? 'Deck not found' : 'Learn'} onBack={onExit} />
-        {error?.status === 404 && <p className="text-sm text-port-text-muted">This deck may have been deleted.</p>}
+        {error?.status === 404 && <p role="status" className="text-sm text-port-text-muted">This deck may have been deleted.</p>}
         {error && error.status !== 404 && <ListLoadError what="this deck" error={error} onRetry={load} />}
         {!error && <p className="text-sm text-port-text-muted">Loading deck...</p>}
       </div>

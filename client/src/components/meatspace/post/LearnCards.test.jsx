@@ -57,7 +57,7 @@ describe('Learn deck list', () => {
     renderPage();
     await screen.findByLabelText('Deck name');
     const file = new File(['Prompt one\tAlpha'], 'example-list.tsv', { type: 'text/tab-separated-values' });
-    fireEvent.change(screen.getByLabelText('Card list file'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('Choose a file'), { target: { files: [file] } });
     expect(await screen.findByText('1 card ready')).toBeInTheDocument();
     expect(screen.getByLabelText('Deck name')).toHaveValue('example-list');
   });
