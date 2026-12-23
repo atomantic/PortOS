@@ -33,6 +33,16 @@ describe('GsdProjectHeader phase meters', () => {
   });
 });
 
+describe('GsdProjectHeader config notice', () => {
+  it('shows the notice only when the config file was flagged', () => {
+    const { rerender } = render(<GsdProjectHeader appId="example-app" project={{ configError: 'malformed' }} onRefresh={() => {}} />);
+    expect(screen.getByRole('status')).toHaveTextContent('config.json is not valid');
+
+    rerender(<GsdProjectHeader appId="example-app" project={{ configError: null }} onRefresh={() => {}} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});
+
 describe('GsdProjectHeader new milestone', () => {
   const completeProject = { phases: [{ totalTasks: 1, completedTasks: 1, verification: { status: 'passed' }, plans: [{}] }] };
   const renderComplete = () => render(<GsdProjectHeader appId="example-app" project={completeProject} onRefresh={() => {}} />);
