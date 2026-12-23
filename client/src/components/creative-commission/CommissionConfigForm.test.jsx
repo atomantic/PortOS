@@ -3,7 +3,7 @@ import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-librar
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import CommissionConfigForm from './CommissionConfigForm.jsx';
-import { patchFormState, toForm } from './commissionForm.js';
+import { dailySketchSetForm, patchFormState, toForm, toPayload, validateForm } from './commissionForm.js';
 
 const api = vi.hoisted(() => ({
   listMusicEngines: vi.fn(), getProviders: vi.fn(), getSettings: vi.fn(),
@@ -216,4 +216,33 @@ it('links a Daily Synth Sketch directly to its actual model configuration', () =
   render(<Harness dailySynth={{ styleNotes: ['Detuned synths'] }} />);
   expect(screen.getByRole('link', { name: 'Open Mind Settings' })).toHaveAttribute('href', '/cos/mind?panel=settings');
   expect(screen.queryByText('AI provider & model')).not.toBeInTheDocument();
+});
+
+describe('CommissionConfigForm sketch set', () => {
+  it('offers only providers that answer without tools, and marks a paid clip backend', async () => {
+    api.getProviders.mockResolvedValue({ providers: [
+      { id: 'example-api', name: 'Example API', type: 'api', models: [] },
+      { id: 'example-tui', name: 'Example TUI', type: 'tui', models: [] },
+    ] });
+    let latest;
+    function SketchHarness() {
+      const [form, setForm] = useState(dailySketchSetForm);
+      latest = form;
+      return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={() => {}} />;
+    }
+    render(<SketchHarness />);
+    await waitFor(() => expect(screen.getByLabelText('Provider')).toContainHTML('Example API'));
+    expect(screen.getByLabelText('Provider')).not.toContainHTML('Example TUI');
+    expect(screen.queryByLabelText('Creative output')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Clip backend')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Clips'), { target: { value: '2' } });
+    expect(screen.getByLabelText('Clip backend')).toHaveValue('local');
+    fireEvent.change(screen.getByLabelText('Clip backend'), { target: { value: 'runway' } });
+    expect(screen.getByText(/bills 2 clips/)).toBeInTheDocument();
+    expect(toPayload(latest).sketchSet).toEqual({ counts: { image: 3, clip: 2, synth: 0, text: 1 }, imageMode: 'auto', clipMode: 'runway' });
+
+    fireEvent.change(screen.getByLabelText('Texts'), { target: { value: '4' } });
+    expect(validateForm(latest)).toBe('Choose 1 to 8 sketches in total');
+  });
 });

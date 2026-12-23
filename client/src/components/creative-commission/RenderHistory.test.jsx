@@ -3,6 +3,8 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import { describe, expect, it, vi } from 'vitest';
 import RenderHistory from './RenderHistory.jsx';
 
+const api = vi.hoisted(() => ({ listSketches: vi.fn(), getSketch: vi.fn() }));
+vi.mock('../../services/apiCreativeSketches.js', () => api);
 vi.mock('../creative-director/ProjectPreview.jsx', () => ({ default: () => <div>project preview</div> }));
 
 const recipe = {
@@ -79,5 +81,43 @@ describe('RenderHistory render state', () => {
     expect(screen.getAllByText('Loading…').length).toBeGreaterThan(0);
     expect(screen.queryByText('Render removed')).toBeNull();
     expect(screen.queryByText(/no longer available/)).toBeNull();
+  });
+});
+
+describe('RenderHistory sketch sets', () => {
+  const run = { id: 'run-set', ranAt: new Date().toISOString(), status: 'completed', projectId: null, sketchIds: ['s-image', 's-text', 's-late', 's-bad'] };
+  const sketch = (id, kind, status, patch) => ({ id, run_id: run.id, kind, status, title: `Title ${id}`, premise: `Premise ${id}`, ...patch });
+  const sketches = [
+    sketch('s-bad', 'image', 'failed', { failure_reason: 'The queue refused it' }),
+    sketch('s-late', 'clip', 'queued'),
+    sketch('s-text', 'text', 'ready', { excerpt: 'The dog came back wearing it.' }),
+    sketch('s-image', 'image', 'ready', { media_key: 'image:pier.png', rating: 'good', note: 'The rust.', rated_at: 'now' }),
+  ];
+  const mount = (props) => render(
+    <MemoryRouter>
+      <RenderHistory runs={[run]} feedback={[]} projectsById={new Map()} projectsLoading={false} onRate={vi.fn()} {...props} />
+    </MemoryRouter>,
+  );
+
+  it('shows every idea of the set in its own order and rates one of them', async () => {
+    const onRateSketch = vi.fn(async () => {});
+    mount({ sketchesByRun: new Map([[run.id, sketches]]), onRateSketch });
+    expect(screen.getAllByRole('heading', { level: 4 }).map((el) => el.textContent)).toEqual(['Title s-image', 'Title s-text', 'Title s-late', 'Title s-bad']);
+    expect(screen.getByText('The dog came back wearing it.')).toBeInTheDocument();
+    expect(screen.getByText('Waiting to render…')).toBeInTheDocument();
+    expect(screen.getByText('The queue refused it')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Like Title s-image' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'Like Title s-late' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dislike Title s-text' }));
+    await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-text', 'down', '', []));
+  });
+
+  it('loads a run older than the page list on request', async () => {
+    const onSketchesLoaded = vi.fn();
+    api.listSketches.mockResolvedValue(sketches);
+    mount({ sketchesByRun: new Map(), onSketchesLoaded });
+    fireEvent.click(screen.getByRole('button', { name: 'Show 4 sketches' }));
+    await waitFor(() => expect(onSketchesLoaded).toHaveBeenCalledWith(sketches));
+    expect(api.listSketches).toHaveBeenCalledWith({ source: 'commission', runId: 'run-set', limit: 100 }, { silent: true });
   });
 });
