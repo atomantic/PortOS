@@ -1,0 +1,97 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import migration from './512-retire-daily-driver-widget.js';
+
+const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+
+describe('migration 512 — retire the Daily Driver dashboard widget', () => {
+  let rootDir;
+  let layoutsPath;
+
+  beforeEach(() => {
+    rootDir = mkdtempSync(join(tmpdir(), 'migration-512-'));
+    mkdirSync(join(rootDir, 'data'), { recursive: true });
+    layoutsPath = join(rootDir, 'data', 'dashboard-layouts.json');
+  });
+
+  afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
+
+  it('replaces the widget in place with daily-actions when that card is absent', async () => {
+    writeJson(layoutsPath, {
+      activeLayoutId: 'morning-review',
+      layouts: [{
+        id: 'morning-review',
+        widgets: ['review-hub', 'daily-driver', 'today-agenda'],
+        grid: [
+          { id: 'review-hub', x: 0, w: 4, order: 0, h: 4 },
+          { id: 'daily-driver', x: 0, w: 12, order: 1, h: 6 },
+          { id: 'today-agenda', x: 0, w: 4, order: 2, h: 4 },
+        ],
+      }],
+    });
+
+    await expect(migration.up({ rootDir })).resolves.toEqual({ updated: 1 });
+    const after = readJson(layoutsPath);
+    expect(after.layouts[0].widgets).toEqual(['review-hub', 'daily-actions', 'today-agenda']);
+    expect(after.layouts[0].grid).toEqual([
+      { id: 'review-hub', x: 0, w: 4, order: 0, h: 4 },
+      { id: 'daily-actions', x: 0, w: 12, order: 1, h: 6 },
+      { id: 'today-agenda', x: 0, w: 4, order: 2, h: 4 },
+    ]);
+  });
+
+  it('drops the widget and closes the order gap when daily-actions is already present', async () => {
+    writeJson(layoutsPath, {
+      activeLayoutId: 'custom',
+      layouts: [{
+        id: 'custom',
+        widgets: ['daily-actions', 'daily-driver', 'daily-post'],
+        grid: [
+          { id: 'daily-actions', x: 0, w: 12, order: 0, h: 4 },
+          { id: 'daily-driver', x: 0, w: 12, order: 1, h: 6 },
+          { id: 'daily-post', x: 0, w: 3, order: 2, h: 3 },
+        ],
+      }],
+    });
+
+    await expect(migration.up({ rootDir })).resolves.toEqual({ updated: 1 });
+    const after = readJson(layoutsPath);
+    expect(after.layouts[0].widgets).toEqual(['daily-actions', 'daily-post']);
+    expect(after.layouts[0].grid).toEqual([
+      { id: 'daily-actions', x: 0, w: 12, order: 0, h: 4 },
+      { id: 'daily-post', x: 0, w: 3, order: 1, h: 3 },
+    ]);
+  });
+
+  it('is idempotent: a second run leaves the replaced layout unchanged', async () => {
+    writeJson(layoutsPath, {
+      layouts: [{ id: 'default', widgets: ['daily-driver'], grid: [{ id: 'daily-driver', x: 0, w: 12, order: 0, h: 6 }] }],
+    });
+
+    await migration.up({ rootDir });
+    const afterFirst = readFileSync(layoutsPath, 'utf8');
+    await expect(migration.up({ rootDir })).resolves.toEqual({ updated: 0, reason: 'already-applied' });
+    expect(readFileSync(layoutsPath, 'utf8')).toBe(afterFirst);
+    expect(readJson(layoutsPath).layouts[0].grid).toEqual([{ id: 'daily-actions', x: 0, w: 12, order: 0, h: 6 }]);
+  });
+
+  it('handles a widgets-only layout with no grid array', async () => {
+    writeJson(layoutsPath, { layouts: [{ id: 'bare', widgets: ['daily-driver', 'daily-post'] }] });
+
+    await expect(migration.up({ rootDir })).resolves.toEqual({ updated: 1 });
+    expect(readJson(layoutsPath).layouts[0]).toEqual({ id: 'bare', widgets: ['daily-actions', 'daily-post'] });
+  });
+
+  it('leaves layouts that never named the widget untouched', async () => {
+    writeJson(layoutsPath, { layouts: [{ id: 'default', widgets: ['daily-post'], grid: [{ id: 'daily-post', x: 0, w: 3, order: 0, h: 3 }] }] });
+
+    await expect(migration.up({ rootDir })).resolves.toEqual({ updated: 0, reason: 'already-applied' });
+  });
+
+  it('is safe on a fresh install with no persisted layouts', async () => {
+    await expect(migration.up({ rootDir })).resolves.toEqual({ updated: 0, reason: 'no-state' });
+  });
+});

@@ -56,7 +56,6 @@ import { PATHS } from '../lib/fileUtils.js';
 let { mergeIntoDay } = {};
 let { saveStory, updateConfig } = {};
 let { updateCharacterFields } = {};
-let { markDriverHandled } = {};
 let { confirmEvent } = {};
 let { updateBirthDate } = {};
 let { addCustomDrink, logDrink } = {};
@@ -80,7 +79,6 @@ beforeAll(async () => {
   ({ mergeIntoDay } = await import('./appleHealthIngest.js'));
   ({ saveStory, updateConfig } = await import('./autobiography.js'));
   ({ updateCharacterFields } = await import('./character.js'));
-  ({ markDriverHandled } = await import('./dailyDriver.js'));
   ({ confirmEvent } = await import('./dailyReview.js'));
   ({ updateBirthDate } = await import('./meatspace/meatspace.js'));
   ({ addCustomDrink, logDrink } = await import('./meatspace/meatspaceAlcohol.js'));
@@ -121,7 +119,6 @@ const cases = [
   ['autobiography stories', () => join(PATHS.digitalTwin, 'autobiography/stories.json'), () => saveStory({ promptId: 'childhood-0', content: 'Example memory' })],
   ['autobiography config', () => join(PATHS.digitalTwin, 'autobiography/config.json'), () => updateConfig({ enabled: true })],
   ['character', () => join(PATHS.data, 'character.json'), () => updateCharacterFields({ name: 'Example character' })],
-  ['daily driver', () => join(PATHS.data, 'daily-driver.json'), () => markDriverHandled()],
   ['daily review', () => join(PATHS.calendar, 'daily-reviews/2026-01-02.json'), () => confirmEvent('2026-01-02', { eventId: 'example', happened: false })],
   ['meatspace config', () => join(PATHS.meatspace, 'config.json'), () => updateBirthDate('2000-01-01', { syncGoals: false })],
   ['custom drinks', () => join(PATHS.meatspace, 'custom-drinks.json'), () => addCustomDrink({ name: 'Example', oz: 12, abv: 5 })],

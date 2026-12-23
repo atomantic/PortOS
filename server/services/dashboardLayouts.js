@@ -207,23 +207,19 @@ const DEFAULT_LAYOUTS = [
     id: 'morning-review',
     name: 'Morning Review',
     builtIn: true,
-    widgets: ['proactive-alerts', 'upcoming-tasks', 'review-hub', 'goal-progress', 'death-clock', 'daily-driver', 'today-agenda', 'on-this-day'],
+    widgets: ['proactive-alerts', 'upcoming-tasks', 'review-hub', 'goal-progress', 'death-clock', 'daily-actions', 'today-agenda', 'on-this-day'],
     // Scan-and-act morning ritual — the classic scan quadrants above the fold.
     // Tasks list takes the tall center column (the actionable hot zone); alerts
     // top-left grab attention first; death-clock top-right for mortality framing;
-    // review + goals fill the remaining quadrants. The Daily Driver (#2666) — the
-    // first-visit-of-day sequence (POST → goal next-actions) — sits full-width in
-    // a fresh row BELOW the scan quadrants: it self-hides once handled, and a
-    // gated-off widget drops out of the sequence without disturbing what came
-    // before it, so sequencing it last (like the gated tribe-care/feeds
-    // widgets) means its absence leaves only harmless trailing space.
+    // review + goals fill the remaining quadrants. The retired Daily Driver card
+    // held the slot below them; migration 512 moves saved layouts off that id.
     grid: [
       { id: 'proactive-alerts', x: 0, w: 4,  order: 0, h: 4 },
       { id: 'upcoming-tasks',   x: 4, w: 5,  order: 1, h: 8 },
       { id: 'death-clock',      x: 9, w: 3,  order: 2, h: 2 },
       { id: 'goal-progress',    x: 9, w: 3,  order: 3, h: 4 },
       { id: 'review-hub',       x: 0, w: 4,  order: 4, h: 4 },
-      { id: 'daily-driver',     x: 0, w: 12, order: 5, h: 6 },
+      { id: 'daily-actions',    x: 0, w: 12, order: 5, h: 4 },
       // Gated on a connected calendar account — sequenced last (like the
       // gated tribe-care/feeds widgets) so its absence leaves only trailing space.
       { id: 'today-agenda',     x: 0, w: 4,  order: 6, h: 4 },

@@ -99,7 +99,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/cos/gsd': 'operator',
   '/api/creative-commission': 'open',
   '/api/creative-director': 'open',
-  '/api/daily-driver': 'operator',
   '/api/dashboard/layouts': 'open',
   // Private storage inventory and raw CoS recordings (#18851).
   '/api/data': 'operator',
