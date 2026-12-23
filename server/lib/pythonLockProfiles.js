@@ -77,7 +77,7 @@ export const LOCK_PROFILES = Object.freeze({
   },
   'guard-runtime': {
     id: 'guard-runtime',
-    label: 'Prompt Guard / jev classifier runtime',
+    label: 'Prompt Guard / jev / depth map runtime',
     lockFile: join(REQUIREMENTS_DIR, 'requirements-guard-runtime.lock.txt'),
     environments: [
       APPLE_SILICON,

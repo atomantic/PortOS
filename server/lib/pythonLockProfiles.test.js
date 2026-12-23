@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { DEPTH_MAP_PYTHON_PACKAGES } from './image/depthMap.js';
 import { JEV_PYTHON_PACKAGES } from './jev.js';
 import { MODEL_ABUSE_GUARD_PYTHON_PACKAGES } from './modelAbuseGuard.js';
 import { PRIVATE_UV_VERSION, privateUvDir } from './privateUv.js';
@@ -28,10 +29,11 @@ describe('locked runtime profiles', () => {
     expect(lockEntryText(profile, 'mistral-common')).toBe('');
   });
 
-  it('keeps the Prompt Guard and jev JS pins identical to the source requirements the lock was compiled from', () => {
+  it('keeps the Prompt Guard, jev and depth map JS pins identical to the source requirements the lock was compiled from', () => {
     const source = directPins(LOCK_PROFILES['guard-runtime'].lockFile);
     expect(source).toEqual([...MODEL_ABUSE_GUARD_PYTHON_PACKAGES]);
     expect([...JEV_PYTHON_PACKAGES]).toEqual([...MODEL_ABUSE_GUARD_PYTHON_PACKAGES]);
+    expect([...DEPTH_MAP_PYTHON_PACKAGES]).toEqual([...MODEL_ABUSE_GUARD_PYTHON_PACKAGES]);
     const lock = readFileSync(LOCK_PROFILES['guard-runtime'].lockFile, 'utf8');
     for (const spec of source) expect(lock, spec).toContain(`${spec.replace('huggingface_hub', 'huggingface-hub')} ;`);
   });
