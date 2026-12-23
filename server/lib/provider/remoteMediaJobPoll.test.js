@@ -10,34 +10,80 @@ afterEach(() => {
 });
 
 describe('pollRemoteJob', () => {
-  it('resets the retry count after a successful read and abandons on consecutive failures', async () => {
+  const MINUTE = 60_000;
+  const startPoll = (fetchStatus, overrides = {}) => {
     vi.useFakeTimers();
-    const fetchStatus = vi.fn()
-      .mockRejectedValueOnce(new Error('temporary error'))
-      .mockResolvedValueOnce('running')
-      .mockRejectedValue(new Error('status unavailable'));
-    const onAbandon = vi.fn();
-    const onPoll = vi.fn();
-    const onStatus = vi.fn();
     const entry = createRemoteJobEntry();
+    const onAbandon = vi.fn();
     const poll = pollRemoteJob({
-      entry, deadline: Date.now() + 100, timeoutMs: 100, pollIntervalMs: 10,
-      maxStatusRetries: 2, providerName: 'Example',
-      fetchStatus, interpretStatus: () => undefined, onAbandon, onPoll, onStatus,
+      entry, deadline: Date.now() + 20 * MINUTE, timeoutMs: 20 * MINUTE, pollIntervalMs: 5000,
+      maxStatusRetries: 2, providerName: 'Example', fetchStatus, onAbandon,
+      interpretStatus: status => (status === 'done' ? { outcome: 'completed', outputUrl: 'https://example.com/out.mp4' } : undefined),
+      ...overrides,
+    });
+    return { entry, onAbandon, poll };
+  };
+  const offline = () => Promise.reject(new TypeError('fetch failed'));
+  const answered = (status) => Promise.reject(Object.assign(new Error(`HTTP ${status}`), { upstreamStatus: status }));
+
+  it.each([['no connection', offline], ['HTTP 503', () => answered(503)], ['HTTP 429', () => answered(429)]])(
+    'waits out several minutes of %s and returns the finished render without a cancel', async (_name, fail) => {
+      const recoversAt = Date.now() + 8 * MINUTE;
+      const { onAbandon, poll } = startPoll(vi.fn(() => (Date.now() < recoversAt ? fail() : Promise.resolve('done'))));
+      await vi.advanceTimersByTimeAsync(9 * MINUTE);
+      await expect(poll).resolves.toEqual({ outcome: 'completed', outputUrl: 'https://example.com/out.mp4' });
+      expect(onAbandon).not.toHaveBeenCalled();
     });
 
-    await vi.advanceTimersByTimeAsync(39);
-    expect(fetchStatus).toHaveBeenCalledTimes(4);
-    expect(onAbandon).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-
+  it.each([401, 404])('gives up on a permanent HTTP %i after the retry count and cancels once', async (status) => {
+    const fetchStatus = vi.fn(() => answered(status));
+    const { entry, onAbandon, poll } = startPoll(fetchStatus);
+    await vi.advanceTimersByTimeAsync(10_000);
     await expect(poll).resolves.toEqual({
-      outcome: 'failed',
-      reason: 'Example status checks failed 3 times in a row: status unavailable',
+      outcome: 'failed', reason: `Example status checks failed 3 times in a row: HTTP ${status}`,
     });
-    expect(onPoll).toHaveBeenCalledTimes(5);
-    expect(onStatus).toHaveBeenCalledExactlyOnceWith('running');
+    expect(fetchStatus).toHaveBeenCalledTimes(3);
     expect(onAbandon).toHaveBeenCalledExactlyOnceWith(entry);
+  });
+
+  it('forgets refusals once a read succeeds', async () => {
+    const fetchStatus = vi.fn()
+      .mockImplementationOnce(() => answered(404)).mockImplementationOnce(() => answered(404))
+      .mockResolvedValueOnce('running')
+      .mockImplementationOnce(() => answered(404)).mockImplementationOnce(() => answered(404))
+      .mockResolvedValue('done');
+    const { poll } = startPoll(fetchStatus);
+    await vi.advanceTimersByTimeAsync(25_000);
+    await expect(poll).resolves.toMatchObject({ outcome: 'completed' });
+  });
+
+  it('fails once at the deadline of a longer outage, naming the last read error', async () => {
+    const { entry, onAbandon, poll } = startPoll(vi.fn(offline));
+    await vi.advanceTimersByTimeAsync(21 * MINUTE);
+    await expect(poll).resolves.toEqual({
+      outcome: 'failed', reason: 'Example did not finish within 1200s; last status error: fetch failed',
+    });
+    expect(onAbandon).toHaveBeenCalledExactlyOnceWith(entry);
+  });
+
+  it('ends on a local cancel during an outage without waiting for the next read', async () => {
+    const { entry, onAbandon, poll } = startPoll(vi.fn(offline));
+    await vi.advanceTimersByTimeAsync(12_000);
+    entry.aborted = true;
+    entry.controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(poll).resolves.toEqual({ outcome: 'canceled' });
+    expect(onAbandon).toHaveBeenCalledExactlyOnceWith(entry);
+  });
+
+  it('reads a render that finished while the computer slept past the deadline', async () => {
+    const fetchStatus = vi.fn().mockResolvedValueOnce('running').mockImplementationOnce(offline).mockResolvedValue('done');
+    const { onAbandon, poll } = startPoll(fetchStatus);
+    await vi.advanceTimersByTimeAsync(0);
+    vi.setSystemTime(Date.now() + 60 * MINUTE);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(poll).resolves.toMatchObject({ outcome: 'completed' });
+    expect(onAbandon).not.toHaveBeenCalled();
   });
 });
 

@@ -132,7 +132,7 @@ async function getGoogleAccessToken(credential, { now = Date.now } = {}) {
   const payload = await res.json().catch(() => null);
   if (!res.ok || typeof payload?.access_token !== 'string') {
     const reason = typeof payload?.error_description === 'string' ? ` — ${payload.error_description.slice(0, 200)}` : '';
-    throw new ServerError(`Google refused the Google service account: HTTP ${res.status}${reason}`, { status: 502, code: 'GOOGLE_AUTH_FAILED' });
+    throw Object.assign(new ServerError(`Google refused the Google service account: HTTP ${res.status}${reason}`, { status: 502, code: 'GOOGLE_AUTH_FAILED' }), { upstreamStatus: res.status });
   }
   const expiresIn = Number(payload.expires_in) > 0 ? Number(payload.expires_in) : 3600;
   tokenCache.set(credential.clientEmail, { token: payload.access_token, privateKey: credential.privateKey, expiresAt: now() + expiresIn * 1000 });
@@ -170,7 +170,9 @@ function googleErrorDetail(payload) {
 
 /**
  * POST one JSON request. A lost response to a billed call marks the run
- * unsettled; a 4xx refusal does not.
+ * unsettled; a 4xx refusal does not. An unbilled read's refusal carries
+ * `upstreamStatus` for the poller; a billed one never does, because the media
+ * queue would read it as evidence for resending the paid request.
  */
 export async function googlePost(config, url, body, { signal, timeoutMs = GOOGLE_REQUEST_TIMEOUT_MS, billed = true } = {}) {
   signal?.throwIfAborted();
@@ -183,7 +185,8 @@ export async function googlePost(config, url, body, { signal, timeoutMs = GOOGLE
   if (!res.ok) {
     if (billed && res.status >= 500) maintenance.markCurrentUnsettled();
     const detail = googleErrorDetail(payload);
-    throw new ServerError(`Google rejected the request: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'GOOGLE_REQUEST_FAILED' });
+    const error = new ServerError(`Google rejected the request: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'GOOGLE_REQUEST_FAILED' });
+    throw billed ? error : Object.assign(error, { upstreamStatus: res.status });
   }
   if (!payload) {
     if (billed) maintenance.markCurrentUnsettled();
@@ -241,7 +244,8 @@ export async function awaitGoogleOperation({
   return pollRemoteJob({
     entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Google',
     maxStatusRetries: GOOGLE_MAX_STATUS_RETRIES,
-    fetchStatus: () => googlePost(config, url, { operationName: entry.operationName }, { timeoutMs: GOOGLE_POLL_TIMEOUT_MS, billed: false }),
+    // The finished operation carries the whole MP4 inline, so every read gets a download's budget and stops on a cancel.
+    fetchStatus: () => googlePost(config, url, { operationName: entry.operationName }, { signal: entry.controller.signal, billed: false }),
     interpretStatus: op => {
       if (op?.done !== true) return;
       if (op.error) {

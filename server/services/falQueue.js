@@ -31,9 +31,8 @@ export const FAL_QUEUE_BASE = 'https://queue.fal.run';
 export const FAL_SUBMIT_TIMEOUT_MS = 30_000;
 export const FAL_POLL_TIMEOUT_MS = 15_000;
 export const FAL_POLL_INTERVAL_MS = 3000;
-// A transient status-fetch failure (network blip, fal.ai 5xx) gets this many
-// additional attempts — on the same FAL_POLL_INTERVAL_MS cadence, never
-// resubmitting the paid generation — before the run is abandoned (#8340).
+// A status read fal.ai refuses for good (401, 404) gets this many additional
+// attempts before the run is abandoned (#8340); an outage waits for the deadline.
 export const FAL_MAX_STATUS_RETRIES = 2;
 const FAL_MAX_READ_RETRIES = 2;
 
@@ -230,7 +229,7 @@ async function pollFalStatus({ statusUrl, apiKey }) {
   }, FAL_POLL_TIMEOUT_MS);
   if (!res.ok) {
     await res.body?.cancel?.().catch(() => {});
-    throw new ServerError(`fal.ai status check failed: HTTP ${res.status}`, { status: 502, code: 'FAL_STATUS_FAILED' });
+    throw Object.assign(new ServerError(`fal.ai status check failed: HTTP ${res.status}`, { status: 502, code: 'FAL_STATUS_FAILED' }), { upstreamStatus: res.status });
   }
   return res.json();
 }
@@ -260,11 +259,11 @@ export async function awaitFalCompletion({
     providerName: 'fal.ai', pollIntervalMs: FAL_POLL_INTERVAL_MS, maxStatusRetries: FAL_MAX_STATUS_RETRIES,
     fetchStatus: () => pollFalStatus({ statusUrl, apiKey }),
     interpretStatus: status => {
-      if (status.status === 'COMPLETED') return { outcome: 'completed' };
-      if (status.status === 'ERROR') return { outcome: 'failed', reason: `fal.ai render failed: ${status.error || 'unknown error'}` };
+      if (status?.status === 'COMPLETED') return { outcome: 'completed' };
+      if (status?.status === 'ERROR') return { outcome: 'failed', reason: `fal.ai render failed: ${status.error || 'unknown error'}` };
     },
     onRunning: status => {
-      if (!waitingForRender || status.status !== 'IN_PROGRESS') return;
+      if (!waitingForRender || status?.status !== 'IN_PROGRESS') return;
       waitingForRender = false;
       return Date.now() + timeoutMs;
     },
@@ -276,7 +275,7 @@ export async function awaitFalCompletion({
       return aborted && result.outcome === 'completed' ? { outcome: 'canceled' } : result;
     },
     onPoll,
-    onStatus: status => onStatus(status.status),
+    onStatus: status => onStatus(status?.status),
     timeoutReason: () => {
       const budgetSeconds = Math.round((waitingForRender ? queueTimeoutMs : timeoutMs) / 1000);
       return waitingForRender

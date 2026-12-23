@@ -8,9 +8,9 @@
  * `DELETE /v1/tasks/{id}` cancels a task that is still running.
  *
  * Same submit/poll/cancel rules as `falQueue.js`: a lost submit response marks
- * the run unsettled (it may still bill), a transient status failure is retried
- * on the poll cadence without resubmitting, and every abandonment path sends
- * the remote cancel once.
+ * the run unsettled (it may still bill), an outage while polling is waited out
+ * until the render deadline without resubmitting, and every abandonment path
+ * sends the remote cancel once.
  */
 
 import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
@@ -158,7 +158,10 @@ async function getRunwayTask({ apiKey, taskId }) {
   const res = await fetchWithTimeout(`${RUNWAY_API_BASE}/v1/tasks/${encodeURIComponent(taskId)}`, {
     headers: headers(apiKey),
   }, RUNWAY_POLL_TIMEOUT_MS);
-  if (!res.ok) throw new ServerError(`Runway status check failed: HTTP ${res.status}`, { status: 502, code: 'RUNWAY_STATUS_FAILED' });
+  if (!res.ok) {
+    await res.body?.cancel?.().catch(() => {});
+    throw Object.assign(new ServerError(`Runway status check failed: HTTP ${res.status}`, { status: 502, code: 'RUNWAY_STATUS_FAILED' }), { upstreamStatus: res.status });
+  }
   return res.json();
 }
 
