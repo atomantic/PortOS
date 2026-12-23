@@ -236,14 +236,10 @@ describe('taskPromptDefaults integrity snapshot', () => {
 
   it('recognizes shipped user action reviews saved before the URL token', () => {
     const key = 'user-action-review';
-    const current = DEFAULT_TASK_PROMPTS[key];
-    expect(current).toContain('{portosApiUrl}');
-    expect(current).not.toContain('localhost:5555');
-    // Put the removed feedback step back: that is the body those installs stored.
-    const retired = current
-      .replaceAll('{portosApiUrl}', 'http://localhost:5555')
-      .replace('4. **Leftover', '5. **Leftover')
-      .replace('3. **Settings churn**', '3. **Negative feedback clusters** — `cos.agent.feedback` events with low ratings concentrated on one task type, provider, or model. Propose the configuration change worth trying (different model/effort, a prompt fix), as a proposal the operator applies.\n4. **Settings churn**');
+    expect(DEFAULT_TASK_PROMPTS[key]).toContain('{portosApiUrl}');
+    expect(DEFAULT_TASK_PROMPTS[key]).not.toContain('localhost:5555');
+    const fixture = new URL('../test/fixtures/user-action-review-v3.txt', import.meta.url);
+    const retired = readFileSync(fixture, 'utf8').replaceAll('{portosApiUrl}', 'http://localhost:5555');
     expect(promptMatchesShippedDefault(retired, key)).toBe(true);
   });
 

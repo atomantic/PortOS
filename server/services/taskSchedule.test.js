@@ -36,6 +36,7 @@ import { modeContractFor, defaultFileIssuesFor, auditDoWorkRequiresWorktree, AUD
 import { NO_CHANGE_SCHEDULED_TYPES } from '../lib/noChangeCompletion.js'
 import { readJSONFile } from '../lib/fileUtils.js'
 import { writeFile } from 'fs/promises'
+import { readFileSync } from 'fs'
 
 const idle = { hasActiveTask: () => false };
 
@@ -176,16 +177,35 @@ describe('taskSchedule', () => {
   })
 
   describe('user-action-review (operator-ledger automation proposals)', () => {
-    it('is registered install-wide with an on-demand + enabled default and a v2 prompt', () => {
+    it('is registered install-wide with an on-demand + enabled default and a v4 prompt', () => {
       expect(SELF_IMPROVEMENT_TASK_TYPES).toContain('user-action-review');
       expect(INSTALL_WIDE_TASK_TYPES.has('user-action-review')).toBe(true);
       expect(TASK_TYPE_DESCRIPTIONS['user-action-review']).toContain('propose automations');
       expect(DEFAULT_TASK_INTERVALS['user-action-review']).toMatchObject({ type: INTERVAL_TYPES.ON_DEMAND, enabled: true });
-      expect(PROMPT_VERSIONS['user-action-review']).toBe(3);
+      expect(PROMPT_VERSIONS['user-action-review']).toBe(4);
       expect(DEFAULT_TASK_PROMPTS['user-action-review']).toContain('{userActionDelivery}');
       expect(DEFAULT_TASK_PROMPTS['user-action-review']).toContain('{userActionDetectors}');
       // The prompt proposes; it must never instruct the agent to enact.
       expect(DEFAULT_TASK_PROMPTS['user-action-review']).toContain('NEVER change settings');
+    });
+
+    it('moves a stored v3 default to the current prompt and keeps a customized one', async () => {
+      const v3 = readFileSync(new URL('../test/fixtures/user-action-review-v3.txt', import.meta.url), 'utf8');
+      const loadStored = async (stored) => {
+        mockSchedule({
+          tasks: { 'user-action-review': { type: 'on-demand', enabled: true, providerId: null, model: null, promptVersion: 3, ...stored } }
+        });
+        return (await loadSchedule()).tasks['user-action-review'];
+      };
+
+      expect(await loadStored({ prompt: v3 })).toMatchObject({
+        prompt: DEFAULT_TASK_PROMPTS['user-action-review'], promptVersion: 4
+      });
+
+      const custom = `${v3}\nAlso review the example queue.`;
+      expect(await loadStored({ prompt: custom, promptCustomized: true })).toMatchObject({
+        prompt: custom, promptCustomized: true
+      });
     });
 
     it('defaults to file-issues with the no-code posture', () => {
