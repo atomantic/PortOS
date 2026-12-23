@@ -666,6 +666,15 @@ describe('resolveLocalEndpoint — unavailable providers are not gated (#4834)',
     expect(slots.resolveLocalEndpoint(taskOnProvider('t'))).toBeNull();
     expect(slots.resolveLocalEndpoint(taskOnProvider('t', 'ghost'))).toBeNull();
   });
+
+  it('gates a custom combination on its own endpoint, never on the active provider one', () => {
+    const combination = { id: 'opencode.tui@example-service', type: 'tui', endpoint: 'http://127.0.0.1:18020/v1' };
+    const task = taskOnProvider('t', combination.id);
+    const activeProvider = ALL_PROVIDERS.find((p) => p.id === 'lmstudio-tui');
+    expect(createLocalEndpointSlotContext({ providers: ALL_PROVIDERS, activeProvider }).resolveLocalEndpoint(task)).toBeNull();
+    expect(createLocalEndpointSlotContext({ providers: [...ALL_PROVIDERS, combination], activeProvider }).resolveLocalEndpoint(task))
+      .toBe('localhost:18020');
+  });
 });
 
 describe('local-endpoint spawn reservations (#4834)', () => {

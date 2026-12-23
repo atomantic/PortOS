@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findFfmpeg } from '../../../lib/ffmpeg.js';
+import { findFfmpeg, probeMediaTags } from '../../../lib/ffmpeg.js';
 import { buildMusicVideoFfmpegArgs } from './render.js';
 
 const ffmpeg = await findFfmpeg();
@@ -26,9 +26,9 @@ describe.skipIf(!ffmpeg)('a 3:2 clip in a 16:9 music video', () => {
   const clipPath = join(dir, 'clip.mp4');
   const stillPath = join(dir, 'still.png');
   const song = join(dir, 'song.wav');
-  const render = (frameFit) => {
-    const output = join(dir, `${frameFit}.mp4`);
-    const clip = { sceneId: 's1', videoPath: clipPath, width: 96, height: 64, fps: FPS, duration: 1, sourceSec: 1,
+  const render = (frameFit, { videoPath = clipPath, name = frameFit } = {}) => {
+    const output = join(dir, `${name}.mp4`);
+    const clip = { sceneId: 's1', videoPath, width: 96, height: 64, fps: FPS, duration: 1, sourceSec: 1,
       loop: false, inSec: 0, outSec: 1, frameFit, ...(frameFit === 'still' ? { stillPath } : {}) };
     const plan = buildMusicVideoFfmpegArgs([clip], song, output, { audioDurationSec: 1, aspect: '16:9' });
     run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
@@ -54,5 +54,22 @@ describe.skipIf(!ffmpeg)('a 3:2 clip in a 16:9 music video', () => {
     expect(near(edges.vhs, green)).toBe(false);
     expect(near(edges.vhs, [0, 0, 0], 24)).toBe(false);
     expect(edges.vhs[1]).toBeGreaterThan(edges.vhs[0]);
+  });
+
+  // A phone clip's location, title and comment tags (fake values) must not reach the final render (#25714).
+  it('drops the first clip\'s location, title and comment tags from the finished render', async () => {
+    const taggedPath = join(dir, 'tagged-clip.mp4');
+    run(['-f', 'lavfi', '-i', `color=0x00ff00:s=96x64:r=${FPS}:d=1`, '-pix_fmt', 'yuv420p',
+      '-metadata', 'location=+37.7749-122.4194/', '-metadata', 'title=Example Title', '-metadata', 'comment=Example Comment',
+      '-y', taggedPath]);
+    run(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-y', song]);
+    const keys = async (path) => {
+      const tags = await probeMediaTags(path);
+      expect(tags).not.toBeNull();
+      return Object.keys(tags).filter((key) => /^(location|title|comment)/i.test(key));
+    };
+    expect(await keys(taggedPath)).toEqual(expect.arrayContaining(['location', 'title', 'comment']));
+    const { output } = render('fill', { videoPath: taggedPath, name: 'tagged-fill' });
+    expect(await keys(output)).toEqual([]);
   });
 });

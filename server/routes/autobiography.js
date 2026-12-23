@@ -20,6 +20,7 @@ import {
 } from '../lib/autobiographyValidation.js';
 import { Router } from '../lib/http/index.js';
 import * as autobiographyService from '../services/autobiography.js';
+import { reviewEvents } from '../services/review.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 
@@ -127,6 +128,8 @@ router.post('/stories', asyncHandler(async (req, res) => {
     parentStoryId: validated.parentStoryId,
     customPromptText: validated.customPromptText
   });
+  // Today's Brain question may be this prompt.
+  reviewEvents.emit('queue:changed');
   res.json(story);
 }));
 

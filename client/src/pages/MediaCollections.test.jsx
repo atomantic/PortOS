@@ -225,18 +225,19 @@ describe('MediaCollections', () => {
   it('renders a SyncBadge per visible non-synthetic collection row', async () => {
     renderPage('/media/collections?empty=1');
     await waitFor(() => screen.getByText('Alpha'));
-    // 'in-parity' badge on col-1, 'diverged' on col-2
-    expect(screen.getByText('In sync')).toBeInTheDocument();
-    expect(screen.getByText('Diverged')).toBeInTheDocument();
+    // in-parity col-1 shows no badge; diverged col-2 shows an icon-only badge named by its label
+    expect(screen.queryByRole('button', { name: 'In sync' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Diverged' })).toBeInTheDocument();
+    expect(screen.queryByText('Diverged')).not.toBeInTheDocument();
   });
 
   it('does not render a SyncBadge for the synthetic Unsorted collection', async () => {
     renderPage('/media/collections?empty=1');
     await waitFor(() => screen.getByText('Alpha'));
-    // Unsorted is synthetic — only the real collections with a known sync
-    // status get a badge (col-1 in-parity, col-2 diverged; col-3 has none).
+    // Unsorted is synthetic. Of the real collections, only col-2 (diverged) shows
+    // a badge: col-1 is in parity and renders nothing, col-3 has no status.
     const badges = screen.getAllByRole('button', { name: /in sync|diverged|assets missing|local only|on peer only|not syncing/i });
-    expect(badges.length).toBe(2);
+    expect(badges.length).toBe(1);
   });
 
   it('hides empty collections by default and says how many it hid', async () => {

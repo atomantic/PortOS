@@ -56,6 +56,7 @@ vi.mock('./PolishPanel', () => ({
   },
 }));
 vi.mock('../CatalogCastPanel', () => ({ default: () => <div>Catalog cast controls</div> }));
+vi.mock('../threads/DevelopedFromLinks.jsx', () => ({ default: () => null }));
 vi.mock('./LibraryPane', () => ({ default: () => <div>Library controls</div> }));
 
 import socket from '../../services/socket';

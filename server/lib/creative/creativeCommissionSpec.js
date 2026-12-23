@@ -103,4 +103,49 @@ export const CREATIVE_COMMISSION_MUSIC_TASTE_WINDOWS = Object.freeze(['week', 'm
 
 /** Only failed or skipped attempts with no linked output can be removed from history. */
 export const canRemoveCommissionRun = (run) =>
-  (run?.status === 'failed' || run?.status === 'skipped') && !run.projectId && !run.synthTrackId && !run.musicOutput;
+  (run?.status === 'failed' || run?.status === 'skipped') && !run.projectId && !run.musicOutput && !run.sketchIds?.length;
+
+// ── Sketch sets ─────────────────────────────────────────────────────────────
+// A commission with a `sketchSet` makes a few small ideas with one text call instead of one
+// finished piece through the Creative Director. The field is machine-local.
+
+export const SKETCH_SET_KINDS = Object.freeze(['image', 'clip', 'synth', 'text']);
+export const SKETCH_SET_MAX = 8;
+// No `auto` here: an install default can be a hosted or paid service, and a set renders every day. Local until the user picks another.
+export const SKETCH_SET_IMAGE_MODES = QUEUEABLE_IMAGE_MODES;
+export const SKETCH_SET_CLIP_MODES = VIDEO_GEN_MODES;
+// Where a sketch may start. The explore share comes on top: what the owner's taste says nothing about.
+export const SKETCH_SEED_SOURCES = Object.freeze(['board', 'mashup', 'idea', 'unfinished']);
+// Directions for coming runs: each run uses the first one and then drops it.
+export const SKETCH_NOTES_MAX = 20;
+export const SKETCH_NOTE_MAX_LENGTH = 500;
+export const SKETCH_SET_DEFAULTS = Object.freeze({
+  counts: Object.freeze({ image: 3, clip: 0, synth: 0, text: 1 }),
+  imageMode: 'local',
+  clipMode: 'local',
+  sources: SKETCH_SEED_SOURCES,
+  explorePercent: 25,
+});
+
+export const sketchSetTotal = (counts) => SKETCH_SET_KINDS.reduce((total, kind) => total + (counts?.[kind] || 0), 0);
+
+/** The stored shape of a commission's `sketchSet`, or null when the commission is not a sketch set. */
+export function normalizeSketchSet(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const counts = Object.fromEntries(SKETCH_SET_KINDS.map((kind) => {
+    const count = raw.counts?.[kind];
+    return [kind, Number.isInteger(count) && count > 0 ? count : 0];
+  }));
+  const total = sketchSetTotal(counts);
+  return {
+    counts: total >= 1 && total <= SKETCH_SET_MAX ? counts : { ...SKETCH_SET_DEFAULTS.counts },
+    imageMode: SKETCH_SET_IMAGE_MODES.includes(raw.imageMode) ? raw.imageMode : SKETCH_SET_DEFAULTS.imageMode,
+    clipMode: SKETCH_SET_CLIP_MODES.includes(raw.clipMode) ? raw.clipMode : SKETCH_SET_DEFAULTS.clipMode,
+    // An empty list is a choice: every sketch starts from the brief or the explore share.
+    sources: SKETCH_SEED_SOURCES.filter((source) => (Array.isArray(raw.sources) ? raw.sources : SKETCH_SET_DEFAULTS.sources).includes(source)),
+    explorePercent: Number.isInteger(raw.explorePercent) && raw.explorePercent >= 0 && raw.explorePercent <= 100
+      ? raw.explorePercent : SKETCH_SET_DEFAULTS.explorePercent,
+    notes: (Array.isArray(raw.notes) ? raw.notes : []).filter((note) => typeof note === 'string')
+      .map((note) => note.trim().slice(0, SKETCH_NOTE_MAX_LENGTH)).filter(Boolean).slice(0, SKETCH_NOTES_MAX),
+  };
+}

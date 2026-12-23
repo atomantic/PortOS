@@ -27,7 +27,7 @@ import { announceUncovered, describeBrowserSelection, hygieneAffected, describeS
 
 const REPO_ROOT = join(import.meta.dirname, '..');
 
-export const USAGE = `Usage: node scripts/pregate.js [--base <ref>] [--full] [--skip-lint] [--plan-only]
+export const USAGE = `Usage: node scripts/pregate.js [--base <ref>] [--guards-only | --full] [--skip-lint] [--plan-only]
                               [--skip-db] [--skip-browser] [--skip-build] [--skip-smoke]
 
   --guards-only  run only always-run and diff-selected structural guards

@@ -47,6 +47,7 @@ export const ACTION_KINDS = Object.freeze({
   'music-video': 'music-video.attention',
   schedule: 'schedule.retry',
   threads: 'brain.thread',
+  'brain-question': 'brain.question',
   todo: 'review.todo',
   history: 'review.history',
   feedback: 'cos.feedback',
@@ -292,6 +293,31 @@ const PRODUCERS = [
     },
   },
   {
+    source: 'brain-question',
+    label: 'Brain question',
+    drillTo: '/brain/question',
+    // A question put off today is not in this read; its snooze still decides when it may return.
+    preserveTriageActionKinds: [ACTION_KINDS['brain-question']],
+    async gather() {
+      const { getDailyQuestion } = await import('./brain/brainQuestion.js');
+      const question = await getDailyQuestion();
+      return question ? [question] : [];
+    },
+    map(question) {
+      return {
+        id: `brain-question:${question.id}`,
+        title: question.title,
+        summary: question.summary,
+        severity: 'normal',
+        required: false,
+        isRecommendation: true,
+        drillTo: question.link.to,
+        drillLabel: question.link.label,
+        operations: question.answers.map((answer) => ({ ...answer, available: true })),
+      };
+    },
+  },
+  {
     source: 'ask',
     label: 'Ask answers',
     drillTo: '/ask',
@@ -504,8 +530,8 @@ const PRODUCERS = [
     source: 'idea-workbench',
     label: 'Idea Workbench',
     async gather(limit) {
-      const { listDrafts } = await import('./brain/ideaWorkbenchStore.js');
-      return listDrafts(limit, ['ready', 'failed']);
+      const { listSketches } = await import('./creativeSketches/store.js');
+      return listSketches({ source: 'idea', statuses: ['ready', 'failed'], limit });
     },
     map(draft) {
       return {

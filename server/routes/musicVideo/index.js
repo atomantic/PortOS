@@ -18,6 +18,7 @@ import {
   musicVideoProjectListQuerySchema,
   musicVideoProjectPatchQuerySchema,
   musicVideoProjectPickerQuerySchema,
+  musicVideoProjectReadQuerySchema,
   musicVideoProjectUpdateRequestSchema,
 } from '../../lib/musicVideo/routeValidation/project.js';
 import { activeDcp } from '../../services/musicVideo/dcp.js';
@@ -51,7 +52,7 @@ import { labelProjectReferences } from '../../services/musicVideo/referenceLabel
 import { getActiveMidiTranscriptionJobId } from '../../services/audioMidiTranscription.js';
 import { getActivePublishKitBuild } from '../../services/musicVideo/publishKit.js';
 import { presentProjectForRead } from '../../services/musicVideo/projects/projectPresentation.js';
-import { withoutReviewHistory } from '../../services/musicVideo/projects/withoutReviewHistory.js';
+import { openProjectView, withoutReviewHistory } from '../../services/musicVideo/projects/openProjectView.js';
 import { listProjectCards, listProjectCardPage, listProjectNavRows } from '../../services/musicVideo/projects/projectCards.js';
 import { getMusicVideoOutroStats } from '../../services/musicVideo/statsOutro.js';
 import lyricsRoutes from './lyrics.js';
@@ -164,10 +165,13 @@ router.get('/midi-sources', asyncHandler(async (_req, res) => {
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
-  // The review's archived history is read on demand (`GET /:id/review-history`), not shipped with every open.
+  // Read on demand, not shipped with every open: the review's archived history (`/:id/review-history`)
+  // and the prompts of takes a shot does not use (`/:id/scenes/:sceneId/takes`, or all of them with `view=full`).
+  const { view } = validateRequest(musicVideoProjectReadQuerySchema, req.query);
   const p = await requireProject(req.params.id, { summary: true });
   const activePublishKitBuild = getActivePublishKitBuild(p.id);
-  const presented = withoutReviewHistory(await presentProjectForRead(p, { catalogCheckinResolved: true }));
+  const project = await presentProjectForRead(p, { catalogCheckinResolved: true });
+  const presented = view === 'full' ? withoutReviewHistory(project) : openProjectView(project);
   const activeDcpBuild = activeDcp(p.id);
   const activeMidiJob = getActiveMidiTranscriptionJobId(p.id);
   res.json({ ...presented, ...(activePublishKitBuild ? { activePublishKitBuild } : {}), ...(activeDcpBuild ? { activeDcpBuild } : {}), ...(activeMidiJob ? { activeMidiJob } : {}) });
@@ -233,7 +237,7 @@ router.put('/:id/finished-outside', asyncHandler(async (req, res) => {
   }
   const finishedOutside = finished ? { markedAt: new Date().toISOString(), ...(note ? { note } : {}) } : null;
   await updateProject(req.params.id, { finishedOutside });
-  res.json(withoutReviewHistory(await presentProjectForRead(await getProject(req.params.id))));
+  res.json(openProjectView(await presentProjectForRead(await getProject(req.params.id))));
 }));
 
 // Director's own word on whether the video is finished (`complete`, `in-progress`, or `auto`).
@@ -244,18 +248,20 @@ router.put('/:id/completion', asyncHandler(async (req, res) => {
     if (blocker) throw new ServerError(blocker, { status: 409, code: 'MUSIC_VIDEO_NO_FINAL_RENDER' });
   }
   await updateProject(req.params.id, { completion: state === 'auto' ? null : { state, markedAt: new Date().toISOString() } });
-  res.json(withoutReviewHistory(await presentProjectForRead(await getProject(req.params.id))));
+  res.json(openProjectView(await presentProjectForRead(await getProject(req.params.id))));
 }));
 
 // Library organization only: keep the render, progress, and manual completion mark.
 router.put('/:id/library-archive', asyncHandler(async (req, res) => {
   const { archived } = validateRequest(musicVideoLibraryArchiveSchema, req.body);
   await updateProject(req.params.id, { libraryArchived: archived });
-  res.json(withoutReviewHistory(await presentProjectForRead(await getProject(req.params.id))));
+  res.json(openProjectView(await presentProjectForRead(await getProject(req.params.id))));
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
   await deleteProject(req.params.id, { requireArchived: true });
+  const { dropLinksTo } = await import('../../services/brain/threadLinks.js');
+  await dropLinksTo({ kind: 'music-video', id: req.params.id });
   res.json({ ok: true });
 }));
 

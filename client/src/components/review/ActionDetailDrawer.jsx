@@ -17,6 +17,7 @@ import {
   AgentFeedbackReview,
   QueueAskPromotion,
   QueueInvestigation,
+  QueueQuestionActions,
   QueueTriageControls,
   isInlineResolution,
   safeExternalHttpUrl,
@@ -286,7 +287,11 @@ export default function ActionDetailDrawer({
         {item.actionKind === 'media.research-ready' && operations.some((operation) => operation.id === 'rate') && (
           <MindOutputRating onRate={(rating, comment) => onResolve(item, 'rate', { rating, comment })} disabled={triagePending} />
         )}
-        {((item.source !== 'feedback' && (operations.length > 0 || item.drillTo)) || hasPromotion || item.triageOperations?.length > 0) && (
+        {item.source === 'brain-question' ? (
+          <footer className="flex flex-wrap gap-2 border-t border-port-border pt-4">
+            <QueueQuestionActions item={item} onOpen={() => requestExit('drill')} onResolve={onResolve} onTriage={onTriage} disabled={triagePending} />
+          </footer>
+        ) : ((item.source !== 'feedback' && (operations.length > 0 || item.drillTo)) || hasPromotion || item.triageOperations?.length > 0) && (
           <footer className="pt-4 border-t border-port-border space-y-3">
             {item.source !== 'feedback' && operations.length > 0 && (
               <section className="flex flex-wrap gap-2">

@@ -161,7 +161,7 @@ function CandidateSearch({ record, localOwner, sourceId, query, setQuery, search
       <button type="submit" className={buttonClass}>Search shared identity candidates</button>
     </form>
     {eligible.map(item => <div key={item.id} className="rounded border border-port-border p-3 flex flex-wrap items-center justify-between gap-2">
-      <div className="min-w-0"><p className="text-sm">{item.name}</p><p className="text-xs break-all">{item.id} · Owner: {item.originInstanceId}</p></div>
+      <div className="min-w-0"><p className="text-sm" title={item.id}>{item.name}</p><p className="text-xs break-all">Owner: {item.originInstanceId}</p></div>
       <button type="button" className={buttonClass} aria-pressed={sourceId === item.id} onClick={() => onSelect(item.id)}>Select source {item.name}</button>
     </div>)}
     {candidates.loaded && !eligible.length && <p className="text-xs">No eligible foreign-owned unlocked records in the loaded results. Search or load more.</p>}

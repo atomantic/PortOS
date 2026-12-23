@@ -13,6 +13,9 @@ const tiers = {
   'brain-weekly-review': 'default',
 };
 
+// No longer shipped, but an older install still has them when this migration runs.
+const RETIRED_STAGES = ['brain-daily-digest', 'brain-weekly-review'];
+
 describe('Brain and Memory stage tier migration', () => {
   let rootDir;
   let path;
@@ -27,14 +30,16 @@ describe('Brain and Memory stage tier migration', () => {
     await rm(rootDir, { recursive: true, force: true });
   });
 
-  it('moves all four shipped assignments to the current seed tiers and preserves other settings', async () => {
+  it('moves all four once-shipped assignments to their tiers, as the seed has them and preserves other settings', async () => {
     const settings = { timeout: 12345 };
     const installed = { stages: { 'custom-stage': oldAssignment }, custom: true };
     const expected = structuredClone(installed);
 
     for (const [id, model] of Object.entries(tiers)) {
-      expect(shipped.stages[id].provider).toBeUndefined();
-      expect(shipped.stages[id].model).toBe(model);
+      if (!RETIRED_STAGES.includes(id)) {
+        expect(shipped.stages[id].provider).toBeUndefined();
+        expect(shipped.stages[id].model).toBe(model);
+      }
       installed.stages[id] = { ...settings, ...oldAssignment };
       expected.stages[id] = { ...settings, model };
     }

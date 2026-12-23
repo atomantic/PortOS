@@ -193,6 +193,35 @@ describe('shouldIgnoreGlobalKey', () => {
     })).toBe(true);
   });
 
+  describe('inside a control that moves by the arrow keys', () => {
+    const options = { allowChords: true, ignoreRepeat: false, enabledInDialog: true };
+    const inside = (attributes) => {
+      const widget = document.createElement('div');
+      for (const [name, value] of Object.entries(attributes)) widget.setAttribute(name, value);
+      widget.append(document.createElement('span'));
+      return widget.firstChild;
+    };
+
+    it.each([
+      ['tab', { role: 'tab' }], ['focusable separator', { role: 'separator', tabindex: '0' }], ['slider', { role: 'slider' }],
+      ['radio', { role: 'radio' }], ['option', { role: 'option' }], ['menuitem', { role: 'menuitem' }], ['menuitemradio', { role: 'menuitemradio' }],
+      ['menuitemcheckbox', { role: 'menuitemcheckbox' }], ['treeitem', { role: 'treeitem' }], ['gridcell', { role: 'gridcell' }],
+    ])('leaves the navigation keys to a %s, whatever the options say, and nothing else', (_name, attributes) => {
+      const target = inside(attributes);
+      for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']) {
+        expect(shouldIgnoreGlobalKey({ key, target }, options), key).toBe(true);
+      }
+      expect(shouldIgnoreGlobalKey({ key: 's', target }, options)).toBe(false);
+      expect(shouldIgnoreGlobalKey({ key: ' ', target }, options)).toBe(false);
+    });
+
+    it('still takes them on a plain divider, an ordinary button and the page', () => {
+      expect(shouldIgnoreGlobalKey({ key: 'ArrowRight', target: inside({ role: 'separator' }) }, options)).toBe(false);
+      expect(shouldIgnoreGlobalKey({ key: 'ArrowRight', target: document.createElement('button') }, options)).toBe(false);
+      expect(shouldIgnoreGlobalKey({ key: 'Home', target: document.body }, options)).toBe(false);
+    });
+  });
+
   it('ignores modifier chords unless allowChords', () => {
     const chord = { key: 'a', ctrlKey: true, target: plainTarget };
     expect(shouldIgnoreGlobalKey(chord)).toBe(true);

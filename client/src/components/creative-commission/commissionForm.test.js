@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  toForm, toPayload, blankForm, dailySynthSketchForm, patchFormState, validateForm,
+  toForm, toPayload, blankForm, patchFormState, validateForm,
   describeSchedule, describeAssignment,
   ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, GENERATION_DEFAULTS_BY_ABILITY,
   generationToForm, mergeGenerationForAbility, generationToPayload,
@@ -9,18 +9,12 @@ import {
 } from './commissionForm.js';
 
 describe('commissionForm helpers', () => {
-  it('starts the Daily Synth preset paused and round-trips independent listening notes', () => {
-    const form = dailySynthSketchForm();
-    expect(form).toMatchObject({ enabled: false, targetAbility: 'music', schedule: { kind: 'DAILY' } });
-    expect(validateForm(form)).toBeNull();
-    expect(toPayload(form).dailySynth.styleNotes).toHaveLength(3);
-    expect(toForm({ id: 'saved-sketch', dailySynth: { styleNotes: [] } }).dailySynth.notes).toBe('');
-    form.dailySynth.notes = ' Tape wobble \n\n Dry synth drums';
-    expect(validateForm(form)).toBeNull();
-    const payload = toPayload(form);
-    expect(payload.dailySynth.styleNotes).toEqual(['Tape wobble', 'Dry synth drums']);
-    expect(toForm(payload).dailySynth.notes).toBe('Tape wobble\nDry synth drums');
-    expect(toPayload(blankForm())).not.toHaveProperty('dailySynth');
+  it('gives a set that was a music commission the image settings its aspect ratio lives in', () => {
+    const form = toForm({ targetAbility: 'music', generation: { lengthSeconds: 45 }, sketchSet: { counts: { synth: 1 }, notes: ['A slow bell.'] } });
+    form.generation.aspectRatio = '1:1';
+    expect(toPayload(form)).toMatchObject({ targetAbility: 'image', generation: { aspectRatio: '1:1' }, sketchSet: { counts: { synth: 1 }, notes: ['A slow bell.'] } });
+    form.sketchSet.notes = 'x'.repeat(501);
+    expect(validateForm(form)).toBe('Use up to 20 notes of 500 characters each');
   });
 
   describe('toForm', () => {

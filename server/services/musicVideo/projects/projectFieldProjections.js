@@ -49,6 +49,31 @@ export const PROJECTIONS = {
     sql: `jsonb_build_object('id', id, 'name', name, 'moodBoardId', data#>'{visualSpec,moodBoardId}')`,
     pick: ({ id, name, visualSpec }) => ({ id, name: name ?? null, moodBoardId: visualSpec?.moodBoardId ?? null }),
   },
+  // What a sketch set needs to know about a video nobody finished: its concept, and whether it is done.
+  unfinished: {
+    sql: `jsonb_build_object('id', id, 'name', name, 'status', status, 'updatedAt', data->'updatedAt', 'libraryArchived', data->'libraryArchived',
+      'completion', data->'completion', 'renderHistoryId', data->'renderHistoryId',
+      'concept', jsonb_build_object('prompt', data#>'{concept,prompt}', 'style', data#>'{concept,style}'))`,
+    pick: ({ id, name, status, updatedAt, libraryArchived, completion, renderHistoryId, concept }) => ({
+      id, name: name ?? null, status: status ?? null, updatedAt: updatedAt ?? null, libraryArchived: libraryArchived ?? null,
+      completion: completion ?? null, renderHistoryId: renderHistoryId ?? null,
+      concept: { prompt: concept?.prompt ?? null, style: concept?.style ?? null },
+    }),
+  },
+  // The words a Brain idea can be recognised by (its name, concept, description and lyrics), and how far the video got.
+  ideaText: {
+    sql: `jsonb_build_object('id', id, 'name', name, 'rootProjectId', data#>'{rootProjectId}', 'trackId', data#>'{trackId}', 'createdAt', data#>'{createdAt}',
+      'status', data#>'{status}', 'completion', data#>'{completion}', 'renderHistoryId', data#>'{renderHistoryId}',
+      'runStatus', data#>'{autonomousRun,status}', 'prompt', data#>'{concept,prompt}', 'description', data#>'{description}',
+      'lyrics', COALESCE((SELECT string_agg(cue->>'text', E'\\n') FROM jsonb_array_elements(
+        CASE WHEN jsonb_typeof(data#>'{lyricCues}') = 'array' THEN data#>'{lyricCues}' ELSE '[]'::jsonb END) AS cue WHERE cue->>'text' IS NOT NULL), ''))`,
+    pick: ({ id, name, rootProjectId, trackId, createdAt, status, completion, renderHistoryId, autonomousRun, concept, description, lyricCues }) => ({
+      id, name: name ?? null, rootProjectId: rootProjectId ?? null, trackId: trackId ?? null, createdAt: createdAt ?? null,
+      status: status ?? null, completion: completion ?? null, renderHistoryId: renderHistoryId ?? null,
+      runStatus: autonomousRun?.status ?? null, prompt: concept?.prompt ?? null, description: description ?? null,
+      lyrics: (Array.isArray(lyricCues) ? lyricCues : []).map((cue) => cue?.text).filter((text) => text != null).join('\n'),
+    }),
+  },
   // What the catalog cast importer reads: subjects, the Cast & Sets image keys
   // and status, the universe pointer and the pulled look references.
   castCandidates: {

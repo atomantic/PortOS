@@ -123,7 +123,7 @@ export default function ResearchSeedForm({ projectId, match, start, onSaved, roo
               {COUNTS.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
-          <ProviderModelSelector providers={searchProviders} emptyProviderOption="Pick an agent that can search the web" selectedProviderId={providerId} selectedModel={llm.selectedModel}
+          <ProviderModelSelector providers={searchProviders} composeMethods={['cli', 'tui']} emptyProviderOption="Pick an agent that can search the web" selectedProviderId={providerId} selectedModel={llm.selectedModel}
             availableModels={llm.availableModels} onProviderChange={(id) => { llm.setSelectedProviderId(id); setEffort(''); setExecutionOptions({}); }} onModelChange={llm.setSelectedModel}
             effort={effort} onEffortChange={setEffort} executionOptions={executionOptions} onExecutionOptionsChange={setExecutionOptions}
             loading={llm.loading} disabled={running || disabled} />

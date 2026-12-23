@@ -59,7 +59,7 @@ const PLOTLINE_ID_MAX = 40;
 // refs rather than recomputing them against a manuscript the receiver may lack.
 const ISSUE_ID_MAX = 64;
 const HASH_MAX = 128;
-const PROVIDER_MAX = 120;
+const PROVIDER_MAX = 200;
 
 // Output space reserved when budgeting the manuscript chunk against the model's
 // context window (see manuscriptContentBudgetChars in generateReverseOutline) —
@@ -211,8 +211,7 @@ async function buildManuscriptCorpus(seriesId) {
  * @param {object} [options]
  *   - providerId / model — explicit HARD provider/model (manual route override)
  *   - providerIdDefault — Series Autopilot's run provider as a SOFT default
- *     (#1349/#1514): loses to a per-stage pin and soft-falls-through to active
- *     when unavailable, unlike the hard providerId
+ *     (#1349/#1514): loses to a per-stage pin, unlike the hard providerId
  *   - modelIdDefault — Series Autopilot's run model as a SOFT default (#1558):
  *     overrides the stage's tier value but loses to a deliberate explicit-model
  *     pin (and to the hard model). See stageRunner.resolveModelHint.

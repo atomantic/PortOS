@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const f = vi.hoisted(() => ({
   provider: { id: 'local', type: 'api', enabled: true, models: ['fixture'] },
   listSelectableProviders: vi.fn(), mode: vi.fn(), budget: vi.fn(), usage: vi.fn(), held: vi.fn(), claim: vi.fn(),
-  updatePrompt: vi.fn(), settle: vi.fn(), run: vi.fn(), expire: vi.fn(), read: vi.fn(), queue: vi.fn(), emit: vi.fn(),
+  updatePrompt: vi.fn(), settle: vi.fn(), run: vi.fn(), expire: vi.fn(), read: vi.fn(), queue: vi.fn(),
   getIdea: vi.fn(),
 }));
 
@@ -11,15 +11,13 @@ vi.mock('../userTimezone.js', () => ({ getUserTimezone: async () => 'America/Los
 vi.mock('../cos/cosState.js', () => ({ getDomainAutonomyMode: f.mode }));
 vi.mock('../domainUsage.js', () => ({ getDomainBudgetStatus: f.budget, recordDomainUsage: f.usage }));
 vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { held: f.held, run: async (_kind, _label, fn) => fn() } }));
-vi.mock('./ideaWorkbenchStore.js', () => ({
-  markExpiredDrafts: f.expire, claimNightlyDraft: f.claim, updateRunningPrompt: f.updatePrompt, settleDraft: f.settle,
-  readDraft: f.read, queueDraft: f.queue,
+vi.mock('../creativeSketches/store.js', () => ({
+  markExpiredDrafts: f.expire, claimNightlyDraft: f.claim, updateRunningPrompt: f.updatePrompt, settleSketch: f.settle,
+  readSketch: f.read, queueIdeaDraft: f.queue,
 }));
 vi.mock('./brainStorage.js', () => ({ getIdeaById: f.getIdea }));
 vi.mock('../provider/providers.js', () => ({ getProviderById: async () => f.provider, listSelectableProviders: f.listSelectableProviders }));
 vi.mock('../promptRunner.js', () => ({ runPromptThroughProvider: f.run }));
-vi.mock('../reviewEvents.js', () => ({ reviewEvents: { emit: f.emit } }));
-vi.mock('../reviewQueueSnapshots.js', () => ({ invalidateQueueSnapshots: () => {} }));
 
 import { assertRevisionFits, buildIdeaDraftPrompt, checkIdeaWorkbench, queueBrainIdeaDraft, withRevisability } from './ideaWorkbench.js';
 
@@ -62,7 +60,7 @@ describe('nightly idea draft execution', () => {
     expect(f.run).not.toHaveBeenCalled();
   });
 
-  it('saves the exact one-shot prompt and gives the Review Hub one result', async () => {
+  it('saves the exact one-shot prompt and settles the draft once', async () => {
     await checkIdeaWorkbench(inWindow);
     expect(f.claim).toHaveBeenCalledWith('2026-01-01');
     const prompt = f.updatePrompt.mock.calls[0][1];
@@ -73,8 +71,7 @@ describe('nightly idea draft execution', () => {
     expect(f.run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       prompt, model: 'fixture', toolFree: true, allowFallback: false, reportFailure: false,
     }));
-    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, 'ready', '# treatment');
-    expect(f.emit).toHaveBeenCalledExactlyOnceWith('queue:changed');
+    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, { status: 'ready', output: '# treatment' });
   });
 
   it('leaves the creative prompt addition out of planning and research', () => {
@@ -87,7 +84,7 @@ describe('nightly idea draft execution', () => {
     f.provider.models = ['new-default'];
     await checkIdeaWorkbench(inWindow);
     expect(f.run).not.toHaveBeenCalled();
-    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, 'failed', null, 'Draft provider or model is no longer available.');
+    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, { status: 'failed', failureReason: 'Draft provider or model is no longer available.' });
   });
 
   it('fails an over-limit draft with its size and the limit as the stored reason', async () => {
@@ -96,9 +93,9 @@ describe('nightly idea draft execution', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     await checkIdeaWorkbench(inWindow);
     expect(f.run).not.toHaveBeenCalled();
-    const [, status, output, reason] = f.settle.mock.calls[0];
-    expect([status, output]).toEqual(['failed', null]);
-    expect(reason).toMatch(/about \d+ tokens \(\d+ characters\), over the 16000-token Workbench limit/);
+    const [, { status, failureReason }] = f.settle.mock.calls[0];
+    expect(status).toBe('failed');
+    expect(failureReason).toMatch(/about \d+ tokens \(\d+ characters\), over the 16000-token Workbench limit/);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('IDEA_DRAFT_OVER_LIMIT: Draft input is about'));
     expect(error).not.toHaveBeenCalled();
     log.mockRestore();
@@ -124,7 +121,7 @@ describe('nightly idea draft execution', () => {
     f.run.mockRejectedValue(new Error('upstream said: request body {"secret":"sk-live"} rejected'));
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     await checkIdeaWorkbench(inWindow);
-    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, 'failed', null, 'The draft failed; see the server log.');
+    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, { status: 'failed', failureReason: 'The draft failed; see the server log.' });
     expect(error).toHaveBeenCalledWith(expect.stringContaining('Idea Workbench draft failed: Error: upstream said'));
     error.mockRestore();
   });
@@ -133,7 +130,7 @@ describe('nightly idea draft execution', () => {
     f.run.mockResolvedValue({ text: '  ' });
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     await checkIdeaWorkbench(inWindow);
-    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, 'failed', null, 'The draft provider returned no text.');
+    expect(f.settle).toHaveBeenCalledExactlyOnceWith(draft.id, { status: 'failed', failureReason: 'The draft provider returned no text.' });
     error.mockRestore();
   });
 });

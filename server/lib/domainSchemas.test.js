@@ -19,9 +19,6 @@ import {
 import {
   telegramForwardTypesSchema,
 } from './telegramValidation.js';
-import {
-  brainDigestRunSchema,
-} from './brainValidation.js';
 import { processSchema, appSchema, appUpdateSchema, datadogInstanceRequestSchema, datadogSearchErrorsRequestSchema } from './appValidation.js';
 import { providerVisionTestSchema, providerVisionSuiteSchema } from './providerValidation.js';
 import { providerSchema } from './aiToolkit/validation.js';
@@ -2190,16 +2187,6 @@ describe('ad-hoc route schemas (#2521)', () => {
       expect(databaseExportSchema.safeParse({}).success).toBe(true);
       expect(databaseExportSchema.safeParse({ backend: 'native' }).success).toBe(true);
       expect(databaseExportSchema.safeParse({ backend: 'oracle' }).success).toBe(false);
-    });
-  });
-
-  describe('brainDigestRunSchema', () => {
-    it('accepts empty body and optional string overrides', () => {
-      expect(brainDigestRunSchema.safeParse({}).success).toBe(true);
-      expect(brainDigestRunSchema.safeParse({ providerOverride: 'p', modelOverride: 'm' }).success).toBe(true);
-    });
-    it('rejects non-string overrides', () => {
-      expect(brainDigestRunSchema.safeParse({ providerOverride: 5 }).success).toBe(false);
     });
   });
 

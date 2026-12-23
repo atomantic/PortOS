@@ -70,6 +70,7 @@ const renderPanel = async () => {
   const heading = await screen.findByRole('heading', { name: 'Model-abuse guard' });
   expect(heading).toBeInTheDocument();
   expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', heading.id);
+  await waitFor(() => expect(screen.queryByText('Checking status…')).toBeNull());
 };
 
 describe('ModelAbuseGuardPanel', () => {
@@ -236,4 +237,12 @@ it('keeps a failed installation actionable after refresh and remount', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
   await waitFor(() => expect(getModelAbuseGuardStatus).toHaveBeenCalledTimes(2));
   expect(screen.getByRole('alert')).toHaveTextContent('Package server unreachable.');
+});
+
+it('says that the guard status could not be read instead of listing every check as not ready', async () => {
+  getModelAbuseGuardStatus.mockRejectedValueOnce(new Error('offline'));
+  await renderPanel();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not read the guard status');
+  expect(screen.queryByText(/of \d checks ready/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /Install model-abuse guard/ })).toBeNull();
 });

@@ -196,7 +196,7 @@ describe('LocalLlmPlayground task order', () => {
     expect(screen.getByText('No installed local models found.')).toBeTruthy();
     expect(modelsPanelCollapsed()).toBe(false);
     expect(screen.getByText(/No local models installed/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'install one' })).toHaveAttribute('href', '/models/llms');
+    expect(screen.getByRole('link', { name: 'install one' })).toHaveAttribute('href', '/models/llms?source=recommended');
     expect(screen.getByRole('button', { name: 'Run chat' }).disabled).toBe(true);
   });
 });

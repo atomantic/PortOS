@@ -19,7 +19,22 @@ const conflict = () => new ServerError('This repair pin changed elsewhere. Reloa
   status: 409, code: 'TAKE_REPAIR_PIN_CONFLICT',
 });
 const shotGone = () => new ServerError('Shot not found', { status: 404, code: 'NOT_FOUND' });
+const takeGone = () => new ServerError('That take is no longer on this shot. Reload the shot and choose the take again.', { status: 409, code: 'TAKE_REPAIR_TAKE_GONE' });
 const noPin = () => new ServerError('This shot has no repair pin', { status: 404, code: 'TAKE_REPAIR_PIN_NOT_FOUND' });
+
+/**
+ * The open project leaves out the prompt of a take its shot does not use (#25799), so a pin may arrive without it,
+ * marked `promptOmitted` or (from an older tab) just empty. Fill it in from the stored take, so the baseline never
+ * records "no prompt" for a take that has one. Pure.
+ */
+function withStoredPrompt(write, scene) {
+  const { pin } = write;
+  if (!pin || (pin.request?.prompt && !pin.request.promptOmitted)) return write;
+  const takes = (scene.takes || []).filter((take) => take.assetId === pin.media.id);
+  const take = takes.find((item) => item.takeId === pin.media.takeId) ?? takes.find((item) => item.prompt) ?? takes[0];
+  if (!take && pin.request?.promptOmitted) throw takeGone();
+  return { ...write, pin: { ...pin, request: { ...pin.request, prompt: take?.prompt ?? null } } };
+}
 
 /** Set or clear one shot's pin. Pure; throws a 409 when `baseRevision` is not the pin's current revision. */
 export function applyTakeRepairPinWrite(pins, shotId, { baseRevision, pin }, now = new Date().toISOString()) {
@@ -70,7 +85,7 @@ export function applyTakeRepairCheck(pins, shotId, { baseRevision, check }, now 
 
 // ---------- record adapters ----------
 // `read(ownerId)` → { pins, shots, takeIds(shot) }; `mutate(ownerId, shotId, change)` writes the
-// owning record under its lock and resolves to the new pins map.
+// owning record under its lock and resolves to the new pins map. Music Video also gives `change` the stored shot.
 
 const musicVideo = {
   async read(projectId) {
@@ -82,8 +97,9 @@ const musicVideo = {
     const { mutateProjectRecord } = await import('../projects/projects.js');
     const outcome = await mutateProjectRecord(projectId, (current) => {
       if (!current) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-      if (!(current.scenes || []).some((scene) => scene.sceneId === shotId)) throw shotGone();
-      return { project: { ...current, takeRepairPins: change(current.takeRepairPins || {}) } };
+      const scene = (current.scenes || []).find((item) => item.sceneId === shotId);
+      if (!scene) throw shotGone();
+      return { project: { ...current, takeRepairPins: change(current.takeRepairPins || {}, scene) } };
     }, { sceneOnly: true });
     return outcome.project.takeRepairPins || {};
   },
@@ -129,7 +145,7 @@ export async function writeTakeRepairPin(domain, ownerId, shotId, body) {
     const { shots } = await adapter.read(ownerId);
     if (body.pin && !shots.some((shot) => shot.sceneId === shotId)) throw shotGone();
   }
-  return { pins: await adapter.mutate(ownerId, shotId, (pins) => applyTakeRepairPinWrite(pins, shotId, body)) };
+  return { pins: await adapter.mutate(ownerId, shotId, (pins, scene) => applyTakeRepairPinWrite(pins, shotId, scene ? withStoredPrompt(body, scene) : body)) };
 }
 
 /** Record a candidate's visual check against the pin; answers with every pin. */

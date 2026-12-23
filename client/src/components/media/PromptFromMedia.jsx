@@ -5,6 +5,7 @@ import { ScanEye, ChevronDown, ChevronUp, Image as ImageIcon, Film, X, Copy } fr
 import ProviderModelSelector from '../ProviderModelSelector';
 import { formatDateTime } from '../../lib/formatters';
 import useProviderModels from '../../hooks/useProviderModels';
+import { isCompositeProviderId } from '../../lib/providers/providerRef.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import useVisionModelIds from '../../hooks/useVisionModelIds';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
@@ -136,7 +137,7 @@ export default function PromptFromMedia({
     if (preferLocal || providersLoading || !providers.length) return;
     const savedProvider = safeReadStorage(LS_KEY_PROVIDER);
     const savedModel = safeReadStorage(LS_KEY_MODEL);
-    if (savedProvider && providers.some((p) => p.id === savedProvider)) {
+    if (isCompositeProviderId(savedProvider) || providers.some((p) => p.id === savedProvider)) {
       setSelectedProviderId(savedProvider);
       if (savedModel) setSelectedModel(savedModel);
     }
