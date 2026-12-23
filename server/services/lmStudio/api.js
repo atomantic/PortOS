@@ -2,6 +2,7 @@
 
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js'
 import { describeFetchError } from '../../lib/fetchErrorChain.js'
+import { unreachableError } from '../../lib/provider/daemonUnreachable.js'
 
 const AVAILABILITY_CACHE_TTL_MS = 30_000
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
@@ -42,13 +43,6 @@ const status = {
   lastSuccessAt: null,
   consecutiveErrors: 0
 }
-
-// The daemon never answered: 504 for a deadline, 502 otherwise. A caller's cancel gets neither.
-const unreachableError = (err) => Object.assign(new Error(err.message, { cause: err }), {
-  unreachable: true,
-  ...(err.name === 'TimeoutError' ? { status: 504 }
-    : err.name === 'AbortError' ? {} : { status: 502, code: 'UPSTREAM_UNREACHABLE' })
-})
 
 /**
  * Make a request to LM Studio API
