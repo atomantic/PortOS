@@ -82,7 +82,8 @@ async function releaseLedgers(dataDir) {
     const taskType = key.slice('task:'.length);
     const scopes = [[taskType, record], ...Object.entries(record.perApp || {}).map(([appId, scope]) => [`${taskType}:${appId}`, scope])];
     for (const [parkKey, scope] of scopes) {
-      if (scope?.lastErrorCategory !== HOLD_CATEGORY && scope?.failureParkReason !== HOLD_CATEGORY) continue;
+      // The park reason says why a type is parked; a later held run only overwrote lastErrorCategory.
+      if ((scope?.failureParkReason || scope?.lastErrorCategory) !== HOLD_CATEGORY) continue;
       for (const field of LEDGER_FIELDS) delete scope[field];
       released.add(parkKey);
     }
