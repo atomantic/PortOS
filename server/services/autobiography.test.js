@@ -1351,3 +1351,28 @@ describe('Autobiography - recently shown prompts', () => {
     expect(mockCallProviderAISimple).not.toHaveBeenCalled();
   });
 });
+
+describe('Autobiography - result stamps', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetActiveProvider.mockResolvedValue({ id: 'p1', defaultModel: 'm1' });
+  });
+
+  it('dates follow-ups from before the run, so an edit made mid-run is newer', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-03-01T09:00:00.000Z'));
+    const persisted = setupPersistentMocks(makeStoriesData({ stories: [{ id: 's1', content: 'x', promptText: 'p' }] }), makeConfigData());
+    mockCallProviderAISimple.mockImplementation(async () => {
+      vi.setSystemTime(new Date('2026-03-01T09:01:00.000Z'));
+      await updateStory('s1', 'rewritten');
+      return { text: '["Q1?"]' };
+    });
+
+    const result = await generateFollowUps('s1');
+    vi.useRealTimers();
+
+    const [story] = persisted.getStories().stories;
+    expect(result.followUpsGeneratedAt).toBe(story.followUpsGeneratedAt);
+    expect(Date.parse(story.updatedAt)).toBeGreaterThan(Date.parse(story.followUpsGeneratedAt));
+  });
+});
