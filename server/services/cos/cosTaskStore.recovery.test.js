@@ -320,6 +320,15 @@ describe('cosTaskStore — stale failure-artifact reaper (#2619)', () => {
       expect(isReapableBlockedFailure(blocked('max-retries', daysAgo(10)), { now: NOW })).toBe(false);
     });
 
+    it('ages out a goal-fidelity block a peer on an older release still sends (#25527)', () => {
+      // DB migration 049 resolves the local ones; a dated copy synced afterwards ends here.
+      const held = { status: 'blocked', metadata: {
+        blockedCategory: 'goal-fidelity-rethink', blockedAt: daysAgo(20), lastErrorCategory: 'goal-fidelity-rethink',
+        blockedReason: 'Max retries exceeded (3/3): goal-fidelity-rethink', failureCount: 3,
+      } };
+      expect(isReapableBlockedFailure(held, { now: NOW })).toBe(true);
+    });
+
     it('falls back to lastFailureAt then updatedAt when blockedAt is absent', () => {
       expect(blockedFailureAgeMs({ status: 'blocked', metadata: { blockedCategory: 'max-spawns', lastFailureAt: daysAgo(20) } }, NOW)).toBe(20 * 24 * 60 * 60 * 1000);
       expect(blockedFailureAgeMs({ status: 'blocked', metadata: { blockedCategory: 'max-spawns', updatedAt: daysAgo(20) } }, NOW)).toBe(20 * 24 * 60 * 60 * 1000);

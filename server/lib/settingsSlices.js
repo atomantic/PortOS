@@ -7,7 +7,7 @@
 
 import { z } from './schema/index.js';
 import { instanceAppIconIds } from './http/instanceAppIcons.js';
-import { POLLUTING_KEYS } from './objects.js';
+import { isPlainObject, POLLUTING_KEYS } from './objects.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
 import {
@@ -206,6 +206,16 @@ const KNOWN_SETTINGS_ROOTS = new Set([
 export const isKnownSettingsRoot = (key) => KNOWN_SETTINGS_ROOTS.has(key);
 
 
+// Keys a slice no longer has, which its strict schema would refuse. A stored copy can outlive its migration (a scoped restore brings back an old
+// settings.json, not an unapplied migration), and a tab from before an update still sends one.
+const RETIRED_SLICE_KEYS = { codeReview: ['goalFidelity'] };
+/** `slice` without the retired keys of `slicePath`; anything else is returned as is. */
+export const withoutRetiredSliceKeys = (slicePath, slice) => {
+  const retired = RETIRED_SLICE_KEYS[slicePath];
+  if (!retired || !isPlainObject(slice)) return slice;
+  return Object.fromEntries(Object.entries(slice).filter(([key]) => !retired.includes(key)));
+};
+
 // Check raw JSON before Zod can strip a dangerous key. Arrays can contain
 // nested objects too; none may smuggle prototype-related property names.
 // An explicit stack, not recursion: a deeply nested body must reach the
@@ -232,13 +242,14 @@ export const settingsSlicePatchSchema = z.preprocess((value, ctx) => {
   slicePath: z.enum(Object.keys(settingsSlicePartialSchemas)),
   partial: z.record(z.unknown()),
 }).strict().transform(({ slicePath, partial }, ctx) => {
-  const result = settingsSlicePartialSchemas[slicePath].safeParse(partial);
+  const submitted = withoutRetiredSliceKeys(slicePath, partial);
+  const result = settingsSlicePartialSchemas[slicePath].safeParse(submitted);
   if (!result.success) {
     for (const issue of result.error.issues) {
       ctx.addIssue({ ...issue, path: ['partial', ...issue.path] });
     }
     return z.NEVER;
   }
-  return { slicePath, partial: overlayParsedSlice(partial, result.data) };
+  return { slicePath, partial: overlayParsedSlice(submitted, result.data) };
 }));
 

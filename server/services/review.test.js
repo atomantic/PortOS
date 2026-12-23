@@ -180,9 +180,9 @@ describe('review service', () => {
       const items = [{
         id: 'hold-1',
         type: 'alert',
-        title: 'Goal-fidelity hold',
+        title: 'Content hold',
         status: 'pending',
-        metadata: { referenceId: 'agent-1', category: 'goal-fidelity', sourceOwned: true },
+        metadata: { referenceId: 'agent-1', category: 'content-review', sourceOwned: true },
         createdAt: '',
         updatedAt: '',
       }];

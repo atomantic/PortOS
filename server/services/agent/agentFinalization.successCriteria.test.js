@@ -6,14 +6,6 @@
  * declared vs declared-and-checked).
  */
 
-// The goal-fidelity gate (#5994) reaches a local model at completion. Pinned OFF
-// here so these tests exercise the path they are about without depending on the
-// developer's own reviewer settings — and so a machine that HAS a local reviewer
-// configured never has its suite dispatch a real review request.
-vi.mock('../codeReview.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getGoalFidelityConfig: vi.fn(async () => null),
-}));
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -579,8 +571,7 @@ describe('evaluateSuccessCriteria — gh/git coordinator exemption (#2696)', () 
  * workspace-scoped, so it stamped `validationPassed: false` on every successful run
  * (the boolean OVERRIDES the exit code in task-learning), pinning the type's bucket
  * at ~0-25% while the runs visibly succeed. The exemption falls back to the exit
- * code; the goal-fidelity gate still judges the run against the claimed issue's
- * requirements, so nothing is lost but the misattributed probe.
+ * code, so nothing is lost but the misattributed probe.
  */
 describe('evaluateSuccessCriteria — claim-flow exemption', () => {
   beforeEach(() => vi.clearAllMocks());

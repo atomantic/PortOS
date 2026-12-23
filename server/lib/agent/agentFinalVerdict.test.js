@@ -7,7 +7,6 @@ describe('resolveAgentFinalVerdict', () => {
   const PR_OK = { completionOk: true, completionVerdict: { ok: true } };
   const PR_MISSING = { completionOk: false, completionVerdict: { ok: false, category: 'pr-missing', message: 'No PR', branch: 'b' } };
   const DRIFT = { drifted: true, category: 'primary-checkout-mutated', message: 'Primary moved' };
-  const HOLD = { verdict: 'rethink', missing: ['x'], unrequested: [] };
   const rejected = (extra = {}) => ({ ran: true, outcome: { accepted: false, reason: 'output-missing', message: 'No output', ...extra } });
   const resolve = (overrides) => resolveAgentFinalVerdict({
     reportedSuccess: true, errorAnalysis: null, error: undefined, completionReason: undefined, prEvidence: PR_OK, ...overrides,
@@ -23,11 +22,6 @@ describe('resolveAgentFinalVerdict', () => {
     expect(resolve({ drift: DRIFT, prEvidence: PR_MISSING })).toMatchObject({ source: 'drift', success: false, error: 'Primary moved' });
     expect(resolve({ reportedSuccess: false, errorAnalysis: { category: 'unknown' }, drift: DRIFT }).source).toBe('reported');
     expect(resolve({ reportedSuccess: false, drift: DRIFT, prEvidence: PR_MISSING })).toMatchObject({ source: 'pr', completionReason: 'pr-missing' });
-  });
-
-  it('never lets a goal-fidelity verdict change the outcome (#21612)', () => {
-    expect(resolve({ fidelityReview: HOLD })).toMatchObject({ source: 'reported', success: true });
-    expect(resolve({ prEvidence: PR_MISSING, fidelityReview: HOLD }).source).toBe('pr');
   });
 
   it('fails a successful run on any hook rejection and returns a frozen verdict', () => {

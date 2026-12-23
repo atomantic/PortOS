@@ -460,19 +460,6 @@ describe('reviewer model pins (#7339)', () => {
     expect(next.codeReview.providerModels).toEqual({ 'provider:other': 'keep-me' });
   });
 
-  it('ignores the goal-fidelity model while the gate is switched off', async () => {
-    // `resolveGoalFidelityConfig` owns when the gate runs at all; a pin no run
-    // would carry is not one to warn about — and its id must reach no writer.
-    listProviders.mockResolvedValue([CODEX]);
-    getSettings.mockResolvedValue(codeReview({
-      goalFidelity: { enabled: false, backend: 'ollama', model: 'gpt-4o' },
-    }));
-
-    expect((await auditModelPins()).pins).toEqual([]);
-    await expect(clearModelPin('settings:codeReview.goalFidelity.model'))
-      .resolves.toMatchObject({ cleared: false });
-  });
-
   it('clears the reviewer scalar and nothing beside it', async () => {
     const stored = codeReview({
       codexModel: 'gpt-4o',
@@ -493,19 +480,6 @@ describe('reviewer model pins (#7339)', () => {
     expect(next.codeReview.codexEffort).toBe('high');
     expect(next.codeReview.claudeModel).toBe('claude-sonnet-4-6');
     expect(next.codeReview.reviewers).toEqual(['codex', 'claude']);
-  });
-
-  it('clears the goal-fidelity model without disturbing its backend or effort', async () => {
-    listProviders.mockResolvedValue([{ id: 'lmstudio', name: 'LM Studio' }]);
-    const stored = codeReview({
-      goalFidelity: { enabled: true, backend: 'lmstudio', model: 'gpt-4o', effort: 'high' },
-    });
-    getSettings.mockResolvedValue(stored);
-
-    await clearModelPin('settings:codeReview.goalFidelity.model');
-
-    const next = updateSettingsWith.mock.calls[0][0](stored);
-    expect(next.codeReview.goalFidelity).toEqual({ enabled: true, backend: 'lmstudio', effort: 'high' });
   });
 });
 

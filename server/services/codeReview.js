@@ -26,7 +26,6 @@ import {
   EFFORT_SELECTABLE_REVIEWERS,
   MODEL_SELECTABLE_REVIEWERS,
 } from '../lib/reviewerConfig.js'
-import { resolveGoalFidelityConfig } from '../lib/goalFidelity.js'
 import { adaptiveFence } from '../lib/promptFencing.js'
 import { reviewFailureDiagnostics } from '../lib/reviewerHealth.js'
 import { reviewDisabledReviewerTokens } from '../lib/reviewerOptOut.js'
@@ -131,18 +130,6 @@ export function pickCodeReviewDefaults(settings) {
     reviewerMaxRounds: normalizeReviewerMaxRounds(raw?.reviewerMaxRounds) || {},
     stopMode: REVIEW_STOP_MODES.includes(raw?.stopMode) ? raw.stopMode : DEFAULT_REVIEW_STOP_MODE,
     reviewerApplies: raw?.reviewerApplies === true,
-    // The goal-fidelity gate as the Code Reviewers tab has to render it: the
-    // user's own stored choices, NOT the resolved config. `resolveGoalFidelityConfig`
-    // answers "what will actually run", which folds in the quality chain's
-    // reviewer and model — echoing that back into the form would silently
-    // PERSIST those inherited values on the next save, pinning the fidelity
-    // review to a backend the user never picked.
-    goalFidelity: {
-      enabled: raw?.goalFidelity?.enabled !== false,
-      backend: typeof raw?.goalFidelity?.backend === 'string' ? raw.goalFidelity.backend : null,
-      model: typeof raw?.goalFidelity?.model === 'string' ? raw.goalFidelity.model : null,
-      effort: typeof raw?.goalFidelity?.effort === 'string' ? raw.goalFidelity.effort : null,
-    },
     // Faithful mirror of the stored scalars, deliberately NOT shape-checked here:
     // `/api/code-review/local` passes these as a JSON request-body field where a
     // delimiter is harmless, so narrowing them at this layer would reject an id
@@ -396,21 +383,6 @@ async function runSingleCodeReview({ backend, model, diff, effort = null, timeou
   }
 }
 
-/**
- * The goal-fidelity gate's resolved config — `{ enabled, backend, model, effort }`
- * — or `null` when the gate can't (or shouldn't) run on this install.
- *
- * Reads through the same settings cache `getCodeReviewDefaults` uses, so the
- * per-completion gate pays no extra disk I/O and a save on the Code Reviewers
- * tab takes effect without a restart. The chain is passed to
- * `resolveGoalFidelityConfig` so an install that already runs a local reviewer
- * inherits it here rather than configuring the same model twice.
- */
-export async function getGoalFidelityConfig() {
-  if (!cachedSettings) cachedSettings = await getSettings()
-  return resolveGoalFidelityConfig(cachedSettings?.codeReview, configuredReviewers(cachedSettings))
-}
-
 // Keep the cached projection alongside settings; health owns the serialized write.
 export async function reportReviewerFailure(reviewer, error, now = Date.now()) {
   const recorded = await recordReviewerFailure(reviewer, error, now)
@@ -424,13 +396,8 @@ export async function reportReviewerSuccess(reviewer, now = Date.now()) {
   return cleared
 }
 
-// Defaults and code-review callers need neither the fidelity rubrics nor image handling.
-export async function runLocalGoalFidelityReview(options = {}) {
-  const { runLocalGoalFidelityReview: review } = await import('./goalFidelityReview.js')
-  return review(options)
-}
-
+// Loaded on demand: defaults and code-review callers never screen claim comments.
 export async function runLocalClaimCommentReview(options = {}) {
-  const { runLocalClaimCommentReview: review } = await import('./goalFidelityReview.js')
+  const { runLocalClaimCommentReview: review } = await import('./publicClaimCommentReview.js')
   return review(options)
 }

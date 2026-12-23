@@ -81,7 +81,7 @@ import { mockJsonResponse, mockTextResponse } from '../lib/testHelper.js'
 const localReply = (url, content) => mockJsonResponse(String(url).endsWith('/api/chat')
   ? { message: { role: 'assistant', content }, done: true, done_reason: 'stop' }
   : { choices: [{ message: { content } }] })
-import { runLocalClaimCommentReview, getGoalFidelityConfig, runLocalCodeReview, __resetCodeReviewDefaultsCache, __resetReviewerCliInstalledCache, __resetThinkingUnsupportedCache } from './codeReview.js'
+import { runLocalClaimCommentReview, runLocalCodeReview, __resetCodeReviewDefaultsCache, __resetReviewerCliInstalledCache, __resetThinkingUnsupportedCache } from './codeReview.js'
 
 describe('codeReview helpers', () => {
 
@@ -93,20 +93,6 @@ describe('codeReview helpers', () => {
     mockedOllamaCapabilities.current = null
     commandExistsMock.impl = async () => true
     vi.restoreAllMocks()
-  })
-
-
-
-
-  describe('getGoalFidelityConfig', () => {
-    it('inherits the configured chain\'s local reviewer, and declines when the gate is switched off', async () => {
-      mockedSettings.current = { codeReview: { reviewers: ['ollama'], ollamaModel: 'qwen3:8b' } }
-      expect(await getGoalFidelityConfig()).toEqual({ enabled: true, backend: 'ollama', model: 'qwen3:8b', effort: null })
-
-      __resetCodeReviewDefaultsCache()
-      mockedSettings.current = { codeReview: { reviewers: ['ollama'], goalFidelity: { enabled: false } } }
-      expect(await getGoalFidelityConfig()).toBeNull()
-    })
   })
 
   describe('runLocalClaimCommentReview', () => {
@@ -128,6 +114,39 @@ describe('codeReview helpers', () => {
       expect(result).toMatchObject({ ok: false })
       expect(result).not.toHaveProperty('claimant')
       expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ think: false, options: { num_predict: 2048 }, format: { required: ['claimant', 'suspicious'] } })
+    })
+
+    const oneComment = [{ login: 'alice', type: 'User', body: 'Taking this' }]
+
+    it('raises the output cap with an explicit effort', async () => {
+      mockedOllamaCapabilities.current = ['completion', 'thinking']
+      await runLocalClaimCommentReview({ backend: 'ollama', model: 'example-model', comments: oneComment, effort: 'low' })
+      expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ think: 'low', options: { num_predict: 8192 } })
+    })
+
+    it('retries an unsupported thinking-off request and remembers the refusal', async () => {
+      global.fetch.mockResolvedValueOnce(mockTextResponse('model does not support thinking', { ok: false, status: 400 }))
+      const review = () => runLocalClaimCommentReview({ backend: 'ollama', model: 'refuses-thinking-off', comments: oneComment })
+
+      await expect(review()).resolves.toMatchObject({ ok: true })
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+      await expect(review()).resolves.toMatchObject({ ok: true })
+      expect(global.fetch).toHaveBeenCalledTimes(3)
+      const [first, retry, cached] = global.fetch.mock.calls.map(([, { body }]) => JSON.parse(body))
+      expect(first.think).toBe(false)
+      for (const request of [retry, cached]) {
+        expect(request).not.toHaveProperty('think')
+        expect(request.options.num_predict).toBe(2048)
+      }
+    })
+
+    it('keeps the free-text path, with no schema, on a backend without structured output', async () => {
+      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({
+        choices: [{ message: { content: '{"claimant":"alice","suspicious":false}' } }],
+      }))
+      await expect(runLocalClaimCommentReview({ backend: 'lmstudio', model: 'example-model', comments: oneComment }))
+        .resolves.toMatchObject({ ok: true, claimant: 'alice' })
+      expect(JSON.parse(global.fetch.mock.calls[0][1].body)).not.toHaveProperty('format')
     })
 
     it('uses a tool-free structured prompt and returns only a validated claimant verdict', async () => {

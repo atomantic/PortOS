@@ -1963,16 +1963,6 @@ describe('reviewQueue.resolveQueueItem', () => {
     await expect(resolveQueueItem('cos:sys-1')).rejects.toMatchObject({ status: 409 });
   });
 
-  it('permanently resolves a goal-fidelity hold by dismissing the stored obligation (#8007)', async () => {
-    reviewService.dismissByReferenceId.mockResolvedValue([{ id: 'review-1', status: 'dismissed' }]);
-    notifications.getNotifications.mockResolvedValue([]);
-
-    const result = await resolveQueueItem('goal-fidelity:agent-1', 'complete');
-
-    expect(reviewService.dismissByReferenceId).toHaveBeenCalledWith('agent-1');
-    expect(result).toMatchObject({ source: 'goal-fidelity', id: 'goal-fidelity:agent-1', operation: 'complete', resolved: true });
-  });
-
   it('resolves a plan-question hold by retiring its notification, not just the stored item', async () => {
     reviewService.dismissByReferenceId.mockResolvedValue([]);
     notifications.getNotifications.mockResolvedValue([
@@ -2011,7 +2001,7 @@ describe('reviewQueue.resolveQueueItem', () => {
     reviewService.dismissByReferenceId.mockResolvedValue([]);
     notifications.getNotifications.mockResolvedValue([]);
 
-    await expect(resolveQueueItem('goal-fidelity:gone', 'complete')).rejects.toMatchObject({ status: 404 });
+    await expect(resolveQueueItem('content:gone', 'complete')).rejects.toMatchObject({ status: 404 });
   });
 
   it('resolves a stored record by its own id', async () => {

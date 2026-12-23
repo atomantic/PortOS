@@ -23,10 +23,6 @@ const renderTab = (ui, path = '/') => render(
   <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>,
 );
 
-const openFollowUp = async () => {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Follow-up' }));
-};
-
 describe('CodeReviewersTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -200,7 +196,7 @@ describe('CodeReviewersTab', () => {
 
     expect(await screen.findByText(/ollama: the last review attempt failed \(NO_MODEL\)/)).toBeInTheDocument();
     expect(screen.getByText(/The next successful review clears this warning/)).toBeInTheDocument();
-    expect(screen.getByText(/Select a model on Review chain/)).toBeInTheDocument();
+    expect(screen.getByText(/Select a model in the review chain/)).toBeInTheDocument();
   });
 
   it('displays the approved speed probe guidance from reviewer health', async () => {
@@ -276,57 +272,7 @@ describe('CodeReviewersTab', () => {
     expect(getCodeReviewDefaults).toHaveBeenCalledTimes(2);
   });
 
-  // The goal-fidelity gate (#5994) — the second review, which asks whether a
-  // finished run delivered the objective rather than whether the code is good.
-  it('round-trips the goal-fidelity gate, and defaults an absent block to on', async () => {
-    getCodeReviewDefaults.mockResolvedValue({
-      reviewers: ['ollama'],
-      usernames: [],
-      optionalReviewers: [],
-      reviewerMaxRounds: {},
-      stopMode: 'all',
-      reviewerApplies: false,
-    });
-    patchSettingsSlice.mockResolvedValue({});
-
-    renderTab(<CodeReviewersTab />);
-    await openFollowUp();
-    const checkbox = await screen.findByLabelText(/Check finished runs against the task objective/);
-    // An install that has never saved the block must read as ON — persisting a
-    // stored `false` here would silently switch off a gate nobody turned off.
-    expect(checkbox).toBeChecked();
-
-    fireEvent.change(screen.getByLabelText('Local model runtime'), { target: { value: 'lmstudio' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-
-    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalled());
-    const [, payload] = patchSettingsSlice.mock.calls[0];
-    // The scalars are dropped when unset (absent = inherit).
-    expect(payload.goalFidelity).toEqual({ enabled: true, backend: 'lmstudio' });
-  });
-
-  it('sends an explicit off switch, and drops the unset pins rather than persisting empty ones', async () => {
-    getCodeReviewDefaults.mockResolvedValue({
-      reviewers: ['ollama'],
-      usernames: [],
-      optionalReviewers: [],
-      reviewerMaxRounds: {},
-      stopMode: 'all',
-      reviewerApplies: false,
-      goalFidelity: { enabled: true, backend: null, model: null, effort: null },
-    });
-    patchSettingsSlice.mockResolvedValue({});
-
-    renderTab(<CodeReviewersTab />);
-    await openFollowUp();
-    fireEvent.click(await screen.findByLabelText(/Check finished runs against the task objective/));
-    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-
-    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalled());
-    expect(patchSettingsSlice.mock.calls[0][1].goalFidelity).toEqual({ enabled: false });
-  });
-
-  it('keeps tier instructions in one drawer and splits follow-up onto its own view', async () => {
+  it('keeps tier instructions in one drawer', async () => {
     getCodeReviewDefaults.mockResolvedValue({
       reviewers: ['codex'],
       reviewerFallbackGroups: [['codex'], ['ollama']],
@@ -338,26 +284,12 @@ describe('CodeReviewersTab', () => {
     expect(screen.queryByText(/Add a configured provider/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Tool-free first/)).not.toBeInTheDocument();
     expect(screen.queryByText(/The first tier with every member unpaused/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/Check finished runs against the task objective/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'How this works' }));
     const help = await screen.findByRole('dialog', { name: 'How code review works' });
     expect(within(help).getByText(/The first tier whose reviewers are all available runs/)).toBeInTheDocument();
-    expect(within(help).getByText(/Follow-up is a second check/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close how code review works' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'How code review works' })).not.toBeInTheDocument());
-
-    await openFollowUp();
-    expect(screen.queryByRole('region', { name: 'Primary' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/Check finished runs against the task objective/)).toBeInTheDocument();
-    expect(screen.getByText(/After a run ships, compare its diff/)).toBeInTheDocument();
-  });
-
-  it('sends an unknown task slug back to the review chain', async () => {
-    getCodeReviewDefaults.mockResolvedValue({ reviewers: ['codex'] });
-    renderTab(<CodeReviewersTab />, '/models/code-reviewers/not-a-view');
-    expect(await screen.findByRole('region', { name: 'Primary' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Review chain' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('names a saved reviewer the forge does not know, without touching the roster', async () => {
@@ -381,20 +313,16 @@ describe('CodeReviewersTab', () => {
     const renderRouted = () => {
       const router = createMemoryRouter([
         { path: '/models/code-reviewers', element: <CodeReviewersTab /> },
-        { path: '/models/code-reviewers/follow-up', element: <CodeReviewersTab /> },
         { path: '/elsewhere', element: <div>Elsewhere</div> },
       ], { initialEntries: ['/models/code-reviewers'] });
       render(<RouterProvider router={router} />);
       return router;
     };
 
-    it('asks before leaving with an unsaved edit, but not when switching between its own views', async () => {
-      getCodeReviewDefaults.mockResolvedValue({ reviewers: [], reviewerFallbackGroups: [], usernames: [] });
+    it('asks before leaving with an unsaved edit', async () => {
+      getCodeReviewDefaults.mockResolvedValue({ reviewers: [], reviewerFallbackGroups: [], usernames: ['example-bot'] });
       const router = renderRouted();
-      await openFollowUp();
-      // Make an edit through the follow-up controls, then switch views: no prompt.
-      fireEvent.click(screen.getAllByRole('checkbox')[0]);
-      fireEvent.click(await screen.findByRole('tab', { name: 'Review chain' }));
+      fireEvent.click(await screen.findByLabelText('Remove @example-bot'));
       expect(screen.queryByText('Discard your unsaved Code Review Defaults?')).not.toBeInTheDocument();
       // Leaving the page parks behind the confirm.
       await act(async () => { await router.navigate('/elsewhere'); });

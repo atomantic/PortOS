@@ -63,21 +63,18 @@ describe('review action adapters', () => {
     });
   });
 
-  it('gives a goal-fidelity hold a permanent resolve operation (#8007)', () => {
+  it('keeps a leftover goal-fidelity hold resolvable after the review was removed (#25527)', () => {
     const item = adaptStoredReviewItem({
       id: 'review-3',
       type: 'alert',
       title: 'Goal-fidelity hold: run agent-1 may have built the wrong thing',
       status: 'pending',
-      metadata: { referenceId: 'agent-1', category: 'goal-fidelity', agentId: 'agent-1' },
+      metadata: { referenceId: 'agent-1', category: 'goal-fidelity', sourceOwned: true, agentId: 'agent-1' },
     });
 
     expect(item).toMatchObject({
-      id: 'goal-fidelity:agent-1',
-      sourceRef: 'agent-1',
-      actionKind: 'goal-fidelity.review',
-      required: true,
-      sourceOwned: true,
+      id: 'review:review-3',
+      actionKind: 'review.triage',
       operations: [{ id: 'complete', label: 'Mark resolved', available: true }],
     });
   });

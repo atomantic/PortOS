@@ -23,7 +23,6 @@ vi.mock('./github/github.js', () => ({ execGh: vi.fn(async (args, timeout, { cwd
   const pr = cwd === facts.repo ? facts.pr : facts.prs[cwd];
   return JSON.stringify([[pr && { state: pr.state, merged_at: pr.merged_at, head: { sha: pr.headSha, repo: { full_name: pr.headRepo } }, base: { ref: pr.base } }].filter(Boolean)]);
 }) }));
-vi.mock('./codeReview.js', async original => ({ ...(await original()), getGoalFidelityConfig: async () => null }));
 vi.mock('./agent/agentCompletion.js', () => ({ processAgentCompletion: async () => null }));
 vi.mock('./agent/agentRunTracking.js', () => ({ completeAgentRun: async () => null }));
 vi.mock('../lib/gitCommitProbe.js', () => ({ committedDuringRun: vi.fn(async () => false) }));

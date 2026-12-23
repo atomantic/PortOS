@@ -226,7 +226,7 @@ export function applyQueueTriage(items, entries = [], now = new Date(), { includ
 }
 
 // These row prefixes are shared by the adapters for stored items and notifications.
-const ADAPTED_TRIAGE_SOURCES = new Set(['cos', 'memory', 'goal-fidelity', 'plan', 'content', 'autopilot']);
+const ADAPTED_TRIAGE_SOURCES = new Set(['cos', 'memory', 'plan', 'content', 'autopilot']);
 
 function triageProducerSources(source) {
   const sources = Object.hasOwn(PRODUCERS_BY_SOURCE, source) ? [source] : [];

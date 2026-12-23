@@ -3,15 +3,11 @@
  */
 
 import { CODEX_SPEED_PROBE_FAILURES, CODEX_SPEED_PROBE_STAGES } from '../executionOptions.js';
-import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
 import { z } from '../schema/index.js';
 import { reviewerSchema } from './cosSharedValidation.js';
 import { MALFORMED_REVIEW_REASONS, REVIEW_FINISH_REASONS, MAX_REVIEW_RESPONSE_LENGTH, CLI_REVIEW_PHASES, CLI_REVIEW_METRICS } from '../reviewerHealth.js';
-import { emptyToUndefined, } from '../zodCompat.js';
-import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import {
   EFFORT_SELECTABLE_REVIEWERS,
-  LOCAL_LLM_REVIEWERS,
   MAX_REVIEWER_MAX_ROUNDS,
   MODEL_SELECTABLE_REVIEWERS,
   REVIEWER_ALIASES,
@@ -20,27 +16,12 @@ import {
   REVIEW_STOP_MODES,
   normalizeOptionalReviewers,
   normalizeReviewUsernames,
+  normalizeReviewerModel,
   normalizeStoredReviewerEffort,
   normalizeStoredReviewerEfforts,
   normalizeReviewerMaxRounds,
-  normalizeReviewerModel,
   normalizeReviewerModels,
 } from '../reviewerConfig.js';
-
-
-
-// goalFidelity.model/effort are keyed on the block's own backend, which a
-// per-field preprocessor can't see, so normalize once the object has parsed.
-// An unusable value clears (undefined) rather than persisting a dead pin; with no
-// backend the effort is checked against the generic ladder.
-function normalizeGoalFidelity({ model, effort, ...rest }) {
-  const backend = rest.backend ?? null;
-  const normalizedEffort = backend
-    ? normalizeStoredReviewerEffort(effort, backend)
-    : (typeof effort === 'string' && EFFORT_LEVELS.includes(effort.trim().toLowerCase()) ? effort.trim().toLowerCase() : undefined);
-  return { ...rest, model: normalizeReviewerModel(model, backend), effort: normalizedEffort };
-}
-
 
 // CLI outcome reports carry only a bounded projection, never raw output or
 // provider headers. A successful process exit alone is not a review verdict.
@@ -162,26 +143,5 @@ export const codeReviewSettingsSchema = z.object({
     `${reviewer}Effort`,
     z.preprocess(v => normalizeStoredReviewerEffort(v, reviewer), z.string().optional()),
   ])),
-  // Goal-fidelity gate (#5994) — the second, objective-aware review that runs at
-  // agent completion and asks whether the diff delivers what the task asked for.
-  // Its own block rather than another `<reviewer>*` scalar because it is a
-  // DIFFERENT review with a different question, and the user must be able to run
-  // it on a model other than whatever reviews code quality.
-  //
-  // `backend` is restricted to the local-LLM set: the gate runs inside
-  // `finalizeAgent`, in the server process, and the CLI reviewers are invoked by
-  // the follow-up agent from a prompt with no server-side entry point. `model` /
-  // `effort` go through the same per-reviewer normalizers as the scalars above,
-  // keyed on that backend, so an unusable value clears rather than persisting a
-  // pin no request would carry. All four absent = inherit the quality chain's own
-  // local reviewer (see `resolveGoalFidelityConfig`); `enabled: false` is the
-  // explicit off switch.
-  goalFidelity: z.object({
-    enabled: z.boolean().optional(),
-    backend: z.preprocess(emptyToUndefined, z.enum(LOCAL_LLM_REVIEWERS).optional()),
-    model: z.string().optional(),
-    effort: z.string().optional(),
-    executionOptions: executionOptionsSchema.optional(),
-  }).strict().transform(normalizeGoalFidelity).optional(),
 }).strict();
 

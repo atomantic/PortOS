@@ -39,7 +39,6 @@ const handles = vi.hoisted(() => ({
   extractFinalSummary: vi.fn(() => null),
   appendRunEvent: vi.fn(async () => ({ appended: true })),
   committedDuringRun: vi.fn(async () => false),
-  runWindowDiff: vi.fn(async () => ({ diff: '', base: null, truncated: false, reason: null })),
   getActiveProvider: vi.fn(async () => null),
   markProviderUsageLimit: vi.fn(async () => null),
   markProviderUnavailable: vi.fn(async () => null),
@@ -47,10 +46,6 @@ const handles = vi.hoisted(() => ({
   resolveTypeFailureSignal: vi.fn(() => ({ record: 'skip' })),
   resolveUndeliveredTaskUpdate: vi.fn(),
   resolveFailedTaskDecision: vi.fn(),
-  getGoalFidelityConfig: vi.fn(async () => null),
-  runLocalGoalFidelityReview: vi.fn(),
-  reportReviewerFailure: vi.fn(),
-  reportReviewerSuccess: vi.fn(),
   execGit: vi.fn(async () => ({ stdout: 'main\n', stderr: '', exitCode: 0 })),
   execGh: vi.fn(),
   execGlab: vi.fn(),
@@ -72,10 +67,10 @@ const handles = vi.hoisted(() => ({
 export const {
   emitLog, cosEvents, getAgent, getAgentRecord, getAgents, updateAgent, completeAgent,
   updateTask, getTaskById, getAllTasks, addTask, createAgentRun, completeAgentRun,
-  processAgentCompletion, extractFinalSummary, appendRunEvent, committedDuringRun, runWindowDiff,
+  processAgentCompletion, extractFinalSummary, appendRunEvent, committedDuringRun,
   getActiveProvider, markProviderUsageLimit, markProviderUnavailable,
   resolveFailedTaskUpdate, resolveTypeFailureSignal, resolveUndeliveredTaskUpdate, resolveFailedTaskDecision,
-  getGoalFidelityConfig, runLocalGoalFidelityReview, reportReviewerFailure, reportReviewerSuccess, execGit, execGh, execGlab, findPullRequestForBranch, ensureForgeReachable,
+  execGit, execGh, execGlab, findPullRequestForBranch, ensureForgeReachable,
   getPullRequestState, findMergeRequestForBranch, getMergeRequestState, resolveForgeForRepo,
   detectPrimaryCheckoutDrift, isClaimFlowDispatch, isProgrammaticIoTaskType, resolveTaskHookType, declaresNoCommitCriterion,
   getTaskOutputHook, getTaskOutputPayloadPredicate,
@@ -99,7 +94,7 @@ vi.mock('./agentRunTracking.js', () => ({ createAgentRun: handles.createAgentRun
 vi.mock('./agentCompletion.js', () => ({ processAgentCompletion: handles.processAgentCompletion }));
 vi.mock('./agentSummaryExtraction.js', () => ({ extractFinalSummary: handles.extractFinalSummary }));
 vi.mock('./agentRunEventLog.js', () => ({ appendRunEvent: handles.appendRunEvent }));
-vi.mock('../../lib/gitCommitProbe.js', () => ({ committedDuringRun: handles.committedDuringRun, runWindowDiff: handles.runWindowDiff }));
+vi.mock('../../lib/gitCommitProbe.js', () => ({ committedDuringRun: handles.committedDuringRun }));
 vi.mock('../provider/providers.js', () => ({ getActiveProvider: handles.getActiveProvider }));
 vi.mock('../provider/providerStatus.js', () => ({
   markProviderUsageLimit: handles.markProviderUsageLimit,
@@ -117,21 +112,6 @@ vi.mock('./agentErrorAnalysis.js', async (importOriginal) => {
     resolveTypeFailureSignal: handles.resolveTypeFailureSignal,
     resolveUndeliveredTaskUpdate: handles.resolveUndeliveredTaskUpdate,
     resolveFailedTaskDecision: handles.resolveFailedTaskDecision,
-  };
-});
-// Partial: the goal-fidelity gate reaches a local model, so its config is pinned off by default.
-// The review/report functions default to the real ones; the goal-fidelity suite stubs them.
-vi.mock('../codeReview.js', async (importOriginal) => {
-  const actual = await importOriginal();
-  handles.runLocalGoalFidelityReview.mockImplementation(actual.runLocalGoalFidelityReview);
-  handles.reportReviewerFailure.mockImplementation(actual.reportReviewerFailure);
-  handles.reportReviewerSuccess.mockImplementation(actual.reportReviewerSuccess);
-  return {
-    ...actual,
-    getGoalFidelityConfig: handles.getGoalFidelityConfig,
-    runLocalGoalFidelityReview: handles.runLocalGoalFidelityReview,
-    reportReviewerFailure: handles.reportReviewerFailure,
-    reportReviewerSuccess: handles.reportReviewerSuccess,
   };
 });
 vi.mock('../../lib/execGit.js', async importOriginal => ({ ...await importOriginal(), execGit: handles.execGit }));

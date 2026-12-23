@@ -18,7 +18,7 @@
  * never noticed because it had asserted against a shape it had written itself.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-// Shared finalize-path mocks (goal-fidelity gate pinned off, forge lookups, lifecycle, ...).
+// Shared finalize-path mocks (forge lookups, lifecycle, ...).
 import {
   getActiveProvider as getActiveProviderMock,
   markProviderUnavailable as markProviderUnavailableMock,

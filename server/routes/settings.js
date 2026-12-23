@@ -6,7 +6,7 @@ import {
   eidoverseRepoSchema,
   overlayParsedSlice,
 } from '../lib/settingsValidation.js';
-import { settingsSlicePatchSchema, SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot } from '../lib/settingsSlices.js';
+import { settingsSlicePatchSchema, SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot, withoutRetiredSliceKeys } from '../lib/settingsSlices.js';
 import { emitToOperators } from '../services/socketIo.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { SETUP_RECIPES } from '../lib/setupRecipes.js';
@@ -417,7 +417,7 @@ const validateSlices = (body) => {
   const patch = { ...body };
   for (const [path, schema] of SETTINGS_SLICE_VALIDATORS) {
     const [root, child] = path.split('.');
-    const slice = child ? patch[root]?.[child] : patch[root];
+    const slice = withoutRetiredSliceKeys(path, child ? patch[root]?.[child] : patch[root]);
     if (slice === undefined) continue;
     const parsed = validateRequest(schema, slice);
     const normalized = isPlainObject(parsed) ? overlayParsedSlice(slice, parsed) : parsed;
@@ -538,6 +538,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
     previousItermFeature = current?.instanceFeatures?.iterm?.enabled;
     previousDockerContainmentEnabled = current?.instanceFeatures?.['docker-containment']?.enabled === true;
     const next = mergeSlices(current, settingsPatch);
+    if (next.codeReview !== undefined) next.codeReview = withoutRetiredSliceKeys('codeReview', next.codeReview);
     // Recheck the merged slices against the shared contracts. Only the validation
     // outcome is used: stored fields the request omitted are never rewritten.
     validateSlices(Object.fromEntries(Object.keys(settingsPatch).map((key) => [key, next[key]])));

@@ -67,21 +67,6 @@ function adaptSpecificReviewItem(item, metadata, category, referenceId, link) {
     });
   }
 
-  if (category === 'goal-fidelity') {
-    const sourceRef = toReference(metadata.agentId) || referenceId;
-    if (!sourceRef) return null;
-    return reviewItemBase(item, {
-      id: canonicalActionId('goal-fidelity', sourceRef),
-      sourceRef,
-      actionKind: 'goal-fidelity.review',
-      required: true,
-      sourceOwned: true,
-      drillTo: link || `/cos/agents/${encodeURIComponent(sourceRef)}`,
-      operations: [operation('complete', 'Mark resolved')],
-      meta: { category: 'goal-fidelity' },
-    });
-  }
-
   if (category === 'task-approval' || item.type === 'cos') {
     const sourceRef = toReference(metadata.taskId) || referenceId;
     if (!sourceRef) return null;

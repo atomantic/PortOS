@@ -627,10 +627,8 @@ function buildAIProviderErrorContext(error, diagnostics, installState = null) {
   const lines = [
     '# AI Provider Execution Failure',
     '',
-    // The goal-fidelity gate judges the finished diff against this text. Without
-    // a stated deliverable, a small local reviewer graded the checks below as
-    // the requirements and a merged root-cause fix as unrequested, holding a
-    // delivered run and respawning it.
+    // State the deliverable first: without it the checks below read as the
+    // requirements and a root-cause fix as unrequested work.
     '## Objective',
     'Find why this run failed and fix the cause. The cause may be outside the provider: when a PortOS prompt, caller, timeout or setting drove the run into this failure, change that code, even in a file that does not mention the provider. Report the evidence without a code change only when the fault is outside PortOS (an outage, a quota, credentials) or a fix is already committed and only needs a restart.',
     '',

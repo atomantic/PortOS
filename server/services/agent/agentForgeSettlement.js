@@ -14,7 +14,6 @@ import { resolveTaskHookType } from '../taskTypeHooks.js';
 import { extractFinalSummary } from './agentSummaryExtraction.js';
 import { permitsNoChangeCompletion } from '../../lib/noChangeCompletion.js';
 import { PR_OBSERVATION, PR_OBSERVATION_POLICY, prObservation, prVerdictFromObservation, observePrClaim } from './agentPrVerification.js';
-import { reviewGoalFidelity } from './agentGoalFidelity.js';
 
 /**
  * Branch-jack check (#3680): did this WORKTREE agent commit to the primary
@@ -395,13 +394,13 @@ async function verifyForgePrEvidence(ctx, reportedSuccess) {
 /**
  * Stage 1 of agent finalization: persist reported completion, verify forge-owned
  * completion overrides (merged review follow-up, claim disposition, review handoff),
- * inspect PR/no-change evidence and primary-checkout drift, and run goal-fidelity review.
+ * and inspect PR/no-change evidence and primary-checkout drift.
  *
  * @param {import('./agentFinalization.js').CompletionContext} ctx
  * @returns {Promise<object>}
  */
 export async function resolveForgeOutcome(ctx) {
-  const { agentId, task, workspacePath, terminatedByUser, completionReason, runStartedAt } = ctx;
+  const { agentId, task, terminatedByUser, completionReason } = ctx;
   const reported = await verifyForgeReportedOutcome(ctx);
   const { primaryPrObservation, prEvidence } = await verifyForgePrEvidence(ctx, reported.reportedSuccess);
 
@@ -416,9 +415,9 @@ export async function resolveForgeOutcome(ctx) {
   logPrimaryCheckoutDrift(agentId, task, drift);
   // The run's outcome is one pure resolution over the evidence (see
   // resolveAgentFinalVerdict for the drift > PR > hook > reported
-  // ladder). Fidelity and the output hook are themselves gated on an earlier
-  // layer's answer, so each stage below re-resolves with the evidence gathered
-  // so far rather than amending a shared accumulator.
+  // ladder). The output hook is itself gated on an earlier layer's answer, so
+  // a later stage re-resolves with the evidence gathered so far rather than
+  // amending a shared accumulator.
   const verdictEvidence = {
     reportedSuccess: reported.reportedSuccess,
     errorAnalysis: reported.reportedErrorAnalysis,
@@ -428,17 +427,10 @@ export async function resolveForgeOutcome(ctx) {
     drift,
     prEvidence,
   };
-  const deliveredVerdict = resolveAgentFinalVerdict(verdictEvidence);
+  const judgedVerdict = resolveAgentFinalVerdict(verdictEvidence);
   logPrCompletionVerdict({ agentId, task, prEvidence, primaryPrObservation });
 
   const retirementCompletion = isCleanupOnlyRecovery(task) ? await verifyCleanupCompletion(task) : null;
-  const { fidelity } = await reviewGoalFidelity({
-    agentId, task, workspacePath, startedAt: runStartedAt, deliveredVerdict,
-    claimDisposition: reported.claimDisposition, retirementCompletion,
-    executionReport: reported.reportedCompletion?.summary,
-  });
-  // The review is a note (#21612): the judged verdict is the delivered one.
-  const judgedVerdict = deliveredVerdict;
 
   return {
     reportedTaskOutcome: reported.reportedTaskOutcome,
@@ -450,7 +442,6 @@ export async function resolveForgeOutcome(ctx) {
     prEvidence,
     verdictEvidence,
     retirementCompletion,
-    fidelity,
     judgedVerdict,
   };
 }

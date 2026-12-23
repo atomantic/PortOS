@@ -897,9 +897,8 @@ describe('autoFixer — stale deployed build in the investigation body', () => {
     _resetAutoFixerForTests();
   });
 
-  // The goal-fidelity gate judges a finished investigation against this text.
-  // Under the old wording a local reviewer held a merged root-cause fix (#14841)
-  // because the checklist read as the requirements and the fix as unrequested.
+  // Under the old wording the checklist read as the requirements and a merged
+  // root-cause fix as unrequested work (#14841).
   it('states the fix as the deliverable and frames the checks as non-deliverable', async () => {
     emitProviderFailure({ provider: 'Ollama', model: 'm-1' });
     await vi.advanceTimersByTimeAsync(5500);

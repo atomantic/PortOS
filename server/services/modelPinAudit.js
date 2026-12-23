@@ -24,9 +24,8 @@ import { ANTIGRAVITY_CLI_ID } from '../lib/antigravity.js';
 import { CODEX_CLI_ID } from '../lib/codex.js';
 import { IMAGE_GEN_MODE, METERED_IMAGE_GEN_MODES } from '../lib/generationModes.js';
 import { MODEL_OVERRIDE_CAPABLE_MODES } from '../lib/image/imageGenCapabilities.js';
-import { resolveGoalFidelityConfig } from '../lib/goalFidelity.js';
 import { catalogOfferings, pinProviderIds, reconcileModelPins } from '../lib/modelPinReconcile.js';
-import { isProviderReviewer, normalizeReviewerModel, reviewerModelsFromDefaults } from '../lib/reviewerConfig.js';
+import { isProviderReviewer, reviewerModelsFromDefaults } from '../lib/reviewerConfig.js';
 import { reviewerProviderIds } from '../lib/reviewerProviderMatchers.js';
 import { normalizeRenderPinValue, RENDER_TARGETS } from '../lib/renderTargets.js';
 import { getSettings, updateSettingsWith } from './settings.js';
@@ -203,9 +202,8 @@ async function collectAppOverridePins({ schedule }) {
 }
 
 /**
- * `settings.codeReview`'s reviewer model pins: the `<reviewer>Model` scalars,
- * the `provider:<id>` entries in `providerModels`, and the goal-fidelity gate's
- * own model.
+ * `settings.codeReview`'s reviewer model pins: the `<reviewer>Model` scalars
+ * and the `provider:<id>` entries in `providerModels`.
  *
  * These rot like every other pin, with a worse failure: a retired model is only
  * discovered when a review loop spawns the CLI inside an unattended run and the
@@ -227,8 +225,8 @@ async function collectAppOverridePins({ schedule }) {
  */
 function collectReviewerModelPins({ settings, providers }) {
   const codeReview = settings?.codeReview;
-  // `settingsPath` is how a pin says where it lives, so a scalar, a map entry
-  // and the nested goal-fidelity key share ONE writer.
+  // `settingsPath` is how a pin says where it lives, so a scalar and a map entry
+  // share ONE writer.
   const reviewerPin = ({ judgeAs, settingsPath, ...rest }) => pinIf({
     ...rest,
     settingsPath,
@@ -241,7 +239,7 @@ function collectReviewerModelPins({ settings, providers }) {
     href: '/models/code-reviewers',
   });
 
-  const scalarPins = Object.entries(reviewerModelsFromDefaults(codeReview)).flatMap(([token, model]) => reviewerPin({
+  return Object.entries(reviewerModelsFromDefaults(codeReview)).flatMap(([token, model]) => reviewerPin({
     judgeAs: token,
     model,
     settingsPath: isProviderReviewer(token)
@@ -250,21 +248,8 @@ function collectReviewerModelPins({ settings, providers }) {
     label: `${token} reviewer model`,
     location: 'Code Review Defaults',
   }));
-
-  // The gate's BACKEND comes from `resolveGoalFidelityConfig`, which owns when
-  // the gate runs at all (disabled, or a hand-edited backend outside the local-LLM
-  // set). Its MODEL deliberately does not: that resolver falls back to
-  // `<backend>Model`, and auditing the fallback would report that scalar twice
-  // under two ids, with a clear that wrote somewhere else.
-  const gate = resolveGoalFidelityConfig(codeReview);
-  return [...scalarPins, ...reviewerPin({
-    judgeAs: gate?.backend,
-    model: normalizeReviewerModel(codeReview?.goalFidelity?.model, gate?.backend),
-    settingsPath: ['codeReview', 'goalFidelity', 'model'],
-    label: 'goal-fidelity review model',
-    location: 'Code Review Defaults → Goal fidelity',
-  })];
 }
+
 /**
  * The `provider` + `model` pair a user-saved CoS task template pins.
  *
@@ -309,7 +294,7 @@ const withoutKey = (parent, key) => {
  *
  * Three pin sources store a model id at different depths under `settings`
  * (`imageGen.<mode>.model`, `codeReview.<reviewer>Model`,
- * `codeReview.goalFidelity.model`). A pin carries its own `settingsPath` and
+ * `codeReview.providerModels.<token>`). A pin carries its own `settingsPath` and
  * they share this one writer, so a new settings-backed source is a
  * collector-only edit.
  *
@@ -371,8 +356,7 @@ const PIN_SOURCES = Object.freeze([
     kind: 'reviewerModel',
     collect: collectReviewerModelPins,
     // The pin's own `settingsPath` and nothing beside it: never the sibling
-    // `<reviewer>Effort`, the `reviewers` list, or `goalFidelity`'s
-    // `backend`/`effort`. Dropping a reviewer from the chain because its MODEL
+    // `<reviewer>Effort` or the `reviewers` list. Dropping a reviewer from the chain because its MODEL
     // rotted would silently weaken the loop.
     clear: clearSettingsPath,
   },

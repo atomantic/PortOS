@@ -155,7 +155,7 @@ async function recordScheduledAgentOutcome({ agentId, task, verdict, terminatedB
   }
 }
 
-function completionRecord({ task, verdict, hookResult, fidelity, executionInterruption, exitCode, duration, outputBuffer, validationPassed }) {
+function completionRecord({ task, verdict, hookResult, executionInterruption, exitCode, duration, outputBuffer, validationPassed }) {
   return {
     success: verdict.success,
     validationPassed,
@@ -168,9 +168,6 @@ function completionRecord({ task, verdict, hookResult, fidelity, executionInterr
     outputLength: outputBuffer?.length ?? 0,
     errorAnalysis: verdict.errorAnalysis,
     ...(executionInterruption ? { executionInterruption } : {}),
-    // Keep both verdicts and unsuccessful review attempts. A deliberate skip
-    // leaves this field absent.
-    ...(fidelity.review ? { goalFidelity: fidelity.review } : {}),
     ...(verdict.error !== undefined ? { error: verdict.error } : {}),
     ...(verdict.completionReason !== undefined ? { completionReason: verdict.completionReason } : {}),
   };
@@ -318,7 +315,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
     agentId, task, taskType, runId, providerId, exitCode, duration,
     outputBuffer, terminatedByUser, executionSuccess,
   } = ctx;
-  const { executionInterruption, prEvidence, claimDisposition, retirementCompletion, fidelity } = forgeOutcome;
+  const { executionInterruption, prEvidence, claimDisposition, retirementCompletion } = forgeOutcome;
   const {
     hookResult, preHookTask, verdict, validationPassed, taskOutcome,
     deliverySuccess, deliveryVerdict, cleanupOwner, cleanupEligible, taskUpdate,
@@ -350,7 +347,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   }
   const completedAgent = await completeAgent(agentId, {
     ...completionRecord({
-      task, verdict: deliveryVerdict, hookResult, fidelity, executionInterruption,
+      task, verdict: deliveryVerdict, hookResult, executionInterruption,
       exitCode, duration, outputBuffer, validationPassed,
     }),
     executionSuccess,

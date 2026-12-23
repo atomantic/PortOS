@@ -551,6 +551,32 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
     expect(persisted().secrets).toEqual({ example: 'private-placeholder' });
   });
 
+  // The goal-fidelity block was removed (#25527). A scoped restore can bring an old settings.json back after
+  // the migration has run, and a tab from before the update still sends the block: neither may block a save.
+  it.each(['put', 'patch'])('saves by %s over a stored retired code-review key, and drops it', async (method) => {
+    fs.writeFileSync(settingsFile, JSON.stringify({
+      codeReview: { reviewerApplies: false, goalFidelity: { enabled: true, fileIssue: true, queueTask: false, followUpOn: 'rethink' } },
+    }));
+    actual.__resetSettingsCache();
+    const app = buildApp();
+    const response = method === 'put'
+      ? await request(app).put('/api/settings').send({ codeReview: { reviewerApplies: true } })
+      : await patch(app, 'codeReview', { reviewerApplies: true });
+    expect(response.status).toBe(200);
+    expect(persisted().codeReview).toEqual({ reviewerApplies: true });
+  });
+
+  it.each(['put', 'patch'])('accepts a %s from an old client that still sends the retired code-review key, without storing it', async (method) => {
+    const app = buildApp();
+    const sent = { reviewerApplies: true, goalFidelity: { enabled: false, backend: 'ollama' } };
+    const response = method === 'put'
+      ? await request(app).put('/api/settings').send({ codeReview: sent })
+      : await patch(app, 'codeReview', sent);
+    expect(response.status).toBe(200);
+    expect(persisted().codeReview).toEqual({ reviewerApplies: true });
+    expect(response.body.codeReview).toEqual({ reviewerApplies: true });
+  });
+
   it('validates the merged slice, not only the fields the request carries', async () => {
     fs.writeFileSync(settingsFile, JSON.stringify({ location: { lat: 10, lon: 20 } }));
     actual.__resetSettingsCache();
