@@ -1850,6 +1850,23 @@ describe('shown times match what the queue path dispatches', () => {
     expect((await upcomingOf()).eligibleAt).toBe(at(idleUntil))
   })
 
+  it('promises the recheck message\'s time while a dependency runs', async () => {
+    clock('2026-01-05T03:00:00Z')
+    const task = { type: 'cron', cronExpression: '0 * * * *' }
+    mockSchedule({ tasks: {
+      ...PAUSED_SHIPPED_DRAINS,
+      'claim-issue': { ...task, perpetual: true, enabled: true, runAfter: ['do-release'] },
+      'do-release': { ...task, enabled: true }
+    } })
+    getCosTasks.mockResolvedValue({ tasks: [{ id: 't1', status: 'in_progress', metadata: { analysisType: 'do-release', app: 'app-1' } }] })
+    // The on-demand-empty message reads this app's verdict.
+    const verdict = await shouldRunTask('claim-issue', 'app-1', { hasActiveTask: type => type === 'do-release' })
+    expect(verdict).toMatchObject({ reason: 'waiting-on-dependencies', nextRunAt: '2026-01-05T04:00:00.000Z' })
+    expect(await upcomingOf()).toMatchObject({ eligibleAt: at(verdict.nextRunAt) })
+    expect(await statusOf()).toMatchObject({ reason: 'waiting-on-dependencies', nextRunAt: verdict.nextRunAt })
+    getCosTasks.mockResolvedValue({ tasks: [] })
+  })
+
   it('counts an app with no record as tracked, as Upcoming does', async () => {
     useApps(['app-1', 'app-2'])
     drain({}, { 'app-2': record({ parkedUntil: new Date(Date.now() + HOUR_MS).toISOString() }) })
