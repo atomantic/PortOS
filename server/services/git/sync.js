@@ -11,12 +11,11 @@ import { withCheckoutMutation, SEQUENCER_STATE, SHARED_REBASE_RECOVERY, gitResul
 import { execGitMutation, pushDiagnostic, throwMergeRefusal } from './mutationRefusal.js';
 import { GIT_PUSH_OPTIONS } from '../worktree/gitErrors.js';
 import { getStatus, getBranch, getBranches, getDefaultBranch, getRemote } from './status.js';
+import { updatePinnedSubmodules } from './pinnedSubmodules.js';
 import { prepareSharedCheckoutDirt, reportSharedCheckoutMergeFailure } from './sharedCheckoutDirt.js';
 import { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches } from './fetch.js';
 
 export { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches };
-
-const SUBMODULE_UPDATE_TIMEOUT_MS = 60000;
 
 /**
  * Update all local branches that have remote tracking branches.
@@ -172,46 +171,6 @@ async function checkoutRemoteBranchAdmitted(dir, branchName) {
   assertSafeRef(branchName);
   await execGitMutation(['checkout', '-b', branchName, `origin/${branchName}`], dir, 'GIT_CHECKOUT_FAILED');
   return { success: true, branch: branchName };
-}
-
-/**
- * Run a pinned-submodule command, retrying once when Git names an abandoned
- * lock. `git submodule update` is safe to retry after that specific rescue:
- * unlike a pull/rebase, it has no partially-applied history operation to stack
- * on top of.
- */
-async function runPinnedSubmoduleCommand(args, dir) {
-  let result = await execGitSafe(args, dir, { timeout: SUBMODULE_UPDATE_TIMEOUT_MS });
-  if (result.exitCode === 0 || !clearStaleGitLock(result.stderr)) return result;
-  result = await execGitSafe(args, dir, { timeout: SUBMODULE_UPDATE_TIMEOUT_MS });
-  return result;
-}
-
-/**
- * Synchronize submodule URLs and check out the commits pinned by the parent.
- * The parent gitlink is the version contract; `--remote` is intentionally not
- * used because a managed-app update must not consume an unreviewed submodule
- * head. Kept private because callers need the parent update transaction, not
- * an independently exposed submodule workflow.
- */
-async function updatePinnedSubmodules(dir) {
-  const sync = await runPinnedSubmoduleCommand(['submodule', 'sync', '--recursive'], dir);
-  if (sync.exitCode !== 0) {
-    return {
-      success: false,
-      output: gitResultOutput(sync),
-      error: gitResultError(sync, 'could not synchronize submodule metadata')
-    };
-  }
-
-  const update = await runPinnedSubmoduleCommand(['submodule', 'update', '--init', '--recursive'], dir);
-  return {
-    success: update.exitCode === 0,
-    output: gitResultOutput(update),
-    ...(update.exitCode === 0
-      ? {}
-      : { error: gitResultError(update, 'could not update pinned submodules') })
-  };
 }
 
 /**
