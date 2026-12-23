@@ -512,7 +512,7 @@ async function finish(ctx, run) {
     activeRuns.markUnsettled(ctx.runId);
     console.error(`❌ Code Animation production run ${ctx.runId.slice(0, 8)} final status could not be saved: ${error.message}`);
   });
-  activeRuns.delete(ctx.runId);
+  await activeRuns.release(ctx.runId);
   emitCodeAnimationChanged(ctx.projectId);
   console.log(`🎞️ Code Animation production run ${ctx.runId.slice(0, 8)} ${status}${ctx.state.stopReason ? ` (${ctx.state.stopReason})` : ''}`);
   return status;
@@ -562,16 +562,16 @@ export async function startProductionStageRun(projectId, input, deps = {}) {
   try {
     await store.startStageRun(runId, projectId, snapshot(ctx), activeStageRunIds);
   } catch (error) {
-    activeRuns.delete(runId);
+    await activeRuns.release(runId);
     throw error;
   }
   emitCodeAnimationChanged(projectId);
   console.log(`🎞️ Code Animation production run ${runId.slice(0, 8)} started on revision ${revision.id.slice(0, 8)}`);
   // Process boundary: nothing may reject unhandled out of the background run.
-  const done = activeRuns.run(runId, () => finish(ctx, () => execute(ctx, revision))).catch(error => {
+  const done = activeRuns.run(runId, () => finish(ctx, () => execute(ctx, revision))).catch(async error => {
     activeRuns.markUnsettled(runId);
     console.error(`❌ Code Animation production run ${runId.slice(0, 8)} crashed: ${error.message}`);
-    activeRuns.delete(runId);
+    await activeRuns.release(runId);
     return 'failed';
   });
   return { run: { id: runId, status: 'running', ...snapshot(ctx) }, done };

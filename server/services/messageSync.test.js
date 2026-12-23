@@ -853,12 +853,15 @@ describe('syncAccount', () => {
   it('should return 409 when sync is already in progress (lock)', async () => {
     // Use a deferred promise to keep loadCache hanging so the lock stays held
     let resolveReadFile;
+    let markReadFileStarted;
+    const readFileStarted = new Promise(resolve => { markReadFileStarted = resolve; });
     getAccount.mockResolvedValue({ id: VALID_UUID_2, name: 'Gmail', type: 'gmail', enabled: true });
     // First readFile call (loadCache inside providerSync) hangs; subsequent calls resolve
     let callCount = 0;
     readFile.mockImplementation(() => {
       callCount++;
       if (callCount === 1) {
+        markReadFileStarted();
         return new Promise(resolve => { resolveReadFile = resolve; });
       }
       return Promise.resolve(JSON.stringify({ messages: [] }));
@@ -867,8 +870,8 @@ describe('syncAccount', () => {
 
     // Start first sync (don't await — it will hang on loadCache)
     const firstSync = syncAccount(VALID_UUID_2, mockIo);
-    // Yield to let the first sync reach the lock point
-    await new Promise(r => setImmediate(r));
+    // Wait until the first sync reaches loadCache inside the sync lock
+    await readFileStarted;
 
     // Second sync should be rejected with 409
     const secondResult = await syncAccount(VALID_UUID_2, mockIo);

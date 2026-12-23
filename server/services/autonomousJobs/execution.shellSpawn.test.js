@@ -82,10 +82,16 @@ describe('executeShellJob — Windows CLI shim resolution', () => {
   it('terminates the process tree and records a failed execution on timeout', async () => {
     vi.useFakeTimers()
     const child = fakeChild(null)
-    spawnMock.mockReturnValueOnce(child)
+    let markSpawned
+    const spawned = new Promise(resolve => { markSpawned = resolve })
+    spawnMock.mockImplementationOnce(() => {
+      markSpawned()
+      return child
+    })
 
     const result = executeShellJob({ id: 'job-1', name: 'System Health Check', command: 'pm2 jlist' })
     const timedOut = expect(result).rejects.toMatchObject({ code: 'JOB_EXECUTION_FAILED', exitCode: -1 })
+    await spawned
     // On Windows the real command is a grandchild of its CLI shim.
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
     child.emit('close', null, 'SIGKILL')

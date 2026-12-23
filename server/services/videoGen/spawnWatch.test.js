@@ -59,6 +59,9 @@ vi.mock('../../lib/fileUtils.js', () => ({
   unlinkGuarded: vi.fn(async () => {}),
   formatBytes: vi.fn(),
 }));
+vi.mock('../../lib/backupSnapshotBoundary.js', () => ({
+  withBackupAssetPublication: (work) => work(),
+}));
 vi.mock('../../lib/ffmpeg.js', () => ({
   optimizeForStreaming: mocks.optimize,
   generateThumbnail: mocks.thumbnail,
