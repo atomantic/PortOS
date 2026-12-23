@@ -109,15 +109,21 @@ describe('World Project workspace', () => {
     const name = await screen.findByLabelText('Name');
     await userEvent.clear(name);
     await userEvent.type(name, 'Library');
-    await userEvent.click(screen.getByRole('tab', { name: 'Assets' }));
-    expect(location()).toBe(`/world-builder/${ID}/assets`);
-    expect(await screen.findByText('Assets is not available yet')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Runs' }));
+    expect(location()).toBe(`/world-builder/${ID}/runs`);
     await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
     expect(screen.getByLabelText('Name')).toHaveValue('Library');
     await userEvent.click(screen.getByRole('button', { name: 'Save details' }));
     expect(api.updateWorldProject).toHaveBeenCalledWith(ID, { name: 'Library', description: 'A quiet room' }, { silent: true });
     expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save details' })).toBeDisabled();
+  });
+
+  it('opens Concepts for a link to the old Assets tab', async () => {
+    renderAt(`/world-builder/${ID}/assets?from=bookmark`);
+    expect(await screen.findByRole('tab', { name: 'Concepts' })).toHaveAttribute('aria-selected', 'true');
+    expect(location()).toBe(`/world-builder/${ID}/concepts`);
+    expect(screen.queryByRole('tab', { name: 'Assets' })).toBeNull();
   });
 
   it('chooses where the world\'s views and maps come from, including depth on this machine', async () => {

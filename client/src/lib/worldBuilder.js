@@ -1,12 +1,9 @@
-/** World Builder's workspace tabs, and what each stage that is not built yet will hold. */
-
 export const WORLD_PROJECT_EVENTS = ['world-project:changed'];
 
-/** `holds` marks a stage that is not built yet. */
+/** World Builder's workspace tabs. */
 export const WORLD_BUILDER_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'concepts', label: 'Concepts' },
-  { id: 'assets', label: 'Assets', holds: 'the Blender models built from approved concepts, with their real size and triangle budget' },
   { id: 'scene', label: 'Scene' },
   { id: 'direct', label: 'Direct' },
   { id: 'runs', label: 'Runs' },
