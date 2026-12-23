@@ -25,25 +25,6 @@ Git bypass.
 | `npm run pregate -- --full` | Early checks and CI's planned server, client, smoke, build, browser and database stages locally |
 | `node scripts/run-shellcheck.js` | Standalone shellcheck pass over all tracked POSIX `sh` and `bash` scripts |
 
-### shellcheck version drift
-
-The version hosted CI last used is declared once, as `SHELLCHECK_HOSTED_VERSION`
-in `scripts/lib/shellcheck.js` (currently `0.11.0`, the runner image's
-shellcheck). When the local shellcheck (Homebrew tracks new releases, the
-runner does not) differs, `scripts/run-shellcheck.js` prints one `Note:` line
-on stdout naming both versions. The same note appears in hosted CI if the
-runner image moves. An absent or unparseable version is reported as unknown,
-never as a match. The note never changes the exit code, suppresses a finding
-or excludes anything: a finding may appear in only one of the two versions.
-Pregate passes the version it already probed to the launcher, so the note
-appears on the pregate path too without a second probe.
-
-To update after the runner image moves, change the constant to the new version
-and re-run `node scripts/run-shellcheck.js` on the tree. Option 1 (state the
-version and report drift) was chosen over pinning a downloaded shellcheck
-release because it adds no download, checksum or cache step to CI, keeps every
-check on both sides, and still makes the mismatch visible where it appears.
-
 The repository hygiene stage fails on unreferenced modules, unreadable source and stale declared loads. A focused run skips it when every changed file is outside `server/`, `client/src/`, `scripts/`, `autofixer/`, `browser/` and `lib/` or is a test that still exists; `--full` always runs it. On macOS it takes the shared slot described below.
 
 The focused plan selects changed suites, sibling tests, bounded selectors
@@ -78,6 +59,19 @@ The browser stage uses the smoke profile and requires its local prerequisites.
 The DB stage runs last and alone against `portos_test`. CI-only native checks,
 missing prerequisites and explicit `--skip-db`, `--skip-browser`,
 `--skip-build` and `--skip-smoke` are reported as skipped.
+
+### shellcheck version drift
+
+Hosted CI and a local install can run different shellcheck releases, so a
+finding may appear in only one of them. `SHELLCHECK_HOSTED_VERSION` in
+`scripts/lib/shellcheck.js` declares the version hosted CI last used. When the
+version that runs differs, or cannot be read, `scripts/run-shellcheck.js` prints
+one `Note:` line naming both. The note never changes the exit code or hides a
+finding.
+
+The note in a hosted CI log means the runner image moved: set the constant to the
+version it names. PortOS reports drift instead of pinning a downloaded release
+because a pin would add a download to CI and still leave local installs different.
 
 ## Dependencies and working-tree stability
 

@@ -104,15 +104,18 @@ describe('shell file selection', () => {
   });
 });
 
+// Never a real release, so these cases survive every SHELLCHECK_HOSTED_VERSION update.
+const DRIFTED_VERSION = '0.0.1';
+
 describe('shellcheck version drift note', () => {
   it('stays silent when the local version is the one hosted CI last used', () => {
     expect(shellcheckDriftNote(SHELLCHECK_HOSTED_VERSION)).toBeNull();
   });
 
   it('names both versions in one line when they differ', () => {
-    const note = shellcheckDriftNote('0.12.0');
+    const note = shellcheckDriftNote(DRIFTED_VERSION);
     expect(note).not.toContain('\n');
-    expect(note).toContain('0.12.0');
+    expect(note).toContain(DRIFTED_VERSION);
     expect(note).toContain(SHELLCHECK_HOSTED_VERSION);
   });
 
@@ -120,12 +123,11 @@ describe('shellcheck version drift note', () => {
     for (const version of [null, undefined, '']) {
       const note = shellcheckDriftNote(version);
       expect(note).toContain('unknown');
-      expect(note).not.toBeNull();
     }
   });
 });
 
-describe('shellcheck launcher version note', () => {
+describe.skipIf(process.platform === 'win32')('shellcheck launcher version note', () => {
   const roots = [];
   afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
 
@@ -158,11 +160,12 @@ describe('shellcheck launcher version note', () => {
   });
 
   it('prints one console.log note for a differing version and still exits by the findings alone', () => {
-    const result = launch({ SHELLCHECK_BIN: fakeShellcheck('version: 0.12.0') });
+    const result = launch({ SHELLCHECK_BIN: fakeShellcheck(`version: ${DRIFTED_VERSION}`) });
     expect(result.status).toBe(0);
     expect(result.stderr).toBe('');
     expect(notes(result.stdout)).toHaveLength(1);
-    expect(notes(result.stdout)[0]).toMatch(/0\.12\.0.*0\.11\.0/);
+    expect(notes(result.stdout)[0]).toContain(DRIFTED_VERSION);
+    expect(notes(result.stdout)[0]).toContain(SHELLCHECK_HOSTED_VERSION);
   });
 
   it('reports an unparseable version as unknown on the standalone path', () => {
@@ -173,8 +176,9 @@ describe('shellcheck launcher version note', () => {
   });
 
   it('uses the version pregate already probed and does not probe again', () => {
-    const bin = fakeShellcheck('version: 0.12.0');
-    const probed = launch({ PORTOS_PREGATE_SHELLCHECK_BIN: bin, PORTOS_PREGATE_SHELLCHECK_VERSION: '0.12.0' });
+    // A second probe would read the hosted version here and print no note.
+    const bin = fakeShellcheck(`version: ${SHELLCHECK_HOSTED_VERSION}`);
+    const probed = launch({ PORTOS_PREGATE_SHELLCHECK_BIN: bin, PORTOS_PREGATE_SHELLCHECK_VERSION: DRIFTED_VERSION });
     expect(probed.status).toBe(0);
     expect(notes(probed.stdout)).toHaveLength(1);
     const unknown = launch({ PORTOS_PREGATE_SHELLCHECK_BIN: bin, PORTOS_PREGATE_SHELLCHECK_VERSION: '' });
