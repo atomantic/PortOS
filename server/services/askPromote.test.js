@@ -16,6 +16,7 @@ vi.mock('./settings.js', async (importOriginal) => ({
   getSettings: vi.fn(async () => ({ timezone: 'America/Los_Angeles' })),
 }));
 
+const { splitTaskPromptFields, taskContextBlock } = await import('../lib/cos/cosTaskPrompt.js');
 const { latestAssistantTurn, promoteLatestAssistantTurn, promoteTurnById } = await import('./askPromote.js');
 
 describe('askPromote.latestAssistantTurn', () => {
@@ -122,6 +123,27 @@ describe('askPromote.promoteLatestAssistantTurn', () => {
     convs.getConversation.mockResolvedValue(null);
     await expect(promoteLatestAssistantTurn({ conversationId: 'missing', target: 'brain' }))
       .rejects.toMatchObject({ status: 404 });
+  });
+
+  it('keeps a short title and puts a long answer whole into the agent context', async () => {
+    const answer = `Plan:\n${'word '.repeat(400)}END`;
+    convs.getConversation.mockResolvedValue({ id: 'conv-1', turns: [{ id: 't1', role: 'assistant', content: answer }] });
+    cosService.addTask.mockResolvedValue({ id: 'task-1' });
+    await promoteLatestAssistantTurn({ conversationId: 'conv-1', target: 'task' });
+    const [{ description, context }] = cosService.addTask.mock.calls[0];
+    expect(description.length).toBeLessThanOrEqual(280);
+    // The same steps addTask and the agent prompt builder apply.
+    const task = { description, metadata: splitTaskPromptFields({ context }) };
+    expect(taskContextBlock(task)).toContain(answer);
+  });
+
+  it('does not repeat a short answer in the context', async () => {
+    convs.getConversation.mockResolvedValue({ id: 'conv-1', turns: [{ id: 't1', role: 'assistant', content: 'short answer' }] });
+    cosService.addTask.mockResolvedValue({ id: 'task-1' });
+    await promoteLatestAssistantTurn({ conversationId: 'conv-1', target: 'task' });
+    expect(cosService.addTask.mock.calls[0][0]).toMatchObject({
+      description: 'short answer', context: 'Promoted from Ask Yourself conversation conv-1',
+    });
   });
 
   it('maps a duplicate task to a 409', async () => {

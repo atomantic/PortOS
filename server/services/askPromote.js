@@ -21,9 +21,8 @@ import { addTask } from './cos/cosTaskStore.js';
 import * as identityService from './identity.js';
 import { userLocalToday } from './userTimezone.js';
 
-// Cap promoted task descriptions so a long assistant answer doesn't bloat
-// TASKS.md — the full text is still in the conversation. CoS tasks are
-// supposed to be one-line directives, not essays.
+// The description is the task's short title (and duplicate key). A longer answer
+// travels whole in `context`, which the agent prompt includes.
 const TASK_DESCRIPTION_MAX = 280;
 const queuePromotion = createKeyCachedQueue();
 
@@ -66,13 +65,13 @@ async function promoteTurnContent({ conversationId, turn, target, priority = 'ME
     const result = await brainService.captureThought(content);
     ref = { type: 'brain', id: result?.inboxLog?.id };
   } else if (target === 'task') {
-    const description = content.length <= TASK_DESCRIPTION_MAX
-      ? content
-      : `${content.slice(0, TASK_DESCRIPTION_MAX - 1)}…`;
+    const truncated = content.length > TASK_DESCRIPTION_MAX;
+    const description = truncated ? `${content.slice(0, TASK_DESCRIPTION_MAX - 1)}…` : content;
+    const reference = `Promoted from Ask Yourself conversation ${conversationId}`;
     const result = await addTask({
       description,
       priority,
-      context: `Promoted from Ask Yourself conversation ${conversationId}`,
+      context: truncated ? `${reference}\n\nFull answer:\n\n${content}` : reference,
     }, 'user');
     if (result?.duplicate) {
       throw new ServerError('A task with this description is already pending', { status: 409, code: 'DUPLICATE_TASK' });
