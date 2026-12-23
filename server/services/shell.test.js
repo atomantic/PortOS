@@ -5,6 +5,7 @@ vi.mock('../lib/windowsAgentProcess.js', () => ({
   spawnPreparedAgent: (launch, spawn, options) => spawn(launch.command, launch.args, options),
 }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { execFileSync } from 'child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, dirname, join } from 'path';
@@ -962,6 +963,10 @@ describe.skipIf(process.platform === 'win32')('killSession with a real POSIX PTY
     async (shellPath) => {
       // Unquoted on purpose: an interactive shell history-expands `!"`.
       const { id, shellPid, jobPid } = await startShell(shellPath, 'sleep 600 & echo READY:$$:$!');
+      // The forked job ignores a hangup until it has exec'd, so wait for the idle state Stop is used on.
+      await vi.waitFor(() => {
+        expect(execFileSync('ps', ['-o', 'comm=', '-p', String(jobPid)], { encoding: 'utf8' })).toContain('sleep');
+      }, { timeout: 10_000 });
 
       shell.killSession(id);
 
