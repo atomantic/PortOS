@@ -90,7 +90,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Remove the other `server/scripts/migrate*ToDB.js` files | 2026-12-22: startup or store code calls them, or they back documented recovery | Keep | One has neither |
 | Remove orphan socket events | 2026-12-22: comparing contract files with client and server literals gave only run-time names (`<channel>:subscribe`, `cos:*`) | No confirmed orphan | - |
 | Un-export the remaining exports that only their own tests use | 2026-12-22: those sampled are mostly reset hooks, test probes or one to five line helpers | Churn without behavior gain | - |
-| Remove the `runner.js` and `promptService.js` compatibility shims in `server/services` | 2026-12-22: treated as in-use entry points to the AI toolkit; about 30 importers each; not every importer was traced | They are how the app reaches the toolkit | Someone traces the importers and finds them pass-through |
+| Remove the `runner.js` and `promptService.js` compatibility shims in `server/services` | 2026-12-22: treated as in-use entry points to the AI toolkit; not every importer was traced | They are how the app reaches the toolkit | Someone traces the importers and finds them pass-through |
 | Optimize the Wiki on small vaults | 2026-12-22: scan 79 ms, search 76 ms, graph 69 ms | No reason to optimize | A real vault measures over 500 ms |
 | Page or slim the iMessage conversation list | 2026-12-22: the response is small and capped at 500 conversations | Not a cost | The read is measured as slow |
 | Page Ask history past the newest 100 | 2026-12-22: nowhere near the cap on the audited install | Unused | The history approaches 100 |
