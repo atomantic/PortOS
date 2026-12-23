@@ -9,7 +9,7 @@ import { listVideoModels } from '../../../services/apiImageVideo';
 import { previewFilmClips, previewFilmStills, queueFilmClips, queueFilmStills } from '../../../services/apiFilm';
 import { useHouseRulesRevision } from '../../../hooks/useHouseRulesRevision';
 import RecordRenderPinRow from '../../imageGen/RecordRenderPinRow';
-import HouseRulesToggle from '../../media/HouseRulesToggle.jsx';
+import HouseRulesToggle, { withoutHouseRules } from '../../media/HouseRulesToggle.jsx';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import toast from '../../ui/Toast';
 
@@ -83,11 +83,11 @@ function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
           <summary className="cursor-pointer text-[11px] text-port-text-muted">Sent prompt</summary>
           <div className="mt-1">
             <SentPromptPanel prompt={item.prompt} sentPrompt={item.sentPrompt} sentNegativePrompt={item.sentNegativePrompt}
-              additions={item.promptAdditions || []} asWrittenText="Sent to the renderer exactly as written." />
+              additions={withoutHouseRules(item.promptAdditions)} asWrittenText="Sent to the renderer exactly as written." />
           </div>
         </details>
       )}
-      <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={data ? item?.promptAdditions ?? [] : null} />
+      <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={data ? item?.promptAdditions ?? [] : null} refused={Boolean(preview.error)} />
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!item || submitting} onClick={submit}>
           {submitting ? 'Queueing…' : 'Queue still'}
@@ -224,11 +224,11 @@ function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
           <summary className="cursor-pointer text-[11px] text-port-text-muted">Sent prompt</summary>
           <div className="mt-1">
             <SentPromptPanel prompt={item.prompt} sentPrompt={item.sentPrompt} sentNegativePrompt={item.sentNegativePrompt}
-              additions={item.promptAdditions || []} asWrittenText="Sent to the renderer exactly as written." />
+              additions={withoutHouseRules(item.promptAdditions)} asWrittenText="Sent to the renderer exactly as written." />
           </div>
         </details>
       )}
-      <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={data ? item?.promptAdditions ?? [] : null} />
+      <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={data ? item?.promptAdditions ?? [] : null} refused={Boolean(preview.error)} />
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!canQueue} onClick={submit}>
           {submitting ? 'Queueing…' : 'Queue clip'}
