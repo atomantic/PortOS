@@ -222,7 +222,9 @@ export async function pullVerifiedMediaCopy(peer, entry) {
     await ensureDir(dir);
     const temp = join(dir, `.media-copy-${randomUUID()}.tmp`);
     try {
+      let deadline;
       const size = await withAbortTimeout(VERIFIED_MEDIA_COPY_TIMEOUT_MS, async (signal) => {
+        deadline = signal;
         const { status, headers, stream } = await peerStreamRequest(url, { signal }, peer);
         try {
           const size = Number(headers['content-length']);
@@ -240,6 +242,9 @@ export async function pullVerifiedMediaCopy(peer, entry) {
         } finally {
           stream.destroy();
         }
+      }).catch((err) => {
+        // http.request reports the deadline as an AbortError; errorHandler answers 504 to its reason.
+        throw deadline?.aborted ? deadline.reason : err;
       });
       if (size === null || await sha256File(temp) !== sha256) return;
       await assertFileNotMediaManifest(temp);
