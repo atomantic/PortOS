@@ -449,8 +449,8 @@ function scheduleRenderResumes(resumes) {
   // admits like any other.
   setTimeout(async () => {
     for (const { projectId, attempt } of resumes) {
-      await maintenanceEnd();
       try {
+        await maintenanceEnd();
         const { jobId } = await renderMusicVideo(projectId, { resumable: true, resumeAttempt: attempt });
         console.log(`🎬 Music Video boot recovery: resumed the final render of ${projectId.slice(0, 8)} [${jobId.slice(0, 8)}] from its cached shots`);
       } catch (err) {
