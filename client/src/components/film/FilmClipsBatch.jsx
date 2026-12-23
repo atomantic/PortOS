@@ -29,7 +29,7 @@ function ClipRow({ shot, onOpenShot }) {
         <span className="min-w-0 flex-1 truncate text-port-text-muted" title={shot.heading}>{shot.direction || shot.heading}</span>
         {shot.motion && <span className="rounded bg-port-accent/15 px-1 text-[10px] text-port-accent">Motion from still</span>}
         <span className="shrink-0 text-[10px] text-port-text-muted">
-          {shot.clipSec} s clip · {shot.costUsd === null ? 'price unknown' : formatUsd(shot.costUsd)}
+          {shot.clipSec} s clip{shot.lengthReason ? `, because ${shot.lengthReason}` : ''} · {shot.costUsd === null ? 'price unknown' : formatUsd(shot.costUsd)}
         </span>
         <button type="button" className="text-[11px] text-port-accent hover:underline pointer-coarse:min-h-11" onClick={() => onOpenShot(shot.shotId)}>
           Open shot
@@ -89,7 +89,9 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
     ...(needsModel ? { model } : {}),
     ...(fromShot ? { fromShot } : {}),
     ...(toShot ? { toShot } : {}),
-  } : null), [revision?.id, revision?.contentHash, lane, model, needsModel, onlyApproved, fromShot, toShot]);
+    // Speed and start offset set the lengths and prices, so a saved finishing change re-previews and an unseen one is refused.
+    expectedFinishingRevision: revision.finishing?.revision ?? null,
+  } : null), [revision?.id, revision?.contentHash, revision?.finishing?.revision, lane, model, needsModel, onlyApproved, fromShot, toShot]);
   const wantsPreview = Boolean(open && !blocked && input);
 
   // The local catalog is read once, when the director first picks the local renderer.
@@ -115,8 +117,7 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
       .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
       .catch((error) => { if (current) setPreview({ status: 'error', data: null, error: error.message || 'Could not prepare the clips' }); });
     return () => { current = false; };
-    // A saved finishing change (speed, start offset) changes the lengths and prices the server would queue.
-  }, [wantsPreview, workId, input, revision?.finishing?.revision]);
+  }, [wantsPreview, workId, input]);
 
   const close = () => { setOpen(false); setAccepted(false); };
   const data = preview.status === 'ready' ? preview.data : null;

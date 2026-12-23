@@ -436,6 +436,16 @@ describe('Film clips for retimed shots (#25485)', () => {
     expect(first).toMatchObject({ googleDuration: state.submit.mock.calls[1][0].googleDuration });
   });
 
+  it('refuses a queue whose previewed finishing has since changed, so no unseen length is billed', async () => {
+    const { workId, input, finishingRevision } = await retimed();
+    for (const path of ['/preview', '']) {
+      const res = await request(app).post(url(workId, path)).send({ ...input, expectedFinishingRevision: null });
+      expect([res.status, res.body.code]).toEqual([409, 'FILM_STILLS_STALE']);
+    }
+    expect(state.submit).not.toHaveBeenCalled();
+    expect((await request(app).post(url(workId)).send({ ...input, expectedFinishingRevision: finishingRevision })).status).toBe(202);
+  });
+
   it('retries a failed clip only while the shot still needs the length it was queued for', async () => {
     const { workId, snapshot } = await retimed();
     const job = videoJob('fail', 'failed', workId, snapshot, 'F1');
