@@ -320,7 +320,7 @@ it('shows one submission notification with an agent link and expires terminal pr
   expect(dismissSpy).toHaveBeenCalledWith('maintenance-maint-example');
 
   update({ ...run, status: 'completed', active: null, completed: { 'step-1': 'done' }, updatedAt: 'finished' });
-  expect(toastSpy.mock.calls[1][1]).toMatchObject({ duration: 8000, label: 'Maintenance · 1/1 · completed' });
+  expect(toastSpy.mock.calls[1][1]).toMatchObject({ duration: 8000, label: 'Maintenance · 1/1 · Completed' });
   unmount();
   expect(handlers.has('cos:maintenance:updated')).toBe(false);
 });
@@ -337,9 +337,9 @@ it('keeps a stopped run on completed-count even when the stale active step is re
     active: { stepId: 'maint-1-2', taskType: 'module-hygiene' },
     updatedAt: 'stopped',
   });
-  expect(toastSpy.mock.calls[0][1]).toMatchObject({ label: 'Maintenance · 2/7 · stopped' });
+  expect(toastSpy.mock.calls[0][1]).toMatchObject({ label: 'Maintenance · 2/7 · Stopped' });
   render(toastSpy.mock.calls[0][0]());
-  expect(screen.getByRole('status')).toHaveTextContent('stopped · 2/7 steps');
+  expect(screen.getByRole('status')).toHaveTextContent('Stopped · 2/7 steps');
   expect(screen.getByRole('progressbar')).toHaveAttribute('value', '2');
   unmount();
 });

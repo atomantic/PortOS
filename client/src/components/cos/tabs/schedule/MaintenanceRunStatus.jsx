@@ -3,7 +3,7 @@ import { formatCount } from '../../../../lib/formatters';
 import MaintenanceStepChecklist from './MaintenanceStepChecklist';
 
 /**
- * Live status is 1-based ("running · 3/7 steps · module-hygiene") so it matches
+ * Live status is 1-based ("Running · 3/7 steps · module hygiene") so it matches
  * the checklist numbering. The progress bar still uses completed-count.
  */
 export function maintenanceRunProgress(run = {}) {
