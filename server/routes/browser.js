@@ -20,8 +20,10 @@ const NAVIGATE_SETTLE_MS = 1000;
 // GET /api/browser - Full browser status
 router.get('/', asyncHandler(async (req, res) => {
   const { fresh } = validateRequest(browserStatusQuerySchema, req.query);
-  const status = await getBrowserStatusSnapshot({ fresh: fresh === '1' });
-  if (requestHasHostControl(req)) return res.json(status);
+  const hostControl = requestHasHostControl(req);
+  // Only an operator may force an uncached probe; others get nothing extra from one.
+  const status = await getBrowserStatusSnapshot({ fresh: hostControl && fresh === '1' });
+  if (hostControl) return res.json(status);
   // The snapshot includes raw CDP metadata, host paths and process details.
   // Publish only the fields needed to show basic browser health remotely.
   res.json({
