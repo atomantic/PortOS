@@ -6,7 +6,7 @@ import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import { isSceneBusy } from '../../lib/worldBuilder.js';
+import { isSceneBusy, sceneRunBlocker } from '../../lib/worldBuilder.js';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import { getWorldScene, saveWorldDirection, startWorldRun } from '../../services/apiWorldBuilder.js';
 import { sampleText } from './reviewSample.js';
@@ -73,6 +73,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
   const lastDirect = (project.runs || []).filter((run) => run.kind === 'direct').at(-1) || null;
   const directing = lastDirect?.status === 'running' || lastDirect?.status === 'queued';
   const sceneBusy = isSceneBusy(project);
+  const runBlocker = sceneRunBlocker(project, scene);
   const stored = scene?.direction ?? null;
   const { lighting, shots } = draft ?? { lighting: stored?.lighting ?? null, shots: stored?.shots ?? [] };
   const dirty = draft !== null;
@@ -137,13 +138,13 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
             className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
         </FormField>
         <button type="button" className="port-btn port-btn-secondary"
-          disabled={startingDirect || sceneBusy || dirty || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT)} onClick={() => direct()}>
+          disabled={startingDirect || sceneBusy || dirty || Boolean(runBlocker) || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT)} onClick={() => direct()}>
           <Clapperboard size={14} aria-hidden="true" /> Direct
         </button>
         <p className="text-xs text-port-text-muted">
           {sceneBusy && !directing ? 'The scene is being assembled or animated now. The director can start when that run ends.'
-            : dirty ? 'Save or undo your edits below first: the director works from the saved direction.'
-            : 'The director turns what you describe into the shots and lights below, checks them, renders a contact sheet of each shot and has the reviewer check them. It needs Blender in Trusted local mode.'}
+            : runBlocker || (dirty ? 'Save or undo your edits below first: the director works from the saved direction.'
+            : 'The director turns what you describe into the shots and lights below, checks them, renders a contact sheet of each shot and has the reviewer check them. It needs Blender in Trusted local mode.')}
         </p>
         {lastDirect && (
           <p role="status" className={`text-xs ${lastDirect.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>

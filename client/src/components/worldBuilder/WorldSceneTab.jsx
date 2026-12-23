@@ -5,7 +5,7 @@ import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import { isSceneBusy } from '../../lib/worldBuilder.js';
+import { isSceneBusy, sceneRunBlocker } from '../../lib/worldBuilder.js';
 import {
   addNewWorldSceneModels, createWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
 } from '../../services/apiWorldBuilder.js';
@@ -49,6 +49,8 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
   const animating = lastAnimate?.status === 'running' || lastAnimate?.status === 'queued';
   const assembling = lastAssemble?.status === 'running' || lastAssemble?.status === 'queued';
   const sceneBusy = isSceneBusy(project);
+  const sceneReady = scene?.dataValid === true;
+  const runBlocker = sceneRunBlocker(project, scene);
   const runsPath = `/world-builder/${encodeURIComponent(project.id)}/runs`;
   const names = new Map((scene?.assets || []).map((a) => [a.slug, a.name]));
 
@@ -72,11 +74,11 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
     <div className="max-w-4xl min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Link to={filmPath(filmId)} className="port-btn port-btn-primary">Open the scene film</Link>
-        <button type="button" className="port-btn port-btn-secondary" disabled={starting || sceneBusy || scene?.dataValid === false}
+        <button type="button" className="port-btn port-btn-secondary" disabled={starting || sceneBusy || !sceneReady || Boolean(runBlocker)} title={runBlocker || undefined}
           onClick={() => assemble()}>
           <LayoutGrid size={14} aria-hidden="true" /> Assemble
         </button>
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy}
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy || sceneBusy || !sceneReady}
           onClick={() => act(() => addNewWorldSceneModels(project.id, { silent: true }))}>
           <Plus size={14} aria-hidden="true" /> Add new models
         </button>
@@ -87,9 +89,9 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
       {scene?.starter?.edited?.length > 0 && (
         <div role="status" className="space-y-1 rounded border border-port-warning p-2 text-xs">
           <p className="text-port-warning">
-            The scene film's own code was edited ({scene.starter.edited.join(', ')}), so it may not build everything in world.json, such as doors, windows and the ceiling. Assemble waits until the starter is refreshed.
+            The scene film's own code was edited ({scene.starter.edited.join(', ')}), so it may not build everything in world.json, such as doors, windows and the ceiling. Assemble, Animate and Direct wait until the starter is refreshed, which discards those edits.
           </p>
-          <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy}
+          <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || sceneBusy}
             onClick={() => act(() => refreshWorldSceneStarter(project.id, { silent: true }))}>
             Replace the edited files with the current starter
           </button>
@@ -154,7 +156,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
                   <p className="text-xs text-port-text-muted">{sizeText(asset.sizeMeters)} · {placeText(asset.placement)}{asset.sourceMissing ? ' · its model is gone from the library' : ''}</p>
                 </div>
                 {asset.updateAvailable && (
-                  <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy}
+                  <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || sceneBusy}
                     onClick={() => act(() => updateWorldSceneModel(project.id, asset.slug, { silent: true }))}>
                     <RefreshCw size={12} aria-hidden="true" /> Update model
                   </button>
@@ -184,7 +186,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
             className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
         </FormField>
         <button type="button" className="port-btn port-btn-secondary"
-          disabled={startingAnimate || sceneBusy || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT) || scene?.dataValid === false}
+          disabled={startingAnimate || sceneBusy || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT) || !sceneReady || Boolean(runBlocker)} title={runBlocker || undefined}
           onClick={() => animate()}>
           <Clapperboard size={14} aria-hidden="true" /> Animate
         </button>
@@ -202,7 +204,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
         )}
       </section>
 
-      <ShareScene project={project} filmId={filmId} />
+      <ShareScene project={project} filmId={filmId} sceneReady={sceneReady} />
     </div>
   );
 }
@@ -211,7 +213,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
  * Take the scene elsewhere (#25624): a game / asset pack, the film's own bundle, or a Music Video
  * made from the scene film with a chosen song. The film itself is already a Code Animation film.
  */
-function ShareScene({ project, filmId }) {
+function ShareScene({ project, filmId, sceneReady }) {
   const [tracks, setTracks] = useState(null);
   const [promotion, setPromotion] = useState(null);
   const [pickTrack, picking] = useAsyncAction(async () => {
@@ -226,7 +228,7 @@ function ShareScene({ project, filmId }) {
     <section aria-labelledby="world-scene-share" className="space-y-2 rounded border border-port-border p-3">
       <h2 id="world-scene-share" className="text-sm font-semibold text-port-text">Share and export</h2>
       <div className="flex flex-wrap items-center gap-2">
-        <a href={`/api/world-builder/projects/${encodeURIComponent(project.id)}/scene/asset-pack`} download className="port-btn port-btn-secondary">
+        <a href={sceneReady ? `/api/world-builder/projects/${encodeURIComponent(project.id)}/scene/asset-pack` : undefined} aria-disabled={!sceneReady} download className="port-btn port-btn-secondary">
           <Download size={14} aria-hidden="true" /> Asset pack
         </a>
         <a href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download className="port-btn port-btn-secondary">

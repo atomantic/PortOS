@@ -15,4 +15,10 @@ const activeRun = (run) => run.status === 'running' || run.status === 'queued';
 /** Whether a run is assembling, animating or directing the world's scene. */
 export const isSceneBusy = (project) => (project.runs || []).some((run) => SCENE_RUN_KINDS.has(run.kind) && activeRun(run));
 
+/** Why Assemble, Animate and Direct cannot start on this scene whatever else runs, or null. */
+export const sceneRunBlocker = (project, scene) => {
+  if (!project.tool?.ready) return 'It needs Blender in Trusted local mode, which is not ready on this machine.';
+  return scene?.starter?.edited?.length ? 'The scene film\'s own code was edited. Refresh its starter on the Scene tab first.' : null;
+};
+
 export const worldProjectPath = (id, tab) => `/world-builder/${encodeURIComponent(id)}${tab ? `/${tab}` : ''}`;

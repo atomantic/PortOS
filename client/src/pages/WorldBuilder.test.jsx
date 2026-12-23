@@ -647,9 +647,24 @@ describe('World Project workspace', () => {
     api.refreshWorldSceneStarter.mockResolvedValue({ ...base, starter: { edited: [] } });
     renderAt(`/world-builder/${ID}/scene`);
     expect(await screen.findByText(/own code was edited \(kit\/stage.py\)/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Assemble' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Replace the edited files with the current starter' }));
     expect(api.refreshWorldSceneStarter).toHaveBeenCalledWith(ID, { silent: true });
     await waitFor(() => expect(screen.queryByText(/own code was edited/)).toBeNull());
+    expect(screen.getByRole('button', { name: 'Assemble' })).toBeEnabled();
+  });
+
+  it('holds Assemble, Animate and Direct while Blender is not ready, and says so', async () => {
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], tool: { ready: false, reason: 'It was not checked yet.' }, scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
+    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] });
+    renderAt(`/world-builder/${ID}/scene`);
+    await userEvent.type(await screen.findByRole('textbox', { name: 'What happens' }), 'She sits.');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add new models' })).toBeEnabled());
+    for (const name of ['Assemble', 'Animate']) expect(screen.getByRole('button', { name })).toBeDisabled();
+    await userEvent.click(screen.getByRole('tab', { name: 'Direct' }));
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Direction' }), 'Push in.');
+    expect(screen.getByRole('button', { name: 'Direct' })).toBeDisabled();
+    expect(screen.getByText(/not ready on this machine/)).toBeInTheDocument();
   });
 
   it('offers Make scene again once the scene film was deleted', async () => {
