@@ -12,6 +12,7 @@ import {
   extractMoodBoardItemFrames,
   extractMoodBoardItemFramesAt,
 } from '../../services/apiMoodBoard.js';
+import { isMoodBoardPromptCaption } from '../../../../server/lib/moodBoardStyleContext.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 
 export default function useMoodBoardData(id) {
@@ -173,7 +174,11 @@ export default function useMoodBoardData(id) {
   const handleUpdateItemText = async (item, field, text) => {
     if (!mountedRef.current) return;
     const patch = field === 'caption' ? { caption: text || null } : { prompt: text || null };
-    if (field === 'prompt' && isMoodBoardItemAnalyzed(item)) patch.analysis = { ...item.analysis, prompt: text };
+    if (field === 'prompt') {
+      if (isMoodBoardItemAnalyzed(item)) patch.analysis = { ...item.analysis, prompt: text };
+      // An older pin's caption can be a copy of its prompt. Left behind, the old prompt would show as a caption.
+      if (isMoodBoardPromptCaption(item)) patch.caption = null;
+    }
     const updated = await updateMoodBoardItem(id, item.id, patch, { silent: true }).catch(reportMutationError);
     if (!mountedRef.current) return;
     if (!updated) return;
