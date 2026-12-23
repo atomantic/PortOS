@@ -383,7 +383,8 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await search.waitFor();
       await search.fill('Existing coded song');
       await page.getByRole('button', { name: /^Existing coded song/ }).click();
-      await expect.poll(() => page.getByRole('textbox', { name: 'Project', exact: true }).inputValue()).toBe('Existing coded song');
+      // The first open loads the studio chunk, which the empty page does not.
+      await expect.poll(() => page.getByRole('textbox', { name: 'Project', exact: true }).inputValue(), { timeout: 10000 }).toBe('Existing coded song');
       expect(await page.getByRole('form', { name: 'New DAW project' }).count()).toBe(0);
 
       await page.getByRole('button', { name: 'Open DAW project' }).click();

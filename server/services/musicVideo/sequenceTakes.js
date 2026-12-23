@@ -23,6 +23,8 @@ import {
 import { SEQUENCE_PROMPT_EXPANSION } from '../../lib/musicVideo/musicVideoSequenceCoverage.js';
 import { MUSIC_VIDEO_MAX_REFERENCE_CHOICES } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { assertShotActionContract } from '../../lib/musicVideo/musicVideoActionContract.js';
+import { isPerformanceScene } from '../../lib/musicVideo/musicVideoShotTiming.js';
+import { withMusicVideoHouseRules } from '../productionRules/houseRules.js';
 
 const refuse = (status, code, message, context) => { throw new ServerError(message, { status, code, ...(context ? { context } : {}) }); };
 
@@ -56,10 +58,10 @@ async function grokReady() {
 
 /**
  * Plan (and with `dryRun: false`, queue) one sequence take.
- * Body: `{ sceneIds, modelId?, resolution?, prompt?, dryRun? }`. A `prompt` is
- * sent exactly as written, with no additions.
+ * Body: `{ sceneIds, modelId?, resolution?, prompt?, houseRules?, dryRun? }`. A `prompt` is
+ * sent exactly as written, with no additions; `houseRules: false` leaves the house rules out.
  */
-export async function sequenceTake(projectId, { sceneIds, modelId: requestedModelId, resolution: requestedResolution, prompt: override, dryRun = false } = {}) {
+export async function sequenceTake(projectId, { sceneIds, modelId: requestedModelId, resolution: requestedResolution, prompt: override, houseRules = true, dryRun = false } = {}) {
   const [{ requireProject }, { musicVideoGenerationAllowance, musicVideoNoVideoMessage }] = await Promise.all([
     import('./requireProject.js'), import('../../lib/musicVideo/musicVideoMediumPlan.js'),
   ]);
@@ -81,7 +83,8 @@ export async function sequenceTake(projectId, { sceneIds, modelId: requestedMode
   if (overCap) refuse(400, 'SEQUENCE_TAKE_TOO_MANY_FRAMES', `${model.label} takes at most ${model.referenceImages.max} reference images, fewer than these shots' frames.`);
   // Grok's clips come in fixed lengths: the shortest that covers the run.
   const seconds = grok ? nearestGrokDuration(run.durationSec) : coerceFalVideoSeconds(model, run.durationSec);
-  const composed = composeSequenceTakePrompt({ project, members, modelId, references, seconds });
+  const authored = composeSequenceTakePrompt({ project, members, modelId, references, seconds });
+  const composed = await withMusicVideoHouseRules(authored, { kind: 'clip', projectId, off: !houseRules, scene: members.find(isPerformanceScene) });
   const typed = typeof override === 'string' && override.trim() ? override : null;
   const prompt = typed ?? composed.prompt;
   const promptAdditions = typed ? [] : composed.promptAdditions;

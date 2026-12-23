@@ -46,6 +46,20 @@ describe('TakeExtend', () => {
     await waitFor(() => expect(extendVideoHistoryItem).toHaveBeenLastCalledWith('veo2', expect.objectContaining({ prompt: 'Walk on', dryRun: false }), { silent: true }));
   });
 
+  // Catches house rules that ride an extension without a way to read or leave them out (#25770).
+  it('names the house rules it sends and previews again without them', async () => {
+    getVideoHistoryItem.mockResolvedValue({ modelId: 'fal:fal-ai/veo3.1/fast/image-to-video' });
+    extendVideoHistoryItem.mockResolvedValue({ seconds: 7, resolution: '720p', estimatedCostUsd: 1.05, body: { prompt: 'Walk on\n\nNobody speaks.' }, promptAdditions: [{ id: 'house-rules', label: 'House rules', text: 'Nobody speaks.' }] });
+    render(<TakeExtend projectId="p1" scene={scene} take={take('veo-rules')} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Extend this clip/ }));
+    fireEvent.change(screen.getByLabelText(/What happens next/), { target: { value: 'Walk on' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview price' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /House rules/ }));
+    expect(screen.getByRole('button', { name: /Send for preview first/ }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview price' }));
+    await waitFor(() => expect(extendVideoHistoryItem.mock.calls.at(-1)[1].musicVideo).toEqual({ projectId: 'p1', sceneId: 's1', takeId: 't-veo-rules', houseRules: false }));
+  });
+
   it('invalidates the displayed and pending Seedance preview when direction changes', async () => {
     getVideoHistoryItem.mockResolvedValue({ modelId: 'fal:bytedance/seedance-2.5/text-to-video' });
     const plan = { reviewedPlan: 'a'.repeat(64), seconds: 5, resolution: '720p', estimatedCostUsd: 2, body: { prompt: 'A kite rises' } };

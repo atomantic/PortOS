@@ -25,7 +25,7 @@ import { isInternalTaskId } from '../../lib/taskParser.js';
 import { activeAgents, runnerAgents, dropRunnerAgent, trackRunnerAgent, completingAgents, spawningTasks, pausedAgents, getActiveAgentIds } from './agentState.js';
 import { buildProtectedSentinelAgentIds, checkoutDirsOf, sweepStaleDoneSentinels } from './agentSentinelSweep.js';
 import { cleanupAgentWorktree, resolveTaskResumePatch } from './agentWorktreeCleanup.js';
-import { RETRY_HOLD_KEY, isRetryHeld, clearedRetryHoldMetadata, isDeliveryCleanupHeld } from '../../lib/taskRetryHold.js';
+import { RETRY_HOLD_KEY, isRetryHeld, clearedRetryHoldMetadata } from '../../lib/taskRetryHold.js';
 import { LAST_SPAWNED_AT_KEY } from '../../lib/taskRequeue.js';
 import { resolveTaskTargetBranch } from '../../lib/taskTargetBranch.js';
 import { holdRecoveredRunnerOllamaWork, readRunnerCompletionReceipt, syncRunnerAgents } from './agentRunnerSync.js';
@@ -667,7 +667,6 @@ export async function handleOrphanedTask(taskId, agentId, getTaskByIdFn, { agent
     return;
   }
 
-  if (isDeliveryCleanupHeld(task.metadata)) return;
   const ctx = { taskId, agentId, task, agentMetadata, agentStartedAt };
   const guard = classifyOrphanGuard(task, agentMetadata);
   // Retrying is this run's to grant only while it is still the task's latest

@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stores = vi.hoisted(() => ({
-  listCommissions: vi.fn(), listAnnotations: vi.fn(), listBoards: vi.fn(), listProjectFields: vi.fn(), listAssetPrompts: vi.fn(), listSketches: vi.fn(),
+  listCommissions: vi.fn(), listAnnotations: vi.fn(), listBoards: vi.fn(), listProjectFields: vi.fn(), listAssetPrompts: vi.fn(), listSketches: vi.fn(), listFilmTakeOutcomes: vi.fn(),
 }));
 vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: stores.listCommissions }));
 vi.mock('../creativeSketches/store.js', () => ({ listSketches: stores.listSketches }));
 vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: stores.listAnnotations }));
 vi.mock('../moodBoard/index.js', () => ({ listBoards: stores.listBoards }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: stores.listProjectFields }));
+vi.mock('../writersRoom/filmTakeUsage.js', () => ({ listFilmTakeOutcomes: stores.listFilmTakeOutcomes }));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetPrompts: stores.listAssetPrompts }));
 
 const { readTasteReactions, sketchReaction, MAX_ROWS_PER_GROUP } = await import('./tasteReactions.js');
@@ -25,6 +26,7 @@ beforeEach(() => {
   stores.listBoards.mockResolvedValue([]);
   stores.listProjectFields.mockResolvedValue([]);
   stores.listSketches.mockResolvedValue([]);
+  stores.listFilmTakeOutcomes.mockResolvedValue([]);
   stores.listAssetPrompts.mockImplementation(async (keys) => new Map(keys.map((key) => [key, { prompt: `prompt of ${key}`, createdAt: day(1) }])));
 });
 
@@ -106,6 +108,23 @@ describe('readTasteReactions', () => {
     expect(sources.filter(({ source }) => ['mark', 'pick', 'release'].includes(source)).map(({ count }) => count)).toEqual([3, 1, 1]);
   });
 
+  it('takes a rejection for its look as a dislike and a rejection for a render fault as nothing', async () => {
+    const rejected = (assetId, reasons, over) => take(assetId, { status: 'rejected', reasons, ...over });
+    stores.listProjectFields.mockResolvedValue([project({
+      assetMarks: { 'video:v-2': 'bad', 'video:v-3': 'bad' },
+      takes: [rejected('v-1', ['wrong-era-or-look'], { note: 'Too modern' }), rejected('v-2', ['talking-mouth'], { note: 'She talks' }), take('v-3', { reasons: ['extra-people', 'wrong-era-or-look'] })],
+    })]);
+    stores.listFilmTakeOutcomes.mockResolvedValue([{ id: 'w-1', name: 'Example screenplay', takes: [
+      { kind: 'image', assetId: 'modern.png', status: 'rejected', reasons: ['wrong-era-or-look'] }, { kind: 'video', assetId: 'talks', status: 'rejected', reasons: ['talking-mouth'] },
+    ] }]);
+    const { reactions } = await readTasteReactions();
+    expect(reactions.map(({ key, source, verdict, strength, note }) => [key, source, verdict, strength, note]).sort()).toEqual([
+      ['image:modern.png', 'film', 'dislike', 2, 'Rejected for: wrong era or look'],
+      ['video:v-1', 'mark', 'dislike', 2, 'Rejected for: wrong era or look. Too modern'],
+      ['video:v-3', 'mark', 'dislike', 2, 'Rejected for: wrong era or look'],
+    ]);
+  });
+
   it('gives a media item one row, the strongest, and never a weaker note as if the user said it about their rating', async () => {
     stores.listAnnotations.mockResolvedValue({ 'video:v-1': { own: { starred: false, rating: 'good', note: '', updatedAt: day(4) }, others: [] } });
     stores.listProjectFields.mockResolvedValue([project({
@@ -180,10 +199,10 @@ describe('sketches as evidence', () => {
   const sketch = { id: 'k-1', title: 'Paper boat', kind: 'image', status: 'ready', source: 'commission', source_id: 'c-1', run_id: 'run-1',
     media_key: 'image:k.png', premise: 'a boat in a gutter', excerpt: null, updated_at: day(2) };
   it.each([
-    ['good rating', { rating: 'good', rated_at: day(3) }, { key: 'image:k.png', verdict: 'like', strength: 3, at: day(3), domain: 'image', link: '/creative-commission/c-1?run=run-1' }],
+    ['good rating', { rating: 'good', rated_at: day(3) }, { key: 'image:k.png', verdict: 'like', strength: 3, at: day(3), domain: 'image', link: '/creative-commission?sketch=k-1' }],
     ['bad rating', { rating: 'bad' }, { verdict: 'dislike', strength: 3 }],
     ['kept idea draft', { kind: 'text', media_key: null, status: 'kept', source: 'idea', source_id: null, run_id: null },
-      { key: 'sketch:k-1', verdict: 'like', strength: 2, domain: 'text', link: '/brain/ideas?view=workbench&draft=k-1' }],
+      { key: 'sketch:k-1', verdict: 'like', strength: 2, domain: 'text', link: '/creative-commission?sketch=k-1' }],
     ['parked', { status: 'parked' }, { verdict: 'dislike', strength: 1 }],
   ])('reads a %s', (_name, over, expected) => {
     expect(sketchReaction({ ...sketch, ...over })).toMatchObject({ subject: 'Paper boat. a boat in a gutter', ...expected });

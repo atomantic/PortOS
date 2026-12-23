@@ -544,6 +544,7 @@ async function fileToDestination(destination, extracted, title) {
     case 'ideas':
       return storage.createIdea({
         title: data.title || title,
+        status: data.status === 'done' ? 'done' : 'active',
         oneLiner: data.oneLiner || title,
         notes: data.notes || '',
         tags: data.tags || []

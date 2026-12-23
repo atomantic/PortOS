@@ -6,12 +6,16 @@ import { __testing, getInstalledBlenderCandidates, getSoftwareInventory } from '
 import { ytDlpJobs } from './ytdlpUpdate.js';
 
 const statusReads = vi.hoisted(() => ({ jev: vi.fn(), laya: vi.fn(), guard: vi.fn(), candidate: vi.fn() }));
+const ffmpegProbe = vi.hoisted(() => vi.fn());
+vi.mock('./ffmpegInstall.js', () => ({
+  ffmpegJobs: { status: () => ({ job: null, lastJob: null }) }, getLastFfmpegInstallProbe: ffmpegProbe,
+}));
 vi.mock('./jev.js', () => ({ getJevStatus: statusReads.jev }));
 vi.mock('./layaMlx.js', () => ({ getLayaStatus: statusReads.laya }));
 vi.mock('./modelAbuseGuard.js', () => ({ getModelAbuseGuardStatus: statusReads.guard }));
 vi.mock('./modelAbuseGuardCandidate.js', () => ({ getModelAbuseGuardCandidateStatus: statusReads.candidate }));
 
-const { COLLECTORS, blenderRow, browserRow, postgresRow, condaRows, decisionEngineRow, guardCandidateRow, harnessRows, localLlmRows, nodeRows, promptGuardRow, readBlenderVersion, ytDlpRow } = __testing;
+const { COLLECTORS, blenderRow, browserRow, postgresRow, condaRows, decisionEngineRow, ffmpegRow, guardCandidateRow, harnessRows, localLlmRows, nodeRows, promptGuardRow, readBlenderVersion, ytDlpRow } = __testing;
 
 const runtime = (overrides = {}) => ({
   node: { version: 'v26.12.1', inSupportedRange: true, securityBaseline: { compliant: true }, pinned: '/x/node' },
@@ -41,6 +45,15 @@ describe('software inventory snapshot', () => {
   afterEach(async () => {
     const pending = __testing.inventoryRefresh();
     if (pending) await pending.catch(() => {});
+  });
+
+  it('shows what an install run found over an older cached FFmpeg row', async () => {
+    const deps = cacheDeps({ readCache: vi.fn(async () => ({
+      components: [{ id: 'ffmpeg', state: 'missing' }], groups: ['Media tools'], checkedAt: freshCheckedAt,
+    })) });
+    ffmpegProbe.mockReturnValue({ at: nowMs + 1, status: { installed: true, version: '8.0.1' } });
+    const { components } = await getSoftwareInventory({ collectors: collectorsFor(vi.fn()), deps });
+    expect(components[0]).toMatchObject({ state: 'current', version: '8.0.1', action: null });
   });
 
   it('covers the managed runtimes and decision classifiers the review monitor observes', () => {
@@ -487,6 +500,18 @@ describe('decision classifier and Prompt Guard rows', () => {
     statusReads.jev.mockRejectedValue(new Error('probe failed'));
     const { components } = await getSoftwareInventory({ collectors: COLLECTORS.filter(({ id }) => id === 'jev') });
     expect(components).toEqual([expect.objectContaining({ id: 'jev', name: 'OpenJEV decision scorer', state: 'unknown', home: { path: '/models/decision-classifiers/jev', label: 'Local Classifier' } })]);
+  });
+});
+
+describe('FFmpeg row', () => {
+  const missing = { installed: false, version: null, canInstall: true, blockedReason: null };
+
+  it('shows installed, installable and not-installable states, staying listed when missing', () => {
+    expect(ffmpegRow({ ...missing, installed: true, version: '8.0.1', canInstall: false }))
+      .toMatchObject({ state: 'current', version: '8.0.1', action: null });
+    expect(ffmpegRow(missing)).toMatchObject({ state: 'missing', required: true, action: { kind: 'ffmpeg-install' } });
+    expect(ffmpegRow({ ...missing, canInstall: false, blockedReason: 'Needs Homebrew.' }))
+      .toMatchObject({ state: 'missing', summary: 'Needs Homebrew.', action: null });
   });
 });
 

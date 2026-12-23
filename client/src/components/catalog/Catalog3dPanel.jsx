@@ -9,16 +9,17 @@ import ModelInputPreview from '../media/ModelInputPreview';
 import toast from '../ui/Toast';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
-import { generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { attachCatalogExistingSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 import { RENDER_TARGET } from '../../lib/imageGenModes';
 import { UNRESOLVED_RENDER_CFG } from '../../lib/pipelineImageDefaults';
 import {
-  DIMENSION_KEYS, DIMENSION_LABELS, LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES, VIEW_SLOTS,
+  DIMENSION_KEYS, DIMENSION_LABELS, LOCAL_SURFACE_MAP_MODE, REFERENCE_SHEET_SLOT, REFERENCE_SLOTS, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES,
   isMapRole, isModelStale, mapCandidates, modelMedia, normalizeDimensions, staleMaps, viewImages,
 } from '../../../../server/lib/catalog/catalogSurfaceMaps.js';
 
 const GlbViewer = lazyWithReload(() => import('../media/GlbViewer'));
-const SLOT_LABELS = { front: 'Front', side: 'Side', back: 'Back' };
+const GalleryImagePicker = lazyWithReload(() => import('../imageGen/GalleryImagePicker'));
+const SLOT_LABELS = { front: 'Front view', side: 'Side view', back: 'Back view', sheet: 'Reference sheet' };
 const isViewCandidate = (m) => !m.deleted && (m.kind === 'portrait' || m.kind === 'reference') && !isMapRole(m.role);
 
 // The measured size the 3D stages scale to, else the prose size (a character's Height stat).
@@ -78,10 +79,11 @@ function CameraFields({ view, disabled, onSave }) {
 }
 
 /**
- * The 3D tab (#25639): pick or make (#25619) the front, side and back view images, then make
- * candidate depth maps, normal maps and cutout masks for each with any image
- * model (or depth on this machine). Every candidate is kept with its check
- * result; the modeling stage chooses among them.
+ * The 3D tab (#25639): pick or make (#25619) the front, side and back view images, and pick a
+ * reference sheet that shows several views at once. Then make candidate depth maps, normal maps
+ * and cutout masks for each with any image model (or depth on this machine), or choose existing
+ * images as candidates. Every candidate is kept with its check result; the modeling stage chooses
+ * among them.
  */
 export default function Catalog3dPanel({ record, media, missingMedia, readOnly, onChanged, onDetach, onUpload }) {
   const { backends, imageCfg } = useImageRenderSettings({ target: RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, needsInputImages: true });
@@ -95,6 +97,8 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(null);
   const [armedDetach, setArmedDetach] = useState(null);
+  // The view image and map type existing images are being filed for: `{ source, type }`.
+  const [choosingMaps, setChoosingMaps] = useState(null);
   const list = Array.isArray(media) ? media : [];
   const views = useMemo(() => viewImages(list), [list]);
   const stale = useMemo(() => staleMaps(list), [list]);
@@ -130,9 +134,21 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
     setBusy(null);
     setPending(null);
     if (!result) return;
-    toast.success(body.slot ? `${SLOT_LABELS[body.slot]} view queued. It fills the slot when rendered, if the slot is still empty.`
+    toast.success(body.slot ? `${SLOT_LABELS[body.slot]} queued. It fills the slot when rendered, if the slot is still empty.`
       : body.mode === LOCAL_SURFACE_MAP_MODE ? 'Making the depth map on this machine. It appears here when done.'
         : `${SURFACE_MAP_LABELS[body.type]} queued. It appears here when rendered.`);
+  };
+  // Resolves true once the image is a candidate (already one counts), false when filing failed, so the picker can offer it again.
+  const fileExistingMap = async ({ filename }) => {
+    const { source, type } = choosingMaps;
+    const result = await attachCatalogExistingSurfaceMap(record.id, { mediaKey: source.mediaKey, kind: source.kind, type, mapKey: filename }).catch(() => null);
+    if (!result) return false;
+    if (result.attached) {
+      const verdict = result.check ? (result.check.ok ? 'It passes the format check.' : `It failed the check: ${result.check.reasons.join(' ')}`) : '';
+      toast.success(`Added as a ${SURFACE_MAP_LABELS[type].toLowerCase()} candidate. ${verdict}`.trim());
+    }
+    onChanged?.();
+    return true;
   };
   const sendBar = (working) => (
     <div className="space-y-2 rounded border border-port-border p-2">
@@ -162,16 +178,17 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
       </div>
       {!readOnly && settingsLoaded && backends.length === 0 && <p className="text-xs text-port-warning">Enable an image backend in <Link to="/media/image?settings=1" className="underline">image settings</Link> to make maps with an image model.</p>}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        {VIEW_SLOTS.map((slot) => {
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {REFERENCE_SLOTS.map((slot) => {
           const image = views[slot];
           // Side and back are made to match the front view; the front from the cover image.
-          const canMake = chosenMode && (slot === 'front' ? candidates.length > 0 : Boolean(views.front));
+          // A reference sheet is chosen, never made here: the Sheets tab makes sheets.
+          const canMake = chosenMode && slot !== REFERENCE_SHEET_SLOT && (slot === 'front' ? candidates.length > 0 : Boolean(views.front));
           const makingView = pending?.slot === slot;
           return (
             <div key={slot} className="space-y-2 rounded border border-port-border p-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">{SLOT_LABELS[slot]} view</h3>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">{SLOT_LABELS[slot]}</h3>
                 {!readOnly && (
                   <div className="flex gap-1">
                     {canMake && <button type="button" className="port-btn port-btn-secondary text-xs px-2" disabled={busy !== null}
@@ -188,7 +205,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
               {makingView && sendBar(busy === `make-view:${slot}`)}
               {picking === slot && (
                 candidates.length > 0 ? (
-                  <div className="grid grid-cols-3 gap-1" role="list" aria-label={`Images for the ${slot} view`}>
+                  <div className="grid grid-cols-3 gap-1" role="list" aria-label={`Images for the ${SLOT_LABELS[slot].toLowerCase()}`}>
                     {candidates.map((m) => (
                       <button key={`${m.mediaKey}:${m.kind}`} type="button" role="listitem" disabled={busy !== null}
                         onClick={async () => { if (await setView(m, { slot })) setPicking(null); }}
@@ -221,6 +238,9 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                                 className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null}
                                 onClick={() => send({ mediaKey: image.mediaKey, kind: image.kind, type, mode: LOCAL_SURFACE_MAP_MODE })}>
                                 {working && !isPending ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Cpu size={11} aria-hidden="true" />}Local</button>}
+                              <button type="button" title={`Add existing images as ${SURFACE_MAP_LABELS[type].toLowerCase()} candidates`}
+                                className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null}
+                                onClick={() => setChoosingMaps({ source: image, type })}>Choose</button>
                             </div>
                           )}
                         </div>
@@ -235,7 +255,8 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                     );
                   })}
                 </>
-              ) : picking !== slot && <p className="text-xs text-port-text-muted">No {slot} view yet.</p>}
+              ) : picking !== slot && <p className="text-xs text-port-text-muted">{slot === REFERENCE_SHEET_SLOT
+                ? 'No reference sheet yet. Choose one that shows several views at once, such as one made on the Sheets tab.' : `No ${slot} view yet.`}</p>}
             </div>
           );
         })}
@@ -264,6 +285,13 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
           </div>
         )}
       </div>
+
+      {choosingMaps && (
+        <Suspense fallback={null}>
+          <GalleryImagePicker open multiple allowUpload onClose={() => setChoosingMaps(null)} onSelect={fileExistingMap}
+            excluded={[choosingMaps.source.mediaKey, ...mapCandidates(list, choosingMaps.source.mediaKey, choosingMaps.type).map((m) => m.mediaKey)]} />
+        </Suspense>
+      )}
 
       {stale.length > 0 && (
         <div className="space-y-1">

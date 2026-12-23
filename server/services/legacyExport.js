@@ -12,8 +12,8 @@
  * compute a SHA-256 manifest, emit `legacy-export:*` socket events, and return a
  * single zip Buffer via the dependency-free `zipWriter.js`.
  *
- * Phase 1 (this file): server-side zip bundle, no PDF, no client UI. PDF
- * rendering and the export UI are tracked as follow-up issues.
+ * The bundle can include a PDF rendering of the same sections
+ * (`legacy-portrait.pdf`). The export UI is the Legacy Export tab in Digital Twin.
  */
 
 import { emitToOperatorsOn } from './socketIo.js';

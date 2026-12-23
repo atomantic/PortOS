@@ -2,7 +2,6 @@ import { emitToOperatorsOn } from './socketIo.js';
 import { watch, mkdirSync } from 'node:fs';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { assertNotRealDataWrite } from '../lib/testDataIsolation.js';
-import { wakeWorker } from './mediaJobQueue/workerSignal.js';
 
 let watcher;
 let timer;
@@ -73,11 +72,11 @@ async function emitChanges() {
     do {
       changesQueued = false;
       emitToOperatorsOn(boundIo, 'maintenance:changed');
-      const readiness = await readinessProjectionAsync();
-      // The updater can release its hold in a separate process.
-      if (readiness.state === 'normal') wakeWorker();
-      emitReadiness(readiness);
+      const status = await getMaintenanceStatusAsync();
+      emitReadiness(readinessProjection(status));
       if (!watcher && boundIo) bindMaintenanceIo(boundIo);
+      // The updater can release its hold in a separate process; queues here wait for this event.
+      maintenance.events.emit('changed', status);
     } while (changesQueued);
   } catch (err) {
     console.error(`❌ Maintenance change notification failed: ${err.message}`);

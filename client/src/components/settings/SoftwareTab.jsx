@@ -13,6 +13,7 @@ import {
   getBrowserUpdatePreflight,
   getSoftwareHistory,
   getSoftwareInventory,
+  installFfmpeg,
   installManagedBlender,
   repairPm2BootPrivacy,
   restartBrowser,
@@ -41,7 +42,9 @@ const STATES = {
   missing: { label: 'Not installed', tone: 'note' },
   unsupported: { label: 'Not on this platform', tone: 'note' },
 };
+// A missing component that features require stays listed: errors send people here.
 const HIDDEN_BY_DEFAULT = new Set(['missing', 'unsupported']);
+const hiddenByDefault = (row) => !row.required && HIDDEN_BY_DEFAULT.has(row.state);
 
 // Each action is the component home's own endpoint, so guards (busy install,
 // pinned formula, unsupported platform) behave exactly as they do there.
@@ -52,6 +55,7 @@ const ACTIONS = {
   'pm2-boot-privacy': (_action, { silent, signal }) => repairPm2BootPrivacy({ silent, ...(signal ? { signal } : {}) }),
   'ytdlp-update': (_action, { silent, signal }) => updateYtDlp({ silent, ...(signal ? { signal } : {}) }),
   'ytdlp-install': (_action, { silent, signal }) => installYtDlp({ silent, ...(signal ? { signal } : {}) }),
+  'ffmpeg-install': (_action, { silent, signal }) => installFfmpeg({ silent, ...(signal ? { signal } : {}) }),
   'harness-update': (action, opts) => runHarnessAction(action.runtime, 'update', opts),
   'restart-browser': (_action, opts) => restartManagedBrowser(opts),
   'ollama-upgrade': (_action, { silent, signal, acknowledgeBusy }) => upgradeLocalLlmBackend('ollama', {
@@ -70,6 +74,7 @@ const BACKGROUND_JOBS = {
   'ollama-upgrade': backgroundJob('localLlm:progress', 'ollama-upgrade', 'ollama'),
   'ytdlp-update': backgroundJob('ytdlp:update', 'ytdlp-update', 'yt-dlp'),
   'ytdlp-install': backgroundJob('ytdlp:update', 'ytdlp-install', 'yt-dlp'),
+  'ffmpeg-install': backgroundJob('software:ffmpeg', 'ffmpeg-install', 'ffmpeg'),
   'blender-install': backgroundJob('software:blender', 'blender-install', 'blender'),
 };
 const JOB_SPECS = Object.values(BACKGROUND_JOBS);
@@ -409,9 +414,9 @@ export default function SoftwareTab() {
 
   const components = data?.components || [];
   const query = showAll ? filter.trim().toLowerCase() : '';
-  const visible = components.filter((row) => (showAll || row.busy || pending === row.id || backgroundJob?.id === row.id || !HIDDEN_BY_DEFAULT.has(row.state))
+  const visible = components.filter((row) => (showAll || row.busy || pending === row.id || backgroundJob?.id === row.id || !hiddenByDefault(row))
     && (!query || `${row.name} ${row.summary || ''} ${row.usedBy || ''}`.toLowerCase().includes(query)));
-  const hiddenCount = components.filter((row) => HIDDEN_BY_DEFAULT.has(row.state)).length;
+  const hiddenCount = components.filter(hiddenByDefault).length;
   const counts = STATE_ORDER
     .map((state) => [state, components.filter((row) => row.state === state).length])
     .filter(([state, count]) => count > 0 && !HIDDEN_BY_DEFAULT.has(state));

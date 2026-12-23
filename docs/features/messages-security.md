@@ -31,7 +31,11 @@ PortOS keeps no copy of a message its sender set to disappear, in Messages or th
 
 iMessage, Slack, and the WhatsApp and Discord export importers apply no such filter. PortOS keeps what they provide.
 
-Earlier versions stored some of these messages from Signal Desktop and Telegram. The first Signal Desktop sync after upgrading deletes the Timeline events for flagged messages still in Signal's database, and retries on the next sync if that fails. Every later sync deletes the Timeline events of messages the sender deleted for everyone, which Signal Desktop keeps as erased rows, so a deleted message does not keep its Timeline copy. A Telegram sync deletes the cached row and Timeline event for each disappearing message it still finds in recent history. Messages that already expired at the source, or that fall outside that history, cannot be identified. Remove them with **Purge history** for a Signal conversation, or **Manage imported data** on the Timeline for a whole source. Deleting a Telegram account deletes its Messages cache. Existing database backups keep their copies.
+Earlier versions stored some of these messages from Signal Desktop, Telegram and WhatsApp history sync. The first Signal Desktop sync after upgrading deletes the Timeline events for flagged messages still in Signal's database, and retries on the next sync if that fails. Every later sync deletes the Timeline events of messages the sender deleted for everyone, which Signal Desktop keeps as erased rows, so a deleted message does not keep its Timeline copy. A Telegram sync deletes the cached row and Timeline event for each disappearing message it still finds in recent history. Messages that already expired at the source, or that fall outside that history, cannot be identified. Remove them with **Purge history** for a Signal conversation, or **Manage imported data** on the Timeline for a whole source. Deleting a Telegram account deletes its Messages cache.
+
+Stored WhatsApp copies carry no timer, so PortOS cannot find the disappearing ones for you. If you paired WhatsApp with an earlier version, use **Clear cache** on the account in **Messages → Config**, then delete the `whatsapp` source under **Manage imported data** on the Timeline. Both remove every WhatsApp message PortOS holds, including imported chat exports, which you can import again.
+
+Existing database backups keep their copies.
 
 ## Connect a Slack workspace
 

@@ -43,6 +43,9 @@ export function excerptRole(project, excerpt) {
 
 const fmt = (sec) => formatTimecode(sec, 1);
 
+// An imported excerpt brings its review notes; its video stayed on the source install.
+const hasNotesOnly = (excerpt) => excerpt.status === 'complete' && !excerpt.filename && excerpt.notes?.length > 0;
+
 function NoteRow({ excerptId, note, busy, onEdit, onDelete, onSeek }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(note.note);
@@ -61,10 +64,10 @@ function NoteRow({ excerptId, note, busy, onEdit, onDelete, onSeek }) {
   }
   return (
     <li className="flex flex-wrap items-start gap-1.5 text-xs">
-      <button type="button" onClick={() => onSeek(note.atSec)} className="text-port-accent font-mono shrink-0 min-h-[44px] pointer-fine:sm:min-h-0" title="Jump to this moment">
+      {onSeek ? <button type="button" onClick={() => onSeek(note.atSec)} className="text-port-accent font-mono shrink-0 min-h-[44px] pointer-fine:sm:min-h-0" title="Jump to this moment">
         {fmt(note.atSec)}
-      </button>
-      <span className="min-w-0 flex-1 break-words">{note.note}</span>
+      </button> : <span className="font-mono shrink-0">{fmt(note.atSec)}</span>}
+      <span className="min-w-48 flex-1 break-words">{note.note}</span>
       {note.verdict && <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase shrink-0 ${VERDICT_STYLES[note.verdict] || ''}`}>{note.verdict}</span>}
       <div className="flex items-center gap-1 shrink-0">
         <button type="button" title="Flag an issue" aria-label="Flag an issue"
@@ -138,6 +141,7 @@ function ExcerptCard({ project, onEditShot, projectId, onNavigate, excerpt, role
   const videoRef = useRef(null);
   const [draft, setDraft] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const notesOnly = hasNotesOnly(excerpt);
   const seek = (t) => { if (videoRef.current) { videoRef.current.currentTime = t; videoRef.current.play?.().catch(() => {}); } };
   const addNoteHere = () => {
     if (!draft.trim()) return;
@@ -184,8 +188,15 @@ function ExcerptCard({ project, onEditShot, projectId, onNavigate, excerpt, role
                 : <button type="button" disabled={deleting} onClick={() => setConfirmingDelete(true)} className="text-port-error flex items-center gap-1 disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0"><Trash2 size={12} /> Delete</button>}
         </div>
       </div>
-      <p className="text-xs text-port-text-muted">{excerpt.dependencyState?.status === 'stale' ? 'Made before later changes · re-render this range to see them' : excerpt.dependencyState?.status === 'current' ? 'Matches current inputs · production approval is separate' : 'Draft · approval is separate'}{excerpt.createdAt ? ` · ${formatDateTime(excerpt.createdAt)}` : ''}</p>
+      <p className="text-xs text-port-text-muted">{notesOnly ? 'The project bundle carried these notes without the video. Render this range again to watch it.' : excerpt.dependencyState?.status === 'stale' ? 'Made before later changes · re-render this range to see them' : excerpt.dependencyState?.status === 'current' ? 'Matches current inputs · production approval is separate' : 'Draft · approval is separate'}{excerpt.createdAt ? ` · ${formatDateTime(excerpt.createdAt)}` : ''}</p>
       {excerpt.status === 'error' && excerpt.error && <p role="alert" className="text-xs text-port-error">{excerpt.error}</p>}
+      {notesOnly && (
+        <ul className="space-y-1">
+          {excerpt.notes.map((note) => (
+            <NoteRow key={note.id} excerptId={excerpt.id} note={note} busy={noteBusy === excerpt.id} onEdit={onEditNote} onDelete={onDeleteNote} />
+          ))}
+        </ul>
+      )}
       {excerpt.status === 'complete' && excerpt.filename && (
         <div className="space-y-2">
           <video ref={videoRef} src={`/data/videos/${excerpt.filename}`} controls playsInline preload="metadata"
@@ -239,7 +250,7 @@ export default function ExcerptPanel({ project, rendering, occupied = rendering,
   const seen = new Set();
   for (const e of newest) {
     const key = `${roleOf.get(e.id)}:${e.startSec}:${e.endSec}:${e.aspect || ''}`;
-    if (e.status === 'complete' && e.filename && !seen.has(key)) { seen.add(key); currentIds.add(e.id); }
+    if ((hasNotesOnly(e) || (e.status === 'complete' && e.filename)) && !seen.has(key)) { seen.add(key); currentIds.add(e.id); }
   }
   const visible = newest.filter(e => e.status === 'rendering' || currentIds.has(e.id));
   const history = newest.filter(e => !visible.includes(e));

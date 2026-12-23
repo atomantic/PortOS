@@ -5,7 +5,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 const f = vi.hoisted(() => ({
   settings: {}, provider: null, providers: [], active: null, reply: null, earlier: [], sketches: [], candidates: {}, fits: vi.fn(async () => {}),
   run: vi.fn(), enqueue: vi.fn(), video: vi.fn(), createProject: vi.fn(), usage: vi.fn(async () => {}), config: {},
-  code: vi.fn(), wav: vi.fn(), saveTake: vi.fn(async () => ({})), deleteTrack: vi.fn(async () => {}),
+  code: vi.fn(), wav: vi.fn(), jobs: [], saveTake: vi.fn(async () => ({})), deleteTrack: vi.fn(async () => {}),
 }));
 const records = vi.hoisted(() => new Map());
 vi.mock('../../lib/collectionStore.js', () => ({ createCollectionStore: ({ type }) => ({
@@ -35,7 +35,7 @@ vi.mock('../creativeStyleSources.js', () => ({
   resolveUniverseStyleSource: vi.fn(),
   resolveMoodBoardStyleSource: async () => ({ board: { name: 'Salt', stylePrompt: 'chalky film, low sun', items: [{ caption: 'a red boat' }] }, images: [] }),
 }));
-vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob: f.enqueue }));
+vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob: f.enqueue, listJobs: () => f.jobs }));
 vi.mock('../videoGen/submitJob.js', () => ({ submitVideoGenJob: f.video }));
 vi.mock('../musicCode.js', () => ({ writeMusicCode: f.code, saveCodeTakeToTrack: f.saveTake }));
 vi.mock('../../lib/songSynth/songSynthLocalRenderer.js', () => ({ renderLocalSongSynth: f.wav }));
@@ -53,12 +53,19 @@ vi.mock('./store.js', () => ({
   listSeedHistory: async () => [],
   setSketchJob: async (id, jobId) => { f.sketches.find(row => row.id === id).jobId = jobId; },
   settleSketch: async (id, patch) => Object.assign(f.sketches.find(row => row.id === id), patch),
+  readSketch: async (id) => { const row = f.sketches.find(sketch => sketch.id === id); return { ...row, source_id: row.sourceId }; },
+  requeueSketch: async (id) => {
+    const row = f.sketches.find(sketch => sketch.id === id);
+    if (row.status !== 'failed') throw new ServerError('This sketch changed', { status: 409, code: 'SKETCH_STATE' });
+    return Object.assign(row, { status: 'queued', jobId: null });
+  },
 }));
 
-const { createCommission, getCommission, updateCommission } = await import('../creativeCommissions/store.js');
+const { createCommission, deleteCommission, getCommission, updateCommission } = await import('../creativeCommissions/store.js');
 const { runCommissionNow, runScheduledCommission } = await import('../creativeCommissions/scheduler.js');
 const { surfaceCommissionBlocked } = await import('../creativeCommissions/surface.js');
 const { buildSketchSetPrompt } = await import('./sketchPrompt.js');
+const { retrySketch } = await import('./sketchSet.js');
 
 const API = { id: 'api', name: 'Example API', type: 'api', endpoint: 'https://api.example.com/v1' };
 const input = (counts, patch = {}) => ({
@@ -76,7 +83,7 @@ const runSet = async (counts, patch) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(f, { settings: { imageGen: { mode: 'grok', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, config: {} });
+  Object.assign(f, { settings: { imageGen: { mode: 'grok', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, config: {}, jobs: [] });
   f.run.mockImplementation(async () => ({ text: f.reply }));
   let jobs = 0;
   f.enqueue.mockImplementation(async () => ({ jobId: `job-${++jobs}` }));
@@ -212,6 +219,18 @@ describe('a sketch set', () => {
     expect(f.enqueue).toHaveBeenCalledTimes(2);
   });
 
+  it('names every item it asks for, and keeps a text whose kind came back in other words and without a premise', async () => {
+    const idea = (item, kind) => ({ item, kind, title: `Idea ${item}`, premise: 'It happens.', prompt: `Prompt ${item}.` });
+    const { premise: _none, ...text } = idea(3, 'short text');
+    f.reply = JSON.stringify({ items: [idea(2, 'image'), idea(1, 'image'), text] });
+    const { outcome, runs } = await runSet({ image: 2, text: 1 });
+    expect(f.run.mock.calls[0][0].prompt).toContain('{"item":2,"kind":"image","title":"...","premise":"...","prompt":"..."},{"item":3,"kind":"text",');
+    expect(f.sketches.map(({ kind, title }) => [kind, title])).toEqual([['image', 'Idea 1'], ['image', 'Idea 2'], ['text', 'Idea 3']]);
+    expect(f.sketches[2]).toMatchObject({ status: 'ready', output: 'Prompt 3.' });
+    expect(outcome.sketchIds).toHaveLength(3);
+    expect(runs[0].reason).toBeFalsy();
+  });
+
   it('tells the user once when the mornings keep failing', async () => {
     f.reply = 'Here are some ideas!';
     const { id } = await createCommission({ ...input({ image: 1 }), enabled: true });
@@ -258,6 +277,58 @@ describe('a sketch set', () => {
     await vi.waitFor(() => expect(f.sketches[0]).toMatchObject({ status: 'failed', failureReason: expect.stringContaining('8 seconds') }));
     expect(f.code).toHaveBeenCalledWith(expect.objectContaining({ localOnly: true }));
     expect(f.saveTake).not.toHaveBeenCalled();
+  });
+});
+
+describe('trying an unfinished idea again', () => {
+  const failed = async (counts, patch) => {
+    f.reply = items(...Object.keys(counts));
+    f.enqueue.mockRejectedValueOnce(new Error('The image model is not installed.'));
+    f.video.mockRejectedValueOnce(new Error('The clip model is not installed.'));
+    const { id } = await runSet(counts, patch);
+    expect(f.sketches[0].status).toBe('failed');
+    vi.clearAllMocks();
+    return id;
+  };
+
+  it('renders the saved prompt on the renderer and in the shape the commission has now, without a text call', async () => {
+    const id = await failed({ image: 1 });
+    f.settings = { imageGen: { mode: 'codex', codex: { enabled: true }, grok: { enabled: true } } };
+    await updateCommission(id, { sketchSet: { ...input({ image: 1 }).sketchSet, imageMode: 'grok' }, generation: { aspectRatio: '9:16' } });
+    expect(await retrySketch('sketch-1')).toMatchObject({ status: 'queued', jobId: 'job-1' });
+    expect(f.enqueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'image', params: expect.objectContaining({ mode: 'grok', prompt: 'Prompt 1.', width: 768, height: 1344, creativeSketch: { sketchId: 'sketch-1' } }) }));
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.usage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['image', { imageMode: 'codex' }, /Codex/i],
+    ['clip', { clipMode: 'grok' }, /Grok/],
+  ])('says why when the renderer of an %s is still off, and never takes another one', async (kind, patch, reason) => {
+    f.settings = { imageGen: { mode: 'local', codex: { enabled: true }, grok: { enabled: true } } };
+    await failed({ [kind]: 1 }, patch);
+    f.settings = { imageGen: { mode: 'local', codex: { enabled: false }, grok: { enabled: false } } };
+    expect(await retrySketch('sketch-1')).toMatchObject({ status: 'failed', failureReason: expect.stringMatching(reason) });
+    expect(f.enqueue).not.toHaveBeenCalled();
+    expect(f.video).not.toHaveBeenCalled();
+  });
+
+  it('starts one render for two presses, and none while the Render Queue still has one of this idea', async () => {
+    await failed({ image: 1 });
+    const presses = await Promise.allSettled([retrySketch('sketch-1'), retrySketch('sketch-1')]);
+    expect(presses.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(f.enqueue).toHaveBeenCalledOnce();
+
+    f.sketches[0].status = 'failed';
+    f.jobs = [{ id: 'old', status: 'failed', params: { creativeSketch: { sketchId: 'sketch-1' } } }, { id: 'again', status: 'running', params: { creativeSketch: { sketchId: 'sketch-1' } } }];
+    expect(await retrySketch('sketch-1')).toMatchObject({ status: 'queued', jobId: 'again' });
+    expect(f.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it('refuses when the commission is deleted, and leaves the idea and its reason alone', async () => {
+    await deleteCommission(await failed({ image: 1 }));
+    await expect(retrySketch('sketch-1')).rejects.toMatchObject({ status: 409, code: 'SKETCH_COMMISSION' });
+    expect(f.sketches[0]).toMatchObject({ status: 'failed', failureReason: 'The image model is not installed.' });
   });
 });
 

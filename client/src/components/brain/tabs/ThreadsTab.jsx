@@ -156,11 +156,13 @@ function ThreadRow({ thread, onOpen, onDone, onTag }) {
         <button
           type="button"
           onClick={() => onDone(thread)}
-          className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 mt-0.5 shrink-0 w-5 h-5 rounded border border-port-border text-transparent hover:text-port-success hover:border-port-success flex items-center justify-center"
+          className="group port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 mt-0.5 shrink-0 w-5 h-5 flex items-center justify-center"
           aria-label={`Mark "${thread.title}" done`}
           title="Mark done"
         >
-          <Check size={12} />
+          <span aria-hidden="true" className="w-5 h-5 rounded border border-port-border text-transparent group-hover:text-port-success group-hover:border-port-success flex items-center justify-center">
+            <Check size={12} />
+          </span>
         </button>
       )}
       <button type="button" onClick={() => onOpen(thread)} className="flex-1 min-w-0 text-left">

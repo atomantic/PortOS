@@ -422,14 +422,15 @@ describe('ChiefOfStaff config mount readiness (#11548)', () => {
 });
 
 describe('ChiefOfStaff handleForceEvaluate', () => {
-  it('does not toast success or advance the status message when the evaluate fails', async () => {
-    api.forceCosEvaluate.mockRejectedValue(new Error('evaluate failed'));
+  it('does not toast success or advance the status message when the evaluate is refused', async () => {
+    const refusal = 'Chief of Staff is stopped. Start it to run tasks.';
+    api.forceCosEvaluate.mockRejectedValue(new Error(refusal));
     await renderSettledConfigTab();
 
     const button = await screen.findByRole('button', { name: /Force Evaluate/i });
     fireEvent.click(button);
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('evaluate failed'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(refusal));
     expect(toast.success).not.toHaveBeenCalled();
     // State contract: a failed evaluate must NOT switch the status bubble to the
     // "Evaluating tasks..." (thinking) message — it stays on the idle message.
@@ -438,8 +439,19 @@ describe('ChiefOfStaff handleForceEvaluate', () => {
     expect(screen.queryAllByTitle('Idle - waiting for tasks...').length).toBeGreaterThan(0);
   });
 
+  it('says what a paused pass covered and leaves the status message alone', async () => {
+    const message = 'Chief of Staff is paused. Only Run Now requests were checked.';
+    api.forceCosEvaluate.mockResolvedValue({ success: true, paused: true, message });
+    await renderSettledConfigTab();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Force Evaluate/i }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(message));
+    expect(screen.queryAllByText('Evaluating tasks...')).toHaveLength(0);
+  });
+
   it('toasts success and advances the status message after the evaluate resolves', async () => {
-    api.forceCosEvaluate.mockResolvedValue({ success: true });
+    api.forceCosEvaluate.mockResolvedValue({ success: true, paused: false, message: 'Evaluation triggered' });
     await renderSettledConfigTab();
 
     const button = await screen.findByRole('button', { name: /Force Evaluate/i });

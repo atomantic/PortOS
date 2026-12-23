@@ -5,6 +5,8 @@ vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob }));
 let stored = null;
 vi.mock('./projects/projects.js', () => ({ getProject: async () => stored }));
 vi.mock('../settings.js', () => ({ getSettings: async () => ({}) }));
+let houseRules = [];
+vi.mock('../productionRules/store.js', () => ({ loadProductionRules: async () => ({ rules: houseRules, projects: {}, dismissed: {} }) }));
 vi.mock('../../lib/pathSafety.js', async (importOriginal) => ({
   ...(await importOriginal()),
   resolveGalleryImage: (id) => (id ? `/gallery/${id}` : null),
@@ -67,6 +69,21 @@ describe('submitSequenceCoverage', () => {
     expect(params.musicVideo.sceneId).toBeUndefined();
     expect(params.sourceImagePath).toBeUndefined();
     expect(Object.keys(params.musicVideoSequenceDependencies)).toEqual(['a', 'b', 'c']);
+  });
+
+  // Catches a run whose clip rules are missing from the request, its record or the preview the card shows (#25770).
+  it.each(['fal', 'grok', 'local'])('sends the house rules with a %s run as its preview shows them, or leaves them out', async (backend) => {
+    houseRules = [{ id: 'r1', text: 'Nobody speaks.', appliesTo: 'clip', tags: ['silent'], enabled: true }];
+    stored = { ...project([scene('a', 0, 0.8), scene('b', 0.8, 1.6), scene('c', 1.6, 4)]), videoSettings: { backend, falModelId: 'minimax/h3-max/reference-to-video', modelId: 'ltx' } };
+    const sceneIds = planProjectSequenceCoverage(stored).groups[0].sceneIds;
+    const preview = await submitSequenceCoverage('p1', { sceneIds, dryRun: true });
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(preview.sentPrompt).toMatch(/\n\nNobody speaks\.$/);
+    expect(preview.promptAdditions).toContainEqual({ id: 'house-rules', label: 'House rules', text: 'Nobody speaks.' });
+    await submitSequenceCoverage('p1', { sceneIds });
+    expect(enqueueJob.mock.calls[0][0].params).toMatchObject({ prompt: preview.sentPrompt, promptAdditions: [{ id: 'house-rules', label: 'House rules', text: 'Nobody speaks.' }] });
+    expect((await submitSequenceCoverage('p1', { sceneIds, houseRules: false, dryRun: true })).sentPrompt).not.toContain('Nobody speaks');
+    houseRules = [];
   });
 
   it('refuses a run that includes the performance shot or is longer than the model max', async () => {

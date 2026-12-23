@@ -45,6 +45,7 @@ vi.mock('../musicVideo/clipCastReferences.js', () => ({
 vi.mock('../musicVideo/performanceShot.js', () => ({ preparePerformanceShot: async () => null }));
 vi.mock('../musicVideo/submissionGuards.js', () => ({ applyMusicVideoSubmissionGuards: async () => [] }));
 vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob: m.enqueue }));
+vi.mock('../productionRules/store.js', () => ({ loadProductionRules: async () => ({ rules: [], dismissed: {}, projects: {} }) }));
 
 import { submitVideoGenJob } from './submitJob.js';
 

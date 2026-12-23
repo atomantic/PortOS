@@ -130,6 +130,15 @@ describe('system idle verdict', () => {
     ]);
   });
 
+  it('counts waiting renders as queued work, and leaves them out of the manual update warning', () => {
+    const renders = [{ kind: 'film', noun: 'film job' }, { kind: 'film', noun: 'film job', queued: true }, { kind: 'film', noun: 'film job', queued: true }];
+    expect(summarizeSystemActivity(snapshot({ renders }))).toMatchObject({
+      idle: false, activeCount: 1, queuedCount: 2,
+      blockers: [{ kind: 'render:film', label: '1 film job running', count: 1 }, { kind: 'render-queued:film', label: '2 film jobs queued', count: 2 }],
+    });
+    expect(manualUpdateBlockers({ observedWork: { renders } })).toEqual([{ kind: 'render:film', label: '1 film job running', count: 1 }]);
+  });
+
   it('counts a running backup snapshot as activity', () => {
     const verdict = summarizeSystemActivity(snapshot({ backup: { inProgress: true } }));
     expect(verdict.idle).toBe(false);
