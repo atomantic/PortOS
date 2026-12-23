@@ -1,7 +1,8 @@
 /**
- * `useListResource`'s shape for a list the server announces changes to: `{ items, state, error, retry,
- * setItems }`, re-read on the named events, reconnect and tab show. Use when: a list section must follow
- * writes made elsewhere (another tab, an agent, a peer) — `useListResource` reads once.
+ * `useListResource`'s shape for a list the server announces changes to. Use when: a list must follow
+ * writes made elsewhere (another tab, an agent, a peer).
+ *
+ * Returns `{ items, state, error, retry, setItems }` and re-reads on the events, reconnect and tab show.
  */
 
 import { useCallback } from 'react';
