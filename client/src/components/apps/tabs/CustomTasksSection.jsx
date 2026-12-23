@@ -64,7 +64,7 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-lg font-semibold text-white">Custom Tasks</h3>
+          <h2 className="text-lg font-semibold text-white">Custom Tasks</h2>
           <p className="text-sm text-gray-500">Your own prompt + schedule, run by a CoS agent against this app</p>
         </div>
         <button

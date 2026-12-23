@@ -355,7 +355,7 @@ function RunCard({ run, selected, compareFull, onToggle, onDelete, onResume }) {
     <li className={`flex flex-col gap-2 rounded-xl border bg-port-card p-3 ${selected ? 'border-port-accent' : 'border-port-border'}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="break-all font-mono text-sm text-white">{run.modelId}</h3>
+          <h2 className="break-all font-mono text-sm text-white">{run.modelId}</h2>
           <p className="text-[11px] text-gray-500">{runSource(run)} · {timeAgo(run.createdAt)}</p>
           {musicLine(run) && <p className="text-[11px] text-gray-400">{musicLine(run)}</p>}
         </div>

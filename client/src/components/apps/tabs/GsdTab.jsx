@@ -80,7 +80,7 @@ function GsdSetupGuide({ gsd, appId, repoPath, onRefresh }) {
           <div className="flex items-center gap-3">
             <Compass size={24} className="text-port-accent" />
             <div>
-              <h3 className="text-lg font-semibold text-white">GSD Project Setup</h3>
+              <h2 className="text-lg font-semibold text-white">GSD Project Setup</h2>
               <p className="text-sm text-gray-500">Follow the steps below to initialize GSD project tracking</p>
             </div>
           </div>
