@@ -556,6 +556,18 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     expect(makingOfStory.items.map((item) => item.id)).toEqual(['item-1']);
   });
 
+  const synced = (endSec, takes = []) => ({ storyboardId: 'board-1', storyboardSync: true, scenes: [{ sceneId: 'scene-1', panelId: 'panel-1', startSec: 0, endSec, takes }] });
+  it.each([
+    ['retimed shots, which the board would write over', synced(2), synced(4), false],
+    ['shots the board times the same', synced(4, [{ takeId: 'take-1' }]), synced(4), true],
+  ])('leaves storyboard sync right after restoring %s', async (_label, local, peer, following) => {
+    const { id, entryId } = await overwrittenFilm(local, peer);
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    const restored = await videoSvc.getProject(id);
+    expect(restored.scenes[0]).toMatchObject({ endSec: local.scenes[0].endSec });
+    expect(restored.storyboardSync).toBe(following);
+  });
+
   it('keeps the current status over an archived render that has no job left', async () => {
     const { id, entryId } = await overwrittenFilm({ filmLook: { grain: 0.4 } }, { status: 'complete' });
     const entry = await resolver.getConflict(entryId);
