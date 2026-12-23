@@ -68,8 +68,7 @@ function NumberField({ label, value, onCommit, min, max, step = 0.1, placeholder
  * the stored direction they started from.
  */
 export default function WorldDirectTab({ project, draft, setDraft, brief, setBrief, onSaved }) {
-  const filmId = project.scene?.filmId || null;
-  const { data: scene, error, refetch, updateData } = useWorldScene(project);
+  const { data: scene, filmId, filmDeleted, error, refetch, updateData } = useWorldScene(project);
   const [findings, setFindings] = useState([]);
   const lastDirect = (project.runs || []).filter((run) => run.kind === 'direct').at(-1) || null;
   const directing = lastDirect?.status === 'running' || lastDirect?.status === 'queued';
@@ -101,7 +100,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
   if (!filmId) {
     return (
       <p className="max-w-3xl text-sm text-port-text-muted">
-        Direction shoots and lights the world's scene. Make the scene on the <Link to={`/world-builder/${encodeURIComponent(project.id)}/scene`} className="text-port-accent hover:underline">Scene tab</Link> first.
+        {filmDeleted ? 'The scene film was deleted. ' : ''}Direction shoots and lights the world's scene. Make the scene on the <Link to={`/world-builder/${encodeURIComponent(project.id)}/scene`} className="text-port-accent hover:underline">Scene tab</Link> first.
       </p>
     );
   }

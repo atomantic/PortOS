@@ -220,6 +220,18 @@ describe('World Builder scene', () => {
     expect((await request(app).post(`${BASE}/scene`).send({})).body.code).toBe('WORLD_SCENE_EXISTS');
   });
 
+  it('makes the scene again once its film was deleted', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    world.films = [];
+    expect((await request(app).get(`${BASE}/scene`)).body.code).toBe('WORLD_SCENE_FILM_MISSING');
+    world.films = [{ id: 'another-film' }];
+    const again = await request(app).post(`${BASE}/scene`).send({});
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.scene).toMatchObject({ filmId: 'film-2' });
+    expect((await request(app).get(`${BASE}/scene`)).body).toMatchObject({ filmId: 'film-2', dataValid: true, assets: [{ slug: 'writing-desk' }, { slug: 'desk-lamp' }] });
+    expect((await request(app).post(`${BASE}/scene`).send({})).body.code).toBe('WORLD_SCENE_EXISTS');
+  });
+
   it('adds models built since, keeping every placement, anchor and room edit, and drops a concept removed from the world', async () => {
     await request(app).post(`${BASE}/scene`).send({});
     const edited = await worldJson();

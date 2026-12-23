@@ -200,10 +200,10 @@ async function writeWorldData(owner, data) {
   return revisionOf(text);
 }
 
-/** Make the world's scene film. A world that has one already, or has no built model yet, is refused. */
+/** Make the world's scene film. A world that still has one, or has no built model yet, is refused. */
 export async function createWorldScene(projectId) {
   const project = await requireProject(projectId);
-  if (project.scene?.filmId) throw new ServerError('This world already has a scene. Add new models to it instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
+  if (await sceneFilmOwner(project)) throw new ServerError('This world already has a scene. Add new models to it instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
   const built = await builtConcepts(project);
   if (!built.length) {
     throw new ServerError('No concept has a published model yet. Build models on the Concepts tab first.', { status: 409, code: 'WORLD_SCENE_NO_MODELS' });
@@ -218,7 +218,7 @@ export async function createWorldScene(projectId) {
     const copies = await copyModels(owner, built, []);
     await writeWorldData(owner, await worldData(project, copies, null));
     const next = await mutateWorldProject(projectId, (current) => {
-      if (current.scene?.filmId) throw new ServerError('This world already has a scene.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
+      if (current.scene?.filmId !== project.scene?.filmId) throw new ServerError('This world already has a scene.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
       return { ...current, scene: { filmId: record.id, createdAt: new Date().toISOString() } };
     });
     console.log(`🌍 Made the scene film ${record.id.slice(0, 8)} for World Project ${projectId.slice(0, 14)} with ${copies.length} model(s)`);
@@ -233,13 +233,21 @@ export async function createWorldScene(projectId) {
   }
 }
 
-async function requireScene(project) {
-  if (!project.scene?.filmId) throw new ServerError('This world has no scene yet. Make it first.', { status: 409, code: 'WORLD_SCENE_MISSING' });
+/** The scene film's workspace owner; null when the world has no scene or its film was deleted. */
+async function sceneFilmOwner(project) {
+  if (!project.scene?.filmId) return null;
   const { codeAnimationFilmOwner } = await film();
   return codeAnimationFilmOwner(project.scene.filmId).catch((error) => {
-    if (error?.status === 404) throw new ServerError('The scene film was deleted. Make the scene again.', { status: 409, code: 'WORLD_SCENE_FILM_MISSING' });
+    if (error?.status === 404) return null;
     throw error;
   });
+}
+
+async function requireScene(project) {
+  if (!project.scene?.filmId) throw new ServerError('This world has no scene yet. Make it first.', { status: 409, code: 'WORLD_SCENE_MISSING' });
+  const owner = await sceneFilmOwner(project);
+  if (!owner) throw new ServerError('The scene film was deleted. Make the scene again.', { status: 409, code: 'WORLD_SCENE_FILM_MISSING' });
+  return owner;
 }
 
 /** Copy in models built since the scene was made; every placement, anchor and room edit stays. */

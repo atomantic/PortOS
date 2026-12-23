@@ -1,17 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Clapperboard, Download, LayoutGrid, Mountain, Plus, RefreshCw, Send } from '../icons';
 import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { isSceneBusy } from '../../lib/worldBuilder.js';
 import {
-  addNewWorldSceneModels, createWorldScene, getWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
+  addNewWorldSceneModels, createWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
 } from '../../services/apiWorldBuilder.js';
 import { codeAnimationFilmApi, promoteFilm } from '../../services/apiCodeAnimation.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
 import AlbumTrackPicker from '../music/AlbumTrackPicker';
 import { sampleText } from './reviewSample.js';
+import { useWorldScene } from './useWorldScene.js';
 
 const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
 const meters = (n) => `${Number(n.toFixed(2))} m`;
@@ -33,22 +35,10 @@ const placeText = (p) => (p ? `at ${p.position.map((n) => Number(n.toFixed(2))).
  * in its world.json. Renders, Blender and the files live on the film's page.
  */
 export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
-  const [scene, setScene] = useState(null);
-  const [loadError, setLoadError] = useState(null);
-  const filmId = project.scene?.filmId || null;
+  const { data: scene, filmId, filmDeleted, error, refetch, updateData } = useWorldScene(project);
   const builtCount = (project.concepts || []).filter((c) => c.blenderModelId).length;
 
-  // Read again when the project changes (a new film, a build that finished); the film's own edits show on reopen.
-  useEffect(() => {
-    let current = true;
-    setLoadError(null);
-    getWorldScene(project.id, { silent: true })
-      .then((next) => { if (current) setScene(next); })
-      .catch((error) => { if (current) setLoadError(error?.message || 'Could not read the scene'); });
-    return () => { current = false; };
-  }, [project.id, project.updatedAt]);
-
-  const [act, busy] = useAsyncAction(async (call) => setScene(await call()), { errorMessage: 'Could not change the scene' });
+  const [act, busy] = useAsyncAction(async (call) => updateData(await call(), { reconcilePending: true }), { errorMessage: 'Could not change the scene' });
   const [make, making] = useAsyncAction(async () => onSaved(await createWorldScene(project.id, { silent: true })), { errorMessage: 'Could not make the scene' });
   const [assemble, starting] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'assemble' }, { silent: true })),
     { errorMessage: 'Could not start assembling the scene' });
@@ -65,6 +55,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
   if (!filmId) {
     return (
       <div className="max-w-3xl space-y-3">
+        {filmDeleted && <p role="status" className="text-sm text-port-warning">The scene film was deleted. Make the scene again to go on.</p>}
         <p className="text-sm text-port-text-muted">
           The scene is a Blender film of the whole world: the room from the environment concept, every built model standing in it, and named anchors that later stages aim at. It starts with each model on the floor, and its layout lives in the film's world.json.
         </p>
@@ -132,7 +123,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
           </ul>
         </section>
       )}
-      {loadError && <p role="alert" className="text-sm text-port-error">{loadError}</p>}
+      {error && <ListLoadError what="the scene" error={error} onRetry={refetch} />}
       {scene?.dataValid === false && (
         <p role="alert" className="text-sm text-port-error">The scene's world.json is missing or not valid. Fix it in the film's Files tab.</p>
       )}
