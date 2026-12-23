@@ -56,6 +56,19 @@ describe('CoS DigestTab loading', () => {
     expect(await screen.findByText(new RegExp(`Week: 2026-W52.*${range}`))).toBeInTheDocument();
   });
 
+  it('offers the week on screen with its own count when the list was read before it was rebuilt (#26026)', async () => {
+    api.getCosWeeklyDigest.mockResolvedValue({ weekId: '2026-W40', summary: { totalTasks: 50 }, weekOverWeek: {} });
+    api.listCosWeeklyDigests.mockResolvedValue({ digests: [
+      { weekId: '2026-W41', totalTasks: 3 }, { weekId: '2026-W40', totalTasks: 30 }, { weekId: '2026-W39', totalTasks: 2 },
+    ] });
+    renderTab();
+
+    const week = await screen.findByRole('combobox', { name: 'Week' });
+    expect(week).toHaveValue('2026-W40');
+    expect(Array.from(week.options, option => option.text))
+      .toEqual(['2026-W41 (3 tasks)', '2026-W40 (50 tasks)', '2026-W39 (2 tasks)']);
+  });
+
   it('keeps a loaded digest and retries the week list when only a secondary read fails', async () => {
     api.getCosWeeklyDigest.mockResolvedValue({ weekId: '2026-W40', summary: { totalTasks: 41 }, weekOverWeek: {} });
     api.listCosWeeklyDigests.mockRejectedValueOnce(new Error('offline'));
@@ -180,8 +193,8 @@ describe('CoS DigestTab ?week= deep link', () => {
     vi.clearAllMocks();
     api.getCosWeekProgress.mockResolvedValue(null);
     api.listCosWeeklyDigests.mockResolvedValue({ digests });
-    api.getCosWeeklyDigest.mockImplementation(async (weekId = '2026-W40') => (
-      { weekId, summary: { totalTasks: weekId === '2026-W39' ? 39 : 40 }, weekOverWeek: {} }
+    api.getCosWeeklyDigest.mockImplementation(async (weekId) => (
+      { weekId: weekId || '2026-W40', summary: { totalTasks: weekId === '2026-W39' ? 39 : 40 }, weekOverWeek: {} }
     ));
   });
 

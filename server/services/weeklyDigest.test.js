@@ -18,6 +18,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { projectArchivedAgent } from '../lib/cos/cosAgentCompletionOrder.js';
 
 const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'weekly-digest-test-'));
 const DIGESTS_DIR = join(TEST_DATA_ROOT, 'cos', 'digests');
@@ -44,6 +45,8 @@ vi.mock('./cos/cosAgentLifecycle.js', () => ({
 vi.mock('./cos/cosAgentIndex.js', () => ({
   getAgentDates: vi.fn(async () => Object.keys(mock.agentsByDate).map(date => ({ date }))),
   getAgentsByDate: vi.fn(async (date) => mock.agentsByDate[date] || []),
+  selectArchivedCompletions: vi.fn(async () => Object.entries(mock.agentsByDate)
+    .flatMap(([day, agents]) => agents.map(a => ({ id: a.id, day, projection: projectArchivedAgent(a) })))),
 }));
 
 vi.mock('./cos/cosEvents.js', () => ({
@@ -99,12 +102,12 @@ const writeDigest = (weekId, digest) => {
 
 const readDigest = (weekId) => JSON.parse(readFileSync(join(DIGESTS_DIR, `${weekId}.json`), 'utf-8'));
 
-/** Minimal stored-digest shape the week-over-week comparison reads. */
-const storedDigest = (weekId, { totalTasks, successRate, totalWorkTimeMs }) => ({
+/** Minimal stored-digest shape the week-over-week comparison reads, written after W11 ended. */
+const storedDigest = (weekId, { totalTasks, successRate, totalWorkTimeMs, generatedAt = at(16) }) => ({
   weekId,
   weekStart: at(9),
   weekEnd: at(15),
-  generatedAt: at(15),
+  generatedAt,
   summary: { totalTasks, succeededTasks: totalTasks, failedTasks: 0, successRate, totalWorkTimeMs, totalWorkTime: '1m' },
 });
 
@@ -309,9 +312,10 @@ describe('generateWeeklyDigest — summary assembly', () => {
   });
 
   it('stamps weekStart/weekEnd/previousWeekId from a historical weekId, not now (#7009)', async () => {
-    // Frozen now is 2026-W12. Generating W15 must not inherit W12's Monday or
-    // chain week-over-week to W11 (the current week's neighbor).
-    writeDigest('2026-W14', storedDigest('2026-W14', { totalTasks: 3, successRate: 100, totalWorkTimeMs: 1000 }));
+    // Generating W15 in W19 must not inherit W19's Monday or chain week-over-week
+    // to W18 (the current week's neighbor).
+    vi.setSystemTime(new Date(2026, 4, 6, 12, 0, 0));
+    writeDigest('2026-W14', storedDigest('2026-W14', { totalTasks: 3, successRate: 100, totalWorkTimeMs: 1000, generatedAt: at(6, 10, 4) }));
     writeDigest(LAST_WEEK, storedDigest(LAST_WEEK, { totalTasks: 9, successRate: 50, totalWorkTimeMs: 1000 }));
     onDates([
       agent('w15', { month: 4, day: 7 }),
@@ -364,7 +368,7 @@ describe('generateWeeklyDigest — week-over-week comparison', () => {
   });
 
   it('treats a prior-week file with no summary as missing, not a throw', async () => {
-    writeDigest(LAST_WEEK, { weekStart: at(9), weekEnd: at(15), generatedAt: at(15) });
+    writeDigest(LAST_WEEK, { weekStart: at(9), weekEnd: at(15), generatedAt: at(16) });
     onDates([agent('a1', { day: 16 })]);
 
     const digest = await digestService.generateWeeklyDigest();
@@ -531,7 +535,7 @@ describe('listWeeklyDigests', () => {
       weekEnd: '2026-03-15',
       totalTasks: 7,
       successRate: 100,
-      generatedAt: at(15),
+      generatedAt: at(16),
     });
   });
 
@@ -606,6 +610,76 @@ describe('getCurrentWeekProgress', () => {
     expect(progress.current).toMatchObject({ totalTasks: 0, successRate: 0, runningAgents: 0, totalWorkTime: '0m' });
     expect(progress.projected).toEqual({ tasks: 0, workTimeMs: 0, workTime: '0m' });
     expect(progress.recentCompletions).toEqual([]);
+  });
+});
+
+describe('a finished week is counted whole (#26026)', () => {
+  const partial = totalTasks => storedDigest(LAST_WEEK, { totalTasks, successRate: 100, totalWorkTimeMs: 60000, generatedAt: at(11) });
+  const lastWeek = [
+    agent('l1', { day: 9 }), agent('l2', { day: 12 }), agent('l3', { day: 13 }),
+    agent('l4', { day: 15, success: false, error: 'timeout' }),
+  ];
+
+  it('replaces a digest saved mid-week with one that has all of its runs, once', async () => {
+    writeDigest(LAST_WEEK, partial(2));
+    onDates(lastWeek);
+
+    expect((await digestService.getWeeklyDigest(LAST_WEEK)).summary).toMatchObject({ totalTasks: 4, successRate: 75 });
+    expect(readDigest(LAST_WEEK).summary.totalTasks).toBe(4);
+
+    const { getAgents } = await import('./cos/cosAgentLifecycle.js');
+    getAgents.mockClear();
+    expect((await digestService.getWeeklyDigest(LAST_WEEK)).summary.totalTasks).toBe(4);
+    expect(getAgents).not.toHaveBeenCalled();
+  });
+
+  it('keeps the stored digest when a rebuild finds fewer runs, because old records may be gone', async () => {
+    writeDigest(LAST_WEEK, partial(9));
+    onDates(lastWeek);
+
+    expect((await digestService.getWeeklyDigest(LAST_WEEK)).summary.totalTasks).toBe(9);
+    expect(readDigest(LAST_WEEK).summary.totalTasks).toBe(9);
+  });
+
+  it.each([
+    ['saved mid-week', () => writeDigest(LAST_WEEK, partial(1))],
+    ['never saved', () => {}],
+  ])('compares with every run of a previous week that was %s, without generating that week', async (_label, store) => {
+    store();
+    onDates([...lastWeek, ...Array.from({ length: 8 }, (_, i) => agent(`t${i}`, { day: 16 }))]);
+
+    const digest = await digestService.getWeeklyDigest();
+
+    expect(digest.previousWeekId).toBe(LAST_WEEK);
+    expect(digest.weekOverWeek).toEqual({ tasksChange: 100, successRateChange: 25, workTimeChange: 100 });
+    if (existsSync(join(DIGESTS_DIR, `${LAST_WEEK}.json`))) expect(readDigest(LAST_WEEK).summary.totalTasks).toBe(1);
+  });
+
+  it('lists a past week that has runs and no digest, with the totals opening it shows', async () => {
+    const swapped = agent('swap', { day: 11 });
+    swapped.result = { success: false, duration: 1, resumed: true, resumedTaskId: 'task-swap' };
+    onDates([...lastWeek, swapped]);
+
+    const [listed, ...rest] = await digestService.listWeeklyDigests();
+
+    expect(rest).toEqual([]);
+    expect(listed).toEqual({
+      weekId: LAST_WEEK, weekStart: '2026-03-09', weekEnd: '2026-03-15', totalTasks: 4, successRate: 75, generatedAt: null,
+    });
+    expect(existsSync(join(DIGESTS_DIR, `${LAST_WEEK}.json`))).toBe(false);
+    expect((await digestService.getWeeklyDigest(LAST_WEEK)).summary).toMatchObject({ totalTasks: 4, successRate: 75 });
+  });
+
+  it.each(['2026-W99', '2026-W00', '2025-W53', '2026-W13'])('has no digest for %s and writes none', async (weekId) => {
+    expect(await digestService.getWeeklyDigest(weekId)).toBeNull();
+    expect(await digestService.generateWeeklyDigest(weekId)).toBeNull();
+    expect(existsSync(join(DIGESTS_DIR, `${weekId}.json`))).toBe(false);
+  });
+
+  it('leaves a digest once saved for a week that does not exist out of the list', async () => {
+    writeDigest('2026-W99', storedDigest('2026-W99', { totalTasks: 3, successRate: 100, totalWorkTimeMs: 1 }));
+
+    expect(await digestService.listWeeklyDigests()).toEqual([]);
   });
 });
 
