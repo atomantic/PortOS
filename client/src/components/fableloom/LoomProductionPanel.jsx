@@ -193,7 +193,8 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     ...(episode?.nodes?.length && !storyReadiness.ready
       ? [{ message: storyReadiness.reason, nodeId: null }]
       : []),
-    ...(plan?.planningIssues || []).map((message) => ({ message, nodeId: null })),
+    ...[...(plan?.planningIssues || []), ...(assetScope === 'images' ? [] : plan?.videoIssues || [])]
+      .map((message) => ({ message, nodeId: null })),
     ...scopedAssets
       .filter((asset) => !assetIsReady(asset))
       .flatMap((asset) => (asset.readiness?.reasons || []).map((message) => ({
@@ -283,7 +284,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
               mode={mode}
               assetScope={assetScope}
               image={{ mode: imageMode, setMode: setImageMode, model: imageModel, setModel: setImageModel, modelList: imageModelList }}
-              video={{ mode: videoMode, setMode: setVideoMode, model: videoModel, setModel: setVideoModel, modelList: videoModelList }}
+              video={{ mode: videoMode, setMode: setVideoMode, model: videoModel, setModel: setVideoModel, modelList: videoModelList, plannedMode: plan.renderOptions?.videoMode }}
               effort={effort}
               setEffort={setEffort}
               renderFormat={renderFormat}

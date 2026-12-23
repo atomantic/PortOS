@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ServerError } from '../../lib/errorHandler.js';
+import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
 import {
   compileFableLoomVisualRequest,
   fableLoomImageCapabilities,
@@ -447,6 +448,20 @@ describe('FableLoom visual conditioning compiler', () => {
     });
     expect(draft.visualConditioning.status).toBe('degraded');
     expect(draft.referenceImagePaths).toEqual([]);
+  });
+
+  it('puts the canon exclusions in a Gemini clip prompt, because Gemini takes no negative prompt', async () => {
+    const loom = loomWith({ ...lockedBinding, mode: 'draft' });
+    const clip = await compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video', authoredPrompt: 'Aria turns.',
+      capability: fableLoomVideoCapabilities({ backend: 'gemini', model: hostedVideoConditioningModel('gemini') }),
+      sourceImagePath: '/approved/storyboard.png', ...deps(loom),
+    });
+    expect(clip.negativePrompt).toBe('');
+    const exclusions = clip.promptAdditions.find(({ id }) => id === 'canon-avoid');
+    expect(exclusions.label).toBe('Visual exclusions');
+    expect(exclusions.text).toContain('wrong aria face');
+    expect(clip.prompt).toContain(exclusions.text);
   });
 
   it('uses an explicit incoming source at convergence and rejects a non-incoming override', async () => {

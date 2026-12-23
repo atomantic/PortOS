@@ -3,6 +3,7 @@ import BackendChipStrip from '../media/BackendChipStrip';
 import ListLoadError from '../ui/ListLoadError';
 import { modelOptions } from './loomModelOptions';
 import { FABLELOOM_RENDER_FORMATS } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
+import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
 
 const IMAGE_BACKENDS = [
   { id: 'auto', label: 'Auto', icon: Layers },
@@ -118,6 +119,9 @@ export default function LoomRenderFormatControls({
                   <option key={modelOption.id} value={modelOption.id}>{modelOption.label}</option>
                 ))}
               </select>
+            )}
+            {video.plannedMode && (
+              <span className="text-[11px] text-port-text-muted">Clips render on {GENERATION_MODE_LABELS[video.plannedMode] || video.plannedMode}</span>
             )}
             {videoModelList.state === 'error' && (
               <ListLoadError className="basis-full" what="video models" error={videoModelList.error} onRetry={videoModelList.retry} />

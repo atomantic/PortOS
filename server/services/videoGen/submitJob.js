@@ -26,7 +26,7 @@ import {
   fableLoomVideoCapabilities,
 } from '../fableLoom/visualConditioning.js';
 import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from './modes.js';
-import { GENERATION_MODE_LABELS, SONG_REFERENCE_VIDEO_BACKENDS as SONG_REFERENCE_BACKENDS } from '../../lib/generationModes.js';
+import { GENERATION_MODE_LABELS, SONG_REFERENCE_VIDEO_BACKENDS as SONG_REFERENCE_BACKENDS, hostedVideoConditioningModel } from '../../lib/generationModes.js';
 import { HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmission.js';
 import { hostedLaneParams, hostedPerformanceParams, submissionTagParams } from './hostedLaneParams.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
@@ -190,19 +190,6 @@ async function prepareVideoSubmissionInputs(body, uploads, inputs) {
   return { body, prepared };
 }
 
-// What each hosted backend's visual-conditioning compile is told about the
-// render. A local backend has no entry and uses the resolved model itself.
-const CONDITIONING_MODEL_BY_BACKEND = {
-  [VIDEO_GEN_MODE.GROK]: { id: 'grok-video', supportedModes: ['image'] },
-  [VIDEO_GEN_MODE.FAL]: { id: 'fal-video', supportedModes: ['text', 'image'] },
-  [VIDEO_GEN_MODE.REACTOR]: { id: 'reactor-video', supportedModes: ['text', 'image'] },
-  [VIDEO_GEN_MODE.RUNWAY]: { id: 'runway-video', supportedModes: ['text', 'image'] },
-  [VIDEO_GEN_MODE.GEMINI]: { id: 'gemini-video', supportedModes: ['text', 'image'] },
-  [VIDEO_GEN_MODE.HIGGSFIELD]: { id: 'higgsfield-video', supportedModes: ['text', 'image'] },
-  [VIDEO_GEN_MODE.GOOGLE]: { id: 'google-video', supportedModes: ['text', 'image'] },
-  [VIDEO_GEN_MODE.VIVIX]: { id: 'vivix-video', supportedModes: ['text', 'image'] },
-};
-
 /** The tagged loom's render dimensions, applied to `body`; null when untagged or the loom is gone. */
 async function loadFableLoomRenderSettings(body) {
   if (!body.fableLoom) return null;
@@ -216,7 +203,7 @@ async function loadFableLoomRenderSettings(body) {
 
 /** Compiles the FableLoom tag into the prompt, source frame and visual-conditioning record. */
 async function applyFableLoomConditioning({ body, prepared, backend, renderSettings }) {
-  const conditioningModel = CONDITIONING_MODEL_BY_BACKEND[backend] ?? prepared.effectiveModel;
+  const conditioningModel = backend === VIDEO_GEN_MODE.LOCAL ? prepared.effectiveModel : hostedVideoConditioningModel(backend);
   const compiled = await compileFableLoomVisualRequest({
     tag: body.fableLoom,
     kind: 'video',

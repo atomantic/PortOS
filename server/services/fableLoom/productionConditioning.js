@@ -8,7 +8,8 @@ import { restoreRequestInputs, unfingerprintedCanonImages } from './requestInput
 import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES, resolveQueueImageMode } from '../imageGen/modes.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
-import { RENDER_TARGET } from '../../lib/renderTargets.js';
+import { RENDER_TARGET, normalizeRenderPinValue } from '../../lib/renderTargets.js';
+import { assertVideoBackendUsable } from '../videoGen/backendPin.js';
 import { VIDEO_GEN_MODE, VIDEO_GEN_MODES, resolveVideoMode } from '../videoGen/modes.js';
 import { compileFableLoomVisualRequest } from './visualConditioning.js';
 import { exactRenderParameterIssues } from '../../lib/fableLoom/fableLoomProduction.js';
@@ -226,6 +227,12 @@ export function resolveImageBackend(settings, render, recordedConditioning = nul
   return mode;
 }
 
+/** The video backend a render asks for: its own pick, then local when it names a local model, then the install default. */
+export const requestedVideoBackend = (settings, render) => render.videoMode
+  || (render.videoModel ? VIDEO_GEN_MODE.LOCAL : normalizeRenderPinValue(settings?.videoGen?.mode))
+  || VIDEO_GEN_MODE.LOCAL;
+
+/** The video backend for one FableLoom render: the recorded one for an exact replay, else the requested one or a refusal. */
 export function resolveVideoBackend(settings, render, recordedConditioning = null) {
   const recordedBackend = recordedConditioning?.capability?.backend;
   if (recordedBackend) {
@@ -241,27 +248,9 @@ export function resolveVideoBackend(settings, render, recordedConditioning = nul
     }
     return recordedBackend;
   }
-  const requested = render.videoMode;
-  const mode = requested ? resolveVideoMode(requested, settings) : resolveVideoMode(null, settings);
-  if (requested === VIDEO_GEN_MODE.GROK && mode !== VIDEO_GEN_MODE.GROK) {
-    throw new ServerError('Grok video is disabled — enable Grok in Media Gen Settings first', {
-      status: 400,
-      code: 'GROK_VIDEO_DISABLED',
-    });
-  }
-  if (requested === VIDEO_GEN_MODE.FAL && mode !== VIDEO_GEN_MODE.FAL) {
-    throw new ServerError('No fal.ai API key configured — set it in Settings → Credentials first', {
-      status: 400,
-      code: 'FAL_VIDEO_DISABLED',
-    });
-  }
-  if (requested === VIDEO_GEN_MODE.REACTOR && mode !== VIDEO_GEN_MODE.REACTOR) {
-    throw new ServerError('Reactor video is not configured — set an API key in Settings → Credentials.', { status: 400, code: 'REACTOR_NOT_CONFIGURED' });
-  }
-  if (requested === VIDEO_GEN_MODE.RUNWAY && mode !== VIDEO_GEN_MODE.RUNWAY) {
-    throw new ServerError('No Runway API key configured — set it in Settings → Credentials first', { status: 400, code: 'RUNWAY_NOT_CONFIGURED' });
-  }
-  return mode;
+  const backend = requestedVideoBackend(settings, render);
+  assertVideoBackendUsable(settings, backend);
+  return backend;
 }
 
 export function conditionRequest(run, asset, kind, capability, sourceImagePath = null) {

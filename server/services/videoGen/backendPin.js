@@ -37,7 +37,7 @@ import { getHiggsfieldVideoModel } from '../../lib/higgsfieldVideoModels.js';
 import { getGoogleVideoModel } from '../../lib/googleVideoModels.js';
 import { getVivixVideoModel } from '../../lib/video/vivixVideoModels.js';
 import { GEMINI_WEB_ASPECTS, geminiWebRendersCanvas } from '../../lib/geminiWebVideo.js';
-import { VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../../lib/generationModes.js';
+import { GENERATION_MODE_LABELS, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../../lib/generationModes.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { renderTargetDefaults } from '../imageGen/cloudProviderConfig.js';
@@ -50,6 +50,17 @@ const PIN_MODEL_BY_MODE = Object.freeze({
   [VIDEO_GEN_MODE.GOOGLE]: id => getGoogleVideoModel(id)?.id ?? null,
   [VIDEO_GEN_MODE.VIVIX]: id => getVivixVideoModel(id)?.id ?? null,
 });
+
+/** Why this install cannot render video on a chosen backend, or null when it can. */
+export const videoBackendIssue = (settings, mode) => (isVideoModeUsable(settings, mode)
+  ? null
+  : `The selected ${GENERATION_MODE_LABELS[mode] ?? mode} video backend is unavailable. Enable it and configure its credentials in Settings, or choose another video backend.`);
+
+/** Refuses a chosen backend this install cannot use, instead of rendering on another one. */
+export function assertVideoBackendUsable(settings, mode) {
+  const issue = videoBackendIssue(settings, mode);
+  if (issue) throw new ServerError(issue, { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
+}
 
 /**
  * Resolve the video backend for a CD project through the pin ladder: the
@@ -79,9 +90,7 @@ export function resolveVideoBackendPin(project, settings, { target = RENDER_TARG
   const mode = normalizeRenderPinValue(raw?.mode);
   const targetDefaults = renderTargetDefaults(settings, target);
   const strictMode = mode || normalizeRenderPinValue(targetDefaults.videoMode) || normalizeRenderPinValue(settings?.videoGen?.mode) || VIDEO_GEN_MODE.LOCAL;
-  if (project?.workspace === 'video' && (!VIDEO_GEN_MODES.includes(strictMode) || !isVideoModeUsable(settings, strictMode))) {
-    throw new ServerError(`The selected ${strictMode} video backend is unavailable. Enable it and configure its credentials in Settings, or change the production backend.`, { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
-  }
+  if (project?.workspace === 'video') assertVideoBackendUsable(settings, strictMode);
   const resolvedMode = project?.workspace === 'video' ? strictMode : resolveVideoMode(mode, settings, { target });
   const hasHostedModel = Object.hasOwn(PIN_MODEL_BY_MODE, mode);
   // A disabled hosted API pin must not pass its model id into the legacy local fallback.
