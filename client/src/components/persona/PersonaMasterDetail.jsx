@@ -240,7 +240,7 @@ export default function PersonaMasterDetail({
                   <button
                     type="button"
                     onClick={() => navigate(`${basePath}/${encodeURIComponent(record.id)}`)}
-                    className={`w-full text-left px-3 py-2 rounded text-sm truncate ${record.id === selectedId ? 'bg-port-accent/20 text-white' : 'text-gray-300 hover:bg-port-bg'}`}
+                    className={`w-full text-left px-3 py-2 rounded text-sm truncate ${record.id === selectedId ? 'bg-port-accent/20 text-port-text' : 'text-gray-300 hover:bg-port-bg'}`}
                   >
                     {record.name}
                     {listSecondaryKey && record[listSecondaryKey] ? <span className="block text-[11px] text-gray-500 truncate">{record[listSecondaryKey]}</span> : null}
@@ -275,10 +275,15 @@ export default function PersonaMasterDetail({
               <Field compact label={portrait.fieldLabel} hint={portrait.hint}>
                 <div className="flex items-start gap-3">
                   {isGenerating ? (
-                    <div className="relative w-20 h-20 rounded border border-port-border bg-port-bg overflow-hidden flex items-center justify-center shrink-0">
+                    <div role="status" className="relative w-20 h-20 rounded border border-port-border bg-port-bg overflow-hidden flex items-center justify-center shrink-0">
                       {generation.currentImage ? (
                         <img src={`data:image/png;base64,${generation.currentImage}`} alt={`Generating ${portrait.label.toLowerCase()} preview`} className="w-full h-full object-cover opacity-70" />
-                      ) : <Loader2 size={20} className="animate-spin text-port-accent" aria-hidden="true" />}
+                      ) : (
+                        <>
+                          <Loader2 size={20} className="animate-spin text-port-accent" aria-hidden="true" />
+                          <span className="sr-only">Generating {portrait.label.toLowerCase()}…</span>
+                        </>
+                      )}
                       {generation.totalSteps ? <div className="absolute bottom-0 inset-x-0 port-media-overlay text-[9px] text-center py-0.5 font-mono">{Math.round((generation.step / generation.totalSteps) * 100)}%</div> : null}
                     </div>
                   ) : form[portrait.imageKey] ? (

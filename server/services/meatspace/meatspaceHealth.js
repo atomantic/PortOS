@@ -55,7 +55,13 @@ const byDate = (a, b) => (a.date || '').localeCompare(b.date || '');
 async function writeLocal(file, data) {
   await ensureDir(MEATSPACE_DIR);
   await atomicWrite(file, data, { mode: 0o600, dirMode: 0o700 });
-  const resource = { [BLOOD_TESTS_FILE]: 'blood', [EPIGENETIC_TESTS_FILE]: 'epigenetic', [EYES_FILE]: 'eyes' }[file];
+  const resource = {
+    [BLOOD_TESTS_FILE]: 'blood',
+    [EPIGENETIC_TESTS_FILE]: 'epigenetic',
+    [EYES_FILE]: 'eyes',
+    [HEALTH_METRICS_FILE]: 'bloodPressure',
+    [WORKOUTS_FILE]: 'workouts',
+  }[file];
   if (resource) invalidateMeatspace([resource]);
 }
 

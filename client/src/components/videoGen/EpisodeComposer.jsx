@@ -397,7 +397,12 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
       <div className="space-y-2">
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-gray-400">
           <Sparkles className="w-3.5 h-3.5" /> Beat preview
-          {previewLoading && <Loader2 className="w-3 h-3 animate-spin" />}
+          {previewLoading && (
+            <span role="status" className="inline-flex items-center">
+              <Loader2 aria-hidden="true" className="w-3 h-3 animate-spin" />
+              <span className="sr-only">Loading beat preview…</span>
+            </span>
+          )}
         </div>
         {previewError && (
           <p role="alert" className="text-[11px] text-port-error">

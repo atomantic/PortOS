@@ -265,6 +265,27 @@ describe('describeNextRun', () => {
     expect(out.tone).toBe('text-port-success');
   });
 
+  it('names the time an idle perpetual task starts instead of calling it draining', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T12:00:00Z'));
+      const idleUntil = '2026-01-01T12:40:00Z';
+      const config = { enabled: true, type: 'cron', cronExpression: '0 9 * * *', perpetual: true,
+        status: { reason: 'cron-cooldown', nextRunAt: idleUntil, idleUntil } };
+      const out = describeNextRun(config);
+      expect(out).toMatchObject({ deadline: idleUntil, text: expect.stringMatching(/^next run in 40m · /) });
+      expect(out.text).not.toContain('draining');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('times an app-only cron by the status prediction over the app slot', () => {
+    const out = describeNextRun({ enabled: true, type: 'on-demand', status: { nextRunAt: '2999-01-02T00:00:00Z' },
+      appSchedules: [{ appId: 'app-1', cronExpression: '0 9 * * *', nextRunAt: '2999-01-01T00:00:00Z' }] });
+    expect(out.deadline).toBe('2999-01-02T00:00:00Z');
+  });
+
   it('reports a parked perpetual task with its recheck countdown and reason', () => {
     const out = describeNextRun({
       enabled: true,
@@ -424,6 +445,15 @@ describe('isManualOnlyCadence', () => {
   it('is true only when nothing automatic can start the task', () => {
     expect(isManualOnlyCadence({ type: 'on-demand' })).toBe(true);
     expect(isManualOnlyCadence({ type: 'cron', cronExpression: '0 7 * * *' })).toBe(false);
+  });
+
+  it('is true when the server says nothing starts the task, unless an app pins a cron', () => {
+    const unused = { type: 'cron', cronExpression: '0 7 * * *', status: { reason: 'on-demand-only' } };
+    expect(isManualOnlyCadence(unused)).toBe(true);
+    expect(describeNextRun({ enabled: true, ...unused }).text).toBe('Manual trigger only');
+    expect(describeNextRun({ enabled: true, ...unused, type: 'on-demand', perpetual: true }).text).toBe('Manual trigger only');
+    expect(isManualOnlyCadence({ type: 'cron', statusReason: 'on-demand-only' })).toBe(true);
+    expect(isManualOnlyCadence({ ...unused, appSchedules: [{ appId: 'acme', cronExpression: '0 7 * * *' }] })).toBe(false);
   });
 
   it('treats a manual drain as manual and an auto-starting one as not', () => {

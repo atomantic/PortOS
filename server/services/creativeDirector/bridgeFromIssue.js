@@ -89,7 +89,6 @@ function deriveTeaserBrief(series, issue, proposal) {
  */
 export async function produceVideoFromIssue(issueId, options = {}) {
   const issue = await getIssue(issueId);
-  if (!issue) throw new ServerError('Issue not found', { status: 404, code: 'NOT_FOUND' });
   const { stage: sourceStage, text: before } = selectIssueSource(issue);
   const series = await getSeries(issue.seriesId).catch(() => null);
 

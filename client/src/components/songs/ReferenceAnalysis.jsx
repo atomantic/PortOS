@@ -30,6 +30,7 @@ import { getUploadUrl } from '../../services/apiMedia.js';
 import { proposeSegmentScore, proposeStackedSegmentScore, diffScoreBars, PITCH_CLASS_NAMES } from '../../lib/referenceAnalysis';
 import { scoreHasMusic, parseScore } from '../../lib/scoreNotation';
 import { harmonyPartLabel } from '../../lib/songCraft';
+import InlineStatus from '../ui/InlineStatus';
 
 // Mirror services/rounds.js REF_SEGMENTS_MAX / SCORE_PARTS_MAX — used only to
 // disable adding more client-side; the server enforces the real bounds.
@@ -472,7 +473,7 @@ export default function ReferenceAnalysis({
         {decodeError ? (
           <p className="text-xs text-port-error">{decodeError}</p>
         ) : !decoded ? (
-          <p className="flex items-center gap-2 text-xs text-gray-500"><Loader2 size={14} className="animate-spin" /> Decoding audio…</p>
+          <InlineStatus as="p" className="flex items-center gap-2 text-xs text-gray-500">Decoding audio…</InlineStatus>
         ) : (
           <Waveform
             samples={decoded.samples}

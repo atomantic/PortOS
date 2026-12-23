@@ -13,6 +13,7 @@ import { isPlainObject } from '../../lib/objects.js';
 import { readLocalDailyLog } from './meatspaceDailyLog.js';
 import { getSnpIndex } from '../genome.js';
 import { mlGetProfileIfEnabled, mlPatchProfileIfEnabled } from '../mortalLoomStore.js';
+import { overlayMortalLoomProfile, readEffectiveBirthDate } from './effectiveProfile.js';
 
 // MortalLoom `LifestyleData` uses a subset of PortOS lifestyle fields.
 // Only mirror these when writing back to avoid introducing PortOS-only keys.
@@ -215,14 +216,23 @@ export async function clearGenomeDerivedSex() {
   });
 }
 
+/**
+ * The profile every reader computes from: the local config (birth date migrated
+ * from goals.json) with the MortalLoom overlay applied. Never persisted.
+ */
+async function readEffectiveProfile() {
+  const local = await migrateBirthDateFromGoals(await loadConfig());
+  return overlayMortalLoomProfile(local, await mlGetProfileIfEnabled());
+}
+
 export async function getConfig() {
-  let config = await loadConfig();
+  const config = await loadConfig();
 
   // Auto-detect sex from genome if not set
   if (!config.sex) {
     const detectedSex = await detectSexFromGenome();
     if (detectedSex) {
-      config = await queueConfigWrite(async () => {
+      await queueConfigWrite(async () => {
         const freshConfig = await loadConfig();
         if (freshConfig.sex) return freshConfig;
         freshConfig.sex = detectedSex;
@@ -235,21 +245,7 @@ export async function getConfig() {
     }
   }
 
-  // MortalLoom iCloud: treat `store.profile` as authoritative when sync is enabled
-  // so edits made in the iOS/macOS app show up here without a manual import.
-  const mlProfile = await mlGetProfileIfEnabled();
-  if (mlProfile) {
-    if ('biologicalSex' in mlProfile) {
-      config.sex = mlProfile.biologicalSex ?? null;
-      config.sexSource = 'mortalloom';
-    }
-    if ('birthDate' in mlProfile) config.birthDate = mlProfile.birthDate ?? null;
-    if (mlProfile.lifestyle && typeof mlProfile.lifestyle === 'object') {
-      config.lifestyle = { ...config.lifestyle, ...mlProfile.lifestyle };
-    }
-  }
-
-  return config;
+  return readEffectiveProfile();
 }
 
 export async function updateConfig(updates) {
@@ -271,7 +267,7 @@ export async function updateConfig(updates) {
   if (mlLifestyle) mlPatch.lifestyle = mlLifestyle;
   if (Object.keys(mlPatch).length) await mlPatchProfileIfEnabled(mlPatch);
 
-  return config;
+  return overlayMortalLoomProfile(config, await mlGetProfileIfEnabled());
 }
 
 export async function updateLifestyle(updates) {
@@ -286,7 +282,7 @@ export async function updateLifestyle(updates) {
   const mlLifestyle = pickMortalLoomLifestyle(updates);
   if (mlLifestyle) await mlPatchProfileIfEnabled({ lifestyle: mlLifestyle });
 
-  return config;
+  return overlayMortalLoomProfile(config, await mlGetProfileIfEnabled());
 }
 
 /**
@@ -357,9 +353,8 @@ async function migrateBirthDateFromGoals(config) {
 }
 
 export async function getBirthDate() {
-  const config = await loadConfig();
-  const migrated = await migrateBirthDateFromGoals(config);
-  return { birthDate: migrated.birthDate };
+  const { birthDate } = await readEffectiveProfile();
+  return { birthDate };
 }
 
 // Like getBirthDate, but reports whether the config read was TRUSTWORTHY (see
@@ -375,7 +370,8 @@ export async function getBirthDateStrict() {
   // so the CTA prompts "fix" rather than the friendly "set" (#2757, codex review).
   if (!ok || !isPlainObject(config)) return { birthDate: null, readable: false };
   const migrated = await migrateBirthDateFromGoals(config);
-  return { birthDate: migrated.birthDate, readable: true };
+  const { birthDate, readable } = await readEffectiveBirthDate(migrated.birthDate);
+  return { birthDate, readable };
 }
 
 export async function updateBirthDate(birthDate, { syncGoals = true } = {}) {
@@ -403,50 +399,55 @@ export async function updateBirthDate(birthDate, { syncGoals = true } = {}) {
   return { birthDate };
 }
 
-export async function getDeathClock() {
-  const [config, longevity] = await Promise.all([
-    loadConfig(),
-    // Read-only longevity input; this service never persists the projection.
-    readJSONFile(LONGEVITY_FILE, null)
-  ]);
+// Read-only longevity input; this service never persists the projection.
+const readLongevity = () => readJSONFile(LONGEVITY_FILE, null);
 
-  const migrated = await migrateBirthDateFromGoals(config);
-  const birthDate = migrated.birthDate;
+const isDateString = value => typeof value === 'string' && !Number.isNaN(Date.parse(value));
+
+function deathClockFor({ birthDate, lifestyle }, longevity) {
   if (!birthDate) {
     return { error: 'Birth date not set. Go to MeatSpace > Age to set it.' };
   }
+  // A synced value bypasses the route validation a locally set date goes through.
+  if (!isDateString(birthDate)) {
+    return { error: 'Birth date is not a valid date. Go to MeatSpace > Age to fix it.' };
+  }
 
   const genomeAdjusted = longevity?.lifeExpectancy?.adjusted ?? null;
-  const lifestyleAdj = computeLifestyleAdjustment(config.lifestyle);
+  const lifestyleAdj = computeLifestyleAdjustment(lifestyle);
 
-  return computeDeathClock(birthDate, genomeAdjusted, lifestyleAdj);
+  return {
+    ...computeDeathClock(birthDate, genomeAdjusted, lifestyleAdj),
+    sleepHoursPerNight: lifestyle?.sleepHoursPerNight
+  };
+}
+
+function levFor({ birthDate, lifestyle }, longevity) {
+  if (!isDateString(birthDate)) return null;
+
+  const genomeAdjusted = longevity?.lifeExpectancy?.adjusted ?? SSA_BASELINE;
+  return computeLEV(birthDate, genomeAdjusted + computeLifestyleAdjustment(lifestyle));
+}
+
+export async function getDeathClock() {
+  const [profile, longevity] = await Promise.all([readEffectiveProfile(), readLongevity()]);
+  return deathClockFor(profile, longevity);
 }
 
 export async function getLEV() {
-  const [longevity, config] = await Promise.all([
-    // Read-only longevity input; this service never persists the projection.
-    readJSONFile(LONGEVITY_FILE, null),
-    loadConfig()
-  ]);
-
-  const migrated = await migrateBirthDateFromGoals(config);
-  const { birthDate } = migrated;
-  if (typeof birthDate !== 'string' || Number.isNaN(Date.parse(birthDate))) return null;
-
-  const genomeAdjusted = longevity?.lifeExpectancy?.adjusted ?? SSA_BASELINE;
-  const lifestyleAdj = computeLifestyleAdjustment(migrated.lifestyle);
-  const totalLE = genomeAdjusted + lifestyleAdj;
-
-  return computeLEV(birthDate, totalLE);
+  const [profile, longevity] = await Promise.all([readEffectiveProfile(), readLongevity()]);
+  return levFor(profile, longevity);
 }
 
 export async function getOverview() {
-  const [config, deathClock, lev, dailyLog] = await Promise.all([
+  // One profile read, so the response cannot disagree with itself.
+  const [config, longevity, dailyLog] = await Promise.all([
     getConfig(),
-    getDeathClock(),
-    getLEV(),
+    readLongevity(),
     readLocalDailyLog()
   ]);
+  const deathClock = deathClockFor(config, longevity);
+  const lev = levFor(config, longevity);
 
   const entryCount = dailyLog.entries?.length || 0;
   const lastEntry = dailyLog.entries?.[entryCount - 1] || null;

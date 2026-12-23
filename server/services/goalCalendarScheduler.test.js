@@ -25,6 +25,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
 vi.mock('./mortalLoomStore.js', () => ({
   isMortalLoomEnabled: vi.fn(async () => false),
   mlArrayIfEnabled: vi.fn(async () => null),
+  mlGetProfileIfEnabled: vi.fn(async () => null),
 }));
 
 const insertedEvents = [];

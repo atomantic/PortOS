@@ -2,6 +2,7 @@
  * One shared read of the archived agent `metadata.json` files behind the CoS
  * Learning tab's stats (#16593): `scanArchivedAgents()` feeds both the feedback
  * stats and the reviewer verdict stats, so opening the tab reads each record once.
+ * The PortOS Metrics outputs block shares the cache, reading only recent buckets.
  *
  * Each record is kept between requests as a small projection (its verdicts and,
  * when rated, its feedback, description and precomputed task type), never the
@@ -14,7 +15,7 @@
 
 import { join } from 'node:path';
 import { safeJSONParse, tryReadFileStrict } from '../../lib/fileUtils.js';
-import { hasValidAgentFeedback } from '../../lib/cos/cosAgentFeedback.js';
+import { hasValidAgentFeedback, isAgentFeedbackUpdateTarget } from '../../lib/cos/cosAgentFeedback.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { extractTaskType } from '../../lib/taskTypeBucket.js';
 import * as cosAgentIndex from './cosAgentIndex.js';
@@ -54,10 +55,20 @@ function project(agentId, date, raw) {
         feedbackTaskType: feedbackTaskType(raw),
       }
       : null,
+    // The output-quality metric's view of a run the user can rate; absent otherwise.
+    ...(isAgentFeedbackUpdateTarget(raw) && {
+      ratable: {
+        id: raw.id || raw.agentId || agentId,
+        completedAt: raw.completedAt,
+        feedback: hasValidAgentFeedback(raw)
+          ? { rating: raw.feedback.rating, submittedAt: raw.feedback.submittedAt }
+          : null,
+      },
+    }),
   };
 }
 
-async function readArchive() {
+async function readArchive(since) {
   const startEpoch = cosAgentIndex.archivedRecordCacheEpoch();
   const index = await cosAgentIndex.loadAgentIndex();
   if (cache.index !== index || cache.epoch < 0) {
@@ -73,7 +84,8 @@ async function readArchive() {
   }
   const { byId } = cache;
   for (const agentId of byId.keys()) if (!index.has(agentId)) byId.delete(agentId);
-  const missing = [...index.entries()].filter(([agentId, date]) => byId.get(agentId)?.date !== date);
+  const missing = [...index.entries()]
+    .filter(([agentId, date]) => (!since || date >= since) && byId.get(agentId)?.date !== date);
   let unreadable = 0;
   for (let i = 0; i < missing.length; i += ARCHIVE_READ_BATCH_SIZE) {
     await Promise.all(missing.slice(i, i + ARCHIVE_READ_BATCH_SIZE).map(async ([agentId, date]) => {
@@ -99,9 +111,11 @@ async function readArchive() {
 }
 
 /**
- * `{ byId: Map<agentId, { date, verdicts, feedbackAgent }>, unreadable }`, where
- * `unreadable` counts archived records that could not be read on this pass.
+ * `{ byId: Map<agentId, { date, verdicts, feedbackAgent, ratable? }>, unreadable }`,
+ * where `unreadable` counts archived records that could not be read on this pass.
+ * `since` (a `YYYY-MM-DD` bucket) limits which records are read; `byId` may still
+ * hold older ones an earlier pass cached, so a windowed caller filters on `date`.
  */
-export function scanArchivedAgents() {
-  return scanFlight.run(cosAgentIndex.archivedRecordCacheEpoch(), readArchive);
+export function scanArchivedAgents({ since = null } = {}) {
+  return scanFlight.run(`${cosAgentIndex.archivedRecordCacheEpoch()}:${since}`, () => readArchive(since));
 }

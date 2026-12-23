@@ -53,7 +53,7 @@ import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
 describe('Insights TABS ↔ nav manifest', () => {
   it('renders the insights tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
-      'overview:Overview', 'genome-health:Genome-Health', 'taste-identity:Taste & Identity', 'cross-domain:Cross-Domain Patterns', 'goal-scorecard:Goal Scorecard',
+      'overview:Overview', 'genome-health:Genome-Health', 'taste-identity:Taste & Identity', 'cross-domain:Cross-Domain Patterns', 'goal-scorecard:Goal Scorecard', 'portos-metrics:PortOS Metrics',
     ]);
   });
 });
@@ -107,13 +107,13 @@ describe('Insights section navigation', () => {
     expect(screen.queryByRole('tab', { name: 'Genome-Health' })).not.toBeInTheDocument();
   });
 
-  it('renders all five sections as named, compact mobile icon tabs', async () => {
+  it('renders all six sections as named, compact mobile icon tabs', async () => {
     render(<MemoryRouter><Insights /></MemoryRouter>);
     await screen.findByRole('tab', { name: 'Genome-Health' });
 
     const tabList = screen.getByRole('tablist', { name: 'Insights sections' });
     const tabs = within(tabList).getAllByRole('tab');
-    expect(tabs).toHaveLength(5);
+    expect(tabs).toHaveLength(6);
     for (const [index, tab] of tabs.entries()) {
       const { label } = TABS[index];
       expect(tab).toHaveAccessibleName(label);

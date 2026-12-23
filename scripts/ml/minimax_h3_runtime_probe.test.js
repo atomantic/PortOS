@@ -1,12 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 import { MINIMAX_H3_EXPECTED_REVISION } from '../../server/services/videoGen/runtimes.js';
 
-const here = dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const script = join(here, 'minimax_h3_runtime_probe.py');
 const readScript = (name) => readFileSync(join(here, name), 'utf8');
 

@@ -39,8 +39,7 @@ const FILM_EVENTS = ['writers-room:work-changed'];
 // Issue writes announce on their series' channel.
 const ISSUE_EVENTS = ['pipeline-series:changed'];
 const CODE_ANIMATION_EVENTS = ['code-animation:changed'];
-// Story Builder announces no change events; it reads on mount and on reconnect or tab show.
-const STORY_EVENTS = [];
+const STORY_EVENTS = ['story-builder:changed'];
 const STORYBOARD_EVENTS = ['storyboard:changed'];
 
 const readLastSeen = () => {
@@ -146,7 +145,7 @@ export default function CreativeInProgressWidget() {
     { suite: 'creative-director', ...useSocketResource(fetchCreativeDirector, { events: CD_EVENTS }) },
     { suite: 'pipeline-issue', ...useSocketResource(fetchPipelineIssues, { events: ISSUE_EVENTS, coalesceMs: 2000 }) },
     { suite: 'code-animation', ...useSocketResource(fetchCodeAnimation, { namespace: 'code-animation', events: CODE_ANIMATION_EVENTS, coalesceMs: 2000 }) },
-    { suite: 'story-builder', ...useSocketResource(fetchStories, { events: STORY_EVENTS }) },
+    { suite: 'story-builder', ...useSocketResource(fetchStories, { events: STORY_EVENTS, coalesceMs: 2000 }) },
     { suite: 'storyboard', ...useSocketResource(fetchStoryboards, { events: STORYBOARD_EVENTS }) },
   ];
   const { threads, index: threadIndex } = useOpenThreadIndex();
@@ -220,7 +219,10 @@ export default function CreativeInProgressWidget() {
       )}
 
       {shown.length === 0 && pending && (
-        <div className="flex items-center justify-center min-h-[80px]"><Loader2 className="w-5 h-5 text-gray-500 animate-spin" /></div>
+        <div role="status" className="flex items-center justify-center min-h-[80px]">
+          <Loader2 aria-hidden="true" className="w-5 h-5 text-gray-500 animate-spin" />
+          <span className="sr-only">Loading…</span>
+        </div>
       )}
       {shown.length === 0 && !pending && failed.length === 0 && (
         <p className="text-sm text-gray-500">Nothing in progress. Start one from Music Video, Film, Creative Director, the Pipeline, Code Animation or Story Builder.</p>

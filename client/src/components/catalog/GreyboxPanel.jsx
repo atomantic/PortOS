@@ -11,6 +11,7 @@ import GreyboxShotsSidebar from './GreyboxShotsSidebar';
 import { SCOUT_STEPS } from './GreyboxScoutView.jsx';
 import GreyboxAiDraftCard, { GreyboxAiDraftPreview } from './GreyboxAiDraftCard';
 import useGreyboxActions from './useGreyboxActions';
+import InlineStatus from '../ui/InlineStatus';
 
 // three.js stays out of the main chunk: the viewer loads when the tab opens.
 const GreyboxViewer = lazyWithReload(() => import('./GreyboxViewer'));
@@ -182,7 +183,7 @@ export default function GreyboxPanel({ record, media, readOnly = false, disabled
                 </select>
               </label>}
             </div>
-            <Suspense fallback={<div className="h-64 flex items-center justify-center text-sm text-gray-400"><Loader2 size={16} className="animate-spin mr-2" aria-hidden="true" />Loading viewer…</div>}>
+            <Suspense fallback={<InlineStatus as="div" iconSize={16} className="h-64 flex items-center justify-center text-sm text-gray-400">Loading viewer…</InlineStatus>}>
               <GreyboxViewer key={record.id} ref={viewerRef} scene={editErrors.length ? saved : scene} modelSrc={modelSrc} scout={scout} sceneMaterials={sceneMaterials} showStandIns={showStandIns} onModelCameras={setModelCameras}
                 onExitScout={() => { setScout(false); scoutButton.current?.focus(); }} aspect={aspect} focalLengthMm={lens} shotView={shotView}
                 activeShot={shot} selected={selected} onSelect={selectItem} onMoveAnchor={!locked && !blocked && !draft && !confirmRemove ? moveAnchor : undefined} />

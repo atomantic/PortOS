@@ -14,7 +14,7 @@
  * card asks it whether to offer the step, the server plans the cut with it.
  */
 
-import { isPreMusicShot } from './musicVideoColdOpen.js';
+import { isPreMusicShot, normalizePreMusic } from './musicVideoColdOpen.js';
 import { plannedTransitions, sceneCutEffect } from './musicVideoCutEffects.js';
 import {
   CLIP_TIMING_FPS, clipLoops, clipOffsetSec, clipReversed, clipSpeedRate,
@@ -23,6 +23,7 @@ import {
 import { rendersIntercut } from './musicVideoProductionMedium.js';
 import { selectedPerformanceInstruction } from './musicVideoShotTiming.js';
 import { isContinuingScene, resolveSourceTake } from './musicVideoSourceTake.js';
+import { round3 } from '../primitives/roundNumber.js';
 
 // The render's shortest authored span (renderPlan.js beatSnapClips minClipSec); a word cut plays exactly its own.
 const MIN_SPAN_SEC = 0.4;
@@ -34,6 +35,30 @@ const EPS = 1e-6;
 export const shotPlayedSpanSec = (scene) => (scene.wordCut
   ? scene.endSec - scene.startSec
   : Math.max(MIN_SPAN_SEC, scene.endSec - scene.startSec));
+
+/**
+ * The source seconds of its clip a shot plays: `{ startSec, endSec?, fromEnd }` (no `endSec`: to the clip's end), or
+ * null when it plays the whole clip. `fromEnd` (a reversed clip) counts both back from the end of the file. `edit` is
+ * the `{ inSec, outSec }` of a performance take or a returning shot's window. Follows renderPlan.js: an authored or
+ * repaired span plays for the shot's length, past any edit out-point; any other shot plays through that out-point.
+ */
+export function shotPlayedSourceWindow(shot, edit = selectedPerformanceInstruction(shot)?.edit ?? null) {
+  // A shot before the song is cut as an authored span of its own length (renderPlan.js resolveColdOpenClips).
+  const scene = isPreMusicShot(shot) ? { ...shot, startSec: 0, endSec: normalizePreMusic(shot.preMusic).durationSec, beatAligned: true } : shot;
+  const rate = clipSpeedRate(scene);
+  const start = (edit?.inSec ?? 0) + clipOffsetSec(scene);
+  const startSec = Math.max(0, start);
+  const ownsSpan = sceneHasAuthoredSpan(scene) && (sceneUsesAuthoredTiming(scene) || selectedPerformanceInstruction(scene)?.repair);
+  // A negative offset holds the first frame for that long before the clip runs.
+  const endSec = ownsSpan ? startSec + (shotPlayedSpanSec(scene) - Math.max(0, -start)) * rate : edit?.outSec;
+  if (endSec === undefined && startSec === 0) return null;
+  return {
+    startSec: round3(startSec),
+    // A shot that is all hold still shows one frame.
+    ...(endSec === undefined ? {} : { endSec: round3(Math.max(endSec, startSec + 1 / CLIP_TIMING_FPS)) }),
+    fromEnd: clipReversed(scene),
+  };
+}
 
 /**
  * Why the shot's selected clip cannot be trimmed to its span without changing

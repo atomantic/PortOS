@@ -179,12 +179,14 @@ describe('emitOnDemandEmpty', () => {
     ['manual', { shouldRun: false, reason: 'on-demand-only' }, null],
     ['disabled app', { shouldRun: false, reason: 'disabled-for-app' }, null],
     ['disabled task', { shouldRun: false, reason: 'disabled' }, null],
+    ['running dependency', { shouldRun: false, reason: 'waiting-on-dependencies' }, null],
     ['app cron', { shouldRun: false, reason: 'cron-cooldown', nextRunAt: '2999-01-02T00:00:00Z' }, '2999-01-02T00:00:00Z'],
   ])('emits only the actual automatic retry for %s', async (_name, readiness, expected) => {
     const shouldRunTask = vi.fn(async () => readiness);
     await emitOnDemandEmpty({
       taskScheduleMod: {
         shouldRunTask,
+        loadActiveTypeCheck: async () => 'active-check',
         getPerpetualParkInfo: async () => ({
           parkedUntil: '2999-01-01T00:00:00Z', parkReason: 'branches-blocked', parkActionableCount: 0,
           parkCounts: { heldDetached: 1 }, parkSkipCauses: { 'worktree-locked': 1 },
@@ -195,7 +197,7 @@ describe('emitOnDemandEmpty', () => {
       taskConfig: { enabled: true, type: 'on-demand', perpetual: false },
     });
 
-    expect(shouldRunTask).toHaveBeenCalledExactlyOnceWith('branch-reconcile', 'app-1');
+    expect(shouldRunTask).toHaveBeenCalledExactlyOnceWith('branch-reconcile', 'app-1', { hasActiveTask: 'active-check' });
     expect(eventsFor('schedule:on-demand-empty')).toEqual([
       expect.objectContaining({
         outcome: 'parked', nextAutoRecheckAt: expected, actionableCount: 0,
@@ -226,6 +228,7 @@ describe('emitOnDemandEmpty', () => {
     await emitOnDemandEmpty({
       taskScheduleMod: {
         getPerpetualParkInfo: async () => ({ parkReason: 'empty' }),
+        loadActiveTypeCheck: async () => () => false,
         shouldRunTask: async () => ({ shouldRun: false }),
       },
       request: { id: 'reviewer-request', taskType: 'claim-issue' },

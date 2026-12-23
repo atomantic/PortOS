@@ -18,7 +18,7 @@ import {
   editGoals,
   mutateGoals
 } from './store.js';
-import { applyFreshTimeHorizons, deriveLongevity } from './longevity.js';
+import { applyGoalTimeHorizons, deriveLongevity } from './longevity.js';
 import { tombstoneGoal } from './goalTombstones.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { getHorizonYears } from './goalHorizons.js';
@@ -29,7 +29,14 @@ import { getHorizonYears } from './goalHorizons.js';
  */
 async function loadLongevityFor(goals) {
   const longevity = await loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY);
-  return applyFreshTimeHorizons(longevity, goals?.birthDate);
+  return applyGoalTimeHorizons(longevity, goals);
+}
+
+// Stamp the record's own horizon copy before a write computes urgency from it.
+async function refreshGoalHorizons(goals) {
+  const { longevity, dropped } = await loadLongevityFor(goals);
+  if (longevity.timeHorizons || dropped) goals.timeHorizons = longevity.timeHorizons;
+  return dropped;
 }
 
 // === Pure Functions (exported for testing) ===
@@ -236,8 +243,11 @@ export async function getGoals(options) {
   // of getGoals — jobGates, goalCheckIn, telegram — sees a current number (#4122).
   // Left alone when the horizons can't be recomputed: an install with no birth date keeps
   // whatever it had rather than having its urgencies silently blanked.
-  const longevity = await loadLongevityFor(data);
-  if (longevity.timeHorizons) {
+  const { longevity, birth, dropped } = await loadLongevityFor(data);
+  // Payload only: a read never writes, so the local mirror keeps its own date.
+  data.birthDate = birth.birthDate;
+  if (!birth.readable) data.birthDateUnreadable = true;
+  if (longevity.timeHorizons || dropped) {
     // The record carries its own copy of the horizons (stamped by setBirthDate, and
     // merged across peers by dataSync) — refresh it too, or the payload would pair
     // fresh urgencies with a stale `timeHorizons` and federate the stale one onward.
@@ -282,8 +292,7 @@ export async function createGoal({ title, description, horizon, category, goalTy
   return editGoals(async goals => {
     // Refresh horizons against the document read inside the writer queue.
     normalizeGoals(goals);
-    const longevity = await loadLongevityFor(goals);
-    if (longevity.timeHorizons) goals.timeHorizons = longevity.timeHorizons;
+    await refreshGoalHorizons(goals);
 
     // Validate parentId references an existing goal
     if (parentId && !goals.goals.find(g => g.id === parentId)) {
@@ -333,8 +342,7 @@ export async function createGoal({ title, description, horizon, category, goalTy
 export async function updateGoal(goalId, updates) {
   return editGoals(async goals => {
     normalizeGoals(goals);
-    const longevity = await loadLongevityFor(goals);
-    if (longevity.timeHorizons) goals.timeHorizons = longevity.timeHorizons;
+    const dropped = await refreshGoalHorizons(goals);
     const idx = goals.goals.findIndex(g => g.id === goalId);
     if (idx === -1) return null;
 
@@ -360,8 +368,8 @@ export async function updateGoal(goalId, updates) {
     }
     goal.updatedAt = new Date().toISOString();
 
-    // Recalculate urgency against the refreshed horizons.
-    if (goals.timeHorizons) {
+    // Recalculate urgency against the refreshed horizons; dropped ones clear it.
+    if (goals.timeHorizons || dropped) {
       goal.urgency = computeGoalUrgency(goal, goals.timeHorizons);
     }
 
@@ -373,8 +381,7 @@ export async function updateGoal(goalId, updates) {
 export async function deleteGoal(goalId) {
   const deleted = await editGoals(async goals => {
     normalizeGoals(goals);
-    const longevity = await loadLongevityFor(goals);
-    if (longevity.timeHorizons) goals.timeHorizons = longevity.timeHorizons;
+    await refreshGoalHorizons(goals);
     const idx = goals.goals.findIndex(g => g.id === goalId);
     if (idx === -1) return false;
 
@@ -405,7 +412,7 @@ export async function deleteGoal(goalId) {
 
 export async function getGoalsTree(options) {
   const goals = await getGoals(options);
-  const longevity = await loadLongevityFor(goals);
+  const { longevity } = await loadLongevityFor(goals);
   const activities = await getActivities();
 
   // Enrich goals with urgency, feasibility, velocity, and time tracking
@@ -446,6 +453,7 @@ export async function getGoalsTree(options) {
     flat: enriched,
     tagIndex,
     birthDate: goals.birthDate,
+    ...(goals.birthDateUnreadable && { birthDateUnreadable: true }),
     lifeExpectancy: longevity.lifeExpectancy || goals.lifeExpectancy,
     timeHorizons: longevity.timeHorizons || goals.timeHorizons
   };
@@ -454,8 +462,7 @@ export async function getGoalsTree(options) {
 export async function linkActivity(goalId, { activityName, requiredFrequency, note }) {
   return editGoals(async goals => {
     normalizeGoals(goals);
-    const longevity = await loadLongevityFor(goals);
-    if (longevity.timeHorizons) goals.timeHorizons = longevity.timeHorizons;
+    await refreshGoalHorizons(goals);
     const goal = goals.goals.find(g => g.id === goalId);
     if (!goal) return null;
 
@@ -482,8 +489,7 @@ export async function linkActivity(goalId, { activityName, requiredFrequency, no
 export async function unlinkActivity(goalId, activityName) {
   return editGoals(async goals => {
     normalizeGoals(goals);
-    const longevity = await loadLongevityFor(goals);
-    if (longevity.timeHorizons) goals.timeHorizons = longevity.timeHorizons;
+    await refreshGoalHorizons(goals);
     const goal = goals.goals.find(g => g.id === goalId);
     if (!goal) return null;
 
@@ -938,8 +944,7 @@ Respond with JSON only (no markdown fences). The response must be an object with
 export async function applyGoalOrganization(organization) {
   return editGoals(async goals => {
     normalizeGoals(goals);
-    const longevity = await loadLongevityFor(goals);
-    if (longevity.timeHorizons) goals.timeHorizons = longevity.timeHorizons;
+    await refreshGoalHorizons(goals);
     const now = new Date().toISOString();
     const goalMap = new Map(goals.goals.map(g => [g.id, g]));
     const before = new Map(goals.goals.map(g => [g.id, { goalType: g.goalType, parentId: g.parentId }]));

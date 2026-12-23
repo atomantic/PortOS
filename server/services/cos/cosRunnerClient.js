@@ -15,6 +15,7 @@ import { io } from '../../lib/realtime/nodeClient.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { readResponseJson } from '../../lib/readResponseJson.js';
 import { PORTS } from '../../lib/ports.js';
+import { ensureCosRunnerAuthToken, withCosRunnerAuthHeaders } from '../../lib/cos/cosRunnerAuth.js';
 
 const runnerUrl = () => process.env.COS_RUNNER_URL || `http://localhost:${PORTS.COS}`;
 
@@ -22,9 +23,12 @@ function requireCosRunner(spawnOutcome) {
   if (!canUseCosRunner()) throw Object.assign(new Error(RUNNER_ISOLATED_REASON), { status: 503, spawnOutcome });
 }
 
-async function fetchRunner(path, options, timeoutMs) {
+async function fetchRunner(path, options = {}, timeoutMs) {
   requireCosRunner();
-  return fetchWithTimeout(`${runnerUrl()}${path}`, options, timeoutMs);
+  return fetchWithTimeout(`${runnerUrl()}${path}`, {
+    ...options,
+    headers: withCosRunnerAuthHeaders(options?.headers),
+  }, timeoutMs);
 }
 
 /**
@@ -127,11 +131,13 @@ export function initCosRunnerConnection() {
   // a runner that came back a minute later, leaving this server connected to
   // nothing while `useRunner` still routed every spawn at it. The capped backoff
   // keeps a long outage cheap (one probe every 10s) instead of a 1s hot loop.
+  const token = ensureCosRunnerAuthToken();
   socket = io(runnerUrl(), {
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 1000,
-    reconnectionDelayMax: 10000
+    reconnectionDelayMax: 10000,
+    ...(token ? { extraHeaders: { Authorization: `Bearer ${token}` } } : {}),
   });
 
   const dispatch = (event, data) => {
@@ -491,7 +497,7 @@ async function postScannerRequest(path, input) {
     const req = transport.request(target, {
       agent: false,
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+      headers: withCosRunnerAuthHeaders({ 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }),
     }, resolve);
     req.on('error', reject);
     req.on('upgrade', (_res, socket) => {

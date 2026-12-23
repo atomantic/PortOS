@@ -16,14 +16,13 @@
  */
 
 import { execFileSync } from 'child_process';
-import { dirname, isAbsolute, join, sep } from 'path';
-import { fileURLToPath } from 'url';
+import { isAbsolute, join, sep } from 'path';
 import { PORTS } from '../server/lib/ports.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { importPm2, normalizePath, PM2_BIN, withTimeout } from './lib/pm2Resolve.js';
 import { redactPaths } from './pm2-daemon-refresh.js';
 
-const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT_DIR = join(import.meta.dirname, '..');
 const PROBE_TIMEOUT_MS = 15000;
 const ECOSYSTEM = 'ecosystem.config.cjs';
 const AUTOFIXER = 'portos-autofixer';

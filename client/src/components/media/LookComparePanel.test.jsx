@@ -117,4 +117,44 @@ describe('both editors share one comparison', () => {
     expect(bodies[0].source.id).toEqual(bodies[1].source.id);
     expect(bodies[0].source.kind).toBe('video');
   });
+
+  it('trims a Music Video clip to what the shot plays: offset, speed, reverse and a returning shot', () => {
+    const shot = { startSec: 0, endSec: 2, videoHistoryId: 'a.mp4', beatAligned: true };
+    const list = musicVideoCompareMedia([
+      { ...shot, sceneId: 'offset', offsetFrames: 48 },
+      { ...shot, sceneId: 'fast', speedFps: 24, offsetFrames: 24 },
+      { ...shot, sceneId: 'back', reverse: true },
+      { ...shot, sceneId: 'held', offsetFrames: -24 },
+      { sceneId: 'again', startSec: 4, endSec: 6, beatAligned: true, sourceTake: { sceneId: 'offset', offsetSec: 3 } },
+      // A shot that takes its length from its clip plays every frame after its offset.
+      { sceneId: 'free', startSec: 0, endSec: 2, videoHistoryId: 'a.mp4', offsetFrames: 24 },
+    ]);
+    expect(list.map((m) => m.trim)).toEqual([
+      { startSec: 2, endSec: 4 },
+      { startSec: 1, endSec: 5 },
+      { startSec: 0, endSec: 2, fromEnd: true },
+      { startSec: 0, endSec: 1 },
+      { startSec: 3, endSec: 5 },
+      { startSec: 1 },
+    ]);
+    expect(list.at(-2).ref).toEqual({ kind: 'video', id: 'a.mp4' });
+  });
+
+  it('runs an authored span past a returning window\'s out-point, as the render does', () => {
+    const owner = { sceneId: 'owner', startSec: 0, endSec: 2, videoHistoryId: 'a.mp4' };
+    const again = { sceneId: 'again', startSec: 4, endSec: 6, beatAligned: true, speedFps: 24, sourceTake: { sceneId: 'owner', offsetSec: 3 } };
+    expect(musicVideoCompareMedia([owner, again]).at(-1).trim).toEqual({ startSec: 3, endSec: 7 });
+  });
+
+  it('trims a shot before the song to the length it plays there, and never sends less than a frame', () => {
+    const [cold] = musicVideoCompareMedia([{ sceneId: 'cold', videoHistoryId: 'a.mp4', offsetFrames: 24, preMusic: { durationSec: 3 } }]);
+    expect(cold.trim).toEqual({ startSec: 1, endSec: 4 });
+    const [slow] = filmCompareMedia([{ sceneId: 'S1', startSec: 0, endSec: 0.1, speedFps: -18, takes: [{ filename: 'a.mp4', video: true }] }]);
+    expect(slow.trim).toEqual({ startSec: 0, endSec: 0.042 });
+  });
+
+  it('trims a sped-up Film shot to its whole source window', () => {
+    const [film] = filmCompareMedia([{ sceneId: 'S1', startSec: 0, endSec: 2, clipStartSec: 1, speedFps: 24, takes: [{ filename: 'a.mp4', video: true }] }]);
+    expect(film.trim).toEqual({ startSec: 1, endSec: 5 });
+  });
 });

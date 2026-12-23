@@ -174,12 +174,29 @@ export async function getQuotaBurnRuns() {
   return Array.isArray(loaded?.runs) ? loaded.runs : [];
 }
 
-/** Append one run-log entry (newest first). Records SKIPS too: "why did nothing burn last night" is the page's question. */
+const isScheduledSkip = (entry) => entry?.trigger === 'scheduled' && entry.dispatched === false;
+
+/** The hours-to-reset countdown ticks down on its own; it does not make a skip a new event. */
+const skipKey = (reason) => String(reason).replace(/resets in \d+h/g, 'resets in Nh');
+
+/** True when `entry` only restates the scheduled skip already at the top of the log. */
+const repeatsSkip = (previous, entry) => isScheduledSkip(entry) && isScheduledSkip(previous)
+  && skipKey(previous.reason) === skipKey(entry.reason) && previous.familyId === entry.familyId;
+
+/**
+ * Append one run-log entry (newest first). Records SKIPS too: "why did nothing burn last night"
+ * is the page's question. A repeated scheduled skip updates the top row (`count`, `lastAt`)
+ * instead, so idle ticks cannot push real burns out of the capped feed.
+ */
 export async function recordQuotaBurnRun(entry) {
   return runLogWriteQueue(async () => {
     const loaded = await readJSONFile(runLogFile(), null, { strict: true });
     const runs = Array.isArray(loaded?.runs) ? loaded.runs : [];
-    const next = [{ at: new Date().toISOString(), ...entry }, ...runs].slice(0, RUN_LOG_LIMIT);
+    const now = new Date().toISOString();
+    const [previous, ...older] = runs;
+    const next = repeatsSkip(previous, entry)
+      ? [{ ...previous, reason: entry.reason, count: (previous.count || 1) + 1, lastAt: now }, ...older]
+      : [{ at: now, ...entry }, ...runs].slice(0, RUN_LOG_LIMIT);
     await atomicWrite(runLogFile(), { runs: next });
     notifyQuotaBurnChanged();
     return next;

@@ -25,7 +25,15 @@ vi.mock('../../../services/apiAgents.js', () => ({
 }));
 vi.mock('../../ui/Toast', () => ({ default: toast }));
 // TaskAddForm pulls in provider/model plumbing not under test — stub it out.
-vi.mock('./AgentCard', () => ({ default: ({ agent, liveOutput }) => <div>Active agent {agent.id}{liveOutput?.map((entry, i) => <p key={i}>{entry.line}</p>)}</div> }));
+vi.mock('./AgentCard', async () => {
+  const { useAgentLiveOutput } = await import('../cosLiveStore');
+  return {
+    default: ({ agent }) => {
+      const liveOutput = useAgentLiveOutput(agent.id);
+      return <div>Active agent {agent.id}{liveOutput?.map((entry, i) => <p key={i}>{entry.line}</p>)}</div>;
+    },
+  };
+});
 vi.mock('../TaskAddForm', () => ({ default: () => null }));
 
 const drag = vi.hoisted(() => ({ onDragEnd: null }));
@@ -42,6 +50,7 @@ vi.mock('../../../lib/dnd/index.js', async importOriginal => {
 });
 
 const TasksTab = (await import('./TasksTab')).default;
+const { CosLiveStoreProvider, createCosLiveStore } = await import('../cosLiveStore');
 
 const emptyTasks = { user: { tasks: [] }, cos: { tasks: [] } };
 const renderTab = (props = {}, route = '/cos/tasks') => render(
@@ -400,17 +409,33 @@ describe('TasksTab spawning window', () => {
   });
 
   it('moves a pending task with a live agent out of Pending and into Active', async () => {
-    renderTab({
-      tasks: { user: { tasks: [pendingTask('task-spawning'), pendingTask('task-waiting')] }, cos: { tasks: [] } },
-      agents: [liveAgent('agent-1', 'task-spawning')],
-      liveOutputs: { 'agent-1': [{ line: 'Implementing the change' }] },
-    });
+    vi.useFakeTimers();
+    try {
+      const store = createCosLiveStore();
+      store.queueAgentOutput('agent-1', 'Implementing the change');
+      vi.advanceTimersByTime(100);
+      render(
+        <CosLiveStoreProvider store={store}>
+          <MemoryRouter initialEntries={['/cos/tasks']}>
+            <TasksTab
+              tasks={{ user: { tasks: [pendingTask('task-spawning'), pendingTask('task-waiting')] }, cos: { tasks: [] } }}
+              agents={[liveAgent('agent-1', 'task-spawning')]}
+              onRefresh={vi.fn()}
+              providers={[]}
+              apps={[]}
+            />
+          </MemoryRouter>
+        </CosLiveStoreProvider>,
+      );
 
-    await waitFor(() => expect(screen.getByText(/^Pending \(/)).toBeInTheDocument());
-    expect(screen.getByText('Pending (1)')).toBeInTheDocument();
-    expect(screen.getByText('Active (1)')).toBeInTheDocument();
-    expect(screen.getByText(/Active agent agent-1/)).toBeInTheDocument();
-    expect(screen.getByText('Implementing the change')).toBeInTheDocument();
+      expect(screen.getByText('Pending (1)')).toBeInTheDocument();
+      expect(screen.getByText('Active (1)')).toBeInTheDocument();
+      expect(screen.getByText(/Active agent agent-1/)).toBeInTheDocument();
+      expect(screen.getByText('Implementing the change')).toBeInTheDocument();
+      store.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('leaves a pending system task pending when its agent has already completed', async () => {

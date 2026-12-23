@@ -19,6 +19,7 @@ import { getPostConfig, postConfigEvents } from './postConfig.js';
 import { getPostSessions } from './postSessionHistory.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { claimQueueDelivery } from '../reviewQueueDelivery.js';
+import { recordPostFunnelStep } from './meatspacePostFunnel.js';
 
 export const POST_REMINDER_EVENT_ID = 'post-daily-reminder';
 
@@ -46,9 +47,10 @@ const scheduler = createDailyReminderScheduler({
       title: "Today's POST is still open",
       description: "You haven't completed a Power On Self Test session today — a quick one keeps your streak alive.",
       priority: PRIORITY_LEVELS.LOW,
-      link: '/post/launcher',
+      link: '/post/launcher?from=reminder',
       metadata: { actionId: 'product:daily-post', occurrence: todayStr },
     });
+    await recordPostFunnelStep('shown', 'reminder');
     console.log(`🔔 POST reminder: nudge sent (today's session incomplete)`);
   },
   configEvents: { emitter: postConfigEvents, event: 'post-config:updated' }

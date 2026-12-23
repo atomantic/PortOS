@@ -7,8 +7,7 @@
 import { probeCdpVersion } from './cdpProbe.js';
 import { spawn } from '../server/lib/childProcess.js';
 import { readFile, mkdir } from 'fs/promises';
-import { resolve, dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { resolve, join } from 'path';
 import { platform, homedir } from 'os';
 import { applyDownloadDirPreference, createChromeLauncher, ensureDirectory, systemErrorCode } from './chromeLaunch.js';
 import { createBrowserHealthServer } from './healthServer.js';
@@ -16,7 +15,7 @@ import { isDirectlyInvoked } from '../scripts/lib/directInvocation.js';
 
 export { ensureDirectory } from './chromeLaunch.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const PROJECT_ROOT = resolve(__dirname, '..');
 const CONFIG_FILE = resolve(PROJECT_ROOT, 'data', 'browser-config.json');
 const DEFAULT_PROFILE_DIR = resolve(PROJECT_ROOT, 'data', 'browser-profile');

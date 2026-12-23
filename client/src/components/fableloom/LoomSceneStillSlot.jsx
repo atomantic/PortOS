@@ -16,8 +16,9 @@ export default function LoomSceneStillSlot({ node, title, activeKind, liveFrame,
       className={mediaClass}
     />
   ) : generating ? (
-    <div className={`${previewItemClass} grid h-full min-h-16 place-items-center text-port-accent`}>
+    <div role="status" className={`${previewItemClass} grid h-full min-h-16 place-items-center text-port-accent`}>
       <Loader2 size={compact ? 16 : 22} className="animate-spin" aria-hidden="true" />
+      <span className="sr-only">Generating scene media…</span>
     </div>
   ) : (
     <div className={`${previewItemClass} flex h-full min-h-16 flex-col items-center justify-center gap-1 text-port-text-muted`}>

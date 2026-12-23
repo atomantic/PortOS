@@ -5,6 +5,7 @@ import useDraftSlotSave from './useDraftSlotSave.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { cleanShotFinishing, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
 import { isDefaultFrame, normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
+import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
 import { saveWritersRoomFinishing } from '../../services/apiFilm';
 
 const EMPTY_SHOTS = {};
@@ -80,18 +81,27 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   }, [commit, pending, serverShots]);
 
   // Splitting a shot at `firstSec` moves what belonged to its end onto `toId` and copies what belonged to the whole shot.
-  const splitShot = useCallback((fromId, toId, firstSec, { video = false } = {}) => {
+  // A video take's source window is `[clipStartSec, clipStartSec + lengthSec × rate]`, read backwards when reversed,
+  // so each half takes its own part of it and the picture does not jump at the cut.
+  const splitShot = useCallback((fromId, toId, firstSec, { video = false, lengthSec } = {}) => {
     commit((state) => {
-      const from = state.shots[fromId];
-      if (!from) return state;
+      // A video shot with no saved finishing still needs the second half's clip start.
+      if (!state.shots[fromId] && !video) return state;
+      const from = state.shots[fromId] ?? {};
       const glitches = Array.isArray(from.glitches) ? from.glitches : [];
       const later = glitches.filter((glitch) => glitch.atSec >= firstSec)
         .map((glitch) => ({ ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 }));
-      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, clipStartSec, holdLastFrame, screenTravel, mirror, camera } = from;
-      const shots = applyShotPatch(state.shots, fromId, { transitionOut: undefined, wipeOut: undefined, glitches: glitches.filter((glitch) => glitch.atSec < firstSec) });
+      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera } = from;
+      // Forward, the second half starts after the source the first one played. Reversed, the first half plays the
+      // later part of the source, so its start moves and the second half keeps the original one.
+      const laterStart = (sec) => Math.round(((clipStartSec ?? 0) + sec * clipSpeedRate({ speedFps })) * 1000) / 1000;
+      const shots = applyShotPatch(state.shots, fromId, {
+        transitionOut: undefined, wipeOut: undefined, glitches: glitches.filter((glitch) => glitch.atSec < firstSec),
+        ...(video && reverse ? { clipStartSec: laterStart(lengthSec - firstSec) } : {}),
+      });
       return { ...state, shots: applyShotPatch(shots, toId, {
-        filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, holdLastFrame, screenTravel, mirror, camera, glitches: later,
-        ...(video ? { clipStartSec: Math.round(((clipStartSec ?? 0) + firstSec) * 1000) / 1000 } : {}),
+        filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera, glitches: later,
+        ...(video ? { clipStartSec: reverse ? clipStartSec : laterStart(firstSec) } : {}),
       }) };
     });
   }, [commit]);

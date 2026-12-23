@@ -10,12 +10,12 @@
  */
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { join } from 'path';
+import { pathToFileURL } from 'url';
 
 import { MIGRATION_OWNED_PATHS } from './migrationOwnedPaths.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repoRoot = join(import.meta.dirname, '..', '..');
 
 const migrationsDir = join(repoRoot, 'scripts', 'migrations');
 // Import declarations only: unrelated historical migrations may have boot-time

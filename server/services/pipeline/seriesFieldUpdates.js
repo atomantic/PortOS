@@ -7,7 +7,6 @@
 
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
 import { isStr } from '../../lib/textUtils.js';
-import { codedError } from '../../lib/codedError.js';
 import { ARC_LOCKABLE_FIELDS } from '../../lib/pipeline/pipelineSeriesConfig.js';
 import {
   seriesStore as store,
@@ -15,6 +14,7 @@ import {
   ERR_NOT_FOUND,
   ERR_VALIDATION,
   COVER_IMAGE_MAX,
+  seriesError as codedError,
 } from './seriesSanitize.js';
 
 export async function setArcFieldLock(id, field, locked) {

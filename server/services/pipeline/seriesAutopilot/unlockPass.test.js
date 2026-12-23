@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import {
   createTempDataRoot,
   makePathsProxy,
@@ -364,7 +363,7 @@ describe('unlockPass — the suite is isolated from the checkout\'s real data/',
 // conductor calls a destructive service today; this fails the moment something
 // does, so the decision is made deliberately rather than by an innocent import.
 describe('unlockPass — the conductor has no destructive canon/record path', () => {
-  const DIR = dirname(fileURLToPath(import.meta.url));
+  const DIR = import.meta.dirname;
   const DESTRUCTIVE = ['removeCanonEntry', 'deleteSeason', 'deleteIssue', 'deleteSeries', 'deleteUniverse'];
   const sources = readdirSync(DIR)
     .filter((f) => f.endsWith('.js') && !f.endsWith('.test.js'))

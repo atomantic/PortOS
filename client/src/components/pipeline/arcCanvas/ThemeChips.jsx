@@ -125,7 +125,7 @@ export default function ThemeChips({ series, arc, onSeriesUpdate }) {
             disabled={saving}
             aria-label={`Remove theme ${t}`}
             title={`Remove "${t}"`}
-            className="inline-flex items-center justify-center pr-1.5 -ml-0.5 pointer-coarse:min-w-11 pointer-coarse:min-h-11 pointer-coarse:px-0 pointer-coarse:ml-0 text-gray-500 hover:text-port-error opacity-40 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 disabled:opacity-0"
+            className="port-hit-target-24 inline-flex items-center justify-center pr-1.5 -ml-0.5 pointer-coarse:min-w-11 pointer-coarse:min-h-11 pointer-coarse:px-0 pointer-coarse:ml-0 text-gray-500 hover:text-port-error opacity-40 [@media(hover:hover)]:sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 disabled:opacity-0"
           >
             <X size={10} />
           </button>
@@ -155,7 +155,12 @@ export default function ThemeChips({ series, arc, onSeriesUpdate }) {
           <Plus size={10} /> Add theme
         </button>
       ) : null}
-      {saving ? <Loader2 size={10} className="animate-spin text-gray-500 ml-1" /> : null}
+      {saving ? (
+        <span role="status" className="inline-flex items-center ml-1">
+          <Loader2 size={10} aria-hidden="true" className="animate-spin text-gray-500" />
+          <span className="sr-only">Saving themes…</span>
+        </span>
+      ) : null}
     </>
   );
 }

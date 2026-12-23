@@ -4,6 +4,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { safeUnder, verifyVideoPlayable, probeVideoDuration, probeVideoStreamInfo, hasAudioStream } from '../../lib/ffmpeg.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { nullIfMissing } from '../../lib/codedError.js';
 import { ensureTimelineProject, publishVideoToCollection, waitForTimelineRenderJob } from './timelineRender.js';
 
 const inFlight = new Set();
@@ -99,9 +100,10 @@ function selectPosterBeat(project, segments) {
 
 async function loadIssueDialogueLines(project) {
   if (!project.sourceIssueId || project.videoExecution.choices.audio.mode === 'silent') return [];
-  const { getIssue } = await import('../pipeline/issues.js');
+  const { getIssue, ERR_NOT_FOUND } = await import('../pipeline/issues.js');
   const { selectPlacedVoLines } = await import('../pipeline/audioMux.js');
-  return selectPlacedVoLines((await getIssue(project.sourceIssueId))?.stages?.audio?.lines);
+  const issue = await getIssue(project.sourceIssueId).catch(nullIfMissing(ERR_NOT_FOUND));
+  return selectPlacedVoLines(issue?.stages?.audio?.lines);
 }
 
 function computeAssemblyContentRevision(project, segments, issueLines) {

@@ -39,6 +39,10 @@ cannot mix. PortOS sends a start frame beside references or song audio as refere
 references. W1.2 has no negative prompt field, so a negative prompt rides as an "Avoid:" line.
 There is no cancel endpoint: a canceled PortOS job may still finish and bill.
 
+Music Video cutaways have Draft (720p) and Final (1080p) sizes; the project's draft and final
+resolutions can raise either, up to 1440p. Performance shots render on the A1 avatar and have no
+tiers. The parallel render limit (default 1) is on the **Vivix** tab of the media settings.
+
 ## A1 avatar
 
 `POST /v1/videos/generations` turns a start frame plus driving audio into a lip-synced

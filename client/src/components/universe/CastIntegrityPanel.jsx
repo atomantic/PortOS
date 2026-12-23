@@ -43,6 +43,7 @@ import {
   incompleteCoverage,
 } from '../../lib/characterIntegrity';
 import { pluralize } from '../../lib/textUtils';
+import InlineStatus from '../ui/InlineStatus';
 
 const TONE_CLASS = {
   emerald: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
@@ -187,7 +188,7 @@ export default function CastIntegrityPanel({ open, universeId, onClose, onUniver
 
         <div className="p-4 overflow-y-auto space-y-4">
           {loading ? (
-            <p className="text-xs text-gray-400 flex items-center gap-2"><Loader2 size={12} className="animate-spin" /> Reading the cast…</p>
+            <InlineStatus as="p" iconSize={12} className="text-xs text-gray-400 flex items-center gap-2">Reading the cast…</InlineStatus>
           ) : null}
 
           {!loading && report ? (

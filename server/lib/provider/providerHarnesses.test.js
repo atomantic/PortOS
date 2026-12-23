@@ -10,8 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import {
   CREATABLE_HARNESS_IDS,
   PROVIDER_HARNESSES,
@@ -159,7 +158,7 @@ describe('a harness and its vendor agree about what can be driven', () => {
   // harness has no `tui` mode is a row the spawner would happily put in a PTY.
   it('ships no tui provider for a harness that has no tui mode', () => {
     const seeded = Object.values(JSON.parse(readFileSync(
-      resolve(dirname(fileURLToPath(import.meta.url)), '../../../data.reference/providers.json'), 'utf8',
+      resolve(import.meta.dirname, '../../../data.reference/providers.json'), 'utf8',
     )).providers);
     expect(seeded.length).toBeGreaterThan(20);
     for (const provider of seeded.filter((row) => row.type === 'tui')) {

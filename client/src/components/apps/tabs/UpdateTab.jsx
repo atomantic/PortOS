@@ -580,15 +580,18 @@ function LastUpdateCard({ result }) {
   return (
     <div>
       <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Last Update</div>
-      <div className={`p-3 rounded-lg border ${
-        result.success
-          ? 'border-port-success/30 bg-port-success/5'
-          : 'border-port-error/30 bg-port-error/5'
-      }`}>
+      <div
+        role={result.success ? 'status' : 'alert'}
+        className={`p-3 rounded-lg border ${
+          result.success
+            ? 'border-port-success/30 bg-port-success/5'
+            : 'border-port-error/30 bg-port-error/5'
+        }`}
+      >
         <div className="flex items-center gap-2">
           {result.success
-            ? <Check size={14} className="text-port-success" />
-            : <XCircle size={14} className="text-port-error" />
+            ? <Check size={14} aria-hidden="true" className="text-port-success" />
+            : <XCircle size={14} aria-hidden="true" className="text-port-error" />
           }
           <span className="text-sm text-white">
             v{result.version} — {result.success ? 'Success' : 'Failed'}

@@ -18,6 +18,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostStats: mocks.getPostStats,
   getPostRecommendations: mocks.getPostRecommendations,
 }));
+vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
 vi.mock('../../../services/apiGoals.js', () => ({ getGoals: mocks.getGoals }));
 vi.mock('../../../services/apiDigitalTwin.js', () => ({ getAutobiographyConfig: vi.fn().mockResolvedValue(null) }));
 vi.mock('../../../services/apiDashboard.js', () => ({ markDailyDriverHandled: mocks.markDailyDriverHandled }));
@@ -47,7 +48,7 @@ beforeEach(() => {
 describe('DailyDriverWidget', () => {
   it('renders the POST row with the top recommendation when not completed', async () => {
     renderWidget();
-    expect(await screen.findByText('Daily POST')).toBeTruthy();
+    expect(await screen.findByText('Daily Brain Training')).toBeTruthy();
     expect(screen.getByText(/Up next: Morse copy drill/)).toBeTruthy();
   });
 
@@ -66,7 +67,7 @@ describe('DailyDriverWidget', () => {
     renderWidget();
 
     expect(await screen.findByText('Finish the novel')).toBeTruthy();
-    expect(screen.queryByText('Daily POST')).toBeNull();
+    expect(screen.queryByText('Daily Brain Training')).toBeNull();
     expect(screen.queryByText('Memory')).toBeTruthy();
     expect(mocks.getPostStats).not.toHaveBeenCalled();
     expect(mocks.getPostRecommendations).not.toHaveBeenCalled();
@@ -78,7 +79,7 @@ describe('DailyDriverWidget', () => {
     renderWidget();
 
     expect(await screen.findByText('Define your goals')).toBeTruthy();
-    expect(screen.queryByText('Daily POST')).toBeNull();
+    expect(screen.queryByText('Daily Brain Training')).toBeNull();
     expect(mocks.getPostStats).not.toHaveBeenCalled();
     expect(mocks.getPostRecommendations).not.toHaveBeenCalled();
   });
@@ -89,13 +90,13 @@ describe('DailyDriverWidget', () => {
       .mockResolvedValueOnce({ features: [{ id: 'post', enabled: false }] });
 
     renderWidget();
-    expect(await screen.findByText('Daily POST')).toBeTruthy();
+    expect(await screen.findByText('Daily Brain Training')).toBeTruthy();
 
     act(() => window.dispatchEvent(new CustomEvent(INSTANCE_FEATURES_CHANGED, {
       detail: { featureId: 'post', enabled: false },
     })));
 
-    await waitFor(() => expect(screen.queryByText('Daily POST')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Daily Brain Training')).toBeNull());
     expect(mocks.getInstanceFeatures).toHaveBeenCalledTimes(2);
   });
 
@@ -116,7 +117,7 @@ describe('DailyDriverWidget', () => {
     await waitFor(() => expect(mocks.getInstanceFeatures).toHaveBeenCalledTimes(2));
 
     await act(async () => { resolveStats({ completedToday: false, currentStreak: 9 }); });
-    expect(screen.queryByText('Daily POST')).toBeNull();
+    expect(screen.queryByText('Daily Brain Training')).toBeNull();
   });
 
   it('shows the "Define your goals" empty-state when there are no active goals', async () => {
@@ -139,7 +140,7 @@ describe('DailyDriverWidget', () => {
     expect(await screen.findByText('New day')).toBeTruthy();
     unmount();
     renderWidget({ dailyDriver: { firstVisitToday: false } });
-    await screen.findByText('Daily POST');
+    await screen.findByText('Daily Brain Training');
     expect(screen.queryByText('New day')).toBeNull();
   });
 

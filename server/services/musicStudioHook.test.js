@@ -51,7 +51,7 @@ describe('music studio completion hook', () => {
       params: { prompt: 'fake prompt', lyrics: '[verse] fake', musicStudio: { trackId: 'track-1', lyricsEnabled: true, lyricsProvided: true } },
       result: { filename: 'fake.wav', durationSec: 12, engine: 'acestep', modelId: 'a', executionProfile: 'cuda-bf16-component-offload' },
     });
-    await new Promise((resolve) => setImmediate(resolve));
+    await __testing.settled();
     expect(track).toMatchObject({
       prompt: 'edited prompt', lyrics: 'edited lyrics', audioFilename: 'fake.wav', renders: [{ id: 'render-1' }],
     });
@@ -81,7 +81,7 @@ describe('music studio completion hook', () => {
       },
       result: { filename: 'instrumental.wav', durationSec: 60, engine: 'acestep', modelId: 'a' },
     });
-    await new Promise((resolve) => setImmediate(resolve));
+    await __testing.settled();
 
     expect(trackStore.buildRenderAppend).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'track-1' }),
@@ -114,7 +114,7 @@ describe('music studio completion hook', () => {
       } },
       result: { filename: 'provenance.wav', engine: 'musicgen' },
     });
-    await new Promise((resolve) => setImmediate(resolve));
+    await __testing.settled();
     expect(trackStore.updateTrack.mock.calls[0][1].renders[0]).toMatchObject({
       sentPrompt, promptAdditions: [addition],
       sentLyrics, lyricAdditions,
@@ -139,7 +139,7 @@ describe('music studio completion hook', () => {
       },
       result: { filename: 'standalone.wav', durationSec: 60, engine: 'acestep', modelId: 'a' },
     });
-    await new Promise((resolve) => setImmediate(resolve));
+    await __testing.settled();
 
     expect(trackStore.createTrack).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Fake score',
@@ -155,7 +155,7 @@ describe('music studio completion hook', () => {
       params: { prompt: 'fake prompt', musicStudio: { trackId: null, title: 'Fake song', albumId: 'album-1' } },
       result: { filename: 'fake.wav', durationSec: 8, engine: 'musicgen', modelId: 'm' },
     });
-    await new Promise((resolve) => setImmediate(resolve));
+    await __testing.settled();
     expect(trackStore.createTrack).toHaveBeenCalledWith(expect.objectContaining({ title: 'Fake song', albumId: 'album-1' }));
     expect(albumStore.updateAlbum).toHaveBeenCalledWith('album-1', { trackIds: ['track-new'] });
 
@@ -165,7 +165,7 @@ describe('music studio completion hook', () => {
       params: { prompt: 'fake prompt', musicStudio: { trackId: 'deleted-track' } },
       result: { filename: 'orphan.wav' },
     });
-    await new Promise((resolve) => setImmediate(resolve));
+    await __testing.settled();
     expect(trackStore.updateTrack).not.toHaveBeenCalledWith('deleted-track', expect.anything());
   });
 
@@ -188,7 +188,7 @@ describe('music studio completion hook', () => {
       params: { prompt: 'Example prompt', musicStudio: { trackId: null, title: 'Example Track', albumId: 'album-1' } },
       result: { filename: 'completed.wav', durationSec: 8, engine: 'musicgen', modelId: 'example-model' },
     });
-    await new Promise((resolve) => setImmediate(resolve));
+    await __testing.settled();
 
     expect(storedTrack).toMatchObject({ id: 'track-new', albumId: '', audioFilename: 'completed.wav' });
     expect(storedTrack.renders).toEqual([expect.objectContaining({ audioFilename: 'completed.wav' })]);
@@ -216,7 +216,7 @@ describe('music studio completion hook', () => {
       },
       result: { filename: 'remote.wav', durationSec: 30, engine: 'remote-audio', modelId: 'example/model' },
     });
-    await new Promise((resolve) => setImmediate(resolve));
+    await __testing.settled();
 
     expect(trackStore.buildRenderAppend).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       prompt: 'Instrumental ambient music with a calm mood, slow tempo, low energy, featuring piano. No vocals or spoken words.',

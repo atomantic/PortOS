@@ -12,6 +12,8 @@ import { getPostRecommendations, getPostStats } from '../../../services/apiMeats
 import { getGoalFeatureAreas } from '../../../lib/goalFeatureMap.js';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
 import WidgetUnavailable from '../WidgetUnavailable.jsx';
+import PostPromptShown from '../../meatspace/post/PostPromptShown.jsx';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 // Resolve a feature-area icon NAME (kept as a string in goalFeatureMap so that
 // module stays React-free and server-mirrorable) to a lucide component.
@@ -137,17 +139,18 @@ export default function DailyDriverWidget({ dashboardState }) {
         {/* ① Daily POST — omitted entirely when this install does not use POST. */}
         {postEnabled && (!post ? (
           <div className="p-2 rounded-lg border border-port-border">
-            <div className="text-sm font-medium text-white">Daily POST</div>
+            <div className="text-sm font-medium text-white">{WORKSPACES.brainTraining.widgetTitle}</div>
             <WidgetUnavailable onRetry={() => setAttempt(n => n + 1)} />
           </div>
         ) : (
           <Link
-            to="/post/launcher"
+            to={completedToday ? '/post/launcher' : '/post/launcher?from=dashboard'}
             className="flex items-center gap-2 p-2 rounded-lg border border-port-border hover:border-gray-600 transition-colors"
           >
+            {!completedToday && <PostPromptShown surface="dashboard" />}
             <Brain size={16} className="text-port-accent shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium text-white">Daily POST</div>
+              <div className="text-sm font-medium text-white">{WORKSPACES.brainTraining.widgetTitle}</div>
               <div className="text-xs text-gray-500 truncate">
                 {completedToday
                   ? `Done today · ${streak} day streak`

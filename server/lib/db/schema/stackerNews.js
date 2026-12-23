@@ -21,6 +21,7 @@ export const stackerNewsDdl = [
     read_transport TEXT NOT NULL DEFAULT 'browser' CHECK (read_transport IN ('browser','api')),
     last_sync_at TIMESTAMPTZ,
     last_error TEXT NOT NULL DEFAULT '',
+    last_error_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     UNIQUE (username)
@@ -32,6 +33,7 @@ export const stackerNewsDdl = [
   `ALTER TABLE stacker_news_accounts ADD COLUMN IF NOT EXISTS policy_version TEXT NOT NULL DEFAULT 'v1'`,
   `ALTER TABLE stacker_news_accounts ADD COLUMN IF NOT EXISTS last_sync_at TIMESTAMPTZ`,
   `ALTER TABLE stacker_news_accounts ADD COLUMN IF NOT EXISTS last_error TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE stacker_news_accounts ADD COLUMN IF NOT EXISTS last_error_at TIMESTAMPTZ`,
   // Reads default to the signed-in pinned browser: Stacker News grants API keys
   // only on request, so a key-gated read path leaves a fresh install unable to
   // sync at all. Existing installs pick this up with no manual step.
@@ -73,6 +75,7 @@ export const stackerNewsDdl = [
     source_url TEXT NOT NULL DEFAULT '',
     image_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
     content_hash TEXT NOT NULL,
+    analysis_pending BOOLEAN NOT NULL DEFAULT FALSE,
     remote_created_at TIMESTAMPTZ,
     remote_updated_at TIMESTAMPTZ,
     received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -81,6 +84,7 @@ export const stackerNewsDdl = [
     UNIQUE (account_id, remote_id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_stacker_news_items_account_received ON stacker_news_items (account_id, received_at DESC)`,
+  `ALTER TABLE stacker_news_items ADD COLUMN IF NOT EXISTS analysis_pending BOOLEAN NOT NULL DEFAULT FALSE`,
   `ALTER TABLE stacker_news_items ADD COLUMN IF NOT EXISTS remote_created_at TIMESTAMPTZ`,
   `ALTER TABLE stacker_news_items ADD COLUMN IF NOT EXISTS remote_updated_at TIMESTAMPTZ`,
   `CREATE INDEX IF NOT EXISTS idx_stacker_news_items_account_remote_created ON stacker_news_items (account_id, remote_created_at DESC NULLS LAST, received_at DESC)`,

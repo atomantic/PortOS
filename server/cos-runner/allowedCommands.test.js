@@ -1,10 +1,10 @@
-import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { describe, it, expect, afterEach } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { isAllowedCommand } from './allowedCommands.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = join(import.meta.dirname, '..', '..');
 
 /** Every `command` declared by a provider in a shipped provider catalog. */
 function shippedProviderCommands(relativePath) {
@@ -15,26 +15,24 @@ function shippedProviderCommands(relativePath) {
 }
 
 describe('isAllowedCommand', () => {
-  describe('permitted commands via full absolute path', () => {
-    it('allows /usr/bin/claude', () => {
-      expect(isAllowedCommand('/usr/bin/claude')).toBe(true);
-    });
+  const tempDirs = [];
 
-    it('allows /usr/local/bin/codex', () => {
-      expect(isAllowedCommand('/usr/local/bin/codex')).toBe(true);
-    });
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
-    it('allows /home/user/.local/bin/aider', () => {
-      expect(isAllowedCommand('/home/user/.local/bin/aider')).toBe(true);
-    });
-
-    it('allows opencode (so headless OpenCode Ollama agents run under CoS Runner mode)', () => {
+  describe('permitted bare command names', () => {
+    it('allows bare claude, codex, aider, and opencode', () => {
+      expect(isAllowedCommand('claude')).toBe(true);
+      expect(isAllowedCommand('codex')).toBe(true);
+      expect(isAllowedCommand('aider')).toBe(true);
       expect(isAllowedCommand('opencode')).toBe(true);
-      expect(isAllowedCommand('/opt/homebrew/bin/opencode')).toBe(true);
     });
   });
 
-  describe('Windows .exe stripping', () => {
+  describe('Windows .exe stripping on bare command names', () => {
     it('allows claude.exe', () => {
       expect(isAllowedCommand('claude.exe')).toBe(true);
     });
@@ -43,30 +41,47 @@ describe('isAllowedCommand', () => {
       expect(isAllowedCommand('claude.EXE')).toBe(true);
     });
 
-    // Deterministic on EVERY OS: a POSIX-style absolute path whose basename is
-    // "claude.exe". path.basename('/opt/tools/claude.exe') === 'claude.exe' on
-    // both win32 and posix, so after the .exe strip the result is 'claude' and
-    // the command is allowed regardless of the host running the test. This
-    // enforces the "strip .exe after basename" contract on all platforms —
-    // it fails concretely (not via typeof) if the .exe stripping regresses.
-    it('allows a full path ending in claude.exe on all OSes (/opt/tools/claude.exe)', () => {
-      expect(isAllowedCommand('/opt/tools/claude.exe')).toBe(true);
+    it('rejects bash.exe', () => {
+      expect(isAllowedCommand('bash.exe')).toBe(false);
     });
+  });
 
-    it('rejects a full path ending in a non-allowed .exe (/opt/tools/bash.exe)', () => {
-      expect(isAllowedCommand('/opt/tools/bash.exe')).toBe(false);
+  describe('path-prefixed commands rejected by default', () => {
+    it.each([
+      '/tmp/evil/claude',
+      '../claude',
+      './claude',
+      '/usr/bin/claude',
+      '/usr/local/bin/codex',
+      '/opt/homebrew/bin/opencode',
+      '/opt/tools/claude.exe',
+      'C:\\Users\\user\\AppData\\Local\\claude.exe',
+      'C:claude',
+      'claude/',
+    ])('rejects path-prefixed command %j when no trusted bin dir is configured', (cmd) => {
+      expect(isAllowedCommand(cmd)).toBe(false);
     });
+  });
 
-    // The real Windows backslash form. path.basename is platform-specific:
-    // on win32 it splits on "\\" → 'claude.exe' → strip → 'claude' (allowed);
-    // on posix backslashes are ordinary chars so basename returns the whole
-    // string → 'C:\\...\\claude' after strip → not allowed. Assert the concrete
-    // expected boolean per-platform so a regression in EITHER direction fails
-    // here — never `typeof result === 'boolean'`, which passes for any boolean.
-    it('resolves a Windows backslash .exe path per-platform', () => {
-      const windowsPath = 'C:\\Users\\user\\AppData\\Local\\claude.exe';
-      const expected = process.platform === 'win32';
-      expect(isAllowedCommand(windowsPath)).toBe(expected);
+  describe('explicit trustedBinDirs allowlist', () => {
+    it('accepts an absolute path whose realpath lies inside a configured trusted bin dir', () => {
+      const trustedDir = mkdtempSync(join(tmpdir(), 'portos-trusted-bin-'));
+      const untrustedDir = mkdtempSync(join(tmpdir(), 'portos-untrusted-bin-'));
+      tempDirs.push(trustedDir, untrustedDir);
+
+      const trustedBin = join(trustedDir, 'claude');
+      const untrustedBin = join(untrustedDir, 'claude');
+      const escapeLink = join(trustedDir, 'codex');
+      writeFileSync(trustedBin, '#!/bin/sh\n');
+      writeFileSync(untrustedBin, '#!/bin/sh\n');
+      symlinkSync(untrustedBin, escapeLink);
+
+      expect(isAllowedCommand(trustedBin, { trustedBinDirs: [trustedDir] })).toBe(true);
+      expect(isAllowedCommand(untrustedBin, { trustedBinDirs: [trustedDir] })).toBe(false);
+      // Symlink inside trusted dir pointing outside must be rejected after realpath resolution.
+      expect(isAllowedCommand(escapeLink, { trustedBinDirs: [trustedDir] })).toBe(false);
+      // Relative path is still rejected even when trustedBinDirs is configured.
+      expect(isAllowedCommand('./claude', { trustedBinDirs: [trustedDir] })).toBe(false);
     });
   });
 

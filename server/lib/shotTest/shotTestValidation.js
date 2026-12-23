@@ -34,6 +34,8 @@ export const filmShotTestSchema = z.object({
   batchShotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).max(500).optional(),
   acceptUnpriced: z.boolean().default(false),
   rerun: z.boolean().default(false),
+  // The finishing the preview was priced at: a changed one refuses the clip test (writersRoomFilmClipsSchema).
+  expectedFinishingRevision: z.string().max(128).nullable().optional(),
   // A rehearsal's motion plus identity stills through Runway Creative, in place of a batch lane.
   reference: shotTestReferenceSchema.optional(),
 }).strict().refine((body) => !body.reference || (!body.lane && !body.model && !body.mode && body.route !== 'still'), 'A motion reference names its own renderer and always makes a clip');

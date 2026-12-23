@@ -1,12 +1,12 @@
 import { Network } from '../icons';
 import { hardwareUnavailableReason } from '../../lib/systemCapabilities';
 import { isProcessProvider, providerTypeClass } from '../../lib/providers/providerTypes';
-import { PROVIDER_CARD_STATE, isRunnerAllowedCommand } from '../../lib/providers/providerReadiness';
+import { PROVIDER_CARD_STATE, isProviderRunnerCommandAllowed } from '../../lib/providers/providerReadiness';
 import ProviderRuntimeBadge from './ProviderRuntimeBadge';
 
 // One phrasing for "this command isn't on the CoS Agent Runner's allowlist".
-// The editor states the same thing in its own inline banner, in prose.
-const RUNNER_NOT_ALLOWED_HINT = 'This command is not on the CoS Agent Runner’s allowlist, so /spawn and /spawn-tui will refuse it. The provider still works everywhere else (direct spawn, chat, pipeline). The allowlist is curated in the PortOS source, not in this form.';
+// The editor states the same thing in its own inline banner, with repair actions.
+const RUNNER_NOT_ALLOWED_HINT = 'This command is rejected by the CoS Agent Runner (/spawn and /spawn-tui). Use a bare allowlisted command or configure PORTOS_COS_TRUSTED_BIN_DIRS — open Edit to migrate. The provider still works in direct-spawn mode.';
 
 export default function ProviderCardHeader({
   provider,
@@ -74,7 +74,7 @@ export default function ProviderCardHeader({
       {/* Off the CoS Agent Runner's exec allowlist: the provider still
           works for direct spawn, it just can't be launched by /spawn
           or /spawn-tui. Informational — never a save-time rejection. */}
-      {isProcessProvider(provider) && isRunnerAllowedCommand(provider.command, runnerAllowedCommands) === false && (
+      {isProcessProvider(provider) && isProviderRunnerCommandAllowed(provider, runnerAllowedCommands) === false && (
         <span
           className="text-xs px-2 py-0.5 rounded bg-port-warning/20 text-port-warning"
           title={RUNNER_NOT_ALLOWED_HINT}

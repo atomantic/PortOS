@@ -118,6 +118,17 @@ describe('POST /api/video-gen/look-compare', () => {
     expect(trimmed.body.source.stage).toBe('rendered');
   });
 
+  withFfmpeg('counts a from-end trim back from the end of the file, as a reversed clip plays it', async () => {
+    const res = await post({ source: video('ramp', { trim: { startSec: 0, endSec: 1, fromEnd: true } }), target: image('neutral') });
+    expect(res.body.source.window).toMatchObject({ startSec: 2, endSec: 3, trimmed: true });
+  });
+
+  withFfmpeg('measures a one-frame window, which a held shot plays', async () => {
+    const res = await post({ source: video('flat', { trim: { startSec: 0, endSec: 0.042, fromEnd: true } }), target: image('neutral') });
+    expect(res.body.source.status).toBe('ok');
+    expect(res.body.source.unavailable).toEqual([]);
+  });
+
   withFfmpeg('answers an empty trim and an unreadable file as unavailable, never as an empty result', async () => {
     const empty = await post({ source: video('flat', { trim: { startSec: 50 } }), target: image('neutral') });
     expect(empty.body.source).toMatchObject({ status: 'unavailable', code: 'TRIM_EMPTY' });

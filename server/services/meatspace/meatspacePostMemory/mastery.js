@@ -47,6 +47,10 @@ export const MASTERY_MIN_ATTEMPTS = 3;
 export const MASTERY_TARGET_ACCURACY = 0.8;
 export const SPOT_CHECK_MIN_DAYS = 30;
 export const SPOT_CHECK_MAX_DAYS = 90;
+// Window the delayed-recall average is reported over.
+const RECALL_WINDOW_DAYS = 30;
+// Delayed-recall evidence kept per item; far more than one window can produce.
+const MAX_RECALL_CHECKS = 25;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -170,6 +174,41 @@ export function isMemorySpotCheckDue(item, now = new Date()) {
   return Number.isFinite(dueAt) && dueAt <= now.getTime();
 }
 
+/**
+ * Record how much of a due mastered item came back on the first attempt. Call it
+ * before the spot check settles, so each due review is recorded once. Retries are
+ * dropped, and an answer given after a hint (or after re-reading the text while
+ * the check was due) stays in the total but never counts as recalled.
+ */
+export function recordRecallCheck(item, results, now) {
+  const firstAttempts = (Array.isArray(results) ? results : []).filter(result => result && result.retry !== true);
+  if (!firstAttempts.length) return;
+  const mastery = ensureMastery(item);
+  const studied = typeof mastery.retention.studiedWhileDueAt === 'string';
+  const correct = studied ? 0 : firstAttempts.filter(result => result.correct && result.hintUsed !== true).length;
+  mastery.recallChecks = [
+    ...(Array.isArray(mastery.recallChecks) ? mastery.recallChecks : []),
+    { at: now.toISOString(), correct, total: firstAttempts.length },
+  ].slice(-MAX_RECALL_CHECKS);
+}
+
+/**
+ * Average first-attempt recall over the due reviews taken in the window. Every
+ * review weighs the same, so one long text cannot drown out the others.
+ * `recallPct` is null when no due review was taken.
+ */
+export function summarizeDelayedRecall(items, now = new Date()) {
+  const cutoff = now.getTime() - RECALL_WINDOW_DAYS * DAY_MS;
+  const ratios = (Array.isArray(items) ? items : [])
+    .flatMap(item => (Array.isArray(item?.mastery?.recallChecks) ? item.mastery.recallChecks : []))
+    .filter(check => Date.parse(check?.at ?? '') >= cutoff && check.total > 0)
+    .map(check => check.correct / check.total);
+  return {
+    reviews: ratios.length,
+    recallPct: ratios.length ? Math.round((ratios.reduce((sum, ratio) => sum + ratio, 0) / ratios.length) * 100) : null,
+  };
+}
+
 export function completeSpotCheck(item, now) {
   const retention = ensureMastery(item).retention;
   const nowIso = now.toISOString();
@@ -179,6 +218,7 @@ export function completeSpotCheck(item, now) {
     masteredAt: retention.masteredAt || nowIso,
     spotCheckCompletedAt: nowIso,
     lapsedAt: null,
+    studiedWhileDueAt: undefined,
   };
   for (const [, , stat] of targetMasteryEntries(item)) {
     if (!stat) continue;

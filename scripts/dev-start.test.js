@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync, spawn } from 'child_process';
 import { EventEmitter } from 'events';
-import { basename, dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { basename, join } from 'path';
 import { DEV_PM2_APPS, runDev } from './dev-start.js';
 import { listPm2Processes } from './pm2-start.js';
 
@@ -12,7 +11,7 @@ vi.mock('./pm2-start.js', async (importOriginal) => ({
   listPm2Processes: vi.fn()
 }));
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const root = join(import.meta.dirname, '..');
 const pm2Path = join(root, 'server', 'node_modules', 'pm2', 'bin', 'pm2');
 const foreignRoot = join(root, 'data', 'cos', 'worktrees', 'fixture');
 const cos = 'portos-cos';

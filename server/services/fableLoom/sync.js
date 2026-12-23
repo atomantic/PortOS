@@ -9,6 +9,7 @@ import { contentHashForRecord, deleteSyncBaseHash, flushBaseHashes, maybeJournal
 import { deleteRaw, isValidLoomId, listTombstoneIdsBefore, queueLoomWrite, readRaw, writeRaw } from './store.js';
 import { preserveLegacyReplayEvidence, preserveLegacyVisualProduction } from './legacySyncPreserve.js';
 import { sanitizeLoom } from './sanitize.js';
+import { emitRecordInvalidated } from '../sharing/recordEvents.js';
 
 /**
  * Merge FableLoom records received from a federated peer. Records are
@@ -54,6 +55,8 @@ export async function mergeLoomsFromSync(
         );
       }
       await writeRaw(merged.id, merged);
+      // UI-only: an 'updated' emit would push the merged record back to peers.
+      emitRecordInvalidated('fableLoom', merged.id, { deleted: merged.deleted === true });
       return true;
     });
     if (applied) changed += 1;

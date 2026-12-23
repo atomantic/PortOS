@@ -28,7 +28,7 @@ function BriefingConfig({ config, onChange }) {
             aria-pressed={Boolean(config[opt.key])}
             className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-left text-sm transition-colors ${
               config[opt.key]
-                ? 'border-port-accent/50 bg-port-accent/10 text-white'
+                ? 'border-port-accent/50 bg-port-accent/10 text-port-text'
                 : 'border-port-border bg-port-bg text-gray-500 hover:text-gray-300'
             }`}
           >

@@ -4,13 +4,13 @@
  * Pure and shared with the client, so both editors send the API the same shape. Times measured from real
  * media (aligned lyric words, rendered voice lines, beats, marks a director places on a clip) are
  * `observed`; times PortOS only estimates (interpolated words, script lines spread across their shot) are
- * `suggested`. A take is listed only where its alignment to the timeline is known; a footage clip played
- * at another speed is left out rather than mapped wrongly.
+ * `suggested`. A take is listed only where its alignment to the timeline is known; a clip played at
+ * another speed or in reverse is left out rather than mapped wrongly, and named in `excluded` with the reason.
  */
 import { SHOT_TYPES, normalizeShotType } from '../shotGrammar.js';
 import { cameraMovementFromText, getCameraMovement } from '../cameraMovements.js';
 import { clipAudioOffsetSec, selectedPerformanceInstruction } from '../musicVideo/musicVideoShotTiming.js';
-import { clipOffsetSec, clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
+import { clipOffsetSec, clipReversed, clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
 import { filmSpeakerName } from '../film/filmScript.js';
 import { filmShotCamera } from '../film/camera/filmCameraSetups.js';
 
@@ -37,12 +37,20 @@ const markCues = (marks, window) => (marks || [])
 
 const cutsInside = (starts, window) => [...new Set(starts.filter((t) => timed(t) && t > window.startSec && t < window.endSec))].sort((a, b) => a - b).map((atSec) => ({ atSec }));
 
+/** Why a shot's speed or direction leaves its takes without a 1x source mapping, or null when they have one. */
+function retimeReason(speed, reversed) {
+  const changes = [clipSpeedRate(speed) !== 1 ? 'plays at another speed' : null, reversed ? 'plays in reverse' : null].filter(Boolean);
+  return changes.length ? `The shot ${changes.join(' and ')}, so the take's frames have no 1x place on the timeline.` : null;
+}
+
+const hasClip = (scene) => Boolean(scene?.videoHistoryId) && timed(scene.startSec) && timed(scene.endSec) && scene.endSec > scene.startSec;
+const sceneTakeId = (scene) => ({ id: `scene:${scene.sceneId}`, label: scene.label || scene.sceneId });
+
 function musicVideoTake(scene) {
-  if (!scene?.videoHistoryId || !timed(scene.startSec) || !timed(scene.endSec) || scene.endSec <= scene.startSec) return null;
+  if (!hasClip(scene) || retimeReason(scene, clipReversed(scene))) return null;
   const sheet = scene.shotSheet || {};
   const base = {
-    id: `scene:${scene.sceneId}`,
-    label: scene.label || scene.sceneId,
+    ...sceneTakeId(scene),
     cameraId: sheet.cameraId || null,
     framing: framingFromText(sheet.view) || getCameraMovement(scene.camera?.move)?.startFraming || null,
     move: getCameraMovement(scene.camera?.move) ? scene.camera.move : null,
@@ -56,7 +64,6 @@ function musicVideoTake(scene) {
     const offset = clipAudioOffsetSec(instruction);
     return { ...base, syncSec: window.startSec - offset, inSec: 0, outSec: window.endSec - window.startSec + offset };
   }
-  if (clipSpeedRate(scene) !== 1) return null;
   const offset = clipOffsetSec(scene);
   const span = scene.endSec - scene.startSec;
   const length = Math.max(span + Math.max(0, offset), timed(scene.clipLengthSec) ? scene.clipLengthSec : 0);
@@ -94,6 +101,10 @@ export function musicVideoCoverageInput(project, window, { marks = [], holds = [
     fps,
     window: { startSec: window.startSec, endSec: window.endSec },
     takes: scenes.map(musicVideoTake).filter(Boolean),
+    excluded: scenes.filter(hasClip).flatMap((scene) => {
+      const reason = retimeReason(scene, clipReversed(scene));
+      return reason ? [{ ...sceneTakeId(scene), reason }] : [];
+    }),
     cameras: (project?.cameras || []).map((camera) => ({ id: camera.id, ...(camera.name ? { label: camera.name } : {}) })),
     holds,
     cues: [...cues, ...markCues(marks, window)],
@@ -119,9 +130,12 @@ function estimatedFilmLines(shot) {
   });
 }
 
+/** A Film shot whose finishing retimes or reverses its clip: its takes have no 1x source mapping to plan against. */
+export const filmShotRetimed = (finish) => clipSpeedRate(finish) !== 1 || finish?.reverse === true;
+
 /**
  * A Plan coverage request for `window` of a parsed Film script (`filmScript(body)`): each shot's usable
- * clip takes (playing from the shot's clip start), the shot boundaries as authored cuts, and dialogue lines —
+ * clip takes (playing from the shot's clip start; a retimed or reversed shot's takes are listed in `excluded`), the shot boundaries as authored cuts, and dialogue lines —
  * measured from the rendered Dialogue track when it is current, else estimated from the script. Opted-in
  * `transcript` words (local Whisper on the takes) are observed word cues. A draft's camera setups (#25113)
  * are the cameras: each take carries its shot's setup, shot size and move, which outrank the direction text.
@@ -131,14 +145,24 @@ export function filmCoverageInput(plan, window, {
 } = {}) {
   const shots = (plan?.scenes || []).filter((shot) => overlaps(shot.startSec, shot.endSec, window));
   const setups = finishing?.cameras?.setups || [];
+  const excluded = [];
   const takes = shots.flatMap((shot) => {
     const speakers = [...new Set((shot.blocks || []).filter((block) => block.name).map((block) => filmSpeakerName(block.name)))];
     const camera = filmShotCamera(finishing, shot.sceneId);
     const setupMove = camera?.fields.motion?.move;
     const clipStart = timed(clipStarts[shot.sceneId]) ? clipStarts[shot.sceneId] : 0;
-    return (shot.takes || []).filter((take) => take.video && take.review !== 'rejected').map((take) => ({
-      id: `${shot.sceneId}:${take.filename}`,
-      label: `${shot.sceneId} · ${take.label || take.name}`,
+    // A retimed or reversed shot has no 1x source mapping, so Apply must not move its clip start from one.
+    const finish = finishing?.shots?.[shot.sceneId];
+    const usable = (shot.takes || []).filter((take) => take.video && take.review !== 'rejected')
+      .map((take) => ({ take, id: `${shot.sceneId}:${take.filename}`, label: `${shot.sceneId} · ${take.label || take.name}` }));
+    if (filmShotRetimed(finish)) {
+      const reason = retimeReason(finish, finish.reverse === true);
+      excluded.push(...usable.map(({ id, label }) => ({ id, label, reason })));
+      return [];
+    }
+    return usable.map(({ take, id, label }) => ({
+      id,
+      label,
       cameraId: camera?.setup ? camera.setupId : null,
       framing: camera?.fields.shotSize || framingFromText(shot.direction),
       move: setupMove || cameraMovementFromText(shot.direction) || null,
@@ -164,6 +188,7 @@ export function filmCoverageInput(plan, window, {
     fps,
     window: { startSec: window.startSec, endSec: window.endSec },
     takes,
+    excluded,
     cameras: setups.map((setup) => ({ id: setup.id, label: setup.name })),
     holds,
     cues: [...[...lines, ...words].filter((cue) => overlaps(cue.startSec, cue.endSec, window)), ...markCues(marks, window)],

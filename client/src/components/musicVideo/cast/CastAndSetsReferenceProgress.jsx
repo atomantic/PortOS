@@ -129,7 +129,7 @@ function ReferenceCard({ item, stage, onOpenPreview, actions, subjects, olderLoo
       {src && (
         <figure className="space-y-1">
           <button type="button" onClick={() => onOpenPreview?.(castAndSetsPreviewKey({ kind: 'image', filename }))}
-            aria-label={`Preview ${item.label || item.key}`} className="block w-full pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded focus-visible:outline focus-visible:outline-port-accent">
+            aria-label={`Preview ${item.label || item.key}`} className="port-hit-target-24 block w-full pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded focus-visible:outline focus-visible:outline-port-accent">
             <MediaImage thumbnail src={src} alt={`${item.label || item.key} — ${previous ? 'previous revision' : 'generated reference'}`}
               className={`w-full ${currentImage ? 'max-h-24' : 'max-h-64'} rounded object-contain`} loading="lazy" />
           </button>
@@ -178,7 +178,7 @@ function ReferenceCard({ item, stage, onOpenPreview, actions, subjects, olderLoo
               {references.map((ref, index) => (
                 <button type="button" key={`${ref.kind}:${ref.filename}:${index}`} onClick={() => onOpenPreview?.(castAndSetsPreviewKey(ref))}
                   aria-label={`${item.label || item.key} input: ${ref.filename}`} title={ref.filename}
-                  className="min-w-0 w-16 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded focus-visible:outline focus-visible:outline-port-accent">
+                  className="port-hit-target-24 min-w-0 w-16 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded focus-visible:outline focus-visible:outline-port-accent">
                   <MediaImage thumbnail src={imageSource(ref)} alt={`${item.label || item.key} input: ${ref.filename}`} className="h-16 w-16 rounded object-contain" loading="lazy" />
                 </button>
               ))}

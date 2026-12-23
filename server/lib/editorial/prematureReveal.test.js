@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { applyTemplate } from '../promptTemplate.js';
 import { getCheck } from './checkRegistry.js';
@@ -13,7 +12,7 @@ import { revealGatedCanonSummary, revealGatedPayoffsSummary } from './checkInfra
 // leak-vs-foreshadowing distinction + finalPart toggle.
 
 const PROMPT = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '../../../data.reference/prompts/stages/pipeline-editorial-premature-reveal.md'),
+  join(import.meta.dirname, '../../../data.reference/prompts/stages/pipeline-editorial-premature-reveal.md'),
   'utf-8',
 );
 

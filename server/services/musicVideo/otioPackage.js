@@ -32,7 +32,8 @@ async function renderCard(text, color, { width, height }, path) {
   return background.composite([{ input: title, gravity: 'centre' }]).png().toFile(path);
 }
 
-async function encode(bin, args, dir, signal, label) {
+/** Run one export-only FFmpeg encode over local inputs: the OTIO input policy, a filter graph file, no source metadata, a named refusal. */
+export async function encode(bin, args, dir, signal, label) {
   // Set each input's demuxer and protocol policy before its -i.
   const inputs = args.flatMap(arg => arg === '-i' ? [...OTIO_INPUT_OPTIONS, arg] : [arg]);
   const graph = await filterGraphViaFile(bin, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputs.slice(0, -1),

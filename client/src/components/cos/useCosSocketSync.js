@@ -7,14 +7,12 @@ import { mergeAgentRecords } from '../../lib/mergeCosAgentRecords';
 import { summarizeHealthIssues } from './constants';
 
 export default function useCosSocketSync({
-  avatar, appsReadRef, needsRef, agentReadRef, applyAgents, applyStatus, applyHealth, setTasks,
+  avatar, liveStore, appsReadRef, needsRef, agentReadRef, applyAgents, applyStatus, applyHealth, setTasks,
   fetchData, fetchQueue, refreshLearningSummary, readAgentsSlice, readApps, readProviders,
 }) {
   const { agentStateRef, setActiveAgentMeta, setAgentState, setStatusMessage, setSpeakingFor, settleAgentState } = avatar;
   const [completedRevision, setCompletedRevision] = useState(0);
   const [taskHistoryRevision, setTaskHistoryRevision] = useState(0);
-  const [liveOutputs, setLiveOutputs] = useState({});
-  const [eventLogs, setEventLogs] = useState([]);
   const socket = useSocket();
   useEffect(() => {
     if (!socket) return;
@@ -84,32 +82,6 @@ export default function useCosSocketSync({
     };
     const stopTasksChanged = subscribeSocketEvent('cos:tasks:changed', handleTaskMutation, socket);
 
-    // This queue belongs to the socket subscription and is discarded with it.
-    const pendingOutputs = new Map();
-    let outputFlushTimer = null;
-
-    const cancelOutputFlush = () => {
-      clearTimeout(outputFlushTimer);
-      outputFlushTimer = null;
-    };
-
-    const discardPendingOutput = (id) => {
-      if (pendingOutputs.delete(id) && pendingOutputs.size === 0) cancelOutputFlush();
-    };
-
-    const flushOutputs = () => {
-      outputFlushTimer = null;
-      const batch = [...pendingOutputs];
-      pendingOutputs.clear();
-      setLiveOutputs(prev => {
-        const next = { ...prev };
-        for (const [id, lines] of batch) {
-          next[id] = (prev[id] || []).concat(lines).slice(-500);
-        }
-        return next;
-      });
-    };
-
     const handleAgentSpawned = (data) => {
       if (needsRef.current.agents && data?.id) {
         agentReadRef.current?.updates.set(data.id, data);
@@ -126,8 +98,7 @@ export default function useCosSocketSync({
       // Initialize empty output buffer for new agent
       const id = data?.id || data?.agentId;
       if (needsRef.current.agents && id) {
-        discardPendingOutput(id);
-        setLiveOutputs(prev => ({ ...prev, [id]: [] }));
+        liveStore.initAgentOutput(id);
       }
       fetchQueue();
     };
@@ -149,11 +120,7 @@ export default function useCosSocketSync({
 
     const handleAgentOutput = (data) => {
       if (!needsRef.current.agents || !data?.agentId || !data?.line) return;
-
-      const { agentId, line } = data;
-      if (!pendingOutputs.has(agentId)) pendingOutputs.set(agentId, []);
-      pendingOutputs.get(agentId).push({ line, timestamp: Date.now() });
-      if (outputFlushTimer === null) outputFlushTimer = setTimeout(flushOutputs, 100);
+      liveStore.queueAgentOutput(data.agentId, data.line);
     };
     const stopAgentOutput = subscribeSocketEvent('cos:agent:output', handleAgentOutput, socket);
 
@@ -179,12 +146,7 @@ export default function useCosSocketSync({
       setActiveAgentMeta(null);
       // Evict queued lines as well so a later flush cannot recreate this buffer.
       if (id) {
-        discardPendingOutput(id);
-        setLiveOutputs(prev => {
-          if (!(id in prev)) return prev;
-          const { [id]: _, ...rest } = prev;
-          return rest;
-        });
+        liveStore.evictAgentOutput(id);
       }
       fetchQueue();
     };
@@ -206,10 +168,7 @@ export default function useCosSocketSync({
 
     // Listen for detailed log events
     const handleCosLog = (data) => {
-      setEventLogs(prev => {
-        const newLogs = [...prev, data].slice(-20); // Keep last 20 logs
-        return newLogs;
-      });
+      liveStore.appendEventLog(data);
       // Update status message with latest log
       if (data.message) {
         setStatusMessage(data.message);
@@ -253,8 +212,7 @@ export default function useCosSocketSync({
       stopAgentSpawned();
       stopAgentUpdated();
       stopAgentOutput();
-      cancelOutputFlush();
-      pendingOutputs.clear();
+      liveStore.cancelPendingOutputs();
       stopAgentCompleted();
       stopHealthCheck();
       stopCosLog();
@@ -266,9 +224,9 @@ export default function useCosSocketSync({
       refreshQueue.cancel();
       refreshLearning.cancel();
     };
-  }, [socket, fetchData, fetchQueue, refreshLearningSummary, readAgentsSlice, readApps, readProviders,
+  }, [socket, liveStore, fetchData, fetchQueue, refreshLearningSummary, readAgentsSlice, readApps, readProviders,
     appsReadRef, needsRef, agentReadRef, agentStateRef, applyAgents, applyStatus, applyHealth,
     setTasks, setActiveAgentMeta, setAgentState, setStatusMessage, setSpeakingFor, settleAgentState]);
 
-  return { completedRevision, taskHistoryRevision, liveOutputs, eventLogs };
+  return { completedRevision, taskHistoryRevision };
 }

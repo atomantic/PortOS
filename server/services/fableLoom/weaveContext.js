@@ -9,7 +9,7 @@ import {
   fableLoomPlotPointKind,
 } from '../../lib/fableLoom/fableLoomOutline.js';
 import { participationContractForPrompt } from '../../lib/fableLoom/fableLoomParticipation.js';
-import { getUniverse } from '../universeBuilder.js';
+import { findLinkedUniverse } from './linkedRecords.js';
 import { loomFormatLabel } from '../../lib/fableLoom/fableLoomFormats.js';
 import { trimTo } from '../../lib/textUtils.js';
 
@@ -31,7 +31,7 @@ import { trimTo } from '../../lib/textUtils.js';
  */
 export async function buildCanonDigest(loom) {
   if (!loom.universeId) return '';
-  const universe = await getUniverse(loom.universeId).catch(() => null);
+  const universe = await findLinkedUniverse(loom.universeId);
   if (!universe) return '';
   return renderStoryCanonDigest(universe, { protagonistCharacterId: loom.protagonistCharacterId });
 }

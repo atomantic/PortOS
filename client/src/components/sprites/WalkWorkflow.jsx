@@ -140,11 +140,23 @@ export default function WalkWorkflow({
     return byDir;
   }, [runs, selection]);
 
-  const [approve] = useAsyncAction(async (direction, runId) => {
+  // Directions with an approve/reopen in flight. Held until the reload lands, so
+  // a one-click button cannot send the same decision twice.
+  const [decidingDirs, setDecidingDirs] = useState(() => new Set());
+  const decide = async (direction, action) => {
+    setDecidingDirs((prev) => new Set(prev).add(direction));
+    try {
+      await action();
+      await onChanged();
+    } finally {
+      setDecidingDirs((prev) => new Set([...prev].filter((d) => d !== direction)));
+    }
+  };
+
+  const [approve] = useAsyncAction((direction, runId) => decide(direction, async () => {
     await approveSpriteWalk(recordId, { direction, runId }, { silent: true });
     toast.success(`Walk ${direction} approved`);
-    onChanged();
-  }, { errorMessage: 'Approve failed' });
+  }), { errorMessage: 'Approve failed' });
 
   // Re-run the deterministic packer on a run's ON-DISK clip at the CURRENT
   // frame-count/speed — the one call shared by the errored-run "Retry" and the
@@ -175,11 +187,10 @@ export default function WalkWorkflow({
   }, { errorMessage: 'Reprocess failed' });
 
   // Re-open ONE approved direction (finer-grained than the set-wide Unlock).
-  const [reopen] = useAsyncAction(async (direction, acknowledgeNoClips = false, successMessage = null) => {
+  const [reopen] = useAsyncAction((direction, acknowledgeNoClips = false, successMessage = null) => decide(direction, async () => {
     await reopenSpriteWalk(recordId, { direction, acknowledgeNoClips }, { silent: true });
     toast.success(successMessage || `Walk ${direction} reopened — regenerate or reprocess it`);
-    onChanged();
-  }, { errorMessage: 'Reopen failed' });
+  }), { errorMessage: 'Reopen failed' });
 
   // Unlock (un-freeze) the finalized walk set. Irreversible-ish (it re-opens
   // every direction), so it's gated behind an inline confirm per the repo's
@@ -338,6 +349,7 @@ export default function WalkWorkflow({
             conditioningSupported={conditioningSupported}
             onGenerate={onGenerate}
             onApprove={approve}
+            deciding={decidingDirs.has(anchor.direction)}
             onRetry={retryPostprocess}
             retrying={retrying}
             onReprocess={reprocess}

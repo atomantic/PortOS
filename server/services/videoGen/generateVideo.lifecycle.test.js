@@ -198,7 +198,8 @@ describe('generateVideo — panel-side completion watchdog', () => {
     expect(hang.proc.kill).toHaveBeenCalledWith('SIGKILL');
     // The OS delivers the kill → 'close' fires with signal SIGKILL.
     hang.fireClose(null, 'SIGKILL');
-    await vi.advanceTimersByTimeAsync(0);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(events.length).toBeGreaterThan(0));
 
     videoGenEvents.off('completed', onCompleted);
     videoGenEvents.off('failed', onFailed);
@@ -236,7 +237,8 @@ describe('generateVideo — panel-side completion watchdog', () => {
 
     // No completion marker ever seen — the kernel OOM-kills the child mid-render.
     hang.fireClose(null, 'SIGKILL');
-    await vi.advanceTimersByTimeAsync(0);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(events.length).toBeGreaterThan(0));
 
     videoGenEvents.off('completed', onCompleted);
     videoGenEvents.off('failed', onFailed);

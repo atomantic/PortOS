@@ -1,11 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 import { readFileSync } from 'fs';
-import { fileURLToPath } from 'url';
 import path from 'path';
 
 const require = createRequire(import.meta.url);
-const ecosystemPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'ecosystem.config.cjs');
+const ecosystemPath = path.resolve(import.meta.dirname, '..', '..', 'ecosystem.config.cjs');
 const { LOG_DATE_FORMAT } = require(ecosystemPath);
 
 // Regression for #11436: a literal `[Z]` labels the PM2 daemon's local wall-clock

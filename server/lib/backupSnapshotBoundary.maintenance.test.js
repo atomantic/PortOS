@@ -27,9 +27,14 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 describe('backup snapshot boundary under database maintenance', () => {
   it('lets an admitted workflow finish, then refuses the cut and reopens admission when maintenance fenced while draining', async () => {
     let finishRow;
+    const rowStarted = Promise.withResolvers();
     let completed = false;
-    const admitted = withBackupAssetPublication(() => new Promise(resolve => { finishRow = resolve; })).then(() => { completed = true; });
+    const admitted = withBackupAssetPublication(() => new Promise(resolve => {
+      finishRow = resolve;
+      rowStarted.resolve();
+    })).then(() => { completed = true; });
     const cut = acquireBackupSnapshotCut().catch(error => error);
+    await rowStarted.promise;
     await settle();
     fence.fenced = true;
     finishRow();
@@ -52,7 +57,12 @@ describe('backup snapshot boundary under database maintenance', () => {
     release();
 
     let finishRow;
-    const stuck = withBackupAssetPublication(() => new Promise(resolve => { finishRow = resolve; }));
+    const rowStarted = Promise.withResolvers();
+    const stuck = withBackupAssetPublication(() => new Promise(resolve => {
+      finishRow = resolve;
+      rowStarted.resolve();
+    }));
+    await rowStarted.promise;
     await expect(acquireBackupSnapshotCut({ timeoutMs: 10 })).rejects.toMatchObject({ code: 'BACKUP_SNAPSHOT_BUSY' });
     finishRow();
     await stuck;

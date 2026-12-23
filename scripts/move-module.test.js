@@ -7,12 +7,11 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { formatReport, parseArgs } from './move-module.js';
 import { applyModuleMoves, planModuleMoves, summarizePlan, verifySpecifiers } from './lib/moduleMove.js';
 
-const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'move-module.js');
+const SCRIPT = join(import.meta.dirname, 'move-module.js');
 
 const FIXTURE = {
   'server/lib/video.js': "import { helper } from './helper.js';\nimport { svc } from '../services/svc.js';\nconst data = new URL('./video.data.json', import.meta.url);\nconst gen = () => import('./generated.js');\n// Lives at server/lib/video.js\nexport const video = helper + svc;\n",

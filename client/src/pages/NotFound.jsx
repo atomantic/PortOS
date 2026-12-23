@@ -1,5 +1,6 @@
 import { Link, useLocation, useNavigate } from '../lib/router/index.js';
 import { Compass, ArrowLeft, LayoutDashboard } from '../components/icons';
+import PageHeader from '../components/PageHeader';
 import { modKey } from '../lib/platform';
 
 // Catch-all for unknown routes. This used to be a bare `<Navigate to="/" />`,
@@ -13,11 +14,10 @@ export default function NotFound() {
   const attempted = `${pathname}${search}${hash}`;
 
   return (
-    <div className="p-4 md:p-6 max-w-2xl mx-auto">
+    <div className="p-4 md:p-6 max-w-2xl mx-auto space-y-4">
+      <PageHeader icon={Compass} iconColor="text-port-text-muted" title="That page doesn't exist" />
       <div className="bg-port-card border border-port-border rounded-xl p-6 md:p-8 text-center">
-        <Compass className="w-8 h-8 mx-auto mb-3 text-gray-600" />
-        <h1 className="text-lg font-semibold text-gray-100">That page doesn&apos;t exist</h1>
-        <p className="mt-2 text-sm text-gray-400">
+        <p className="text-sm text-gray-400">
           Nothing in PortOS is mounted at{' '}
           <code className="px-1.5 py-0.5 rounded bg-port-bg border border-port-border text-gray-300 break-all">{attempted}</code>.
           It may have been renamed, or the link may be mistyped.
@@ -26,7 +26,7 @@ export default function NotFound() {
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="px-3 py-1.5 text-sm bg-port-card border border-port-border text-gray-200 rounded hover:bg-port-border inline-flex items-center gap-1.5"
+            className="port-btn port-btn-secondary gap-1.5"
           >
             <ArrowLeft className="w-4 h-4" /> Go back
           </button>

@@ -4,7 +4,6 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { formatErrorAnnotation, writeStepOutput } from './lib/githubOutput.js';
 import { browserShardSlice } from './lib/browserSuites.js';
@@ -25,7 +24,7 @@ import { browserProfileArgs, spawnNpm, toRunnerPath } from './lib/ciNpmRunner.js
 
 export { runNpm, toRunnerPath } from './lib/ciNpmRunner.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = join(import.meta.dirname, '..');
 
 export function requiresSourceFiles(mode, repoSources) {
   return mode === 'related' && repoSources.length === 0;

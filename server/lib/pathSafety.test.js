@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { copyFileSync, existsSync, mkdirSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from './mockPathsDataRoot.js';
 import { PATHS } from './paths.js';
@@ -12,7 +11,7 @@ vi.mock('./paths.js', async (original) => makePathsProxy(await original(), {
 }));
 afterAll(cleanupTempDataRoots);
 
-const __dirname_test = dirname(fileURLToPath(import.meta.url));
+const __dirname_test = import.meta.dirname;
 
 describe('fileUtils', () => {
   describe('isPathInsideDir', () => {

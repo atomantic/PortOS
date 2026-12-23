@@ -18,7 +18,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { creativeDirectorVideoDraftSchema, creativeDirectorTreatmentSchema, creativeDirectorPlanSchema } from '../../lib/creative/creativeDirectorValidation.js';
-import { PROJECT_STATUSES, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creative/creativeDirectorPresets.js';
+import { PROJECT_STATUSES, PROJECT_RUNNING_STATUSES, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creative/creativeDirectorPresets.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { pickLlmRoutePinLayer } from '../../lib/llmRoutePin.js';
 import { localImageFilename } from '../../lib/localImageFilename.js';
@@ -410,6 +410,14 @@ function releasePeerRunState(project) {
   return released;
 }
 
+// `items` with `fields` taken from whichever of `current` is in one of the `inFlight` states.
+function keepInFlight(items, current, idKey, inFlight, fields) {
+  const live = new Map((current || []).filter((item) => inFlight.includes(item.status)).map((item) => [item[idKey], item]));
+  return items.map((item) => (live.has(item[idKey])
+    ? { ...item, ...Object.fromEntries(fields.map((field) => [field, live.get(item[idKey])[field]])) }
+    : item));
+}
+
 /** Preserve rendered cuts in history and clear active cut pointers on invalidation. */
 export function invalidateVideoCuts(project) {
   return {
@@ -438,7 +446,8 @@ export function applyProjectPatch(project, patch) {
   if (project.workspace === 'video' && 'voiceOverLines' in patch && !isDeepStrictEqual(project.voiceOverLines || [], next.voiceOverLines)) {
     next.videoWorkRevision = (project.videoWorkRevision || 0) + 1;
     Object.assign(next, invalidateVideoCuts(project));
-    if (project.status === 'complete') next.status = 'paused';
+    // `next`, so a patch that also sets the status (a conflict restore) keeps a non-complete one.
+    if (next.status === 'complete') next.status = 'paused';
   }
   // A local status change (start, resume, pause, a step this machine ran) takes
   // over the run state that `peerReplica` held back from boot recovery.
@@ -464,6 +473,55 @@ export function applyProjectPatch(project, patch) {
       scenes: project.treatment.scenes.map(scene => ({ ...scene, workRevision: (scene.workRevision || 0) + 1 })) };
     next.videoWorkRevision = (project.videoWorkRevision || 0) + 1;
     Object.assign(next, invalidateVideoCuts(project));
+  }
+  return next;
+}
+
+/**
+ * A conflict-journal restore: the archived fields applied under the same guards
+ * as an edit, keeping the treatment that was saved with them.
+ */
+export function restoreProjectRecord(project, patch) {
+  // A Video project's owner ignores every write from a replica, so a restore here
+  // would never reach it and its next edit would overwrite this one.
+  if (project.videoReplica) {
+    throw new ServerError('This Video project belongs to another machine. Restore it there.', { status: 409, code: 'INVALID_STATE' });
+  }
+  // Send only what differs: the running-Video guards refuse by key, not value.
+  // An idle `status` always goes, since it is what takes a peer replica over, but
+  // not across a run: a running one written back has boot recovery start paid
+  // work another machine is doing, and an idle one written over a running record
+  // releases work that is still going.
+  const changed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => (key === 'status'
+    ? !PROJECT_RUNNING_STATUSES.has(value) && !PROJECT_RUNNING_STATUSES.has(project.status)
+    : !isDeepStrictEqual(project[key] ?? (Array.isArray(value) ? [] : null), value))));
+  // An archived "running" step or "rendering" scene has no process to finish it.
+  Object.assign(changed, releasePeerRunState(changed));
+  const next = applyProjectPatch(project, changed);
+  const takenOver = project.peerReplica && !next.peerReplica;
+  // An edit marks the current treatment stale; the archived one already matches the archived settings.
+  if (Object.hasOwn(patch, 'treatment')) {
+    const archived = changed.treatment ?? patch.treatment;
+    // Taking over a peer replica releases the sender's in-flight scenes, whichever copy is kept.
+    next.treatment = (takenOver && releasePeerRunState({ treatment: archived }).treatment) || archived;
+  }
+  // Otherwise what is running now stays running: released, it would be sent again while its job is live.
+  if (!takenOver) {
+    if (next.treatment?.scenes) {
+      next.treatment = { ...next.treatment, scenes: keepInFlight(next.treatment.scenes, project.treatment?.scenes, 'sceneId', ['rendering', 'evaluating'], ['status', 'renderedJobId']) };
+    }
+    if (next.plan?.steps) {
+      next.plan = { ...next.plan, steps: keepInFlight(next.plan.steps, project.plan?.steps, 'stepId', ['running'], ['status']) };
+    }
+  }
+  // Cuts made from the overwritten treatment or plan do not show the returned one.
+  if (project.workspace === 'video' && ['treatment', 'plan'].some((key) => Object.hasOwn(changed, key))) {
+    // A creative setting restored alongside may already have dropped them.
+    if (next.videoWorkRevision === project.videoWorkRevision) {
+      next.videoWorkRevision = (project.videoWorkRevision || 0) + 1;
+      Object.assign(next, invalidateVideoCuts(project));
+    }
+    if (next.status === 'complete') next.status = 'paused';
   }
   return next;
 }

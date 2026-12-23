@@ -172,6 +172,12 @@ describe('QuotaBurn page', () => {
     expect(screen.getByText('disabled')).toBeInTheDocument();
   });
 
+  it('shows a collapsed run row with how many times it happened', async () => {
+    getQuotaBurn.mockResolvedValue({ config, status: { ...status, runs: [{ ...status.runs[0], count: 3, lastAt: status.runs[0].at }] } });
+    renderPage();
+    expect(await screen.findByText('3 times')).toBeInTheDocument();
+  });
+
   it('renders immediately while a family\'s quota is still being read, then receives it on a quota event', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

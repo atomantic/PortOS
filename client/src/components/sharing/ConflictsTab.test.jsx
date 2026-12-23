@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../services/apiSyncReview.js', () => ({
@@ -9,6 +9,7 @@ vi.mock('../../services/apiSyncReview.js', () => ({
   deleteConflict: vi.fn(),
 }));
 vi.mock('../ui/Toast');
+import toast from '../ui/Toast';
 vi.mock('../ui/InlineDiff', () => ({ default: ({ oldText, newText }) => <div data-testid="diff">{oldText}|{newText}</div> }));
 
 import { listConflicts, getConflict, resolveConflict } from '../../services/apiSyncReview.js';
@@ -145,6 +146,31 @@ describe('ConflictsTab', () => {
     await waitFor(() => expect(resolveConflict).toHaveBeenCalledWith('entry-1', { action: 'merge-fields', fields: ['starterPrompt'] }, expect.anything()));
   });
 
+  // The resolve response is the journal entry, plus `restoreEffects` only when there is something to report.
+  it.each([
+    ['nothing beyond the listed fields', {}, 'Restored your version.'],
+    ['storyboard sync stopped', { restoreEffects: { storyboardSyncStopped: true } },
+      'Restored your version. Storyboard sync is off for this video, so the board does not overwrite the restored shots.'],
+    ['making-of entries left out', { restoreEffects: { makingOfLeftOut: { posts: 1, items: 0 } } },
+      'Restored your version. The making-of story is full: 1 unposted thread from your version did not fit beside the posted threads.'],
+  ])('confirms a restore that did %s', async (_label, extra, message) => {
+    resolveConflict.mockResolvedValue({ ...entry, status: 'resolved', resolution: 'restore-all', ...extra });
+    const user = userEvent.setup();
+    render(<ConflictsTab />);
+    await user.click(await screen.findByRole('button', { name: /Restore mine/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(toast.success.mock.calls[0][0]).toBe(message);
+  });
+
+  it('names what else a field restores beside its checkbox', async () => {
+    getConflict.mockResolvedValue({ ...entry, diffSummary: [{ ...entry.diffSummary[0], field: 'audioAnalysis', alsoRestores: ['the song'] }, entry.diffSummary[1]] });
+    const user = userEvent.setup();
+    render(<ConflictsTab />);
+    await user.click(await screen.findByText(/u-123456789012/));
+    expect(await screen.findByRole('checkbox', { name: /audioAnalysis .*also restores the song/ })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /logline/ })).not.toHaveAccessibleName(/also restores/);
+  });
+
   it('discard keeps the synced version', async () => {
     resolveConflict.mockResolvedValue({ status: 'resolved' });
     const user = userEvent.setup();
@@ -186,5 +212,57 @@ describe('ConflictsTab', () => {
     await user.click(checkboxes[0]);
     await user.click(screen.getByRole('button', { name: /Merge 1 selected field/ }));
     await waitFor(() => expect(resolveConflict).toHaveBeenCalledWith('entry-2', { action: 'merge-fields', fields: ['characters'] }, expect.anything()));
+  });
+
+  it('groups one record\'s conflicts newest first and labels a deleted record once', async () => {
+    listConflicts.mockResolvedValue({ conflicts: [
+      { ...compact(entry), id: 'new', recordMissing: true },
+      { ...compact(entry), id: 'other', recordId: 'u-other0000000' },
+      { ...compact(entry), id: 'old', recordMissing: true },
+    ] });
+    render(<ConflictsTab />);
+    const group = await screen.findByRole('group', { name: 'universe u-123456789012' });
+    expect(within(group).getByText(/2 conflicts, newest first/)).toBeInTheDocument();
+    expect(within(group).getAllByRole('button', { name: /Restore mine/ })).toHaveLength(2);
+    expect(screen.getAllByRole('group')).toHaveLength(1);
+    expect(screen.getAllByText('Record deleted')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Discard all for this record/ })).toHaveLength(1);
+  });
+
+  it('labels a lone conflict whose record is deleted', async () => {
+    listConflicts.mockResolvedValue({ conflicts: [{ ...compact(entry), recordMissing: true }] });
+    render(<ConflictsTab />);
+    expect(await screen.findByText('Record deleted')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Discard all/ })).not.toBeInTheDocument();
+  });
+
+  it('unflags the remaining rows once a restore brings the deleted record back', async () => {
+    listConflicts.mockResolvedValue({ conflicts: ['a', 'b'].map((id) => ({ ...compact(entry), id, recordMissing: true })) });
+    resolveConflict.mockResolvedValue({ status: 'resolved' });
+    const user = userEvent.setup();
+    render(<ConflictsTab />);
+    await screen.findByText('Record deleted');
+    await user.click(screen.getAllByRole('button', { name: /Restore mine/ })[0]);
+    await waitFor(() => expect(screen.queryByText('Record deleted')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /Restore mine/ })).toBeEnabled();
+  });
+
+  it('discards every entry of a record in one click and keeps a failed one visible with its error', async () => {
+    listConflicts.mockResolvedValue({ conflicts: ['a', 'b', 'c'].map((id) => ({ ...compact(entry), id })) });
+    resolveConflict.mockImplementation((id) => (id === 'b' ? Promise.reject(new Error('disk full')) : Promise.resolve({})));
+    const user = userEvent.setup();
+    render(<ConflictsTab />);
+    await user.click(await screen.findByRole('button', { name: /Discard all for this record/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Discard failed: disk full');
+    expect(resolveConflict.mock.calls.map(([id, body]) => [id, body.action]))
+      .toEqual([['a', 'discard'], ['b', 'discard'], ['c', 'discard']]);
+    expect(screen.getAllByRole('button', { name: /Restore mine/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Restore mine/ })).toBeEnabled();
+
+    // A later action on the surviving row drops the old failure.
+    resolveConflict.mockRejectedValue(new Error('still full'));
+    await user.click(screen.getByRole('button', { name: /Restore mine/ }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 });

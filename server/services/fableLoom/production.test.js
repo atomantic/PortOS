@@ -18,6 +18,7 @@ import {
 } from './production.js';
 import * as records from './records.js';
 import * as universeBuilder from '../universeBuilder.js';
+import { ERR_NOT_FOUND, universeError } from '../universeBuilder/sanitize.js';
 import * as voiceProfiles from '../voice/profiles.js';
 import * as loras from '../loras.js';
 
@@ -1039,5 +1040,15 @@ describe('fableLoom production service', () => {
     expect(review.passed).toBe(true);
     expect(review.nodesEvaluated).toBe(2);
     expect(review.findings).toBeDefined();
+  });
+
+  it('plans and reviews an episode after its linked universe was deleted', async () => {
+    universeBuilder.getUniverse.mockRejectedValue(universeError('Universe not found: univ-1', ERR_NOT_FOUND));
+    await expect(planEpisodeProduction('loom-1', 'ep-1', { mode: 'current_canon' })).resolves.toHaveProperty('planningIssues');
+    await expect(reviewEpisodeContinuity('loom-1', 'ep-1')).resolves.toHaveProperty('findings');
+
+    universeBuilder.getUniverse.mockRejectedValue(Object.assign(new Error('down'), { status: 503 }));
+    await expect(planEpisodeProduction('loom-1', 'ep-1', { mode: 'current_canon' })).rejects.toMatchObject({ status: 503 });
+    await expect(reviewEpisodeContinuity('loom-1', 'ep-1')).rejects.toMatchObject({ status: 503 });
   });
 });

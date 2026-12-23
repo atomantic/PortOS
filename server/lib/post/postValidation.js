@@ -5,14 +5,16 @@
 
 import { z } from '../schema/index.js';
 import { MORSE_DRILL_TYPES, MORSE_MODE_IDS } from '../morseModes.js';
-import { CACHEABLE_TYPES, COGNITIVE_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from './postDrillTypes.js';
+import { CACHEABLE_TYPES, COGNITIVE_DRILL_TYPES, LEARN_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from './postDrillTypes.js';
 import { validateCognitivePair } from './postCognitiveConfig.js';
 import { TOPIC_IDS } from './postTopics.js';
+import { LEARN_LIMITS } from './postLearnCards.js';
 import { HHMM_STRICT_RE } from '../timezone.js';
 import { POST_LLM_MAX_SEMANTIC_CANDIDATES, postLlmEvaluationSchema, postLlmGeneratorProvenanceSchema } from './postLlmContracts.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { RHETORIC_DRILL_TYPES, RHETORIC_MODE_IDS, rhetoricEvaluationSchema } from './postRhetoric.js';
 import { POLLUTING_KEYS } from '../objects.js';
+import { POST_PROMPT_SURFACES } from './postFunnel.js';
 
 // Chunk ids and element names index the plain-object mastery maps in
 // meatspacePostMemory.js; `__proto__` would resolve to Object.prototype and
@@ -90,7 +92,11 @@ const questionResultSchema = z.object({
   // meatspacePostMemory.js) the same way MemoryBuilder's submitPractice does.
   // Absent for math/LLM/cognitive drills.
   chunkId: masteryKeySchema.nullable().optional(),
-  element: masteryKeySchema.nullable().optional()
+  element: masteryKeySchema.nullable().optional(),
+  // Learn drill questions only: the card this answer belongs to.
+  cardId: z.string().min(1).max(200).optional(),
+  // An answer given after a hint never counts as first-attempt recall.
+  hintUsed: z.boolean().optional()
 });
 
 // LLM drill response (text-based)
@@ -115,14 +121,14 @@ const MATH_DRILL_TYPES = ['doubling-chain', 'serial-subtraction', 'multiplicatio
 // ./postDrillTypes.js (a zod-free leaf, re-exported by the client's
 // meatspace/post/constants.js) — imported above, so each list has one owner.
 // Canonical set of coarse "module" tags a scored POST task/session can carry
-// (mental-math / llm-drills / cognitive drills / memory drills). Shared by the
+// (mental-math / llm-drills / cognitive / memory / learn drills). Shared by the
 // session-submit schema (below) and sessionModules config so a typo'd module
 // string is rejected at validation instead of silently creating a phantom
 // `byModule` stats bucket (issue #2099). Morse is deliberately excluded — it
 // only ever posts through the separate, unrestricted `trainingEntrySchema`.
-const POST_MODULES = ['mental-math', 'llm-drills', 'cognitive', 'memory'];
-// Every scored drill type across the four modules — backs taskResultSchema.type.
-const DRILL_TYPES = [...MATH_DRILL_TYPES, ...LLM_DRILL_TYPES, ...MEMORY_DRILL_TYPES, ...COGNITIVE_DRILL_TYPES];
+const POST_MODULES = ['mental-math', 'llm-drills', 'cognitive', 'memory', 'learn'];
+// Every scored drill type across the five modules — backs taskResultSchema.type.
+const DRILL_TYPES = [...MATH_DRILL_TYPES, ...LLM_DRILL_TYPES, ...MEMORY_DRILL_TYPES, ...LEARN_DRILL_TYPES, ...COGNITIVE_DRILL_TYPES];
 // Morse trainer drill types (client-side scoring — exact-match copy/send comparison).
 // Deliberately NOT spliced into DRILL_TYPES: that array also backs
 // taskResultSchema.type (the *scored* full-session submit endpoint,
@@ -143,6 +149,8 @@ const drillTypeConfigSchema = z.object({
   // item when absent). The /post/drill route threads config.memoryItemId into
   // generateMemoryDrill, so it must survive validation rather than being stripped.
   memoryItemId: z.string().optional(),
+  // Learn drills: practice one deck instead of every due card.
+  deckId: z.string().max(200).optional(),
   steps: z.number().int().min(1).max(50).optional(),
   subtrahend: z.number().int().min(1).max(100).optional(),
   startValue: z.number().int().min(1).optional(),
@@ -410,6 +418,10 @@ export const postConfigUpdateSchema = z.object({
     // every other id field here uses so a hand-edited config can't grow unbounded.
     items: z.record(z.string().max(200), z.object({ enabled: z.boolean().optional() })).optional()
   }).optional(),
+  learn: z.object({
+    enabled: z.boolean().optional(),
+    drillTypes: z.partialRecord(z.enum(LEARN_DRILL_TYPES), drillTypeConfigSchema).optional()
+  }).optional(),
   // Morse (issue #3252). Morse has no drill-type knobs here — its trainer owns
   // its own Koch settings — so the block is just the participation toggle that
   // suppresses the `morse-copy` stalled-progression recommendation.
@@ -627,6 +639,10 @@ const practiceResultSchema = z.object({
   expected: z.string().optional(),
   answered: z.string().optional(),
   chunkId: masteryKeySchema.optional(),
+  // Both keep an answer out of the delayed-recall score: `hintUsed` was given
+  // after a hint, `retry` repeats a question already missed in this practice.
+  hintUsed: z.boolean().optional(),
+  retry: z.boolean().optional(),
 });
 
 export const memoryPracticeSchema = z.object({
@@ -654,6 +670,20 @@ export const memoryPracticeSchema = z.object({
 
 export const memoryMasteryAttestationSchema = z.object({
   acknowledged: z.literal(true),
+});
+
+// =============================================================================
+// LEARN DECK VALIDATION
+// =============================================================================
+
+const learnTextSchema = z.string().trim().min(1).max(LEARN_LIMITS.textChars);
+
+export const learnCardsAddSchema = z.object({
+  cards: z.array(z.object({ prompt: learnTextSchema, answer: learnTextSchema })).min(1).max(LEARN_LIMITS.cardsPerDeck),
+});
+
+export const learnDeckCreateSchema = learnCardsAddSchema.extend({
+  title: z.string().trim().min(1).max(LEARN_LIMITS.titleChars),
 });
 
 // =============================================================================
@@ -706,6 +736,12 @@ export const morseLevelUpdateSchema = z.object({
     toneHz: z.number().min(100).max(2000).optional(),
   }).optional(),
 });
+
+// Daily-prompt funnel step. `started` is attributed server-side; `completed` is recorded by the submit routes.
+export const postFunnelStepSchema = z.union([
+  z.strictObject({ step: z.enum(['shown', 'opened']), surface: z.enum(POST_PROMPT_SURFACES) }),
+  z.strictObject({ step: z.literal('started') }),
+]);
 
 // =============================================================================
 // PROGRESS DASHBOARD QUERY (issue #2091)
@@ -852,4 +888,4 @@ export const trainingRunSubmitSchema = z.object({
   }
 });
 
-export { LLM_DRILL_TYPES, MATH_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES, POST_MODULES, COGNITIVE_DRILL_TYPES, MORSE_DRILL_TYPES };
+export { LEARN_DRILL_TYPES, LLM_DRILL_TYPES, MATH_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES, POST_MODULES, COGNITIVE_DRILL_TYPES, MORSE_DRILL_TYPES };

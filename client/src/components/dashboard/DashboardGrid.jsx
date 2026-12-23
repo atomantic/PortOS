@@ -357,7 +357,7 @@ function DragHandle({ kind, item, onPointerDown, onClick, onKeyDown, onBlur, gra
   // string are decided by the stylesheet, not by which came last here — the
   // same trap `client/src/AGENTS.md` records for `inline-flex`.
   const stateClass = grabbed
-    ? 'bg-port-accent/20 border-port-accent text-white ring-1 ring-port-accent'
+    ? 'bg-port-accent/20 border-port-accent text-port-text ring-1 ring-port-accent'
     : 'bg-port-bg/90 border-port-border text-gray-300 hover:text-white hover:border-port-accent';
   return (
     <button
@@ -369,7 +369,7 @@ function DragHandle({ kind, item, onPointerDown, onClick, onKeyDown, onBlur, gra
       aria-pressed={grabbed}
       // The registry label, not the raw id — this is read aloud.
       aria-label={`${label} ${widgetLabel(item)}`}
-      className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute z-20 border rounded ${stateClass} ${className}`}
+      className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute z-20 border rounded ${stateClass} ${className}`}
       style={{ touchAction: 'none' }}
       {...handleProps}
     >

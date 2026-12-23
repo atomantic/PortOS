@@ -685,7 +685,7 @@ export async function processTaskOutput({ appId, success, payload, agentId, task
         filedAction = 'filed'
         reason = null
         const ref = filedRef(filedKey, filedNumber) ?? ''
-        console.log(`📌 Layered Intelligence: ${app.name} filed "${proposal.title}" [${proposal.slug}]${ref ? ` (${ref})` : ''}`)
+        console.log(`📌 Layered Intelligence: ${app.name} filed [${proposal.slug}]${ref ? ` (${ref})` : ''}`)
         // Feedback loop (#2428): remember what we just filed so a later run can
         // read back its outcome. Gated on the app's `outcomes` source toggle AND
         // an outcomes-capable tracker (forge / jira / plan — a checked `- [x]`

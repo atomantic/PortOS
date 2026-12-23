@@ -53,10 +53,10 @@ export default function AnimaticTransportBar({ project, audioUrl, playback, capt
               </p>
             )}
             {(cardOnly || lyricsOn) && lyricLayer.failed && (
-              <p className="text-port-error">{cardOnly ? 'The title card' : 'The lyrics'} could not be drawn over the animatic.</p>
+              <p role="alert" className="text-port-error">{cardOnly ? 'The title card' : 'The lyrics'} could not be drawn over the animatic.</p>
             )}
             {cardOverWords && cardLayer.failed && !lyricLayer.failed && (
-              <p className="text-port-error">The title card could not be drawn over the animatic.</p>
+              <p role="alert" className="text-port-error">The title card could not be drawn over the animatic.</p>
             )}
           </div>
           {cold.seconds > 0 && (

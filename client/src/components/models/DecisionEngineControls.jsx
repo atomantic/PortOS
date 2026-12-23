@@ -2,6 +2,7 @@ import { useState } from 'react';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import Pill from '../ui/Pill';
 import { DECISION_CLASSIFIER_ENGINES } from '../../../../server/lib/decisionClassifiers.js';
+import { LOCAL_MODEL_ENGINES, LOCAL_MODEL_HELP } from '../../../../server/lib/ui/copyGlossary.js';
 import { getDecisionEngine, getJevDecisionStats, getLayaStatus, unloadLaya, updateDecisionEngine } from '../../services/apiLocalLlm.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount, formatPercent } from '../../lib/formatters';
@@ -74,17 +75,17 @@ function FloorCell({ counters, engineId, decision }) {
       <div>{formatMargin(minMargin)}</div>
       {suggestedMinMargin !== null && (
         <div className="text-gray-400">
-          {suggestedMinMargin > minMargin ? `suggested ${formatMargin(suggestedMinMargin)}` : 'bins support it'}
+          {suggestedMinMargin > minMargin ? `suggested ${formatMargin(suggestedMinMargin)}` : 'ranges support it'}
           <span className="text-gray-500"> · {suggestionNote(engineId, decision)}</span>
         </div>
       )}
       {bins.some(bin => bin.compared > 0) && (
         <details>
-          <summary className="cursor-pointer text-gray-400 hover:text-white">Margin bins</summary>
-          <table className="mt-1 text-xs" aria-label={`${decision.label}, ${engineName(engineId)}: agreement by margin`}>
+          <summary className="cursor-pointer text-gray-400 hover:text-white">Confidence ranges</summary>
+          <table className="mt-1 text-xs" aria-label={`${decision.label}, ${engineName(engineId)}: agreement by confidence gap`}>
             <thead>
               <tr className="text-left text-gray-500">
-                <th scope="col" className="pr-3 font-medium">Margin</th>
+                <th scope="col" className="pr-3 font-medium">Confidence gap</th>
                 <th scope="col" className="font-medium">Agreed</th>
               </tr>
             </thead>
@@ -109,7 +110,7 @@ function AgreementTable() {
   return (
     <div className="space-y-2">
       <p className="text-xs text-gray-400">Each engine’s verdicts compared with the chat model’s answer, per decision. Counts only: no text is recorded. Agreement measures consistency with the chat model, not correctness. Decisions made through Try a decision or the agent tool are not counted.</p>
-      <p className="text-xs text-gray-400">Floor is the margin a verdict must clear on that engine; a decision’s per-option floors stay above it. Margin bins also compare the leading option of a shadow run that fell under the floor. A floor is suggested from the lowest bin where at least 95% of 50 or more comparisons from there up agreed, and never below the floor shipped. Nothing changes a floor on its own, and nothing lowers one.</p>
+      <p className="text-xs text-gray-400">{LOCAL_MODEL_HELP.floorSummary}</p>
       {error && <p role="alert" className="text-xs text-port-warning">Agreement counts could not be read; any displayed counts may be stale.</p>}
       {!stats && !error && <p className="text-xs text-gray-400">Loading agreement counts…</p>}
       {stats && (
@@ -124,7 +125,7 @@ function AgreementTable() {
                 <th scope="col" className="py-1 pr-3 font-medium">Abstained</th>
                 <th scope="col" className="py-1 pr-3 font-medium">Unavailable</th>
                 <th scope="col" className="py-1 pr-3 font-medium">Agreed</th>
-                <th scope="col" className="py-1 pr-3 font-medium">Floor</th>
+                <th scope="col" className="py-1 pr-3 font-medium">Min gap</th>
               </tr>
             </thead>
             <tbody>
@@ -182,7 +183,7 @@ export default function DecisionEngineControls({ availability, onPinChanged }) {
     setUnloadError('');
     return unloadLaya({ silent: true })
       .then(() => setLaya(current => (current ? { ...current, resident: false } : current)))
-      .catch(() => setUnloadError('Could not unload the Laya-MLX worker.'))
+      .catch(() => setUnloadError(`Could not unload the ${LOCAL_MODEL_ENGINES['laya-mlx'].name} worker.`))
       .finally(() => setUnloading(false));
   };
 
@@ -201,7 +202,7 @@ export default function DecisionEngineControls({ availability, onPinChanged }) {
         </div>
         {laya?.supported && (
           <div className="flex min-h-[40px] min-w-0 flex-wrap items-center gap-2 text-xs text-gray-300">
-            <span role="status">Laya-MLX worker: {laya.resident ? 'model loaded' : 'not loaded'}.</span>
+            <span role="status">{LOCAL_MODEL_ENGINES['laya-mlx'].name} worker: {laya.resident ? 'model loaded' : 'not loaded'}.</span>
             {laya.resident && (
               <button type="button" onClick={unload} disabled={unloading}
                 className="min-h-[40px] rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-50">
@@ -221,7 +222,7 @@ export default function DecisionEngineControls({ availability, onPinChanged }) {
           <li key={id} className="break-words">{label}: {profileOutcome(availability?.profiles?.[id])}.</li>
         ))}
       </ul>
-      <p className="text-xs text-gray-400">Auto asks an adopted embedding head first for its decision, then Jev for accurate decisions and Laya-MLX first for fast ones. Pinning Jev or Laya-MLX makes it the only one asked, so no embedding head answers. Laya-MLX never answers an accurate decision, pinned or not: it is compared with the chat model there.</p>
+      <p className="text-xs text-gray-400">Auto asks an adopted embedding head first for its decision, then {LOCAL_MODEL_ENGINES.jev.name} for accurate decisions and {LOCAL_MODEL_ENGINES['laya-mlx'].name} first for fast ones. Pinning {LOCAL_MODEL_ENGINES.jev.name} or {LOCAL_MODEL_ENGINES['laya-mlx'].name} makes it the only one asked, so no embedding head answers. {LOCAL_MODEL_ENGINES['laya-mlx'].name} never answers an accurate decision, pinned or not: it is compared with the chat model there.</p>
       <CollapsibleSection label="Agreement by decision and engine" size="bar" id="decision-engine-agreement-panel"
         className="border-t border-port-border" bodyClassName="pb-2">
         <AgreementTable />

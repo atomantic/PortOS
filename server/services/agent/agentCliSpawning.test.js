@@ -613,9 +613,7 @@ describe('stream error containment', () => {
       fakeProcess = failedSpawn();
 
       await expect(spawnDirectly(minimalArgs)).resolves.toBe('agent-test');
-      await waitForSpawnFailure();
-
-      expect(reservation.isCurrent()).toBe(false);
+      await vi.waitFor(() => expect(reservation.isCurrent()).toBe(false));
 
       expect(agentStateMocks.completeAgent).toHaveBeenCalledWith(
         'agent-test',
@@ -643,10 +641,10 @@ describe('stream error containment', () => {
       fakeProcess = failedSpawn();
 
       await spawnDirectly(minimalArgs);
-      await waitForSpawnFailure();
-
-      const lines = agentStateMocks.appendAgentOutputLines.mock.calls.flatMap(([, batch]) => batch);
-      expect(lines.some((line) => line.includes('ENOENT'))).toBe(true);
+      await vi.waitFor(() => {
+        const lines = agentStateMocks.appendAgentOutputLines.mock.calls.flatMap(([, batch]) => batch);
+        expect(lines.some((line) => line.includes('ENOENT'))).toBe(true);
+      });
     });
 
     it('contains an EPIPE on stdin from a child that died before reading the prompt', async () => {
@@ -682,6 +680,7 @@ describe('stream error containment', () => {
       fakeProcess.emit('close', 0);
       // The synchronous write throw did not escape as a rejected spawn either.
       await expect(spawnPromise).resolves.toBe('agent-test');
+      await vi.waitFor(() => expect(runSpawnerCompletionCleanup).toHaveBeenCalled(), { interval: 5 });
     });
   });
 
@@ -1116,8 +1115,10 @@ describe('stream error containment', () => {
     // Release the gate, let the serialized chain drain, then close.
     releaseFirstWrite();
     await new Promise((r) => setTimeout(r, 20));
+    const cleanupsBefore = runSpawnerCompletionCleanup.mock.calls.length;
     fakeProcess.emit('close', 143);
     await spawnPromise.catch(() => {});
+    await vi.waitFor(() => expect(runSpawnerCompletionCleanup.mock.calls.length).toBeGreaterThan(cleanupsBefore));
 
     // Assert: the two chunks landed in emission order (serialized, not reordered
     // by the blocked first write racing the second).
@@ -1147,14 +1148,16 @@ describe('stream error containment', () => {
 
     it('strips color codes from stdout and stderr instead of leaking them into the transcript', async () => {
       const spawnPromise = spawnDirectly(textArgs());
-      await new Promise((r) => setTimeout(r, 10));
+      await vi.waitFor(() => expect(fakeProcess.stdout.listenerCount('data')).toBeGreaterThan(0));
 
       fakeProcess.stdout.emit('data', Buffer.from('\x1B[32mbuilding\x1B[0m\n'));
       fakeProcess.stderr.emit('data', Buffer.from('\x1B[0m> build · some-model\n'));
       await new Promise((r) => setTimeout(r, 30));
 
+      const cleanupsBefore = runSpawnerCompletionCleanup.mock.calls.length;
       fakeProcess.emit('close', 0);
       await spawnPromise.catch(() => {});
+      await vi.waitFor(() => expect(runSpawnerCompletionCleanup.mock.calls.length).toBeGreaterThan(cleanupsBefore));
 
       const lines = emittedLines();
       expect(lines).toContain('building\n');
@@ -1164,7 +1167,7 @@ describe('stream error containment', () => {
 
     it('reassembles an escape sequence split across two chunks rather than leaking its tail', async () => {
       const spawnPromise = spawnDirectly(textArgs());
-      await new Promise((r) => setTimeout(r, 10));
+      await vi.waitFor(() => expect(fakeProcess.stdout.listenerCount('data')).toBeGreaterThan(0));
 
       // The reset straddles the chunk boundary: a per-chunk strip would emit `2m…`.
       fakeProcess.stdout.emit('data', Buffer.from('ready\x1B['));
@@ -1172,8 +1175,10 @@ describe('stream error containment', () => {
       fakeProcess.stdout.emit('data', Buffer.from('32mgreen\n'));
       await new Promise((r) => setTimeout(r, 20));
 
+      const cleanupsBefore = runSpawnerCompletionCleanup.mock.calls.length;
       fakeProcess.emit('close', 0);
       await spawnPromise.catch(() => {});
+      await vi.waitFor(() => expect(runSpawnerCompletionCleanup.mock.calls.length).toBeGreaterThan(cleanupsBefore));
 
       expect(emittedLines().join('')).toBe('readygreen\n');
     });
@@ -1404,8 +1409,11 @@ describe('stream error containment', () => {
 
       // Clean up: close the fake process so spawnDirectly can settle.
       activeAgents.delete(minimalArgs.agentId);
+      const cleanupsBefore = runSpawnerCompletionCleanup.mock.calls.length;
       fakeProcess.emit('close', 0);
       await spawnPromise.catch(() => {});
+      vi.useRealTimers();
+      await vi.waitFor(() => expect(runSpawnerCompletionCleanup.mock.calls.length).toBeGreaterThan(cleanupsBefore));
     });
 
     it('does NOT crash when updateAgent rejects inside the timeout callback', async () => {
@@ -1442,8 +1450,11 @@ describe('stream error containment', () => {
       expect(logged).toBe(true);
 
       activeAgents.delete(minimalArgs.agentId);
+      const cleanupsBefore = runSpawnerCompletionCleanup.mock.calls.length;
       fakeProcess.emit('close', 0);
       await spawnPromise.catch(() => {});
+      vi.useRealTimers();
+      await vi.waitFor(() => expect(runSpawnerCompletionCleanup.mock.calls.length).toBeGreaterThan(cleanupsBefore));
       consoleSpy.mockRestore();
     });
   });
@@ -1857,8 +1868,10 @@ describe('stream error containment', () => {
       expect(activeAgents.get(bootstrapArgs.agentId).processGroup).toBe(EXPECT_GROUP);
 
       activeAgents.delete(bootstrapArgs.agentId);
+      const cleanupsBefore = runSpawnerCompletionCleanup.mock.calls.length;
       fakeProcess.emit('close', 0);
       await spawnPromise.catch(() => {});
+      await vi.waitFor(() => expect(runSpawnerCompletionCleanup.mock.calls.length).toBeGreaterThan(cleanupsBefore));
     });
 
     it('leaves an unwrapped provider attached with no group flag', async () => {

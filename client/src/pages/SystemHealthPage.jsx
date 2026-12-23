@@ -22,6 +22,7 @@ import SpotlightPanel from '../components/system-resources/SpotlightPanel.jsx';
 import TimeMachinePanel from '../components/system-resources/TimeMachinePanel.jsx';
 import FeaturePrioritiesSection from '../components/settings/FeaturePrioritiesSection.jsx';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
+import { PROCESS_COPY } from '../../../server/lib/ui/copyGlossary.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import { HEALTH_STYLE, pctTone, healthMeterTone, resolveHealthThresholds } from '../lib/healthStyle.js';
@@ -309,7 +310,7 @@ function SystemHealthOverview() {
           </h3>
           {health.topProcesses === null ? (
             <p role="status" className="text-gray-400 text-sm">
-              Process manager (PM2) status unavailable.
+              Background process status unavailable.
             </p>
           ) : health.topProcesses && health.topProcesses.length > 0 ? (
             <>
@@ -327,7 +328,7 @@ function SystemHealthOverview() {
                   })()}
                   animate={health.topProcesses.some((p) => p.status === 'online' && (p.cpu ?? 0) > 1)}
                   height={Math.min(96, 20 + Math.min(5, health.topProcesses.length) * 14)}
-                  tooltip="Relative memory pressure across top PM2 processes"
+                  tooltip={PROCESS_COPY.memoryTooltip}
                   decorative
                 />
               </div>
@@ -346,7 +347,7 @@ function SystemHealthOverview() {
             </div>
             </>
           ) : (
-            <p className="text-gray-500 text-sm">No PM2 processes reporting.</p>
+            <p className="text-gray-500 text-sm">{PROCESS_COPY.emptyState}</p>
           )}
           <div className="mt-3 text-xs">
             <Link to="/devtools/processes" className="text-port-accent hover:text-port-accent/80">All processes →</Link>
@@ -376,7 +377,7 @@ function SystemHealthOverview() {
                 <ThresholdField id="system-health-disk-critical" label="Disk critical %" value={draft?.diskCritical} onChange={(v) => setDraft(d => ({ ...d, diskCritical: v }))} />
               </div>
               {!draftValid && (
-                <p className="mt-2 text-xs text-port-error">Warn thresholds must be lower than critical thresholds.</p>
+                <p role="alert" className="mt-2 text-xs text-port-error">Warn thresholds must be lower than critical thresholds.</p>
               )}
               <div className="mt-3 flex gap-2">
                 <button

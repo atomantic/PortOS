@@ -13,6 +13,7 @@ import ProgressBar from '../components/ui/ProgressBar.jsx';
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import PageHeader from '../components/PageHeader';
 import { Link, useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import {
   ArrowLeft, Loader2, Sparkles, ChevronRight, ChevronDown, AlertTriangle, Crown, ChartSpline, Users, Swords,
@@ -282,19 +283,19 @@ export default function PipelineSeriesRoadmap() {
   // padding, matching the standard padded page (overflow-auto p-4 md:p-6).
   return (
     <div className="h-full overflow-y-auto p-4 md:p-6 space-y-5">
-      <div className="flex items-center gap-3">
-        <Link to={`/pipeline/series/${seriesId}`} className="text-gray-400 hover:text-port-accent" title="Back to series">
-          <ArrowLeft size={18} />
-        </Link>
-        <div className="min-w-0">
-          <h1 className="text-lg font-semibold text-white flex items-center gap-2">
-            <ChartSpline size={18} className="text-port-accent" /> Reader Map
-          </h1>
-          <p className="text-xs text-gray-500 truncate">{series?.name}</p>
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          {activeTab !== 'roadmap' ? null : running ? (
-            <button type="button" onClick={cancelAnalysis} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border border-port-border text-gray-300 hover:border-port-error/50">
+      <PageHeader
+        className="-mx-4 md:-mx-6 -mt-4 md:-mt-6"
+        leading={
+          <Link to={`/pipeline/series/${seriesId}`} className="text-port-text-muted hover:text-port-accent shrink-0" title="Back to series" aria-label="Back to series">
+            <ArrowLeft size={18} />
+          </Link>
+        }
+        icon={ChartSpline}
+        title="Reader Map"
+        subtitle={series?.name || undefined}
+        actions={
+          activeTab !== 'roadmap' ? null : running ? (
+            <button type="button" onClick={cancelAnalysis} className="port-btn port-btn-secondary min-h-0 px-3 py-1.5 text-xs">
               <Loader2 size={13} className="animate-spin" /> {progressText || 'Analyzing…'} (cancel)
             </button>
           ) : (
@@ -302,15 +303,15 @@ export default function PipelineSeriesRoadmap() {
               type="button"
               onClick={startAnalysis}
               disabled={starting || noDraftedContent}
-              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded bg-port-accent/15 border border-port-accent/40 text-port-accent hover:bg-port-accent/25 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="port-btn port-btn-tint min-h-0 px-3 py-1.5 text-xs"
               title={noDraftedContent ? 'No drafted content to analyze yet' : 'Run an LLM pass over each issue with content'}
             >
               {starting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
               {coverage.analyzed > 0 ? 'Re-run all' : 'Run analysis'}
             </button>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
 
       <TabPills
         tabs={TABS}

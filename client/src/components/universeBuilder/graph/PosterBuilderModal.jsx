@@ -117,7 +117,7 @@ export default function PosterBuilderModal({
                   aria-pressed={layout === option.id}
                   className={`text-left px-2.5 py-2 rounded border ${
                     layout === option.id
-                      ? 'bg-port-accent/15 text-white border-port-accent/40'
+                      ? 'bg-port-accent/15 text-port-text border-port-accent/40'
                       : 'bg-port-bg/60 text-gray-300 border-port-border'
                   }`}
                 >

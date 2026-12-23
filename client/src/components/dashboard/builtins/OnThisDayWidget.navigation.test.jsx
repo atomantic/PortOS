@@ -28,6 +28,10 @@ vi.mock('../../../services/apiBrain.js', () => ({
 // Idea cards look up the threads that developed them.
 vi.mock('../../../services/apiBrainThreads.js', () => ({ listThreads: vi.fn().mockResolvedValue({ threads: [] }), attachToThread: vi.fn(), developIdea: vi.fn() }));
 vi.mock('../../../services/apiMemory.js', () => ({ getMemoryBackendStatus: api.getMemoryBackendStatus }));
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: vi.fn().mockResolvedValue({ features: [] }),
+}));
 vi.mock('../../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 
 const first = { id: 'example-first', title: 'Example first', content: '**First full text**', notes: '**First full text**' };

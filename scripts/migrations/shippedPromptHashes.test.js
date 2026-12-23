@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { pathToFileURL } from 'url';
 
 import { md5 } from './_lib.js';
 import {
@@ -16,7 +16,7 @@ import {
 import { historicalPromptBodies, isShallowRepository } from './shippedPromptHistory.js';
 import { runMigrations } from '../run-migrations.js';
 
-const migrationsDir = dirname(fileURLToPath(import.meta.url));
+const migrationsDir = import.meta.dirname;
 const repoRoot = join(migrationsDir, '..', '..');
 const historyAvailable = !isShallowRepository(repoRoot);
 

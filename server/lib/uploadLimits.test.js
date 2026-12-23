@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import {
   JSON_BODY_LIMIT,
   JSON_BODY_LIMIT_BYTES,
@@ -10,7 +9,7 @@ import {
 } from './uploadLimits.js';
 import { ATTACHMENT_ALLOWED_EXTENSIONS, detectImageFormat } from './mimeTypes.js';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 const read = (p) => readFileSync(join(HERE, p), 'utf8');
 
 describe('uploadLimits', () => {

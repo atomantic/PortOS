@@ -5,7 +5,7 @@ import { shotGroupsSchema } from '../../lib/fableLoom/fableLoomValidation.js';
 import { analyzeEpisodeShots, estimatedShotSeconds } from '../../lib/fableLoom/fableLoomShots.js';
 import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
 import { analyzeStoryOutline, fableLoomEpisodeChallenges } from '../../lib/fableLoom/fableLoomOutline.js';
-import { getUniverse } from '../universeBuilder.js';
+import { findLinkedUniverse } from './linkedRecords.js';
 import { startAIOp } from '../aiStatusEvents.js';
 import { runStagedLLM, resolveStageRoute } from '../stageRunner.js';
 import { getLoom, findEpisode, mutateLoom } from './records.js';
@@ -105,7 +105,7 @@ async function planEpisodeShotAttempt(id, episodeId, {
   checkpoint.sourceFingerprint = sourceFingerprint;
   checkpoint.scenes ||= {};
   checkpoint.consistency ||= [];
-  const universe = loom.universeId ? await getUniverse(loom.universeId) : null;
+  const universe = loom.universeId ? await findLinkedUniverse(loom.universeId) : null;
   const cast = (universe?.characters || []).map(({ id, name, physicalDescription }) => ({ id, name, physicalDescription }));
   // The rest of the episode supplies graph context, never another scene's teleplay.
   const context = { cast, synopsis: episode.synopsis, startNodeId: episode.startNodeId,

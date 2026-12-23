@@ -83,8 +83,8 @@ export default function LocalMessageSyncSettings({
           </div>
         </div>
       </div>
-      {setup && <div className={`bg-port-card border rounded-lg p-4 sm:p-6 ${setup.ok ? 'border-port-success/40' : 'border-port-error/40'}`}>
-        <div className="flex items-center gap-2 mb-2">{setup.ok ? <ShieldCheck size={16} className="text-port-success" /> : <ShieldAlert size={16} className="text-port-error" />}<h3 className="text-sm font-semibold text-white">{setup.ok ? 'Setup OK' : 'Setup blocked'}</h3></div>
+      {setup && <div role={setup.ok ? 'status' : 'alert'} className={`bg-port-card border rounded-lg p-4 sm:p-6 ${setup.ok ? 'border-port-success/40' : 'border-port-error/40'}`}>
+        <div className="flex items-center gap-2 mb-2">{setup.ok ? <ShieldCheck size={16} aria-hidden="true" className="text-port-success" /> : <ShieldAlert size={16} aria-hidden="true" className="text-port-error" />}<h3 className="text-sm font-semibold text-white">{setup.ok ? 'Setup OK' : 'Setup blocked'}</h3></div>
         {setup.ok ? setupSuccess(setup) : <div className="text-sm text-gray-300 space-y-2"><p className="text-port-error">{setupError(setup)}</p>{remediation?.(setup, handleCheck, checking)}</div>}
       </div>}
       {afterSetup}

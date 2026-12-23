@@ -2,7 +2,7 @@ import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 
-const fixture = vi.hoisted(() => ({ files: new Map(), account: { id: '11111111-1111-4111-8111-111111111111', type: 'gmail', enabled: true } }));
+const fixture = vi.hoisted(() => ({ files: new Map(), account: { id: '11111111-1111-4111-8111-111111111111', type: 'gmail', enabled: true }, onGetAccount: null }));
 vi.mock('../lib/fileUtils.js', async importOriginal => ({
   ...await importOriginal(),
   PATHS: { calendar: '/mock/calendar', messages: '/mock/messages' },
@@ -16,7 +16,7 @@ vi.mock('../lib/secureAuthStore.js', () => ({
   writeSecureJson: async (path, data) => { fixture.files.set(path, JSON.stringify(data)); }
 }));
 vi.mock('./messageAccounts.js', () => ({
-  getAccount: async () => fixture.account,
+  getAccount: async () => { fixture.onGetAccount?.(); return fixture.account; },
   updateSyncStatus: async () => {},
   updateSendAsAliases: async () => {},
   markSentIngested: async () => {}
@@ -94,11 +94,20 @@ describe('Google OAuth deadline through message workflows', () => {
     ownedPromises.push(refreshError);
     const firstTokenSignal = await tokenStarted.promise;
     const syncStarted = Promise.withResolvers();
+    const syncEnteredProvider = Promise.withResolvers();
+    let getAccountCalls = 0;
+    fixture.onGetAccount = () => {
+      getAccountCalls += 1;
+      // Call 1 is syncAccount's pre-lock check; call 2 is inside providerSync after async backup admission.
+      if (getAccountCalls === 2) syncEnteredProvider.resolve();
+    };
     const sync = syncAccount(fixture.account.id, recordingOperatorIo(event => {
       if (event === 'messages:sync:started') syncStarted.resolve();
     }));
     ownedPromises.push(sync);
     await syncStarted.promise;
+    await syncEnteredProvider.promise;
+    fixture.onGetAccount = null;
     const send = sendGmail(fixture.account, { id: 'example-draft', to: ['alice@example.com'] });
     ownedPromises.push(send);
     expect(await syncAccount(fixture.account.id)).toMatchObject({ status: 409 });

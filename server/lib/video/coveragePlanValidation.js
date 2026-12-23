@@ -6,7 +6,7 @@ import { SHOT_TYPES } from '../shotGrammar.js';
 import { CAMERA_MOVEMENT_VALUES } from '../cameraMovements.js';
 import { COVERAGE_CUE_KINDS, COVERAGE_CUE_SOURCES, COVERAGE_EDITORS } from './coveragePlan.js';
 
-const LIMITS = Object.freeze({ takes: 200, cameras: 64, holds: 200, cues: 5000, cuts: 500, segments: 1000 });
+const LIMITS = Object.freeze({ takes: 200, excluded: 1000, cameras: 64, holds: 200, cues: 5000, cuts: 500, segments: 1000 });
 const sec = z.number().finite().min(0).max(36000);
 const id = z.string().trim().min(1).max(160);
 const label = z.string().max(500);
@@ -79,6 +79,8 @@ export const coveragePlanInputSchema = z.object({
   fps: z.number().int().min(1).max(120).optional(),
   window: z.object({ startSec: sec, endSec: sec }).strict().refine((w) => w.endSec > w.startSec, { message: 'The range must end after it starts' }),
   takes: z.array(takeSchema).max(LIMITS.takes).optional(),
+  // Takes the editor left out of `takes`, with why; echoed on the plan as `leftOut`.
+  excluded: z.array(z.object({ id, label: label.optional(), reason: label }).strict()).max(LIMITS.excluded).optional(),
   cameras: z.array(z.object({ id, label: label.optional() }).strict()).max(LIMITS.cameras).optional(),
   holds: z.array(z.object({ startSec: sec, endSec: sec, reason: label.optional() }).strict().refine(after('startSec', 'endSec'), { message: 'A hold must end after it starts' })).max(LIMITS.holds).optional(),
   cues: z.array(cueSchema).max(LIMITS.cues).optional(),

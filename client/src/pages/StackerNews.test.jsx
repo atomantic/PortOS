@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useLocation } from '../lib/router/index.js';
 import { clearSettled, retypeSettled, typeSettled } from '../test/settledInput';
 import { findEnabledByRole } from '../test/enabledBarrier.js';
+import { formatDateTime } from '../lib/formatters';
 
 const api = {
   getStackerNewsAccounts: vi.fn(),
@@ -558,7 +559,7 @@ describe('StackerNews', () => {
     const user = userEvent.setup();
     const nextActions = deferred();
     api.getStackerNewsActions.mockImplementation((id) => id === 'a1'
-      ? Promise.resolve({ actions: [{ id: 'old-action', kind: 'publish_comment', state: 'approved', payload: { body: 'Old account action' }, reviewedTarget: { username: 'art_steward' }, policyVersion: 'v1' }] })
+      ? Promise.resolve({ actions: [{ id: 'old-action', kind: 'publish_comment', state: 'approved', approvedAt: new Date().toISOString(), payload: { body: 'Old account action' }, reviewedTarget: { username: 'art_steward' }, policyVersion: 'v1' }] })
       : nextActions.promise);
     renderPage('/stacker-news/a1/review');
     expect(await screen.findByRole('button', { name: 'Open verified handoff' })).toBeInTheDocument();
@@ -566,6 +567,75 @@ describe('StackerNews', () => {
     await user.click(await screen.findByRole('button', { name: /Personal/ }));
     expect(screen.queryByRole('button', { name: 'Open verified handoff' })).not.toBeInTheDocument();
     await act(async () => nextActions.resolve({ actions: [] }));
+  });
+
+  const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+  it('offers re-submit instead of the handoff for an expired approval, then asks for a new approval', async () => {
+    const user = userEvent.setup();
+    const action = (id, approvedAt) => ({ id, accountId: 'a1', kind: 'publish_comment', state: 'approved', approvedAt, payload: { body: `${id} body` } });
+    api.getStackerNewsActions.mockResolvedValue({ actions: [action('stale', hoursAgo(25)), action('fresh', hoursAgo(1))] });
+    api.reviewStackerNewsAction.mockResolvedValue({ ...action('stale', null), state: 'pending_review' });
+    renderPage('/stacker-news/a1/review');
+    await screen.findByText('stale body');
+
+    expect(screen.getAllByRole('button', { name: 'Open verified handoff' })).toHaveLength(1);
+    expect(screen.getByText('Approval expired')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Re-submit for review' }));
+
+    expect(api.reviewStackerNewsAction).toHaveBeenCalledExactlyOnceWith('stale', { state: 'pending_review' }, { silent: true });
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(screen.queryByText('Approval expired')).not.toBeInTheDocument();
+    expect(api.executeStackerNewsAction).not.toHaveBeenCalled();
+  });
+
+  it('keeps the queue buttons available past an expired or interrupted action, not a running one', async () => {
+    const handoff = (id, itemId, intent, fields) => ({ id, accountId: 'a1', itemId, kind: 'open_browser', destination: 'item', payload: { intent }, ...fields });
+    api.getStackerNewsItems.mockResolvedValue({ items: [{ id: 'i1', kind: 'post', title: 'Stuck item' }, { id: 'i2', kind: 'post', title: 'Busy item' }] });
+    api.getStackerNewsActions.mockResolvedValue({ actions: [
+      handoff('expired', 'i1', 'zap', { state: 'approved', approvedAt: hoursAgo(25) }),
+      handoff('interrupted', 'i1', 'moderate', { state: 'executing', updatedAt: hoursAgo(2) }),
+      handoff('approved', 'i2', 'zap', { state: 'approved', approvedAt: hoursAgo(1) }),
+      handoff('running', 'i2', 'moderate', { state: 'executing', updatedAt: hoursAgo(0) }),
+    ] });
+    renderPage('/stacker-news/a1/review');
+    const card = async (name) => within((await screen.findByRole('heading', { name })).closest('article'));
+
+    const stuck = await card('Stuck item');
+    await waitFor(() => expect(stuck.getByRole('button', { name: 'Queue zap' })).toBeEnabled());
+    expect(stuck.getByRole('button', { name: 'Queue moderation' })).toBeEnabled();
+    const busy = await card('Busy item');
+    expect(busy.getByRole('button', { name: 'Zap queued' })).toBeDisabled();
+    expect(busy.getByRole('button', { name: 'Moderation queued' })).toBeDisabled();
+  });
+
+  it('shows a failed scheduled sync and its time without a manual sync', async () => {
+    const user = userEvent.setup();
+    renderPage('/stacker-news/a1/review');
+    await screen.findByText(/No stored content/);
+    expect(screen.getByText('Last sync: never')).toBeInTheDocument();
+    expect(screen.queryByText(/Sync failed/)).not.toBeInTheDocument();
+
+    const lastErrorAt = '2026-08-06T10:00:00.000Z';
+    api.getStackerNewsAccounts.mockResolvedValue({ accounts: [{ ...accounts[0], lastError: 'Signed out', lastErrorAt }, accounts[1]] });
+    const [, onChanged] = socket.on.mock.calls.find(([name]) => name === 'stacker-news:changed');
+    await act(async () => onChanged({ accountId: 'a1' }));
+
+    const failure = `Sync failed ${formatDateTime(lastErrorAt)}: Signed out`;
+    expect(screen.getByText(failure)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Automation & accounts' }));
+    expect(within(screen.getByRole('button', { name: /Art steward/ })).getByText(failure)).toBeInTheDocument();
+    expect(api.syncStackerNewsAccount).not.toHaveBeenCalled();
+  });
+
+  it('reports a partly failed manual sync as a failure', async () => {
+    const user = userEvent.setup();
+    api.syncStackerNewsAccount.mockResolvedValue({ transport: 'browser', ingested: 2, analyzed: 0, error: '1 of 3 communities failed: ~music (Timed out)' });
+    renderPage('/stacker-news/a1/review');
+    await screen.findByText(/No stored content/);
+    await user.click(screen.getByRole('button', { name: 'Sync newest' }));
+    expect(await screen.findByText(/Sync finished with failures \(2 item\(s\) checked, 0 analyzed\)\. 1 of 3 communities failed: ~music/)).toBeInTheDocument();
+    expect(screen.queryByText(/Sync complete/)).not.toBeInTheDocument();
   });
 
   it('gates server-side account actions on saved settings and the in-flight save', async () => {

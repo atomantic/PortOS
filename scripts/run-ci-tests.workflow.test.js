@@ -29,9 +29,9 @@ describe('ci.yml shard wiring', () => {
       expect(select).toContain(line);
     }
     for (const step of [restore, cache, install]) expect(step).toContain("if: steps.ctc-selection.outputs.required == 'true'");
-    expect(restore).toContain("&& github.event_name == 'pull_request'");
+    expect(restore).toContain("&& (github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch))");
     expect(restore).toContain('uses: actions/cache/restore@');
-    expect(cache).toContain("&& github.event_name != 'pull_request'");
+    expect(cache).toContain("&& github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
     expect(cache).toContain('uses: actions/cache@');
     expect(restore.split('with:\n')[1].trim()).toBe(cache.split('with:\n')[1].trim());
     expect(cache).toContain("hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt')");
@@ -108,7 +108,7 @@ describe('ci.yml shard wiring', () => {
     expect(save).toContain('key: ${{ steps.test-memo.outputs.key }}');
     expect(save).toContain("if: steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true'");
     expect(save).toContain('uses: ./.github/actions/save-test-memo');
-    expect(CI_JOBS.database).toMatch(/if: github\.event_name != 'pull_request'\n(?: +#[^\n]*\n)* +continue-on-error: true\n +uses: actions\/cache\/save@/);
+    expect(CI_JOBS.database).toMatch(/if: github\.event_name != 'pull_request' && github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)\n(?: +#[^\n]*\n)* +continue-on-error: true\n +uses: actions\/cache\/save@/);
   });
 
   it('runs the planner-selected browser suites on their own job with prerequisites required (#10312)', () => {
@@ -197,7 +197,7 @@ describe('ci.yml shard wiring', () => {
     expect(memo).toContain('restore-keys: test-memo-${{ runner.os }}-${{ runner.arch }}-browser-merged-');
     // The only cache save left in the job is the APT writer, which the tools step below switches off.
     expect(impact.match(/uses: actions\/cache\/save@/g)).toHaveLength(1);
-    expect(impact).toContain("if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.apt-restore.outputs.cache-hit != 'true'");
+    expect(impact).toContain("if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.apt-restore.outputs.cache-hit != 'true'");
 
     // Tools and planning only run once a memo restored; a failure of any step keeps every shard.
     const tools = step(names[3]);
@@ -216,7 +216,7 @@ describe('ci.yml shard wiring', () => {
     }
     const profile = (text, plan) => text.match(/^ +PORTOS_BROWSER_TEST_PROFILE: (.+)$/m)[1].replaceAll(plan, 'PLAN');
     expect(profile(prune, 'steps.plan.outputs.plan')).toBe(profile(CI_JOBS.browser, 'needs.impact.outputs.plan'));
-    const eligibility = CI_JOBS['full-gate'].match(/^ +if: always\(\) && needs\.impact\.result == 'success' && (.+?) && !\(github\.event_name == 'workflow_dispatch'/m)[1];
+    const eligibility = CI_JOBS['full-gate'].match(/^ +if: \$\{\{ !cancelled\(\) && needs\.impact\.result == 'success' && (.+?) && !\(github\.event_name == 'workflow_dispatch'/m)[1];
     expect(prune.match(/CI_FULL_GATE_ELIGIBLE: \$\{\{ (.+) \}\}$/m)[1].replaceAll('steps.plan.outputs.plan', 'needs.impact.outputs.plan')).toBe(eligibility);
 
     // The pruned outputs win; the planner's are the fallback, and the shard count is never pruned.

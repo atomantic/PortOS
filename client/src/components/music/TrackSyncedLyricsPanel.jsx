@@ -147,7 +147,7 @@ export default function TrackSyncedLyricsPanel({ trackId, audioFilename, hasLyri
                     disabled={!seekable}
                     onClick={() => seek(cue)}
                     aria-current={index === active ? 'true' : undefined}
-                    className={`flex-1 min-w-0 text-left px-3 py-1.5 text-sm flex gap-3 min-h-[36px] ${index === active ? 'bg-port-accent/20 text-white' : 'text-gray-300 hover:bg-port-card'} disabled:opacity-60`}
+                    className={`flex-1 min-w-0 text-left px-3 py-1.5 text-sm flex gap-3 min-h-[36px] ${index === active ? 'bg-port-accent/20 text-port-text' : 'text-gray-300 hover:bg-port-card'} disabled:opacity-60`}
                   >
                     <span className="font-mono text-xs text-gray-500 shrink-0 w-14">{seekable ? formatTimecode(cue.startSec) : '--:--'}</span>
                     <span className="min-w-0">{cue.text}</span>

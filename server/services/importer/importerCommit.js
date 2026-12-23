@@ -77,7 +77,7 @@ export async function reformatSeededExcerpts(issues, { contentType = null } = {}
       // Best-effort: keep the verbatim excerpt so import never breaks on an LLM
       // error, empty output, or the integrity guard rejecting a word-altering
       // reformat. The stage row shows 'error' (warning icon) to flag the fallback.
-      console.error(`❌ importer reformat fell back to verbatim for "${proposal.title}": ${err.message}`);
+      console.error(`❌ importer reformat fell back to verbatim for issue ${idx + 1}/${targets.length}: ${err.message}`);
       return null;
     });
     if (result?.text) cleaned.set(proposal, result.text);

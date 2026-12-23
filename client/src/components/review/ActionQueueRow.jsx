@@ -28,6 +28,7 @@ import GitHubNotificationCard from '../github/GitHubNotificationCard';
 import XDraftAttachments from '../x/XDraftAttachments';
 import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { timeAgo, formatCount } from '../../lib/formatters';
+import PostPromptShown from '../meatspace/post/PostPromptShown.jsx';
 import { getCosAgent } from '../../services/apiAgents.js';
 
 // Cross-domain queue source → icon + accent (M42 P5 inbox-zero aggregator).
@@ -419,6 +420,7 @@ export default function ActionQueueRow({
         <Icon size={18} />
       </div>
       <div className="flex-1 min-w-0">
+        {item.id === 'product:daily-post' && <PostPromptShown surface="review" />}
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"

@@ -35,7 +35,7 @@ import {
 // import is cycle-safe — unlike canonUsage.js, which back-imports this module.
 import { listSeries } from '../pipeline/series.js';
 import { isNonBlankStr, isStr, trimTo } from '../../lib/textUtils.js';
-import { codedError } from '../../lib/codedError.js';
+import { universeError as codedError } from './sanitize.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { withTransaction } from '../../lib/db.js';
 
@@ -996,66 +996,6 @@ export async function listRuns(universeId = null) {
 // filename doesn't bloat the history. Runs through `updateUniverse`'s mutator
 // form so the read→modify→write window is serialized against concurrent edits
 // on the same universe.
-/**
- * Bulk-set `locked` on every variation in a category bucket. When
- * `categoryKey` is null, every variation in every bucket of the universe is
- * affected. Composite sheets are included in the universe-wide path (caller
- * intent for "lock everything" is consistent across both lists). Returns the
- * updated universe plus the count of variations whose state actually changed
- * — entries already at the target state are no-ops so the toast can read
- * "Locked N variations".
- */
-export async function setVariationsLockAll(universeId, { categoryKey = null, locked, includeSheets = false } = {}) {
-  const target = locked === true;
-  let changed = 0;
-  let total = 0;
-  const updated = await updateUniverse(universeId, (cur) => {
-    const patch = {};
-    const categories = cur.categories || {};
-    const nextCategories = {};
-    let touchedCategories = false;
-    for (const [key, bucket] of Object.entries(categories)) {
-      const variations = Array.isArray(bucket?.variations) ? bucket.variations : [];
-      if (categoryKey && key !== categoryKey) {
-        nextCategories[key] = bucket;
-        continue;
-      }
-      // Increment `total` only for buckets the caller actually targeted —
-      // otherwise a single-bucket lock-all would report every variation in
-      // every bucket as the denominator and the response toast lies.
-      total += variations.length;
-      let bucketTouched = false;
-      const nextVariations = variations.map((v) => {
-        if (!v || typeof v !== 'object') return v;
-        if ((v.locked === true) === target) return v;
-        changed += 1;
-        bucketTouched = true;
-        return { ...v, locked: target };
-      });
-      nextCategories[key] = bucketTouched ? { ...bucket, variations: nextVariations } : bucket;
-      if (bucketTouched) touchedCategories = true;
-    }
-    if (touchedCategories) patch.categories = nextCategories;
-
-    if (!categoryKey && includeSheets && Array.isArray(cur.compositeSheets)) {
-      total += cur.compositeSheets.length;
-      let sheetsTouched = false;
-      const nextSheets = cur.compositeSheets.map((s) => {
-        if (!s || typeof s !== 'object') return s;
-        if ((s.locked === true) === target) return s;
-        changed += 1;
-        sheetsTouched = true;
-        return { ...s, locked: target };
-      });
-      if (sheetsTouched) patch.compositeSheets = nextSheets;
-    }
-
-    if (!Object.keys(patch).length) return null;
-    return patch;
-  });
-  return { universe: updated, locked: target, changed, total, categoryKey: categoryKey || null };
-}
-
 export async function appendEntryImageRef(universeId, entryRef, filename) {
   if (!isStr(universeId) || !entryRef || typeof entryRef !== 'object') return null;
   // Apply the same filename guard the sanitizer uses on round-trip so a

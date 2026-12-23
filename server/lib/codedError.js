@@ -1,18 +1,26 @@
 // Dependency-free leaf: an Error carrying a machine-readable `code`.
 //
-// `codedError(message, code)` — dependency-free `Error` carrying a machine-readable `code`. The one
-// shared form of the per-service `makeErr`: a service owns an `ERR_*` vocabulary, throws
-// `codedError(msg, ERR_X)`, and the route maps `err.code` to a status via `createServiceErrorMapper`
-// (`errorHandler.js`). Reach for `ServerError` instead when the throw site already knows the HTTP
-// status. A leaf so a service can raise one without pulling `errorHandler.js` into its import closure.
+// `codedError(message, code, status?)` — dependency-free `Error` carrying a machine-readable `code`. The one
+// shared form of the per-service `makeErr`: a service owns an `ERR_*` vocabulary and throws
+// `codedError(msg, ERR_X)`. A leaf so a service can raise one without pulling `errorHandler.js` (and
+// its Socket.IO/express closure, see `importScoping.test.js`) into its import closure. A caller
+// branches on the code, never on `err.message`.
 //
-// Domain services throw these and the route layer maps `err.code` to an HTTP
-// status through `createServiceErrorMapper` (lib/errorHandler.js) — so a caller
-// branches on the code, never on `err.message`. Kept out of errorHandler.js on
-// purpose: that module drags the Socket.IO/express closure into every service
-// that only wants to raise an error (see `importScoping.test.js`).
+// A service that other areas call must give its errors a `status`, which `normalizeError` honours:
+// otherwise any route without its own `createServiceErrorMapper` table answers 500. Build that
+// thrower once with `codedErrorFor({ [ERR_X]: 404 })`. A service used only by its own router may
+// leave the status out and map codes there. Use `ServerError` (errorHandler.js) for a one-off throw
+// that already knows its HTTP status.
 //
-// Use `ServerError` (errorHandler.js) when the throw site already knows the
-// HTTP status; use this when the service owns a code vocabulary (`ERR_*`) and
-// the route owns the status table.
-export const codedError = (message, code) => Object.assign(new Error(message), { code });
+// `nullIfMissing(code)` — `.catch` handler for an optional linked record: the given not-found code
+// resolves to null, every other error (a database outage included) still rejects.
+export const codedError = (message, code, status) =>
+  Object.assign(new Error(message), status ? { code, status } : { code });
+
+export const codedErrorFor = (statusByCode) => (message, code) => codedError(message, code, statusByCode[code]);
+
+export const nullIfMissing = (notFoundCode) => (error) => {
+  // The truthiness check keeps an undefined code from matching every uncoded error.
+  if (notFoundCode && error?.code === notFoundCode) return null;
+  throw error;
+};

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const m = vi.hoisted(() => ({ state: null, tasks: [], prs: [], backlog: [], peers: [], adds: [], updates: [], save: vi.fn(), branch: '', account: 'atomantic', fullName: 'atomantic/example', execOptions: [], nextPrs: null, prReads: 0, prStates: {}, dependencyOpen: false, execGhFailureOn: null, invalidGhJsonOn: null, issueTruncated: false, readiness: { shouldRun: true }, requests: [], duplicate: false, prepare: vi.fn(), record: vi.fn(), execution: vi.fn(), metadata: vi.fn(), detectCalls: [], stateRefs: [], afterStateRead: null, extraApps: [], userCalls: 0, accountError: null }));
+const m = vi.hoisted(() => ({ state: null, tasks: [], prs: [], backlog: [], peers: [], adds: [], updates: [], save: vi.fn(), branch: '', account: 'atomantic', fullName: 'atomantic/example', execOptions: [], nextPrs: null, prReads: 0, prStates: {}, dependencyOpen: false, execGhFailureOn: null, invalidGhJsonOn: null, issueTruncated: false, readiness: { shouldRun: true }, requests: [], duplicate: false, prepare: vi.fn(), record: vi.fn(), execution: vi.fn(), dependencyRunning: false, metadata: vi.fn(), detectCalls: [], stateRefs: [], afterStateRead: null, extraApps: [], userCalls: 0, accountError: null }));
 vi.mock('./cos/cosState.js', () => ({ loadState: async () => m.state, saveState: m.save, withStateLock: async fn => fn(), isImprovementEnabled: state => state.config.improvementEnabled }));
 vi.mock('./apps.js', () => ({ getActiveApps: async () => [{ id: 'app', name: 'Example', repoPath: '/example' }, ...m.extraApps] }));
 vi.mock('./cos/cosClaimOwnershipState.js', () => ({ withClaimOwnershipLock: async fn => fn() }));
@@ -30,7 +30,9 @@ vi.mock('./cos/cosImprovementTasks.js', () => ({
   recordDeferredPerpetualDispatch: (...args) => m.record(...args),
 }));
 vi.mock('./taskSchedule.js', () => ({
-  shouldContinuePerpetualDrain: async () => m.readiness,
+  loadActiveTypeCheck: async () => () => m.dependencyRunning,
+  shouldContinuePerpetualDrain: async (_type, _appId, { hasActiveTask }) => (hasActiveTask('do-replan', 'app')
+    ? { shouldRun: false, reason: 'waiting-on-dependencies' } : m.readiness),
   getOnDemandRequests: async () => m.requests,
   recordExecution: (...args) => m.execution(...args),
 }));
@@ -55,7 +57,7 @@ beforeEach(() => {
   m.stateRefs = []; m.afterStateRead = null;
   m.state = { config: { improvementEnabled: true, persistentMindMaintainer: { enabled: true, appIds: ['app'] }, persistentMindCapabilities: { readPortos: true, createTasks: true }, maxConcurrentAgents: 3 }, agents: {} };
   m.tasks = []; m.prs = []; m.backlog = []; m.peers = []; m.adds = []; m.updates = []; m.branch = ''; m.account = 'atomantic'; m.fullName = 'atomantic/example'; m.execOptions = []; m.save.mockClear(); m.nextPrs = null; m.prReads = 0; m.onPrRead = null; m.prStates = {}; m.dependencyOpen = false; m.execGhFailureOn = null; m.accountFailure = null; m.extraApps = []; m.userCalls = 0; m.accountError = null; m.invalidGhJsonOn = null; m.issueTruncated = false;
-  m.readiness = { shouldRun: true }; m.requests = []; m.duplicate = false; m.detectCalls = [];
+  m.readiness = { shouldRun: true }; m.requests = []; m.duplicate = false; m.dependencyRunning = false; m.detectCalls = [];
   m.metadata.mockReset().mockResolvedValue({ metadata: {} });
   m.prepare.mockReset().mockResolvedValue({
     task: { description: 'Scheduled batch', metadata: { app: 'app', analysisType: 'claim-issue', claimFlow: true, swarmCount: 6, perpetual: true, provider: 'example-cli', model: 'example-model', effort: 'high' } },
@@ -430,6 +432,15 @@ it('leaves scheduled brakes intact and does not spend dispatches on rejected wor
   m.prepare.mockResolvedValue({ task: null, pendingPerpetualDispatch: null, skip: { gate: 'perpetual-work', reason: null, cli: null, remedy: null, detail: null } });
   expect((await runDevelopmentWatchdog({ force: true })).decisions[0].reason).toBe('claim-schedule-no-work');
   expect(m.adds).toEqual([]); expect(m.record).not.toHaveBeenCalled();
+});
+
+it('creates no batch while the task it runs after is still running', async () => {
+  m.backlog = [{ ref: '42' }];
+  m.dependencyRunning = true;
+  const receipt = await runDevelopmentWatchdog({ force: true });
+  expect(receipt.decisions[0].reason).toBe('waiting-on-dependencies');
+  expect(m.adds).toEqual([]);
+  expect(m.prepare).not.toHaveBeenCalled();
 });
 
 it('defers to a queued schedule request or an existing pinned claim', async () => {

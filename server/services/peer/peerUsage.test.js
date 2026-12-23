@@ -1064,7 +1064,7 @@ describe('segmented fleet image history', () => {
   }
 
   receiptWork.it('converges past 10,000 receipts, forwards, and atomically retries a changed projection', async ({ signal }) => {
-    const { getImageRenderUsage, recordRenderReceipt, summarizeRenderReceipts } = await import('../imageRenderUsage.js');
+    const { readRenderProjectionRows, recordRenderReceipt, summarizeRenderReceipts } =await import('../imageRenderUsage.js');
     const receipts = [makeReceipt(0, oldest), ...Array.from({ length: 10_000 }, (_, i) => makeReceipt(i + 1))];
     const parts = new Map();
     try {
@@ -1079,7 +1079,7 @@ describe('segmented fleet image history', () => {
       }
       if (signal.aborted) return;
       const first = await capture(parts);
-      const local = await getImageRenderUsage({ directory, from: oldest, to: oldest });
+      const local = summarizeRenderReceipts((await readRenderProjectionRows({ directory })).receipts, { from: oldest, to: oldest });
       const legacy = await getUsageSnapshot({ slots: [origin] });
       expect(legacy.data.instances[origin].imageReceipts).toMatchObject({ complete: false });
       expect(legacy.data.instances[origin].imageReceipts.receipts).toHaveLength(10_000);

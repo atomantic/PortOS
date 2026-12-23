@@ -370,6 +370,23 @@ export async function updateProject(id, patch) {
 }
 
 /**
+ * Write a conflict-journal snapshot's fields back (projectRestore.js). Unlike `updateProject` it
+ * re-reads no track or style resource, which would overwrite the values being restored, and it
+ * restores onto the stored record, not its catalog-resolved view.
+ */
+export async function restoreProject(id, patch, options) {
+  const { restoreProjectRecord, restoreEffects } = await import('./projectRestore.js');
+  let effects = {};
+  const { project } = await mutateProjectRecord(id, (_current, { storedProject }) => {
+    const next = restoreProjectRecord(storedProject, patch, options);
+    effects = restoreEffects(storedProject, patch, next);
+    return { project: next };
+  }, { verbatim: true });
+  syncCatalogLinks(id);
+  return { project, effects };
+}
+
+/**
  * The editing tab's project patch, which projectBoardEdits.updateProject presents as an edit result:
  * resolves to `{ before, after }`, the records around the write and its follow-ups (reference naming).
  */
@@ -519,6 +536,10 @@ async function mutateProjectRecordAdmitted(id, transform, options = {}, mutate =
   let descriptions = null;
   const write = mutate || (await selectBackend()).mutateProjectRecord;
   const sceneOnly = options.sceneOnly === true;
+  // `options.verbatim` (conflict restore): persist what the transform returns. No catalog pick is
+  // dropped against the check-in of the record being replaced, and no description is written to
+  // the shared catalog or swapped for the replaced record's snapshot.
+  const verbatim = options.verbatim === true;
   // A mutator that answers with shots, never the project, skips presenting the saved record:
   // nothing reads its catalog descriptions or check-in, which re-read every linked record (#16210).
   const presentProject = options.presentProject !== false;
@@ -549,7 +570,7 @@ async function mutateProjectRecordAdmitted(id, transform, options = {}, mutate =
     // Automatic clean-up in the same write (#15317): default "Shot N" labels follow the
     // shot's number, and picks of catalog images that can never render again go.
     if (outcome.project && !outcome.skipPersist) {
-      const picked = current?.castAndSets?.catalogCheckin
+      const picked = !verbatim && current?.castAndSets?.catalogCheckin
         ? (await import('../catalogCheckin.js')).dropStaleCatalogPicks(current, outcome.project) : outcome.project;
       const cleaned = renumberShotLabels(picked);
       if (cleaned !== outcome.project) Object.assign(outcome, withCleanedScenes(outcome, cleaned));
@@ -561,13 +582,13 @@ async function mutateProjectRecordAdmitted(id, transform, options = {}, mutate =
     // A newly linked subject may be the first catalog link on this project.
     if (context.client && !descriptions && hasLinkedSubjects(outcome.project)) descriptions = await import('../subjectDescriptionSync.js');
     const bases = options.catalogDescriptionBases ?? (current.concept?.subjects || []).map((subject) => ({ subjectId: subject.id, description: subject.description || '' }));
-    const synced = descriptions && !outcome.skipPersist && !options.skipDescriptionSync
+    const synced = descriptions && !outcome.skipPersist && !options.skipDescriptionSync && !verbatim
       ? await descriptions.syncEditedSubjectDescriptions(current, outcome.project, { client: context.client, bases, includeNewLinks: options.includeNewLinks })
       : { project: outcome.project, records: [] };
     catalogRecords = [...(outcome.catalogRecords || []), ...synced.records];
     // The saved record keeps unchanged description snapshots; GET shows the live ones, as `synced` has them.
     presentedConcept = descriptions ? synced.project?.concept ?? null : null;
-    const next = descriptions ? descriptions.preserveUnchangedDescriptionSnapshots(stored, current, synced.project, options.commitSubjectIds) : synced.project;
+    const next = descriptions && !verbatim ? descriptions.preserveUnchangedDescriptionSnapshots(stored, current, synced.project, options.commitSubjectIds) : synced.project;
     await assertNewMediaSelections(stored, next);
     dropped = { project: stored, assets: droppedTakeAssets(stored, next) };
     audioChanged = audioRevisionOf(next) !== audioRevisionOf(stored);

@@ -28,6 +28,7 @@ import {
   unlinkCatalogIngredient,
 } from '../services/apiCatalog';
 import { CATALOG_BADGE_BY_ID, catalogReferenceRole } from '../lib/catalogTypes';
+import InlineStatus from './ui/InlineStatus';
 
 function snippet(payload) {
   if (!payload || typeof payload !== 'object') return '';
@@ -125,10 +126,7 @@ export default function CatalogCastPanel({ refKind, refId, refLabel, preferUnive
       </div>
 
       {loading ? (
-        <div className="flex items-center gap-2 text-xs text-gray-500">
-          <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-          Loading cast…
-        </div>
+        <InlineStatus as="div" iconSize={12} className="flex items-center gap-2 text-xs text-gray-500">Loading cast…</InlineStatus>
       ) : loadError ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-port-error">
           <span>Couldn't load linked catalog ingredients.</span>

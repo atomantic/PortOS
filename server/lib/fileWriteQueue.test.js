@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createFileWriteQueue, createRecordWriteQueue } from './fileWriteQueue.js';
+import { createFileWorkFence, createFileWriteQueue, createRecordWriteQueue } from './fileWriteQueue.js';
 
 // Defer one event-loop tick (setImmediate is a check-phase macrotask, not a
 // microtask) so we can interleave with another awaiter.
@@ -109,5 +109,56 @@ describe('createRecordWriteQueue', () => {
     expect(() => queue('bad', () => {})).toThrow('bad id bad');
     // A valid id queues without throwing.
     expect(() => queue('ok', () => Promise.resolve())).not.toThrow();
+  });
+});
+
+describe('createFileWorkFence', () => {
+  it('drains admitted work before exclusive and defers work submitted immediately after exclusive', async () => {
+    const fence = createFileWorkFence();
+    const order = [];
+    const gate = Promise.withResolvers();
+
+    const admitted = fence.run(async () => {
+      await gate.promise;
+      order.push('admitted');
+    });
+    // Call exclusive() and run() back-to-back in the same synchronous turn:
+    // `later` must wait until `exclusive` completes, even when `exclusive` yields.
+    const restoring = fence.exclusive(async () => {
+      await tick();
+      order.push('exclusive');
+    });
+    const later = fence.run(async () => {
+      order.push('later');
+    });
+
+    await tick();
+    expect(order).toEqual([]);
+
+    gate.resolve();
+    await Promise.all([admitted, restoring, later]);
+    expect(order).toEqual(['admitted', 'exclusive', 'later']);
+  });
+
+  it('keeps the fence closed across back-to-back exclusive calls and releases on rejection', async () => {
+    const fence = createFileWorkFence();
+    const order = [];
+
+    const first = fence.exclusive(async () => {
+      await tick();
+      order.push('exclusive-1');
+      throw new Error('boom');
+    });
+    const second = fence.exclusive(async () => {
+      await tick();
+      order.push('exclusive-2');
+    });
+    const later = fence.run(async () => {
+      order.push('later');
+    });
+
+    await expect(first).rejects.toThrow('boom');
+    await Promise.all([second, later]);
+    expect(order).toEqual(['exclusive-1', 'exclusive-2', 'later']);
   });
 });

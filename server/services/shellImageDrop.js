@@ -55,7 +55,7 @@ export async function dropImageIntoShellSession({ sessionId, filename, data, mes
     throw new ServerError('Session not found', { status: 404, code: 'NOT_FOUND' });
   }
 
-  console.log(`🖼️ Sent image ${saved.filename} to shell session ${sessionId.slice(0, 8)}`);
+  console.log(`🖼️ Sent an image to shell session ${sessionId.slice(0, 8)}`);
 
   return { sessionId, filename: saved.filename };
 }

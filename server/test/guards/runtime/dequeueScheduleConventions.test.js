@@ -9,11 +9,10 @@
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { join } from 'path';
 
 const COS_SRC = ['cos.js', 'cosDequeue.js']
-  .map(file => readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../services/cos', file), 'utf-8'))
+  .map(file => readFileSync(join(import.meta.dirname, '../../../services/cos', file), 'utf-8'))
   .join('\n');
 
 describe('CoS dequeue scheduling', () => {

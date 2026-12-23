@@ -23,6 +23,7 @@ const SYSTEM_ERROR_KEYS = ['code', 'errno', 'syscall', 'hostname', 'address', 'p
 const FILESYSTEM_ERROR_CODES = new Set(['ENOENT', 'EACCES', 'EISDIR', 'ENOTDIR', 'EPERM']);
 const FILESYSTEM_ERROR_MESSAGE = 'Filesystem operation failed';
 const UPSTREAM_TIMEOUT_MESSAGE = 'A service PortOS called did not answer in time. Try again in a moment.';
+const UPSTREAM_UNREACHABLE_MESSAGE = 'A service PortOS called could not be reached. Check that it is running, then try again.';
 const SERVER_RESTART_REQUIRED = 'SERVER_RESTART_REQUIRED';
 const SERVER_RESTART_MESSAGE = 'The PortOS source changed after this server started. Restart PortOS to load the updated source.';
 const reportedModuleLinkFailures = new Set();
@@ -162,7 +163,7 @@ export function failValidation(parsed) {
  *   context builder (e.g. a merge-cascade or delete-guard diagnostic payload);
  *   an empty/undefined result is omitted from the response envelope.
  * @returns {(err: any) => any} mapper — recognized codes become a `ServerError`;
- *   anything else passes through untouched (it normalizes to a 500).
+ *   anything else passes through untouched (its own `status`, else a 500).
  */
 export function createServiceErrorMapper(statusMap, buildContext) {
   return (err) => {
@@ -432,12 +433,21 @@ export function normalizeError(err) {
     // out of time, not a server crash. Its message names no service and its
     // numeric legacy DOMException `code` (23) is not one a client can act on.
     const timedOut = err.name === 'TimeoutError' && !err.status;
-    const status = err.status || (timedOut ? 504 : 500);
-    const code = timedOut ? getErrorCode(504) : err.code || getErrorCode(status);
+    // A stalled git remote or a refused connection is the other side's fault too.
+    // Git keeps its own `GIT_TIMEOUT` code and message; native fetch says only
+    // `fetch failed`, with the reason in the cause chain logged below. Our own
+    // `http(s).request` clients mark the raw socket error `upstreamUnreachable`.
+    const gitTimedOut = err.code === 'GIT_TIMEOUT' && !err.status;
+    const unreachable = !err.status && (err.upstreamUnreachable === true
+      || (err instanceof TypeError && err.message === 'fetch failed'));
+    const status = err.status || (timedOut || gitTimedOut ? 504 : unreachable ? 502 : 500);
+    const code = timedOut ? getErrorCode(504)
+      : unreachable ? 'UPSTREAM_UNREACHABLE' : err.code || getErrorCode(status);
     // Connection diagnostics can include the database endpoint. Keep them local.
     const databaseUnavailable = code === 'DATABASE_UNAVAILABLE';
     const context = databaseUnavailable ? {} : { originalError: err.constructor.name, ...describeCauseChain(err) };
     const message = timedOut ? UPSTREAM_TIMEOUT_MESSAGE
+      : unreachable ? UPSTREAM_UNREACHABLE_MESSAGE
       : FILESYSTEM_ERROR_CODES.has(err.code) ? FILESYSTEM_ERROR_MESSAGE : err.message;
     const normalized = new ServerError(
       message,

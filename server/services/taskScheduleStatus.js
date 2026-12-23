@@ -25,7 +25,7 @@ import {
 } from './taskScheduleRegistry.js';
 import { loadSchedule } from './taskScheduleStore.js';
 import { TASK_READINESS_REASON } from '../lib/taskReadinessReasons.js';
-import { requiresManagedAppTarget } from '../lib/taskTargetScope.js';
+import { isQueuedWithoutApp, requiresInstallWideTarget } from '../lib/taskTargetScope.js';
 import { getTaskDataInputCatalog } from '../lib/taskDataInputCatalog.js';
 import { normalizeSuggestedAfter } from '../lib/scheduleRunOrder.js';
 import { aggregatePerpetualParks, aggregatePerpetualStall } from './taskSchedulePerpetual.js';
@@ -58,8 +58,14 @@ function globalOverrideFields(taskType, interval, suggestedAfter) {
 
 const isEnabledForApp = (override) => override?.enabled === true;
 
-function perpetualScopes(taskType, enabledAppIds) {
-  return { enabledAppIds, includeGlobal: !requiresManagedAppTarget(taskType) };
+// The queue lane runs a cron handler type only when its cron is due.
+function queuesWithoutApp(taskType, interval) {
+  return isQueuedWithoutApp(taskType)
+    && (INSTALL_WIDE_TASK_TYPES.has(taskType) || interval.type === INTERVAL_TYPES.CRON);
+}
+
+function perpetualScopes(taskType, interval, enabledAppIds) {
+  return { enabledAppIds, includeGlobal: queuesWithoutApp(taskType, interval) };
 }
 
 // The scheduler never starts such an app, so its park records promise no recheck.
@@ -80,14 +86,80 @@ function perpetualAutomation(taskType, interval, enabledAppIds, overrideFor) {
 }
 
 /**
+ * The scopes the queue path dispatches for a task, which are the only ones a
+ * view may promise a run for: the global scope (`null`) for types queued without
+ * an app, and each app that takes the type and can start it by itself.
+ */
+function dispatchScopes(taskType, interval, activeApps, overrideFor) {
+  const appIds = requiresInstallWideTarget(taskType) ? [] : activeApps.map(app => app.id)
+    .filter(id => isEnabledForApp(overrideFor(id)) && !statesOnDemand(overrideFor(id), interval));
+  return queuesWithoutApp(taskType, interval) ? [null, ...appIds] : appIds;
+}
+
+// One readiness answer per scope, however many parts of a task's row ask for it.
+function scopeChecker(taskType, options) {
+  const checks = new Map();
+  return (appId) => {
+    if (!checks.has(appId)) checks.set(appId, shouldRunTask(taskType, appId, options));
+    return checks.get(appId);
+  };
+}
+
+// When the queue path can next run a task: now if any scope is due, otherwise
+// the earliest later time of any scope. Upcoming Tasks and the schedule cards
+// both read this. `waitsOutsidePark` is true when any of those later times is
+// something other than a park recheck.
+async function predictRun(scopes, checkScope, now) {
+  const checks = await mapWithConcurrency(scopes, 8, checkScope);
+  const later = checks
+    .map(check => ({ at: Date.parse(check.nextRunAt), reason: check.reason }))
+    .filter(candidate => candidate.at > now);
+  return {
+    ready: checks.some(check => check.shouldRun),
+    nextAt: later.length ? Math.min(...later.map(candidate => candidate.at)) : null,
+    waitsOutsidePark: later.some(candidate => candidate.reason !== TASK_READINESS_REASON.PERPETUAL_PARKED)
+  };
+}
+
+/**
+ * The status a schedule card shows: the global verdict, timed by the scopes the
+ * queue path dispatches. An enabled task with no such scope never starts by
+ * itself, whatever the global readiness check says.
+ *
+ * A perpetual task that is due carries no time: its card says it is draining.
+ * `idleUntil` marks one that is neither due nor running while some scope waits
+ * for something other than a park recheck (a first cron slot, or a failure
+ * cooldown).
+ */
+async function statusForScopes(taskType, interval, scopes, check, { checkScope, hasActiveTask, now }) {
+  if (!interval.enabled) return check;
+  if (scopes.length === 0) return { shouldRun: false, reason: TASK_READINESS_REASON.ON_DEMAND_ONLY };
+  const { ready, nextAt, waitsOutsidePark } = await predictRun(scopes, checkScope, now);
+  const { nextRunAt: _globalNextRunAt, ...verdict } = check;
+  if (ready) return interval.perpetual ? verdict : { ...verdict, nextRunAt: new Date(now).toISOString() };
+  if (nextAt === null) return verdict;
+  const nextRunAt = new Date(nextAt).toISOString();
+  const idle = interval.perpetual && waitsOutsidePark && !hasActiveTask(taskType);
+  return { ...verdict, nextRunAt, ...(idle && { idleUntil: nextRunAt }) };
+}
+
+/** The status the Schedule page shows for one task, given its global verdict. */
+export async function viewedScheduleStatus(taskType, interval, check, { hasActiveTask }) {
+  const [activeApps, schedule] = await Promise.all([getActiveApps(), loadSchedule()]);
+  const overrides = await mapWithConcurrency(activeApps, 8, app => getAppTaskTypeOverrides(app.id));
+  const overrideByApp = new Map(activeApps.map((app, i) => [app.id, overrides[i]?.[taskType]]));
+  const scopes = dispatchScopes(taskType, interval, activeApps, id => overrideByApp.get(id));
+  const now = Date.now();
+  const checkScope = scopeChecker(taskType, { schedule, hasActiveTask, now });
+  return statusForScopes(taskType, interval, scopes, check, { checkScope, hasActiveTask, now });
+}
+
+/**
  * The apps that run `taskType` on a cron of their OWN — enabled for the task,
  * and stating a cadence rather than inheriting the task's.
  *
- * Both callers that have to reason about an app-level clock start here:
- * `getUpcomingTasks` (which app boundary should wake the daemon) and
- * `resolveHiddenAppSchedules` (which schedules the UI cannot see on the global
- * row). They differ only in what they do with the result, so the override →
- * cadence walk lives here once.
+ * `resolveHiddenAppSchedules` reads it for the schedules the UI cannot see on
+ * the global row.
  *
  * `allOverrides[i]` is the override map for `activeApps[i]`, in the caller's
  * own order; entries come back as `{ app, cronExpression }` in that order.
@@ -122,7 +194,7 @@ function appsWithOwnCron(taskType, interval, activeApps, allOverrides) {
  * parse, so the time shown is the one dispatch would actually honor (per-app
  * last run, failure backoff, dependency gates and all).
  */
-async function resolveHiddenAppSchedules(taskType, interval, activeApps, allOverrides, options) {
+async function resolveHiddenAppSchedules(taskType, interval, activeApps, allOverrides, checkScope) {
   const globalCron = interval.type === INTERVAL_TYPES.CRON && isCronExpression(interval.cronExpression)
     ? interval.cronExpression.trim()
     : null;
@@ -133,8 +205,7 @@ async function resolveHiddenAppSchedules(taskType, interval, activeApps, allOver
     .filter(candidate => candidate.cronExpression !== globalCron);
   if (candidates.length === 0) return [];
 
-  const checks = await mapWithConcurrency(candidates, 8, ({ app }) =>
-    shouldRunTask(taskType, app.id, options));
+  const checks = await mapWithConcurrency(candidates, 8, ({ app }) => checkScope(app.id));
   return candidates.map(({ app, cronExpression }, i) => ({
     appId: app.id,
     appName: app.name || app.id,
@@ -159,16 +230,16 @@ function describeFailureParks(execution, appNames) {
     }));
 }
 
-async function nextUnparkedAppRun(taskType, appOverrides, appSchedules, failureParks, options) {
+// A failure-parked scope reports no time, so the status time is the unparked one.
+function unparkedAppRunSummary(appOverrides, failureParks, status) {
   const parkedApps = new Set(failureParks.map(park => park.appId).filter(Boolean));
   if (!parkedApps.size) return null;
-  const hiddenByApp = new Map(appSchedules.map(entry => [entry.appId, entry]));
   const enabled = Object.keys(appOverrides).filter(id => appOverrides[id].enabled);
-  const remaining = enabled.filter(id => !parkedApps.has(id));
-  const checks = await mapWithConcurrency(remaining, 8, id =>
-    hiddenByApp.get(id) || shouldRunTask(taskType, id, options));
-  const next = checks.map(check => check.nextRunAt).filter(Boolean).sort()[0];
-  return { parkedAppCount: enabled.length - remaining.length, enabledAppCount: enabled.length, nextRunAt: next || null };
+  return {
+    parkedAppCount: enabled.filter(id => parkedApps.has(id)).length,
+    enabledAppCount: enabled.length,
+    nextRunAt: status.nextRunAt || null
+  };
 }
 
 function scheduleTaskDisplayName(taskType, interval, auditMeta) {
@@ -178,15 +249,16 @@ function scheduleTaskDisplayName(taskType, interval, auditMeta) {
 /**
  * The queueing path's `hasActiveTask` answer, for status readiness checks. It
  * reads the task list once; one status build shares the result across checks.
+ * Idle review passes `ignoreTaskId` for the run it is replacing.
  * Loaded on demand to keep the task store out of the scheduler's import closure.
  */
-export async function loadActiveTypeCheck() {
+export async function loadActiveTypeCheck({ ignoreTaskId = null } = {}) {
   const [{ getCosTasks }, { createActiveTypeCheck }, { verifiedCleanupSwarmTaskIds }] = await Promise.all([
     import('./cos/cosTaskStore.js'), import('./cos/cosImprovementQueuePolicy.js'), import('./swarmCleanupDelivery.js')
   ]);
   const { tasks = [] } = await getCosTasks();
   const cleanupOnlyIds = await verifiedCleanupSwarmTaskIds(tasks).catch(() => new Set());
-  return createActiveTypeCheck(tasks, { cleanupOnlyIds });
+  return createActiveTypeCheck(tasks, { ignoreTaskId, cleanupOnlyIds });
 }
 
 // Queue reads need the Schedule page's park rows and labels, without checking
@@ -235,7 +307,8 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
   // Surface the master Improve toggle so the UI can disable Run Now affordances
   const [schedule, state, hasActiveTask] = await Promise.all([loadSchedule(), loadState(), loadActiveTypeCheck()]);
   const featureEnabled = createFeatureGate();
-  const readinessOptions = { featureEnabled, schedule, hasActiveTask };
+  const now = Date.now();
+  const readinessOptions = { featureEnabled, schedule, hasActiveTask, now };
   const onDemandRequests = (await getAvailableOnDemandRequests(schedule, featureEnabled))
     .filter(request => getTaskTypeInvocation(request.taskType).visibility !== 'hidden');
 
@@ -261,7 +334,8 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
     const promptInfo = getTaskTypePromptInfo(taskType);
 
     // Check global shouldRun status
-    const check = await shouldRunTask(taskType, null, readinessOptions);
+    const checkScope = scopeChecker(taskType, readinessOptions);
+    const check = await checkScope(null);
 
     const appOverrides = {};
     const enabledAppIds = new Set();
@@ -293,11 +367,14 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
     // An app that inherits, or that restates the global expression, adds
     // nothing to show and is left out so the count answers "how many apps run
     // this on a schedule you can't see here".
-    const appSchedules = await resolveHiddenAppSchedules(taskType, interval, activeApps, allOverrides, readinessOptions);
+    const appSchedules = await resolveHiddenAppSchedules(taskType, interval, activeApps, allOverrides, checkScope);
 
     const failureParks = describeFailureParks(execution, appNames);
+    const appOverrideById = new Map(activeApps.map((app, i) => [app.id, allOverrides[i][taskType]]));
+    const scopes = dispatchScopes(taskType, interval, activeApps, id => appOverrideById.get(id));
+    const viewed = await statusForScopes(taskType, interval, scopes, check, { checkScope, hasActiveTask, now });
     const unparkedAppRun = interval.enabled && failureParks.length
-      ? await nextUnparkedAppRun(taskType, appOverrides, appSchedules, failureParks, readinessOptions)
+      ? unparkedAppRunSummary(appOverrides, failureParks, viewed)
       : null;
 
     const auditMeta = getAuditScheduleMetadata(taskType);
@@ -337,7 +414,7 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
       appSchedules,
       failureParks,
       ...(unparkedAppRun && { unparkedAppRun }),
-      status: check,
+      status: viewed,
       description: interval.description || getTaskTypeDescription(taskType),
       promptMode: promptInfo.mode,
       ...(promptInfo.description ? { promptDescription: promptInfo.description } : {}),
@@ -381,21 +458,29 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
       taskStatus.defaultFileIssues = true;
     }
 
-    // The global readiness check cannot see per-app parks. Use the same
-    // rollup as upcoming eligibility to show the enabled scopes' recheck.
+    // The global readiness check cannot see per-app parks. Roll up the enabled
+    // scopes, and take each recheck time from the readiness check.
     if (interval.perpetual) {
-      const overrideByApp = new Map(activeApps.map((app, i) => [app.id, allOverrides[i][taskType]]));
-      const { automaticAppIds, manualOnly } = perpetualAutomation(taskType, interval, enabledAppIds, id => overrideByApp.get(id));
+      const { automaticAppIds, manualOnly } = perpetualAutomation(taskType, interval, enabledAppIds, id => appOverrideById.get(id));
       // With no automatic scope, still report why the last manual drain parked.
       const parks = aggregatePerpetualParks(execution, Date.now(),
-        perpetualScopes(taskType, manualOnly ? enabledAppIds : automaticAppIds));
+        perpetualScopes(taskType, interval, manualOnly ? enabledAppIds : automaticAppIds));
+      // An app with no record counts once it is due; until then nothing about
+      // it is draining or parked.
+      const unrecorded = manualOnly ? [] : scopes.filter(appId => appId !== null && !execution.perApp?.[appId]);
+      const dueUnrecorded = await mapWithConcurrency(unrecorded, 8, async appId =>
+        (await checkScope(appId)).shouldRun);
+      // A scope with no time (failure-parked, manual, disabled) promises none.
+      const rechecks = manualOnly ? [] : await mapWithConcurrency(parks.parkedScopes, 8, async ({ appId }) =>
+        Date.parse((await checkScope(appId)).nextRunAt));
+      const recheckTimes = rechecks.filter(Number.isFinite);
       // Named apart from the `perpetual` BOOLEAN this config carries: the flag
       // says the task drains, this says what its drain is doing right now.
       taskStatus.perpetualStatus = {
         globalParked: parks.globalParked,
         parkedAppCount: parks.parkedAppCount,
-        trackedAppCount: parks.trackedAppCount,
-        nextRecheckAt: manualOnly || parks.soonestParkAt === null ? null : new Date(parks.soonestParkAt).toISOString(),
+        trackedAppCount: parks.trackedAppCount + dueUnrecorded.filter(Boolean).length,
+        nextRecheckAt: recheckTimes.length ? new Date(Math.min(...recheckTimes)).toISOString() : null,
         ...(manualOnly && { manualOnly }),
         parkReason: parks.parkReason,
         ...(parks.parkCounts != null && { parkCounts: parks.parkCounts }),
@@ -405,7 +490,7 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
         // present at the same time `globalParked`/`parkedAppCount` read "not
         // parked". Null when the probe is healthy.
         // A stalled probe matters on a manual drain too, so every enabled app counts.
-        stall: aggregatePerpetualStall(execution, perpetualScopes(taskType, enabledAppIds))
+        stall: aggregatePerpetualStall(execution, perpetualScopes(taskType, interval, enabledAppIds))
       };
     }
 
@@ -423,24 +508,6 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
   }
 
   return status;
-}
-
-/**
- * Aggregate a perpetual task's park records into a single upcoming-eligibility
- * verdict for getUpcomingTasks.
- *
- * Use the same runnable scopes as the Schedule card so the daemon wakes
- * at the earliest relevant recheck. Returns:
- *   - null                                    → no tracked scope (caller keeps its existing eligibility)
- *   - { status:'ready', eligibleAt:now }      → some tracked scope is due now (unparked or park elapsed)
- *   - { status:'scheduled', eligibleAt:<ms> } → every tracked scope parked; soonest recheck
- */
-function perpetualUpcomingEligibility(execution, now, scopes) {
-  const parks = aggregatePerpetualParks(execution, now, scopes);
-  if (parks.trackedCount === 0) return null;
-  return parks.anyDueNow
-    ? { status: 'ready', eligibleAt: now }
-    : { status: 'scheduled', eligibleAt: parks.soonestParkAt };
 }
 
 export async function getUpcomingTasks(limit = 10) {
@@ -470,81 +537,19 @@ export async function getUpcomingTasks(limit = 10) {
     if (!(await featureEnabled(interval))) continue;
     if (getTaskTypeInvocation(taskType).visibility === 'hidden') continue;
 
-    const check = await shouldRunTask(taskType, null, readinessOptions);
     const execution = schedule.executions[`task:${taskType}`] || { lastRun: null, count: 0 };
 
-    // `shouldRunTask(taskType, appId)` resolves the same effective cadence used
-    // by the queue path, including an app's raw cron override and its own last
-    // run. A due app makes the task ready; otherwise the soonest app boundary
-    // is the wake-up deadline. This also handles a globally on-demand task that
-    // has no global candidate but is cron-scheduled for one managed app.
-    // An inheriting app rides the global `check` above; only an app stating its
-    // OWN cron adds a boundary the global cadence cannot see.
-    const scheduledApps = appsWithOwnCron(taskType, interval, activeApps, activeAppOverrides)
-      .map(candidate => candidate.app);
-    const appChecks = scheduledApps.length > 0
-      ? await mapWithConcurrency(scheduledApps, 8, (app) =>
-        shouldRunTask(taskType, app.id, readinessOptions))
-      : [];
-    const appReady = appChecks.some(appCheck => appCheck?.shouldRun);
-    const futureAppTimes = appChecks.map(appCheck => Date.parse(appCheck?.nextRunAt))
-      .filter(time => Number.isFinite(time) && time > now);
-    const nextAppAt = futureAppTimes.length ? Math.min(...futureAppTimes) : null;
-    const appUpcoming = appReady
-      ? { status: 'ready', eligibleAt: now }
-      : nextAppAt !== null ? { status: 'scheduled', eligibleAt: nextAppAt } : null;
-    const futureTimes = [Date.parse(check.nextRunAt), nextAppAt]
-      .filter(time => Number.isFinite(time) && time > now);
-    const nextScheduledAt = futureTimes.length ? Math.min(...futureTimes) : null;
-
-    // On-demand tasks have no wall-clock position — unless they are perpetual,
-    // whose park/recheck boundary IS the schedule the daemon must wake on, or
-    // an enabled managed app supplies a scheduled override.
-    if (interval.type === INTERVAL_TYPES.ON_DEMAND && (!interval.perpetual || interval.autoStart === false) && !appUpcoming) continue;
-
-    let eligibleAt = null;
-    let taskStatus = null;
-
-    if (check.shouldRun) {
-      eligibleAt = now;
-      taskStatus = 'ready';
-    } else if (check.nextRunAt) {
-      eligibleAt = new Date(check.nextRunAt).getTime();
-      taskStatus = 'scheduled';
-    }
-
-    if (appUpcoming) {
-      if (appUpcoming.status === 'ready') {
-        taskStatus = 'ready';
-        eligibleAt = now;
-      } else if (taskStatus !== 'ready' && (eligibleAt === null || appUpcoming.eligibleAt < eligibleAt)) {
-        taskStatus = 'scheduled';
-        eligibleAt = appUpcoming.eligibleAt;
-      }
-    }
-
-    // No global or per-app wall-clock candidate (for example a plain
-    // on-demand task, or a task blocked by a weekday/dependency gate) has no
-    // place in an upcoming schedule preview.
-    if (!taskStatus) continue;
-
-    // Perpetual tasks park per-app, so the global `check` above can't see the
-    // recheck boundary — re-derive status/eligibility from the park records so
-    // scheduleNextImprovementCheck wakes the daemon AT the next recheck (e.g. 9am)
-    // instead of only on the ≤1h fallback poll. See perpetualUpcomingEligibility.
-    // A park that elapsed on a weekend does not make a weekday-only task ready.
-    if (interval.perpetual && check.reason !== TASK_READINESS_REASON.WEEKDAY_ONLY) {
-      const overrideByApp = new Map(activeApps.map((app, i) => [app.id, activeAppOverrides[i]?.[taskType]]));
-      const enabledAppIds = new Set([...overrideByApp.keys()].filter(id => isEnabledForApp(overrideByApp.get(id))));
-      const { automaticAppIds, manualOnly } = perpetualAutomation(taskType, interval, enabledAppIds, id => overrideByApp.get(id));
-      // Every app is manual: nothing here is going to run by itself.
-      if (manualOnly) continue;
-      const perpetual = perpetualUpcomingEligibility(execution, now, perpetualScopes(taskType, automaticAppIds));
-      if (perpetual) {
-        taskStatus = perpetual.status;
-        eligibleAt = perpetual.eligibleAt;
-      }
-    }
+    // Ask about exactly what the queue path dispatches. `shouldRunTask` resolves
+    // the same cadence and gates, so any due scope makes the task ready, and the
+    // soonest future time across all scopes still wakes the daemon.
+    const overrideByApp = new Map(activeApps.map((app, i) => [app.id, activeAppOverrides[i]?.[taskType]]));
+    const scopes = dispatchScopes(taskType, interval, activeApps, id => overrideByApp.get(id));
+    const { ready, nextAt: nextScheduledAt } = await predictRun(scopes, scopeChecker(taskType, readinessOptions), now);
+    // No due or wall-clock candidate (a plain on-demand task, or one blocked by
+    // a weekday or dependency gate) has no place in an upcoming preview.
+    if (!ready && nextScheduledAt === null) continue;
+    const taskStatus = ready ? 'ready' : 'scheduled';
+    const eligibleAt = ready ? now : nextScheduledAt;
 
     upcoming.push({
       taskType,

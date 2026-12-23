@@ -24,12 +24,11 @@
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { buildCatalogDdl, buildUpgradeDdl } from '../server/lib/db/schema/index.js';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..');
 export const INIT_DB_SQL_PATH = join(REPO_ROOT, 'server', 'scripts', 'init-db.sql');
 export const INIT_DB_BASE_PATH = join(REPO_ROOT, 'server', 'scripts', 'init-db.base.sql');
 export const SCHEMA_MODULES_MARKER = '-- @portos:schema-modules';

@@ -120,7 +120,7 @@ export default function CirclePanel({
       <aside className="min-w-0">
         {switchConfirm}
         <ContactForm {...formProps} />
-        {draftId && <MemoryLinksPanel personId={draftId} />}
+        {draftId && <MemoryLinksPanel key={draftId} personId={draftId} />}
         {draftId && <TouchpointsPanel personId={draftId} />}
       </aside>
     </div>

@@ -1,5 +1,6 @@
 /** Queued/rendering status strip with elapsed time and cancel for MusicGenPanel. */
 
+import { formatDurationSec } from '../../lib/formatters.js';
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { renderHint, renderStatusLabel } from './musicGenLabels.js';
 
@@ -9,7 +10,7 @@ export default function MusicGenerationStatus({ activeJob, activeJobId, generati
       <div className="flex items-center justify-between gap-3 text-xs">
         <span className="text-gray-300">{renderStatusLabel(activeJob, generationEngine)}</span>
         <span className="font-mono tabular-nums text-port-accent">
-          {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, '0')} elapsed
+          {formatDurationSec(elapsedSec)} elapsed
         </span>
       </div>
       <ProgressBar label="Music generation progress" track="border" className="mt-2" />

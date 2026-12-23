@@ -714,7 +714,8 @@ const PRODUCERS = [
         summary: action.detail || '',
         timestamp: action.timestamp || null,
         severity: ['critical', 'high', 'medium', 'normal'].includes(action.severity) ? action.severity : 'normal',
-        drillTo: action.link || '/review',
+        // Lets the POST prompt funnel tell this surface apart.
+        drillTo: action.id === 'daily-post' ? `${action.link}?from=review` : action.link || '/review',
         nextAction: 'Open',
         required: false,
         isRecommendation: true,

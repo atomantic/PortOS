@@ -76,7 +76,7 @@ describe('Chief of Staff call rail', () => {
     voice.live = true;
     rerender(<MemoryRouter><CallRail /></MemoryRouter>);
     expect(voice.useVoiceConsole).toHaveBeenCalledWith('dock');
-    expect(rail().getByText('live')).toBeInTheDocument();
+    expect(rail().getByText('Live')).toBeInTheDocument();
   });
 
   it('keeps the console between turns and returns to standby when the handset ends the call', () => {
@@ -84,7 +84,7 @@ describe('Chief of Staff call rail', () => {
     const { rerender } = renderRail();
     voice.live = false;
     rerender(<MemoryRouter><CallRail /></MemoryRouter>);
-    expect(rail().getByText('standby')).toBeInTheDocument();
+    expect(rail().getByText('Standby')).toBeInTheDocument();
     expect(rail().getByRole('button', { name: 'Hang up' })).toBeInTheDocument();
 
     act(() => { window.dispatchEvent(new Event(END_CALL_EVENT)); });

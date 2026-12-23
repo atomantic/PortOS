@@ -1,13 +1,12 @@
 import { viewerQuerySchema } from '../lib/remoteDesktopViewerValidation.js';
 import express from '../lib/http/index.js';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { asyncHandler, failValidation, ServerError } from '../lib/errorHandler.js';
 import { remoteDesktopBroker } from '../services/remoteDesktop.js';
 import { loadOptionalNpmRuntime } from '../services/optionalRuntimes/npmRuntime.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const viewerTemplate = readFileSync(join(__dirname, '..', 'views', 'remote-desktop.html'), 'utf8');
 const router = express.Router();
 const vendor = express.Router();

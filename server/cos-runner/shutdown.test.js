@@ -51,11 +51,25 @@ import { createCosRunner, runnerErrorHandler } from './index.js';
 import { registerRunnerShutdownSignals } from './shutdown.js';
 
 const FAKE_TIMERS_OPTS = { toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] };
+const TEST_AUTH_TOKEN = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 const deferred = () => {
   let resolve;
   const promise = new Promise(r => { resolve = r; });
   return { promise, resolve };
+};
+
+const realSetTimeout = globalThis.setTimeout;
+
+// withBackupAssetPublication and maintenance permit.finish() perform real async
+// fs/promises I/O on the libuv threadpool; yield with real setTimeout (since
+// setTimeout/Date are faked by FAKE_TIMERS_OPTS) alongside timer flushes.
+const waitFor = async (predicate, attempts = 200) => {
+  for (let i = 0; i < attempts; i += 1) {
+    await vi.advanceTimersByTimeAsync(0);
+    if (predicate()) return;
+    await new Promise(resolve => realSetTimeout(resolve, 5));
+  }
 };
 
 // Dispatch a real HTTP JSON POST through the runner's Express app (including
@@ -75,6 +89,7 @@ function postJson(app, path, payload) {
         method: 'POST',
         headers: {
           host: `127.0.0.1:${port}`,
+          authorization: `Bearer ${TEST_AUTH_TOKEN}`,
           'content-type': 'application/json',
           'content-length': Buffer.byteLength(raw),
         },
@@ -144,6 +159,7 @@ function createTestRunner(assertDatabaseAdmission = vi.fn()) {
     agentsDir: '/example/agents',
     port: 0,
     host: '127.0.0.1',
+    authToken: TEST_AUTH_TOKEN,
     orphanCleanupDelayMs: -1,
     assertDatabaseAdmission,
     existsSync: () => true,
@@ -246,7 +262,7 @@ describe('runner shutdown through its real spawn and signal handlers', () => {
     expect(run.process.exit).not.toHaveBeenCalled();
     expect(run.ioCloseSpy).not.toHaveBeenCalled();
     write.resolve();
-    await vi.advanceTimersByTimeAsync(0);
+    await waitFor(() => run.process.exit.mock.calls.length > 0);
     expect(run.files.get(join('/example/agents', 'agent-1', 'output.txt'))).toBe('final output');
     expect(JSON.parse(run.files.get(join('/example/agents', 'agent-1', 'metadata.json')))).toMatchObject({ success: true, exitCode: 0 });
     expect(run.state).toEqual({ agents: {}, stats: { spawned: 1, completed: 1, failed: 0 } });
@@ -274,7 +290,7 @@ describe('runner shutdown through its real spawn and signal handlers', () => {
     expect(run.process.exit).not.toHaveBeenCalled();
     probe.resolve(true);
     const preparedRes = await preparing;
-    await vi.advanceTimersByTimeAsync(0);
+    await waitFor(() => run.process.exit.mock.calls.length > 0);
     expect(preparedRes.status).toBe(503);
     expect(preparedRes.body).toMatchObject({ code: 'SHUTTING_DOWN' });
     expect(run.spawn).not.toHaveBeenCalled();
@@ -326,12 +342,12 @@ describe('runner shutdown through its real spawn and signal handlers', () => {
     await vi.advanceTimersByTimeAsync(15000);
     expect(child.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
     child.emit('exit', { exitCode: 1, signal: 9 });
-    await vi.advanceTimersByTimeAsync(0);
+    await waitFor(() => run.files.has(join('/example/agents', 'agent-1', 'metadata.json')));
     expect(run.files.get(join('/example/agents', 'agent-1', 'output.txt'))).toBe('terminal tail');
     expect(JSON.parse(run.files.get(join('/example/agents', 'agent-1', 'metadata.json')))).toMatchObject({ success: false, signal: 9 });
     expect(run.process.exit).not.toHaveBeenCalled();
     write.resolve();
-    await vi.advanceTimersByTimeAsync(0);
+    await waitFor(() => run.process.exit.mock.calls.length > 0);
     expect(run.state.stats).toEqual({ spawned: 1, completed: 1, failed: 1 });
     expect(run.process.exit).toHaveBeenCalledExactlyOnceWith(0);
   });
@@ -362,7 +378,11 @@ describe('runner shutdown through its real spawn and signal handlers', () => {
     // process.exit is a spy: retire the synthetic stalled write after proving
     // the timeout so the real per-path publication queue cannot leak to a case.
     pendingWrite.resolve();
-    await vi.advanceTimersByTimeAsync(0);
+    if (stalled !== 'child') {
+      await waitFor(() => run.state.stats.completed === 1);
+    } else {
+      await vi.advanceTimersByTimeAsync(0);
+    }
   });
 
   it('reports a persistence failure without deleting the durable agent record', async () => {
@@ -372,7 +392,7 @@ describe('runner shutdown through its real spawn and signal handlers', () => {
     run.writeFile.mockRejectedValueOnce(new Error('disk unavailable'));
     run.process.emit('SIGTERM');
     run.children[0].emit('close', 0);
-    await vi.advanceTimersByTimeAsync(0);
+    await waitFor(() => run.process.exit.mock.calls.length > 0);
     expect(run.process.exit).toHaveBeenCalledExactlyOnceWith(1);
     expect(run.state.agents['agent-1']).toBeDefined();
     expect(run.state.stats.completed).toBe(0);
@@ -389,7 +409,11 @@ describe('runner shutdown through its real spawn and signal handlers', () => {
     run.io.once('connection', (socket) => {
       socket.once('disconnect', () => serverDisconnected.resolve());
     });
-    const client = connect(`http://127.0.0.1:${port}`, { transports: ['websocket'], reconnection: false });
+    const client = connect(`http://127.0.0.1:${port}`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { Authorization: `Bearer ${TEST_AUTH_TOKEN}` },
+    });
     await new Promise((resolve, reject) => {
       client.once('connect', resolve);
       client.once('connect_error', reject);

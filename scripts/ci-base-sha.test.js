@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -9,7 +8,7 @@ import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 
 const WORKFLOW = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '..', '.github', 'workflows', 'ci.yml'),
+  join(import.meta.dirname, '..', '.github', 'workflows', 'ci.yml'),
   'utf8',
 );
 
@@ -177,12 +176,24 @@ describe('ci.yml required checks', () => {
     expect(jobs['full-gate']).toMatch(/name: Full CI Gate/);
   });
 
+  it('lets a cancelled run release its concurrency group without waiting for a gate runner (#25502)', () => {
+    // An `always()` job survives cancellation and holds the group until a
+    // runner picks it up, so the superseding push queues twice. A status
+    // function is still needed: the default `success()` would skip the gate
+    // after a failed job, and a skipped required check passes.
+    expect(jobs.gate).toMatch(/^ {4}if: \$\{\{ !cancelled\(\) \}\}$/m);
+    expect(jobs['full-gate']).toMatch(/^ {4}if: \$\{\{ !cancelled\(\) && /m);
+    for (const id of ['gate', 'full-gate']) {
+      expect(jobs[id]).not.toMatch(/^ {4}if:.*always\(\)/m);
+    }
+  });
+
   it('requires full primary coverage and the supported Windows native contract set for the full gate', () => {
     // Release reuse needs both full primary suites and the native Windows
     // job; primary-only full plans skip the Windows job.
     // The impact result comes first: fromJSON of a failed or skipped impact
     // job's empty output is an expression error, not a skip.
-    expect(jobs['full-gate']).toMatch(/if: always\(\) && needs\.impact\.result == 'success' && /);
+    expect(jobs['full-gate']).toMatch(/if: \$\{\{ !cancelled\(\) && needs\.impact\.result == 'success' && /);
     expect(jobs['full-gate']).toMatch(/fromJSON\(needs\.impact\.outputs\.plan\)\.full && /);
     expect(jobs['full-gate']).toMatch(/fromJSON\(needs\.impact\.outputs\.plan\)\.windows && /);
     // A push whose native jobs were gated on its diff ran a partial native set,
@@ -193,7 +204,7 @@ describe('ci.yml required checks', () => {
 });
 
 describe('setup-node-server dependency cache', () => {
-  const action = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '.github', 'actions', 'setup-node-server', 'action.yml'), 'utf8');
+  const action = readFileSync(join(import.meta.dirname, '..', '.github', 'actions', 'setup-node-server', 'action.yml'), 'utf8');
   const jobs = readCiJobs();
 
   it('restores by platform, Node major and all server package inputs, saving only when opted in on main', () => {
@@ -354,7 +365,7 @@ describe('ci.yml node_modules restore/save separation', () => {
 
       const saveStep = steps[saveIndex];
       expect(saveStep, id).toContain(
-        `\n        if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.${workspace}-modules.outputs.cache-hit != 'true'\n`,
+        `\n        if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.${workspace}-modules.outputs.cache-hit != 'true'\n`,
       );
       expect(saveStep, id).toContain('\n        uses: actions/cache/save@');
       expect(saveStep, id).toContain(`\n          path: ${workspace}/node_modules\n`);
@@ -390,7 +401,7 @@ describe('ci.yml node_modules restore/save separation', () => {
 });
 
 describe('setup-node cache discipline', () => {
-  const github = join(dirname(fileURLToPath(import.meta.url)), '..', '.github');
+  const github = join(import.meta.dirname, '..', '.github');
   const files = [
     ...readdirSync(join(github, 'workflows')).filter(name => /\.ya?ml$/.test(name)).map(name => join('workflows', name)),
     ...readdirSync(join(github, 'actions')).map(name => join('actions', name, 'action.yml'))
@@ -454,7 +465,7 @@ describe('ci.yml npm download caches', () => {
       expect(restore, id).toContain(`\n          restore-keys: ${prefix}\n`);
       expect(steps.indexOf(restore), id).toBeGreaterThan(lookupIndex);
       expect(steps.indexOf(restore), id).toBeLessThan(installIndex);
-      expect(save, id).toContain(`if: ${installCondition} && inputs.save-cache == 'true' && github.event_name != 'pull_request'`);
+      expect(save, id).toContain(`if: ${installCondition} && inputs.save-cache == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)`);
       expect(save, id).toContain('\n        uses: actions/cache/save@');
       expect(steps.indexOf(save), id).toBeGreaterThan(installIndex);
       for (const step of [restore, save]) {

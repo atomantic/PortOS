@@ -1,14 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { readFile } from 'fs/promises';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { applyTemplate } from '../../promptTemplate.js';
 import { expandPartials } from '../../promptPartials.js';
 import { canonWorldSummary, listChecks, getCheck } from '../checkRegistry.js';
 import { worldChecks, __testing } from './world.js';
 
-const STAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../../data.reference/prompts/stages');
+const STAGE_DIR = join(import.meta.dirname, '../../../../data.reference/prompts/stages');
 const readStage = async (file) => expandPartials(await readFile(join(STAGE_DIR, file), 'utf-8'), {
   partialsDir: join(STAGE_DIR, '..', '_partials'),
 });

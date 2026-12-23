@@ -1,0 +1,192 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
+import { Minus, RefreshCw, TrendingDown, TrendingUp } from '../icons';
+import { getPortosMetrics } from '../../services/apiSystem.js';
+import { formatCount, formatPercent, timeAgo } from '../../lib/formatters';
+import ListLoadError from '../ui/ListLoadError';
+import PortosMetricsOutputs from './PortosMetricsOutputs';
+import StitchReportingCard from './StitchReportingCard';
+import PostFunnel from '../meatspace/post/PostFunnel';
+
+const pct = (value) => formatPercent(value, { decimals: 0 });
+
+function Stat({ label, value, hint }) {
+  return (
+    <div className="rounded-lg border border-port-border bg-port-card px-3 py-2 min-w-0">
+      <div className="text-xs text-gray-400">{label}</div>
+      <div className="text-xl font-semibold text-white">{value}</div>
+      {hint && <div className="text-xs text-gray-500 truncate">{hint}</div>}
+    </div>
+  );
+}
+
+function Section({ title, children }) {
+  return (
+    <section className="space-y-2">
+      <h3 className="text-sm font-medium text-gray-300">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Change({ value }) {
+  if (value == null) return <span className="text-gray-500">—</span>;
+  if (value > 0) return <span className="inline-flex items-center gap-1 text-port-success"><TrendingUp size={14} aria-hidden="true" />+{value}</span>;
+  if (value < 0) return <span className="inline-flex items-center gap-1 text-port-error"><TrendingDown size={14} aria-hidden="true" />{value}</span>;
+  return <span className="inline-flex items-center gap-1 text-gray-400"><Minus size={14} aria-hidden="true" />0</span>;
+}
+
+// One cell per local day: filled when POST was used, so missed days read at a glance.
+function DailyStrip({ daily }) {
+  if (!daily?.length) return null;
+  return (
+    <div className="flex gap-0.5" role="img" aria-label={`POST used on ${daily.filter((day) => day.postActive).length} of the last ${daily.length} days`}>
+      {daily.map((day) => (
+        <div
+          key={day.date}
+          className={`h-6 flex-1 rounded-sm ${day.postActive ? 'bg-port-success/80' : 'bg-port-border'}`}
+          title={`${day.date}: ${day.postActive ? `used${day.postScore != null ? `, score ${day.postScore}` : ''}` : 'not used'}`}
+        />
+      ))}
+    </div>
+  );
+}
+
+function PostMetrics({ post, daily }) {
+  if (post.status === 'disabled') {
+    return <p className="text-sm text-gray-400">POST is turned off on this install, so it is not measured.</p>;
+  }
+  if (post.status !== 'ok') {
+    return <p className="text-sm text-port-warning">POST history could not be read ({post.reason}). This is not zero activity.</p>;
+  }
+  const learning = post.learning;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className={`text-sm ${post.completedToday ? 'text-port-success' : 'text-port-warning'}`}>
+          {post.completedToday ? 'POST done today' : 'POST not done today'}
+        </span>
+        {!post.completedToday && <Link to="/post/launcher" className="text-sm text-port-accent hover:underline">Start POST</Link>}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <Stat label="Adherence (30 days)" value={pct(post.adherenceLast30Percent)} hint={`${formatCount(post.activeDaysLast30)} active days`} />
+        <Stat label="Last 7 days" value={`${formatCount(post.activeDaysLast7)}/7`} />
+        <Stat label="Streak" value={formatCount(post.currentStreak)} hint={`Best ${formatCount(post.longestStreak)}`} />
+        <Stat label="Minutes (30 days)" value={learning?.status === 'ok' ? formatCount(learning.minutesLast30) : '—'} />
+      </div>
+      <DailyStrip daily={daily} />
+      <PostFunnel funnel={post.funnel} />
+      {learning?.status === 'ok' ? (
+        <>
+          {learning.domains.length > 0 && (
+            <Section title="Score by domain (last 14 days vs 14 before)">
+              <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
+                {learning.domains.map((domain) => (
+                  <li key={domain.domain} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                    <span className="min-w-0 truncate text-gray-200 capitalize">{domain.domain}</span>
+                    <span className="flex items-center gap-3 shrink-0">
+                      <span className="text-white">{domain.recentScore ?? '—'}</span>
+                      <Change value={domain.change} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <Stat label="Memory items" value={formatCount(learning.memory.items, { fallback: '0' })} hint={`${formatCount(learning.memory.due, { fallback: '0' })} due`} />
+            <Stat label="Memory mastery" value={pct(learning.memory.averageMasteryPct)} />
+            <Stat label="Skill retention" value={pct(learning.skillRetentionPct)} />
+            <Stat label="Delayed recall (30 days)" value={pct(learning.memory.delayedRecallPct)} hint="First try on due items" />
+          </div>
+          <NewMaterial learn={learning.newMaterial} />
+        </>
+      ) : (
+        <p className="text-sm text-port-warning">Learning progress could not be read. This is not zero progress.</p>
+      )}
+    </div>
+  );
+}
+
+function NewMaterial({ learn }) {
+  if (learn?.status === 'unavailable') {
+    return <p className="text-sm text-port-warning">Learn cards could not be read. This is not zero progress.</p>;
+  }
+  if (!learn) return null;
+  return (
+    <Section title={`New material (last ${learn.windowDays} days)`}>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <Stat label="Cards added" value={formatCount(learn.cardsAdded)} />
+        <Stat label="Recalled on first try" value={pct(learn.recallPct)} hint={`${formatCount(learn.reviews)} reviews`} />
+        <Stat label="Retained at 7 days" value={formatCount(learn.cardsRetainedAt7Days)} hint={`${formatCount(learn.cardsCheckedAt7Days)} checked`} />
+      </div>
+    </Section>
+  );
+}
+
+function CreativeMetrics({ creative }) {
+  if (creative?.status !== 'ok') {
+    return <p className="text-sm text-port-warning">Creative commissions could not be read. This is not zero activity.</p>;
+  }
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <Stat label="Feedback coverage (30 days)" value={pct(creative.feedbackCoverageLast30Percent)} />
+      <Stat label="Unreviewed renders" value={formatCount(creative.unreviewedRenders, { fallback: '0' })} hint={creative.oldestUnreviewedAgeDays != null ? `Oldest ${creative.oldestUnreviewedAgeDays} days` : undefined} />
+      <Stat label="Completed renders (30 days)" value={formatCount(creative.completedRendersLast30, { fallback: '0' })} />
+    </div>
+  );
+}
+
+export default function PortosMetricsTab() {
+  const [report, setReport] = useState(null);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    getPortosMetrics({ silent: true })
+      .then(setReport)
+      .catch(setError)
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (error) return <ListLoadError what="PortOS metrics" error={error} onRetry={load} retrying={loading} />;
+  if (!report) return <p className="text-sm text-gray-400">Loading metrics…</p>;
+
+  return (
+    <div className="max-w-4xl space-y-6">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-gray-500">
+          Counts and scores only. The Persistent Mind and agents read this same report.
+        </p>
+        <button
+          type="button"
+          onClick={load}
+          disabled={loading}
+          className="port-btn-secondary inline-flex items-center gap-1 text-xs shrink-0"
+          title={`Updated ${timeAgo(report.generatedAt)}`}
+        >
+          <RefreshCw size={14} aria-hidden="true" className={loading ? 'animate-spin' : ''} />
+          Refresh
+        </button>
+      </div>
+      <Section title="POST (daily brain exercise)">
+        <PostMetrics post={report.post} daily={report.daily} />
+      </Section>
+      <Section title="Creative feedback">
+        <CreativeMetrics creative={report.creativeCommissions} />
+      </Section>
+      {report.outputs && (
+        <Section title="Outputs (your verdicts)">
+          <PortosMetricsOutputs outputs={report.outputs} />
+        </Section>
+      )}
+      <Section title="External reporting">
+        <StitchReportingCard />
+      </Section>
+    </div>
+  );
+}

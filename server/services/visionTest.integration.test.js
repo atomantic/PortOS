@@ -17,11 +17,10 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { existsSync, readdirSync } from 'fs';
 import { dirname, resolve } from 'path';
-import { fileURLToPath } from 'url';
 import { testVision, checkVisionHealth, runVisionTestSuite } from './visionTest.js';
 import { getProviderById } from './provider/providers.js';
 
-const __filename = fileURLToPath(import.meta.url);
+const __filename = import.meta.filename;
 const __dirname = dirname(__filename);
 const SCREENSHOTS_DIR = resolve(__dirname, '../../data/screenshots');
 

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { startOwnedBrowserFixture } from '../../../../test/browserFixture.js';
 import { browserSuiteCanRun, resolveTestChrome } from '../../../../lib/browserSuiteGate.js';
@@ -12,7 +11,7 @@ const chrome = resolveTestChrome();
 const COST_BUDGET = 2;
 const MAX_COST_BATCHES = 3;
 const canRun = browserSuiteCanRun('toon world browser', { Chrome: chrome });
-const root = dirname(fileURLToPath(import.meta.url));
+const root = import.meta.dirname;
 const threeRoot = dirname(require.resolve('three'));
 
 describe.skipIf(!canRun)('toon world headless dish proof', () => {

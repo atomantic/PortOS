@@ -44,6 +44,6 @@ export async function createAutonomousMoodBoard(spec, { renderRoute = null } = {
       if (sent) queued += 1;
     }
   }
-  console.log(`🖼️ Autonomous music video mood board "${spec.name}" created (${notes.length} notes, ${queued} rendering)`);
+  console.log(`🖼️ Autonomous music video mood board ${board.id} created (${notes.length} notes, ${queued} rendering)`);
   return board;
 }

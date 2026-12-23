@@ -128,7 +128,7 @@ export default function ImageGenBackendSections({ mediaTab, form, credentialRows
               type="button"
               aria-pressed={mode === tileMode}
               onClick={() => set('mode', tileMode)}
-              className={`text-left p-4 rounded-lg border transition-colors ${mode === tileMode ? 'border-port-accent bg-port-accent/10 text-white' : 'border-port-border text-gray-400 hover:bg-port-border/30 hover:text-white'}`}
+              className={`text-left p-4 rounded-lg border transition-colors ${mode === tileMode ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-gray-400 hover:bg-port-border/30 hover:text-white'}`}
             >
               <div className="flex items-center gap-2">
                 <Icon className="w-4 h-4" />

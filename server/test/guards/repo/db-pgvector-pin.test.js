@@ -4,10 +4,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
-const here = join(dirname(fileURLToPath(import.meta.url)), '../../../../scripts');
+const here = join(import.meta.dirname, '../../../../scripts');
 const PINNED_0_8_7 = 'f37c13f68b57d2c3472b2214fbcff699d6d34876';
 
 function executable(path, content) {

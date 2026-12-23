@@ -25,14 +25,13 @@
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { NAV_COMMANDS } from '../../../lib/navManifest.js';
 import { ASSET_ROUTE_PREFIXES, SERVER_OWNED_PREFIXES } from '../../../lib/assetRoutePrefixes.js';
 import { ASSET_MOUNTS } from '../../../services/assetMounts.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const REPO_ROOT = join(import.meta.dirname, '../../../..');
 const read = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 /**

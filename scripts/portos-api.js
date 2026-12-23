@@ -27,8 +27,7 @@
  */
 
 import { readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { PORTS } from '../server/lib/ports.js';
 import { resolveInstallRoot } from '../server/lib/dataRoot.js';
 import { certPaths } from '../lib/certPaths.js';
@@ -39,7 +38,7 @@ import { request as httpsRequest } from 'node:https';
 import { resolveAgentKeyFile } from '../lib/agentKeyFile.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 
 const localConnection = (env) => {
   const root = resolveInstallRoot(ROOT);

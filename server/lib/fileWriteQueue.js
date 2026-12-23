@@ -67,6 +67,8 @@ export function createFileWorkFence() {
   const active = new Set();
   const queueExclusive = createFileWriteQueue();
   let held = null;
+  let heldResolve = null;
+  let pendingExclusive = 0;
 
   async function run(work) {
     while (held) await held;
@@ -79,17 +81,26 @@ export function createFileWorkFence() {
     }
   }
 
-  const exclusive = (work) => queueExclusive(async () => {
-    const { promise, resolve } = Promise.withResolvers();
-    held = promise;
-    try {
-      await Promise.allSettled(active);
-      return await work();
-    } finally {
-      held = null;
-      resolve();
+  const exclusive = (work) => {
+    // Engage the fence synchronously so work submitted after `exclusive()` is
+    // requested cannot slip into `active` before `queueExclusive` starts.
+    if (pendingExclusive++ === 0) {
+      ({ promise: held, resolve: heldResolve } = Promise.withResolvers());
     }
-  });
+    return queueExclusive(async () => {
+      try {
+        await Promise.allSettled(active);
+        return await work();
+      } finally {
+        if (--pendingExclusive === 0) {
+          const release = heldResolve;
+          held = null;
+          heldResolve = null;
+          release();
+        }
+      }
+    });
+  };
 
   return { run, exclusive };
 }

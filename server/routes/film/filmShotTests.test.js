@@ -192,6 +192,45 @@ describe('Film shot tests', () => {
     expect(moved.stale).toEqual([{ testId: test.id, shotId: 'A1' }]);
   });
 
+  it('marks a clip result stale when a speed change orders a different clip length', async () => {
+    const { workId, snapshot } = await screenplay();
+    const test = (await request(app).post(url(workId)).send(clipTest(snapshot))).body;
+    await request(app).post(url(workId, `/${test.id}/record`)).send({ coverage: 'clip', media: 'lamp.png', observations: [{ requirementId: 'approach', result: 'met' }] });
+    await request(app).put(`/api/writers-room/works/${workId}/versions/${snapshot.draftVersionId}/finishing`).send({ baseRevision: null, shots: { A1: { speedFps: 24 } } });
+    const listed = (await request(app).get(`${url(workId)}?draftVersionId=${snapshot.draftVersionId}&expectedContentHash=${snapshot.expectedContentHash}`)).body;
+    expect(listed.stale).toEqual([{ testId: test.id, shotId: 'A1' }]);
+    const preview = (await request(app).post(url(workId, '/preview')).send(clipTest(snapshot))).body;
+    expect(preview.seconds).toBe(8);
+  });
+
+  const finishing = (workId, draftId, body) => request(app).put(`/api/writers-room/works/${workId}/versions/${draftId}/finishing`).send(body);
+
+  it('refuses a clip test whose previewed finishing has since changed, so no unseen length is billed', async () => {
+    const { workId, snapshot } = await screenplay();
+    const body = clipTest(snapshot, { expectedFinishingRevision: null });
+    expect((await request(app).post(url(workId, '/preview')).send(body)).status).toBe(200);
+    await finishing(workId, snapshot.draftVersionId, { baseRevision: null, shots: { A1: { speedFps: 24 } } });
+    for (const path of ['/preview', '']) {
+      const res = await request(app).post(url(workId, path)).send(body);
+      expect([res.status, res.body.code]).toEqual([409, 'FILM_STILLS_STALE']);
+    }
+    expect(state.submit).not.toHaveBeenCalled();
+  });
+
+  // The Google lane renders 4, 6 or 8 s, so A2 (3 s) still orders 4 s from 0.5 s in, but 6 s from 2 s in.
+  it('keeps a clip result current across a start offset only while the same clip would be ordered', async () => {
+    state.settings = { videoGen: { google: { apiKey: 'example-key' } } };
+    const { workId, snapshot } = await screenplay();
+    const body = clipTest(snapshot, { shotId: 'A2', lane: 'google', model: undefined });
+    const test = (await request(app).post(url(workId)).send(body)).body;
+    const recorded = await request(app).post(url(workId, `/${test.id}/record`)).send({ coverage: 'clip', media: 'keeper.png', observations: [] });
+    expect(recorded.status, JSON.stringify(recorded.body)).toBe(200);
+    const first = await finishing(workId, snapshot.draftVersionId, { baseRevision: null, shots: { A2: { clipStartSec: 0.5 } } });
+    expect((await listTests(workId)).tests[0].current).toBe(true);
+    await finishing(workId, snapshot.draftVersionId, { baseRevision: first.body.revision, shots: { A2: { clipStartSec: 2 } } });
+    expect((await listTests(workId)).tests[0].current).toBe(false);
+  });
+
   const currentSnapshot = async (workId) => {
     const saved = (await request(app).get(`/api/writers-room/works/${workId}`)).body;
     const draft = saved.drafts.find((item) => item.id === saved.activeDraftVersionId);
@@ -236,6 +275,23 @@ describe('Film shot tests', () => {
     expect((await listTests(workId)).tests[0].current).toBe(true);
     await saveMotion('The keeper runs to the door.', 'The boat stops.');
     expect((await listTests(workId)).tests[0].current).toBe(false);
+  });
+
+  it('marks a test stale when its shot is retimed or reversed, but not when another shot is', async () => {
+    const { workId, snapshot } = await screenplay();
+    let revision = null;
+    const retime = async (shots) => {
+      const res = await request(app).put(`/api/writers-room/works/${workId}/versions/${snapshot.draftVersionId}/finishing`)
+        .send({ baseRevision: revision, shots });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      revision = res.body.revision;
+      return (await listTests(workId)).tests[0].current;
+    };
+    await recordedTest(workId, clipTest(snapshot));
+    expect(await retime({ A5: { speedFps: 12, reverse: true } })).toBe(true);
+    expect(await retime({ A1: { speedFps: 12 } })).toBe(false);
+    expect(await retime({ A1: { reverse: true } })).toBe(false);
+    expect(await retime({ A1: { speedFps: 0, reverse: false } })).toBe(true);
   });
 
   it('marks a test stale when a continuity fact on its shot changes, but not one on another shot', async () => {

@@ -5,7 +5,8 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { hasAudioStream, safeUnder } from '../../lib/ffmpeg.js';
 import { previewVoiceOver } from '../pipeline/voiceOverPreview.js';
 import { resolveMusicTrackPath, selectPlacedVoLines, selectPlacedCues, DEFAULT_MUSIC_GAIN } from '../pipeline/audioMux.js';
-import { getIssue, sanitizeAudioMode } from '../pipeline/issues.js';
+import { getIssue, sanitizeAudioMode, ERR_NOT_FOUND as ISSUE_NOT_FOUND } from '../pipeline/issues.js';
+import { nullIfMissing } from '../../lib/codedError.js';
 import { getTrack } from '../tracks/index.js';
 import { loadHistory } from '../videoGen/history.js';
 import { buildTimelineClips } from './orchestrator.js';
@@ -82,7 +83,7 @@ async function collectLegacyMusicBeds(project, stage, durationSec) {
 }
 
 export async function previewDirectorVoices(project, options) {
-  const issue = project.sourceIssueId ? await getIssue(project.sourceIssueId) : null;
+  const issue = project.sourceIssueId ? await getIssue(project.sourceIssueId).catch(nullIfMissing(ISSUE_NOT_FOUND)) : null;
   const stage = issue?.stages?.audio;
   const audio = resolveProjectAudioChoice(project);
   const mode = audio?.mode;

@@ -9,7 +9,7 @@ import { shotActionContractProblem } from '../../../../../server/lib/musicVideo/
 import { authoredShotPrompt, castLockClause, musicVideoShotModelInput } from '../../../../../server/lib/musicVideo/musicVideoShotPrompt.js';
 import { slotTakeNote } from '../../../../../server/lib/musicVideo/musicVideoTakeNote.js';
 import { localModelTakesSongAudio } from '../../../../../server/lib/musicVideo/musicVideoLocalModels.js';
-import { formatCount } from '../../../lib/formatters.js';
+import { formatCount, formatTimecode } from '../../../lib/formatters.js';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import ModelInputPreview from '../../media/ModelInputPreview';
 
@@ -22,11 +22,7 @@ function hostedPromptMaxChars(settings, falModel, runwayModel) {
 // The clip references ride beside the start frame; the preview lists them in the order they are sent.
 const CLIP_REFERENCES_INTRO = 'Sent with the clip, in this order, beside its start frame.';
 
-const clock = (sec) => {
-  const whole = Math.max(0, sec || 0);
-  const minutes = Math.floor(whole / 60);
-  return `${minutes}:${(whole - minutes * 60).toFixed(1).padStart(4, '0')}`;
-};
+const clock = (sec) => formatTimecode(sec, 1);
 
 /**
  * The shot card's render inputs: the director's text with the shot composer's own

@@ -8,6 +8,8 @@ const mediaIdSchema = z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9._
 const trimSchema = z.object({
   startSec: z.number().finite().min(0).max(36000).optional(),
   endSec: z.number().finite().min(0).max(36000).optional(),
+  // Both bounds count back from the end of the file: the window a reversed clip plays.
+  fromEnd: z.boolean().optional(),
 }).strict().refine((t) => t.startSec === undefined || t.endSec === undefined || t.endSec > t.startSec, { message: 'endSec must be after startSec', path: ['endSec'] });
 
 export const lookCompareRefSchema = z.object({

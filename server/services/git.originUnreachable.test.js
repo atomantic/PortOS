@@ -3,7 +3,8 @@ import { rename } from 'fs/promises';
 import { join } from 'path';
 import { execGit } from '../lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
-import { getRemoteBranches, updateBranches, rebaseAndPushDefaultBranch, clearFetchCache } from './git.js';
+import { getRemoteBranches, updateBranches, rebaseAndPushDefaultBranch, pushAll, clearFetchCache } from './git.js';
+import { normalizeError } from '../lib/errorHandler.js';
 import { getSubmodules } from './gitSubmodules.js';
 
 // Real Git, except a command matched here times out as it would against an origin that hangs.
@@ -89,6 +90,41 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('unreachable origin', () => {
     await execGit(['push', 'origin', 'main:topic'], repo); // topic is now behind, so it gets its own fetch
     stall.matches = matches;
 
-    await expect(operation(repo)).rejects.toMatchObject({ status: 504, code: 'GIT_TIMEOUT' });
+    const error = await operation(repo).catch((err) => err);
+    expect(normalizeError(error)).toMatchObject({ status: 504, code: 'GIT_TIMEOUT' });
+  });
+
+  // Each of a, b and c is one commit ahead of its own origin branch.
+  const setupAhead = async () => {
+    const { repo } = await setup();
+    for (const name of ['a', 'b', 'c']) {
+      await execGit(['checkout', '-b', name, 'main'], repo);
+      await execGit(['push', '-u', 'origin', name], repo);
+      await execGit(['commit', '--allow-empty', '-m', `Work on ${name}`], repo);
+    }
+    await execGit(['checkout', 'main'], repo);
+    return repo;
+  };
+
+  it('keeps the pushed branches when a later push times out, and stops there', async () => {
+    const repo = await setupAhead();
+    stall.matches = args => args[0] === 'push' && args[2] === 'b';
+
+    expect(await pushAll(repo)).toMatchObject({
+      success: false,
+      pushed: 1,
+      failed: 2,
+      total: 3,
+      results: { a: { success: true }, b: { success: false, timedOut: true }, c: { success: false, notAttempted: true } },
+    });
+    const ahead = await execGit(['rev-list', '--count', 'origin/c..c'], repo);
+    expect(ahead.stdout.trim()).toBe('1');
+  });
+
+  it('rejects push all when the first push times out', async () => {
+    const repo = await setupAhead();
+    stall.matches = args => args[0] === 'push';
+
+    await expect(pushAll(repo)).rejects.toMatchObject({ code: 'GIT_TIMEOUT' });
   });
 });

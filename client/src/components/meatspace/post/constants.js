@@ -8,6 +8,8 @@ export { LLM_DRILL_TYPES } from '../../../../../server/lib/post/postDrillTypes.j
 // POST_SUPPORTED_MEMORY_TYPES (server/lib/post/postDrillTypes.js) under its
 // established client name.
 export { POST_SUPPORTED_MEMORY_TYPES as MEMORY_DRILL_TYPES } from '../../../../../server/lib/post/postDrillTypes.js';
+// Recall practice on the user's own Learn cards.
+export { LEARN_DRILL_TYPES } from '../../../../../server/lib/post/postDrillTypes.js';
 // Deterministic cognitive drills (no LLM), backed by generators in
 // server/services/meatspace/meatspacePostCognitive.js.
 export { COGNITIVE_DRILL_TYPES } from '../../../../../server/lib/post/postDrillTypes.js';
@@ -127,6 +129,7 @@ export { POST_TOPICS, TOPIC_IDS, resolveTopicForDrillType, isTopicEnabled, isMem
 export const TOPIC_UI = {
   math: { icon: 'Calculator', color: 'text-blue-400', bgColor: 'bg-blue-500/20', timeBudgetSec: 60 },
   memory: { icon: 'BookOpen', color: 'text-green-400', bgColor: 'bg-green-500/20', timeBudgetSec: 90 },
+  learn: { icon: 'GraduationCap', color: 'text-teal-400', bgColor: 'bg-teal-500/20', timeBudgetSec: 60 },
   wordplay: { icon: 'MessageCircle', color: 'text-purple-400', bgColor: 'bg-purple-500/20', timeBudgetSec: 60 },
   verbal: { icon: 'Mic', color: 'text-amber-400', bgColor: 'bg-amber-500/20', timeBudgetSec: 60 },
   imagination: { icon: 'Sparkles', color: 'text-cyan-400', bgColor: 'bg-cyan-500/20', timeBudgetSec: 60 },
@@ -165,6 +168,7 @@ export const MODULE_CONFIG_KEY = {
   'llm-drills': 'llmDrills',
   cognitive: 'cognitive',
   memory: 'memory',
+  learn: 'learn',
 };
 
 // Human label for a coarse module. Several topics share `llm-drills`, so no
@@ -177,6 +181,7 @@ export const MODULE_LABELS = {
   'llm-drills': 'Wit & Memory (AI)',
   cognitive: 'Cognitive',
   memory: 'Memory',
+  learn: 'Learn',
 };
 
 /** Whether a coarse module passes the `sessionModules` composition filter. */
@@ -201,8 +206,9 @@ export function isModuleInSession(config, module) {
  * (`enabled !== false`) — again matching the launcher exactly. When the loaded
  * memory item list is supplied, memory drills also require a compatible enabled
  * item, and drill types the session runner does not expose are always omitted.
+ * Learn likewise needs a due card once `learnDueCount` is supplied.
  */
-export function composedSessionDrillTypes(config, memoryItems = null) {
+export function composedSessionDrillTypes(config, memoryItems = null, learnDueCount = null) {
   const out = {};
   for (const topic of POST_TOPICS) {
     if (topic.surface !== 'session' || !topic.module) continue;
@@ -216,6 +222,7 @@ export function composedSessionDrillTypes(config, memoryItems = null) {
       if (!cfg) return false;
       const enabled = topic.module === 'mental-math' ? !!cfg.enabled : cfg.enabled !== false;
       if (!enabled) return false;
+      if (topic.module === 'learn') return learnDueCount === null || learnDueCount > 0;
       if (topic.module !== 'memory' || !Array.isArray(memoryItems)) return true;
       return memoryItems.some(item => isMemoryItemEnabled(config, item.id) && memoryItemSupportsDrill(item, t));
     });
@@ -223,6 +230,9 @@ export function composedSessionDrillTypes(config, memoryItems = null) {
   }
   return out;
 }
+
+/** Cards due across Learn deck summaries. */
+export const countDueCards = (decks) => (Array.isArray(decks) ? decks.reduce((sum, deck) => sum + (deck?.dueCount || 0), 0) : 0);
 
 // Human-readable labels for all drill types
 export const DRILL_LABELS = {
@@ -248,6 +258,7 @@ export const DRILL_LABELS = {
   // to MEMORY_DRILL_TYPES / DOMAINS.memory.drillTypes because it isn't a POST
   // session drill (the server has no memory-element-study generator).
   'memory-element-study': 'Element Study',
+  'learn-cards': 'Learn Cards',
   'what-if': 'What If?',
   'alternative-uses': 'Alternative Uses',
   'story-prompt': 'Story Prompt',
@@ -297,6 +308,7 @@ export const DRILL_DESCRIPTIONS = {
   'memory-sequence': 'Given a line, type what comes next',
   'memory-element-flash': 'Name elements from symbols or vice versa',
   'memory-element-study': 'Study element name ↔ symbol pairings',
+  'learn-cards': 'Recall the answers to your own cards on expanding intervals',
   'what-if': 'Explore creative hypothetical scenarios',
   'alternative-uses': 'List unconventional uses for everyday objects',
   'story-prompt': 'Spin a short story from a creative prompt',
@@ -327,6 +339,7 @@ export const DRILL_PRACTICE_LINKS = {
   'idiom-twist': '/post/wordplay/idiom-twist',
   'memory-element-flash': '/post/memory/elements/element-flash',
   'memory-element-study': '/post/memory/elements/element-study',
+  'learn-cards': '/post/learn',
   'morse-copy': '/post/morse/copy',
   'morse-head-copy': '/post/morse/head-copy',
   'morse-send': '/post/morse/send',

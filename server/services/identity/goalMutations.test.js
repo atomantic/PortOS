@@ -21,6 +21,7 @@ vi.mock('../../lib/fileUtils.js', () => ({
   atomicWrite: vi.fn(async (_path, value) => { h.document = structuredClone(value); })
 }));
 vi.mock('../mortalLoomStore.js', () => ({
+  mlGetProfileIfEnabled: async () => null,
   isMortalLoomEnabled: async () => h.mirror !== null,
   mlArrayIfEnabled: async () => structuredClone(h.mirror),
   mlApplyGoalChanges: vi.fn(async (_before, goals) => { h.mirror = structuredClone(goals); })

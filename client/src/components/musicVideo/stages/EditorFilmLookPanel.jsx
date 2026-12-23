@@ -47,7 +47,7 @@ export default function EditorFilmLookPanel({
     [scenes, posters, shotName],
   );
 
-  const compareMedia = useMemo(() => musicVideoCompareMedia(scenes, shotName), [scenes, shotName]);
+  const compareMedia = useMemo(() => musicVideoCompareMedia(scenes, shotName, { wordCutBoard: project.wordCutBoard }), [scenes, shotName, project.wordCutBoard]);
 
   const playheadShotPoster = playheadScene
     ? (posters?.get(playheadScene.sceneId) ?? scenePosterSrc(playheadScene, scenes))

@@ -18,6 +18,7 @@
 import { SUNO_LEGACY_CLASSES } from '../sunoControls.js';
 import { pickSongRow } from '../../../lib/sunoSongPicker.js';
 import { clamp } from '../../../lib/vectorMath.js';
+import { formatTimecode as fmtExact } from '../../../lib/primitives/timecode.js';
 import { PUBLISH_STEP_TIMEOUT_MS as T, cannotChoose, clickVisibleText, loginRequired, step } from './browser.js';
 
 const CREATE_URL = 'https://suno.com/hooks/create';
@@ -311,8 +312,6 @@ async function measureWindow(page, { cx, y, left, right }) {
   if (after == null || after <= before) return null;
   return { start: (before + after) / 2 - cutSec / 2, pxPerSec: (2 * span) / (after - before) };
 }
-
-const fmtExact = (sec) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(2).padStart(5, '0')}`;
 
 /**
  * Move the window to `startSec` from wherever Suno opened it by dragging the waveform under the

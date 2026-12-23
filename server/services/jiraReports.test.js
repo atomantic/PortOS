@@ -22,6 +22,7 @@ vi.mock('./jira.js', () => ({
   getInstances: vi.fn(async () => ({ instances: { jira: { baseUrl: 'https://jira.example.com' } } })),
   createJiraClient: () => ({ search }),
   resolveCustomFieldIds: () => ({ storyPoints: 'customfield_1' }),
+  escapeJql: (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"'),
 }));
 vi.mock('./apps.js', () => ({ getActiveApps, getAppById }));
 vi.mock('./aiProvider.js', () => ({ callProviderAISimple: vi.fn() }));
@@ -121,6 +122,39 @@ describe('generateReport', () => {
   it('answers 404 JIRA_INSTANCE_NOT_FOUND for a deleted instance', async () => {
     const orphan = { ...app('one'), jira: { enabled: true, instanceId: 'gone', projectKey: 'EX' } };
     await expect(generateReport('one', orphan)).rejects.toMatchObject({ status: 404, code: 'JIRA_INSTANCE_NOT_FOUND' });
+  });
+});
+
+describe('completed-work query', () => {
+  const closed = { key: 'AB2-12', fields: { summary: 'Sample work', status: { name: 'Closed', statusCategory: { name: 'Done' } } } };
+  const completedJql = () => search.mock.calls.map(([p]) => p.jql).filter(jql => jql.includes('statusCategory = Done'));
+  const serve = (handler) => search.mockImplementation(async ({ jql }) =>
+    jql.includes('openSprints()') ? { data: { issues: [] } } : handler(jql));
+
+  it('lists work finished under any Done-category status and escapes the project key', async () => {
+    serve(async () => ({ data: { issues: [closed] } }));
+    const report = await generateReport('one', { ...app('one'), jira: { enabled: true, instanceId: 'jira', projectKey: 'E"X' } });
+
+    expect(report.tickets.recentlyCompleted.map(t => t.key)).toEqual(['AB2-12']);
+    expect(completedJql()).toEqual([expect.stringContaining('project = "E\\"X" AND assignee = currentUser() AND statusCategory = Done AND statusCategoryChangedDate >= -7d')]);
+    expect(search.mock.calls.every(([p]) => p.jql.includes('project = "E\\"X"'))).toBe(true);
+  });
+
+  it('falls back to resolutiondate when the server rejects statusCategoryChangedDate', async () => {
+    serve(async (jql) => {
+      if (jql.includes('statusCategoryChangedDate')) throw Object.assign(new Error('HTTP 400'), { status: 400 });
+      return { data: { issues: [closed] } };
+    });
+    const report = await generateReport('one', app('one'));
+
+    expect(report.summary.recentlyCompletedCount).toBe(1);
+    expect(completedJql()[1]).toContain('statusCategory = Done AND resolutiondate >= -7d');
+  });
+
+  it('does not fall back on a server failure', async () => {
+    serve(async () => { throw Object.assign(new Error('HTTP 503'), { status: 503 }); });
+    await expect(generateReport('one', app('one'))).rejects.toThrow('HTTP 503');
+    expect(completedJql()).toHaveLength(1);
   });
 });
 

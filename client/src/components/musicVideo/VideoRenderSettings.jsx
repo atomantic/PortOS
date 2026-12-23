@@ -499,7 +499,7 @@ export default function VideoRenderSettings({ videoSettings, generating, project
           )}
         </>
       )}
-      {tierPlan && [['draft', 'draftResolution', 'Draft', `Draft: lowest (${tierPlan.options[0]})`], ['final', 'finalResolution', 'Final', `Final: highest (${tierPlan.options.at(-1)})`]].map(([tier, field, label, unset]) => (
+      {tierPlan && [['draft', 'draftResolution', 'Draft', `Draft: lowest (${tierPlan.options[0]})`], ['final', 'finalResolution', 'Final', tierPlan.finalDefault === tierPlan.options.at(-1) ? `Final: highest (${tierPlan.finalDefault})` : `Final: ${tierPlan.finalDefault} (default)`]].map(([tier, field, label, unset]) => (
         <span key={tier} className="contents">
           <label htmlFor={`mv-${tier}-resolution`} className="sr-only">{`${label} clip resolution`}</label>
           <select

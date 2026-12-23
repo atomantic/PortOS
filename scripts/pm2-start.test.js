@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { startPm2Apps } from './pm2-start.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = join(import.meta.dirname, '..');
 const root = join(repoRoot, 'fixture-root');
 const apps = ['portos-server', 'portos-cos'];
 const proc = (name, status = 'online', execPath = join(root, 'server', 'start.js'), cwd = root) => ({

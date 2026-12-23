@@ -13,5 +13,6 @@ export const listQuerySchema = boundedPaginationQuerySchema.extend({
 
 export const resolveSchema = z.object({
   action: z.enum(['restore-all', 'merge-fields', 'discard']),
-  fields: z.array(z.string().min(1).max(64)).max(50).optional(),
+  // Above the longest restorable list (conflictJournalRestorableFields.test.js holds that).
+  fields: z.array(z.string().min(1).max(64)).max(200).optional(),
 });

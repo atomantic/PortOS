@@ -165,8 +165,8 @@ export default function LoomHostedSessionModal({
         <div className="p-6 space-y-6 overflow-y-auto">
           {/* Readiness Preflight Checklist */}
           {preflightLoading ? (
-            <div className="flex items-center justify-center py-6 text-port-muted">
-              <Loader2 className="w-5 h-5 animate-spin mr-2" />
+            <div role="status" className="flex items-center justify-center py-6 text-port-muted">
+              <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mr-2" />
               <span>Checking system and HTTPS readiness…</span>
             </div>
           ) : preflight ? (

@@ -76,13 +76,29 @@ describe('BodyTab measurement dates', () => {
     expect(addEyeExam).toHaveBeenCalledWith({ date: '2026-03-14', leftSphere: -1.25 });
   });
 
+  it('sends null for a cleared eye value on edit so it stays cleared', async () => {
+    getEyeExams.mockResolvedValue({ exams: [{ ...EXISTING_EXAM, leftCylinder: -0.5 }] });
+    await act(async () => { render(<MemoryRouter><BodyTab /></MemoryRouter>); });
+    await click('Edit eye exam for 2026-02-10');
+    changeField('L CYL', '');
+    await click('Save');
+    expect(updateEyeExam).toHaveBeenCalledWith('exam-1', {
+      date: '2026-02-10', leftSphere: -1, leftCylinder: null, leftAxis: null,
+      rightSphere: null, rightCylinder: null, rightAxis: null,
+    });
+    expect(screen.queryByText('-0.50')).toBeNull();
+  });
+
   it('preserves backdated entries and the stored date when editing an existing exam', async () => {
     await act(async () => { render(<MemoryRouter><BodyTab /></MemoryRouter>); });
     await click('Edit eye exam for 2026-02-10');
     expect(screen.getByLabelText('Date')).toHaveValue(EXISTING_EXAM.date);
     changeField('L SPH', '-1.5');
     await click('Save');
-    expect(updateEyeExam).toHaveBeenCalledWith('exam-1', { date: '2026-02-10', leftSphere: -1.5 });
+    expect(updateEyeExam).toHaveBeenCalledWith('exam-1', {
+      date: '2026-02-10', leftSphere: -1.5, leftCylinder: null, leftAxis: null,
+      rightSphere: null, rightCylinder: null, rightAxis: null,
+    });
 
     await click('Add Reading');
     changeField('Date', '2026-03-01');

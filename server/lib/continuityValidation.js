@@ -65,13 +65,23 @@ export const continuityRangeIssueSchema = z.object({
   endShotId: recordId.optional(),
   reason: z.enum(['start-missing', 'end-missing', 'end-before-start']),
 }).strict();
+// Advisory only: every binding named here still applies, and nothing is blocked by it.
+export const continuityCoverageGapSchema = z.object({
+  entityId: z.string().uuid(),
+  shotId: recordId,
+  endShotId: recordId,
+  missingShotIds: z.array(recordId).min(1),
+}).strict();
 export const continuityLedgerSchema = z.object({
   entities: z.array(continuityEntitySchema),
   bindings: z.array(continuityBindingSchema),
   shotIds: z.array(recordId),
+  // Each shot's scene heading, in `shotIds` order. Null for a shot that cannot be placed in a scene.
+  shotScenes: z.array(z.string().nullable()),
   universeId: recordId.nullable(),
   draftId: recordId.nullable(),
   rangeIssues: z.array(continuityRangeIssueSchema),
+  coverageGaps: z.array(continuityCoverageGapSchema),
 }).strict();
 
 export const continuityAuditSettingsSchema = z.object({

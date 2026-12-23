@@ -1,7 +1,7 @@
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from './mockPathsDataRoot.js';
 import { afterEach, describe, expect, it, vi, afterAll } from 'vitest';
 import { rmSync } from 'node:fs';
-import { backupPublicationAdmissionStatus, acquireBackupSnapshotCut, runOutsideBackupAssetPublication, withBackupAssetPublication } from './backupSnapshotBoundary.js';
+import { _backupSnapshotWaitersForTests, backupPublicationAdmissionStatus, acquireBackupSnapshotCut, runOutsideBackupAssetPublication, withBackupAssetPublication } from './backupSnapshotBoundary.js';
 
 // The admission lease is minted from PATHS.data (backupSharedAdmission.js). Redirect
 // PATHS so it lands in an OS temp dir: a checkout nested under the install's data/
@@ -71,13 +71,19 @@ describe('backup snapshot publication admission', () => {
   });
 
   it('reopens admission when an admitted workflow cannot drain', async () => {
-    vi.useFakeTimers();
+    const firstEntered = deferred();
     const rowWrite = deferred();
-    const first = withBackupAssetPublication(() => rowWrite.promise);
+    const first = withBackupAssetPublication(() => {
+      firstEntered.resolve();
+      return rowWrite.promise;
+    });
+    await firstEntered.promise;
+    vi.useFakeTimers();
     const cut = acquireBackupSnapshotCut({ timeoutMs: 100 });
     const rejected = expect(cut).rejects.toThrow('Timed out draining asset publications');
     const next = vi.fn();
     const waiting = withBackupAssetPublication(next);
+    expect(_backupSnapshotWaitersForTests()).toEqual({ publications: 1, drains: 1 });
     await vi.advanceTimersByTimeAsync(100);
     await rejected;
     await waiting;
@@ -173,5 +179,111 @@ describe('backup snapshot publication admission', () => {
     expect(lateRan).toBe(false); // admitted after the spawner finished: waits behind the cut
     release();
     expect(await later).toBe('late');
+  });
+
+  it('keeps parent lease alive until runOutsideBackupAssetPublication listener finishes delayed async tryPublicationAsync', async () => {
+    const { backupSharedAdmission } = await import('./backupSharedAdmission.js');
+    const origTryPub = backupSharedAdmission.tryPublicationAsync.bind(backupSharedAdmission);
+    const releaseListenerReg = deferred();
+    let callCount = 0;
+    const spy = vi.spyOn(backupSharedAdmission, 'tryPublicationAsync').mockImplementation(async (opts) => {
+      callCount += 1;
+      if (callCount === 2) await releaseListenerReg.promise;
+      return origTryPub(opts);
+    });
+    const listenerWork = deferred();
+    let listenerEntered = false;
+    let listener;
+    try {
+      const parent = withBackupAssetPublication(async () => {
+        runOutsideBackupAssetPublication(() => {
+          listener = withBackupAssetPublication(async () => {
+            listenerEntered = true;
+            return listenerWork.promise;
+          });
+        });
+      });
+      let cutReady = false;
+      const cut = acquireBackupSnapshotCut().then(rel => { cutReady = true; return rel; });
+      // Parent callback returned, but listener's tryPublicationAsync is still pending:
+      // neither parent nor cut may drain until listener finishes registering.
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(cutReady).toBe(false);
+      expect(listenerEntered).toBe(false);
+      releaseListenerReg.resolve();
+      await parent;
+      await vi.waitFor(() => expect(listenerEntered).toBe(true));
+      expect(cutReady).toBe(false);
+      listenerWork.resolve('listener-done');
+      expect(await listener).toBe('listener-done');
+      const release = await cut;
+      expect(cutReady).toBe(true);
+      release();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('drains a publication that is still mid-tryPublicationAsync when a cut is requested', async () => {
+    const { backupSharedAdmission } = await import('./backupSharedAdmission.js');
+    const origTryPub = backupSharedAdmission.tryPublicationAsync.bind(backupSharedAdmission);
+    const tryPubStarted = deferred();
+    const releaseTryPub = deferred();
+    const spy = vi.spyOn(backupSharedAdmission, 'tryPublicationAsync').mockImplementationOnce(async (opts) => {
+      tryPubStarted.resolve();
+      await releaseTryPub.promise;
+      return origTryPub(opts);
+    });
+    const workGate = deferred();
+    let workEntered = false;
+    try {
+      const first = withBackupAssetPublication(async () => {
+        workEntered = true;
+        return workGate.promise;
+      });
+      await tryPubStarted.promise;
+      let cutReady = false;
+      const cut = acquireBackupSnapshotCut().then(rel => { cutReady = true; return rel; });
+      expect(_backupSnapshotWaitersForTests()).toEqual({ publications: 0, drains: 1 });
+      expect(cutReady).toBe(false);
+      releaseTryPub.resolve();
+      await vi.waitFor(() => expect(workEntered).toBe(true));
+      expect(cutReady).toBe(false);
+      workGate.resolve('done');
+      expect(await first).toBe('done');
+      const release = await cut;
+      expect(cutReady).toBe(true);
+      release();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('does not spuriously block a mid-tryPublicationAsync publication when a draining cut times out and releases', async () => {
+    const { backupSharedAdmission } = await import('./backupSharedAdmission.js');
+    const origTryPub = backupSharedAdmission.tryPublicationAsync.bind(backupSharedAdmission);
+    const releaseTryPub = deferred();
+    const spy = vi.spyOn(backupSharedAdmission, 'tryPublicationAsync').mockImplementationOnce(async (opts) => {
+      // Simulate the cut timing out and releasing after tryPublicationAsync has started.
+      await releaseTryPub.promise;
+      return origTryPub(opts);
+    });
+    vi.useFakeTimers();
+    try {
+      const first = withBackupAssetPublication(() => 'completed');
+      const cut = acquireBackupSnapshotCut({ timeoutMs: 100 });
+      const rejected = expect(cut).rejects.toThrow('Timed out draining asset publications');
+      const next = vi.fn();
+      const waiting = withBackupAssetPublication(next);
+      expect(_backupSnapshotWaitersForTests()).toEqual({ publications: 1, drains: 1 });
+      await vi.advanceTimersByTimeAsync(100);
+      await rejected;
+      await waiting;
+      expect(next).toHaveBeenCalledOnce();
+      releaseTryPub.resolve();
+      expect(await first).toBe('completed');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

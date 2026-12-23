@@ -4,8 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 if (process.env.PGTESTDATABASE && process.env.PGTESTDATABASE !== 'portos_test') throw new Error('Crash probe requires portos_test');
 const mode = process.argv[2] || 'daw';
@@ -15,7 +14,7 @@ if (!['before-commit', 'after-commit'].includes(boundary)) throw new Error('Choo
 const variant = process.argv[4] || 'code';
 if (mode !== 'music-video' && process.argv[4]) throw new Error('A variant applies only to music-video');
 if (!['code', 'document'].includes(variant)) throw new Error('Choose code or document');
-const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repo = join(import.meta.dirname, '..');
 const root = await mkdtemp(join(tmpdir(), `portos-${mode}-crash-`));
 const title = mode === 'daw' ? `Fictional crash bundle ${randomUUID()}` : mode === 'film' ? `Fictional film crash ${randomUUID()}` : mode === 'music-video' ? `Fictional music video crash ${randomUUID()}` : `Fictional production crash ${randomUUID()}`;
 const testFile = mode === 'production' ? 'productionFilm' : mode === 'music-video' ? 'musicVideo' : mode;

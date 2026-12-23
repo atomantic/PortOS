@@ -142,6 +142,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/writers-room/works/:id/film-bundle',
     // docs/API.md: inspect workspace status through the API Explorer.
     'POST /api/git/status',
+    // Operator inspection of pending unverified peer announcements without the full /api/instances snapshot.
+    'GET /api/instances/peers/discoveries',
     // docs/features/tailcat-peers.md: inspect devices without the management snapshot.
     'GET /api/instances/peers/tailcat/devices',
     // docs/features/post.md: edit an existing Post memory item.

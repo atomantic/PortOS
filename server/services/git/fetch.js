@@ -1,7 +1,7 @@
 import { sleep } from '../../lib/fileUtils.js';
 import { execGit, execGitSafe } from '../../lib/execGit.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { redactRemoteUrlCredentials, rethrowOriginError } from '../../lib/gitRemote.js';
+import { redactRemoteUrlCredentials } from '../../lib/gitRemote.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { isBenignConcurrentFetchRefRace } from '../../lib/gitOutputParsers.js';
 import { PROTECTED_BRANCHES } from '../../lib/gitArgs.js';
@@ -75,8 +75,8 @@ function fetchOriginAttempt(dir, attempt, prune = false, branch = null) {
  *   remote branch is gone, for callers that go on to reason about what origin still has.
  *   `branch` fetches only that branch's remote-tracking ref.
  * @throws {ServerError} 502 `GIT_FETCH_FAILED` (credentials redacted, git's error as `cause`) when
- *   git refuses the fetch. A `GIT_TIMEOUT` error is rethrown with status 504; cancelled,
- *   terminated and other process-level errors are rethrown unchanged.
+ *   git refuses the fetch. Timeouts (`GIT_TIMEOUT`, which errorHandler answers as 504),
+ *   cancelled, terminated and other process-level errors are rethrown unchanged.
  */
 export async function fetchOrigin(dir, { prune = false, branch = null } = {}) {
   return withGitMutationLifetime(() => fetchOriginAdmitted(dir, { prune, branch }));
@@ -86,7 +86,7 @@ function fetchOriginAdmitted(dir, { prune = false, branch = null } = {}) {
   return fetchOriginAttempt(dir, 1, prune, branch).catch((err) => {
     // Only a plain non-zero git exit carries no code; timeouts, containment and
     // cancellation errors keep their own identity.
-    if (err.code || err.terminated || err.name === 'AbortError') rethrowOriginError(err);
+    if (err.code || err.terminated || err.name === 'AbortError') throw err;
     const error = new ServerError(redactRemoteUrlCredentials(err.message), { status: 502, code: 'GIT_FETCH_FAILED' });
     error.cause = err;
     throw error;

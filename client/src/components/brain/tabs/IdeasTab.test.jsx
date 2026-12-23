@@ -3,6 +3,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import Brain from '../../../pages/Brain';
 
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: vi.fn().mockResolvedValue({ features: [] }),
+}));
 vi.mock('../../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
   return { default: new EventEmitter() };
@@ -68,6 +72,6 @@ describe('IdeasTab', () => {
     );
 
     expect(await screen.findByRole('tab', { name: 'IdeaLoom lists' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Ideas', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ideas', current: 'page' })).toBeInTheDocument();
   });
 });

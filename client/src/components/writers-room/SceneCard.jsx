@@ -331,7 +331,7 @@ function SceneCard({
             <div
               className={`text-[10px] uppercase tracking-wide truncate transition-all ${
                 hotPlaceId && matchedPlace?.id === hotPlaceId
-                  ? 'text-white bg-port-accent/30 ring-1 ring-port-accent rounded px-1 -mx-1'
+                  ? 'text-port-text bg-port-accent/30 ring-1 ring-port-accent rounded px-1 -mx-1'
                   : 'text-port-accent'
               }`}
             >
@@ -393,8 +393,8 @@ function SceneCard({
           </a>
         )}
         {view === 'spinner' && (
-          <div className="text-gray-500 text-[11px] flex flex-col items-center gap-2 px-3 text-center">
-            <Loader2 size={20} className="animate-spin text-port-accent" />
+          <div role="status" className="text-gray-500 text-[11px] flex flex-col items-center gap-2 px-3 text-center">
+            <Loader2 size={20} aria-hidden="true" className="animate-spin text-port-accent" />
             <span className="font-medium text-gray-300">
               {progress?.step != null && progress?.totalSteps
                 ? `Step ${progress.step}/${progress.totalSteps}`
@@ -456,7 +456,7 @@ function SceneCard({
                 title={isMatched ? 'Profile linked' : 'No matching profile'}
                 className={`px-1.5 py-0.5 border rounded text-[9px] uppercase tracking-wider transition-all ${
                   isHot
-                    ? 'border-port-accent text-white bg-port-accent/30 ring-1 ring-port-accent'
+                    ? 'border-port-accent text-port-text bg-port-accent/30 ring-1 ring-port-accent'
                     : isMatched
                       ? 'border-port-accent text-port-accent bg-port-accent/10'
                       : light ? 'bg-white border-gray-300 text-gray-700' : 'bg-port-bg border-port-border'

@@ -57,7 +57,6 @@ export PGUSER PGDATABASE PGPASSWORD PGPORT_DOCKER
 # The maintenance coordinator names its install's dump directory explicitly
 # (its data root can differ from this checkout); otherwise use this checkout.
 DUMP_DIR="${PORTOS_DUMP_DIR:-$ROOT_DIR/data/db-dumps}"
-ENV_FILE="$ROOT_DIR/.env"
 
 # Colors
 RED='\033[0;31m'
@@ -150,13 +149,17 @@ cmd_transfer() {
 
 # Check if Docker PostgreSQL is running
 docker_running() {
-  docker ps --filter name=portos-db --format '{{.Status}}' 2>/dev/null | grep -qi "up"
+  # No pipe into grep -q: under pipefail the producer can die of SIGPIPE after
+  # grep's first match and turn a true answer false.
+  local status
+  status="$(docker ps --filter name=portos-db --format '{{.Status}}' 2>/dev/null)" || return 1
+  grep -qi "up" <<<"$status"
 }
 
 # Bash 3.2 and macOS do not provide a portable timeout command. Give Docker
 # its own process group so a timed-out CLI cannot leave a helper running.
 docker_daemon_ready() (
-  local version_file pid attempt
+  local version_file pid
   version_file=$(mktemp "${TMPDIR:-/tmp}/portos-docker-version.XXXXXXXX") || {
     err "Could not prepare Docker version probe" >&2
     return 1
@@ -350,7 +353,7 @@ start_docker() {
   docker compose up -d db
   info "Waiting for PostgreSQL..."
 
-  for i in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     # -h 127.0.0.1 forces TCP: during first-time init the entrypoint runs a
     # socket-only temp server, so a default (socket) probe passes too early.
     # Also require the base schema (01-init.sql) so dependents don't race it.
@@ -363,7 +366,9 @@ start_docker() {
   done
 
   # Check for stale pid issue (one auto-fix attempt only)
-  if [ "${_DB_FIX_ATTEMPTED:-}" != "1" ] && docker logs portos-db --tail 5 2>&1 | grep -q "bogus data in lock file"; then
+  local recent_logs=""
+  [ "${_DB_FIX_ATTEMPTED:-}" = "1" ] || recent_logs="$(docker logs portos-db --tail 5 2>&1)" || recent_logs=""
+  if grep -q "bogus data in lock file" <<<"$recent_logs"; then
     warn "Stale postmaster.pid detected — running fix..."
     export _DB_FIX_ATTEMPTED=1
     cmd_fix
@@ -387,8 +392,7 @@ linux_privileged() {
 
 # Poll up to 15s for the native endpoint to accept connections.
 wait_native_ready() {
-  local i
-  for i in $(seq 1 15); do
+  for _ in $(seq 1 15); do
     if pg_bound pg_isready -h "$PGHOST" -p "$PGPORT" >/dev/null 2>&1; then
       log "Native PostgreSQL ready on port $PGPORT"
       return 0
@@ -414,10 +418,12 @@ start_native() {
 
   # Try to start via Homebrew services (macOS)
   if [ "$(uname)" = "Darwin" ] && command -v brew >/dev/null 2>&1; then
-    if brew services list 2>/dev/null | grep -q "postgresql@17"; then
+    local brew_services
+    brew_services="$(brew services list 2>/dev/null)" || brew_services=""
+    if grep -q "postgresql@17" <<<"$brew_services"; then
       info "Starting PostgreSQL via Homebrew services..."
       brew services start postgresql@17 2>/dev/null || true
-      for i in $(seq 1 15); do
+      for _ in $(seq 1 15); do
         if pg_bound pg_isready -h "$PGHOST" -p "$PGPORT" >/dev/null 2>&1; then
           log "Native PostgreSQL ready on port $PGPORT"
           return
@@ -673,13 +679,17 @@ provision_role() {
 # names such as portos-staging must not match portos). Names reach psql through
 # \getenv and are quoted as literals (:'x'), never interpolated into SQL.
 role_exists() {
-  printf '%s\n%s\n' '\getenv role PORTOS_BOOTSTRAP_ROLE' "SELECT 1 FROM pg_roles WHERE rolname = :'role';" |
-    PORTOS_BOOTSTRAP_ROLE="$PGUSER" pg_bound psql -h "$PGHOST" -p "$PGPORT" -U "$1" -d postgres -tA -X -q 2>/dev/null | grep -qx 1
+  local found
+  found="$(printf '%s\n%s\n' '\getenv role PORTOS_BOOTSTRAP_ROLE' "SELECT 1 FROM pg_roles WHERE rolname = :'role';" |
+    PORTOS_BOOTSTRAP_ROLE="$PGUSER" pg_bound psql -h "$PGHOST" -p "$PGPORT" -U "$1" -d postgres -tA -X -q 2>/dev/null)" || return 1
+  grep -qx 1 <<<"$found"
 }
 
 database_exists() {
-  printf '%s\n%s\n' '\getenv db PORTOS_BOOTSTRAP_DB' "SELECT 1 FROM pg_database WHERE datname = :'db';" |
-    PORTOS_BOOTSTRAP_DB="$PGDATABASE" pg_bound psql -h "$PGHOST" -p "$PGPORT" -U "$1" -d postgres -tA -X -q 2>/dev/null | grep -qx 1
+  local found
+  found="$(printf '%s\n%s\n' '\getenv db PORTOS_BOOTSTRAP_DB' "SELECT 1 FROM pg_database WHERE datname = :'db';" |
+    PORTOS_BOOTSTRAP_DB="$PGDATABASE" pg_bound psql -h "$PGHOST" -p "$PGPORT" -U "$1" -d postgres -tA -X -q 2>/dev/null)" || return 1
+  grep -qx 1 <<<"$found"
 }
 
 # A `brew upgrade` swaps the postgresql@17 keg's binaries and libraries but
@@ -699,11 +709,12 @@ restart_stale_brew_pg17() {
   # Another major on this port is not the keg we manage.
   [ $((running / 10000)) -eq $((installed / 10000)) ] || return 0
   [ "$running" -ne "$installed" ] || return 0
-  if brew services list 2>/dev/null | awk '$1 == "postgresql@17" { print $2 }' | grep -qx started; then
+  local keg_state
+  keg_state="$(brew services list 2>/dev/null | awk '$1 == "postgresql@17" { print $2 }')" || keg_state=""
+  if grep -qx started <<<"$keg_state"; then
     warn "PostgreSQL server ($running) is older than the installed postgresql@17 ($installed) after a Homebrew upgrade; restarting it"
     brew services restart postgresql@17 >/dev/null || true
-    local i
-    for i in $(seq 1 30); do
+    for _ in $(seq 1 30); do
       pg_bound pg_isready -h "$PGHOST" -p "$PGPORT" >/dev/null 2>&1 && break
       sleep 1
     done
@@ -742,6 +753,7 @@ cmd_setup_native() {
     else
       log "pgvector already installed"
     fi
+    # shellcheck source=/dev/null
     source "$SCRIPT_DIR/lib/dbPgvector.sh"
     ensure_pgvector_for_pg17
 
@@ -912,7 +924,7 @@ cmd_export() {
   local label="${1:-$(date +%Y%m%d-%H%M%S)}"
 
   # Sanitize label to prevent path traversal
-  if echo "$label" | grep -qE '[^A-Za-z0-9._-]'; then
+  if grep -qE '[^A-Za-z0-9._-]' <<<"$label"; then
     err "Invalid label: only alphanumeric, dots, hyphens, and underscores are allowed" >&2
     return 1
   fi

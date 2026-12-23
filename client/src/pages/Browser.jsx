@@ -164,12 +164,28 @@ export default function BrowserPage() {
       return false;
     });
     if (ok) {
-      setStatus(prev => ({
-        ...prev,
-        downloads: { ...prev.downloads, files: prev.downloads.files.filter(f => f.name !== name) }
-      }));
+      setStatus(prev => {
+        if (!prev?.downloads?.files) return prev;
+        const files = prev.downloads.files.filter(f => f.name !== name);
+        // A pushed read may already have dropped the file and lowered the total.
+        const removed = prev.downloads.files.length - files.length;
+        const { total } = prev.downloads;
+        return { ...prev, downloads: { ...prev.downloads, files, ...(total > 0 && { total: total - removed }) } };
+      }, { reconcilePending: true });
     }
   }, [setStatus]);
+
+  const [retryingDownloads, setRetryingDownloads] = useState(false);
+  const retryDownloads = useCallback(async () => {
+    setRetryingDownloads(true);
+    const fresh = await getBrowserStatus({ fresh: true, silent: true }).catch(err => {
+      toast.error(`Failed to reload downloads: ${err.message}`);
+      return null;
+    });
+    if (!mounted.current) return;
+    if (fresh) setStatus(fresh);
+    setRetryingDownloads(false);
+  }, [mounted, setStatus]);
 
   const handleNavigate = useCallback(async (target = navUrl) => {
     const trimmed = target.trim();
@@ -267,7 +283,7 @@ export default function BrowserPage() {
             <button
               onClick={fetchLogs}
               aria-label="Refresh logs"
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-gray-400 hover:text-white transition-colors"
+              className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-gray-400 hover:text-white transition-colors"
             >
               <RefreshCw size={14} />
             </button>
@@ -357,7 +373,7 @@ export default function BrowserPage() {
           )}
 
           <BrowserPagesSection status={status} isConnected={isConnected} showPages={showPages} setShowPages={setShowPages} />
-          <BrowserDownloadsSection status={status} showDownloads={showDownloads} setShowDownloads={setShowDownloads} handleDeleteDownload={handleDeleteDownload} />
+          <BrowserDownloadsSection status={status} showDownloads={showDownloads} setShowDownloads={setShowDownloads} handleDeleteDownload={handleDeleteDownload} onRetry={retryDownloads} retrying={retryingDownloads} />
         </div>
 
         <BrowserSidebar status={status} />

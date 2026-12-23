@@ -1,8 +1,9 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Target, Plus, Check, Clock, AlertTriangle, Activity, ChevronRight } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import {
   getGoals,
   getLongevity,
@@ -36,20 +37,37 @@ export default function GoalsTab({ onRefresh }) {
   const [derivingLongevity, setDerivingLongevity] = useState(false);
   const [savingBirthDate, setSavingBirthDate] = useState(false);
 
-  const loadData = useCallback(async () => {
+  // The stored date last copied into the input, so a refresh keeps a typed draft.
+  const storedBirthDate = useRef('');
+  // A slower earlier read must not overwrite a newer one.
+  const loadSeq = useRef(0);
+
+  const loadData = useCallback(async ({ background = false } = {}) => {
+    const options = background ? { silent: true } : undefined;
+    const seq = ++loadSeq.current;
     const [goalsResult, longevityResult] = await Promise.allSettled([
-      getGoals(), getLongevity()
+      getGoals(options), getLongevity(options)
     ]);
-    setLoadFailed(goalsResult.status === 'rejected');
+    if (seq !== loadSeq.current) return;
+    // A failed background refresh keeps the view already on screen.
+    if (!background) setLoadFailed(goalsResult.status === 'rejected');
     if (goalsResult.status === 'fulfilled') {
       setGoalsData(goalsResult.value);
-      if (goalsResult.value?.birthDate) setBirthDateInput(goalsResult.value.birthDate);
+      if (background) setLoadFailed(false);
+      const stored = goalsResult.value?.birthDate || '';
+      if (stored !== storedBirthDate.current) {
+        storedBirthDate.current = stored;
+        setBirthDateInput(stored);
+      }
     }
     if (longevityResult.status === 'fulfilled') setLongevity(longevityResult.value);
     setLoading(false);
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  const refresh = useCallback(() => loadData({ background: true }), [loadData]);
+  useSocketEvent('goals:changed', refresh, { reconcile: refresh });
 
   // request() already toasted a failure; each guarded mutation clears its busy
   // flag either way and only runs its success path (close form, clear draft) when
@@ -132,7 +150,7 @@ export default function GoalsTab({ onRefresh }) {
           </div>
         </div>
 
-        {(showBirthDate || !hasBirthDate) && (
+        {!goalsData?.birthDateUnreadable && (showBirthDate || !hasBirthDate) && (
           <div id="goals-birth-date-form" className="flex flex-wrap gap-2 mb-3">
             <input
               type="date"
@@ -151,7 +169,11 @@ export default function GoalsTab({ onRefresh }) {
           </div>
         )}
 
-        {!hasBirthDate ? (
+        {goalsData?.birthDateUnreadable ? (
+          <p className="text-sm text-port-warning">
+            MortalLoom sync is on but its store could not be read, so your birth date is unknown right now.
+          </p>
+        ) : !hasBirthDate ? (
           <p className="text-sm text-gray-500">
             Set your birth date to enable mortality-aware goal urgency scoring. Your genome longevity and cardiovascular markers will adjust your estimated life expectancy.
           </p>

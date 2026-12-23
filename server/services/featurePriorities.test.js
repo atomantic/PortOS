@@ -11,7 +11,6 @@ import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { bindSettingsFile } from '../lib/settingsTestUtil.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
-import { getFeatureArea } from '../lib/featureAreas.js';
 import { auditQualityInstructions } from '../lib/auditQuality.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-audit-scope-' });
@@ -40,8 +39,6 @@ const { writeSettingsFile } = bindSettingsFile(tempRoot);
 
 const PORTOS = { id: PORTOS_APP_ID, name: 'PortOS' };
 const DAY_MS = 24 * 60 * 60 * 1000;
-const entry = (areaId) => ({ label: getFeatureArea(areaId).label, globs: [...getFeatureArea(areaId).codeGlobs] });
-const labels = (areas) => areas.map((area) => area.label);
 
 const seedBrainDays = async (count) => {
   for (let ago = count - 1; ago >= 0; ago -= 1) await recordVisit('/brain/inbox', { now: Date.now() - ago * DAY_MS });
@@ -65,36 +62,31 @@ describe('resolveAuditPriorityScope', () => {
     expect(log).not.toHaveBeenCalled();
   });
 
-  it('lists a switched-off optional feature as P3 with its catalog globs, and nothing else on a fresh install', async () => {
+  it('lists a switched-off optional feature as P3 by its catalog id, and nothing else on a fresh install', async () => {
     const scope = await resolveAuditPriorityScope(PORTOS, 'performance-efficiency');
-    expect(Object.keys(scope).sort()).toEqual(['exempt', 'p0', 'p2', 'p3']);
+    expect(Object.keys(scope).sort()).toEqual(['catalog', 'exempt', 'p0', 'p2', 'p3']);
     expect(scope.exempt).toBe(false);
     expect(scope.p0).toEqual([]);
     expect(scope.p2).toEqual([]);
     // GSD ships disabled, so with no visit it is dormant before any evidence exists.
-    expect(scope.p3).toContainEqual(entry('gsd'));
-    expect(labels(scope.p3)).not.toContain('Brain');
+    expect(scope.p3).toContain('gsd');
+    expect(scope.p3).not.toContain('brain');
   });
 
   it('is empty when every optional feature is on and nothing is pinned or learned', async () => {
     const { INSTANCE_FEATURE_IDS } = await import('../lib/instanceFeatureRegistry.js');
     await writeSettingsFile({ instanceFeatures: Object.fromEntries(INSTANCE_FEATURE_IDS.map((id) => [id, { enabled: true }])) });
-    expect(await resolveAuditPriorityScope(PORTOS, 'accessibility')).toEqual({ exempt: false, p0: [], p2: [], p3: [] });
+    expect(await resolveAuditPriorityScope(PORTOS, 'accessibility')).toEqual({ exempt: false, catalog: true, p0: [], p2: [], p3: [] });
   });
 
-  it('groups pinned and learned tiers, leaves P1 out and carries labels and globs only', async () => {
+  it('groups pinned and learned tiers, leaves P1 out and carries area ids only', async () => {
     await seedBrainDays(16);
     await writeSettingsFile({ featurePriorities: { overrides: { jira: 'P2', tribe: 'P1', 'settings-core': 'P3' } } });
     const scope = await resolveAuditPriorityScope(PORTOS, 'code-simplification');
-    expect(scope.p0).toEqual([entry('brain')]);
-    expect(scope.p2).toContainEqual(entry('jira'));
-    expect(scope.p3).toContainEqual(entry('settings-core'));
-    const listed = [...scope.p0, ...scope.p2, ...scope.p3];
-    expect(labels(listed)).not.toContain(getFeatureArea('tribe').label);
-    for (const area of listed) {
-      expect(Object.keys(area).sort()).toEqual(['globs', 'label']);
-      expect(area.globs.length).toBeGreaterThan(0);
-    }
+    expect(scope.p0).toEqual(['brain']);
+    expect(scope.p2).toContain('jira');
+    expect(scope.p3).toContain('settings-core');
+    expect([...scope.p0, ...scope.p2, ...scope.p3]).not.toContain('tribe');
     // Sixteen seeded days of usage, their dates and each tier's source must not survive the projection.
     expect(JSON.stringify(scope)).not.toMatch(/\d{4}-\d{2}-\d{2}|activeDays|lastActive|evidence|pinned|learned|feature-off|"source"|"tier"|"areaId"/);
   });
@@ -104,22 +96,15 @@ describe('resolveAuditPriorityScope', () => {
     for (const taskType of ['security', 'privacy', 'data-integrity-safety', 'data-safety', 'data-integrity', 'upgrade-rehearsal']) {
       const scope = await resolveAuditPriorityScope(PORTOS, taskType);
       expect(scope.exempt, taskType).toBe(true);
-      expect(scope.p3, taskType).toContainEqual(entry('persistent-mind'));
+      expect(scope.p3, taskType).toContain('persistent-mind');
       const prompt = auditQualityInstructions(taskType, PORTOS, { priorityScope: scope });
       expect(prompt, taskType).toContain('P3 areas stay fully in scope for this lane');
     }
     const scope = await resolveAuditPriorityScope(PORTOS, 'ui-runtime-bugs');
     expect(scope.exempt).toBe(false);
-    expect(scope.p3).toContainEqual(entry('persistent-mind'));
+    expect(scope.p3).toContain('persistent-mind');
     expect(auditQualityInstructions('ui-runtime-bugs', PORTOS, { priorityScope: scope }))
-      .toContain('remove every path matching these globs from the step 1 inventory');
-  });
-
-  it('hands out copies, so a caller cannot edit the catalog through the scope', async () => {
-    const scope = await resolveAuditPriorityScope(PORTOS, 'performance-efficiency');
-    const gsd = scope.p3.find((area) => area.label === 'GSD');
-    gsd.globs.push('server/**');
-    expect(getFeatureArea('gsd').codeGlobs).not.toContain('server/**');
+      .toContain('P3 is out of scope for this lane');
   });
 
   it('falls back to no scope when the usage store is unavailable, on stdout with a skip marker', async () => {

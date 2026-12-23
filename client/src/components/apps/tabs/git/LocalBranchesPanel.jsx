@@ -128,7 +128,7 @@ function LocalBranchRow({ branch, actions }) {
             <button
               ref={mergeTriggerRef}
               onClick={() => setMergeConfirm(branch.name)}
-              className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${iconBtnCls} text-gray-400 hover:text-port-accent hover:bg-port-bg rounded`}
+              className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${iconBtnCls} text-gray-400 hover:text-port-accent hover:bg-port-bg rounded`}
               title={`Merge ${branch.name} into current branch`}
               aria-label={`Merge ${branch.name} into current branch`}
             >
@@ -164,7 +164,7 @@ function LocalBranchRow({ branch, actions }) {
               ref={deleteTriggerRef}
               onClick={() => setMergedDeleteConfirm(branch.name)}
               disabled={!!cleaningUp}
-              className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${iconBtnCls} text-gray-400 hover:text-port-error hover:bg-port-bg rounded disabled:opacity-50`}
+              className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${iconBtnCls} text-gray-400 hover:text-port-error hover:bg-port-bg rounded disabled:opacity-50`}
               title={`Delete ${branch.name}${branch.worktree ? ' and its worktree' : ''}`}
               aria-label={`Delete ${branch.name}${branch.worktree ? ' and its worktree' : ''}`}
             >

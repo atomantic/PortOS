@@ -132,9 +132,13 @@ describe('promptRunner — strictest-discriminator rejection', () => {
 describe('promptRunner — API timeout enforcement', () => {
   it('backstop rejects with timeout error when executeApiRun never completes and calls stopRun', async () => {
     vi.useFakeTimers();
+    const started = Promise.withResolvers();
     // executeApiRun hangs — never invokes onComplete or onData (as a mock it
     // has no internal timer, so only promptRunner's backstop can fire).
-    runner.executeApiRun.mockImplementation(() => new Promise(() => {}));
+    runner.executeApiRun.mockImplementation(() => {
+      started.resolve();
+      return new Promise(() => {});
+    });
 
     // Kick off the call and attach the rejection assertion BEFORE advancing
     // timers — otherwise the timer-driven reject lands without a handler
@@ -149,6 +153,7 @@ describe('promptRunner — API timeout enforcement', () => {
       new RegExp(`API execution timed out after ${backstopMs}ms`)
     );
 
+    await started.promise;
     // Backstop fires at the ABSOLUTE bound + grace — advance past it.
     await vi.advanceTimersByTimeAsync(backstopMs + 2000 + 1);
     await assertion;
@@ -169,8 +174,10 @@ describe('promptRunner — API timeout enforcement', () => {
   it('backstop does not fire at the runner\'s no-progress bound while a run is still streaming', async () => {
     vi.useFakeTimers();
     let finish;
+    const started = Promise.withResolvers();
     runner.executeApiRun.mockImplementation(({ onComplete }) => {
       finish = () => onComplete({ success: true });
+      started.resolve();
       return new Promise(() => {});
     });
 
@@ -180,6 +187,7 @@ describe('promptRunner — API timeout enforcement', () => {
       timeout: 5000,
     });
 
+    await started.promise;
     // Well past the old backstop deadline (5000 + 2000) and past the default
     // 300s provider bound, but nowhere near the absolute cap.
     await vi.advanceTimersByTimeAsync(600_000);
@@ -194,12 +202,15 @@ describe('promptRunner — API timeout enforcement', () => {
   it('keeps an explicitly unbounded mind call open past provider and absolute defaults', async () => {
     vi.useFakeTimers();
     let finish;
+    const started = Promise.withResolvers();
     runner.executeApiRun.mockImplementation(({ onComplete }) => {
       finish = () => onComplete({ success: true });
+      started.resolve();
       return new Promise(() => {});
     });
     const pending = runPromptThroughProvider({ provider: apiProvider(), prompt: 'p',
       source: 'cos-persistent-mind', timeout: 0, absoluteTimeoutMs: 0 });
+    await started.promise;
     await vi.advanceTimersByTimeAsync(86_400_000);
     expect(runner.executeApiRun).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0, absoluteTimeoutMs: 0 }));
     expect(runner.stopRun).not.toHaveBeenCalled();

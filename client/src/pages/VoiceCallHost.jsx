@@ -24,6 +24,7 @@ import { Mic, MicOff, PhoneCall, Radio, Volume2 } from '../components/icons';
 import socket from '../services/socket';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
+import PageHeader from '../components/PageHeader';
 import useDrawerTab from '../hooks/useDrawerTab.js';
 import {
   CALL_FRAME_SAMPLES,
@@ -531,16 +532,14 @@ export default function VoiceCallHost() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4">
-      <header className="space-y-1">
-        <h1 className="flex items-center gap-2 text-xl font-semibold text-white"><PhoneCall size={20} />Call host</h1>
-        <p className="text-sm text-gray-400">
-          Keep this tab open on the Mac running PortOS. In <strong>Call</strong> mode it carries the
-          audio for a FaceTime Audio call: FaceTime plays into {labels.input}, and PortOS
-          answers through {labels.output}. In <strong>Capture system audio</strong> mode it only
-          listens to {labels.input} and transcribes — route any meeting app's output there via a
-          Multi-Output Device to capture it into the daily journal and the Brain inbox.
-        </p>
-      </header>
+      <PageHeader icon={PhoneCall} title="Call host" />
+      <p className="text-sm text-gray-400">
+        Keep this tab open on the Mac running PortOS. In <strong>Call</strong> mode it carries the
+        audio for a FaceTime Audio call: FaceTime plays into {labels.input}, and PortOS
+        answers through {labels.output}. In <strong>Capture system audio</strong> mode it only
+        listens to {labels.input} and transcribes — route any meeting app's output there via a
+        Multi-Output Device to capture it into the daily journal and the Brain inbox.
+      </p>
 
       {/* The shared TabPills owns the roving tabindex + arrow-key contract;
           `disabled` keeps a locked mode out of the arrow-key order too. */}

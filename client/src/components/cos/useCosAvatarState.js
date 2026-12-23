@@ -44,7 +44,14 @@ export default function useCosAvatarState({ status, statusRef, agentsRef, needsR
       speakingTimerRef.current = null;
     }
   }, []);
-  const [statusMessage, setStatusMessage] = useState("Idle - waiting for tasks...");
+  const [statusMessage, setStatusMessageState] = useState("Idle - waiting for tasks...");
+  const statusMessageRef = useRef(statusMessage);
+  const setStatusMessage = useCallback((next) => {
+    const value = typeof next === 'function' ? next(statusMessageRef.current) : next;
+    if (Object.is(statusMessageRef.current, value)) return;
+    statusMessageRef.current = value;
+    setStatusMessageState(value);
+  }, []);
   const [activeAgentMeta, setActiveAgentMeta] = useState(null);
 
   // Derive avatar style from server config, with optional dynamic override

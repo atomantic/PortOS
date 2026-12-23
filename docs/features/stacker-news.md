@@ -68,6 +68,13 @@ an already-approved action. Terminal actions may be submitted as a fresh review.
 Every transition is appended to the action ledger. Pending actions also appear
 in Review Hub and drill back to the correct account.
 
+An approval expires after 24 hours. The queue then shows **Re-submit for
+review** instead of the handoff button, and the action needs a new approval
+before it can run. A fresh approval cannot be moved back. Expired approvals, and
+actions still `executing` after an hour, no longer block **Queue zap** or **Queue
+moderation**. An interrupted or failed publish is never retried: its outcome may
+be unknown, so check Stacker News before queueing it again.
+
 Publishing discussions and comments uses reviewed API operations. Stacker News
 may return a payment-required `PayIn` state; PortOS records that as a safe
 failure and asks the user to complete payment manually. It never operates a
@@ -139,6 +146,13 @@ Every tab is scoped to one account. The header carries an account switcher that
 keeps the current tab, and each section names the account it operates on, so a
 Communities, Triage queue, Compose, or Activity list is never mistaken for a
 global one.
+
+The Automation strip and each account card show the last completed sync and, when
+a run failed, the time and reason. A community that cannot be read does not stop
+the others; the error names it. A sync in which no community could be read is not
+recorded as completed. With automatic analysis on, an item whose analysis failed
+outright is retried while it remains among the newest items; analyzed, unchanged
+content is not run again.
 
 Monitoring is off by default. Boot may arm a schedule the user already enabled,
 including a territory override on an otherwise quiet account, but it never

@@ -36,7 +36,7 @@ export default function NodeTransitionsEditor({
         <p className="text-xs text-port-warning mb-2">Endings never fire their outgoing paths.</p>
       )}
       {!form.isEnding && form.playbackMode === 'cut' && form.transitions.length !== 1 && (
-        <p className="text-xs text-port-error mb-2">Automatic cuts need exactly one path to the next cut.</p>
+        <p role="alert" className="text-xs text-port-error mb-2">Automatic cuts need exactly one path to the next cut.</p>
       )}
       <div className="space-y-3">
         {form.transitions.map((tr, index) => (
@@ -53,7 +53,7 @@ export default function NodeTransitionsEditor({
               <button
                 type="button"
                 onClick={() => removeTransition(tr)}
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted hover:text-port-error shrink-0"
+                className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted hover:text-port-error shrink-0"
                 aria-label="Remove path"
               >
                 <Trash2 size={14} />

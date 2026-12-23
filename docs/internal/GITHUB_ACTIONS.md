@@ -3,7 +3,9 @@
 Run [local pregate](PREGATE.md) before pushing. On GitHub, the required check for
 `main` is **CI Gate** on the current head. It passes when every
 selected job succeeds. Skipped jobs are allowed and failed or cancelled jobs
-block the gate. See the impact job summary for selection and reasons.
+block the gate. A cancelled run does not run the gate: the check concludes
+`cancelled` without waiting for a runner, so a newer push starts at once. See
+the impact job summary for selection and reasons.
 
 | Event | Coverage |
 | --- | --- |
@@ -35,9 +37,12 @@ Server and client `node_modules` trees are cached separately through
 `.github/actions/`. Server cache reuse requires a matching trusted-rebuild stamp.
 The setup actions restore the npm download cache only when the workspace needs
 `npm ci`. Every event can restore them. Only the job that passes
-`save-cache: 'true'` saves them, on non-PR runs, so parallel jobs never race the
-same key. Cache saves are `continue-on-error`. Jobs still verify their inputs on
-a `node_modules` cache hit.
+`save-cache: 'true'` saves them, on default-branch non-PR runs, so parallel jobs
+never race the same key and pull requests or feature-branch dispatches never
+write throwaway caches. All cache saves across workflows and composite actions
+are restricted to default-branch non-PR runs. Cache saves are
+`continue-on-error`. Jobs still verify their inputs on a `node_modules` cache
+hit.
 
 If a selected suite needs the bundled slashdo renderer, the plan enables
 shallow initialization of `lib/slashdo`. With `CI_EXPECT_SLASHDO_SUBMODULE`,
@@ -209,6 +214,14 @@ writers can release a held run this way. A GitHub rerun preserves the original
 SHA and ref. A new commit requires fresh review and release of its own run. Bot
 reruns, labels, PR review state and rerunning only the gate do not release a
 held update. Tests must pass before merging.
+
+## Reviewer request workflow (`auto-reviewer.yml`)
+
+This separate workflow requests a human reviewer on PRs opened by the design
+bot from a branch in this repository. Other PRs show a skipped job. It runs on
+`pull_request`, never checks out PR code and grants `pull-requests: write` to
+that one job. No workflow may use `pull_request_target`: GitHub restricts it on
+public repositories and the run ends in `startup_failure`.
 
 ## Runtime image security (`runtime-image-security.yml`)
 

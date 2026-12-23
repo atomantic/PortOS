@@ -33,6 +33,7 @@ import {
 } from '../services/apiCatalog';
 import { listUniverseNames } from '../services/apiUniverseBuilder';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
+import InlineStatus from '../components/ui/InlineStatus';
 
 // The explicit "no universe" choice, preserving today's behavior exactly
 // (source link only, no catalog_ingredient_refs row).
@@ -722,11 +723,11 @@ export default function CatalogIngest() {
                 have their own input rows. */}
             <div hidden={babble} className={babble ? 'hidden' : 'flex flex-wrap items-center gap-2'}>
               <button type="button" onClick={() => setSourceMode('paste')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border ${sourceMode === 'paste' ? 'border-port-accent text-white bg-port-accent/10' : 'border-port-border text-gray-300 hover:text-white'}`}>
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border ${sourceMode === 'paste' ? 'border-port-accent text-port-text bg-port-accent/10' : 'border-port-border text-gray-300 hover:text-white'}`}>
                 <Sparkles size={14} aria-hidden="true" /> Paste
               </button>
               <button type="button" onClick={() => setSourceMode('url')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border ${sourceMode === 'url' ? 'border-port-accent text-white bg-port-accent/10' : 'border-port-border text-gray-300 hover:text-white'}`}>
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm border ${sourceMode === 'url' ? 'border-port-accent text-port-text bg-port-accent/10' : 'border-port-border text-gray-300 hover:text-white'}`}>
                 <Link2 size={14} aria-hidden="true" /> URL
               </button>
               <FilePickerButton accept=".txt,.md,.markdown,text/plain,text/markdown"
@@ -801,14 +802,11 @@ export default function CatalogIngest() {
 
         {phase === 'extracting' && (
           <div className="bg-port-card border border-port-border rounded-lg p-6 space-y-3">
-            <p className="text-sm font-medium text-white flex items-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-port-accent" aria-hidden="true" />
-              {babble
+            <InlineStatus as="p" iconClassName="w-4 h-4 text-port-accent" className="text-sm font-medium text-white flex items-center gap-2">{babble
                 ? 'Pruning your brainstorm — one AI pass.'
                 : stages.length === 1 || plan?.mode === 'whole'
                 ? 'Extracting ingredients — one AI pass.'
-                : `Extracting ingredients — one pass per source chunk (${stages.length} chunk${stages.length === 1 ? '' : 's'}).`}
-            </p>
+                : `Extracting ingredients — one pass per source chunk (${stages.length} chunk${stages.length === 1 ? '' : 's'}).`}</InlineStatus>
             <ul className="space-y-1.5 mt-2">
               {stages.map((s) => (
                 <li key={s.id} className="flex items-center gap-2 text-sm">

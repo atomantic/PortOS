@@ -25,6 +25,7 @@ vi.mock('../lib/fileUtils.js', async () => {
 
 const dataSync = await import('./dataSync.js');
 const health = await import('./meatspace/meatspaceHealth.js');
+const { meatspaceEvents } = await import('./meatspace/meatspaceEvents.js');
 const { rowIdentityKeys } = await import('../lib/meatspaceRowIdentity.js');
 // The content key every machine derives for a row without createdAt.
 const legacyRowId = (row) => rowIdentityKeys(row).at(-1);
@@ -80,9 +81,14 @@ describe.each(Object.entries(FAMILIES))('applyRemote meatspace %s', (filename, f
 
     // Remote carries a copy of a local row, a different row on the same date, and a new date.
     const remote = { [fx.arrayKey]: [fx.sameDateA, fx.sameDateRemote, fx.newDate] };
+    const changed = vi.fn();
+    meatspaceEvents.on('changed', changed);
     const first = await apply(filename, remote);
+    meatspaceEvents.off('changed', changed);
 
     expect(first.applied).toBe(true);
+    const resource = { 'blood-tests.json': 'blood', 'epigenetic-tests.json': 'epigenetic', 'eyes.json': 'eyes' }[filename];
+    expect(changed).toHaveBeenCalledExactlyOnceWith({ resources: [resource] });
     const rows = (await readDoc(filename))[fx.arrayKey];
     expect(rows).toHaveLength(4);
     // Local rows survive verbatim (the pre-fix map-by-date merge kept one per date).

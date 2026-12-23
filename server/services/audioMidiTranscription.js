@@ -25,8 +25,7 @@
 import { randomUUID } from 'crypto';
 import { existsSync, statSync } from 'fs';
 import { unlink } from 'fs/promises';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { tmpdir } from 'os';
 import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
@@ -42,7 +41,7 @@ import { resolveMuscriptorPython, isMuscriptorRuntimeReady, MUSCRIPTOR_VENV_DEFA
 import { runSidecarProcess, parseSidecarResult } from '../lib/sidecarProcess.js';
 import { ServerError } from '../lib/errorHandler.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 // The sidecar lives at the repo root — resolve module-relative so the path is
 // correct regardless of the server process's cwd (mirrors pipeline/musicGen.js).
 const MUSCRIPTOR_SCRIPT = join(__dirname, '../../scripts/ml/transcribe_muscriptor.py');

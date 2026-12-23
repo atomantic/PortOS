@@ -200,8 +200,9 @@ export default function MediaJobThumb({
           className={`${imgFit} opacity-70`}
         />
       ) : (
-        <div className={`${isFill ? 'min-h-[200px]' : 'w-full h-full'} flex items-center justify-center`}>
-          <Loader2 size={14} className="animate-spin text-port-accent" />
+        <div role="status" className={`${isFill ? 'min-h-[200px]' : 'w-full h-full'} flex items-center justify-center`}>
+          <Loader2 size={14} aria-hidden="true" className="animate-spin text-port-accent" />
+          <span className="sr-only">Generating media…</span>
         </div>
       )}
       {/* Also shown at 0% when an estimate exists: the pre-step phase (weight

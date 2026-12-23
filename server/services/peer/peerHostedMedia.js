@@ -490,7 +490,7 @@ const failureLog = new Map();
 // A thumbnail's short deadline says little about the peer, so only an original's failure cools it.
 function logStreamFailure(peer, mount, err, isThumbnail) {
   if (!isThumbnail) peerCooldownUntil.set(peer.instanceId, Date.now() + PEER_COOLDOWN_MS);
-  const reason = err?.name === 'AbortError' || err?.message === 'peer media stream idle timeout' ? 'timeout' : 'transport error';
+  const reason = err?.name === 'TimeoutError' || err?.name === 'AbortError' || err?.message === 'peer media stream idle timeout' ? 'timeout' : 'transport error';
   const key = `${peer.instanceId}|${mount}|${reason}`;
   const now = Date.now();
   const entry = failureLog.get(key);

@@ -35,7 +35,7 @@ const { fableLoomEvolutionEvidenceRefs } = await import('./records.js');
 const { evolutionEvidenceStatus } = await import('../../lib/characterEvolution.js');
 const { _resetFableLoomBackend } = await import('./store.js');
 const conflictJournal = await import('../../lib/conflictJournal.js');
-const { registerSubscriptionAdapter, __resetSubscriptionAdapter } = await import('../sharing/recordEvents.js');
+const { recordEvents, registerSubscriptionAdapter, __resetSubscriptionAdapter } = await import('../sharing/recordEvents.js');
 const autoSubscribeMock = vi.fn(async () => []);
 
 beforeEach(() => {
@@ -284,12 +284,22 @@ describe('loom CRUD', () => {
       name: 'Peer draft',
       updatedAt: '2099-01-01T00:00:00.000Z',
     };
+    // An applied merge tells open pages without an 'updated' emit, which would push it back to peers.
+    const invalidated = vi.fn();
+    const updated = vi.fn();
+    recordEvents.on('invalidated', invalidated);
+    recordEvents.on('updated', updated);
     expect(await mergeLoomsFromSync([newer])).toEqual({ applied: true, count: 1 });
     expect((await getLoom(local.id)).name).toBe('Peer draft');
+    expect(invalidated.mock.calls).toEqual([[{ recordKind: 'fableLoom', recordId: local.id }]]);
 
     const stale = { ...newer, name: 'Stale peer draft', updatedAt: '2000-01-01T00:00:00.000Z' };
     expect(await mergeLoomsFromSync([stale])).toEqual({ applied: false, count: 0 });
     expect((await getLoom(local.id)).name).toBe('Peer draft');
+    expect(invalidated).toHaveBeenCalledTimes(1);
+    expect(updated).not.toHaveBeenCalled();
+    recordEvents.off('invalidated', invalidated);
+    recordEvents.off('updated', updated);
 
     const tombstone = {
       ...newer,

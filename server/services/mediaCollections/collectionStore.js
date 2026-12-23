@@ -1,7 +1,7 @@
 /** Media collection storage, canonical record shapes and inventory reads. */
 
 import { REF_MAX_LENGTH, itemKey, ITEM_KIND, parseKey } from '../../lib/mediaItemKey.js';
-import { codedError } from '../../lib/codedError.js';
+import { codedErrorFor } from '../../lib/codedError.js';
 import { sanitizeOrigin } from '../../lib/sharingOrigin.js';
 import { parseTsMs } from '../../lib/lwwTimestamp.js';
 import { join } from 'path';
@@ -16,6 +16,13 @@ export const ERR_NOT_FOUND = 'NOT_FOUND';
 export const ERR_DUPLICATE = 'DUPLICATE';
 export const ERR_VALIDATION = 'VALIDATION_ERROR';
 export const ERR_INCOMPLETE_INVENTORY = 'MEDIA_COLLECTION_INVENTORY_INCOMPLETE';
+// Carries its HTTP status, so a route in any area answers it correctly.
+export const collectionError = codedErrorFor({
+  [ERR_NOT_FOUND]: 404,
+  [ERR_VALIDATION]: 400,
+  [ERR_DUPLICATE]: 409,
+  [ERR_INCOMPLETE_INVENTORY]: 503,
+});
 
 // Bounded fan-out for the multi-record snapshot-merge / GC-sweep loops. Distinct
 // record ids ride distinct per-record write queues, so these are safe to run
@@ -40,7 +47,7 @@ const COLLECTION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 // id, so they don't need this; the write paths throw before `loadOne` runs.
 export const assertCollectionId = (id) => {
   if (typeof id !== 'string' || !COLLECTION_ID_PATTERN.test(id)) {
-    throw codedError(`Collection not found: ${id}`, ERR_NOT_FOUND);
+    throw collectionError(`Collection not found: ${id}`, ERR_NOT_FOUND);
   }
 };
 
@@ -237,7 +244,7 @@ export const withLiveRestore = (restore) => collectionWrites.exclusive(() => res
 export async function listCollections({ includeDeleted = false, requireComplete = false } = {}) {
   const { records: all, failedIds } = await store().loadAllResult();
   if (requireComplete && failedIds.length) {
-    throw codedError('Some media collections could not be loaded. Unsorted consolidation did not start.', ERR_INCOMPLETE_INVENTORY);
+    throw collectionError('Some media collections could not be loaded. Unsorted consolidation did not start.', ERR_INCOMPLETE_INVENTORY);
   }
   if (includeDeleted) return all;
   return all.filter((c) => c.deleted !== true);
@@ -256,8 +263,8 @@ export async function listCollectionIds() {
 
 export async function getCollection(id, { includeDeleted = false } = {}) {
   const c = await store().loadOne(id);
-  if (!c) throw codedError(`Collection not found: ${id}`, ERR_NOT_FOUND);
-  if (c.deleted === true && !includeDeleted) throw codedError(`Collection not found: ${id}`, ERR_NOT_FOUND);
+  if (!c) throw collectionError(`Collection not found: ${id}`, ERR_NOT_FOUND);
+  if (c.deleted === true && !includeDeleted) throw collectionError(`Collection not found: ${id}`, ERR_NOT_FOUND);
   return c;
 }
 

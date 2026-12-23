@@ -24,8 +24,8 @@ import { collectUniverseBacklog } from './universeBacklog.js';
 import { noProviderReason, resolveBurnProvider } from './providerPick.js';
 
 /**
- * Scope value → canon kinds, derived from `BIBLE_FIELD` (the job catalog renders its
- * options from the same `BIBLE_DESCRIBE_SCOPES`) so a new or renamed kind cannot orphan stored jobs.
+ * Scope value → canon kinds, derived from `BIBLE_FIELD` (`BIBLE_DESCRIBE_SCOPES`
+ * derives from the same keys) so a new or renamed kind cannot orphan stored jobs.
  */
 const SCOPE_KINDS = Object.freeze({
   all: BIBLE_KINDS,

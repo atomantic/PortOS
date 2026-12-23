@@ -43,17 +43,19 @@ vi.mock('../services/mediaCollections.js', async (importOriginal) => {
 });
 
 const { default: router } = await import('./mediaCollections.js');
-const { codedError } = await import('../lib/codedError.js');
+const { collectionError } = await import('../services/mediaCollections/collectionStore.js');
 const { ERR_DUPLICATE, ERR_VALIDATION } = await import('../services/mediaCollections.js');
 const { getPeers } = await import('../services/instances.js');
 const { PATHS } = await import('../lib/fileUtils.js');
 const { listHostedEntries, markHosted } = await import('../services/peer/peerHostedMedia.js');
 const { pullMissingAssetsFromPeer } = await import('../services/sharing/peerSyncAssets.js');
 const { saveHistory } = await import('../services/videoGen/history.js');
+const { createImageGalleryHandlers } = await import('./imageGalleryRead.js');
 
 const app = express();
 app.use(express.json());
 app.use('/api/media/collections', router);
+app.get('/api/image-gen/gallery', createImageGalleryHandlers(async () => []).list);
 app.use(errorMiddleware);
 
 const BASE = '/api/media/collections';
@@ -131,19 +133,26 @@ describe('mediaCollections routes — create / read / patch / delete', () => {
     expect((await api('patch', `/${id}`, {})).status).toBe(400);
   });
 
+  // A route in another area has no error table: the service's own status answers.
+  it('404s a gallery read filtered by an unknown collection', async () => {
+    const response = await request(app).get('/api/image-gen/gallery?collectionId=mc-ghost');
+    expect(response.status).toBe(404);
+    expect(response.body.code).toBe('NOT_FOUND');
+  });
+
   it('maps service ERR_VALIDATION and ERR_DUPLICATE to 400 and 409 on POST /', async () => {
     expect((await api('post', '', { name: '   ' })).status).toBe(400);
 
     try {
       createCollectionOverride.fn = async () => {
-        throw codedError('Invalid collection', ERR_VALIDATION);
+        throw collectionError('Invalid collection', ERR_VALIDATION);
       };
       const validationRes = await api('post', '', { name: 'Valid Name' });
       expect(validationRes.status).toBe(400);
       expect(validationRes.body.code).toBe(ERR_VALIDATION);
 
       createCollectionOverride.fn = async () => {
-        throw codedError('Collection already exists', ERR_DUPLICATE);
+        throw collectionError('Collection already exists', ERR_DUPLICATE);
       };
       const duplicateRes = await api('post', '', { name: 'Valid Name' });
       expect(duplicateRes.status).toBe(409);

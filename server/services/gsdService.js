@@ -10,6 +10,8 @@ import { join } from 'path'
 import { createHash } from 'crypto'
 import { getActiveApps } from './apps.js'
 import { resolveGsdPath } from './gsdPaths.js'
+import { safeJSONParse } from '../lib/jsonIo.js'
+import { gsdConfigSchema } from '../lib/cos/gsdValidation.js'
 
 // 30-second TTL cache per app
 const projectCache = new Map()
@@ -332,6 +334,26 @@ function derivePhaseStatus({ plans, verification, totalTasks, completedTasks }) 
 }
 
 /**
+ * Read the optional `.planning/config.json`. A missing file is not an error;
+ * an unreadable or malformed one is flagged so the rest of the project still loads.
+ * Path violations still throw from `resolveGsdPath`.
+ */
+async function readGsdConfig(repoPath) {
+  const filePath = await resolveGsdPath(repoPath, 'config.json')
+  if (!filePath) return { config: null, configError: null }
+  return readFile(filePath, 'utf-8').then(content => {
+    const parsed = gsdConfigSchema.safeParse(safeJSONParse(content, undefined))
+    if (parsed.success) return { config: parsed.data, configError: null }
+    console.log(`ℹ️ GSD config.json is malformed, ignoring it: ${filePath}`)
+    return { config: null, configError: 'malformed' }
+  }, err => {
+    if (err.code === 'ENOENT') return { config: null, configError: null }
+    console.warn(`⚠️ GSD config.json is unreadable: ${err.message}`)
+    return { config: null, configError: 'unreadable' }
+  })
+}
+
+/**
  * Get full GSD project state for a single app
  */
 export async function getGsdProject(appIdOrPath) {
@@ -381,9 +403,7 @@ export async function getGsdProject(appIdOrPath) {
     phases.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
   }
 
-  // Read config if present
-  const configContent = await safeReadFile(app.repoPath, 'config.json')
-  const config = configContent ? JSON.parse(configContent) : null
+  const { config, configError } = await readGsdConfig(app.repoPath)
 
   const result = {
     app: { id: app.id, name: app.name, repoPath: app.repoPath },
@@ -392,7 +412,8 @@ export async function getGsdProject(appIdOrPath) {
     concerns,
     projectDoc: projectDoc ? { raw: projectDoc } : null,
     phases,
-    config
+    config,
+    configError
   }
 
   setCache(`project:${appIdOrPath}`, result)

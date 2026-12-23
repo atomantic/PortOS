@@ -13,7 +13,6 @@ import {
 } from '../sharing/recordEvents.js';
 import { renameCollectionForSeries, unlinkCollectionsForSeries } from '../mediaCollections.js';
 import { isNonBlankStr, isStr, trimTo } from '../../lib/textUtils.js';
-import { codedError } from '../../lib/codedError.js';
 import { SERIES_NAME_MAX as NAME_MAX, UNIVERSE_ID_MAX } from '../../lib/pipeline/pipelineSeriesConfig.js';
 import {
   seriesStore as store,
@@ -22,6 +21,7 @@ import {
   ERR_VALIDATION,
   ERR_DUPLICATE,
   SERIES_ID_RE,
+  seriesError as codedError,
 } from './seriesSanitize.js';
 
 export async function listSeries({ includeDeleted = false } = {}) {
@@ -239,7 +239,9 @@ const SERIES_PATCH_PASSTHROUGH_FIELDS = [
   'editorialCheckConfig', 'severityWeights', 'blockingSeverities',
 ];
 
-export async function updateSeries(id, patchOrMutator = {}, { updatedAt: incomingUpdatedAt = null } = {}) {
+// `replace` (conflict-journal restore-all) writes the patch's values whole: no
+// sub-field merge, and no arc-lock refusal, since the lock is part of what returns.
+export async function updateSeries(id, patchOrMutator = {}, { updatedAt: incomingUpdatedAt = null, replace = false } = {}) {
   // `patchOrMutator` overloads (mirrors updateUniverse in
   // server/services/universeBuilder/crud.js):
   //   - Plain object: patch is applied directly inside the queue (legacy).
@@ -296,7 +298,7 @@ export async function updateSeries(id, patchOrMutator = {}, { updatedAt: incomin
       patch = patchOrMutator;
     }
 
-    if (cur.locked?.arc === true && Object.hasOwn(patch, 'arc')
+    if (!replace && cur.locked?.arc === true && Object.hasOwn(patch, 'arc')
       && (patch.arc === null || Object.hasOwn(patch.arc || {}, 'seriesDesign'))
       && JSON.stringify(sanitizeSeriesDesign(patch.arc?.seriesDesign)) !== JSON.stringify(cur.arc?.seriesDesign ?? null)) {
       throw codedError('Arc is locked — unlock it before changing the series design', ERR_VALIDATION);
@@ -320,15 +322,18 @@ export async function updateSeries(id, patchOrMutator = {}, { updatedAt: incomin
     const mergedExportSettings = 'exportSettings' in patch
       ? (patch.exportSettings === null
         ? null
-        : { ...(cur.exportSettings || {}), ...(patch.exportSettings || {}) })
+        : { ...(replace ? {} : cur.exportSettings), ...(patch.exportSettings || {}) })
       : cur.exportSettings;
     const overrides = {};
     for (const key of SERIES_PATCH_PASSTHROUGH_FIELDS) if (key in patch) overrides[key] = patch[key];
+    // An arc without the design key: an edit keeps the current design. A whole
+    // restore clears it with an explicit null, since sync reads a missing key as
+    // an older sender and keeps the peer's.
+    const designless = patch.arc && !Object.hasOwn(patch.arc, 'seriesDesign') && Object.hasOwn(cur.arc || {}, 'seriesDesign');
     const next = sanitizeSeries({
       ...cur,
       ...overrides,
-      ...('arc' in patch ? { arc: patch.arc && !Object.hasOwn(patch.arc, 'seriesDesign') && Object.hasOwn(cur.arc || {}, 'seriesDesign')
-        ? { ...patch.arc, seriesDesign: cur.arc.seriesDesign } : patch.arc } : {}),
+      ...('arc' in patch ? { arc: designless ? { ...patch.arc, seriesDesign: replace ? null : cur.arc.seriesDesign } : patch.arc } : {}),
       // Per-series prose-export settings (#2181): per-field merge (see
       // mergedExportSettings above); `null` clears; omission preserves.
       ...('exportSettings' in patch ? { exportSettings: mergedExportSettings } : {}),

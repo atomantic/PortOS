@@ -10,6 +10,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import IconPicker from '../components/IconPicker';
 import FolderPicker from '../components/FolderPicker';
 import Banner from '../components/ui/Banner';
+import PageHeader from '../components/PageHeader';
 import { NON_PM2_TYPES, isStandardizable, getAppTypeLabel } from '../components/apps/constants';
 import { pluralize } from '../lib/textUtils';
 
@@ -335,10 +336,11 @@ export default function CreateApp() {
 
   return (
     <div className="@container/page min-w-0 max-w-5xl mx-auto">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-white">Add App</h1>
-        <p className="text-gray-500">Import an existing project or create a new one from a template</p>
-      </div>
+      <PageHeader
+        title="Add App"
+        subtitle="Import an existing project or create a new one from a template"
+        className="mb-6"
+      />
 
       {(setupErrors.provider || setupErrors.directory) && (
         <ListLoadError what="app setup defaults" error={setupErrors.directory || setupErrors.provider}

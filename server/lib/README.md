@@ -60,6 +60,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `periodicSync/` | Single-flight personal-data sync, machine-local cursors, and run status persistence. |
 | `persistent/` | Persistent Mind capabilities, validation, policy, and runtime data projections. Orchestration lives in `server/services/persistent/`. |
 | `provider/` | Provider models, execution options, harness and gateway registries, and configuration projections. Orchestration lives in `server/services/provider/`. |
+| `ui/` | Browser-safe shared UI copy glossary (`copyGlossary.js`) used by navigation, headers, widgets, and local model controls. |
 | `universe/` | Universe bible completeness and limits, canon, markdown, prompt renderers, starters, visual profile and style, and builder validation. |
 | `uv/` | The pinned uv release: version and per-target archive digests shared by every uv bootstrap. |
 | `print/` | Print layout shared by the board game studio and the deck designer: paper sizes, card trims, bleed, N-up imposition with duplex backs, board tiling, crop marks and print resolution (`printLayout.js`, re-exported by `client/src/lib/printLayout.js`), the print-ready PDF builder (`printSheetPdf.js`) and the print query schema (`printValidation.js`). |
@@ -83,12 +84,13 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `maintenance/` | Maintenance reservation state transitions. |
 | `mediaModels/` | Shipped media-model catalog defaults, metadata, and upgrades. |
 | `music/` | Shared music helpers, including Demucs stem modes, model plans, and output names. |
+| `notes/` | Vault note rules shared with the client, such as wikilink resolution. |
 | `pi/` | Pi provider endpoint extension. |
 | `realtime/` | Realtime client and server transport, event emitters, and wire protocol. |
 | `requestAdmission/` | In-memory request queues with bounded concurrency, priority aging, and caller-owned admission policy. |
 | `schema/` | Shared schema primitives and JSON Schema conversion. |
 | `schemaVersions/` | Versioned schema identifiers for creative media, music, platform, and story canon. |
-| `setupScript/` | Shared media runtime setup-script launch, cancellation and streamed install progress. |
+| `setupScript/` | Shared media runtime setup-script launch, cancellation and streamed install progress, plus the offline Python runtime's environment, probe and virtualenv path helpers. |
 | `sharing/` | Shared peer sync result codes and user-facing labels. |
 | `skills/` | Skill applicability, linting, and registry metadata. |
 | `socketContracts/` | Domain-owned Socket.IO payload contracts composed by `socketEventContracts.js`. |

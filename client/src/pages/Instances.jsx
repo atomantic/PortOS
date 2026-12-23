@@ -21,6 +21,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import { PeerCard } from '../components/instances/PeerCard';
 import { AddPeerForm } from '../components/instances/AddPeerDrawer';
 import SelfCard from '../components/instances/SelfCard';
+import PendingDiscoveriesPanel from '../components/instances/PendingDiscoveriesPanel';
 import { GreebleNetworkTopology } from '../components/greebles';
 
 export { AddPeerForm, PeerCard };
@@ -45,6 +46,7 @@ function InstancesContent() {
   };
   const [self, setSelf] = useState(null);
   const [peers, setPeers] = useState([]);
+  const [pendingDiscoveries, setPendingDiscoveries] = useState([]);
   const [syncStatus, setSyncStatus] = useState(null);
   const [tailnetInfo, setTailnetInfo] = useState(null);
   const [networkExposure, setNetworkExposure] = useState(null);
@@ -77,6 +79,7 @@ function InstancesContent() {
       // Peer events can be newer than this read; the other snapshot fields
       // still belong to the latest request and must settle independently.
       if (peerRevision === peerEventRevision.current) setPeers(data.peers);
+      if (Array.isArray(data.pendingDiscoveries)) setPendingDiscoveries(data.pendingDiscoveries);
       // A completion delivered during this request is newer than its cursor snapshot.
       const status = data.syncStatus ?? null;
       setSyncStatus(cursorUpdates.size ? {
@@ -108,6 +111,9 @@ function InstancesContent() {
       setPeers(updatedPeers);
     };
     const stopPeersUpdated = subscribeSocketEvent('instances:peers:updated', handlePeersUpdated);
+    const stopDiscoveriesUpdated = subscribeSocketEvent('instances:discoveries:updated', (updated) => {
+      if (Array.isArray(updated)) setPendingDiscoveries(updated);
+    });
     const stopSyncProgress = subscribeSocketEvent('sync:progress', (payload) => {
       if (!payload?.peerId) return;
       if (payload.phase === 'start') {
@@ -140,6 +146,7 @@ function InstancesContent() {
       snapshotRequest.current += 1;
       pendingCursorUpdates.current = null;
       stopPeersUpdated();
+      stopDiscoveriesUpdated();
       stopSyncProgress();
     };
   }, [fetchData]);
@@ -212,6 +219,17 @@ function InstancesContent() {
             {snapshotLoaded && !snapshotError && focusedPeerId && !peers.some(peer => peer.id === focusedPeerId) && (
               <p role="status" className="text-sm text-gray-400">The linked peer is no longer registered on this install.</p>
             )}
+
+            <PendingDiscoveriesPanel
+              discoveries={pendingDiscoveries}
+              onApproved={(id, peer) => {
+                setPendingDiscoveries((prev) => prev.filter((item) => item.id !== id));
+                setPeers((prev) => (prev.some((p) => p.id === peer.id) ? prev : [...prev, peer]));
+              }}
+              onDismissed={(id) => {
+                setPendingDiscoveries((prev) => prev.filter((item) => item.id !== id));
+              }}
+            />
 
             {peers.length > 0 && (
               <div className="space-y-4">

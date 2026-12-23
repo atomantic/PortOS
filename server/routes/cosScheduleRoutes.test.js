@@ -34,6 +34,7 @@ vi.mock('../services/taskSchedule.js', () => ({
   getUpcomingTasks: vi.fn(),
   getTaskInterval: vi.fn(),
   shouldRunTask: vi.fn(),
+  viewedScheduleStatus: vi.fn(async (_taskType, _interval, check) => check),
   loadActiveTypeCheck: vi.fn().mockResolvedValue('active-check'),
   updateTaskInterval: vi.fn(),
   triggerOnDemandTask: vi.fn(),
@@ -449,6 +450,18 @@ describe('CoS Schedule Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.status).toEqual(status);
       expect(taskSchedule.shouldRunTask).toHaveBeenCalledWith('do-release', null, { hasActiveTask: 'active-check' });
+    });
+
+    it('returns the status the Schedule page shows, not the bare global verdict', async () => {
+      const interval = { type: 'cron', cronExpression: '0 9 * * *', enabled: true };
+      const shown = { shouldRun: false, reason: 'on-demand-only' };
+      taskSchedule.updateTaskInterval.mockResolvedValue(interval);
+      taskSchedule.shouldRunTask.mockResolvedValue({ shouldRun: false, reason: 'cron-cooldown' });
+      taskSchedule.viewedScheduleStatus.mockResolvedValueOnce(shown);
+
+      const response = await request(app).put('/api/cos/schedule/task/do-release').send({ enabled: true });
+
+      expect(response.body.status).toEqual(shown);
     });
 
     it('should return 400 for invalid enabled type', async () => {

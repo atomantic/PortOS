@@ -40,7 +40,7 @@ export function StoryboardSetup({
           running ? 'border-port-accent text-port-accent' :
           'border-port-border text-gray-500'
         }`}>
-          {done ? <Check size={10} /> : running ? <Loader2 size={10} className="animate-spin" /> : n}
+          {done ? <Check size={10} aria-hidden="true" /> : running ? <span role="status" className="inline-flex"><Loader2 size={10} aria-hidden="true" className="animate-spin" /><span className="sr-only">In progress</span></span> : n}
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5">

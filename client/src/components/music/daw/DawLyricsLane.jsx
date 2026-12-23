@@ -129,11 +129,11 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
               const { cue, index, startSec } = entry;
               const width = px(lineEnd(entry, timed[position + 1]) - startSec);
               return (
-                <div key={cue.id ?? index} className={`absolute top-10 flex h-8 items-stretch overflow-hidden rounded-sm border ${index === active ? 'border-port-accent bg-port-accent/30 text-white' : 'border-port-border bg-port-bg text-gray-300'}`}
+                <div key={cue.id ?? index} className={`absolute top-10 flex h-8 items-stretch overflow-hidden rounded-sm border ${index === active ? 'border-port-accent bg-port-accent/30 text-port-text' : 'border-port-border bg-port-bg text-gray-300'}`}
                   style={{ left: px(startSec), width }}>
                   <button type="button" className="min-w-0 flex-1 truncate px-1 text-left text-xs hover:bg-port-card" aria-current={index === active ? 'true' : undefined}
                     title={cue.text} onClick={() => onSeek(Math.max(0, startSec))}>{cue.text}</button>
-                  <button type="button" className="shrink-0 px-1 text-gray-400 hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Edit line ${index + 1}`} onClick={() => setEditing(index)}>
+                  <button type="button" className="shrink-0 px-1.5 text-gray-400 hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24" aria-label={`Edit line ${index + 1}`} onClick={() => setEditing(index)}>
                     <Pencil className="h-3 w-3" />
                   </button>
                 </div>

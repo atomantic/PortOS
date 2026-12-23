@@ -157,8 +157,7 @@ describe('startReferenceAudioImport — outcomes', () => {
     it('still completes with the filename when the attach fails', async () => {
       attachReferenceAudio.mockRejectedValue(new Error('disk full'));
       await startReferenceAudioImport('https://example.com/clip', target);
-      await flush();
-      expect(completeFrame()).toMatchObject({ filename: FILE, attached: false });
+      await vi.waitFor(() => expect(completeFrame()).toMatchObject({ filename: FILE, attached: false }));
       expect(broadcastSse).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: 'error' }));
     });
   });

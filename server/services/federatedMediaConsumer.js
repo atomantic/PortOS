@@ -136,7 +136,7 @@ export async function probeFederatedMediaProvider(peer, { signal, now = Date.now
     peer,
   ).then((response) => ({ response }), (error) => ({ error }));
   if (outcome.error) {
-    return probeResult(now, 'unreachable', outcome.error?.name === 'AbortError' ? 'timeout' : 'request-failed');
+    return probeResult(now, 'unreachable', ['TimeoutError', 'AbortError'].includes(outcome.error?.name) ? 'timeout' : 'request-failed');
   }
 
   const body = await readResponseJson(outcome.response, { fallback: null, emptyValue: null }).catch(() => null);

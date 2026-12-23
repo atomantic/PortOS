@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { frameTimecode, planCoverage } from './coveragePlan.js';
 import { checkCoveragePlan, coveragePlanCsv, coveragePlanLocks, moveCoverageCut, setCoverageException, setCoverageLock, setCoverageTake } from './coveragePlanCheck.js';
 import { filmCoverageInput, framingFromText, musicVideoCoverageInput } from './coveragePlanInputs.js';
+import { coveragePlanInputSchema } from './coveragePlanValidation.js';
 import { filmScript } from '../film/filmScript.js';
 
 const dialogueInput = (over = {}) => ({
@@ -231,5 +232,23 @@ describe('Music Video and Film inputs', () => {
     // A deleted setup is not a camera: the take stays usable rather than being blocked by a dangling id.
     const dangling = filmCoverageInput(script, { startSec: 0, endSec: 4 }, { revision: 'r', finishing: { ...finishing, shots: { look: { camera: { setupId: 'cam-gone' } } } } });
     expect(dangling.takes[0].cameraId).toBeNull();
+  });
+
+  it('leaves a retimed or reversed take out, with the reason, in both editors', () => {
+    const script = filmScript('INT. HALL - DAY\n\n[[SHOT fast 4s]]\n[[TAKE fast.mp4]]\n\n[[SHOT back 4s]]\n[[TAKE back.mp4]]\n\n[[SHOT plain 4s]]\n[[TAKE plain.mp4]]');
+    const film = filmCoverageInput(script, { startSec: 0, endSec: 12 }, { revision: 'r', finishing: { shots: { fast: { speedFps: 24 }, back: { reverse: true } } } });
+    const project = { scenes: [
+      { sceneId: 'fast', startSec: 0, endSec: 4, videoHistoryId: 'a', speedFps: 24 },
+      { sceneId: 'back', startSec: 4, endSec: 8, videoHistoryId: 'b', reverse: true },
+      { sceneId: 'plain', startSec: 8, endSec: 12, videoHistoryId: 'c' },
+    ] };
+    const video = musicVideoCoverageInput(project, { startSec: 0, endSec: 12 });
+    for (const [input, ids] of [[film, ['fast:fast.mp4', 'back:back.mp4']], [video, ['scene:fast', 'scene:back']]]) {
+      expect(input.takes).toHaveLength(1);
+      expect(coveragePlanInputSchema.safeParse(input).success).toBe(true);
+      const { leftOut } = planCoverage(input);
+      expect(leftOut.map((item) => item.id)).toEqual(ids);
+      expect(leftOut.map((item) => item.reason)).toEqual([expect.stringContaining('another speed'), expect.stringContaining('in reverse')]);
+    }
   });
 });

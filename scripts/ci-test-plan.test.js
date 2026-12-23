@@ -1076,6 +1076,27 @@ describe('path-gated single-purpose jobs', () => {
     }
   });
 
+  it('gates shellcheck execution and fixture proof on shell script coverage', () => {
+    const shellScript = 'scripts/db.sh';
+    const lint = (mode, files) => githubPlanOutput({
+      ...buildCiTestPlan(['docs/README.md']),
+      lint: { mode, files },
+    }).shell_lint;
+    expect(lint('full', [])).toBe(true);
+    expect(lint('files', [shellScript])).toBe(true);
+    expect(lint('files', ['shell/ghostty.sh'])).toBe(false);
+    expect(lint('files', ['client/src/App.test.jsx'])).toBe(false);
+    expect(lint('skip', [])).toBe(false);
+    expect(githubPlanOutput(buildCiTestPlan([shellScript], { trackedFiles: [shellScript] })).shell_lint).toBe(true);
+    expect(githubPlanOutput(buildCiTestPlan(['scripts/run-shellcheck.js'], { trackedFiles: ['scripts/run-shellcheck.js'] })).full).toBe(true);
+    expect(githubPlanOutput(buildCiTestPlan(['scripts/lib/shellcheck.js'], { trackedFiles: ['scripts/lib/shellcheck.js'] })).full).toBe(true);
+    expect(githubPlanOutput(buildCiTestPlan(['scripts/fixtures/shellcheck/unquoted-expansion.sh'], { trackedFiles: ['scripts/fixtures/shellcheck/unquoted-expansion.sh'] })).full).toBe(true);
+    const { lint: job } = readCiJobs();
+    for (const name of ['Lint shell scripts with shellcheck', 'Prove shellcheck rejects the known-bad fixture']) {
+      expect(job).toContain(`- name: ${name}\n        if: fromJSON(needs.impact.outputs.plan).shell_lint`);
+    }
+  });
+
   it('selects the Docker containment live job for the profile, executor and engine resolver only', () => {
     for (const file of ['server/lib/dockerContainment.js', 'server/lib/dockerEgressProxy.js', 'server/services/dockerContainment.js', 'server/services/dockerEngine.js', 'server/lib/bufferedSpawn.js']) {
       expect(realPlan([file]).dockerContainmentLive, file).toBe(true);
@@ -1541,7 +1562,7 @@ describe('browser shard pre-filter (#24522)', () => {
     it('never fails the impact step: the CLI swallows an error and writes no outputs', () => {
       const outputFile = join(scratch, 'cli-out');
       writeFileSync(outputFile, '');
-      const result = execFileSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'ci-test-plan.js'), '--prune-browser-shards'], {
+      const result = execFileSync(process.execPath, [join(import.meta.dirname, 'ci-test-plan.js'), '--prune-browser-shards'], {
         env: { PATH: process.env.PATH, CI_PLAN: 'not json', GITHUB_OUTPUT: outputFile }, encoding: 'utf8', stdio: PLANNER_STDIO,
       });
       expect(result).toContain('Browser shard pre-filter skipped');
@@ -1550,7 +1571,7 @@ describe('browser shard pre-filter (#24522)', () => {
   });
 
   describe('browserShardsRemaining', () => {
-    const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+    const repoRoot = dirname(import.meta.dirname);
     const FILM_LOOK = 'server/lib/film/filmLook.browser.test.js';
     const GREYBOX = 'server/routes/catalogGreyboxViewer.browser.test.js';
     const SECOND_SHARD_SUITE = 'server/services/musicVideo/composition/documentFilmLook.browser.test.js';
