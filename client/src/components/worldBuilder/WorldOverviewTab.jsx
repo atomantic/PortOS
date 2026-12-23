@@ -7,14 +7,38 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseMoodBoardPicker';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import useAsyncAction from '../../hooks/useAsyncAction';
+import useImageRenderSettings from '../../hooks/useImageRenderSettings';
+import { RENDER_TARGET } from '../../lib/imageGenModes';
 import { formatDateTime } from '../../lib/formatters';
 import { boardChoiceFromRecord, boardIdFromChoice } from '../../lib/styleSourceChoice.js';
 import { deleteWorldProject, updateWorldProject } from '../../services/apiWorldBuilder.js';
 
 const DESCRIPTION_LIMIT = 2000;
 
+const LOCAL_DEPTH = 'local-depth';
+
+/** Which image model makes the world's depth and normal maps (#25619): any edit-capable backend, or depth on this machine. */
+function MapSourceField({ project, saving, onSave }) {
+  const { backends } = useImageRenderSettings({ target: RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, needsInputImages: true });
+  const options = [...backends.map((b) => [b.id, b.label]), [LOCAL_DEPTH, 'This machine (Depth Anything V2 Small, depth only)']];
+  // A saved backend that is now disabled stays visible so the page shows what is stored.
+  if (!options.some(([id]) => id === project.depthProvider)) options.unshift([project.depthProvider, `${project.depthProvider} (not enabled)`]);
+  return (
+    <section aria-labelledby="world-map-source" className="min-w-0 space-y-2 border-t border-port-border pt-4">
+      <h2 id="world-map-source" className="text-sm font-medium text-port-text">Maps</h2>
+      <FormField label="Make views and maps with" labelClassName={labelCls}
+        hint="The editor agent uses it for new views and maps. On this machine it makes depth maps only; views then use the catalog's default image model.">
+        <select value={project.depthProvider} disabled={saving} onChange={(event) => onSave({ depthProvider: event.target.value })} className={inputCls}>
+          {options.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </FormField>
+    </section>
+  );
+}
+
 /**
- * A World Project's name and description, its linked style and deleting it.
+ * A World Project's name and description, its linked style, where its maps
+ * come from, and deleting it.
  * `draft` holds only edited fields, so a change made elsewhere shows in the rest.
  */
 export default function WorldOverviewTab({ project, draft, setDraft, onSaved }) {
@@ -85,6 +109,8 @@ export default function WorldOverviewTab({ project, draft, setDraft, onSaved }) 
           )}
         </fieldset>
       </form>
+
+      <MapSourceField project={project} saving={saving} onSave={(patch) => save([], patch)} />
 
       <section aria-label="Delete project" className="min-w-0 space-y-2 border-t border-port-border pt-4">
         <button type="button" className="port-btn port-btn-danger" disabled={confirming || removing} onClick={() => setConfirming(true)}>

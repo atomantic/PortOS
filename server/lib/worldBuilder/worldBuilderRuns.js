@@ -44,7 +44,13 @@ const makeMapAction = z.object({
   type: z.enum(SURFACE_MAP_TYPES),
   reason: z.string().trim().max(500),
 });
-export const editorResponseSchema = z.object({ actions: z.array(makeMapAction).max(12) });
+// A missing or poor view image, made to match the front view (the front from the cover image).
+const makeViewAction = z.object({
+  action: z.literal('make-view'),
+  slot: z.enum(VIEW_SLOTS),
+  reason: z.string().trim().max(500),
+});
+export const editorResponseSchema = z.object({ actions: z.array(z.discriminatedUnion('action', [makeMapAction, makeViewAction])).max(12) });
 
 // Lenient predicates for the prompt runner's JSON extraction and schema retry.
 export const isReviewResponse = (value) => reviewResponseSchema.safeParse(value).success;

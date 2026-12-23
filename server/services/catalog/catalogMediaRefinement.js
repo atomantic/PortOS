@@ -98,13 +98,18 @@ export async function readEditSourceDimensions(filename) {
   return dimensions;
 }
 
+/** The universe that owns a record, or null; refused while ownership is in conflict. */
+export async function resolveCatalogUniverse(id) {
+  const ownership = await getPrimitiveContext(id, { includeDerived: false });
+  if (ownership.status === 'conflict') throw new ServerError('Resolve universe ownership before refining', { status: 409 });
+  return ownership.owner ? getUniverse(ownership.owner.refId) : null;
+}
+
 // The record's render target (its universe's pin, else the character-sheet
 // default), how many identity guides that backend takes beside an init image
 // (`maxGuides`) and how many seed images a render without one takes (`maxSeeds`).
 export async function resolveCatalogImageTarget(id) {
-  const ownership = await getPrimitiveContext(id, { includeDerived: false });
-  if (ownership.status === 'conflict') throw new ServerError('Resolve universe ownership before refining', { status: 409 });
-  const universe = ownership.owner ? await getUniverse(ownership.owner.refId) : null;
+  const universe = await resolveCatalogUniverse(id);
   const settings = await getSettings();
   const pin = recordRenderPin(universe || {});
   return { universe, ...resolveImageTargetLimits(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, {

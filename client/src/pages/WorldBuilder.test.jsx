@@ -22,6 +22,9 @@ vi.mock('../components/worldBuilder/WorldAgentPicker', () => ({ default: ({ labe
   </button>
 ) }));
 vi.mock('../services/apiCatalog', () => ({ createCatalogIngredient: vi.fn() }));
+vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({
+  backends: [{ id: 'codex', label: 'Codex' }, { id: 'gemini', label: 'Gemini' }], imageCfg: { mode: 'codex' },
+}) }));
 vi.mock('../components/IngredientPicker', () => ({ default: ({ open, type, onSelect }) => (open
   ? <button type="button" onClick={() => onSelect({ id: `picked-${type}` })}>pick {type}</button> : null) }));
 vi.mock('../services/apiUniverseBuilder.js', () => ({
@@ -34,7 +37,7 @@ import WorldBuilderRoutes from '../routes/WorldBuilderRoutes';
 
 const ID = 'world-1';
 const project = (extra = {}) => ({
-  id: ID, name: 'Reading room', description: 'A quiet room', updatedAt: '2026-01-01T00:00:00.000Z',
+  id: ID, name: 'Reading room', description: 'A quiet room', depthProvider: 'gemini', updatedAt: '2026-01-01T00:00:00.000Z',
   style: { universeId: null, moodBoardId: null, styleSnapshot: null },
   tool: { ready: true, reason: null, executionMode: 'trusted-local', version: '5.3.0' }, ...extra,
 });
@@ -102,6 +105,16 @@ describe('World Project workspace', () => {
     expect(api.updateWorldProject).toHaveBeenCalledWith(ID, { name: 'Library', description: 'A quiet room' }, { silent: true });
     expect(await screen.findByRole('heading', { level: 1, name: 'Library' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save details' })).toBeDisabled();
+  });
+
+  it('chooses where the world\'s views and maps come from, including depth on this machine', async () => {
+    api.updateWorldProject.mockResolvedValue(project({ depthProvider: 'local-depth' }));
+    renderAt(`/world-builder/${ID}`);
+    const source = await screen.findByLabelText('Make views and maps with');
+    expect(source).toHaveValue('gemini');
+    await userEvent.selectOptions(source, 'local-depth');
+    expect(api.updateWorldProject).toHaveBeenCalledWith(ID, { depthProvider: 'local-depth' }, { silent: true });
+    await waitFor(() => expect(screen.getByLabelText('Make views and maps with')).toHaveValue('local-depth'));
   });
 
   it('links a universe and a board, then refreshes the saved copy with the same links', async () => {

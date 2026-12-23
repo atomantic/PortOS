@@ -28,7 +28,8 @@ vi.mock('./catalogMedia.js', () => ({ readImageGenerationMetadata: async () => (
 const publishComparisonSheet = vi.hoisted(() => vi.fn(async () => null));
 vi.mock('./catalogComparisonSheet.js', () => ({ publishComparisonSheet }));
 const checkCatalogSurfaceMap = vi.hoisted(() => vi.fn(async () => ({ ok: true, reasons: [] })));
-vi.mock('./catalogSurfaceMaps.js', () => ({ checkCatalogSurfaceMap }));
+const claimEmptyViewSlot = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('./catalogSurfaceMaps.js', () => ({ checkCatalogSurfaceMap, claimEmptyViewSlot }));
 
 const { mediaJobEvents } = await import('../mediaJobQueue/index.js');
 const { catalogEvents } = await import('./catalogEvents.js');
@@ -121,6 +122,16 @@ describe('catalogImageAttachHook', () => {
     expect(checkCatalogSurfaceMap.mock.calls).toEqual([['ing-m', 'depth.png'], ['ing-m', 'mask.png']]);
     expect(attachedKeys().map((r) => r.mediaKey)).toEqual(expect.arrayContaining(['depth.png', 'mask.png']));
     expect(events.filter((id) => id === 'ing-m')).toHaveLength(3);
+  });
+
+  it('offers a made view image its slot once filed, and a failed claim never blocks the filing', async () => {
+    await emit({ catalogAttach: { ingredientId: 'ing-v', kind: 'reference', viewSlot: 'side' } }, 'side.png');
+    claimEmptyViewSlot.mockRejectedValueOnce(new Error('locked'));
+    await emit({ catalogAttach: { ingredientId: 'ing-v', kind: 'reference', viewSlot: 'back' } }, 'back.png');
+    await emit({ catalogAttach: { ingredientId: 'ing-v', kind: 'reference' } }, 'plain.png');
+    await hook.__testing.settled();
+    expect(claimEmptyViewSlot.mock.calls).toEqual([['ing-v', 'side.png', 'side'], ['ing-v', 'back.png', 'back']]);
+    expect(attachedKeys().map((r) => r.mediaKey)).toEqual(expect.arrayContaining(['side.png', 'back.png', 'plain.png']));
   });
 
   it('hands a comparison sheet on to its partner, and only a comparison sheet', async () => {

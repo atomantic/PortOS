@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
-vi.mock('../../services/apiCatalog', () => ({ generateCatalogSurfaceMap: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn() }));
+vi.mock('../../services/apiCatalog', () => ({ generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn() }));
 vi.mock('../../hooks/useModelInputPreview', () => ({ useModelInputPreview: () => ({ preview: { sentPrompt: 'example' }, error: null }) }));
 vi.mock('../../hooks/useImageRenderSettings', () => {
   const Icon = () => null;
@@ -12,7 +12,7 @@ vi.mock('../../hooks/useImageRenderSettings', () => {
 vi.mock('../media/GlbViewer', () => ({ default: ({ src }) => <div data-testid="glb">{src}</div> }));
 vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 import Catalog3dPanel from './Catalog3dPanel';
-import { generateCatalogSurfaceMap, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 
 const ref = (mediaKey, library = {}, extra = {}) => ({ mediaKey, kind: 'reference', library, ...extra });
 const depth = (mediaKey, source, check) => ref(mediaKey, { derivedFrom: { mediaKey: source, kind: 'reference' },
@@ -36,6 +36,7 @@ const mountReady = async (props) => { const view = mount(props); await screen.fi
 beforeEach(() => {
   vi.clearAllMocks();
   generateCatalogSurfaceMap.mockResolvedValue({ jobId: 'job' });
+  generateCatalogView.mockResolvedValue({ jobId: 'job' });
   updateCatalogIngredientMediaLibrary.mockResolvedValue({});
 });
 
@@ -63,12 +64,30 @@ describe('Catalog3dPanel', () => {
   it('composes a map with the chosen model before sending it, and runs local depth straight away', async () => {
     await mountReady();
     fireEvent.click(screen.getByRole('button', { name: 'Gemini' }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Make' })[1]);
+    // Make buttons in order: front view, its depth, normals and mask maps, then the side and back views.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Make' })[2]);
     expect(generateCatalogSurfaceMap).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'normals', mode: 'gemini' }));
     fireEvent.click(screen.getByRole('button', { name: 'Local' }));
     await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenLastCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'depth', mode: 'local-depth' }));
+  });
+
+  it('makes a side view to match the front view after previewing it, and offers side and back views only once there is a front view', async () => {
+    await mountReady();
+    fireEvent.click(screen.getByRole('button', { name: 'Gemini' }));
+    const makes = screen.getAllByRole('button', { name: 'Make' });
+    expect(makes).toHaveLength(6);
+    fireEvent.click(makes[4]);
+    expect(generateCatalogView).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(generateCatalogView).toHaveBeenCalledWith('prop', { slot: 'side', mode: 'gemini' }));
+    expect(generateCatalogSurfaceMap).not.toHaveBeenCalled();
+  });
+
+  it('offers only the front view when no image holds the front slot yet', async () => {
+    mount({ media: [ref('cover.png')] });
+    expect(screen.getAllByRole('button', { name: 'Make' })).toHaveLength(1);
   });
 
   it('shows the measured size and each saved model, flagging one built from a replaced view, and uploads a GLB', async () => {

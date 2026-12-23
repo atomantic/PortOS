@@ -15,8 +15,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_INSTRUCTIONS, SURFACE_MAP_LABELS, mapRole, mapTypeOfRole,
+  LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_INSTRUCTIONS, SURFACE_MAP_LABELS, isMapRole, mapRole, mapTypeOfRole, viewImages, viewInstruction,
 } from '../../lib/catalog/catalogSurfaceMaps.js';
+import { universeAestheticLine } from '../../lib/universe/universeVisualStyle.js';
 import { DEPTH_MAP_MODEL } from '../../lib/image/depthMap.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { ServerError, emitErrorEvent } from '../../lib/errorHandler.js';
@@ -27,7 +28,9 @@ import { attachGeneratedMedia, listMediaForIngredient, updateMediaLibrary } from
 import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 import { getSettings } from '../settings.js';
 import { previewImagePrompt } from '../imageGen/promptPreview.js';
-import { catalogImageBackend, enqueueCatalogImage, readEditSourceDimensions, resolveImageTargetLimits } from './catalogMediaRefinement.js';
+import {
+  catalogImageBackend, enqueueCatalogImage, readEditSourceDimensions, resolveCatalogUniverse, resolveImageTargetLimits,
+} from './catalogMediaRefinement.js';
 import { catalogEvents } from './catalogEvents.js';
 
 const mapLibrary = (source, type, sourceInfo, check) => ({
@@ -73,6 +76,68 @@ export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode
     settings: target.settings, local: target.local, cloud: target.cloud,
     catalogAttach: { ingredientId: item.id, kind: 'reference', role: mapRole(type), library: mapLibrary(source, type, sourceInfo), surfaceMap: type },
   });
+}
+
+const VIEW_SLOT_LABELS = Object.freeze({ front: 'Front view', side: 'Side view', back: 'Back view' });
+const isPlainImage = (m) => !m.deleted && (m.kind === 'portrait' || m.kind === 'reference') && !isMapRole(m.role);
+
+/**
+ * The image a view is edited from: the front view for side and back (they
+ * must match it), and for the front view the cover image, else the first image.
+ */
+function viewEditSource(media, slot) {
+  if (slot !== 'front') return viewImages(media).front || null;
+  const images = media.filter(isPlainImage);
+  return images.find((m) => m.kind === 'portrait') || images[0] || null;
+}
+
+/**
+ * Queue (or, with `preview`, compose) one view image for a record, edited from
+ * its front view (or, for the front view, its cover image) with any image
+ * backend that takes an input image (`mode`; omitted means the catalog's
+ * default). The attach hook files it and gives it the slot when the slot is
+ * empty; otherwise it waits as a candidate the person can choose.
+ */
+export async function generateCatalogView(id, { slot, mode }, { preview = false } = {}) {
+  await assertCatalogIdentityWritable(id);
+  const item = await getIngredient(id);
+  if (!item) throw new ServerError('Ingredient not found', { status: 404 });
+  const source = viewEditSource(await listMediaForIngredient(id), slot);
+  if (!source) {
+    throw slot === 'front'
+      ? new ServerError('Add an image of this record first', { status: 400, code: 'VIEW_SOURCE_MISSING' })
+      : new ServerError('Choose or make the front view first: the side and back views are made to match it', { status: 400, code: 'VIEW_FRONT_REQUIRED' });
+  }
+  const dimensions = await readEditSourceDimensions(source.mediaKey);
+  const target = resolveImageTargetLimits(await getSettings(), RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { mode: mode || undefined },
+    'Choose a queueable image backend that accepts an input image');
+  const universe = await resolveCatalogUniverse(id);
+  const additions = [
+    promptAddition(`catalog-view-${slot}`, VIEW_SLOT_LABELS[slot], viewInstruction(item.type, slot)),
+    promptAddition('catalog-view-style', 'Universe visual style', universe ? universeAestheticLine(universe) : ''),
+  ].filter(Boolean);
+  const body = {
+    ...catalogImageBackend(target),
+    prompt: additions.map((a) => a.text).join('\n\n'), promptAdditions: additions,
+    initImageFile: source.mediaKey, referenceImageFiles: [],
+    ...dimensions,
+  };
+  if (preview) return previewImagePrompt(body);
+  return enqueueCatalogImage(body, {
+    settings: target.settings, local: target.local, cloud: target.cloud,
+    catalogAttach: { ingredientId: item.id, kind: 'reference', viewSlot: slot,
+      library: { derivedFrom: { mediaKey: source.mediaKey, kind: source.kind }, guide: false } },
+  });
+}
+
+/** Give a freshly filed view image its slot when no image holds that slot yet. */
+export async function claimEmptyViewSlot(ingredientId, filename, slot) {
+  const media = await listMediaForIngredient(ingredientId);
+  if (viewImages(media)[slot]) return false;
+  const row = media.find((m) => !m.deleted && m.mediaKey === filename && isPlainImage(m));
+  if (!row) return false;
+  await updateMediaLibrary(ingredientId, filename, row.kind, { view: { slot } });
+  return true;
 }
 
 /**

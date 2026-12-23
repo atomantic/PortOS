@@ -84,20 +84,30 @@ export function buildConceptImprovePrompt(context, findings) {
     'A reviewer found:',
     findingsBrief(findings) || '(no findings)',
     '',
-    `You can fix a finding about a depth map, normal map or mask by making a new candidate for that view; the old ones are kept. Only views with an image can get maps. Choose the fewest actions that address the findings.`,
-    'Answer with JSON only: {"actions":[{"action":"make-map","slot":"front"|"side"|"back","type":"depth"|"normals"|"mask","reason":"<the finding it fixes>"}]}. Use an empty list when no map would help.',
+    'You can fix a finding about a depth map, normal map or mask by making a new candidate for that view; the old ones are kept. Only views with an image can get maps.',
+    'You can fix a missing or poor view by making a new view image: the side and back views are made to match the front view, and the front view from the cover image. A new image fills an empty view slot; otherwise it waits for the person to choose it. Maps for a new view are made after it exists, in a later run.',
+    'Choose the fewest actions that address the findings.',
+    'Answer with JSON only: {"actions":[{"action":"make-map","slot":"front"|"side"|"back","type":"depth"|"normals"|"mask","reason":"<the finding it fixes>"} or {"action":"make-view","slot":"front"|"side"|"back","reason":"<the finding it fixes>"}]}. Use an empty list when nothing would help.',
   ].join('\n');
 }
 
 /**
- * Carry out the editor's actions: queue a new candidate map per action with the
- * project's map source. The local depth model makes depth only, so with it a
+ * Carry out the editor's actions: queue a new candidate map or view image per
+ * action with the project's map source. The local depth model makes depth only, so with it a
  * normals or mask action is reported as skipped.
  */
 export async function applyConceptActions({ catalogId, views, mapSource, actions }) {
-  const { generateCatalogSurfaceMap } = await import('../catalog/catalogSurfaceMaps.js');
+  const { generateCatalogSurfaceMap, generateCatalogView } = await import('../catalog/catalogSurfaceMaps.js');
   const outcomes = [];
   for (const action of actions) {
+    if (action.action === 'make-view') {
+      // The local depth model draws no images: views then use the catalog's default image model.
+      const mode = mapSource === LOCAL_SURFACE_MAP_MODE ? undefined : mapSource;
+      const queued = await generateCatalogView(catalogId, { slot: action.slot, mode })
+        .then(() => ({ outcome: 'queued' }), (error) => ({ outcome: 'failed', note: error.message }));
+      outcomes.push({ ...action, ...queued });
+      continue;
+    }
     const view = views[action.slot];
     if (!view) {
       outcomes.push({ ...action, outcome: 'skipped', note: `There is no ${action.slot} view.` });

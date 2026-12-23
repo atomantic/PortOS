@@ -42,7 +42,7 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
         : <p className="text-xs text-port-text-muted">No findings.</p>)}
       {Array.isArray(run.actions) && (run.actions.length
         ? <ul className="space-y-1 text-xs" aria-label="Actions">{run.actions.map((a, i) => (
-            <li key={`${run.id}-${i}`}>{a.outcome === 'queued' ? 'Queued' : a.outcome === 'skipped' ? 'Skipped' : 'Failed'}: new {a.slot} {a.type} map{a.note ? `. ${a.note}` : ''}</li>
+            <li key={`${run.id}-${i}`}>{a.outcome === 'queued' ? 'Queued' : a.outcome === 'skipped' ? 'Skipped' : 'Failed'}: new {a.slot} {a.action === 'make-view' ? 'view' : `${a.type} map`}{a.note ? `. ${a.note}` : ''}</li>
           ))}</ul>
         : <p className="text-xs text-port-text-muted">The editor made no changes.</p>)}
       {run.prompt && (

@@ -9,7 +9,7 @@ import ModelInputPreview from '../media/ModelInputPreview';
 import toast from '../ui/Toast';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
-import { generateCatalogSurfaceMap, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 import { RENDER_TARGET } from '../../lib/imageGenModes';
 import { UNRESOLVED_RENDER_CFG } from '../../lib/pipelineImageDefaults';
 import {
@@ -78,7 +78,7 @@ function CameraFields({ view, disabled, onSave }) {
 }
 
 /**
- * The 3D tab (#25639): pick the front, side and back view images, then make
+ * The 3D tab (#25639): pick or make (#25619) the front, side and back view images, then make
  * candidate depth maps, normal maps and cutout masks for each with any image
  * model (or depth on this machine). Every candidate is kept with its check
  * result; the modeling stage chooses among them.
@@ -118,20 +118,34 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
     return ok;
   }, [record.id, onChanged]);
 
-  const pendingBody = pending ? { mediaKey: pending.source.mediaKey, kind: pending.source.kind, type: pending.type, mode: pending.mode } : null;
-  const fetchPreview = useCallback((body, options) => generateCatalogSurfaceMap(record.id, body, { preview: true, ...options }), [record.id]);
+  // One pending request at a time: a map for a view image, or a view image (`slot`).
+  const pendingBody = !pending ? null : pending.slot ? { slot: pending.slot, mode: pending.mode }
+    : { mediaKey: pending.source.mediaKey, kind: pending.source.kind, type: pending.type, mode: pending.mode };
+  const fetchPreview = useCallback((body, options) => (body.slot ? generateCatalogView : generateCatalogSurfaceMap)(record.id, body, { preview: true, ...options }), [record.id]);
   const preview = useModelInputPreview(fetchPreview, pendingBody, { enabled: Boolean(pendingBody) && pending?.mode !== LOCAL_SURFACE_MAP_MODE });
 
   const send = async (body) => {
-    setBusy(`map:${body.mediaKey}:${body.type}`);
-    const result = await generateCatalogSurfaceMap(record.id, body).catch(() => null);
+    setBusy(body.slot ? `make-view:${body.slot}` : `map:${body.mediaKey}:${body.type}`);
+    const result = await (body.slot ? generateCatalogView : generateCatalogSurfaceMap)(record.id, body).catch(() => null);
     setBusy(null);
     setPending(null);
     if (!result) return;
-    toast.success(body.mode === LOCAL_SURFACE_MAP_MODE
-      ? 'Making the depth map on this machine. It appears here when done.'
-      : `${SURFACE_MAP_LABELS[body.type]} queued. It appears here when rendered.`);
+    toast.success(body.slot ? `${SLOT_LABELS[body.slot]} view queued. It fills the slot when rendered, if the slot is still empty.`
+      : body.mode === LOCAL_SURFACE_MAP_MODE ? 'Making the depth map on this machine. It appears here when done.'
+        : `${SURFACE_MAP_LABELS[body.type]} queued. It appears here when rendered.`);
   };
+  const sendBar = (working) => (
+    <div className="space-y-2 rounded border border-port-border p-2">
+      <ModelInputPreview preview={preview} prompt="" />
+      <div className="flex gap-1">
+        <button type="button" className="port-btn-primary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3 inline-flex items-center gap-1" disabled={busy !== null || !preview.preview}
+          onClick={() => send(pendingBody)}>
+          {working && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}Send
+        </button>
+        <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3" onClick={() => setPending(null)}>Cancel</button>
+      </div>
+    </div>
+  );
 
   return (
     <section className="bg-port-card border border-port-border rounded-lg p-4 space-y-4">
@@ -143,7 +157,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
           </p>
         </div>
         {!readOnly && backends.length > 0 && (
-          <BackendChipStrip availableBackends={backends} value={chosenMode} onChange={setMode} size="sm" ariaLabel="Image model for maps" titlePrefix="Make maps with" />
+          <BackendChipStrip availableBackends={backends} value={chosenMode} onChange={setMode} size="sm" ariaLabel="Image model for views and maps" titlePrefix="Make views and maps with" />
         )}
       </div>
       {!readOnly && settingsLoaded && backends.length === 0 && <p className="text-xs text-port-warning">Enable an image backend in <Link to="/media/image?settings=1" className="underline">image settings</Link> to make maps with an image model.</p>}
@@ -151,12 +165,18 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
       <div className="grid gap-4 lg:grid-cols-3">
         {VIEW_SLOTS.map((slot) => {
           const image = views[slot];
+          // Side and back are made to match the front view; the front from the cover image.
+          const canMake = chosenMode && (slot === 'front' ? candidates.length > 0 : Boolean(views.front));
+          const makingView = pending?.slot === slot;
           return (
             <div key={slot} className="space-y-2 rounded border border-port-border p-2">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">{SLOT_LABELS[slot]} view</h3>
                 {!readOnly && (
                   <div className="flex gap-1">
+                    {canMake && <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-2" disabled={busy !== null}
+                      title={slot === 'front' ? 'Make a clean front view from the cover image' : 'Make this view to match the front view'}
+                      onClick={() => setPending(makingView && pending.mode === chosenMode ? null : { slot, mode: chosenMode })}>Make</button>}
                     <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-2" onClick={() => setPicking(picking === slot ? null : slot)}>
                       {image ? 'Change' : 'Choose image'}
                     </button>
@@ -165,6 +185,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                   </div>
                 )}
               </div>
+              {makingView && sendBar(busy === `make-view:${slot}`)}
               {picking === slot && (
                 candidates.length > 0 ? (
                   <div className="grid grid-cols-3 gap-1" role="list" aria-label={`Images for the ${slot} view`}>
@@ -186,7 +207,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                     onSave={(camera) => setView(image, { slot, ...camera })} />}
                   {SURFACE_MAP_TYPES.map((type) => {
                     const maps = mapCandidates(list, image.mediaKey, type);
-                    const isPending = pending?.source.mediaKey === image.mediaKey && pending?.type === type;
+                    const isPending = pending?.source?.mediaKey === image.mediaKey && pending?.type === type;
                     const working = busy === `map:${image.mediaKey}:${type}`;
                     return (
                       <div key={type} className="space-y-1">
@@ -203,18 +224,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                             </div>
                           )}
                         </div>
-                        {isPending && pending.mode !== LOCAL_SURFACE_MAP_MODE && (
-                          <div className="space-y-2 rounded border border-port-border p-2">
-                            <ModelInputPreview preview={preview} prompt="" />
-                            <div className="flex gap-1">
-                              <button type="button" className="port-btn-primary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3 inline-flex items-center gap-1" disabled={busy !== null || !preview.preview}
-                                onClick={() => send(pendingBody)}>
-                                {working && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}Send
-                              </button>
-                              <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3" onClick={() => setPending(null)}>Cancel</button>
-                            </div>
-                          </div>
-                        )}
+                        {isPending && pending.mode !== LOCAL_SURFACE_MAP_MODE && sendBar(working)}
                         {maps.length > 0 && (
                           <div className="grid grid-cols-3 gap-1">
                             {maps.map((m) => <MapTile key={m.mediaKey} m={m} missing={missingMedia?.has?.(m.mediaKey)}

@@ -36,7 +36,7 @@ vi.mock('../lib/fileUtils.js', async original => ({
   ...await original(), resolveGalleryImage: filename => `/tmp/example-media/${filename}`,
 }));
 const { default: router } = await import('./catalogPrimitives.js');
-const { checkCatalogSurfaceMap, __testing } = await import('../services/catalog/catalogSurfaceMaps.js');
+const { checkCatalogSurfaceMap, claimEmptyViewSlot, __testing } = await import('../services/catalog/catalogSurfaceMaps.js');
 const app = express(); app.use(express.json()); app.use('/ingredients/:id', router); app.use(errorMiddleware);
 
 const front = { mediaKey: 'front.png', kind: 'reference', library: { view: { slot: 'front' } } };
@@ -100,5 +100,53 @@ describe('catalog surface maps boundary', () => {
       map: { type: 'normals', source: { mode: 'codex' }, check: { ok: false, reasons: ['Not blue.'] } },
       review: { status: 'bad', feedback: 'Not blue.' },
     });
+  });
+});
+
+describe('catalog view images boundary (#25619)', () => {
+  const cover = { mediaKey: 'cover.png', kind: 'portrait', library: {} };
+
+  it('makes the front view from the cover image and the side view from the front view, previewing the exact input', async () => {
+    state.media.mockResolvedValue([cover]);
+    const preview = await request(app).post('/ingredients/prop/media/views/compose').send({ slot: 'front' });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.sentPrompt).toMatch(/same object, whole and centered/);
+    expect(state.enqueue).not.toHaveBeenCalled();
+    await request(app).post('/ingredients/prop/media/views').send({ slot: 'front', mode: 'codex' });
+    const front = state.enqueue.mock.calls[0][0].params;
+    expect(basename(front.initImagePath)).toBe('cover.png');
+    // The preview shows the backend's wrapped form of the same prompt.
+    expect(preview.body.sentPrompt).toContain(front.prompt);
+    expect(front.catalogAttach).toEqual({ ingredientId: 'prop', kind: 'reference', viewSlot: 'front',
+      library: { derivedFrom: { mediaKey: 'cover.png', kind: 'portrait' }, guide: false } });
+
+    state.media.mockResolvedValue([cover, { mediaKey: 'front.png', kind: 'reference', library: { view: { slot: 'front' } } }]);
+    state.get.mockResolvedValue({ id: 'prop', name: 'Example person', type: 'character', payload: {} });
+    await request(app).post('/ingredients/prop/media/views').send({ slot: 'side' });
+    const side = state.enqueue.mock.calls[1][0].params;
+    expect(basename(side.initImagePath)).toBe('front.png');
+    expect(side.prompt).toMatch(/neutral pose with arms relaxed.*left side in exact profile/s);
+    expect(side.catalogAttach.viewSlot).toBe('side');
+  });
+
+  it('refuses side and back views until there is a front view, and an unknown slot', async () => {
+    state.media.mockResolvedValue([cover]);
+    const res = await request(app).post('/ingredients/prop/media/views').send({ slot: 'back' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VIEW_FRONT_REQUIRED');
+    expect((await request(app).post('/ingredients/prop/media/views').send({ slot: 'top' })).status).toBe(400);
+    state.media.mockResolvedValue([]);
+    expect((await request(app).post('/ingredients/prop/media/views').send({ slot: 'front' })).body.code).toBe('VIEW_SOURCE_MISSING');
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('gives a made view its slot only while the slot is empty', async () => {
+    state.media.mockResolvedValue([cover, { mediaKey: 'made.png', kind: 'reference', library: {} }]);
+    expect(await claimEmptyViewSlot('prop', 'made.png', 'front')).toBe(true);
+    expect(state.updateLibrary).toHaveBeenCalledWith('prop', 'made.png', 'reference', { view: { slot: 'front' } });
+    state.updateLibrary.mockClear();
+    state.media.mockResolvedValue([front, { mediaKey: 'made.png', kind: 'reference', library: {} }]);
+    expect(await claimEmptyViewSlot('prop', 'made.png', 'front')).toBe(false);
+    expect(state.updateLibrary).not.toHaveBeenCalled();
   });
 });
