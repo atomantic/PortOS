@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Print the GitHub release title (and optionally write the notes body) from a changelog.
 
 import { readFileSync, writeFileSync } from 'fs';
 import { prepareGitHubReleaseNotes } from './lib/releaseTitle.js';

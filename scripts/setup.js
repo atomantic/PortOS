@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * The one first-run install pipeline: `npm run setup`, setup.sh and setup.ps1
- * all execute these steps, in this order, so a fix lands once and a platform
+ * The one first-run install pipeline behind `npm run setup`, setup.sh and setup.ps1.
+ *
+ * All three execute these steps, in this order, so a fix lands once and a platform
  * can no longer drift from the others (the Windows path used to hand-copy the
  * chain, and `--prefix` installs needed Developer Mode there).
  *

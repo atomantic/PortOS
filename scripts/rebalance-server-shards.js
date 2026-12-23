@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Generate `scripts/lib/serverShardOwners.generated.json` (or, with
+ * Rebalance the CI test shard owner maps from recorded per-file Vitest timings.
+ *
+ * Generates `scripts/lib/serverShardOwners.generated.json` (or, with
  * `--scope client`, `scripts/lib/clientShardOwners.generated.json`) from
  * recorded per-file Vitest timings of the most recent green full `main` CI run.
  *

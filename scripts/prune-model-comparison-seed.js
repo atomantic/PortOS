@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Keep `data.reference/model-comparison.json` scoped to dispatched models and
- * publicly sourced benchmark and token-price observations. Keep benchmark calibration
+ * publicly sourced benchmark and token-price observations.
+ *
+ * Keep benchmark calibration
  * cohorts and OpenRouter route prices even for models not yet installed. PortOS task
  * benchmark runs remain machine-local under Models → Performance.
  *

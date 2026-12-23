@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Preview Codex usage for a date range without writing anything.
 import { previewCodexUsage } from '../../server/services/codexUsageSources.js';
 
 const usage = 'Usage: node scripts/ops/preview-codex-usage.js --from YYYY-MM-DD --to YYYY-MM-DD [--home <synthetic-home>]';

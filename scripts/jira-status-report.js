@@ -1,3 +1,4 @@
+// Generate and save an app's Jira status report through the PortOS API.
 import { DEFAULT_TIMEOUT_MS, requestApi } from './portos-api.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 

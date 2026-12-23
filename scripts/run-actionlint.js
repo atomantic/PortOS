@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Lint the GitHub workflow files with the pinned actionlint.
 
 import { spawnSync } from 'child_process';
 import { existsSync, readdirSync } from 'fs';

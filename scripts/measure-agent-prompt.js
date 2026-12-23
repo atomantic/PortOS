@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Render a scheduled task type's agent prompt end-to-end — shipped prompt
- * default → pre-step block substitution → `buildAgentPrompt` — and print the
- * byte size of every `## ` section, so a context audit starts from numbers
- * instead of guesses about which block is fat.
+ * Render a scheduled task type's agent prompt end to end and print the byte size of every `## ` section.
+ *
+ * The render is shipped prompt default → pre-step block substitution →
+ * `buildAgentPrompt`, so a context audit starts from numbers instead of guesses
+ * about which block is fat.
  *
  *   node scripts/measure-agent-prompt.js [taskType] [providerType] [--out <prefix>]
  *

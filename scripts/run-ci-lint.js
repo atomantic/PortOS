@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// `npm run lint`: run Biome over the lintable workspaces, as pregate and CI do.
 
 import { spawn } from 'child_process';
 import { existsSync } from 'fs';

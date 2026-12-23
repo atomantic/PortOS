@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Self-update the checkout: pull, reconcile dependencies, migrate, build and restart.
 import { spawn } from 'node:child_process';
 import { accessSync, appendFileSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';

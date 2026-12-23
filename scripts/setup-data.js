@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Seed and repair the data directory from `data.reference/` (`npm run setup:data`).
 import { existsSync, readdirSync, rmdirSync } from 'fs';
 import { join } from 'path';
 

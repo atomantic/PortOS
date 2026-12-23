@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Link a source checkout's dependency dirs (root, client/, server/
- * node_modules) into a freshly created worktree, so an agent can run tests
- * there without installing — an `npm install` inside a symlinked worktree
+ * node_modules) into a freshly created worktree.
+ *
+ * An agent can then run tests there without installing — an `npm install` inside a symlinked worktree
  * follows the link and empties the source checkout's real node_modules.
  *
  * Usage: node scripts/link-worktree-deps.js <source-checkout> <worktree-path> [--claim]

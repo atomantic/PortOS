@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Run shellcheck over the tracked shell scripts.
 
 import { spawnSync } from 'node:child_process';
 import { join, relative, resolve } from 'node:path';

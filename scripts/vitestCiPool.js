@@ -1,5 +1,7 @@
 /**
- * Vitest worker caps for GitHub Actions. Standard Linux runners for public
+ * Vitest worker caps for GitHub Actions and local runs.
+ *
+ * Standard Linux runners for public
  * repositories are 4 vCPU / 16GB; uncapped forks oversubscribe those cores
  * during transform and swap.
  * Local runs are bounded by the CoS "max concurrent agents" setting

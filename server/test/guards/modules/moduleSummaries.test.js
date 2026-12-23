@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { catalogModuleNames, discoverSearchDirs, serviceSummaryProblems, summaryProblems, SUMMARY_MAX } from '../../../../scripts/lib-catalog.js';
+import { catalogModuleNames, discoverSearchDirs, scriptSummaryProblems, serviceSummaryProblems, summaryProblems, SUMMARY_MAX } from '../../../../scripts/lib-catalog.js';
 import { displacedHeaderLine, isCatalogModuleFile } from '../../../../scripts/lib/moduleCatalog.js';
 
 // The module catalog (`node scripts/lib-catalog.js <term>`) is derived from each module's header, so a
@@ -43,6 +43,24 @@ describe('module summaries', () => {
 
   it('opens every Music Video and Writers Room film service with a summary paragraph too', () => {
     expect(serviceSummaryProblems()).toEqual([]);
+  });
+
+  it('opens every top-level and operator script with a summary paragraph too', () => {
+    expect(scriptSummaryProblems()).toEqual([]);
+  });
+
+  it('reads shell and PowerShell headers, and fails a script with none', () => {
+    const root = mkdtempSync(join(tmpdir(), 'script-summaries-'));
+    try {
+      mkdirSync(join(root, 'scripts/ops'), { recursive: true });
+      writeFileSync(join(root, 'scripts/ok.sh'), '#!/usr/bin/env bash\n# Fine.\nset -e\n');
+      writeFileSync(join(root, 'scripts/ok.ps1'), '\uFEFF<#\n.SYNOPSIS\n  Fine.\n#>\nparam()\n');
+      writeFileSync(join(root, 'scripts/bare.test.js'), 'export {};\n');
+      writeFileSync(join(root, 'scripts/ops/bare.mjs'), 'export const bare = 1;\n');
+      expect(scriptSummaryProblems(root).map((line) => line.split(':')[0])).toEqual(['scripts/ops/bare.mjs']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('fails a new Music Video service or film module with no header, and leaves other services alone', () => {

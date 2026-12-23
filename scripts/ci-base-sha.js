@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
 /**
- * Resolve the commit a pull-request CI run diffs against, reading it out of the checkout instead of the event payload, and, on a push to `main`, the last green main commit the native jobs gate against. ZERO external dependencies: this runs before `npm ci` in every test job.
+ * Resolve the commit a pull-request CI run diffs against, reading it out of the checkout instead of the event payload.
+ *
+ * On a push to `main` it also resolves the last green main commit the native jobs gate against. ZERO external dependencies: this runs before `npm ci` in every test job.
  *
  * actions/checkout builds a `pull_request` run from `refs/pull/<n>/merge`, a merge commit whose FIRST parent is the base-branch commit GitHub merged into. Reading it beats `github.event.pull_request.base.sha`: it needs no history (`merge-base(HEAD^1, HEAD)` is HEAD^1 by construction, so `fetch-depth: 2` suffices for the impact plan's `<base>...HEAD` diff), and it cannot drift (the payload's `base.sha` is the base tip when the event fired, while GitHub rebuilds the merge ref when the base moves, so a three-dot diff would attribute base-branch commits to the pull request).
  * Non-pull_request runs force the complete suite (`CI_FORCE_FULL`), so they need no base. The impact job of a push to `main` opts in with `CI_GATED_BASE_LOOKUP=true` and gets `CI_GATED_BASE_SHA`: the head of the newest successful push or schedule CI run, fetched at depth 1, so the planner can skip the native single-purpose jobs whose inputs that green tree already proved. Any failure exports nothing, which runs them all.

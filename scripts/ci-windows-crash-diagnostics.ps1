@@ -1,4 +1,5 @@
-﻿param()
+﻿# Query Windows Application Error events for ci-windows-crash-diagnostics.js.
+param()
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)

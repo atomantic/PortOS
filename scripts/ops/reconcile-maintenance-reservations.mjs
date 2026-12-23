@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Inspect and dispose of inactive maintenance reservations.
 import { readFileSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { isAbsolute, join } from 'node:path';

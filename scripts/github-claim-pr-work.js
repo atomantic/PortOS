@@ -1,3 +1,4 @@
+// List issue numbers already claimed by GitHub pull requests.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { collectGithubPrIssueNumbers, githubClaimPrArgs, githubPrRowsFromPages } from '../server/lib/issueClaimEvidence.js';

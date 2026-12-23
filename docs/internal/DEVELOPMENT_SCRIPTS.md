@@ -54,7 +54,9 @@ header comments. Use `--dir <directory>` to narrow the module search and
 | Command | Output |
 | --- | --- |
 | `node scripts/lib-catalog.js --routes auth` | Mounted HTTP methods and paths with their owning route files. |
-| `node scripts/lib-catalog.js --nav "Review Hub"` | Navigation command IDs, paths, sections, and labels. |
+| `node scripts/lib-catalog.js --nav "Review Hub"` | Navigation command IDs, paths, sections, labels, and feature area ids. |
+| `node scripts/lib-catalog.js --scripts prompt hashes` | Top-level `scripts/` and `scripts/ops/` files with their header summary and any `npm run` name. |
+| `node scripts/lib-catalog.js --area "Quota Burn"` | The feature area of a nav label or path (`/devtools/quota-burn`); several matches are listed. |
 | `node scripts/lib-catalog.js --area post` | Feature area ID, label, and code ownership globs. |
 | `node scripts/lib-catalog.js --area client/src/pages/Post.jsx` | Each feature area matching a repository-relative file path and its code ownership globs. |
 

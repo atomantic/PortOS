@@ -1,5 +1,7 @@
 /**
- * Run-wide teardown shared by both workspace configs. Config-load bootstrap
+ * Run-wide teardown shared by both workspace configs.
+ *
+ * Config-load bootstrap
  * redirects temp APIs before Vitest creates its module-transform cache.
  * The server's exclusive capture projects share this single global owner.
  */

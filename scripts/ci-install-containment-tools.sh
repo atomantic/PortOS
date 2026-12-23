@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Installs bubblewrap before running the native Linux containment contract.
+#
 # Ubuntu indexes can briefly fail DNS resolution on hosted workers. Retry that
 # specific acquisition failure once; all other install and test failures stay
 # visible and fail closed.

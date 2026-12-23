@@ -2,6 +2,7 @@
 /**
  * CLI recovery path for a lost/broken PortOS instance password (the web UI's
  * own password change requires the CURRENT password, so it cannot help here).
+ *
  * Writes `secrets.auth` in `data/settings.json` directly — the same shape
  * `server/services/auth.js` `setPassword`/`clearPassword` produce — using the
  * same scrypt primitives from `lib/portosAuthCore.js` so the result is

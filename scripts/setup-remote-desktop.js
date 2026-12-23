@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Check for a local VNC server and set up remote desktop access.
 
 import { createConnection } from 'node:net';
 import { platform } from 'node:os';

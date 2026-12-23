@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // CLI face of server/lib/voice/modelAssets.js for scripts/setup-voice.sh and
-// setup-voice.ps1, so the shell and PowerShell installers share one completion
+// setup-voice.ps1.
+//
+// The shell and PowerShell installers share one completion
 // contract (receipt format, sidecar validation, hash check, pinned HF URLs)
 // instead of each re-implementing it.
 //

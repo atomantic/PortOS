@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Bootstrap local image + video generation stack (mflux on Apple Silicon,
-# diffusers on Windows). Optional — only needed if you want PortOS to render
+# diffusers on Windows).
+#
+# Optional — only needed if you want PortOS to render
 # images/videos locally instead of (or in addition to) talking to an external
 # AUTOMATIC1111 server. Models are downloaded on first use into HF's standard
 # cache (~/.cache/huggingface) and surfaced in the PortOS Models manager.

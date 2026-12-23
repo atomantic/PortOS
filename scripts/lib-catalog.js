@@ -26,7 +26,8 @@
  *   node scripts/lib-catalog.js --routes [term ...]
  *   node scripts/lib-catalog.js --nav [term ...]
  *   node scripts/lib-catalog.js --sockets [term ...]
- *   node scripts/lib-catalog.js --area <id|file>
+ *   node scripts/lib-catalog.js --scripts [term ...]
+ *   node scripts/lib-catalog.js --area <id|file|nav path|nav label>
  */
 
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
@@ -34,7 +35,7 @@ import { basename, extname, isAbsolute, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { staticImportSpecifiersFromSource } from '../server/lib/staticImportGraph.js';
-import { CATALOG_ROOTS, COMPONENT_CATALOG_DIRS, OPT_IN_SEARCH_ROOTS, SERVICE_SUMMARY_DIRS, SERVICE_SUMMARY_EXCLUDED_DIRS, SERVICE_SUMMARY_FILE_GUARDS, exportedNames, isCatalogModuleFile, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
+import { CATALOG_ROOTS, COMPONENT_CATALOG_DIRS, OPT_IN_SEARCH_ROOTS, SCRIPT_CATALOG_DIRS, SERVICE_SUMMARY_DIRS, SERVICE_SUMMARY_EXCLUDED_DIRS, SERVICE_SUMMARY_FILE_GUARDS, exportedNames, isCatalogModuleFile, isCatalogScriptFile, leadingCommentLines, moduleSummary, scriptHeaderLines, scriptSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
 export { exportedNames, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
@@ -420,17 +421,56 @@ async function discoveryRows(mode) {
   }));
 }
 
-const DISCOVERY_MODES = new Set(['--routes', '--nav', '--sockets', '--area']);
+/** Operator scripts directly inside `SCRIPT_CATALOG_DIRS`, with the `npm run` names that invoke each. */
+export function catalogScripts(root = ROOT, cache) {
+  return remember(cache, `scripts:${root}`, () => {
+    const manifest = join(root, 'package.json');
+    const commands = Object.entries(existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')).scripts ?? {} : {});
+    return SCRIPT_CATALOG_DIRS.filter((dir) => existsSync(join(root, dir))).flatMap((dir) => readdirSync(join(root, dir), { withFileTypes: true })
+      .filter((entry) => entry.isFile() && isCatalogScriptFile(entry.name))
+      .map((entry) => entry.name)
+      .sort()
+      .map((name) => {
+        const path = `${dir}/${name}`;
+        const source = readFileSync(join(root, path), 'utf8');
+        return {
+          path,
+          summary: scriptSummary(name, source),
+          header: scriptHeaderLines(name, source).join(' '),
+          exports: commands.filter(([, command]) => command.split(/\s+/).includes(path)).map(([script]) => `npm run ${script}`),
+        };
+      }));
+  });
+}
+
+/** Scripts whose header summary is missing or longer than `SUMMARY_MAX`. */
+export const scriptSummaryProblems = (root = ROOT) => catalogScripts(root)
+  .filter(({ summary }) => !summary || summary.length > SUMMARY_MAX)
+  .map(({ path, summary }) => (summary
+    ? `${path}: summary is ${summary.length} chars (max ${SUMMARY_MAX}); split the first header paragraph`
+    : `${path}: missing header — open the file with a one-sentence summary comment`));
+
+function runScriptDiscovery(terms, { log = console.log, cache } = {}) {
+  const { ranked, wanted } = rankEntries(catalogScripts(ROOT, cache), terms);
+  const matches = ranked.filter(({ matched }) => matched === wanted).sort(byRank);
+  for (const { entry: { path, summary, exports } } of matches) {
+    log([path, summary || '(no summary)', ...(exports.length ? [exports.join(', ')] : [])].join(' — '));
+  }
+  return matches.length ? 0 : 1;
+}
+
+const DISCOVERY_MODES = new Set(['--routes', '--nav', '--sockets', '--scripts', '--area']);
 
 async function runDiscovery([mode, ...terms], io = {}) {
   const { log = console.log, error = console.error } = io;
   if (!DISCOVERY_MODES.has(mode) || terms.some((term) => term.startsWith('--'))
     || (mode === '--area' && terms.length > 1)) {
-    error('Usage: lib-catalog.js --routes [term ...] | --nav [term ...] | --sockets [term ...] | --area <id|file>');
+    error('Usage: lib-catalog.js --routes [term ...] | --nav [term ...] | --sockets [term ...] | --scripts [term ...] | --area <id|file|nav path|nav label>');
     return 2;
   }
 
   if (mode === '--area') return runAreaDiscovery(terms[0] ?? '', io);
+  if (mode === '--scripts') return runScriptDiscovery(terms, io);
   const rows = await discoveryRows(mode);
   const needles = terms.map((term) => term.toLowerCase());
   const matches = rows.filter((entry) => {
@@ -484,7 +524,8 @@ const USAGE = `Usage:
   lib-catalog.js --routes [term ...]                       list HTTP mounts
   lib-catalog.js --nav [term ...]                          list UI destinations
   lib-catalog.js --sockets [term ...]                      list Socket.IO events and directions
-  lib-catalog.js --area <id|file>                          show feature nav, routes and code globs
+  lib-catalog.js --scripts [term ...]                      list scripts/ and scripts/ops/ with their npm names
+  lib-catalog.js --area <id|file|nav path|nav label>       show feature nav, routes and code globs
   lib-catalog.js --help | -h                               print this usage`;
 
 /** Run the CLI argument dispatcher in-process, returning the process exit code. `io.cache` is an optional shared `Map`. */

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Run the browser fidelity test profile locally and record its receipt on the pull request.
 
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

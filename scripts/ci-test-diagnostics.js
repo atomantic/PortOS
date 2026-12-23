@@ -1,3 +1,4 @@
+// Collect, bound and report CI test failure diagnostics for the step summary.
 import { readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { constants, homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';

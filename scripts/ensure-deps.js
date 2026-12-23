@@ -1,5 +1,6 @@
 /**
  * Ensures all workspace dependencies are installed before starting.
+ *
  * Repairs missing or stale dependencies only in workspaces that own their tree.
  * Handles ENOTEMPTY npm bug by retrying with clean node_modules.
  */
