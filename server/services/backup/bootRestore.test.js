@@ -250,6 +250,14 @@ describe.skipIf(!rsyncAvailable)('file restore while PortOS starts', { timeout: 
     expect(existsSync(requestPath())).toBe(false);
   });
 
+  it('does not say that nothing changed when only the end of the copy fails', () => {
+    stage();
+    const run = start(fakeRsync(`rsync "$@" || exit $?\nprintf '{ damaged' > "${live('backup-admission/cut/owner.json')}"`));
+    expect(run.appStarted, run.stderr).toBe(true);
+    expect(readFileSync(live('notes/note.md'), 'utf8')).toBe('saved note');
+    expect(readResult()).toMatchObject({ outcome: 'failed', code: 'BACKUP_SNAPSHOT_BUSY', partial: true });
+  });
+
   it.each([
     ['is damaged', () => put(requestPath(), '{ damaged'), 'BACKUP_RESTORE_REQUEST_UNREADABLE'],
     ['comes from another version of PortOS', () => stage({ version: 2 }), 'BACKUP_RESTORE_REQUEST_UNREADABLE'],
