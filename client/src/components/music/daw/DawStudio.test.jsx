@@ -129,6 +129,13 @@ const renderAt = (path) => render(
   </MemoryRouter>,
 );
 
+/** The session with its audio decoded, so nothing is still loading when a test ends. */
+const openSession = async (saved = session()) => {
+  getDawSession.mockResolvedValue(saved);
+  renderAt(`/music/daw/${SESSION_ID}`);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled());
+};
+
 describe('<DawStudio>', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -461,9 +468,7 @@ describe('<DawStudio>', () => {
   });
 
   it('leaves the arrow keys to a focused dock tab or splitter and seeks from anywhere else', async () => {
-    getDawSession.mockResolvedValue(session());
-    renderAt(`/music/daw/${SESSION_ID}`);
-    await screen.findByLabelText('Timeline ruler');
+    await openSession();
     const press = (key) => fireEvent.keyDown(document.activeElement, { key });
 
     act(() => screen.getByRole('tab', { name: 'Inspector' }).focus());
@@ -492,9 +497,8 @@ describe('<DawStudio>', () => {
   });
 
   it('keeps the transport readout, the playhead and the next key press together while the song is stopped', async () => {
-    getDawSession.mockResolvedValue(session());
-    renderAt(`/music/daw/${SESSION_ID}`);
-    const ruler = await screen.findByRole('slider', { name: 'Timeline ruler' });
+    await openSession();
+    const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });
     let held = 0;
     engine.current.position.mockImplementation(() => held);
     engine.current.seek.mockImplementation((at) => { held = at; });
@@ -526,9 +530,8 @@ describe('<DawStudio>', () => {
   });
 
   it('trims a clip from the inspector as its edges do', async () => {
-    getDawSession.mockResolvedValue(session());
-    renderAt(`/music/daw/${SESSION_ID}`);
-    fireEvent.click(await screen.findByRole('button', { name: 'Clip Verse' }));
+    await openSession();
+    fireEvent.click(screen.getByRole('button', { name: 'Clip Verse' }));
     const set = (label, value) => {
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
       fireEvent.blur(screen.getByLabelText(label));
@@ -542,14 +545,12 @@ describe('<DawStudio>', () => {
   it('keeps a place for the keyboard when a clip, a lane or the last undo step goes away', async () => {
     const two = session();
     two.lanes.push({ ...two.lanes[0], id: 'lane-2', name: 'Chorus', clips: [{ ...two.lanes[0].clips[0], id: 'clip-2', label: 'Hook' }] });
-    getDawSession.mockResolvedValue(two);
-    renderAt(`/music/daw/${SESSION_ID}`);
+    await openSession(two);
     const press = (name) => {
       const button = screen.getByRole('button', { name });
       act(() => button.focus());
       fireEvent.click(button);
     };
-    await screen.findByRole('button', { name: 'Clip Verse' });
     press('Clip Verse');
     fireEvent.keyDown(document.activeElement, { key: 'Delete' });
     expect(screen.queryByRole('button', { name: 'Clip Verse' })).toBeNull();
