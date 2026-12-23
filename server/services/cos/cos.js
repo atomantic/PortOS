@@ -188,13 +188,16 @@ export async function init() {
     }
   });
 
+  const { bindCompletionRetirementEvents, isManualCleanupRecheck, verificationPassesDone } = await import('../agent/agentRepoStateVerification.js');
+
   // A task that left the queue can be the dependency another task waits for.
-  // Let the completion continuation go first: it queues the next hop of a drain,
-  // and a dependent waits for the whole drain.
+  // Let the completion or cleanup continuation go first: it queues the next hop
+  // of a drain, and a dependent waits for the whole drain.
   cosEvents.on('tasks:changed', (data) => {
     if (!isDaemonRunning() || data?.suppressCompletionWake || !data?.task) return;
     if (!isActiveTaskStatus(data.previousStatus) || isActiveTaskStatus(data.task.status)) return;
-    completionWork
+    verificationPassesDone()
+      .then(() => completionWork)
       .then(() => (isHostShuttingDown() ? null : queueDependentsOfFinishedTask(data.task)))
       .catch(err => console.error(`❌ Starting the tasks that wait for ${data.task.id} failed: ${err.message}`));
   });
@@ -202,7 +205,6 @@ export async function init() {
   // A delivery follow-up owns a parent continuation, not a new cron obligation.
   // Replay of the same completed observation is safe: the parent verifier binds
   // its exact cleanup owner and receipt, and coalesces concurrent wake-ups.
-  const { bindCompletionRetirementEvents, isManualCleanupRecheck } = await import('../agent/agentRepoStateVerification.js');
   bindCompletionRetirementEvents(cosEvents);
 
   // A run published while its checkout cleanup was held is unsuccessful, so the

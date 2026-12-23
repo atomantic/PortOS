@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 
-const calls = vi.hoisted(() => ({ log: [], parkActive: false, refillGate: null, paused: false, manualRecheck: false, agents: {}, task: null }));
+const calls = vi.hoisted(() => ({ log: [], parkActive: false, refillGate: null, paused: false, manualRecheck: false, verificationPass: null, agents: {}, task: null }));
 const baseConfig = vi.hoisted(() => ({
   improvementEnabled: true, idleReviewEnabled: true, domainAutonomy: { cos: 'execute' }, maxConcurrentAgents: 3,
 }));
@@ -32,6 +32,7 @@ vi.mock('../instanceIdentity.js', async importOriginal => ({ ...(await importOri
 vi.mock('../agent/agentRepoStateVerification.js', async importOriginal => ({
   ...(await importOriginal()),
   isManualCleanupRecheck: () => calls.manualRecheck,
+  verificationPassesDone: async () => { await calls.verificationPass; },
 }));
 // The proof contract has its own suite; here only the path's once-marker matters.
 vi.mock('../swarmCleanupDelivery.js', async importOriginal => ({
@@ -93,6 +94,7 @@ beforeEach(() => {
   calls.refillGate = null;
   calls.paused = false;
   calls.manualRecheck = false;
+  calls.verificationPass = null;
   calls.agents = {};
   calls.task = null;
   setDaemonRunning(true);
@@ -217,6 +219,26 @@ describe('checkout cleanup settlement → perpetual refill (#25664)', () => {
     expect(queueEligibleImprovementTasks).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(),
       expect.objectContaining({ ignoreTaskId: 'task-held' }));
     expect(calls.log).toEqual(['refill:queue', 'dequeue']);
+  });
+
+  it('keeps dependents waiting until the drain has continued', async () => {
+    taskSchedule.loadSchedule.mockResolvedValue({ tasks: {
+      'claim-issue': { enabled: true, perpetual: true },
+      'feature-ideas': { enabled: true, runAfter: ['claim-issue'] },
+    } });
+    hold();
+    let endPass;
+    calls.verificationPass = new Promise(resolve => { endPass = resolve; });
+    // One verification pass completes the task first, then settles the run.
+    cosEvents.emit('tasks:changed', { type: 'internal', action: 'updated', previousStatus: 'in_progress',
+      task: { id: 'task-held', status: 'completed', metadata: { app: 'app-1', analysisType: 'claim-issue' } } });
+    await quiesce();
+    expect(calls.log).toEqual([]);
+
+    await settle();
+    endPass();
+    await waitForLog('refill:queue');
+    expect(calls.log.slice(0, 3)).toEqual(['refill:onDemand', 'dequeue', 'refill:queue']);
   });
 
   it('does not repeat the refill of a run that was successful at completion', async () => {

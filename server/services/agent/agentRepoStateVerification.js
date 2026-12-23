@@ -403,6 +403,13 @@ export async function verifyAgentRepoState(input) {
   return run;
 }
 
+/**
+ * Resolves once every verification pass running now is over. A pass completes a
+ * held task before it settles that task's run, so a listener of the first waits
+ * here for the second.
+ */
+export const verificationPassesDone = () => Promise.allSettled([...verificationRuns.values()]);
+
 /** True inside a manual recheck, whose settlement must wake no follow-on work. */
 export const isManualCleanupRecheck = () => manualCleanupContext.getStore() === true;
 
