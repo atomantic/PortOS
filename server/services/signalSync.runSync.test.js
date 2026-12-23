@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, createTempDataRoot, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';
 import { decryptFixtureUnverified, deriveSqlcipherKeys, encryptFixtureDatabase,
-  SQLCIPHER_PAGE_SIZE, SQLCIPHER_RESERVE_BYTES } from './signalSync.testFixtures.js';
+  SQLCIPHER_PAGE_SIZE, SQLCIPHER_RESERVE_BYTES } from './__fixtures__/signalSync.testFixtures.js';
 
 const mocks = vi.hoisted(() => ({
   root: '', snapshotDirAttempts: [], recordEvents: vi.fn(), autoLogTouchpoints: vi.fn(),
