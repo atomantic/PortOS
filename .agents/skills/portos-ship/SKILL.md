@@ -20,6 +20,10 @@ The hard prohibitions (no `--delete-branch`, no bypass of repository protections
 
 Check branch, upstream and working-tree state, preserve unrelated changes, and commit the intended work. Fetch the workflow's intended base explicitly (a feature branch's tracking branch is not necessarily the default branch) and integrate only when needed under the merge policy below. Run pregate on the resulting commits, then push; rerun after any later rebase. Checkouts configured with `npm run setup` or `npm run setup:hooks` run `node scripts/pregate.js` automatically via `.githooks/pre-push` (delete-only remote branch pushes during teardown skip pregate; `git push --no-verify` bypasses the hook). Don't blindly pull with autostash.
 
+## Red CI
+
+Run `npm run ci:why -- <run id or PR number>` before reading job logs or changing code. It names each failing file, its first assertion line and local command, and whether other branches or `main` failed it in the last 24 hours. A file that also fails elsewhere, or an open `main is red` issue, is likely inherited: confirm it in that run or issue and don't file a second fix. It is read-only and exits non-zero when a GitHub read fails.
+
 ## PR attribution labels
 
 - **Best-effort, never verified.** Nothing reads the `implementer:` label back, so attribution is one label call at PR creation with no read-back, repair or failure report; a failed label never blocks a PR.

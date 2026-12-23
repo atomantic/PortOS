@@ -125,6 +125,16 @@ export async function githubJson(fetchImpl, url, token, { timeoutMs, logger } = 
   }
 }
 
+/** `githubJson` for a plain-text body such as a job log; `null` means "could not be read". */
+export async function githubText(fetchImpl, url, token, { timeoutMs } = {}) {
+  try {
+    const response = await githubRequest(fetchImpl, url, token, { timeoutMs });
+    return isSuccess(response) ? await response.text() : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A conclusion that means something really broke. `cancelled` is absent on
  * purpose: this repository cancels its own run from the failing job, so a cancel

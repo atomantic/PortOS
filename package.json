@@ -18,6 +18,7 @@
     "eval:agent-context": "node scripts/agent-context-eval.js",
     "prompt-surface:render": "node scripts/prompt-surface.js render",
     "lint": "node scripts/run-ci-lint.js",
+    "ci:why": "node scripts/ci-why.js",
     "measure:agent-prompt": "node scripts/measure-agent-prompt.js",
     "build": "npm run build --prefix client",
     "start": "node scripts/checkNodeVersion.js && node scripts/checkNpmVersion.js && node scripts/ensure-deps.js && npm run build && node scripts/setup-db.js && node scripts/setup-cert.js && node scripts/pm2-start.js portos-server,portos-cos,portos-autofixer,portos-browser",
