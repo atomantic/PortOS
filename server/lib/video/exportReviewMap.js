@@ -8,6 +8,7 @@
  * A take that loops or plays reversed is marked, and events on it map as ambiguous.
  */
 
+import { clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
 import { round3 } from '../primitives/roundNumber.js';
 
 export const EDIT_MAP_VERSION = 1;
@@ -37,6 +38,7 @@ export function videoTimelineEditMap(timeline) {
     }
     return {
       ...base, kind: 'clip', takeFile: fileOf(seg.videoPath), takeHistoryId: seg.clipId,
+      rate: clipSpeedRate(seg), ...(seg.reverse ? { reverse: true } : {}),
       sourceInSec: round3(seg.inSec), sourceOutSec: round3(seg.outSec), holdSec: round3(seg.holdSec || 0),
       // The clip's own sound joins the mix only at a non-zero volume.
       clipAudible: seg.hasAudio === true && (seg.volume ?? 1) * (timeline.clipVolume ?? 1) > 0,

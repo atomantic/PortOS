@@ -277,6 +277,23 @@ describe('Film shot tests', () => {
     expect((await listTests(workId)).tests[0].current).toBe(false);
   });
 
+  it('marks a test stale when its shot is retimed or reversed, but not when another shot is', async () => {
+    const { workId, snapshot } = await screenplay();
+    let revision = null;
+    const retime = async (shots) => {
+      const res = await request(app).put(`/api/writers-room/works/${workId}/versions/${snapshot.draftVersionId}/finishing`)
+        .send({ baseRevision: revision, shots });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      revision = res.body.revision;
+      return (await listTests(workId)).tests[0].current;
+    };
+    await recordedTest(workId, clipTest(snapshot));
+    expect(await retime({ A5: { speedFps: 12, reverse: true } })).toBe(true);
+    expect(await retime({ A1: { speedFps: 12 } })).toBe(false);
+    expect(await retime({ A1: { reverse: true } })).toBe(false);
+    expect(await retime({ A1: { speedFps: 0, reverse: false } })).toBe(true);
+  });
+
   it('marks a test stale when a continuity fact on its shot changes, but not one on another shot', async () => {
     const { workId, snapshot } = await screenplay();
     const fact = (text) => [{ id: 'bag', text, referenceImages: [], invariants: [], fromSeconds: null }];
