@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, Suspense } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
-import { useNavigate } from '../lib/router/index.js';
 import { getBrainSummary, getBrainSettings } from '../services/apiBrain.js';
 import {Brain as BrainIcon} from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import PageHeader from '../components/PageHeader';
-import TabPills, { TabPanel } from '../components/ui/TabPills';
+import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
+import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
+import { buildPageNavGroups } from '../lib/pageNavTabs.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useValidTab } from '../hooks/useValidTab';
 import { sameJsonShape } from '../lib/sameJsonShape';
@@ -55,8 +56,9 @@ const ThreadsTab = lazyWithReload(TAB_LOADERS.threads);
 const BRAIN_EVENTS = ['brain:changed'];
 
 export default function Brain() {
-  const navigate = useNavigate();
   const activeTab = useValidTab(TABS, 'inbox');
+  const { isFeatureEnabled } = useInstanceFeatures();
+  const navGroups = buildPageNavGroups(TABS, isFeatureEnabled);
   // Start downloading the active tab chunk while summary/settings load.
   useEffect(() => {
     TAB_LOADERS[activeTab]?.().catch(() => {});
@@ -87,10 +89,6 @@ export default function Brain() {
     setRetrying(true);
     await refetch();
     setRetrying(false);
-  };
-
-  const handleTabChange = (tabId) => {
-    navigate(`/brain/${tabId}`);
   };
 
   const renderTabContent = () => {
@@ -195,18 +193,15 @@ export default function Brain() {
         )}
       />
 
-      <TabPills
-        tabs={TABS}
+      <GroupedRouteTabsHeader
+        groups={navGroups}
         activeTab={activeTab}
-        onChange={handleTabChange}
-        mobileCompact
         ariaLabel="Brain sections"
-        controlsIdPrefix="brain-panel"
       />
 
       {/* Tab content — full-bleed tabs own their own scroll and fill height;
           document-style tabs scroll inside a padded wrapper. */}
-      <TabPanel prefix="brain-panel" tabId={activeTab} className={`flex-1 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-3 sm:p-4'}`}>
+      <div className={`flex-1 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-3 sm:p-4'}`}>
         {/* The lazy tab chunk lands in a region the page has already sized, so
             reserve that region's card stack rather than centering a spinner in
             it (#4147). Mirror the wrapper: a document-style tab is padded by the
@@ -221,7 +216,7 @@ export default function Brain() {
             {renderTabContent()}
           </Suspense>
         </SectionErrorBoundary>
-      </TabPanel>
+      </div>
     </div>
   );
 }

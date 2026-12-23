@@ -546,7 +546,7 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       await page.setViewportSize({ width: 1120, height: 480 });
       const home = page.getByRole('link', { name: 'Return to example apps' });
       for (const [linkName, readyText, selector] of [
-        ['Open example tasks', 'Example task 23', '#main-content .overflow-y-auto:has(#tabpanel-tasks)'],
+        ['Open example tasks', 'Example task 23', '#main-content .overflow-y-auto:has(#cos-task-user-task-23)'],
         ['Open example settings', 'Location', '#main-content .overflow-auto:has(input)'],
         ['Open example LLMs', 'Example model 23', '#main-content .overflow-auto:has(#llm-management-panel-library)'],
       ]) {

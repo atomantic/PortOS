@@ -1,12 +1,14 @@
 import { Suspense } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
-import { useParams, useNavigate } from '../lib/router/index.js';
+import { useParams } from '../lib/router/index.js';
 import { Skull } from '../components/icons';
 
 import { TABS } from '../components/meatspace/constants';
 import MortalLoomBanner from '../components/MortalLoomBanner';
 import PageHeader from '../components/PageHeader';
-import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
+import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
+import { buildPageNavGroups } from '../lib/pageNavTabs.js';
 import BrailleSpinner from '../components/BrailleSpinner';
 
 // Lazy-load tab bodies so opening one tab doesn't pull in all eleven (GenomeTab
@@ -25,12 +27,9 @@ const NicotineTab = lazyWithReload(() => import('../components/meatspace/tabs/Ni
 
 export default function MeatSpace() {
   const { tab } = useParams();
-  const navigate = useNavigate();
   const activeTab = TABS.some(item => item.id === tab) ? tab : 'overview';
-
-  const handleTabChange = (tabId) => {
-    navigate(`/meatspace/${tabId}`);
-  };
+  const { isFeatureEnabled } = useInstanceFeatures();
+  const navGroups = buildPageNavGroups(TABS, isFeatureEnabled);
 
   const renderTabContent = () => {
     switch (activeTab) {
@@ -75,22 +74,15 @@ export default function MeatSpace() {
         className="print:hidden"
       />
 
-      <TabPills
-        tabs={TABS}
-        mobileCompact
+      <GroupedRouteTabsHeader
+        groups={navGroups}
         activeTab={activeTab}
-        onChange={handleTabChange}
         ariaLabel="MeatSpace sections"
-        controlsIdPrefix="meatspace-panel"
         className="print:hidden"
       />
 
       {/* Tab content */}
       <div
-        role="tabpanel"
-        id={`meatspace-panel-${activeTab}`}
-        aria-labelledby={tabButtonId('meatspace-panel', activeTab)}
-        tabIndex={0}
         className="flex-1 overflow-auto p-3 sm:p-6 print:overflow-visible print:p-0"
       >
         <Suspense fallback={<div className="flex justify-center py-12"><BrailleSpinner text="Loading" /></div>}>
