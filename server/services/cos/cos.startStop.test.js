@@ -29,7 +29,7 @@ vi.mock('../../lib/maintenanceAdmission.js', async original => {
   return { ...actual, maintenance: { ...actual.maintenance, held: () => completionWake.held, agentDiskPressure: () => null } };
 });
 vi.mock('../agent/agentReleasedCompletion.js', () => ({
-  finishPendingCompletions: async blocked => { const skipReason = await blocked(); return skipReason ? { checked: 0, skipReason } : completionWake.run(); },
+  finishPendingCompletions: async (blocked, options) => { const skipReason = await blocked(); return skipReason ? { checked: 0, skipReason } : completionWake.run(options); },
   finishFollowUpSource: vi.fn(async () => {}),
 }));
 let persisted = { running: false, paused: false, agents: {}, config: { healthCheckIntervalMs: 900000 } };
@@ -163,6 +163,18 @@ describe('CoS daemon start/stop lifecycle (#11860)', () => {
       await waitFor(() => completionWake.run.mock.calls.length === boot);
       await stop(); releaseRecovery = null;
     }
+  });
+
+  it('finishes a run whose pull request merged elsewhere on the pending-merge timer', async () => {
+    persisted = { ...persisted, paused: false, config: { ...persisted.config, domainAutonomy: { cos: 'execute' } } };
+    const starting = start();
+    await waitFor(() => typeof releaseRecovery === 'function');
+    releaseRecovery(); await starting;
+    await waitFor(() => completionWake.run.mock.calls.length === 1);
+    completionWake.run.mockClear();
+    await handlers.get('cos-pending-merge-sweep')();
+    expect(completionWake.run.mock.calls).toEqual([[{ mergedOnly: true }]]);
+    await stop();
   });
 
   it('does not replay through maintenance, pause, stopped or non-execute policy boundaries', async () => {
