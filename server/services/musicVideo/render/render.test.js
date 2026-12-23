@@ -13,8 +13,12 @@ vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, existsSync: vi.fn(() => true), statSync: vi.fn(() => ({ isFile: () => true })) };
 });
-const { asyncStat } = vi.hoisted(() => ({ asyncStat: vi.fn() }));
-vi.mock('fs/promises', async (importOriginal) => ({ ...(await importOriginal()), stat: (...args) => asyncStat(...args) }));
+const { asyncAccess, asyncStat } = vi.hoisted(() => ({ asyncAccess: vi.fn(), asyncStat: vi.fn() }));
+vi.mock('fs/promises', async (importOriginal) => ({
+  ...(await importOriginal()),
+  access: (...args) => asyncAccess(...args),
+  stat: (...args) => asyncStat(...args),
+}));
 vi.mock('../../../lib/ffmpeg.js', () => ({
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
   safeUnder: (root, name) => (name ? `${root}/${name}` : null),
@@ -49,6 +53,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   existsSync.mockReturnValue(true);
   statSync.mockReturnValue({ isFile: () => true });
+  asyncAccess.mockReset().mockResolvedValue(undefined);
   asyncStat.mockReset().mockResolvedValue({ isFile: () => true });
 });
 

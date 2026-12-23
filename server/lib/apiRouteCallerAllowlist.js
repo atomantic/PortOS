@@ -230,6 +230,9 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'POST /api/review/items/:id/complete',
     'POST /api/review/items/:id/dismiss',
     'POST /api/review/items/bulk-status',
+    // Pre-#25433 DashboardGuide builds reserve and acknowledge the auto-opening setup modal on boot.
+    'POST /api/settings/onboarding/present',
+    'POST /api/settings/onboarding/presented',
     // Universe pickers in older client builds request full records (before #17115).
     'GET /api/universe-builder',
   ]),

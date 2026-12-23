@@ -13,6 +13,7 @@ import {
   arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy,
 } from '../../../lib/dnd/index.js';
 import { getCosTasks, reorderCosTasks } from '../../../services/apiAgents.js';
+import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../../ui/ReorderControls.jsx';
 import TaskItem, { taskRowId } from './TaskItem';
 import SortableTaskItem from './SortableTaskItem';
 import TaskAddForm from '../TaskAddForm';
@@ -71,6 +72,7 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
   const [userTasksLocal, setUserTasksLocal] = useState([]);
   const latestUserTasks = useRef([]);
   const reorderInFlight = useRef(false);
+  const { announcement, registerControl, announceMove } = useReorderFeedback();
   const [showCompletedUserTasks, setShowCompletedUserTasks] = useState(false);
   const [showCompletedSystemTasks, setShowCompletedSystemTasks] = useState(false);
   // Task ids whose inline editor holds unsaved edits. Any one of them guards
@@ -213,18 +215,20 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
     })
   );
 
-  const handleDragEnd = async (event) => {
-    const { active, over } = event;
-    if (reorderInFlight.current || !over || active.id === over.id) return;
+  const reorderUserTasks = async (activeId, overId, { announceLabel = null, targetPosition = null, totalCount = null, focusId = null } = {}) => {
+    if (reorderInFlight.current || !overId || activeId === overId) return;
 
-    const oldIndex = userTasksLocal.findIndex(t => t.id === active.id);
-    const newIndex = userTasksLocal.findIndex(t => t.id === over.id);
+    const oldIndex = userTasksLocal.findIndex(t => t.id === activeId);
+    const newIndex = userTasksLocal.findIndex(t => t.id === overId);
     if (oldIndex === -1 || newIndex === -1) return;
 
     reorderInFlight.current = true;
     const previousOrder = latestUserTasks.current;
     const newOrder = arrayMove(userTasksLocal, oldIndex, newIndex);
     setUserTasksLocal(newOrder);
+    if (announceLabel && targetPosition != null && totalCount != null) {
+      announceMove(`Moved ${announceLabel} to position ${targetPosition} of ${totalCount}.`, focusId);
+    }
 
     try {
       const result = await reorderCosTasks(newOrder.map(t => t.id), { silent: true }).catch(err => {
@@ -241,6 +245,12 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
     } finally {
       reorderInFlight.current = false;
     }
+  };
+
+  const handleDragEnd = async (event) => {
+    const { active, over } = event;
+    if (!over) return;
+    await reorderUserTasks(active.id, over.id);
   };
 
   const handleTaskAdded = useCallback((task, options) => {
@@ -298,10 +308,34 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
         selected: isTaskSelected(task, source), onRefresh: section === 'completed' ? refreshHistory : onRefresh,
         onTaskUnblocked, onTaskDeleted: handleTaskDeleted, onDirtyChange: handleEditorDirtyChange, providers, providersLoaded, durations, apps, instances: assignableInstances };
       const hidden = section === 'completed' && !expanded;
+      const isSortablePending = !isSystem && section === 'pending' && task.status === 'pending';
+      const sortableIdx = isSortablePending ? sortableIds.indexOf(task.id) : -1;
+      const reorderControls = isSortablePending && sortableIds.length > 1 && sortableIdx !== -1 ? (
+        <ReorderControls
+          key={`reorder:${task.id}`}
+          variant="buttons"
+          itemLabel={props.recordLabel || task.id}
+          canMoveUp={sortableIdx > 0}
+          canMoveDown={sortableIdx < sortableIds.length - 1}
+          onMoveUp={() => reorderUserTasks(task.id, sortableIds[sortableIdx - 1], {
+            announceLabel: props.recordLabel || task.id,
+            targetPosition: sortableIdx,
+            totalCount: sortableIds.length,
+            focusId: task.id,
+          })}
+          onMoveDown={() => reorderUserTasks(task.id, sortableIds[sortableIdx + 1], {
+            announceLabel: props.recordLabel || task.id,
+            targetPosition: sortableIdx + 2,
+            totalCount: sortableIds.length,
+            focusId: task.id,
+          })}
+          controlRef={registerControl(task.id)}
+        />
+      ) : null;
       return isSystem
         ? <div key={`task:${task.id}`} data-task-group={section} hidden={hidden}><TaskItem {...props} isSystem /></div>
         : <SortableTaskItem key={`task:${task.id}`} {...props} group={section} hidden={hidden}
-          sortable={section === 'pending' && task.status === 'pending'} />;
+          sortable={isSortablePending} reorderControls={reorderControls} />;
     })}</div>;
   };
 
@@ -354,6 +388,7 @@ export default function TasksTab({ completedRevision = 0, tasks, tasksError, onR
             <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
               {renderQueueRows(false)}
             </SortableContext>
+            <ReorderLiveRegion announcement={announcement} />
           </DndContext>
         )}
       </div>

@@ -1,13 +1,12 @@
-import { useCallback, useContext, useEffect, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from '../../lib/router/index.js';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
   ArrowRight, Brain, Clapperboard, ListChecks, Monitor, Sparkles, X,
 } from '../icons';
-import Modal from '../ui/Modal.jsx';
 import { PasswordRiskBlocksWelcome } from '../PasswordRiskWarning.jsx';
-import { useSocketEvent } from '../../hooks/useSocketEvent';
-import GettingStarted from './GettingStarted.jsx';
-import { acknowledgeGettingStarted, getGettingStarted, presentGettingStarted } from '../../services/apiAppShell.js';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import { getCapabilities } from '../../services/apiAppShell.js';
+import { readShellBootstrap } from '../../services/shellBootstrap.js';
 import toast from '../ui/Toast';
 import useEscapeKey from '../../hooks/useEscapeKey.js';
 import {
@@ -21,14 +20,100 @@ import {
   FIRST_RUN_SESSION_KEY,
   featuresToEnable,
   parseFirstRunQueryParam,
+  setFirstRunCardVisible,
   shouldShowFirstRunCard,
 } from '../../lib/firstRunMissions.js';
 import { safeReadSession, safeWriteSession } from '../../lib/safeStorage.js';
 import { getSettings, updateInstanceFeature, updateSettings } from '../../services/apiSystem.js';
 
 const MISSION_ICONS = { Brain, Clapperboard, ListChecks, Monitor };
+const CAPABILITY_EVENTS = ['capabilities:changed'];
 
 const dismissSession = () => safeWriteSession(FIRST_RUN_SESSION_KEY, '1');
+
+function EssentialSetupRow({ dotClass, label, statusText, statusClass, actionLabel, to, accent = false }) {
+  return (
+    <div className="flex w-full items-center gap-2 rounded-md border border-port-border bg-port-bg/70 px-2.5 py-1.5 sm:w-auto">
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
+      <span className="text-xs font-medium text-white">{label}</span>
+      <span className={`font-mono text-[11px] ${statusClass}`}>{statusText}</span>
+      <Link
+        to={to}
+        className={`ml-auto inline-flex min-h-[44px] items-center rounded border px-2.5 py-1 text-[11px] font-medium transition-colors pointer-fine:lg:min-h-0 pointer-fine:lg:px-2 pointer-fine:lg:py-0.5 ${
+          accent
+            ? 'border-port-accent/40 bg-port-accent/15 text-port-accent hover:bg-port-accent/25'
+            : 'border-port-border bg-port-card text-gray-200 hover:border-port-accent hover:text-white'
+        }`}
+      >
+        {actionLabel}
+      </Link>
+    </div>
+  );
+}
+
+function EssentialSetupChecklist() {
+  const passwordRisk = useContext(PasswordRiskBlocksWelcome);
+  const started = useRef(false);
+  const { data: setupState } = useSocketResource(() => {
+    const read = () => getCapabilities({ silent: true });
+    if (started.current) return read();
+    started.current = true;
+    return readShellBootstrap('setup', read, 'first-run');
+  }, {
+    namespace: 'readiness',
+    events: CAPABILITY_EVENTS,
+  });
+
+  const caps = Array.isArray(setupState?.capabilities) ? setupState.capabilities : [];
+  const providers = caps.find((entry) => entry.id === 'providers');
+  const network = caps.find((entry) => entry.id === 'network');
+
+  const providerReady = providers?.setupComplete === true || providers?.status === 'ok';
+  const networkReady = network?.setupComplete === true || network?.status === 'ok';
+
+  const securityStatus = passwordRisk === true
+    ? { dotClass: 'bg-port-warning', statusText: 'Action needed', statusClass: 'text-port-warning', actionLabel: 'Set password', accent: true }
+    : passwordRisk === null
+      ? { dotClass: 'bg-gray-500', statusText: 'Checking…', statusClass: 'text-gray-400', actionLabel: 'Set password', accent: false }
+      : { dotClass: 'bg-port-success', statusText: 'Protected', statusClass: 'text-port-success', actionLabel: 'Review', accent: false };
+
+  return (
+    <div className="mt-3 sm:mt-4 border-t border-port-border/80 pt-3 sm:pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+          Essential setup
+        </span>
+        <div className="flex flex-1 flex-wrap items-center justify-start gap-2 sm:justify-end">
+          <EssentialSetupRow
+            dotClass={securityStatus.dotClass}
+            label="Host security"
+            statusText={securityStatus.statusText}
+            statusClass={securityStatus.statusClass}
+            actionLabel={securityStatus.actionLabel}
+            to="/settings/security"
+            accent={securityStatus.accent}
+          />
+          <EssentialSetupRow
+            dotClass={providerReady ? 'bg-port-success' : 'bg-gray-500'}
+            label="AI provider"
+            statusText={providerReady ? 'Ready' : 'Not connected'}
+            statusClass={providerReady ? 'text-port-success' : 'text-gray-400'}
+            actionLabel={providerReady ? 'Manage' : 'Connect provider'}
+            to={providers?.settingsPath || '/ai/presets'}
+          />
+          <EssentialSetupRow
+            dotClass={networkReady ? 'bg-port-success' : 'bg-gray-600'}
+            label="Tailscale HTTPS"
+            statusText={networkReady ? 'Ready' : 'Optional'}
+            statusClass={networkReady ? 'text-port-success' : 'text-gray-500'}
+            actionLabel={networkReady ? 'Manage' : 'Configure'}
+            to="/capabilities"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function MissionCard() {
   const { pathname } = useLocation();
@@ -66,6 +151,15 @@ export function MissionCard() {
     hideSetting,
     sessionDismissed,
   });
+
+  // Suppress SetupBanner while the inline checklist is visible or resolving initial settings on /.
+  const suppressesBanner = visible || (
+    pathname === '/' && queryForce !== false && !sessionDismissed && !settingsLoaded
+  );
+  useEffect(() => {
+    setFirstRunCardVisible(suppressesBanner);
+    return () => setFirstRunCardVisible(false);
+  }, [suppressesBanner]);
 
   const hideForSession = useCallback(() => {
     dismissSession();
@@ -132,18 +226,15 @@ export function MissionCard() {
   return (
     <section
       aria-labelledby="first-run-heading"
-      className="bg-port-card border border-port-accent/40 rounded-xl p-3 sm:p-5"
+      className="rounded-xl border border-port-accent/35 bg-port-card p-3 sm:p-5"
     >
-      <div className="flex items-start gap-2 sm:gap-3">
-        <Sparkles size={18} className="text-port-accent shrink-0 mt-0.5" />
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <h2 id="first-run-heading" className="text-base font-semibold text-white">
             Where do you want to start?
           </h2>
-          <p className="hidden sm:block mt-1 text-sm text-gray-400">
-            Pick a mission to turn on that slice of PortOS and jump in. Exploring
-            on your own or picking a mission hides this on future visits. Pressing
-            escape just hides it for this session.
+          <p className="mt-0.5 text-xs text-gray-400">
+            Pick a mission to tailor PortOS, or finish essential setup below.
           </p>
         </div>
         <button
@@ -152,13 +243,13 @@ export function MissionCard() {
           disabled={busy}
           aria-label="Dismiss for this session"
           title="Dismiss for this session"
-          className="inline-flex items-center justify-center p-1 rounded text-gray-500 hover:text-white hover:bg-port-border/60 disabled:opacity-50 min-h-[44px] min-w-[44px]"
+          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded p-1 text-gray-500 hover:bg-port-border/60 hover:text-white disabled:opacity-50 pointer-fine:lg:min-h-0 pointer-fine:lg:min-w-0 pointer-fine:lg:p-1.5"
         >
-          <X size={14} />
+          <X size={16} />
         </button>
       </div>
 
-      <div className="mt-2 sm:mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5 sm:gap-3">
+      <div className="mt-3 sm:mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
         {FIRST_RUN_MISSIONS.map((mission) => {
           const Icon = MISSION_ICONS[mission.icon] || Sparkles;
           return (
@@ -167,25 +258,36 @@ export function MissionCard() {
               type="button"
               onClick={() => pickMission(mission)}
               disabled={busy}
-              className="flex items-center sm:items-start gap-2 text-left p-2 sm:p-3 rounded-lg border border-port-border hover:border-port-accent transition-colors disabled:opacity-50 min-h-[40px]"
+              className="group flex flex-row items-center gap-3 rounded-lg border border-port-border bg-port-bg/80 p-3 text-left transition-colors hover:border-port-accent/60 hover:bg-port-accent/5 disabled:opacity-50 sm:flex-col sm:items-stretch sm:justify-between sm:p-3.5"
             >
-              <Icon size={16} className="text-port-accent shrink-0 mt-0.5" />
+              <div className="flex shrink-0 items-center justify-between sm:w-full">
+                <span className="flex h-7 w-7 items-center justify-center rounded border border-port-accent/25 bg-port-accent/10 text-port-accent">
+                  <Icon size={16} aria-hidden="true" />
+                </span>
+                <ArrowRight size={14} className="hidden text-port-accent transition-transform group-hover:translate-x-0.5 sm:block" aria-hidden="true" />
+              </div>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-white">{mission.label}</span>
-                <span className="hidden sm:block text-xs text-gray-500 mt-0.5">{mission.description}</span>
+                <span className="block text-xs font-semibold text-white transition-colors group-hover:text-port-accent sm:text-sm">
+                  {mission.label}
+                </span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-gray-400">
+                  {mission.description}
+                </span>
               </span>
-              <ArrowRight size={14} className="text-port-accent shrink-0 mt-0.5" />
+              <ArrowRight size={14} className="shrink-0 text-port-accent sm:hidden" aria-hidden="true" />
             </button>
           );
         })}
       </div>
 
-      <div className="mt-2 sm:mt-4 flex flex-wrap items-center gap-3 text-sm">
+      <EssentialSetupChecklist />
+
+      <div className="mt-3 sm:mt-4 flex flex-wrap items-center gap-5 text-xs">
         <button
           type="button"
           onClick={exploreOnOwn}
           disabled={busy}
-          className="text-gray-400 hover:text-white disabled:opacity-50"
+          className="text-gray-400 transition-colors hover:text-port-accent disabled:opacity-50"
         >
           Explore on my own
         </button>
@@ -193,7 +295,7 @@ export function MissionCard() {
           type="button"
           onClick={hideForever}
           disabled={busy}
-          className="text-gray-400 hover:text-white disabled:opacity-50"
+          className="text-gray-500 transition-colors hover:text-gray-300 disabled:opacity-50"
         >
           Don&apos;t show this again
         </button>
@@ -202,73 +304,4 @@ export function MissionCard() {
   );
 }
 
-function DashboardGuide() {
-  const passwordRisk = useContext(PasswordRiskBlocksWelcome);
-  const [welcomeAvailable, setWelcomeAvailable] = useState(false);
-  const [offer, setOffer] = useState(null);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (passwordRisk === null || offer) return;
-    const controller = new AbortController();
-    const options = { silent: true, hostControlOptional: true, signal: controller.signal };
-    async function discover() {
-      if (passwordRisk) {
-        // Show the button without reserving the welcome while the user might
-        // leave the dashboard to set a password.
-        const { welcome } = await getGettingStarted(true, options);
-        if (!controller.signal.aborted) setWelcomeAvailable(welcome);
-        return;
-      }
-      const presentation = await presentGettingStarted({}, options);
-      if (controller.signal.aborted) return;
-      setWelcomeAvailable(false);
-      if (!presentation.welcome && !presentation.suggestions.length) return;
-      setOffer(presentation);
-      setOpen(presentation.welcome);
-    }
-    // Unavailable observations stay out of dashboard suggestions. The permanent
-    // Setup page owns the retry and error UI.
-    discover().catch(() => {});
-    return () => controller.abort();
-  }, [offer, passwordRisk]);
-  const presentationId = offer?.presentationId;
-  useEffect(() => {
-    if (presentationId) acknowledgeGettingStarted(presentationId, { silent: true }).catch(() => {});
-  }, [presentationId]);
-  // GettingStarted re-reads recipe decisions and reconciles the offer through onRecipes.
-  useSocketEvent('onboarding:changed', ({ id }) => setOffer(current => current && ({
-    ...current, suggestions: current.suggestions.filter(suggested => suggested !== id),
-  })));
-  const reconcile = useCallback(recipes => {
-    setOffer(current => {
-      if (!current) return current;
-      const suggestions = current.suggestions.filter(id => recipes.some(row => row.id === id &&
-        ['partly_set_up', 'not_set_up'].includes(row.state) && !['not_interested', 'remind_later'].includes(row.decision)));
-      return suggestions.length === current.suggestions.length ? current : { ...current, suggestions };
-    });
-  }, []);
-  const welcome = offer?.welcome || welcomeAvailable;
-  const count = offer?.suggestions.length ?? 0;
-  if (!open && !welcome && !count) return null;
-  return <section aria-label="Setup options" className="rounded-xl border border-port-border p-3">
-    <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent"
-      onClick={() => { if (offer) setOpen(true); }}>{welcome ? 'Getting started' : `${count} new setup ${count === 1 ? 'option' : 'options'}`}</button>
-    <Modal open={Boolean(offer) && open && passwordRisk === false} onClose={() => setOpen(false)} ariaLabelledBy="welcome-setup-title" size="lg"
-      panelClassName="port-opaque-surface bg-port-card border border-port-border rounded-lg p-4 space-y-4">
-      <header className="flex items-center justify-between gap-2">
-        <h2 id="welcome-setup-title" className="text-lg font-semibold">Getting started</h2>
-        <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent" onClick={() => setOpen(false)}>Close</button>
-      </header>
-      <GettingStarted compact quickStart={offer?.welcome} onRecipes={reconcile} onOpenSetup={() => setOpen(false)} />
-    </Modal>
-  </section>;
-}
-
-export default function FirstRunCard() {
-  const { pathname } = useLocation();
-  const [params] = useSearchParams();
-  if (pathname !== '/') return null;
-  const forced = parseFirstRunQueryParam(params.get(FIRST_RUN_QUERY_PARAM));
-  if (forced === true) return <MissionCard />;
-  return forced === false ? null : <DashboardGuide />;
-}
+export default MissionCard;

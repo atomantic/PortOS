@@ -187,7 +187,7 @@ describe('ShellProviderLauncher', () => {
 
   it("exposes popup state, moves focus into the panel, and returns it to the trigger on Escape", () => {
     open();
-    const trigger = screen.getByRole("button", { name: "Launch an AI CLI" });
+    const trigger = screen.getByRole("button", { name: "Launch an AI CLI", hidden: true });
     expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByRole("dialog", { name: "Launch an AI CLI" })).toHaveAttribute("aria-modal", "true");

@@ -42,7 +42,7 @@ const APPROVAL_REASON_HINTS = {
 
 export const taskRowId = (taskId, source) => `cos-task-${source}-${encodeURIComponent(taskId)}`;
 
-export default function TaskItem({ task, recordLabel = taskCardLabel(task), agent = null, isSystem, spawning = false, waiting = false, unconfirmed = null, retryIdentity, retryIdentityLoading = false, selected = false, onRefresh, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, durations, dragHandleProps, apps, instances = null, onEditingChange, onDirtyChange }) {
+export default function TaskItem({ task, recordLabel = taskCardLabel(task), agent = null, isSystem, spawning = false, waiting = false, unconfirmed = null, retryIdentity, retryIdentityLoading = false, selected = false, onRefresh, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, durations, dragHandleProps, reorderControls = null, apps, instances = null, onEditingChange, onDirtyChange }) {
   // System tasks live in the internal queue. Every task mutation must name that
   // source; otherwise the API's user-queue default searches the user queue and
   // reports the system task as missing.
@@ -203,14 +203,17 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
       <div className="flex items-start gap-3 flex-wrap sm:flex-nowrap">
         {/* Drag handle - only show for user tasks. */}
         {dragHandleProps && !isSystem && (
-          <button
-            {...dragHandleProps}
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 mt-0.5 cursor-grab active:cursor-grabbing text-gray-500 hover:text-gray-300 transition-colors touch-none"
-            title="Drag to reorder"
-            aria-label={`Drag to reorder task ${task.id}`}
-          >
-            <GripVertical size={16} aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              {...dragHandleProps}
+              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 mt-0.5 cursor-grab active:cursor-grabbing text-gray-500 hover:text-gray-300 transition-colors touch-none"
+              title="Drag to reorder"
+              aria-label={`Drag to reorder task ${task.id}`}
+            >
+              <GripVertical size={16} aria-hidden="true" />
+            </button>
+            {reorderControls}
+          </div>
         )}
         <TaskItemStatusBar
           task={task}

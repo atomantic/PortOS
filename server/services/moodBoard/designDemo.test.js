@@ -140,4 +140,19 @@ describe('assembleDesignDemo', () => {
     expect(html).toContain('Widget · w0');
     expect(html).not.toContain('Widget · w10');
   });
+
+  it('escapes text slots and stringifies a non-string rule instead of blanking it', () => {
+    const { html } = assembleDesignDemo({
+      feels: `&<>"'`, rules: ['a', 'b', 'c', null], avoid: [], signature: 's', application: '<A>',
+      tokens: {}, css: '',
+      regions: [
+        ...['Palette', 'Fonts', 'Type', 'Signature', 'Widget'].map((name) => ({ name, html: '<div>x</div>' })),
+        { name: 'Application', html: '<div class="shell"><main>phosphor ready on the desk</main></div>' },
+      ],
+      palette: [],
+    });
+    expect(html).toContain('<p class="feel">&amp;&lt;&gt;&quot;&#39;</p>');
+    expect(html).toContain('<title>&lt;A&gt;</title>');
+    expect(html).toContain('<li>null</li>');
+  });
 });

@@ -106,6 +106,7 @@ describe('Dependabot admission helpers', () => {
       'server/runtimes/remote-desktop',
       'server/runtimes/signal-snapshot',
       'server/runtimes/telegram',
+      'server/runtimes/vivix-live',
       'server/runtimes/whatsapp',
     ]);
     for (const dir of dirs) {

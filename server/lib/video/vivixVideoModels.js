@@ -159,6 +159,8 @@ export const VIVIX_AVATAR_MODEL = Object.freeze({
   minAudioSec: 1, maxAudioSec: 30,
 });
 export const isVivixAvatarModel = (id) => id === VIVIX_AVATAR_MODEL.id;
+/** Streaming Avatar: a live session on the A ledger at the same 2.5 credits a second (routes/vivixLive.js). */
+export const VIVIX_LIVE_MODEL_ID = 'vivix-a1-stream';
 
 /** The A1 estimate for `seconds` of output: `{ costUsd, credits }`, or null. */
 export function vivixAvatarClipQuote(seconds) {

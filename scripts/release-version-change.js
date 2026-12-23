@@ -22,6 +22,16 @@ export function changedReleaseVersion(base, head = 'HEAD') {
   return version === readVersion(base) ? null : version;
 }
 
+/**
+ * Resolve the release version for the current GitHub Actions event.
+ * On `workflow_dispatch`, reads and validates `head:package.json` directly so
+ * recovery runs do not require a version diff against `base`.
+ */
+export function resolveReleaseVersion({ eventName = process.env.GITHUB_EVENT_NAME, base = 'HEAD^1', head = 'HEAD' } = {}) {
+  if (eventName === 'workflow_dispatch') return readVersion(head);
+  return changedReleaseVersion(base, head);
+}
+
 if (isDirectlyInvoked(import.meta.url)) {
-  writeStepOutput('version', changedReleaseVersion('HEAD^1') ?? '');
+  writeStepOutput('version', resolveReleaseVersion() ?? '');
 }

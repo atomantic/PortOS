@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { ExternalLink } from '../icons';
-import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import KeyFileButton from './KeyFileButton';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
@@ -71,7 +71,7 @@ export function CredentialsTab() {
     );
   }
 
-  if (payload == null) return <BrailleSpinner text="Loading credentials" />;
+  if (payload == null) return <PageSkeleton header="none" label="Loading credentials" layout="grid" gridColsClass="lg:grid-cols-2" cards={4} sidebar={false} />;
 
   // Cards read alphabetically by service name, whatever order the inventory arrives in.
   const credentials = [...(payload.credentials || [])].sort((a, b) => String(a.label ?? a.id).localeCompare(String(b.label ?? b.id), 'en', { sensitivity: 'base' }));

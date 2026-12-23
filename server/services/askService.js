@@ -38,6 +38,7 @@ import { getActiveTwinBriefing } from './digitalTwin/digital-twin-context.js';
 import { getEvents as getCalendarEvents } from './calendarSync.js';
 import { tokenize as bm25Tokenize, STOP_WORDS } from '../lib/bm25.js';
 import { VALID_MODES as STORAGE_VALID_MODES } from './askConversations.js';
+import { askSourceId } from '../lib/askConversationIds.js';
 import { argvHasFlag, resolveCliModel, stripBrokenModelFlags } from '../lib/provider/providerModels.js';
 import {
   buildVendorCliArgs,
@@ -144,7 +145,7 @@ async function retrieveMemories(question, queryEmbeddingPromise = generateQueryE
     if (!foundIds.includes(mem.id)) foundIds.push(mem.id);
     sources.push({
       kind: 'memory',
-      id: `memory:${mem.id}`,
+      id: askSourceId('memory', mem.id),
       title: mem.summary || mem.type || 'Memory',
       snippet: normalizeSnippet(mem.content),
       relevance: hit.rrfScore ?? hit.similarity ?? 0.5,
@@ -183,7 +184,7 @@ async function retrieveCatalog(question, queryEmbeddingPromise = embedSearchQuer
     const snippetText = firstNonEmpty || ing.name;
     return {
       kind: 'catalog',
-      id: `catalog:${ing.type}:${ing.id}`,
+      id: askSourceId('catalog', `${ing.type}:${ing.id}`),
       title: ing.name || t?.label || 'Ingredient',
       snippet: normalizeSnippet(String(snippetText || '')),
       relevance: rrfScore ?? 0.5,
@@ -275,7 +276,7 @@ async function retrieveAutobiography(queryTokens) {
   const recent = (stories || []).slice(0, AUTOBIO_SCAN_LIMIT);
   const ranked = recent.map((s) => ({
     kind: 'autobiography',
-    id: `autobiography:${s.id}`,
+    id: askSourceId('autobiography', s.id),
     title: s.themeId ? `${s.themeId} — ${(s.promptText || '').slice(0, 60)}` : (s.promptText || 'Autobiography'),
     snippet: normalizeSnippet(s.content),
     href: '/digital-twin/autobiography',
@@ -296,7 +297,7 @@ async function retrieveGoals(queryTokens) {
   // matches — your in-flight goals are nearly always relevant context.
   const ranked = goals.filter((g) => !g.archived).map((g) => ({
     kind: 'goal',
-    id: `goal:${g.id}`,
+    id: askSourceId('goal', g.id),
     title: g.title || '(goal)',
     snippet: normalizeSnippet([g.description, g.horizon ? `horizon: ${g.horizon}` : '', g.status ? `status: ${g.status}` : ''].filter(Boolean).join(' · ')),
     href: voiceGoalHref(g.id) || '/goals/list',
@@ -322,7 +323,7 @@ async function retrieveCalendar(queryTokens, timeWindow) {
     // disagree on timezone.
     return {
       kind: 'calendar',
-      id: `calendar:${e.id || `${e.startTime}-${e.title}`}`,
+      id: askSourceId('calendar', e.id || `${e.startTime}-${e.title}`),
       title: e.title || '(event)',
       snippet: normalizeSnippet([e.startTime || '', e.location || '', (e.description || '').slice(0, 200)].filter(Boolean).join(' · ')),
       // AgendaTab doesn't currently honour a `date` query param. Land the

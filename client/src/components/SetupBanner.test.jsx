@@ -15,6 +15,7 @@ vi.mock('../services/socket', async () => {
 
 import socket from '../services/socket';
 import * as api from '../services/apiAppShell.js';
+import { setFirstRunCardVisible } from '../lib/firstRunMissions.js';
 import SetupBanner from './SetupBanner';
 
 const incomplete = {
@@ -26,11 +27,12 @@ const incomplete = {
   ],
 };
 
-const renderBanner = () => render(
-  <MemoryRouter initialEntries={['/']}>
+const renderBanner = (initialEntry = '/') => render(
+  <MemoryRouter initialEntries={[initialEntry]}>
     <SetupBanner />
     <Routes>
       <Route path="/" element={null} />
+      <Route path="/apps" element={<div>Apps</div>} />
       <Route path="/capabilities" element={<Link to="/">Leave setup</Link>} />
     </Routes>
   </MemoryRouter>,
@@ -39,6 +41,7 @@ const renderBanner = () => render(
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
+  setFirstRunCardVisible(false);
 });
 
 describe('SetupBanner', () => {
@@ -108,5 +111,26 @@ describe('SetupBanner', () => {
     socket.emit.mockClear();
     await act(async () => { socket.emit('connect'); });
     expect(socket.emit).not.toHaveBeenCalledWith('readiness:subscribe');
+  });
+
+  it('suppresses itself on / while FirstRunCard is visible, and appears on other routes', async () => {
+    api.getCapabilities.mockResolvedValue(incomplete);
+    setFirstRunCardVisible(true);
+    const { unmount } = renderBanner('/');
+    await waitFor(() => expect(api.getCapabilities).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Review setup' })).not.toBeInTheDocument();
+
+    await act(async () => { setFirstRunCardVisible(false); });
+    expect(await screen.findByRole('button', { name: 'Review setup' })).toBeInTheDocument();
+    unmount();
+
+    setFirstRunCardVisible(true);
+    renderBanner('/apps');
+    const reviewBtn = await screen.findByRole('button', { name: 'Review setup' });
+    const laterBtn = screen.getByRole('button', { name: 'Later' });
+    expect(reviewBtn.parentElement).toHaveClass('flex-row');
+    expect(reviewBtn.parentElement).not.toHaveClass('flex-col');
+    expect(reviewBtn).toHaveClass('min-h-[44px]');
+    expect(laterBtn).toHaveClass('min-h-[44px]');
   });
 });

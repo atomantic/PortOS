@@ -13,14 +13,14 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { PATHS } from '../../lib/paths.js';
 import { createCachedRemoteCatalog } from '../../lib/mediaModels/cachedRemoteCatalog.js';
-import { VIVIX_AVATAR_MODEL, VIVIX_VIDEO_MODEL_IDS } from '../../lib/video/vivixVideoModels.js';
+import { VIVIX_AVATAR_MODEL, VIVIX_LIVE_MODEL_ID, VIVIX_VIDEO_MODEL_IDS } from '../../lib/video/vivixVideoModels.js';
 import { getSettings } from '../settings.js';
 import { VIVIX_API_BASE, resolveVivixApiKey, vivixGet } from './vivixApi.js';
 
 const TTL = 24 * 60 * 60 * 1000;
 const RETRY = 5 * 60 * 1000;
-// Every model id PortOS renders: the W1.2 speeds and the A1 avatar.
-const OFFERED_IDS = Object.freeze([...VIVIX_VIDEO_MODEL_IDS, VIVIX_AVATAR_MODEL.id]);
+// Every model id PortOS uses: the W1.2 speeds, the A1 avatar and A1 live sessions.
+const OFFERED_IDS = Object.freeze([...VIVIX_VIDEO_MODEL_IDS, VIVIX_AVATAR_MODEL.id, VIVIX_LIVE_MODEL_ID]);
 const VERSION = `1:${OFFERED_IDS.join(',')}`;
 const W12_FAMILY = 'vivix-w1.2';
 const LEDGERS = Object.freeze(['A', 'W']);
@@ -28,9 +28,8 @@ const LEDGERS = Object.freeze(['A', 'W']);
 const keyHash = (apiKey) => (apiKey ? createHash('sha256').update(apiKey).digest('hex').slice(0, 16) : null);
 
 // What PortOS does not render yet, by model name prefix.
-const unsupportedReason = (name) => (name.startsWith('vivix-a1-stream') ? 'Real-time Streaming Avatar sessions (A credits); PortOS renders finished clips only'
-  : name.startsWith('vivix-w1-stream') ? 'Real-time Streaming World sessions (private beta)'
-      : 'Not in PortOS\'s Vivix model list yet');
+const unsupportedReason = (name) => (name.startsWith('vivix-w1-stream') ? 'Real-time Streaming World sessions (private beta)'
+  : 'Not in PortOS\'s Vivix model list yet');
 
 /**
  * The PortOS W1.2 models a `/v1/models` answer enables. A speed variant counts as
@@ -44,7 +43,7 @@ export function parseVivixModels(data) {
     .filter((row) => typeof row?.name === 'string' && row.name && row.name.length <= 100)
     .map((row) => ({ name: row.name, ...(typeof row.tag === 'string' && row.tag ? { tag: row.tag.slice(0, 64) } : {}) }));
   const bare = new Set(models.filter((row) => !row.tag).map((row) => row.name));
-  const available = OFFERED_IDS.filter((id) => bare.has(id) || (id !== VIVIX_AVATAR_MODEL.id && bare.has(W12_FAMILY)));
+  const available = OFFERED_IDS.filter((id) => bare.has(id) || (VIVIX_VIDEO_MODEL_IDS.includes(id) && bare.has(W12_FAMILY)));
   const unsupported = [...new Set(models.map((row) => row.name))]
     .filter((name) => !OFFERED_IDS.includes(name))
     .map((id) => ({ id, reason: unsupportedReason(id) }));

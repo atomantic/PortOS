@@ -16,6 +16,7 @@ import { getWork, readDraftFile, saveManifest, announceWorkChanged } from '../wo
 import { contentHash } from '../textIndex.js';
 import { saveDraftSoundtrackNow } from '../drafts.js';
 import { withFilmCueReference } from './audioCueReference.js';
+import { filmSpendOwner } from '../../../lib/musicVideo/musicVideoSpend.js';
 
 const operations = createRecordWriteQueue();
 const invalid = (message, status = 422) => new ServerError(message, { status, code: 'FILM_AUDIO_CUE' });
@@ -142,7 +143,7 @@ async function generate(workId, draftId, candidate) {
   });
   const submit = async referenceFile => {
     await persist({ status: 'submitting' });
-    const result = await submitRunwayCreative({ ...creativeRequest(candidate), ...(referenceFile ? { referenceFile } : {}) })
+    const result = await submitRunwayCreative({ ...creativeRequest(candidate), ...(referenceFile ? { referenceFile } : {}) }, { owner: filmSpendOwner(workId) })
       .catch((error) => ({ error }));
     if (!result.error) return persist({ status: 'running', taskId: result.id });
     return persist({ status: 'unknown', ...(result.error.code?.startsWith?.('RUNWAY_CREATIVE') ? { message: result.error.message } : {}) });
