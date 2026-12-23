@@ -155,7 +155,7 @@ async function recordScheduledAgentOutcome({ agentId, task, verdict, terminatedB
   }
 }
 
-function completionRecord({ task, verdict, hookResult, executionInterruption,exitCode, duration, outputBuffer, validationPassed }) {
+function completionRecord({ task, verdict, hookResult, executionInterruption, exitCode, duration, outputBuffer, validationPassed }) {
   return {
     success: verdict.success,
     validationPassed,
