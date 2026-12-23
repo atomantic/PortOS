@@ -86,8 +86,8 @@ Below you get the current memory, what the person reacted to, and what they list
 ## How to read the reactions
 
 - Strength 3 is the person's own rating or words. A NOTE there tells you more than the item it is about: start from the notes.
-- Strength 2 is a star, a pin or the written look of a mood board.
-- Strength 1 is weak: a take chosen over others in a finished video, a take marked bad, or a note on a take. A bad mark often means a broken render, and a note on a take is often bookkeeping by an assistant. Use strength 1 only when several items agree.
+- Strength 2 is a star, a pin of the person's own picture or clip, or the written look of a mood board.
+- Strength 1 is weak: a pin of an imported picture, a take chosen over others in a finished video, a take marked bad, or a note on a take. A bad mark often means a broken render, and a note on a take is often bookkeeping by an assistant. Use strength 1 only when several items agree.
 - The note on a release says how an audience received it. That is the person's taste only where they say so in their own words.
 - The text of an item is the prompt or the brief it was made from. It says what was asked for, not what the person liked about it, and most prompts carry stock words such as cinematic, detailed or dramatic lighting. Look for what the liked items share and the disliked items do not. One detail of one prompt is not a taste.
 - A commission sends the same brief every time, so a liked and a disliked result can have the same text. Only the notes tell them apart.
@@ -109,7 +109,7 @@ Below you get the current memory, what the person reacted to, and what they list
 - Put one idea in an entry, in at most 30 words, readable by someone who has seen nothing else. Write the thing itself, not "likes" or "avoids": the kind says that. Leave out project names, file names and subjects that only one project needed.
 - domain is image, video, music or text. Use any only when evidence from two or more of them supports the line.
 - confidence tells evidence from guesses. 3: the person rated or described it in at least two strength 3 items, and a NOTE says it. 2: one strength 3 NOTE says it, or items from at least two places show it. 1: everything else, your own inference about why included; it is shown as a guess. PortOS lowers a confidence that the cited items do not support.
-- Ask instead of guessing when the evidence conflicts, or when a wrong guess would spoil much work. A question names the two things that disagree and can be answered in one sentence. Give two or three answers the person can choose, each written as the entry it would become. When the question is about an entry in the memory, put its id in "about": the answer then replaces that entry.
+- Ask instead of guessing when the evidence conflicts, or when a wrong guess would spoil much work. A question names the two things that disagree and can be answered in one sentence. Give two or three answers the person can choose, each written as the entry it would become. When the question is about an entry in the memory, put its id in "about": the answer then replaces that entry. Otherwise leave "about" out.
 
 ## How to change the memory
 
