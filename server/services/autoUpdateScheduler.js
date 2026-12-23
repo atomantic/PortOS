@@ -49,7 +49,7 @@ import * as updateChecker from './updateChecker.js';
 import { describeActivityBlockers } from '../lib/systemIdle.js';
 import { resolveAutoUpdateConfig } from '../lib/sharedSchemas.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
-import { crossesMajorVersion, hasBreakingChangeMarker } from '../lib/versionUtils.js';
+import { crossesMajorVersion } from '../lib/versionUtils.js';
 
 /** How often the scheduler looks for an idle window once it is armed. */
 const AUTO_UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000;
@@ -225,7 +225,7 @@ async function updateAvailableFor(channel, status, verdict) {
   // skip a real update.
   let waiting = null;
   if (verdict.behind > 0) {
-    const { ciPassedTarget } = await import('./ciPassedCommit.js'); // deferred: boot closure is capped
+    const { ciPassedTarget, readCiFailedCommit } = await import('./ciPassedCommit.js'); // deferred: boot closure is capped
     const target = await ciPassedTarget(verdict.defaultBranch);
     if (target.unknown) return { available: false, reason: 'ci-check-unavailable', detail: target.unknown };
     if (!target.waiting) {
@@ -234,7 +234,9 @@ async function updateAvailableFor(channel, status, verdict) {
         : `${verdict.behind} commit(s) behind origin/${verdict.defaultBranch}`;
       return { available: true, detail, commit: target.commit };
     }
+    const failed = await readCiFailedCommit(verdict.defaultBranch);
     waiting = verdict.behind === 1 ? '1 newer commit waits for CI' : `${verdict.behind} newer commits wait for CI`;
+    if (failed) waiting += `. CI failed on ${shortSha(failed)}, so they wait until a newer commit passes`;
   }
   // An install whose code is ahead of what is RUNNING (a bare `git pull`) has
   // already been updated on disk; `installState.outOfSync` catches that. A
@@ -275,22 +277,10 @@ async function breakingUpgradeFor(channel, status, verdict, commit) {
     if (crosses === null) return { reason: 'version-unknown', detail: `cannot compare v${status.currentVersion} with v${target}` };
     return crosses ? { reason: 'major-release', detail: `v${target} is a major release; ${MANUAL_UPDATE_HINT}` } : null;
   }
-  const ref = commit || `origin/${verdict.defaultBranch}`;
-  const target = commit ? shortSha(commit) : ref;
-  const [log, manifest] = await Promise.all([
-    execGit(['log', '--format=%B%x1e', `HEAD..${ref}`], PATHS.root, { ignoreExitCode: true }).catch(() => null),
-    execGit(['show', `${ref}:package.json`], PATHS.root, { ignoreExitCode: true }).catch(() => null),
-  ]);
-  if (log?.exitCode !== 0 || manifest?.exitCode !== 0) {
-    return { reason: 'breaking-check-unavailable', detail: `could not read the incoming commits on ${target}` };
-  }
-  let incomingVersion = null;
-  try { incomingVersion = JSON.parse(manifest.stdout).version; } catch { /* unreadable: refused below */ }
-  const crosses = crossesMajorVersion(status.currentVersion, incomingVersion);
-  if (crosses === null) return { reason: 'version-unknown', detail: `cannot compare v${status.currentVersion} with ${target}` };
-  if (crosses) return { reason: 'major-release', detail: `${target} is at major version v${incomingVersion}; ${MANUAL_UPDATE_HINT}` };
-  const marked = log.stdout.split('\x1e').filter(hasBreakingChangeMarker).length;
-  return marked ? { reason: 'breaking-change', detail: `${marked} incoming commit(s) on ${target} mark a breaking change; ${MANUAL_UPDATE_HINT}` } : null;
+  const { breakingChangeUpTo } = await import('./ciPassedCommit.js'); // deferred: boot closure is capped
+  const breaking = await breakingChangeUpTo(commit || `origin/${verdict.defaultBranch}`, status.currentVersion);
+  if (!breaking || !['major-release', 'breaking-change'].includes(breaking.reason)) return breaking;
+  return { ...breaking, detail: `${breaking.detail}; ${MANUAL_UPDATE_HINT}` };
 }
 
 /** A failed checkout read is a refusal, never a ready checkout. */

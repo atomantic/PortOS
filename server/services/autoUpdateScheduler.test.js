@@ -105,6 +105,7 @@ beforeEach(() => {
   __resetCiPassedCommitForTests();
   deps.origin.mockResolvedValue({ hasOrigin: true, isGithub: true, owner: 'example-owner', repo: 'example-repo' });
   deps.gh.mockResolvedValue(ciRuns(GREEN));
+  deps.anonymous.mockRejectedValue(new Error('fetch failed'));
 });
 
 describe('automatic update dispatch', () => {
@@ -381,6 +382,7 @@ describe('main channel installs the newest commit CI passed', () => {
     ? { exitCode: args[3] === 'HEAD' ? heldByHead : onOrigin, stdout: '' }
     : incomingMain(args)));
   const ghError = (message, fields) => Object.assign(new Error(message), fields);
+  const notFound = ghError('gh: Not Found (HTTP 404)', { ghExitCode: 1, ghStderr: 'gh: Not Found (HTTP 404)' });
   const answer = (status, body) => ({ status, ok: status === 200, text: async () => body });
 
   it('updates to exactly the newest successful push run on the default branch', async () => {
@@ -415,9 +417,34 @@ describe('main channel installs the newest commit CI passed', () => {
     expect(deps.gh).not.toHaveBeenCalled();
   });
 
+  it('says that CI failed when nothing newer can be installed until it passes', async () => {
+    contains(0);
+    const red = 'd'.repeat(40);
+    deps.gh.mockImplementation(async ([, , , path]) => (path.includes('status=completed')
+      ? JSON.stringify({ total_count: 1, workflow_runs: [{ head_sha: red, conclusion: 'failure' }] }) : ciRuns(GREEN)));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({
+      ran: false, reason: 'waiting-for-ci', detail: `3 newer commits wait for CI. CI failed on ${red.slice(0, 10)}, so they wait until a newer commit passes`,
+    });
+  });
+
+  it.each([
+    ['a firewall blocks gh', ghError('gh', { ghExitCode: 1, ghStderr: 'error connecting to api.github.com: bad file descriptor' }), /outbound firewall.*allow the gh binary/],
+    ['the account may not read Actions', ghError('gh', { ghExitCode: 1, ghStderr: 'gh: Resource not accessible by personal access token (HTTP 403)' }), /may not read GitHub Actions/],
+    ['gh is missing', ghError('spawn gh ENOENT', { code: 'ENOENT' }), /Install the GitHub CLI/],
+    ['the account cannot see the repository', notFound, /not visible to the gh account/],
+  ])('names the cause and the remedy when %s', async (_, failure, remedy) => {
+    deps.gh.mockRejectedValue(failure);
+    const detail = expect.stringMatching(remedy);
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'ci-check-unavailable', detail });
+    // Later checks fail in the gh backoff, which no longer says why.
+    if (failure !== notFound) deps.gh.mockRejectedValue(ghError('backing off', { code: 'GH_BACKOFF_ACTIVE' }));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ detail });
+    expect(deps.appUpdate).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['there is no successful push run', () => deps.gh.mockResolvedValue(ciRuns(null))],
-    ['the workflow answers 404', () => deps.gh.mockRejectedValue(ghError('gh: Not Found (HTTP 404)', { ghExitCode: 1, ghStderr: 'gh: Not Found (HTTP 404)' }))],
+    ['a repository gh can see has no CI workflow', () => deps.gh.mockRejectedValueOnce(notFound).mockResolvedValue('{}')],
     ['origin is not on GitHub', () => deps.origin.mockResolvedValue({ hasOrigin: true, isGithub: false })],
   ])('follows origin/main when %s', async (_, arrange) => {
     arrange();
@@ -447,6 +474,7 @@ describe('main channel installs the newest commit CI passed', () => {
   it.each([
     ['missing', ghError('spawn gh ENOENT', { code: 'ENOENT' })],
     ['signed out', ghError('auth', { ghExitCode: 4, ghStderr: 'To get started with GitHub CLI, please run:  gh auth login' })],
+    ['blocked by a firewall', ghError('gh', { ghExitCode: 1, ghStderr: 'dial tcp: connect: bad file descriptor' })],
   ])('reads anonymously while gh is %s, including through the gh backoff', async (_, failure) => {
     deps.gh.mockRejectedValueOnce(failure).mockRejectedValue(ghError('backing off', { code: 'GH_BACKOFF_ACTIVE' }));
     deps.anonymous.mockResolvedValue(answer(200, ciRuns(GREEN)));
@@ -467,9 +495,11 @@ describe('main channel installs the newest commit CI passed', () => {
     expect(deps.appUpdate).not.toHaveBeenCalled();
   });
 
-  it('follows origin/main when the anonymous read answers 404', async () => {
+  it('follows origin/main after an anonymous 404 only when the repository is public', async () => {
     deps.gh.mockRejectedValue(ghError('spawn gh ENOENT', { code: 'ENOENT' }));
     deps.anonymous.mockResolvedValue(answer(404, '{}'));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'ci-check-unavailable', detail: expect.stringContaining('without signing in') });
+    deps.anonymous.mockResolvedValueOnce(answer(404, '{}')).mockResolvedValue(answer(200, '{}'));
     await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: true });
     expect(launched()).not.toHaveProperty('targetCommit');
   });

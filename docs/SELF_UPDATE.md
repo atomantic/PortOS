@@ -24,16 +24,16 @@ A release update follows `origin/main` when origin does not carry the tag, or wh
 
 ### Automatic updates on the main channel
 
-The scheduler asks GitHub for the newest successful push run of `ci.yml` on origin's default branch and installs that commit, not the branch tip. It reads with `gh`, or from `api.github.com` without a token when `gh` is missing or signed out.
+The scheduler asks GitHub for the newest successful push run of `ci.yml` on origin's default branch and installs that commit, not the branch tip. It reads with `gh`. When `gh` cannot answer (missing, signed out, blocked by a firewall, no right to read Actions), it reads from `api.github.com` without a token, which is enough for a public repository.
 
 | Answer | What happens |
 |--------|--------------|
 | A commit on `origin/main` that the checkout lacks | Update to exactly that commit. Local commits are replayed onto it |
-| A commit the checkout already contains | No update. The Update tab says how many newer commits wait for CI. A pending repair of the installed code still runs, without pulling |
-| No successful push run, a 404, or an origin that is not on GitHub (a fork without Actions) | Follow `origin/main`, because there is nothing to wait for |
-| The call failed, or the commit is not on `origin/main` | No update. The scheduler tries again on its next check |
+| A commit the checkout already contains | No update. The Update tab says how many newer commits wait for CI, and names the commit when CI failed. A pending repair of the installed code still runs, without pulling |
+| No successful push run, no such workflow in a repository that can be read, or an origin that is not on GitHub (a fork without Actions) | Follow `origin/main`, because there is nothing to wait for |
+| The call failed, the repository is not visible, or the commit is not on `origin/main` | No update. The Update tab says why and what to do. The scheduler tries again on its next check |
 
-An agent task that runs in the PortOS checkout instead of its own worktree follows the same table when it pulls before it starts.
+An agent task that runs in the PortOS checkout instead of its own worktree follows the same table when it pulls before it starts. It also stops at a major version or a commit that marks a breaking change, so such an upgrade is always one you start.
 
 **Update app**, **Reconcile Now** and the terminal entry points are the way to take a fix before CI has finished. A fork that ran CI once and then turned Actions off keeps waiting on that last run; use them to update it, or delete the old `ci.yml` runs. A PortOS app record with its own update command cannot be held to one commit, so automatic main-channel updates refuse it while CI results exist.
 

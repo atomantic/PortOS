@@ -36,6 +36,9 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('ensureLatest on the PortOS checkout', (
     const { scratch, repo, origin } = sandbox;
     injected.repo = repo;
     rmSync(injected.data, { recursive: true, force: true });
+    await writeFile(join(repo, 'package.json'), '{"version":"9.1.0"}\n');
+    await execGit(['add', 'package.json'], repo);
+    await execGit(['commit', '-m', 'example version'], repo);
     await execGit(['push', '-u', 'origin', 'main'], repo, { ignoreExitCode: true });
     const other = join(scratch, 'other');
     await execGit(['clone', origin, other], scratch);
@@ -77,5 +80,20 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('ensureLatest on the PortOS checkout', (
     ci.runs = { message: 'unreadable' };
     expect((await ensureLatest(repo)).skipped).toMatch(/^ci-check-unavailable/);
     expect(await head(repo)).toBe(passed);
+  });
+
+  it.each([
+    ['a commit that marks a breaking change', ['feat!: retire the example card'], /^breaking-change/],
+    ['a major release', ['release', '{"version":"10.0.0"}\n'], /^major-release/],
+  ])('leaves %s to the update page', async (_, [message, manifest], skipped) => {
+    const repo = await advanceOrigin('notes.txt', 'hello\n');
+    const other = join(sandbox.scratch, 'other');
+    const head = async () => (await execGit(['rev-parse', 'HEAD'], repo)).stdout.trim();
+    const before = await head();
+    if (manifest) await writeFile(join(other, 'package.json'), manifest);
+    await execGit(['commit', '-a', '--allow-empty', '-m', message], other);
+    await execGit(['push', 'origin', 'HEAD:main'], other);
+    expect(await ensureLatest(repo)).toMatchObject({ success: true, skipped: expect.stringMatching(skipped) });
+    expect(await head()).toBe(before);
   });
 });

@@ -588,12 +588,15 @@ async function ensureLatestUnserialized(dir) {
   let target = `origin/${currentBranch}`;
   let targetHead = remoteHead;
   if (await isPortosCheckout(dir)) {
-    const { ciPassedTarget } = await import('../ciPassedCommit.js'); // deferred: boot closure is capped
+    const { breakingChangeUpTo, ciPassedTarget } = await import('../ciPassedCommit.js'); // deferred: boot closure is capped
     const ci = await ciPassedTarget(currentBranch);
     if (ci.waiting || ci.unknown) {
       return { success: true, branch: currentBranch, conflict: false, error: null, skipped: ci.waiting ? 'waiting-for-ci' : `ci-check-unavailable: ${ci.unknown}` };
     }
     if (ci.commit) target = targetHead = ci.commit;
+    // Once on disk, a breaking change looks like an install to repair, and the next idle update would apply it unannounced.
+    const breaking = await breakingChangeUpTo(target);
+    if (breaking) return { success: true, branch: currentBranch, conflict: false, error: null, skipped: `${breaking.reason}: ${breaking.detail}` };
   }
 
   const dirty = await prepareSharedCheckoutDirt(dir, currentBranch, localHead, targetHead);
