@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { link, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assertGrokMediaInspection, findGrokMediaOutput, prepareGrokMediaRun } from './mediaRun.js';
+import { assertGrokMediaInspection, findGrokMediaOutput, grokMediaDisallowedTools, prepareGrokMediaRun } from './mediaRun.js';
 import { GROK_CATALOGS } from '../../services/imageGen/grokCatalog.js';
 
 const scratch = '/render/scratch';
@@ -23,6 +23,24 @@ describe('Grok media scope', () => {
 
   it.each(['hooks', 'plugins', 'mcpServers', 'lspServers'])('rejects active %s', key => {
     expect(() => verify({ [key]: [{}] })).toThrow(/no unrestricted fallback/i);
+  });
+
+  it('never disallows a 1.x name that maps onto an allowed unified media tool', () => {
+    const image = grokMediaDisallowedTools(['GenerateImage']);
+    expect(image).not.toContain('GenerateImage');
+    expect(image).not.toContain('image_gen');
+    expect(image).not.toContain('image_edit');
+    expect(image).toContain('image_to_video');
+    expect(image).toContain('run_terminal_command');
+
+    const video = grokMediaDisallowedTools(['GenerateImage', 'GenerateVideo']);
+    expect(video).not.toContain('image_to_video');
+    expect(video).not.toContain('image_edit');
+
+    const legacy = grokMediaDisallowedTools(['image_edit']);
+    expect(legacy).not.toContain('GenerateImage');
+    expect(legacy).not.toContain('image_gen');
+    expect(legacy).toContain('reference_to_video');
   });
 
   it('does not let callers supply shell or arbitrary tool names', async () => {
