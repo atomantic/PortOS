@@ -1,3 +1,13 @@
+/**
+ * DAW routes, with real ffmpeg for every case that reads or writes audio.
+ *
+ * Cost (#25667): most of this file is the Synth renderer, not ffmpeg or a
+ * fixture. The six demo cases each synthesize a whole song (55 to 116 s of
+ * audio, about 3 to 6 s of JavaScript each on a developer machine, roughly
+ * 28 of the file's 35 s), and renders run one at a time. Each demo is a
+ * different song and each case asserts its full length, so there is nothing
+ * to share or shorten without proving less.
+ */
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';

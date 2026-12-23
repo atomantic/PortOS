@@ -4,10 +4,15 @@
  * render into the platform encodes, thumbnails, captions and chapters on the
  * record, and a rebuild frees the files the previous kit made. The copy is
  * one provider call (injected here) whose JSON lands editable on the kit.
+ *
+ * Cost (#25667): nearly all of this file is real ffmpeg work the cases assert
+ * on (loudness measures of full-length audio, thumbnail frame cuts, 1080x1920
+ * encodes), and the 25s teaser floor keeps the master at 36s. Source fixtures
+ * are encoded once and copied; kit builds are awaited on their terminal frame.
  */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
@@ -70,19 +75,41 @@ function buildEnded(jobId) {
 afterEach(drainPublishKitBuilds);
 afterAll(() => cleanupTempDataRoots());
 
+// Each distinct source is encoded once; a case gets its own copy, which a build or cleanup may remove.
+const encodedFixtures = new Map();
+async function copyFixture(target, inputArgs) {
+  const key = inputArgs.join(' ');
+  if (!encodedFixtures.has(key)) {
+    await mkdir(join(PATHS.data, 'fixtures'), { recursive: true });
+    const source = join(PATHS.data, 'fixtures', `${encodedFixtures.size}.mp4`);
+    const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error', ...inputArgs, '-y', source] });
+    expect(made.ok).toBe(true);
+    encodedFixtures.set(key, source);
+  }
+  await copyFile(encodedFixtures.get(key), target);
+}
+
+// A test-pattern master with a tone: 320x180 at 1 fps.
+const copyMaster = (target, audio, durationSec) => copyFixture(target, [
+  '-f', 'lavfi', '-i', `testsrc2=s=320x180:r=1:d=${durationSec}`, '-f', 'lavfi', '-i', audio,
+  '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
+]);
+
 const cue = (text, startSec, endSec) => ({ id: `lc-${startSec}`, text, startSec, endSec });
 const scene = (startSec, endSec, sectionLabel, shotMode = 'performance') => ({ sceneId: `mvs-${startSec}`, order: startSec, startSec, endSec, sectionLabel, shotMode, takes: [] });
 
 // The 25s teaser floor pins a 36s song, so the fixture shrinks per-second cost instead (#10479, #10643): 1 fps keeps
 // the 1080x1920 vertical encode to ~25 frames, and 8 kHz audio cuts the AAC re-encode every kit encode repeats.
+async function buildKit(id, options) {
+  const { jobId } = await kit.startPublishKitBuild(id, options);
+  expect((await buildEnded(jobId)).type).toBe('complete');
+}
+
 async function renderedProject(audio = 'sine=frequency=440:duration=36:sample_rate=8000') {
   const created = await projects.createProject({ name: 'Example Song' });
   await mkdir(PATHS.videos, { recursive: true });
   const filename = `master-${created.id.slice(3, 11)}.mp4`;
-  const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error',
-    '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=1:d=36', '-f', 'lavfi', '-i', audio,
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-y', join(PATHS.videos, filename)] });
-  expect(made.ok).toBe(true);
+  await copyMaster(join(PATHS.videos, filename), audio, 36);
   await saveHistory([{ id: 'render-1', filename, durationSec: 36 }]);
   await projects.mutateProjectRecord(created.id, (current) => ({ project: {
     ...current,
@@ -229,8 +256,7 @@ describe('publishing kit build (#9281)', () => {
       await mkdir(PATHS.videos, { recursive: true });
       await mkdir(PATHS.images, { recursive: true });
       const clipName = `shot-clip-${id.slice(3, 11)}.mp4`;
-      const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=4:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(PATHS.videos, clipName)] });
-      expect(made.ok).toBe(true);
+      await copyFixture(join(PATHS.videos, clipName), ['-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=4:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p']);
       const sharp = (await import('sharp')).default;
       const stillName = `shot-still-${id.slice(3, 11)}.png`;
       await sharp({ create: { width: 64, height: 48, channels: 3, background: '#336699' } }).png().toFile(join(PATHS.images, stillName));
@@ -450,8 +476,7 @@ describe('publishing kit build (#9281)', () => {
 
   it.skipIf(!ffmpeg)('turns the final render into encodes, thumbnails, captions and chapters, and frees a rebuilt kit\'s old files', { timeout: 120000 }, async () => {
     const id = await renderedProject();
-    await kit.startPublishKitBuild(id);
-    await vi.waitFor(async () => expect((await projects.getProject(id)).publishKit?.builtAt).toBeTruthy(), { timeout: 90000, interval: 250 });
+    await buildKit(id);
     const first = (await projects.getProject(id)).publishKit;
     expect(first.exports.map((e) => e.kind)).toEqual(['x-1080p', 'preview-720p', 'teaser', 'vertical-9x16']);
     for (const e of first.exports) expect(existsSync(join(PATHS.videos, e.filename))).toBe(true);
@@ -465,8 +490,11 @@ describe('publishing kit build (#9281)', () => {
     expect(await readFile(join(PATHS.videos, first.captionsFilename), 'utf8')).toContain('the chorus line');
     expect(first.chapters.map((c) => c.label)).toEqual(['first verse line', 'the chorus line', 'last words']);
 
-    await expect(kit.startPublishKitBuild(id).then(() => kit.startPublishKitBuild(id))).rejects.toMatchObject({ code: 'PUBLISH_KIT_BUILD_IN_PROGRESS' });
-    await vi.waitFor(async () => expect((await projects.getProject(id)).publishKit.builtAt).not.toBe(first.builtAt), { timeout: 90000, interval: 250 });
+    const rebuild = await kit.startPublishKitBuild(id);
+    const rebuilt = buildEnded(rebuild.jobId);
+    await expect(kit.startPublishKitBuild(id)).rejects.toMatchObject({ code: 'PUBLISH_KIT_BUILD_IN_PROGRESS' });
+    expect((await rebuilt).type).toBe('complete');
+    expect((await projects.getProject(id)).publishKit.builtAt).not.toBe(first.builtAt);
     await vi.waitFor(() => expect(existsSync(join(PATHS.videos, first.exports[0].filename))).toBe(false));
   });
 
@@ -474,8 +502,7 @@ describe('publishing kit build (#9281)', () => {
     const id = await renderedProject();
     const { loadHistory } = await import('../videoGen/history.js');
     await saveHistory((await loadHistory()).map((row) => (row.id === 'render-1' ? { ...row, songStartSec: 12 } : row)));
-    await kit.startPublishKitBuild(id);
-    await vi.waitFor(async () => expect((await projects.getProject(id)).publishKit?.builtAt).toBeTruthy(), { timeout: 90000, interval: 250 });
+    await buildKit(id);
     const built = (await projects.getProject(id)).publishKit;
     expect(built.chapters).toEqual([
       { startSec: 0, label: 'Cold open' }, { startSec: 12, label: 'first verse line' }, { startSec: 24, label: 'the chorus line' }, { startSec: 36, label: 'last words' },
@@ -487,21 +514,17 @@ describe('publishing kit build (#9281)', () => {
   });
 
   it.skipIf(!ffmpeg)('cuts the teaser, the hook vertical and the song-only vertical on the master clock of a final with a cold open', { timeout: 120000 }, async () => {
-    const id = await renderedProject('sine=frequency=440:duration=48:sample_rate=8000');
+    const id = await renderedProject();
     const { kitCutWindows } = await import('./socialCuts.js');
     const longer = `lead-${id.slice(3, 11)}.mp4`;
-    const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error',
-      '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=1:d=48', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=48:sample_rate=8000',
-      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-y', join(PATHS.videos, longer)] });
-    expect(made.ok).toBe(true);
+    await copyMaster(join(PATHS.videos, longer), 'sine=frequency=440:duration=48:sample_rate=8000', 48);
     await saveHistory([{ id: 'render-1', filename: longer, durationSec: 48, songStartSec: 12, songDurationSec: 36 }]);
     // A shot moved before the song keeps its old song span; it must not shape the hook windows.
     await projects.mutateProjectRecord(id, (current) => ({ project: { ...current, scenes: [...current.scenes, { ...scene(100, 130, 'Chorus 2'), sceneId: 'mvs-cold', preMusic: { durationSec: 12 } }] } }));
     const expected = kitCutWindows(await projects.getProject(id));
     expect(expected.teaser.endSec).toBeLessThanOrEqual(36);
 
-    await kit.startPublishKitBuild(id, { vertical: { span: 'song' } });
-    await vi.waitFor(async () => expect((await projects.getProject(id)).publishKit?.builtAt).toBeTruthy(), { timeout: 90000, interval: 250 });
+    await buildKit(id, { vertical: { span: 'song' } });
     const built = (await projects.getProject(id)).publishKit;
     const teaser = built.exports.find((e) => e.kind === 'teaser');
     expect(teaser.startSec).toBe(expected.teaser.startSec + 12);
@@ -509,8 +532,8 @@ describe('publishing kit build (#9281)', () => {
     const songOnly = built.exports.find((e) => e.kind === 'vertical-9x16');
     expect({ startSec: songOnly.startSec, endSec: songOnly.endSec }).toEqual({ startSec: 12, endSec: 48 });
 
-    await kit.startPublishKitBuild(id);
-    await vi.waitFor(async () => expect((await projects.getProject(id)).publishKit?.builtAt).not.toBe(built.builtAt), { timeout: 90000, interval: 250 });
+    await buildKit(id);
+    expect((await projects.getProject(id)).publishKit.builtAt).not.toBe(built.builtAt);
     const hook = (await projects.getProject(id)).publishKit.exports.find((e) => e.kind === 'vertical-9x16');
     expect(hook.startSec).toBe(expected.vertical.startSec + 12);
     expect(hook.endSec).toBe(expected.vertical.endSec + 12);
@@ -707,8 +730,7 @@ describe('publishing kit build (#9281)', () => {
     });
     const encode = vi.spyOn(ffmpegService, 'runFfmpegProcess');
     try {
-      await kit.startPublishKitBuild(id);
-      await vi.waitFor(async () => expect((await projects.getProject(id)).publishKit?.builtAt).toBeTruthy(), { timeout: 90000, interval: 250 });
+      await buildKit(id);
       const vertical = (await projects.getProject(id)).publishKit.exports.find((e) => e.kind === 'vertical-9x16');
       expect(vertical.layout).toBe('native');
       expect(native).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
@@ -731,8 +753,7 @@ describe('publishing kit build (#9281)', () => {
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      await kit.startPublishKitBuild(id);
-      await vi.waitFor(async () => expect((await projects.getProject(id)).publishKit?.builtAt).toBeTruthy(), { timeout: 90000, interval: 250 });
+      await buildKit(id);
       const vertical = (await projects.getProject(id)).publishKit.exports.find((e) => e.kind === 'vertical-9x16');
       expect(vertical).toMatchObject({ layout: 'fit', fitReason: 'unavailable' });
       const probed = await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-i', join(PATHS.videos, vertical.filename), '-f', 'null', '-'] });
@@ -749,8 +770,7 @@ describe('publishing kit build (#9281)', () => {
     await projects.mutateProjectRecord(id, (current) => ({ project: { ...current, composition: { ...current.composition, version: 'v2' } } }));
     const native = vi.spyOn(excerptRender, 'renderSeekedWindow');
     try {
-      await kit.startPublishKitBuild(id);
-      await vi.waitFor(async () => expect((await projects.getProject(id)).publishKit?.builtAt).toBeTruthy(), { timeout: 90000, interval: 250 });
+      await buildKit(id);
       expect((await projects.getProject(id)).publishKit.exports.find((e) => e.kind === 'vertical-9x16')).toMatchObject({ layout: 'fit', fitReason: 'changed' });
       expect(native).not.toHaveBeenCalled();
     } finally {
