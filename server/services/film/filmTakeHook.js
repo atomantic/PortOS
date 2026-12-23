@@ -22,20 +22,12 @@ import { createMediaJobImageHook } from '../mediaJobImageHook.js';
 import { editDescendantDraftBody, announceFilmTakeSkipped, onceDraftTextArrives } from '../writersRoom/local.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { clipTravelOf } from '../videoGen/clipTravel.js';
-import { filmScript, hasUsableFilmPicture, insertFilmTake } from '../../lib/film/filmScript.js';
+import { filmScript, filmTakeLabel, hasUsableFilmPicture, insertFilmTake } from '../../lib/film/filmScript.js';
 
-const KIND_LABELS = { image: 'Still', video: 'Clip' };
-const VIDEO_FILE = /\.(mp4|mov|m4v|webm)$/i;
-
-// `Still 2 · flux2` tells a shot's takes apart: n counts the shot's takes of this kind (the new one included),
-// and the model is the tail of the job's model id when it has one.
+// A refinement (#25120) names its edit, so the alternate reads apart from the take it was made from.
 function takeLabel(job, shot) {
-  const wantVideo = job.kind === 'video';
-  const n = (shot?.takes ?? []).filter(item => VIDEO_FILE.test(item.filename) === wantVideo).length + 1;
-  const model = typeof job.params?.modelId === 'string' ? job.params.modelId.split(/[/\\]/).filter(Boolean).at(-1) : '';
-  // A refinement (#25120) names its edit, so the alternate reads apart from the take it was made from.
   const intent = job.params?.refinement ? (job.params.refinement.intent === 'lighting' ? 'Lighting edit' : 'Refined') : '';
-  return [`${KIND_LABELS[job.kind]} ${n}`, intent, model].filter(Boolean).join(' · ');
+  return filmTakeLabel(shot, { kind: job.kind, modelId: job.params?.modelId, detail: intent });
 }
 
 const hook = createMediaJobImageHook({
