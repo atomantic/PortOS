@@ -45,6 +45,10 @@ import { musicVideoClipConditioningReferences, musicVideoLimitReferenceFiles, mu
 import { isPerformanceScene, ltxReferenceFrames } from '../../../lib/musicVideo/musicVideoShotTiming.js';
 import { renderTierVideoSettings, sceneRenderTierPlan } from '../../../lib/musicVideo/musicVideoRenderTier.js';
 import { musicVideoFrameGenSize } from '../../../lib/musicVideo/musicVideoAspect.js';
+import { hostedClipField } from '../../../lib/hostedVideoClipFields.js';
+import { higgsfieldShotRequestFields } from '../../../lib/higgsfieldVideoModels.js';
+import { googleShotRequestFields } from '../../../lib/googleVideoModels.js';
+import { vivixShotRequestFields } from '../../../lib/video/vivixVideoModels.js';
 
 const unprompted = (scene, what) => new ServerError(
   `"${scene.label || scene.sceneId}" has no ${what} prompt to generate from`,
@@ -180,13 +184,28 @@ const falClipParams = (project, scene, videoSettings) => falTakeRequestFields(fa
   songDurationSec: project.audioAnalysis?.durationSec ?? null,
 }));
 
+/** Lanes whose cutaway request names model, length and size, built as the shot card builds it. */
+const HOSTED_SHOT_FIELDS = Object.freeze({
+  higgsfield: higgsfieldShotRequestFields,
+  google: googleShotRequestFields,
+  vivix: vivixShotRequestFields,
+});
+
+/** The project's pins on such a lane, with a route that names its own model winning. */
+const hostedRouteVideoSettings = (project, route) => ({
+  ...(project?.videoSettings || {}),
+  ...(route.model ? { [hostedClipField(route.mode, 'modelId')]: route.model } : {}),
+});
+
 /**
  * A run renders a tiered lane's clips at the draft tier until the director approves a shot for
  * final (#16136, #16178): the route's settings with the draft resolution laid in, and the tag's
  * `tier`. A lane without tiers (local, Grok, an untiered model) stays on the saved settings, untagged.
  */
 function draftTierSettings(project, scene, route) {
-  const base = route.mode === 'runway' ? runwayRouteVideoSettings(project, route) : falRouteVideoSettings(project, route);
+  const base = route.mode === 'runway' ? runwayRouteVideoSettings(project, route)
+    : HOSTED_SHOT_FIELDS[route.mode] ? hostedRouteVideoSettings(project, route)
+      : falRouteVideoSettings(project, route);
   const tiered = sceneRenderTierPlan(route.mode, { scene, scenes: project.scenes, videoSettings: base }) != null;
   return tiered
     ? { videoSettings: renderTierVideoSettings(route.mode, { scene, scenes: project.scenes, videoSettings: base, tier: 'draft' }), tier: 'draft' }
@@ -225,7 +244,11 @@ async function dispatchClip({ project, scene, route, tag }) {
   // The autonomous run's pilot repair names what the last clip got wrong (autonomousService.js).
   const fixes = typeof scene.clipFixes?.text === 'string' ? scene.clipFixes.text : '';
   const { videoSettings: routeSettings, tier } = draftTierSettings(project, scene, route);
+  // Built for this route's lane alone: each builder refuses a shot longer than its model renders.
+  const hostedFields = !isPerformanceScene(scene) && Object.hasOwn(HOSTED_SHOT_FIELDS, route.mode)
+    ? { [route.mode]: HOSTED_SHOT_FIELDS[route.mode](routeSettings, spanSec) } : {};
   const byBackend = {
+    ...hostedFields,
     // A supplied-audio route animates the frame from its shot's own song window.
     local: route.audio === 'supplied' ? { modelId: route.model, mode: 'a2v', _suppliedAudio: true } : { modelId: route.model, disableAudio: !shotWantsClipSound(scene) },
     grok: { grokDuration: spanSec != null ? grokCoverage(spanSec).requestSec : (project.videoSettings?.grokDuration || 10), disableAudio: !shotWantsClipSound(scene) },

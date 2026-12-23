@@ -3,15 +3,17 @@
 // A hosted model that offers resolution tiers renders a shot's clip at the project's draft tier
 // (cheap) or its final tier (high). `videoSettings.draftResolution` / `finalResolution` are ceilings:
 // a tier renders at the highest resolution the shot's model offers at or under it, and at the model's
-// lowest when none is that low. Unset, draft is the model's lowest tier and final its highest. A model
-// with fewer than two tiers, and every local or untiered lane, has no tier choice. Dependency-free
-// like the catalogs it reads, so the client imports it too.
+// lowest when none is that low. Unset, draft is the model's lowest tier and final its highest (1080p
+// on Vivix). A model with fewer than two tiers, a Vivix performance shot (the A1 avatar model) and
+// every local or untiered lane have no tier choice. Dependency-free like the catalogs it reads, so
+// the client imports it too.
 
 import { getFalVideoModel, falVideoResolutions } from '../falVideoModels.js';
 import { getRunwayVideoModel, runwayVideoResolutions } from '../runwayVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from '../higgsfieldVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from '../googleVideoModels.js';
-import { falSceneTake, meteredSceneTake, runwaySceneTake } from './musicVideoShotTiming.js';
+import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel } from '../video/vivixVideoModels.js';
+import { falSceneTake, isPerformanceScene, meteredSceneTake, runwaySceneTake } from './musicVideoShotTiming.js';
 import { hostedClipField, hostedClipRequest } from '../hostedVideoClipFields.js';
 
 export const MUSIC_VIDEO_RENDER_TIERS = Object.freeze(['draft', 'final']);
@@ -53,6 +55,8 @@ function pickRenderTierResolution(options, tier, ceiling = null) {
 const TIERED_CATALOGS = {
   higgsfield: { defaultModelId: HIGGSFIELD_DEFAULT_VIDEO_MODEL, getModel: getHiggsfieldVideoModel },
   google: { defaultModelId: GOOGLE_DEFAULT_VIDEO_MODEL, getModel: getGoogleVideoModel },
+  // Final stops at 1080p unless the project raises it; a performance shot renders on the avatar model.
+  vivix: { defaultModelId: VIVIX_DEFAULT_VIDEO_MODEL, getModel: getVivixVideoModel, finalCeiling: '1080p', cutawayOnly: true },
 };
 
 const performanceFalField = (take) => (take.music ? 'falMusicResolution' : 'falLipSyncResolution');
@@ -80,24 +84,27 @@ function sceneRenderTierTarget(backend, { scene = null, scenes = null, videoSett
     return options ? { settingsField: field, requestField: field, modelId: take.modelId, options } : null;
   }
   const catalog = Object.hasOwn(TIERED_CATALOGS, backend) ? TIERED_CATALOGS[backend] : null;
-  if (!catalog) return null;
+  if (!catalog || (catalog.cutawayOnly && isPerformanceScene(scene))) return null;
   const modelId = hostedClipRequest(backend, settings).modelId || catalog.defaultModelId;
   const options = orderedTiers(catalog.getModel(modelId)?.resolutions);
-  return options ? { settingsField: field, requestField: field, modelId, options } : null;
+  return options ? { settingsField: field, requestField: field, modelId, options, finalCeiling: catalog.finalCeiling } : null;
 }
 
 /**
  * The shot's draft and final resolutions on `backend`:
- * `{ settingsField, requestField, modelId, options, draft, final }`, or null when it has no tiers.
+ * `{ settingsField, requestField, modelId, options, draft, final, finalDefault }`, or null when it
+ * has no tiers. `finalDefault` is what final renders at when the project sets no ceiling.
  */
 export function sceneRenderTierPlan(backend, context = {}) {
   const target = sceneRenderTierTarget(backend, context);
   if (!target) return null;
   const settings = context.videoSettings || {};
+  const { finalCeiling, ...plan } = target;
   return {
-    ...target,
-    draft: pickRenderTierResolution(target.options, 'draft', settings.draftResolution),
-    final: pickRenderTierResolution(target.options, 'final', settings.finalResolution),
+    ...plan,
+    draft: pickRenderTierResolution(plan.options, 'draft', settings.draftResolution),
+    final: pickRenderTierResolution(plan.options, 'final', settings.finalResolution || finalCeiling),
+    finalDefault: pickRenderTierResolution(plan.options, 'final', finalCeiling),
   };
 }
 

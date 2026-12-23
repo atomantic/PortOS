@@ -56,6 +56,18 @@ describe('render tier resolution per model family (#16136)', () => {
     expect(renderTierVideoSettings('google', { ...ctx({ googleResolution: '720p' }) })).toEqual({ googleResolution: '720p' });
   });
 
+  it('offers a Vivix cutaway 720p draft and 1080p final, raised only by the project, and a performance shot none', () => {
+    const choices = sceneRenderTierChoices('vivix', ctx({}));
+    expect(choices).toEqual([
+      { tier: 'draft', resolution: '720p', costUsd: 0.025 },
+      { tier: 'final', resolution: '1080p', costUsd: 0.05 },
+    ]);
+    expect(renderTierVideoSettings('vivix', { ...ctx({}), tier: 'final' }).vivixResolution).toBe('1080p');
+    expect(sceneRenderTierPlan('vivix', ctx({ finalResolution: '1440p' }))).toMatchObject({ final: '1440p', finalDefault: '1080p' });
+    expect(sceneRenderTierPlan('vivix', ctx({}, lipSync))).toBeNull();
+    expect(sceneRenderTierChoices('vivix', ctx({}, lipSync))).toBeNull();
+  });
+
   it('prices each tier the way the board prices the take', () => {
     const choices = sceneRenderTierChoices('fal', ctx({ falModelId: 'bytedance/seedance-2.5/image-to-video' }));
     expect(choices.map((c) => [c.tier, c.resolution])).toEqual([['draft', '480p'], ['final', '1080p']]);
