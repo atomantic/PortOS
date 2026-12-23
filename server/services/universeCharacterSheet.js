@@ -731,7 +731,7 @@ export async function buildSheetRenderParams({
   } else if (activeMode === IMAGE_GEN_MODE.LOCAL) {
     if (!modelId) {
       throw new ServerError(
-        'No local image-gen models are registered. Install a model via `bash scripts/setup-image-video.sh` before generating a reference sheet.',
+        'No local image model is available. Enable one in Models → Media, then try again.',
         { status: 400, code: 'UNIVERSE_CHARACTER_SHEET_NO_MODEL' },
       );
     }

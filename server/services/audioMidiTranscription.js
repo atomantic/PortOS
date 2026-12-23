@@ -37,7 +37,7 @@ import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { hfChildEnv } from './hfToken.js';
 import { trackedRenderMap } from './renderActivity.js';
 import { isGatedRepoError, extractGatedRepo } from '../lib/hfErrors.js';
-import { resolveMuscriptorPython, isMuscriptorRuntimeReady, MUSCRIPTOR_VENV_DEFAULT } from '../lib/pythonSetup.js';
+import { resolveMuscriptorPython, isMuscriptorRuntimeReady } from '../lib/pythonSetup.js';
 import { runSidecarProcess, parseSidecarResult } from '../lib/sidecarProcess.js';
 import { ServerError } from '../lib/errorHandler.js';
 
@@ -114,8 +114,7 @@ async function decodeMidiAudio(audioPath, wavPath, signal) {
 }
 
 const MUSCRIPTOR_INSTALL_HINT =
-  `MuScriptor runtime not found. Run \`INSTALL_MUSCRIPTOR=1 bash scripts/setup-image-video.sh\` `
-  + `to bootstrap it (expected venv at ${MUSCRIPTOR_VENV_DEFAULT}).`;
+  'The MuScriptor runtime is not ready. If it is still not working after the install, reload the page and transcribe again to reopen the installer.';
 
 /**
  * Build the sidecar `{ bin, args }`. Pure — unit-tested without spawning

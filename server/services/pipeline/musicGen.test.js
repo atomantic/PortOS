@@ -816,7 +816,7 @@ describe('generateMusic backend selection', () => {
     await expect(generateMusic({ prompt: 'x', engine: 'audioldm2' }))
       .rejects.toMatchObject({ status: 503, code: 'PIPELINE_MUSIC_RUNTIME_MISSING' });
     await expect(generateMusic({ prompt: 'x', engine: 'audioldm2' }))
-      .rejects.toThrow(/INSTALL_AUDIOLDM2/);
+      .rejects.toThrow(/Music → Generate/);
     // musicgen still works — readiness is per engine.
     const res = await generateMusic({ prompt: 'x' });
     expect(res.engine).toBe('musicgen');

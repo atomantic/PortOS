@@ -815,7 +815,7 @@ async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAUL
   // verdict is cached, so this costs one spawn per engine per process.
   if (!await isEngineHealthy(engine.id)) {
     throw new ServerError(
-      `${engine.name} runtime not found. Run \`${engine.installEnv}=1 bash scripts/setup-image-video.sh\` to bootstrap it (expected venv at ${engine.venvDefault}).`,
+      `${engine.name} runtime is not installed or is not working. Install it from Music → Generate, then try again.`,
       { status: 503, code: 'PIPELINE_MUSIC_RUNTIME_MISSING' },
     );
   }
