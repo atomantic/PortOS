@@ -145,6 +145,8 @@ vi.mock('../../lib/fileUtils.js', async () => {
 vi.mock('../../lib/pythonSetup.js', () => ({
   resolveFlux2Python: () => null,
   FLUX2_VENV_DEFAULT: '/fake/home/.portos/venv-flux2/bin/python3',
+  REQUIRED_PACKAGES: [],
+  pipNameFor: (name) => name,
 }));
 
 let tmpRoot;

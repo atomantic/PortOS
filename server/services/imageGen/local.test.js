@@ -54,6 +54,8 @@ vi.mock('../../lib/pythonSetup.js', () => ({
   invalidateFlux2Health: vi.fn(),
   FLUX2_VENV_DEFAULT: '/fake/home/.portos/venv-flux2/bin/python3',
 }));
+const mockInvalidateSetupCheck = vi.hoisted(() => vi.fn());
+vi.mock('./setup.js', () => ({ invalidateSetupCheck: mockInvalidateSetupCheck }));
 
 // Point the registry at a temp dir. local.js itself no longer calls
 // getImageModels() at module load — but any test that exercises a code path
@@ -1382,6 +1384,23 @@ describe('local render failure delivery', () => {
     expect(attachSseClient(jobId, response)).toBe(true);
     expect(response.write.mock.calls[0][0]).toContain(expected);
     response.emit('close');
+  });
+
+  it('drops the cached package check when mflux is incomplete, so the settings panel offers the repair at once', async () => {
+    mockResolveFlux2Python.mockReturnValue('/fake/venv-flux2/bin/python3');
+    mockIsFlux2VenvHealthy.mockResolvedValue(true);
+    mockInvalidateSetupCheck.mockClear();
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    mockSpawn.mockReturnValue(child);
+    const { imageGenEvents } = await import('../imageGenEvents.js');
+    const failed = new Promise((resolve) => imageGenEvents.once('failed', resolve));
+    await generateImage({ modelId: 'qwen-image-2.1', prompt: 'a fox' });
+    child.stderr.emit('data', Buffer.from("ModuleNotFoundError: No module named 'mflux.models.flux.cli'\n"));
+    child.emit('close', 1);
+    expect((await failed).error).toContain('Your mflux install is incomplete');
+    expect(mockInvalidateSetupCheck).toHaveBeenCalledOnce();
   });
 });
 
