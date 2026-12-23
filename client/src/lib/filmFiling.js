@@ -61,9 +61,10 @@ export function filmFilingFields(searchParams) {
 /**
  * Image Gen or Video Gen for a Film shot, opened at the film's frame size. Image Gen reads
  * `width`/`height` too; Video Gen also reads `shotSec`, the take seconds the shot plays under
- * its finishing (`shotFinishing`: start offset, speed), so it can pick a duration that covers it. A render made for an explicit shot of the saved draft comes back
- * as a TAKE note under it; Video Gen also starts from the shot's first still take that isn't
- * rejected. A provisional shot has no ID to file under.
+ * its finishing (`shotFinishing`: start offset, speed), so it can pick a duration that covers it.
+ * A render made for an explicit shot of the saved draft comes back as a TAKE note under it; Video
+ * Gen also starts from the shot's first still take that isn't rejected. A provisional shot has no
+ * ID to file under.
  */
 export function filmGeneratorPath(kind, workId, draftId, shot, frame, shotFinishing) {
   const { width, height } = frameSize(frame);
