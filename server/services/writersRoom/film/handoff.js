@@ -4,26 +4,19 @@
  *
  * Sibling of Music Video's Continue from previous (services/musicVideo/continueShot.js); both extract through
  * lib/video/handoffFrame.js. The previous shot is the one before it in the active draft; its clip is its default
- * video take, played from its finishing `clipStartSec` for the shot's length (clamped to the clip).
+ * video take, and the frame follows its finishing start, speed and reverse (`filmShotSourceWindow`).
  */
 import { existsSync } from 'fs';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { probeVideoGeometry, safeUnder } from '../../../lib/ffmpeg.js';
 import { filmScript } from '../../../lib/film/filmScript.js';
-import { round3 } from '../../../lib/primitives/roundNumber.js';
+import { filmShotSourceWindow } from '../../../lib/film/retime/shotSourceWindow.js';
 import { extractHandoffFrame } from '../../../lib/video/handoffFrame.js';
 import { writeLocalImageSidecarIfMissing } from '../../imageGen/imageRecords.js';
 import { getWorkWithBody } from '../local.js';
 
 const refuse = (message, code, status = 409) => new ServerError(message, { status, code });
-
-/** The last frame time the cut shows of `shot`'s clip: its start offset plus the shot's length, one frame back, inside the clip. */
-export function filmClipOutFrameSec(shot, { clipStartSec = 0, durationSec, fps }) {
-  const frameSec = 1 / (fps > 0 ? fps : 24);
-  const end = Math.min(clipStartSec + (shot.endSec - shot.startSec), durationSec);
-  return round3(Math.max(0, end - frameSec));
-}
 
 /** Extract the previous shot's out-frame for `shotId` of the work's active draft. Resolves `{ filename, atSec, fromShotId }`. */
 export async function createFilmHandoffFrame(workId, shotId) {
@@ -40,8 +33,8 @@ export async function createFilmHandoffFrame(workId, shotId) {
   const geometry = await probeVideoGeometry(videoPath);
   if (!(geometry?.durationSec > 0)) throw refuse(`Could not read the length of shot ${previous.sceneId}'s clip.`, 'FILM_HANDOFF_CLIP_UNREADABLE', 422);
   const active = manifest.drafts?.find(draft => draft.id === manifest.activeDraftVersionId);
-  const atSec = filmClipOutFrameSec(previous, {
-    clipStartSec: active?.finishing?.shots?.[previous.sceneId]?.clipStartSec, durationSec: geometry.durationSec, fps: geometry.fps,
+  const { lastFrameSec: atSec } = filmShotSourceWindow(previous, active?.finishing?.shots?.[previous.sceneId], {
+    durationSec: geometry.durationSec, fps: geometry.fps,
   });
   const filename = await extractHandoffFrame({
     videoPath, clipId: take.filename.replace(/\.[^.]+$/, ''), atSec, stampSidecar: writeLocalImageSidecarIfMissing,

@@ -196,7 +196,7 @@ function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
       {preview.status === 'loading' && <p role="status" className="text-xs text-port-text-muted">Preparing clip…</p>}
       {item && (
         <p role="status" className="text-xs text-port-text">
-          Queue {item.clipSec} s clip on {laneLabel}{modelLabel ? ` · ${modelLabel}` : ''}. {unpriced ? 'Price unknown for this renderer.' : `About ${formatUsd(data.estimateUsd)}.`}
+          Queue {item.clipSec} s clip{item.lengthReason ? `, because ${item.lengthReason},` : ''} on {laneLabel}{modelLabel ? ` · ${modelLabel}` : ''}. {unpriced ? 'Price unknown for this renderer.' : `About ${formatUsd(data.estimateUsd)}.`}
           {item.hasClip && <span className="ml-1.5 rounded bg-port-accent/15 px-1 text-[10px] text-port-accent">Another take</span>}
         </p>
       )}
