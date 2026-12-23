@@ -140,6 +140,8 @@ describe.skipIf(!runDb)('generated init-db.sql ↔ ensureSchema catalog', () => 
     let fresh;
     let upgraded;
     let rows;
+    let returned;
+    let left;
     await withTransaction(async (client) => {
       const apply = async () => { for (const sql of sketchDdl) await client.query(sql); };
       fresh = await buildSchema(client, FROM_FILE, apply);
@@ -149,6 +151,14 @@ describe.skipIf(!runDb)('generated init-db.sql ↔ ensureSchema catalog', () => 
         await apply(); // The next boot runs the same statements again.
       });
       ({ rows } = await client.query('SELECT id, version, kind, source, status, parent_id, output FROM creative_sketches ORDER BY version'));
+      // An older release makes its table again, and its drafts are kept when the user upgrades once more.
+      const revert = async (idea) => {
+        await client.query(SHIPPED.replaceAll('idea-1', idea).replaceAll('00000000-', `${idea.slice(-1)}0000000-`));
+        await apply();
+        return (await client.query(`SELECT to_regclass(current_schema() || '.brain_idea_drafts') IS NULL AS gone, (SELECT COUNT(*)::int FROM creative_sketches WHERE idea_id = $1) AS drafts`, [idea])).rows[0];
+      };
+      returned = await revert('idea-2');
+      left = await revert('idea-1');
       throw ROLLBACK;
     }).catch((err) => {
       if (err !== ROLLBACK) throw err;
@@ -158,5 +168,8 @@ describe.skipIf(!runDb)('generated init-db.sql ↔ ensureSchema catalog', () => 
       { id: PARENT, version: 1, kind: 'story', source: 'idea', status: 'superseded', parent_id: null, output: 'first output' },
       { id: CHILD, version: 2, kind: 'story', source: 'idea', status: 'queued', parent_id: PARENT, output: null },
     ]);
+    expect(returned).toEqual({ gone: true, drafts: 2 });
+    // An idea with drafts on both sides stays where it is, so nothing is lost.
+    expect(left).toEqual({ gone: false, drafts: 2 });
   }, 60_000);
 });
