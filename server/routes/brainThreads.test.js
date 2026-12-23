@@ -18,11 +18,14 @@ vi.mock('../services/threadSync.js', () => ({ syncGithubThreads: vi.fn(async () 
 // `?q=` reads notes from the search projection; the list rows never carry them.
 vi.mock('../services/brain/brainSearchIndex.js', () => ({ getBrainProjections: vi.fn() }));
 
-vi.mock('../services/threadRefs.js', () => ({ resolveThreadRefs: vi.fn() }));
+vi.mock('../services/threadRefs.js', () => ({
+  resolveThreadRefs: vi.fn(),
+  resolveThreadRefsBatch: vi.fn(),
+}));
 
 import * as brainStorage from '../services/brain/brainStorage.js';
 import { getBrainProjections } from '../services/brain/brainSearchIndex.js';
-import { resolveThreadRefs } from '../services/threadRefs.js';
+import { resolveThreadRefs, resolveThreadRefsBatch } from '../services/threadRefs.js';
 import threadRoutes from './brainThreads.js';
 
 // Seed the two sources the list route reads: cached rows without `notes`, and
@@ -83,6 +86,7 @@ describe('Brain Threads routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resolveThreadRefs.mockResolvedValue([]);
+    resolveThreadRefsBatch.mockImplementation(async (lists) => lists.map(() => []));
     app = buildApp();
   });
 
@@ -263,17 +267,35 @@ describe('Brain Threads routes', () => {
   });
 
   it('adds resolvedRefs to a record-scoped list read only when resolve=links is asked for', async () => {
-    seedThreads([baseThread({ id: 'a', refs: [{ kind: 'work', id: 'W', label: 'Untitled' }] })]);
+    seedThreads([
+      baseThread({ id: 'a', refs: [{ kind: 'work', id: 'W', label: 'Untitled' }] }),
+      baseThread({ id: 'b', refs: [{ kind: 'work', id: 'W', label: 'Untitled' }, { kind: 'brain.idea', id: 'I', label: 'Idea' }] }),
+    ]);
     resolveThreadRefs.mockClear();
-    resolveThreadRefs.mockResolvedValue([{ kind: 'work', id: 'W', label: 'Renamed film', resolved: true }]);
+    resolveThreadRefsBatch.mockClear();
+    resolveThreadRefsBatch.mockResolvedValue([
+      [{ kind: 'work', id: 'W', label: 'Renamed film', resolved: true }],
+      [
+        { kind: 'work', id: 'W', label: 'Renamed film', resolved: true },
+        { kind: 'brain.idea', id: 'I', label: 'Live idea', resolved: true },
+      ],
+    ]);
 
     const plain = await request(app).get('/api/brain/threads?refKind=work&refId=W');
     expect(plain.body.threads[0]).not.toHaveProperty('resolvedRefs');
     expect(resolveThreadRefs).not.toHaveBeenCalled();
+    expect(resolveThreadRefsBatch).not.toHaveBeenCalled();
 
     const res = await request(app).get('/api/brain/threads?refKind=work&refId=W&resolve=links');
+    expect(resolveThreadRefs).not.toHaveBeenCalled();
+    expect(resolveThreadRefsBatch).toHaveBeenCalledTimes(1);
+    expect(resolveThreadRefsBatch).toHaveBeenCalledWith([
+      [{ kind: 'work', id: 'W', label: 'Untitled' }],
+      [{ kind: 'work', id: 'W', label: 'Untitled' }, { kind: 'brain.idea', id: 'I', label: 'Idea' }],
+    ]);
     expect(res.body.threads[0].resolvedRefs[0].label).toBe('Renamed film');
     expect(res.body.threads[0].refs[0].label).toBe('Untitled');
+    expect(res.body.threads[1].resolvedRefs[1].label).toBe('Live idea');
 
     expect((await request(app).get('/api/brain/threads?resolve=links')).status).toBe(400);
   });
