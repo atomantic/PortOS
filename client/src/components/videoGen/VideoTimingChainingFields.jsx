@@ -49,7 +49,7 @@ export default function VideoTimingChainingFields({
         </select>
         {shotHandoff && (
           <p className="mt-1 text-[10px] text-gray-400" data-testid="shot-length-note">
-            {shotHandoff.id ? `Shot ${shotHandoff.id}` : 'This shot'} runs {Math.round(shotHandoff.sec * 10) / 10} s.
+            {shotHandoff.id ? `Shot ${shotHandoff.id}` : 'This shot'} needs {Math.round(shotHandoff.sec * 10) / 10} s of video.
             {shotFit && !shotFit.covers && (
               <span className="text-port-warning"> This model&apos;s longest option is {frameDurationLabel(shotFit.frames, fps)}, shorter than the shot — the cut will refuse it. Pick another model or fps, or shorten the shot.</span>
             )}

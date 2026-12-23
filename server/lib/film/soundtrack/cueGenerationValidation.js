@@ -3,6 +3,7 @@ import { z } from '../../schema/index.js';
 import { FILM_SHOT_ID_PATTERN } from '../filmPrevizVocabulary.js';
 import { runwayCreativeModelIdSchema } from '../../runwayCreativeValidation.js';
 import { voiceOverLineSchema } from '../../projectVoiceOver.js';
+import { CLIP_SPEED_FPS_RANGE } from '../../musicVideo/musicVideoLayers.js';
 
 const shotId = z.string().regex(FILM_SHOT_ID_PATTERN);
 const id = z.string().uuid();
@@ -35,7 +36,8 @@ export const filmCueSourceSchema = z.object({
   model: runwayCreativeModelIdSchema, prompt, durationSec: z.number().positive().max(360),
   tool: z.enum(FILM_CUE_TOOLS).optional(), pictureDependent: z.boolean().optional(), generatedSeconds: z.number().int().positive().max(360).optional(),
   picture: z.array(z.object({ shotId, take: z.string().max(512).nullable(), durationSec: z.number().positive(),
-    clipStartSec: z.number().min(0), holdLastFrame: z.boolean(), mirror: z.boolean() }).strict()).min(1).max(3600),
+    clipStartSec: z.number().min(0), holdLastFrame: z.boolean(), mirror: z.boolean(),
+    speedFps: z.number().int().min(CLIP_SPEED_FPS_RANGE.min).max(CLIP_SPEED_FPS_RANGE.max).optional(), reverse: z.boolean().optional() }).strict()).min(1).max(3600),
   taskId: z.string().regex(/^[a-zA-Z0-9_-]{8,120}$/),
 }).strict();
 /** What made a generated take: who rendered it, with which model or voice, from exactly which input. Never a credential. */

@@ -21,6 +21,9 @@ vi.mock('../services/instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknow
 vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
 
 const { default: writersRoomRoutes } = await import('./writersRoom.js');
+const { resolveFilmCut } = await import('../services/writersRoom/filmChapterCut.js');
+const { buildFfmpegArgs } = await import('../services/videoTimeline/local.js');
+const { saveHistory } = await import('../services/videoGen/history.js');
 const app = express();
 app.use(express.json());
 app.use('/api/writers-room', writersRoomRoutes);
@@ -97,4 +100,61 @@ describe.skipIf(!ffmpeg)('Film handoff frame', () => {
     expect(rejected.body.error).toMatch(/Shot A4 has no video take/);
     expect((await handoff(workId, 'Z9')).status).toBe(404);
   });
+});
+
+// The acceptance for retimed shots (#25485): the handoff still is the frame Prepare cut actually renders last.
+describe.skipIf(!ffmpeg)('Film handoff frame of a retimed shot', () => {
+  const RETIMED = ['INT. ROOM - DAY', '[[SHOT R1 2s]]', '[[TAKE long.mp4 | Clip]]', 'Running.', '[[SHOT R2 2s]]', 'Then.'].join('\n');
+  const ffmpegOk = async (args, onStdout) => {
+    const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', ...args], ...(onStdout ? { onStdout } : {}) });
+    expect(made.ok, made.reason).toBe(true);
+  };
+  // Small grayscale copies of each frame, so encodes of one source frame compare as nearly equal.
+  const grayFrames = async (path) => {
+    const chunks = [];
+    await ffmpegOk(['-i', path, '-vf', 'scale=160:90,format=gray', '-f', 'rawvideo', 'pipe:1'], (chunk) => chunks.push(chunk));
+    const raw = Buffer.concat(chunks);
+    return Array.from({ length: raw.length / 14400 }, (_, index) => raw.subarray(index * 14400, (index + 1) * 14400));
+  };
+  const nearest = (frame, frames) => {
+    const distance = (other) => other.reduce((sum, value, index) => sum + Math.abs(value - frame[index]), 0);
+    const scores = frames.map(distance);
+    return scores.indexOf(Math.min(...scores));
+  };
+
+  let source;
+  beforeAll(async () => {
+    await mkdir(PATHS.videos, { recursive: true });
+    const path = join(PATHS.videos, 'long.mp4');
+    await ffmpegOk(['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=6', '-pix_fmt', 'yuv420p', path]);
+    source = await grayFrames(path);
+    await saveHistory([{ id: 'long', filename: 'long.mp4', width: 320, height: 180, numFrames: 144, fps: 24 }]);
+  });
+
+  it.each([
+    ['at 2x', { clipStartSec: 0.5, speedFps: 24 }, 107],
+    ['reversed', { clipStartSec: 0.5, reverse: true }, 12],
+    ['reversed at 2x', { clipStartSec: 0.5, speedFps: 24, reverse: true }, 12],
+  ])('matches the cut\'s last frame %s', async (_label, settings, expected) => {
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Light', kind: 'screenplay' })).body;
+    await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: RETIMED });
+    const current = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
+    await request(app).put(`/api/writers-room/works/${work.id}/versions/${current.activeDraftVersionId}/finishing`)
+      .send({ baseRevision: null, shots: { R1: settings } });
+    const draft = (await request(app).get(`/api/writers-room/works/${work.id}`)).body.drafts.find((item) => item.id === current.activeDraftVersionId);
+
+    const { resolved } = await resolveFilmCut(work.id, {
+      draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: draft.soundtrack?.revision ?? null,
+      target: 'film', range: { startShotId: 'R1', endShotId: 'R1' },
+    });
+    const cut = join(PATHS.videos, 'cut.mp4');
+    const { args } = buildFfmpegArgs({ ...resolved, canonW: 320, canonH: 180, fps: 24 }, cut, { pictureOnly: true });
+    await ffmpegOk(args);
+
+    const res = await handoff(work.id, 'R2');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const [still] = await grayFrames(join(PATHS.images, res.body.filename));
+    expect(nearest(still, source)).toBe(expected);
+    expect(nearest((await grayFrames(cut)).at(-1), source)).toBe(expected);
+  }, 120_000);
 });

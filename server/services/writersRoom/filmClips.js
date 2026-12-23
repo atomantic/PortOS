@@ -5,7 +5,8 @@
  * (not rejected), it has no clip take and no clip job for it is queued or rendering; by default only a
  * still marked approved counts. Each job is the request the shot's **Open Video Gen** link builds: the
  * still as the start frame, the prompt the shot panel composes, the film's frame size and a length that
- * covers the shot, tagged `filmShot` so the film take hook files the clip as a take.
+ * covers the take seconds the shot plays (its start offset plus its length times its speed), tagged
+ * `filmShot` so the film take hook files the clip as a take.
  *
  * The director chooses the renderer lane and model (no default is picked for them). The dialog previews
  * first and nothing is queued until it is confirmed; a lane with no price needs `acceptUnpriced`.
@@ -16,6 +17,7 @@ import { ServerError, failValidation } from '../../lib/errorHandler.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { FILM_CLIPS_MAX_BATCH, FILM_CLIP_LANES } from '../../lib/film/filmClipLanes.js';
 import { filmDefaultTake, hasUsableFilmClip } from '../../lib/film/filmScript.js';
+import { filmShotSourceWindow } from '../../lib/film/retime/shotSourceWindow.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_IMAGE_VIDEO_MODELS, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, googleShotRequestFields } from '../../lib/googleVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldShotRequestFields } from '../../lib/higgsfieldVideoModels.js';
@@ -39,7 +41,15 @@ const LANE_LABELS = Object.freeze({
   local: 'Local', grok: 'Grok', fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google Veo', vivix: 'Vivix',
 });
 const round4 = value => Math.round(value * 1e4) / 1e4;
-const span = shot => Math.round((shot.endSec - shot.startSec) * 1000) / 1000;
+/** The take length a new clip must cover for `shot` under the draft's finishing, and why it differs from the shot's own length. */
+function clipNeed(shot, finishing) {
+  const window = filmShotSourceWindow(shot, finishing?.shots?.[shot.sceneId]);
+  const why = [
+    window.rate !== 1 ? `plays at ${Math.round(window.rate * 100) / 100}x` : null,
+    window.startSec > 0 ? `starts ${Math.round(window.startSec * 100) / 100} s into its clip` : null,
+  ].filter(Boolean);
+  return { seconds: window.requiredEndSec, ...(why.length ? { lengthReason: `this shot ${why.join(' and ')}` } : {}) };
+}
 // Video Gen takes at most this many pixels on an edge; a larger film frame keeps its aspect at the limit.
 const MAX_CLIP_EDGE = 2048;
 function clipSize({ width, height }) {
@@ -111,7 +121,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
       ...omitReferences(composeFilmShot(work, active, shot, { characters, places, clip: true })),
       hasClip: hasUsableFilmClip(shot),
-      seconds: span(shot),
+      ...clipNeed(shot, active.finishing),
       still: filmDefaultTake(shot, { kind: 'still' }).filename,
     })),
   };
@@ -310,7 +320,7 @@ export const cancelQueuedFilmClips = workId => cancelQueuedFilmShotJobs(workId, 
  */
 export const retryFailedFilmClips = (workId, options) => retryFailedFilmShotJobs(
   workId, 'video', hasUsableFilmClip, (shot, { work, active, characters, places }) => ({
-    seconds: span(shot), still: filmDefaultTake(shot, { kind: 'still' })?.filename,
+    seconds: clipNeed(shot, active.finishing).seconds, still: filmDefaultTake(shot, { kind: 'still' })?.filename,
     promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, clip: true })),
   }), options,
 );
