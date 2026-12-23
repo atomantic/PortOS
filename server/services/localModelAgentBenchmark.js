@@ -45,10 +45,20 @@ export const buildOpenCodeAgentBenchmarkPrompt = (benchmarkFilePath = 'PORTOS_AG
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 let activeBenchmark = null;
+let lastResult = null;
+
+/**
+ * The check in progress and how the last one ended. A check outlives the page that started it, so
+ * this is how a reopened page finds both.
+ */
+export function getOpenCodeAgentBenchmarkStatus() {
+  const { controller, ...target } = activeBenchmark ?? {};
+  return { active: controller ? { ...target, cancelling: controller.signal.aborted } : null, lastResult };
+}
 
 export function cancelOpenCodeAgentBenchmark() {
   if (!activeBenchmark) return { cancelled: false };
-  activeBenchmark.abort();
+  activeBenchmark.controller.abort();
   return { cancelled: true };
 }
 
@@ -61,7 +71,7 @@ async function resolveTarget(backend, modelId) {
   const [candidate] = await resolveCodingTrialCandidates([backend]);
   if (candidate?.model === modelId) return { provider: candidate.provider, checkpoint: false };
   if (backend !== 'mtplx') {
-    throw new ServerError('That model is not one of the enabled local coding presets', { status: 400, code: 'LOCAL_AGENT_BENCHMARK_TARGET_INVALID' });
+    throw new ServerError('That model is not one of the enabled local coding presets. Reload Agent checks and choose one listed there.', { status: 400, code: 'LOCAL_AGENT_BENCHMARK_TARGET_INVALID' });
   }
   const { providerId } = LOCAL_TUI_AGENT_BENCHMARK_TARGETS.mtplx;
   const provider = await getProviderById(providerId);
@@ -86,27 +96,39 @@ export { summarizeOpenCodeEvents };
  * takes: a 10-minute run on the same runtime would otherwise contend with them
  * and corrupt both sets of timings. Refuses with 409 instead of waiting.
  *
- * @param {{backend:keyof typeof LOCAL_TUI_AGENT_BENCHMARK_TARGETS, modelId:string, timeoutMs?:number}} options
+ * @param {{backend:keyof typeof LOCAL_TUI_AGENT_BENCHMARK_TARGETS, modelId:string, timeoutMs?:number, onChange?:(status:object)=>void}} options
+ *   `onChange` gets the status when the check starts and when it ends; a refused check calls neither.
  */
-export async function runOpenCodeAgentBenchmark({ backend, modelId, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+export async function runOpenCodeAgentBenchmark({ backend, modelId, timeoutMs = DEFAULT_TIMEOUT_MS, onChange } = {}) {
   if (activeBenchmark) {
     throw new ServerError('A local TUI agent benchmark is already running', { status: 409, code: 'HEAVY_LOCAL_JOB_BUSY' });
   }
   const controller = new AbortController();
-  activeBenchmark = controller;
+  activeBenchmark = { controller, backend, modelId };
   const { signal } = controller;
+  let started = false;
+  const finish = ({ completed, elapsedMs = null, toolCalls = null, error }) => {
+    if (started) lastResult = { backend, modelId, completed, elapsedMs, toolCalls, error, measuredAt: Date.now() };
+  };
   try {
-    const result = await runBenchmark({ backend, modelId, timeoutMs, signal });
-    return signal.aborted ? { completed: false, cancelled: true } : result;
+    const result = await runBenchmark({
+      backend, modelId, timeoutMs, signal,
+      onStart: () => { started = true; onChange?.(getOpenCodeAgentBenchmarkStatus()); },
+    });
+    if (signal.aborted) return { completed: false, cancelled: true };
+    finish(result);
+    return result;
   } catch (error) {
-    if (!signal.aborted) throw error;
-    return { completed: false, cancelled: true };
+    if (signal.aborted) return { completed: false, cancelled: true };
+    finish({ completed: false, error: error.message });
+    throw error;
   } finally {
     activeBenchmark = null;
+    if (started) onChange?.(getOpenCodeAgentBenchmarkStatus());
   }
 }
 
-async function runBenchmark({ backend, modelId, timeoutMs, signal }) {
+async function runBenchmark({ backend, modelId, timeoutMs, signal, onStart }) {
   const { provider, checkpoint } = await resolveTarget(backend, modelId);
   signal.throwIfAborted();
 
@@ -118,6 +140,7 @@ async function runBenchmark({ backend, modelId, timeoutMs, signal }) {
   try {
     signal.throwIfAborted();
     const startedAt = Date.now();
+    onStart();
     if (checkpoint) {
       return await runOnMtplxCheckpoint(modelId, (servedModelId, endpoint) => {
         if (!servedModelId) {

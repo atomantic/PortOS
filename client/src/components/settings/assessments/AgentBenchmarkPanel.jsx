@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Play, Terminal, X } from '../../icons';
 import toast from '../../ui/Toast';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
 import { formatDateTime, formatDurationMs } from '../../../lib/formatters';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../../lib/safeStorage';
-import { cancelOpenCodeAgentBenchmark, getCodingTrials, getMtplxServerStatus, runOpenCodeAgentBenchmark } from '../../../services/apiLocalLlm.js';
+import { cancelOpenCodeAgentBenchmark, getCodingTrials, getMtplxServerStatus, getOpenCodeAgentBenchmarkStatus, runOpenCodeAgentBenchmark } from '../../../services/apiLocalLlm.js';
 import { LOCAL_RUNTIME_MANAGE_URLS } from '../../../../../server/lib/modelPinMembership.js';
 import { codingPresetDetails, modelKey } from './assessmentDetails';
 
@@ -15,6 +16,15 @@ const STORAGE = 'portos-agent-check-results-v1';
 const readResults = () => {
   const saved = safeReadJsonStorage(STORAGE, {});
   return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+};
+/** Store a result unless a newer one is there, and return them all. */
+const keepResult = (target, { completed, elapsedMs, toolCalls, error, measuredAt = Date.now() }) => {
+  const results = readResults();
+  const key = modelKey(target);
+  if (results[key]?.measuredAt >= measuredAt) return results;
+  const next = { ...results, [key]: { completed, elapsedMs, toolCalls, error, measuredAt } };
+  safeWriteJsonStorage(STORAGE, next);
+  return next;
 };
 const linkClass = 'text-port-accent hover:underline';
 
@@ -44,14 +54,11 @@ export default function AgentBenchmarkPanel({ active, disabled }) {
     }
     if (!result) return result;
     // Stored here and not in an effect: a check takes minutes, and the page may be closed when it ends.
-    const { completed, elapsedMs, toolCalls, error } = result;
-    const next = { ...readResults(), [modelKey(target)]: { completed, elapsedMs, toolCalls, error, measuredAt: Date.now() } };
-    safeWriteJsonStorage(STORAGE, next);
-    setResults(next);
-    if (completed) {
+    setResults(keepResult(target, result));
+    if (result.completed) {
       toast.success(`${target.modelId}: agent task completed`);
     } else {
-      toast.warning(`${target.modelId}: ${error || 'agent task did not complete'}`);
+      toast.warning(`${target.modelId}: ${result.error || 'agent task did not complete'}`);
     }
     return result;
   }, { errorMessage: 'The agent task check failed' });
@@ -60,7 +67,31 @@ export default function AgentBenchmarkPanel({ active, disabled }) {
     () => cancelOpenCodeAgentBenchmark({ silent: true }),
     { errorMessage: 'Could not cancel the agent task check' },
   );
-  const running = agentBenchmarkRunning || cancelling || disabled;
+  // The server's view, for a check that another visit to this page started.
+  const [serverRun, setServerRun] = useState(null);
+  const statusRead = useRef(0);
+  const running = agentBenchmarkRunning || cancelling || disabled || serverRun !== null;
+  const runningKey = activeTargetKey ?? (serverRun && modelKey(serverRun));
+  const stopping = cancelling || serverRun?.cancelling;
+
+  useEffect(() => {
+    if (!active) return;
+    const apply = (status) => {
+      statusRead.current += 1;
+      setServerRun(status.active);
+      if (status.lastResult) setResults(keepResult(status.lastResult, status.lastResult));
+    };
+    const read = () => {
+      const id = ++statusRead.current;
+      getOpenCodeAgentBenchmarkStatus({ silent: true })
+        .then((status) => { if (id === statusRead.current) apply(status); })
+        .catch(() => {});
+    };
+    const stopEvents = subscribeSocketEvent('localLlm:agent-benchmark:changed', apply);
+    const stopReconcile = subscribeSocketReconcile(read);
+    read();
+    return () => { statusRead.current += 1; stopEvents(); stopReconcile(); };
+  }, [active]);
 
   const runTarget = async (target) => {
     setActiveTargetKey(modelKey(target));
@@ -147,11 +178,11 @@ export default function AgentBenchmarkPanel({ active, disabled }) {
               <CheckResult result={results[key]} />
               <div className="mt-auto flex flex-wrap gap-2">
                 <button type="button" onClick={() => runTarget(target)} disabled={running} className="port-btn port-btn-secondary flex-1">
-                  <Play size={14} aria-hidden="true" /> {activeTargetKey === key ? 'Running…' : 'Run task check'}
+                  <Play size={14} aria-hidden="true" /> {runningKey === key ? 'Running…' : 'Run task check'}
                 </button>
-                {activeTargetKey === key && (
-                  <button type="button" disabled={cancelling} onClick={cancelBenchmark} className="port-btn port-btn-secondary">
-                    <X size={14} aria-hidden="true" /> {cancelling ? 'Cancelling…' : 'Cancel task check'}
+                {runningKey === key && (
+                  <button type="button" disabled={stopping} onClick={cancelBenchmark} className="port-btn port-btn-secondary">
+                    <X size={14} aria-hidden="true" /> {stopping ? 'Cancelling…' : 'Cancel task check'}
                   </button>
                 )}
               </div>

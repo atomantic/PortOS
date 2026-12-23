@@ -21,6 +21,7 @@ import { executeTuiRun } from './tuiPromptRunner.js';
 import {
   buildOpenCodeAgentBenchmarkPrompt,
   cancelOpenCodeAgentBenchmark,
+  getOpenCodeAgentBenchmarkStatus,
   runOpenCodeAgentBenchmark,
   summarizeOpenCodeEvents,
 } from './localModelAgentBenchmark.js';
@@ -197,6 +198,29 @@ describe('runOpenCodeAgentBenchmark', () => {
     expect(release).toHaveBeenCalledOnce();
     expect(cancelOpenCodeAgentBenchmark()).toEqual({ cancelled: false });
     await expect(runOpenCodeAgentBenchmark(target)).resolves.toMatchObject({ completed: true });
+  });
+
+  it('reports the running check and how it ended to a page that did not start it', async () => {
+    const statuses = [];
+    const onChange = (status) => statuses.push(status);
+    const target = { backend: 'llama', modelId: 'dflash' };
+    await runOpenCodeAgentBenchmark({ ...target, onChange });
+    expect(statuses).toMatchObject([
+      { active: { ...target, cancelling: false } },
+      { active: null, lastResult: { ...target, completed: true, measuredAt: expect.any(Number) } },
+    ]);
+
+    // A cancelled check and a refused one leave the last real result in place.
+    executeTuiRun.mockImplementationOnce(async () => { cancelOpenCodeAgentBenchmark(); });
+    await runOpenCodeAgentBenchmark(target);
+    statuses.length = 0;
+    await expect(runOpenCodeAgentBenchmark({ backend: 'llama', modelId: 'not-listed', onChange })).rejects.toMatchObject({ status: 400 });
+    expect(statuses).toEqual([]);
+    expect(getOpenCodeAgentBenchmarkStatus()).toMatchObject({ active: null, lastResult: { completed: true } });
+
+    ensureProviderReadyForExecution.mockRejectedValueOnce(new Error('The runtime did not start'));
+    await expect(runOpenCodeAgentBenchmark(target)).rejects.toThrow('The runtime did not start');
+    expect(getOpenCodeAgentBenchmarkStatus().lastResult).toMatchObject({ completed: false, error: 'The runtime did not start' });
   });
 
   it('skips the PTY when cancelled during runtime readiness', async () => {

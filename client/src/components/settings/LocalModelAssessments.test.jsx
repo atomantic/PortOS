@@ -8,6 +8,7 @@ vi.mock('../../services/apiLocalLlm.js', () => ({
   getCodingTrials: vi.fn(),
   getMtplxServerStatus: vi.fn(),
   runLocalLlmAssessment: vi.fn(),
+  getOpenCodeAgentBenchmarkStatus: vi.fn(async () => ({ active: null, lastResult: null })),
   runOpenCodeAgentBenchmark: vi.fn(),
   deleteLocalLlmAssessment: vi.fn(),
   getLocalLlmAssessmentSweep: vi.fn(async () => ({ status: 'idle', total: 0, completed: 0, results: [] })),
