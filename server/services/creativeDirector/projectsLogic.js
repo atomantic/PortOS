@@ -18,7 +18,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { creativeDirectorVideoDraftSchema, creativeDirectorTreatmentSchema, creativeDirectorPlanSchema } from '../../lib/creative/creativeDirectorValidation.js';
-import { PROJECT_STATUSES, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creative/creativeDirectorPresets.js';
+import { PROJECT_STATUSES, PROJECT_RUNNING_STATUSES, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creative/creativeDirectorPresets.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { pickLlmRoutePinLayer } from '../../lib/llmRoutePin.js';
 import { localImageFilename } from '../../lib/localImageFilename.js';
@@ -475,9 +475,12 @@ export function applyProjectPatch(project, patch) {
  */
 export function restoreProjectRecord(project, patch) {
   // Send only what differs: the running-Video guards refuse by key, not value.
-  // `status` always goes, since it is what takes a peer replica over.
-  const changed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => key === 'status'
-    || !isDeepStrictEqual(project[key] ?? (Array.isArray(value) ? [] : null), value)));
+  // An idle `status` always goes, since it is what takes a peer replica over. A
+  // running one never does: boot recovery would resume it here, starting paid
+  // work that the machine running it is already doing.
+  const changed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => (key === 'status'
+    ? !PROJECT_RUNNING_STATUSES.has(value)
+    : !isDeepStrictEqual(project[key] ?? (Array.isArray(value) ? [] : null), value))));
   // An archived "running" step or "rendering" scene has no process to finish it.
   Object.assign(changed, releasePeerRunState(changed));
   const next = applyProjectPatch(project, changed);
@@ -485,7 +488,8 @@ export function restoreProjectRecord(project, patch) {
   if (Object.hasOwn(patch, 'treatment')) {
     const archived = changed.treatment ?? patch.treatment;
     // Taking over a peer replica releases the sender's in-flight scenes, whichever copy is kept.
-    next.treatment = (project.peerReplica && releasePeerRunState({ treatment: archived }).treatment) || archived;
+    const takenOver = project.peerReplica && !next.peerReplica;
+    next.treatment = (takenOver && releasePeerRunState({ treatment: archived }).treatment) || archived;
   }
   // Cuts made from the overwritten treatment or plan do not show the returned one.
   if (project.workspace === 'video' && ['treatment', 'plan'].some((key) => Object.hasOwn(changed, key))) {
