@@ -65,6 +65,16 @@ describe('MemoryLinksPanel', () => {
     expect(screen.getByText('Link of b')).toBeTruthy();
   });
 
+  it('keeps the chosen memory when only the failed link read is retried', async () => {
+    getTribeMemoryLinks.mockRejectedValueOnce(new Error('down'));
+    render(panel('a'));
+    await chooseAndAnnotate();
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    await screen.findByText('Link of a');
+    expect(picker().value).toBe('m-recent');
+    expect(getMemories).toHaveBeenCalledTimes(1);
+  });
+
   it('finds and links a memory outside the recent list', async () => {
     searchMemories.mockResolvedValue({ memories: [{ id: 'm-old', summary: 'Old thing' }] });
     linkTribeMemory.mockResolvedValue(linked('Old thing'));

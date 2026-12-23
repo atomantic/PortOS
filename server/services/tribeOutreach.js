@@ -132,8 +132,8 @@ export function buildTwoWayGate(accounts = [], { now = Date.now(), coverageMs = 
   return { sources: [...sources], emailAccounts, isTwoWay };
 }
 
-// Reply prompt for chat outreach. Email threads never reach generation: Gmail is the
-// only two-way email source and its content is refused (googleWorkspaceAccess.js).
+// Reply prompt for chat outreach. Detection offers no email draft: Gmail is the only
+// two-way email source and its content is refused (googleWorkspaceAccess.js).
 // The template places the instructions block itself, so generateReplyBody
 // substitutes {{from}}/{{body}}/{{instructions}} and does not append them again.
 const OUTREACH_CHAT_TEMPLATE = 'Write a brief, warm, casual reply to reconnect over a text message. Keep it short and personal — no email subject line, no formal salutation or sign-off.{{#instructions}}\n\nAdditional guidance: {{instructions}}{{/instructions}}\n\nFrom: {{from}}\nTheir message:\n{{body}}';
@@ -612,7 +612,8 @@ async function generateOutreachDraftImpl({
     source: source === 'imessage' || source === 'signal' ? source : 'email',
     useVoice,
     threadMessages,
-    templateOverride: OUTREACH_CHAT_TEMPLATE,
+    // A direct request for a non-Google email thread keeps the default email reply prompt.
+    templateOverride: TWO_WAY_CHAT_SOURCES.has(source) ? OUTREACH_CHAT_TEMPLATE : undefined,
   });
   // The provider's own error (message, status, code) propagates untouched; only an
   // empty successful reply is refused here.
