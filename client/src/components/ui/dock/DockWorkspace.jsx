@@ -443,6 +443,7 @@ export default function DockWorkspace({
             <DockSplitter
               key={splitter.id}
               splitter={splitter}
+              label={`Resize ${splitter.panelIds.map((id) => panelMap.get(id)?.title ?? id).join(' and ')}`}
               onResize={handleResize}
               onEqualize={handleEqualize}
             />

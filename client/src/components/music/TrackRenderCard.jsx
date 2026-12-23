@@ -38,7 +38,7 @@ export default function TrackRenderCard({
   const songHref = sunoRenderHref(render);
 
   return (
-    <div className={`bg-port-card border rounded-xl p-2.5 space-y-2 ${active ? 'border-port-accent' : 'border-port-border'}`}>
+    <div role="group" aria-label={`Take ${createdAt ? timeAgo(createdAt) : audioFilename}`} className={`bg-port-card border rounded-xl p-2.5 space-y-2 ${active ? 'border-port-accent' : 'border-port-border'}`}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           {isUpload

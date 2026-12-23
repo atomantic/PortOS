@@ -180,7 +180,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
             {files.map((file) => (
               <li key={file.audioFilename} className="flex items-center justify-between gap-2 text-xs text-gray-300">
                 <span className="truncate">{file.label}</span>
-                <a className={GHOST_BTN} href={trackAudioUrl(file.audioFilename)} download><Download className="h-4 w-4" /> Download</a>
+                <a className={GHOST_BTN} href={trackAudioUrl(file.audioFilename)} download aria-label={`Download ${file.label}`}><Download className="h-4 w-4" /> Download</a>
               </li>
             ))}
           </ul>
