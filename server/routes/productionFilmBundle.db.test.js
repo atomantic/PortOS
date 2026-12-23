@@ -1,7 +1,7 @@
 /** Disposable end-to-end native Production Film import/export over HTTP. */
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, openAsBlob } from 'node:fs';
-import { mkdir, open, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -46,6 +46,7 @@ const { staticImportSpecifiersFromSource } = await import('../lib/staticImportGr
 const { createIngredient } = await import('../services/catalogDB/ingredients.js');
 const { createFilmProject, requireFilmProject } = await import('../services/codeAnimation/films.js');
 const { mutateFilmProject } = await import('../services/codeAnimation/projectStore.js');
+const { resumeInterruptedFilmBatches } = await import('../services/film/bootResume.js');
 const { mutateVideoHistory, readHistorySnapshot } = await import('../services/videoGen/history.js');
 const { findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.js');
 const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
@@ -117,9 +118,10 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
   const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/code-animation/films`;
   try {
     const pending = join(workspace, 'renders', 'pending.json');
-    await writeFile(pending, '[]');
+    // A batch at its restart limit: the next boot clears it, and the film can be exported again.
+    await writeFile(pending, JSON.stringify([{ quality: 'preview', shotIds: ['s010'], attempt: 2 }]));
     expect((await fetch(`${base}/${source.id}/bundle-stream`)).status).toBe(400);
-    await unlink(pending);
+    await resumeInterruptedFilmBatches();
     const indexPath = join(workspace, 'manifest.json'), originalIndex = await readFile(indexPath);
     const missingIndex = JSON.parse(originalIndex.toString()); missingIndex.shots[0].deps.push('missing.glb');
     await writeFile(indexPath, JSON.stringify(missingIndex));

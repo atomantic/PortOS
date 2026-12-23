@@ -49,6 +49,11 @@ export const PROJECTIONS = {
     sql: `jsonb_build_object('id', id, 'name', name, 'moodBoardId', data#>'{visualSpec,moodBoardId}')`,
     pick: ({ id, name, visualSpec }) => ({ id, name: name ?? null, moodBoardId: visualSpec?.moodBoardId ?? null }),
   },
+  // How a project's picture is composed, for the film engine's boot recovery.
+  compositionMode: {
+    sql: `jsonb_build_object('id', id, 'mode', data#>'{composition,mode}')`,
+    pick: ({ id, composition }) => ({ id, mode: composition?.mode ?? null }),
+  },
   // What a sketch set needs to know about a video nobody finished: its concept, and whether it is done.
   unfinished: {
     sql: `jsonb_build_object('id', id, 'name', name, 'status', status, 'updatedAt', data->'updatedAt', 'libraryArchived', data->'libraryArchived',

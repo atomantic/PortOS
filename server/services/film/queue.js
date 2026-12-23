@@ -122,8 +122,11 @@ export function enqueueBlenderRenders(owner, options) {
   return queueProject(owner, () => enqueue(owner, options));
 }
 
-/** `forced`: shots of an interrupted `force` request. One that had started is no longer current and keeps its frames. */
-async function enqueue(owner, { shotIds = null, quality, times = null, sheet = null, force = false, onlyStale = false, forced = [] }) {
+/**
+ * `resumed` is the saved batch a restart interrupted. Its shots that left the film are dropped, and the shots
+ * of its `force` requests render again unless they had started: those are no longer current and keep their frames.
+ */
+async function enqueue(owner, { shotIds = null, quality, times = null, sheet = null, force = false, onlyStale = false, resumed = null }) {
   assertNotSyncing(owner);
 
   const { settings } = normalizeBlenderRecord(await requireExecutableFilmSource(owner));
@@ -141,8 +144,8 @@ async function enqueue(owner, { shotIds = null, quality, times = null, sheet = n
   if (quality !== 'still') await requireFfmpeg();
   const known = new Map(manifest.shots.map((shot) => [shot.id, shot]));
   const missing = (shotIds || []).filter((id) => !known.has(id));
-  if (missing.length) throw unknownShots(missing);
-  const shots = shotIds ? [...new Set(shotIds)].map((id) => known.get(id)) : manifest.shots;
+  if (missing.length && !resumed) throw unknownShots(missing);
+  const shots = shotIds ? [...new Set(shotIds)].filter((id) => known.has(id)).map((id) => known.get(id)) : manifest.shots;
   const inspection = isInspectionQuality(quality);
   const sheetOptions = quality === 'sheet' ? normalizeBlenderSheetOptions(sheet) : null;
   const renders = inspection ? null : await readBlenderRenders(owner, manifest, { settings, shots });
@@ -151,7 +154,7 @@ async function enqueue(owner, { shotIds = null, quality, times = null, sheet = n
   const active = new Map(activeBlenderJobs(owner).filter(({ job }) => job.kind === 'render' && !isInspectionQuality(job.quality))
     .map((entry) => [`${entry.job.shotId}:${entry.job.quality}`, entry]));
   const jobs = [];
-  const skipped = [];
+  const skipped = [...missing];
   const selected = [];
   const renderAgain = new Set();
   for (const shot of shots) {
@@ -163,7 +166,7 @@ async function enqueue(owner, { shotIds = null, quality, times = null, sheet = n
       const existing = active.get(`${shot.id}:${quality}`);
       if (existing) { jobs.push({ ...existing.job }); continue; }
       const render = renders[shot.id]?.[quality];
-      const again = force || (forced.includes(shot.id) && !blenderRenderWanted(render));
+      const again = force || (resumed?.forced?.includes(shot.id) && !blenderRenderWanted(render));
       if (!blenderRenderWanted(render, { force: again, onlyStale })) { skipped.push(shot.id); continue; }
       if (again) renderAgain.add(shot.id);
     }
@@ -260,7 +263,7 @@ export async function resumePendingBlenderRenders(owners, maxAttempts) {
         const current = await readPendingBlenderRenders(owner);
         await writePendingBlenderRenders(owner, current.map((entry) => (entry.quality === batch.quality ? { ...entry, attempt } : entry)));
         try {
-          const { jobs } = await enqueue(owner, { shotIds, quality: batch.quality, forced: batch.forced });
+          const { jobs } = await enqueue(owner, { shotIds, quality: batch.quality, resumed: batch });
           console.log(`🎬 Blender boot recovery: ${owner.id} resumed ${jobs.length} ${batch.quality} shot(s)`);
         } catch (error) {
           // A readiness/sync refusal needs operator action. An unexpected DB or
