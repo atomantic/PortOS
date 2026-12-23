@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as renderView, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
@@ -225,4 +225,29 @@ describe('content safety policy configuration', () => {
       sources: { email: {} },
     }));
   });
+});
+
+it('asks before unsaved policies are left behind, but not when only the source changes', async () => {
+  renderView(
+    <MemoryRouter initialEntries={['/models/llms/abuse']}>
+      <Link to="/models/status">Status</Link>
+      <Routes>
+        <Route path="/models/llms/abuse" element={<UntrustedContentPolicyPanel />} />
+        <Route path="*" element={<p>Status page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText('Classifier requirement'), { target: { value: 'optional' } });
+  fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'email' } });
+  expect(screen.queryByRole('button', { name: 'Keep editing' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('link', { name: 'Status' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+  fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'defaults' } });
+  expect(screen.getByLabelText('Classifier requirement')).toHaveValue('optional');
+
+  fireEvent.click(screen.getByRole('link', { name: 'Status' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(await screen.findByText('Status page')).toBeInTheDocument();
+  expect(patchSettingsSlice).not.toHaveBeenCalled();
 });

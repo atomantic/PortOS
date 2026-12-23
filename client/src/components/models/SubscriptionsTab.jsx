@@ -12,6 +12,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import PageSkeleton from '../ui/PageSkeleton';
 import Pill from '../ui/Pill';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import ToggleSwitch from '../ToggleSwitch';
 import ProviderQuotaBody from '../usage/ProviderQuotaBody';
 import { CellValue, rowCells } from '../usage/SubscriptionSavingsCard';
@@ -19,6 +20,7 @@ import { useQuotaUpdates } from '../../hooks/useQuotaUpdates';
 import useLatestRequest from '../../hooks/useLatestRequest.js';
 import useListResource from '../../hooks/useListResource';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import useUrlParams from '../../hooks/useUrlParams';
 import { USAGE_PERIOD_OPTIONS, resolveUsagePeriod, DEFAULT_USAGE_PERIOD } from '../../lib/usagePeriods';
 
@@ -67,7 +69,7 @@ export function parseCostInput(raw) {
   return value > 0 ? Math.round(value * 100) / 100 : null;
 }
 
-export function CostInput({ row, value, onChange, idPrefix }) {
+export function CostInput({ row, value, onChange, idPrefix, errorId }) {
   return (
     <div className="flex items-center gap-1">
       <span className="text-gray-500 text-xs">$</span>
@@ -82,6 +84,8 @@ export function CostInput({ row, value, onChange, idPrefix }) {
         onChange={(e) => onChange(row.family, e.target.value)}
         className="w-20 bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white outline-none focus:border-port-accent"
         aria-label={`Monthly cost for ${row.label}`}
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
       />
       <span className="text-gray-500 text-xs">/mo</span>
     </div>
@@ -120,6 +124,8 @@ export function buildRowPatch(row, draft) {
   return Object.keys(patch).length ? patch : null;
 }
 
+const isRejectedCost = (draft) => draft?.cost !== undefined && parseCostInput(draft.cost) === undefined;
+
 // The stored value a row's input shows while it is untouched. The draft map
 // holds ONLY edited fields, so a period change (which refetches and hands down
 // fresh figures) can't clobber something the user is mid-way through typing.
@@ -141,6 +147,8 @@ export const resolvePlanTier = (row, quota) => {
 
 function SubscriptionRow({ row, savingsRow, quota, resetTimeZone, draft, busy, onDraft, onSave, onToggle }) {
   const patch = buildRowPatch(row, draft);
+  const rejectedCost = isRejectedCost(draft);
+  const costErrorId = `subscriptions-cost-error-${row.family}`;
   const toggleable = row.providers.length > 0;
   const shownTier = resolvePlanTier(row, quota);
   return (
@@ -196,9 +204,10 @@ function SubscriptionRow({ row, savingsRow, quota, resetTimeZone, draft, busy, o
             idPrefix="subscriptions"
             value={draftValue(draft, 'cost', row.monthlyCost > 0 ? String(row.monthlyCost) : '')}
             onChange={(family, value) => onDraft(family, 'cost', value)}
+            errorId={rejectedCost ? costErrorId : undefined}
           />
         </div>
-        {patch && (
+        {patch && !rejectedCost && (
           <button
             type="button"
             onClick={() => onSave(row, patch)}
@@ -209,6 +218,7 @@ function SubscriptionRow({ row, savingsRow, quota, resetTimeZone, draft, busy, o
             <Save size={14} /> Save
           </button>
         )}
+        {rejectedCost && <p id={costErrorId} role="alert" className="basis-full text-xs text-port-error">Enter a price of 0 or more.</p>}
       </div>
 
       {savingsRow && (
@@ -243,6 +253,8 @@ export default function SubscriptionsTab() {
   const [drafts, setDrafts] = useState({});
   const [busyFamily, setBusyFamily] = useState(null);
   const beginSavingsLoad = useLatestRequest();
+  const unsaved = rows.some((row) => buildRowPatch(row, drafts[row.family]) || isRejectedCost(drafts[row.family]));
+  const leaveGuard = useUnsavedChangesGuard(unsaved);
 
   const loadSavings = useCallback(async () => {
     const isCurrent = beginSavingsLoad();
@@ -384,6 +396,14 @@ export default function SubscriptionsTab() {
           </button>
         ))}
       </div>
+
+      <UnsavedChangesConfirm
+        guard={leaveGuard}
+        when={!busyFamily}
+        question="Leave without saving the changed plans?"
+        label="Discard unsaved subscription changes"
+        onDiscard={leaveGuard.proceed}
+      />
 
       {plansState === 'error' && <ListLoadError what="subscriptions" error={plansError} onRetry={retryPlans} />}
       {plansState === 'loading' && rows.length === 0 && (
