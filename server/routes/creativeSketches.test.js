@@ -3,8 +3,8 @@ import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
-const f = vi.hoisted(() => ({ decide: vi.fn(), list: vi.fn(), read: vi.fn(), rate: vi.fn(), session: vi.fn() }));
-vi.mock('../services/creativeSketches/store.js', () => ({ decideSketch: f.decide, listSketches: f.list, readSketch: f.read, rateSketch: f.rate }));
+const f = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), rate: vi.fn(), session: vi.fn() }));
+vi.mock('../services/creativeSketches/store.js', () => ({ listSketches: f.list, readSketch: f.read, rateSketch: f.rate }));
 vi.mock('../services/auth.js', () => ({ verifyRequestSessionIdentity: f.session }));
 
 import router from './creativeSketches.js';
@@ -26,7 +26,6 @@ beforeEach(() => {
   f.list.mockResolvedValue([]);
   f.read.mockResolvedValue({ id, source: 'commission', status: 'ready' });
   f.rate.mockResolvedValue({ id, rating: 'good' });
-  f.decide.mockResolvedValue({ id, status: 'kept' });
 });
 
 describe('creative sketch API', () => {
@@ -35,7 +34,6 @@ describe('creative sketch API', () => {
     expect((await request(app).get('/api/creative-sketches?source=commission&unrated=true&limit=12')).status).toBe(200);
     expect(f.list).toHaveBeenCalledExactlyOnceWith({ source: 'commission', unrated: true, limit: 12 });
     expect((await request(app).post(`${url}/rating`).send({ rating: 'good' })).status).toBe(200);
-    expect((await request(app).post(`${url}/decision`).send({ action: 'keep' })).body.status).toBe('kept');
   });
 
   it('keeps idea drafts, and any list that could hold one, with the signed-in user', async () => {
@@ -45,8 +43,7 @@ describe('creative sketch API', () => {
       expect((await request(app).get(`/api/creative-sketches${path}`)).body.code).toBe('IDEA_DRAFT_OPERATOR_REQUIRED');
     }
     expect((await request(app).post(`${url}/rating`).send({ rating: 'bad' })).status).toBe(403);
-    expect((await request(app).post(`${url}/decision`).send({ action: 'park' })).status).toBe(403);
-    expect([f.list, f.rate, f.decide].flatMap(mock => mock.mock.calls)).toEqual([]);
+    expect([f.list, f.rate].flatMap(mock => mock.mock.calls)).toEqual([]);
     signedIn();
     expect((await request(app).get('/api/creative-sketches')).status).toBe(200);
     expect((await request(app).get(url)).body).toMatchObject({ id, revisable: true });
