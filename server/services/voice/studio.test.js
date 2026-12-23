@@ -38,6 +38,7 @@ vi.mock('../../lib/db.js', () => ({ query: (...args) => execute(...args), withTr
   return fn({ query: execute }).catch(error => { records = snapshot; throw error; });
 } }));
 const { createStudioVoice, assignStudioVoice } = await import('./studio.js');
+const { universeError, ERR_NOT_FOUND } = await import('../universeBuilder/sanitize.js');
 const { resolveCharacterVoice } = await import('./profiles.js');
 const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');
 const input = { label: 'Example voice', instructions: 'Warm alto', text: 'Hello there.', seed: 42, genSeconds: 4, pitchSemitones: -2 };
@@ -95,6 +96,13 @@ describe('Voice Studio audition and casting workflow', () => {
     const library = await createStudioVoice(input);
     await expect(assignStudioVoice(library.id, { universeId: 'universe-1', characterId: 'missing' })).rejects.toThrow('existing character');
     expect(records.size).toBe(1);
+  });
+  it('answers 404 for a deleted universe and keeps a database outage an outage', async () => {
+    const assign = () => assignStudioVoice('example-profile', { universeId: 'universe-1', characterId: 'character-1' });
+    getUniverse.mockRejectedValueOnce(universeError('Universe not found: universe-1', ERR_NOT_FOUND));
+    await expect(assign()).rejects.toMatchObject({ status: 404, message: 'Choose an existing character in this universe.' });
+    getUniverse.mockRejectedValueOnce(Object.assign(new Error('down'), { status: 503, code: 'DATABASE_UNAVAILABLE' }));
+    await expect(assign()).rejects.toMatchObject({ status: 503 });
   });
   it('drains a voice file and its row before a snapshot can copy either store', async () => {
     let reachInsert;

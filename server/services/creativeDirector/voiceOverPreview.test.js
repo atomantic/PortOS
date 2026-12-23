@@ -36,6 +36,8 @@ vi.mock('../videoGen/history.js', () => ({
 }));
 
 import { previewDirectorVoices } from './voiceOverPreview.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { ERR_NOT_FOUND, issueError } from '../pipeline/issuesShared.js';
 
 describe('previewDirectorVoices', () => {
   beforeEach(() => {
@@ -46,6 +48,21 @@ describe('previewDirectorVoices', () => {
     mocks.hasAudioStream.mockResolvedValue(true);
     mocks.resolveMusicTrackPath.mockImplementation(async name => (name ? `/tmp/example-music/${name}` : null));
     mocks.previewVoiceOver.mockResolvedValue(Buffer.from('preview-bytes'));
+  });
+
+  it('previews without a deleted source issue, but not through a database outage', async () => {
+    mocks.getTrack.mockResolvedValue({ id: 'track-1', audioFilename: 'theme.wav' });
+    const project = {
+      sourceIssueId: 'iss-deleted',
+      targetDurationSeconds: 12,
+      videoDraft: { audio: { mode: 'imported', trackId: 'track-1' } },
+    };
+    mocks.getIssue.mockRejectedValueOnce(issueError('Issue not found: iss-deleted', ERR_NOT_FOUND));
+    await previewDirectorVoices(project, { startSec: 0 });
+    expect(mocks.previewVoiceOver).toHaveBeenCalledTimes(1);
+
+    mocks.getIssue.mockRejectedValueOnce(new ServerError('down', { status: 503, code: 'DATABASE_UNAVAILABLE' }));
+    await expect(previewDirectorVoices(project, { startSec: 0 })).rejects.toMatchObject({ status: 503 });
   });
 
   it('rejects silent mode with 409', async () => {

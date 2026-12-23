@@ -10,6 +10,7 @@ import { copyFile, lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { nullIfMissing } from '../../lib/codedError.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { assertVideoOwner } from '../../lib/creative/creativeDirectorVideoReview.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
@@ -117,9 +118,10 @@ async function compositionBed(project, scratch, isCurrent, signal) {
 
 async function pipelineVoiceLines(project, audioPath) {
   if (!audioPath || !project.sourceIssueId) return [];
-  const { getIssue } = await import('../pipeline/issues.js');
+  const { getIssue, ERR_NOT_FOUND } = await import('../pipeline/issues.js');
   const { selectPlacedVoLines } = await import('../pipeline/audioMux.js');
-  return selectPlacedVoLines((await getIssue(project.sourceIssueId))?.stages?.audio?.lines);
+  const issue = await getIssue(project.sourceIssueId).catch(nullIfMissing(ERR_NOT_FOUND));
+  return selectPlacedVoLines(issue?.stages?.audio?.lines);
 }
 
 function localDocument(projectId, document) {

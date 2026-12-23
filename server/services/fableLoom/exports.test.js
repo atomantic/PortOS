@@ -7,7 +7,8 @@ import express from '../../lib/http/index.js';
 import sharp from 'sharp';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { request } from '../../lib/testHelper.js';
-import { errorMiddleware } from '../../lib/errorHandler.js';
+import { errorMiddleware, ServerError } from '../../lib/errorHandler.js';
+import { ERR_NOT_FOUND, universeError } from '../universeBuilder/sanitize.js';
 import { readZipArchive } from '../../lib/zipArchive.js';
 import * as ffmpeg from '../../lib/ffmpeg.js';
 import * as jsonIo from '../../lib/jsonIo.js';
@@ -1045,6 +1046,21 @@ describe('portable FableLoom export boundary', () => {
       await rm(pipe);
     }
   });
+});
+
+it('preflights a loom whose linked universe was deleted, but answers 503 for a database outage', async () => {
+  loom.universeId = 'example-deleted-universe';
+  const preflight = () => request(app()).post(`/api/fableloom/${loom.id}/export/preflight`).send({});
+
+  getUniverse.mockRejectedValueOnce(universeError('Universe not found: example-deleted-universe', ERR_NOT_FOUND));
+  const deleted = await preflight();
+  expect(deleted.status).toBe(200);
+  expect(deleted.body.findings).toEqual(expect.any(Array));
+
+  getUniverse.mockRejectedValueOnce(new ServerError('down', { status: 503, code: 'DATABASE_UNAVAILABLE' }));
+  const outage = await preflight();
+  expect(outage.status).toBe(503);
+  expect(outage.body.code).toBe('DATABASE_UNAVAILABLE');
 });
 
 // Regression: a read-only preflight surfaces build gates without creating a job,

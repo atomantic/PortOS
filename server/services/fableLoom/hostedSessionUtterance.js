@@ -11,7 +11,7 @@ import { synthesize } from '../voice/tts.js';
 import { transcribe } from '../voice/stt.js';
 import { isEchoOfRecentTts, rememberTtsSentence } from '../voice/echo.js';
 import { pcmToFloat } from '../voice/callEndpointing.js';
-import { getUniverse } from '../universeBuilder.js';
+import { findLinkedUniverse } from './linkedRecords.js';
 import { parseVoiceId } from '../pipeline/audio.js';
 import { getLoom } from './records.js';
 import { publicNode, playTurn } from './weave.js';
@@ -86,7 +86,7 @@ async function playStoryTurn(session, { loom, node, message, signal, isLive }) {
 }
 
 async function resolveProtagonistVoice(loom) {
-  const universe = loom.universeId ? await getUniverse(loom.universeId).catch(() => null) : null;
+  const universe = loom.universeId ? await findLinkedUniverse(loom.universeId) : null;
   const char = protagonistVoiceCharacter(loom, universe);
   return resolveCharacterVoice({
     universeId: loom.universeId,

@@ -18,10 +18,9 @@ import {
   sanitizeIssue, sanitizeTextStage, sanitizeVisualStage, sanitizeAudioStage,
   snapshotRunHistory, assertStageUnlocked,
   ERR_NOT_FOUND, ERR_VALIDATION,
-  STAGE_IDS, TEXT_STAGE_IDS, VISUAL_STAGE_IDS, AUDIO_STAGE_IDS,
+  STAGE_IDS, TEXT_STAGE_IDS, VISUAL_STAGE_IDS, AUDIO_STAGE_IDS, issueError as codedError,
 } from './issuesShared.js';
 import { isStr } from '../../lib/textUtils.js';
-import { codedError } from '../../lib/codedError.js';
 
 // Hash the complete sanitized stage, including content and history: timestamps alone
 // miss same-tick edits and issue-level PATCHes that retain the stage timestamp.

@@ -15,7 +15,7 @@ import { renderStoryCanonDigest } from '../../lib/universe/universePromptRendere
 import { renderSeriesDesign } from '../../lib/story/storyArc.js';
 import { buildPrompt } from '../promptService.js';
 import { resolveStageContext } from '../stageRunner.js';
-import { getUniverse } from '../universeBuilder.js';
+import { findLinkedUniverse } from './linkedRecords.js';
 import { listVoiceProfiles } from '../voice/profiles.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 
@@ -84,11 +84,11 @@ export const editorialDependencyFingerprint = ({ universe, voiceProfiles, canonD
 });
 
 export const loadEditorialDependencies = async (loom, {
-  getUniverseFn = getUniverse,
+  getUniverseFn,
   listVoiceProfilesFn = listVoiceProfiles,
 } = {}) => {
   const [universe, voiceProfiles] = await Promise.all([
-    loom.universeId ? getUniverseFn(loom.universeId) : null,
+    loom.universeId ? findLinkedUniverse(loom.universeId, getUniverseFn) : null,
     listVoiceProfilesFn(),
   ]);
   return {

@@ -34,10 +34,18 @@ import {
   ARC_LOCKABLE_FIELDS,
 } from '../../lib/pipeline/pipelineSeriesConfig.js';
 import { sanitizeAutopilot } from './seriesAutopilotSanitize.js';
+import { codedErrorFor } from '../../lib/codedError.js';
 
 export const ERR_NOT_FOUND = 'PIPELINE_SERIES_NOT_FOUND';
 export const ERR_VALIDATION = 'PIPELINE_SERIES_VALIDATION';
 export const ERR_DUPLICATE = 'PIPELINE_SERIES_DUPLICATE';
+// Carries its HTTP status, so a route in any area answers it correctly.
+export const seriesError = codedErrorFor({
+  [ERR_NOT_FOUND]: 404,
+  [ERR_VALIDATION]: 400,
+  [ERR_DUPLICATE]: 409,
+  PIPELINE_SEASON_NOT_FOUND: 404,
+});
 
 export const SERIES_ID_RE = /^ser-[A-Za-z0-9-]+$/;
 
