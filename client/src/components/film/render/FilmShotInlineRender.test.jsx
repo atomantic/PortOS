@@ -146,3 +146,29 @@ describe('FilmShotInlineRender', () => {
     expect(screen.getByText(/Render or attach a still take for this shot first/)).toBeInTheDocument();
   });
 });
+
+describe('FilmShotInlineRender retimed shot', () => {
+  it('says beside the length why a retimed shot needs more than its own length', async () => {
+    mocks.previewFilmClips.mockResolvedValue({
+      lane: 'grok', model: null, estimateUsd: null, skipped: [],
+      shots: [{ shotId: 'shot-18', clipSec: 10, lengthReason: 'this shot plays at 2x', prompt: 'Push', sentPrompt: 'Push', promptAdditions: [] }],
+    });
+    render(<FilmShotInlineRender workId="wr-1" shot={SHOT} revision={REVISION} stable />);
+    fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
+    fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+    expect(await screen.findByText(/Queue 10 s clip, because this shot plays at 2x, on/)).toBeInTheDocument();
+  });
+});
+
+describe('FilmShotInlineRender after a finishing save', () => {
+  it('asks for a fresh preview, so the shown length and price are the ones queued', async () => {
+    mocks.previewFilmClips.mockClear().mockResolvedValue({ lane: 'grok', model: null, estimateUsd: null, shots: [], skipped: [] });
+    const view = (finishing) => <FilmShotInlineRender workId="wr-1" shot={SHOT} revision={{ ...REVISION, finishing }} stable />;
+    const { rerender } = render(view({ revision: 1 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
+    fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+    await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1));
+    rerender(view({ revision: 2 }));
+    await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenCalledTimes(2));
+  });
+});

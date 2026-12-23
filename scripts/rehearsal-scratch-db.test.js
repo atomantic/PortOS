@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import {
   SCRATCH_DB_PATTERN,
   assertScratchDbName,
@@ -11,7 +10,7 @@ import {
   resolveAdminConnection,
 } from './rehearsal-scratch-db.js';
 
-const script = join(dirname(fileURLToPath(import.meta.url)), 'rehearsal-scratch-db.js');
+const script = join(import.meta.dirname, 'rehearsal-scratch-db.js');
 
 describe('rehearsal scratch database naming', () => {
   it('generates names the test-runner gate (/_test$/) accepts and drop accepts', () => {

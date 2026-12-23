@@ -517,8 +517,8 @@ export function computeVoiceDrift(manuscript, opts = {}) {
   // prose behind it). Counting them would let a stub satisfy `minIssues` and
   // inject an all-zero row that pulls the series mean and flags the unwritten
   // issue as a wild outlier on every metric. Drift is computed over the drafted
-  // issues only; the matrix returned is likewise restricted so renderFingerprintTable
-  // agrees with the stats.
+  // issues only; the matrix returned is likewise restricted so it agrees with
+  // the stats.
   const issues = fullMatrix.issues.filter((it) => it.words > 0 && it.sentences > 0);
   const matrix = { ...fullMatrix, issues };
   const { metricKeys } = matrix;
@@ -612,41 +612,4 @@ export function computeVoiceDrift(manuscript, opts = {}) {
   // Most-off-register first, so a downstream cap keeps the worst mismatches.
   seriesFindings.sort((a, b) => b.distance - a.distance);
   return { ...base, gatedOff: false, matrix, series, outliers, seriesFindings };
-}
-
-/**
- * Render a fingerprint matrix as a plain-text aligned table (issues as rows,
- * metrics as columns, outlier cells marked with `*`). Used for debug/logging and
- * covered by tests; the interactive UI table is a separate surface. Returns '' for
- * an empty matrix.
- *
- * @param {ReturnType<typeof computeVoiceDrift>} drift
- */
-export function renderFingerprintTable(drift) {
-  if (!drift || !drift.matrix || !drift.matrix.issues.length) return '';
-  const { matrix, series } = drift;
-  const keys = matrix.metricKeys;
-  const outlierSet = new Set((drift.outliers || []).map((o) => `${o.issue}:${o.metricKey}`));
-  const header = ['issue', ...keys.map(metricLabel)];
-  const rows = matrix.issues.map((it) => [
-    `#${it.issue}`,
-    ...keys.map((k) => {
-      const v = it.metrics[k] ?? 0;
-      return outlierSet.has(`${it.issue}:${k}`) ? `${v}*` : `${v}`;
-    }),
-  ]);
-  if (series && Object.keys(series).length) {
-    rows.push(['mean', ...keys.map((k) => `${series[k]?.mean ?? 0}`)]);
-    rows.push(['σ', ...keys.map((k) => `${series[k]?.std ?? 0}`)]);
-    // When drift was measured against a non-drafted baseline (exemplars/blended),
-    // the flagged cells sit against `center`, not `mean` — surface it as its own
-    // row so the starred outliers are readable against the actual baseline.
-    if (drift.exemplarBaselineUsed) {
-      const label = drift.baselineMode === 'blended' ? 'blend' : 'voice';
-      rows.push([label, ...keys.map((k) => `${series[k]?.center ?? series[k]?.mean ?? 0}`)]);
-    }
-  }
-  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => String(r[i]).length)));
-  const fmt = (cells) => cells.map((c, i) => String(c).padEnd(widths[i])).join('  ').trimEnd();
-  return [fmt(header), ...rows.map(fmt)].join('\n');
 }

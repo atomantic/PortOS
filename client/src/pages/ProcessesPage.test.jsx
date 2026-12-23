@@ -54,9 +54,9 @@ describe('ProcessesPage list resources (#12171)', () => {
     expect(screen.getByRole('tab', { name: 'AI Agents', selected: true })).toBeInTheDocument();
     expect(screen.getByText('Running AI agents')).toBeInTheDocument();
     expect(api.getApps).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('tab', { name: 'PM2' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Background Processes' }));
     expect(await screen.findByText('No managed apps configured.')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'PM2', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Background Processes', selected: true })).toBeInTheDocument();
   });
 
   it('shows empty copy when managed apps list is empty', async () => {

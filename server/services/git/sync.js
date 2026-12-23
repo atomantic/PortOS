@@ -12,7 +12,6 @@ import { execGitMutation, throwMergeRefusal } from './mutationRefusal.js';
 import { getStatus, getBranch, getBranches, getDefaultBranch, getRemote } from './status.js';
 import { prepareSharedCheckoutDirt, reportSharedCheckoutMergeFailure } from './sharedCheckoutDirt.js';
 import { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches } from './fetch.js';
-import { rethrowOriginError } from '../../lib/gitRemote.js';
 
 export { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches };
 
@@ -38,7 +37,7 @@ async function updateBranchesAdmitted(dir) {
   for (const branch of trackBranches.filter(b => b !== currentBranch)) {
     const skipped = branchUpdateSkipReason(tracked.get(branch));
     if (skipped) { results[branch] = skipped; continue; }
-    const r = await execGit(['fetch', 'origin', `${branch}:${branch}`], dir, { ignoreExitCode: true }).catch(rethrowOriginError);
+    const r = await execGit(['fetch', 'origin', `${branch}:${branch}`], dir, { ignoreExitCode: true });
     results[branch] = r.exitCode === 0 && !r.terminated ? 'updated' : 'failed';
   }
 
@@ -71,9 +70,9 @@ async function pushAdmitted(dir, branch = null) {
 }
 
 /**
- * Push all local branches that are ahead of their remote tracking branch,
- * skipping branches checked out in another linked worktree.
- * Never uses --force. Returns per-branch results.
+ * Push all local branches ahead of their remote tracking branch, skipping those in
+ * another linked worktree. Never uses --force. Returns per-branch results; a timeout
+ * after the first branch keeps them and stops, and on the first it rejects.
  */
 export async function pushAll(dir) {
   return withCheckoutMutation(dir, () => pushAllAdmitted(dir));
@@ -92,8 +91,15 @@ async function pushAllAdmitted(dir) {
   const results = {};
   let failed = 0;
 
-  for (const branch of pushable) {
-    const r = await execGit(['push', 'origin', branch.name], dir, { ignoreExitCode: true });
+  for (const [index, branch] of pushable.entries()) {
+    const r = await execGit(['push', 'origin', branch.name], dir, { ignoreExitCode: true })
+      .catch((err) => { if (err.code !== 'GIT_TIMEOUT' || index === 0) throw err; return { timeout: err }; });
+    if (r.timeout) { // every further branch would wait out the same stalled origin
+      results[branch.name] = { success: false, timedOut: true, output: r.timeout.message };
+      for (const { name } of pushable.slice(index + 1)) results[name] = { success: false, notAttempted: true, output: 'Not attempted' };
+      failed += pushable.length - index;
+      break;
+    }
     const output = (r.stdout || '') + (r.stderr || '');
     const ok = r.exitCode === 0;
     results[branch.name] = { success: ok, output: output.trim() };
@@ -418,7 +424,7 @@ async function rebaseAndPushDefaultBranchAdmitted(dir) {
   if (await getBranch(dir) !== branch) return refused('The checked-out branch changed; nothing was pushed.');
   const verifiedHead = (await execGit(['rev-parse', '--verify', `refs/heads/${branch}^{commit}`], dir)).stdout.trim();
   if (!/^[a-f0-9]{40,64}$/.test(verifiedHead)) return refused('Could not verify the default-branch commit; nothing was pushed.');
-  const pushed = await execGit(['push', 'origin', `${verifiedHead}:refs/heads/${branch}`], dir, { ignoreExitCode: true }).catch(rethrowOriginError);
+  const pushed = await execGit(['push', 'origin', `${verifiedHead}:refs/heads/${branch}`], dir, { ignoreExitCode: true });
   return {
     success: pushed.exitCode === 0,
     branch,

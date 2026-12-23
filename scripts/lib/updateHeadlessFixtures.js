@@ -10,11 +10,11 @@ import { join, dirname, delimiter } from 'path';
 import { tmpdir } from 'os';
 import { mkdir, rmdir } from 'fs/promises';
 import { setTimeout as delay } from 'timers/promises';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { pathToFileURL } from 'url';
 import * as gitProcess from '../../server/lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox } from '../../server/lib/gitTestRepo.js';
 
-export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const REPO_ROOT = join(import.meta.dirname, '..', '..');
 export const WINDOWS = process.platform === 'win32';
 const SHIM = WINDOWS ? 'update.ps1' : 'update.sh';
 const ecosystem = JSON.parse(execFileSync(process.execPath, ['-p',

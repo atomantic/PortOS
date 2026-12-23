@@ -16,6 +16,11 @@ describe('classifyPeerProbeFailure', () => {
     expect(result.message).toMatch(/forward is not listening/i);
   });
 
+  it('reads the shared helpers’ TimeoutError as a probe timeout', () => {
+    const err = new DOMException('Operation timed out after 10000 ms', 'TimeoutError');
+    expect(classifyPeerProbeFailure(err).class).toBe(PROBE_CLASS.PROBE_TIMEOUT);
+  });
+
   it('prefers a live tunnelError over a generic timeout', () => {
     const err = Object.assign(new Error('Request aborted'), { name: 'AbortError' });
     const result = classifyPeerProbeFailure(err, {

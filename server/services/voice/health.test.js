@@ -60,6 +60,12 @@ describe('voice health Piper probe', () => {
     expect(result.piper).toEqual({ ok: false, state: 'voice incomplete' });
   });
 
+  it('reports a probe that runs out of time as a timeout', async () => {
+    mocks.fetchWithTimeout.mockRejectedValueOnce(new DOMException('Request timed out after 1500 ms', 'TimeoutError'));
+    const result = await checkAll(piperCfg());
+    expect(result.llm).toMatchObject({ ok: false, state: 'timeout' });
+  });
+
   it('uses the platform-specific Piper binary name for local detection', async () => {
     const result = await checkAll({
       stt: { engine: 'web-speech', endpoint: '' },

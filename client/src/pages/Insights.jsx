@@ -3,7 +3,7 @@ import { useNavigate } from '../lib/router/index.js';
 import { useValidTab } from '../hooks/useValidTab';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { filterNavByFeatures } from '../lib/navFeatures.js';
-import { Dna, Palette, Link2, Lightbulb, ArrowRight, Target } from '../components/icons';
+import { Dna, Palette, Link2, Lightbulb, ArrowRight, Target, Gauge } from '../components/icons';
 import { getGenomeHealthCorrelations } from '../services/apiHealth.js';
 import {
   getInsightThemes,
@@ -17,6 +17,7 @@ import GenomeHealthTab from '../components/insights/GenomeHealthTab';
 import TasteIdentityTab from '../components/insights/TasteIdentityTab';
 import CrossDomainTab from '../components/insights/CrossDomainTab';
 import GoalScorecardTab from '../components/insights/GoalScorecardTab';
+import PortosMetricsTab from '../components/insights/PortosMetricsTab';
 import ConfidenceBadge from '../components/insights/ConfidenceBadge';
 import PageHeader from '../components/PageHeader';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
@@ -34,6 +35,7 @@ const TAB_PRESENTATION = {
   'taste-identity': { icon: Palette },
   'cross-domain': { icon: Link2 },
   'goal-scorecard': { icon: Target },
+  'portos-metrics': { icon: Gauge },
 };
 
 export const TABS = buildPageNavTabs(getPageNavTabs('insights'), TAB_PRESENTATION, 'Insights');
@@ -295,6 +297,8 @@ export default function Insights() {
         return <CrossDomainTab />;
       case 'goal-scorecard':
         return <GoalScorecardTab />;
+      case 'portos-metrics':
+        return <PortosMetricsTab />;
       default:
         return <OverviewTab genomeHealthEnabled={genomeHealthEnabled} />;
     }

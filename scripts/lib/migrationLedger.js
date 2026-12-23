@@ -1,8 +1,7 @@
 /** Read the applied file-migration ledger and identify pending migrations without loading the migration runner. */
 
 import { readFile, rename, stat } from 'fs/promises';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { resolveInstallRoot } from '../../server/lib/dataRoot.js';
 
 // The read side of the migration ledger, split out of scripts/run-migrations.js
@@ -10,7 +9,7 @@ import { resolveInstallRoot } from '../../server/lib/dataRoot.js';
 // through peerExecutionAdapters' lazy import) do not put the runner in their
 // `vitest related` graph: a runner-only change would otherwise select them all.
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 // Prefer an explicit PORTOS_DATA_ROOT env var over the executing-file location
 // so a process booted from inside a CoS agent git worktree still resolves to
 // the real install (#1947). resolveInstallRoot refuses the pin when the derived

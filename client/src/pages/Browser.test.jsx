@@ -67,6 +67,26 @@ it.each([true, false])('reserves the Open URL card while checking connectivity (
   }
 });
 
+it('shows an unreadable downloads folder as an error with Retry, then the capped list', async () => {
+  const connected = { ...disconnected, connected: true };
+  api.getBrowserStatus.mockResolvedValue({
+    ...connected, downloads: { files: [], total: null, error: 'Cannot read the downloads folder (EPERM)' },
+  });
+  render(<BrowserPage />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot read the downloads folder (EPERM)');
+  expect(screen.queryByText('No downloads')).not.toBeInTheDocument();
+  expect(screen.getByText('Unavailable')).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'URL to open' })).toBeInTheDocument();
+
+  api.getBrowserStatus.mockResolvedValue({
+    ...connected, downloads: { total: 250, files: [{ name: 'example.txt', size: 1, modified: '2026-01-01T00:00:00.000Z' }] },
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('Showing the newest 1 of 250 files.')).toBeInTheDocument();
+  expect(api.getBrowserStatus).toHaveBeenLastCalledWith({ fresh: true, silent: true });
+  expect(screen.getByText('250 files')).toBeInTheDocument();
+});
+
 describe('Browser recovery', () => {
   it('warns if a restart would load an older installed browser', async () => {
     api.getBrowserUpdatePreflight.mockResolvedValue({ state: 'downgrade-risk', runningVersion: '156.0.8078.74', installedVersion: '156.0.8078.4', ticket });

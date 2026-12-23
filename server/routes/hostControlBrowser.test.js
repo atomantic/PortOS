@@ -70,6 +70,19 @@ describe('managed browser profile authority (#12488)', () => {
     expect(svc.navigateToUrlPinned).toHaveBeenLastCalledWith('https://example.com/', expect.anything());
   });
 
+  it('forces an uncached status read only for an operator who asks', async () => {
+    const { getBrowserStatusSnapshot } = await import('../services/browserStatus.js');
+    for (const [address, path, fresh] of [
+      ['127.0.0.1', '/api/browser', false],
+      ['127.0.0.1', '/api/browser?fresh=1', true],
+      [REMOTE_ADDRESS, '/api/browser?fresh=1', false],
+    ]) {
+      expect((await request(await hostControlApp(address, mounts)).get(path)).status).toBe(200);
+      expect(getBrowserStatusSnapshot).toHaveBeenLastCalledWith({ fresh });
+    }
+    expect((await request(await hostControlApp('127.0.0.1', mounts)).get('/api/browser?fresh=true')).status).toBe(400);
+  });
+
   it('keeps basic status open and returns the full snapshot only with host control', async () => {
     const remote = await request(await hostControlApp(REMOTE_ADDRESS, mounts)).get('/api/browser');
     expect(remote.status).toBe(200);

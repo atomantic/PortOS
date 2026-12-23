@@ -3,7 +3,13 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { planImageRenderBackfill, applyImageRenderBackfill } from './imageRenderBackfill.js';
-import { codexRenderReceipt, getImageRenderUsage, readRenderReceipts, recordRenderReceipt, codexDriverReportedTokens } from './imageRenderUsage.js';
+import { codexRenderReceipt, readRenderProjectionRows, readRenderReceipts, recordRenderReceipt, codexDriverReportedTokens, summarizeRenderReceipts } from './imageRenderUsage.js';
+
+// What the Usage report does: summarize the projection rows.
+const projectedUsage = async ({ directory: dir, ...range }) => {
+  const { receipts, damaged } = await readRenderProjectionRows({ directory: dir });
+  return { ...summarizeRenderReceipts(receipts, range), damaged };
+};
 
 let root, directory;
 const session = '11111111-1111-4111-8111-111111111111';
@@ -42,8 +48,8 @@ describe('saved Codex image usage recovery', () => {
     const applied = await applyImageRenderBackfill(root, plan, join(root, 'journal.json'));
     expect(applied.inserted).toBe(2);
     expect((await applyImageRenderBackfill(root, plan, join(root, 'second-journal.json'))).inserted).toBe(0);
-    expect(await getImageRenderUsage({ directory, from: '2026-07-01', to: '2026-07-01' })).toMatchObject({ renderGroups: 1, codexSessions: 1, jobIdentityGroups: 0, savedOutputs: 2, imageTokens: null, imageCostUsd: null, allowanceUnits: null, driverTokens: null });
-    expect(await getImageRenderUsage({ directory, from: '2026-07-02' })).toMatchObject({ renderGroups: 0, savedOutputs: 0 });
+    expect(await projectedUsage({ directory, from: '2026-07-01', to: '2026-07-01' })).toMatchObject({ renderGroups: 1, codexSessions: 1, jobIdentityGroups: 0, savedOutputs: 2, imageTokens: null, imageCostUsd: null, allowanceUnits: null, driverTokens: null });
+    expect(await projectedUsage({ directory, from: '2026-07-02' })).toMatchObject({ renderGroups: 0, savedOutputs: 0 });
     expect(await readFile(join(root, 'usage.json'), 'utf8')).toBe('{"existing":"preserve exactly"}');
     const journal = JSON.parse(await readFile(join(root, 'journal.json'), 'utf8'));
     expect((await readRenderReceipts({ directory })).every(row => row.backfillBatch === journal.batch)).toBe(true);
@@ -56,8 +62,8 @@ describe('saved Codex image usage recovery', () => {
     await expect(applyImageRenderBackfill(root, oldPlan, join(root, 'journal.json'))).rejects.toThrow('inventory changed');
     const plan = await planImageRenderBackfill(root);
     await applyImageRenderBackfill(root, plan, join(root, 'journal.json'));
-    expect(await getImageRenderUsage({ directory, from: '2026-07-01', to: '2026-07-01' })).toMatchObject({ renderGroups: 1, savedOutputs: 1 });
-    expect(await getImageRenderUsage({ directory, from: '2026-07-02' })).toMatchObject({ renderGroups: 0, savedOutputs: 1 });
+    expect(await projectedUsage({ directory, from: '2026-07-01', to: '2026-07-01' })).toMatchObject({ renderGroups: 1, savedOutputs: 1 });
+    expect(await projectedUsage({ directory, from: '2026-07-02' })).toMatchObject({ renderGroups: 0, savedOutputs: 1 });
   });
 
   it('publishes complete receipts exactly once across simultaneous writers and does not replace a live receipt during backfill', async () => {
@@ -69,7 +75,7 @@ describe('saved Codex image usage recovery', () => {
     expect((await planImageRenderBackfill(root)).coverage.alreadyRecorded).toBe(1);
     expect((await applyImageRenderBackfill(root, plan, join(root, 'journal.json'))).inserted).toBe(0);
     expect(await readRenderReceipts({ directory })).toEqual([receipt]);
-    expect(await getImageRenderUsage({ directory })).toMatchObject({ driverTokens: { reportedTotal: 1234, sessionsMeasured: 1 }, driverSessionsUnknown: 0, imageCostUsd: null });
+    expect(await projectedUsage({ directory })).toMatchObject({ driverTokens: { reportedTotal: 1234, sessionsMeasured: 1 }, driverSessionsUnknown: 0, imageCostUsd: null });
     expect(codexDriverReportedTokens('no footer')).toBeNull();
   });
 
@@ -81,7 +87,7 @@ describe('saved Codex image usage recovery', () => {
     const plan = await planImageRenderBackfill(root);
     expect(plan.coverage).toMatchObject({ alreadyRecorded: 1, additiveOutputs: 0, queueOnly: 1 });
     expect((await applyImageRenderBackfill(root, plan, join(root, 'journal.json'))).inserted).toBe(0);
-    expect(await getImageRenderUsage({ directory })).toMatchObject({ savedOutputs: 1, codexSessions: 1, jobIdentityGroups: 0 });
+    expect(await projectedUsage({ directory })).toMatchObject({ savedOutputs: 1, codexSessions: 1, jobIdentityGroups: 0 });
   });
 
   it('uses completed queue evidence for deleted sidecars and keeps missing identities or timestamps unrecoverable', async () => {
@@ -109,7 +115,7 @@ describe('saved Codex image usage recovery', () => {
     const plan = await planImageRenderBackfill(root);
     expect(plan.coverage).toMatchObject({ eligibleOutputs: 1, queueOnly: 1, derived: 1, unrecoverable: 1 });
     expect((await applyImageRenderBackfill(root, plan, join(root, 'journal.json'))).inserted).toBe(1);
-    expect(await getImageRenderUsage({ directory })).toMatchObject({ savedOutputs: 1, jobIdentityGroups: 1 });
+    expect(await projectedUsage({ directory })).toMatchObject({ savedOutputs: 1, jobIdentityGroups: 1 });
   });
 
   it.each([['malformed', '{'], ['unattributed', '{}']])('refuses an apply when %s sidecars change reviewed coverage', async (name, content) => {
@@ -146,7 +152,7 @@ describe('saved Codex image usage recovery', () => {
     await writeFile(join(directory, `${receipt.id}.json`), JSON.stringify({ ...receipt, ...damaged }));
     // The aggregate was built before the file was damaged; a rebuild skips and counts it.
     await rm(join(directory, 'aggregates'), { recursive: true });
-    expect(await getImageRenderUsage({ directory })).toMatchObject({ savedOutputs: 0, renderGroups: 0, damaged: 1 });
+    expect(await projectedUsage({ directory })).toMatchObject({ savedOutputs: 0, renderGroups: 0, damaged: 1 });
     await expect(recordRenderReceipt(receipt, { directory })).rejects.toThrow('Conflicting image render receipt');
   });
 });

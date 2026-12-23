@@ -1,44 +1,48 @@
-import { Zap } from '../components/icons';
-import { Link, useParams } from '../lib/router/index.js';
+import {
+  Brain,
+  Compass,
+  Feather,
+  GraduationCap,
+  History,
+  ListChecks,
+  MessageCircle,
+  Play,
+  Radio,
+  Settings,
+  TrendingUp,
+  Zap,
+} from '../components/icons';
+import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
+import { useParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
+import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import PostTab from '../components/meatspace/tabs/PostTab';
-import { otherPostSections, TOPIC_SURFACE_SECTIONS } from '../components/meatspace/post/practiceCatalog';
-import { postIcon } from '../components/meatspace/post/postIcons';
+import { getPageNavTabs } from '../../../server/lib/navManifest.js';
+import { buildPageNavTabs, buildPageNavGroups } from '../lib/pageNavTabs.js';
+import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 
-const sections = otherPostSections('launcher');
-const launcherLinks = [
-  ...sections.filter(section => section.id === 'explore'),
-  ...TOPIC_SURFACE_SECTIONS,
-  ...sections.filter(section => section.id !== 'explore'),
-];
+const TAB_PRESENTATION = {
+  launcher: { icon: Play },
+  explore: { icon: Compass },
+  plan: { icon: ListChecks },
+  learn: { icon: GraduationCap },
+  memory: { icon: Brain },
+  wordplay: { icon: MessageCircle },
+  morse: { icon: Radio },
+  rhetoric: { icon: Feather },
+  progress: { icon: TrendingUp },
+  history: { icon: History },
+  config: { icon: Settings },
+};
 
-function PostLauncherNav() {
-  return (
-    <nav aria-label="POST sections" className="flex min-w-0 flex-wrap gap-1.5">
-      {launcherLinks.map(({ id, to, label, icon }) => {
-        const Icon = postIcon(icon);
-        return (
-          <Link
-            key={to}
-            to={to}
-            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-sm transition-colors pointer-coarse:min-h-11 ${
-              id === 'explore'
-                ? 'border-port-accent/40 bg-port-accent/10 text-port-accent hover:bg-port-accent/20'
-                : 'border-port-border bg-port-card text-gray-400 hover:text-white'
-            }`}
-          >
-            <Icon size={14} aria-hidden="true" />
-            {label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
+export const TABS = buildPageNavTabs(getPageNavTabs('post'), TAB_PRESENTATION, WORKSPACES.brainTraining.label);
 
 export default function Post() {
   const { tab, subtab, mode } = useParams();
-  const launcher = !tab || tab === 'launcher';
+  const inSession = tab === 'session';
+  const activeTab = TABS.some((entry) => entry.id === tab) ? tab : 'launcher';
+  const { isFeatureEnabled } = useInstanceFeatures();
+  const navGroups = buildPageNavGroups(TABS, isFeatureEnabled);
 
   return (
     <div className="flex min-w-0 flex-col h-full">
@@ -46,9 +50,15 @@ export default function Post() {
         <PageHeader
           icon={Zap}
           iconColor="text-port-warning"
-          title="Power On Self Test"
-          actions={launcher ? <PostLauncherNav /> : null}
+          title={WORKSPACES.brainTraining.label}
         />
+        {!inSession && (
+          <GroupedRouteTabsHeader
+            groups={navGroups}
+            activeTab={activeTab}
+            ariaLabel={WORKSPACES.brainTraining.ariaLabel}
+          />
+        )}
       </header>
       <div className="min-w-0 flex-1 overflow-auto p-3 sm:p-4">
         <PostTab tab={tab} subtab={subtab} mode={mode} />

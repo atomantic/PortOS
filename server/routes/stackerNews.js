@@ -69,9 +69,10 @@ router.post('/accounts/:id/browser-identity', asyncHandler(async (req, res) => {
 
 router.post('/accounts/:id/sync', asyncHandler(async (req, res) => {
   requireId(req.params.id, 'account ID');
-  const result = await stackerNews.syncAccount(req.params.id, { force: true });
+  // A failed sync records its error on the account, so open pages re-read either way.
+  const result = await stackerNews.syncAccount(req.params.id, { force: true })
+    .finally(() => emitChanged(req, req.params.id));
   if (!result) throw new ServerError('Stacker News account not found', { status: 404 });
-  emitChanged(req, req.params.id);
   res.json(result);
 }));
 
@@ -147,7 +148,7 @@ router.post('/actions/:id/review', asyncHandler(async (req, res) => {
   requireId(req.params.id, 'action ID');
   const { state, reviewNote } = validateRequest(reviewSchema, req.body);
   const action = await stackerNews.updateActionState(req.params.id, state, reviewNote);
-  if (!action) throw new ServerError('Action is not pending review', { status: 409 });
+  if (!action) throw new ServerError(state === 'pending_review' ? 'Only an expired approval can be re-submitted' : 'Action is not pending review', { status: 409 });
   emitChanged(req, action.accountId);
   res.json(action);
 }));

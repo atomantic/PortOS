@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { locateFindSpan, normalizeFix, PROMPT_EXAMPLE_PLACEHOLDERS } from './manuscriptFix.js';
 import { locateFindSpan as sharedLocateFindSpan } from '../../lib/manuscriptLocate.js';
 
@@ -109,7 +108,7 @@ describe('normalizeFix — echoed-placeholder guard', () => {
     // a fresh echo would slip through. Assert the current bracketed strings still
     // appear verbatim in the shipped prompt so that coupling can't silently rot.
     const promptPath = join(
-      dirname(fileURLToPath(import.meta.url)),
+      import.meta.dirname,
       '../../../data.reference/prompts/stages/pipeline-manuscript-fix.md',
     );
     const prompt = readFileSync(promptPath, 'utf-8');

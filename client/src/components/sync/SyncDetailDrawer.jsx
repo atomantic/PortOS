@@ -30,6 +30,7 @@ import { formatCount } from '../../lib/formatters.js';
 import { pluralize } from '../../lib/textUtils';
 import { syncResultReasonLabel } from '../../../../server/lib/sharing/peerSyncResultReasons.js';
 import { MEDIA_COLLECTION_BULK_MAX } from '../../../../server/lib/mediaItemKey.js';
+import InlineStatus from '../ui/InlineStatus';
 
 // ── Per-kind record fetcher ──────────────────────────────────────────────────
 // Returns a promise resolving to { name, ...rest } for use in the drawer header.
@@ -452,10 +453,7 @@ export default function SyncDetailDrawer({ kind, recordId, onClose, onRecordNotF
         </div>
 
         {loading && (
-          <div className="flex items-center gap-2 text-gray-500 text-sm">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            Checking peers…
-          </div>
+          <InlineStatus as="div" iconClassName="w-4 h-4" className="flex items-center gap-2 text-gray-500 text-sm">Checking peers…</InlineStatus>
         )}
 
         {!loading && error && (

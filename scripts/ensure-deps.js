@@ -5,8 +5,7 @@
  */
 import { existsSync, rmSync, statSync } from 'fs';
 import { execFileSync } from 'child_process';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { rebuildTrusted } from './trusted-rebuilds.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { dependencyHash, npmConfigHash, readDependencyHashes, saveDependencyHashes } from './lib/dependencyReceipts.js';
@@ -21,7 +20,7 @@ const npmSpawn = (args, options) => {
   return execFileSync(command, spawnArgs, options);
 };
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 
 export const WORKSPACES = dependencyWorkspaces(ROOT);
 

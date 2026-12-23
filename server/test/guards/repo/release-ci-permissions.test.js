@@ -1,10 +1,9 @@
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { workflowJobs } from '../../../../scripts/lib/workflowJobs.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const REPO_ROOT = join(import.meta.dirname, '../../../..');
 const read = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 describe('release.yml full-ci permissions', () => {

@@ -182,7 +182,7 @@ export function stalledProgressions(mulProgress, powersProgress, cogProgress, mo
  * Compose the ordered "what to practice next" list from already-gathered
  * signals. PURE + fully unit-testable — the async `getPostRecommendations`
  * gathers the inputs and delegates here. Priority order (highest first):
- *   1. Due memory items (spaced-repetition overdue)
+ *   1. Due memory items (spaced-repetition overdue), then due Learn cards
  *   2. Due skill re-verifications (mastered-but-inactive skills, issue #2096)
  *   3. Weakest scored skill by recent accuracy
  *   4. Stalled ladder progressions (N more reps to advance)
@@ -325,6 +325,7 @@ export function recentPracticeFromActivity(sessions = [], trainingEntries = [], 
 
 export function composePostRecommendations({
   dueMemoryItems = [],
+  dueLearnCards = 0,
   dueReviews = [],
   weakestSkill = null,
   stalled = [],
@@ -347,6 +348,17 @@ export function composePostRecommendations({
       deepLink: memoryPracticeDeepLink(item.id),
       drillType: 'memory-sequence',
       memoryItemId: item.id,
+    });
+  }
+
+  if (dueLearnCards > 0) {
+    recs.push({
+      id: 'learn-due',
+      kind: 'learn-due',
+      title: 'Practice your Learn cards',
+      detail: `${dueLearnCards} card${dueLearnCards === 1 ? '' : 's'} due for recall`,
+      deepLink: '/post/learn',
+      drillType: 'learn-cards',
     });
   }
 
@@ -432,7 +444,7 @@ export function composePostRecommendations({
 }
 
 // Coarse module → config key for the enabled-drill lookup.
-const MODULE_CONFIG_KEY = { 'mental-math': 'mentalMath', 'llm-drills': 'llmDrills', cognitive: 'cognitive' };
+const MODULE_CONFIG_KEY = { 'mental-math': 'mentalMath', 'llm-drills': 'llmDrills', cognitive: 'cognitive', learn: 'learn' };
 
 /**
  * The module string `isRecDrillRunnable` should be called with for a given drill
@@ -481,7 +493,9 @@ export function isRecDrillRunnable(config, module, type, memoryItemId = null) {
   // its own block alone — never by sessionModules, which can't contain it.
   if (module === 'morse') return config?.morse?.enabled !== false;
 
-  const sm = Array.isArray(config?.sessionModules) ? config.sessionModules : null;
+  // Learn recommendations open the Learn page, so session composition does not
+  // gate them either.
+  const sm = module !== 'learn' && Array.isArray(config?.sessionModules) ? config.sessionModules : null;
   // null = legacy/absent → all modules allowed; an explicit array must include it.
   if (sm !== null && !sm.includes(module)) return false;
   const key = MODULE_CONFIG_KEY[module];

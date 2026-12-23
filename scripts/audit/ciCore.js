@@ -6,6 +6,7 @@ import { table } from './report.js';
 
 export const DEFAULT_RUNS = 30;
 export const MAX_RUNS = 200;
+const MIN_WINDOW_HOURS = 24;
 export const CI_AUDIT_USAGE = `Usage: npm run audit:ci -- [--runs <integer between 1 and ${MAX_RUNS}>] [--since <ISO date or commit SHA>] [--json] [--help]`;
 export const GH_UNAVAILABLE_NEXT_STEP = 'Install GitHub CLI (gh) and authenticate with `gh auth login`, then rerun.';
 
@@ -138,6 +139,66 @@ function summarizeShardStats({ shardCount, samples, ratios, fullRuns }) {
   };
 }
 
+// A job that was never assigned a runner has no runner id and no steps, though
+// GitHub still stamps started_at and completed_at on it.
+const jobRan = (job) => job?.conclusion !== 'skipped' && (job?.runner_id > 0 || job?.steps?.length > 0);
+
+// Mirrors the ci.yml concurrency groups: PR runs, the schedule, and ref runs never supersede each other.
+const concurrencyKey = (run) => [
+  ['pull_request', 'schedule'].includes(run.event) ? run.event : 'ref',
+  run.head_repository?.full_name ?? '',
+  run.head_branch,
+].join('\n');
+
+// A re-run keeps the first attempt's created_at, but the jobs API returns the latest attempt.
+const attemptStartMs = (run) => Date.parse((run.run_attempt > 1 && run.run_started_at) || runStart(run));
+
+/**
+ * Split cancelled runs into those that never reached a runner and those that
+ * did. A started run holds its successor (the next run on the same branch) from
+ * the successor's creation until the cancelled run's last job finishes.
+ */
+function summarizeCancelled(runs, jobsByRunId) {
+  const summary = { neverStarted: 0, startedThenSuperseded: 0, unknown: 0, jobSeconds: 0 };
+  const holds = [];
+  for (const run of runs.filter((entry) => entry?.conclusion === 'cancelled')) {
+    const jobs = jobsByRunId.get(run.id);
+    if (!jobs) {
+      summary.unknown++;
+      continue;
+    }
+    const ran = jobs.filter(jobRan);
+    if (ran.length === 0) {
+      summary.neverStarted++;
+      continue;
+    }
+    summary.startedThenSuperseded++;
+    for (const job of ran) summary.jobSeconds += secondsBetween(job.started_at, job.completed_at) ?? 0;
+
+    const createdMs = attemptStartMs(run);
+    let successorMs = Infinity;
+    for (const other of runs) {
+      // A later re-run of the successor must not hide when its first attempt arrived.
+      const otherMs = [Date.parse(runStart(other)), attemptStartMs(other)].find((ms) => ms > createdMs);
+      // head_branch is nullable; an unknown branch matches nothing.
+      if (run.head_branch && other !== run && otherMs < successorMs && concurrencyKey(other) === concurrencyKey(run)) successorMs = otherMs;
+    }
+    const endMs = Math.max(...ran.map((job) => Date.parse(job.completed_at)).filter(Number.isFinite));
+    // A run that finished before its successor existed held nothing.
+    if (endMs > successorMs) holds.push((endMs - successorMs) / 1000);
+  }
+  return {
+    ...summary,
+    jobSeconds: Math.round(summary.jobSeconds),
+    hold: {
+      runs: holds.length,
+      totals: Math.round(holds.reduce((sum, value) => sum + value, 0)),
+      p50s: round1(percentile(holds, 50)),
+      maxs: holds.length ? round1(Math.max(...holds)) : null,
+    },
+  };
+}
+
 /**
  * Aggregate CI runs, per-run job details, and per-file timing artifacts into
  * the structured `audit:ci` report.
@@ -230,12 +291,15 @@ export function buildCiAuditReport({
     .sort((a, b) => Date.parse(runStart(a)) - Date.parse(runStart(b)));
   const describeRun = (run) => (run ? { at: new Date(runStart(run)).toISOString(), sha: String(run.head_sha ?? '').slice(0, 7) } : null);
 
+  const hours = dated.length ? round1(secondsBetween(runStart(dated[0]), runStart(dated.at(-1))) / 3600) : null;
+
   return {
     version: 1,
-    window: { oldest: describeRun(dated[0]), newest: describeRun(dated.at(-1)), sinceMatched },
+    window: { oldest: describeRun(dated[0]), newest: describeRun(dated.at(-1)), hours, sinceMatched },
     runsFetched: runs.length,
     runsAnalyzed: nonCancelled.length,
     cancelledSkipped,
+    cancelled: summarizeCancelled(runs, jobsByRunId),
     totalJobSeconds: Math.round(totalJobSeconds),
     wallTimeByEvent,
     jobFamilyShare,
@@ -267,10 +331,25 @@ function shardSection(scope, stats) {
   ];
 }
 
+function cancelledSection({ neverStarted, startedThenSuperseded, unknown, jobSeconds, hold }) {
+  return [
+    '## Cancelled runs',
+    [
+      `Never started: ${neverStarted}. Started then superseded: ${startedThenSuperseded} (${jobSeconds} job-seconds).`
+        + (unknown ? ` Jobs not fetched: ${unknown}.` : ''),
+      hold.runs > 0
+        ? `Held the next run on the same branch: ${hold.runs} runs, total ${fmtSec(hold.totals)}, p50 ${fmtSec(hold.p50s)}, max ${fmtSec(hold.maxs)}.`
+        : 'No held-successor samples.',
+    ].join('\n'),
+  ];
+}
+
 function renderWindow(window) {
   if (!window?.oldest) return 'Window: no runs.';
   const label = ({ at, sha }) => `${at.slice(0, 16).replace('T', ' ')} UTC ${sha || 'unknown SHA'}`;
   return `Window: oldest ${label(window.oldest)}, newest ${label(window.newest)}.`
+    + ` Length: ${window.hours.toFixed(1)} hours.`
+    + (window.hours < MIN_WINDOW_HOURS ? ` Warning: under ${MIN_WINDOW_HOURS} hours; too short to decide a ledger row from.` : '')
     + (window.sinceMatched ? '' : ' The --since SHA was not among the fetched runs; raise --runs.');
 }
 
@@ -280,7 +359,8 @@ export function renderCiAuditMarkdown(report) {
   const sections = [
     `# CI audit (last ${report.runsFetched} completed runs)`,
     renderWindow(report.window),
-    `Analyzed ${report.runsAnalyzed} non-cancelled runs (${report.cancelledSkipped} cancelled skipped), ${report.totalJobSeconds} total job-seconds.`,
+    `Analyzed ${report.runsAnalyzed} non-cancelled runs (${report.cancelledSkipped} cancelled, reported below), ${report.totalJobSeconds} total job-seconds.`,
+    ...cancelledSection(report.cancelled),
     '## Wall time by event',
     table(
       ['Event', 'Runs', 'p50', 'p90'],

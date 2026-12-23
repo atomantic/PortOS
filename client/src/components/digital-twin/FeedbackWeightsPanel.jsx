@@ -123,7 +123,7 @@ export default function FeedbackWeightsPanel() {
         {showRecent && (
           <div className="mt-2 space-y-1">
             {recent === null && <div className="text-xs text-gray-500">Loading…</div>}
-            {recent === 'failed' && <div className="text-xs text-port-error">Could not load recent feedback.</div>}
+            {recent === 'failed' && <div role="alert" className="text-xs text-port-error">Could not load recent feedback.</div>}
             {Array.isArray(recent) && recent.length === 0 && <div className="text-xs text-gray-500">No feedback yet.</div>}
             {Array.isArray(recent) && recent.map(e => (
               <div key={e.id} className="flex items-center justify-between gap-3 text-xs p-2 rounded bg-port-bg">

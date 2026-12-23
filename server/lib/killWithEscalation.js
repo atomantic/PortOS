@@ -1,7 +1,7 @@
 /**
- * Shared SIGTERM→grace→SIGKILL cancel-escalation for spawn-based media jobs: `killWithEscalation(proc, {label, stillRunning, delayMs=8000})`.
+ * Shared signal→grace→SIGKILL cancel-escalation for spawned children: `killWithEscalation(proc, {label, stillRunning, delayMs=8000, signal='SIGTERM'})`.
  *
- * SIGTERM is sent synchronously; after `delayMs` it escalates to SIGKILL only when the caller's
+ * The first signal is sent synchronously; after `delayMs` it escalates to SIGKILL only when the caller's
  * `stillRunning()` guard holds (e.g. `job.process === proc`, so a replaced handle is left alone) AND the
  * child hasn't exited (`exitCode === null && signalCode === null`; `proc.killed` is set as soon as
  * `kill()` is called and does NOT mean the child exited).
@@ -14,14 +14,15 @@
  * @param {string} opts.label - per-site label for the warning log.
  * @param {() => boolean} opts.stillRunning - escalation is skipped when it returns false.
  * @param {number} [opts.delayMs=8000] - grace window before SIGKILL.
+ * @param {NodeJS.Signals} [opts.signal='SIGTERM'] - first signal; interactive POSIX shells ignore SIGTERM and need SIGHUP.
  * @returns {NodeJS.Timeout} the escalation timer (already unref'd).
  */
-export function killWithEscalation(proc, { label, stillRunning, delayMs = 8000 }) {
-  proc.kill('SIGTERM');
+export function killWithEscalation(proc, { label, stillRunning, delayMs = 8000, signal = 'SIGTERM' }) {
+  proc.kill(signal);
   const timer = setTimeout(() => {
     try {
       if (stillRunning() && proc.exitCode === null && proc.signalCode === null) {
-        console.log(`⚠️ ${label} didn't exit on SIGTERM — escalating to SIGKILL`);
+        console.log(`⚠️ ${label} didn't exit on ${signal} — escalating to SIGKILL`);
         proc.kill('SIGKILL');
       }
     } catch (err) {

@@ -6,7 +6,7 @@ import { musicVideoAspect, MUSIC_VIDEO_ASPECTS } from '../../../../server/lib/mu
 import { getMusicVideoSocialCuts } from '../../services/apiMusicVideo.js';
 import RevisionPanel, { currentRevision } from './RevisionPanel.jsx';
 import AutoReviewPanel from './AutoReviewPanel.jsx';
-import { formatCount, formatDateTime } from '../../lib/formatters.js';
+import { formatCount, formatDateTime, formatTimecode } from '../../lib/formatters.js';
 import { autoReviewNeedsUser } from '../../lib/musicVideoAttention.js';
 import { shotNumbers } from './shot/ShotStepper.jsx';
 
@@ -41,12 +41,7 @@ export function excerptRole(project, excerpt) {
   return 'draft';
 }
 
-const fmt = (sec) => {
-  const s = Math.max(0, Math.round(sec * 10) / 10);
-  const m = Math.floor(s / 60);
-  const r = (s % 60).toFixed(1).padStart(4, '0');
-  return `${m}:${r}`;
-};
+const fmt = (sec) => formatTimecode(sec, 1);
 
 function NoteRow({ excerptId, note, busy, onEdit, onDelete, onSeek }) {
   const [editing, setEditing] = useState(false);

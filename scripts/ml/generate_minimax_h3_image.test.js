@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
@@ -9,7 +8,7 @@ import { resolveTestPython } from '../../server/lib/testHelper.js';
 // each row reads, so a wrong row renders garbage silently on a 69 GB model run
 // nobody can afford to bisect. Rendering itself needs MLX and the weights and is
 // verified on Apple Silicon, not here.
-const script = join(dirname(fileURLToPath(import.meta.url)), 'generate_minimax_h3_image.py');
+const script = join(import.meta.dirname, 'generate_minimax_h3_image.py');
 const pyBin = resolveTestPython();
 const hasNumpy = (() => {
   if (!pyBin) return false;

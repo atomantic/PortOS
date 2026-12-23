@@ -1,8 +1,7 @@
 import { resolveDefaultImageMode } from './imageGenCapabilities.js';
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { dirname, resolve } from 'path';
-import { fileURLToPath } from 'url';
+import { resolve } from 'path';
 import {
   AGY_IMAGEGEN_DEFAULT_MODEL,
   CODEX_IMAGEGEN_DEFAULT_MODEL,
@@ -24,7 +23,7 @@ import { pickAntigravityRelayModel } from '../provider/providerModels.js';
 // module pulls the whole provider subtree, and this is a two-value check (see
 // the server suite import budget in `importScoping.test.js`).
 describe('shipped image-gen defaults stay in the seeded catalogs', () => {
-  const SEED_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../../data.reference/providers.json');
+  const SEED_PATH = resolve(import.meta.dirname, '../../../data.reference/providers.json');
   const seeded = JSON.parse(readFileSync(SEED_PATH, 'utf8')).providers || {};
   const modelsFor = (id) => (Array.isArray(seeded[id]?.models) ? seeded[id].models : []);
 

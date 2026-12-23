@@ -13,11 +13,20 @@ vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await impor
 vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
 // Real ffprobe is not needed: every fixture file is a stub of a known length.
-vi.mock('../../lib/ffmpeg.js', async importOriginal => ({
-  ...await importOriginal(),
+// Per-test stand-ins for a missing or slow tool; unset, the real ones run.
+const tools = vi.hoisted(() => ({ findFfmpeg: null, noFfprobe: false, runs: [] }));
+vi.mock('../../lib/ffmpeg.js', async importOriginal => {
+  const real = await importOriginal();
+  return {
+  ...real,
+  runFfmpegProcess: async options => { tools.runs.push(options.args); return real.runFfmpegProcess(options); },
+  findFfmpeg: async () => (tools.findFfmpeg ? tools.findFfmpeg(real.findFfmpeg) : real.findFfmpeg()),
+  findFfprobe: async () => (tools.noFfprobe ? null : real.findFfprobe()),
+  probeFrameCount: async path => (tools.noFfprobe ? null : real.probeFrameCount(path)),
   probeVideoDuration: async path => (path.endsWith('three.mp4') ? 6 : path.endsWith('short.wav') ? 3 : path.endsWith('brief.wav') ? 1 : path.endsWith('.wav') ? 20 : 10),
   hasAudioStream: async () => false,
-}));
+  };
+});
 vi.mock('../../services/videoGen/history.js', async importOriginal => ({
   ...await importOriginal(),
   loadHistory: async () => [
@@ -30,12 +39,16 @@ vi.mock('../../services/videoGen/history.js', async importOriginal => ({
 
 const { default: router } = await import('../writersRoom.js');
 const { getProject } = await import('../../services/videoTimeline/local.js');
+const { filmOtioPlan } = await import('../../services/writersRoom/filmOtioExport.js');
+const { filmShotSourceWindow } = await import('../../lib/film/retime/shotSourceWindow.js');
+const { findFfmpeg, probeFrameCount, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
 const { withSeekableStoredZip64 } = await import('../../lib/projectBundles/seekableStoredZip64.js');
 const app = express();
 app.use(express.json());
 app.use('/api/writers-room', router);
 app.use(errorMiddleware);
 const scratch = await mkdtemp(join(tmpdir(), 'portos-film-otio-zip-'));
+const ffmpeg = await findFfmpeg();
 afterAll(async () => { await cleanupTempDataRoots(); await rm(scratch, { recursive: true, force: true }); });
 
 // The zip is a binary stream, so read it over a real socket.
@@ -197,4 +210,153 @@ it('refuses short shots by shot id, then holds their last frame once ticked, in 
       ['One', 0], ['a', 0], ['Shot 1: hold last frame', 240], ['b', 288], ['Shot 2: hold last frame', 432], ['c', 480],
     ]);
   });
+});
+
+it('plans a baked clip of the exact timeline length for retimed, reversed and mirrored shots only', () => {
+  const clip = (name, extra = {}) => ({ type: 'clip', videoPath: `/takes/${name}.mp4`, fps: 24, inSec: 1, outSec: 3, duration: 2, ...extra });
+  const resolved = {
+    fps: 24, audioTracks: [], segments: [
+      clip('plain'),
+      clip('fast', { speedFps: 24, outSec: 5 }),
+      clip('back', { reverse: true }),
+      clip('held', { speedFps: 24, outSec: 5, holdSec: 1, duration: 3 }),
+      { type: 'still', assetPath: '/takes/flip.png', duration: 2, mirror: true },
+    ],
+  };
+  const { timeline, files, bakes } = filmOtioPlan({ lanes: { name: 'Cut' }, resolved, durations: new Map(), markers: [], audioNames: [] });
+  expect(bakes.map(bake => [bake.target, bake.frames])).toEqual([
+    ['media/baked-shot-2.mp4', 48], ['media/baked-shot-3.mp4', 48], ['media/baked-shot-4.mp4', 48], ['media/baked-shot-5.mp4', 48],
+  ]);
+  // Only the untouched shot still points at its take.
+  expect([...files]).toEqual([['/takes/plain.mp4', 'media/video-1.mp4']]);
+  const [picture] = timeline.tracks.children;
+  expect(picture.children.map(child => [child.OTIO_SCHEMA, child.media_reference?.target_url, child.source_range.start_time.value, child.source_range.duration.value])).toEqual([
+    ['Clip.1', 'media/video-1.mp4', 24, 48],
+    ['Clip.1', 'media/baked-shot-2.mp4', 0, 48],
+    ['Clip.1', 'media/baked-shot-3.mp4', 0, 48],
+    ['Clip.1', 'media/baked-shot-4.mp4', 0, 48],
+    ['Gap.1', undefined, 0, 24],
+    ['Clip.1', 'media/baked-shot-5.mp4', 0, 48],
+  ]);
+  expect(picture.markers.map(marker => [marker.name, marker.marked_range.start_time.value])).toEqual([['Shot 4: hold last frame', 192]]);
+});
+
+// Small grayscale frames, so encodes of one source frame compare as nearly equal.
+const grayFrames = async (path, filter = '') => {
+  const chunks = [];
+  const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-loglevel', 'error', '-i', path, '-vf', `${filter}scale=80:45,format=gray`, '-f', 'rawvideo', 'pipe:1'], onStdout: chunk => chunks.push(chunk) });
+  expect(made.ok, made.reason).toBe(true);
+  const raw = Buffer.concat(chunks);
+  return Array.from({ length: raw.length / 3600 }, (_, index) => raw.subarray(index * 3600, (index + 1) * 3600));
+};
+const difference = (frame, other) => other.reduce((sum, value, index) => sum + Math.abs(value - frame[index]), 0);
+const nearest = (frame, frames) => {
+  const scores = frames.map(other => difference(frame, other));
+  return scores.indexOf(Math.min(...scores));
+};
+
+it.skipIf(!ffmpeg)('renders each retimed shot into the package at its played length', async () => {
+  const script = '[[CHAPTER one | One]]\nINT. ROOM\n[[SHOT a 2s]]\n[[TAKE one.mp4]]\nRun.\n[[SHOT b 2s]]\n[[TAKE two.mp4]]\nBack.\n[[SHOT c 1s]]\n[[TAKE a.png]]\nStop.';
+  const { base, revision } = await setup('Retimed Film', [], script);
+  for (const [dir, name, seconds] of [['videos', 'one.mp4', 10], ['videos', 'two.mp4', 10], ['images', 'a.png', 0]]) {
+    await mkdir(join(ROOT(), dir), { recursive: true });
+    const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=24',
+      ...(seconds ? ['-t', String(seconds), '-pix_fmt', 'yuv420p'] : ['-frames:v', '1']), join(ROOT(), dir, name)] });
+    expect(made.ok, made.reason).toBe(true);
+  }
+  const finishing = await request(app).put(`${base}/versions/${revision.id}/finishing`)
+    .send({ baseRevision: null, shots: { a: { speedFps: 24 }, b: { clipStartSec: 1, speedFps: 24, reverse: true }, c: { mirror: true } } });
+  expect(finishing.status).toBe(200);
+  const res = await download(base, { target: 'film', draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null, finishingRevision: finishing.body.revision });
+  expect(res.status, res.body.toString().slice(0, 500)).toBe(200);
+  const archive = join(scratch, 'retimed.zip');
+  await writeFile(archive, res.body);
+  await withSeekableStoredZip64(archive, async reader => {
+    expect(reader.entries.map(entry => entry.name).sort()).toEqual(['media/baked-shot-1.mp4', 'media/baked-shot-2.mp4', 'media/baked-shot-3.mp4', 'timeline.otio']);
+    for (const [index, frames] of [48, 48, 24].entries()) {
+      const name = `media/baked-shot-${index + 1}.mp4`;
+      const path = join(scratch, `baked-${index + 1}.mp4`);
+      await writeFile(path, await reader.readSmall(name, 20 * 1024 * 1024));
+      expect(await probeFrameCount(path)).toBe(frames);
+    }
+    // The mirrored still is flipped, not a plain copy.
+    const still = join(ROOT(), 'images', 'a.png');
+    const [mirrored] = await grayFrames(join(scratch, 'baked-3.mp4'));
+    const [upright] = await grayFrames(still);
+    const [flipped] = await grayFrames(still, 'hflip,');
+    expect(difference(mirrored, flipped)).toBeLessThan(difference(mirrored, upright));
+    // The 2x and reversed bakes open and close on the take frames the cut's source window names.
+    const source = await grayFrames(join(ROOT(), 'videos', 'one.mp4'));
+    for (const [index, settings] of [{ speedFps: 24 }, { clipStartSec: 1, speedFps: 24, reverse: true }].entries()) {
+      // Both takes are the same test pattern.
+      const baked = await grayFrames(join(scratch, `baked-${index + 1}.mp4`));
+      const window = filmShotSourceWindow({ startSec: 0, endSec: 2 }, settings, { durationSec: 10, fps: 24 });
+      expect([nearest(baked[0], source), nearest(baked.at(-1), source)])
+        .toEqual([Math.round(window.firstFrameSec * 24), Math.round(window.lastFrameSec * 24)]);
+    }
+  });
+}, 120_000);
+
+// A stills-only film whose one shot is mirrored: the smallest export that has to bake.
+async function mirroredStill(title) {
+  const { base, revision } = await setup(title, [['images', 'a.png']], '[[CHAPTER one | One]]\nINT. ROOM\n[[SHOT c 1s]]\n[[TAKE a.png]]\nStop.');
+  const finishing = await request(app).put(`${base}/versions/${revision.id}/finishing`).send({ baseRevision: null, shots: { c: { mirror: true } } });
+  expect(finishing.status).toBe(200);
+  return { base, input: { target: 'film', draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null, finishingRevision: finishing.body.revision } };
+}
+
+it('refuses a film that needs a bake when FFmpeg is missing, before any zip byte', async () => {
+  const { base, input } = await mirroredStill('No FFmpeg Film');
+  tools.findFfmpeg = () => null;
+  try {
+    const res = await request(app).post(`${base}/film-otio-export`).send(input);
+    expect(res.status).toBe(422);
+    expect(res.body.error).toBe('Install FFmpeg to export retimed, reversed or mirrored shots.');
+  } finally { tools.findFfmpeg = null; }
+});
+
+it.skipIf(!ffmpeg)('bakes a mirrored still when only ffprobe is missing', async () => {
+  const { base, input } = await mirroredStill('No FFprobe Film');
+  const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90', '-frames:v', '1', join(ROOT(), 'images', 'a.png')] });
+  expect(made.ok, made.reason).toBe(true);
+  tools.noFfprobe = true;
+  tools.runs.length = 0;
+  try {
+    const res = await download(base, input);
+    expect(res.status, res.body.toString().slice(0, 500)).toBe(200);
+    // A progress report on stderr would hide why a bake failed.
+    expect(tools.runs).toHaveLength(1);
+    expect(tools.runs[0]).not.toContain('-progress');
+  } finally { tools.noFfprobe = false; }
+}, 60_000);
+
+it('ends quietly when the client disconnects during a bake', async () => {
+  const { base, input } = await mirroredStill('Closed Page Film');
+  const log = vi.spyOn(console, 'log');
+  const error = vi.spyOn(console, 'error');
+  const reached = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const closed = Promise.withResolvers();
+  // Hold the export just before its bake; the binary never runs once the signal is aborted.
+  tools.findFfmpeg = async () => { reached.resolve(); await release.promise; return 'ffmpeg-never-runs'; };
+  const server = await startLoopbackServer(app);
+  server.on('request', (req, res) => res.once('close', closed.resolve));
+  try {
+    const client = new AbortController();
+    const pending = fetch(`http://127.0.0.1:${server.address().port}${base}/film-otio-export`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal: client.signal,
+    }).catch(err => err.name);
+    await reached.promise;
+    client.abort();
+    expect(await pending).toBe('AbortError');
+    await closed.promise;
+    release.resolve();
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith('🛑 Film timeline export cancelled: the client disconnected'));
+    expect(error).not.toHaveBeenCalled();
+  } finally {
+    tools.findFfmpeg = null;
+    await closeLoopbackServer(server);
+    log.mockRestore();
+    error.mockRestore();
+  }
 });

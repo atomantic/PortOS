@@ -220,7 +220,7 @@ async function runLlmNode(board, panelId, node, { correction = null, batch } = {
       : null
   )));
   announce(board.id, panelId, node.id, error ? 'failed' : 'done', error);
-  if (error) console.log(`🚫 Storyboard ${board.id.slice(0, 11)} ${node.title} run failed: ${error}`);
+  if (error) console.log(`🚫 Storyboard ${board.id.slice(0, 11)} node ${node.id} run failed: ${error}`);
   return next;
 }
 

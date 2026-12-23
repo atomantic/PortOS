@@ -44,8 +44,7 @@ import { existsSync } from 'fs';
 import { readdir } from 'fs/promises';
 import { createRequire } from 'module';
 import { createServer } from 'net';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { probeGitMergeTree } from '../lib/gitMergeTree.js';
 import { certPaths } from '../lib/certPaths.js';
@@ -62,7 +61,7 @@ import { PM2_BIN_PATH } from './lib/pm2Resolve.js';
 import { dependencyWorkspaces } from './lib/workspaceDependencies.js';
 import { listPendingMigrations } from './run-migrations.js';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 
 /**
  * Per-probe bound. Generous enough for a cold Postgres connection (db.js allows

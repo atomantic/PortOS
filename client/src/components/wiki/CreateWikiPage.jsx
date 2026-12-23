@@ -3,6 +3,7 @@ import { createNote } from '../../services/apiNotes.js';
 import useMounted from '../../hooks/useMounted.js';
 import Modal from '../ui/Modal.jsx';
 import { FormField } from '../ui/FormField.jsx';
+import { wikiSlug } from '../../../../server/lib/notes/wikilinkResolver.js';
 
 const PAGE_TYPES = {
   raw: 'raw',
@@ -27,8 +28,7 @@ export default function CreateWikiPage({ vaultId, folders, defaultFolder, onClos
   const [error, setError] = useState('');
 
   const trimmedTitle = title.trim();
-  const slug = trimmedTitle.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '')
-    .replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  const slug = wikiSlug(trimmedTitle);
   // Leave space for .md within common filesystems' 255-byte component limit.
   const validSlug = slug && new TextEncoder().encode(slug).length <= 251 && !RESERVED_FILENAME.test(slug);
   const path = validSlug ? `${folder}/${slug}.md` : '';

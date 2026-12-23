@@ -11,8 +11,9 @@
  * silently (a missing `classifyLocalRecord` arm never auto-creates a reverse
  * subscription; a missing `buildPushPayload` arm never pushes at all). This
  * table is the single per-kind source of truth those call sites now dispatch
- * through — same shape as the `RECORD_KIND_LISTERS` table in `peerSync.js`
- * and `LIVE_ID_LISTERS`/`ALL_ID_LISTERS` in `tombstoneGc.js`.
+ * through — same shape as the `RECORD_KIND_LISTERS` table in `peerSync.js`,
+ * `LIVE_ID_LISTERS` in `liveRecordIds.js` and `ALL_ID_LISTERS` in
+ * `tombstoneGc.js`.
  *
  * Imports only the store getters/mergers `peerSyncPush.js` and
  * `peerSyncReceive.js` already imported directly (same files, so no new

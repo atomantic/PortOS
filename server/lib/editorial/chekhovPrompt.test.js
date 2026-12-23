@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFile } from 'fs/promises';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { applyTemplate } from '../promptTemplate.js';
 import { expandPartials } from '../promptPartials.js';
@@ -11,7 +10,7 @@ import { expandPartials } from '../promptPartials.js';
 // the same pattern as `{{#finalPart}}`/`{{#authoredSetups}}` — guard against a
 // regression where the distant-payoff rule silently disappears or `{{distantGap}}`
 // fails to interpolate inside its own section.
-const PROMPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../data.reference/prompts');
+const PROMPTS_DIR = join(import.meta.dirname, '../../../data.reference/prompts');
 const CHEKHOV_PROMPT = await expandPartials(
   await readFile(join(PROMPTS_DIR, 'stages', 'pipeline-editorial-chekhov.md'), 'utf-8'),
   { partialsDir: join(PROMPTS_DIR, '_partials') },

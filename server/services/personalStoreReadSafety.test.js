@@ -69,6 +69,7 @@ let { listJournals, _clearObsidianLocationsCacheForTest } = {};
 
 let { updatePostConfig } = {};
 let { createMemoryItem } = {};
+let { createLearnDeck } = {};
 let { applySessionToReviewSchedule } = {};
 let { recordUserAction } = {};
 let { getDigitalTwinSnapshot, applyDigitalTwinRemote } = {};
@@ -91,6 +92,7 @@ beforeAll(async () => {
   ({ listJournals, _clearObsidianLocationsCacheForTest } = await import('./brain/brainJournal.js'));
   ({ updatePostConfig } = await import('./meatspace/meatspacePost.js'));
   ({ createMemoryItem } = await import('./meatspace/meatspacePostMemory.js'));
+  ({ createLearnDeck } = await import('./meatspace/meatspacePostLearn.js'));
   ({ applySessionToReviewSchedule } = await import('./meatspace/meatspacePostReview.js'));
   ({ recordUserAction } = await import('./userActions.js'));
   ({ getDigitalTwinSnapshot, applyDigitalTwinRemote } = await import('./digitalTwin/digital-twin-sync.js'));
@@ -111,6 +113,7 @@ const cases = [
     return addWorkout({ date: '2026-01-02', type: 'Example exercise' });
   }],
   ['POST config', () => join(PATHS.meatspace, 'post-config.json'), () => updatePostConfig({ enabled: true })],
+  ['Learn decks', () => join(PATHS.meatspace, 'post-learn-decks.json'), () => createLearnDeck({ title: 'Example', cards: [{ prompt: 'Example', answer: 'Example' }] })],
   ['memory items', () => join(PATHS.meatspace, 'post-memory-items.json'), () => createMemoryItem({ title: 'Example', lines: ['Example line'] })],
   ['review schedule', () => join(PATHS.meatspace, 'post-review-schedule.json'), () => applySessionToReviewSchedule({ masteredSkills: [{ skillId: 'example' }] })],
   ['user actions', () => join(PATHS.data, 'user-action-events.json'), () => recordUserAction({ type: 'cos.task.create', dedupeKey: 'example', actor: 'user' })],

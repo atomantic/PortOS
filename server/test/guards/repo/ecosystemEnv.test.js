@@ -22,12 +22,11 @@ import databaseSettings from '../../../../scripts/lib/databaseSettings.cjs';
 import readDbCliConfig from '../../../../scripts/lib/readDbCliConfig.cjs';
 import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { parseEnvFile, resolveHttpMirrorPortForRoot } from '../../../../scripts/lib/envFile.js';
 
 const require = createRequire(import.meta.url);
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const REPO_ROOT = join(import.meta.dirname, '../../../..');
 const CONFIG_SOURCE = readFileSync(join(REPO_ROOT, 'ecosystem.config.cjs'), 'utf8');
 // Each copy of the config loads these dependency-free modules beside its synthetic .env.
 const PARSER_SOURCE = readFileSync(join(REPO_ROOT, 'scripts', 'lib', 'envFile.cjs'), 'utf8');

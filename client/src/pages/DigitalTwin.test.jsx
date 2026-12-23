@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
@@ -93,11 +93,26 @@ describe('Digital Twin snapshot lifecycle', () => {
 });
 
 describe('Digital Twin section tabs', () => {
-  it('wires the active section tab to the rendered tabpanel', async () => {
+  it('renders grouped section links with aria-current="page" and a grouped mobile select', async () => {
     await mount();
-    const panel = screen.getByRole('tabpanel', { name: 'Overview' });
-    const tab = screen.getByRole('tab', { name: 'Overview', selected: true });
-    expect(tab).toHaveAttribute('aria-controls', panel.id);
-    expect(panel).toHaveAttribute('aria-labelledby', tab.id);
+    const nav = screen.getByRole('navigation', { name: 'Digital Twin sections' });
+    const navQueries = within(nav);
+    expect(navQueries.queryByRole('tablist')).toBeNull();
+    const groups = [...nav.querySelectorAll('[role="group"]')];
+    expect(groups).toHaveLength(5);
+    expect(groups[0]).toHaveAccessibleName('Profile');
+    expect(groups[1]).toHaveAccessibleName('Sources');
+    expect(groups[2]).toHaveAccessibleName('Assessment');
+    expect(groups[3]).toHaveAccessibleName('Presence');
+    expect(groups[4]).toHaveAccessibleName('Legacy');
+    const overview = navQueries.getByRole('link', { name: 'Overview', current: 'page' });
+    expect(overview).toHaveAttribute('href', '/digital-twin/overview');
+    expect(navQueries.getAllByRole('link', { current: 'page' })).toEqual([overview]);
+    const select = screen.getByRole('combobox', { name: 'Digital Twin sections' });
+    expect(select).toHaveClass('min-h-[44px]');
+    expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
+      'Profile', 'Sources', 'Assessment', 'Presence', 'Legacy',
+    ]);
+    expect(select).toHaveValue('overview');
   });
 });

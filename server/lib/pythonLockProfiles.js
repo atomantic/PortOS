@@ -12,10 +12,9 @@
 // resolved at install time. A host or package request no profile covers is an
 // explicit unsupported/unresolved report BEFORE anything is installed.
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
-const REQUIREMENTS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'ml', 'requirements');
+const REQUIREMENTS_DIR = join(import.meta.dirname, '..', '..', 'scripts', 'ml', 'requirements');
 
 const APPLE_SILICON = { platform: 'darwin', arch: 'arm64' };
 

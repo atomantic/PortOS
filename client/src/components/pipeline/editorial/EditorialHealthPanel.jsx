@@ -37,6 +37,7 @@ import {
   READINESS_GATE_ORDER,
 } from '../../../lib/editorialHealth';
 import { clickableProps } from '../../../lib/a11yKeyboard';
+import InlineStatus from '../../ui/InlineStatus';
 
 const SEVERITY_DOT = { high: 'bg-rose-400', medium: 'bg-amber-400', low: 'bg-gray-400' };
 
@@ -268,9 +269,7 @@ export default function EditorialHealthPanel({
   if (!seriesId) return null;
   if (loading && !health) {
     return (
-      <p className="flex items-center gap-2 text-sm text-gray-400">
-        <Loader2 size={16} className="animate-spin" /> Loading editorial health…
-      </p>
+      <InlineStatus as="p" iconSize={16} className="flex items-center gap-2 text-sm text-gray-400">Loading editorial health…</InlineStatus>
     );
   }
   if (!health) return null;
@@ -448,7 +447,12 @@ export default function EditorialHealthPanel({
             <option key={g} value={g}>{READINESS_GATE_LABELS[g]}</option>
           ))}
         </select>
-        {savingGate ? <Loader2 size={12} className="animate-spin text-gray-500" /> : null}
+        {savingGate ? (
+          <span role="status" className="inline-flex items-center">
+            <Loader2 size={12} aria-hidden="true" className="animate-spin text-gray-500" />
+            <span className="sr-only">Saving gate…</span>
+          </span>
+        ) : null}
       </div>
 
       {/* Per-category breakdown + regressions */}

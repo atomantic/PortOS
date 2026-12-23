@@ -20,6 +20,24 @@ export const buildPageNavTabs = (manifestTabs, presentation, pageName) => (
 );
 
 /**
+ * Groups page tabs built by `buildPageNavTabs` by their manifest `navGroup` in
+ * first-seen group order, filtering out tabs disabled by `isFeatureEnabled`
+ * and dropping any group that becomes empty.
+ * @param {Array<{id: string, navGroup?: string, feature?: string}>} tabs
+ * @param {(feature?: string) => boolean} [isFeatureEnabled]
+ */
+export const buildPageNavGroups = (tabs, isFeatureEnabled = () => true) => {
+  const groups = new Map();
+  for (const tab of tabs) {
+    if (!tab.navGroup || !isFeatureEnabled(tab.feature)) continue;
+    const groupTabs = groups.get(tab.navGroup) || [];
+    groupTabs.push(tab);
+    groups.set(tab.navGroup, groupTabs);
+  }
+  return [...groups.entries()].map(([label, groupTabs]) => ({ label, tabs: groupTabs }));
+};
+
+/**
  * The same merge for the SECTION axis (`getSectionNavTabs(section)`), whose tabs are sidebar destinations, so icons come from the sidebar's own registry and a section's sub-nav can never disagree with its sidebar row.
  * Missing icon throws: on a phone the bar collapses to icons, and ONE tab without one silently demotes the whole section to the `<select>` the product rejected (see TabPills' `mobileCompact`).
  * @param {Array<{id: string, to: string}>} sectionTabs from `getSectionNavTabs(section)`

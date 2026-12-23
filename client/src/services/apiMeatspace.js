@@ -278,6 +278,26 @@ export const attestMemoryMastery = (id, options = {}) => request(`/meatspace/pos
 export const getMemoryMastery = (id, options) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}/mastery`, options);
 export const getChunkMastery = (id, options = {}) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}/chunk-mastery`, options);
 
+// MeatSpace - POST Learn decks
+const learnDeckPath = (id) => `/meatspace/post/learn/decks/${encodeURIComponent(id)}`;
+export const getLearnDecks = (options = {}) => request('/meatspace/post/learn/decks', options);
+export const getLearnDeck = (id, options = {}) => request(learnDeckPath(id), options);
+export const createLearnDeck = (data, options = {}) => request('/meatspace/post/learn/decks', {
+  method: 'POST',
+  body: JSON.stringify(data),
+  ...options
+});
+export const addLearnCards = (id, cards, options = {}) => request(`${learnDeckPath(id)}/cards`, {
+  method: 'POST',
+  body: JSON.stringify({ cards }),
+  ...options
+});
+export const deleteLearnCard = (id, cardId, options = {}) => request(`${learnDeckPath(id)}/cards/${encodeURIComponent(cardId)}`, {
+  method: 'DELETE',
+  ...options
+});
+export const deleteLearnDeck = (id, options = {}) => request(learnDeckPath(id), { method: 'DELETE', ...options });
+
 // MeatSpace - POST Training Log
 export const submitTrainingEntry = (data, options = {}) => request('/meatspace/post/training', {
   method: 'POST',

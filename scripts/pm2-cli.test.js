@@ -3,12 +3,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { bootService, ensureBootEnv, getBootPrivacyStatus } from './lib/pm2BootService.js';
 import { PM2_DIR } from './lib/pm2Resolve.js';
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), 'pm2-cli.js');
+const CLI = join(import.meta.dirname, 'pm2-cli.js');
 const template = (name) => readFileSync(join(PM2_DIR, 'lib', 'templates', 'init-scripts', `${name}.tpl`), 'utf8');
 
 let home;

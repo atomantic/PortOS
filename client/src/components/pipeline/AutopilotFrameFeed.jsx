@@ -196,8 +196,8 @@ export default function AutopilotFrameFeed({
       {/* Live progress */}
       {active ? (
         <div className="px-3 pb-3 border-t border-port-border pt-2">
-          <div className="text-xs text-gray-300 flex items-center gap-2">
-            <Loader2 size={12} className="animate-spin text-port-accent" />
+          <div role="status" className="text-xs text-gray-300 flex items-center gap-2">
+            <Loader2 size={12} aria-hidden="true" className="animate-spin text-port-accent" />
             {mode === 'dry-run' ? <span className="uppercase tracking-wider text-[10px] text-port-accent">dry-run</span> : null}
             {liveLabel}
           </div>

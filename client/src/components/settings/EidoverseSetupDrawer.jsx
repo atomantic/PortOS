@@ -252,7 +252,7 @@ export default function EidoverseSetupDrawer({
               )}
               {setup?.registryAvailable === false && (
                 <div className="space-y-2">
-                  <p className="text-port-error">
+                  <p role="alert" className="text-port-error">
                     The managed-app registry could not be read. Repair that before installing to avoid a duplicate app record.
                   </p>
                   <button

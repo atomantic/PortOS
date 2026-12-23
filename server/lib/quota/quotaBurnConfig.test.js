@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   QUOTA_BURN_FAMILIES,
-  QUOTA_BURN_JOB_CATALOG,
-  QUOTA_BURN_JOB_TYPES,
   QUOTA_BURN_UNLIMITED_DISPATCHES,
   familyHasRunnableJobs,
   familyIsConfigured,
@@ -266,22 +264,5 @@ describe('isUnlimitedDispatchCap', () => {
     expect(isUnlimitedDispatchCap(-5)).toBe(true);
     expect(isUnlimitedDispatchCap(1)).toBe(false);
     expect(isUnlimitedDispatchCap(50)).toBe(false);
-  });
-});
-
-describe('QUOTA_BURN_JOB_CATALOG', () => {
-  it('describes exactly the registered job types', () => {
-    expect(QUOTA_BURN_JOB_CATALOG.map((entry) => entry.id).sort()).toEqual([...QUOTA_BURN_JOB_TYPES].sort());
-  });
-
-  it('gives every param a key and a renderable kind', () => {
-    // The client builds its form from these descriptors alone, so a param
-    // without a kind would render as nothing and silently stay unconfigurable.
-    for (const entry of QUOTA_BURN_JOB_CATALOG) {
-      for (const param of entry.params) {
-        expect(typeof param.key).toBe('string');
-        expect(['app', 'text', 'boolean', 'universe', 'enum', 'number', 'imageMode']).toContain(param.kind);
-      }
-    }
   });
 });

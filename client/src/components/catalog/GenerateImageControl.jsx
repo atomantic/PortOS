@@ -136,7 +136,12 @@ export default function GenerateImageControl({ ingredientId, name, description, 
       panelClassName="rounded-lg border border-port-border bg-port-card p-4 shadow-xl space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-white">Generate image</h2>
-        {prefilling && <Loader2 size={14} className="animate-spin text-gray-400" aria-label="Loading universe style" />}
+        {prefilling && (
+          <span role="status" className="inline-flex items-center">
+            <Loader2 size={14} aria-hidden="true" className="animate-spin text-gray-400" />
+            <span className="sr-only">Loading universe style</span>
+          </span>
+        )}
       </div>
       {sourceError && <p role="alert" className="text-xs text-port-error">{sourceError} <button type="button" onClick={() => run(false)} className="underline">Retry</button></p>}
       <label htmlFor={`${fieldId}-prompt`} className="block text-xs text-gray-400">Prompt</label>

@@ -16,6 +16,7 @@ import {
   preserveStatMastery,
   promoteCompletedMastery,
   pushRecent,
+  recordRecallCheck,
   resumeTrainingAfterFailedSpotCheck,
 } from './mastery.js';
 
@@ -103,6 +104,8 @@ export async function submitPractice(id, practiceData) {
   if (!RETRIEVAL_PRACTICE_MODES.has(mode)) {
     const item = await getMemoryItem(id);
     if (!item) return null;
+    // Re-reading the text right before its recall check gives the answers away.
+    if (isMemorySpotCheckDue(item, nowDate)) await queueMemoryWrite(() => markStudiedWhileDueLocked(id, nowDate));
     const practiceId = await saveMemoryPracticeRun({
       memoryItemId: id,
       mode,
@@ -137,6 +140,14 @@ export async function submitPractice(id, practiceData) {
   return { mastery: item.mastery, schedule: item.schedule, practiceId };
 }
 
+async function markStudiedWhileDueLocked(id, now) {
+  const items = await loadMemoryItems();
+  const item = items.find(i => i.id === id);
+  if (!isMemorySpotCheckDue(item, now)) return;
+  item.mastery.retention.studiedWhileDueAt = now.toISOString();
+  await saveMemoryItems(items);
+}
+
 // Mutation half of submitPractice. Callers must hold queueMemoryWrite.
 async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now, timezone }) {
   const items = await loadMemoryItems();
@@ -146,6 +157,7 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
   const correctCount = results.filter(r => r.correct).length;
   const ratio = results.length ? correctCount / results.length : 0;
   const spotCheckDue = isMemorySpotCheckDue(item, nowDate);
+  if (spotCheckDue) recordRecallCheck(item, results, nowDate);
   if (spotCheckDue && ratio < MASTERY_TARGET_ACCURACY) {
     resumeTrainingAfterFailedSpotCheck(item, nowDate);
   }
@@ -372,6 +384,7 @@ async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
     const total = questions.length;
     const correct = questions.filter(q => q?.correct).length;
     const ratio = total ? correct / total : 0;
+    if (isMemorySpotCheckDue(item, now)) recordRecallCheck(item, questions, now);
     applyScheduleAdvanceToItem(item, ratio, now, timezone);
     // mergeMasteryFromSession is a no-op on empty questions; mirror that so the
     // one-pass path stays identical to the legacy schedule+mastery sequence.

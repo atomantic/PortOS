@@ -129,8 +129,8 @@ export default function Apps() {
     if (!result) return;
     setApps(prev => prev.map(a => (a.id === app.id ? { ...a, archived } : a)));
     toast.success(archived
-      ? `${app.name} archived — excluded from CoS tasks`
-      : `${app.name} unarchived — included in CoS tasks`);
+      ? `${app.name} archived — excluded from Chief of Staff tasks`
+      : `${app.name} unarchived — included in Chief of Staff tasks`);
   };
 
   const handleArchive = (app) => setArchived(app, true);

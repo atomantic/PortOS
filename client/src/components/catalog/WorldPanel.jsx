@@ -15,6 +15,7 @@ import {
   WORLD_LIMITS, WORLD_PATH_DEFAULT_WIDTH, WORLD_PATH_KINDS, WORLD_PATH_SIDES, WORLD_POLE_SIDES, WORLD_POLE_SPACING, WORLD_ROAD_INFRASTRUCTURE, WORLD_SETTINGS, blankWorld, placeWorld, worldClockText, worldProblems,
 } from '../../../../server/lib/worldMap.js';
 import DraftNumber from '../ui/DraftNumber';
+import InlineStatus from '../ui/InlineStatus';
 
 // three.js stays out of the main chunk: the 3D view loads when it is opened.
 const WorldViewer = lazyWithReload(() => import('./WorldViewer'));
@@ -275,7 +276,7 @@ export default function WorldPanel({ record, readOnly = false, disabled = false,
           )}
         </div>
       </fieldset>
-      {show3d && <Suspense fallback={<p className="text-sm text-port-text-muted"><Loader2 size={14} className="mr-1 inline animate-spin" aria-hidden="true" />Loading the 3D view…</p>}><WorldViewer world={world} places={places} clockMinutes={clock} /></Suspense>}
+      {show3d && <Suspense fallback={<InlineStatus as="p" className="text-sm text-port-text-muted">Loading the 3D view…</InlineStatus>}><WorldViewer world={world} places={places} clockMinutes={clock} /></Suspense>}
       {!readOnly && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs text-port-text-muted">{formatCount(world.sets.length)} set{world.sets.length === 1 ? '' : 's'} · {formatCount(world.paths.length)} path{world.paths.length === 1 ? '' : 's'}</span>

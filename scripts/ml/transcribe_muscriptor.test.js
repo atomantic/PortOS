@@ -1,10 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
-const script = join(dirname(fileURLToPath(import.meta.url)), 'transcribe_muscriptor.py');
+const script = join(import.meta.dirname, 'transcribe_muscriptor.py');
 const python = resolveTestPython();
 
 // Match the published muscriptor 0.4.0 API: transcribe_and_postprocess returns

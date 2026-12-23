@@ -6,6 +6,7 @@ import useFocusTrap from '../../hooks/useFocusTrap';
 import {
   getCatalogPhotorealTextures, installCatalogPhotorealTexture, saveCatalogPhotorealLook, searchCatalogPhotorealTextures,
 } from '../../services/apiCatalog';
+import InlineStatus from '../ui/InlineStatus';
 
 // Mirrors PHOTOREAL_TEXTURED_PRESETS on the server: glass, mirror, chrome and neon stay procedural.
 const TEXTURED = ['wood-floor', 'painted-wall', 'painted-metal', 'carpet', 'tile', 'concrete', 'plastic', 'vinyl', 'fabric'];
@@ -128,7 +129,7 @@ export default function PhotorealTexturesSection({ record, look, readOnly = fals
           </div>
           {searchError && <p role="alert" className="text-xs text-port-warning">{searchError}</p>}
           {results === null
-            ? <p className="text-xs text-gray-400 inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Searching Poly Haven…</p>
+            ? <InlineStatus as="p" iconSize={12} className="text-xs text-gray-400 inline-flex items-center gap-1">Searching Poly Haven…</InlineStatus>
             : results.length === 0 && !searchError
               ? <p className="text-xs text-gray-400">No textures match.</p>
               : (

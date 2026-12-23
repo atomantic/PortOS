@@ -13,9 +13,10 @@ import {
 import { timeAgo } from '../../../lib/formatters';
 import { REFLOW_STAGES } from '../../../lib/manuscriptFormat';
 import { STAGE_LABEL } from './constants';
+import InlineStatus from '../../ui/InlineStatus';
 
 function SaveBadge({ state }) {
-  if (state === 'saving') return <span className="text-[10px] text-gray-500 inline-flex items-center gap-1"><Loader2 size={10} className="animate-spin" /> saving</span>;
+  if (state === 'saving') return <InlineStatus iconSize={10} className="text-[10px] text-gray-500 inline-flex items-center gap-1">saving</InlineStatus>;
   if (state === 'saved') return <span className="text-[10px] text-port-success">saved</span>;
   return null;
 }

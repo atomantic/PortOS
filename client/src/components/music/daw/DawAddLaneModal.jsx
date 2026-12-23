@@ -5,10 +5,11 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Loader2 } from '../../icons';
+
 import Modal from '../../ui/Modal';
 import DawTrackPicker from './DawTrackPicker';
 import TabPills, { TabPanel } from '../../ui/TabPills';
+import InlineStatus from '../../ui/InlineStatus';
 
 export default function DawAddLaneModal({ open, onClose, onImportTake, engines = [] }) {
   const tabs = useMemo(() => [{ id: 'tracks', label: 'From Tracks' }, ...engines.map(({ id, label }) => ({ id, label }))], [engines]);
@@ -36,7 +37,7 @@ export default function DawAddLaneModal({ open, onClose, onImportTake, engines =
         {tab === 'tracks' ? <DawTrackPicker busy={busy} onImport={(take) => run(() => onImportTake(take))} />
           : engine?.render({ busy, add: (create) => run(create) })}
       </TabPanel>
-      {busy && <p className="mt-2 flex items-center gap-2 text-xs text-gray-400"><Loader2 className="h-3 w-3 animate-spin" /> Adding lane…</p>}
+      {busy && <InlineStatus as="p" iconClassName="h-3 w-3" className="mt-2 flex items-center gap-2 text-xs text-gray-400">Adding lane…</InlineStatus>}
       {error && <p role="alert" className="mt-2 text-xs text-port-error">{error}</p>}
     </Modal>
   );

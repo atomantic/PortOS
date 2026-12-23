@@ -5,7 +5,8 @@
  * (not rejected), it has no clip take and no clip job for it is queued or rendering; by default only a
  * still marked approved counts. Each job is the request the shot's **Open Video Gen** link builds: the
  * still as the start frame, the prompt the shot panel composes, the film's frame size and a length that
- * covers the shot, tagged `filmShot` so the film take hook files the clip as a take.
+ * covers the take seconds the shot plays (its start offset plus its length times its speed), tagged
+ * `filmShot` so the film take hook files the clip as a take.
  *
  * The director chooses the renderer lane and model (no default is picked for them). The dialog previews
  * first and nothing is queued until it is confirmed; a lane with no price needs `acceptUnpriced`.
@@ -16,6 +17,7 @@ import { ServerError, failValidation } from '../../lib/errorHandler.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { FILM_CLIPS_MAX_BATCH, FILM_CLIP_LANES } from '../../lib/film/filmClipLanes.js';
 import { filmDefaultTake, hasUsableFilmClip } from '../../lib/film/filmScript.js';
+import { filmShotSourceWindow } from '../../lib/film/retime/shotSourceWindow.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_IMAGE_VIDEO_MODELS, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, googleShotRequestFields } from '../../lib/googleVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldShotRequestFields } from '../../lib/higgsfieldVideoModels.js';
@@ -39,7 +41,45 @@ const LANE_LABELS = Object.freeze({
   local: 'Local', grok: 'Grok', fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google Veo', vivix: 'Vivix',
 });
 const round4 = value => Math.round(value * 1e4) / 1e4;
-const span = shot => Math.round((shot.endSec - shot.startSec) * 1000) / 1000;
+/**
+ * The take length a new clip must cover for `shot` under the draft's finishing, and why it differs from the shot's own
+ * length. `renderedRate` marks a retimed shot that needs no more than its length, where a longer clip is the renderer's
+ * doing and `rendererReason` says so instead.
+ */
+function clipNeed(shot, finishing) {
+  const window = filmShotSourceWindow(shot, finishing?.shots?.[shot.sceneId]);
+  const rate = window.rate === 1 ? null : `${Math.round(window.rate * 100) / 100}x`;
+  const why = [
+    rate && `plays at ${rate}`,
+    window.startSec > 0 ? `starts ${Math.round(window.startSec * 100) / 100} s into its clip` : null,
+  ].filter(Boolean);
+  const seconds = window.requiredEndSec;
+  return {
+    seconds,
+    ...(why.length ? { lengthReason: `this shot ${why.join(' and ')}` } : {}),
+    ...(rate && seconds <= shot.endSec - shot.startSec + 1e-6 ? { renderedRate: rate } : {}),
+  };
+}
+
+function rendererReason(target, seconds, clipSec, rate) {
+  const kind = laneTake(target, 0.01).clipSec === clipSec ? 'shortest' : 'closest';
+  return `it is the renderer's ${kind} length for the ${seconds} s this shot needs at ${rate}`;
+}
+
+/** Whether the lane renders the identical clip for both needed lengths; false when that cannot be told. */
+export async function sameFilmClipOrder({ lane, model = null }, seconds, otherSeconds) {
+  const { getVideoModels } = await import('../../lib/mediaModels.js');
+  try {
+    const localModel = lane === VIDEO_GEN_MODE.LOCAL ? getVideoModels().find(candidate => candidate.id === model) : null;
+    const target = { lane, localModel, modelId: resolveLaneModel(lane, model, getVideoModels()) };
+    const one = laneTake(target, seconds);
+    const other = laneTake(target, otherSeconds);
+    return other.clipSec !== null && other.clipSec + 1e-6 >= otherSeconds
+      && JSON.stringify([one.fields, one.clipSec]) === JSON.stringify([other.fields, other.clipSec]);
+  } catch {
+    return false;
+  }
+}
 // Video Gen takes at most this many pixels on an edge; a larger film frame keeps its aspect at the limit.
 const MAX_CLIP_EDGE = 2048;
 function clipSize({ width, height }) {
@@ -70,6 +110,9 @@ function skipReason(shot, { stable, rendering, onlyApproved, allowExistingClip =
  */
 export function filmClipsPlan(work, body, input, { characters = [], places = [], inFlight = new Set() } = {}) {
   const { active, plan, stable } = checkedFilmScript(work, body, input);
+  if (input.expectedFinishingRevision !== undefined && (active.finishing?.revision ?? null) !== input.expectedFinishingRevision) {
+    throw fail('The shot finishing changed. Reload the film before rendering.', 409, 'FILM_STILLS_STALE');
+  }
   const eligible = [];
   const skipped = [];
   const onlyApproved = input.onlyApproved !== false;
@@ -111,7 +154,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
       ...omitReferences(composeFilmShot(work, active, shot, { characters, places, clip: true })),
       hasClip: hasUsableFilmClip(shot),
-      seconds: span(shot),
+      ...clipNeed(shot, active.finishing),
       still: filmDefaultTake(shot, { kind: 'still' }).filename,
     })),
   };
@@ -248,7 +291,11 @@ async function loadClipsInput(workId, input) {
   for (const shot of plan.shots) {
     const request = clipRequest(plan, shot, target, workId);
     if (request.refused) plan.skipped.push({ shotId: shot.shotId, reason: request.refused });
-    else shots.push({ ...shot, ...request });
+    else {
+      const { renderedRate, ...queued } = shot;
+      const longer = renderedRate && request.clipSec > shot.seconds + 1e-6;
+      shots.push({ ...queued, ...request, ...(longer ? { lengthReason: rendererReason(target, shot.seconds, request.clipSec, renderedRate) } : {}) });
+    }
   }
   return { plan: { ...plan, shots }, target };
 }
@@ -310,7 +357,7 @@ export const cancelQueuedFilmClips = workId => cancelQueuedFilmShotJobs(workId, 
  */
 export const retryFailedFilmClips = (workId, options) => retryFailedFilmShotJobs(
   workId, 'video', hasUsableFilmClip, (shot, { work, active, characters, places }) => ({
-    seconds: span(shot), still: filmDefaultTake(shot, { kind: 'still' })?.filename,
+    seconds: clipNeed(shot, active.finishing).seconds, still: filmDefaultTake(shot, { kind: 'still' })?.filename,
     promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, clip: true })),
   }), options,
 );

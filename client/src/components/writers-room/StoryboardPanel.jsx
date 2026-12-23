@@ -343,8 +343,8 @@ function StoryboardPanel({
       />
 
       {runningKind && (
-        <div className="px-3 py-1.5 border-b border-port-border bg-port-accent/10 text-[11px] text-port-accent flex items-center gap-2 shrink-0">
-          <Loader2 size={11} className="animate-spin" />
+        <div role="status" className="px-3 py-1.5 border-b border-port-border bg-port-accent/10 text-[11px] text-port-accent flex items-center gap-2 shrink-0">
+          <Loader2 size={11} aria-hidden="true" className="animate-spin" />
           <span>{RUN_LABEL[runningKind] || runningKind}…</span>
         </div>
       )}

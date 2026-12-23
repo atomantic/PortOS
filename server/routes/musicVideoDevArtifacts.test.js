@@ -188,6 +188,45 @@ describe('music-video development artifacts', () => {
     expect(htm.body.artifact.file).toMatch(/\.html$/);
   });
 
+  it('judges a new version of a stored artifact by its stored kind, not the request kind', async () => {
+    const codeOnly = await projects.createProject({ name: 'Code Only Versions', mediaMode: 'code-only' });
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    const board = await upload(codeOnly.id, { name: 'frames.png', body: png, type: 'image/png', fields: { kind: 'storyboard', title: 'Board' } });
+    expect(board.status).toBe(201);
+    // No kind on the request: the stored storyboard is still review evidence.
+    const boardV2 = await upload(codeOnly.id, { name: 'frames-2.png', body: png, type: 'image/png', fields: { artifactId: board.body.artifact.id } });
+    expect(boardV2.status).toBe(201);
+    expect(boardV2.body.artifact).toMatchObject({ kind: 'storyboard', version: 2, title: 'Board' });
+
+    const clip = await upload(codeOnly.id, { name: 'clip.mp4', body: 'mp4-bytes', type: 'video/mp4', fields: { kind: 'animatic', title: 'Animatic' } });
+    expect(clip.status).toBe(201);
+    const clipV2 = await upload(codeOnly.id, { name: 'clip-2.mp4', body: 'mp4-bytes-2', type: 'video/mp4', fields: { artifactId: clip.body.artifact.id } });
+    expect(clipV2.status).toBe(201);
+    expect(clipV2.body.artifact).toMatchObject({ kind: 'animatic', version: 2 });
+
+    // A stored treatment stays planning: an image version is refused whatever kind the request names.
+    const treatment = await upload(codeOnly.id, { name: 'treatment.html', fields: { kind: 'treatment', title: 'Treatment' } });
+    expect(treatment.status).toBe(201);
+    const refused = await upload(codeOnly.id, { name: 'painted.png', body: png, type: 'image/png', fields: { artifactId: treatment.body.artifact.id } });
+    expect(refused.status).toBe(422);
+    expect(refused.body.code).toBe('MUSIC_VIDEO_MEDIA_POLICY');
+    const refusedWithKind = await upload(codeOnly.id, { name: 'painted-2.png', body: png, type: 'image/png', fields: { kind: 'storyboard', artifactId: treatment.body.artifact.id } });
+    expect(refusedWithKind.status).toBe(422);
+    expect(refusedWithKind.body.code).toBe('MUSIC_VIDEO_MEDIA_POLICY');
+    expect((await projects.getProject(codeOnly.id)).devArtifacts.find((a) => a.id === treatment.body.artifact.id).version).toBe(1);
+  });
+
+  it('keeps the stored title on a new version without a title, and takes a new one when given', async () => {
+    const { body: { artifact } } = await upload(project.id, { name: 'first-cut.html', fields: { kind: 'cast-sets', title: 'Cast sheet' } });
+    const noTitle = await upload(project.id, { name: 'second-cut.html', body: SHEET_V2, fields: { artifactId: artifact.id } });
+    expect(noTitle.status).toBe(201);
+    expect(noTitle.body.artifact).toMatchObject({ id: artifact.id, title: 'Cast sheet', version: 2 });
+    const titled = await upload(project.id, { name: 'third-cut.html', body: SHEET_V1, fields: { artifactId: artifact.id, title: 'Cast sheet, revised' } });
+    expect(titled.status).toBe(201);
+    expect(titled.body.artifact).toMatchObject({ title: 'Cast sheet, revised', version: 3 });
+    expect((await projects.getProject(project.id)).devArtifacts[0].title).toBe('Cast sheet, revised');
+  });
+
   it('imports .htm as an HTML sheet, normalising file extension and serving under HTML CSP', async () => {
     const res = await upload(project.id, {
       name: 'sheet.htm',

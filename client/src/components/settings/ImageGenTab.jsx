@@ -8,7 +8,7 @@
  * load and the field-by-field save; the sections are three sibling
  * components reading the same form: ImageGenBackendSections (Backend,
  * Defaults), ImageGenProviderSections (External, Local, Codex, Grok, Agy,
- * fal.ai) and ImageGenServiceSections (Tokens, Test).
+ * the hosted providers) and ImageGenServiceSections (Tokens, Test).
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -70,6 +70,8 @@ export const MEDIA_TABS = [
   { id: 'higgsfield', label: 'Higgsfield', icon: Clapperboard, probeMode: IMAGE_GEN_MODE.HIGGSFIELD },
   { id: 'google', label: 'Google', icon: CloudCog, probeMode: IMAGE_GEN_MODE.GOOGLE },
   { id: 'gemini', label: 'Gemini Web', icon: Sparkles, probeMode: IMAGE_GEN_MODE.GEMINI },
+  // Vivix renders video only, so this tab has no image backend to probe.
+  { id: 'vivix', label: 'Vivix', icon: Clapperboard },
   { id: 'tokens', label: 'Tokens', icon: Key },
   { id: 'test', label: 'Test', icon: FlaskConical },
 ];
@@ -140,6 +142,7 @@ const EMPTY_MEDIA_FORM = Object.freeze({
   geminiEnabled: false,
   geminiImageParallelLimit: 1,
   geminiVideoParallelLimit: 1,
+  vivixVideoParallelLimit: 1,
   // Per-provider cleaner toggles (see CleanersToggles in the provider sections).
   cleanC2PAByMode: { external: true, local: true, codex: true, grok: false, agy: false, fal: false, runway: false, higgsfield: false, google: false, gemini: false },
   denoiseByMode: { external: false, local: false, codex: false, grok: false, agy: false, fal: false, runway: false, higgsfield: false, google: false, gemini: false },
@@ -216,6 +219,7 @@ const mediaFormFromSettings = (s) => {
     geminiEnabled: gw.enabled === true,
     geminiImageParallelLimit: clampParallel(gw.parallelLimit, gw.parallelLimitBounds || bounds),
     geminiVideoParallelLimit: clampParallel(vg.gemini?.parallelLimit, vg.gemini?.parallelLimitBounds || bounds),
+    vivixVideoParallelLimit: clampParallel(vg.vivix?.parallelLimit, vg.vivix?.parallelLimitBounds || bounds),
     cleanC2PAByMode: Object.fromEntries(Object.entries(cleaners).map(([m, c]) => [m, c.cleanC2PA])),
     denoiseByMode: Object.fromEntries(Object.entries(cleaners).map(([m, c]) => [m, c.denoise])),
     // Load every target entry whole (including videoModel keys this tab
@@ -265,6 +269,7 @@ const normalizeMediaForm = (f, parallelBounds) => ({
   googleVideoParallelLimit: clampParallel(f.googleVideoParallelLimit, parallelBounds),
   geminiImageParallelLimit: clampParallel(f.geminiImageParallelLimit, parallelBounds),
   geminiVideoParallelLimit: clampParallel(f.geminiVideoParallelLimit, parallelBounds),
+  vivixVideoParallelLimit: clampParallel(f.vivixVideoParallelLimit, parallelBounds),
   googleProjectId: f.googleProjectId.trim(),
   googleLocation: f.googleLocation.trim(),
   renderDefaults: pruneRenderDefaults(f.renderDefaults),
@@ -333,6 +338,9 @@ const sliceFieldsOf = (f) => ({
   },
   'videoGen.gemini': {
     parallelLimit: f.geminiVideoParallelLimit,
+  },
+  'videoGen.vivix': {
+    parallelLimit: f.vivixVideoParallelLimit,
   },
   'videoGen.fal': {
     parallelLimit: f.falVideoParallelLimit,
@@ -594,6 +602,7 @@ export function ImageGenTab({ onDirtyStateChange }) {
           falCredential={credentialRows.fal}
           higgsfieldCredential={credentialRows.higgsfield}
           googleCredential={credentialRows['google-cloud']}
+          vivixCredential={credentialRows.vivix}
           localRuntime={localRuntime}
           onStatusRecheck={checkStatus}
         />

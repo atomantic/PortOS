@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { buildModelComparisonComposite, COMPARISON_ANCHOR, CURRENT_COMPARISON_ANCHOR, expandModelComparisonMethods } from './modelComparisonComposite.js';
 const metric = value => ({ value, source: { url: 'https://example.com/results', retrievedAt: '2026-09-01T00:00:00Z', methodology: 'Published result' } });
@@ -146,7 +145,7 @@ it('extrapolates an accepted calibration within 15% of the shared span, clamps i
 });
 
 it('keeps Claude Fable 5.2 efforts distinct when v5 scores sit above the shared calibration range', () => {
-  const seed = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../data.reference/model-comparison.json'), 'utf8'));
+  const seed = JSON.parse(readFileSync(join(import.meta.dirname, '../../data.reference/model-comparison.json'), 'utf8'));
   const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
   const inventory = [{ id: 'claude-code', name: 'Claude Code', models: [{ model: 'claude-fable-5-2', efforts }] }];
   const rows = buildModelComparisonComposite(seed.observations, inventory).rows;

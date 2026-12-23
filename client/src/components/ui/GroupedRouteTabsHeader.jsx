@@ -1,4 +1,4 @@
-// Renders Settings route links in labeled groups and a grouped select on phones.
+// Renders grouped route links on desktop and a grouped select on phones.
 
 import { useId } from 'react';
 import { Link, useNavigate } from '../../lib/router/index.js';
@@ -10,9 +10,10 @@ import { Link, useNavigate } from '../../lib/router/index.js';
  * `groups` is `[{ label, tabs: [{ id, label, to, icon }] }]`; empty groups are
  * the caller's to drop (a feature-gated tab can empty one).
  */
-export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel }) {
+export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, className = '' }) {
   const instanceId = useId();
   const navigate = useNavigate();
+  if (!groups || groups.length === 0) return null;
   const goTo = (tabId) => {
     const target = groups.flatMap((group) => group.tabs).find((tab) => tab.id === tabId);
     if (target) navigate(target.to);
@@ -20,8 +21,8 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel })
   const selectId = `${instanceId}-select`;
 
   return (
-    <nav aria-label={ariaLabel} className="w-full min-w-0 shrink-0">
-      <div className="sm:hidden">
+    <nav aria-label={ariaLabel} className={`w-full min-w-0 shrink-0 ${className}`.trim()}>
+      <div className="sm:hidden border-b border-port-border px-3 py-2">
         <label htmlFor={selectId} className="sr-only">{ariaLabel}</label>
         <select
           id={selectId}
@@ -36,7 +37,7 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel })
           ))}
         </select>
       </div>
-      <div className="hidden sm:flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-port-border pb-2">
+      <div className="hidden sm:flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-port-border px-4 py-2">
         {groups.map((group, index) => {
           const labelId = `${instanceId}-group-${index}`;
           return (

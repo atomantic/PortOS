@@ -18,7 +18,7 @@ import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS,
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createFileWorkFence } from '../lib/fileWriteQueue.js';
 import { getAccount, listAccounts, updateSyncStatus, markSentIngested, updateSendAsAliases } from './messageAccounts.js';
-import { defaultSyncModeForAccountType, isBridgeAccountType, MESSAGE_ACCOUNT_TRANSPORT, SLACK_MEMBER_ID_PATTERN, syncModesForAccountType } from '../lib/messageTransport.js';
+import { defaultSyncModeForAccountType, isBridgeAccountType, MESSAGE_ACCOUNT_TRANSPORT, MESSAGE_TRIAGE_FILTERS, SLACK_MEMBER_ID_PATTERN, syncModesForAccountType } from '../lib/messageTransport.js';
 import { getLocalParts } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
@@ -85,16 +85,29 @@ function filterMessages(messages, { search, unevaluatedOnly, messageIds }) {
  *
  * Pure helper (no I/O) so the paging math is unit-testable; the caller loads the
  * caches.
+ *
+ * `triage` narrows the page and `total` to one tab. `withCounts` adds per-tab
+ * `counts` over everything the other filters match, ignoring `triage`.
  */
-export function aggregatePagedMessages(caches, { search, unevaluatedOnly, messageIds, limit = 50, offset = 0 } = {}) {
+export function aggregatePagedMessages(caches, { search, unevaluatedOnly, messageIds, triage, withCounts = false, limit = 50, offset = 0 } = {}) {
   const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0;
   const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 50;
   const perAccountCap = safeOffset + safeLimit;
   const byDateDesc = (a, b) => safeDate(b.date) - safeDate(a.date);
   let total = 0;
   const heads = [];
+  const counts = withCounts ? Object.fromEntries(['all', ...MESSAGE_TRIAGE_FILTERS].map(key => [key, 0])) : null;
+  const triageOf = message => (message.evaluation ? message.evaluation.action : 'untriaged');
   for (const { id, cache } of caches) {
-    const filtered = filterMessages(cache.messages, { search, unevaluatedOnly, messageIds });
+    const matched = filterMessages(cache.messages, { search, unevaluatedOnly, messageIds });
+    if (counts) {
+      counts.all += matched.length;
+      for (const message of matched) {
+        const key = triageOf(message);
+        if (MESSAGE_TRIAGE_FILTERS.includes(key)) counts[key] += 1;
+      }
+    }
+    const filtered = triage ? matched.filter(message => triageOf(message) === triage) : matched;
     total += filtered.length;
     if (perAccountCap === 0) continue;
     const top = [...filtered]
@@ -106,6 +119,7 @@ export function aggregatePagedMessages(caches, { search, unevaluatedOnly, messag
   return {
     messages: heads.sort(byDateDesc).slice(safeOffset, safeOffset + safeLimit),
     total,
+    ...(counts && { counts }),
   };
 }
 
@@ -228,7 +242,7 @@ function presentMessage(row) {
 }
 
 export async function getMessages(options = {}) {
-  const { accountId, search, unevaluatedOnly, messageIds, summary = false, forModel = false, limit = 50, offset = 0 } = options;
+  const { accountId, search, unevaluatedOnly, messageIds, triage, withCounts, summary = false, forModel = false, limit = 50, offset = 0 } = options;
   const accountTypes = forModel ? new Map((await listAccounts()).map(account => [account.id, account.type])) : null;
   const modelEligible = (id) => !forModel || MESSAGE_ACCOUNT_TRANSPORT[accountTypes.get(id)]?.modelTriage === true;
   const googleAccountsExcluded = forModel && (accountId ? accountTypes.get(accountId) === 'gmail' : [...accountTypes.values()].includes('gmail'));
@@ -236,17 +250,11 @@ export async function getMessages(options = {}) {
     ? [...new Set([...accountTypes.values()].filter(type => MESSAGE_ACCOUNT_TRANSPORT[type]?.bridge === true))]
     : [];
   const readCache = summary && !search ? loadSummaryCache : loadCache;
-  let result;
+  let caches;
   // If specific account, just load that cache
   if (accountId) {
     if (!modelEligible(accountId)) return { messages: [], total: 0, googleAccountsExcluded, chatAccountTypesExcluded };
-    const cache = await readCache(accountId);
-    let messages = cache.messages.map(m => ({ ...m, accountId: m.accountId || accountId }));
-    messages = filterMessages(messages, { search, unevaluatedOnly, messageIds });
-    result = {
-      messages: messages.sort((a, b) => safeDate(b.date) - safeDate(a.date)).slice(offset, offset + limit),
-      total: messages.length
-    };
+    caches = [{ id: accountId, cache: await readCache(accountId) }];
   } else {
     // Otherwise aggregate across all account caches
     await ensureDir(CACHE_DIR);
@@ -258,13 +266,13 @@ export async function getMessages(options = {}) {
       .filter(id => UUID_RE.test(id) && modelEligible(id));
     // Load each account's cache in parallel rather than serializing one disk read
     // per account before we can aggregate the combined inbox.
-    const caches = await Promise.all(
+    caches = await Promise.all(
       accountIds.map(async id => ({ id, cache: await readCache(id) }))
     );
-    // Bound the cross-account merge to `accounts × (offset+limit)` heads instead
-    // of spreading + globally sorting every message across every account (#2540).
-    result = aggregatePagedMessages(caches, { search, unevaluatedOnly, messageIds, limit, offset });
   }
+  // Bound the cross-account merge to `accounts × (offset+limit)` heads instead
+  // of spreading + globally sorting every message across every account (#2540).
+  const result = aggregatePagedMessages(caches, { search, unevaluatedOnly, messageIds, triage, withCounts, limit, offset });
   // Search keeps its full-body semantics; only the selected page is projected.
   const messages = result.messages.map(presentMessage);
   const page = { ...result, messages: summary && search ? messages.map(messageSummary) : messages };

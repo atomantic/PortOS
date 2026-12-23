@@ -27,8 +27,7 @@ import {
 } from './cosTaskStore.testFixtures.js';
 
 import { readFileSync as realReadFileSync } from 'node:fs';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { join } from 'path';
 
 describe('cosTaskStore.getUserTasks / getCosTasks', () => {
   it('returns an empty result for an empty queue', async () => {
@@ -639,7 +638,7 @@ describe('cosTaskStore.getAllTasks / getTaskById', () => {
   });
 });
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const STORE_SRC = realReadFileSync(join(__dirname, 'cosTaskStore.js'), 'utf-8');
 
 describe('working-set cache — no bypass (source guards, #3497)', () => {

@@ -1,8 +1,7 @@
 import { execFile, spawn } from 'child_process';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { promisify } from 'util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findFfmpeg, findFfprobe } from '../../lib/ffmpeg.js';
@@ -14,7 +13,7 @@ import {
 
 const execFileAsync = promisify(execFile);
 const WRAPPER = join(
-  dirname(fileURLToPath(import.meta.url)),
+  import.meta.dirname,
   '..', '..', '..', 'scripts', 'generate_minimax_h3_ref2va.js',
 );
 

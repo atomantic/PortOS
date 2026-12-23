@@ -15,6 +15,7 @@ const DEFAULT_ESTIMATE_SEC = {
   math: 45,
   cognitive: 45,
   memory: 40,
+  learn: 50,
   llm: 60,
   review: 45,
 };
@@ -88,7 +89,7 @@ export function buildQuickDrillConfig({ cfg = {}, source, memoryItemId } = {}) {
       choices: cfg.choices,
     };
   }
-  const count = Math.min(cfg.count || 5, 3);
+  const count = Math.min(cfg.count || 5, source === 'learn' ? 5 : 3);
   return source === 'memory'
     ? { count, memoryItemId }
     : { count };
@@ -123,6 +124,7 @@ function defaultEstimateSec(candidate) {
     return Math.max(30, Math.round(trials * (candidate?.type === 'reaction-time' ? 2 : 2.5)));
   }
   if (source === 'memory') return Math.max(30, (Number.isFinite(count) ? count : 3) * 12);
+  if (source === 'learn') return Math.max(20, (Number.isFinite(count) ? count : 5) * 10);
   if (source === 'llm') return Math.max(35, (Number.isFinite(count) ? count : 3) * 20);
   return DEFAULT_ESTIMATE_SEC[source] || DEFAULT_ESTIMATE_SEC.review;
 }
@@ -167,7 +169,7 @@ function recentPracticeMatcher({ drillTypes = [], memoryItemIds = [] } = {}) {
 // genuinely due item wins the top slot even if practiced yesterday), so the
 // client must not re-apply that window to them either — rotating away from a
 // due item is exactly the spaced-repetition miss the schedule exists to prevent.
-const SCHEDULED_RECOMMENDATION_KINDS = new Set(['memory-due', 'skill-review']);
+const SCHEDULED_RECOMMENDATION_KINDS = new Set(['memory-due', 'learn-due', 'skill-review']);
 
 function candidateForDomain(domain, drills, recommendation, memoryItemIds = {}, { dayKey = null, isRecent = () => false } = {}) {
   const list = drills || [];

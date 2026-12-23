@@ -389,6 +389,32 @@ describe('MemoryPractice daily routine actions', () => {
     await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
   });
 
+  it('hides hints while a recall check is due and reports the ones shown otherwise', async () => {
+    getChunkMastery.mockResolvedValue([{ id: 'chunk-a', label: 'Chunk A', lineRange: [0, 0], accuracy: 10, hintLevel: 0 }]);
+    const item = (retention) => ({
+      id: 'example-memory',
+      title: 'Example Memory',
+      content: { lines: [{ text: 'First line.' }], chunks: [{ id: 'chunk-a', label: 'Chunk A', lineRange: [0, 0] }] },
+      mastery: { overallPct: 100, chunks: {}, elements: {}, retention },
+    });
+    const answerOnce = async (retention) => {
+      submitMemoryPractice.mockClear();
+      const { unmount } = render(<MemoryPractice itemId="example-memory" item={item(retention)} mode="spaced" onSelectMode={() => {}} onExitMode={() => {}} onBack={() => {}} onContinue={() => {}} />);
+      const input = await screen.findByPlaceholderText('Type the line...');
+      const hintLevel = screen.getByText(/Hint level:/).textContent;
+      fireEvent.change(input, { target: { value: 'First line.' } });
+      fireEvent.click(screen.getByText('Check'));
+      fireEvent.click(screen.getByText('Next'));
+      fireEvent.click(await screen.findByText('Save Progress'));
+      await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+      unmount();
+      return [hintLevel, submitMemoryPractice.mock.calls[0][1].results[0].hintUsed];
+    };
+    expect(await answerOnce({ status: 'mastered', spotCheckAt: '2000-01-01T00:00:00.000Z', spotCheckCompletedAt: null }))
+      .toEqual(['Hint level: None', undefined]);
+    expect(await answerOnce({ status: 'learning' })).toEqual(['Hint level: Full', true]);
+  });
+
   it('scores a due multi-chunk spot check only after the whole spaced run is finished', async () => {
     getChunkMastery.mockResolvedValue([
       { id: 'chunk-a', label: 'Chunk A', lineRange: [0, 0], accuracy: 100, hintLevel: 3 },

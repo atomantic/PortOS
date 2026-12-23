@@ -2,7 +2,7 @@ import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { CheckCircle, XCircle } from '../../icons';
 
-import { MEMORY_DRILL_TYPES, DRILL_LABELS } from './constants';
+import { LEARN_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_LABELS } from './constants';
 import { powersBreakdownFromPrompt } from '../../../lib/powersBreakdown.js';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import EstimationPrecision from './EstimationPrecision';
@@ -62,6 +62,8 @@ export default function PostDrillRunner({ session }) {
   const timerRef = useRef(null);
   const timeExpiredRef = useRef(timeExpired);
 
+  // Training and self-paced drills run untimed and show the answer after each question.
+  const selfPaced = isTraining || currentDrill?.selfPaced === true;
   const timeLimitMs = (currentDrill?.timeLimitSec || 120) * 1000;
   const totalQuestions = currentDrill?.questions?.length || 0;
   const question = currentDrill?.questions?.[currentQuestionIndex];
@@ -74,11 +76,11 @@ export default function PostDrillRunner({ session }) {
     timeExpiredRef.current = timeExpired;
   }, [timeExpired]);
 
-  // Timer (disabled in training mode — no time pressure)
+  // Timer (disabled in self-paced drills — no time pressure)
   useEffect(() => {
     if (state !== 'drilling' || !currentDrill) return;
 
-    if (isTraining) {
+    if (selfPaced) {
       setTimeLeft(0);
       return;
     }
@@ -105,7 +107,7 @@ export default function PostDrillRunner({ session }) {
     }, 100);
 
     return () => clearInterval(timerRef.current);
-  }, [state, currentDrill, currentDrillIndex, isTraining, drillStartedAt]);
+  }, [state, currentDrill, currentDrillIndex, selfPaced, drillStartedAt]);
 
   // Auto-focus input on question change
   useEffect(() => {
@@ -122,7 +124,7 @@ export default function PostDrillRunner({ session }) {
   // auto-repeat and stands down for a focused control, so one press advances
   // once.
   useEffect(() => {
-    if (!isTraining || !lastAnswer) return undefined;
+    if (!selfPaced || !lastAnswer) return undefined;
     const onKey = (e) => {
       if (e.key !== 'Enter' || shouldIgnoreGlobalKey(e)) return;
       e.preventDefault();
@@ -130,11 +132,11 @@ export default function PostDrillRunner({ session }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isTraining, lastAnswer, acknowledgeAnswer]);
+  }, [selfPaced, lastAnswer, acknowledgeAnswer]);
 
   useEffect(() => {
-    if (isTraining && lastAnswer) verdictRef.current?.focus();
-  }, [isTraining, lastAnswer]);
+    if (selfPaced && lastAnswer) verdictRef.current?.focus();
+  }, [selfPaced, lastAnswer]);
 
   const handleSubmit = useCallback((e) => {
     e.preventDefault();
@@ -163,7 +165,12 @@ export default function PostDrillRunner({ session }) {
 
   // MEMORY_DRILL_TYPES now includes 'memory-fill-blank' (issue #2099/#2116),
   // so the explicit extra check this used to need is gone.
-  const isTextDrill = MEMORY_DRILL_TYPES.includes(currentDrill.type);
+  const isLearnDrill = LEARN_DRILL_TYPES.includes(currentDrill.type);
+  const isTextDrill = isLearnDrill || MEMORY_DRILL_TYPES.includes(currentDrill.type);
+  // Card text can be a sentence, so it wraps at a reading size instead of the
+  // display size a sum or a single word gets.
+  const promptClass = isLearnDrill ? 'text-xl font-semibold break-words whitespace-pre-wrap' : 'text-4xl font-mono font-bold';
+  const answerClass = isLearnDrill ? 'max-w-full text-xl font-semibold break-words' : 'text-3xl font-mono font-bold';
   const isAppliedNumeracy = currentDrill.type === 'applied-numeracy';
   const isEstimation = currentDrill.type === 'estimation';
   const inputCopy = INPUT_COPY[currentDrill.type] || DEFAULT_INPUT_COPY;
@@ -175,20 +182,20 @@ export default function PostDrillRunner({ session }) {
   if (timePct <= 10) timerTone = 'error';
   else if (timePct <= 25) timerTone = 'warning';
 
-  // Training mode: show feedback overlay
-  if (isTraining && lastAnswer) {
+  // Self-paced: show feedback overlay
+  if (selfPaced && lastAnswer) {
     const structuredAnswers = Array.isArray(lastAnswer.answered) ? lastAnswer.answered : null;
     const structuredCorrect = structuredAnswers?.filter(answer => answer.correct).length;
     return (
       <div className="max-w-lg mx-auto space-y-6">
         <div className="flex items-center justify-between text-sm text-gray-400">
-          <span className="text-port-accent-2">{DRILL_LABELS[currentDrill.type] || currentDrill.type} — Training</span>
+          <span className={isTraining ? 'text-port-accent-2' : ''}>{DRILL_LABELS[currentDrill.type] || currentDrill.type}{isTraining && ' — Training'}</span>
           <span>Drill {currentDrillIndex + 1} of {drillCount}</span>
         </div>
 
         {/* Focus lands here on submit (a non-button, so the still-down Enter cannot activate Next) and the polite region announces the verdict. */}
         <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="text-center py-8 outline-none">
-          <div className="text-2xl font-mono text-gray-400 mb-4">{lastAnswer.prompt}</div>
+          <div className={`${isLearnDrill ? 'text-lg break-words whitespace-pre-wrap' : 'text-2xl font-mono'} text-gray-400 mb-4`}>{lastAnswer.prompt}</div>
           {lastAnswer.correct ? (
             <div className="flex flex-col items-center gap-2">
               <CheckCircle size={48} className="text-port-success" />
@@ -196,7 +203,7 @@ export default function PostDrillRunner({ session }) {
                 <div className="space-y-1 text-left font-mono text-port-success">
                   {structuredAnswers.map(answer => <div key={answer.index}>{answer.value}</div>)}
                 </div>
-              ) : <div className="text-3xl font-mono font-bold text-port-success">{lastAnswer.answered}</div>}
+              ) : <div className={`${answerClass} text-port-success`}>{lastAnswer.answered}</div>}
               <div className="text-sm text-gray-400">
                 {structuredAnswers ? `${structuredCorrect} of ${structuredAnswers.length} blanks correct` : 'Correct'}
               </div>
@@ -214,7 +221,7 @@ export default function PostDrillRunner({ session }) {
                   ))}
                 </div>
               ) : lastAnswer.answered != null ? (
-                <div className="text-2xl font-mono text-port-error line-through">{lastAnswer.answered}</div>
+                <div className={`${isLearnDrill ? 'max-w-full text-lg break-words' : 'text-2xl font-mono'} text-port-error line-through`}>{lastAnswer.answered}</div>
               ) : (
                 <div className="text-sm text-gray-500">Skipped</div>
               )}
@@ -223,13 +230,13 @@ export default function PostDrillRunner({ session }) {
               ) : (
                 <>
                   <div className="text-sm text-gray-400">Expected</div>
-                  <div className="text-3xl font-mono font-bold text-port-success">{lastAnswer.expected}</div>
+                  <div className={`${answerClass} text-port-success`}>{lastAnswer.expected}</div>
                   {isEstimation && <EstimationPrecision tolerancePct={currentDrill.config?.tolerancePct} />}
                 </>
               )}
               <PowersLesson prompt={lastAnswer.prompt} />
               {/* Hint: break down the calculation */}
-              {lastAnswer.prompt && powersBreakdownFromPrompt(lastAnswer.prompt)?.fallback !== false && (
+              {!isLearnDrill && lastAnswer.prompt && powersBreakdownFromPrompt(lastAnswer.prompt)?.fallback !== false && (
                 <div className="text-xs text-gray-500 mt-2 bg-port-bg border border-port-border rounded px-3 py-2">
                   {formatHint(lastAnswer.prompt, lastAnswer.expected)}
                 </div>
@@ -279,8 +286,8 @@ export default function PostDrillRunner({ session }) {
         <span>Drill {currentDrillIndex + 1} of {drillCount}</span>
       </div>
 
-      {/* Timer bar (hidden in training mode) */}
-      {!isTraining && (
+      {/* Timer bar (hidden when self-paced) */}
+      {!selfPaced && (
         <>
           <ProgressBar
             percent={timePct}
@@ -302,7 +309,7 @@ export default function PostDrillRunner({ session }) {
         {question?.promptLabel && (
           <div className="text-sm text-gray-500 mb-2">{question.promptLabel}</div>
         )}
-        <div className="text-4xl font-mono font-bold text-white">
+        <div className={`${promptClass} text-white`}>
           {question?.prompt}
         </div>
         {isEstimation && (
@@ -343,6 +350,8 @@ export default function PostDrillRunner({ session }) {
             onChange={e => setInputValue(e.target.value)}
             placeholder={inputCopy.placeholder}
             aria-label={inputCopy.ariaLabel}
+            autoComplete="off"
+            {...(isLearnDrill ? { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } : {})}
             autoFocus
             className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-xl font-mono text-white text-center placeholder-gray-600 focus:border-port-accent focus:outline-none"
           />
@@ -362,9 +371,9 @@ export default function PostDrillRunner({ session }) {
       <div className="text-center">
         <button
           onClick={skipQuestion}
-          className="text-sm text-gray-500 hover:text-gray-300 transition-colors"
+          className={`text-sm text-gray-500 hover:text-gray-300 transition-colors ${isLearnDrill ? 'min-h-11 px-4' : ''}`}
         >
-          Skip
+          {isLearnDrill ? 'Show the answer' : 'Skip'}
         </button>
       </div>
 

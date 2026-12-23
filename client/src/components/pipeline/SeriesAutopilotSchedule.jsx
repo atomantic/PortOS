@@ -155,7 +155,12 @@ export default function SeriesAutopilotSchedule({ series, providers = [], active
         <CalendarClock size={14} className="text-port-accent" />
         <span className="text-sm font-medium text-white">Scheduled runs</span>
         <span className="text-xs text-gray-500">progress this series unattended on a timer</span>
-        {saving ? <Loader2 size={12} className="animate-spin text-gray-500 ml-auto" /> : null}
+        {saving ? (
+          <span role="status" className="inline-flex items-center ml-auto">
+            <Loader2 size={12} aria-hidden="true" className="animate-spin text-gray-500" />
+            <span className="sr-only">Saving schedule…</span>
+          </span>
+        ) : null}
       </div>
 
       {!loaded ? (

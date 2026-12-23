@@ -2,11 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'fs/promises';
 import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { createProviderService } from './providers.js';
 
-const here = dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const source = (name) => readFileSync(join(here, name), 'utf8');
 const methodNames = [
   'getAllProviders', 'getProviderById', 'getActiveProvider', 'setActiveProvider',

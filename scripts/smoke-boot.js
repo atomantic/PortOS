@@ -28,15 +28,14 @@
 import { spawn } from 'child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { join } from 'path';
 import { DATA_ROOT_ENV, DISPOSABLE_ROOT_MARKER } from '../server/lib/dataRoot.js';
 import { SMOKE_BOOT_ENV, SMOKE_SHUTDOWN_MESSAGE } from '../server/lib/runtimeEnv.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { seedDataDir } from './lib/seedDataDir.js';
 import { rewriteAppsPortosRoot } from './lib/rewriteAppsPortosRoot.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const CODE_ROOT = join(__dirname, '..');
 const SERVER_ENTRY = join(CODE_ROOT, 'server', 'start.js');
 

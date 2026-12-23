@@ -16,11 +16,10 @@
  */
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 const SLASHDO_CLI = join(ROOT, 'lib/slashdo/bin/cli.js');
 
 // slash-do's "multiple environments detected" prompt blocks on readline when

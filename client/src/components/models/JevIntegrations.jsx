@@ -2,6 +2,7 @@ import { Link } from '../../lib/router/index.js';
 import { formatCount, formatDateTime } from '../../lib/formatters.js';
 import { useState } from 'react';
 import { DECISION_CLASSIFIERS_FEATURE_ID } from '../../../../server/lib/decisionClassifiers.js';
+import { LOCAL_MODEL_ENGINES, LOCAL_MODEL_HELP, WORKSPACES } from '../../../../server/lib/ui/copyGlossary.js';
 import { getJevPolicy, updateJevPolicy } from '../../services/apiLocalLlm.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
@@ -15,7 +16,7 @@ const SOURCES = [
   ['email', 'Message triage action and priority'],
   ['stacker-news', 'Stacker News classification and risk'],
 ];
-const CONSEQUENCES = { disabled: 'No Jev scoring for this source.', off: 'Compare with chat without changing its answer.', prefer: 'Use local decisions; fall back to chat on abstention or failure.', only: 'Use local decisions; skip unresolved items.' };
+const CONSEQUENCES = { disabled: `No ${LOCAL_MODEL_ENGINES.jev.name} scoring for this source.`, off: 'Compare with chat without changing its answer.', prefer: 'Use local decisions; fall back to chat on abstention or failure.', only: 'Use local decisions; skip unresolved items.' };
 const MODES = { disabled: 'Disabled', off: 'Shadow', prefer: 'Prefer local', only: 'Local only' };
 // Decisions over the operator's own text have no source policy; each has a mode of its own.
 // `prefer` is labelled by what the verdict does for that decision.
@@ -25,7 +26,7 @@ const OWN_TEXT_DECISIONS = [
     consequences: {
       disabled: 'No scoring; the chat classifier files captures.',
       shadow: 'The chat classifier files captures; the classifier is compared afterwards and changes nothing.',
-      prefer: 'When Jev chooses a different destination and the chat classifier is under 80% confident, the capture waits in Needs Review with both destinations named. Nothing is filed or moved by Jev.',
+      prefer: `When ${LOCAL_MODEL_ENGINES.jev.name} chooses a different destination and the chat classifier is under 80% confident, the capture waits in Needs Review with both destinations named. Nothing is filed or moved by ${LOCAL_MODEL_ENGINES.jev.name}.`,
     } },
   { id: 'importer-content-type', label: 'Importer content-type auto-detect',
     modes: { disabled: 'Disabled', shadow: 'Shadow', prefer: 'Prefer local' },
@@ -39,21 +40,21 @@ const OWN_TEXT_DECISIONS = [
     consequences: {
       disabled: 'No scoring; every finished agent run is sent to the memory extraction model.',
       shadow: 'Extraction runs as before; the classifier is compared with whether it stored a memory.',
-      prefer: 'When Jev is confident a run\'s task and report are routine, the extraction model is not called and the run stores no memory. A skipped run is never retried. Any other answer extracts.',
+      prefer: `When ${LOCAL_MODEL_ENGINES.jev.name} is confident a run's task and report are routine, the extraction model is not called and the run stores no memory. A skipped run is never retried. Any other answer extracts.`,
     } },
   { id: 'agent-failure-class', label: 'Unrecognized agent failures',
     modes: { disabled: 'Disabled', shadow: 'Shadow', prefer: 'Block instead of retrying' },
     consequences: {
       disabled: 'No scoring; a failure no rule recognizes is retried up to the usual limit.',
       shadow: 'A failure no rule recognizes is retried as before; the classifier is compared afterwards and changes nothing.',
-      prefer: 'When Jev reads an unrecognized failure as waiting on a person, the task is blocked and an investigation is filed; as a task that cannot be done as written, it is blocked with no retry. Anything else is retried as before.',
+      prefer: `When ${LOCAL_MODEL_ENGINES.jev.name} reads an unrecognized failure as waiting on a person, the task is blocked and an investigation is filed; as a task that cannot be done as written, it is blocked with no retry. Anything else is retried as before.`,
     } },
-  { id: 'post-item-validity', label: 'POST drill word scoring',
+  { id: 'post-item-validity', label: `${WORKSPACES.brainTraining.label} drill word scoring`,
     modes: { disabled: 'Disabled', shadow: 'Shadow', prefer: 'Prefer local' },
     consequences: {
       disabled: 'No scoring; the chat model judges every fluency and compound-word answer.',
       shadow: 'The chat model judges every answer; after the score is shown, up to 16 answers per drill are compared with the classifier.',
-      prefer: 'Jev judges up to 32 answers per drill before the chat model, about a third of a second each, and its decided answers count toward your score. Anything it does not decide goes to the chat model in one request, so a drill waits for both: worth it only when the chat model is slow or costly.',
+      prefer: `${LOCAL_MODEL_ENGINES.jev.name} judges up to 32 answers per drill before the chat model, about a third of a second each, and its decided answers count toward your score. Anything it does not decide goes to the chat model in one request, so a drill waits for both: worth it only when the chat model is slow or costly.`,
     } },
 ];
 
@@ -99,7 +100,7 @@ export default function JevIntegrations({ registry, decisions, status }) {
     setSaving(true);
     setSaveError('');
     return updateJevPolicy(patch, { silent: true }).then(setPolicy)
-      .catch(() => setSaveError('Could not save Jev settings. The previous settings remain displayed.'))
+      .catch(() => setSaveError(`Could not save ${LOCAL_MODEL_ENGINES.jev.name} settings. The previous settings remain displayed.`))
       .finally(() => setSaving(false));
   };
 
@@ -111,7 +112,7 @@ export default function JevIntegrations({ registry, decisions, status }) {
         {' '}Runtime: {!status ? 'unknown' : status.resident ? 'model loaded' : status.ready ? 'installed, idle' : 'not ready'}.
       </p>
       <p className="text-xs text-gray-400">The model starts on the first scoring request and unloads after ten idle minutes. Automated integrations are turned on and off at the top of this page; turning them off prevents new automatic scoring, while manual scoring and training remain explicit actions. Use Unload now to release a resident model.</p>
-      <p className="text-xs text-gray-400">Shadow compares with the chat provider without changing its answer. Prefer local falls back to chat on abstention or failure. Local only skips unresolved items. Disabled runs no Jev scoring for that source. All sources also require automated integrations to be on and an engine that is installed and ready; a Local only source with no ready engine keeps skipping.</p>
+      <p className="text-xs text-gray-400">Shadow compares with the chat provider without changing its answer. Prefer local falls back to chat on abstention or failure. Local only skips unresolved items. Disabled runs no {LOCAL_MODEL_ENGINES.jev.name} scoring for that source. All sources also require automated integrations to be on and an engine that is installed and ready; a Local only source with no ready engine keeps skipping.</p>
       {(error || saveError) && <p role="alert" className="text-xs text-port-warning">{saveError || 'Could not refresh integration settings; displayed settings may be stale.'} <button type="button" onClick={refetch} className="underline">Retry</button></p>}
       {!policy && !error && <p className="text-xs text-gray-400">Loading integration settings…</p>}
       <fieldset disabled={saving || !!error || !policy} className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -152,27 +153,27 @@ export default function JevIntegrations({ registry, decisions, status }) {
           );
         })}
       </fieldset>
-      <p className="text-xs text-gray-400">Scope adherence runs when you click Check scope on an issue or PR: retrieve up to three relevant PRD.md / GOALS.md clauses, then score each change against a clause. It does not block completion. Stacker News uses Jev only to escalate; an allowed / low-risk answer still requires the existing analysis. GitHub notification sorting runs only for accounts in Assist or Autopilot.</p>
+      <p className="text-xs text-gray-400">Scope adherence runs when you click Check scope on an issue or PR: retrieve up to three relevant PRD.md / GOALS.md clauses, then score each change against a clause. It does not block completion. Stacker News uses {LOCAL_MODEL_ENGINES.jev.name} only to escalate; an allowed / low-risk answer still requires the existing analysis. GitHub notification sorting runs only for accounts in Assist or Autopilot.</p>
       <p className="text-xs text-gray-400">The failure classifier reads only the end of a failed run&apos;s output, and only after Prompt Guard clears it. Generated tasks that the approval keywords pass are also scored for acting in public as you. That signal is counted in the statistics and has no setting: it never holds or releases a task.</p>
-      <p className="text-xs text-gray-400">Agent-completion goal fidelity uses a separate chat-model reviewer, with forge verification for merge objectives. Jev does not grade those completions. <Link to="/models/code-reviewers" className="text-port-accent underline">Manage completion reviews</Link></p>
+      <p className="text-xs text-gray-400">Agent-completion goal fidelity uses a separate chat-model reviewer, with forge verification for merge objectives. {LOCAL_MODEL_ENGINES.jev.name} does not grade those completions. <Link to="/models/code-reviewers" className="text-port-accent underline">Manage completion reviews</Link></p>
       <Link to="/models/llms/abuse" className="text-xs text-port-accent underline">Advanced source policies and margin overrides</Link>
       <details className="text-xs text-gray-300 border border-port-border rounded p-3">
         <summary className="cursor-pointer text-port-accent">Questions, answer options, and decision formula · Last asked and skips</summary>
-        <p className="my-3">Each option receives an entailment probability. Winner = highest entailment; margin = winner minus runner-up. Accept only when margin ≥ max(decision floor, winning option floor, source override); otherwise abstain. Agreement with chat measures consistency, not correctness. Scope adherence has no chat comparison.</p>
-        <p className="my-3">Laya-MLX reads one question and a short choice per option instead of a sentence per option. Its margin is the gap between the top two choice probabilities, and its floor is never below 0.5. On the decisions below it is compared with the chat model and never answers in its place.</p>
+        <p className="my-3">{LOCAL_MODEL_HELP.confidenceFormula}</p>
+        <p className="my-3">{LOCAL_MODEL_HELP.fastModelFormula}</p>
         {!registry && <p>Decision definitions unavailable. Refresh the page to retry.</p>}
         {Object.entries(registry || {}).map(([id, definition]) => (
           <div key={id} className="border-t border-port-border py-3 space-y-2">
             <h4 className="font-medium text-white">{definition.label}</h4>
             <DecisionActivity id={id} source={definition.source} row={decisions?.find(row => row.decisionId === id)}
               policy={error ? null : policy} enabled={!featureError && feature?.enabled} />
-            <p>Decision margin floor: {definition.minMargin}</p>
-            {definition.question && <p>Laya-MLX question: {definition.question}</p>}
-            {definition.question && definition.profile !== 'fast' && <p className="text-gray-400">Laya-MLX is measured on this decision and does not answer it.</p>}
+            <p>Minimum confidence gap: {definition.minMargin}</p>
+            {definition.question && <p>{LOCAL_MODEL_ENGINES['laya-mlx'].name} question: {definition.question}</p>}
+            {definition.question && definition.profile !== 'fast' && <p className="text-gray-400">{LOCAL_MODEL_ENGINES['laya-mlx'].name} is measured on this decision and does not answer it.</p>}
             <ul className="space-y-2">{definition.options.map(option => (
               <li key={option.value}>
-                <strong>{option.value}</strong>: {option.hypothesis} <span className="text-gray-500">(floor {Math.max(definition.minMargin, option.minMargin || 0)})</span>
-                {option.choice && <span className="block text-gray-400">Laya-MLX choice: {option.choice}</span>}
+                <strong>{option.value}</strong>: {option.hypothesis} <span className="text-gray-500">(min gap {Math.max(definition.minMargin, option.minMargin || 0)})</span>
+                {option.choice && <span className="block text-gray-400">{LOCAL_MODEL_ENGINES['laya-mlx'].name} choice: {option.choice}</span>}
               </li>
             ))}</ul>
           </div>

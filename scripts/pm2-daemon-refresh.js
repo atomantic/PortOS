@@ -30,12 +30,11 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from 'fs';
 import { homedir } from 'os';
 import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { importPm2, normalizePath, PM2_BIN_PATH, PM2_DIR, withTimeout } from './lib/pm2Resolve.js';
 import { readDependencyHashes } from './lib/dependencyReceipts.js';
 
-const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT_DIR = join(import.meta.dirname, '..');
 
 /**
  * The `lib/Daemon.js` entry out of the daemon's own process.argv.

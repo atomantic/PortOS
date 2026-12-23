@@ -11,6 +11,7 @@ import SharingProfileForm from '../sharing/SharingProfileForm.jsx';
 import { getAuthStatus } from '../../services/apiAuth.js';
 import { getMediaShareCandidates, getSettings } from '../../services/apiSystem.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
+import InlineStatus from '../ui/InlineStatus';
 
 // Engine health probes may spawn local Python checks on a cold cache, so this
 // loads independently of the sharing controls.
@@ -271,7 +272,12 @@ export function SharingTab() {
           />
           <span className="text-sm text-white">
             Enforce per-peer sharing settings on pull requests
-            {strictPullSaving && <Loader2 size={12} className="inline ml-2 animate-spin" />}
+            {strictPullSaving && (
+              <span role="status" className="inline-flex items-center ml-2">
+                <Loader2 size={12} aria-hidden="true" className="animate-spin" />
+                <span className="sr-only">Saving…</span>
+              </span>
+            )}
           </span>
         </label>
       </div>
@@ -410,7 +416,7 @@ export function SharingTab() {
               {!unavailable && rows.length === 0 && (
                 <p className="text-sm text-gray-500">
                   {loadingModels
-                    ? <span className="inline-flex items-center gap-2"><Loader2 size={14} className="animate-spin" />{`Loading local ${label} models...`}</span>
+                    ? <InlineStatus className="inline-flex items-center gap-2">{`Loading local ${label} models...`}</InlineStatus>
                     : `No local ${label} models are installed to share.`}
                 </p>
               )}

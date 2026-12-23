@@ -64,6 +64,11 @@ vi.mock('./catalog/catalogDB.js', () => catalogMocks);
 const sb = await import('./storyBuilder.js');
 const seriesSvc = await import('./pipeline/series.js');
 const universeSvc = await import('./universeBuilder.js');
+const { recordEvents } = await import('./sharing/recordEvents.js');
+const { default: express } = await import('../lib/http/index.js');
+const { request } = await import('../lib/testHelper.js');
+const { errorMiddleware } = await import('../lib/errorHandler.js');
+const { default: storyBuilderRoutes } = await import('../routes/storyBuilder.js');
 const issuesSvc = await import('./pipeline/issues.js');
 
 beforeEach(() => {
@@ -1185,6 +1190,36 @@ describe('storyBuilder — cross-machine sync wire (#730)', () => {
     await sb.mergeStorySessionsFromSync([dupA, dupB]);
     // first-wins dedup keeps dupA despite dupB's newer timestamp.
     expect((await sb.getStorySession('stb-dup')).title).toBe('first');
+  });
+
+  it('announces every write through the routes, and an applied peer merge but not a skipped one', async () => {
+    const changed = vi.fn();
+    recordEvents.on('invalidated', changed);
+    const announced = () => changed.mock.calls.splice(0)
+      .filter(([event]) => event.recordKind === 'storySession').map(([event]) => event.recordId);
+    const app = express();
+    app.use(express.json());
+    app.use('/api/story-builder', storyBuilderRoutes);
+    app.use(errorMiddleware);
+
+    const { id } = (await request(app).post('/api/story-builder').send({ title: 'Watched' })).body;
+    expect(announced()).toEqual([id]);
+    for (const path of ['current-step/plotArc', 'steps/idea/lock', 'steps/idea/unlock']) {
+      expect((await request(app).post(`/api/story-builder/${id}/${path}`).send({})).status).toBe(200);
+      expect(announced()).toEqual([id]);
+    }
+    expect((await request(app).delete(`/api/story-builder/${id}`)).status).toBeLessThan(300);
+    expect(announced()).toEqual([id]);
+
+    const remote = {
+      id: 'stb-announced', title: 'From peer', intakeMode: 'seed', sync: true, syncedHashes: {},
+      currentStep: 'idea', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    await sb.mergeStorySessionsFromSync([remote]);
+    expect(announced()).toEqual(['stb-announced']);
+    await sb.mergeStorySessionsFromSync([remote]); // tie: skipped
+    expect(announced()).toEqual([]);
+    recordEvents.off('invalidated', changed);
   });
 
   it('merge converges a tombstone for a synced session', async () => {

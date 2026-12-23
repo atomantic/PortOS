@@ -33,10 +33,9 @@ import https from 'node:https';
 import { PORTS } from '../server/lib/ports.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { resolveHttpMirrorPortForRoot } from './lib/envFile.js';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 
 const HEALTH_PATH = '/api/system/health';
 const DEFAULT_TIMEOUT_MS = 120_000;

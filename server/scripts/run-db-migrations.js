@@ -30,12 +30,12 @@
  */
 
 import { readFile } from 'fs/promises';
-import { join, dirname } from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { join } from 'path';
+import { pathToFileURL } from 'url';
 import { scanDatabaseMigrationFiles } from '../../scripts/lib/migrationFiles.js';
 import { isDirectlyInvoked } from '../../scripts/lib/directInvocation.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const DEFAULT_MIGRATIONS_DIR = join(__dirname, 'db-migrations');
 
 // Dedicated transaction-scoped advisory lock key for serializing pending DB

@@ -12,6 +12,7 @@ const portablePrivateWrites = new Set([
   'services/signalPrivacy.js:signal-blocklist.json',
   'services/calendarAccounts.js:calendar/accounts.json',
   'services/meatspace/meatspaceDailyLog.js:meatspace/daily-log.json',
+  'services/meatspace/meatspacePostLearn.js:meatspace/post-learn-decks.json',
   'services/messageAccounts.js:messages/accounts.json',
   'services/messageDrafts.js:messages/drafts.json',
   'services/messageTriageRules.js:messages/triage-rules.json',

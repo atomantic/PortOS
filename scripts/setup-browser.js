@@ -22,13 +22,12 @@
 import { execFileSync, spawnSync } from 'child_process';
 import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { createInterface } from 'readline';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { homedir, platform } from 'os';
 import { hasConfiguredBrowser, normalizeBrowserConfig } from '../server/lib/browserConfig.js';
 import { atomicWrite } from '../server/lib/fileUtils.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const rootDir = join(__dirname, '..');
 const dataDir = join(rootDir, 'data');
 const profileDir = join(dataDir, 'browser-profile');

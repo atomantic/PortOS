@@ -119,6 +119,13 @@ async function createMemoryItemLocked(data) {
   return item;
 }
 
+// Recall evidence is server-recorded and absent from the update schema, so a
+// caller replacing mastery must not erase it.
+function replaceMastery(item, mastery) {
+  const recallChecks = item.mastery?.recallChecks;
+  return recallChecks ? { ...mastery, recallChecks } : mastery;
+}
+
 export function updateMemoryItem(id, updates) {
   return queueMemoryWrite(() => updateMemoryItemLocked(id, updates));
 }
@@ -130,7 +137,7 @@ async function updateMemoryItemLocked(id, updates) {
   if (items[idx].builtin) {
     // Only allow mastery / schedule updates on built-in items
     if (updates.mastery || updates.schedule) {
-      if (updates.mastery) items[idx].mastery = updates.mastery;
+      if (updates.mastery) items[idx].mastery = replaceMastery(items[idx], updates.mastery);
       if (updates.schedule) items[idx].schedule = updates.schedule;
       items[idx].updatedAt = new Date().toISOString();
       await saveMemoryItems(items);
@@ -143,7 +150,7 @@ async function updateMemoryItemLocked(id, updates) {
   if (updates.title) item.title = updates.title;
   if (updates.type) item.type = updates.type;
   if (updates.schedule) item.schedule = updates.schedule;
-  if (updates.mastery) item.mastery = updates.mastery;
+  if (updates.mastery) item.mastery = replaceMastery(item, updates.mastery);
   if (updates.lines) {
     item.content.lines = updates.lines.map(l => ({
       text: l.text || l,

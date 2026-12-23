@@ -296,7 +296,11 @@ export async function getCalendarData() {
   }
 
   const { birthDate, deathDate, lifeExpectancy } = deathClock;
-  const sleepHours = lifeExpectancy?.lifestyleAdjustment != null ? 7.5 : 7.5; // Could read from config
+  const { sleepHoursPerNight } = deathClock;
+  // Absent or out-of-range falls back to the default; 0 is a real answer.
+  const sleepHours = Number.isFinite(sleepHoursPerNight) && sleepHoursPerNight >= 0 && sleepHoursPerNight <= 24
+    ? sleepHoursPerNight
+    : undefined;
 
   const stats = computeTimeStats(birthDate, deathDate, sleepHours);
   const grid = computeLifeGrid(birthDate, deathDate);

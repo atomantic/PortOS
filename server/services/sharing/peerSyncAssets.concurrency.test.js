@@ -26,7 +26,9 @@ vi.mock('../instances.js', () => ({
   getPeers: vi.fn(async () => peers),
 }));
 
-vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
+vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({
+  ...(await importOriginal()), peerFetch: vi.fn(), peerStreamRequest: vi.fn(),
+}));
 vi.mock('./peerSyncAssetMetadata.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -40,7 +42,8 @@ vi.mock('./peerSyncAssetMetadata.js', async (importOriginal) => {
 });
 
 const { sha256File } = await import('../../lib/fileUtils.js');
-const { peerFetch } = await import('../../lib/peer/peerHttpClient.js');
+const { peerFetch, peerStreamRequest } = await import('../../lib/peer/peerHttpClient.js');
+const { pullVerifiedMediaCopy, VERIFIED_MEDIA_COPY_TIMEOUT_MS } = await import('./peerSyncAssetPull.js');
 const { diffAssetManifestAgainstLocal, pullMissingAssetsFromPeer, assetWriteQueue } = await import('./peerSyncAssets.js');
 const { syncMediaLibraryWithAllPeers } = await import('./peerMediaLibrarySync.js');
 
@@ -164,6 +167,26 @@ describe('#3929 — cross-peer asset pull serialization', () => {
     expect(state.urls).toHaveLength(6);
     for (const { entry, buf } of entries) {
       expect(readFileSync(join(tempRoot, 'audio', entry.filename))).toEqual(buf);
+    }
+  });
+});
+
+describe('pullVerifiedMediaCopy deadline', () => {
+  // http.request reports a passed deadline as AbortError; errorHandler needs the
+  // TimeoutError underneath to answer 504.
+  it('rejects with the TimeoutError when the peer never answers', async () => {
+    vi.mocked(peerStreamRequest).mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(Object.assign(new Error('The operation was aborted', { cause: signal.reason }), { name: 'AbortError' })));
+    }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const outcome = pullVerifiedMediaCopy(mkPeer('peer-a', '192.0.2.10'), { ...audioEntry('slow.mp4', Buffer.from('x')), kind: 'video' });
+      const assertion = expect(outcome).rejects.toMatchObject({ name: 'TimeoutError' });
+      await vi.waitFor(() => expect(peerStreamRequest).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(VERIFIED_MEDIA_COPY_TIMEOUT_MS);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

@@ -511,7 +511,7 @@ export const updateTelegramMethod = (method, options) => request('/telegram/meth
 });
 
 // Browser - CDP browser management
-export const getBrowserStatus = (options) => request('/browser', options);
+export const getBrowserStatus = ({ fresh, ...options } = {}) => request(fresh ? '/browser?fresh=1' : '/browser', options);
 export const getBrowserConfig = (options) => request('/browser/config', options);
 export const updateBrowserConfig = (config, options = {}) => request('/browser/config', {
   method: 'PUT',
@@ -564,6 +564,24 @@ export const refreshInsightNarrative = (providerId, model, options = {}) => requ
 
 // Goal effectiveness scorecard (#2157)
 export const getGoalScorecard = (options) => request('/insights/goal-scorecard', options);
+export const getPortosMetrics = (options) => request('/insights/portos-metrics', options);
+export const getStitchReporting = (options) => request('/insights/portos-metrics/stitch', options);
+export const saveStitchWorkspace = (workspaceId, options = {}) => request('/insights/portos-metrics/stitch', {
+  method: 'PUT',
+  body: JSON.stringify({ workspaceId }),
+  ...options,
+});
+export const sendStitchReport = (dryRun = false, options = {}) => request('/insights/portos-metrics/stitch/send', {
+  method: 'POST',
+  body: JSON.stringify({ dryRun }),
+  ...options,
+});
+export const startStitchLogin = (options = {}) => request('/insights/portos-metrics/stitch/login', {
+  method: 'POST',
+  body: JSON.stringify({}),
+  ...options,
+});
+export const getStitchWorkspaces = (options) => request('/insights/portos-metrics/stitch/workspaces', options);
 export const computeGoalScorecard = (weekStart) => request('/insights/goal-scorecard/compute', {
   method: 'POST',
   body: JSON.stringify(weekStart ? { weekStart } : {})

@@ -7,7 +7,7 @@ import { readdir } from 'fs/promises';
 import { join } from 'path';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { isLoopbackEndpoint } from '../lib/localEndpoint.js';
-import { getInstances, createJiraClient, resolveCustomFieldIds } from './jira.js';
+import { getInstances, createJiraClient, resolveCustomFieldIds, escapeJql } from './jira.js';
 import { getActiveApps } from './apps.js';
 import { callProviderAISimple } from './aiProvider.js';
 import { getActiveProvider, getAllProviders } from './provider/providers.js';
@@ -36,7 +36,7 @@ function mapIssue(issue, baseUrl, storyPointsField) {
 async function getSprintTickets(instance, projectKey) {
   const client = createJiraClient(instance);
   const { storyPoints: storyPointsField } = resolveCustomFieldIds(instance);
-  const jql = `project = "${projectKey}" AND assignee = currentUser() AND sprint in openSprints() ORDER BY status ASC, priority DESC, updated DESC`;
+  const jql = `project = "${escapeJql(projectKey)}" AND assignee = currentUser() AND sprint in openSprints() ORDER BY status ASC, priority DESC, updated DESC`;
 
   const response = await client.search({
     jql,
@@ -54,12 +54,18 @@ async function getSprintTickets(instance, projectKey) {
 async function getRecentlyCompleted(instance, projectKey) {
   const client = createJiraClient(instance);
   const { storyPoints: storyPointsField } = resolveCustomFieldIds(instance);
-  const jql = `project = "${projectKey}" AND assignee = currentUser() AND status changed to Done AFTER -7d ORDER BY updated DESC`;
-
-  const response = await client.search({
-    jql,
+  // The status CATEGORY, not a status named "Done": projects also finish in "Closed" or "Released".
+  const search = (finishedSince) => client.search({
+    jql: `project = "${escapeJql(projectKey)}" AND assignee = currentUser() AND statusCategory = Done AND ${finishedSince} >= -7d ORDER BY updated DESC`,
     fields: `summary,status,priority,issuetype,assignee,updated,${storyPointsField},resolutiondate`,
     maxResults: 50
+  });
+
+  // Some servers have no `statusCategoryChangedDate` and reject the query with a 400.
+  const response = await search('statusCategoryChangedDate').catch(err => {
+    if (err?.status !== 400) throw err;
+    console.log('📊 JIRA rejected statusCategoryChangedDate, using resolutiondate for completed work');
+    return search('resolutiondate');
   });
 
   return (response.data?.issues || []).map(issue => ({

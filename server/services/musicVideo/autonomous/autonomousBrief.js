@@ -106,7 +106,7 @@ export async function draftCreativeBrief({ prompt, guidance = '', instrumental =
     throw new ServerError(`The model returned an invalid creative brief: ${err.message}`, { status: 502, code: 'BRIEF_BAD_JSON' });
   }
   const brief = sanitizeBrief(parsed, { prompt });
-  console.log(`🎬 Autonomous music video brief drafted via ${provider.id}/${result.model || 'default'}: "${brief.title}"`);
+  console.log(`🎬 Autonomous music video brief drafted via ${provider.id}/${result.model || 'default'}`);
   return { brief, llm: { provider: provider.id, model: result.model || null } };
 }
 

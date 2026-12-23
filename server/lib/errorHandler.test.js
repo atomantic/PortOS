@@ -234,7 +234,7 @@ describe('errorHandler.js', () => {
       });
       const wrapped = Object.assign(new TypeError('fetch failed'), { cause: root });
       const normalized = normalizeError(wrapped);
-      expect(normalized.message).toBe('fetch failed');
+      expect(normalized).toMatchObject({ status: 502, code: 'UPSTREAM_UNREACHABLE', originalMessage: 'fetch failed' });
       expect(normalized.context.causeChain).toContain('getaddrinfo ENOTFOUND foo.example');
       expect(normalized.context.cause[0]).toMatchObject({
         message: 'getaddrinfo ENOTFOUND foo.example',

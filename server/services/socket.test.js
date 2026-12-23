@@ -648,8 +648,13 @@ describe('socket.js — initSocket', () => {
     emitRecordUpdated('deck', 'deck-example');
     emitRecordInvalidated('deck', 'deck-invalidated');
     emitRecordDeleted('moodBoard', 'board-example');
-    // Kinds with a documented reason for no client channel are not forwarded.
     emitRecordUpdated('fableLoom', 'loom-example');
+    emitRecordInvalidated('storySession', 'stb-example');
+    // Kinds with a documented reason for no client channel are not forwarded.
+    emitRecordUpdated('commissionFeedback', 'fb-example');
+    expect(io.emitted.some(([, payload]) => payload?.id === 'fb-example')).toBe(false);
+    expect(io.emitted.filter(([name]) => name === 'fableloom:changed')).toEqual([['fableloom:changed', { id: 'loom-example' }]]);
+    expect(io.emitted.filter(([name]) => name === 'story-builder:changed')).toEqual([['story-builder:changed', { id: 'stb-example' }]]);
     expect(io.emitted.filter(([name]) => name === 'pipeline-series:changed')).toEqual([
       ['pipeline-series:changed', { id: 'series-example' }],
     ]);
@@ -658,7 +663,6 @@ describe('socket.js — initSocket', () => {
       ['deck:changed', { id: 'deck-invalidated' }],
     ]);
     expect(io.emitted.filter(([name]) => name === 'mood-board:changed')).toEqual([['mood-board:changed', { id: 'board-example' }]]);
-    expect(io.emitted.some(([name]) => name.startsWith('fableloom') && name.includes('changed'))).toBe(false);
     expect(io.emitted.filter(([name]) => name === 'universe:changed')).toEqual([
       ['universe:changed', { id: 'universe-example' }],
     ]);

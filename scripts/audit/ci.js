@@ -2,7 +2,8 @@
 /**
  * Audit recent GitHub Actions CI runs: wall time by event, job-seconds share by
  * job family, queue wait, per-shard server test step times and max/min ratio,
- * and the slowest ten server test files from timing artifacts.
+ * what cancelled runs cost, and the slowest ten server test files from timing
+ * artifacts.
  *
  * Exits 0 on report; exits 1 on invalid flags; exits 2 when `gh` is unavailable
  * or unauthenticated.
@@ -60,7 +61,7 @@ async function fetchCompletedRuns(gh, count) {
 
 async function fetchJobsForRuns(gh, runs) {
   const jobsByRunId = new Map();
-  const queue = runs.filter((run) => run?.conclusion !== 'cancelled');
+  const queue = [...runs];
   let cursor = 0;
   async function worker() {
     while (cursor < queue.length) {
@@ -71,7 +72,8 @@ async function fetchJobsForRuns(gh, runs) {
         ]));
         jobsByRunId.set(run.id, Array.isArray(payload?.jobs) ? payload.jobs : []);
       } catch {
-        jobsByRunId.set(run.id, []);
+        // null is "could not fetch", which must not read as a run with no jobs.
+        jobsByRunId.set(run.id, null);
       }
     }
   }

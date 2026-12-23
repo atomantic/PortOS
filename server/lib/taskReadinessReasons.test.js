@@ -54,7 +54,7 @@ describe('scheduled-task readiness wire reasons', () => {
       },
       executions: { [`task:${task}`]: appId ? { perApp: { [appId]: execution } } : execution },
     };
-    const result = await shouldRunTask(task, appId, { featureEnabled, schedule, now: NOW });
+    const result = await shouldRunTask(task, appId, { featureEnabled, schedule, now: NOW, hasActiveTask: () => false });
     expect(result.reason).toBe(reason);
   });
 

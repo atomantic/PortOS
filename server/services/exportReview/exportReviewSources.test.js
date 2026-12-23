@@ -17,6 +17,15 @@ vi.mock('../musicVideo/projects/projects.js', () => ({
     voiceOverLines: [{ id: 'vo-1', text: 'Remember the door.', voice: 'catalog:v1', startSec: 20, gainDb: 0, duck: true }],
   }),
 }));
+vi.mock('../videoTimeline/local.js', () => ({
+  getProject: async (id) => ({ id, name: 'Example cut', source: { kind: 'film', workId: 'work-1', chapterId: null } }),
+}));
+vi.mock('../writersRoom/local.js', () => ({
+  getWorkWithBody: async () => ({
+    body: '[[SHOT A1 4s | Keeper runs]]\n[[TAKE take-a.mp4 | Video Gen clip]]\nFootsteps.',
+    manifest: { activeDraftVersionId: 'd1', drafts: [{ id: 'd1', finishing: { shots: { A1: { clipStartSec: 1, speedFps: 24 } } } }] },
+  }),
+}));
 vi.mock('../../lib/musicVideo/musicVideoShotTiming.js', () => ({
   selectedPerformanceInstruction: (scene) => (scene.sceneId === 'shot-1' ? { edit: { inSec: 1.5, outSec: 6 } } : null),
 }));
@@ -35,6 +44,12 @@ describe('exportReviewSource (Music Video)', () => {
       ['cue:voice-over:vo-1', { startSec: 22, endSec: 23.2 }],
     ]);
     expect(intents[0].links).toEqual({ shot: '/music-video/mv-1/scene/shot-1', take: '/media/history?preview=video%3Ahist-a', edit: '/music-video/mv-1' });
+  });
+
+  it('spans the source seconds a sped-up Film shot plays', async () => {
+    const { intents } = await exportReviewSource({ timelineProjectId: 'tl-1' });
+    // 4 s of shot at 2x, from Start clip at 1 s.
+    expect(intents[0].source).toEqual({ takeFile: 'take-a.mp4', startSec: 1, endSec: 9 });
   });
 
   it('refuses an export that is neither a timeline nor a Music Video final', async () => {

@@ -149,12 +149,17 @@ export const STATUS_GROUPS = {
  * bucket are the same question asked twice, so they ask it here — they used to
  * carry separate copies that already disagreed about `autoStart`.
  *
+ * The server also says so when a cadence has no scope to dispatch (no app takes
+ * the task), which the cadence fields alone cannot show.
+ *
  * Takes the cadence fields rather than a whole task config, because the two
  * callers hold them at different depths (a Schedule config spreads them at the
- * top level; a Timeline node keeps them under `schedule`).
+ * top level; a Timeline node keeps them under `schedule`, and names the
+ * server's reason `statusReason`).
  */
-export function isManualOnlyCadence({ type, perpetual, autoStart, appSchedules } = {}) {
+export function isManualOnlyCadence({ type, perpetual, autoStart, appSchedules, status, statusReason } = {}) {
   if (appSchedules?.length > 0) return false;
+  if ((status?.reason ?? statusReason) === TASK_READINESS_REASON.ON_DEMAND_ONLY) return true;
   return type === 'on-demand' && (!perpetual || autoStart === false);
 }
 

@@ -21,6 +21,7 @@ import {
   pipelineSeriesFixSseUrl,
 } from '../../services/apiPipeline.js';
 import { severityColor } from './constants.js';
+import InlineStatus from '../ui/InlineStatus';
 
 const FEEDBACK_LIMIT = 4000;
 
@@ -341,10 +342,7 @@ export default function SeriesReviewPanel({ series }) {
       {/* Live review progress */}
       {reviewing ? (
         <div className="px-3 pb-3 border-t border-port-border pt-2">
-          <div className="text-xs text-gray-300 flex items-center gap-2 flex-wrap">
-            <Loader2 size={12} className="animate-spin text-port-accent" />
-            {reviewLabel}
-          </div>
+          <InlineStatus as="div" iconSize={12} iconClassName="text-port-accent" className="text-xs text-gray-300 flex items-center gap-2 flex-wrap">{reviewLabel}</InlineStatus>
           {/* The passes running alongside the headline step, so a long foundation
               judge stays visible while the checks pass owns the line above. */}
           {reviewAlsoRunning.length ? (
@@ -511,10 +509,7 @@ export default function SeriesReviewPanel({ series }) {
       {/* Fix run progress */}
       {fixing ? (
         <div className="px-3 pb-3 border-t border-port-border pt-2">
-          <div className="text-xs text-gray-300 flex items-center gap-2">
-            <Loader2 size={12} className="animate-spin text-port-accent" />
-            {fixFrameLabel(fixLatest)}
-          </div>
+          <InlineStatus as="div" iconSize={12} iconClassName="text-port-accent" className="text-xs text-gray-300 flex items-center gap-2">{fixFrameLabel(fixLatest)}</InlineStatus>
         </div>
       ) : null}
     </div>

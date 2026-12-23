@@ -83,8 +83,11 @@ beforeEach(() => {
         rules_hash: params[8], policy_version: params[9], idempotency_key: params[10], reviewed_target: params[11],
       };
     } else if (sql.includes('SET state=$2,review_note')) {
-      if (action.state !== 'pending_review') return { rows: [] };
-      action = { ...action, state: params[1], review_note: params[2], approved_at: new Date() };
+      // Mirrors the WHERE clause; stackerNews.db.test.js runs the real one.
+      const [, state, reviewNote, fromState, maxAgeMs] = params;
+      if (action.state !== fromState) return { rows: [] };
+      if (maxAgeMs !== undefined && Date.now() - action.approved_at.getTime() <= maxAgeMs) return { rows: [] };
+      action = { ...action, state, review_note: reviewNote, approved_at: state === 'approved' ? new Date() : null };
     } else if (sql.includes("SET state='executing'")) {
       if (action.state !== 'approved') return { rows: [] };
       action = { ...action, state: 'executing' };
@@ -163,6 +166,69 @@ describe('Stacker News review and publication behind the default-deny gate (#161
     expect(draft.status, JSON.stringify(draft.body)).toBe(201);
     expect(draft.body.state).toBe('pending_review');
     expect(executeStackerNewsOperation).not.toHaveBeenCalled();
+  });
+
+  const publications = () => executeStackerNewsOperation.mock.calls.filter(([operation]) => operation === 'createComment');
+  const expiredApproval = () => ({ ...seedAction('approved'), approved_at: new Date(Date.now() - 25 * 60 * 60 * 1_000) });
+  const review = (app, state) => post(app, actionPath('review'), { state });
+
+  it('returns an expired approval to review, and publishes only after a new approval (#25521)', async () => {
+    const app = appFor('127.0.0.1');
+    action = expiredApproval();
+    const resubmitted = await review(app, 'pending_review');
+    expect(resubmitted.status, JSON.stringify(resubmitted.body)).toBe(200);
+    expect(resubmitted.body).toMatchObject({ state: 'pending_review', approvedAt: null });
+
+    expect((await post(app, actionPath('execute'))).status).toBe(409);
+    expect(publications()).toEqual([]);
+
+    expect((await review(app, 'approved')).status).toBe(200);
+    expect((await post(app, actionPath('execute'))).body).toMatchObject({ state: 'completed' });
+    expect(publications()).toHaveLength(1);
+    expect(events.map((event) => [event[1], event[2]])).toEqual([
+      ['approved', 'pending_review'], ['pending_review', 'approved'], ['approved', 'executing'], ['executing', 'completed'],
+    ]);
+  });
+
+  it('keeps a fresh approval where it is, and refuses a remote re-submit of an expired one (#25521)', async () => {
+    action = seedAction('approved');
+    const fresh = await review(appFor('127.0.0.1'), 'pending_review');
+    expect([fresh.status, fresh.body.error]).toEqual([409, 'Only an expired approval can be re-submitted']);
+    expect(action.state).toBe('approved');
+
+    action = expiredApproval();
+    const remote = await review(appFor(), 'pending_review');
+    expect([remote.status, remote.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+    expect(action.state).toBe('approved');
+    expect(events).toEqual([]);
+  });
+
+  it('publishes once when a failed preflight is retried (#25521)', async () => {
+    const app = appFor('127.0.0.1');
+    action = seedAction('approved');
+    executeStackerNewsOperation.mockRejectedValueOnce(new Error('Stacker News request failed (503)'));
+    expect((await post(app, actionPath('execute'))).status).toBe(500);
+    expect(action.state).toBe('approved');
+
+    expect((await post(app, actionPath('execute'))).body).toMatchObject({ state: 'completed' });
+    expect((await post(app, actionPath('execute'))).status).toBe(409);
+    expect(publications()).toHaveLength(1);
+  });
+
+  it('never retries a publish whose outcome is unknown (#25521)', async () => {
+    const app = appFor('127.0.0.1');
+    action = seedAction('approved');
+    executeStackerNewsOperation.mockImplementation(async (operation) => {
+      if (operation === 'me') return { me: { name: account.username } };
+      throw new Error('The operation was aborted');
+    });
+    expect((await post(app, actionPath('execute'))).body).toMatchObject({ state: 'failed', error: 'The operation was aborted' });
+
+    expect((await post(app, actionPath('execute'))).status).toBe(409);
+    expect((await review(app, 'pending_review')).status).toBe(409);
+    expect((await review(app, 'approved')).status).toBe(409);
+    expect(action.state).toBe('failed');
+    expect(publications()).toHaveLength(1);
   });
 
   it('retains approval freshness and action budgets for authorized callers', async () => {

@@ -85,6 +85,37 @@ describe('quotaBurnStore absent files', () => {
   });
 });
 
+describe('quotaBurnStore repeated scheduled skips', () => {
+  const skip = { trigger: 'scheduled', dispatched: false, reason: 'no burnable window' };
+
+  it('collapses them into one counted row and keeps earlier dispatches', async () => {
+    await recordQuotaBurnRun({ trigger: 'scheduled', dispatched: true, summary: 'burned' });
+    for (let i = 0; i < 60; i += 1) await recordQuotaBurnRun(skip);
+
+    const runs = await getQuotaBurnRuns();
+    expect(runs).toHaveLength(2);
+    expect(runs[0]).toMatchObject({ ...skip, count: 60, lastAt: expect.any(String) });
+    expect(runs[1]).toMatchObject({ dispatched: true, summary: 'burned' });
+  });
+
+  it('treats a ticking reset countdown as the same skip and shows the latest one', async () => {
+    await recordQuotaBurnRun({ ...skip, reason: 'grok: resets in 30h' });
+    await recordQuotaBurnRun({ ...skip, reason: 'grok: resets in 29h' });
+
+    expect(await getQuotaBurnRuns()).toEqual([expect.objectContaining({ reason: 'grok: resets in 29h', count: 2 })]);
+  });
+
+  it('keeps manual runs and changed reasons as their own rows', async () => {
+    await recordQuotaBurnRun(skip);
+    await recordQuotaBurnRun({ ...skip, reason: 'other' });
+    await recordQuotaBurnRun({ ...skip, trigger: 'manual' });
+    await recordQuotaBurnRun({ ...skip, trigger: 'manual' });
+    await recordQuotaBurnRun(skip);
+
+    expect(await getQuotaBurnRuns()).toHaveLength(5);
+  });
+});
+
 describe('quotaBurnStore change events', () => {
   it('announces a recorded run and a settled run, but not a settle that finds no row', async () => {
     const { quotaBurnEvents } = await import('./provider/quotaBurnEvents.js');

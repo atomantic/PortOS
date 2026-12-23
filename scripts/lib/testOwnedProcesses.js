@@ -2,8 +2,7 @@
 
 import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 const ownershipKeys = new Set(['PORTOS_TEST_TEMP_ROOT', 'TMPDIR', 'VITEST', 'NODE_ENV']);
@@ -49,7 +48,7 @@ function validProcessRecords(records) {
 // The Darwin reader uses the existing system Python, with no installation or
 // cache. Missing capabilities fail closed as null; raw metadata and OS error
 // payloads never leave this boundary.
-const DARWIN_READER = ['/usr/bin/python3', ['-I', '-S', join(dirname(fileURLToPath(import.meta.url)), 'darwinTestProcesses.py')]];
+const DARWIN_READER = ['/usr/bin/python3', ['-I', '-S', join(import.meta.dirname, 'darwinTestProcesses.py')]];
 const DARWIN_READ_LIMITS = { encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024 };
 
 function classifyReadFailure(error) {

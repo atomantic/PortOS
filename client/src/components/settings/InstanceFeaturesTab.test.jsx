@@ -8,6 +8,7 @@ const mock = vi.hoisted(() => ({
   updateInstanceFeatureGroup: vi.fn(),
   installEidoverseFeature: vi.fn(),
   updateEidoverseWorldsSource: vi.fn(),
+  getStitchReporting: vi.fn(),
 }));
 
 vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
@@ -15,6 +16,7 @@ vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
   updateInstanceFeatureGroup: mock.updateInstanceFeatureGroup,
   installEidoverseFeature: mock.installEidoverseFeature,
   updateEidoverseWorldsSource: mock.updateEidoverseWorldsSource,
+  getStitchReporting: mock.getStitchReporting,
 }));
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -142,6 +144,16 @@ describe('InstanceFeaturesTab', () => {
     await waitFor(() => expect(mock.updateInstanceFeature).toHaveBeenCalledWith('post', false, { silent: true }));
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByText('Not used on this instance')).toBeInTheDocument();
+  });
+
+  it('sets up Stitch Loop reporting right at its toggle once it is on', async () => {
+    const stitch = { id: 'stitch-loop', label: 'Stitch Loop reporting', description: 'Optional reporting.', enabled: true, source: 'explicit' };
+    mock.getInstanceFeatures.mockResolvedValue({ features: [stitch] });
+    mock.getStitchReporting.mockResolvedValue({ enabled: true, workspaceId: null, lastSentAt: null, lastError: null, auth: { source: 'none' } });
+    render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
+
+    expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+    expect(screen.getByText('Not signed in to Stitch.')).toBeInTheDocument();
   });
 
   it('explains an auto-detected value so a missing nav section is not a mystery', async () => {

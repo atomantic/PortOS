@@ -120,8 +120,9 @@ const basisInputs = (input) => ({ camera: input.camera ?? null, references: [...
   model: input.model ?? null, lane: input.lane ?? null, seconds: input.seconds ?? null,
   // Keyed only when given, so a caller without them keeps the fingerprints it has on disk.
   ...(input.still ? { still: input.still } : {}), ...(input.continuity ? { continuity: input.continuity } : {}),
+  ...(input.speedFps ? { speedFps: input.speedFps } : {}), ...(input.reverse ? { reverse: true } : {}),
   ...(input.reference ? { reference: input.reference } : {}) });
-/** Fingerprint of the inputs a result depends on: camera, references, motion, model, timing, start still, continuity facts and a motion reference's own inputs. */
+/** Fingerprint of the inputs a result depends on: camera, references, motion, model, timing, speed and reverse, start still, continuity facts and a motion reference's own inputs. */
 export const shotTestBasis = (input) => canonicalSnapshotChecksum(basisInputs(input));
 
 const SETTLED = new Set(['pass', 'fail', 'inconclusive']);

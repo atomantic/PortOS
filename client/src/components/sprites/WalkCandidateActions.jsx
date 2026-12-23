@@ -1,6 +1,4 @@
-import { useState } from 'react';
 import { Check, Film, Gauge, RefreshCw } from '../icons';
-import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import LocalLoopConditioning from './LocalLoopConditioning.jsx';
 import { CorrectionNoteToggle, walkCorrectionKey } from './CorrectionNote.jsx';
 
@@ -8,9 +6,8 @@ export default function WalkCandidateActions({
   recordId, direction, anchorLocked, anchorPath, run, candidate, approved, finalized,
   pending, rendering, targetSaving, provider, conditioning, onConditioningChange,
   conditioningSupported, corrections, onCorrectionChange, onGenerate, onReprocess,
-  reprocessing, cycleLabel, drift, onApprove,
+  reprocessing, cycleLabel, drift, onApprove, approving,
 }) {
-  const [confirming, setConfirming] = useState(false);
   if (finalized || approved) return null;
 
   // The saved run keeps Generate disabled after the client's pending flag clears.
@@ -18,7 +15,7 @@ export default function WalkCandidateActions({
   // rendering: the set's cycle target is mid-PATCH, so a queue now would be
   // gated against a value the server hasn't persisted yet (409 target mismatch).
   const inFlight = pending || rendering || run?.status === 'postprocessing';
-  const busy = inFlight || targetSaving;
+  const busy = inFlight || targetSaving || approving;
 
   return (
     <div className="space-y-1.5">
@@ -74,40 +71,27 @@ export default function WalkCandidateActions({
             : <><Gauge className="w-3 h-3" /> Reprocess · {cycleLabel}</>}
         </button>
       )}
+      {/* Approval is where a direction's geometry gets frozen into the
+          set the atlas compiles, so a drifted candidate can't be approved
+          — the server refuses it, and offering the button anyway would
+          just hand back a 409 after the click. Same for a run still
+          packaged by the source pipeline: its per-frame images were never
+          imported, so approving it 409s RUN_FRAMES_MISSING however well its
+          geometry happens to match. Reprocessing from the clip is the way
+          through, and it clears the flag. */}
       {candidate && (
-        confirming ? (
-          <ConfirmButtonPair
-            className="flex-wrap"
-            prompt="Approve?"
-            confirmText="Approve"
-            cancelText="Cancel"
-            confirmIcon={Check}
-            tone="success"
-            ariaLabel={`Confirm approve ${direction}`}
-            onConfirm={() => { setConfirming(false); onApprove(direction, candidate.id); }}
-            onCancel={() => setConfirming(false)}
-          />
-        ) : (
-          // Approval is where a direction's geometry gets frozen into the
-          // set the atlas compiles, so a drifted candidate can't be approved
-          // — the server refuses it, and offering the button anyway would
-          // just hand back a 409 after the click. Same for a run still
-          // packaged by the source pipeline: its per-frame images were never
-          // imported, so approving it 409s RUN_FRAMES_MISSING however well its
-          // geometry happens to match. Reprocessing from the clip is the way
-          // through, and it clears the flag.
-          <button
-            type="button"
-            onClick={() => setConfirming(true)}
-            disabled={Boolean(drift) || Boolean(run?.importedPackaging)}
-            title={run?.importedPackaging
-              ? 'This run was packaged by the source pipeline, which kept its frames — reprocess it from its clip first'
-              : drift ? `Re-derive this direction to ${cycleLabel} before approving it` : undefined}
-            className="min-h-[36px] w-full px-2 py-0.5 text-xs pointer-coarse:min-h-11 bg-port-success/20 border border-port-success rounded text-port-success disabled:opacity-50"
-          >
-            Approve
-          </button>
-        )
+        <button
+          type="button"
+          onClick={() => onApprove(direction, candidate.id)}
+          disabled={approving || Boolean(drift) || Boolean(run?.importedPackaging)}
+          aria-busy={approving}
+          title={run?.importedPackaging
+            ? 'This run was packaged by the source pipeline, which kept its frames — reprocess it from its clip first'
+            : drift ? `Re-derive this direction to ${cycleLabel} before approving it` : undefined}
+          className="flex items-center gap-1 justify-center min-h-[36px] w-full px-2 py-0.5 text-xs pointer-coarse:min-h-11 bg-port-success/20 border border-port-success rounded text-port-success disabled:opacity-50"
+        >
+          <Check className="w-3 h-3" /> {approving ? 'Approving…' : 'Approve'}
+        </button>
       )}
     </div>
   );
