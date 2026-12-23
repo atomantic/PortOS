@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
@@ -112,6 +112,7 @@ describe('NextActionBanner question load', () => {
 
 describe('NextActionBanner copy prompt', () => {
   beforeEach(() => { vi.clearAllMocks(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
 
   it('says the clipboard is unavailable instead of doing nothing', async () => {
     vi.stubGlobal('navigator', {});
@@ -121,6 +122,5 @@ describe('NextActionBanner copy prompt', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Copy prompt' }));
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Clipboard unavailable'));
-    vi.unstubAllGlobals();
   });
 });
