@@ -234,8 +234,8 @@ function RulesSummary({ rules }) {
         <div><span className="text-white">Zones:</span> {zones.map((z) => `${z?.name} (${z?.owner === 'player' ? 'each player' : 'shared'}, ${z?.visibility})`).join(', ') || 'none'}</div>
         <div><span className="text-white">Card rules:</span> {cards.length}</div>
         <div>
-          <span className="text-white">End:</span> after {end.maxRounds} rounds
-          {triggers.length ? ` or when ${triggers.length} condition${triggers.length === 1 ? '' : 's'} trigger` : ''}
+          <span className="text-white">End:</span> after {end.maxRounds} round{end.maxRounds === 1 ? '' : 's'}
+          {triggers.length ? ` or when ${triggers.length} condition${triggers.length === 1 ? ' triggers' : 's trigger'}` : ''}
           {end.scoreResource ? `; ${end.lowestWins ? 'lowest' : 'highest'} ${resources.find((r) => r?.id === end.scoreResource)?.name || end.scoreResource} wins` : ''}
         </div>
       </div>

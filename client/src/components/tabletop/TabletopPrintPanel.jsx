@@ -10,6 +10,7 @@
 import { useMemo, useState } from 'react';
 import PrintSetupPanel from '../print/PrintSetupPanel.jsx';
 import { PRINT_DEFAULTS } from '../../lib/printLayout.js';
+import { plural } from '../../lib/formatters.js';
 import { isTabletopCardBack, TABLETOP_ITEM_STATUS, tabletopPrintDescription } from '../../lib/tabletop.js';
 import { downloadTabletopPrintPdf } from '../../services/apiTabletop.js';
 
@@ -26,7 +27,7 @@ export default function TabletopPrintPanel({ game }) {
     {
       ok: unapproved === 0,
       text: unapproved
-        ? `${unapproved} of ${pieces.length} components are still drafts${settings.approvedOnly ? ' and are left out' : ''} — approve them in Components.`
+        ? `${unapproved} of ${plural(pieces.length, 'component')} still in draft${settings.approvedOnly ? ' and left out' : ''} — approve in Components.`
         : 'Every component is approved.',
     },
     ...(settings.rulebook && game.rulebook.length ? [{

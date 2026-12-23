@@ -137,6 +137,7 @@ describe('Tabletop page', () => {
   it('shows art filed by a render this page did not start, and ignores other games', async () => {
     renderAt('/tabletop/tabletop-1/components');
     expect(await screen.findByRole('button', { name: 'Render missing art (1)' })).toBeInTheDocument();
+    expect(screen.getByText(/1 component \(3 pieces\)/)).toBeInTheDocument();
     const rendered = { ...baseGame, components: [{ ...baseGame.components[0], imageRefs: ['job-a.png'], primaryImageRef: 'job-a.png', render: { jobId: 'job-a', status: 'completed' } }] };
     api.getTabletopGame.mockResolvedValueOnce(rendered);
 

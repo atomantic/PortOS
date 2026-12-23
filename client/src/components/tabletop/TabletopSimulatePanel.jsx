@@ -13,6 +13,7 @@ import { AlertTriangle, FlaskConical, Pause } from '../icons';
 import { createTabletopSimulation, TABLETOP_BOT_LABELS, TABLETOP_BOTS, TABLETOP_LIMITS, TABLETOP_SIM_LIMITS } from '../../lib/tabletop.js';
 import useMounted from '../../hooks/useMounted.js';
 import DraftNumber from '../ui/DraftNumber';
+import { pluralize } from '../../lib/textUtils.js';
 import { NoEngine, playerRange, useTabletopEngine } from './TabletopPlayPanel.jsx';
 
 const SLICE_MATCHES = 10;
@@ -168,7 +169,7 @@ function SimulationResult({ result, previous }) {
 
       <section className="rounded-xl border border-port-border bg-port-card p-4" aria-label="Results">
         <p className="mb-3 text-sm text-gray-300">
-          {result.matches} matches · {num(result.avgRounds)} rounds and {num(result.avgMoves)} moves on average · {result.draws} draws · {result.stalled} stalled
+          {pluralize(result.matches, 'match', 'matches')} · {num(result.avgRounds)} rounds and {num(result.avgMoves)} moves on average · {pluralize(result.draws, 'draw')} · {result.stalled} stalled
           {result.errors ? ` · ${result.errors} failed` : ''}
         </p>
         <div className="overflow-x-auto">

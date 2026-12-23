@@ -39,7 +39,7 @@ import TabletopRulesPanel from '../components/tabletop/TabletopRulesPanel.jsx';
 import TabletopPlayPanel, { newTabletopPlay } from '../components/tabletop/TabletopPlayPanel.jsx';
 import TabletopSimulatePanel, { newTabletopSimulation } from '../components/tabletop/TabletopSimulatePanel.jsx';
 import { TABLETOP_COMPONENT_KIND, TABLETOP_FORMAT, TABLETOP_FORMAT_LABELS, tabletopCompletion, TABLETOP_LIMITS } from '../lib/tabletop.js';
-import { timeAgo } from '../lib/formatters.js';
+import { plural, timeAgo } from '../lib/formatters.js';
 import {
   createTabletopGame, deleteTabletopGame, getTabletopGame, importTabletopDeck, listTabletopGames,
 } from '../services/apiTabletop.js';
@@ -117,7 +117,7 @@ function TabletopIndex() {
         .catch((err) => { toast.error(`Game created, but the cards could not be added: ${err.message}`); return null; });
       if (result) {
         seeded = true;
-        toast.success(`Added ${result.added} cards from ${result.source}`);
+        toast.success(`Added ${plural(result.added, 'card')} from ${result.source}`);
       }
     }
     setCreating(false);
@@ -218,7 +218,7 @@ function TabletopIndex() {
                     <div className="text-xs text-gray-500">{TABLETOP_FORMAT_LABELS[game.format] || TABLETOP_FORMAT_LABELS.board}</div>
                     {game.pitch ? <div className="mt-1 line-clamp-2 text-sm text-gray-400 break-words">{game.pitch}</div> : null}
                     <div className="mt-3 text-xs text-gray-500">
-                      {done.components} components · {done.approved} approved · {done.sections} rulebook sections · updated {timeAgo(game.updatedAt)}
+                      {plural(done.components, 'component')} · {done.approved} approved · {plural(done.sections, 'rulebook section')} · updated {timeAgo(game.updatedAt)}
                     </div>
                   </Link>
                 </li>
@@ -367,7 +367,7 @@ function TabletopEditor({ id }) {
       <PageHeader
         icon={Dices}
         title={game.name}
-        subtitle={`${TABLETOP_FORMAT_LABELS[game.format] || TABLETOP_FORMAT_LABELS.board} · ${done.components} components (${done.pieces} pieces) · ${done.withArt} with art · ${done.approved} approved · ${done.sectionsApproved}/${done.sections} rulebook sections approved`}
+        subtitle={`${TABLETOP_FORMAT_LABELS[game.format] || TABLETOP_FORMAT_LABELS.board} · ${plural(done.components, 'component')} (${plural(done.pieces, 'piece')}) · ${done.withArt} with art · ${done.approved} approved · ${done.sectionsApproved}/${done.sections} rulebook sections approved`}
         actions={(
           <>
             <Link
