@@ -463,7 +463,8 @@ export default function DraftsTab({ accounts }) {
           {canDeleteDraft(draft) && (
             <button
               onClick={() => requestDelete(draft.id)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-error transition-colors"
+              disabled={sendingIds.has(draft.id)}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-error transition-colors disabled:opacity-50"
               title="Delete" aria-label="Delete"
             >
               <Trash2 size={16} />
@@ -629,7 +630,7 @@ export default function DraftsTab({ accounts }) {
             d.id === updated.id && d.sendAttemptId === updated.sendAttemptId ? updated : d
           ))} />
       )}
-      {isConfirming(draft.id) && (
+      {isConfirming(draft.id) && canDeleteDraft(draft) && !sendingIds.has(draft.id) && (
         <InlineConfirmRow
           question={draft.status === 'sent'
             ? 'Delete this record? The message stays sent. This cannot be undone.'
