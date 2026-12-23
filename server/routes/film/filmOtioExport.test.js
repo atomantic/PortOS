@@ -2,6 +2,7 @@ import { afterAll, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/testHelper.js';
@@ -67,6 +68,9 @@ const download = async (base, input) => {
 const body = '[[CHAPTER one | One]]\nINT. ROOM\n[[SHOT a 2s]]\n[[TAKE a.png]]\nWait.\n'
   + '[[CHAPTER two | Two]]\nEXT. FIELD\n[[SHOT b 3s]]\n[[TAKE one.mp4]]\nRun.\n[[SHOT c 1s]]\n[[TAKE two.mp4]]\nStop.';
 
+const phonePhoto = () => sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } })
+  .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '12/1 34/1 56/1' } }).png().toBuffer();
+
 async function setup(title, files, script = body) {
   const work = (await request(app).post('/api/writers-room/works').send({ title, kind: 'screenplay' })).body;
   const base = `/api/writers-room/works/${work.id}`;
@@ -74,7 +78,7 @@ async function setup(title, files, script = body) {
   const revision = saved.body.drafts.find(draft => draft.id === saved.body.activeDraftVersionId);
   for (const [dir, name] of files) {
     await mkdir(join(ROOT(), dir), { recursive: true });
-    await writeFile(join(ROOT(), dir, name), 'fixture');
+    await writeFile(join(ROOT(), dir, name), dir === 'images' ? await phonePhoto() : 'fixture');
   }
   return { base, revision };
 }
@@ -98,6 +102,9 @@ it('exports a three-shot film as a zip of timeline.otio and media, with soundtra
     expect(reader.entries.map(entry => entry.name).sort()).toEqual([
       'media/audio-4.wav', 'media/audio-5.wav', 'media/image-1.png', 'media/video-2.mp4', 'media/video-3.mp4', 'timeline.otio',
     ].sort());
+    // The still is a phone photo: the package leaves out where it was taken.
+    expect((await sharp(join(ROOT(), 'images', 'a.png')).metadata()).exif).toBeDefined();
+    expect((await sharp(await reader.readSmall('media/image-1.png', 1024 * 1024)).metadata()).exif).toBeUndefined();
     const otio = JSON.parse((await reader.readSmall('timeline.otio', 1024 * 1024)).toString());
     expect(otio).toMatchObject({ OTIO_SCHEMA: 'Timeline.1', name: 'Example Film · Full film', tracks: { OTIO_SCHEMA: 'Stack.1' } });
     const [picture, ...audio] = otio.tracks.children;

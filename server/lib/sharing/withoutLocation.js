@@ -27,20 +27,28 @@ function exifNamesPlace(exif) {
   } catch { return true; }
 }
 
-async function imageNamesPlace(path) {
+async function imageNamesPlace(input) {
   const { default: sharp } = await import('sharp');
-  const { exif, xmp } = await sharp(path).metadata();
+  const { exif, xmp } = await sharp(input).metadata();
   return Boolean((exif && exifNamesPlace(exif)) || (xmp && /gps(latitude|longitude)/i.test(xmp.toString('latin1'))));
 }
 
-async function withoutImageLocation(sourcePath, outPath) {
+/** The picture's bytes to share: `input` as it is, or a clean copy when it can name a place. Rejects when it cannot tell. */
+export async function pictureWithoutLocation(input) {
   const refuse = () => new ServerError('PortOS cannot check this picture for the place it was taken, so it was not shared. Save it as JPEG or PNG and try again.', {
     status: 422, code: 'IMAGE_LOCATION_UNCHECKED',
   });
-  const located = await imageNamesPlace(sourcePath).catch(() => { throw refuse(); });
-  if (!located) return sourcePath;
-  const { data, stripped } = await stripImageMetadataPreservingOrientation(await readFile(sourcePath));
+  const located = await imageNamesPlace(input).catch(() => { throw refuse(); });
+  if (!located) return input;
+  const { data, stripped } = await stripImageMetadataPreservingOrientation(input);
   if (!stripped) throw refuse();
+  return data;
+}
+
+async function withoutImageLocation(sourcePath, outPath) {
+  const source = await readFile(sourcePath);
+  const data = await pictureWithoutLocation(source);
+  if (data === source) return sourcePath;
   await mkdir(dirname(outPath), { recursive: true });
   await writeFile(outPath, data, { mode: 0o600 });
   return outPath;
