@@ -28,6 +28,7 @@ import { scoreStarter } from '../studio/scoreStarters';
 import { selectErrorLine } from '../CodePanelEditor';
 import { activeRenderId, isCodeLane, laneCodeField, LANE_KIND_LABELS, mapLane, synthTrackMixOf, synthTrackSilentNames } from './dawArrangement.js';
 import { loadSynthPlayer } from './useDawSynthCompiler.js';
+import { ApplyCodeButton } from './DawFields';
 import DawLaneCodeWriter from './DawLaneCodeWriter';
 import { SuperColliderLanePanel, TakeHistory, useLaneTrack } from './DawGeneratedLane';
 
@@ -38,27 +39,25 @@ const ENGINE_OPTIONS = [
   { id: 'strudel', label: 'Strudel' },
 ];
 
+/** What became of the applied code. The status box stays mounted, so a screen reader hears each change. */
 function SynthStatus({ lane, live }) {
-  if (live?.status === 'compiling') {
-    return <span role="status" className="text-port-text-muted"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Compiling…</span>;
-  }
-  if (live?.status === 'live') {
-    const score = live.validated?.engineScore;
-    const count = score?.tracks?.length ?? 0;
-    return (
-      <div className="min-w-0 space-y-1">
-        <span role="status" className="text-port-success">
-          Live · {score ? `${score.seconds.toFixed(1)}s · ${count} ${count === 1 ? 'track' : 'tracks'}` : 'Ready'}
-        </span>
-        {live.validated?.warning && <p role="status" className="break-words text-port-warning">{live.validated.warning}</p>}
+  const { status, validated } = live ?? {};
+  const score = validated?.engineScore;
+  const count = score?.tracks?.length ?? 0;
+  return (
+    <div className="min-w-0 space-y-1">
+      <div role="status" className="space-y-1">
+        {status === 'compiling' && <span className="text-port-text-muted"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Compiling…</span>}
+        {status === 'live' && (
+          <span className="text-port-success">Live · {score ? `${score.seconds.toFixed(1)}s · ${count} ${count === 1 ? 'track' : 'tracks'}` : 'Ready'}</span>
+        )}
+        {status === 'live' && validated?.warning && <p className="break-words text-port-warning">{validated.warning}</p>}
       </div>
-    );
-  }
-  if (live?.status === 'error') {
-    const stale = live.validated && live.source !== lane.synthSource;
-    return <span role="alert" className="text-port-error">{live.error}{stale ? ' The last version keeps playing.' : ''}</span>;
-  }
-  return null;
+      {status === 'error' && (
+        <p role="alert" className="text-port-error">{live.error}{validated && live.source !== lane.synthSource ? ' The last version keeps playing.' : ''}</p>
+      )}
+    </div>
+  );
 }
 
 function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onChange, onApplySource, onSelectTrack, onSavedTrack }) {
@@ -80,7 +79,6 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
     if (section) selectErrorLine(editorRef.current, section.startLine + 1);
   }, [focusTrack]);
 
-  // Leaving the editor commits too, which removes the Apply button: the button is for the pointer, ⌘↵ for the keyboard.
   const commit = () => {
     if (draft !== source) onChange({ synthSource: draft });
   };
@@ -162,11 +160,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <label htmlFor={`daw-code-${lane.id}`} className={LABEL_CLASS}>PortOS Synth source</label>
           <div className="flex items-center gap-1.5">
-            {dirty && (
-              <button type="button" tabIndex={-1} className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commit}>
-                Apply (⌘↵)
-              </button>
-            )}
+            <ApplyCodeButton dirty={dirty} onApply={commit} />
             {!inert && (
               <button
                 type="button"
@@ -368,9 +362,7 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
       <div>
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <label htmlFor={`daw-code-${lane.id}`} className={LABEL_CLASS}>{lang.label} code</label>
-          {draft !== source && (
-            <button type="button" tabIndex={-1} className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commit}>Apply (⌘↵)</button>
-          )}
+          <ApplyCodeButton dirty={draft !== source} onApply={commit} />
         </div>
         <StudioEditor
           editorRef={editorRef}

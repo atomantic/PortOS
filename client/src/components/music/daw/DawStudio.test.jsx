@@ -575,6 +575,32 @@ describe('<DawStudio>', () => {
     expect(within(fields).getByLabelText('Last bar')).toHaveValue(3);
   });
 
+  it('keeps Apply in place and says what became of the code', async () => {
+    const saved = session();
+    saved.lanes = [{ id: 'lane-synth', name: 'Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }];
+    getDawSession.mockResolvedValue(saved);
+    compiler.compile = vi.fn(async (source) => {
+      if (source.includes('broken')) throw new Error('Line 6 is broken');
+      return validateSynthScore({ score: compileSongSynth(source) }, source);
+    });
+    renderAt(`/music/daw/${SESSION_ID}`);
+    const panel = within(await screen.findByRole('region', { name: 'DAW code viewer' }));
+    const live = await panel.findByText(/^Live ·/);
+    const box = live.closest('[role="status"]');
+    const apply = panel.getByRole('button', { name: /^Apply \(/ });
+    expect(apply).toHaveAttribute('aria-disabled', 'true');
+
+    const editor = panel.getByLabelText('PortOS Synth source');
+    act(() => editor.focus());
+    fireEvent.change(editor, { target: { value: `${MULTI_TRACK_SYNTH_SONG}\nbroken` } });
+    expect(apply).toHaveAttribute('aria-disabled', 'false');
+    fireEvent.keyDown(editor, { key: 'Enter', metaKey: true });
+    expect(apply).toHaveAttribute('aria-disabled', 'true');
+    expect(await panel.findByRole('alert')).toHaveTextContent('Line 6 is broken The last version keeps playing.');
+    expect(box).toBeInTheDocument();
+    expect(editor).toHaveFocus();
+  });
+
   it('keeps the transport readout, the playhead and the next key press together while the song is stopped', async () => {
     await openSession();
     const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });
