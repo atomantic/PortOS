@@ -87,10 +87,17 @@ async function readPullRequestFix({ json, pages }, pr, { reds: [first], green })
   return { commits, changed: details.flatMap(({ files = [] }) => files.map(({ filename }) => filename)) };
 }
 
+/** GitHub commits a squash merge itself. It drops the pull request's commits, and the label is in those. */
+const isSquash = ({ commit, parents }) => parents.length === 1 && commit.committer?.name === 'GitHub';
+
 /** Everything merged between the red and green runs of `main` or the schedule. */
-async function readMainFix({ pages }, { reds: [first], green }) {
-  const commits = green ? await pages(`compare/${first.head_sha}...${green.head_sha}`, (body) => body.commits) : [];
-  return { commits: commits.map(toCommit), changed: null, mixed: true };
+async function readMainFix({ json, pages }, { reds: [first], green }) {
+  const merged = green ? await pages(`compare/${first.head_sha}...${green.head_sha}`, (body) => body.commits) : [];
+  const squashed = await Promise.all(merged.filter(isSquash).map(async ({ sha }) => {
+    const [pull] = await json(`commits/${sha}/pulls`);
+    return pull ? pages(`pulls/${pull.number}/commits`) : [];
+  }));
+  return { commits: [...merged, ...squashed.flat()].map(toCommit), changed: null, mixed: true };
 }
 
 async function readFix(reader, pr, failure) {

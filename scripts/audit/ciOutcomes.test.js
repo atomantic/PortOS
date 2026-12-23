@@ -13,6 +13,8 @@ const run = (number, sha, conclusion, { branch = 'main', event = branch === 'mai
   created_at: at(number), updated_at: at(number, 5),
 });
 const commit = (sha, message, parents = 1) => ({ sha, commit: { message }, parents: Array.from({ length: parents }, () => ({})) });
+/** A squash merge, which GitHub commits itself with only the pull request's text. */
+const squash = (sha, message) => ({ sha, commit: { message, committer: { name: 'GitHub' } }, parents: [{}] });
 const failedJob = (id, name, step = 'Run tests') => ({ id, name, conclusion: 'failure', steps: [{ name: step, conclusion: 'failure' }] });
 const logOf = (...files) => files.map((file) => `2030-01-07T00:00:00.0000000Z  FAIL  parallel  ${file} > widget > adds`).join('\n');
 
@@ -34,7 +36,9 @@ function fakeGh({ runs, firstAttempts = {}, jobs, logs = {}, pulls = {}, changed
       answer = Object.entries(pulls).filter(([, pull]) => pull.branch === branch)
         .map(([number, { created_at = at(0), closed_at = null }]) => ({ number: Number(number), created_at, closed_at }));
     } else if ((match = /^pulls\/(\d+)\/commits/.exec(route))) answer = pulls[match[1]].commits;
-    else if ((match = /^commits\/(\w+)$/.exec(route))) answer = { files: changed[match[1]].map((filename) => ({ filename })) };
+    else if ((match = /^commits\/(\w+)\/pulls$/.exec(route))) {
+      answer = Object.entries(pulls).filter(([, pull]) => pull.squash === match[1]).map(([number]) => ({ number: Number(number) }));
+    } else if ((match = /^commits\/(\w+)$/.exec(route))) answer = { files: changed[match[1]].map((filename) => ({ filename })) };
     else if ((match = /^compare\/(\w+)\.\.\.(\w+)/.exec(route))) answer = { commits: merged[`${match[1]}...${match[2]}`] };
     return answer ? JSON.stringify(answer) : Promise.reject(new Error(`unrecorded ${route}`));
   };
@@ -70,6 +74,7 @@ describe('audit:ci-outcomes', () => {
         22: { branch: 'feat/b', commits: [commit('b1', 'feat: rename'), commit('b2', 'test: follow the new label')] },
         23: { branch: 'feat/c', commits: [commit('c1', 'feat: move'), commit('c2', 'test: follow\n\nCI-Failure: stale-test client/src/Page.test.jsx')] },
         24: { branch: 'feat/d', commits: [commit('d1', 'feat: other'), commit('d2', 'fix: both sides')] },
+        25: { branch: 'fix/main', squash: 'm2', commits: [commit('f1', 'fix: import\n\nCI-Failure: bug-code Lint client')] },
       },
       changed: {
         a2: ['server/services/widget.js'], b2: ['client/src/Page.test.jsx'], c2: ['client/src/Page.test.jsx'],
@@ -79,7 +84,7 @@ describe('audit:ci-outcomes', () => {
         'm1...m2': [
           // Another pull request's own failure, merged in the same range.
           commit('x1', 'fix: x\n\nCI-Failure: bug-run client/src/Elsewhere.test.jsx'),
-          commit('m2', 'fix: import\n\nCI-Failure: bug-code Lint client', 2),
+          squash('m2', 'fix: import (#25)'),
         ],
       },
     });
