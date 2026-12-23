@@ -152,7 +152,7 @@ describe.skipIf(!runDb)('tribe batch auto-logging', () => {
       summary: shared.summary,
       calendarAccountId: shared.calendarAccountId,
       calendarEventId: shared.calendarEventId,
-      metadata: shared.metadata,
+      metadata: { ...shared.metadata, contactDay: expect.any(String) },
     }]);
     expect(await tribe.listTouchpoints(primary.id)).toHaveLength(3);
   });
